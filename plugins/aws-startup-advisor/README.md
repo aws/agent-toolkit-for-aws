@@ -286,7 +286,7 @@ Neither skill can look up account-specific state such as your credits balance, A
 
 ## Operating on AWS
 
-The `operate-on-aws` skill connects a startup with no dedicated DevOps or SRE engineer to [AWS Ops Agent](https://aws.amazon.com/devops-agent/), which investigates incidents autonomously, finds probable root cause, and reviews pull requests before they ship. Ops Agent is metered, so the skill states cost and access up front and asks before setting anything up.
+The `operate-on-aws` skill connects a startup with no dedicated DevOps or SRE engineer to [AWS Ops Agent](https://aws.amazon.com/devops-agent/) (formerly DevOps Agent), which investigates incidents autonomously, finds probable root cause, and reviews pull requests before they ship. Ops Agent is metered, so the skill states cost and access up front and asks before setting anything up.
 
 ### How It Works
 

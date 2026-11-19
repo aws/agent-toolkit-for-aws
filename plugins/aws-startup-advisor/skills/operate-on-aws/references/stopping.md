@@ -1,4 +1,4 @@
-# Pausing and stopping AWS Ops Agent
+# Pausing and stopping AWS Ops Agent (formerly DevOps Agent)
 
 Cover this **in the DISCLOSE notice, before anything is created** — not only when they ask. A founder deciding
 whether to enable a metered agent needs to know the exit before they take the entrance.

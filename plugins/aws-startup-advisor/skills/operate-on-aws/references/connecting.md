@@ -1,4 +1,4 @@
-# Connecting to AWS Ops Agent over MCP
+# Connecting to AWS Ops Agent (formerly DevOps Agent) over MCP
 
 Run this **only after** the user has said Yes to the combined cost-and-access question (SKILL.md, CONFIRM).
 

@@ -3,7 +3,7 @@ name: operate-on-aws
 description: "Operate a live AWS workload with AWS Ops Agent (formerly DevOps Agent) — incident investigation, root-cause analysis, and release-readiness review — for startups with no dedicated DevOps or SRE engineer. Use when a live AWS workload is misbehaving (production is down, 5xx errors, latency spike, timeouts, it broke after the last deploy, an alarm fired, a pasted CloudWatch alarm or stack trace, find the root cause, write a postmortem, no one on call), for pre-merge review (is this PR safe to ship, blast radius), or to set up, pause, stop, or check the cost of AWS Ops Agent. Detects existing setup first and never re-onboards. Asks one explicit Yes/No covering cost (two-month trial, Activate credits) and account access before any setup; code egress stays off unless asked. Do not use for: new architecture (architect-for-startups), scaffolding (start-building-for-startups), migrations (gcp-to-aws, azure-to-aws, heroku-to-aws, llm-to-bedrock), or general Activate and credits questions (knowledge-base-for-startups)."
 ---
 
-# Operate on AWS — AWS Ops Agent for startups
+# Operate on AWS — AWS Ops Agent (formerly DevOps Agent) for startups
 
 **Last updated:** 2026-10-19
 
