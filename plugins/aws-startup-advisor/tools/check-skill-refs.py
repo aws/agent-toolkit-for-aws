@@ -18,7 +18,7 @@ A token in a skill file that looks like a repository path to an instruction/data
 `references/…`, `knowledge/…`, `scripts/…`, `skills/…`, `agents/…`, `data/…`, and the
 agent-advisor short forms `phases/…`, `shared/…`, `design-refs/…`, with an extension in
 md/json/py/sh/tf/yml/yaml/html/txt. Optional prefixes `$PLUGIN_ROOT/`,
-`${CLAUDE_PLUGIN_ROOT}/`, `$SKILL_BASE/`, `<SKILL_BASE>/`, `$GCP_BASE/`, `$BMA_BASE/`, `./`, `../`.
+`${CLAUDE_PLUGIN_ROOT}/`, `$SKILL_BASE/`, `<SKILL_BASE>/`, `$GCP_BASE/`, `$BMA_BASE/`, `$ADVISOR_BASE/`, `./`, `../`.
 
 Not references (skipped): run-artifact paths (`$MIGRATION_DIR/…`, `$RUN_DIR/…`, `$REPO/…`,
 `.migration/…`, `<PLAN_DIR>/…`, `.saws-migrate/…`, `terraform/…`), templated tokens
@@ -132,6 +132,8 @@ def _candidates(prefix: str, path: str, source: Path, plugin: Path) -> List[Path
         cands.append(plugin / "skills" / "gcp-to-aws" / path)
     elif "BMA_BASE" in p:
         cands.append(plugin / "skills" / "bedrock-migration-assessment" / path)
+    elif "ADVISOR_BASE" in p:
+        cands.append(plugin / "skills" / "agent-advisor" / path)
     elif "SKILL_BASE" in p or "SKILL_DIR" in p:
         if skill is not None:
             cands.append(skill / path)

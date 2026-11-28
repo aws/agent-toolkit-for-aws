@@ -200,6 +200,26 @@ def test_explicit_base_prefixes_do_not_fall_back_to_other_skills(tmp_path: Path)
     assert got2 == {"$GCP_BASE/references/design-refs/ai.md": True, "$GCP_BASE/references/ai.md": False}
 
 
+def test_advisor_base_resolves_only_under_the_referencing_skill(tmp_path: Path):
+    plugin = _plugin(tmp_path)
+    (plugin / "skills" / "agent-advisor" / "scripts").mkdir(parents=True)
+    (plugin / "skills" / "agent-advisor" / "scripts" / "bma-handoff.py").write_text("x")
+    (plugin / "skills" / "gcp-to-aws" / "scripts").mkdir(parents=True)
+    (plugin / "skills" / "gcp-to-aws" / "scripts" / "other.py").write_text("x")
+    got = _refs(plugin, "agent-advisor", "`$ADVISOR_BASE/scripts/bma-handoff.py` `$ADVISOR_BASE/scripts/other.py`")
+    assert got == {"$ADVISOR_BASE/scripts/bma-handoff.py": True, "$ADVISOR_BASE/scripts/other.py": False}
+
+
+def test_advisor_base_resolves_under_agent_advisor_from_a_sibling_skill(tmp_path: Path):
+    plugin = _plugin(tmp_path)
+    (plugin / "skills" / "agent-advisor" / "scripts").mkdir(parents=True)
+    (plugin / "skills" / "agent-advisor" / "scripts" / "bma-handoff.py").write_text("x")
+    (plugin / "skills" / "gcp-to-aws" / "scripts").mkdir(parents=True)
+    (plugin / "skills" / "gcp-to-aws" / "scripts" / "other.py").write_text("x")
+    got = _refs(plugin, "gcp-to-aws", "`$ADVISOR_BASE/scripts/bma-handoff.py` `$ADVISOR_BASE/scripts/other.py`")
+    assert got == {"$ADVISOR_BASE/scripts/bma-handoff.py": True, "$ADVISOR_BASE/scripts/other.py": False}
+
+
 def test_relative_prefixes_do_not_fall_back_to_the_unprefixed_skill_path(tmp_path: Path):
     """Review finding on #387: `./` and `../` still tried `skill / path` after the literal
     target missed. Azure estimate-infra.md:370's link is
