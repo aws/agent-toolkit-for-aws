@@ -176,6 +176,8 @@ def _readiness_finds_missing_runs(base: Path) -> None:
 @pytest.mark.parametrize("tamper", [
     lambda b: (b / "scripts" / "readiness.py").unlink(),
     lambda b: (b / "references" / "phases" / "estimate" / "estimate-ai.md").unlink(),
+    lambda b: (b / "references" / "phases" / "generate" / "generate-ai.md").unlink(),
+    lambda b: (b / "scripts" / "generate-ai.py").unlink(),
     lambda b: (b / "SKILL.md").write_text((b / "SKILL.md").read_text().replace("name: bedrock-migration-assessment", "name: azure-ai", 1)),
     lambda b: (b / "SKILL.md").write_bytes(b"---\nname: bedrock-migration-assessment\n---\n\xff\n"),
     _break_validator,
@@ -184,7 +186,7 @@ def _readiness_finds_missing_runs(base: Path) -> None:
     lambda b: (b / "scripts" / "validate-ai-profile.py").write_text('print("validated")\n'),
     lambda b: (b / "scripts" / "validate-ai-profile.py").write_text('print("[" * 200000)\n'),
     _readiness_finds_missing_runs,
-], ids=["no-readiness", "no-estimate-phase", "renamed-skill", "skill-md-not-utf8", "validator-accepts-anything",
+], ids=["no-readiness", "no-estimate-phase", "no-generate-phase", "no-generate-script", "renamed-skill", "skill-md-not-utf8", "validator-accepts-anything",
         "validator-accepts-azure-legacy", "validator-prints-invalid-bytes", "validator-prints-non-json",
         "validator-prints-deep-json", "readiness-misreports-missing-run"])
 def test_probe_reports_a_changed_sibling_as_tampered(tamper, tree: Path) -> None:
@@ -1052,7 +1054,8 @@ def test_an_accept_interrupted_between_copies_can_still_be_withdrawn(tree: Path,
     assert out["error"] == "filesystem_error" and "estimation-ai.json" in out["detail"] and str(tmp_path) not in out["detail"]
     assert (azure / "aws-design-ai.json").exists() and not list(azure.glob(".estimation-ai.json.*"))
     record = json.loads((azure / "ai-handoff.json").read_text())
-    assert "through" not in record and set(record["pending_artifacts"]) == {"aws-design-ai.json", "estimation-ai.json"}
+    assert "through" not in record and set(record["pending_artifacts"]) == {
+        "aws-design-ai.json", "estimation-ai.json", "openai-usage-profile.json"}
     (azure / "ai-workload-profile.json").unlink()
     assert _cli(tree, "route", str(azure))[1]["route"] == "no_ai"
     assert not (azure / "aws-design-ai.json").exists() and json.loads((azure / "preferences.json").read_text()) == prefs
@@ -1175,7 +1178,8 @@ def test_a_change_in_whether_infrastructure_moves_reopens_the_handoff(infra_befo
 
 
 @pytest.mark.parametrize("field", [{"artifacts": ["aws-design-ai.json"]}, {"pending_artifacts": "x"}, {"through": None},
-                                   {"through": "generate"}], ids=["artifacts-list", "pending-string", "through-null", "through-unknown"])
+                                   {"through": "deploy"}, {"usage_copies": ["openai-usage-profile.json"]}],
+                         ids=["artifacts-list", "pending-string", "through-null", "through-unknown", "usage-copies-list"])
 def test_a_handoff_record_with_malformed_fields_is_a_named_error(field, tree: Path, tmp_path: Path) -> None:
     azure = _azure_run(tmp_path, infra=True)
     _azure_prefs(azure)
@@ -1374,3 +1378,364 @@ def test_a_reroute_followed_by_a_failing_convert_leaves_no_stale_copies(reroute,
     assert json.loads((azure / "preferences.json").read_text()) == prefs
     held = azure / "ai-handoff.json"
     assert (held.exists() and json.loads(held.read_text())["status"] == "deferred") is (reroute == "defer")
+
+
+# --------------------------------------------------------------------------- Generate and usage profiles
+
+def _generated_bma_run(tmp_path: Path) -> Path:
+    run = tmp_path / ".migration" / "bma-1116-1900"
+    shutil.copytree(FIXTURES / "bma-generate-same-model", run)
+    status = {"migration_id": run.name, "run_id": RUN_ID, "last_updated": "2026-11-25T21:00:00Z", "initiated_by": "AZURE_TO_AWS",
+              "current_phase": "complete", "run_mode": "decide_and_execute",
+              "phases": dict.fromkeys(("discover", "clarify", "design", "estimate", "generate"), "completed")}
+    (run / ".phase-status.json").write_text(json.dumps(status))
+    return run
+
+
+def _listed(bma: Path) -> list[str]:
+    return sorted(str(p.relative_to(bma)) for p in (bma / "ai-migration").rglob("*") if p.is_file())
+
+
+def _accept_generate(tree: Path, azure: Path, bma: Path) -> tuple[int, dict]:
+    return _cli(tree, "accept", str(azure), str(bma), "--through", "generate")
+
+
+@pytest.mark.parametrize("infra", [False, True])
+def test_accept_generate_copies_the_plan_and_every_listed_file(infra, tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=infra)
+    if infra:
+        _azure_prefs(azure)
+    bma = _generated_bma_run(tmp_path)
+    code, out = _open(tree, azure, bma, "generate")
+    assert code == 0 and json.loads((bma / "host-answers.json").read_text())["stop_after"] == "generate"
+    code, out = _accept_generate(tree, azure, bma)
+    assert code == 0, out
+    for rel in ["aws-design-ai.json", "estimation-ai.json", "generation-ai.json", *_listed(bma)]:
+        assert (azure / rel).read_bytes() == (bma / rel).read_bytes(), rel
+    record = json.loads((azure / "ai-handoff.json").read_text())
+    assert record["status"] == "assessment_completed" and record["through"] == "generate" and "pending_artifacts" not in record
+    assert record["artifacts"] == {rel: _sha(bma / rel) for rel in
+                                   ["preferences.json", "aws-design-ai.json", "estimation-ai.json", "generation-ai.json", *_listed(bma)]}
+    assert set(out["copied"]) == set(record["artifacts"]) - {"preferences.json"}
+
+
+def test_accept_estimate_never_copies_generated_files(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _generated_bma_run(tmp_path)
+    _open(tree, azure, bma, "estimate")
+    code, out = _cli(tree, "accept", str(azure), str(bma), "--through", "estimate")
+    assert code == 0 and out["copied"] == ["aws-design-ai.json", "estimation-ai.json"], out
+    assert not (azure / "generation-ai.json").exists() and not (azure / "ai-migration").exists()
+
+
+def test_withdrawing_a_generate_accept_keeps_files_the_user_changed_or_added(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _generated_bma_run(tmp_path)
+    _open(tree, azure, bma, "generate")
+    assert _accept_generate(tree, azure, bma)[0] == 0
+    (azure / "ai-migration" / "README.md").write_text("my notes\n")
+    (azure / "ai-migration" / "comparison_results.json").write_text("{}\n")
+    (azure / "ai-workload-profile.json").unlink()
+    assert _cli(tree, "route", str(azure))[1]["route"] == "no_ai"
+    left = sorted(str(p.relative_to(azure)) for p in (azure / "ai-migration").rglob("*") if p.is_file())
+    assert left == ["ai-migration/README.md", "ai-migration/comparison_results.json"]
+    assert not (azure / "generation-ai.json").exists() and not (azure / "ai-migration" / "routes").exists()
+
+
+def test_withdrawing_a_generate_accept_removes_every_copy_when_nothing_was_edited(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _generated_bma_run(tmp_path)
+    _open(tree, azure, bma, "generate")
+    assert _accept_generate(tree, azure, bma)[0] == 0
+    (azure / "ai-workload-profile.json").unlink()
+    assert _cli(tree, "route", str(azure))[1]["route"] == "no_ai"
+    assert not (azure / "ai-migration").exists() and not (azure / "openai-usage-profile.json").exists()
+    assert not any(azure.glob("*-ai.json"))
+
+
+def _readiness_reports_extra(base: Path, rel: str) -> None:
+    path = base / "scripts" / "readiness.py"
+    path.write_text(path.read_text().replace('if __name__ == "__main__":', (
+        "_real_check = check\n"
+        "def check(run_dir, through):\n"
+        "    out = _real_check(run_dir, through)\n"
+        "    if through == 'generate':\n"
+        f"        out['artifacts'][{rel!r}] = {{'path': 'x', 'sha256': hashlib.sha256((run_dir / 'escape.txt').read_bytes()).hexdigest()}}\n"
+        "    return out\n"
+        'if __name__ == "__main__":'), 1))
+
+
+@pytest.mark.parametrize("rel", ["ai-migration/../escape.txt", "escape.txt", "ai-migration//escape.txt", "/etc/escape.txt"])
+def test_accept_generate_refuses_a_path_outside_ai_migration(rel, tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _generated_bma_run(tmp_path)
+    (bma / "escape.txt").write_text("x")
+    _readiness_reports_extra(tree / "bedrock-migration-assessment", rel)
+    _open(tree, azure, bma, "generate")
+    code, out = _accept_generate(tree, azure, bma)
+    assert code == 1 and out["error"] == "bma_tampered" and "ai-migration/" in out["detail"], out
+    assert not (azure / "escape.txt").exists() and not (azure.parent / "escape.txt").exists()
+    assert not (azure / "generation-ai.json").exists()
+
+
+def test_accept_generate_accepts_a_nested_path_inside_ai_migration(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _generated_bma_run(tmp_path)
+    assert any(rel.count("/") > 1 for rel in _listed(bma))
+    _open(tree, azure, bma, "generate")
+    assert _accept_generate(tree, azure, bma)[0] == 0
+    assert all((azure / rel).is_file() for rel in _listed(bma))
+
+
+def test_a_region_change_after_a_generate_accept_reopens_clarify(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=True)
+    prefs = _azure_prefs(azure)
+    bma = _generated_bma_run(tmp_path)
+    _open(tree, azure, bma, "generate")
+    assert _accept_generate(tree, azure, bma)[0] == 0
+    prefs["global"]["target_region"]["value"] = "eu-west-1"
+    (azure / "preferences.json").write_text(json.dumps({**json.loads((azure / "preferences.json").read_text()), "global": prefs["global"]}))
+    assert _open(tree, azure, bma, "clarify", convert=False)[0] == 0
+    assert not (azure / "generation-ai.json").exists() and not (azure / "ai-migration").exists()
+    assert not (azure / "openai-usage-profile.json").exists()
+    record = json.loads((azure / "ai-handoff.json").read_text())
+    assert record["status"] == "in_progress" and "through" not in record and record["artifacts"] == {}
+    code, out = _cli(tree, "accept", str(azure), str(bma), "--through", "clarify")
+    assert code == 1 and out["error"] == "assessment_not_ready" and out["reason"] == "host_answers_mismatch", out
+    assert json.loads((bma / "host-answers.json").read_text())["stop_after"] == "clarify"
+
+
+def test_repeating_unchanged_host_answers_keeps_an_accepted_generate(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _generated_bma_run(tmp_path)
+    _open(tree, azure, bma, "generate")
+    assert _accept_generate(tree, azure, bma)[0] == 0
+    assert _open(tree, azure, bma, "generate", convert=False)[0] == 0
+    assert (azure / "generation-ai.json").exists() and (azure / "ai-migration").is_dir()
+    assert json.loads((azure / "ai-handoff.json").read_text())["through"] == "generate"
+
+
+def test_accept_never_moves_back_from_generate(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _generated_bma_run(tmp_path)
+    _open(tree, azure, bma, "generate")
+    assert _accept_generate(tree, azure, bma)[0] == 0
+    code, out = _cli(tree, "accept", str(azure), str(bma), "--through", "estimate")
+    assert code == 1 and out["error"] == "accept_regressed"
+    assert (azure / "generation-ai.json").exists()
+
+
+def test_accept_generate_stops_on_a_run_whose_generate_is_not_complete(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _generated_bma_run(tmp_path)
+    _open(tree, azure, bma, "generate")
+    status = json.loads((bma / ".phase-status.json").read_text())
+    status["phases"]["generate"] = "in_progress"
+    (bma / ".phase-status.json").write_text(json.dumps(status))
+    code, out = _accept_generate(tree, azure, bma)
+    assert code == 1 and out["error"] == "assessment_not_ready", out
+    assert not (azure / "generation-ai.json").exists() and not (azure / "ai-migration").exists()
+
+
+def test_accept_generate_fails_closed_when_readiness_reports_a_wrong_hash_for_a_generated_file(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _generated_bma_run(tmp_path)
+    _open(tree, azure, bma, "generate")
+    path = tree / "bedrock-migration-assessment" / "scripts" / "readiness.py"
+    path.write_text(path.read_text().replace('if __name__ == "__main__":', (
+        "_real_check = check\n"
+        "def check(run_dir, through):\n"
+        "    out = _real_check(run_dir, through)\n"
+        "    for rel, entry in out['artifacts'].items():\n"
+        "        if rel.startswith('ai-migration/'):\n"
+        "            entry['sha256'] = '0' * 64\n"
+        "    return out\n"
+        'if __name__ == "__main__":'), 1))
+    code, out = _accept_generate(tree, azure, bma)
+    assert code == 1 and out["error"] == "bma_tampered" and "SHA-256" in out["detail"], out
+    assert not (azure / "generation-ai.json").exists() and not (azure / "ai-migration").exists()
+
+
+def test_accept_copies_the_assessments_usage_profiles_back(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _bma_run(tmp_path)
+    _open(tree, azure, bma, "clarify")
+    code, out = _cli(tree, "accept", str(azure), str(bma), "--through", "clarify")
+    assert code == 0 and out["usage_profiles"] == ["openai-usage-profile.json"]
+    assert (azure / "openai-usage-profile.json").read_bytes() == (bma / "openai-usage-profile.json").read_bytes()
+    record = json.loads((azure / "ai-handoff.json").read_text())
+    assert record["usage_copies"] == {"openai-usage-profile.json": _sha(bma / "openai-usage-profile.json")}
+    assert "openai-usage-profile.json" not in record["artifacts"]
+    (azure / "ai-workload-profile.json").unlink()
+    _cli(tree, "route", str(azure))
+    assert not (azure / "openai-usage-profile.json").exists()
+
+
+def test_accept_keeps_a_usage_profile_azure_discover_captured(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    (azure / "openai-usage-profile.json").write_text('{"metadata": {"source": "azure"}}\n')
+    bma = _bma_run(tmp_path)
+    _open(tree, azure, bma, "clarify")
+    code, out = _cli(tree, "accept", str(azure), str(bma), "--through", "clarify")
+    assert code == 0 and out["usage_profiles"] == []
+    assert json.loads((azure / "openai-usage-profile.json").read_text()) == {"metadata": {"source": "azure"}}
+    (azure / "ai-workload-profile.json").unlink()
+    _cli(tree, "route", str(azure))
+    assert (azure / "openai-usage-profile.json").exists()
+
+
+def test_accept_never_overwrites_a_usage_profile_the_user_edited_after_an_earlier_accept(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _bma_run(tmp_path)
+    _open(tree, azure, bma, "clarify")
+    assert _cli(tree, "accept", str(azure), str(bma), "--through", "clarify")[0] == 0
+    (azure / "openai-usage-profile.json").write_text("mine\n")
+    code, out = _cli(tree, "accept", str(azure), str(bma), "--through", "design")
+    assert code == 0 and out["usage_profiles"] == [], out
+    assert (azure / "openai-usage-profile.json").read_text() == "mine\n"
+    assert json.loads((azure / "ai-handoff.json").read_text())["usage_copies"] == {}
+
+
+def test_accept_removes_a_usage_profile_the_assessment_no_longer_holds(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _bma_run(tmp_path)
+    _open(tree, azure, bma, "clarify")
+    assert _cli(tree, "accept", str(azure), str(bma), "--through", "clarify")[0] == 0
+    (bma / "openai-usage-profile.json").unlink()
+    code, out = _cli(tree, "accept", str(azure), str(bma), "--through", "design")
+    assert code == 0 and out["usage_profiles"] == [], out
+    assert not (azure / "openai-usage-profile.json").exists()
+
+
+def test_accept_never_writes_through_a_symlinked_usage_profile(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _bma_run(tmp_path)
+    outside = tmp_path / "outside.json"
+    outside.write_text("keep\n")
+    (azure / "openai-usage-profile.json").symlink_to(outside)
+    _open(tree, azure, bma, "clarify")
+    code, out = _cli(tree, "accept", str(azure), str(bma), "--through", "clarify")
+    assert code == 0 and out["usage_profiles"] == [], out
+    assert outside.read_text() == "keep\n"
+
+
+def test_accept_generate_never_writes_through_a_symlinked_ai_migration(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _generated_bma_run(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (azure / "ai-migration").symlink_to(outside, target_is_directory=True)
+    _open(tree, azure, bma, "generate")
+    code, out = _accept_generate(tree, azure, bma)
+    assert code == 1 and out["error"] == "unsafe_destination", out
+    assert not any(outside.iterdir()) and not (azure / "generation-ai.json").exists()
+
+
+def test_accept_generate_never_writes_through_a_symlinked_subfolder_of_ai_migration(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _generated_bma_run(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (azure / "ai-migration").mkdir()
+    (azure / "ai-migration" / "routes").symlink_to(outside, target_is_directory=True)
+    _open(tree, azure, bma, "generate")
+    code, out = _accept_generate(tree, azure, bma)
+    assert code == 1 and out["error"] == "unsafe_destination", out
+    assert not any(outside.iterdir()) and not (azure / "generation-ai.json").exists()
+
+
+def test_accept_generate_never_writes_through_a_symlinked_generation_plan(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _generated_bma_run(tmp_path)
+    outside = tmp_path / "outside.json"
+    outside.write_text("keep\n")
+    (azure / "generation-ai.json").symlink_to(outside)
+    _open(tree, azure, bma, "generate")
+    code, out = _accept_generate(tree, azure, bma)
+    assert code == 1 and out["error"] == "unsafe_destination", out
+    assert outside.read_text() == "keep\n" and not (azure / "ai-migration").exists()
+
+
+def test_accept_generate_never_overwrites_a_generated_file_the_user_edited(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _generated_bma_run(tmp_path)
+    _open(tree, azure, bma, "generate")
+    assert _accept_generate(tree, azure, bma)[0] == 0
+    assert _accept_generate(tree, azure, bma)[0] == 0
+    (azure / "ai-migration" / "README.md").write_text("my notes\n")
+    code, out = _accept_generate(tree, azure, bma)
+    assert code == 1 and out["error"] == "destination_changed" and "ai-migration/README.md" in out["detail"], out
+    assert (azure / "ai-migration" / "README.md").read_text() == "my notes\n"
+    (azure / "ai-migration" / "README.md").unlink()
+    assert _accept_generate(tree, azure, bma)[0] == 0
+
+
+def test_a_generated_file_the_assessment_dropped_is_removed_unless_the_user_edited_it(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _generated_bma_run(tmp_path)
+    _open(tree, azure, bma, "generate")
+    assert _accept_generate(tree, azure, bma)[0] == 0
+    record = json.loads((azure / "ai-handoff.json").read_text())
+    for name, text in (("ai-migration/old.txt", "old\n"), ("ai-migration/edited.txt", "mine\n")):
+        (azure / name).write_text(text)
+        record["artifacts"][name] = hashlib.sha256(b"old\n").hexdigest()
+    (azure / "ai-handoff.json").write_text(json.dumps(record))
+    code, out = _accept_generate(tree, azure, bma)
+    assert code == 0, out
+    assert not (azure / "ai-migration" / "old.txt").exists() and (azure / "ai-migration" / "edited.txt").read_text() == "mine\n"
+    assert "ai-migration/old.txt" not in json.loads((azure / "ai-handoff.json").read_text())["artifacts"]
+
+
+def test_an_interrupted_generate_accept_can_still_be_withdrawn(tree: Path, tmp_path: Path, monkeypatch, capsys) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _generated_bma_run(tmp_path)
+    _open(tree, azure, bma, "generate")
+    module = _load_module(tree)
+    monkeypatch.setattr(module, "_write_bytes", _failing_write(module, "openai-usage-profile.json"))
+    assert module.main(["accept", str(azure), str(bma), "--through", "generate"]) == 1
+    assert json.loads(capsys.readouterr().out)["error"] == "filesystem_error"
+    record = json.loads((azure / "ai-handoff.json").read_text())
+    assert "through" not in record and {"generation-ai.json", "openai-usage-profile.json", *_listed(bma)} <= set(record["pending_artifacts"])
+    assert (azure / "generation-ai.json").exists()
+    (azure / "ai-workload-profile.json").unlink()
+    assert _cli(tree, "route", str(azure))[1]["route"] == "no_ai"
+    assert not (azure / "generation-ai.json").exists() and not (azure / "ai-migration").exists()
+
+
+def test_a_retry_after_an_interrupted_generate_accept_takes_a_file_the_last_accept_wrote(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _generated_bma_run(tmp_path)
+    _open(tree, azure, bma, "generate")
+    assert _accept_generate(tree, azure, bma)[0] == 0
+    record = json.loads((azure / "ai-handoff.json").read_text())
+    (azure / "ai-migration" / "README.md").write_text("old\n")
+    record["artifacts"]["ai-migration/README.md"] = hashlib.sha256(b"old\n").hexdigest()
+    record["pending_artifacts"] = {"ai-migration/README.md": _sha(bma / "ai-migration" / "README.md")}
+    (azure / "ai-handoff.json").write_text(json.dumps(record))
+    code, out = _accept_generate(tree, azure, bma)
+    assert code == 0, out
+    assert (azure / "ai-migration" / "README.md").read_bytes() == (bma / "ai-migration" / "README.md").read_bytes()
+
+
+def test_a_retry_after_an_interrupted_accept_keeps_tracking_the_usage_profile_it_wrote(tree: Path, tmp_path: Path) -> None:
+    azure = _azure_run(tmp_path, infra=False)
+    bma = _bma_run(tmp_path)
+    _open(tree, azure, bma, "clarify")
+    assert _cli(tree, "accept", str(azure), str(bma), "--through", "clarify")[0] == 0
+    (bma / "openai-usage-profile.json").write_text('{"refreshed": true}\n')
+    (azure / "openai-usage-profile.json").write_text('{"refreshed": true}\n')
+    record = json.loads((azure / "ai-handoff.json").read_text())
+    record["pending_artifacts"] = {"openai-usage-profile.json": _sha(bma / "openai-usage-profile.json")}
+    (azure / "ai-handoff.json").write_text(json.dumps(record))
+    code, out = _cli(tree, "accept", str(azure), str(bma), "--through", "design")
+    assert code == 0 and out["usage_profiles"] == ["openai-usage-profile.json"], out
+    (azure / "ai-workload-profile.json").unlink()
+    _cli(tree, "route", str(azure))
+    assert not (azure / "openai-usage-profile.json").exists()
+
+
+@pytest.mark.parametrize("rel", ["ai-migration/..\\escape.txt", "ai-migration/C:\\escape.txt", "ai-migration/C:escape.txt",
+                                 "ai-migration/routes\\..\\..\\escape.txt"])
+def test_a_generated_path_with_a_windows_separator_or_drive_is_not_under_ai_migration(rel, tree: Path) -> None:
+    assert not _load_module(tree)._generated_file(rel)
+    assert _load_module(tree)._generated_file("ai-migration/routes/gpt-4o__runtime-openai-cris__chat-completions.py")

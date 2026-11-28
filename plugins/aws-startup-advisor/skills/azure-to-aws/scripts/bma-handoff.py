@@ -28,6 +28,8 @@ REQUIRED_FILES = (
     "references/phases/clarify/clarify-ai-only.md",
     "references/phases/design/design-ai.md",
     "references/phases/estimate/estimate-ai.md",
+    "references/phases/generate/generate-ai.md",
+    "scripts/generate-ai.py",
 )
 # Fixed probe inputs: a minimal neutral profile the validator must accept and an Azure-shaped one it must reject.
 GOOD_PROFILE = {"schema_version": "1.0", "gateways": [], "ai_sources": [{
@@ -37,9 +39,12 @@ GOOD_PROFILE = {"schema_version": "1.0", "gateways": [], "ai_sources": [{
 LEGACY_PROFILE = {"metadata": {"profile_source": "iac_cognitive"}, "summary": {"ai_source": "azure_openai"}, "infrastructure": [],
                   "models": [{"model_id": "gpt-4o", "service": "azure_openai", "detected_via": ["terraform"]}]}
 NEUTRAL_PROFILE = "ai-workload-profile.neutral.json"
-PHASE_ORDER = ("clarify", "design", "estimate")
+PHASE_ORDER = ("clarify", "design", "estimate", "generate")
 THROUGH_FILES = {"clarify": ("preferences.json",), "design": ("preferences.json", "aws-design-ai.json"),
-                 "estimate": ("preferences.json", "aws-design-ai.json", "estimation-ai.json")}
+                 "estimate": ("preferences.json", "aws-design-ai.json", "estimation-ai.json"),
+                 "generate": ("preferences.json", "aws-design-ai.json", "estimation-ai.json", "generation-ai.json")}
+AI_MIGRATION = "ai-migration"
+USAGE_PROFILES = ("openai-usage-profile.json", "anthropic-usage-profile.json", "openrouter-usage-profile.json")
 # Azure-only rows of schema-discover-ai.md: ai_source "other" and these services stay on design-refs/ai.md.
 TRADITIONAL_ML_SOURCE = "other"
 AZURE_OPENAI_SERVICES = ("azure_openai", "azure_openai_embeddings")
@@ -66,7 +71,7 @@ HOST_CONSEQUENCES = {"target_region": "Bedrock resources deploy in {}; model ava
 FIXES = {"inventory_unreadable": "; run azure-to-aws Discover again", "legacy_unreadable": "; run azure-to-aws Discover again",
          "preferences_unreadable": "; run azure-to-aws Clarify again", "handoff_unreadable": "; run route and convert again",
          "host_answers_unreadable": "; run host-answers again", "scan_unreadable": "; scan the code with bedrock-migration-assessment again"}
-RECORDED_COPIES = ("artifacts", "pending_artifacts")  # pending_artifacts lists copies an accept is still writing
+RECORDED_COPIES = ("artifacts", "pending_artifacts", "usage_copies")  # pending_artifacts lists copies an accept is still writing
 UNREADABLE = object()  # an ai-handoff.json that cannot be parsed; withdrawn like a non-object record
 
 
@@ -189,11 +194,34 @@ def _ai_source(azure_dir: Path) -> Any:
     return summary.get("ai_source") if isinstance(summary, dict) else None
 
 
+def _generated_file(rel: Any) -> bool:
+    parts = rel.split("/") if isinstance(rel, str) else []
+    return len(parts) > 1 and parts[0] == AI_MIGRATION and all(p not in ("", ".", "..") and not {"\\", ":"} & set(p) for p in parts)
+
+
+def _inside(azure_dir: Path, rel: str) -> bool:
+    path = azure_dir
+    for part in rel.split("/"):
+        path = path / part
+        if path.is_symlink():
+            return False
+    return True
+
+
 def _remove_copies(azure_dir: Path, copied: dict) -> None:
-    for name in THROUGH_FILES["estimate"][1:]:
-        path = azure_dir / name
-        if path.is_file() and not path.is_symlink() and copied.get(name) == _sha(path.read_bytes()):
+    for rel, sha in copied.items():
+        if rel not in (*THROUGH_FILES["generate"][1:], *USAGE_PROFILES) and not _generated_file(rel):
+            continue
+        path = azure_dir / rel
+        if _inside(azure_dir, rel) and path.is_file() and sha == _sha(path.read_bytes()):
             path.unlink()
+    root = azure_dir / AI_MIGRATION
+    if root.is_dir() and not root.is_symlink():
+        for folder in sorted((d for d in root.rglob("*") if d.is_dir() and not d.is_symlink()), key=lambda d: len(d.parts), reverse=True):
+            if not any(folder.iterdir()):
+                folder.rmdir()
+        if not any(root.iterdir()):
+            root.rmdir()
 
 
 def _held_record(path: Path) -> Any:
@@ -279,7 +307,7 @@ def route(azure_dir: Path, infra_only: bool) -> tuple[int, dict]:
                    "message": "The AI workloads are deferred at your request; the infrastructure migration continues."}
     if status == "present":
         _withdraw_if_stale(azure_dir, infra)
-        return 0, {"route": "delegate", "message": "AI Clarify, Design, and Estimate run in bedrock-migration-assessment."}
+        return 0, {"route": "delegate", "message": "AI Clarify, Design, Estimate, and Generate run in bedrock-migration-assessment."}
     reason = "bma_absent" if status == "absent" else "bma_tampered"
     if infra and (status == "absent" or infra_only):
         _withdraw(azure_dir)
@@ -539,7 +567,7 @@ def _open_record(azure_dir: Path, bma_dir: Path) -> dict:
     if not isinstance(record, dict) or record.get("status") not in ("converted", "in_progress", "assessment_completed"):
         raise HandoffError("handoff_not_open", "no open AI handoff; run convert first")
     if not all(isinstance(record.get(f, {}), dict) for f in RECORDED_COPIES) or record.get("through", "clarify") not in PHASE_ORDER:
-        raise HandoffError("handoff_unreadable", "ai-handoff.json has a malformed artifacts or through field; run convert again")
+        raise HandoffError("handoff_unreadable", "ai-handoff.json has a malformed artifacts, usage_copies or through field; run convert again")
     if record.get("profile_digest") != _profile_digest(azure_dir):
         raise HandoffError("profile_changed", "ai-workload-profile.json changed after convert; run convert again and start a new assessment run")
     if record.get("infrastructure_moves") != _has_infrastructure(azure_dir):
@@ -588,7 +616,7 @@ def host_answers(azure_dir: Path, bma_dir: Path, stop_after: str) -> dict:
 def accept(azure_dir: Path, bma_dir: Path, through: str) -> dict:
     _require_present()
     record_path = azure_dir / "ai-handoff.json"
-    _check_destinations(record_path, *(azure_dir / name for name in THROUGH_FILES["estimate"]))
+    _check_destinations(record_path, *(azure_dir / name for name in THROUGH_FILES["generate"]))
     record = _open_record(azure_dir, bma_dir)
     if record["status"] == "converted" or not (bma_dir / "host-answers.json").exists():
         raise HandoffError("handoff_not_open", "no open AI handoff; start it with host-answers")
@@ -601,22 +629,58 @@ def accept(azure_dir: Path, bma_dir: Path, through: str) -> dict:
     data = _verified(bma_dir, _ready(bma_dir, through), through)
     if "sha256:" + _sha(data["ai-workload-profile.json"]) != record.get("assessment_profile_digest"):
         raise HandoffError("assessment_profile_mismatch", f"{bma_dir.name} no longer holds the profile this run handed over")
-    _remove_copies(azure_dir, {k: v for k, v in record.get("pending_artifacts", {}).items() if k not in THROUGH_FILES[through]})
-    _write_json(record_path, record | {"pending_artifacts": {name: _sha(data[name]) for name in THROUGH_FILES[through][1:]}})
+    copies = [name for name in data if name not in ("ai-workload-profile.json", "preferences.json")]
+    unsafe = [rel for rel in copies if not _inside(azure_dir, rel)]
+    if unsafe:
+        raise HandoffError("unsafe_destination", f"{unsafe[0]} passes through a symbolic link in this run directory; remove the link and accept again")
+    edited = [rel for rel in copies if _generated_file(rel) and (azure_dir / rel).is_file()
+              and _sha((azure_dir / rel).read_bytes()) not in {_sha(data[rel]), *_recorded(record, rel)}]
+    if edited:
+        raise HandoffError("destination_changed", f"{edited[0]} was changed after the last accept; copy it elsewhere, remove it, and accept again")
+    usage = _usage_plan(azure_dir, bma_dir, record)
+    planned = {name: _sha(data[name]) for name in copies} | {name: _sha(raw) for name, raw in usage.items()}
+    for field in RECORDED_COPIES:
+        _remove_copies(azure_dir, {k: v for k, v in record.get(field, {}).items() if k not in planned})
+    _write_json(record_path, record | {"pending_artifacts": planned})
     _merge_preferences(azure_dir, bma_dir, data["preferences.json"])
-    for name in THROUGH_FILES[through][1:]:
-        _write_bytes(azure_dir / name, data[name])
+    for name, raw in (*((n, data[n]) for n in copies), *usage.items()):
+        (azure_dir / name).parent.mkdir(parents=True, exist_ok=True)
+        _write_bytes(azure_dir / name, raw)
     record.pop("pending_artifacts", None)
-    record.update(status="assessment_completed" if through == "estimate" else "in_progress", through=through,
-                  artifacts={name: _sha(data[name]) for name in THROUGH_FILES[through]})
+    record.update(status="in_progress" if through in ("clarify", "design") else "assessment_completed", through=through,
+                  artifacts={name: _sha(raw) for name, raw in data.items() if name != "ai-workload-profile.json"},
+                  usage_copies={name: _sha(raw) for name, raw in usage.items()})
     _write_json(record_path, record)
-    return {"ok": True, "through": through, "copied": list(THROUGH_FILES[through][1:]), "artifacts": record["artifacts"]}
+    return {"ok": True, "through": through, "copied": copies, "artifacts": record["artifacts"], "usage_profiles": sorted(usage)}
+
+
+def _recorded(record: dict, rel: str) -> set:
+    return {record.get(field, {}).get(rel) for field in RECORDED_COPIES} - {None}
+
+
+def _usage_plan(azure_dir: Path, bma_dir: Path, record: dict) -> dict[str, bytes]:
+    plan = {}
+    for name in USAGE_PROFILES:
+        source, target = bma_dir / name, azure_dir / name
+        ours = target.is_file() and not target.is_symlink() and _sha(target.read_bytes()) in _recorded(record, name)
+        if target.is_symlink() or (target.exists() and not ours) or not source.is_file():
+            continue
+        try:
+            plan[name] = source.read_bytes()
+        except OSError as exc:
+            raise HandoffError("bma_tampered", f"{name} in the assessment run is unreadable: {exc}")
+    return plan
 
 
 def _verified(bma_dir: Path, ready: dict, through: str) -> dict[str, bytes]:
     reported = ready.get("artifacts") or {}
+    expected = ("ai-workload-profile.json", *THROUGH_FILES.get(through, ()))
+    generated = [rel for rel in reported if rel not in expected] if through == "generate" else []
+    outside = [rel for rel in generated if not _generated_file(rel)]
+    if outside:
+        raise HandoffError("bma_tampered", f"readiness.py reported {outside[0]!r}, which is not a file under {AI_MIGRATION}/")
     data = {}
-    for name in ("ai-workload-profile.json", *THROUGH_FILES.get(through, ())):
+    for name in (*expected, *sorted(generated)):
         try:
             raw = (bma_dir / name).read_bytes()
         except OSError as exc:
