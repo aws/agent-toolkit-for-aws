@@ -2,7 +2,7 @@
 name: aws-app-monetization
 description: 'Sets up pricing and billing for a customer-facing app with paying end users, using AWS App Monetization. Finds what to charge for, recommends plans and prices, creates them after the developer approves, and adds metering, entitlement checks and a pricing page to the code. Covers requests to make money from an app, charge users, add a paywall, subscriptions or usage-based billing, decide how to price an app, or see per-user costs to price from ("monetize my app", "how should I price this", "add billing", "set up a pricing plan"). Also changes an app already on AWS App Monetization ("change my pricing", "add or remove a tier", "meter a new feature", "my costs went up"). JavaScript/TypeScript apps get a bundled helper file; Python, Go, Java, Ruby and others use HTTP-direct integration. Not for internal tools, prototypes, admin dashboards, apps without paying end users, AWS Marketplace listings, or lowering an AWS bill.'
 metadata:
-  version: "2"
+  version: "1"
 ---
 
 # AWS App Monetization
