@@ -392,7 +392,7 @@ def test_one_source_model_with_two_chat_rows_makes_b1_ask_not_pick_the_first(fix
         assert field in b1.split("Otherwise **stop and AskUserQuestion**", 1)[1][:600], field
     assert "`$BEDROCK_RUN_DIR/chat-row-choice.json`" in b1
     c5 = _flat(_section(TEXT, "### C5 — Rewriter", "### C7"))
-    assert "a source model appears exactly once; never list a second target for it" in c5
+    assert "the source model appears exactly once; never list a second target for it" in c5
     # Review on #694: the code analyzer (C1) reads the whole design, so it must apply the same
     # row-role and chosen-row rules, or iam_policy.py grants the unchosen target.
     analyzer = _flat((PLUGIN_ROOT / "agents" / "llm2bedrock-code-analyzer.md").read_text(encoding="utf-8"))
@@ -459,6 +459,14 @@ def test_chosen_chat_row_is_matched_by_id_path_and_api() -> None:
             "never by one of them alone") in b1
     assert "differs only in `mantle_requirement`, targets the same model on the same API, and stays" in b1
     assert "never by API" not in b1
+    assert "are one option (list their workloads together)" in b1
+    # Downstream text must not reintroduce "one row per source model" (review on #694).
+    assert "one row per source model for chat" not in b1
+    assert "one chat row identity (`aws_model_id`, `migration_path`, `required_client_api`) per source model" in b1
+    c5 = _flat(_section(TEXT, "### C5 — Rewriter", "### C7"))
+    assert "B1 keeps one chat row per source model" not in c5
+    assert "B1 keeps one chat row identity per source model" in c5
+    assert "Rows that differ only in `mantle_requirement` still each contribute their selector" in c5
     for name in ("llm2bedrock-code-analyzer.md", "llm2bedrock-report-generator.md"):
         agent = _flat((PLUGIN_ROOT / "agents" / name).read_text(encoding="utf-8"))
         assert "`Chosen chat row:` line" in agent, name

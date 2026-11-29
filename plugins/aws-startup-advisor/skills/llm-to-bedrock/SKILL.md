@@ -757,7 +757,9 @@ Read `$MIGRATION_DIR/aws-design-ai.json` and extract:
   - Otherwise **stop and AskUserQuestion** before B2. List every chat row with its
     `source_model_id`, `aws_model_id`, `migration_path`, `required_client_api`,
     `endpoint_assumption`, and `mantle_requirement.workload_id` when present, and ask which
-    row this rewrite uses. The chosen row is the primary chat row. Drop every other chat row
+    row this rewrite uses. Rows equal in `aws_model_id`, `migration_path` and
+    `required_client_api` are one option (list their workloads together), since either pick
+    keeps both. The chosen row is the primary chat row. Drop every other chat row
     for the same source model that differs from it in `aws_model_id`, `migration_path` or
     `required_client_api` from everything below (a row that matches it on all three differs
     only in `mantle_requirement`, targets the same model on the same API, and stays); chat rows for other source models stay
@@ -773,8 +775,10 @@ Read `$MIGRATION_DIR/aws-design-ai.json` and extract:
     model can have a `responses` row and a `chat_completions` row there). So the agents match
     the row by `aws_model_id`, `migration_path` and `required_client_api` together, never by
     one of them alone.
-  - The rows kept here are "the plan's rows" for B4, the context block, C0 and C5: one row
-    per source model for chat, plus every embedding or image row.
+  - The rows kept here are "the plan's rows" for B4, the context block, C0 and C5: one chat
+    row identity (`aws_model_id`, `migration_path`, `required_client_api`) per source model,
+    plus every embedding or image row. Rows that share that identity and differ only in
+    `mantle_requirement` all stay, and each one's selector is passed on.
 - Collect all `aws_model_id` values into `$TARGET_MODELS` (array). Keep the role AND the
   `required_client_api` of each row: B4 passes every row to preflight as its own
   `<aws_model_id>=<required_client_api>` pair, so a Claude Messages primary and a GPT Chat or Nova
@@ -1301,8 +1305,10 @@ When `rewrite_strategy == "mantle"`, C5's context block ALSO includes:
   signal for the default Converse path)
 - `Mantle model map: <source-model> -> <bedrock-model-id>` — sourced from the rows B1 kept
   (each row's `source_model_id`, older plans `source_model`, → `aws_model_id` pair). B1 keeps
-  one chat row per source model, so a source model appears exactly once; never list a second
-  target for it, even when the design has one on another path.
+  one chat row identity per source model, so every kept chat row for a source model has the
+  same target and the source model appears exactly once; never list a second target for it,
+  even when the design has one on another path. Rows that differ only in
+  `mantle_requirement` still each contribute their selector and evidence below.
 - `Mantle base path: /openai/v1` for bare proprietary GPT targets (`openai.gpt-5*`
   excluding gpt-oss, or `openai.gpt-6*`). Do not use `/v1` for Astra.
 - `Mantle surface: chat_completions` when `resolved_api_path` is `mantle_openai_chat`;
