@@ -1310,8 +1310,13 @@ def recommend_anthropic_workload(workload, region, catalog):
                 "Strict in-Region processing was requested and bedrock-runtime serves this "
                 "model only through a CRIS profile here (derived mantle_selector "
                 "in_region_processing); the recorded requirements cannot share one path."
-            ],
+            ] + (
+                # Keep the OpenAI-to-Claude mapping note: this return bypasses the main path.
+                [r for r in constraints["rationale"] if r.startswith("preferred_api_path ")]
+                if constraints.get("mapped_preference") else []
+            ),
             "mantle_selector": "in_region_processing",
+            "mapped_preference": constraints.get("mapped_preference"),
         })
     if derivable and not runtime_pinned:
         # Derived selector (bedrock-endpoint-policy.md in_region_processing): bedrock-runtime

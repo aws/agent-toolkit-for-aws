@@ -1254,3 +1254,22 @@ def test_sonnet_5_geo_required_without_a_geo_profile_fails_closed():
     assert rec["invocation_model_id"] is None
     finding = next(b for b in rec["blocks"] if b["code"] == "inference_profile_unresolved")
     assert finding["tag"] == "[BLOCKS]"
+
+
+@pytest.mark.parametrize("preferred", ["runtime_openai_responses", "runtime_openai_chat"])
+@pytest.mark.parametrize("source, runtime_path", [({}, "runtime_messages"),
+                                                  (_UNKNOWN_SOURCE, "runtime_converse")])
+def test_openai_api_runtime_preference_keeps_the_mapping_in_the_derived_in_region_decision(
+        preferred, source, runtime_path):
+    # The derived in_region_processing decision returns before the main path appends the
+    # mapping finding; it must still say the OpenAI API was mapped to the Claude path.
+    rec = _rec_with(source, preferred_api_path=preferred, data_residency="in_region_required")
+    assert rec["decision_status"] == "decision_required"
+    assert "in_region_processing_vs_preferred_api_path" in _decision_block(rec)["message"]
+    options = {option["api_path"]: option for option in rec["decision_options"]}
+    assert set(options) == {"mantle_messages", runtime_path}
+    assert options["mantle_messages"]["mantle_selector"] == "in_region_processing"
+    assert [t["code"] for t in rec["tuning"]].count("preferred_api_path_mapped") == 1
+    _assert_mapped(rec, preferred, runtime_path)
+    assert any(f"preferred_api_path {preferred} is an OpenAI-compatible API" in line
+               for line in rec["rationale"])
