@@ -220,11 +220,13 @@ def test_agent_advisor_resolves_both_bases() -> None:
     assert re.search(r"\| `<BMA_BASE>/\.\.\.`\s*\|[^|]*`bma_base`", table)
 
 
-def test_llm_to_bedrock_resolves_both_bases() -> None:
+def test_llm_to_bedrock_runs_the_assessment_directly_not_through_the_gcp_handoff() -> None:
+    # llm-to-bedrock's Assess follows bedrock-migration-assessment's own SKILL.md, so it is
+    # not an inline caller of ai-handoff.md: every assessment path resolves under $BMA_BASE.
     skill = (SKILLS / "llm-to-bedrock" / "SKILL.md").read_text(encoding="utf-8")
     rule = skill[skill.index("**Path resolution.**"):skill.index("### A1")]
-    assert "`<GCP_BASE>`" in rule and "`$ASSESS_BASE`" in rule
-    assert "`<BMA_BASE>`" in rule and "`bma_base`" in rule
+    assert "`<SKILL_BASE>/...`" in rule and "under `$BMA_BASE`" in rule
+    assert "<GCP_BASE>" not in skill and "ai-handoff.md" not in skill
 
 
 def test_agent_advisor_checks_every_assessment_model_against_the_advisor() -> None:
