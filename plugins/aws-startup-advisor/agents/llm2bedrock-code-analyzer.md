@@ -91,10 +91,12 @@ lists `embedding` or `image_generation`. `gpt-oss` may also use `invoke`, so the
 not decide; when the two disagree, stop and ask. Every other row is a chat row. When the design
 has two chat rows for one source model, use only the row named on the context's `Chosen chat row:`
 line (the row recorded in `$BEDROCK_RUN_DIR/chat-row-choice.json`): its `source_model_id`,
-`aws_model_id` and `migration_path` must all match, and skip the others. Do not match on
-`required_client_api` or `Target API surface`: two rows can share the API and differ only in path
-(`mantle_openai_chat` and `runtime_openai_cris` are both `chat_completions`). When that line is
-missing, or names no row or more than one, stop and report it; never pick a row yourself.
+`aws_model_id`, `migration_path` and `required_client_api` must all match, and skip the others.
+Rows that match on all four differ only in `mantle_requirement` and are all kept. Do not match on
+`Target API surface` or on any one field alone: two rows can share the API and differ only in path
+(`mantle_openai_chat` and `runtime_openai_cris` are both `chat_completions`), or share the path and
+differ only in API (`runtime_openai_cris` rows on `responses` and on `chat_completions`). When that
+line is missing or names no row, stop and report it; never pick a row yourself.
 
 ## 6.2 `ai-workload-profile.json` — Source Provider & Framework
 

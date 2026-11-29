@@ -403,40 +403,73 @@ def test_one_source_model_with_two_chat_rows_makes_b1_ask_not_pick_the_first(fix
     assert "except the unchosen second chat row for one source model" in analyzer
 
 
-def test_chosen_chat_row_is_matched_by_id_and_path_not_api() -> None:
-    """Review on #694 (P3): two chat rows for one source model can share an API and differ only in
-    path, so matching on `required_client_api` / `Target API surface` keeps both."""
+def _match_chosen_row(rows, line):
+    """The agents' rule: keep every row whose four identity fields equal the Chosen chat row line."""
+    src, rest = line.split(" -> ")
+    model, rest = rest.split(" on ")
+    path, api = rest.split(" via ")
+    return [r for r in rows if (r["source_model_id"], r["aws_model_id"], r["migration_path"],
+                                r["required_client_api"]) == (src, model, path, api)]
+
+
+def _row(aws_model_id, path, api, mantle_workload=None):
+    row = {"source_model_id": "gpt-5.5", "aws_model_id": aws_model_id,
+           "migration_path": path, "required_client_api": api}
+    if mantle_workload:
+        row["mantle_requirement"] = {"workload_id": mantle_workload, "requirement": "projects"}
+    return row
+
+
+def _line(row):
+    return (f"{row['source_model_id']} -> {row['aws_model_id']} on {row['migration_path']}"
+            f" via {row['required_client_api']}")
+
+
+def test_chosen_chat_row_is_matched_by_id_path_and_api() -> None:
+    """Review on #694: chat rows for one source model can differ only in path (P3) or only in
+    `required_client_api` (P2), so the Chosen chat row line names all three with the model ids."""
     source = (BMA / "scripts" / "design-ai.py").read_text(encoding="utf-8")
     paths = re.search(r"PATH_CLIENT_APIS = \{(.*?)\n\}", source, re.S).group(1)
     for path in ("mantle_openai_chat", "runtime_openai_cris"):
         assert re.search(rf'"{path}": \{{[^}}]*"chat_completions"', paths), path
-    rows = [
-        {"source_model_id": "gpt-5.5", "aws_model_id": "openai.gpt-5.5",
-         "migration_path": "mantle_openai_chat", "required_client_api": "chat_completions"},
-        {"source_model_id": "gpt-5.5", "aws_model_id": "us.openai.gpt-5.5",
-         "migration_path": "runtime_openai_cris", "required_client_api": "chat_completions"},
-    ]
-    # The old rule: both rows match the Target API surface, so it cannot pick one.
-    assert len([r for r in rows if r["required_client_api"] == "chat_completions"]) == 2
-    # The new rule: the Chosen chat row line names exactly one row by id and path.
-    line = "gpt-5.5 -> us.openai.gpt-5.5 on runtime_openai_cris"
-    src, rest = line.split(" -> ")
-    model, path = rest.split(" on ")
-    chosen = [r for r in rows if (r["source_model_id"], r["aws_model_id"], r["migration_path"]) == (src, model, path)]
-    assert chosen == [rows[1]]
+    assert re.search(r'"runtime_openai_cris": \{[^}]*"responses"', paths)
+    # BMA's checker treats path, client API and mantle_requirement as the row identity.
+    assert "two rows share the same path, client API and mantle_requirement" in source
+
+    # Same API, different path: only the chosen one is kept.
+    mantle_chat = _row("openai.gpt-5.5", "mantle_openai_chat", "chat_completions", "wl-projects")
+    cris_chat = _row("us.openai.gpt-5.5", "runtime_openai_cris", "chat_completions")
+    for chosen in (mantle_chat, cris_chat):
+        assert _match_chosen_row([mantle_chat, cris_chat], _line(chosen)) == [chosen]
+    # Same path, different API: either B1 choice keeps exactly that row.
+    cris_responses = _row("us.openai.gpt-5.5", "runtime_openai_cris", "responses")
+    for chosen in (cris_responses, cris_chat):
+        assert _match_chosen_row([cris_responses, cris_chat], _line(chosen)) == [chosen]
+    # Rows equal on all four fields differ only in mantle_requirement: same target, both kept.
+    a = _row("openai.gpt-5.5", "mantle_openai_chat", "chat_completions", "wl-a")
+    b = _row("openai.gpt-5.5", "mantle_openai_chat", "chat_completions", "wl-b")
+    assert _match_chosen_row([a, b, cris_chat], _line(a)) == [a, b]
 
     block = _section(TEXT, "Build this exact line format", "Prior-phase results are passed as FILE PATHS")
     assert "\nChosen chat row: <the B1 choice from chat-row-choice.json" in block
+    assert '"<source_model_id> -> <aws_model_id> on <migration_path> via <required_client_api>"' in block
     b1 = _flat(_section(TEXT, "### B1 — Read Assess outputs", "### B2"))
     assert "context block's `Chosen chat row:` line" in b1
-    assert "match the row by `aws_model_id` and `migration_path`, never by API" in b1
+    assert ("match the row by `aws_model_id`, `migration_path` and `required_client_api` together, "
+            "never by one of them alone") in b1
+    assert "differs only in `mantle_requirement`, targets the same model on the same API, and stays" in b1
+    assert "never by API" not in b1
     for name in ("llm2bedrock-code-analyzer.md", "llm2bedrock-report-generator.md"):
         agent = _flat((PLUGIN_ROOT / "agents" / name).read_text(encoding="utf-8"))
         assert "`Chosen chat row:` line" in agent, name
-        assert "Do not match on `required_client_api` or `Target API surface`" in agent, name
-        assert "names no row or more than one, stop and report it" in agent, name
+        assert "`migration_path` and `required_client_api`" in agent, name
+        assert "differ only in `mantle_requirement` and are all kept" in agent, name
+        assert "Do not match on `Target API surface` or on any one field alone" in agent, name
+        assert "share the path and differ only in API" in agent, name
+        assert "names no row, stop and report it" in agent, name
+        assert "Do not match on `required_client_api`" not in agent, name
+        assert "or more than one, stop" not in agent, name
         assert "equals the context's `Target API surface`" not in agent, name
-        assert "equals your context's `Target API surface`, and skip the other" not in agent, name
 
 
 def test_a_row_is_embedding_or_image_only_on_direct_invoke_with_a_matching_capability() -> None:
