@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -468,7 +469,7 @@ def test_neutral_fixture_skips_provider_artifacts_and_expected_snapshots(tmp_pat
     assert [p.name for p in va.find_artifacts(tmp_path)] == ["gcp-resource-inventory.json"]
 
 
-@pytest.mark.parametrize("skill", ["gcp-to-aws", "azure-to-aws"])
+@pytest.mark.parametrize("skill", ["azure-to-aws"])
 @pytest.mark.parametrize("artifact", ["estimation-ai.json", "generation-ai.json"])
 def test_target_only_ai_contracts_do_not_validate_current_skill_outputs(
     tmp_path: Path, skill: str, artifact: str
@@ -589,6 +590,35 @@ def test_required_inline_array_field_cannot_be_omitted_on_either_route(tmp_path:
         assert any(
             f.code == "MISSING_REQUIRED" and f.path == missing_path for f in findings
         ), (missing_path, [f.as_dict() for f in findings])
+
+
+def test_agent_advisor_delegated_state_envelope_passes_shared_schema(
+    tmp_path: Path,
+) -> None:
+    """The documented delegated GCP state is valid and routes Resume to Discover."""
+    doc = (
+        PLUGIN_ROOT / "skills" / "agent-advisor" / "references" / "phases"
+        / "migration-plan" / "migration-plan.md"
+    ).read_text(encoding="utf-8")
+    section = doc[doc.index("one schema-valid provider\nstate envelope"):]
+    match = re.search(r"```json\n(.*?)\n```", section, re.S)
+    assert match is not None
+    state = json.loads(match.group(1))
+    state["migration_id"] = "0412-0930"
+    state["run_id"] = "12345678-1234-4abc-8def-1234567890ab"
+    state["last_updated"] = "2026-04-12T09:30:00Z"
+
+    run = tmp_path / state["migration_id"]
+    run.mkdir()
+    (run / ".phase-status.json").write_text(json.dumps(state))
+    manifest = va.load_manifest(PLUGIN_ROOT / "scripts" / "artifact-contracts.json")
+    findings = []
+
+    assert va.validate_run_dir(run, "gcp-to-aws", manifest, findings) == 1
+    assert findings == []
+    assert state["current_phase"] == "discover"
+    assert state["phases"][state["current_phase"]] == "in_progress"
+    assert state["initiated_by"] == "AGENT_ADVISOR"
 
 
 def test_empty_phases_fails_min_properties(tmp_path: Path):
@@ -1366,3 +1396,20 @@ def test_gcp_estimate_snapshots_use_the_active_estimate_shape(tmp_path: Path):
         bad = json.loads(json.dumps(est))
         bad["pricing_source"]["services_by_source"]["live"] = ["Fargate"]
         assert ("UNKNOWN_KEY", "pricing_source.services_by_source.live") in run("bad-" + artifact, artifact, bad)
+
+
+@pytest.mark.parametrize("artifact", ["estimation-ai.json", "generation-ai.json", "aws-design-ai.json"])
+def test_gcp_copies_of_assessment_ai_artifacts_validate_against_the_neutral_schemas(tmp_path: Path, artifact: str):
+    """gcp-to-aws copies these files from bedrock-migration-assessment, so the neutral schemas apply."""
+    manifest = va.load_manifest(PLUGIN_ROOT / "scripts" / "artifact-contracts.json")
+    source = PLUGIN_ROOT / "fixtures" / "bma-generate-mixed" / artifact
+    (tmp_path / artifact).write_bytes(source.read_bytes())
+    findings = []
+    assert va.validate_run_dir(tmp_path, "gcp-to-aws", manifest, findings) == 1
+    assert findings == [], findings[:3]
+    broken = json.loads(source.read_text())
+    broken["unexpected_top_level_key"] = True
+    (tmp_path / artifact).write_text(json.dumps(broken))
+    findings = []
+    assert va.validate_run_dir(tmp_path, "gcp-to-aws", manifest, findings) == 1
+    assert findings
