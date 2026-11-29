@@ -325,9 +325,12 @@ def test_render_is_registered_without_mcp_or_plan_handoff_drift() -> None:
     assert "Migrate my Render services to AWS" in codex["interface"]["defaultPrompt"]
     readme = (PLUGIN_ROOT / "README.md").read_text(encoding="utf-8")
     assert "Install all 18 skills together" in readme
-    assert "| 7 | `render-to-aws` |" in readme
-    assert "Render CLI 2.35.0" in readme
-    assert "neither configures nor invokes a Render MCP server" in readme
+    assert "`render-to-aws`" in readme
+    skills_doc = (PLUGIN_ROOT / "docs" / "skills.md").read_text(encoding="utf-8")
+    assert "| 7 | `render-to-aws` |" in skills_doc
+    setup_doc = (PLUGIN_ROOT / "docs" / "setup.md").read_text(encoding="utf-8")
+    assert "Render CLI 2.35.0" in setup_doc
+    assert "neither configures nor invokes a Render MCP server" in setup_doc
 
     mcp = json.loads((PLUGIN_ROOT / ".mcp.json").read_text())
     assert set(mcp["mcpServers"]) == {"aws-mcp"}
@@ -554,7 +557,7 @@ def test_no_uv_validation_report_shape_is_schema_valid() -> None:
 
 
 def test_readme_uv_prerequisite_wording() -> None:
-    readme = (PLUGIN_ROOT / "README.md").read_text()
+    readme = (PLUGIN_ROOT / "docs" / "setup.md").read_text()
     line = next(l for l in readme.splitlines() if "docs.astral.sh/uv" in l)
     assert "render-to-aws" in line
     assert "unfinished Render Discover" in line
