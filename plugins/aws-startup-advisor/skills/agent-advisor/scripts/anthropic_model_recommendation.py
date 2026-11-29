@@ -451,7 +451,9 @@ def _path_constraints(workload):
          f"serve; {preferred} is the Claude API on the same endpoint."]
         if mapped_from else []
     )
-    mapped_preference = {"from": mapped_from, "to": preferred} if mapped_from else None
+    mapped_preference = (
+        {"from": mapped_from, "to": preferred, "rationale": mapped[0]} if mapped_from else None
+    )
     if conflicts:
         return {
             "paths": [],
@@ -1312,7 +1314,7 @@ def recommend_anthropic_workload(workload, region, catalog):
                 "in_region_processing); the recorded requirements cannot share one path."
             ] + (
                 # Keep the OpenAI-to-Claude mapping note: this return bypasses the main path.
-                [r for r in constraints["rationale"] if r.startswith("preferred_api_path ")]
+                [constraints["mapped_preference"]["rationale"]]
                 if constraints.get("mapped_preference") else []
             ),
             "mantle_selector": "in_region_processing",
