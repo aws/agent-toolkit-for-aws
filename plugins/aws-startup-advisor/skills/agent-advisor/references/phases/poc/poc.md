@@ -571,6 +571,12 @@ if __name__ == "__main__":
   real AWS resources in the user's account and may incur cost; require an explicit
   `read -p "Type 'deploy' to continue: "` confirmation before any `agentcore` call.
 - Parameterize region + model id via env vars; do NOT embed credentials.
+- **Budget guard before the first billable call**: when `BUDGET_EMAIL` is set, create a
+  notification-only monthly cost budget (`BUDGET_LIMIT`, default `50` USD, 80% ACTUAL alert
+  to that address) named after the agent before `agentcore configure`; when it is not set,
+  print one warning line that no budget exists and continue. Idempotent: a `DuplicateRecordException`
+  from `create-budget` is not an error. Notification-only budgets are free
+  (aws.amazon.com/aws-cost-management/aws-budgets/pricing/, read 2026-11-29).
 - **The exact `agentcore` CLI flags are volatile** — verify current `configure`/`launch` usage
   via the AWS MCP Server (freshness rule). If not verified this run, keep the
   `# TODO: verify current agentcore CLI flags against AWS docs` comment above the commands.
@@ -589,6 +595,26 @@ read -r -p "Type 'deploy' to continue: " CONFIRM
 
 export AWS_REGION="${AWS_REGION:-us-east-1}"
 export BEDROCK_MODEL_ID="${BEDROCK_MODEL_ID:-<MODEL_ID>}"
+
+# Budget guard: a notification-only monthly cost budget (free) so the first surprise is an email, not an invoice.
+if [ -n "${BUDGET_EMAIL:-}" ]; then
+  ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+  BUDGET_NAME="${AGENT_NAME:-poc-agent}-monthly"
+  BUDGET_LIMIT="${BUDGET_LIMIT:-50}"
+  BUDGET_ERR="$(mktemp)"
+  if aws budgets create-budget --account-id "$ACCOUNT_ID" \
+      --budget "{\"BudgetName\":\"$BUDGET_NAME\",\"BudgetType\":\"COST\",\"TimeUnit\":\"MONTHLY\",\"BudgetLimit\":{\"Amount\":\"$BUDGET_LIMIT\",\"Unit\":\"USD\"}}" \
+      --notifications-with-subscribers "[{\"Notification\":{\"NotificationType\":\"ACTUAL\",\"ComparisonOperator\":\"GREATER_THAN\",\"Threshold\":80,\"ThresholdType\":\"PERCENTAGE\"},\"Subscribers\":[{\"SubscriptionType\":\"EMAIL\",\"Address\":\"$BUDGET_EMAIL\"}]}]" 2>"$BUDGET_ERR"; then
+    echo "Budget $BUDGET_NAME: alerts $BUDGET_EMAIL at 80% of \$$BUDGET_LIMIT/month."
+  elif grep -q DuplicateRecordException "$BUDGET_ERR"; then
+    echo "Budget $BUDGET_NAME already exists; keeping it."
+  else
+    cat "$BUDGET_ERR"; echo "Could not create the budget; continuing without one."
+  fi
+  rm -f "$BUDGET_ERR"
+else
+  echo "WARNING: BUDGET_EMAIL is not set, so no cost budget guards this deployment. Set BUDGET_EMAIL (and optionally BUDGET_LIMIT, USD) to get an alert at 80% of the monthly limit."
+fi
 
 # TODO: verify current agentcore CLI flags against AWS docs (AWS MCP Server)
 agentcore configure --entrypoint agent.py --name "${AGENT_NAME:-poc-agent}"
@@ -612,7 +638,8 @@ and may incur charges."** Then:
 - **Tear down:** how to remove the POC (the `agentcore` destroy/delete path) so the user doesn't
   leave resources running — mark the exact command `TODO: verify` if not MCP-checked.
 - **Cost note:** POC-scale resources are small but non-zero; point to the recommendation doc's
-  cost-magnitude section, no dollar figures here.
+  cost-magnitude section, no dollar figures here. Name the `BUDGET_EMAIL` / `BUDGET_LIMIT`
+  variables `deploy.sh` reads and say that without `BUDGET_EMAIL` no budget is created.
 
 ## Step 4 — Mode B: assisted build (ONLY if chosen at Gate 2b)
 

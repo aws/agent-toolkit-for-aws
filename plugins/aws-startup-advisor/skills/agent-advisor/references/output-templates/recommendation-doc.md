@@ -62,7 +62,12 @@ more.>
 
 ## 8. AgentCore services to enable
 
-<final service list from confirm.json, with why each; note which are free.>
+<final service list from confirm.json, with why each; note which are free. When the list
+includes `memory` or `gateway`: both encrypt at rest with an AWS-owned key by default; when
+`compliance` names any framework other than `none`, add one line that Memory and Gateway take
+a customer-managed KMS key and that the choice is made at creation (Security Hub control
+BedrockAgentCore.3 checks Memory for it); when compliance is `none`, say the default key is
+the recommendation and no KMS key is created.>
 
 ## 9. Bedrock model
 
@@ -78,6 +83,12 @@ include "see the llm-to-bedrock skill for pricing".>
 
 <Build paths (estimate.json exists): the band + assumptions + "order-of-magnitude" disclaimer; note that per-unit breakdown and cost drivers are detailed in estimate.json.
 Migrate (estimate.json exists): present the per-unit target-state bands + breakdown from estimate.json. ALSO note that precise TCO comparison and current-spend delta are produced by the migration plugins. Do NOT invent a dollar band for anything estimate.json lacks (e.g., if Estimate failed, or for add_capabilities which bypasses Estimate).>
+
+<Build paths, last line of the section: one sentence that the POC and the first months of
+run-rate are what AWS Activate credits exist for — if the founder has not applied, the
+`prefill-aws-activate-credits-application` skill stages the application from their answers;
+if they have credits, the Cost magnitude band is what the credits draw down. Never a dollar
+figure for the credits and never a row in the estimate.>
 
 ## 11. Next steps
 
