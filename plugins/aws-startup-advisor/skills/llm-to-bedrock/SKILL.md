@@ -883,7 +883,7 @@ zsh errors on it). This prints presence only, never the value:
 [ -n "$(printenv "$KEY_ENV_VAR")" ] && echo ENV_KEY_PRESENT || echo ENV_KEY_ABSENT
 ```
 
-**AskUserQuestion:** "Do you have an API key for the source model (e.g. OpenAI key for GPT-4o)?
+**AskUserQuestion:** "Do you have an API key for the source model (e.g. OpenAI key for GPT-5.5)?
 Providing it enables side-by-side quality comparison. Without it, evaluation uses absolute scoring only."
 
 Options (offer the first only on `ENV_KEY_PRESENT`):
@@ -1230,6 +1230,10 @@ prior-phase file paths), then validate its output file:
 - `authz` → IAM denies inference. The `detail` names the action set to grant:
   `bedrock:InvokeModel*` for a Converse target, or the `bedrock-mantle:*` actions
   (`CreateInference`, `CallWithBearerToken`) for a bare proprietary GPT target (GPT-5.x or `openai.gpt-6-astra`).
+  Scope them: `bedrock:InvokeModel*` to the inference-profile and destination foundation-model
+  ARNs, `bedrock-mantle:CreateInference` to the project ARN; `bedrock-mantle:CallWithBearerToken`
+  is the one action with no resource type and sits alone on `Resource "*"` (the tf-best-practices skill's
+  security-posture-rules reference, § IAM, "Amazon Bedrock grants"). Never `bedrock:*`.
   User fixes IAM; nothing fingerprinted changes, so re-dispatch the blocked phase only.
   Do NOT route this to `model_access` — the console Model access page is the wrong fix
   for an IAM denial and vice versa.
