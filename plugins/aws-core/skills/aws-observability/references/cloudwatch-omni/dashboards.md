@@ -15,7 +15,7 @@ dashboard resource you create and update through the API (section 7). The
 deliverable is therefore two things: a valid, grounded body, and the API call that
 saves it.
 
-## Contents
+**Contents:**
 
 1. [Omni dashboard vs. CloudWatch dashboard](#1-omni-dashboard-vs-cloudwatch-dashboard)
 2. [Decide what the dashboard shows](#2-decide-what-the-dashboard-shows)
