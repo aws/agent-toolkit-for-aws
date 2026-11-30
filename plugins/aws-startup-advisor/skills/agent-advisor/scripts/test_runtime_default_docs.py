@@ -202,3 +202,10 @@ def test_skill_md_files_table_lists_the_vendored_policy():
     text = SKILL_MD.read_text()
     files_section = text.split("## Files", 1)[1]
     assert "`references/vendored/ai/bedrock-endpoint-policy.md`" in files_section
+
+
+def test_migration_plan_routes_the_ai_track_through_the_advisor_wrapper():
+    text = _norm(MIGRATION_PLAN_MD)
+    assert "$ADVISOR_BASE/scripts/bma-handoff.py probe" in text
+    assert "migration-plan-ai-track.md" in text
+    assert (SKILL / "scripts" / "bma-handoff.py").is_file()
