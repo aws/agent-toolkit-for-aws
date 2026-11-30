@@ -26,11 +26,12 @@ in-block literal evidence, so a valid stack is never falsely blocked):
     IPv6-only or dual-stack VPC is exposed by ::/0 exactly as IPv4 is by
     0.0.0.0/0.
   - no_wildcard_iam: a literal IAM policy document with Effect "Allow" must not
-    use Action "*" or Resource "*", except two statement shapes whose actions
+    use Action "*" or Resource "*", except three statement shapes whose actions
     have no resource-level permissions in AWS: an isolated
-    elasticbeanstalk:CreateStorageLocation statement, and an ECS Exec statement
+    elasticbeanstalk:CreateStorageLocation statement, an ECS Exec statement
     listing only the four ssmmessages channel actions (Create/Open
-    Control/DataChannel). Any other action in the same statement disqualifies it
+    Control/DataChannel), and an isolated bedrock-mantle:CallWithBearerToken
+    statement. Any other action in the same statement disqualifies it
     (fail-open on aws_iam_policy_document data sources, whose statements are not
     visible as literal JSON here).
   - rds_encryption_at_rest: aws_db_instance / aws_rds_cluster must set
@@ -766,6 +767,13 @@ def _iam_key_is_wildcard(body: str, key: str) -> bool:
 # ECS Exec channel actions. AWS defines no resource-level permissions for any
 # ssmmessages action, so the task-role statement that enables
 # `aws ecs execute-command` can only be written with Resource "*".
+# Actions approved as an isolated single-action statement with Resource "*":
+# AWS defines no resource type for either, so "*" is the only writable shape.
+_ISOLATED_RESOURCE_WILDCARD_ACTIONS = (
+    "elasticbeanstalk:CreateStorageLocation",
+    "bedrock-mantle:CallWithBearerToken",
+)
+
 _ECS_EXEC_SSMMESSAGES_ACTIONS = frozenset(
     {
         "ssmmessages:CreateControlChannel",
@@ -781,25 +789,32 @@ def _remove_allowed_resource_wildcard_statements(body: str) -> str:
 
     Keep this allowlist statement-shaped rather than action-token-shaped so an
     approved action cannot hide a second, over-broad action in the same statement.
-    Two shapes are approved:
+    Three shapes are approved:
       - an isolated elasticbeanstalk:CreateStorageLocation statement;
       - an ECS Exec statement whose Action list contains ONLY the four
         ssmmessages channel actions as string literals (any subset, any order,
         nothing else — a non-literal member such as `local.extra_action`
-        disqualifies the statement).
+        disqualifies the statement);
+      - an isolated bedrock-mantle:CallWithBearerToken statement (the only
+        Bedrock-family action with no resource type in the service
+        authorization reference; every bedrock:* and the other bedrock-mantle:*
+        actions are resource-scopable and stay subject to the rule).
     """
-    body = re.sub(
-        r"""
-        \{\s*
-        "?Effect"?\s*[:=]\s*"Allow"\s*,?\s*
-        "?Action"?\s*[:=]\s*"elasticbeanstalk:CreateStorageLocation"\s*,?\s*
-        "?Resource"?\s*[:=]\s*"\*"\s*,?\s*
-        \}
-        """,
-        "",
-        body,
-        flags=re.DOTALL | re.VERBOSE,
-    )
+    for isolated_action in _ISOLATED_RESOURCE_WILDCARD_ACTIONS:
+        body = re.sub(
+            r"""
+            \{\s*
+            "?Effect"?\s*[:=]\s*"Allow"\s*,?\s*
+            "?Action"?\s*[:=]\s*"""
+            + re.escape(f'"{isolated_action}"')
+            + r"""\s*,?\s*
+            "?Resource"?\s*[:=]\s*"\*"\s*,?\s*
+            \}
+            """,
+            "",
+            body,
+            flags=re.DOTALL | re.VERBOSE,
+        )
 
     def _drop_if_only_ssmmessages(m: re.Match[str]) -> str:
         # Every list member must be a quoted string literal from the allowlist.

@@ -16,9 +16,10 @@ source-specific concerns and passes the caller-context signals a rule needs (see
   no-wildcard-IAM. Each is **fail-open on ambiguity** — fires only on unambiguous in-block
   literal evidence, so a valid stack is never falsely blocked.
 - **Authoring-only** — best-practice rules the static gate cannot check but the caller must
-  still emit: `deletion_protection`, the master-password-via-Secrets-Manager recipe, S3
-  hardening, EKS/ECR settings, private-subnet placement, backups, and the compliance-conditional
-  emissions below. Not gate-blocked; still required for well-formed output.
+  still emit: `deletion_protection`, the master-password-via-Secrets-Manager recipe, the WAF web
+  ACL on internet-facing ALBs, S3 hardening, EKS/ECR settings, private-subnet placement, the S3
+  gateway endpoint and NAT cost comment, Bedrock grants scoped to model and profile ARNs, backups,
+  one account-wide cost budget per root, and the compliance-conditional emissions below. Not gate-blocked; still required for well-formed output.
 
 ## Caller-context signals
 
@@ -96,6 +97,81 @@ variable "acm_certificate_arn" {
 (see `scripts/validate-terraform-policy.py`). If generated Terraform lacks the HTTPS
 listener or forwards HTTP, that is a generation defect the caller must fix — not a reason to
 draw or ship plaintext HTTP.
+
+### Internet-facing ALB — WAF web ACL (authoring-only)
+
+1. Attach an **AWS WAF web ACL** (`aws_wafv2_web_acl`, `scope = "REGIONAL"`) to every
+   internet-facing ALB with `aws_wafv2_web_acl_association`. Start from three AWS managed rule
+   groups, all in `override_action { none {} }` (block mode): `AWSManagedRulesCommonRuleSet`,
+   `AWSManagedRulesKnownBadInputsRuleSet`, and `AWSManagedRulesAmazonIpReputationList`. Enable
+   `visibility_config` sampled requests and CloudWatch metrics on the ACL and each rule.
+2. Do **not** emit `aws_shield_protection`. Shield Standard (L3/L4 DDoS) is on for every ALB at
+   no charge; Shield Advanced is a $3,000/month subscription and never a default.
+3. Inline cost note on the web ACL (us-east-1, Price List API read 2026-11-29):
+   `# WAF: $5.00/mo per web ACL + $1.00/mo per rule (each managed rule group counts as one) + $0.60 per million requests. Shield Standard is included at no charge.`
+   A three-rule-group ACL is ~$8/month plus requests.
+
+**Reference HCL (emit whenever `aws_lb` is internet-facing):**
+
+```hcl
+resource "aws_wafv2_web_acl" "app" {
+  # WAF: $5.00/mo per web ACL + $1.00/mo per rule (each managed rule group counts as one)
+  # + $0.60 per million requests. Shield Standard is included at no charge.
+  name  = "${var.project_name}-${var.environment}-web-acl"
+  scope = "REGIONAL"
+
+  default_action {
+    allow {}
+  }
+
+  dynamic "rule" {
+    for_each = {
+      common        = { priority = 10, group = "AWSManagedRulesCommonRuleSet" }
+      known_bad     = { priority = 20, group = "AWSManagedRulesKnownBadInputsRuleSet" }
+      ip_reputation = { priority = 30, group = "AWSManagedRulesAmazonIpReputationList" }
+    }
+    content {
+      name     = rule.key
+      priority = rule.value.priority
+
+      override_action {
+        none {}
+      }
+
+      statement {
+        managed_rule_group_statement {
+          name        = rule.value.group
+          vendor_name = "AWS"
+        }
+      }
+
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = rule.key
+        sampled_requests_enabled   = true
+      }
+    }
+  }
+
+  visibility_config {
+    cloudwatch_metrics_enabled = true
+    metric_name                = "${var.project_name}-${var.environment}-web-acl"
+    sampled_requests_enabled   = true
+  }
+}
+
+resource "aws_wafv2_web_acl_association" "app" {
+  resource_arn = aws_lb.app.arn
+  web_acl_arn  = aws_wafv2_web_acl.app.arn
+}
+```
+
+Elastic Beanstalk environments with a load-balanced tier: the environment exports its load
+balancer by **name** (`load_balancers[0]`), and the association needs an ARN, so look it up
+(`data "aws_lb" "eb" { name = aws_elastic_beanstalk_environment.<name>.load_balancers[0] }`)
+and associate `data.aws_lb.eb.arn`. ALB-type environments only; WAFv2 does not attach to a
+Classic Load Balancer. A CloudFront distribution in front of the ALB takes a `scope = "CLOUDFRONT"`
+ACL in `us-east-1` instead of a regional one; never attach both to the same request path.
 
 ## Managed database — no public exposure
 
@@ -188,18 +264,42 @@ either string form (`"*"`) or single-element list form (`["*"]`). Scope to speci
 and resource ARNs. A list that also contains scoped entries (e.g. `["s3:GetObject", ...]`) is
 not a blanket wildcard and is allowed.
 
-Two narrow exceptions exist, both for actions that AWS defines no resource-level
+Three narrow exceptions exist, all for actions that AWS defines no resource-level
 permissions for, so `Resource = "*"` is the only way to write them:
 
 - an isolated `elasticbeanstalk:CreateStorageLocation` statement;
 - an ECS Exec statement whose `Action` list contains only the four `ssmmessages` channel
   actions (`CreateControlChannel`, `CreateDataChannel`, `OpenControlChannel`,
-  `OpenDataChannel`) — the task-role grant behind `aws ecs execute-command`.
+  `OpenDataChannel`) — the task-role grant behind `aws ecs execute-command`;
+- an isolated `bedrock-mantle:CallWithBearerToken` statement — the only Bedrock-family
+  action with no resource type in the service authorization reference
+  (`list_bedrock-mantle.html`, read 2026-11-29).
 
-The exception is statement-shaped and literal-only: combining either with any other action
-(for example `ssmmessages:*`, `ssm:*`, or `s3:*` in the same list) does not qualify, and
-neither does a list with a non-literal member (`local.extra_action`, `var.x`, a function
-call) — the checker cannot see what it resolves to, so that statement is flagged.
+The exception is statement-shaped and literal-only: combining any of them with any other action
+(for example `ssmmessages:*`, `ssm:*`, `bedrock-mantle:*`, or `s3:*` in the same list) does not
+qualify, and neither does a list with a non-literal member (`local.extra_action`, `var.x`, a
+function call) — the checker cannot see what it resolves to, so that statement is flagged.
+
+**Amazon Bedrock grants** (the Bedrock-family actions a generated role needs are all
+resource-scopable; `Resource = "*"` on them is a `no_wildcard_iam` violation like any other):
+
+- `bedrock-runtime` path: `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on
+  the inference-profile ARN
+  (`arn:${partition}:bedrock:${region}:${account}:inference-profile/<id>`) **and** on the
+  `arn:${partition}:bedrock:<destination-region>::foundation-model/<model-id>` ARN of every
+  Region the profile routes to; `bedrock:GetInferenceProfile` on the profile. Where the model's
+  card says so, add the account's default project
+  (`arn:${partition}:bedrock:${region}:${account}:project/default`). The caller supplies the
+  model IDs, profile IDs and Regions from its own design; this rule constrains the shape.
+- `bedrock-mantle` path: `bedrock-mantle:CreateInference` on the project ARN
+  (`arn:${partition}:bedrock-mantle:${region}:${account}:project/<id>`), optionally narrowed with
+  the `bedrock-mantle:Model` condition key. `bedrock-mantle:CallWithBearerToken` is the exception
+  above and goes in its own statement. When an AI migration guide says "`bedrock-mantle:*` IAM"
+  or names the `AmazonBedrockMantleInferenceAccess` managed policy, it means this action family;
+  write it as these two statements, not as a literal `bedrock-mantle:*` action.
+- Never `bedrock:*`, and never a Bedrock grant on a role the application does not run as
+  (operator roles get `bedrock:GetInferenceProfile` and `bedrock:ListFoundationModels`, not
+  invoke).
 
 **Gate mapping:** `no_wildcard_iam`. The gate scans literal policy JSON (heredoc or
 `jsonencode({...})`) in the resources above. `aws_iam_policy_document` **data sources** fail
@@ -299,13 +399,57 @@ own policies).
 
 1. Span at least **2 Availability Zones**.
 2. **Public + private subnets**; workloads (compute, database) live in private subnets.
-3. **NAT gateway** for private-subnet outbound internet when required.
+3. **NAT gateway** for private-subnet outbound internet when required. One gateway unless the
+   caller's availability answer is multi-AZ (then one per AZ). Every `aws_nat_gateway` carries
+   the cost comment, with the rate from the caller's pricing cache (us-east-1 reference:
+   `# NAT Gateway: ~$32.85/mo per gateway + $0.045 per GB processed. S3 and ECR image-layer
+   traffic bypasses it through the gateway endpoint below.`). NAT data processing is the most
+   common first-bill surprise after a PaaS migration; the comment is how the operator learns
+   the per-GB meter exists.
+4. **S3 gateway endpoint, always.** `aws_vpc_endpoint` with `vpc_endpoint_type = "Gateway"`,
+   `service_name = "com.amazonaws.${var.aws_region}.s3"`, and `route_table_ids` covering every
+   private route table. It is free, and ECR serves image layers from S3, so without it every
+   Fargate or EKS image pull is NAT-processed data. Add the DynamoDB gateway endpoint
+   (`...dynamodb`, also free) when the stack contains an `aws_dynamodb_table`.
+5. **Interface endpoints** (`ecr.api`, `ecr.dkr`, `logs`, `secretsmanager`, `sts`, ...) cost
+   $0.01/hour per endpoint per AZ (~$7.30/month each) plus $0.01/GB (us-east-1, Price List API
+   read 2026-11-29). Emit them only when the caller chose endpoint-only egress (no NAT) or a
+   compliance framework requires private AWS API paths; five of them in two AZs cost more than
+   a NAT gateway, so they are not a cost default.
+
+**Reference HCL (emit in every VPC the stack creates):**
+
+```hcl
+resource "aws_vpc_endpoint" "s3" {
+  # Free. Keeps S3 and ECR image-layer traffic off the NAT gateway's per-GB meter.
+  vpc_id            = aws_vpc.main.id
+  service_name      = "com.amazonaws.${var.aws_region}.s3"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = [aws_route_table.private.id]
+
+  tags = {
+    Name = "${var.project_name}-${var.environment}-s3-endpoint"
+  }
+}
+```
 
 ## Monitoring — baseline observability
 
 1. A **CloudWatch log group per service** with a sane retention (default 30 days).
 2. A **dashboard** with key metrics. (Specific alarm thresholds come from the caller's context —
    the caller supplies success-metric targets; this rule constrains the shape, not the values.)
+3. **Exactly one account-wide monthly cost budget per generated root.** When the caller emits an account
+   baseline (`baseline.tf` with `aws_budgets_budget.monthly_spend`), that is the budget and the
+   workload files add none. When the caller emits a workload stack with no account baseline (a
+   Bedrock-only stack, an agent runtime, a single service), emit `aws_budgets_budget` with
+   `budget_type = "COST"`, `time_unit = "MONTHLY"`, `limit_amount` from the caller's estimate
+   (`max(50, ceil(estimated_monthly * 1.2))`, the same floor and headroom as the baseline), and
+   three `notification` blocks at 50/80/100 percent `ACTUAL` to a `var.billing_email`
+   subscriber. Service-scoped budgets (a `cost_filter` on one service, such as the Amazon Bedrock
+   budget an AI migration adds) are additive and never count against this rule; the rule stops a
+   second **unfiltered** budget, which would double every alert. Notification-only budgets are free
+   (aws.amazon.com/aws-cost-management/aws-budgets/pricing/, read 2026-11-29); do not attach budget
+   actions by default.
 
 ---
 

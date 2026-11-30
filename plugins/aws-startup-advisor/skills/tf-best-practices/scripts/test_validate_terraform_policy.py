@@ -956,7 +956,7 @@ def test_every_fixture_matches_its_good_bad_prefix() -> None:
     # Exact, not `>=`: a floor cannot detect fixtures being deleted down to it,
     # which is the removal this assertion exists to catch. Update deliberately
     # when adding or removing a fixture.
-    assert len(fixture_dirs) == 32, f"fixture count changed: {[d.name for d in fixture_dirs]}"
+    assert len(fixture_dirs) == 35, f"fixture count changed: {[d.name for d in fixture_dirs]}"
     for fixture in fixture_dirs:
         code, out = run_policy_validator(fixture)
         if fixture.name.startswith("bad-"):
@@ -965,3 +965,53 @@ def test_every_fixture_matches_its_good_bad_prefix() -> None:
         else:
             assert code == 0, f"{fixture.name} must pass: {out}"
             assert "POLICY_OK" in out, f"{fixture.name}: {out}"
+
+
+def test_bedrock_scoped_invoke_passes() -> None:
+    code, out = run_policy_validator(FIXTURES / "good-bedrock-scoped-invoke")
+    assert code == 0, out
+    assert "POLICY_OK" in out
+
+
+def test_bedrock_mantle_bearer_token_isolated_statement_passes() -> None:
+    # bedrock-mantle:CallWithBearerToken has no resource type in the service
+    # authorization reference, so Resource "*" in its own statement is the only
+    # writable shape; CreateInference next to it is scoped to the project ARN.
+    code, out = run_policy_validator(FIXTURES / "good-bedrock-mantle-bearer")
+    assert code == 0, out
+    assert "POLICY_OK" in out
+
+
+def test_bedrock_invoke_wildcard_resource_fails() -> None:
+    code, out = run_policy_validator(FIXTURES / "bad-bedrock-wildcard-resource")
+    assert code == 1, out
+    assert "no_wildcard_iam" in out
+
+
+def test_bedrock_mantle_exception_cannot_hide_other_actions() -> None:
+    # The exemption is literal and single-action: adding any other member to the
+    # statement (even another bedrock-mantle action) puts it back under the rule.
+    for action_list in (
+        '["bedrock-mantle:CallWithBearerToken", "bedrock-mantle:CreateInference"]',
+        '["bedrock-mantle:CallWithBearerToken", "bedrock:InvokeModel"]',
+        '"bedrock-mantle:*"',
+    ):
+        hcl = f"""
+resource "aws_iam_role_policy" "mantle" {{
+  name = "mantle"
+  role = aws_iam_role.app.id
+  policy = jsonencode({{
+    Version = "2012-10-17"
+    Statement = [{{
+      Effect   = "Allow"
+      Action   = {action_list}
+      Resource = "*"
+    }}]
+  }})
+}}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "iam.tf").write_text(hcl)
+            code, out = run_policy_validator(Path(tmp))
+        assert code == 1, (action_list, out)
+        assert "no_wildcard_iam" in out, (action_list, out)
