@@ -23,7 +23,7 @@ run = "python3 scripts/consent-disclosure-audit.py"
 
 [tasks.ci]
 description = "Run startup advisor CI checks"
-depends = ["lint:md", "lint:model-id", "lint:model-staleness", "lint:model-catalogs", "lint:model-catalog-drift", "lint:startup-model-pricing", "lint:artifacts", "lint:vendored-parity", "lint:skill-refs", "lint:consent-disclosure", "test", "test:agent-advisor", "test:llm-to-bedrock", "test:render-to-aws", "test:skill-scripts", "test:telemetry", "test:heroku-source-review"]
+depends = ["lint:md", "lint:model-id", "lint:model-staleness", "lint:pricing-staleness", "lint:model-catalogs", "lint:model-catalog-drift", "lint:startup-model-pricing", "lint:artifacts", "lint:vendored-parity", "lint:skill-refs", "lint:consent-disclosure", "test", "test:agent-advisor", "test:llm-to-bedrock", "test:render-to-aws", "test:skill-scripts", "test:telemetry", "test:heroku-source-review"]
 
 [tasks."lint:md"]
 description = "Lint startup advisor markdown using the shared rules"
@@ -32,6 +32,14 @@ run = "markdownlint-cli2 --config ../../.markdownlint-cli2.yaml '**/*.md' '#node
 [tasks."lint:model-staleness"]
 description = "Check Bedrock model-lifecycle registry freshness"
 run = "python3 tools/model-staleness.py --strict"
+
+[tasks."lint:pricing-staleness"]
+description = "Check every pricing cache against its own declared freshness window (missing/malformed contract fails; staleness warns)"
+run = "python3 tools/pricing-staleness.py"
+
+[tasks."lint:pricing-staleness:strict"]
+description = "Same check, failing on staleness too — run before a release or on a refresh schedule"
+run = "python3 tools/pricing-staleness.py --strict"
 
 [tasks."lint:model-catalogs"]
 description = "Check the per-provider model catalogs are rendered from bedrock-model-registry.json"
