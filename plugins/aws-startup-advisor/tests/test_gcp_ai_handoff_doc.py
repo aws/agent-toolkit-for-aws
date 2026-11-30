@@ -257,6 +257,20 @@ def test_gcp_report_keys_cost_guardrails_on_the_assessment_setup_script() -> Non
     assert "--execute" in guard and "Never add an Inference profiles row" in guard
 
 
+ESTIMATE_SCHEMA = BMA / "references" / "contracts" / "estimation-ai.schema.json"
+
+
+@pytest.mark.parametrize("rel, marker", [("shared/report-decision-core.md", "| ⟨ai_spend_key⟩"),
+                                         ("phases/generate/generate-artifacts-docs.md", "| AI / ML ")])
+def test_gcp_report_reads_the_ai_spend_key_the_assessment_writes(rel: str, marker: str) -> None:
+    required = json.loads(ESTIMATE_SCHEMA.read_text(encoding="utf-8"))["properties"]["current_costs"]["required"]
+    measured = json.loads((PLUGIN_ROOT / "fixtures" / "bma-estimate-measured" / "estimation-ai.json").read_text(encoding="utf-8"))
+    row = next(line for line in (GCP / "references" / rel).read_text(encoding="utf-8").splitlines() if line.startswith(marker))
+    keys = re.findall(r"`current_costs\.(\w+)`", row)
+    assert keys == ["monthly_ai_spend"] and "monthly_ai_spend" in required, (rel, keys)
+    assert type(measured["current_costs"]["monthly_ai_spend"]) in (int, float)
+
+
 CANONICAL_REPORT = GCP / "references" / "vendored" / "report"
 
 

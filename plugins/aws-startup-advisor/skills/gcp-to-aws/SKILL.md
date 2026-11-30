@@ -339,11 +339,12 @@ gcp-to-aws/
 │       ├── migration-complexity.md             # Complexity tier definitions (small/medium/large) for timeline scaling
 │       ├── pricing-cache.md                    # Cached AWS infrastructure + source provider pricing
 │       ├── gcp-infra-pricing-cache.md          # Cached source-side GCP infrastructure pricing
-│       ├── graviton.md                         # Graviton/ARM64 tiers, mapping, per-phase rules (conditional load)
+│       ├── graviton.md                         # GCP layer of the Graviton core: GCP→Graviton mapping, measured right-sizing, policy + per-phase rules over references/vendored/design/graviton-core.md (conditional load)
 │       └── schema-graviton.md                  # graviton_profile + cpu_architecture + architecture_comparison schemas
 │
 └── references/vendored/                        # byte-synced copies of skills/shared/ — DO NOT EDIT
     ├── workshop/workshop-invariants.md         # cross-skill what-if workshop contract
+    ├── design/graviton-core.md                 # canonical Graviton savings model, compatibility tiers + escape path, Terraform emission
     └── ai/                                     # plugin-neutral, source-cloud-agnostic AI content
         ├── bedrock-pricing-cache.md            # Canonical provider-neutral Bedrock model + service rates
         ├── ai-model-lifecycle.md               # Bedrock Active/Legacy/EOL registry + 90-day exclusion rule

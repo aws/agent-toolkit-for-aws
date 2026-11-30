@@ -1,6 +1,6 @@
 ---
 _phase: migration-plan
-_title: "Migration Plan — inline execution of gcp-to-aws phases"
+_title: "Migration Plan — gcp-to-aws infrastructure phases and the AI track in bedrock-migration-assessment"
 _requires_phase: generate
 _input:
   - design.json
@@ -10,6 +10,9 @@ _fragments:
   - _id: migration-plan-gcp-constraints
     _trigger: { _when: "always (gcp-to-aws is the migration engine)" }
     _file: phases/migration-plan/migration-plan-gcp-constraints.md
+  - _id: migration-plan-ai-track
+    _trigger: { _when: "always (the AI track runs in bedrock-migration-assessment as host AGENT_ADVISOR)" }
+    _file: phases/migration-plan/migration-plan-ai-track.md
 _assemble:
   _file: phases/migration-plan/migration-plan-assemble.md
 _produces:
@@ -21,26 +24,30 @@ _preconditions:
 _postconditions:
   - _assert: "unless migration_plan was set not_applicable (idea-only) — migration-plan-injection.json exists and is valid JSON, carrying the translated injected constraints, the advisor rationale, and the absolute repo + migration_dir paths"
     _on_failure: _halt_and_inform
-  - _assert: "the inline engine's Generate phase reached HANDOFF_OK (aws-design-ai.json exists with a non-empty ai_architecture in the recorded migration_dir), and migration_plan_ctx {repo, migration_dir} was recorded in .phase-status.json"
+  - _assert: "the inline engine's Generate phase reached HANDOFF_OK and bedrock-migration-assessment's AI track was accepted through generate as host AGENT_ADVISOR (in the recorded migration_dir, ai-handoff.json records through generate, generation-ai.json exists, and aws-design-ai.json has a non-empty ai_architecture), and migration_plan_ctx {repo, migration_dir} was recorded in .phase-status.json"
     _on_failure: _halt_and_inform
   - _assert: "model contract validation (Step 3.5) is settled — every model-bearing unit's plan output matches the advisor-confirmed model and api_path, or the phase halted with a mismatch that must be resolved by changing Model Recommend inputs and rerunning its deterministic engine; migration-plan never rewrote design.json model decisions"
     _on_failure: _halt_and_inform
 ---
 
-# Phase: Migration Plan — inline execution of gcp-to-aws phases
+# Phase: Migration Plan — gcp-to-aws infrastructure phases and the AI track in bedrock-migration-assessment
 
 Reached after Generate when the user confirmed **Gate 1** (offered in generate.md Step 6).
 This phase produces a complete migration plan by directly reading and executing
-the sibling `gcp-to-aws` skill's phase instruction files — no Skill tool call, no turn
-boundary. Everything runs inside the current agent-advisor session, so Steps 5–6
-(record artifacts, offer Gate 2) execute in the same turn without interruption.
+the sibling `gcp-to-aws` skill's phase instruction files for the GCP infrastructure — no Skill
+tool call, no turn boundary. The AI track runs in the sibling `bedrock-migration-assessment`
+skill in combined mode with host identifier `AGENT_ADVISOR`
+(`migration-plan-ai-track.md`), not through gcp-to-aws's own AI handoff. Everything runs inside
+the current agent-advisor session, so Steps 5–6 (record artifacts, offer Gate 2) execute in the
+same turn without interruption.
 
-gcp-to-aws files are **read-only**: this phase never edits them.
+gcp-to-aws and bedrock-migration-assessment files are **read-only**: this phase never edits them.
 
 ## Path definitions (resolve first, before any other step)
 
 ```
 $GCP_BASE = ${CLAUDE_PLUGIN_ROOT}/skills/gcp-to-aws
+$ADVISOR_BASE = ${CLAUDE_PLUGIN_ROOT}/skills/agent-advisor
 ```
 
 **If `${CLAUDE_PLUGIN_ROOT}` does not resolve** (a literal `${CLAUDE_PLUGIN_ROOT}` string
@@ -52,11 +59,12 @@ SKILL.md's own containing folder is named `agent-advisor` under any install layo
 
 ```
 $GCP_BASE = <the directory containing this skill's own "agent-advisor" folder>/gcp-to-aws
+$ADVISOR_BASE = <the directory containing this skill's own SKILL.md, named "agent-advisor">
 ```
 
-This formula resolves correctly under both layouts because it only depends on `gcp-to-aws`
-being installed as a sibling of `agent-advisor` — which install path put it there is
-irrelevant, only the folder structure matters.
+These formulas resolve correctly under both layouts: `$GCP_BASE` only depends on `gcp-to-aws`
+being installed as a sibling of `agent-advisor`, and `$ADVISOR_BASE` is this skill's own folder —
+which install path put them there is irrelevant, only the folder structure matters.
 
 ## Step -1 — Engine presence check (capability gate)
 
@@ -108,11 +116,11 @@ that does NOT go under `$GCP_BASE`is`$MIGRATION_DIR`, which stays under the targ
 | `data/...`                     | `$GCP_BASE/data/...` (**not** under references/) |
 | `phases/...` (short form)      | `$GCP_BASE/references/phases/...`                |
 | `<GCP_BASE>/...`               | `$GCP_BASE/...`                                  |
-| `<BMA_BASE>/...`               | the absolute `bma_base` that `$GCP_BASE/scripts/bma-handoff.py probe` prints; never under `$GCP_BASE` or this skill |
+| `<BMA_BASE>/...`               | the absolute `bma_base` that `$ADVISOR_BASE/scripts/bma-handoff.py probe` prints; never under `$GCP_BASE` or this skill |
 
-While following a bedrock-migration-assessment file that `ai-handoff.md` loads, its own
+While following a bedrock-migration-assessment file that the AI track loads, its own
 `<SKILL_BASE>` and relative `references/...` or `scripts/...` paths resolve under `<BMA_BASE>`,
-not under `$GCP_BASE` (`$GCP_BASE/references/shared/ai-handoff.md` § Paths).
+not under `$GCP_BASE` (`migration-plan-ai-track.md` § Paths).
 
 Examples:
 
@@ -323,12 +331,20 @@ for the duration of this phase. It covers: design principles (dev sizing, no hum
 re-platform default, BigQuery gate), context loading budget, conditional file table,
 and feedback sidebar auto-skip.
 
+## Step 2.6 — Load the AI track
+
+Read `references/phases/migration-plan/migration-plan-ai-track.md` and follow it for the
+duration of this phase. It runs the AI workloads in bedrock-migration-assessment as host
+`AGENT_ADVISOR` and replaces gcp-to-aws's `references/shared/ai-handoff.md`, which this phase
+never loads.
+
 ## Step 3 — Announce the transition
 
 Tell the user:
 
 > "I'm now generating the full migration plan. I'll run the migration analysis directly
-> (Discover → Clarify → Design → Estimate → Generate) in this same session, so your
+> (Discover → Clarify → Design → Estimate → Generate) in this same session, with the AI
+> workloads designed and priced by the Bedrock migration assessment, so your
 > runtime and deployment choices carry over — you won't be asked those again. It may ask
 > a few additional questions that weren't covered above, such as monthly AI spend and
 > migration priority."
@@ -350,7 +366,13 @@ relative references in those files resolve from `$GCP_BASE`.
   gcp-to-aws's files never read or write this file (they only know about `$MIGRATION_DIR`).
 
 This separation is what keeps the two state machines independent. After each phase's
-`HANDOFF_OK`, simply proceed to the next phase — no extra state writes needed.
+`HANDOFF_OK`, simply proceed to the next phase — no extra state writes needed. The AI track
+keeps its own state in `$MIGRATION_DIR/ai-handoff.json` and the assessment's `$BMA_DIR`
+(`migration-plan-ai-track.md`); never write either by hand.
+
+**The AI track is not gcp-to-aws's.** Wherever a phase file below says to load
+`references/shared/ai-handoff.md`, do not load it: run the matching step of
+`migration-plan-ai-track.md` for that phase instead, and run the rest of the phase file as written.
 
 ### Phase A — Discover
 
@@ -366,12 +388,16 @@ Key behaviors:
 - if interruption occurs, normal GCP Resume uses `current_phase: discover` and the phase map
   to route back here
 - Injection context is NOT applied at this stage; it's carried as live context for Clarify
-- On `HANDOFF_OK`: `ai-workload-profile.json` (and/or IaC artifacts) present in `$MIGRATION_DIR`
+- On `HANDOFF_OK`: `ai-workload-profile.json` (and/or IaC artifacts) present in `$MIGRATION_DIR`;
+  then run the AI track's Steps 1 to 3 once (`migration-plan-ai-track.md`)
 
 ### Phase B — Clarify
 
+First take `migration-plan-ai-track.md` § Before each phase; it can stop the phase.
+
 Read and execute: `$GCP_BASE/references/phases/clarify/clarify.md`
-(which runs the AI questions in bedrock-migration-assessment through `shared/ai-handoff.md`)
+(its Step 3 AI handoff is replaced by `migration-plan-ai-track.md` Step 4 with `<phase>` `clarify`, so the
+assessment asks the AI questions as host `AGENT_ADVISOR`)
 
 Key behavior — apply injection context:
 When Clarify asks a question whose answer is already in the injection context (Step 2),
@@ -393,8 +419,11 @@ On `HANDOFF_OK`: `preferences.json` present in `$MIGRATION_DIR`.
 
 ### Phase C — Design
 
+First take `migration-plan-ai-track.md` § Before each phase; it can stop the phase.
+
 Read and execute: `$GCP_BASE/references/phases/design/design.md`
-(the AI route runs bedrock-migration-assessment's Design through `shared/ai-handoff.md` and copies its `aws-design-ai.json`)
+(its AI route is replaced by `migration-plan-ai-track.md` Step 4 with `<phase>` `design`: the assessment designs
+the AI workloads and `accept` copies its `aws-design-ai.json`)
 
 **Key behavior — unit correlation (multi-unit runs only):**
 
@@ -504,7 +533,7 @@ def matches_advisor_model(advisor, plan_model, migration_path, runtime_api=None,
    Because the assessment's Design does not read the injection, the retry is a choice the user
    makes, never a loop: (a) reconfirm Model Recommend on the plan's model, then run Step 3.5
    again; (b) change the assessment's answers (its Clarify Q5 current model or Q2 priority) and
-   run its Design again through `ai-handoff.md`; or (c) end here. For a block with
+   run its Design again through `migration-plan-ai-track.md` Step 4; or (c) end here. For a block with
    `"advisor_unit": null`, offer only (c): neither (a) nor (b) changes its call sites, so it
    would fail again. On (c), or when (b) produces
    the same mismatch, stop with `_halt_and_inform` and follow § Failure handling: the
@@ -523,14 +552,20 @@ On `HANDOFF_OK`: `aws-design-ai.json` (and/or other design artifacts) present, w
 
 ### Phase D — Estimate
 
+First take `migration-plan-ai-track.md` § Before each phase; it can stop the phase.
+
 Read and execute: `$GCP_BASE/references/phases/estimate/estimate.md`
+(its AI route is replaced by `migration-plan-ai-track.md` Step 4 with `<phase>` `estimate`)
 
 On `HANDOFF_OK`: `estimation-ai.json` (and/or other estimate artifacts) present.
 
 ### Phase E — Generate
 
+First take `migration-plan-ai-track.md` § Before each phase; it can stop the phase.
+
 Read and execute: `$GCP_BASE/references/phases/generate/generate.md`
-(the AI route runs bedrock-migration-assessment's Generate through `shared/ai-handoff.md` and copies `generation-ai.json` and its `ai-migration/` files)
+(its AI route is replaced by `migration-plan-ai-track.md` Step 4 with `<phase>` `generate`; `accept` copies
+`generation-ai.json` and its `ai-migration/` files)
 
 **Context firewall (important — gcp-to-aws is read-only and owns its own output).** Every
 artifact this phase produces — including `migration-report.html` — is rendered ENTIRELY by
@@ -561,10 +596,13 @@ Read-merge-write `$RUN_DIR/.phase-status.json`:
 - preserve the existing `migration_plan_ctx` unchanged; it was persisted before provider
   initialization in Step 1 and is the durable resume pointer
 
-Verify `$MIGRATION_DIR/aws-design-ai.json` exists and has a non-empty `ai_architecture`.
-If missing → AI path did not complete; show the error, set `phases.migration_plan =
-"in_progress"`, and stop. `estimation-ai.json` may be absent on some routes — note it,
-don't fail.
+Verify that `$MIGRATION_DIR/ai-handoff.json`'s `through` is `generate`, that
+`generation-ai.json` exists, and that `aws-design-ai.json` has a non-empty `ai_architecture`.
+If any fails → the AI track did not finish Generate; show the error, set
+`phases.migration_plan = "in_progress"`, and stop. On re-entry, even when gcp-to-aws's Generate
+is already complete, take `migration-plan-ai-track.md` § Before each phase and run its Step 4
+with `<phase>` `generate`, then run this step again.
+`estimation-ai.json` may be absent on some routes — note it, don't fail.
 
 **Verdict check:** if agent-advisor's winning runtime is NOT agentcore but the produced
 plan centers AgentCore as the compute layer, surface the disagreement explicitly: show

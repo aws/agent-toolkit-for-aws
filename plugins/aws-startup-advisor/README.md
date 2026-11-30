@@ -23,13 +23,15 @@ In Claude Code:
 /reload-plugins
 ```
 
+Claude Code doesn't auto-update third-party marketplaces by default. To keep these skills current, enable auto-update for `agent-toolkit-for-aws` under **Marketplaces** in `/plugin`, or run `/plugin marketplace update agent-toolkit-for-aws` from time to time. If you installed from Anthropic's official marketplace (`claude-plugins-official`) instead, updates are automatic.
+
 For Codex, Cursor, and Devin, see [Quick start](../../README.md#quick-start). For hosts that consume skills directly (Kiro, fx, and others), point the skills CLI at this plugin's `skills/` tree; the repository's top-level `skills/` tree does not contain these skills:
 
 ```sh
 npx skills add aws/agent-toolkit-for-aws/plugins/aws-startup-advisor/skills --skill '*'
 ```
 
-Install all 18 skills together rather than a subset. The skills call each other at run time, and a partial install stops at the first missing piece:
+Install all 19 skills together rather than a subset. The skills call each other at run time, and a partial install stops at the first missing piece:
 
 | If you install | You also need | Otherwise |
 | --- | --- | --- |
@@ -37,8 +39,9 @@ Install all 18 skills together rather than a subset. The skills call each other 
 | `azure-to-aws`, `gcp-to-aws`, `heroku-to-aws`, `render-to-aws` | `tf-best-practices`, and the plugin's top-level `scripts/` | Generate cannot pass its Terraform policy gate or validate the migration report; `heroku-to-aws` and `render-to-aws` fail closed |
 | any migration skill, for the AI workloads it finds | `bedrock-migration-assessment` | The AI track is deferred and you are told once |
 | `agent-advisor`, for its migration-plan step | `gcp-to-aws` | Migration plan reports `not_applicable`; runtime advice and POCs still work |
+| `monetize-for-startups` | `aws-app-monetization` (owned by the AWS App Monetization team, shipped in `aws-core`; not copied into this plugin) | The skill uses an installed copy first, otherwise the AWS MCP Server catalog with the `aws-mcp` server connected; without either, it stops at the hand-off and tells you |
 
-A skills-only install (`npx skills add`) carries the `skills/` tree but not the top-level `scripts/` or the `aws-mcp` server, so the four migration skills cannot complete a report from it; install the plugin when you need one. Prerequisites and AWS credentials are in [Setup](docs/setup.md).
+A skills-only install (`npx skills add`) carries the `skills/` tree but not the top-level `scripts/` or the `aws-mcp` server, so the four migration skills cannot complete a report from it; install the plugin when you need one. Standalone installs are a snapshot: run `npx skills update` to pick up new versions. To add the hand-off target for `monetize-for-startups` on a skills-only host: `npx skills add aws/agent-toolkit-for-aws/skills --skill aws-app-monetization`. Prerequisites and AWS credentials are in [Setup](docs/setup.md).
 
 ## Skills
 
@@ -78,6 +81,7 @@ All four run the same six phases (discover, clarify, design, estimate, generate,
 | Skill | What it does | Try |
 | --- | --- | --- |
 | [`operate-on-aws`](skills/operate-on-aws/SKILL.md) | Incident investigation, root cause, and PR readiness with AWS DevOps Agent; cost and access disclosed before setup | "Our API has returned 502s since the last deploy. What broke?" |
+| [`monetize-for-startups`](skills/monetize-for-startups/SKILL.md) | Decides when and how a founder should start charging users, then hands off to `aws-app-monetization`; suggests no price itself | "We want to start charging our beta users" |
 | [`cost-regression-check`](skills/cost-regression-check/SKILL.md) | Prices each infrastructure PR before apply: the fixed monthly floor it adds and the cost per unit of usage | "What will this Terraform PR add to our monthly bill?" |
 
 ### Startup programs and reference

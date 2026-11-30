@@ -54,6 +54,7 @@ This plugin includes the following default skills:
 | aws-database | Route any AWS database task to the right service and skill |
 | aws-well-architected-review | Review a workload against the Well-Architected Framework across all six pillars |
 | aws-investigation | Investigate an AWS account from evidence: deployed artifacts, multi-service logs, and data |
+| aws-app-monetization | Set up pricing, plans, metering and billing for an app with paying end users using AWS App Monetization |
 
 ### Rules files
 

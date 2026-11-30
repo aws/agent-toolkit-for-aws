@@ -34,9 +34,10 @@ speculatively load all sub-files.
   `open "$MIGRATION_DIR/migration-report.html"` (macOS) or
   `xdg-open "$MIGRATION_DIR/migration-report.html"` (Linux) after writing the file.
 
-gcp-to-aws loads no AI design references of its own: its AI track runs in the
-bedrock-migration-assessment skill through `$GCP_BASE/references/shared/ai-handoff.md`, whose
-files resolve under `<BMA_BASE>` (see the path table in migration-plan.md).
+gcp-to-aws loads no AI design references of its own, and this phase does not run its AI
+handoff: the AI track runs in the bedrock-migration-assessment skill as host `AGENT_ADVISOR`
+through `migration-plan-ai-track.md`, whose files resolve under `<BMA_BASE>` (see the path
+table in migration-plan.md).
 
 ## Feedback sidebar handling
 

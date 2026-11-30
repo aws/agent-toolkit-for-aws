@@ -47,6 +47,7 @@ SKILL_IDS = {
     "heroku-to-aws": "HEROKU_TO_AWS",
     "knowledge-base-for-startups": "KNOWLEDGE_BASE_FOR_STARTUPS",
     "llm-to-bedrock": "LLM_TO_BEDROCK",
+    "monetize-for-startups": "MONETIZE_FOR_STARTUPS",
     "operate-on-aws": "OPERATE_ON_AWS",
     "prefill-aws-activate-credits-application": "APPLY_FOR_ACTIVATE_CREDITS",
     "prompt-library-for-startups": "PROMPT_LIBRARY_FOR_STARTUPS",

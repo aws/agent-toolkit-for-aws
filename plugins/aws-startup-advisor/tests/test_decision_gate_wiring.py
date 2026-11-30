@@ -447,3 +447,11 @@ def test_the_address_rule_comes_before_the_verbatim_instruction() -> None:
         block = text.index("**💬 What's next**", verbatim)
         assert rule < verbatim < block, f.name
         assert RULE_TEXT not in text[verbatim:block], f.name
+
+
+def test_agent_advisor_uses_one_host_identifier_for_the_provider_state_and_the_assessment() -> None:
+    plan_dir = AGENT_ADVISOR_MIGRATION_PLAN.parent
+    advisor_text = AGENT_ADVISOR_MIGRATION_PLAN.read_text(encoding="utf-8")
+    track_text = (plan_dir / "migration-plan-ai-track.md").read_text(encoding="utf-8")
+    assert '"initiated_by": "AGENT_ADVISOR"' in advisor_text
+    assert "host identifier `AGENT_ADVISOR`" in track_text
