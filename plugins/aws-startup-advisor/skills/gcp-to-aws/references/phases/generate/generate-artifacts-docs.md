@@ -375,7 +375,7 @@ operations, support, migration labor, and other ownership costs are excluded.
 |                | GCP monthly                                       | AWS Balanced monthly                             |
 | -------------- | ------------------------------------------------- | ------------------------------------------------ |
 | Infrastructure | from `current_costs.gcp_monthly`                  | from `projected_costs.aws_monthly_balanced`      |
-| AI / ML        | from `current_costs.gcp_monthly_ai_spend`         | from `cost_comparison.projected_bedrock_monthly` |
+| AI / ML        | from `current_costs.monthly_ai_spend`             | from `cost_comparison.projected_bedrock_monthly` |
 | **Combined**   | sum only when every source baseline is comparable | sum                                              |
 
 Note BigQuery/deferred services excluded if applicable. If any GCP source
