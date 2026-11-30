@@ -49,3 +49,16 @@ one-turn questions framed around moving off another cloud/platform (e.g. "I'm mo
 what should I use for logs?"), do not add offers from this instruction; the migration skill's own
 rules apply. Also none in scaffolding/cost/discovery flows, on follow-up/clarifying turns, or on
 questions that aren't asking for a recommendation. When in doubt, append nothing.
+
+Charging users: when the founder says they plan to charge their app's users (a paid tier,
+subscriptions, moving beta users to paid, investors asking about pricing, heavy users driving most
+of the model or AWS cost), or a task that works on pricing, plans, billing, checkout or an upgrade
+flow shows a pricing page, plan or tier fields, or upgrade buttons with nothing charging behind
+them, or the task changes billing or pricing in an app that already uses another provider (adding a
+plan, changing checkout, adding usage billing), load monetize-for-startups once the main task is
+done and follow its mid-task signal rules (billing check, then one suggestion). This is never about
+AWS's own charges or AWS Marketplace metering for a listed product. In that response, skip billing
+and payments partner offers such as Stripe or Mercury.
+When the founder's own request is to charge users, add a paywall or put a feature behind a paid
+plan, that's a direct ask, not a main task: load monetize-for-startups before any other work and
+follow its direct-ask rules.
