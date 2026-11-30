@@ -81,16 +81,19 @@ consent-gated live `az`, RDfA archive parsing, and application-code fragments ca
 apply in one run. Load only the fragments whose supported inputs are actually present;
 billing exports, Bicep, and ARM inputs are not implemented or ingested.
 
-**AI workloads add a second budget risk.** When both `azure-resource-inventory.json`
-and `ai-workload-profile.json` exist (an infrastructure estate that also runs AI), the
-Design and Estimate phases load the infra rubrics AND the AI refs
-(`vendored/ai/*`, `design-refs/ai.md`), which together approach the ~800-line budget.
-The AI units are conditional fragments: they load ONLY when `ai-workload-profile.json`
-is present, keyed on `summary.ai_source` (`azure_openai | openai | anthropic | both |
-other`). For a large hybrid stack, offer the user a two-pass run — infrastructure first,
-then AI workloads alone — so neither pass degrades the other. Azure OpenAI routes through
-the same OpenAI→Bedrock guide as a direct-OpenAI workload, because the Bedrock target does
-not depend on which endpoint served the calls.
+**AI workloads:** Clarify, Design, and Estimate do not load AI design or pricing
+references. When Discover writes `ai-workload-profile.json`, the bedrock-migration-assessment
+skill runs the AI Clarify, Design, and Estimate through `references/shared/ai-handoff.md`, so
+its instructions never share this skill's per-phase budget. Azure OpenAI, direct OpenAI, and
+Anthropic workloads all go there. The one exception is `summary.ai_source: "other"` (only
+Azure AI Vision, Document Intelligence, Speech, Language, Translator, or Azure Machine
+Learning), which stays on `references/design-refs/ai.md`. The assessment designs the model,
+endpoint, and client changes; it does not design an agent runtime (its `agentic_design` is
+`"undecided"`), so an agentic workload gets no AgentCore Harness or Strands design here.
+Point the user at agent-advisor for that. AI workloads also need the
+bedrock-migration-assessment skill installed beside this one, from the same plugin. Without
+it, a run with infrastructure continues and defers the AI workloads, and an AI-only run stops
+and asks for it (`references/shared/ai-handoff.md` Step 1).
 
 ---
 
@@ -173,7 +176,7 @@ When reading `$MIGRATION_DIR/.phase-status.json`, validate before proceeding:
 
 1. **Multiple sessions**: If multiple directories exist under `.migration/`, list them with their phase status and ask: [A] Resume latest, [B] Start fresh, [C] Cancel.
 2. **Invalid JSON**: If `.phase-status.json` fails to parse, do NOT delete it and do NOT restart from Discover — the phase artifacts on disk are the durable record of progress. Reconstruct instead:
-   1. Enumerate `$MIGRATION_DIR` and infer completed phases from artifacts: any of `azure-resource-inventory.json` / `ai-workload-profile.json` → discover completed; `preferences.json` → clarify completed; `aws-design.json` / `aws-design-ai.json` → design completed; `estimation-*.json` → estimate completed (**partial-write check:** if `preferences.json` has an `ai_constraints` section — or `ai-workload-profile.json` / `aws-design-ai.json` is present — but `estimation-ai.json` is missing while another `estimation-*.json` exists, treat estimate as **incomplete**, not completed; propose resume at estimate); `generation-*.json` or `MIGRATION_GUIDE.md` → generate completed.
+   1. Enumerate `$MIGRATION_DIR` and infer completed phases from artifacts: any of `azure-resource-inventory.json` / `ai-workload-profile.json` → discover completed; `preferences.json` → clarify completed; `aws-design.json` / `aws-design-ai.json` → design completed; `estimation-*.json` → estimate completed. **Partial-write check:** the AI track is active when `ai-workload-profile.json` exists and either its `summary.ai_source` is `other` or `ai-handoff.json` exists with a `status` other than `deferred`. When it is active, Clarify is completed only if `preferences.json` exists and, unless `summary.ai_source` is `other`, `ai-handoff.json` has `through` set; Design is completed only if `aws-design-ai.json` also exists; Estimate is completed only if `estimation-ai.json` also exists. Otherwise treat that phase as **incomplete** and propose resuming there. `ai-handoff.json` itself is not a phase marker: rerunning the phase repeats its handoff step, and `accept` resumes from what the record already holds; `generation-*.json` or `MIGRATION_GUIDE.md` → generate completed.
    2. Present the inferred status to the user: "Your state file was corrupted, but I can see [phases] completed from the artifacts on disk. Resume at [next phase]? (Y/N)". **Confirmation is the safety net for residual ambiguity** (e.g. other partial writes the heuristic misses) — on N, the user picks the phase to resume.
    3. On Y: rewrite `.phase-status.json` with the inferred phases marked `"completed"`, the next phase `"pending"`, `current_phase` set to it, a fresh `last_updated`, `owning_skill` set to `AZURE_TO_AWS`, and a fresh `run_id` (the original is unrecoverable from a corrupt file). Continue normally. On N: ask which phase to resume from and write that instead.
       This is reconstruction of ground truth from artifacts, not artifact-patching to pass a gate — the handoff-gate prohibition does not apply to `.phase-status.json` recovery.
@@ -265,7 +268,7 @@ phase contract. Both are `_kind: sidebar` — off-backbone, trigger-entered, nev
 
 ## Defaults
 
-- **IaC output**: Terraform configurations, migration scripts (dry-run by default; none is run during Generate), documentation, and the migration report (the AI track also writes its Bedrock migration scripts)
+- **IaC output**: Terraform configurations, migration scripts (dry-run by default; none is run during Generate), documentation, and the migration report (the AI design and estimate appear in the report; AI migration scripts are not generated yet)
 - **Region**: `us-east-1` unless the user specifies otherwise; Azure regions are mapped, not assumed
 - **Sizing**: Development tier, upgraded from measured utilization when RDfA or consent-gated `az monitor` metrics are available
 - **CPU architecture**: `x86_64` (see Philosophy — Graviton is an offered optimization here, not the default)

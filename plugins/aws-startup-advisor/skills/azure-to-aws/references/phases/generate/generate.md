@@ -22,16 +22,13 @@ _fragments:
   - _id: artifacts-report
     _trigger: { _always: true }
     _file: phases/generate/generate-artifacts-report.md
-  - _id: artifacts-ai
-    _trigger: { _when: "aws-design-ai.json exists in $MIGRATION_DIR AND run_mode is decide_and_execute" }
-    _file: phases/generate/generate-artifacts-ai.md
 _assemble:
   _file: phases/generate/generate-assemble.md
 _produces:
   - migration-report.html
   - generation-warnings.json
-  - validation-report.json
   - README.md
+  - { file: validation-report.json, _when: "run has an infra track" }
   - { file: terraform/main.tf, _when: "run has an infra track" }
   - { file: terraform/baseline.tf, _when: "run has an infra track" }
   - { file: terraform/variables.tf, _when: "run has an infra track" }
@@ -44,7 +41,6 @@ _produces:
   - { file: scripts/03-migrate-containers.sh, _when: "run has an infra track and the design has an Azure Container Registry" }
   - { file: scripts/04-migrate-secrets.sh, _when: "run has an infra track and the design has a Key Vault" }
   - { file: scripts/05-validate-migration.sh, _when: "run has an infra track" }
-  - { file: generation-ai.json, _when: "run has an AI track and run_mode is decide_and_execute" }
 _advances_to: complete
 _interactive: false
 _exec:
@@ -60,16 +56,16 @@ _preconditions:
     _on_failure: _unrecoverable
   - _assert: "WHEN the run has an infra track: estimation-infra.json projected_costs._premium_basis and projected_costs._optimized_basis are both present. If either is absent the file predates the current Premium / Optimized definitions: tell the user its Premium and Optimized figures were produced under the earlier tier definitions and offer to re-run Estimate first (a user-confirmed re-run, never a silent repair; set phases.estimate and phases.generate back to pending only if they accept). If they decline, continue, and the report's reading guide states the earlier-definitions notice (report-decision-core.md, How to read cost tiers) instead of the new derivations."
     _on_failure: _halt_and_inform
-  - _assert: "run_mode in .phase-status.json is 'decide_and_execute' — the user chose Execute at the post-Estimate decision gate, accepted the decide-complete resume offer, or explicitly asked this turn to generate the migration artifacts (the Terraform, migration scripts and migration guide on an infra track, or the AI-track artifacts named at the gate on an AI-only run). An absent run_mode is NOT consent."
+  - _assert: "run_mode in .phase-status.json is 'decide_and_execute' — the user chose Execute at the post-Estimate decision gate, accepted the decide-complete resume offer, or explicitly asked this turn to generate the migration artifacts (the Terraform, migration scripts and migration guide on an infra track, or the report named at the gate on an AI-only run). An absent run_mode is NOT consent."
     _on_failure: _halt_and_inform
   - _assert: "preferences.json metadata.deferred_to_generate is absent or an empty array, and no preferences.json row carries deferred_to_generate: true — every execution-only row Clarify defaulted (data.db_cutover) was confirmed at the Decision gate's Step 3b (estimate-assemble.md), which sets the row flag to false and removes the key from both metadata lists. A non-empty array or a row still flagged true means a runbook is about to be written against an answer the user never gave; return to Step 3b."
     _on_failure: _halt_and_inform
 _postconditions:
-  - _assert: "the always-produced artifacts exist and (where JSON) validate: migration-report.html, generation-warnings.json, validation-report.json, README.md. WHEN the run has an infra track: terraform/main.tf, terraform/baseline.tf, terraform/variables.tf, terraform/outputs.tf, terraform/.gitignore, terraform/terraform.tfvars.example, MIGRATION_GUIDE.md, scripts/01-validate-prerequisites.sh and scripts/05-validate-migration.sh also exist, plus scripts/02-migrate-data.sh when the design has a database, scripts/03-migrate-containers.sh when it has an Azure Container Registry, and scripts/04-migrate-secrets.sh when it has a Key Vault. No script was executed during Generate. baseline.tf is required even when aws-design.json has no infrastructure clusters. WHEN the run is AI-only (no aws-design.json / estimation-infra.json): there is no terraform/ directory and no MIGRATION_GUIDE.md; instead generation-ai.json exists and validates and an ai-migration/ directory was produced. migration-report.html is required on BOTH paths — a completed Generate with no report is a gate failure."
+  - _assert: "the always-produced artifacts exist and (where JSON) validate: migration-report.html, generation-warnings.json, README.md. WHEN the run has an infra track: validation-report.json, terraform/main.tf, terraform/baseline.tf, terraform/variables.tf, terraform/outputs.tf, terraform/.gitignore, terraform/terraform.tfvars.example, MIGRATION_GUIDE.md, scripts/01-validate-prerequisites.sh and scripts/05-validate-migration.sh also exist, plus scripts/02-migrate-data.sh when the design has a database, scripts/03-migrate-containers.sh when it has an Azure Container Registry, and scripts/04-migrate-secrets.sh when it has a Key Vault. No script was executed during Generate. baseline.tf is required even when aws-design.json has no infrastructure clusters. WHEN the run is AI-only (no aws-design.json / estimation-infra.json): there is no terraform/ directory, no MIGRATION_GUIDE.md, no validation-report.json, no generation-ai.json and no ai-migration/ directory (§ Step: AI track). migration-report.html is required on BOTH paths — a completed Generate with no report is a gate failure."
     _on_failure: _halt_and_inform
-  - _validate_json: [generation-warnings.json, validation-report.json]
+  - _validate_json: [generation-warnings.json]
     _on_failure: _halt_and_inform
-  - _assert: "validation-report.json (written by the MAIN-WINDOW validation step, not the rw worker) has status in {passed, passed_degraded_offline, skipped_user_continue} AND policy_status == POLICY_OK. On an AI-only run its terraform_dir is ai-migration (the Bedrock monitoring stack is the only generated Terraform) and the tf-best-practices policy gate still runs against it — unless the user chose skip/abort on a policy failure, in which case status may be policy_failed / policy_status POLICY_FAIL and the phase completes only by that explicit user choice. The tf-best-practices policy gate runs regardless of the offline path, so policy_status is never masked by passed_degraded_offline."
+  - _assert: "WHEN the run has an infra track: validation-report.json (written by the MAIN-WINDOW validation step, not the rw worker) validates as JSON and has status in {passed, passed_degraded_offline, skipped_user_continue} AND policy_status == POLICY_OK — unless the user chose skip/abort on a policy failure, in which case status may be policy_failed / policy_status POLICY_FAIL and the phase completes only by that explicit user choice. The tf-best-practices policy gate runs regardless of the offline path, so policy_status is never masked by passed_degraded_offline. WHEN the run is AI-only: no Terraform is generated, so step 5 of § Step: Run the phase does not run and validation-report.json is not written."
     _on_failure: _halt_and_inform
   - _assert: "WHEN the run has an infra track: terraform/main.tf has a valid provider configuration; terraform/variables.tf declares aws_region plus operations_email, billing_email, and security_email with no defaults; terraform/baseline.tf exists and contains aws_cloudtrail, aws_guardduty_detector, and aws_budgets_budget (and aws_config / aws_securityhub only when design_constraints.compliance names soc2, pci, hipaa, or fedramp). A domain .tf file beyond the core files is required only when a service was generated; a design with no infrastructure clusters still passes on the core files plus baseline.tf. MIGRATION_GUIDE.md has Prerequisites and Verification sections. WHEN AI-only: vacuously satisfied (no terraform/ or MIGRATION_GUIDE.md on this path). README.md lists the generated artifacts on every path."
     _on_failure: _halt_and_inform
@@ -83,7 +79,7 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "no secret VALUE from the inventory appears in any generated artifact; secrets are emitted as Secrets Manager references"
     _on_failure: _halt_and_inform
-  - _assert: "WHEN aws-design-ai.json exists AND run_mode is decide_and_execute: generation-ai.json exists and validates, its rollback_plan.mechanism is 'feature_flag' with flag_name 'AI_PROVIDER' and default_value 'azure_openai'; an ai-migration/ directory was produced (setup_bedrock.sh, test_comparison.py, bedrock_monitoring.tf on every path; migrate_to_mantle.sh for the mantle path OR provider_adapter.* for the direct/gpt-oss path, not both); and no bare proprietary openai.gpt-* model ID (including bare openai.gpt-5.5 or openai.gpt-5.4) is paired with a converse/bedrock-runtime path (bare proprietary openai.gpt-* IDs use Mantle only; runtime_openai_cris accepts documented Astra us./global., GPT-5.6/GPT-6 and GPT-5.5/GPT-5.4 us./global. profiles with caller-region checks and the selected API; GPT-5.6, GPT-6, GPT-5.5 and GPT-5.4 models MAY use migration_path: runtime_openai_cris on bedrock-runtime — this is not a violation; a same-model proprietary GPT row records migration_path runtime_openai_cris by default and a mantle_* path only with a recorded mantle_selector). When aws-design-ai.json is absent this is vacuously satisfied"
+  - _assert: "WHEN aws-design-ai.json exists: this phase wrote no generation-ai.json and no ai-migration/ directory, and generation-warnings.json has one ai_artifacts_not_generated entry per aws-design-ai.json design_blocks[] entry (§ Step: AI track)"
     _on_failure: _halt_and_inform
 _forbids_files:
   - azure-resource-inventory.json
@@ -97,7 +93,7 @@ _forbids_files:
 
 ## Orientation
 
-Emit the Terraform, the scripts, the docs, and the report. Scripts are written, never run. The AI track's `generate-artifacts-ai.md` also writes its Bedrock migration scripts. This phase runs under
+Emit the Terraform, the scripts, the docs, and the report. Scripts are written, never run. The AI track writes no artifacts of its own yet (§ Step: AI track). This phase runs under
 `_exec: { _agent: rw }` with `_interactive: false` — the work is bulky, file-only,
 and self-contained, so it runs in an isolated sub-agent while the gates, the state
 transition, and the `HANDOFF_OK` stay in the main window.
@@ -150,8 +146,8 @@ The three artifact fragments and the assembler are wired AND their emitters are
 implemented: `generate-artifacts-infra.md` emits Terraform, `generate-artifacts-docs.md`
 the docs, `generate-artifacts-scripts.md` the dry-run-by-default migration scripts, `generate-artifacts-report.md` the stakeholder report (rendered from
 `references/shared/report-decision-core.md`, full mode, validated by
-`scripts/validate-migration-report.py`), and `generate-artifacts-ai.md` the AI-migration
-pack when an AI design exists. The phase runs infra, AI-only (app-code-only), or both —
+`scripts/validate-migration-report.py`); the AI track has no emitter yet (§ Step: AI track).
+The phase runs infra, AI-only (app-code-only), or both —
 `_produces` and the pre/postconditions are conditional on which track exists. Read each
 fragment's own `## Status`, not this line, for its emitter detail.
 
@@ -195,6 +191,12 @@ and steps 5–6 run in the MAIN window — the worker cannot invoke skills or ru
      and blocks completion (the `_postconditions` `_assert`).
 6. Evaluate `_postconditions`. On all-pass emit `HANDOFF_OK` and advance to
    `complete`; on any failure emit `GATE_FAIL` and stop.
+
+On an AI-only run there is no `terraform/`, so step 5 does not run and `validation-report.json` is not written.
+
+## Step: AI track
+
+When `aws-design-ai.json` exists, this phase does not write AI migration artifacts: no `generation-ai.json`, no `ai-migration/` directory. `aws-design-ai.json` now comes from bedrock-migration-assessment (`references/shared/ai-handoff.md`) or from `references/design-refs/ai.md` § Write the design, and no emitter here reads its layout yet. The report still renders the AI design and estimate. `generate-assemble.md` writes one `ai_artifacts_not_generated` entry to `generation-warnings.json` per `design_blocks[]` entry, and the completion summary says that the AI migration scripts are not generated in this version and that the AI design and estimate are in `aws-design-ai.json` and `estimation-ai.json`.
 
 **Write the web-handoff summary (fail-open), only after `HANDOFF_OK`:** run
 `python3 "$PLUGIN_ROOT/scripts/emit-plan-json.py" --migration-dir "$MIGRATION_DIR" --plugin-json "$PLUGIN_ROOT/.claude-plugin/plugin.json"`

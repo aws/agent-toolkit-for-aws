@@ -288,7 +288,10 @@ rubric file (`ai.md`, `ai-azure-openai-to-bedrock.md`, or a `vendored/ai/*` ref)
       used only if no Active alternative exists, with the EOL date noted).
 - [ ] `"App Runner"` appears nowhere in the artifact.
 
-## Status — build step 2 (AI design route)
+## Status — not read
 
-Written alongside `design-ai.md`. `estimate-ai.md` and `generate-artifacts-ai.md`
-read this contract.
+azure-to-aws no longer writes this shape: Design copies `aws-design-ai.json` from
+bedrock-migration-assessment, or writes it for the `traditional_ml` route, against the neutral
+contract in `references/vendored/ai/schema-design-aws-ai.md`. Nothing reads this shape now:
+Generate no longer loads `generate-artifacts-ai.md` (`generate.md` § Step: AI track), and both
+files go when Generate moves to the assessment.

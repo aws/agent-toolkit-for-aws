@@ -26,7 +26,6 @@ SKILLS = PLUGIN_ROOT / "skills"
 AGENTS = PLUGIN_ROOT / "agents"
 
 AZURE_GENERATE_ARTIFACTS = SKILLS / "azure-to-aws" / "references" / "phases" / "generate" / "generate-artifacts-ai.md"
-AZURE_DESIGN_AI = SKILLS / "azure-to-aws" / "references" / "phases" / "design" / "design-ai.md"
 AZURE_SCHEMA = SKILLS / "azure-to-aws" / "references" / "shared" / "schema-design-aws-ai.md"
 REPORT_GENERATOR = AGENTS / "llm2bedrock-report-generator.md"
 
@@ -68,7 +67,7 @@ _CONVERSE_FIELD = re.compile(r"required_client_api(`)?:?\s*`?\"?converse\"?")
 
 
 def test_design_rule_requires_converse_for_application_profiles_on_gpt54_55() -> None:
-    for path in (AZURE_DESIGN_AI, AZURE_SCHEMA):
+    for path in (AZURE_SCHEMA,):
         text = path.read_text()
         windows = [w for w in _windows(text, re.compile(r"application inference profiles", re.IGNORECASE))
                    if _GPT_54_55.search(w) and _CONVERSE_FIELD.search(w)]
@@ -87,7 +86,7 @@ def test_design_rule_requires_converse_for_application_profiles_on_gpt54_55() ->
 
 
 def test_region_only_cris_move_keeps_responses_default() -> None:
-    for path in (AZURE_DESIGN_AI, AZURE_SCHEMA):
+    for path in (AZURE_SCHEMA,):
         text = path.read_text()
         assert re.search(r"default[^.]*region-only|region-only[^.]*default", text), (
             f"{path}: the responses default for a region-only CRIS move must remain"
@@ -123,7 +122,6 @@ def test_the_1_10x_geo_rate_names_gpt56_not_the_gpt5x_family() -> None:
 
 
 CLARIFY_AI_ONLY = [
-    SKILLS / "azure-to-aws" / "references" / "phases" / "clarify" / "clarify-ai-only.md",
     SKILLS / "bedrock-migration-assessment" / "references" / "phases" / "clarify" / "clarify-ai-only.md",
 ]
 

@@ -17,22 +17,12 @@ _knowledge:
   - { file: knowledge/design/cosmos-dynamodb-conversion.json, _when: "the inventory contains a Microsoft.DocumentDB/databaseAccounts resource whose kind is GlobalDocumentDB — the Core (SQL) API only" }
   - { file: knowledge/design/disk-ebs-sizing.json, _when: "the inventory contains a Microsoft.Compute/disks resource" }
   - { file: knowledge/estimate/rightsizing-thresholds.json, _when: "an eligible utilization row exists: metric_error is false, sample_count > 0, and numeric window_days meets min_window_days; unknown RDfA windows do not qualify" }
-  - { file: references/shared/schema-design-aws-ai.md, _when: "ai-workload-profile.json exists in $MIGRATION_DIR" }
-  - { file: references/design-refs/ai.md, _when: "ai-workload-profile.json exists AND (summary.ai_source is 'other' or absent, OR any workloads[] capability is document_extraction, image_analysis, or speech_transcription)" }
-  - { file: references/vendored/ai/ai-openai-to-bedrock.md, _when: "ai-workload-profile.json exists AND summary.ai_source is azure_openai, openai, or both" }
-  - { file: references/vendored/ai/ai-anthropic-to-bedrock.md, _when: "ai-workload-profile.json exists AND (summary.ai_source is anthropic or both OR Claude Haiku 5.5 is a candidate or selected target)" }
-  - { file: references/vendored/ai/ai-migration-guardrails.md, _when: "ai-workload-profile.json exists AND agentic_profile.is_agentic is true" }
-  - { file: references/vendored/ai/design-ref-agentic-to-agentcore.md, _when: "agentic_profile.is_agentic is true AND ai_constraints.agentic.migration_approach is strands" }
-  - { file: references/vendored/ai/design-ref-harness.md, _when: "agentic_profile.is_agentic is true AND ai_constraints.agentic.migration_approach is harness" }
-  - { file: references/vendored/ai/bedrock-quotas.md, _when: "ai-workload-profile.json exists" }
-  - { file: references/vendored/ai/ai-model-lifecycle.md, _when: "ai-workload-profile.json exists" }
+  - { file: references/design-refs/ai.md, _when: "ai-workload-profile.json exists AND (summary.ai_source is 'other', OR any workloads[] capability is document_extraction, image_analysis, or speech_transcription, OR any models[] service starts with cognitive_ or is azure_ml)" }
+  - { file: references/vendored/ai/schema-design-aws-ai.md, _when: "ai-workload-profile.json exists AND summary.ai_source is 'other'" }
 _fragments:
   - _id: infra
     _trigger: { _when: "azure-resource-inventory.json exists in $MIGRATION_DIR" }
     _file: phases/design/design-infra.md
-  - _id: ai
-    _trigger: { _when: "ai-workload-profile.json exists in $MIGRATION_DIR" }
-    _file: phases/design/design-ai.md
 _assemble:
   _file: phases/design/design-assemble.md
 _produces:
@@ -78,13 +68,13 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "WHEN aws-design.json exists: every entry whose confidence is 'measured' cites utilization evidence with metric_error false, sample_count > 0, and a numeric window_days meeting confidence_rules.min_window_days. Null/unknown windows and zero-sample rows remain inferred; p95 zero is eligible when positively sampled"
     _on_failure: _halt_and_inform
-  - _assert: "WHEN ai-workload-profile.json exists: aws-design-ai.json exists, validates, and has metadata.ai_source equal to the profile's summary.ai_source. WHEN the profile is absent the AI fragment does not run and this is vacuously satisfied"
+  - _assert: "WHEN the AI track is active (ai-workload-profile.json exists AND either its summary.ai_source is 'other' OR ai-handoff.json exists with a status other than deferred): aws-design-ai.json exists. On the delegate route its SHA-256 equals ai-handoff.json artifacts['aws-design-ai.json'] (accept copied it, and it was not edited). On the traditional_ml route it validates against references/vendored/ai/schema-design-aws-ai.md and every design_blocks[] row has target_bedrock_model null and a non-null target_aws_service. WHEN the AI track is not active, aws-design-ai.json does not exist"
     _on_failure: _halt_and_inform
-  - _assert: "WHEN aws-design-ai.json exists: every design_blocks[] row has exactly one of target_bedrock_model / target_aws_service non-null (XOR), and every document_extraction/image_analysis/speech_transcription row has target_bedrock_model null, a non-null target_aws_service, and honest_assessment 'not_applicable' — per references/shared/schema-design-aws-ai.md"
+  - _assert: "WHEN aws-design-ai.json exists: every design_blocks[] row has exactly one of target_bedrock_model / target_aws_service non-null (XOR), and every document_extraction/image_analysis/speech_transcription row has target_bedrock_model null and a non-null target_aws_service — per references/vendored/ai/schema-design-aws-ai.md"
     _on_failure: _halt_and_inform
-  - _assert: "WHEN aws-design-ai.json exists AND summary.ai_source is azure_openai or openai: every source model that is available on Bedrock and carried by the target region maps to itself with model_change false — not to a Claude/Nova substitute; and no bare proprietary openai.gpt-* model ID (including bare openai.gpt-5.5 or openai.gpt-5.4) is paired with a converse/bedrock-runtime migration path (bare proprietary openai.gpt-* IDs use Mantle only; runtime_openai_cris accepts documented Astra us./global., GPT-5.6/GPT-6 and GPT-5.5/GPT-5.4 us./global. profiles with caller-region checks and the selected API; GPT-5.6, GPT-6, GPT-5.5 and GPT-5.4 models MAY use migration_path: runtime_openai_cris on bedrock-runtime — this is not a violation; a same-model proprietary GPT row records migration_path runtime_openai_cris by default and a mantle_* path only with a recorded mantle_selector)"
+  - _assert: "WHEN aws-design-ai.json exists AND its metadata.ai_sources[] has an entry with provider openai: every source model that is available on Bedrock and carried by the target region maps to itself with model_change false — not to a Claude/Nova substitute; and no bare proprietary openai.gpt-* model ID (including bare openai.gpt-5.5 or openai.gpt-5.4) is paired with a converse/bedrock-runtime migration path (bare proprietary openai.gpt-* IDs use Mantle only; runtime_openai_cris accepts documented Astra us./global., GPT-5.6/GPT-6 and GPT-5.5/GPT-5.4 us./global. profiles with caller-region checks and the selected API; GPT-5.6, GPT-6, GPT-5.5 and GPT-5.4 models MAY use migration_path: runtime_openai_cris on bedrock-runtime — this is not a violation; a same-model proprietary GPT row records migration_path runtime_openai_cris by default and a mantle_* path only with a recorded mantle_selector)"
     _on_failure: _halt_and_inform
-  - _assert: "WHEN aws-design-ai.json exists: regional_warnings[] and multi_model_warnings[] are present (empty is fine); agentic_design is present only when agentic_profile.is_agentic is true; and App Runner appears nowhere"
+  - _assert: "WHEN aws-design-ai.json exists: regional_warnings[] and multi_model_warnings[] are present (empty is fine), and App Runner appears nowhere"
     _on_failure: _halt_and_inform
 _forbids_files:
   - README.md
@@ -153,7 +143,7 @@ right and this list is the bug.
 Still absent: `patterns.md` and the cluster-level `data-pipeline` gate.
 Clustering itself is real; only pattern recognition is outstanding, so every
 cluster carries `pattern_status: "catalog_absent"`. The category rubrics named
-above and the AI design route (`design-ai.md`) are on disk. Sizing tables under
+above are on disk; AI workloads are designed by bedrock-migration-assessment (§ Step: AI track). Sizing tables under
 `knowledge/design/` are on disk; look them up rather than treating them as future.
 
 **A missing SIZING table is treated more softly than a missing RUBRIC file, on purpose.**
@@ -170,5 +160,18 @@ the skill's gap loudly rather than letting a plausible mapping pass for a real o
 1. Order clusters by tier: network/identity/secrets → data → compute → edge.
 2. Run each fragment whose `_trigger` holds.
 3. Run `design-assemble.md`.
-4. Evaluate `_postconditions`. On all-pass emit `HANDOFF_OK`; on any failure emit
+4. Run § Step: AI track.
+5. Evaluate `_postconditions`. On all-pass emit `HANDOFF_OK`; on any failure emit
    `GATE_FAIL` and stop.
+
+## Step: AI track
+
+The AI design runs after the infrastructure design and shares no state with it. Take the first line that matches:
+
+1. `ai-workload-profile.json` does not exist: there is no AI track. When `aws-design-ai.json` is on disk from an earlier pass, delete it.
+2. `summary.ai_source` in `ai-workload-profile.json` is `other` (the `traditional_ml` route): follow `references/design-refs/ai.md` § Write the design.
+3. `ai-handoff.json` does not exist: load `references/shared/ai-handoff.md` and follow its § Runs without a handoff record, then take the first line that matches again.
+4. `ai-handoff.json` has `status` `deferred`: skip the AI track, and name the deferral and its `reason` in the Design summary. When `aws-design-ai.json` is on disk, this skill wrote it on an earlier pass (`route` already removed every copy the handoff recorded), so delete it.
+5. Otherwise: load `references/shared/ai-handoff.md` and run its Step 4 with `<phase>` `design`. bedrock-migration-assessment designs the AI workloads, and `accept` copies its `aws-design-ai.json` here.
+
+**Traditional-AI items on line 5.** `convert` leaves out traditional AI services, and the assessment does not design them. In the Design summary, list each `ai-workload-profile.json` `workloads[]` entry whose `capability` is `document_extraction`, `image_analysis`, or `speech_transcription`, and each `models[]` entry whose `service` starts with `cognitive_` or is `azure_ml`. Name its AWS target from `references/design-refs/ai.md` (Textract, Rekognition, Transcribe, Comprehend, Translate, Polly, or SageMaker), and say it is not in `aws-design-ai.json` and is not estimated.
