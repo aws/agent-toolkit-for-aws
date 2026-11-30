@@ -21,7 +21,7 @@ A skill layer may add further savings mechanisms that are modeled from measured 
 
 ## Compatibility tiers
 
-Each compute service is assigned a `tier`. What Design does with the tier (default to Graviton, offer it, or keep x86) is the skill's policy and lives in the layer file.
+Compatibility is expressed as one of four tiers. Whether a skill records the tier per compute service (a discovery profile) or applies it as a judgment at Clarify, and what Design does with it (default to Graviton, offer it, or keep x86), is the skill's policy and lives in the layer file.
 
 | Tier           | Meaning                                                                                                                          |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------- |

@@ -47,8 +47,10 @@ From `$MIGRATION_DIR/preferences.json`:
 The user can then see whether they are overriding their own earlier answer, their own
 earlier correction, or an assumption nobody asked them about.
 
-When patching wrapper objects, preserve `chosen_by`, `prompt`, and
-`design_consequence` (set `chosen_by` to `"user"` on edit). An edited knob also
+When patching wrapper objects, preserve the row's existing fields (`disposition`,
+`default`, and any annotation it already carries, such as `forced_by`) and add nothing
+the row does not declare: azure infrastructure rows carry no `chosen_by`, `prompt` or
+`design_consequence`, and the artifact validator rejects them. An edited knob
 takes the correction provenance `workshop-refresh.md` § 3 writes — `"source":
 "user_corrected"` on the row and its key removed from
 `metadata.questions_defaulted[]` — so the default index stops listing a value the
