@@ -173,7 +173,7 @@ Runs AFTER 1a–1c sub-discoveries complete, so its IaC merge sees their output.
   discovery."
 
 **Usage readers when bedrock-migration-assessment is installed.** When
-`ai-workload-profile.json` exists and `python3 <GCP_BASE>/scripts/bma-handoff.py probe`
+`ai-workload-profile.json` exists and `python3 "<GCP_BASE>/scripts/bma-handoff.py" probe`
 exits 0 (`<GCP_BASE>` as in `references/shared/ai-handoff.md` § Paths), skip 1e, 1f, and 1g:
 the assessment's own Discover measures that usage during the AI handoff, with its own single
 consent prompt per provider, and `accept` copies each usage profile into `$MIGRATION_DIR`.
