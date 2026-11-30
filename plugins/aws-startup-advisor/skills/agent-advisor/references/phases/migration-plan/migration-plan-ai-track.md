@@ -9,7 +9,7 @@ Loaded by `migration-plan.md` Step 2.6. The AI part of the plan runs in the sibl
 
 ## Paths
 
-- `HANDOFF` means `python3 "$ADVISOR_BASE/scripts/bma-handoff.py"`. It runs the gcp-to-aws handoff script as host `agent-advisor`, so the commands, checks, and artifacts are the ones gcp-to-aws uses. It prints `engine_absent` when gcp-to-aws is not installed.
+- `HANDOFF` means `python3 "$ADVISOR_BASE/scripts/bma-handoff.py"`. It runs the gcp-to-aws handoff script as host `agent-advisor`, so the commands, checks, and artifacts are the ones gcp-to-aws uses; only the `message` of a route that stops for a missing or failing assessment is the advisor's own. It prints `engine_absent` when gcp-to-aws is not installed.
 - `<BMA_BASE>` is the absolute `bma_base` path that `HANDOFF probe` prints. Use that path, never one you build yourself.
 - While you follow a bedrock-migration-assessment file, its `<SKILL_BASE>` is `<BMA_BASE>`, and every relative `references/...` or `scripts/...` path in it resolves under `<BMA_BASE>`, never under `$GCP_BASE` or `$ADVISOR_BASE`.
 - `$BMA_DIR` is the assessment's own run directory beside `$MIGRATION_DIR`: the one Step 3 creates in this session, and after `host-answers` has run, `.migration/<assessment_dir>/`, where `assessment_dir` is the value `host-answers` writes into `$MIGRATION_DIR/ai-handoff.json`. `$MIGRATION_DIR` stays the gcp-to-aws run directory.
@@ -18,7 +18,8 @@ Loaded by `migration-plan.md` Step 2.6. The AI part of the plan runs in the sibl
 
 | Step | Runs | `<phase>` |
 | ---- | ---- | --------- |
-| 1 to 3 | Once, right after Phase A (Discover) reached `HANDOFF_OK`, and again when § Before Step 4 says so | none |
+| § Before each phase | At the start of each of Phases B to E, before its gcp-to-aws phase file | none |
+| 1 to 3 | Once, right after Phase A (Discover) reached `HANDOFF_OK`, and again when § Before each phase says so | none |
 | 4 | Phase B (Clarify), after its infrastructure questions are written | `clarify` |
 | 4 | Phase C (Design), where `design.md` runs its AI route | `design` |
 | 4 | Phase D (Estimate), where `estimate.md` runs its AI route | `estimate` |
@@ -26,14 +27,16 @@ Loaded by `migration-plan.md` Step 2.6. The AI part of the plan runs in the sibl
 
 Wherever a gcp-to-aws phase file says to load `references/shared/ai-handoff.md`, do not load it: run the step above for that phase instead, and run the rest of the phase file as written.
 
-## Before Step 4
+## Before each phase
 
-Each phase that runs Step 4 first takes the first line that matches:
+Each of Phases B to E starts here, before it reads its gcp-to-aws phase file, because that file skips its AI route when the profile is absent or the handoff is `deferred`. Take the first line that matches:
 
 1. `$MIGRATION_DIR/ai-workload-profile.json` does not exist: run Step 1 again; it prints `no_ai`, whose row stops the phase.
 2. `ai-handoff.json` does not exist: follow § Runs without a handoff record.
-3. `ai-handoff.json` has `status` `deferred`, or `status` `converted` and this session has no `$BMA_DIR` from Step 3 (the run was resumed): run Steps 1 to 3 again, then Step 4.
-4. Otherwise, when this session has no `<BMA_BASE>` (the run was resumed), run `HANDOFF probe` first; when its `status` is not `present`, run Step 1 again and follow its row instead. Then run Step 4.
+3. `ai-handoff.json` has `status` `deferred`, or `status` `converted` and this session has no `$BMA_DIR` from Step 3 (the run was resumed): run Steps 1 to 3 again.
+4. Otherwise, when this session has no `<BMA_BASE>` (the run was resumed), run `HANDOFF probe`; when its `status` is not `present`, run Step 1 again and follow its row instead.
+
+When no line stopped the phase, run the phase file; it reaches its AI route, where Step 4 runs.
 
 ## Step 1: Route
 
@@ -72,7 +75,7 @@ A run that has `ai-workload-profile.json` but no `ai-handoff.json` was interrupt
 1. List the AI files present in `$MIGRATION_DIR`: `aws-design-ai.json`, `estimation-ai.json`, `generation-ai.json`, and `ai-migration/`. When there are any, tell the user that the AI workloads now run in bedrock-migration-assessment, that these files are removed so they are not mixed with its results, and that the infrastructure results stay; suggest copying `ai-migration/` first. Ask them to confirm; when they do not, stop the phase and keep `phases.migration_plan` `"in_progress"`.
 2. Run Step 1 and follow its row, except that on `delegate` you go on with item 3 here instead of Step 2. When it stops, stop and keep the listed files.
 3. Delete the listed files. They are not copies `accept` recorded, so no command removes them.
-4. Run Steps 2 and 3, then Step 4 for the phase that sent you here. The assessment runs the earlier phases it still needs, and `accept` copies their files.
+4. Run Steps 2 and 3, then go on with the phase file; Step 4 runs at its AI route. The assessment runs the earlier phases it still needs, and `accept` copies their files.
 
 ## Errors
 

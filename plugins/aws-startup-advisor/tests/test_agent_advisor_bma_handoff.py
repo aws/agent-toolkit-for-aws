@@ -137,6 +137,17 @@ def test_the_route_rows_say_what_the_advisor_does() -> None:
     assert "stop" in no_ai and "§ Failure handling" in no_ai and "infrastructure phases" not in no_ai, no_ai
 
 
+@pytest.mark.parametrize("state", ["absent", "tampered"])
+@pytest.mark.parametrize("infra", [True, False], ids=["infra", "ai-only"])
+def test_a_missing_or_failing_assessment_message_offers_no_path_the_advisor_does_not_take(state, infra, tree: Path, tmp_path: Path) -> None:
+    out = _route(tree, tmp_path, state, infra)
+    message = out["message"]
+    for offer in ("continues", "infrastructure only", "defer the AI"):
+        assert offer not in message, message
+    assert "migration plan" in message and "stops here" in message, message
+    assert ("Reinstall" if state == "tampered" else "Install") in message and "agent-advisor" in message, message
+
+
 def test_the_advisor_never_passes_infra_only() -> None:
     assert not re.search(r"HANDOFF route \$MIGRATION_DIR --infra-only", _track())
     assert "Never pass `--infra-only`" in _track()
@@ -147,7 +158,8 @@ def test_the_advisor_never_passes_infra_only() -> None:
 def test_the_wrapper_runs_the_gcp_engine_unchanged_with_the_advisor_host() -> None:
     source = WRAPPER.read_text(encoding="utf-8")
     assert 'INITIATED_BY = "AGENT_ADVISOR"' in source and 'HOST_SKILL = "agent-advisor"' in source
-    assert len(source.splitlines()) < 40
+    assert len(source.splitlines()) < 60
+    assert re.findall(r"^    module\.(\w+) = ", source, re.M) == ["route"], "the wrapper replaces only route's stop messages"
 
 
 def test_host_answers_names_the_advisor_and_accept_takes_its_run(tree: Path, tmp_path: Path) -> None:
@@ -276,19 +288,44 @@ def test_the_advisor_resolves_its_own_base() -> None:
 
 # --------------------------------------------------------------------------- resume
 
-def _before_step_4() -> list[str]:
-    return re.findall(r"^\d\. (.+)$", _section(_track(), "## Before Step 4"), re.M)
+def _before_each_phase() -> list[str]:
+    return re.findall(r"^\d\. (.+)$", _section(_track(), "## Before each phase"), re.M)
 
 
-def test_every_phase_takes_the_first_matching_line_before_step_4() -> None:
-    lines = _before_step_4()
+def test_every_phase_takes_the_first_matching_line_before_its_phase_file() -> None:
+    lines = _before_each_phase()
     assert len(lines) == 4, lines
     assert "ai-workload-profile.json" in lines[0] and "Step 1 again" in lines[0] and "skip" not in lines[0]
     assert "`ai-handoff.json` does not exist" in lines[1] and "§ Runs without a handoff record" in lines[1]
     assert "`deferred`" in lines[2] and "`converted`" in lines[2] and "Steps 1 to 3 again" in lines[2]
-    assert lines[3].startswith("Otherwise") and "Step 4" in lines[3]
-    assert "HANDOFF probe" in lines[3] and "<BMA_BASE>" in lines[3], lines[3]
-    assert "Run Step 4 only when" not in _track()
+    assert lines[3].startswith("Otherwise") and "HANDOFF probe" in lines[3] and "<BMA_BASE>" in lines[3], lines[3]
+    for line in lines:
+        assert "then Step 4" not in line and "Then run Step 4" not in line, line
+    assert "## Before Step 4" not in _track() and "Run Step 4 only when" not in _track()
+
+
+def _plan_phase(letter: str) -> str:
+    plan = PLAN.read_text(encoding="utf-8")
+    start = plan.index(f"### Phase {letter} — ")
+    end = re.search(r"^##+ ", plan[start + 4:], re.M)
+    return plan[start:start + 4 + end.start()]
+
+
+@pytest.mark.parametrize("letter", ["B", "C", "D", "E"])
+def test_each_later_phase_takes_the_first_match_list_before_its_gcp_to_aws_file(letter: str) -> None:
+    section = " ".join(_plan_phase(letter).split())
+    assert "`migration-plan-ai-track.md` § Before each phase" in section, section[:400]
+    assert section.index("§ Before each phase") < section.index("Read and execute:"), section[:400]
+
+
+def test_a_plan_re_entered_after_no_ai_stops_at_phase_b(tree: Path, tmp_path: Path) -> None:
+    out = _route(tree, tmp_path, "present", infra=True, ai=False)
+    assert (out["route"], out.get("reason", "—")) == ("no_ai", "—")
+    assert "stop" in _route_rows()[("no_ai", "—")]
+    first = _before_each_phase()[0]
+    assert "does not exist" in first and "stops the phase" in first, first
+    phase_b = " ".join(_plan_phase("B").split())
+    assert phase_b.index("§ Before each phase") < phase_b.index("clarify.md"), phase_b[:400]
 
 
 def test_a_run_without_a_handoff_record_removes_the_old_ai_files_before_a_new_assessment() -> None:
@@ -297,6 +334,7 @@ def test_a_run_without_a_handoff_record_removes_the_old_ai_files_before_a_new_as
         assert name in section, name
     steps = re.findall(r"^\d\. (.+)$", section, re.M)
     assert "confirm" in steps[0] and "Step 1" in steps[1] and "Delete" in steps[2] and "Steps 2 and 3" in steps[3]
+    assert "phase that sent you here" not in steps[3] and "AI route" in steps[3], steps[3]
     assert "`delegate`" in steps[1] and "item 3" in steps[1] and "instead of Step 2" in steps[1], steps[1]
 
 
@@ -336,3 +374,12 @@ def test_every_handoff_command_quotes_its_path_arguments() -> None:
     assert commands
     for args in commands:
         assert not re.search(r'(?<!")\$[A-Z_]+', args), args
+
+
+def test_the_completion_gate_checks_the_ai_track_was_accepted_through_generate() -> None:
+    plan = PLAN.read_text(encoding="utf-8")
+    gate = next(line for line in plan.splitlines() if "accepted through generate" in line)
+    step5 = " ".join(plan[plan.index("## Step 5 — "):plan.index("## Step 5.5")].split())
+    for text in (gate, step5):
+        assert "generation-ai.json" in text and "ai-handoff.json" in text and "through" in text, text
+    assert "`through` is `generate`" in step5 and "§ Before each phase" in step5 and "Step 4 with `<phase>` `generate`" in step5, step5

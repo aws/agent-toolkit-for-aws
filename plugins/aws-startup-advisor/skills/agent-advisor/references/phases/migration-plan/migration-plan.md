@@ -24,7 +24,7 @@ _preconditions:
 _postconditions:
   - _assert: "unless migration_plan was set not_applicable (idea-only) — migration-plan-injection.json exists and is valid JSON, carrying the translated injected constraints, the advisor rationale, and the absolute repo + migration_dir paths"
     _on_failure: _halt_and_inform
-  - _assert: "the inline engine's Generate phase reached HANDOFF_OK and bedrock-migration-assessment's AI track was accepted through generate as host AGENT_ADVISOR (aws-design-ai.json exists with a non-empty ai_architecture in the recorded migration_dir), and migration_plan_ctx {repo, migration_dir} was recorded in .phase-status.json"
+  - _assert: "the inline engine's Generate phase reached HANDOFF_OK and bedrock-migration-assessment's AI track was accepted through generate as host AGENT_ADVISOR (in the recorded migration_dir, ai-handoff.json records through generate, generation-ai.json exists, and aws-design-ai.json has a non-empty ai_architecture), and migration_plan_ctx {repo, migration_dir} was recorded in .phase-status.json"
     _on_failure: _halt_and_inform
   - _assert: "model contract validation (Step 3.5) is settled — every model-bearing unit's plan output matches the advisor-confirmed model and api_path, or the phase halted with a mismatch that must be resolved by changing Model Recommend inputs and rerunning its deterministic engine; migration-plan never rewrote design.json model decisions"
     _on_failure: _halt_and_inform
@@ -393,6 +393,8 @@ Key behaviors:
 
 ### Phase B — Clarify
 
+First take `migration-plan-ai-track.md` § Before each phase; it can stop the phase.
+
 Read and execute: `$GCP_BASE/references/phases/clarify/clarify.md`
 (its Step 3 AI handoff is replaced by `migration-plan-ai-track.md` Step 4 with `<phase>` `clarify`, so the
 assessment asks the AI questions as host `AGENT_ADVISOR`)
@@ -416,6 +418,8 @@ and Step 5's verdict check).
 On `HANDOFF_OK`: `preferences.json` present in `$MIGRATION_DIR`.
 
 ### Phase C — Design
+
+First take `migration-plan-ai-track.md` § Before each phase; it can stop the phase.
 
 Read and execute: `$GCP_BASE/references/phases/design/design.md`
 (its AI route is replaced by `migration-plan-ai-track.md` Step 4 with `<phase>` `design`: the assessment designs
@@ -548,12 +552,16 @@ On `HANDOFF_OK`: `aws-design-ai.json` (and/or other design artifacts) present, w
 
 ### Phase D — Estimate
 
+First take `migration-plan-ai-track.md` § Before each phase; it can stop the phase.
+
 Read and execute: `$GCP_BASE/references/phases/estimate/estimate.md`
 (its AI route is replaced by `migration-plan-ai-track.md` Step 4 with `<phase>` `estimate`)
 
 On `HANDOFF_OK`: `estimation-ai.json` (and/or other estimate artifacts) present.
 
 ### Phase E — Generate
+
+First take `migration-plan-ai-track.md` § Before each phase; it can stop the phase.
 
 Read and execute: `$GCP_BASE/references/phases/generate/generate.md`
 (its AI route is replaced by `migration-plan-ai-track.md` Step 4 with `<phase>` `generate`; `accept` copies
@@ -588,10 +596,13 @@ Read-merge-write `$RUN_DIR/.phase-status.json`:
 - preserve the existing `migration_plan_ctx` unchanged; it was persisted before provider
   initialization in Step 1 and is the durable resume pointer
 
-Verify `$MIGRATION_DIR/aws-design-ai.json` exists and has a non-empty `ai_architecture`.
-If missing → AI path did not complete; show the error, set `phases.migration_plan =
-"in_progress"`, and stop. `estimation-ai.json` may be absent on some routes — note it,
-don't fail.
+Verify that `$MIGRATION_DIR/ai-handoff.json`'s `through` is `generate`, that
+`generation-ai.json` exists, and that `aws-design-ai.json` has a non-empty `ai_architecture`.
+If any fails → the AI track did not finish Generate; show the error, set
+`phases.migration_plan = "in_progress"`, and stop. On re-entry, even when gcp-to-aws's Generate
+is already complete, take `migration-plan-ai-track.md` § Before each phase and run its Step 4
+with `<phase>` `generate`, then run this step again.
+`estimation-ai.json` may be absent on some routes — note it, don't fail.
 
 **Verdict check:** if agent-advisor's winning runtime is NOT agentcore but the produced
 plan centers AgentCore as the compute layer, surface the disagreement explicitly: show
