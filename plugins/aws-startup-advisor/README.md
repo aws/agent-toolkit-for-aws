@@ -2,7 +2,7 @@
 
 ## Overview
 
-AWS Startup Advisor puts an [AWS Startups](https://aws.amazon.com/startups/) Solutions Architect in your coding assistant. It recommends the smallest architecture that fits your stage, credits, and team, then can scaffold it, migrate you from Azure, Google Cloud, Heroku, or Render, move your model calls to Amazon Bedrock, and investigate production incidents. It also answers your AWS Activate credit and program questions from AWS-curated content.
+AWS Startup Advisor puts an [AWS Startups](https://aws.amazon.com/startups/) Solutions Architect in your coding assistant. It recommends the smallest architecture that fits your stage, credits, and team, then can scaffold it, migrate you from Azure, Google Cloud, Heroku, or Render, move your model calls to Amazon Bedrock, and investigate production incidents. It also answers your AWS Activate credits eligibility questions and finds startup offers you can use.
 
 Ask it things like:
 
@@ -15,7 +15,15 @@ Recommendations are framed in run-rate and credit burn, migrations show a cost e
 
 ## Install
 
-In Claude Code:
+Three ways in, same skills. Pick the one that matches your tool; the [getting-started guide](https://docs.aws.amazon.com/startupadvisor/latest/userguide/getting-started.html) has the full steps for each.
+
+**Claude Code** (plugin: skills plus the `aws-mcp` server). Anthropic's official marketplace is already in Claude Code and auto-updates:
+
+```
+/plugin install aws-startup-advisor@claude-plugins-official
+```
+
+If you get `Plugin not found`, run `/plugin marketplace update claude-plugins-official` first. To get a release before it reaches the official marketplace, install from this repository's marketplace instead (one marketplace, not both), then enable auto-update for `agent-toolkit-for-aws` under **Marketplaces** in `/plugin` or run `/plugin marketplace update agent-toolkit-for-aws` from time to time:
 
 ```
 /plugin marketplace add aws/agent-toolkit-for-aws
@@ -23,9 +31,17 @@ In Claude Code:
 /reload-plugins
 ```
 
-Claude Code doesn't auto-update third-party marketplaces by default. To keep these skills current, enable auto-update for `agent-toolkit-for-aws` under **Marketplaces** in `/plugin`, or run `/plugin marketplace update agent-toolkit-for-aws` from time to time. If you installed from Anthropic's official marketplace (`claude-plugins-official`) instead, updates are automatic.
+**VS Code, Cursor, Kiro** (IDE extension). Search for **AWS Startup Advisor** in the Extensions view, or from the command line:
 
-For Codex, Cursor, and Devin, see [Quick start](../../README.md#quick-start). For hosts that consume skills directly (Kiro, fx, and others), point the skills CLI at this plugin's `skills/` tree; the repository's top-level `skills/` tree does not contain these skills:
+```sh
+code --install-extension AmazonWebServices.aws-startup-advisor     # VS Code (Visual Studio Marketplace)
+cursor --install-extension amazonwebservices.aws-startup-advisor   # Cursor (Open VSX)
+kiro --install-extension amazonwebservices.aws-startup-advisor     # Kiro (Open VSX)
+```
+
+Sign in with IAM Identity Center, an AWS CLI profile, or access keys; a read-only profile is enough, the extension never writes to your account. Listings: [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=AmazonWebServices.aws-startup-advisor), [Open VSX](https://open-vsx.org/extension/amazonwebservices/aws-startup-advisor).
+
+**Codex, Devin, fx, GitHub Copilot and other agents** (skills only). Codex: `codex plugin marketplace add aws/agent-toolkit-for-aws`, then `/plugins` and install **aws-startup-advisor**. Others: point the skills CLI at this plugin's `skills/` tree (the repository's top-level `skills/` tree does not contain these skills):
 
 ```sh
 npx skills add aws/agent-toolkit-for-aws/plugins/aws-startup-advisor/skills --skill '*'
@@ -41,7 +57,7 @@ Install all 19 skills together rather than a subset. The skills call each other 
 | `agent-advisor`, for its migration-plan step | `gcp-to-aws` | Migration plan reports `not_applicable`; runtime advice and POCs still work |
 | `monetize-for-startups` | `aws-app-monetization` (owned by the AWS App Monetization team, shipped in `aws-core`; not copied into this plugin) | The skill uses an installed copy first, otherwise the AWS MCP Server catalog with the `aws-mcp` server connected; without either, it stops at the hand-off and tells you |
 
-A skills-only install (`npx skills add`) carries the `skills/` tree but not the top-level `scripts/` or the `aws-mcp` server, so the four migration skills cannot complete a report from it; install the plugin when you need one. Standalone installs are a snapshot: run `npx skills update` to pick up new versions. To add the hand-off target for `monetize-for-startups` on a skills-only host: `npx skills add aws/agent-toolkit-for-aws/skills --skill aws-app-monetization`. Prerequisites and AWS credentials are in [Setup](docs/setup.md).
+A skills-only install (`npx skills add`) carries the `skills/` tree but not the top-level `scripts/` or the `aws-mcp` server, so the four migration skills cannot complete a report from it; use the Claude Code plugin or the IDE extension when you need one. Standalone installs are a snapshot: run `npx skills update` to pick up new versions. To add the hand-off target for `monetize-for-startups` on a skills-only host: `npx skills add aws/agent-toolkit-for-aws/skills --skill aws-app-monetization`. Prerequisites and AWS credentials are in [Setup](docs/setup.md).
 
 ## Skills
 
