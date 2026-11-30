@@ -76,10 +76,9 @@ behind this number" block re-lists the explicit choice as an assumption when the
 sidebar hands back. A corrected row disappears from that block; untouched defaults
 stay in it.
 
-**Forced-architecture guard:** If the sheet attempted to set
-`cpu_architecture` to `graviton` on a row whose `forced_by` is set, reject the
-patch for that field and keep the forced value — see `workshop-sheet.md` §
-Step 3.4.
+**Forced-row guard:** If the sheet attempted to change `cpu_architecture` or
+`compute_target` on a row whose `forced_by` is set, reject the patch for that
+field and keep the forced value — see `workshop-sheet.md` § Step 3.4.
 
 ### 4–5. Inner Design then Estimate
 
