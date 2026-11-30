@@ -149,7 +149,7 @@ def test_a_missing_or_failing_assessment_message_offers_no_path_the_advisor_does
 
 
 def test_the_advisor_never_passes_infra_only() -> None:
-    assert not re.search(r"HANDOFF route \$MIGRATION_DIR --infra-only", _track())
+    assert not re.search(r'HANDOFF route "?\$MIGRATION_DIR"? --infra-only', _track())
     assert "Never pass `--infra-only`" in _track()
 
 
@@ -198,6 +198,20 @@ def test_without_the_gcp_engine_the_wrapper_reports_engine_absent(tree: Path) ->
     assert code == 1 and out["error"] == "engine_absent"
 
 
+@pytest.mark.parametrize("body", ["def main(:\n", "raise ImportError('broken')\n", "import no_such_module_x\n",
+                                  "def main(argv=None):\n    return 0\n", "import sys\nsys.exit(0)\n"],
+                         ids=["syntax", "raises", "import", "no-route", "exits"])
+@pytest.mark.parametrize("command", ["probe", "route"])
+def test_a_gcp_engine_that_fails_to_load_reports_engine_tampered(body: str, command: str, tree: Path, tmp_path: Path) -> None:
+    (tree / "gcp-to-aws" / "scripts" / ENGINE.name).write_text(body)
+    args = [command] + ([str(_gcp_run(tmp_path, infra=False))] if command == "route" else [])
+    out = subprocess.run([sys.executable, str(tree / "agent-advisor" / "scripts" / WRAPPER.name), *args],
+                         capture_output=True, text=True, cwd=tree, timeout=120)
+    assert "Traceback" not in out.stderr, out.stderr
+    result = json.loads(out.stdout)
+    assert out.returncode == 1 and result["ok"] is False and result["error"] == "engine_tampered" and result["detail"], result
+
+
 # --------------------------------------------------------------------------- the procedure doc
 
 def test_the_track_runs_the_commands_in_order_with_the_advisor_host() -> None:
@@ -230,7 +244,9 @@ def test_the_error_table_covers_every_error_the_engine_raises() -> None:
     raised = set(re.findall(r'HandoffError\("([a-z_]+)"', ENGINE.read_text(encoding="utf-8")))
     named = set(re.findall(r"`([a-z_]+)`", "\n".join(re.findall(r"^\| ((?:`[a-z_]+`(?:, )?)+) \|", _section(_track(), "## Errors"), re.M))))
     assert raised <= named, raised - named
-    assert "engine_absent" in named and "bma_absent" in named
+    wrapper = set(re.findall(r'_fail\("([a-z_]+)"', WRAPPER.read_text(encoding="utf-8")))
+    assert wrapper == {"engine_absent", "engine_tampered"} and wrapper <= named, wrapper - named
+    assert "bma_absent" in named
 
 
 @pytest.mark.parametrize(("phase", "label"), [("clarify", "Phase B"), ("design", "Phase C"), ("estimate", "Phase D"), ("generate", "Phase E")])
