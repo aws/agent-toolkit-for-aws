@@ -3,10 +3,8 @@ _assemble: assemble-estimation
 _of_phase: estimate
 _reads:
   - infra (fragment contribution)
-  - ai (fragment contribution, when ai-workload-profile.json exists)
 _produces:
   - estimation-infra.json
-  - estimation-ai.json
   - DECISION.md
 _knowledge:
   - { file: references/vendored/estimate/estimation-infra.schema.json }
@@ -27,16 +25,17 @@ _knowledge:
 0. **AI-only run (the infra fragment did not run because
    `azure-resource-inventory.json` is absent): do not write `estimation-infra.json`
    at all.** There is no infra to price, so an empty or placeholder file would
-   misrepresent a route that was never run. Write only `estimation-ai.json`
-   (when the AI fragment ran) and skip the rest of this step — `estimate.md`'s
+   misrepresent a route that was never run. `estimate.md` § Step: AI track
+   provides `estimation-ai.json`; skip the rest of this step — `estimate.md`'s
    AI-only postcondition no longer requires `estimation-infra.json` on this
    route. The decision gate in Step 2 still presents, built from
    `estimation-ai.json` alone.
 0a. **Invalidate a stale sibling-route artifact before assembling or exporting.**
    This run's active route is determined by which inputs exist right now
    (`azure-resource-inventory.json` for infra, `ai-workload-profile.json` for AI)
-   — not by what a prior pass of this phase wrote. If the **AI fragment did not
-   run this pass** (`ai-workload-profile.json` is absent) but
+   — not by what a prior pass of this phase wrote. If the **AI track is not
+   active this pass** (`ai-workload-profile.json` is absent, or `ai-handoff.json`
+   is `deferred`) but
    `$MIGRATION_DIR/estimation-ai.json` exists on disk from an earlier pass,
    delete it before proceeding — a confirmed re-entry (mixed → infra-only) must
    not let the writer later resurrect a stale AI figure into a `FULL` scope it
@@ -47,7 +46,7 @@ _knowledge:
    otherwise pick up a stale infra figure for a route that no longer prices
    infrastructure at all. Do **not** delete either file when its corresponding
    fragment DID run this pass (that is a legitimate same-route resume or genuine
-   mixed run, not a route change) — this check only fires on the fragment-absent
+   mixed run, not a route change) — this check only fires on the inactive
    side.
 1. Merge the cost-engine contribution into `estimation-infra.json` per
    `references/vendored/estimate/estimation-infra.schema.json`. That schema has

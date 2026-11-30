@@ -58,7 +58,8 @@ licensing exposure and found none" is a different statement from silence.
     "clarify_mode": "wizard", // "fast_path" | "wizard" — which Clarify flow produced this file
     "fast_path_eligible": false, // copied from azure-resource-inventory.json metadata.clarify_fast_path.eligible
     "questions_defaulted": [], // dotted row keys that took their documented default without being asked, e.g. "design_constraints.compute_target"; array rows use index notation — "app_service_plans[0].isolation_split", "clusters[1].pattern_id"
-    "deferred_to_generate": ["data.db_cutover"] // execution-only rows carrying a default here and asked for real at the Decision gate's [C] (estimate-assemble.md § Step 3b); Generate must not run while any of these is still unconfirmed. DISJOINT from questions_defaulted — a row is in exactly one list
+    "deferred_to_generate": ["data.db_cutover"], // execution-only rows carrying a default here and asked for real at the Decision gate's [C] (estimate-assemble.md § Step 3b); Generate must not run while any of these is still unconfirmed. DISJOINT from questions_defaulted — a row is in exactly one list
+    "ai_preferences_source": {} // ONLY after the AI handoff: bma-handoff.py accept records the assessment run its AI and startup answers came from (references/shared/ai-handoff.md)
   },
   "global": {
     "target_region": { "disposition": "DETECTED", "value": "eu-west-1", "default": "eu-west-1" },
@@ -160,7 +161,9 @@ licensing exposure and found none" is a different statement from silence.
       }
     }
   ],
-  "workshop": {}
+  "workshop": {},
+  "ai_constraints": {}, // ONLY after the AI handoff: bedrock-migration-assessment's AI answers, in that skill's wrapper shape
+  "startup_constraints": {} // ONLY after the AI handoff: bedrock-migration-assessment's startup-program answers
 }
 ```
 
@@ -243,7 +246,14 @@ than `user_corrected`.
 
 ## Status — build step 5 (infra categories)
 
-The shape above is the real contract and Design is written against it. The AI route
-is implemented in `clarify-ai.md` and `design-ai.md`; this schema does not yet list
-those AI keys. `clusters[]` pattern confirmation waits on `patterns.md`, which is
+The shape above is the real contract and Design is written against it. It has no AI
+keys: when `ai-workload-profile.json` exists, bedrock-migration-assessment asks the AI and
+startup-program questions, and `bma-handoff.py accept --through clarify` merges its
+`ai_constraints` and `startup_constraints` into this file and records where they came from in
+`metadata.ai_preferences_source` (`references/shared/ai-handoff.md`). An AI-only run has no
+infrastructure rows, so its file takes the assessment's AI-only shape
+(`metadata.migration_type: "ai-only"`, wrapper-object rows): the assessment writes it on the
+delegate route, with that record added, and `clarify.md` § Step: AI handoff writes it on the
+`traditional_ml` route with only `metadata` and the `design_constraints.target_region` and
+`design_constraints.compliance` rows. `clusters[]` pattern confirmation waits on `patterns.md`, which is
 not on disk.

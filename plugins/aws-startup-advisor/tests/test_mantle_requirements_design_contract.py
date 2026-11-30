@@ -23,9 +23,6 @@ import pytest
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SKILLS = PLUGIN_ROOT / "skills"
 
-DESIGN_AI_FILES = {
-    "azure": SKILLS / "azure-to-aws" / "references" / "phases" / "design" / "design-ai.md",
-}
 SCHEMA_DOCS = {
     "shared": SKILLS / "shared" / "ai" / "schema-design-aws-ai.md",
     "azure-shadow": SKILLS / "azure-to-aws" / "references" / "shared" / "schema-design-aws-ai.md",
@@ -59,33 +56,6 @@ def _read(path: Path) -> str:
 
 def _section(text: str, start: str, end: str) -> str:
     return text.split(start, 1)[1].split(end, 1)[0]
-
-
-# --------------------------------------------------------------------------- (a) design-ai.md
-
-
-@pytest.mark.parametrize("skill", sorted(DESIGN_AI_FILES))
-def test_design_ai_derives_the_selector_from_clarify_and_discloses_the_runtime_assumption(skill: str) -> None:
-    text = _read(DESIGN_AI_FILES[skill])
-    assert "Step 0.8" in text, f"{skill}: design-ai.md has no Step 0.8 endpoint-selection step"
-    for token in (
-        "ai_constraints.mantle_requirements",
-        "mantle_requirement",
-        "endpoint_assumption",
-        ASSUMPTION_PREFIX.strip(),
-        "re-run Clarify",
-    ):
-        assert token in text, f"{skill}: design-ai.md lacks {token!r}"
-    step08 = _section(text, "Step 0.8", "## Part 1")
-    assert "mantle_only_model_or_api" in step08 and "catalog" in step08, (
-        f"{skill}: Step 0.8 must say mantle_only_model_or_api is catalog-derived"
-    )
-    assert "in_region_processing" in step08 and "ai-openai-to-bedrock.md" in step08, (
-        f"{skill}: Step 0.8 must keep in_region_processing on the CRIS-only gate"
-    )
-    assert "no Mantle path" in step08 and "capability_gaps" in step08, (
-        f"{skill}: Step 0.8 must define the outcome for a matched entry on a source with no Mantle path"
-    )
 
 
 # --------------------------------------------------------------------------- (b) schema docs

@@ -39,7 +39,6 @@ VENDORED_GUIDES = [
     SKILLS / "gcp-to-aws" / "references" / "vendored" / "ai" / "ai-openai-to-bedrock.md",
     SKILLS / "azure-to-aws" / "references" / "vendored" / "ai" / "ai-openai-to-bedrock.md",
 ]
-AZURE_DESIGN_AI = SKILLS / "azure-to-aws" / "references" / "phases" / "design" / "design-ai.md"
 CANONICAL_SCHEMA_DOC = SKILLS / "shared" / "ai" / "schema-design-aws-ai.md"
 VENDORED_SCHEMA_DOCS = [
     SKILLS / "gcp-to-aws" / "references" / "vendored" / "ai" / "schema-design-aws-ai.md",
@@ -184,7 +183,7 @@ NINE_CARDS = [
 ]
 
 
-@pytest.mark.parametrize("path", [AZURE_DESIGN_AI, AZURE_SHADOW_SCHEMA, CANONICAL_SCHEMA_DOC, CODE_REWRITER],
+@pytest.mark.parametrize("path", [AZURE_SHADOW_SCHEMA, CANONICAL_SCHEMA_DOC, CODE_REWRITER],
                          ids=lambda p: p.name if p.suffix == ".md" and "agents" in p.parts else str(p.relative_to(SKILLS)))
 def test_blanket_converse_only_guardrails_wording_is_gone(path: Path) -> None:
     text = _squash(path.read_text())
@@ -192,7 +191,7 @@ def test_blanket_converse_only_guardrails_wording_is_gone(path: Path) -> None:
         assert blanket not in text, f"{path}: blanket wording {blanket!r} still present"
 
 
-@pytest.mark.parametrize("path", [AZURE_DESIGN_AI, AZURE_SHADOW_SCHEMA], ids=lambda p: p.parent.name)
+@pytest.mark.parametrize("path", [AZURE_SHADOW_SCHEMA], ids=lambda p: p.parent.name)
 def test_azure_design_and_schema_carry_the_per_model_guardrails_api_rule(path: Path) -> None:
     text = _squash(path.read_text())
     assert "`converse` for GPT-6 Astra, GPT-5.6 Sol / Terra / Luna, GPT-5.5, GPT-5.4 and GPT-6.1 Terra" in text
@@ -201,14 +200,6 @@ def test_azure_design_and_schema_carry_the_per_model_guardrails_api_rule(path: P
     assert "model cards read 2026-11-09" in text
     for card in NINE_CARDS:
         assert card in text, f"{path}: {card} not cited"
-
-
-def test_azure_design_closes_with_the_card_scoped_responses_rule() -> None:
-    azure = _squash(AZURE_DESIGN_AI.read_text())
-    assert "Do not leave the client on `responses` when Guardrails is required on a model whose card excludes Responses." in azure
-    assert "Do not leave the client on `responses` when Guardrails is required.**" not in azure
-    for name in ("GPT-6 Sol", "GPT-6 Luna", "GPT-6.1 Sol", "GPT-6 Astra", "GPT-5.5", "GPT-5.4", "GPT-6.1 Terra"):
-        assert name in azure, name
 
 
 def test_code_rewriter_carries_the_per_model_guardrails_and_caching_scope() -> None:
@@ -222,30 +213,6 @@ def test_code_rewriter_carries_the_per_model_guardrails_and_caching_scope() -> N
 
 
 # --------------------------------------------------------------------------- F4 (cloud half): selector ↔ API validation
-
-STEP_08_PHRASES = [
-    "Validate the matched selector against the API it requires",
-    "require the Responses API",
-    "`workspaces` requires the Anthropic Messages API",
-    "`projects` requires an OpenAI-compatible API",
-    "explicit API-continuity decision",
-    "never a silent same-API Mantle row",
-    "`mantle_openai_chat` / `mantle_messages` is never recorded for a Responses-only selector",
-    "read 2026-11-09",
-]
-
-
-@pytest.mark.parametrize(("path", "end"), [(AZURE_DESIGN_AI, "Exactly one of")], ids=["azure"])
-def test_step_08_validates_the_selector_against_its_api_before_choosing_a_path(path: Path, end: str) -> None:
-    step = _squash(_section(path.read_text(), "## Step 0.8", end))
-    for phrase in STEP_08_PHRASES:
-        assert phrase in step, f"{path}: {phrase!r} missing from Step 0.8"
-    assert "1b." in step
-    assert re.search(r"2\. \*\*(Any m|M)atch that passes 1b", step), f"{path}: rule 2 must depend on 1b"
-    assert "keep the source API on `bedrock-runtime` and drop the requirement" in step
-    assert "move to `mantle_openai_responses`" in step
-    assert "`workspaces` on an OpenAI SDK workload, `projects` on an Anthropic SDK workload" in step
-
 
 @pytest.mark.parametrize("path", ALL_SCHEMA_DOCS, ids=lambda p: str(p.relative_to(SKILLS)))
 def test_schema_docs_carry_the_responses_only_selector_decision(path: Path) -> None:

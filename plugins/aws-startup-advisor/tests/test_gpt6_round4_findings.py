@@ -38,10 +38,6 @@ OPENAI_GUIDE_VENDORED = [
     PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "vendored" / "ai" / "ai-openai-to-bedrock.md",
 ]
 
-ESTIMATE_AI_FILES = [
-    PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "phases" / "estimate" / "estimate-ai.md",
-]
-
 RESOLVER_MD = (
     PLUGIN_ROOT
     / "skills"
@@ -138,17 +134,6 @@ def test_openai_guide_canonical_and_vendored_region_gate_names_gpt6() -> None:
 
 
 # --- Finding 0.4: estimators carve out Global CRIS parity ---
-
-
-def test_both_estimators_carve_out_global_cris_parity() -> None:
-    for f in ESTIMATE_AI_FILES:
-        text = f.read_text(encoding="utf-8")
-        normalized = _norm(text)
-        assert "model_change: false" in text
-        assert "Global CRIS" in text, f"{f}: no Global CRIS carve-out near model_change:false rule"
-        assert "parity" in normalized.lower()
-        assert "computed Part 5 result, not a fixed premium" in text
-        assert "source comparison is unavailable" in text
 
 
 # --- Finding 1 (prose): bare GPT-6 recognized by resolver / agents ---

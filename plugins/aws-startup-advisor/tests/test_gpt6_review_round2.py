@@ -21,10 +21,6 @@ OPENAI_ON_BEDROCK_FILES = [
     PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "vendored" / "ai" / "openai-on-bedrock.md",
 ]
 
-DESIGN_AI_FILES = [
-    PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "phases" / "design" / "design-ai.md",
-]
-
 GENERATE_ARTIFACTS_AI_FILES = [
     PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "phases" / "generate" / "generate-artifacts-ai.md",
 ]
@@ -33,10 +29,6 @@ SCHEMA_DESIGN_AWS_AI = (
     PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "shared" / "schema-design-aws-ai.md"
 )
 
-
-ESTIMATE_AI_FILES = [
-    PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "phases" / "estimate" / "estimate-ai.md",
-]
 
 
 # --- Finding 1: source-price breakpoint note ---
@@ -49,51 +41,7 @@ def test_both_pricing_caches_document_gpt6_breakpoint() -> None:
         )
 
 
-def test_both_estimate_ai_files_require_matching_context_tiers() -> None:
-    for f in ESTIMATE_AI_FILES:
-        text = f.read_text(encoding="utf-8")
-        assert "long-context parity" in text.lower(), (
-            f"{f}: no OpenAI/GPT source-side long-context parity rule (Finding 1)"
-        )
-        assert "272,000 input tokens" in text, (
-            f"{f}: long-context parity rule missing the 272,000-token breakpoint (Finding 1)"
-        )
-        assert "approximate" in text.lower(), (
-            f"{f}: long-context parity rule does not flag the comparison approximate when "
-            f"request-size data is unknown (Finding 1)"
-        )
-
-
 # --- Finding 2: runtime_openai_cris gate/dispatch ---
-
-def test_design_ai_gives_gpt55_gpt54_the_runtime_cris_path() -> None:
-    # GPT-5.5 / GPT-5.4 model cards (read 2026-11-06) list us./global. CRIS ids on
-    # bedrock-runtime, so the runtime_openai_cris carve-out must name them alongside
-    # GPT-6/5.6 and the old "mantle-only, no CRIS" scoping must be gone.
-    for f in DESIGN_AI_FILES:
-        text = re.sub(r"\s+", " ", f.read_text(encoding="utf-8"))
-        assert "runtime_openai_cris" in text, (
-            f"{f}: no runtime_openai_cris carve-out (Finding 2)"
-        )
-        assert "GPT-5.5" in text and "GPT-5.4" in text, (
-            f"{f}: the runtime_openai_cris rule must name GPT-5.5/GPT-5.4 specifically"
-        )
-        assert "us.openai.gpt-5.5" in text and "us.openai.gpt-5.4" in text, (
-            f"{f}: must record the GPT-5.5/GPT-5.4 us. CRIS ids"
-        )
-        assert "GPT-5.5 and GPT-5.4 are mantle-only" not in text
-        assert "GPT-5.5 and GPT-5.4 are `bedrock-mantle` only" not in text
-        assert "no CRIS" not in text
-        assert "No Converse fallback for GPT-5.5/GPT-5.4" not in text
-        # bedrock-runtime is the default; a mantle_* row needs a recorded selector
-        # and the OpenRouter same-model route has a runtime spelling.
-        assert "mantle_selector" in text, (
-            f"{f}: design must require bedrock_models[].mantle_selector on mantle_* rows"
-        )
-        assert "same_model_runtime" in text, (
-            f"{f}: openrouter_path vocabulary must include same_model_runtime"
-        )
-
 
 def test_generate_artifacts_ai_dispatches_runtime_openai_cris() -> None:
     for f in GENERATE_ARTIFACTS_AI_FILES:

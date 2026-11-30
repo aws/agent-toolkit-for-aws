@@ -32,7 +32,7 @@ Anthropic models that require a cross-Region inference profile — see the Geo v
 ## Source Provider Pricing (for Migration Comparison)
 
 Use alongside the Bedrock rates to compute migration ROI. This is the **source-side baseline** —
-what the customer pays today on their current provider. Per `estimate-ai.md`, the authoritative
+what the customer pays today on their current provider. As in bedrock-migration-assessment's AI estimate, the authoritative
 "today" figure is MEASURED/STATED spend (from discovery or clarify); these list rates are the
 fallback when no measured spend exists, and the source side of the per-model "vs source" column.
 
