@@ -97,4 +97,3 @@ def test_behavior_delta_no_longer_claims_chat_completions_unverified() -> None:
     assert "model-card-openai-gpt-54.html" in text and "model-card-openai-gpt-55.html" in text
     assert "mantle-only, no CRIS" not in text
     assert "still unconfirmed" not in text
-

@@ -171,7 +171,7 @@ The AI design runs after the infrastructure design and shares no state with it. 
 1. `ai-workload-profile.json` does not exist: there is no AI track. When `aws-design-ai.json` is on disk from an earlier pass, delete it.
 2. `summary.ai_source` in `ai-workload-profile.json` is `other` (the `traditional_ml` route): follow `references/design-refs/ai.md` § Write the design.
 3. `ai-handoff.json` does not exist: load `references/shared/ai-handoff.md` and follow its § Runs without a handoff record, then take the first line that matches again.
-4. `ai-handoff.json` has `status` `deferred`: skip the AI track, and name the deferral and its `reason` in the Design summary.
+4. `ai-handoff.json` has `status` `deferred`: skip the AI track, and name the deferral and its `reason` in the Design summary. When `aws-design-ai.json` is on disk, this skill wrote it on an earlier pass (`route` already removed every copy the handoff recorded), so delete it.
 5. Otherwise: load `references/shared/ai-handoff.md` and run its Step 4 with `<phase>` `design`. bedrock-migration-assessment designs the AI workloads, and `accept` copies its `aws-design-ai.json` here.
 
 **Traditional-AI items on line 5.** `convert` leaves out traditional AI services, and the assessment does not design them. In the Design summary, list each `ai-workload-profile.json` `workloads[]` entry whose `capability` is `document_extraction`, `image_analysis`, or `speech_transcription`, and each `models[]` entry whose `service` starts with `cognitive_` or is `azure_ml`. Name its AWS target from `references/design-refs/ai.md` (Textract, Rekognition, Transcribe, Comprehend, Translate, Polly, or SageMaker), and say it is not in `aws-design-ai.json` and is not estimated.

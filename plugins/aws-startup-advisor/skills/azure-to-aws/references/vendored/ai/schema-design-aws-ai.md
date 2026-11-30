@@ -388,6 +388,5 @@ no shadow entry for `aws-design-ai.json` in either skill: the shared `json_schem
 azure-to-aws also writes this file itself when its profile's `summary.ai_source` is `other`
 (only traditional AI services): `skills/azure-to-aws/references/design-refs/ai.md` § Write the
 design emits `design_blocks[]` rows with `target_aws_service` set and empty `ai_sources[]`.
-Azure's Generate still reads its own older contract
-(`skills/azure-to-aws/references/shared/schema-design-aws-ai.md`) until it moves to the
-assessment too.
+Azure's Generate does not read this file yet: it writes no AI migration artifacts until it moves
+to the assessment too.

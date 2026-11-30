@@ -481,7 +481,7 @@ def test_azure_runtime_parent_gate_contract(model_id, region, allowed):
     witness = {"aws_model_id": model_id, "migration_path": "runtime_openai_cris", "model_change": False}
     assert (region in runtime["inference_profile_regions"].get(witness["aws_model_id"], [])) is allowed
     refs = PLUGIN / "skills/azure-to-aws/references"
-    for parent in ["phases/design/design.md", "phases/generate/generate.md"]:
+    for parent in ["phases/design/design.md"]:
         text = (refs / parent).read_text().split("---", 2)[1]
         rule = next(line for line in text.splitlines() if "runtime_openai_cris accepts documented" in line)
         assert "bare proprietary openai.gpt-* IDs use Mantle only" in rule

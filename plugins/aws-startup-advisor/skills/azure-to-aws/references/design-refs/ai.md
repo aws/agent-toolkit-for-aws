@@ -166,7 +166,8 @@ and `preferences.json`:
    `bedrock_models_selected: []`, and `regional_validation` — `checked` when
    `aws___get_regional_availability` confirmed every target service in
    `design_constraints.target_region` (or `global.target_region`), `fallback_static` when the
-   call failed.
+   call failed. With `fallback_static`, write no `regional_warnings[]` entry and say in the
+   Design summary that each target service's availability in that Region is not confirmed.
 4. **`ai_architecture`**: `bedrock_models: []` and `services_to_migrate[]`, one entry per
    row: `workload_id`, `azure_source` (the Azure service or resource type, with `azure_id`
    when known), `aws_service`, `aws_config`, `confidence` (`inferred`, or `measured` when

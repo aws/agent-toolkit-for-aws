@@ -56,7 +56,7 @@ Each azure-to-aws phase names its `<phase>` in § Phase entry points.
 
 Design and Estimate run Step 4 only when `ai-handoff.json` has a `status` other than `deferred`; with a deferred one, they skip the AI track. When `ai-workload-profile.json` exists, its `summary.ai_source` is not `other`, and `ai-handoff.json` does not exist, they follow § Runs without a handoff record first.
 
-Generate does not use this file yet: it still runs `<AZURE_BASE>/references/phases/generate/generate-artifacts-ai.md` on the `aws-design-ai.json` and `estimation-ai.json` that Design and Estimate copied.
+Generate does not use this file yet and writes no AI migration artifacts: `<AZURE_BASE>/references/phases/generate/generate.md` § Step: AI track renders the copied AI design and estimate in the report only.
 
 ## Runs without a handoff record
 

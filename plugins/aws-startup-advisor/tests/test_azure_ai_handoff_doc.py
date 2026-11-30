@@ -208,7 +208,7 @@ def test_handoff_names_one_stop_after_per_wired_phase() -> None:
     for phase in ("clarify", "design", "estimate"):
         assert re.search(rf"\| {phase.title()}\s*\| `{phase}`", table), phase
     assert not re.search(r"\| Generate\s*\| `generate`", table)
-    assert "generate-artifacts-ai.md" in table
+    assert "generate-artifacts-ai.md" not in table
 
 
 def test_handoff_error_table_covers_every_error_the_commands_print() -> None:
@@ -362,3 +362,57 @@ def test_skill_md_points_ai_work_at_the_assessment() -> None:
 def test_report_decision_core_reads_the_neutral_spend_key() -> None:
     core = (AZURE / "references" / "shared" / "report-decision-core.md").read_text(encoding="utf-8")
     assert "`current_costs.monthly_ai_spend`" in core and "azure_monthly_ai_spend" not in core
+
+
+# --------------------------------------------------------------------------- Generate on assessment-shaped AI files
+
+GENERATE = PHASES / "generate"
+
+
+def test_design_deletes_a_skill_written_ai_design_when_it_defers() -> None:
+    track = _section((PHASES / "design" / "design.md").read_text(encoding="utf-8"), "## Step: AI track")
+    deferred = next(line for line in track.splitlines() if line.startswith("4. "))
+    assert "`deferred`" in deferred and "delete" in deferred and "`aws-design-ai.json`" in deferred
+
+
+def test_generate_loads_no_ai_fragment() -> None:
+    front = _frontmatter("generate/generate.md")
+    assert "generate-artifacts-ai.md" not in front and "artifacts-ai" not in front
+    assert "generation-ai.json" not in front.split("_produces:")[1].split("_advances_to")[0]
+    assert "artifacts-ai" not in (GENERATE / "generate-assemble.md").read_text(encoding="utf-8").split("---", 2)[1]
+
+
+def test_generate_says_ai_artifacts_are_not_generated() -> None:
+    text = (GENERATE / "generate.md").read_text(encoding="utf-8")
+    track = _section(text, "## Step: AI track")
+    assert "aws-design-ai.json" in track and "ai_artifacts_not_generated" in track
+    assert "generation-ai.json" in track and "ai-migration/" in track
+    assert "generate-artifacts-ai.md" not in text
+    assert "ai_artifacts_not_generated" in (GENERATE / "generate-assemble.md").read_text(encoding="utf-8")
+
+
+def test_generate_postconditions_never_require_ai_migration_output() -> None:
+    front = _frontmatter("generate/generate.md")
+    for line in front.splitlines():
+        if "_assert" in line and ("generation-ai.json" in line or "ai-migration" in line):
+            assert re.search(r"no `?generation-ai\.json`?", line) or "not written" in line, line
+
+
+def test_no_generate_or_gate_file_reads_the_old_ai_design_shape() -> None:
+    files = [GENERATE / "generate.md", GENERATE / "generate-assemble.md", GENERATE / "generate-artifacts-report.md",
+             PHASES / "estimate" / "estimate-assemble.md"]
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        assert "code_migration.migration_path" not in text and "code_migration.openrouter_path" not in text, path.name
+        assert "STARTUP_PROGRAMS.md" not in text, path.name
+
+
+def test_the_handoff_doc_and_the_delegate_message_name_the_same_phases(tmp_path: Path) -> None:
+    out = _route(tmp_path, "present", True, False)
+    assert out["route"] == "delegate"
+    ran_there = out["message"].split(" run in bedrock-migration-assessment")[0]
+    assert "Generate" not in ran_there and "Generate does not write AI migration artifacts" in out["message"]
+    for phase in ("Clarify", "Design", "Estimate"):
+        assert phase in ran_there, phase
+    entry = _section(_doc(), "## Phase entry points")
+    assert "generate-artifacts-ai.md" not in entry and "§ Step: AI track" in entry

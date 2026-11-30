@@ -2,7 +2,7 @@
 
 > **Why this file exists.** `ai-workload-profile.json` is the artifact the entire AI track
 > reads: `bma-handoff.py` converts it for bedrock-migration-assessment, `design-refs/ai.md` designs
-> its traditional AI services, and `generate-artifacts-ai.md` keys off it. Without one written
+> its traditional AI services, and Generate's report renders it. Without one written
 > contract they drift on field names — the §13.3b class. This is the Azure port of gcp-to-aws's `schema-discover-ai.md`, kept parallel so the downstream AI
 > ports stay straight; the only changes are the source-provider swaps recorded in § Azure swaps.
 

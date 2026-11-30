@@ -8,7 +8,8 @@ _contributes:
 
 # Generate — AI Migration Artifacts
 
-> **Loaded when `aws-design-ai.json` exists AND `run_mode` is `decide_and_execute`.** Runs under
+> **Not loaded.** `generate.md` § Step: AI track writes no AI artifacts, because `aws-design-ai.json`
+> now has the assessment's layout, which this file does not read. When it was loaded, it ran under
 > the `rw` worker (file-only: no skill calls, no `terraform`/`python` execution — validation stays
 > main-window). Execute ALL steps in order.
 
@@ -238,9 +239,9 @@ the main-window validation step.
 > CI binds it but never runs it. Judge correctness by the step-5 AI fixture oracle and a
 > fresh-context run, never by "the artifacts were emitted."
 
-## Status — build step 3 (AI route)
+## Status — not loaded
 
-The AI Generate fragment. Wired into `generate.md` `_fragments`
-(`_when aws-design-ai.json exists AND run_mode == decide_and_execute`). Its inputs come from
-`design-ai.md` (step 2) and `estimate-ai.md` (step 3). Reachable end-to-end only once
-`discover-app-code.md` (step 4) produces `ai-workload-profile.json` for a non-IaC estate.
+Removed from `generate.md` `_fragments`: it reads the earlier azure-to-aws `aws-design-ai.json`
+layout (`code_migration.migration_path`, a top-level `startup_program_status`), and that file now
+comes from bedrock-migration-assessment or the `traditional_ml` writer. It is deleted when Generate
+moves to the assessment.
