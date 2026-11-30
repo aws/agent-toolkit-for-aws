@@ -61,53 +61,68 @@ Determine the appropriate target type based on the user's situation:
 - **REST API target**: Use when the API is already deployed and accessible via HTTPS. Provide the OpenAPI schema (inline or via S3 URI) and configure outbound auth if needed.
 - **Lambda target**: Use when deploying a new serverless implementation. Package Python code with dependencies, configure IAM execution role, set appropriate timeout and memory.
 ### Step 3: Gateway Creation
-Create AgentCore Gateway using the SDK:
-```python
-from bedrock_agentcore_starter_toolkit.operations.gateway.client import GatewayClient
-
-client = GatewayClient(region_name="<REGION>")
-cognito_result = client.create_oauth_authorizer_with_cognito("<gateway-name>")
-
-gateway = client.create_mcp_gateway(
-    name="<gateway-name>",
-    authorizer_config=cognito_result["authorizer_config"],
-    enable_semantic_search=True,
-)
-```
-Or using CLI:
+Create the Gateway with the AgentCore CLI (`@aws/agentcore`). It keeps the Gateway, its targets, and their credentials in an AgentCore project (`agentcore/agentcore.json`) and deploys them as one CloudFormation stack:
 ```bash
-agentcore create_mcp_gateway \
+agentcore create --name <ProjectName>   # letters and digits only, at most 23 characters
+cd <ProjectName>
+agentcore add gateway \
   --name <gateway-name> \
-  --target <LAMBDA_ARN_OR_API_URL> \
-  --execution-role <IAM_ROLE_ARN>
+  --protocol-type MCP \
+  --enable-semantic-search \
+  --authorizer-type CUSTOM_JWT \
+  --authorizer-configuration file://gateway-authorizer.json
 ```
+`gateway-authorizer.json` points the inbound OAuth authorizer at an identity provider you already have: a Cognito user pool with an app client, or any OIDC-compliant provider. The CLI does not create one. Give the discovery URL and at least one of `allowedClients`, `allowedAudience`, or `allowedScopes`:
+```json
+{
+  "customJwtAuthorizer": {
+    "discoveryUrl": "https://cognito-idp.<REGION>.amazonaws.com/<USER_POOL_ID>/.well-known/openid-configuration",
+    "allowedClients": ["<APP_CLIENT_ID>"]
+  }
+}
+```
+`--enable-semantic-search` requires `--protocol-type MCP`. The CLI creates the Gateway's IAM role, scoped to the Lambda functions the targets name; pass `--role-arn` instead to use a role you reviewed yourself.
 ### Step 4: Add Target
-**For REST API targets:**
-```python
-client.create_gateway_target(
-    gatewayIdentifier=gateway_id,
-    name="<target-name>",
-    targetConfiguration={
-        "mcp": {
-            "openApiSchema": {
-                "s3Uri": "s3://<bucket>/<path>/openapi.json"
-            }
-        }
-    }
-)
+**For REST API targets:** OpenAPI targets require outbound credentials (API key, OAuth, or the Gateway's IAM role). Store the API key as a project credential, reading it from a file (inline values are rejected; the key goes to the gitignored `agentcore/.env.local` and to AgentCore Identity on deploy), then add the target:
+```bash
+agentcore add credentials api-key --name <api-credential-name> --api-key file://<path-to-api-key-file>
+agentcore add gateway-target --gateway <gateway-name> --target-configuration file://openapi-target.json
 ```
-**For Lambda targets:**
-```python
-client.create_gateway_target(
-    gatewayIdentifier=gateway_id,
-    name="<target-name>",
-    targetConfiguration={
-        "mcp": {
-            "lambdaArn": "arn:aws:lambda:<REGION>:<ACCOUNT>:function:<NAME>"
-        }
-    }
-)
+`openapi-target.json` (the schema path is relative to the project root; use `{"s3": {"uri": "s3://<bucket>/<path>/openapi.json"}}` for a spec in S3):
+```json
+{
+  "name": "<target-name>",
+  "targetType": "openApiSchema",
+  "schemaSource": { "inline": { "path": "openapi.json" } },
+  "outboundAuth": {
+    "type": "API_KEY",
+    "credentialName": "<api-credential-name>",
+    "location": "HEADER",
+    "parameterName": "<header-name, e.g. x-api-key>"
+  }
+}
 ```
+For an OAuth-protected API, add the credential with `agentcore add credentials oauth` and use `"outboundAuth": { "type": "OAUTH", "credentialName": "<name>", "scopes": ["<scope>"] }`.
+**For Lambda targets:** deploy the function first, with an execution role scoped to what it needs, then describe its tools in a tool schema file (a JSON array of `{ "name", "description", "inputSchema" }` objects) and add the target with `agentcore add gateway-target --gateway <gateway-name> --target-configuration file://lambda-target.json`:
+```json
+{
+  "name": "<target-name>",
+  "targetType": "lambdaFunctionArn",
+  "lambdaFunctionArn": {
+    "lambdaArn": "arn:aws:lambda:<REGION>:<ACCOUNT>:function:<NAME>",
+    "toolSchemaFile": "tools.json"
+  }
+}
+```
+**Deploy and test:**
+```bash
+agentcore deploy                     # creates the Gateway, targets, and credentials in your account
+agentcore status                     # the deployed Gateway and its ID
+agentcore gateway get --id <gateway-id>   # gatewayUrl is the MCP endpoint
+agentcore invoke --gateway <gateway-name> --path /mcp --bearer-token "$ACCESS_TOKEN" \
+  --payload '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+To tear down, run `agentcore remove all --yes` and then `agentcore deploy --yes` from the project directory. This is destructive: it deletes this project's stack (the Gateway and its targets) and the credential providers this project created, nothing else, and keeps the local files.
 ### Step 5: Configure Outbound Authentication (if target API requires credentials)
 - **OAuth**: Configure client credentials flow with token endpoint
 - **API Key**: Reference via Secrets Manager
@@ -227,7 +242,7 @@ b. Review the Quick Cloud Cost Optimization guide for early-stage startups to se
 
 a. Install the AWS CLI for your operating system.
 
-b. Install Python 3.9+ with boto3 and the AgentCore SDK: pip install bedrock-agentcore-starter-toolkit boto3
+b. Install Node.js 20.12+ and the AgentCore CLI: npm install -g @aws/agentcore (if the Python bedrock-agentcore-starter-toolkit is installed, uninstall it first; both provide an agentcore command). For a Lambda target, also install Python 3.10+ to build the function.
 
 3. Configure the Amazon Bedrock AgentCore MCP server (install separately; not bundled with this plugin) https://github.com/awslabs/mcp/tree/main/src/amazon-bedrock-agentcore-mcp-server in your AI tool (e.g. Kiro CLI)
 

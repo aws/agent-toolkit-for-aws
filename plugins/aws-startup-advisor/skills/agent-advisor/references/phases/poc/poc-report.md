@@ -59,7 +59,7 @@ collapses flat (no unit subdirs). Infer from the filename/role:
 - `Dockerfile` → "Container image for AgentCore Runtime"
 - `deploy.sh` → "One-command deploy (creates real AWS resources)"
 - `README.md` → "Runbook"
-- `harness.json` → "Declarative Harness agent definition (the deploy artifact)"
+- `harness.yaml` / `system-prompt.md` → "Declarative Harness agent definition (the deploy artifact)"
 - otherwise → infer a short purpose from the file's first comment/docstring.
 
 ## Step P2 — POC deployment diagram
