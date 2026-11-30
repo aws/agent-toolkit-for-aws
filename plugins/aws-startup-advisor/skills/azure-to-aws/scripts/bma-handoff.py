@@ -196,7 +196,7 @@ def _ai_source(azure_dir: Path) -> Any:
 
 def _generated_file(rel: Any) -> bool:
     parts = rel.split("/") if isinstance(rel, str) else []
-    return len(parts) > 1 and parts[0] == AI_MIGRATION and all(p not in ("", ".", "..") and not {"\\", ":"} & set(p) for p in parts)
+    return len(parts) > 1 and parts[0] == AI_MIGRATION and all(p not in ("", ".", "..") and not {"\\", ":", "\0"} & set(p) for p in parts)
 
 
 def _inside(azure_dir: Path, rel: str) -> bool:
@@ -601,11 +601,12 @@ def host_answers(azure_dir: Path, bma_dir: Path, stop_after: str) -> dict:
         record.update(assessment_dir=bma_dir.name, status="in_progress")
     constraints = _host_constraints(azure_dir)
     held = _held_record(held_path)
-    if "through" in record and (not isinstance(held, dict) or held.get("design_constraints") != constraints):
+    copied = "through" in record or bool(record.get("pending_artifacts"))
+    if copied and (not isinstance(held, dict) or held.get("design_constraints") != constraints):
         for field in RECORDED_COPIES:
             _remove_copies(azure_dir, record.pop(field, {}))
         _restore_preferences(azure_dir)
-        record.pop("through")
+        record.pop("through", None)
         record.update(status="in_progress", artifacts={})
     _write_json(record_path, record)
     _write_json(held_path, {"host_skill": HOST_SKILL, "infrastructure_moves": _has_infrastructure(azure_dir),

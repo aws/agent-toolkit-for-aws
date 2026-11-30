@@ -1465,7 +1465,8 @@ def _readiness_reports_extra(base: Path, rel: str) -> None:
         'if __name__ == "__main__":'), 1))
 
 
-@pytest.mark.parametrize("rel", ["ai-migration/../escape.txt", "escape.txt", "ai-migration//escape.txt", "/etc/escape.txt"])
+@pytest.mark.parametrize("rel", ["ai-migration/../escape.txt", "escape.txt", "ai-migration//escape.txt", "/etc/escape.txt",
+                                 "ai-migration/escape\x00.txt"])
 def test_accept_generate_refuses_a_path_outside_ai_migration(rel, tree: Path, tmp_path: Path) -> None:
     azure = _azure_run(tmp_path, infra=False)
     bma = _generated_bma_run(tmp_path)
@@ -1702,6 +1703,46 @@ def test_an_interrupted_generate_accept_can_still_be_withdrawn(tree: Path, tmp_p
     assert not (azure / "generation-ai.json").exists() and not (azure / "ai-migration").exists()
 
 
+def test_new_host_answers_after_an_interrupted_first_accept_remove_its_copies(tree: Path, tmp_path: Path, monkeypatch,
+                                                                              capsys) -> None:
+    azure = _azure_run(tmp_path, infra=True)
+    prefs = _azure_prefs(azure)
+    bma = _generated_bma_run(tmp_path)
+    _open(tree, azure, bma, "generate")
+    module = _load_module(tree)
+    monkeypatch.setattr(module, "_write_bytes", _failing_write(module, "openai-usage-profile.json"))
+    assert module.main(["accept", str(azure), str(bma), "--through", "generate"]) == 1
+    assert json.loads(capsys.readouterr().out)["error"] == "filesystem_error"
+    monkeypatch.undo()
+    assert (azure / "generation-ai.json").exists() and (azure / "aws-design-ai.json").exists()
+    prefs["global"]["target_region"]["value"] = "eu-west-1"
+    (azure / "preferences.json").write_text(json.dumps({**json.loads((azure / "preferences.json").read_text()), "global": prefs["global"]}))
+    assert _open(tree, azure, bma, "clarify", convert=False)[0] == 0
+    for name in ("generation-ai.json", "aws-design-ai.json", "estimation-ai.json", "openai-usage-profile.json", "ai-migration"):
+        assert not (azure / name).exists(), name
+    assert json.loads((azure / "preferences.json").read_text()) == prefs
+    record = json.loads((azure / "ai-handoff.json").read_text())
+    assert record["status"] == "in_progress" and record["artifacts"] == {} and not {"through", "pending_artifacts"} & set(record)
+
+
+def test_unchanged_host_answers_after_an_interrupted_first_accept_keep_it_resumable(tree: Path, tmp_path: Path, monkeypatch,
+                                                                                    capsys) -> None:
+    azure = _azure_run(tmp_path, infra=True)
+    _azure_prefs(azure)
+    bma = _generated_bma_run(tmp_path)
+    _open(tree, azure, bma, "generate")
+    module = _load_module(tree)
+    monkeypatch.setattr(module, "_write_bytes", _failing_write(module, "openai-usage-profile.json"))
+    assert module.main(["accept", str(azure), str(bma), "--through", "generate"]) == 1
+    capsys.readouterr()
+    monkeypatch.undo()
+    assert _open(tree, azure, bma, "generate", convert=False)[0] == 0
+    assert (azure / "generation-ai.json").exists() and json.loads((azure / "ai-handoff.json").read_text())["pending_artifacts"]
+    code, out = _accept_generate(tree, azure, bma)
+    assert code == 0 and out["usage_profiles"] == ["openai-usage-profile.json"], out
+    assert "pending_artifacts" not in json.loads((azure / "ai-handoff.json").read_text())
+
+
 def test_a_retry_after_an_interrupted_generate_accept_takes_a_file_the_last_accept_wrote(tree: Path, tmp_path: Path) -> None:
     azure = _azure_run(tmp_path, infra=False)
     bma = _generated_bma_run(tmp_path)
@@ -1735,7 +1776,7 @@ def test_a_retry_after_an_interrupted_accept_keeps_tracking_the_usage_profile_it
 
 
 @pytest.mark.parametrize("rel", ["ai-migration/..\\escape.txt", "ai-migration/C:\\escape.txt", "ai-migration/C:escape.txt",
-                                 "ai-migration/routes\\..\\..\\escape.txt"])
+                                 "ai-migration/routes\\..\\..\\escape.txt", "ai-migration/\x00"])
 def test_a_generated_path_with_a_windows_separator_or_drive_is_not_under_ai_migration(rel, tree: Path) -> None:
     assert not _load_module(tree)._generated_file(rel)
     assert _load_module(tree)._generated_file("ai-migration/routes/gpt-4o__runtime-openai-cris__chat-completions.py")
