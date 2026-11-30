@@ -199,8 +199,12 @@ def test_without_the_gcp_engine_the_wrapper_reports_engine_absent(tree: Path) ->
 
 
 @pytest.mark.parametrize("body", ["def main(:\n", "raise ImportError('broken')\n", "import no_such_module_x\n",
-                                  "def main(argv=None):\n    return 0\n", "import sys\nsys.exit(0)\n"],
-                         ids=["syntax", "raises", "import", "no-route", "exits"])
+                                  "def main(argv=None):\n    return 0\n", "import sys\nsys.exit(0)\n",
+                                  "def route(gcp_dir, infra_only):\n    return 0, {}\n",
+                                  "def route(gcp_dir, infra_only):\n    return 0, {}\nmain = 1\n",
+                                  "route = None\ndef main(argv=None):\n    return route(None, False)\n"],
+                         ids=["syntax", "raises", "import", "no-route", "exits", "no-main", "main-not-callable",
+                              "route-not-callable"])
 @pytest.mark.parametrize("command", ["probe", "route"])
 def test_a_gcp_engine_that_fails_to_load_reports_engine_tampered(body: str, command: str, tree: Path, tmp_path: Path) -> None:
     (tree / "gcp-to-aws" / "scripts" / ENGINE.name).write_text(body)
@@ -299,7 +303,7 @@ def test_the_advisor_resolves_its_own_base() -> None:
     assert "$ADVISOR_BASE = ${CLAUDE_PLUGIN_ROOT}/skills/agent-advisor" in plan
     assert "This formula resolves correctly" not in plan
     table = plan[plan.index("relative path resolution table"):plan.index("## Step 0")]
-    assert re.search(r"\| `<BMA_BASE>/\.\.\.`\s*\|[^|]*\$ADVISOR_BASE/scripts/bma-handoff\.py probe", table)
+    assert re.search(r'\| `<BMA_BASE>/\.\.\.`\s*\|[^|]*`HANDOFF probe`[^|]*`python3 "\$ADVISOR_BASE/scripts/bma-handoff\.py"`', table)
 
 
 # --------------------------------------------------------------------------- resume

@@ -27,6 +27,8 @@ def _engine():
     spec.loader.exec_module(module)
     module.HOST_SKILL, module.INITIATED_BY, module.INSTALL_HINT = HOST_SKILL, INITIATED_BY, INSTALL_HINT
     engine_route = module.route
+    if not callable(engine_route) or not callable(module.main):
+        raise TypeError("route and main must be functions")
 
     def route(gcp_dir: Path, infra_only: bool) -> tuple[int, dict]:
         code, result = engine_route(gcp_dir, infra_only)
