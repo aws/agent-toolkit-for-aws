@@ -63,6 +63,13 @@ do not invent placeholder prompts.
 This skill defaults `cpu_architecture` to `x86_64`, not Graviton (see SKILL.md §
 Philosophy) — Azure fleets carry Windows and .NET routinely, and Graviton
 compatibility is the exception here rather than the rule. When presenting the
+Compute target row:
+
+- If `design_constraints.compute_target.forced_by` is set (Q-A1d answered "yes" to
+  multi-cloud portability and forced `eks`), show that row as **not editable** —
+  name the forcing reason and do not offer Elastic Beanstalk or ECS Fargate for it.
+  Portability is an estate-wide decision the sidebar does not reprice.
+
 CPU architecture row:
 
 - If `design_constraints.cpu_architecture.forced_by` is set (a Windows VM or
@@ -104,8 +111,8 @@ Actions (exactly one):
 1. Region is a non-empty AWS region code.
 2. HA posture is one of the allowed values.
 3. Compute target / cpu_architecture values are recognized when present.
-4. A forced `cpu_architecture` row (`forced_by` set) cannot be overridden to
-   Graviton through the sheet — reject the edit and re-show the row with its
+4. A forced row (`forced_by` set on `cpu_architecture` or `compute_target`) cannot
+   be overridden through the sheet — reject the edit and re-show the row with its
    forcing reason, the same way Clarify itself would.
 5. Do not invent VM-cutover or licensing knobs on this sheet — those are
    one-time migration-runbook decisions from Clarify, not cost-shaping knobs
