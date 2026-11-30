@@ -21,7 +21,7 @@ $MIGRATION_DIR/
     └── …
 ```
 
-Max **5** scenarios. Warn + name eviction before deleting oldest non-baseline.
+Max **5** scenarios. Warn + name eviction before deleting the oldest non-baseline scenario that is not the active one (`workshop-invariants.md` § 4).
 
 ## `scenarios/index.json`
 
