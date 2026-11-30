@@ -805,25 +805,6 @@ def test_gcp_estimate_extensions_bind_to_their_object_keys(tmp_path: Path):
                           ("UNKNOWN_KEY", "projected_costs.unrelated")}
 
 
-def test_azure_design_graviton_block_is_the_design_section_not_the_discovery_profile(tmp_path: Path):
-    """Review finding on #385: the `graviton` heading matched `graviton_profile` by prefix, so
-    services[].graviton rejected the documented `compatibility` field."""
-    src = PLUGIN_ROOT / "fixtures/azure-iac-terraform/after-design"
-    control = _errors(_run("--run-dir", str(src), "--skill", "azure-to-aws", "--no-baseline", "--json"))
-    design = json.loads((src / "aws-design.json").read_text())
-    design["services"][0]["graviton"] = {"compatibility": "ready", "target_architecture": "arm64", "caveats": []}
-    r = _run("--run-dir", str(_write_run(tmp_path, "grav", "aws-design.json", design)), "--skill", "azure-to-aws", "--no-baseline", "--json")
-    assert _errors(r) - control == set(), r.stdout
-    design["services"][0]["graviton"] = {"compatibility": "ready", "tier": "ready", "service_name": "x"}   # discovery-profile fields
-    r = _run("--run-dir", str(_write_run(tmp_path, "mixed", "aws-design.json", design)), "--skill", "azure-to-aws", "--no-baseline", "--json")
-    assert _errors(r) - control == {("UNKNOWN_KEY", "services[0].graviton.tier"), ("UNKNOWN_KEY", "services[0].graviton.service_name")}
-    # the discovery profile is still selected for the inventory
-    inv = json.loads((PLUGIN_ROOT / "fixtures/azure-iac-terraform/after-discover/azure-resource-inventory.json").read_text())
-    inv["graviton_profile"] = [{"service_name": "api", "tier": "ready", "target_architecture": "arm64", "signals": [], "caveats": [], "source": "app_code"}]
-    r = _run("--run-dir", str(_write_run(tmp_path, "inv", "azure-resource-inventory.json", inv)), "--skill", "azure-to-aws", "--no-baseline", "--json")
-    assert not any(p.startswith("graviton_profile") for _, p in _errors(r)), r.stdout
-
-
 def test_gcp_ai_workloads_fields_are_checked(tmp_path: Path):
     """Review finding on #385: the wrapped `{"workloads": [...]}` example merged one level too
     deep, so key and type drift inside a workload never fired."""

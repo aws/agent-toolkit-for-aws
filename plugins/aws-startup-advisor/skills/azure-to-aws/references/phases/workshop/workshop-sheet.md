@@ -47,9 +47,11 @@ From `$MIGRATION_DIR/preferences.json`:
 The user can then see whether they are overriding their own earlier answer, their own
 earlier correction, or an assumption nobody asked them about.
 
-When patching wrapper objects, preserve `chosen_by`, `prompt`, and
-`design_consequence` (set `chosen_by` to `"user"` on edit). An edited knob also
-takes the correction provenance `workshop-refresh.md` § 3 writes — `"source":
+When patching wrapper objects, keep `default` and any annotation the row already
+carries (such as `forced_by`), and add nothing the row does not declare: the workshop
+knob rows carry no `chosen_by`, `prompt` or `design_consequence`, and the artifact
+validator rejects them. An edited knob takes `disposition: PROPOSED` and the correction
+provenance `workshop-refresh.md` § 3 writes — `"source":
 "user_corrected"` on the row and its key removed from
 `metadata.questions_defaulted[]` — so the default index stops listing a value the
 user chose. Prefer the catalog prompts from `schema-preferences.md` / the canonical
