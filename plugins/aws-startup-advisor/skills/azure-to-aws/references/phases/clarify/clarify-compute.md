@@ -158,6 +158,21 @@ MGN is a replication project, a rebuild is a packaging project — and guessing 
 every downstream artifact wrong, not merely imprecise. This is the direct analogue of
 gcp's Q7 (cutover strategy), which is also ESSENTIAL and also never assumed.
 
+**Size the recommendation to the estate, and say which way it points.** Show the hint
+under the options; it is advice, not a default, and the user still answers:
+
+- Fewer than about ten VMs that are stateless or already built from a script, image
+  pipeline or IaC (Packer, Ansible, cloud-init, Bicep/ARM extensions) → point at **[B]**:
+  rebuilding onto a current AMI takes less setup than an MGN replication project, drops the
+  Azure agent and extension baggage, and gives a reproducible instance from day one. This
+  is the common startup estate.
+- Many VMs, stateful VMs with hand-configured guests, licensed software tied to the guest
+  (SQL Server, Windows line-of-business apps), or nobody left who knows how a box was built
+  → point at **[A]**: MGN moves the guest exactly as it is and the cutover window is the
+  shortest on offer. `vm_cutover` is one answer for the estate; a mixed estate answers for
+  the group that carries the risk (the stateful or hand-built VMs) and the runbook names the
+  rest as rebuild candidates.
+
 **Hard blocker, not a question:** if any VM's `image_sku` contains `azure-edition`, MGN
 will **refuse** the image until it is re-imaged to a standard Windows Server edition. Say
 so as a warning on the sheet, and do not present option [A] as available for that VM.

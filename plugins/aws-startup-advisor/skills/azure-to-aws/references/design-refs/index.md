@@ -47,7 +47,7 @@ Design runs.
 | `Microsoft.Web/sites`                                                               | **no entry, ever**    | folded into its plan; see below                                                 |
 | `Microsoft.Web/sites/slots`                                                         | fast-path: skip       | a blue-green note on the parent plan's mapping                                  |
 | `Microsoft.Web/staticSites`                                                         | `compute.md`          | {S3 + CloudFront, and Lambda + API Gateway for its managed functions}           |
-| `Microsoft.Compute/virtualMachines`                                                 | `compute.md`          | {EC2} — MGN-based cutover. SQL Server images additionally hit a specialist gate |
+| `Microsoft.Compute/virtualMachines`                                                 | `compute.md`          | {EC2} — cutover per Clarify Q-C6 (MGN or rebuild). SQL Server images additionally hit a specialist gate |
 | `Microsoft.Compute/virtualMachineScaleSets`                                         | `compute.md`          | {EC2 Auto Scaling group}                                                        |
 | `Microsoft.Compute/availabilitySets`                                                | fast-path: skip       | multi-AZ spread on the members' ASG                                             |
 | `Microsoft.ContainerService/managedClusters`                                        | fast-path: **direct** | EKS                                                                             |
