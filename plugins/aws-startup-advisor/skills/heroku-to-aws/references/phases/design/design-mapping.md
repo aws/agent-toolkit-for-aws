@@ -249,7 +249,7 @@ Continue with the next resource after the Fargate entry is appended. This guard 
    }
    ```
 
-   Non-web process types (worker, clock, custom) do NOT get an ALB. Release process types are skipped because they are run-once deployment hooks.
+   Non-web process types (worker, clock, custom) do NOT get an ALB. Release process types are skipped because they are run-once deployment hooks. Every internet-facing ALB entry gets the WAF web ACL from tf-best-practices § Internet-facing ALB when `compute.tf` is generated; when the source space declares Trusted IP Ranges, record them as `aws_config.trusted_ip_ranges` on the ALB entry so Generate can emit the IP-set rule (3D.1).
 
 7. Append entries to `services[]`. Increment `metadata.total_services`.
 
@@ -820,6 +820,22 @@ Determine declared dependencies from:
 ```
 
 Only include ports for services that are actually present in the design. If no Postgres → no 5432 rule. If no Redis → no 6379 rule.
+
+### 3D.1: Private Space feature equivalents
+
+A Private Space is more than a VPC. Each feature below has a different AWS equivalent, and two of them (stable outbound IPs, Trusted IP Ranges) are things third parties or the customer's own security team depend on, so the design has to name the replacement before cutover. Features and generations per [Heroku Private Spaces](https://devcenter.heroku.com/articles/private-spaces) (Dev Center, updated 2026-08-21, read 2026-11-29).
+
+| Private Space feature | Where Discover sees it | AWS equivalent the design records | Action before cutover |
+| --- | --- | --- | --- |
+| VPC peering to your own AWS VPC (Cedar only) | `config.peering.detected == true` | `vpc_design.mode: existing_vpc` (3B): the app lands inside the VPC it used to peer with | The peering connection itself retires after the Heroku side is gone; nothing to build |
+| VPN connection to another private network (Cedar only) | not captured; `heroku spaces:vpn:connections --space <space>` | `aws_vpn_connection` + `aws_customer_gateway` on the VPC, or Site-to-Site VPN to the existing VGW | Deferred: record a `warnings[]` entry `private_space_vpn_not_designed` and list the peer networks in `MIGRATION_GUIDE.md` |
+| Stable outbound IP addresses (allowlisted by partners, banks, on-prem gateways) | not captured; `heroku spaces:info --space <space>` "Outbound IPs" | The NAT gateway's Elastic IP(s) in `vpc.tf` (one per NAT gateway) | Hand the new EIPs to every party that allowlists the space's IPs and get confirmation before the DNS cutover; keep the Heroku IPs allowlisted until rollback is off the table |
+| Trusted IP Ranges (inbound allowlist on the space router) | not captured; `heroku spaces:trusted-ips --space <space>` | A WAF `ip_set` rule at priority 0 on the ALB's web ACL (allow listed CIDRs, block the rest) with the ALB security group left on 443 from the internet so the ACL does the filtering | Copy the ranges into `var.trusted_ip_ranges`; the default when the space has none is an ACL without the IP-set rule |
+| Internal Routing (apps reachable only inside the space; Cedar only) | `heroku apps:info` shows `Internal Routing: true` (not in the inventory) | ALB with `internal = true` in private subnets, or ECS Service Connect / Cloud Map for service-to-service | The migrated service must not be given a public listener; the design's ALB entry sets `scheme: internal` |
+| DNS Service Discovery between dynos | not captured; `heroku config -a <app>` and the app code show `*.app.localspace` hostnames | ECS Service Connect or Cloud Map private DNS namespace | Replace `<process>.<app>.app.localspace` lookups in app config |
+| Shield Private Space (HIPAA/PCI-grade controls, Cedar only) | `config.shield == true` | Compliance-conditional emissions from tf-best-practices (Config, Security Hub FSBP, customer-managed KMS) | Clarify Q2 must carry the framework (`hipaa`, `pci`); a Shield space with `compliance: []` is a contradiction to raise, not to design around |
+
+Two things are new on AWS rather than equivalent: the WAF web ACL on every internet-facing ALB (Heroku's router had no managed rule groups; Trusted IP Ranges were the only L7 filter), and the account baseline in `baseline.tf`. The report may say both are added protection; it may not claim parity for the VPN or DNS Service Discovery rows until the deferred item is designed.
 
 ### 3E: No Private Space — Default Security Group
 

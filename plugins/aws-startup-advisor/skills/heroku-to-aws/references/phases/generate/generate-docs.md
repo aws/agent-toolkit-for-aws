@@ -33,6 +33,7 @@ Scan `aws-design.json`.services[] to determine which compute and data store type
 | Postgres present      | Any service with `aws_service` containing `"RDS PostgreSQL"` or `"Aurora PostgreSQL"`        | `has_postgres = true`      |
 | Redis present         | Any service with `aws_service` of `"ElastiCache Valkey"` (default) or `"ElastiCache Redis"` — not `ElastiCache Memcached` | `has_redis = true`         |
 | Kafka present         | Any service with `aws_service == "Amazon MSK"`                                               | `has_kafka = true`         |
+| Private Space present | Any inventory resource with `resource_type == "space"` (`heroku-resource-inventory.json`); `vpc_design.mode` alone is not enough, a `new_vpc` design can still come from an unpeered space | `has_private_space = true` |
 
 Also extract:
 
@@ -40,6 +41,7 @@ Also extract:
 - `all_services[]` — full list of designed services for README generation
 - `target_region` — from `preferences.json`.global.target_region (default: `us-east-1`)
 - `heroku_apps[]` — list of unique app names from design services
+- `space_name` — `config.space_name` of the first `resource_type == "space"` inventory resource (only meaningful when `has_private_space`; with several spaces, render the Private Space checklist once per space)
 - `beanstalk_web_apps[]` — unique app names from Elastic Beanstalk web services, plus each name sanitized by replacing `-` with `_`
 - `eb_processes[]` — per app, one entry per Elastic Beanstalk service in `aws-design.json`.services[]: `{ heroku_app, process_type, environment_name }` where `environment_name` is the generated environment name from `generate-terraform.md` § EB name resolution: `${project_name}-<process_type>` with one EB app, `${project_name}-<eb_app_slug>-<process_type>` with two or more (the same names `EB_ENVIRONMENT_NAMES` lists). `app_has_eb_web` is true when that app's `web` formation is among them.
 - `fargate_processes[]` — per app, one entry per Fargate service in `aws-design.json`.services[]: `{ heroku_app, process_type, service_name, log_group }` where `service_name` is the generated service and task family name `<cluster>-<process_type>`, the container name is `<process_type>`, and `log_group` is `/ecs/<cluster>/<process_type>`. `app_has_fargate_web` is true when that app's `web` formation is among them (an `ALB` service exists). A web app whose `worker` formation was routed to Fargate by the Horizontal Non-Web Capacity Guard (`design-mapping.md`) has `app_has_eb_web = true`, `app_has_fargate_web = false`, and a `fargate_processes[]` entry only for `worker`.
@@ -123,6 +125,11 @@ Before beginning the migration, ensure the following are in place:
 - [ ] VPC and subnet configuration confirmed (see `terraform/` directory)
 - [ ] Security group rules reviewed for appropriate access
 - [ ] DNS records identified for cutover
+      {{IF has_private_space}}
+- [ ] Stable outbound IPs replaced: run `heroku spaces:info --space {{space_name}}` for the current "Outbound IPs", hand the NAT gateway Elastic IP(s) from `terraform output` to every party that allowlists them, and get confirmation before cutover; keep the Heroku IPs allowlisted until rollback is ruled out
+- [ ] Trusted IP Ranges carried over: `heroku spaces:trusted-ips --space {{space_name}}` lists them; they become `trusted_ip_ranges` in `terraform.tfvars` (WAF IP-set rule on the ALB). An empty list means the ALB is reachable from any source address, filtered by the managed rule groups only
+- [ ] VPN connections and Internal Routing apps listed from `heroku spaces:vpn:connections` / `heroku apps:info`; these are deferred items (design-mapping 3D.1) and must have an owner before the Heroku space is deleted
+      {{ENDIF}}
 
 ### Application Preparation
 

@@ -742,7 +742,7 @@ resource "aws_route_table_association" "private" {
 
 ## Step 5: Generate `security.tf`
 
-Generate security groups based on `aws-design.json.vpc_design.security_groups` and the services present.
+Generate security groups based on `aws-design.json.vpc_design.security_groups` and the services present. When the design has an internet-facing ALB entry or an Elastic Beanstalk web environment (LoadBalanced), `security.tf` also holds `aws_wafv2_web_acl.app`, copied from the reference HCL in tf-best-practices § Internet-facing ALB (three AWS managed rule groups, `scope = "REGIONAL"`, cost comment included); the association lives next to the ALB in `compute.tf` (Step 6) or next to the Elastic Beanstalk web environment in `beanstalk.tf` (Step 6.5). If any ALB entry carries `aws_config.trusted_ip_ranges`, add `variable "trusted_ip_ranges"` (`list(string)`, validated as CIDRs), an `aws_wafv2_ip_set` from it, a priority-0 allow rule on the ACL, and `default_action { block {} }`.
 
 ### Private Space Migration (restricted inbound rules)
 
@@ -1678,6 +1678,16 @@ resource "aws_lb_target_group" "<app_sanitized>_web" {
   }
 }
 
+# WAF web ACL — emitted per tf-best-practices § Internet-facing ALB (reference HCL there):
+# three AWS managed rule groups in block mode. Heroku's router had no WAF; this is added protection.
+# When aws_config.trusted_ip_ranges is non-empty, prepend a priority-0 rule that allows an
+# aws_wafv2_ip_set built from var.trusted_ip_ranges and set default_action to block {} —
+# that is the Trusted IP Ranges equivalent (design-mapping 3D.1).
+resource "aws_wafv2_web_acl_association" "<app_sanitized>_web" {
+  resource_arn = aws_lb.<app_sanitized>_web.arn
+  web_acl_arn  = aws_wafv2_web_acl.app.arn
+}
+
 resource "aws_lb_listener" "https" {
   load_balancer_arn = aws_lb.<app_sanitized>_web.arn
   port              = 443
@@ -1973,6 +1983,19 @@ resource "aws_elastic_beanstalk_environment" "<app_name>_<process_type>" {
     value     = "<secret-or-parameter-arn>"
   }
 }
+
+# {{IF process_type == "web"}}
+# WAF web ACL on the Elastic Beanstalk ALB (tf-best-practices § Internet-facing ALB). The environment
+# exports its load balancer by name and WAFv2 associates by ARN, so look it up. ALB-type environments only.
+data "aws_lb" "<app_name>_<process_type>" {
+  name = aws_elastic_beanstalk_environment.<app_name>_<process_type>.load_balancers[0]
+}
+
+resource "aws_wafv2_web_acl_association" "<app_name>_<process_type>" {
+  resource_arn = data.aws_lb.<app_name>_<process_type>.arn
+  web_acl_arn  = aws_wafv2_web_acl.app.arn
+}
+# {{ENDIF}}
 
 resource "aws_iam_instance_profile" "eb_<app_name>" {
   name = "${var.project_name}<eb_app_suffix>-eb-profile"
