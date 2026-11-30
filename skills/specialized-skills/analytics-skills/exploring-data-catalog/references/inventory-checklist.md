@@ -1,4 +1,4 @@
-# Discovery Checklist
+# Inventory Checklist
 
 ## Output Structure
 
