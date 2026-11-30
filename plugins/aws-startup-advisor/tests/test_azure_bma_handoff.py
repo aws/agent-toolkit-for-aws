@@ -1178,8 +1178,10 @@ def test_a_change_in_whether_infrastructure_moves_reopens_the_handoff(infra_befo
 
 
 @pytest.mark.parametrize("field", [{"artifacts": ["aws-design-ai.json"]}, {"pending_artifacts": "x"}, {"through": None},
-                                   {"through": "deploy"}, {"usage_copies": ["openai-usage-profile.json"]}],
-                         ids=["artifacts-list", "pending-string", "through-null", "through-unknown", "usage-copies-list"])
+                                   {"through": "deploy"}, {"usage_copies": ["openai-usage-profile.json"]},
+                                   {"usage_copies": {"openai-usage-profile.json": []}}, {"artifacts": {"preferences.json": None}}],
+                         ids=["artifacts-list", "pending-string", "through-null", "through-unknown", "usage-copies-list",
+                              "usage-copy-hash-list", "artifact-hash-null"])
 def test_a_handoff_record_with_malformed_fields_is_a_named_error(field, tree: Path, tmp_path: Path) -> None:
     azure = _azure_run(tmp_path, infra=True)
     _azure_prefs(azure)
@@ -1187,6 +1189,7 @@ def test_a_handoff_record_with_malformed_fields_is_a_named_error(field, tree: Pa
     _converted(azure, bma)
     record = json.loads((azure / "ai-handoff.json").read_text()) | {"status": "in_progress"} | field
     (azure / "ai-handoff.json").write_text(json.dumps(record))
+    (azure / "openai-usage-profile.json").write_text("{}\n")
     for command in (("host-answers", str(azure), str(bma), "--stop-after", "clarify"), ("accept", str(azure), str(bma), "--through", "clarify")):
         code, out = _cli(tree, *command)
         assert code == 1 and out["error"] == "handoff_unreadable"
@@ -1723,6 +1726,35 @@ def test_new_host_answers_after_an_interrupted_first_accept_remove_its_copies(tr
     assert json.loads((azure / "preferences.json").read_text()) == prefs
     record = json.loads((azure / "ai-handoff.json").read_text())
     assert record["status"] == "in_progress" and record["artifacts"] == {} and not {"through", "pending_artifacts"} & set(record)
+
+
+def test_new_host_answers_after_an_interrupted_clarify_accept_with_nothing_to_copy_restore_preferences(
+        tree: Path, tmp_path: Path, monkeypatch, capsys) -> None:
+    azure = _azure_run(tmp_path, infra=True)
+    prefs = _azure_prefs(azure)
+    bma = _bma_run(tmp_path)
+    (bma / "openai-usage-profile.json").unlink()
+    _open(tree, azure, bma, "clarify")
+    module = _load_module(tree)
+    real, writes = module._write_bytes, []
+
+    def fail_second_record_write(path, data):
+        writes.append(path.name)
+        if path.name == "ai-handoff.json" and writes.count("ai-handoff.json") == 2:
+            raise OSError(28, "No space left on device", str(path))
+        real(path, data)
+    monkeypatch.setattr(module, "_write_bytes", fail_second_record_write)
+    assert module.main(["accept", str(azure), str(bma), "--through", "clarify"]) == 1
+    assert json.loads(capsys.readouterr().out)["error"] == "filesystem_error"
+    monkeypatch.undo()
+    record = json.loads((azure / "ai-handoff.json").read_text())
+    assert record["pending_artifacts"] == {} and "through" not in record
+    assert json.loads((azure / "preferences.json").read_text()) != prefs
+    prefs["global"]["target_region"]["value"] = "eu-west-1"
+    (azure / "preferences.json").write_text(json.dumps({**json.loads((azure / "preferences.json").read_text()), "global": prefs["global"]}))
+    assert _open(tree, azure, bma, "clarify", convert=False)[0] == 0
+    assert json.loads((azure / "preferences.json").read_text()) == prefs
+    assert "pending_artifacts" not in json.loads((azure / "ai-handoff.json").read_text())
 
 
 def test_unchanged_host_answers_after_an_interrupted_first_accept_keep_it_resumable(tree: Path, tmp_path: Path, monkeypatch,

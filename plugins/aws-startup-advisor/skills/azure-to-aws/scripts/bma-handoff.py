@@ -566,7 +566,9 @@ def _open_record(azure_dir: Path, bma_dir: Path) -> dict:
     record = _read_json(record_path, "handoff_unreadable") if record_path.exists() else None
     if not isinstance(record, dict) or record.get("status") not in ("converted", "in_progress", "assessment_completed"):
         raise HandoffError("handoff_not_open", "no open AI handoff; run convert first")
-    if not all(isinstance(record.get(f, {}), dict) for f in RECORDED_COPIES) or record.get("through", "clarify") not in PHASE_ORDER:
+    copies = [record.get(f, {}) for f in RECORDED_COPIES]
+    if (not all(isinstance(c, dict) and all(isinstance(v, str) for v in c.values()) for c in copies)
+            or record.get("through", "clarify") not in PHASE_ORDER):
         raise HandoffError("handoff_unreadable", "ai-handoff.json has a malformed artifacts, usage_copies or through field; run convert again")
     if record.get("profile_digest") != _profile_digest(azure_dir):
         raise HandoffError("profile_changed", "ai-workload-profile.json changed after convert; run convert again and start a new assessment run")
@@ -601,7 +603,7 @@ def host_answers(azure_dir: Path, bma_dir: Path, stop_after: str) -> dict:
         record.update(assessment_dir=bma_dir.name, status="in_progress")
     constraints = _host_constraints(azure_dir)
     held = _held_record(held_path)
-    copied = "through" in record or bool(record.get("pending_artifacts"))
+    copied = "through" in record or "pending_artifacts" in record
     if copied and (not isinstance(held, dict) or held.get("design_constraints") != constraints):
         for field in RECORDED_COPIES:
             _remove_copies(azure_dir, record.pop(field, {}))
