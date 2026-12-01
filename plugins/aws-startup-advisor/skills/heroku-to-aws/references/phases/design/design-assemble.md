@@ -13,10 +13,11 @@ _produces:
 > The machine contract for this file is `references/shared/schema-heroku-aws-design.json`.
 > The plugin's artifact validator reads it: `lint:artifacts` checks every committed
 > heroku fixture against it in CI, and the acceptance runner checks a finished run. Every
-> key this fragment writes to `metadata`, `services[]`, `deferred[]`, `vpc_design` or
-> `eks_cluster` must be in that schema (those objects are closed; only `aws_config` is open
-> because its keys are service-specific). A new field goes into the schema in the same
-> change, or the next fixture or acceptance run fails on `SCHEMA_VIOLATION`.
+> top-level key this fragment writes to `metadata`, `services[]`, `deferred[]`, `vpc_design` or
+> `eks_cluster` must be in that schema (those top-level objects are closed; nested objects
+> retain their current schema behavior; only `aws_config` is open because its keys are
+> service-specific). A new field goes into the schema in the same change, or the next
+> fixture or acceptance run fails on `SCHEMA_VIOLATION`.
 >
 > **Assembler unit.** Runs after the mapping fragments (`design-mapping.md`, and
 > `design-eks.md` when EKS is selected) have populated the in-memory design object.
