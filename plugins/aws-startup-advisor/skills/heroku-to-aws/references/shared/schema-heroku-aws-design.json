@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:aws:agent-toolkit:heroku-to-aws:design:aws-design",
-  "$comment": "Contract for heroku-to-aws aws-design.json, read by scripts/validate-artifacts.py (scripts/artifact-contracts.json). It encodes what references/phases/design/design.md _postconditions assert and what design-mapping.md Step 1 / 2A-2H / 3A-3E emit. aws_config is service-specific and stays open except for region; services[] and deferred[] entries are closed so a field a fragment invents (or drops) fails the contract instead of reaching Generate.",
+  "$comment": "Contract for heroku-to-aws aws-design.json, read by scripts/validate-artifacts.py (scripts/artifact-contracts.json). It encodes what references/phases/design/design.md _postconditions assert and what design-mapping.md Step 1 / 2A-2H / 3A-3E emit. aws_config is service-specific and stays open except for region; metadata, services[] entries, deferred[] entries, vpc_design and eks_cluster are closed (additionalProperties false) so a field a fragment invents fails the contract as SCHEMA_VIOLATION; aws_config stays open because its keys are service-specific.",
   "type": "object",
   "required": [
     "phase",
@@ -57,11 +57,35 @@
         },
         "postgres_followers_collapsed": {
           "type": "array",
+          "description": "design-mapping.md 2B-F step 2: followers collapsed onto a mapped leader. emit-estate-workbook.py reads resource_id from each entry to mark the follower's bytes as a proven copy.",
           "items": {
-            "type": "string"
+            "type": "object",
+            "required": [
+              "resource_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "resource_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "leader_resource_id": {
+                "type": "string"
+              },
+              "plan": {
+                "type": "string"
+              },
+              "served_by": {
+                "enum": [
+                  "rds_read_replica",
+                  "aurora_reader"
+                ]
+              }
+            }
           }
         }
-      }
+      },
+      "additionalProperties": false
     },
     "services": {
       "type": "array",
@@ -255,7 +279,8 @@
             "subnets"
           ]
         }
-      ]
+      ],
+      "additionalProperties": false
     },
     "eks_cluster": {
       "type": "object",
@@ -312,11 +337,13 @@
                 "type": "integer",
                 "minimum": 0
               }
-            }
+            },
+            "additionalProperties": false
           }
         },
         "addons": {}
-      }
+      },
+      "additionalProperties": false
     }
   }
 }

@@ -71,6 +71,12 @@ def _mut(fn):
     ("warnings as objects", lambda d: d["warnings"].append({"msg": "x"})),
     ("eks_cluster bad node_group_type", lambda d: d.__setitem__("eks_cluster", {"cluster_name": "c", "node_group_type": "fargate"})),
     ("pre-contract stub", lambda d: (d.clear(), d.update({"services": [{"aws_service": "EKS"}]}))),
+    ("invented vpc_design key", lambda d: d["vpc_design"].__setitem__("create_new_vpc", True)),
+    ("invented eks_cluster key", lambda d: d.__setitem__("eks_cluster", {"cluster_name": "c", "node_group_type": "managed", "extra": 1})),
+    ("invented metadata key", lambda d: d["metadata"].__setitem__("total_dynos", 3)),
+    ("follower collapsed as a bare string", lambda d: d["metadata"].__setitem__("postgres_followers_collapsed", ["addon:acme:pg-follower"])),
+    ("follower collapsed without resource_id", lambda d: d["metadata"].__setitem__("postgres_followers_collapsed", [{"leader_resource_id": "addon:acme:pg"}])),
+    ("follower served_by out of enum", lambda d: d["metadata"].__setitem__("postgres_followers_collapsed", [{"resource_id": "addon:acme:pg-follower", "served_by": "dynamodb"}])),
 ])
 def test_documented_violations_fail(name: str, mutate) -> None:
     code, out = _validate(_mut(mutate))
@@ -87,5 +93,15 @@ def test_eks_cluster_block_from_design_eks_passes() -> None:
     d["eks_cluster"] = {"cluster_name": "heroku-migration-cluster", "kubernetes_version": "1.33", "node_group_type": "managed",
                         "node_groups": [{"name": "general", "instance_types": ["m7g.large"], "min_size": 2, "max_size": 6, "desired_size": 2}],
                         "addons": ["vpc-cni", "coredns"]}
+    code, out = _validate(d)
+    assert code == 0, out
+
+
+def test_collapsed_follower_object_from_design_mapping_passes() -> None:
+    """design-mapping.md 2B-F step 2 records this object; emit-estate-workbook.py reads resource_id from it."""
+    d = copy.deepcopy(BASE)
+    d["metadata"]["postgres_followers_collapsed"] = [{
+        "resource_id": "addon:acme:pg-follower", "leader_resource_id": "addon:acme:pg",
+        "plan": "standard-0", "served_by": "rds_read_replica"}]
     code, out = _validate(d)
     assert code == 0, out
