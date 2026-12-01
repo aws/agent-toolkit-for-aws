@@ -51,6 +51,7 @@ VERTEX_SERVICES = ("vertex_ai_generative", "vertex_ai_embeddings")
 PROOF = {"monitoring": ("live_api", "high", "gcp-to-aws Cloud Monitoring publisher tokens"),
          "terraform": ("iac", "medium", "gcp-to-aws Terraform Vertex AI resource")}
 PREFS_OBJECTS = ("design_constraints", "metadata", "startup_constraints", "ai_constraints")
+RECORDED_COPIES = ("artifacts", "pending_artifacts", "usage_copies")  # pending_artifacts lists copies an accept is still writing
 UNREADABLE = object()  # an ai-handoff.json that cannot be parsed; withdrawn like a non-object record
 GEMINI_VERSION_SUFFIX = re.compile(r"(-latest|-preview(-[0-9-]+)?|-exp(-[0-9-]+)?|-[0-9]+)$")
 
@@ -72,11 +73,22 @@ def _read_json(path: Path, error: str) -> Any:
         raise HandoffError(error, f"{path.name}: {exc}")
 
 
+def _check_destinations(*paths: Path) -> None:
+    for path in paths:
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise HandoffError("unsafe_destination", f"{path.name} is a symbolic link or not a regular file; remove it and run the command again")
+
+
 def _write_bytes(path: Path, data: bytes) -> None:
+    _check_destinations(path)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    with os.fdopen(fd, "wb") as fh:
-        fh.write(data)
-    os.replace(tmp, path)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def _write_json(path: Path, doc: Any) -> None:
@@ -205,10 +217,15 @@ def _gcp_prefs(path: Path) -> dict:
 def _withdraw(gcp_dir: Path) -> None:
     record_path = gcp_dir / "ai-handoff.json"
     record = _held_record(record_path)
-    for field in ("artifacts", "usage_copies"):
+    for field in RECORDED_COPIES:
         copied = record.get(field) if isinstance(record, dict) else None
         _remove_copies(gcp_dir, copied if isinstance(copied, dict) else {})
     (gcp_dir / NEUTRAL_PROFILE).unlink(missing_ok=True)
+    _restore_preferences(gcp_dir)
+    record_path.unlink(missing_ok=True)
+
+
+def _restore_preferences(gcp_dir: Path) -> None:
     prefs_path = gcp_dir / "preferences.json"
     prefs = _gcp_prefs(prefs_path) if prefs_path.exists() else None
     if isinstance(prefs, dict) and "ai_preferences_source" in (prefs.get("metadata") or {}):
@@ -224,7 +241,14 @@ def _withdraw(gcp_dir: Path) -> None:
                 startup.pop(key, None)
             startup.update(source.get("startup_before", {}) if isinstance(source, dict) else {})
             _write_json(prefs_path, prefs)
-    record_path.unlink(missing_ok=True)
+
+
+def _withdraw_if_stale(gcp_dir: Path, infra: bool) -> None:
+    held = _held_record(gcp_dir / "ai-handoff.json")
+    if held is not None and (not isinstance(held, dict) or held.get("status") == "deferred"
+                             or held.get("profile_digest") != _profile_digest(gcp_dir)
+                             or held.get("infrastructure_moves") != infra):
+        _withdraw(gcp_dir)
 
 
 def route(gcp_dir: Path, infra_only: bool) -> tuple[int, dict]:
@@ -240,11 +264,7 @@ def route(gcp_dir: Path, infra_only: bool) -> tuple[int, dict]:
         return 0, {"route": "defer", "reason": "user_chose_infra_only",
                    "message": "The AI workloads are deferred at your request; the infrastructure migration continues."}
     if status == "present":
-        held = _held_record(record)
-        if held is not None and (not isinstance(held, dict) or held.get("status") == "deferred"
-                                 or held.get("profile_digest") != _profile_digest(gcp_dir)
-                                 or held.get("infrastructure_moves") != infra):
-            _withdraw(gcp_dir)
+        _withdraw_if_stale(gcp_dir, infra)
         return 0, {"route": "delegate", "message": "AI Clarify, Design, Estimate, and Generate run in bedrock-migration-assessment."}
     reason = "bma_absent" if status == "absent" else "bma_tampered"
     if infra and (status == "absent" or infra_only):
@@ -254,6 +274,7 @@ def route(gcp_dir: Path, infra_only: bool) -> tuple[int, dict]:
             "The AI workloads in this project are deferred: bedrock-migration-assessment is "
             + ("not installed. " if status == "absent" else "installed but failed its checks. ")
             + "The infrastructure migration continues without a Bedrock design. " + INSTALL_HINT)}
+    _withdraw_if_stale(gcp_dir, infra)
     if status == "absent":
         return 1, {"route": "stop", "reason": "bma_required", "message": (
             "This migration has only AI workloads, and bedrock-migration-assessment, which designs and prices them, "
@@ -287,7 +308,8 @@ def _evidence(model: dict) -> list[dict]:
 
 def convert(gcp_dir: Path, scan_path: Path | None) -> dict:
     _require_present()
-    out_path = gcp_dir / NEUTRAL_PROFILE
+    out_path, record_path = gcp_dir / NEUTRAL_PROFILE, gcp_dir / "ai-handoff.json"
+    _check_destinations(out_path, record_path)
     legacy = _read_json(gcp_dir / "ai-workload-profile.json", "legacy_unreadable")
     if not isinstance(legacy, dict) or not isinstance(legacy.get("models"), list):
         raise HandoffError("legacy_invalid", "the gcp-to-aws profile has no models[] array")
@@ -327,7 +349,7 @@ def convert(gcp_dir: Path, scan_path: Path | None) -> dict:
         raise HandoffError("convert_invalid", f"the converted profile was rejected: {(out or {}).get('error')}")
     _withdraw(gcp_dir)
     _write_json(out_path, profile)
-    _write_json(gcp_dir / "ai-handoff.json", {"profile_digest": _profile_digest(gcp_dir), "status": "converted",
+    _write_json(record_path, {"profile_digest": _profile_digest(gcp_dir), "status": "converted",
                                                "assessment_profile_digest": "sha256:" + _sha(out_path.read_bytes()), "artifacts": {},
                                                "infrastructure_moves": _has_infrastructure(gcp_dir)})
     return {"ok": True, "out": str(out_path), "converted": sorted(observations), "not_converted": not_converted}
@@ -377,9 +399,10 @@ def _open_record(gcp_dir: Path, bma_dir: Path) -> dict:
     record = _read_json(record_path, "handoff_unreadable") if record_path.exists() else None
     if not isinstance(record, dict) or record.get("status") not in ("converted", "in_progress", "assessment_completed"):
         raise HandoffError("handoff_not_open", "no open AI handoff; run convert first")
-    if not isinstance(record.get("artifacts", {}), dict) or not isinstance(record.get("usage_copies", {}), dict) \
-            or record.get("through", "clarify") not in PHASE_ORDER:
-        raise HandoffError("handoff_unreadable", "ai-handoff.json has a malformed artifacts, usage_copies or through field; run convert again")
+    copies = [record.get(f, {}) for f in RECORDED_COPIES]
+    if (not all(isinstance(c, dict) and all(isinstance(v, str) for v in c.values()) for c in copies)
+            or record.get("through", "clarify") not in PHASE_ORDER):
+        raise HandoffError("handoff_unreadable", "ai-handoff.json has a malformed artifacts, pending_artifacts, usage_copies or through field; run convert again")
     if record.get("profile_digest") != _profile_digest(gcp_dir):
         raise HandoffError("profile_changed", "ai-workload-profile.json changed after convert; run convert again and start a new assessment run")
     if record.get("infrastructure_moves") != _has_infrastructure(gcp_dir):
@@ -403,29 +426,33 @@ def _ready(bma_dir: Path, through: str) -> dict:
 
 def host_answers(gcp_dir: Path, bma_dir: Path, stop_after: str) -> dict:
     _require_present()
+    record_path, held_path = gcp_dir / "ai-handoff.json", bma_dir / "host-answers.json"
+    _check_destinations(record_path, held_path)
     record = _open_record(gcp_dir, bma_dir)
     data = _verified(bma_dir, _ready(bma_dir, "discover"), "discover")
     if "sha256:" + _sha(data["ai-workload-profile.json"]) != record.get("assessment_profile_digest"):
         raise HandoffError("assessment_profile_mismatch", f"{bma_dir.name} did not assess the profile convert wrote")
-    record_path = gcp_dir / "ai-handoff.json"
     if record["status"] == "converted":
         record.update(assessment_dir=bma_dir.name, status="in_progress")
     constraints = _host_constraints(gcp_dir)
-    held_path = bma_dir / "host-answers.json"
     held = _read_json(held_path, "host_answers_unreadable") if held_path.exists() else None
-    if "through" in record and (not isinstance(held, dict) or held.get("design_constraints") != constraints):
-        _remove_copies(gcp_dir, record.get("artifacts") or {})
-        record.pop("through")
+    copied = "through" in record or "pending_artifacts" in record
+    if copied and (not isinstance(held, dict) or held.get("design_constraints") != constraints):
+        for field in RECORDED_COPIES:
+            _remove_copies(gcp_dir, record.pop(field, {}))
+        _restore_preferences(gcp_dir)
+        record.pop("through", None)
         record.update(status="in_progress", artifacts={})
+    _write_json(record_path, record)
     _write_json(held_path, {"host_skill": HOST_SKILL, "infrastructure_moves": _has_infrastructure(gcp_dir),
                             "stop_after": stop_after, "design_constraints": constraints})
-    _write_json(record_path, record)
     return {"ok": True, "assessment_dir": bma_dir.name, "stop_after": stop_after}
 
 
 def accept(gcp_dir: Path, bma_dir: Path, through: str) -> dict:
     _require_present()
     record_path = gcp_dir / "ai-handoff.json"
+    _check_destinations(record_path, *(gcp_dir / name for name in THROUGH_FILES["generate"]))
     record = _open_record(gcp_dir, bma_dir)
     if record["status"] == "converted" or not (bma_dir / "host-answers.json").exists():
         raise HandoffError("handoff_not_open", "no open AI handoff; start it with host-answers")
@@ -441,41 +468,43 @@ def accept(gcp_dir: Path, bma_dir: Path, through: str) -> dict:
     unsafe = [rel for rel in copies if not _inside(gcp_dir, rel)]
     if unsafe:
         raise HandoffError("unsafe_destination", f"{unsafe[0]} passes through a symbolic link in this run directory; remove the link and accept again")
-    earlier = record.get("artifacts") or {}
     edited = [rel for rel in copies if _generated_file(rel) and (gcp_dir / rel).is_file()
-              and _sha((gcp_dir / rel).read_bytes()) not in (_sha(data[rel]), earlier.get(rel))]
+              and _sha((gcp_dir / rel).read_bytes()) not in {_sha(data[rel]), *_recorded(record, rel)}]
     if edited:
         raise HandoffError("destination_changed", f"{edited[0]} was changed after the last accept; copy it elsewhere, remove it, and accept again")
+    usage = _usage_plan(gcp_dir, bma_dir, record)
+    planned = {rel: _sha(data[rel]) for rel in copies} | {name: _sha(raw) for name, raw in usage.items()}
+    for field in RECORDED_COPIES:
+        _remove_copies(gcp_dir, {k: v for k, v in record.get(field, {}).items() if k not in planned})
+    _write_json(record_path, record | {"pending_artifacts": planned})
     _merge_preferences(gcp_dir, bma_dir, data["preferences.json"])
-    _remove_copies(gcp_dir, {rel: sha for rel, sha in (record.get("artifacts") or {}).items() if _generated_file(rel) and rel not in data})
-    for rel in copies:
+    for rel, raw in (*((r, data[r]) for r in copies), *usage.items()):
         (gcp_dir / rel).parent.mkdir(parents=True, exist_ok=True)
-        _write_bytes(gcp_dir / rel, data[rel])
-    usage = _copy_usage(gcp_dir, bma_dir, record.get("usage_copies") or {})
+        _write_bytes(gcp_dir / rel, raw)
+    record.pop("pending_artifacts", None)
     record.update(status="in_progress" if through in ("clarify", "design") else "assessment_completed", through=through,
-                  artifacts={rel: _sha(data[rel]) for rel in data if rel != "ai-workload-profile.json"}, usage_copies=usage)
+                  artifacts={rel: _sha(data[rel]) for rel in data if rel != "ai-workload-profile.json"},
+                  usage_copies={name: _sha(raw) for name, raw in usage.items()})
     _write_json(record_path, record)
     return {"ok": True, "through": through, "copied": copies, "artifacts": record["artifacts"], "usage_profiles": sorted(usage)}
 
 
-def _copy_usage(gcp_dir: Path, bma_dir: Path, earlier: dict) -> dict:
-    copied = {}
+def _recorded(record: dict, rel: str) -> set:
+    return {record.get(field, {}).get(rel) for field in RECORDED_COPIES} - {None}
+
+
+def _usage_plan(gcp_dir: Path, bma_dir: Path, record: dict) -> dict[str, bytes]:
+    plan = {}
     for name in USAGE_PROFILES:
         source, target = bma_dir / name, gcp_dir / name
-        ours = target.is_file() and not target.is_symlink() and earlier.get(name) == _sha(target.read_bytes())
-        if target.exists() and not ours or target.is_symlink():
-            continue
-        if not source.is_file():
-            if ours:
-                target.unlink()
+        ours = target.is_file() and not target.is_symlink() and _sha(target.read_bytes()) in _recorded(record, name)
+        if target.is_symlink() or (target.exists() and not ours) or not source.is_file():
             continue
         try:
-            raw = source.read_bytes()
+            plan[name] = source.read_bytes()
         except OSError as exc:
             raise HandoffError("bma_tampered", f"{name} in the assessment run is unreadable: {exc}")
-        _write_bytes(target, raw)
-        copied[name] = _sha(raw)
-    return copied
+    return plan
 
 
 def _verified(bma_dir: Path, ready: dict, through: str) -> dict[str, bytes]:
@@ -558,6 +587,10 @@ def main(argv: list[str] | None = None) -> int:
             code = 0
     except HandoffError as exc:
         result, code = {"ok": False, "error": exc.error, "detail": exc.detail, **exc.extra}, 1
+    except OSError as exc:
+        name = Path(exc.filename).name if exc.filename else "a file"
+        result, code = {"ok": False, "error": "filesystem_error", "detail": f"{name}: {exc.strerror or exc}; fix the file system "
+                        "problem and run the command again"}, 1
     print(json.dumps(result, indent=2))
     return code
 
