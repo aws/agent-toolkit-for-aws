@@ -22,12 +22,9 @@ OPENAI_ON_BEDROCK_FILES = [
 ]
 
 GENERATE_ARTIFACTS_AI_FILES = [
-    PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "phases" / "generate" / "generate-artifacts-ai.md",
+    PLUGIN_ROOT / "skills" / "bedrock-migration-assessment" / "scripts" / "generate-ai.py",
 ]
 
-SCHEMA_DESIGN_AWS_AI = (
-    PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "shared" / "schema-design-aws-ai.md"
-)
 
 
 
@@ -49,29 +46,6 @@ def test_generate_artifacts_ai_dispatches_runtime_openai_cris() -> None:
         assert "runtime_openai_cris" in text, (
             f"{f}: generator does not dispatch runtime_openai_cris (Finding 2)"
         )
-
-
-def test_schema_design_aws_ai_vocabulary_includes_runtime_openai_cris() -> None:
-    text = SCHEMA_DESIGN_AWS_AI.read_text(encoding="utf-8")
-    assert "runtime_openai_cris" in text, (
-        "schema-design-aws-ai.md: migration_path vocabulary missing runtime_openai_cris (Finding 2)"
-    )
-    assert "GPT-5.5" in text and "GPT-5.4" in text, (
-        "schema-design-aws-ai.md: runtime_openai_cris vocabulary must name GPT-5.5/GPT-5.4 "
-        "specifically, not blanket 'proprietary GPT' (Finding 2)"
-    )
-    # The ban is on BARE proprietary GPT ids paired with converse/bedrock-runtime,
-    # not on the GPT-5.5/GPT-5.4 models — their cards list us./global. CRIS ids.
-    normalized = re.sub(r"\s+", " ", text)
-    assert "those models are mantle-only" not in normalized
-    assert "mantle-only, no CRIS" not in normalized
-    assert "**bare** proprietary `openai.gpt-*`" in normalized
-    assert "us.openai.gpt-5.5" in normalized or "GPT-5.5 / GPT-5.4 runtime support" in normalized
-    # Runtime-default vocabulary: Anthropic SDK on bedrock-runtime, the runtime
-    # OpenRouter route, and the selector every mantle_* row must carry.
-    assert "runtime_messages" in text
-    assert "same_model_runtime" in text
-    assert "mantle_selector" in text
 
 
 # --- Finding 3: Astra Invoke-support correction ---

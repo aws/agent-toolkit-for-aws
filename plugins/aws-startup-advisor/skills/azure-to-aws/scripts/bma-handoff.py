@@ -307,7 +307,7 @@ def route(azure_dir: Path, infra_only: bool) -> tuple[int, dict]:
                    "message": "The AI workloads are deferred at your request; the infrastructure migration continues."}
     if status == "present":
         _withdraw_if_stale(azure_dir, infra)
-        return 0, {"route": "delegate", "message": "AI Clarify, Design, and Estimate run in bedrock-migration-assessment; Generate does not write AI migration artifacts yet."}
+        return 0, {"route": "delegate", "message": "AI Clarify, Design, Estimate, and Generate run in bedrock-migration-assessment."}
     reason = "bma_absent" if status == "absent" else "bma_tampered"
     if infra and (status == "absent" or infra_only):
         _withdraw(azure_dir)

@@ -21,16 +21,9 @@ from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 
-AZURE_GENERATE_ARTIFACTS_AI_MD = (
-    PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "phases" / "generate" / "generate-artifacts-ai.md"
-)
-GENERATE_ARTIFACTS_AI_FILES = [AZURE_GENERATE_ARTIFACTS_AI_MD]
+# The shared OpenAI guide carries the setup recipe the deleted azure-to-aws generator used to restate.
+GENERATE_ARTIFACTS_AI_FILES = [PLUGIN_ROOT / "skills" / "shared" / "ai" / "ai-openai-to-bedrock.md"]
 
-
-
-SCHEMA_DESIGN_AWS_AI = (
-    PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "shared" / "schema-design-aws-ai.md"
-)
 
 BEHAVIOR_DELTA_MD = (
     PLUGIN_ROOT
@@ -61,13 +54,6 @@ def test_both_generate_artifacts_ai_document_gpt6_cris_project_default() -> None
 
 
 # --- Finding 2: required_client_api schema + design + generate ---
-
-
-def test_schema_documents_required_client_api_with_converse_for_guardrails() -> None:
-    text = SCHEMA_DESIGN_AWS_AI.read_text(encoding="utf-8")
-    assert "required_client_api" in text
-    assert "converse" in text.lower()
-    assert "Astra" in text
 
 
 def test_both_generate_artifacts_ai_consume_required_client_api_in_cris_step() -> None:

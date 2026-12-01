@@ -103,8 +103,8 @@ def test_generate_skill_text_matches_the_scripts_that_are_now_emitted() -> None:
     assert "generate the Terraform, migration scripts, and the migration guide" in core
     assert "migration scripts you run yourself and that are dry-run by default" in core
     assert "generate the Terraform and the migration guide" not in core
-    # A mixed run's label says the AI migration scripts are not generated, and an AI-only run never writes MIGRATION_GUIDE.md.
-    assert "this version does not generate the AI migration scripts)\" to option [C]" in gate
+    # A mixed run's label names the assessment's AI artifacts, and an AI-only run never writes MIGRATION_GUIDE.md.
+    assert "plus the AI migration artifacts from bedrock-migration-assessment" in gate
     assert "Bedrock migration script and A/B test harness" not in gate
     assert "AI-only run" in estimate and "no `MIGRATION_GUIDE.md` is ever written" in estimate
     assert "On an AI-only run (no `azure-resource-inventory.json`)" in core

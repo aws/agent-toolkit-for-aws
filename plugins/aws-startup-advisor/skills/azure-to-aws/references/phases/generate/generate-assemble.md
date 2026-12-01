@@ -5,6 +5,7 @@ _reads:
   - artifacts-infra (fragment contribution)
   - artifacts-docs (fragment contribution)
   - artifacts-scripts (fragment contribution, when the run has an infra track)
+  - startup-programs (fragment contribution, when preferences.json has a startup-program or AI-spend answer)
   - artifacts-report (fragment contribution)
 _produces:
   - generation-warnings.json
@@ -28,7 +29,7 @@ _produces:
 
 ## Step 1: Account for every designed service
 
-**Route on what exists.** When `aws-design-ai.json` exists, write one `generation-warnings.json` entry per `design_blocks[]` entry with reason `ai_artifacts_not_generated`, its `workload_id` as the subject, and its `target_bedrock_model` or `target_aws_service`: Generate writes no AI migration artifacts yet (`generate.md` § Step: AI track). An AI design block with no such entry is a dropped item, a gate failure. When the run is AI-only there is no `aws-design.json`, no `terraform/` and no `.tf` file, so Step 3's scans have nothing to read. The rest of this step (below) applies to a run WITH an infra track.
+**Route on what exists.** When `aws-design-ai.json` exists and `ai-workload-profile.json` `summary.ai_source` is `other` (the `traditional_ml` route), write one `generation-warnings.json` entry per `design_blocks[]` entry with reason `ai_artifacts_not_generated`, its `workload_id` as the subject, and its `target_aws_service`: no AI migration artifacts are generated for traditional AI services (`generate.md` § Step: AI track, line 2). On that route an AI design block with no such entry is a dropped item, a gate failure. On the assessment route, bedrock-migration-assessment's Generate accounts for every design block in `generation-ai.json`, so this step writes no AI entry. When the run is AI-only there is no `aws-design.json`, no `terraform/` and no `.tf` file, so Step 3's scans have nothing to read. The rest of this step (below) applies to a run WITH an infra track.
 
 Walk `aws-design.json` `services[]`. Each entry must be in exactly one of these states,
 and the state must be demonstrable:

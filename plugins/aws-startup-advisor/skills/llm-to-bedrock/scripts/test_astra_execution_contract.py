@@ -441,7 +441,8 @@ def test_c3_and_c5_use_shared_normalization_instructions():
 def test_astra_shared_contract_survives_each_vendored_consumer(name):
     canonical = (PLUGIN / "skills/shared/ai" / name).read_bytes()
     assert b"Astra" in canonical
-    for skill in ["bedrock-migration-assessment", "gcp-to-aws", "azure-to-aws"]:
+    consumers = ["bedrock-migration-assessment", "gcp-to-aws"] + ([] if name == "bedrock-quotas.md" else ["azure-to-aws"])
+    for skill in consumers:
         assert (PLUGIN / "skills" / skill / "references/vendored/ai" / name).read_bytes() == canonical
 
 
@@ -456,14 +457,11 @@ def test_astra_policy_has_consumer_local_facts_and_prices(skill):
 
 
 def test_shared_astra_paths_reach_azure_schema_and_generator():
-    refs = PLUGIN / "skills/azure-to-aws/references"
-    for relative in ["shared/schema-design-aws-ai.md", "phases/generate/generate-artifacts-ai.md"]:
-        text = (refs / relative).read_text()
-        assert "mantle_openai_chat" in text, relative
-        assert "runtime_openai_cris" in text, relative
-    generator = (refs / "phases/generate/generate-artifacts-ai.md").read_text()
-    row = next(line for line in generator.splitlines() if line.startswith("| `mantle_openai_responses`"))
-    assert "mantle_openai_chat" in row and "migrate_to_mantle.sh" in row
+    for path in [PLUGIN / "skills/azure-to-aws/references/vendored/ai/schema-design-aws-ai.md",
+                 PLUGIN / "skills/bedrock-migration-assessment/scripts/generate-ai.py"]:
+        text = path.read_text()
+        assert "mantle_openai_chat" in text, path.name
+        assert "runtime_openai_cris" in text, path.name
 
 
 @pytest.mark.parametrize("model_id,region,allowed", [
@@ -487,8 +485,6 @@ def test_azure_runtime_parent_gate_contract(model_id, region, allowed):
         assert "bare proprietary openai.gpt-* IDs use Mantle only" in rule
         assert "Astra us./global." in rule and "caller-region checks" in rule
         assert "no proprietary openai.gpt-* model ID is paired" not in text
-    schema = (refs / "shared/schema-design-aws-ai.md").read_text()
-    assert "**`code_migration`** — `migration_path`" in schema
 
 
 def test_gcp_report_never_lists_profile_attribution():
