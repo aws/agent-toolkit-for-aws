@@ -810,8 +810,8 @@ def _parse_flat_statement(block: str) -> dict | None:
     if not (inner.startswith("{") and inner.endswith("}")):
         return None
     inner = inner[1:-1]
-    # HCL line comments inside a statement carry no keys; drop them before parsing.
-    inner = re.sub(r"(?m)^\s*(#|//).*$", "", inner)
+    # Strip comments only outside strings so comment markers in literal values remain data.
+    inner = _strip_hcl_comments(inner)
     if "{" in inner or "}" in inner:
         return None
     out: dict = {}

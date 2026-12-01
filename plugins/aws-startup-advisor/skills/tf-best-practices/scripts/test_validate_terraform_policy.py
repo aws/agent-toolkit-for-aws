@@ -1043,6 +1043,26 @@ resource "aws_iam_role_policy" "mantle" {{
         assert code == 0, (shape, out)
 
 
+def test_bearer_token_exemption_accepts_trailing_comments() -> None:
+    shapes = [
+        '{ Effect = "Allow", Action = "bedrock:CallWithBearerToken", Resource = "*" } # bearer token',
+        '{ Effect = "Allow", Action = "bedrock:CallWithBearerToken", Resource = "*" } // bearer token',
+        '{ Effect = "Allow", Action = "bedrock:CallWithBearerToken", Resource = "*" /* bearer token */ }',
+    ]
+    for shape in shapes:
+        hcl = f"""
+resource "aws_iam_role_policy" "bearer" {{
+  name   = "bearer"
+  role   = aws_iam_role.app.id
+  policy = jsonencode({{ Version = "2012-10-17", Statement = [{shape}] }})
+}}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "iam.tf").write_text(hcl)
+            code, out = run_policy_validator(Path(tmp))
+        assert code == 0, (shape, out)
+
+
 def test_bearer_token_exemption_rejects_condition_and_extra_keys() -> None:
     # Any key outside Sid/Effect/Action/Resource makes it a different statement.
     shape = """{ Effect = "Allow", Action = "bedrock-mantle:CallWithBearerToken", Resource = "*", Condition = { StringEquals = { "aws:RequestedRegion" = "us-east-1" } } }"""

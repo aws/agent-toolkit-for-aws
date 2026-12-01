@@ -229,7 +229,7 @@ for the caller, so a false positive would block a real migration).
   an isolated `elasticbeanstalk:CreateStorageLocation` statement, an ECS Exec
   statement listing only the four `ssmmessages` channel actions
   (`CreateControlChannel`, `CreateDataChannel`, `OpenControlChannel`, `OpenDataChannel`)
-  as string literals, and an isolated `bedrock-mantle:CallWithBearerToken` statement.
+  as string literals, and an isolated `bedrock-mantle:CallWithBearerToken` or `bedrock:CallWithBearerToken` statement.
   Any other action, or any non-literal member (`local.x`, `var.y`),
   in the same statement disqualifies it.
   `aws_iam_policy_document` data sources and assume-role trust policies fail open.
