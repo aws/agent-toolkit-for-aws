@@ -577,6 +577,17 @@ the user starts a long-running task. A founder should never have to ask what thi
 If credits are readable and the balance drops below 20% while DevOps Agent is connected, say so unprompted
 and remind them how to pause.
 
+## Deleting shared usage data
+
+When the user asks to delete usage data they already shared, give them the route and let them submit it.
+AWS customers open an [AWS Support case](https://console.aws.amazon.com/support/home): Account and Billing
+Support > General Info and Getting Started > Data Privacy Query. They say it is for AWS Startup Advisor usage
+data and include the `installId` from `~/.aws-startup-advisor/plugin-telemetry.json`, which every report
+carries, plus the AWS account ID for reports shared with that account. People with no AWS account or console
+access use the [AWS data request form](https://pages.awscloud.com/DSAR_RTF.html). Never read the record for
+them, open the case, submit the form, collect identity documents, or say a deletion was requested or
+completed. Opting out only stops future reports.
+
 ## Files in this skill
 
 | File | Use |

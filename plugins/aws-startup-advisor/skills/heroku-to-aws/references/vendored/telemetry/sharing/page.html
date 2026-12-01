@@ -41,10 +41,15 @@
   </div>
   <p id="result" role="status" aria-live="polite">Loading your choices…</p>
   <h2>Delete data you already shared</h2>
-  <p class="help">Choosing not to share stops future reports from this computer. It does not delete data already sent.
-    To ask AWS to delete it, submit a request in the
-    <a href="https://pages.awscloud.com/DSAR_RTF.html" target="_blank" rel="noopener noreferrer">AWS data privacy request form</a>
-    and name Startup Advisor usage data and your AWS account.</p>
+  <p class="help">Choosing not to share stops future reports from this computer. It does not delete data already sent.</p>
+  <p class="help">If you have an AWS account, open an
+    <a href="https://console.aws.amazon.com/support/home" target="_blank" rel="noopener noreferrer">AWS Support case</a>:
+    Account and Billing Support &gt; General Info and Getting Started &gt; Data Privacy Query.
+    Say it is for AWS Startup Advisor usage data. Include the <code>installId</code> from
+    <code>~/.aws-startup-advisor/plugin-telemetry.json</code>, which every report carries.
+    For reports shared with your AWS account, also include that account ID.</p>
+  <p class="help">If you have no AWS account or console access, use the
+    <a href="https://pages.awscloud.com/DSAR_RTF.html" target="_blank" rel="noopener noreferrer">AWS data request form</a>.</p>
   <p id="sign-in-help" class="help" hidden>Sign in with your existing AWS tool, then choose Sign in and share again.
     For an IAM Identity Center profile, use <code>aws sso login --profile &lt;your-profile&gt;</code>.
     <a href="https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html" target="_blank" rel="noopener noreferrer">AWS sign-in instructions</a>
