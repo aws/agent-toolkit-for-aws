@@ -205,7 +205,8 @@ def test_handoff_names_one_stop_after_per_gcp_phase() -> None:
 
 def test_handoff_error_table_covers_every_error_the_phase_commands_raise() -> None:
     source = SCRIPT.read_text(encoding="utf-8")
-    raised = set(re.findall(r'HandoffError\("([a-z_]+)"', source))
+    raised = set(re.findall(r'HandoffError\("([a-z_]+)"', source)) | set(re.findall(r'"error": "([a-z_]+)"', source))
+    assert "filesystem_error" in raised
     errors = _section(_doc(), "## Errors")
     named = set(re.findall(r"^\| `([a-z_]+)`", errors, re.M))
     assert raised <= named, raised - named
