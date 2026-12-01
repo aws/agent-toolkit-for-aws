@@ -86,8 +86,7 @@ The per-resource accounting table goes in `appendix-accounting`, not the body; `
 
 Present the Premium / Balanced / Optimized table from `estimation-infra.json` with the
 render scenario semantics in `report-decision-core.md` Section 3, and **surface, not hide**
-`is_floor: true` or non-empty `unpriced_line_ids` (say the total is a known-cost floor and
-why), the baseline provenance (`current_costs.source`), and the accuracy band.
+`is_floor: true`, non-empty `unpriced_line_ids`, or any line's non-empty `unpriced_components` (say the total is a known-cost floor and name each unpriced line or component); otherwise say no unpriced lines or components remain. Also surface the baseline provenance (`current_costs.source`) and accuracy band.
 
 Wrap each figure inside `<section id="exec-costs">` with a `data-cost-key` attribute so the
 validators can confirm the rendered dollars match the estimate:

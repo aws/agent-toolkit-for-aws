@@ -91,13 +91,15 @@ def test_render_nat_bearing_line_shape_passes_the_pricing_coverage_rules() -> No
     import importlib.util
     spec = importlib.util.spec_from_file_location("rpc", PLUGIN_ROOT / "tests" / "test_render_pricing_coverage.py")
     rpc = importlib.util.module_from_spec(spec); spec.loader.exec_module(rpc)
-    scenario = {"unpriced_line_ids": []}
+    scenario = {"unpriced_line_ids": [], "is_floor": True}
     line = {"line_id": "line-project", "source_resource_id": "rr-project",
             "aws_service": "AWS account and VPC environment strategy + NAT Gateway",
             "monthly_amount": 32.85, "pricing_source": "cached", "confidence": "deterministic",
             "exclusion_reason": None, "evidence_sufficient": True,
             "unpriced_components": [{"component": "NAT Gateway data processing", "exclusion_reason": "no_quantity", "evidence_sufficient": False}]}
     assert rpc.null_line_errors(line, scenario, {"pricing", "no_cost"}) == []
+    assert rpc.null_line_errors({**line, "unpriced_components": [{"component": "NAT Gateway data processing", "exclusion_reason": "no_rate", "evidence_sufficient": False}]}, scenario, {"pricing", "no_cost"})
+    assert rpc.null_line_errors({**line, "unpriced_components": []}, {"unpriced_line_ids": [], "is_floor": False}, {"pricing", "no_cost"}) == []
     assert "NAT Gateway" in rpc.RATE_MAP["components"] or any("NAT Gateway" in k for k in rpc.RATE_MAP.get("components", {})), "rate map must price the NAT Gateway component"
 
 
@@ -106,7 +108,7 @@ def test_report_core_renders_usage_assumptions_and_is_vendored() -> None:
     sec = text[text.index("## What this assessment rests on"):text.index("## Readability")]
     assert "**Usage assumed behind metered lines**" in sec and "`usage_assumptions[]`" in sec
     assert "Line · Assumed · Source · Why it matters" in sec
-    assert "`no_quantity` line instead" in sec, "render's path must be named so the two rules do not contradict"
+    assert 'unpriced_components[]` entry' in sec, "render's path must be named so the two rules do not contradict"
     for skill in ("gcp-to-aws", "azure-to-aws", "heroku-to-aws", "render-to-aws"):
         vendored = SKILLS / skill / "references" / "vendored" / "report" / "report-decision-core.md"
         assert vendored.read_bytes() == REPORT_CORE.read_bytes(), skill
