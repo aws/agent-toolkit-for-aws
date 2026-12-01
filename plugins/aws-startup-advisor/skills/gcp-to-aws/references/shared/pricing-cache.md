@@ -113,7 +113,7 @@ Worker nodes billed separately as EC2 or Fargate.
 
 ### Aurora PostgreSQL (On-Demand)
 
-Rates below are the **Aurora Standard** cluster configuration (instance + storage + per-request I/O). Aurora I/O-Optimized has no I/O charge and bills the instance at about 30% more per hour (e.g. db.r8g.large $0.359 vs $0.276; Price List API 2026-11-29); choose it only when I/O exceeds roughly 25% of Aurora spend ([Aurora pricing](https://aws.amazon.com/rds/aurora/pricing/), read 2026-11-29).
+Rates below are the **Aurora Standard** cluster configuration (instance + storage at $0.10/GB-month + per-request I/O). Aurora I/O-Optimized has no I/O charge and bills the instance at about 30% more per hour (e.g. db.r8g.large $0.359 vs $0.276) **and consumed storage at $0.225/GB-month instead of $0.10** (Price List API, `Aurora:IO-OptimizedStorageUsage`, us-east-1, 2026-11-29) — an I/O-Optimized estimate must use both rates, or 1 TB is understated by $125/month; choose it only when I/O exceeds roughly 25% of Aurora spend ([Aurora pricing](https://aws.amazon.com/rds/aurora/pricing/), read 2026-11-29).
 
 Aurora replicates across 3 AZs by default. Pricing is listed as Single-AZ — do NOT use Multi-AZ filter with MCP.
 
