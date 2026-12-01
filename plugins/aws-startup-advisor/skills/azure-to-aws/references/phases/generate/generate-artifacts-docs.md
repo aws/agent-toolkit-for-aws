@@ -45,6 +45,15 @@ Required sections, in order:
    keep the Remote State section because the backend depends on it, and remove the three
    contact variables from `variables.tf` and the tfvars example) — never say "delete the file", which
    removes the state bucket and lock table and leaves three required variables unset.
+   Open the Prerequisites with a **Pre-migration: root user security** list that
+   `baseline.tf` cannot enforce, using the AWS Startup Security Baseline control IDs
+   (docs.aws.amazon.com/prescriptive-guidance/latest/aws-startup-security-baseline/):
+   sign in as root once to enable root MFA (ACCT.05) and create the first administrative
+   access, then use root only for tasks that require root credentials, such as account
+   recovery; store its credentials in a password manager and delete any root
+   access keys (ACCT.02); plan day-to-day access through IAM Identity Center with
+   group-based permission sets and short-lived credentials (ACCT.03, ACCT.04, ACCT.13),
+   which this plan does not create.
    If a Windows
    estate, name the AWS Application Migration Service (MGN) prerequisite; if an
    **Azure Edition Windows Server** image was detected, state the hard blocker plainly
