@@ -83,11 +83,14 @@ agentcore add gateway \
 ```
 `--enable-semantic-search` requires `--protocol-type MCP`. The CLI creates the Gateway's IAM role, scoped to the Lambda functions the targets name; pass `--role-arn` instead to use a role you reviewed yourself.
 ### Step 4: Add Target
-**For REST API targets:** OpenAPI targets require outbound credentials (API key, OAuth, or the Gateway's IAM role). Store the API key as a project credential, reading it from a file (inline values are rejected; the key goes to the gitignored `agentcore/.env.local` and to AgentCore Identity on deploy), then add the target:
+**For REST API targets:** OpenAPI targets require outbound credentials (API key, OAuth, or the Gateway's IAM role). Store the API key as a project credential by passing it on stdin with `--api-key -` (inline values are rejected). The CLI writes a copy of the key into the gitignored `agentcore/.env.local` (and into AgentCore Identity on deploy); it never moves or deletes a key file you pass it. The project directory is a git repository whose `.gitignore` covers `.env.local` but not other key files, so never write the key to a file inside the project. Read it without echoing, then add the target:
 ```bash
-agentcore add credentials api-key --name <api-credential-name> --api-key file://<path-to-api-key-file>
+printf 'API key: '; IFS= read -r -s API_KEY; echo
+printf '%s' "$API_KEY" | agentcore add credentials api-key --name <api-credential-name> --api-key -
+unset API_KEY
 agentcore add gateway-target --gateway <gateway-name> --target-configuration file://openapi-target.json
 ```
+If the key is already in a file, keep that file outside the project directory and pass it with `--api-key - < <path-outside-the-project>`; delete any temporary key file once the command succeeds.
 `openapi-target.json` (the schema path is relative to the project root; use `{"s3": {"uri": "s3://<bucket>/<path>/openapi.json"}}` for a spec in S3):
 ```json
 {

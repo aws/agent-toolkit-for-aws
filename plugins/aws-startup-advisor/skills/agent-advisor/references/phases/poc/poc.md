@@ -365,7 +365,10 @@ tools/Gateway + Memory), not custom serving code. Generate:
    it as a CloudFormation stack:
    1. `agentcore create --name "$PROJECT_NAME"` — creates an empty project in
       `./$PROJECT_NAME` (letters and digits only, starts with a letter, at most 23 characters).
-   2. `cd "$PROJECT_NAME"` and `agentcore add harness --name "$HARNESS_NAME" --model
+      `PROJECT_NAME` defaults to the run-unique name from 3d (**Project name**), never a bare
+      `PocAgent`. Skip this step when `./$PROJECT_NAME` already holds `agentcore/agentcore.json`.
+   2. `cd "$PROJECT_NAME"` and, unless `agentcore/agentcore.json` already lists the harness in
+      `harnesses[]`, `agentcore add harness --name "$HARNESS_NAME" --model
       '{"provider":"bedrock","modelId":"<MODEL_ID>"}'` — registers the harness and scaffolds
       `app/$HARNESS_NAME/` (harness names: letters, digits, underscores; start with a letter;
       project + target + harness name must fit the 40-character Harness name limit).
@@ -632,7 +635,9 @@ entrypoint = "agent.py"
   makes an empty project in `./<project>`, `agentcore add runtime --name --language python
   --environment-variables` registers the runtime and its folder `app/<runtime>/`, the script
   copies `agent.py` + `pyproject.toml` into that folder, and `agentcore deploy` builds and
-  deploys the project's CloudFormation stack. Re-running the script redeploys the same project.
+  deploys the project's CloudFormation stack. Re-running the script finishes an interrupted
+  first run and redeploys the same project with the model and region of its first run (see
+  **Re-runs** below).
   Do NOT use the retired Python starter toolkit's `configure` / `launch` commands; they do not
   exist in this CLI.
 - **Guardrails baked into the script**: at the top, echo a clear warning that running it creates
@@ -640,12 +645,38 @@ entrypoint = "agent.py"
   `read -p "Type 'deploy' to continue: "` confirmation before any `agentcore` call.
 - Parameterize region + model id via env vars; do NOT embed credentials.
 - **Names:** project names are letters and digits only, start with a letter, at most 23
-  characters; runtime names are letters, digits, and underscores, start with a letter, at
-  most 48 characters. No hyphens in either.
+  characters (`^[A-Za-z][A-Za-z0-9]{0,22}$`); runtime and harness names are letters, digits,
+  and underscores and start with a letter. No hyphens in any of them. The CLI also checks the
+  deployed name `<project>_<target>_<name>`: at most 48 characters for a runtime and 40 for a
+  harness, so with the `default` target a 23-character project leaves 16 characters for the
+  runtime name and 8 for the harness name.
+- **Project name (one CLI project, so one stack, per POC unit and run):** the CLI deploys each
+  project as the CloudFormation stack `AgentCore-<project>-<target>`, so two POCs with the same
+  project name in one account and region overwrite each other's runtime, and either one's
+  teardown deletes the other. Write the default into the generated script in place of
+  `PocAgent<RUN_TAG>`: `PocAgent` + the run id with every non-alphanumeric character removed
+  (run id `0630-1430` → `PocAgent06301430`); in a multi-unit POC, append a short
+  alphanumeric unit suffix (up to 4 characters from the unit id, distinct per unit, e.g.
+  `PocAgent06301430Chat`). Cut the result to 23 characters, keeping the unit suffix. Every
+  `poc/<unit-id>/deploy.sh` of one run gets a different default; a bare `PocAgent` is never
+  the default.
+- **Re-runs:** the script creates the project and registers the runtime as separate steps,
+  each skipped when already done (`agentcore/agentcore.json` exists; the runtime is in its
+  `runtimes[]`), so a re-run after an interrupted first run finishes it. The model and region
+  are fixed by the first run: the runtime's environment variables live in `agentcore.json`
+  (`envVars`), and the first deploy records the `default` target's region in
+  `agentcore/aws-targets.json`. When a re-run asks for a different `BEDROCK_MODEL_ID` or
+  `AWS_REGION`, the script stops before deploying and prints the recorded values; it never
+  deploys values other than the ones it printed.
+- **Generated project tree:** `agentcore create` runs inside `poc/` (or `poc/<unit-id>/`), so the
+  CLI project lives at `poc/<project>/` with its own `.git/`, `agentcore/cdk/node_modules/`
+  and, after a deploy, `agentcore/cdk/cdk.out/`. These are CLI output, not POC artifacts: the
+  POC report (`poc-report.md`, `POC_FILES`) and the Step 5 file list skip them and show only
+  `agentcore/agentcore.json`, `agentcore/aws-targets.json` and `app/<name>/` from the project.
 - **Budget guard before the first billable call** (this 3d script and its 3-F reuse only; no
   other runtime shape emits it): when `BUDGET_EMAIL` is set, create a
   notification-only monthly cost budget (`BUDGET_LIMIT`, default `50` USD, 80% ACTUAL alert
-  to that address) named after the agent before `agentcore create`; when it is not set,
+  to that address) named after the project before `agentcore create`; when it is not set,
   print one warning line that no budget exists and continue. Idempotent: a `DuplicateRecordException`
   from `create-budget` is not an error. Notification-only budgets are free
   (aws.amazon.com/aws-cost-management/aws-budgets/pricing/, read 2026-11-29).
@@ -668,13 +699,40 @@ read -r -p "Type 'deploy' to continue: " CONFIRM
 
 export AWS_REGION="${AWS_REGION:-us-east-1}"
 export BEDROCK_MODEL_ID="${BEDROCK_MODEL_ID:-<MODEL_ID>}"
-PROJECT_NAME="${PROJECT_NAME:-PocAgent}"   # letters and digits only, max 23 chars
+PROJECT_NAME="${PROJECT_NAME:-PocAgent<RUN_TAG>}"   # run-unique (3d Project name): letters and digits, max 23
 AGENT_NAME="${AGENT_NAME:-poc_agent}"      # letters, digits, underscores
+[[ "$PROJECT_NAME" =~ ^[A-Za-z][A-Za-z0-9]{0,22}$ ]] || { echo "ERROR: PROJECT_NAME must be letters and digits, start with a letter, at most 23 characters."; exit 1; }
+
+cd "$(dirname "$0")"
+PROJECT_SPEC="$PROJECT_NAME"/agentcore/agentcore.json   # the CLI project file
+if [ -e "$PROJECT_NAME" ] && [ ! -f "$PROJECT_SPEC" ]; then
+  echo "ERROR: ./$PROJECT_NAME exists but is not an AgentCore CLI project. Move it away or set PROJECT_NAME."; exit 1
+fi
+# Re-run: the model and region are fixed by the first run (envVars in agentcore.json, the
+# default target in aws-targets.json). Stop rather than deploy values the banner did not print.
+RUNTIME_STATE=new
+if [ -f "$PROJECT_SPEC" ]; then
+  RUNTIME_STATE="$(cd "$PROJECT_NAME" && node -e '
+    const fs = require("fs");
+    const read = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
+    const rt = (read("agentcore/agentcore.json").runtimes || []).find((r) => r.name === process.argv[1]);
+    if (!rt) { console.log("new"); process.exit(0); }
+    const env = Object.fromEntries((rt.envVars || []).map((v) => [v.name, v.value]));
+    const targets = fs.existsSync("agentcore/aws-targets.json") ? read("agentcore/aws-targets.json") : [];
+    const region = (targets.find((t) => t.name === "default") || {}).region || env.AWS_REGION;
+    if (env.BEDROCK_MODEL_ID !== process.env.BEDROCK_MODEL_ID || region !== process.env.AWS_REGION) {
+      console.error(`ERROR: this project is set up for model ${env.BEDROCK_MODEL_ID} in ${region}, not ${process.env.BEDROCK_MODEL_ID} in ${process.env.AWS_REGION}. Nothing was deployed.`);
+      console.error("Re-run with BEDROCK_MODEL_ID and AWS_REGION set to those values, or tear this project down and re-run with a new PROJECT_NAME.");
+      process.exit(1);
+    }
+    console.log("registered");
+  ' "$AGENT_NAME")"
+fi
 
 # Budget guard: a notification-only monthly cost budget (free) so the first surprise is an email, not an invoice.
 if [ -n "${BUDGET_EMAIL:-}" ]; then
   ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
-  BUDGET_NAME="$AGENT_NAME-monthly"
+  BUDGET_NAME="$PROJECT_NAME-monthly"
   BUDGET_LIMIT="${BUDGET_LIMIT:-50}"
   BUDGET_ERR="$(mktemp)"
   if aws budgets create-budget --account-id "$ACCOUNT_ID" \
@@ -691,14 +749,15 @@ else
   echo "WARNING: BUDGET_EMAIL is not set, so no cost budget guards this deployment. Set BUDGET_EMAIL (and optionally BUDGET_LIMIT, USD) to get an alert at 80% of the monthly limit."
 fi
 
-cd "$(dirname "$0")"
-if [ ! -d "$PROJECT_NAME" ]; then   # first run: create the CLI project
-  agentcore create --name "$PROJECT_NAME"
-  (cd "$PROJECT_NAME" && agentcore add runtime --name "$AGENT_NAME" --language python \
-    --environment-variables "{\"AWS_REGION\":\"$AWS_REGION\",\"BEDROCK_MODEL_ID\":\"$BEDROCK_MODEL_ID\"}")
+# Each step is skipped when an earlier run already did it, so a re-run finishes an interrupted one.
+[ -f "$PROJECT_SPEC" ] || agentcore create --name "$PROJECT_NAME"
+cd "$PROJECT_NAME"
+if [ "$RUNTIME_STATE" != registered ]; then
+  agentcore add runtime --name "$AGENT_NAME" --language python \
+    --environment-variables "{\"AWS_REGION\":\"$AWS_REGION\",\"BEDROCK_MODEL_ID\":\"$BEDROCK_MODEL_ID\"}"
 fi
-cp agent.py pyproject.toml "$PROJECT_NAME/app/$AGENT_NAME/"
-(cd "$PROJECT_NAME" && agentcore deploy)
+cp ../agent.py ../pyproject.toml "app/$AGENT_NAME/"
+agentcore deploy
 
 echo "Deployed. Test: cd $PROJECT_NAME && agentcore invoke --runtime $AGENT_NAME --payload '{\"prompt\": \"Say hello\"}'"
 echo "Tear down (deletes only this project's stack): cd $PROJECT_NAME && agentcore remove all --yes && agentcore deploy --yes"
@@ -770,9 +829,11 @@ mandatory; no step may be skipped or reordered:**
    `"status": "created"` after — a crash between create and record must not orphan an
    untracked resource. On the non-AgentCore paths, all resource names carry the run id suffix
    (e.g. `poc-agent-<run_id>`) for idempotency and safe teardown matching. On the AgentCore
-   paths (code and Harness), put a short run-id suffix in the CLI project name instead
-   (letters and digits only, the whole name at most 23 characters, e.g. `PocAgent<run_id>`) so
-   the project's `AgentCore-<project>-<target>` stack is unique to this run; the CLI derives
+   paths (code and Harness), the run id goes in the CLI project name instead: the 3d
+   **Project name** default, `PocAgent` + the run id with non-alphanumerics removed (+ a unit
+   suffix in a multi-unit POC), at most 23 characters (run id `0630-1430` →
+   `PocAgent06301430`), so the project's `AgentCore-<project>-<target>` stack is unique to this
+   run and unit; the CLI derives
    the deployed resource names itself — do not promise run-id suffixes on them; record the
    actual names/ARNs and the stack name in the ledger after deploy, and make those the
    teardown match keys.
@@ -812,7 +873,8 @@ warning and continue to Step 5.
 ## Step 5 — In-chat brief
 
 Point the user first to the **deployment plan** at `$RUN_DIR/plan.md` (idea → **plan** → deploy),
-then to the POC files at `$RUN_DIR/poc/`. List the files and state plainly:
+then to the POC files at `$RUN_DIR/poc/`. List the files (the same `POC_FILES` set as the POC
+report, so never the CLI project's generated trees) and state plainly:
 
 - The flow is **idea → plan → deploy**: `plan.md` is the staged how-to; `poc/` is the generated
   artifacts; deployment is the user's own action.
