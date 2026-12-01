@@ -476,7 +476,7 @@ resource "aws_vpc_endpoint" "s3" {
    headroom as the baseline), and three `notification` blocks at 50/80/100 percent `ACTUAL`
    to a `var.billing_email` subscriber. A producer with its own budget formula that loads
    this file only for the post-write gate (bedrock-migration-assessment's `setup_bedrock.sh`
-   and azure-to-aws's AI Step 3F use `ceil(x * 1.5)` with a $10 floor, scoped to the
+   uses `ceil(x * 1.5)` with a $10 floor, scoped to the
    Bedrock service) keeps its formula; this rule asks only that there be one unfiltered
    budget per root. Service-scoped budgets (a `cost_filter` on one service, such as the Amazon Bedrock
    budget an AI migration adds) are additive and never count against this rule; the rule stops a
