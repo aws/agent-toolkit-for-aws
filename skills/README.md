@@ -49,6 +49,7 @@ Core skills cover:
 - Local development and testing against AWS service APIs (AWS Emulator)
 - Generative AI (Bedrock)
 - Databases (service selection and routing)
+- Organizational knowledge for agents (setting up AWS Context)
 
 ### Specialized skills
 

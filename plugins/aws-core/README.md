@@ -51,6 +51,7 @@ This plugin includes the following default skills:
 | storage | Store and manage data with AWS storage services |
 | aws-cdk-blocks | Start an app with AWS CDK Blocks (formerly AWS Blocks), or add it to an existing project |
 | aws-amplify | Deploy and host websites and web apps with AWS Amplify, with a backend, sign-in and data |
+| setting-up-aws-context | Set up AWS Context on your data and check what arrived |
 | aws-emulator | Run AWS service APIs locally with AWS Emulator and check whether an app works on it |
 | aws-database | Route any AWS database task to the right service and skill |
 | aws-well-architected-review | Review a workload against the Well-Architected Framework across all six pillars |
