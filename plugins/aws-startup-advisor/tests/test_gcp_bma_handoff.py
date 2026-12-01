@@ -1263,6 +1263,7 @@ def test_a_file_system_error_is_named_json_without_the_full_path(tree: Path, tmp
 
 
 DESTINATIONS = [("convert", "gcp", "ai-workload-profile.neutral.json"), ("convert", "gcp", "ai-handoff.json"),
+                ("convert", "gcp", "preferences.json"), ("host-answers", "gcp", "preferences.json"),
                 ("host-answers", "gcp", "ai-handoff.json"), ("host-answers", "bma", "host-answers.json"),
                 ("accept", "gcp", "ai-handoff.json"), ("accept", "gcp", "preferences.json"), ("accept", "gcp", "aws-design-ai.json"),
                 ("accept", "gcp", "estimation-ai.json"), ("accept", "gcp", "generation-ai.json")]
@@ -1290,6 +1291,94 @@ def test_no_command_writes_through_a_symlink_or_onto_a_non_regular_file(command,
     assert code == 1 and out["error"] == "unsafe_destination" and name in out["detail"], out
     assert outside.read_bytes() == outside_before and _snapshot(tmp_path / ".migration") == before
     assert path.is_symlink() if kind == "symlink" else path.is_dir()
+
+
+@pytest.mark.parametrize("command", ["host-answers", "convert", "route"])
+def test_a_reset_refuses_a_symlinked_preferences_file_before_removing_any_copy(command, tree: Path, tmp_path: Path) -> None:
+    gcp = _gcp_run(tmp_path, infra=True, profile=_legacy([_model("gemini-2.5-flash", "vertex_ai_generative", "terraform")]))
+    prefs = _gcp_prefs(gcp)
+    bma = _bma_run(tmp_path)
+    _open(tree, gcp, bma, "estimate")
+    assert _cli(tree, "accept", str(gcp), str(bma), "--through", "estimate")[0] == 0
+    if command == "host-answers":
+        _change_region(gcp, prefs)
+    elif command == "route":
+        (gcp / "ai-workload-profile.json").write_text(json.dumps(_legacy([_model("gemini-2.5-pro", "vertex_ai_generative", "terraform")])))
+    outside = tmp_path / "outside.json"
+    outside.write_bytes((gcp / "preferences.json").read_bytes())
+    (gcp / "preferences.json").unlink()
+    (gcp / "preferences.json").symlink_to(outside)
+    before, outside_before = _snapshot(tmp_path / ".migration"), outside.read_bytes()
+    args = {"host-answers": ("host-answers", str(gcp), str(bma), "--stop-after", "clarify"), "convert": ("convert", str(gcp)),
+            "route": ("route", str(gcp))}[command]
+    code, out = _cli(tree, *args)
+    assert code == 1 and out["error"] == "unsafe_destination" and "preferences.json" in out["detail"], out
+    assert _snapshot(tmp_path / ".migration") == before and outside.read_bytes() == outside_before
+
+
+@pytest.mark.parametrize("blocker", ["ai-migration/README.md", "ai-migration/routes", "ai-migration"])
+def test_accept_generate_refuses_a_blocked_listed_file_before_writing_anything(blocker, tree: Path, tmp_path: Path) -> None:
+    gcp = _gcp_run(tmp_path, infra=False)
+    bma = _generated_bma_run(tmp_path)
+    _open(tree, gcp, bma, "generate")
+    if blocker.endswith(".md"):
+        (gcp / blocker).mkdir(parents=True)
+        (gcp / blocker / "notes.txt").write_text("mine\n")
+    else:
+        (gcp / blocker).parent.mkdir(parents=True, exist_ok=True)
+        (gcp / blocker).write_text("mine\n")
+    before = _snapshot(tmp_path / ".migration")
+    code, out = _cli(tree, "accept", str(gcp), str(bma), "--through", "generate")
+    assert code == 1 and out["error"] == "unsafe_destination" and blocker.split("/")[-1] in out["detail"], out
+    assert _snapshot(tmp_path / ".migration") == before
+
+
+class _FailingFile:
+    def __init__(self, fh) -> None:
+        self.fh = fh
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.fh.close()
+
+    def write(self, data) -> None:
+        raise OSError(27, "File too large")
+
+
+@pytest.mark.parametrize("step", ["write", "replace"])
+def test_a_failed_write_names_the_destination_file_and_leaves_no_temp_file(step, tree: Path, tmp_path: Path, monkeypatch, capsys) -> None:
+    gcp = _gcp_run(tmp_path, infra=True)
+    _gcp_prefs(gcp)
+    bma = _bma_run(tmp_path)
+    _open(tree, gcp, bma, "estimate")
+    module = _load_module(tree)
+    real_fdopen, real_replace = module.os.fdopen, module.os.replace
+
+    target = [False]
+
+    def fdopen(fd, *args):
+        fh = real_fdopen(fd, *args)
+        return _FailingFile(fh) if step == "write" and target[0] else fh
+
+    def replace(src, dst):
+        if Path(dst).name == "estimation-ai.json":
+            raise OSError(28, "No space left on device", str(src), None, str(dst))
+        real_replace(src, dst)
+    real_mkstemp = module.tempfile.mkstemp
+
+    def mkstemp(*args, **kwargs):
+        target[0] = kwargs.get("prefix") == ".estimation-ai.json."
+        return real_mkstemp(*args, **kwargs)
+    monkeypatch.setattr(module.tempfile, "mkstemp", mkstemp)
+    monkeypatch.setattr(module.os, "fdopen", fdopen)
+    monkeypatch.setattr(module.os, "replace", replace if step == "replace" else real_replace)
+    assert module.main(["accept", str(gcp), str(bma), "--through", "estimate"]) == 1
+    monkeypatch.undo()
+    out = json.loads(capsys.readouterr().out)
+    assert out["error"] == "filesystem_error" and out["detail"].startswith("estimation-ai.json: "), out
+    assert str(tmp_path) not in out["detail"] and not list(gcp.glob(".*.json.*"))
 
 
 @pytest.mark.parametrize("profile_changes", [True, False])

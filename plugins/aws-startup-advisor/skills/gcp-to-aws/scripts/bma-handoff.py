@@ -81,13 +81,19 @@ def _check_destinations(*paths: Path) -> None:
 
 def _write_bytes(path: Path, data: bytes) -> None:
     _check_destinations(path)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    tmp = None
     try:
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
         os.replace(tmp, path)
+    except OSError as exc:
+        if tmp:
+            Path(tmp).unlink(missing_ok=True)
+        raise OSError(exc.errno, exc.strerror or str(exc), str(path)) from exc
     except BaseException:
-        Path(tmp).unlink(missing_ok=True)
+        if tmp:
+            Path(tmp).unlink(missing_ok=True)
         raise
 
 
@@ -217,11 +223,11 @@ def _gcp_prefs(path: Path) -> dict:
 def _withdraw(gcp_dir: Path) -> None:
     record_path = gcp_dir / "ai-handoff.json"
     record = _held_record(record_path)
+    _restore_preferences(gcp_dir)
     for field in RECORDED_COPIES:
         copied = record.get(field) if isinstance(record, dict) else None
         _remove_copies(gcp_dir, copied if isinstance(copied, dict) else {})
     (gcp_dir / NEUTRAL_PROFILE).unlink(missing_ok=True)
-    _restore_preferences(gcp_dir)
     record_path.unlink(missing_ok=True)
 
 
@@ -309,7 +315,7 @@ def _evidence(model: dict) -> list[dict]:
 def convert(gcp_dir: Path, scan_path: Path | None) -> dict:
     _require_present()
     out_path, record_path = gcp_dir / NEUTRAL_PROFILE, gcp_dir / "ai-handoff.json"
-    _check_destinations(out_path, record_path)
+    _check_destinations(out_path, record_path, gcp_dir / "preferences.json")
     legacy = _read_json(gcp_dir / "ai-workload-profile.json", "legacy_unreadable")
     if not isinstance(legacy, dict) or not isinstance(legacy.get("models"), list):
         raise HandoffError("legacy_invalid", "the gcp-to-aws profile has no models[] array")
@@ -427,7 +433,7 @@ def _ready(bma_dir: Path, through: str) -> dict:
 def host_answers(gcp_dir: Path, bma_dir: Path, stop_after: str) -> dict:
     _require_present()
     record_path, held_path = gcp_dir / "ai-handoff.json", bma_dir / "host-answers.json"
-    _check_destinations(record_path, held_path)
+    _check_destinations(record_path, held_path, gcp_dir / "preferences.json")
     record = _open_record(gcp_dir, bma_dir)
     data = _verified(bma_dir, _ready(bma_dir, "discover"), "discover")
     if "sha256:" + _sha(data["ai-workload-profile.json"]) != record.get("assessment_profile_digest"):
@@ -438,9 +444,9 @@ def host_answers(gcp_dir: Path, bma_dir: Path, stop_after: str) -> dict:
     held = _read_json(held_path, "host_answers_unreadable") if held_path.exists() else None
     copied = "through" in record or "pending_artifacts" in record
     if copied and (not isinstance(held, dict) or held.get("design_constraints") != constraints):
+        _restore_preferences(gcp_dir)
         for field in RECORDED_COPIES:
             _remove_copies(gcp_dir, record.pop(field, {}))
-        _restore_preferences(gcp_dir)
         record.pop("through", None)
         record.update(status="in_progress", artifacts={})
     _write_json(record_path, record)
@@ -468,6 +474,11 @@ def accept(gcp_dir: Path, bma_dir: Path, through: str) -> dict:
     unsafe = [rel for rel in copies if not _inside(gcp_dir, rel)]
     if unsafe:
         raise HandoffError("unsafe_destination", f"{unsafe[0]} passes through a symbolic link in this run directory; remove the link and accept again")
+    for rel in copies:
+        blocked = [p for p in (gcp_dir / rel).parents if p.is_relative_to(gcp_dir) and p != gcp_dir and p.exists() and not p.is_dir()]
+        if blocked:
+            raise HandoffError("unsafe_destination", f"{blocked[-1].relative_to(gcp_dir).as_posix()} is not a folder; remove it and accept again")
+        _check_destinations(gcp_dir / rel)
     edited = [rel for rel in copies if _generated_file(rel) and (gcp_dir / rel).is_file()
               and _sha((gcp_dir / rel).read_bytes()) not in {_sha(data[rel]), *_recorded(record, rel)}]
     if edited:
