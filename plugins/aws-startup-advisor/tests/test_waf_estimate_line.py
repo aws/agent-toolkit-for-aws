@@ -29,7 +29,7 @@ def test_gcp_and_azure_estimate_rows_price_three_rules_and_requests() -> None:
     row2 = next(ln for ln in azure.splitlines() if ln.startswith("| **WAF web ACL**"))
     for r in (row, row2):
         assert "`waf.web_acl_monthly` + 3 × `waf.rule_monthly`" in r and "`waf.per_million_requests`" in r
-        assert '`line: "waf"`' in r and 'source: "default"' in r, "an assumed request volume must be a usage_assumptions entry"
+        assert "1M requests/month (assumed, no measured volume)" in r, "an assumed request volume must be stated in the line's calculation"
         assert "Express Mode" in r
 
 
