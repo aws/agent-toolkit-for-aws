@@ -45,3 +45,16 @@ def test_render_prices_waf_as_a_component_of_the_web_line() -> None:
     text = (SKILLS / "render-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8")
     assert "`AWS WAF web ACL` as a component of the public web service's line" in text
     assert "never an assumed number" in text
+
+
+def test_pricing_file_records_the_2027_waf_pricing_change() -> None:
+    """aws.amazon.com/waf/pricing (read 2026-12-01): from 2027-02-01 web ACL and rule charges end;
+    $0.01/hour per protected resource + $0.60 per million requests. The refresh must know."""
+    pricing = json.loads((SKILLS / "shared" / "pricing" / "aws-infra-pricing.json").read_text(encoding="utf-8"))
+    change = pricing["waf_pricing_from_2027_02_01"]
+    assert change["effective"] == "2027-02-01"
+    assert change["protected_resource_hourly"] == 0.01 and change["per_million_requests"] == 0.6
+    assert "web_acl_monthly" in change["_comment"] and "rule_monthly" in change["_comment"]
+    cache = (SKILLS / "gcp-to-aws" / "references" / "shared" / "pricing-cache.md").read_text(encoding="utf-8")
+    assert "From 2027-02-01" in cache and "waf_pricing_from_2027_02_01" in cache
+
