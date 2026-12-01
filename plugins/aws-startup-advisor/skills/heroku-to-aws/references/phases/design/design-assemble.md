@@ -10,6 +10,13 @@ _produces:
 
 # Design — Assemble and Validate aws-design.json
 
+> The machine contract for this file is `references/shared/schema-heroku-aws-design.json`.
+> The plugin's artifact validator reads it: `lint:artifacts` checks every committed
+> heroku fixture against it in CI, and the acceptance runner checks a finished run. Every
+> key this fragment writes to `services[]`, `deferred[]`, `vpc_design` or `eks_cluster`
+> must be in that schema; a new field goes into the schema in the same change, or the next
+> fixture or acceptance run fails on `UNKNOWN_KEY`.
+>
 > **Assembler unit.** Runs after the mapping fragments (`design-mapping.md`, and
 > `design-eks.md` when EKS is selected) have populated the in-memory design object.
 > It writes the final `aws-design.json`, runs the output route gates + completion
