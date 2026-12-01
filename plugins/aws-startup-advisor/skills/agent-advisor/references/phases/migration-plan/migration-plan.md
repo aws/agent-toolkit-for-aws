@@ -116,7 +116,7 @@ that does NOT go under `$GCP_BASE`is`$MIGRATION_DIR`, which stays under the targ
 | `data/...`                     | `$GCP_BASE/data/...` (**not** under references/) |
 | `phases/...` (short form)      | `$GCP_BASE/references/phases/...`                |
 | `<GCP_BASE>/...`               | `$GCP_BASE/...`                                  |
-| `<BMA_BASE>/...`               | the absolute `bma_base` that `$ADVISOR_BASE/scripts/bma-handoff.py probe` prints; never under `$GCP_BASE` or this skill |
+| `<BMA_BASE>/...`               | the absolute `bma_base` that `HANDOFF probe` prints, where `HANDOFF` is `python3 "$ADVISOR_BASE/scripts/bma-handoff.py"` (`migration-plan-ai-track.md` § Paths); never under `$GCP_BASE` or this skill |
 
 While following a bedrock-migration-assessment file that the AI track loads, its own
 `<SKILL_BASE>` and relative `references/...` or `scripts/...` paths resolve under `<BMA_BASE>`,
