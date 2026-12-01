@@ -97,3 +97,16 @@ def test_no_skill_names_the_outdated_amplify_skill() -> None:
             if banned.search(line):
                 hits.append(f"{path.relative_to(PLUGIN_ROOT)}:{n}")
     assert not hits, f"outdated skill name `amplifygen3` found (use `aws-amplify`): {hits}"
+
+
+def test_skip_markers_match_how_aws_amplify_classifies_projects() -> None:
+    text = _read(GATE)
+    skip = text[text.index("## Skip the gate"):text.index("## The gate")]
+    handoff = skip[:skip.index("These two cases do not skip the gate")]
+    for marker in ("amplify.jsonc", "amplify/backend.ts", "@aws-amplify/backend", "amplify_outputs.json", "amplify.yml"):
+        assert f"`{marker}`" in handoff, f"{marker} must skip the gate"
+    for gen1 in ("amplify/.config/", "aws-exports.js"):
+        assert gen1 not in handoff, f"Gen 1 marker {gen1} must not hand off"
+        assert gen1 in text[text.index("**2. Nothing rules it out.**"):], f"Gen 1 marker {gen1} must fail check 2"
+    assert "`@aws-amplify/*`" not in handoff, "a bare Amplify library must not skip check 2"
+    assert "Only an Amplify library" in skip and "run the gate from check 1" in _flat(skip)

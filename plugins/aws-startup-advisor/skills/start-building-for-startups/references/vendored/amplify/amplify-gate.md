@@ -15,8 +15,15 @@ Amplify CLI itself.
 Hand off to `aws-amplify` with no questions when any of these is true:
 
 - The user asks for Amplify by name.
-- The repo is already an Amplify project: `amplify.jsonc`, `amplify/backend.ts`, `amplify_outputs.json`,
-  or `@aws-amplify/*` in `package.json`.
+- The repo is a Gen 3 project (`amplify.jsonc`) or a Gen 2 project (`amplify/backend.ts`,
+  `@aws-amplify/backend` in `package.json`, `amplify_outputs.json`, or `amplify.yml`).
+
+These two cases do not skip the gate:
+
+- **Only an Amplify library** (`aws-amplify`, `@aws-amplify/ui-react`, or another `@aws-amplify/*` package
+  with none of the markers above): treat it as a hint, and run the gate from check 1.
+- **A Gen 1 project** (`amplify/.config/` or `aws-exports.js`): `aws-amplify` does not cover Gen 1. Do not
+  hand off and do not recommend Amplify; continue the skill's normal flow.
 
 If `aws-amplify` already took this request earlier in the conversation, do not run the gate or argue against
 it. Pick up at "After the deploy" once the deploy has finished.
@@ -56,6 +63,7 @@ ask about each one: the recommendation below names the main ones, so the founder
 - Another host named for this app (Vercel, Netlify, Cloudflare, Render, Firebase)
 - An app built in Lovable, Bolt, or Replit (the `launch-with-aws` skill covers those)
 - WordPress or another server-installed CMS (Amazon Lightsail fits better)
+- A Gen 1 Amplify project (`amplify/.config/` or `aws-exports.js`)
 
 **3. The user is new to AWS.** Pass when the conversation says so ("first time on AWS", "never used AWS"),
 when an AWS experience rating is 1 or 2 out of 5, or when the team is non-technical. Otherwise ask one
