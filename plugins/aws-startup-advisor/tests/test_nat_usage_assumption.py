@@ -103,6 +103,31 @@ def test_render_nat_bearing_line_shape_passes_the_pricing_coverage_rules() -> No
     assert "NAT Gateway" in rpc.RATE_MAP["components"] or any("NAT Gateway" in k for k in rpc.RATE_MAP.get("components", {})), "rate map must price the NAT Gateway component"
 
 
+
+
+def test_render_nat_only_design_projects_component_into_every_floor() -> None:
+    """A NAT-only design must remain a floor after estimate projection."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("render_pipeline_harness", PLUGIN_ROOT / "tests" / "render_pipeline_harness.py")
+    harness = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(harness)
+    design = {"mappings": [{
+        "source_resource_id": "rr-project",
+        "render_kind": "render.project",
+        "aws_service": "AWS account and VPC environment strategy",
+        "confidence": "deterministic",
+    }]}
+    estimate = harness.estimate_from_design(design)
+    for scenario in estimate["scenarios"].values():
+        assert scenario["is_floor"] is True
+        assert scenario["unpriced_line_ids"] == []
+        assert scenario["unpriced_components"] == [{
+            "component": "NAT Gateway data processing",
+            "exclusion_reason": "no_quantity",
+            "evidence_sufficient": False,
+        }]
+
+
 def test_report_core_renders_usage_assumptions_and_is_vendored() -> None:
     text = REPORT_CORE.read_text(encoding="utf-8")
     sec = text[text.index("## What this assessment rests on"):text.index("## Readability")]
