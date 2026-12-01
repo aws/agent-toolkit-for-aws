@@ -30,8 +30,9 @@ in-block literal evidence, so a valid stack is never falsely blocked):
     have no resource-level permissions in AWS: an isolated
     elasticbeanstalk:CreateStorageLocation statement, an ECS Exec statement
     listing only the four ssmmessages channel actions (Create/Open
-    Control/DataChannel), and an isolated bedrock-mantle:CallWithBearerToken
-    statement. Any other action in the same statement disqualifies it
+    Control/DataChannel), and an isolated bedrock-mantle:CallWithBearerToken or
+    bedrock:CallWithBearerToken statement (optional Sid, any key order, string
+    or single-element list Action). Any other action in the same statement disqualifies it
     (fail-open on aws_iam_policy_document data sources, whose statements are not
     visible as literal JSON here).
   - rds_encryption_at_rest: aws_db_instance / aws_rds_cluster must set
@@ -768,12 +769,18 @@ def _iam_key_is_wildcard(body: str, key: str) -> bool:
 # ssmmessages action, so the task-role statement that enables
 # `aws ecs execute-command` can only be written with Resource "*".
 # Actions approved as an isolated single-action statement with Resource "*":
-# AWS defines no resource type for either, so "*" is the only writable shape.
-_ISOLATED_RESOURCE_WILDCARD_ACTIONS = (
-    "elasticbeanstalk:CreateStorageLocation",
-    "bedrock-mantle:CallWithBearerToken",
+# AWS defines no resource type for them in the Service Authorization Reference,
+# so "*" is the only writable shape. (Other no-resource-type actions exist —
+# bedrock:ListFoundationModels, bedrock-mantle:Get/PutAccountDataRetention — but
+# the skills emit none of them, so they are not exempted; add one here with a
+# fixture and a test when a skill needs it.)
+_ISOLATED_RESOURCE_WILDCARD_ACTIONS = frozenset(
+    {
+        "elasticbeanstalk:CreateStorageLocation",
+        "bedrock-mantle:CallWithBearerToken",
+        "bedrock:CallWithBearerToken",
+    }
 )
-
 _ECS_EXEC_SSMMESSAGES_ACTIONS = frozenset(
     {
         "ssmmessages:CreateControlChannel",
@@ -782,6 +789,97 @@ _ECS_EXEC_SSMMESSAGES_ACTIONS = frozenset(
         "ssmmessages:OpenDataChannel",
     }
 )
+# Statement keys the allowlist reads. Anything else in the statement (Condition,
+# Principal, NotAction, ...) disqualifies it — the shape must be exactly the one
+# the exemption describes.
+_ALLOWLIST_KEYS = {"Sid", "Effect", "Action", "Resource"}
+_STATEMENT_KEY_RE = re.compile(r'"?(?P<key>[A-Za-z]+)"?\s*[:=]\s*')
+
+
+def _parse_flat_statement(block: str) -> dict | None:
+    """Parse one brace-delimited IAM statement with scalar/list values into a dict.
+
+    Accepts both heredoc JSON (`"Effect": "Allow"`) and jsonencode HCL
+    (`Effect = "Allow"`), keys in any order, optional trailing commas. Returns None
+    when the block has nested objects or anything the simple grammar cannot read —
+    the caller then leaves the statement alone, so it stays subject to the rule.
+    Values: a string literal -> str; a list -> list of raw member texts (quoted
+    literals keep their quotes so a non-literal member is detectable).
+    """
+    inner = block.strip()
+    if not (inner.startswith("{") and inner.endswith("}")):
+        return None
+    inner = inner[1:-1]
+    # HCL line comments inside a statement carry no keys; drop them before parsing.
+    inner = re.sub(r"(?m)^\s*(#|//).*$", "", inner)
+    if "{" in inner or "}" in inner:
+        return None
+    out: dict = {}
+    pos = 0
+    while pos < len(inner):
+        while pos < len(inner) and inner[pos] in " ,\n\t\r":
+            pos += 1
+        if pos >= len(inner):
+            break
+        m = _STATEMENT_KEY_RE.match(inner, pos)
+        if m is None:
+            return None
+        key = m.group("key")
+        pos = m.end()
+        if pos < len(inner) and inner[pos] == '"':
+            end_q = inner.find('"', pos + 1)
+            if end_q < 0:
+                return None
+            out[key] = inner[pos + 1:end_q]
+            pos = end_q + 1
+        elif pos < len(inner) and inner[pos] == "[":
+            end_b = inner.find("]", pos)
+            if end_b < 0:
+                return None
+            members = [x.strip() for x in inner[pos + 1:end_b].split(",")]
+            out[key] = [x for x in members if x]
+            pos = end_b + 1
+        else:
+            return None
+        # skip separators
+        while pos < len(inner) and inner[pos] in " ,\n\t\r":
+            pos += 1
+    return out
+
+
+def _literal_actions(value) -> list[str] | None:
+    """Action as a list of literal action strings, or None when any member is not a literal."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        out = []
+        for member in value:
+            lit = re.fullmatch(r'"([^"]*)"', member)
+            if lit is None:
+                return None
+            out.append(lit.group(1))
+        return out
+    return None
+
+
+def _statement_is_allowed_resource_wildcard(stmt: dict) -> bool:
+    """True when the statement is exactly one of the approved Resource "*" shapes."""
+    if not set(stmt) <= _ALLOWLIST_KEYS:
+        return False
+    if stmt.get("Effect") != "Allow":
+        return False
+    resource = stmt.get("Resource")
+    if isinstance(resource, list):
+        if len(resource) != 1 or resource[0] != '"*"':
+            return False
+    elif resource != "*":
+        return False
+    actions = _literal_actions(stmt.get("Action"))
+    if not actions:
+        return False
+    if len(actions) == 1 and actions[0] in _ISOLATED_RESOURCE_WILDCARD_ACTIONS:
+        return True
+    return all(a in _ECS_EXEC_SSMMESSAGES_ACTIONS for a in actions)
 
 
 def _remove_allowed_resource_wildcard_statements(body: str) -> str:
@@ -789,60 +887,25 @@ def _remove_allowed_resource_wildcard_statements(body: str) -> str:
 
     Keep this allowlist statement-shaped rather than action-token-shaped so an
     approved action cannot hide a second, over-broad action in the same statement.
-    Three shapes are approved:
-      - an isolated elasticbeanstalk:CreateStorageLocation statement;
-      - an ECS Exec statement whose Action list contains ONLY the four
-        ssmmessages channel actions as string literals (any subset, any order,
-        nothing else — a non-literal member such as `local.extra_action`
-        disqualifies the statement);
-      - an isolated bedrock-mantle:CallWithBearerToken statement (the only
-        Bedrock-family action with no resource type in the service
-        authorization reference; every bedrock:* and the other bedrock-mantle:*
-        actions are resource-scopable and stay subject to the rule).
+    Approved shapes (keys in any order, optional Sid, Action as a string or a
+    single-element list, Resource "*" or ["*"]):
+      - an isolated statement whose only action is one of
+        _ISOLATED_RESOURCE_WILDCARD_ACTIONS;
+      - an ECS Exec statement whose Action list contains ONLY ssmmessages channel
+        actions as string literals (any subset, any order, nothing else — a
+        non-literal member such as `local.extra_action` disqualifies it).
+    Any other key (Condition, Principal, NotAction) disqualifies the statement.
     """
-    for isolated_action in _ISOLATED_RESOURCE_WILDCARD_ACTIONS:
-        body = re.sub(
-            r"""
-            \{\s*
-            "?Effect"?\s*[:=]\s*"Allow"\s*,?\s*
-            "?Action"?\s*[:=]\s*"""
-            + re.escape(f'"{isolated_action}"')
-            + r"""\s*,?\s*
-            "?Resource"?\s*[:=]\s*"\*"\s*,?\s*
-            \}
-            """,
-            "",
-            body,
-            flags=re.DOTALL | re.VERBOSE,
-        )
+    def _drop_if_allowed(m: re.Match[str]) -> str:
+        stmt = _parse_flat_statement(m.group(0))
+        if stmt is not None and _statement_is_allowed_resource_wildcard(stmt):
+            return ""
+        return m.group(0)
 
-    def _drop_if_only_ssmmessages(m: re.Match[str]) -> str:
-        # Every list member must be a quoted string literal from the allowlist.
-        # An expression member (local.x, var.y, a function call) is kept — the
-        # checker cannot know what it resolves to, so the statement stays
-        # subject to the wildcard rule.
-        members = [p.strip() for p in m.group("actions").split(",")]
-        members = [p for p in members if p]  # tolerate a trailing comma
-        if not members:
-            return m.group(0)
-        for member in members:
-            lit = re.fullmatch(r'"([^"]*)"', member)
-            if lit is None or lit.group(1) not in _ECS_EXEC_SSMMESSAGES_ACTIONS:
-                return m.group(0)
-        return ""
-
-    return re.sub(
-        r"""
-        \{\s*
-        "?Effect"?\s*[:=]\s*"Allow"\s*,?\s*
-        "?Action"?\s*[:=]\s*\[(?P<actions>[^\]]*)\]\s*,?\s*
-        "?Resource"?\s*[:=]\s*"\*"\s*,?\s*
-        \}
-        """,
-        _drop_if_only_ssmmessages,
-        body,
-        flags=re.DOTALL | re.VERBOSE,
-    )
+    # Innermost brace blocks only: IAM statements with scalar/list values have no
+    # nested braces, so this matches each statement without matching the
+    # enclosing policy document.
+    return re.sub(r"\{[^{}]*\}", _drop_if_allowed, body)
 
 
 def check_no_wildcard_iam(tf_files: list[tuple[str, str]]) -> list[Violation]:

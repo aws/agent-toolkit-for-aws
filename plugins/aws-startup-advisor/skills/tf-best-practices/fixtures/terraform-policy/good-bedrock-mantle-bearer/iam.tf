@@ -14,8 +14,10 @@ resource "aws_iam_role_policy" "app_bedrock_mantle" {
         Resource = "arn:${data.aws_partition.current.partition}:bedrock-mantle:${var.aws_region}:${data.aws_caller_identity.current.account_id}:project/default"
       },
       {
+        # The exact shape skills/shared/ai/iam_policy.py emits: Sid, one-element list.
+        Sid      = "BedrockMantleCallWithBearerToken"
         Effect   = "Allow"
-        Action   = "bedrock-mantle:CallWithBearerToken"
+        Action   = ["bedrock-mantle:CallWithBearerToken"]
         Resource = "*"
       },
     ]

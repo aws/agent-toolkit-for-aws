@@ -1015,3 +1015,45 @@ resource "aws_iam_role_policy" "mantle" {{
             code, out = run_policy_validator(Path(tmp))
         assert code == 1, (action_list, out)
         assert "no_wildcard_iam" in out, (action_list, out)
+
+
+
+def test_bearer_token_exemption_accepts_sid_list_form_and_any_key_order() -> None:
+    # The plugin's own generator (skills/shared/ai/iam_policy.py) emits Sid + a
+    # one-element list; authors also write Resource before Action. All must pass.
+    shapes = [
+        """{ Effect = "Allow", Action = "bedrock-mantle:CallWithBearerToken", Resource = "*" }""",
+        """{ Effect = "Allow", Action = ["bedrock-mantle:CallWithBearerToken"], Resource = "*" }""",
+        """{ Sid = "BedrockMantleCallWithBearerToken", Effect = "Allow", Action = ["bedrock-mantle:CallWithBearerToken"], Resource = "*" }""",
+        """{ Resource = "*", Action = "bedrock-mantle:CallWithBearerToken", Effect = "Allow" }""",
+        """{ Effect = "Allow", Action = "bedrock:CallWithBearerToken", Resource = ["*"] }""",
+        '''{ "Sid": "X", "Effect": "Allow", "Action": ["bedrock-mantle:CallWithBearerToken"], "Resource": "*" }''',
+    ]
+    for shape in shapes:
+        hcl = f"""
+resource "aws_iam_role_policy" "mantle" {{
+  name   = "mantle"
+  role   = aws_iam_role.app.id
+  policy = jsonencode({{ Version = "2012-10-17", Statement = [{shape}] }})
+}}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "iam.tf").write_text(hcl)
+            code, out = run_policy_validator(Path(tmp))
+        assert code == 0, (shape, out)
+
+
+def test_bearer_token_exemption_rejects_condition_and_extra_keys() -> None:
+    # Any key outside Sid/Effect/Action/Resource makes it a different statement.
+    shape = """{ Effect = "Allow", Action = "bedrock-mantle:CallWithBearerToken", Resource = "*", Condition = { StringEquals = { "aws:RequestedRegion" = "us-east-1" } } }"""
+    hcl = f"""
+resource "aws_iam_role_policy" "mantle" {{
+  name   = "mantle"
+  role   = aws_iam_role.app.id
+  policy = jsonencode({{ Version = "2012-10-17", Statement = [{shape}] }})
+}}
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "iam.tf").write_text(hcl)
+        code, out = run_policy_validator(Path(tmp))
+    assert code == 1 and "no_wildcard_iam" in out, out
