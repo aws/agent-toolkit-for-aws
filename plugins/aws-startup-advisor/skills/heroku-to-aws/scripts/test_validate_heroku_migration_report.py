@@ -972,3 +972,68 @@ def test_validator_module_compiles_without_escape_warnings() -> None:
         capture_output=True, text=True,
     )
     assert result.returncode == 0, result.stderr
+
+
+# --- AI track (combined mode) ---------------------------------------------------
+
+EXEC_TCO = '<section id="exec-tco"><h2>Estimated AWS Monthly Run Rate</h2><p>Infrastructure and AI.</p></section>'
+APPENDIX_AI = '<section id="appendix-ai"><h2>Appendix D — AI Migration</h2><p>gpt-4o moves to Bedrock.</p></section>'
+
+
+def _ai_dir(tmp: str, *names: str) -> Path:
+    d = Path(tmp)
+    for name in names:
+        (d / name).write_text("{}", encoding="utf-8")
+    return d
+
+
+def _with(html: str, *sections: str) -> str:
+    return html.replace("<footer>", "".join(sections) + "<footer>", 1)
+
+
+def test_a_combined_full_report_with_both_ai_sections_passes() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        d = _ai_dir(tmp, "aws-design-ai.json", "estimation-ai.json")
+        code, out = run(_with(GOOD, EXEC_TCO, APPENDIX_AI), d)
+    assert code == 0, out
+
+
+def test_an_ai_design_without_appendix_d_fails_in_full_mode() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        code, out = run(GOOD, _ai_dir(tmp, "aws-design-ai.json"))
+    assert code == 1 and 'section id="appendix-ai"' in out and "aws-design-ai.json" in out
+
+
+def test_an_ai_estimate_without_the_combined_run_rate_fails_in_both_modes() -> None:
+    for html, mode in ((_with(GOOD, APPENDIX_AI), "full"), (DECISION_GOOD, "decision")):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out = run(html, _ai_dir(tmp, "aws-design-ai.json", "estimation-ai.json"), mode)
+        assert code == 1 and 'section id="exec-tco"' in out and "estimation-ai.json" in out, (mode, out)
+
+
+def test_a_decision_report_with_an_ai_estimate_needs_only_the_run_rate() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        code, out = run(_with(DECISION_GOOD, EXEC_TCO), _ai_dir(tmp, "aws-design-ai.json", "estimation-ai.json"), "decision")
+    assert code == 0, out
+
+
+def test_an_ai_design_alone_needs_appendix_d_and_refuses_the_run_rate() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        d = _ai_dir(tmp, "aws-design-ai.json")
+        assert run(_with(GOOD, APPENDIX_AI), d)[0] == 0
+        code, out = run(_with(GOOD, APPENDIX_AI, EXEC_TCO), d)
+    assert code == 1 and 'section id="exec-tco"' in out and "no estimation-ai.json" in out
+
+
+def test_an_infrastructure_only_run_refuses_both_ai_sections() -> None:
+    for section, sid in ((APPENDIX_AI, "appendix-ai"), (EXEC_TCO, "exec-tco")):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out = run(_with(GOOD, section), _rec_dir(tmp))
+        assert code == 1 and f'section id="{sid}"' in out and "AI track" in out, (sid, out)
+
+
+def test_a_directory_named_like_an_ai_artifact_is_not_an_ai_track() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "estimation-ai.json").mkdir()
+        code, out = run(GOOD, Path(tmp))
+    assert code == 0, out

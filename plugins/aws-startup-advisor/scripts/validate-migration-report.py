@@ -138,7 +138,6 @@ SKILL_PROFILES: dict[str, dict] = {
         "not_required": {
             "appendix-steps": "cutover procedure stays in MIGRATION_GUIDE.md",
             "appendix-security-gap": "no source-cloud security posture to gap-compare on a PaaS",
-            "appendix-ai": "heroku-to-aws has no AI track",
         },
         "skip": {},
     },

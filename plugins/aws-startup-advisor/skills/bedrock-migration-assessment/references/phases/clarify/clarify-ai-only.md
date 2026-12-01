@@ -15,7 +15,7 @@ These rules apply only when `$MIGRATION_DIR/host-answers.json` exists (`SKILL.md
 - **Host answers.** For each wrapper in the file's `design_constraints`, copy it into `preferences.json` `design_constraints` as written. The host writes each one with `source: "host:<host_skill>"` and no `question_id`, because its question numbers are not this file's. A `compliance` wrapper replaces Q1.5: do not ask it, do not add the Q1.5 caveat, and record `"Q1.5"` in `metadata.questions_from_host` (create the array), not in the other three lists. A `target_region` wrapper replaces the derivation in Step 3. "Use defaults for the rest" never changes a host answer.
 - **Q4.** When `infrastructure_moves` is `true`, the infrastructure moves to AWS with the AI calls, so Q4 does not apply: do not ask it and do not write `cross_cloud`.
 - **Step 1.** When `infrastructure_moves` is `true`, replace the two lines under the heading with: "[host_skill] is moving your infrastructure. These questions cover the AI calls."
-- **Q11** is still asked: the host does not ask about credits.
+- **Q11.** When the file has `startup_constraints` with a `startup_program_status` wrapper, the host already asked about credits: copy the wrapper into `preferences.json` `startup_constraints` as written, do not ask it, and record `"Q11"` in `metadata.questions_from_host`, not in the other three lists. Otherwise Q11 is still asked.
 - **Step 4.** When `stop_after` is `clarify`, follow `SKILL.md` § Combined mode after the status update instead of continuing to Design.
 
 ---
@@ -65,7 +65,7 @@ Read `$MIGRATION_DIR/migration-preview.json`. Use the first line that matches:
 
 1. The file is missing, `eligible_for_clarify_fast_path` is not `true`, or the validator summary does not report `models_extractable: true`: continue to Step 1.75, then Step 2.
 2. Otherwise (the preview found nothing in `fast_path_blocked_by`): say "Your AI migration looks straightforward: one model to move to Bedrock. I need only a few answers." Run Step 1.75, then ask one batch instead of Step 2's two:
-   - Always: Q1.5, Q2, Q3, Q4, Q7, and Q11. Q1.5 and Q11 are never dropped, and Q7 is never skipped.
+   - Always: Q1.5, Q2, Q3, Q4, Q7, and Q11. Q1.5 and Q11 are never dropped, except when a host answered them (§ Combined mode), and Q7 is never skipped.
    - Q1 when `ai_framework_detected` is `null`, and Q6 when `ai_vision_detected` is `null`.
    - Q5 is extracted, because line 1 already required `models_extractable: true`.
    - Q10 when the Q2 answer is 4 (Specialized capability): ask it right after Q2 and record the answer with `chosen_by: "user"`, unless the user said "use defaults for the rest".

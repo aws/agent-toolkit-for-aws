@@ -325,3 +325,54 @@ def test_a_broken_host_answers_file_sends_the_host_back_to_write_it() -> None:
     handoff = (PLUGIN_ROOT / "skills" / "gcp-to-aws" / "references" / "shared" / "ai-handoff.md").read_text(encoding="utf-8")
     row = next(line for line in handoff.splitlines() if line.startswith("| `assessment_not_ready`"))
     assert "`host_answers_invalid`" in row and "Step 4.1 again" in row
+
+
+# --------------------------------------------------------------------------- a host that asked about credits
+
+def _with_credits(host: dict, value: str = "unknown") -> dict:
+    wrapper = {"value": value, "chosen_by": "user", "source": "host:heroku-to-aws",
+               "prompt": "Have you applied for AWS Activate credits? (answered in heroku-to-aws Clarify)",
+               "design_consequence": f"{value} picks Generate's one-line Activate credits note"}
+    return {**host, "host_skill": "heroku-to-aws", "startup_constraints": {"startup_program_status": wrapper}}
+
+
+@pytest.mark.parametrize("through", ["clarify", "estimate"])
+def test_a_host_credits_answer_that_preferences_kept_is_ready(through, tmp_path: Path, capsys) -> None:
+    phases = THROUGH_CLARIFY if through == "clarify" else dict.fromkeys(THROUGH_CLARIFY, "completed")
+    run = _run(tmp_path, phases, _with_credits(_host(_prefs())))
+    code, out = _cli(run, through, capsys)
+    assert code == 0 and out["ready"] is True, out
+
+
+@pytest.mark.parametrize("change", ["value", "dropped"])
+def test_preferences_that_lost_the_host_credits_answer_are_not_ready(change, tmp_path: Path, capsys) -> None:
+    run = _run(tmp_path, THROUGH_CLARIFY, _with_credits(_host(_prefs()), "has_credits" if change == "value" else "unknown"))
+    if change == "dropped":
+        prefs = _prefs()
+        del prefs["startup_constraints"]
+        (run / "preferences.json").write_text(json.dumps(prefs))
+    code, out = _cli(run, "clarify", capsys)
+    assert code == 1 and out["reason"] == "host_answers_mismatch" and "startup_constraints.startup_program_status" in out["detail"]
+
+
+@pytest.mark.parametrize("startup", [
+    [], "unknown", {"ai_monthly_spend": {"value": "$500-$2K"}}, {"startup_program_status": "unknown"},
+    {"startup_program_status": {"chosen_by": "user"}},
+], ids=["array", "string", "other-key", "bare-value", "no-value"])
+def test_a_malformed_host_credits_answer_is_not_ready(startup, tmp_path: Path, capsys) -> None:
+    run = _run(tmp_path, THROUGH_CLARIFY, {**_host(_prefs()), "startup_constraints": startup})
+    code, out = _cli(run, "clarify", capsys)
+    assert code == 1 and out["reason"] == "host_answers_invalid" and "startup_program_status" in out["detail"]
+    assert _cli(run, "generate", capsys)[1]["reason"] == "host_answers_invalid"
+
+
+def test_clarify_skips_q11_only_when_the_host_answered_credits() -> None:
+    combined = CLARIFY[CLARIFY.index("## Combined mode"):CLARIFY.index("## Step 0")]
+    bullet = next(line for line in combined.splitlines() if line.startswith("- **Q11"))
+    assert "`startup_constraints`" in bullet and "`startup_program_status`" in bullet and "as written" in bullet
+    assert "do not ask it" in bullet and '`"Q11"` in `metadata.questions_from_host`' in bullet
+    assert re.search(r"Otherwise Q11 is still asked", bullet)
+    skill = SKILL[SKILL.index("## Combined mode"):SKILL.index("## Readiness for other skills")]
+    assert "`startup_constraints`" in skill and "`startup_program_status`" in skill
+    schema = (BMA / "references" / "shared" / "schema-preferences.md").read_text(encoding="utf-8")
+    assert '`"Q11"` when the host answered credits' in schema
