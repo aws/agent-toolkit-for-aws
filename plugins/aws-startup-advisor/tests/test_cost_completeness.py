@@ -81,23 +81,6 @@ OPENROUTER_DISCOVER_FILES = [
     / "discover-openrouter-api.md",
 ]
 
-ESTIMATE_AI_FILES = [
-    PLUGIN_ROOT
-    / "skills"
-    / "gcp-to-aws"
-    / "references"
-    / "phases"
-    / "estimate"
-    / "estimate-ai.md",
-    PLUGIN_ROOT
-    / "skills"
-    / "azure-to-aws"
-    / "references"
-    / "phases"
-    / "estimate"
-    / "estimate-ai.md",
-]
-
 SKILL_MD = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "SKILL.md"
 REPORT_GENERATOR = PLUGIN_ROOT / "agents" / "llm2bedrock-report-generator.md"
 
@@ -161,39 +144,6 @@ def test_anthropic_discover_copies_remain_mirrored_for_cost_status_text() -> Non
         "cost_status block text has drifted between the gcp-to-aws and "
         "azure-to-aws discover-anthropic-api.md copies"
     )
-
-
-# ---------------------------------------------------------------------------
-# Finding 4 — threading cost_status through estimate-ai.md (both clouds)
-# ---------------------------------------------------------------------------
-
-
-def test_both_estimate_ai_files_exclude_cost_unavailable_dollars_from_part_1() -> None:
-    for f in ESTIMATE_AI_FILES:
-        text = f.read_text(encoding="utf-8")
-        part1_idx = text.index("## Part 1")
-        part2_idx = text.index("## Part 2")
-        part1_section = text[part1_idx:part2_idx]
-        assert "cost_status" in part1_section, (
-            f"{f}: Part 1 does not reference cost_status — a cost_unavailable "
-            f"profile must be excluded from the dollar-figure precedence chain"
-        )
-        assert "cost_unavailable" in part1_section
-        assert "exclude it from this SUM" in part1_section or "do NOT rank it" in part1_section or "fall through" in part1_section or "fall straight through" in part1_section or "cover that provider" in part1_section
-
-
-def test_both_estimate_ai_files_still_count_cost_unavailable_volume_in_part_2() -> None:
-    for f in ESTIMATE_AI_FILES:
-        text = f.read_text(encoding="utf-8")
-        part2_idx = text.index("## Part 2")
-        part3_idx = text.index("## Part 3")
-        part2_section = text[part2_idx:part3_idx]
-        assert "cost_status" in part2_section, (
-            f"{f}: Part 2 does not reference cost_status — a cost_unavailable "
-            f"profile's token volume must still count toward Part 2"
-        )
-        assert "cost_unavailable" in part2_section
-        assert "does NOT disqualify" in part2_section or "normal" in part2_section
 
 
 # ---------------------------------------------------------------------------

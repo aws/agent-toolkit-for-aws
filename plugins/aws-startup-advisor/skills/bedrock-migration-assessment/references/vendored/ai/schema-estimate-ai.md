@@ -2,12 +2,12 @@
 
 > **Why this file exists.** `aws-design-ai.json` had a prose-only contract that drifted between
 > GCP and Azure until #416 canonicalized it (`schema-design-aws-ai.md`). `estimation-ai.json` is
-> the same risk one phase over: `estimate-ai.md` produces it (both GCP's
-> `skills/gcp-to-aws/references/phases/estimate/estimate-ai.md` and Azure's
-> `skills/azure-to-aws/references/phases/estimate/estimate-ai.md`), and `generate-ai.md` /
-> `generate-artifacts-ai.md` consume it, with each skill's own "Schema — top-level fields"
-> table carrying the same field set under GCP-/Azure-named keys (`gcp_monthly_ai_spend` vs
-> `azure_monthly_ai_spend`, `current_gcp_monthly` vs `current_azure_monthly`). This file is the
+> the same risk one phase over: `estimate-ai.md` produces it (bedrock-migration-assessment's
+> `skills/bedrock-migration-assessment/references/phases/estimate/estimate-ai.md`, which gcp-to-aws and
+> azure-to-aws run in combined mode), and the assessment's `generate-ai.md` consumes it.
+> GCP's and Azure's own estimate phases once carried the same field set under cloud-named keys
+> (`gcp_monthly_ai_spend`, `azure_monthly_ai_spend`) before both moved their AI track to
+> bedrock-migration-assessment, which writes the neutral fields. This file is the
 > single, provider-neutral written contract, using neutral field names
 > (`current_costs.monthly_ai_spend`, `cost_comparison.current_source_monthly`) so one JSON
 > Schema (`scripts/contracts/estimation-ai.schema.json`) serves both skills without a GCP/Azure
@@ -18,13 +18,10 @@
 > **This is a target-only contract, like `ai-migration-scenario.schema.json` (#410),
 > `ai-workload-profile.schema.json` (#415), and `aws-design-ai.schema.json` (#416).** Structural
 > validity against this document or its companion JSON Schema does NOT imply an implemented
-> pricing lookup, model mapping, or runtime-supported identity, and does NOT imply that either
-> skill's current `estimate-ai.md` actually emits this shape yet — NEITHER skill's `estimate-ai.md`
-> currently emits the neutral field names (`current_costs.monthly_ai_spend`,
-> `cost_comparison.current_source_monthly`, `cost_by_source[]`); current GCP/Azure output still
-> uses the GCP-/Azure-named fields documented in each skill's own `estimate-ai.md`, unchanged by
-> this document. No producer has been repointed to this canonical contract in this change — that
-> is deferred runtime-adoption work.
+> pricing lookup, model mapping, or runtime-supported identity. One skill produces it today:
+> `bedrock-migration-assessment`, whose Estimate phase checks it before completing; gcp-to-aws
+> and azure-to-aws run that phase and copy the result. azure-to-aws also writes it for traditional
+> AI services only; see Status.
 
 ## Shape
 
@@ -177,18 +174,18 @@ priced, not token priced, and are listed here instead of silently omitted.
       is `/cost_comparison/projected_bedrock_monthly`.
 - [ ] `services_not_estimated[]` is present (`[]` when clean).
 
-## Status — target-only, no producer yet
+## Status — one producer, two copiers
 
-This canonical contract has no producer in this change. Both GCP's
-`skills/gcp-to-aws/references/phases/estimate/estimate-ai.md` and Azure's
-`skills/azure-to-aws/references/phases/estimate/estimate-ai.md` still write against their own
-"Schema — top-level fields" table with GCP-/Azure-named fields (`current_costs.gcp_monthly_ai_spend`
-/ `current_costs.azure_monthly_ai_spend`, `cost_comparison.current_gcp_monthly` /
-`cost_comparison.current_azure_monthly`), and neither emits `cost_by_source[]`. Both may
-additionally emit optional `export_inputs` under the retention contract above; that additive
-field does not claim adoption of the neutral target shape. This document
-(and its companion JSON Schema, `scripts/contracts/estimation-ai.schema.json`) is the TARGET
-contract. Repointing either skill's `estimate-ai.md` to emit this shape is deferred
-runtime-adoption work, named explicitly so a future PR does not silently assume today's runtime
-output already satisfies this contract. `generate-ai.md` and `generate-artifacts-ai.md` are
-unchanged and still read today's artifact shape.
+`bedrock-migration-assessment` produces this contract: its Estimate phase
+(`skills/bedrock-migration-assessment/references/phases/estimate/estimate-ai.md`) writes
+`estimation-ai.json`, and `skills/bedrock-migration-assessment/scripts/estimate-ai.py check`
+validates it against the companion JSON Schema (`scripts/contracts/estimation-ai.schema.json`)
+before the phase completes. gcp-to-aws and azure-to-aws run that phase in combined mode and copy
+the file (`skills/gcp-to-aws/references/shared/ai-handoff.md`,
+`skills/azure-to-aws/references/shared/ai-handoff.md`); `scripts/artifact-contracts.json` maps
+both skills' `estimation-ai.json` to the companion JSON Schema.
+
+azure-to-aws also writes this file itself when its profile's `summary.ai_source` is `other`
+(only traditional AI services): `skills/azure-to-aws/references/design-refs/ai.md` § Write the
+estimate lists every design block in `services_not_estimated[]`, prices nothing, and leaves the
+projected Bedrock figures `null`.

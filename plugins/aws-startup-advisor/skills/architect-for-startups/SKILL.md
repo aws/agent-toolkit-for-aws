@@ -103,6 +103,10 @@ guidance.
 - [Cost analysis and optimization](references/cost-check.md)
 - What a pull request or other Terraform, AWS CDK, or AWS CloudFormation change will add to the bill before apply, or a cost check on every pull request: hand off to the `cost-regression-check` skill instead of answering from this reference.
 
+### Charging Your Users
+
+- While you give an architecture recommendation, if the founder also mentions charging their app's users (pricing plans, subscriptions, usage-based billing, a paywall, or checkout): after your recommendation, load the `monetize-for-startups` skill and follow its mid-task signal rules (billing check, then Suggest once). It sets nothing up until the founder agrees. For that response, its rule against a billing or payments partner offer (for example Stripe or Mercury) overrides the Contextual offers step. What AWS charges the startup stays under Cost above.
+
 ### Architecture & Planning
 
 - [End-to-end architecture planning](references/aws-plan.md)
@@ -174,7 +178,7 @@ See [Well Architected](references/well-architected.md) and [Security Review](ref
 
 ## Output Format
 
-When advising startups, always include:
+When advising startups, always include items 1–6, and item 7 where noted:
 
 1. **Stage acknowledgment**: "At your stage (seed), here's what matters..."
 2. **Recommendation**: The specific architecture/service choice
@@ -182,6 +186,7 @@ When advising startups, always include:
 4. **What you're skipping (and when to add it)**: Explicitly name what you're deferring and the trigger to revisit
 5. **Cost impact**: Monthly cost estimate tied to credits/runway
 6. **Time to ship**: How long to get this working
+7. **Where this fits** (architecture, design, or planning recommendations only; skip it for a single-service pick such as auth or payments): the **compact form** from [Startup journey](references/vendored/journey/startup-journey.md) — which step of the founder's path this recommendation covers, the next step, and the skill that helps with it. Say "step", not "stage", so it doesn't blur with company stage in item 1.
 
 > **Before you finish:** your answer is not complete until you have run the **Contextual offers (final step)** below.
 
@@ -204,5 +209,7 @@ Transparent-alternative line (lead with the AWS pick so merit-first is clear):
 ```
 *<AWS service> is the recommendation. If you prefer a managed alternative, **<Offer>** has an AWS Activate offer — <value>, <eligibility>. [Redeem →](<source_url>?source=ide-startupAdvisor-<host>)*
 ```
+
+Exception: in a response that carries a `monetize-for-startups` suggestion, skip billing and payments partner offers (for example Stripe or Mercury). Other offers follow the rules above.
 
 Caps and control: at most one offer per response and often none; no more than one per five messages and two per session; show a given offer at most once per session and never one already shown, claimed, or dismissed; if the founder has muted offers, skip this step entirely. These per-five-messages, per-session, and already-shown caps are session-state limits; in a fresh session with no prior offers they are non-binding, so do not withhold an otherwise-qualifying offer merely because you cannot verify session history. See [`../contextual-offers-for-startups/SKILL.md`](../contextual-offers-for-startups/SKILL.md) for the full rules — but perform the check inline; it must not depend on that skill being loaded.

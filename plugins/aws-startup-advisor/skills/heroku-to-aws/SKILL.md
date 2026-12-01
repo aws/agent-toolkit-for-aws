@@ -6,11 +6,20 @@ description: "Migrate workloads from Heroku to AWS. Triggers on: migrate from He
 # Heroku-to-AWS Migration Skill
 
 The skill base directory is given in the "Base directory for this skill: X" line the
-harness emits at load time. Call it `<SKILL_BASE>`. The report validator lives at
-`<SKILL_BASE>/scripts/validate-heroku-migration-report.py` — resolve it relative to
-`<SKILL_BASE>`, never assume a plugin-root `scripts/` directory, since a standalone
-`npx skills add --skill heroku-to-aws` install carries only this skill's own
-directory tree, not the plugin's top-level `scripts/`.
+harness emits at load time. Call it `<SKILL_BASE>`. The plugin install root — two
+directories above `<SKILL_BASE>` — is `$PLUGIN_ROOT`.
+
+Report validation is a **two-command gate**. The shared validator
+`$PLUGIN_ROOT/scripts/validate-migration-report.py --profile heroku` carries the
+structure and content standard every migration report in this plugin meets; the
+heroku add-on `<SKILL_BASE>/scripts/validate-heroku-migration-report.py` carries the
+heroku-only rules. Both must print `REPORT_OK` and exit 0; either `REPORT_FAIL`
+blocks, and a validator that does not run is not a pass. A skill-only install
+(`npx skills add --skill heroku-to-aws`) carries this skill's tree but not the
+plugin's top-level `scripts/`; without `$PLUGIN_ROOT/scripts/validate-migration-report.py`
+Generate and the Decision gate cannot complete — fail closed, exactly as for a
+missing `python3`. The gamma package maps the shared validator into
+`<SKILL_BASE>/scripts/` so that build is self-contained.
 
 ## Optional usage telemetry
 
@@ -22,7 +31,7 @@ requires it; unavailable or declined telemetry never blocks this skill.
 ## Philosophy
 
 - **Full platform exit by default**: Heroku is in sustaining engineering (KTLO) — stability and support only, no new investment. Enterprise contracts are no longer sold to new customers. This skill assumes complete departure from Heroku (compute, data, and add-ons) within a user-defined window. Do not recommend indefinite continued use of Heroku.
-- **PaaS-to-PaaS by default, recommendation-shaped**: Elastic Beanstalk (Docker platform, AL2023) is the default compute target because it preserves Heroku's managed platform model (source deployment, platform-managed environments, and lower operational burden than direct container orchestration). Clarify presents a per-formation compute recommendation before asking for confirmation. Fargate remains the override for direct container control and is used automatically for horizontally scaled non-web processes that EB SingleInstance cannot preserve; EKS remains the override for teams with Kubernetes expertise. On the Fargate override path, `web` formations default to ECS Express Mode (`aws_config.ecs_mode: "express"`, see `design-mapping.md` 2A) unless Design records an eliminator; this is a shape of the Fargate override, not a replacement for the EB default. Do not recommend AWS App Runner (no longer accepting new customers as of April 2026).
+- **PaaS-to-PaaS by default, recommendation-shaped**: Elastic Beanstalk (Docker platform, AL2023) is the default compute target because it preserves Heroku's managed platform model (source deployment, platform-managed environments, and lower operational burden than direct container orchestration). Clarify explains the targets in Heroku terms (what you deploy, what you operate, how you are billed), then presents a per-formation compute recommendation before asking for confirmation. Fargate remains the override for direct container control and is used automatically for horizontally scaled non-web processes that EB SingleInstance cannot preserve; it also becomes the recommendation when every app already runs Heroku's `container` stack (the team already builds and owns its images) or the estate exceeds 40 process types. EKS remains the override for teams with Kubernetes expertise. On the Fargate override path, `web` formations default to ECS Express Mode (`aws_config.ecs_mode: "express"`, see `design-mapping.md` 2A) unless Design records an eliminator; this is a shape of the Fargate override, not a replacement for the EB default. Do not recommend AWS App Runner (no longer accepting new customers as of April 2026).
 - **Interim cutover is bounded**: If a user chooses data-first migration (database on AWS, app temporarily on Heroku), treat this as a bounded phase (weeks, not quarters). Require a target exit date and surface KTLO platform risk warnings.
 - **Re-platform by default**: Select AWS services that match Heroku workload types (e.g., Dynos → Elastic Beanstalk, Heroku Postgres → RDS/Aurora, Heroku Redis → ElastiCache, Kafka → MSK).
 - **Dev sizing unless specified**: Default to development-tier capacity (e.g., db.t4g.micro, single AZ). Upgrade only on user direction.
@@ -127,9 +136,10 @@ uvx --version 2>/dev/null || echo "UVX_MISSING"
   **Do not hard-stop** an infrastructure migration for missing `uv`.
 - If both are present: proceed without nagging.
 - Soft-warn once if `python3` is missing (Heroku report validation at Generate
-  uses `<SKILL_BASE>/scripts/validate-heroku-migration-report.py`). Earlier phases
+  runs `$PLUGIN_ROOT/scripts/validate-migration-report.py --profile heroku` and
+  `<SKILL_BASE>/scripts/validate-heroku-migration-report.py`). Earlier phases
   (Discover → Estimate) may continue after the warning, but **Generate does not
-  complete until the report validator runs successfully** — install `python3`
+  complete until both report validators run successfully** — install `python3`
   before Generate. This matches `generate.md`'s Finish-Generate step and its
   `report-validation-status.json` postcondition: absent or `not_run` validation is a
   blocking `GATE_FAIL`, not a pass. Never report an unvalidated report as passing.

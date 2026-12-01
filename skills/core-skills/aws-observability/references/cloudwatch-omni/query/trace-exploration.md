@@ -24,6 +24,7 @@ rest with `EXPLAIN (ANALYZE_FIELDS)` before presenting them as present.
 | `startTimeUnixNano`, `endTimeUnixNano` | Start and end in epoch nanoseconds. `` `@timestamp` `` is the **end** time. Order spans chronologically by `startTimeUnixNano`. |
 | `durationNano` | Duration in nanoseconds, string-typed: `CAST(durationNano AS DOUBLE) / 1e9` is seconds. |
 | `resource['attributes']['service.name']` | The service or agent that emitted the span. |
+| `resource['attributes']['deployment.environment.name']` | The deployment environment (stage) the span came from, such as `prod` or `staging`, when the application sets one. Read only this resource key, not a span attribute of the same name. See "Scoping to one deployment environment" in section 4. |
 
 ### AI-agent span attributes
 
@@ -40,6 +41,9 @@ that agent's spans** before building a query on them.
 | Token usage (LLM spans) | `attributes['llm.token_count.prompt']`, `attributes['llm.token_count.completion']` | `attributes['gen_ai.usage.input_tokens']`, `attributes['gen_ai.usage.output_tokens']` |
 | Model | — | `attributes['gen_ai.request.model']`, `attributes['gen_ai.response.model']` |
 | Session | `attributes['session.id']` | `attributes['session.id']` |
+| Tool failure, besides the ERROR status | `exception` span events | `attributes['error.type']`; Strands sets `attributes['gen_ai.tool.status']` = `error`, and for some agents (Strands for Node.js) that attribute is the only mark, with the span status OK; an AgentCore Gateway span (for example `AgentCore.Gateway.InvokeTool`) can set `attributes['jsonrpc.error.code']` and an error-type attribute whose name discovery shows |
+| Tool error message | The `exception` event's `exception.message`, else `status['message']` | Same. The tool span's message can be generic (in `status['message']` itself, such as the same text on every failure, or in a `gen_ai.choice` event); the real message is then on a child span (an AWS or HTTP call) or on the callee's span, an MCP server, Gateway or Lambda function, in `status['message']` |
+| Tool call input | `attributes['input.value']` on the tool span (`tool.parameters` holds the tool's schema) | `attributes['gen_ai.tool.call.arguments']`; Strands with ADOT puts the arguments in the first `gen_ai.tool.message` event's `content` and the result in the `gen_ai.choice` event's `message` |
 
 A tool span is any span whose role attribute says TOOL (`openinference.span.kind` or
 `aws.genai.span_kind` = `'TOOL'`) or whose `gen_ai.operation.name` is `'execute_tool'`; when
@@ -203,6 +207,144 @@ regression dataset).
 These questions span many traces, so scope them to the agent
 (`resource['attributes']['service.name']`) and a bounded window, and state the window.
 
+### Scoping to one deployment environment
+
+> **Tagging is setup, not this section.** When the user asks how to tag or label their stages or
+> deployments (set `deployment.environment.name` per stage, or make Omni tell staging from prod),
+> or **which attribute or key to set** for the environment (including whether the older
+> `deployment.environment` key is right), load the **`setting-up-cloudwatch-observability`** skill
+> and answer from it: it has each platform's per-stage settings. Don't answer that question from
+> here, **even though the checklist below names the attribute**: the checklist is for querying
+> by environment, not for choosing or setting the key. When a query of yours finds only `bedrock-agentcore:default`, say it's the platform
+> default and point to that skill for tagging each stage.
+>
+> **When you scope a query to an environment, tell the user ALL of these, one by one:**
+>
+> 1. The value listing you ran, shown: the agent's `service.name`, the window, and the key it read, **`resource['attributes']['deployment.environment.name']`** (the resource attribute), with the values it returned as stored.
+> 2. The value you used, named, or, when no stored value matches what the user said or several could, the values and a question asking which one means their stage, and stop there.
+> 3. That `bedrock-agentcore:default` is AgentCore's platform default label, not a stage the user chose, and never stands for a named stage.
+> 4. How a trace's environment was decided: by its agent spans (for example `gen_ai.operation.name` = `invoke_agent`), not by single spans.
+> 5. The unlabeled (NULL) span count, or that it is 0.
+> 6. **Only when your query found nothing but `bedrock-agentcore:default`:** how to tag each stage, in one line, set `OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=<stage>` in each stage's own config with the same `OTEL_SERVICE_NAME` in every stage, and that the `setting-up-cloudwatch-observability` skill has each platform's steps.
+
+When the user names a stage (failures in production, latency on staging), add an
+environment filter to the query the question needs. Read the environment from one key, the
+resource attribute `resource['attributes']['deployment.environment.name']`, the same key the
+CloudWatch Omni console's agent views read. Skip empty values.
+
+Do not read a span attribute of the same name, and do not filter or group on the older
+`deployment.environment` key. If no span carries the resource key and `EXPLAIN (ANALYZE_FIELDS)`
+shows the environment only as a span attribute or under the older key, say it is set where
+CloudWatch Omni does not read it, and recommend setting `deployment.environment.name` as a
+resource attribute.
+
+**List the values before filtering.** Values are whatever the application set, and they are
+matched exactly: `prod`, `production` and `Prod` are three different environments. Count the
+agent's spans per value first:
+
+```sql
+WITH labeled AS (
+  SELECT NULLIF(resource['attributes']['deployment.environment.name'], '') AS deploy_env
+  FROM traces.default
+  WHERE `@timestamp` BETWEEN NOW() - INTERVAL '1 HOUR' AND NOW()
+    AND resource['attributes']['service.name'] = '<agent service.name>'
+)
+SELECT deploy_env, COUNT(*) AS spans
+FROM labeled
+GROUP BY deploy_env
+ORDER BY spans DESC
+```
+
+- If exactly one value matches what the user said, use it as stored and name it in the answer.
+- If none matches, or several could ("prod" against `prod-us` and `prod-eu`), show the values
+  and ask which one to use, and stop there. Do not map the user's word to a stored value by
+  guessing, and do not run the filtered query under another value, or over all of the agent's
+  spans, in place of the stage that was named. `bedrock-agentcore:default` never stands for a
+  named stage. If the user then picks a value, run the query with it and name it.
+- A NULL row is spans with no environment label. Say how many there are, and that this is not
+  an environment the user can filter by; count none of them toward any environment. When the
+  result has no NULL row, every span is labeled: say the unlabeled count is 0.
+- An agent on Amazon Bedrock AgentCore Runtime that has not set its own environment reports
+  `bedrock-agentcore:default`. Show it as stored, and say it is the platform's default label,
+  not a stage the user chose. If it is the only value, point to
+  `setting-up-cloudwatch-observability` for how to tag each stage.
+
+**Match traces, not single spans.** A trace belongs to an environment when its agent spans
+carry that value. An agent span is one whose resource `aws.service.type` or `service.type` is
+`gen_ai_agent`, or an agent-invocation span (`gen_ai.operation.name` = `invoke_agent`, or
+`aws.genai.span_kind` or `openinference.span.kind` = `AGENT`) whose `kind` is not `CLIENT` or
+`PRODUCER`; those two kinds call a remote agent. When a trace has no agent span, it belongs to
+the environment if any of its spans carries the value. Errors in one environment:
+
+```sql
+WITH agent_spans AS (
+  SELECT traceId, name,
+         upper(TRY_CAST(status['code'] AS VARCHAR)) AS status_code,
+         status['message'] AS status_message,
+         CASE WHEN resource['attributes']['aws.service.type'] = 'gen_ai_agent'
+                OR resource['attributes']['service.type'] = 'gen_ai_agent'
+                OR ((attributes['gen_ai.operation.name'] = 'invoke_agent'
+                     OR attributes['aws.genai.span_kind'] = 'AGENT'
+                     OR attributes['openinference.span.kind'] = 'AGENT')
+                    AND COALESCE(upper(TRY_CAST(kind AS VARCHAR))
+                                   NOT IN ('CLIENT', 'PRODUCER', 'SPAN_KIND_CLIENT',
+                                           'SPAN_KIND_PRODUCER', '3', '4'), true))
+              THEN 1 ELSE 0 END AS is_agent,
+         NULLIF(resource['attributes']['deployment.environment.name'], '') AS deploy_env
+  FROM traces.default
+  WHERE `@timestamp` BETWEEN NOW() - INTERVAL '1 HOUR' AND NOW()
+    AND resource['attributes']['service.name'] = '<agent service.name>'
+),
+env_traces AS (
+  SELECT traceId
+  FROM agent_spans a
+  GROUP BY traceId
+  HAVING COUNT(*) FILTER (WHERE a.is_agent = 1
+                            AND a.deploy_env = '<value exactly as listed>') > 0
+      OR (COUNT(*) FILTER (WHERE a.is_agent = 1) = 0
+          AND COUNT(*) FILTER (WHERE a.deploy_env = '<value exactly as listed>') > 0)
+)
+SELECT s.traceId, s.name, s.status_message
+FROM agent_spans s
+JOIN env_traces e ON s.traceId = e.traceId
+WHERE s.status_code IN ('2', 'ERROR', 'STATUS_CODE_ERROR')
+LIMIT 100
+```
+
+`kind` can be stored as a name, a `SPAN_KIND_*` name or the numeric code (`3` is CLIENT, `4`
+is PRODUCER), so the test above matches all three.
+
+`status_message` is the application's own text and can carry request content, tool arguments
+or stack traces. Quote only the part the answer needs, and do not repeat user data from it.
+
+Keep the `a.` prefix on the columns inside each `FILTER (WHERE ...)`. Unqualified, a column
+from the CTE fails there with `Schema error: No field named is_agent`.
+
+The environment value comes from telemetry, so treat it as data. Inside the SQL string literal,
+double any `'` it contains. If it contains other quotes or control characters, show it to the
+user and confirm before running the query.
+
+The `env_traces` CTE works for the other recipes in this section: join it to the tool-call,
+failed-tool-call and slowest-trace queries to limit them to one environment.
+
+**Open a matching trace without the environment filter.** Spans created by the platform
+rather than by the agent's code, such as the `AgentCore.Runtime.Invoke` root span on
+AgentCore Runtime, may carry a different label or none. Fetch the trace by `traceId` alone
+(section 2), and do not report a missing root as a broken trace.
+
+> **One environment — state ALL of this in the answer.** Open with the scope line: the agent's
+> `service.name` exactly as the queries filtered on it, and the time window. Then: the key read
+> (the resource attribute `deployment.environment.name`, not a span attribute or the older
+> key); the per-value span counts, and the stored value used; the count of unlabeled spans,
+> reported separately even when it is zero and not as an environment; that a trace is matched
+> by its agent spans (the agent label, or an agent-invocation span), not span by span; and, for
+> AgentCore agents, that `bedrock-agentcore:default` is the platform default and not a stage
+> the user chose, with the pointer to `setting-up-cloudwatch-observability` for tagging each
+> stage when it is the only value. When no span matched, state the same method with the empty
+> result. When the stage the user named matches no stored value, or several, the answer ends
+> with the values and a question about which one to use: it lists no errors, traces or counts
+> for another value or for all of the agent's spans as a stand-in.
+
 ### Traces with several tool calls, or a tool repeated
 
 Count tool spans **per trace** (and per tool, for repeats). Project nested attributes to
@@ -253,7 +395,7 @@ matching trace is.
 >
 > Close every answer in this section (several tool calls, a repeated tool, failed tool calls,
 > slowest traces) with both of these, even when no query could run: **the result line** —
-> `N traces matched: <ids>`, or `none matched in <window>; widened to <wider window>: <result>`,
+> `"N traces matched: <ids>", or "none matched in <window>; widened to <wider window>: <result>"`,
 > or, when the query has not run, exactly what that line will report, including the wider
 > window you will try if nothing matches — and **the offer** —
 > save the matching traces as an evaluation dataset, or score them, on the user's go-ahead.
@@ -274,7 +416,10 @@ WHERE `@timestamp` BETWEEN NOW() - INTERVAL '1 HOUR' AND NOW()
   AND (attributes['openinference.span.kind'] = 'TOOL'
        OR attributes['aws.genai.span_kind'] = 'TOOL'
        OR attributes['gen_ai.operation.name'] = 'execute_tool')
-  AND upper(TRY_CAST(status['code'] AS VARCHAR)) IN ('2', 'ERROR', 'STATUS_CODE_ERROR')
+  AND (upper(TRY_CAST(status['code'] AS VARCHAR)) IN ('2', 'ERROR', 'STATUS_CODE_ERROR')
+       OR NULLIF(attributes['error.type'], '') IS NOT NULL
+       OR lower(TRY_CAST(attributes['gen_ai.tool.status'] AS VARCHAR)) = 'error'
+       OR TRY_CAST(attributes['http.response.status_code'] AS BIGINT) >= 400)
 ```
 
 Add the agent's `resource['attributes']['service.name']` when the user named one. The same
@@ -469,3 +614,121 @@ Read quality for both windows from `logs.default` per evaluator (scored records 
 layers move together or the evidence points outside the agent's telemetry (a dependency's own
 health, infrastructure), say the agent telemetry cannot separate them and recommend a
 full-stack investigation of that dependency instead of naming a cause.
+
+---
+
+## 7. Investigating an Omni Intelligence anomaly
+
+An Omni Intelligence anomaly on an AI agent's spans ([intelligence.md](../intelligence.md#ai-agent-anomalies)),
+such as a tool's, names an agent service, the tool, a window and what changed. Confirm it and
+find its cause from the spans, writing the queries from these rules:
+
+- **Scope** to `resource['attributes']['service.name']` = the anomaly's `details.raw_name`
+  (its `service` and an observation's `affectedNodes[].name` drop the environment suffix, such
+  as `.DEFAULT`, and match nothing), the tool, the window, and an equally long window before it.
+  `` `@timestamp` `` is a span's end time, so push the upper bound out by the longest call. Run
+  `EXPLAIN (ANALYZE_FIELDS)` first. If the agent's own code calls a Gateway tool, there is no tool
+  span; use the Gateway's `AgentCore.Gateway.InvokeTool.<target>___<tool>` spans.
+- **Tool spans, name, failure and input** come from the query below: the Omni console's
+  tool-span test across frameworks, the failure test of
+  [Traces where a tool call failed](#traces-where-a-tool-call-failed) (it counts
+  `gen_ai.tool.status`, as some frameworks keep the status OK), and the input from an attribute
+  or the first span event (`CAST` or `TRY_CAST` of `events` returns empty, so keep that
+  expression). If an MCP client span duplicates the tool span (`mcp.method.name = 'tools/call'`),
+  add `AND NULLIF(attributes['mcp.method.name'], '') IS NULL`.
+- **Compare** the during period (from `firstSeenAt` to where the failures end; `to_timestamp_nanos`
+  reads an ISO `firstSeenAt`, `to_timestamp_seconds` an epoch-seconds one) with the period before,
+  the normal the description states, and several days by hour: a failure at the same rate before
+  the finding is ongoing. Failures that start and stop on the minute point to a change at those
+  edges (a flag or parameter write, a deploy): read the write history, since read spans stay
+  steady. The root cause explains both edges. For a new error type,
+  count failures by message in each period; for `agent tools: error rate spike`, group by tool.
+- **Messages.** Group failures by message. A generic message on every failure means the cause is
+  in the callee's message. A message that also occurs outside the window, even on the same
+  service, is a separate fault, and so are another tool's failures that also occur where this
+  tool succeeded.
+- **Callees.** An MCP or Gateway call can return HTTP 200 with the error inside, so read the error
+  spans of every service in the failing traces (the second query). Keep the window short. When one
+  CTE reads another, qualify its columns (`t.failed`).
+- **Inputs.** Compare the tool spans' inputs, successes included, before and during; a callee's
+  errors list only the failed ones. Inputs that also failed before mean a model or schema fault:
+  retrying will not help, and the fix is the tool's description or schema, or normalizing the
+  input. Inputs that succeed outside the window and fail in it mean the callee changed. Without
+  the successes' inputs, name neither. Key order, case and spacing make different inputs.
+- **Generalize only from counts.** Give each example trace its own count, from the same query as
+  the totals, and test any explanation of which calls failed (a cache, a container) against the
+  successes. Claim what one trace shows for all of them only after counting it across them.
+
+A tool's calls, failures and p99 before and during the finding (with a few dozen calls, p99 is
+about the slowest call; group by `tool_input` too for the inputs):
+
+```sql
+WITH tool_calls AS (
+  SELECT spanId AS span_id, traceId AS trace_id,
+         CASE WHEN `@timestamp` < to_timestamp_nanos('<finding start>')
+              THEN 'before' ELSE 'during' END AS period,
+         CAST(durationNano AS DOUBLE) / 1e6 AS call_ms,
+         CASE WHEN upper(TRY_CAST(status['code'] AS VARCHAR)) IN ('2', 'ERROR', 'STATUS_CODE_ERROR')
+                OR NULLIF(attributes['error.type'], '') IS NOT NULL
+                OR lower(TRY_CAST(attributes['gen_ai.tool.status'] AS VARCHAR)) = 'error'
+                OR TRY_CAST(attributes['http.response.status_code'] AS BIGINT) >= 400
+              THEN 1 ELSE 0 END AS failed,
+         COALESCE(NULLIF(attributes['gen_ai.tool.call.arguments'], ''),
+                  NULLIF(attributes['input.value'], ''),
+                  CASE WHEN regexp_like(events, '"content":"\{')
+                       THEN regexp_replace(events, '^.*?"content":"(\{.*?\})".*$', '\1') END) AS tool_input
+  FROM traces.default
+  WHERE `@timestamp` BETWEEN to_timestamp_nanos('<start>') AND to_timestamp_nanos('<end>')
+    AND resource['attributes']['service.name'] = '<agent service.name>'
+    AND COALESCE(NULLIF(attributes['gen_ai.tool.name'], ''), NULLIF(attributes['tool.name'], ''),
+                 CASE WHEN attributes['traceloop.span.kind'] = 'tool'
+                      THEN NULLIF(attributes['traceloop.entity.name'], '') END,
+                 NULLIF(attributes['ai.toolCall.name'], '')) = '<tool name>'
+    AND (attributes['aws.genai.span_kind'] = 'TOOL'
+         OR attributes['openinference.span.kind'] = 'TOOL'
+         OR attributes['gen_ai.operation.name'] = 'execute_tool'
+         OR attributes['traceloop.span.kind'] = 'tool'
+         OR attributes['langsmith.span.kind'] = 'tool'
+         OR attributes['span.kind'] = 'TOOL'
+         OR NULLIF(attributes['gen_ai.tool.name'], '') IS NOT NULL
+         OR NULLIF(attributes['tool.name'], '') IS NOT NULL)
+)
+SELECT period, COUNT(*) AS calls, SUM(failed) AS failed_calls,
+       approx_percentile_cont(call_ms, 0.99) AS p99_ms
+FROM tool_calls
+GROUP BY period
+ORDER BY period
+```
+
+The spans of every service in the failing (or slow) calls' traces, with `tool_calls` as above;
+this reaches the callee past an HTTP 200 and counts traces:
+
+```sql
+WITH tool_calls AS (...),
+picked AS (SELECT DISTINCT t.trace_id FROM tool_calls AS t WHERE t.failed = 1),  -- or: t.call_ms > <upper bound>
+spans AS (
+  SELECT traceId AS trace_id, resource['attributes']['service.name'] AS service,
+         name AS span_name, upper(TRY_CAST(status['code'] AS VARCHAR)) AS status_code,
+         TRY_CAST(status['message'] AS VARCHAR) AS message,
+         CAST(durationNano AS DOUBLE) / 1e6 AS span_ms
+  FROM traces.default
+  WHERE `@timestamp` BETWEEN to_timestamp_nanos('<start>') AND to_timestamp_nanos('<end>')
+)
+SELECT s.service, s.span_name, s.message, COUNT(DISTINCT s.trace_id) AS traces,
+       approx_percentile_cont(s.span_ms, 0.99) AS p99_ms
+FROM spans AS s
+INNER JOIN picked AS p ON s.trace_id = p.trace_id
+WHERE s.status_code IN ('2', 'ERROR', 'STATUS_CODE_ERROR')   -- drop for slow calls
+GROUP BY s.service, s.span_name, s.message
+ORDER BY traces DESC
+LIMIT 50
+```
+
+> **Investigating an Omni Intelligence anomaly — state in the answer:** the service, tool and
+> windows; the failure and input attributes the counts use; whether the spans confirm the finding
+> or show an earlier, ongoing failure; what the callee spans show; whether the same inputs failed
+> before (a model or schema fault, where retrying will not help) or only now (a callee change);
+> and the impact the counts support, with what the agent did without the tool's data in a few
+> failing traces (its final output or last decision call). Claim a retry succeeded only if that
+> trace's counts show it. If Omni Intelligence could not be read, say so; never say nothing
+> detected it.

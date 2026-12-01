@@ -49,7 +49,10 @@ def source_copy(tmp_path):
     for relative in [
         ".claude-plugin/plugin.json",
         *(f"agents/{worker}" for worker in builder.WORKERS),
-        *(f"scripts/{helper}" for helper in builder.GCP_HELPERS),
+        *(f"scripts/{helper}" for helpers in builder.ROOT_HELPERS.values() for helper in helpers),
+        *(f"fixtures/{name}" for names in builder.ROOT_FIXTURES.values() for name in names),
+        builder.CONTRACTS_MANIFEST,
+        *(path.relative_to(PLUGIN_ROOT).as_posix() for path in (PLUGIN_ROOT / "scripts" / "contracts").glob("*.json")),
     ]:
         destination = source / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -65,13 +68,8 @@ def test_package_closes_dependencies_and_preserves_source_bytes(packages, skill)
         ["git", "-C", str(PLUGIN_ROOT), "rev-parse", "HEAD"], text=True
     ).strip()
     assert manifest["workers_registered"] is False
-    expected = [
-        skill, "tf-best-practices", "contextual-offers-for-startups", "knowledge-base-for-startups",
-    ]
-    if skill == "heroku-to-aws":
-        # Heroku Discover hands the AI profile to this sibling skill.
-        expected.append("bedrock-migration-assessment")
-    assert manifest["skills"] == sorted(expected)
+    offers = [] if skill == "azure-to-aws" else ["contextual-offers-for-startups", "knowledge-base-for-startups"]
+    assert manifest["skills"] == sorted([skill, "tf-best-practices", "bedrock-migration-assessment", *offers])
     with zipfile.ZipFile(archive) as handle:
         assert {name.split("/")[0] for name in handle.namelist()} == {"README.md", "skills"}
         assert all(member.date_time == builder.FIXED_ZIP_TIME for member in handle.infolist())
@@ -92,6 +90,8 @@ def test_package_closes_dependencies_and_preserves_source_bytes(packages, skill)
         policy = "skills/tf-best-practices/scripts/validate-terraform-policy.py"
         assert handle.read(policy) == (PLUGIN_ROOT / policy).read_bytes()
         readme = handle.read("README.md").decode()
+        offers = "contextual-offers-for-startups" in manifest["skills"]
+        assert ("The offers skill's informational links" in readme) is offers
         assert "not registered agents" in readme
         assert "403" in readme
         assert "executing\nfragments inline" in readme
@@ -115,10 +115,16 @@ def test_packaged_helpers_execute_independently_of_source_tree(packages, skill, 
         handle.extractall(tmp_path)
     scripts = tmp_path / "skills" / skill / "scripts"
     helpers = [scripts / "emit-plan-json.py"]
-    report = "validate-migration-report.py" if skill == "gcp-to-aws" else "validate-heroku-migration-report.py"
-    helpers.append(scripts / report)
-    if skill == "gcp-to-aws":
+    # The shared report validator travels with both migration skills; heroku also
+    # keeps its own add-on validator.
+    helpers.append(scripts / "validate-migration-report.py")
+    if skill == "heroku-to-aws":
+        helpers.append(scripts / "validate-heroku-migration-report.py")
+    if skill in ("gcp-to-aws", "azure-to-aws"):
         helpers.append(scripts / "validate-startup-program-artifacts.py")
+    if skill == "azure-to-aws":
+        helpers.append(scripts / "validate-artifacts.py")
+        helpers.append(scripts / "bma-handoff.py")
     helpers.append(tmp_path / "skills" / "tf-best-practices" / "scripts" / "validate-terraform-policy.py")
     helpers.append(tmp_path / "skills" / "tf-best-practices" / "scripts" / "validate-migration-artifacts.py")
     helpers.append(tmp_path / "skills" / "tf-best-practices" / "scripts" / "validate-terraform-report.py")
@@ -157,6 +163,28 @@ def test_packaged_helpers_execute_independently_of_source_tree(packages, skill, 
         )["version"]
 
 
+def test_heroku_paths_resolve_inside_package(packages):
+    with zipfile.ZipFile(packages["heroku-to-aws"]) as handle:
+        base = "skills/heroku-to-aws"
+        for name in [
+            f"{base}/SKILL.md",
+            f"{base}/references/phases/generate/generate.md",
+            f"{base}/references/phases/generate/generate-report.md",
+            f"{base}/references/phases/generate/generate-assemble.md",
+            f"{base}/references/phases/estimate/estimate-assemble.md",
+            f"{base}/references/phases/workshop/workshop.md",
+            f"{base}/references/shared/report-decision-core.md",
+        ]:
+            text = handle.read(name).decode()
+            assert "$PLUGIN_ROOT/scripts/" not in text, name
+        assert "<SKILL_BASE>/scripts/validate-migration-report.py" in handle.read(
+            f"{base}/SKILL.md"
+        ).decode()
+        assert "<SKILL_BASE>/scripts/validate-heroku-migration-report.py" in handle.read(
+            f"{base}/SKILL.md"
+        ).decode()
+
+
 def test_gcp_paths_resolve_inside_package(packages):
     with zipfile.ZipFile(packages["gcp-to-aws"]) as handle:
         base = "skills/gcp-to-aws"
@@ -181,6 +209,70 @@ def test_gcp_paths_resolve_inside_package(packages):
         ).decode()
 
 
+def test_supported_skills_include_azure():
+    assert "azure-to-aws" in builder.SUPPORTED_SKILLS
+    assert "bedrock-migration-assessment" in builder.DEPENDENCIES["azure-to-aws"]
+    assert "validate-artifacts.py" in builder.ROOT_HELPERS["azure-to-aws"]
+
+
+def test_azure_paths_resolve_inside_package(packages):
+    with zipfile.ZipFile(packages["azure-to-aws"]) as handle:
+        base = "skills/azure-to-aws"
+        names = [n for n in handle.namelist() if n.startswith(f"{base}/") and n.endswith(".md")
+                 and "/references/gamma/" not in n]
+        assert names
+        for name in names:
+            text = handle.read(name).decode()
+            assert "$PLUGIN_ROOT/" not in text, name
+        generate = handle.read(f"{base}/references/phases/generate/generate.md").decode()
+        assert 'python3 "<SKILL_BASE>/scripts/validate-artifacts.py"' in generate
+        assert 'python3 "<SKILL_BASE>/scripts/validate-migration-report.py"' in handle.read(
+            f"{base}/references/phases/generate/generate-artifacts-report.md").decode()
+        assert "--plugin-json \"<SKILL_BASE>/references/gamma/plugin.json\"" in generate
+        core = handle.read(f"{base}/references/shared/report-decision-core.md").decode()
+        assert "<SKILL_BASE>/references/gamma/migration-report-reference.html" in core
+        assert handle.read(f"{base}/references/gamma/migration-report-reference.html") == (
+            PLUGIN_ROOT / "fixtures" / "migration-report-reference.html").read_bytes()
+        skill = handle.read(f"{base}/SKILL.md").decode()
+        assert "For this gamma package, `<SKILL_BASE>` is the directory containing" in skill
+
+
+def test_azure_artifact_validator_runs_from_the_package(packages, tmp_path):
+    extraction = tmp_path / "extracted skillset"
+    with zipfile.ZipFile(packages["azure-to-aws"]) as handle:
+        handle.extractall(extraction)
+    helper = extraction / "skills" / "azure-to-aws" / "scripts" / "validate-artifacts.py"
+    manifest = json.loads(helper.with_name("artifact-contracts.json").read_text())
+    assert set(manifest["skills"]) == {"azure-to-aws"}
+    for spec in [*manifest["shared"].values(), *manifest["skills"]["azure-to-aws"].values()]:
+        for key in ("json_schema", "shape"):
+            if key in spec:
+                assert (extraction / spec[key]).is_file(), spec[key]
+        for route in spec.get("route_shapes", []):
+            assert (extraction / route["shape"]).is_file(), route["shape"]
+    run = tmp_path / "run"
+    shutil.copytree(PLUGIN_ROOT / "fixtures" / "azure-traditional-ml", run)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    args = [sys.executable, str(helper), "--run-dir", str(run), "--skill", "azure-to-aws"]
+    valid = subprocess.run(args, cwd=elsewhere, capture_output=True, text=True)
+    assert valid.returncode == 0, valid.stdout + valid.stderr
+    design = json.loads((run / "aws-design-ai.json").read_text())
+    design["design_blocks"] = "broken"
+    (run / "aws-design-ai.json").write_text(json.dumps(design))
+    invalid = subprocess.run(args, cwd=elsewhere, capture_output=True, text=True)
+    assert invalid.returncode == 1, invalid.stdout
+
+
+def test_azure_handoff_finds_the_packaged_assessment(packages, tmp_path):
+    with zipfile.ZipFile(packages["azure-to-aws"]) as handle:
+        handle.extractall(tmp_path)
+    result = subprocess.run([sys.executable, str(tmp_path / "skills" / "azure-to-aws" / "scripts" / "bma-handoff.py"), "probe"],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout)["bma_base"] == str((tmp_path / "skills" / "bedrock-migration-assessment").resolve())
+
+
 def test_gcp_startup_gate_runs_from_documented_command_in_unrelated_cwd(packages, tmp_path):
     extraction = tmp_path / "extracted skillset"
     with zipfile.ZipFile(packages["gcp-to-aws"]) as handle:
@@ -190,7 +282,7 @@ def test_gcp_startup_gate_runs_from_documented_command_in_unrelated_cwd(packages
     assert helper.read_bytes() == (PLUGIN_ROOT / "scripts" / helper.name).read_bytes()
     invocation = f'python3 "<SKILL_BASE>/scripts/{helper.name}"'
     for relative in (
-        "references/phases/generate/generate-ai.md",
+        "references/phases/generate/generate-startup-programs.md",
         "references/shared/validate-artifacts.md",
         "references/shared/report-decision-core.md",
     ):
@@ -270,6 +362,47 @@ def test_missing_dependency_fails_before_writing_archive(source_copy, tmp_path, 
     with pytest.raises(builder.PackageError, match="missing"):
         builder.build_archive(source_copy, "gcp-to-aws", output)
     assert not output.exists()
+
+
+@pytest.mark.parametrize("relative", [
+    "scripts/validate-artifacts.py",
+    "scripts/artifact-contracts.json",
+    "scripts/contracts/generation-ai.schema.json",
+    "fixtures/migration-report-reference.html",
+    "skills/bedrock-migration-assessment/scripts/readiness.py",
+    "skills/azure-to-aws/scripts/bma-handoff.py",
+])
+def test_missing_azure_dependency_fails_before_writing_archive(source_copy, tmp_path, relative):
+    (source_copy / relative).unlink()
+    output = tmp_path / "output.zip"
+    with pytest.raises(builder.PackageError, match="missing"):
+        builder.build_archive(source_copy, "azure-to-aws", output)
+    assert not output.exists()
+
+
+def test_changed_artifact_validator_root_fails_closed(source_copy, tmp_path):
+    helper = source_copy / "scripts" / "validate-artifacts.py"
+    helper.write_text(helper.read_text().replace("PLUGIN_ROOT = HERE.parent\n", "PLUGIN_ROOT = HERE.parent.resolve()\n"))
+    with pytest.raises(builder.PackageError, match="artifact validator root changed"):
+        builder.build_archive(source_copy, "azure-to-aws", tmp_path / "output.zip")
+
+
+def test_azure_archive_without_its_contracts_manifest_is_rejected(packages, tmp_path):
+    output = tmp_path / "no-contracts.zip"
+    removed = "skills/azure-to-aws/scripts/artifact-contracts.json"
+
+    def remove(name, data):
+        if name == removed:
+            return None
+        if name == builder.manifest_path("azure-to-aws"):
+            manifest = json.loads(data)
+            del manifest["files"][removed]
+            return builder.canonical_json(manifest)
+        return data
+
+    rewrite_zip(packages["azure-to-aws"], output, remove)
+    with pytest.raises(builder.PackageError, match="missing required helper"):
+        builder.verify_archive(output)
 
 
 def test_broken_python_dependency_fails_closed(source_copy, tmp_path):

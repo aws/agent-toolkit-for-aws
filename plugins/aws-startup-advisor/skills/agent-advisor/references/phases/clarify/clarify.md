@@ -320,7 +320,7 @@ filter; scoring never has to open context-signals.json (which is absent on skipp
 The **legacy mirror** (`entry_point` and `answers` at the top level) carries the same
 values design.json and estimate.json write — the same pattern those phases use. `entry_point`
 passes through unchanged. `answers` holds the PRIMARY unit's dimensions with system dims merged
-in (exactly what downstream gcp-to-aws consumes). Single-unit runs therefore produce exactly
+in (exactly what the downstream migration plan consumes). Single-unit runs therefore produce exactly
 today's file PLUS the `primary_unit` and `units` keys. Each unit's entry in `units` is
 COMPLETE (inheritance already applied — a reader never chases the primary to resolve a value).
 

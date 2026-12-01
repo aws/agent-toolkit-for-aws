@@ -53,6 +53,7 @@ Before any action that **scores, creates, edits, or deletes**, confirm the speci
 | See what evaluation already found | **Read back stored scores** (Section 7) | Query `logs.default` (not `traces.default`) with the `gen_ai.evaluation.*` field names verbatim, gate on `error.type IS NULL`, roll up **per evaluator first**, read by polarity, then drill into the WHY. |
 | Monitor an agent's quality, without naming the evaluators | **Profile, then propose** (Section 8) | Profile the agent's traffic first (token and latency extremes, prompts, tool calls), then propose an online config whose evaluators fit it, a custom evaluator for anything the built-ins do not judge, and an alert on the scores. |
 | Change the agent and prove it helped (prompt or tool edits, a CR), compare prompt versions, or A/B two prompts | **Change, re-run, compare** (Section 8) | Measure the baseline and the changed agent on **one published dataset version**, give every evaluator's result for both, and make no improvement claim and open no review until that second run exists. Stored scores split by prompt version only through a version attribute on the spans. |
+| Gate CI on agent quality, or read why a stored experiment run passed or failed | **Experiments** — [experiments.md](experiments.md) | An experiment stores runs with a rule, and the service computes each run's verdict; report that verdict and never compute one. Only when the request names an experiment, a run's verdict or a CI quality gate; a prompt or agent change measured without one stays in Section 8. |
 
 ---
 
@@ -329,7 +330,70 @@ aws bedrock-agentcore-control create-online-evaluation-config \
   --enable-on-create
 ```
 
-The config name uses **underscores, not hyphens**. Report the returned `onlineEvaluationConfigId`. Naming a custom evaluator here locks it: to edit or delete that evaluator later you must remove it from this config's `evaluators` list (and from every other config naming it) — disabling the config does not unlock it. See the custom-evaluator constraints below.
+To score one deployment environment only, use the filtered `--rule` from the next subsection in
+place of the sampling-only one. The config name uses **underscores, not hyphens**. Report the returned `onlineEvaluationConfigId`. Naming a custom evaluator here locks it: to edit or delete that evaluator later you must remove it from this config's `evaluators` list (and from every other config naming it) — disabling the config does not unlock it. See the custom-evaluator constraints below.
+
+### Online evaluation for one deployment environment
+
+Without a filter, a config scores sessions from every environment the agent runs in. To
+score one environment only (for example prod), add one rule filter on the environment:
+
+```json
+{"key": "resource.attributes.deployment.environment.name", "operator": "Equals", "value": {"stringValue": "<value exactly as listed>"}}
+```
+
+- **Use the agent's `service.name` exactly as its spans carry it**, including an
+  `.<EndpointName>` suffix such as `.DEFAULT` on an AgentCore Runtime agent, in the value
+  listing, the `@logGroupName` query and `serviceNames`. Do not strip the suffix: the
+  `'<service>.DEFAULT'` rule in Section 7's field notes describes eval-result records only, not
+  spans.
+- **Take the value from the agent's spans.** List the distinct values of
+  `resource['attributes']['deployment.environment.name']` on the agent's spans over the last
+  7 days, with the same `service.name` and `aws.service.type` scope as the `@logGroupName`
+  query above (drop the `aws.service.type` line if the first result is empty). Values match
+  exactly: show them and let the user pick, and do not map "prod" to `production` by guessing.
+  `bedrock-agentcore:default` is the label AgentCore Runtime applies when the runtime has not
+  set its own environment; it is not a stage the user chose.
+- **Only the resource key works.** The filter matches
+  `resource.attributes.deployment.environment.name` only, and rule filters can only be
+  combined with AND, so there is no fallback to a span attribute. If the agent sets its
+  environment only as a span attribute, or under the older `deployment.environment` key, say
+  the config cannot select that environment, and recommend setting
+  `deployment.environment.name` as a resource attribute.
+- **How the match is applied.** This is the filter the IDE builds for one environment, and the
+  IDE treats a session as in that environment when any of the agent's spans in it carries the
+  value.
+- **No traffic yet.** For a stage that has sent no spans, the user can give the value. Say the
+  value is unverified before creating: the filter selects sessions by the value on their agent
+  spans, so the config has nothing to score until spans with that value arrive. The create
+  still carries the filter in `--rule` (below), not the sampling-only rule from the example
+  above.
+- **The filter counts toward the 5-filter limit** on `rule.filters`.
+- **One environment per config.** To score prod and staging separately, create one config per
+  environment, so each one's results can be read by its config name (Section 7).
+
+Put the filter in `rule.filters` next to the sampling config:
+
+```
+--rule '{"samplingConfig":{"samplingPercentage":10.0},"filters":[{"key":"resource.attributes.deployment.environment.name","operator":"Equals","value":{"stringValue":"<value exactly as listed>"}}]}'
+```
+
+Build the `--rule` value with a JSON encoder (for example `json.dumps`) instead of pasting the
+value into the string, so a quote in it cannot change the rule. If the value contains quotes or
+control characters, show it to the user and confirm before the create.
+
+To add the filter to an existing config, read its current `rule` with
+`get-online-evaluation-config` and send it back to `update-online-evaluation-config` with the
+filter added, so its sampling and other filters are kept. Show the user the new rule and
+confirm before the update.
+
+> **Online evaluation for one environment — state ALL of these in the answer, one by one:**
+>
+> 1. The value listing you ran (its `service.name`, key and window) with the values it returned, and the one used, or a question asking which, when none or several match.
+> 2. **The `--rule` itself, written out**: its `samplingConfig` and the filter with the key, `Equals` and the value as stored (the shape in the example above). Describing it in prose isn't enough.
+> 3. That only the resource key can be matched, with no span-attribute fallback.
+> 4. That it uses one of the five filters.
+> 5. For a value no span carries yet, that the value is unverified and nothing is scored until spans with it arrive, and the query to check for it later.
 
 ### Author a custom evaluator (only when no built-in fits)
 
@@ -767,6 +831,64 @@ ORDER BY `@timestamp` DESC
 **Other filters:** **one session** → `AND attributes['session.id'] = '<sid>'`. **One trace** → `AND traceId = '<traceId>'` (the eval-result record references the scored trace by `traceId`; the score is a separate record, not an attribute on the trace's own spans). **Online only** → `attributes['aws.bedrock_agentcore.online_evaluation_config.name'] IS NOT NULL` (or `= '<config_name>'` for one config); **on-demand only** → the same field `IS NULL`.
 
 **From a trace (trace-first).** A trace's eval scores are **not** attributes on the trace's own spans — they are **separate `logs.default` eval-result records** that reference the scored trace by top-level `traceId`. So "the eval result of this trace" is a `logs.default` query filtered by that id (add `AND attributes['session.id'] = '<sid>'` for the session variant). To show a trace's spans **and** its eval score together, JOIN `"logs.default"` ⋈ `"traces.default"` on `traceId` — JOIN mechanics are in [`query/sql-logs-traces.md`](query/sql-logs-traces.md).
+
+**Scores by deployment environment.** When each environment has its own online config
+(Section 5), group the scored results by
+`attributes['aws.bedrock_agentcore.online_evaluation_config.name']` (Q1 with that column added
+to the `GROUP BY`); no trace lookup is needed. Otherwise it takes two queries, because the
+environment is on the agent's spans in `traces.default` and the scores are in `logs.default`.
+
+Step 1, the scored agent's trace ids per environment, from its agent spans:
+
+```sql
+WITH trace_envs AS (
+  SELECT traceId,
+         MAX(NULLIF(resource['attributes']['deployment.environment.name'], '')) AS deploy_env
+  FROM "traces.default"
+  WHERE `@timestamp` BETWEEN NOW() - INTERVAL '7 DAY' AND NOW()
+    AND resource['attributes']['service.name'] = '<service>'
+    AND resource['attributes']['aws.service.type'] = 'gen_ai_agent'
+  GROUP BY traceId
+)
+SELECT deploy_env, COUNT(*) AS traces, array_agg(traceId) AS trace_ids
+FROM trace_envs
+GROUP BY deploy_env
+```
+
+Drop the `aws.service.type` line if this comes back empty, as for the `@logGroupName` query
+(Section 5). Step 2, run once per environment with that environment's ids:
+
+```sql
+SELECT attributes['gen_ai.evaluation.name'] AS evaluator,
+       AVG(TRY_CAST(attributes['gen_ai.evaluation.score.value'] AS DOUBLE)) AS avg_score,
+       COUNT(*) AS scored
+FROM "logs.default"
+WHERE `@timestamp` BETWEEN NOW() - INTERVAL '7 DAY' AND NOW()
+  AND attributes['gen_ai.evaluation.name'] IS NOT NULL
+  AND attributes['error.type'] IS NULL
+  AND resource['attributes']['service.name'] IN ('<service>', '<service>.DEFAULT')
+  AND traceId IN ('<traceId1>', '<traceId2>', …)   -- one environment's ids from step 1
+GROUP BY attributes['gen_ai.evaluation.name']
+```
+
+- Compare environments per evaluator and by its polarity, never one average across
+  evaluators. A categorical evaluator has no numeric score (`avg_score` is NULL); compare its
+  label counts per environment instead.
+- A NULL `deploy_env` in step 1 is traces with no environment label. Report their scores as
+  their own group.
+- Give the number of scored results behind each average. An environment with a handful of
+  scored sessions is not a fair comparison with one that has hundreds; say so rather than
+  ranking them.
+- If an environment has more trace ids than fit in one `IN` list, say so and score a stated
+  sample of them, or recommend one online config per environment for an ongoing comparison.
+
+> **Scores by environment — state ALL of this in the answer:** that the scores come from
+> `logs.default` (with `error.type IS NULL`) and the environment label from `traces.default`
+> agent spans, joined on `traceId` (or grouped by config name, when there is one config
+> per environment); the per-evaluator result for each environment with the count behind it;
+> the unlabeled traces (NULL `deploy_env`) reported separately, even when there are none; and
+> a warning when the counts are too uneven to compare. When nothing is scored, state the same
+> method with the empty result.
 
 ### Notes
 

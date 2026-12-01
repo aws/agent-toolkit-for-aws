@@ -1,0 +1,12 @@
+# Gitleaks configuration: the default rules, plus one narrow allowlist.
+[extend]
+useDefault = true
+
+# The aws-amplify skill documents the local development stack, which accepts any
+# SigV4 credentials and prints `curl ... --user local:local` in its own output.
+# `local:local` is a fixed placeholder, not a credential.
+[[allowlists]]
+description = "aws-amplify local stack placeholder credentials"
+targetRules = ["curl-auth-user"]
+regexTarget = "secret"
+regexes = ['''^"?local:local"?$''']

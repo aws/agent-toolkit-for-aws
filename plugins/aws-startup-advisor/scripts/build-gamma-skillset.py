@@ -28,11 +28,13 @@ import zipfile
 
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
-SUPPORTED_SKILLS = ("gcp-to-aws", "heroku-to-aws")
+SUPPORTED_SKILLS = ("azure-to-aws", "gcp-to-aws", "heroku-to-aws")
 # This is intentionally explicit: mentioned migration alternatives are not
-# executable dependencies. Both migrations require the policy gate and offers.
+# executable dependencies. gcp and heroku require the policy gate and offers;
+# azure requires the policy gate only.
 DEPENDENCIES = {
-    "gcp-to-aws": ("tf-best-practices", "contextual-offers-for-startups"),
+    "azure-to-aws": ("tf-best-practices", "bedrock-migration-assessment"),
+    "gcp-to-aws": ("tf-best-practices", "contextual-offers-for-startups", "bedrock-migration-assessment"),
     "heroku-to-aws": (
         "tf-best-practices", "contextual-offers-for-startups", "bedrock-migration-assessment",
     ),
@@ -61,11 +63,21 @@ REQUIRED_FILES = {
     "bedrock-migration-assessment": (
         "scripts/validate-ai-profile.py",
         "references/phases/discover/discover-app-code.md",
+        "scripts/readiness.py",
+        "scripts/generate-ai.py",
     ),
     "knowledge-base-for-startups": ("references/offers.md",),
+    "azure-to-aws": (
+        "references/vendored/dsl/INTERPRETER.md",
+        "references/phases/generate/generate.md",
+        "references/shared/ai-handoff.md",
+        "scripts/bma-handoff.py",
+    ),
     "gcp-to-aws": (
         "references/shared/validate-migration-report.md",
         "references/phases/generate/generate.md",
+        "references/shared/ai-handoff.md",
+        "scripts/bma-handoff.py",
     ),
     "heroku-to-aws": (
         "scripts/validate-heroku-migration-report.py",
@@ -73,11 +85,28 @@ REQUIRED_FILES = {
         "references/vendored/dsl/INTERPRETER.md",
     ),
 }
-GCP_HELPERS = (
-    "validate-migration-report.py",
-    "emit-plan-json.py",
-    "validate-startup-program-artifacts.py",
-)
+# Plugin-root helpers (scripts/*.py) a skill invokes through `$PLUGIN_ROOT/scripts/`.
+# They are copied into the packaged skill's own scripts/ and every reference is
+# rewritten to `<SKILL_BASE>/scripts/<helper>`. heroku-to-aws needs only the
+# shared report validator (its other helpers already live in its skill tree).
+ROOT_HELPERS = {
+    "azure-to-aws": (
+        "validate-migration-report.py",
+        "emit-plan-json.py",
+        "validate-startup-program-artifacts.py",
+        "validate-artifacts.py",
+    ),
+    "gcp-to-aws": (
+        "validate-migration-report.py",
+        "emit-plan-json.py",
+        "validate-startup-program-artifacts.py",
+    ),
+    "heroku-to-aws": ("validate-migration-report.py",),
+}
+# Plugin-root fixtures a skill's docs name through `$PLUGIN_ROOT/fixtures/`; copied to references/gamma/.
+ROOT_FIXTURES = {"azure-to-aws": ("migration-report-reference.html",)}
+ARTIFACT_VALIDATOR = "validate-artifacts.py"
+CONTRACTS_MANIFEST = "scripts/artifact-contracts.json"
 ROOT_HELPER_REFERENCE = re.compile(
     r"(?<![\w./-])(?:plugins/aws-startup-advisor/)?scripts/([A-Za-z0-9_-]+\.py)"
 )
@@ -185,7 +214,7 @@ def validate_portable_references(payload: dict[str, bytes], skills: list[str]) -
         text = data.decode("utf-8")
         if "$PLUGIN_ROOT/" in text:
             raise PackageError(f"unmapped plugin-root dependency in {name}")
-        if name.startswith("skills/gcp-to-aws/"):
+        if name.split("/")[1] in ROOT_HELPERS:
             missing = ROOT_HELPER_REFERENCE.search(text)
             if missing:
                 raise PackageError(
@@ -199,6 +228,47 @@ def validate_portable_references(payload: dict[str, bytes], skills: list[str]) -
         for target in re.findall(r"<SKILL_BASE>/\.\./([a-z][a-z0-9-]+)/", text):
             if target not in skills:
                 raise PackageError(f"undeclared sibling dependency {target} in {name}")
+
+
+PORTABLE_BASE_NOTE = (
+    "\nFor this gamma package, `<SKILL_BASE>` is the directory containing "
+    "this SKILL.md, as reported by the harness. Resolve packaged helper and "
+    "dependency paths relative to that directory.\n"
+)
+
+
+def packaged_contracts(source: Path, primary: str, skills: list[str]) -> tuple[dict, dict[str, str]]:
+    """Return the primary skill's contracts manifest and the contract files it needs copied."""
+    try:
+        manifest = json.loads(safe_source_file(source, CONTRACTS_MANIFEST).read_text(encoding="utf-8"))
+        own = manifest["skills"][primary]
+    except (UnicodeError, ValueError, KeyError, TypeError) as error:
+        raise PackageError(f"invalid contracts manifest: {error}") from error
+    packaged = {key: manifest[key] for key in ("_what_this_is", "shared") if key in manifest}
+    packaged["fixture_prefixes"] = {}
+    packaged["skills"] = {primary: own}
+    copies: dict[str, str] = {}
+
+    def relocate(value):
+        if isinstance(value, list):
+            return [relocate(item) for item in value]
+        if not isinstance(value, dict):
+            return value
+        result = {}
+        for key, item in value.items():
+            if key in ("shape", "json_schema") and isinstance(item, str):
+                if not any(item.startswith(f"skills/{name}/") for name in skills):
+                    destination = f"skills/{primary}/references/gamma/contracts/{PurePosixPath(item).name}"
+                    if copies.get(destination, item) != item:
+                        raise PackageError(f"two contracts share the packaged name {destination}")
+                    copies[destination] = item
+                    item = destination
+                result[key] = item
+            else:
+                result[key] = relocate(item)
+        return result
+
+    return relocate(packaged), copies
 
 
 def adapt_markdown(relative: str, data: bytes, skill: str) -> tuple[bytes, list[str]]:
@@ -217,20 +287,25 @@ def adapt_markdown(relative: str, data: bytes, skill: str) -> tuple[bytes, list[
         replacements["$PLUGIN_ROOT/.claude-plugin/plugin.json"] = (
             "<SKILL_BASE>/references/gamma/plugin.json"
         )
+    for helper in ROOT_HELPERS.get(skill, ()):
+        replacements[f"$PLUGIN_ROOT/scripts/{helper}"] = f"<SKILL_BASE>/scripts/{helper}"
+    for fixture in ROOT_FIXTURES.get(skill, ()):
+        replacements[f"$PLUGIN_ROOT/fixtures/{fixture}"] = f"<SKILL_BASE>/references/gamma/{fixture}"
+    if relative == "skills/azure-to-aws/SKILL.md":
+        heading = "# Azure-to-AWS Migration Skill\n"
+        if heading not in text:
+            raise PackageError("Azure entry heading changed; review package path adaptation")
+        text = text.replace(heading, heading + PORTABLE_BASE_NOTE, 1)
+        reasons.append("define portable skill base for relocated helpers")
     if skill == "gcp-to-aws":
-        for helper in GCP_HELPERS:
-            replacements[f"$PLUGIN_ROOT/scripts/{helper}"] = f"<SKILL_BASE>/scripts/{helper}"
+        # The skill's own helpers (skills/gcp-to-aws/scripts/*) travel with the
+        # skill tree, so they resolve directly under <SKILL_BASE>.
+        replacements["$PLUGIN_ROOT/skills/gcp-to-aws/scripts/"] = "<SKILL_BASE>/scripts/"
         if relative == "skills/gcp-to-aws/SKILL.md":
             heading = "# GCP-to-AWS Migration Skill\n"
             if heading not in text:
                 raise PackageError("GCP entry heading changed; review package path adaptation")
-            text = text.replace(
-                heading,
-                heading + "\nFor this gamma package, `<SKILL_BASE>` is the directory containing "
-                "this SKILL.md, as reported by the harness. Resolve packaged helper and "
-                "dependency paths relative to that directory.\n",
-                1,
-            )
+            text = text.replace(heading, heading + PORTABLE_BASE_NOTE, 1)
             reasons.append("define portable skill base for relocated helpers")
         if relative.endswith("/references/phases/feedback/feedback.md"):
             replacements.update({
@@ -244,10 +319,10 @@ def adapt_markdown(relative: str, data: bytes, skill: str) -> tuple[bytes, list[
         if original in text:
             text = text.replace(original, replacement)
             reasons.append(f"path: {original} -> {replacement}")
-    if skill == "gcp-to-aws":
+    if skill in ROOT_HELPERS:
         # Older references use bare paths (some are executable inline commands),
         # so adapting only $PLUGIN_ROOT forms misses real completion gates.
-        for helper in GCP_HELPERS:
+        for helper in ROOT_HELPERS[skill]:
             portable = f"<SKILL_BASE>/scripts/{helper}"
             for prefix in ("plugins/aws-startup-advisor/", ""):
                 old_path = f"{prefix}scripts/{helper}"
@@ -269,6 +344,12 @@ def adapt_markdown(relative: str, data: bytes, skill: str) -> tuple[bytes, list[
     return text.encode("utf-8"), reasons
 
 
+OFFERS_NOTE = (
+    "The offers skill's informational links to its other callers are retained;\n"
+    "those alternative workflows are outside this package's execution scope.\n"
+)
+
+
 def package_readme(skill: str, skills: list[str]) -> bytes:
     return f"""# {skill} gamma test package
 
@@ -278,19 +359,17 @@ directory as the skillset content; `{manifest_path(skill)}` records source hashe
 the Git commit (and dirty status), and every package-only path adaptation.
 
 The primary skill's `references/gamma/plugin.json` is the real source manifest,
-copied without changing its version. GCP's plugin-level report validator,
-startup-program validator, and plan emitter are copied into that skill's `scripts/`; their command references
+copied without changing its version. The plugin-level helpers this skill runs
+({", ".join(f"`{helper}`" for helper in ROOT_HELPERS.get(skill, ()))}) are copied into that skill's `scripts/`; their command references
 are adapted to `<SKILL_BASE>`. Policy checks resolve the sibling
 `tf-best-practices` skill. Source repository files are never rewritten.
-The offers skill's informational links to its other callers are retained;
-those alternative workflows are outside this package's execution scope.
-
+{OFFERS_NOTE if "contextual-offers-for-startups" in skills else ""}
 ## Required runtime verification
 
 The source `agents/` directory is deliberately omitted: this skillset format does
 not register plugin worker definitions. Copies of the available worker
 instructions live under the primary skill's `references/gamma/workers/` only for
-provenance. They are **not registered agents**. Before a Heroku run can be called
+provenance. They are **not registered agents**. Before a Heroku or Azure run can be called
 compatible, verify the harness can dispatch the worker tiers required by the
 phase interpreter. A dispatch permission error (including 403) is unresolved by
 this ZIP; having a dispatch tool does not authorize skipping it or executing
@@ -336,6 +415,13 @@ def build_payload(source: Path, primary: str) -> dict[str, bytes]:
                 raise PackageError(f"plan emitter default changed: {source_relative}")
             data = text.replace(before, after).encode("utf-8")
             changes.append("default plan-emitter metadata path -> references/gamma/plugin.json")
+        if destination.endswith(f"/scripts/{ARTIFACT_VALIDATOR}"):
+            before = "PLUGIN_ROOT = HERE.parent\n"
+            text = data.decode("utf-8")
+            if text.count(before) != 1:
+                raise PackageError(f"artifact validator root changed: {source_relative}")
+            data = text.replace(before, "PLUGIN_ROOT = HERE.parent.parent.parent\n").encode("utf-8")
+            changes.append("contract paths resolve from the package root")
         payload[destination] = data
         records[destination] = {
             "source_path": source_relative,
@@ -364,9 +450,25 @@ def build_payload(source: Path, primary: str) -> dict[str, bytes]:
     except (UnicodeError, ValueError, AttributeError) as error:
         raise PackageError(f"invalid source plugin manifest: {error}") from error
     add(source_manifest_path, f"skills/{primary}/references/gamma/plugin.json")
-    if primary == "gcp-to-aws":
-        for helper in GCP_HELPERS:
-            add(f"scripts/{helper}", f"skills/{primary}/scripts/{helper}")
+    for helper in ROOT_HELPERS.get(primary, ()):
+        add(f"scripts/{helper}", f"skills/{primary}/scripts/{helper}")
+    for fixture in ROOT_FIXTURES.get(primary, ()):
+        add(f"fixtures/{fixture}", f"skills/{primary}/references/gamma/{fixture}")
+    if ARTIFACT_VALIDATOR in ROOT_HELPERS.get(primary, ()):
+        contracts, copies = packaged_contracts(source, primary, skills)
+        for destination, contract in sorted(copies.items()):
+            add(contract, destination)
+        name = f"skills/{primary}/scripts/{PurePosixPath(CONTRACTS_MANIFEST).name}"
+        if name in payload:
+            raise PackageError(f"duplicate package path: {name}")
+        payload[name] = canonical_json(contracts)
+        records[name] = {
+            "source_path": CONTRACTS_MANIFEST,
+            "source_sha256": sha256(safe_source_file(source, CONTRACTS_MANIFEST).read_bytes()),
+            "sha256": sha256(payload[name]),
+            "size": len(payload[name]),
+            "adaptations": [f"only the {primary} contracts; contract paths outside the package -> references/gamma/contracts/"],
+        }
     for worker in WORKERS:
         add(f"agents/{worker}", f"skills/{primary}/references/gamma/workers/{worker}")
 
@@ -454,10 +556,12 @@ def verify_archive(archive: Path) -> dict:
             for relative in ("references/gamma/plugin.json",):
                 if f"skills/{primary}/{relative}" not in records:
                     raise PackageError(f"archive missing required helper: {relative}")
-            if primary == "gcp-to-aws":
-                for helper in GCP_HELPERS:
-                    if f"skills/{primary}/scripts/{helper}" not in records:
-                        raise PackageError(f"archive missing required helper: {helper}")
+            for helper in ROOT_HELPERS.get(primary, ()):
+                if f"skills/{primary}/scripts/{helper}" not in records:
+                    raise PackageError(f"archive missing required helper: {helper}")
+            if ARTIFACT_VALIDATOR in ROOT_HELPERS.get(primary, ()):
+                if f"skills/{primary}/scripts/{PurePosixPath(CONTRACTS_MANIFEST).name}" not in records:
+                    raise PackageError(f"archive missing required helper: {CONTRACTS_MANIFEST}")
             return manifest
     except (OSError, zipfile.BadZipFile, KeyError, TypeError, ValueError) as error:
         if isinstance(error, PackageError):

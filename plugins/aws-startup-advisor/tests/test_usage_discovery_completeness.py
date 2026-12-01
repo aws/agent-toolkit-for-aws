@@ -21,7 +21,6 @@ def _pair(skill: str, name: str) -> list[Path]:
 OPENAI = _pair("discover", "discover-openai-api.md")
 ANTHROPIC = _pair("discover", "discover-anthropic-api.md")
 OPENROUTER = _pair("discover", "discover-openrouter-api.md")
-ESTIMATE = _pair("estimate", "estimate-ai.md")
 SKILL = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "SKILL.md"
 
 
@@ -81,14 +80,6 @@ def test_openrouter_analytics_adds_volume_latency_and_hourly_peak() -> None:
             assert needle in text, f"{path.name} missing {needle}"
 
 
-def test_estimate_uses_peaks_without_double_counting_cache() -> None:
-    for path in ESTIMATE:
-        text = path.read_text(encoding="utf-8")
-        assert "peak_input_tokens_per_minute" in text
-        assert "already inside `input_tokens`" in text
-        assert "not a latency SLO" in text
-
-
 def test_minute_sample_cannot_lower_a_different_days_hourly_peak() -> None:
     for path in OPENAI + ANTHROPIC:
         text = path.read_text(encoding="utf-8")
@@ -96,13 +87,6 @@ def test_minute_sample_cannot_lower_a_different_days_hourly_peak() -> None:
         assert "Never replace a known hourly peak with a lower minute sample" in text
     openai = OPENAI[0].read_text(encoding="utf-8")
     assert "stays at 100 tokens/minute" in openai
-
-
-def test_peak_warnings_do_not_blank_daily_volume() -> None:
-    for path in ESTIMATE:
-        text = path.read_text(encoding="utf-8")
-        assert "means the peak is uncertain" in text
-        assert "does not make the daily volume" in text or "Do not treat that warning as a failed daily usage endpoint" in text
 
 
 def test_anthropic_quota_peak_includes_cache_writes_not_reads() -> None:

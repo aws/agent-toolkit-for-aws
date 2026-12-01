@@ -72,7 +72,7 @@ Multiple artifacts can be produced in a single run — they are not mutually exc
    }
    ```
 
-   `run_id` is minted once here: run `uuidgen` (or an equivalent random UUID source) and write its output verbatim; never copy a value from an example or a previous run. It is never changed or reused across runs; unlike `migration_id` it carries no timestamp, so it uniquely identifies this run for telemetry and for the plugin-to-web handoff. `owning_skill` is always `GCP_TO_AWS`. If another skill invoked this run, also set `initiated_by` to that skill's supplied identifier (for example, `"LLM_TO_BEDROCK"` for its Assess flow).
+   `run_id` is minted once here: run `uuidgen` (or an equivalent random UUID source) and write its output verbatim; never copy a value from an example or a previous run. It is never changed or reused across runs; unlike `migration_id` it carries no timestamp, so it uniquely identifies this run for telemetry and for the plugin-to-web handoff. `owning_skill` is always `GCP_TO_AWS`. If another skill invoked this run, also set `initiated_by` to that skill's identifier. (llm-to-bedrock no longer does: it runs Assess through bedrock-migration-assessment.)
 
    After the resume-vs-Fresh choice resolves and this state write is complete, if this is a
    fresh run, load `references/vendored/migration/upfront-credits.md` and render it verbatim
@@ -171,6 +171,14 @@ Runs AFTER 1a–1c sub-discoveries complete, so its IaC merge sees their output.
   output: "No GCP sources detected. Provide at least one source type (Terraform
   files, application code, or billing exports), or re-run and accept live
   discovery."
+
+**Usage readers when bedrock-migration-assessment is installed.** When
+`ai-workload-profile.json` exists and `python3 "<GCP_BASE>/scripts/bma-handoff.py" probe`
+exits 0 (`<GCP_BASE>` as in `references/shared/ai-handoff.md` § Paths), skip 1e, 1f, and 1g:
+the assessment's own Discover measures that usage during the AI handoff, with its own single
+consent prompt per provider, and `accept` copies each usage profile into `$MIGRATION_DIR`.
+A resumed run whose `openai-capture/`, `openrouter-capture/`, or `anthropic-capture/`
+manifest already exists still follows that sub-file's resume rule below.
 
 **1e. OpenAI usage discovery (Admin API):**
 Runs AFTER 1a–1d complete, so its merge sees any `ai-workload-profile.json`.
