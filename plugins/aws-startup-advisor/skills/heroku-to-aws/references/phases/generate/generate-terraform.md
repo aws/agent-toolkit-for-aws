@@ -517,6 +517,13 @@ Add per-service outputs for connection information:
 ```hcl
 # Compute outputs — one per web app, suffixed with <app_sanitized>.
 # Fargate web outputs: emit once per `alb:{heroku_app}:web` service.
+# {{IF vpc_design.mode != "existing_vpc"}}
+output "nat_gateway_public_ips" {
+  description = "Stable egress IPs. Hand these to every party that allowlists the Heroku space's outbound IPs (MIGRATION_GUIDE.md § Network Requirements)."
+  value       = [aws_eip.nat.public_ip]
+}
+# {{ENDIF}}
+
 output "alb_dns_name_<app_sanitized>" {
   description = "ALB DNS name for <heroku_app>'s Fargate web traffic"
   value       = aws_lb.<app_sanitized>_web.dns_name
@@ -742,7 +749,9 @@ resource "aws_route_table_association" "private" {
 
 ## Step 5: Generate `security.tf`
 
-Generate security groups based on `aws-design.json.vpc_design.security_groups` and the services present. When the design has an internet-facing ALB entry or an Elastic Beanstalk web environment (LoadBalanced), `security.tf` also holds `aws_wafv2_web_acl.app`, copied from the reference HCL in tf-best-practices § Internet-facing ALB (three AWS managed rule groups, `scope = "REGIONAL"`, cost comment included); the association lives next to the ALB in `compute.tf` (Step 6) or next to the Elastic Beanstalk web environment in `beanstalk.tf` (Step 6.5). If any ALB entry carries `aws_config.trusted_ip_ranges`, add `variable "trusted_ip_ranges"` (`list(string)`, validated as CIDRs), an `aws_wafv2_ip_set` from it, a priority-0 allow rule on the ACL, and `default_action { block {} }`.
+Generate security groups based on `aws-design.json.vpc_design.security_groups` and the services present. When the design has an internet-facing ALB entry or an Elastic Beanstalk web environment (LoadBalanced), `security.tf` also holds `aws_wafv2_web_acl.app`, copied from the reference HCL in tf-best-practices § Internet-facing ALB (three AWS managed rule groups, `scope = "REGIONAL"`, default action allow, cost comment included); the association lives next to the ALB in `compute.tf` (Step 6) or next to the Elastic Beanstalk web environment in `beanstalk.tf` (Step 6.5). An internal ALB entry (`scheme: internal`) gets no WAF association.
+
+**Trusted IP Ranges (one ACL per policy).** Whenever the inventory has a `space` entry (`has_private_space`), declare `variable "trusted_ip_ranges"` (`list(string)`, default `[]`, validated as CIDRs) and seed `terraform.tfvars.example` with the design's `aws_config.trusted_ip_ranges` when any entry carries one. For each **distinct** non-empty range list across the ALB entries, emit a second ACL `aws_wafv2_web_acl.app_restricted_<n>` and an `aws_wafv2_ip_set.trusted_<n>`: the same three managed rule groups, default action **allow**, plus a priority-0 rule `block-outside-trusted-ranges` whose statement is `not_statement { ip_set_reference_statement { arn = aws_wafv2_ip_set.trusted_<n>.arn } }` with `action { block {} }`. A block at priority 0 is terminating only for untrusted sources, so allowlisted requests still pass through the managed rule groups; never use a priority-0 allow, which would skip them. Associate each ALB with the ACL that matches its own range list; ALBs with no ranges stay on `aws_wafv2_web_acl.app`. Two spaces with different lists get two restricted ACLs; one ACL never merges lists or blocks an unrestricted app. When the design carries no ranges, only `variable "trusted_ip_ranges"` and the shared ACL are emitted; a value supplied later in `terraform.tfvars` then needs a re-run of Generate to produce the restricted ACL, and the README says so.
 
 ### Private Space Migration (restricted inbound rules)
 
@@ -1628,7 +1637,7 @@ output "<app_sanitized>_web_service_arn" {
 **Express Mode rules:**
 
 - Requires `hashicorp/aws ~> 6.71` in `main.tf` (`aws_ecs_express_gateway_service` from 6.23.0, `cpu_architecture` from 6.71.0; a `~> 5.80` pin cannot select it, so Step 1 must switch the pin when this section emits). `cpu` must be 256–4096 and `memory` 512–8192; Design already routes larger tasks to `standard`.
-- No `aws_lb`, target group, or listener is emitted for this service — Express Mode provisions and manages them (one ALB shared by up to 25 Express services per VPC). Deployments are canary; `release_strategy` other than `canary` means Design chose `standard`.
+- No `aws_lb`, target group, or listener is emitted for this service — Express Mode provisions and manages them (one ALB shared by up to 25 Express services per VPC). That managed ALB is internet-facing and this pack attaches **no WAF web ACL** to it (its ARN is not a Terraform-managed resource here), which departs from the "every internet-facing ALB" rule in tf-best-practices § Internet-facing ALB. For every Express web formation, append a `generation-warnings.json` entry with `"reason": "express_alb_no_waf"` and the recommendation to associate `aws_wafv2_web_acl.app` with the Express-managed ALB after the first apply (`aws wafv2 associate-web-acl --resource-arn <ALB ARN from the ECS console>`), and repeat the note in `README.md` (generate-docs.md Step 2). Deployments are canary; `release_strategy` other than `canary` means Design chose `standard`.
 - A custom domain is not wired by Terraform here. `dns_strategy == "route53"` forces `standard` at Design time so `dns.tf` keeps a Terraform-owned ALB to alias. For `external` DNS the guide's manual branch (`generate-docs.md` Phase 5, `target_kind == "express"`) adds the hostname and certificate to the Express listener and CNAMEs the hostname to the `<app_sanitized>_web_endpoint` host.
 - **Writer freeze:** `scaling_target.min_task_count` is `var.writers_quiesced ? 0 : …`, so the Express service honors the same `writers_quiesced` variable as the standard `aws_ecs_service` (Express maps the service's desired count onto `min_task_count`) and stays at 0 across later applies until the variable is set back to `false`. `wait_for_steady_state = true` makes that apply block until the service is steady, so it returns only when running and pending tasks are 0 rather than when the service is merely `ACTIVE`. `max_task_count` keeps its normal value: target tracking has no metric data from zero running tasks, so it cannot scale out from 0, and neither the ECS API reference nor the provider documents 0 as an accepted `maxTaskCount`. The guide's Phase 6 failback (`generate-docs.md`) still verifies the stop explicitly — `aws ecs describe-services` on each `<app_sanitized>_web_service_arn` must report `runningCount` and `pendingCount` of 0 — and suspends the service's Application Auto Scaling scalable target (`aws application-autoscaling register-scalable-target --suspended-state`) for the duration of the handoff, so neither a draining task nor a scaling action can write to the database after the check.
 - **Names:** `service_name` and the `Name` tag carry `<app_sanitized>`; two Express web apps in one cluster must not request the same ECS service name. `aws_iam_role.ecs_infrastructure_express` and its attachment are emitted once per design, not once per Express entry.
@@ -1680,12 +1689,13 @@ resource "aws_lb_target_group" "<app_sanitized>_web" {
 
 # WAF web ACL — emitted per tf-best-practices § Internet-facing ALB (reference HCL there):
 # three AWS managed rule groups in block mode. Heroku's router had no WAF; this is added protection.
-# When aws_config.trusted_ip_ranges is non-empty, prepend a priority-0 rule that allows an
-# aws_wafv2_ip_set built from var.trusted_ip_ranges and set default_action to block {} —
-# that is the Trusted IP Ranges equivalent (design-mapping 3D.1).
+# When this ALB entry carries aws_config.trusted_ip_ranges, associate aws_wafv2_web_acl.app_restricted_<n>
+# (the ACL for that range list, Step 5: priority-0 block on NOT the trusted ip_set, default allow)
+# instead of the shared ACL — that is the Trusted IP Ranges equivalent (design-mapping 3D.1).
+# Omit this association for an internal ALB (scheme: internal).
 resource "aws_wafv2_web_acl_association" "<app_sanitized>_web" {
   resource_arn = aws_lb.<app_sanitized>_web.arn
-  web_acl_arn  = aws_wafv2_web_acl.app.arn
+  web_acl_arn  = aws_wafv2_web_acl.app.arn   # or aws_wafv2_web_acl.app_restricted_<n>.arn
 }
 
 resource "aws_lb_listener" "https" {
@@ -1875,14 +1885,15 @@ resource "aws_elastic_beanstalk_environment" "<app_name>_<process_type>" {
     name      = "HealthCheckPath"
     value     = var.eb_health_check_path_<app_sanitized>_web
   }
-  # {{IF has_route53_dns}}
-  # HTTPS on the EB load balancer, using the certificate dns.tf issues. Without this a
-  # custom domain pointed at the environment serves plain HTTP only.
+  # Always an Application Load Balancer: EB's default is classic, which WAFv2 cannot attach to.
   setting {
     namespace = "aws:elasticbeanstalk:environment"
     name      = "LoadBalancerType"
     value     = "application"
   }
+  # {{IF has_route53_dns}}
+  # HTTPS on the EB load balancer, using the certificate dns.tf issues. Without this a
+  # custom domain pointed at the environment serves plain HTTP only.
   setting {
     namespace = "aws:elbv2:listener:443"
     name      = "ListenerEnabled"
@@ -1985,15 +1996,13 @@ resource "aws_elastic_beanstalk_environment" "<app_name>_<process_type>" {
 }
 
 # {{IF process_type == "web"}}
-# WAF web ACL on the Elastic Beanstalk ALB (tf-best-practices § Internet-facing ALB). The environment
-# exports its load balancer by name and WAFv2 associates by ARN, so look it up. ALB-type environments only.
-data "aws_lb" "<app_name>_<process_type>" {
-  name = aws_elastic_beanstalk_environment.<app_name>_<process_type>.load_balancers[0]
-}
-
+# WAF web ACL on the Elastic Beanstalk ALB (tf-best-practices § Internet-facing ALB). Every web
+# environment above sets LoadBalancerType = application, and for an ALB the environment reports the
+# load balancer's ARN in load_balancers[0], which WAFv2 associates with directly (no lookup by name).
+# Use the restricted ACL (Step 5) when the app's space carries trusted_ip_ranges.
 resource "aws_wafv2_web_acl_association" "<app_name>_<process_type>" {
-  resource_arn = data.aws_lb.<app_name>_<process_type>.arn
-  web_acl_arn  = aws_wafv2_web_acl.app.arn
+  resource_arn = aws_elastic_beanstalk_environment.<app_name>_<process_type>.load_balancers[0]
+  web_acl_arn  = aws_wafv2_web_acl.app.arn   # or aws_wafv2_web_acl.app_restricted_<n>.arn
 }
 # {{ENDIF}}
 

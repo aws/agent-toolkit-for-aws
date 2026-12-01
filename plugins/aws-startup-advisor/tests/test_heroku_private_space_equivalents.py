@@ -20,6 +20,11 @@ HEROKU = PLUGIN_ROOT / "skills" / "heroku-to-aws" / "references" / "phases"
 DESIGN = HEROKU / "design" / "design-mapping.md"
 TERRAFORM = HEROKU / "generate" / "generate-terraform.md"
 DOCS = HEROKU / "generate" / "generate-docs.md"
+ESTIMATE = HEROKU / "estimate" / "estimate-cost-engine.md"
+ASSEMBLE = HEROKU / "design" / "design-assemble.md"
+DISCOVER_LIVE = HEROKU / "discover" / "discover-live.md"
+CAPTURE = HEROKU / "discover" / "discover-live-capture.md"
+SCHEMA = PLUGIN_ROOT / "skills" / "heroku-to-aws" / "references" / "shared" / "schema-discover-heroku.md"
 
 FEATURES = (
     "VPC peering",
@@ -49,7 +54,7 @@ def test_design_table_covers_every_private_space_feature() -> None:
     for r in rows:
         cells = [c.strip() for c in r.strip("|").split("|")]
         assert len(cells) == 4, r
-        assert "heroku " in cells[1] or "config." in cells[1], f"no discovery source: {cells[0]}"
+        assert "heroku " in cells[1] or "config." in cells[1] or "apps[]." in cells[1], f"no discovery source: {cells[0]}"
         assert len(cells[2]) > 20 and len(cells[3]) > 20, f"thin row: {cells[0]}"
     assert "devcenter.heroku.com/articles/private-spaces" in table, "cites the feature list"
     assert "may not claim parity for the VPN or DNS Service Discovery rows" in table
@@ -60,6 +65,9 @@ def test_design_alb_entry_carries_waf_and_trusted_ip_ranges() -> None:
     alb_rule = _section(text, "6. **ALB for web process types**", "7. Append entries")
     assert "WAF web ACL from tf-best-practices" in alb_rule
     assert "`aws_config.trusted_ip_ranges`" in alb_rule and "3D.1" in alb_rule
+    # The two inputs come from Discover, not from the operator, and Express is named as the exception.
+    assert "`internal_routing` is `true`" in alb_rule and '"scheme": "internal"' in alb_rule
+    assert "config.trusted_ip_ranges" in alb_rule and "express_alb_no_waf" in alb_rule
 
 
 def test_terraform_alb_template_associates_the_web_acl() -> None:
@@ -70,14 +78,28 @@ def test_terraform_alb_template_associates_the_web_acl() -> None:
     assert assoc, "ALB template must associate the web ACL"
     assert "aws_lb.<app_sanitized>_web.arn" in assoc.group(1) and "aws_wafv2_web_acl.app.arn" in assoc.group(1)
     assert "trusted_ip_ranges" in compute and "priority-0" in compute
+    assert "app_restricted_<n>" in compute and "scheme: internal" in compute
     beanstalk = _section(text, "## Step 6.5: Generate `beanstalk.tf`", "## Step 7:")
     eb_hcl = "\n".join(re.findall(r"```hcl\n(.*?)```", beanstalk, re.S))
-    assert 'data "aws_lb" "<app_name>_<process_type>"' in eb_hcl, "EB exports the LB by name; the ACL association needs the ARN"
-    assert 'resource "aws_wafv2_web_acl_association" "<app_name>_<process_type>"' in eb_hcl
+    assert 'data "aws_lb"' not in eb_hcl, "EB reports the ALB ARN in load_balancers[0]; a lookup by name fails at apply"
+    assoc_eb = re.search(r'resource "aws_wafv2_web_acl_association" "<app_name>_<process_type>" \{(.*?)\}', eb_hcl, re.S)
+    assert assoc_eb and "aws_elastic_beanstalk_environment.<app_name>_<process_type>.load_balancers[0]" in assoc_eb.group(1)
+    # LoadBalancerType = application must be set for every web environment, outside the Route 53 block.
+    lbt = eb_hcl.index('name      = "LoadBalancerType"')
+    r53 = eb_hcl.index("# {{IF has_route53_dns}}", eb_hcl.index('# {{IF process_type == "web"}}'))
+    assert lbt < r53, "LoadBalancerType = application is gated on Route 53; without it EB builds a classic LB that WAFv2 cannot attach to"
     security = _section(text, "## Step 5: Generate `security.tf`", "### Private Space Migration")
     assert "Elastic Beanstalk web environment" in security
     assert "`aws_wafv2_web_acl.app`" in security and "tf-best-practices § Internet-facing ALB" in security
-    assert "aws_wafv2_ip_set" in security and "default_action { block {} }" in security
+    assert "aws_wafv2_ip_set" in security and "default action **allow**" in security
+    assert "not_statement { ip_set_reference_statement" in security and "action { block {} }" in security
+    assert "never use a priority-0 allow" in security and "one ACL never merges lists" in security
+    assert "default `[]`" in security, "trusted_ip_ranges must always be declared when a space exists"
+    outputs = _section(text, "## Step 3: Generate `outputs.tf`", "## Step 4")
+    assert 'output "nat_gateway_public_ips"' in outputs and "aws_eip.nat.public_ip" in outputs
+    assert '{{IF vpc_design.mode != "existing_vpc"}}' in outputs
+    express = _section(text, "**Express Mode rules:**", "## Step 6.5")
+    assert "express_alb_no_waf" in express and "no WAF web ACL" in express
 
 
 def test_docs_checklist_is_gated_on_has_private_space_and_defines_the_flag() -> None:
@@ -93,3 +115,32 @@ def test_docs_checklist_is_gated_on_has_private_space_and_defines_the_flag() -> 
     assert "Elastic IP" in gated and "allowlist" in gated
     assert "trusted_ip_ranges" in gated
     assert "keep the Heroku IPs allowlisted until rollback is ruled out" in gated
+    assert "terraform output nat_gateway_public_ips" in gated and "existing_vpc" in gated
+    assert "re-running Generate" in gated, "a tfvars value alone cannot add the restricted ACL"
+    assert "apps[].internal_routing == true" in gated and "private_space_vpn_not_designed" in gated
+    assert "deferred items (design-mapping 3D.1)" not in gated, "Internal Routing is designed, not deferred"
+
+
+def test_discover_captures_the_private_space_inputs_design_reads() -> None:
+    """The three 3D.1 inputs (trusted IPs, VPN connections, Internal Routing) have a producer in Discover."""
+    capture = CAPTURE.read_text(encoding="utf-8")
+    assert "heroku spaces:trusted-ips -s <space> --json" in capture
+    assert "heroku spaces:vpn:connections -s <space> --json" in capture
+    live = DISCOVER_LIVE.read_text(encoding="utf-8")
+    assert "`trusted_ip_ranges` = the CIDR list" in live and "never omitted" in live
+    assert "`vpn_connections` = one `{ \"name\", \"public_ip\" }`" in live
+    assert "| `internal_routing` | `internal_routing`" in live
+    schema = SCHEMA.read_text(encoding="utf-8")
+    assert "| `trusted_ip_ranges` | string[]" in schema and "| `vpn_connections`   | object[]" in schema
+    assert "| `internal_routing`       | boolean" in schema
+    assemble = ASSEMBLE.read_text(encoding="utf-8")
+    assert "`private_space_vpn_not_designed`" in assemble
+    assert "`aws_config.scheme == \"internal\"`" in assemble and "`aws_config.trusted_ip_ranges` equal to it" in assemble
+
+
+def test_estimate_prices_the_waf_acl() -> None:
+    text = ESTIMATE.read_text(encoding="utf-8")
+    row = next(ln for ln in text.splitlines() if ln.startswith("| **WAF web ACL**"))
+    assert "`waf.web_acl_monthly`" in row and "`waf.rule_monthly`" in row and "`waf.per_million_requests`" in row
+    assert "one per distinct `aws_config.trusted_ip_ranges` list" in row
+    assert "Express-managed ALBs carry no ACL" in row
