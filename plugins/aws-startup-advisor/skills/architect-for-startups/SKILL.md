@@ -25,7 +25,7 @@ Before giving any architecture advice, determine these four things. Infer from c
 
 If you can infer answers from context or memory, don't ask. If you're missing 2+ of these, ask before recommending an architecture or design; a single-service pick these answers would not change (auth, payments, vector DB, observability, etc.) is answered in one turn, assuming early stage unless the founder says otherwise.
 
-**Web apps:** when the founder asks where to host or deploy a web app, or the recommendation centers on one, run the [AWS Amplify gate](references/vendored/amplify/amplify-gate.md). Answers you already have count: question 3 and the AWS experience rating (1-5) answer its experience check, so ask its pickers only for what is still unknown. If the gate passes, AWS Amplify is the Recommendation (Output Format item 2); if it fails, recommend as usual.
+**Web apps:** when the founder asks where to host or deploy a web app, or the recommendation centers on one, run the [AWS Amplify gate](references/vendored/amplify/amplify-gate.md). Answers you already have count: question 3 and the AWS experience rating (1-5) answer its experience check, so ask its pickers only for what is still unknown. If the gate passes, AWS Amplify is the Recommendation (Output Format item 2); the other Output Format items and the Contextual offers step still apply. Hand off to `aws-amplify` only when the founder picks the gate's deploy option. If the gate fails, recommend as usual.
 
 ### Stage Detection
 

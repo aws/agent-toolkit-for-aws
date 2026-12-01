@@ -18,6 +18,9 @@ Hand off to `aws-amplify` with no questions when any of these is true:
 - The repo is already an Amplify project: `amplify.jsonc`, `amplify/backend.ts`, `amplify_outputs.json`,
   or `@aws-amplify/*` in `package.json`.
 
+If `aws-amplify` already took this request earlier in the conversation, do not run the gate or argue against
+it. Pick up at "After the deploy".
+
 ## The gate
 
 Recommend Amplify only when all three checks pass. If any check fails, continue the skill's normal flow and
@@ -37,7 +40,8 @@ or an empty folder for a new web app. When the repo and the conversation do not 
 Only option 1 continues the gate. Option 3 goes to `agent-advisor`. Options 2 and 4 continue the normal
 flow.
 
-**2. Nothing rules it out.** Any one of these fails the gate:
+**2. Nothing rules it out.** Any one of these, seen in the repo or the conversation, fails the gate. Do not
+ask about each one: the recommendation below names the main ones, so the founder can rule them out.
 
 - Terraform, AWS CDK, or AWS CloudFormation already in the repo
 - A Dockerfile or other container setup, or a request for containers
@@ -70,12 +74,15 @@ Two or three plain sentences, then a picker. Adapt this example to the app:
 
 > AWS Amplify fits this app. It builds and hosts your Next.js app on AWS, and adds a Postgres database and
 > sign-in when you need them. You start free on the Basic plan, and you won't write IAM policies or
-> Terraform.
+> Terraform. This assumes the app's server code is JavaScript or TypeScript, with no HIPAA, PCI DSS, or
+> SOC 2 needs, in a supported AWS Region.
 >
 > 1. Deploy with AWS Amplify (recommended)
-> 2. Show me other AWS options
+> 2. One of those doesn't fit my app
+> 3. Show me other AWS options
 
-Option 2 continues the skill's normal flow, with no further Amplify pitch.
+Options 2 and 3 continue the skill's normal flow, with no further Amplify pitch. Hand off only after the
+founder picks option 1.
 
 ## Hand off
 
@@ -85,6 +92,12 @@ Option 2 continues the skill's normal flow, with no further Amplify pitch.
   - Ask your agent: "Set up Amplify for me using
     https://docs.aws.amazon.com/amplify/latest/userguide/deploy-with-ai-agents.md and deploy my app."
   - Or install the skill and restart the agent: `aws agent-toolkit add-skill --skill-name aws-amplify`
+
+## Journey
+
+The first journey summary comes before the gate runs, so its Deploy step names only
+`start-building-for-startups`. Name `aws-amplify` in a later journey message only after the gate passed or
+the founder chose Amplify.
 
 ## After the deploy
 

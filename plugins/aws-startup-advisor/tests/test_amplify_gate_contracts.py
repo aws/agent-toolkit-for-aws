@@ -56,17 +56,41 @@ def test_start_building_keeps_todays_flow_when_the_gate_fails() -> None:
     text = _flat(_read(START_BUILDING_MD))
     assert "### Deploying a Web App (AWS Amplify gate)" in text
     assert "continue with the discovery flow and defaults below as if the gate had not run" in text
+    assert "if it fails, discovery continues with every topic still open" in text
+    assert "AWS Budgets still does" in text
 
 
 def test_journey_names_aws_amplify_only_behind_the_gate() -> None:
     text = _read(JOURNEY)
     row = next(line for line in text.splitlines() if "**Deploy**" in line and line.startswith("|"))
-    assert "`aws-amplify`" in row and "gate" in row
+    assert "`aws-amplify`" in row and "Amplify gate passed" in row
+    assert "`amplifygen3`" not in text
+
+
+def test_gate_lists_the_amplify_regions() -> None:
+    text = _read(GATE)
+    for region in ("us-east-1", "us-east-2", "us-west-2", "eu-west-1", "eu-west-2", "eu-north-1",
+                   "ap-south-1", "ap-southeast-2", "ap-northeast-1"):
+        assert region in text, f"gate lost the {region} Region"
+
+
+def test_architect_references_mention_amplify_only_with_the_gate() -> None:
+    refs = SKILLS / "architect-for-startups" / "references"
+    for path in refs.glob("*.md"):
+        for n, line in enumerate(_read(path).splitlines(), 1):
+            if "Amplify" in line:
+                assert "amplify-gate.md" in line, f"{path.name}:{n} recommends Amplify outside the gate"
+
+
+def test_architect_keeps_output_format_and_offers_after_the_gate() -> None:
+    text = _flat(_read(ARCHITECT_MD))
+    assert "the other Output Format items and the Contextual offers step still apply" in text
+    assert "only when the founder picks the gate's deploy option" in text
 
 
 def test_no_skill_names_the_outdated_amplify_skill() -> None:
     # The Amplify skill ships as `aws-amplify`; `amplifygen3` survives only as the CLI (`aws amplifygen3`).
-    banned = re.compile(r"(?<!aws )\bamplifygen3\b")
+    banned = re.compile(r"(?<!aws )(?<![\w-])amplifygen3\b")
     hits = []
     for path in SKILLS.rglob("*.md"):
         for n, line in enumerate(_read(path).splitlines(), 1):

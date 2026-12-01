@@ -55,10 +55,10 @@ Help me see where this work fits in my path on AWS. Read [Startup journey](refer
 
 ### Deploying a Web App (AWS Amplify gate)
 
-When my request is to deploy, host, or put an app online, or the codebase is a web app with no hosting or deploy setup, read [AWS Amplify gate](references/vendored/amplify/amplify-gate.md) and run it before the topic areas in the discovery flow below.
+When my request is to deploy, host, or put an app online, read [AWS Amplify gate](references/vendored/amplify/amplify-gate.md) and run it before the topic areas in the discovery flow below.
 
-- Skip any gate check the codebase scan or my replies already answer. Its pickers are discovery questions: one per turn, and when my intent is to deploy they replace the "Coding intent" question.
-- If the gate passes and I choose Amplify, follow its hand-off. The IaC, environment setup, and networking defaults below do not apply to that app.
+- Skip any gate check the codebase scan or my replies already answer. Its pickers are discovery questions: one per turn. If the gate passes, they stand in for the "Coding intent" question; if it fails, discovery continues with every topic still open.
+- If the gate passes and I choose Amplify, follow its hand-off. The IaC, networking, and AWS CLI setup defaults below do not apply to that app (`aws-amplify` checks credentials itself); AWS Budgets still does.
 - If any check fails, or I ask for other options, continue with the discovery flow and defaults below as if the gate had not run.
 
 ### Architecture Preferences
