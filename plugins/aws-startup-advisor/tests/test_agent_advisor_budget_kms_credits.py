@@ -59,6 +59,12 @@ def test_poc_rules_and_readme_name_the_budget_variables() -> None:
     assert "aws.amazon.com/aws-cost-management/aws-budgets/pricing/" in text
     readme = text[text.index("### 3e. `README.md`"):text.index("## Step 4 — Mode B")]
     assert "`BUDGET_EMAIL` / `BUDGET_LIMIT`" in readme
+    # The guard is scoped to the 3d script and its 3-F reuse; every other contract must say so.
+    assert "Only when this POC's `deploy.sh` is the 3d" in readme
+    assert "names neither variable, because its script creates no budget" in readme
+    assert "(this 3d script and its 3-F reuse only; no\n  other runtime shape emits it)" in text
+    assert "The budget guard is **not** part of that shared set" in text
+    assert "no budget guard, so the Harness README must not name `BUDGET_EMAIL`" in text
 
 
 def test_recommendation_doc_states_kms_choice_and_credits_pointer() -> None:
@@ -66,6 +72,11 @@ def test_recommendation_doc_states_kms_choice_and_credits_pointer() -> None:
     services = text[text.index("## 8. AgentCore services"):text.index("## 9. Bedrock model")]
     assert "customer-managed KMS key" in services and "BedrockAgentCore.3" in services
     assert "AWS-owned key by default" in services
+    # Per-service lifecycle: Memory is creation-only, Gateway can also be updated.
+    assert "`UpdateMemory` has no key field" in services
+    assert "`UpdateGateway`" in services and "BedrockAgentCore.4" in services
+    assert "no customer-managed key is\nconfigured" in services
+    assert "the choice is made at creation" not in services
     cost = text[text.index("## 10. Cost magnitude"):text.index("## 11. Next steps")]
     assert "AWS Activate credits" in cost and "`prefill-aws-activate-credits-application`" in cost
     assert "never a row in the estimate" in cost and re.search(r"Never a dollar\s+figure for the credits", cost)

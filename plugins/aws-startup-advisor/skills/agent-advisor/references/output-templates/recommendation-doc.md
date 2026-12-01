@@ -64,10 +64,12 @@ more.>
 
 <final service list from confirm.json, with why each; note which are free. When the list
 includes `memory` or `gateway`: both encrypt at rest with an AWS-owned key by default; when
-`compliance` names any framework other than `none`, add one line that Memory and Gateway take
-a customer-managed KMS key and that the choice is made at creation (Security Hub control
-BedrockAgentCore.3 checks Memory for it); when compliance is `none`, say the default key is
-the recommendation and no KMS key is created.>
+`compliance` names any framework other than `none`, add one line per service: Memory takes a
+customer-managed KMS key only at creation (`UpdateMemory` has no key field; Security Hub
+control BedrockAgentCore.3 checks it), and Gateway takes one at creation or later through
+`UpdateGateway` (Security Hub control BedrockAgentCore.4 checks it); when compliance is
+`none`, say the AWS-owned key is the recommendation and no customer-managed key is
+configured.>
 
 ## 9. Bedrock model
 
