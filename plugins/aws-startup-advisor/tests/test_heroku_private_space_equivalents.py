@@ -103,7 +103,11 @@ def test_terraform_alb_template_associates_the_web_acl() -> None:
     assert "never use a priority-0 allow" in security and "one ACL never merges lists" in security
     assert "default `[]`" in security, "trusted_ip_ranges must always be declared when a space exists"
     # Heroku's default list is unrestricted; WAF rejects /0 and one IP set cannot mix versions.
-    assert "`0.0.0.0/0` or `::/0`" in security and "treat it as empty" in security
+    # Per-family normalization: ::/0 alone must not loosen the IPv4 allowlist (IPv4-only load balancers).
+    assert "**per address family**" in security and "only when it contained `0.0.0.0/0`" in security
+    assert '[\"192.0.2.0/26\", \"::/0\"]` is a restricted list whose IPv4 set holds `192.0.2.0/26`' in security
+    assert '[\"0.0.0.0/0\", \"::/0\"]` are unrestricted' in security
+    assert "treat it as empty" not in security
     assert "rejecting any `/0` prefix" in security
     assert 'variable "trusted_ip_ranges_<n>"' in security, "each distinct list needs its own input"
     assert "trusted_<n>_v4" in security and "trusted_<n>_v6" in security and 'ip_address_version = "IPV4"' in security
@@ -112,6 +116,8 @@ def test_terraform_alb_template_associates_the_web_acl() -> None:
     outputs = _section(text, "## Step 3: Generate `outputs.tf`", "## Step 4")
     assert 'output "nat_gateway_public_ips"' in outputs and "aws_eip.nat.public_ip" in outputs
     assert '{{IF vpc_design.mode != "existing_vpc"}}' in outputs
+    assert 'output "waf_web_acl_arn"' in outputs, "the Express note needs an ACL ARN to hand to associate-web-acl"
+    assert "or an ECS Express web formation" in security, "an Express-only estate still needs the shared ACL to associate by hand"
     express = _section(text, "**Express Mode rules:**", "## Step 6.5")
     assert "express_alb_no_waf" in express and "no WAF web ACL" in express
 
@@ -159,6 +165,7 @@ def test_estimate_prices_the_waf_acl() -> None:
     row = next(ln for ln in text.splitlines() if ln.startswith("| **WAF web ACL**"))
     assert "`waf.web_acl_monthly`" in row and "`waf.rule_monthly`" in row and "`waf.per_million_requests`" in row
     assert "one per distinct effective `aws_config.trusted_ip_ranges` list" in row
+    assert "`::/0` alone is dropped and the rest of the list still counts" in row
     assert "Express-managed ALBs carry no ACL" in row
     assert "the shared ACL has 3 rules" in row and "restricted ACL has 4" in row
     import json
