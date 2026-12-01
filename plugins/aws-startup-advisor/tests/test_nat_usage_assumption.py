@@ -77,10 +77,28 @@ def test_skill_estimate_states_the_nat_default_and_writes_the_entry(skill: str) 
     assert 'source: "default"' in row and "measured or user-stated" in row
 
 
-def test_render_names_the_meter_as_no_quantity_not_a_default() -> None:
+def test_render_attaches_the_meter_to_the_vpc_owning_line_not_a_default() -> None:
     text = (SKILLS / "render-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8")
-    assert "nat_gateway_data_processed" in text and "never assumed" in text
+    assert "There is no separate NAT line." in text
+    assert "`render.project` mapping when present, else the public web service" in text
+    assert '"component": "NAT Gateway data processing", "exclusion_reason": "no_quantity", "evidence_sufficient": false' in text
+    assert "never assumed" in text
     assert "100 GB/month" not in text, "render must not take the default; its rules forbid assumed quantities"
+
+
+def test_render_nat_bearing_line_shape_passes_the_pricing_coverage_rules() -> None:
+    """The representation above is legal under render's own line rules (tests/test_render_pricing_coverage.py)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("rpc", PLUGIN_ROOT / "tests" / "test_render_pricing_coverage.py")
+    rpc = importlib.util.module_from_spec(spec); spec.loader.exec_module(rpc)
+    scenario = {"unpriced_line_ids": []}
+    line = {"line_id": "line-project", "source_resource_id": "rr-project",
+            "aws_service": "AWS account and VPC environment strategy + NAT Gateway",
+            "monthly_amount": 32.85, "pricing_source": "cached", "confidence": "deterministic",
+            "exclusion_reason": None, "evidence_sufficient": True,
+            "unpriced_components": [{"component": "NAT Gateway data processing", "exclusion_reason": "no_quantity", "evidence_sufficient": False}]}
+    assert rpc.null_line_errors(line, scenario, {"pricing", "no_cost"}) == []
+    assert "NAT Gateway" in rpc.RATE_MAP["components"] or any("NAT Gateway" in k for k in rpc.RATE_MAP.get("components", {})), "rate map must price the NAT Gateway component"
 
 
 def test_report_core_renders_usage_assumptions_and_is_vendored() -> None:

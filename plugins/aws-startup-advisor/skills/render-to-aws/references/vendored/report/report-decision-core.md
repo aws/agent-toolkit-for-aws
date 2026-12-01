@@ -497,7 +497,7 @@ effort hours, in either mode.
 
 > Rendered heading is a plain title — e.g. `<h2>What This Assessment Rests On</h2>` with `<section id="exec-assumptions">`. Never render a literal "Section 8" heading (validator readability rule).
 
-Placed at the **end of the executive summary** — after Top Risks, immediately before the appendices — where assumption and validation sections conventionally sit in a migration report. The decision summary links here via the confidence pointer (item 1b). Three parts, all read from existing artifacts — invent nothing:
+Placed at the **end of the executive summary** — after Top Risks, immediately before the appendices — where assumption and validation sections conventionally sit in a migration report. The decision summary links here via the confidence pointer (item 1b). Up to four parts (the fourth only when the estimate carries `usage_assumptions[]`), all read from existing artifacts — invent nothing:
 
 1. **Assumptions applied by default** — table of every constraint in `preferences.json` the skill marks as defaulted (⟨defaulted_constraint_fields⟩ — e.g. `chosen_by: "default"`): Setting (plain name), Assumed value, and the constraint's `design_consequence` verbatim. When no constraint was defaulted, render one line: "All inputs were confirmed by you or extracted from your [source — ⟨extracted_from_wording⟩, e.g. Terraform/billing] — nothing was assumed."
 2. **Confidence** — one line from ⟨confidence_source⟩ with a plain-language gloss: high — "inputs measured or confirmed"; medium — "some material inputs assumed"; low — "key inputs missing or stale". When v2 `decision_basis` exists, render its three lists (measured / assumed / unknown) as compact columns instead of the single line.

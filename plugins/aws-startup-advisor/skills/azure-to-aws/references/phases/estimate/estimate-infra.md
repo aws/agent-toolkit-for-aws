@@ -525,10 +525,13 @@ they are emitted from the **design**, not from a `services[]` row:
    ≥2 AZ, public+private subnets, NAT for private egress), and Azure's NAT Gateway is
    regional while AWS's is zonal, so one source resource becomes one per AZ. When the AZ
    count is not explicit upstream, **default N to 2** (the 2-AZ private-subnet VPC Generate
-   emits) and price `nat_gateway.monthly_fixed × 2` (+ `nat_gateway.per_gb_processed × GB`
-   when a data volume is known; otherwise state the per-GB component as unquantified in
-   `assumptions[]`). Record the assumption in `assumptions[]`: "default 2-AZ private-subnet
-   VPC per generate posture; AZ count not explicit upstream." Emit this line even when no
+   emits) and price `nat_gateway.monthly_fixed × 2` + `nat_gateway.per_gb_processed × GB`,
+   where GB is the measured or user-stated volume when one exists and otherwise the Part 2
+   NAT-row default of **100 GB/month per gateway** (200 GB for N = 2), written to
+   `usage_assumptions[]` as `line: "nat_gateway"`, `metric: "data_processed"`,
+   `source: "default"` with a one-line note. Record the AZ assumption in `assumptions[]`:
+   "default 2-AZ private-subnet VPC per generate posture; AZ count not explicit upstream."
+   Emit this line even when no
    `services[]` entry maps to a NAT Gateway — a private-subnet design still pays it.
    `service_id: "standing-nat-gateway"`, `cluster_id: null`.
 

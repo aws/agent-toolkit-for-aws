@@ -135,7 +135,7 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
       },
       "networking": {
         "service": "ALB + NAT Gateway",
-        "monthly": 53.01,
+        "monthly": 55.26,
         "calculation": "sum of networking components",
         "pricing_source": "cached|cached_fallback|estimated|unavailable",
         "components": {
@@ -144,8 +144,8 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
             "calculation": "hours × rate + LCU hours × rate"
           },
           "nat_gateway": {
-            "monthly": 35.1,
-            "calculation": "hours × rate + processed GB × rate"
+            "monthly": 37.35,
+            "calculation": "730 h × $0.045 + 100 GB × $0.045 (one gateway; the GB is the usage_assumptions default)"
           },
           "route_53": {
             "monthly": 0.9,
@@ -388,7 +388,7 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
       "value": 100,
       "unit": "GB/month",
       "source": "default",
-      "note": "No measured runtime egress in the GCP capture; 100 GB/month per NAT gateway is the stated default (see estimate-infra.md NAT row). Correct it to move the NAT line."
+      "note": "One NAT gateway. No measured runtime egress in the GCP capture; 100 GB/month per gateway is the stated default (see estimate-infra.md NAT row). Correct it to move the NAT line."
     }
   ]
 }
