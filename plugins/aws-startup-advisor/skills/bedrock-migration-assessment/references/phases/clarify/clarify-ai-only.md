@@ -53,8 +53,8 @@ Check `$MIGRATION_DIR/` for existing state:
 > **AI-Only Migration Detected**
 > This release migrates AI calls only. Infrastructure stays where it runs.
 >
-> **AI sources:** [one line per `ai_sources[]` entry: `provider` via `source_service`, plus "through [gateway product]" for each name in `via_gateways`]
-> **Models detected:** [each source's `models[].model`, with `raw_model` when it differs; "not observed" when `model_evidence` is `not_observed`]
+> **AI sources:** [one line per `ai_sources[]` entry: `provider` via `source_service`, plus "through [gateway product]" for each name in `via_gateways` when every model of the source lists it, else "partly through [gateway product]"]
+> **Models detected:** [each source's `models[].model`, with `raw_model` when it differs and "through [gateway product]" for each name in that model's `via_gateways`; "not observed" when `model_evidence` is `not_observed`]
 > **Gateway/router:** [each `gateways[].product` with "upstreams unresolved" when `upstream_evidence` is `unresolved`, or "None (direct SDK)"]
 
 ---

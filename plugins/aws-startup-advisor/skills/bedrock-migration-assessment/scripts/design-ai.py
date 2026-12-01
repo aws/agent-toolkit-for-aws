@@ -13,6 +13,9 @@ from typing import Any
 spec = importlib.util.spec_from_file_location("bma_design_validator", Path(__file__).with_name("validate-ai-profile.py"))
 validator = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(validator)
+spec = importlib.util.spec_from_file_location("bma_design_catalog", Path(__file__).with_name("capability_catalog.py"))
+catalog_reader = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(catalog_reader)
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 DESIGN_SCHEMA_PATH = SKILL_ROOT / "references" / "contracts" / "aws-design-ai.schema.json"
@@ -191,14 +194,26 @@ def _lane(row: dict, requests: list[dict]) -> dict:
     return {"lane": "no_mantle_path"}
 
 
-def _rows(profile: dict) -> list[dict]:
-    gateways_by_source: dict[tuple[str, str], list[str]] = {}
+def _catalog() -> dict:
+    try:
+        return catalog_reader.load()
+    except catalog_reader.CatalogInvalid as exc:
+        raise DesignInputError(exc.code, exc.detail)
+
+
+def _fronting(profile: dict) -> dict[tuple[str, str, str], set[str]]:
+    fronted: dict[tuple[str, str, str], set[str]] = {}
     for gateway in profile["gateways"]:
         for upstream in gateway["upstreams"]:
-            matches = [s for s in profile["ai_sources"] if s["provider"] == upstream["provider"]
-                       and s["source_service"] == upstream.get("source_service", s["source_service"])]
-            for s in matches[:1]:
-                gateways_by_source.setdefault((s["provider"], s["source_service"]), []).append(gateway["product"])
+            source = next(s for s in profile["ai_sources"] if s["provider"] == upstream["provider"]
+                          and s["source_service"] == upstream.get("source_service", s["source_service"]))
+            for family in upstream["model_families"]:
+                for model in family["models"]:
+                    fronted.setdefault((source["provider"], source["source_service"], model), set()).add(gateway["product"])
+    return fronted
+
+
+def _candidate_rows(profile: dict) -> list[dict]:
     rows = []
     if profile.get("workloads"):
         for w in profile["workloads"]:
@@ -208,17 +223,41 @@ def _rows(profile: dict) -> list[dict]:
                          "capability_confidence": w["capability_confidence"] if capability == w["capability"] else "low",
                          "source_api": source_api(w["sdk_method"]), "call_sites": w["call_sites"]})
     else:
+        shared = [(s["source_service"], m) for s in profile["ai_sources"] for m in s["models"]]
         for s in profile["ai_sources"]:
             for model in s["models"]:
-                rows.append({"workload_id": f"{s['source_service']}.{_escape_model(model)}".lower(), "model_id": model,
+                suffix = f".{s['provider']}" if shared.count((s["source_service"], model)) > 1 else ""
+                rows.append({"workload_id": f"{s['source_service']}.{_escape_model(model)}{suffix}".lower(), "model_id": model,
                              "provider": s["provider"], "source_service": s["source_service"], "sdk_method": None,
                              "capability": "unknown", "capability_confidence": "low", "source_api": None, "call_sites": []})
+    fronted = _fronting(profile)
     for row in rows:
-        row["fronted_by"] = sorted(set(gateways_by_source.get((row["provider"], row["source_service"]), [])))
+        row["fronted_by"] = sorted(fronted.get((row["provider"], row["source_service"], row["model_id"]), set()))
         row["confidence_warning"] = (
             f"{row['workload_id']}: the capability was not established from code; review the target manually before cutover."
             if row["capability_confidence"] == "low" else None)
     return rows
+
+
+def _rows(profile: dict, catalog: dict | None = None) -> list[dict]:
+    blocked = catalog_reader.undesigned(profile, catalog if catalog is not None else _catalog())
+    return [r for r in _candidate_rows(profile) if (r["provider"], r["source_service"], r["model_id"]) not in blocked]
+
+
+def _affected(gap: dict, row: dict) -> bool:
+    if gap["gateway"]:
+        return gap["gateway"] in row["fronted_by"] and gap["provider"] in (None, row["provider"]) \
+            and gap["source_service"] in (None, row["source_service"])
+    return (row["provider"], row["source_service"]) == (gap["provider"], gap["source_service"]) and row["model_id"] in gap["models"]
+
+
+def _gaps(profile: dict, catalog: dict) -> list[dict]:
+    candidates = _candidate_rows(profile)
+    kept = {r["workload_id"] for r in _rows(profile, catalog)}
+    found = catalog_reader.gaps(profile, catalog)
+    for gap in found:
+        gap["workload_ids"] = [r["workload_id"] for r in candidates if _affected(gap, r) and (gap["gateway"] is None or r["workload_id"] in kept)]
+    return found
 
 
 def check_preferences(prefs: dict) -> dict:
@@ -230,7 +269,10 @@ def check_preferences(prefs: dict) -> dict:
 
 def build_plan(profile: dict, prefs: dict) -> dict:
     check_preferences(prefs)
-    rows = _rows(profile)
+    catalog = _catalog()
+    rows = _rows(profile, catalog)
+    capability_gaps = _gaps(profile, catalog)
+    gapped = {(g["provider"], g["source_service"]) for g in capability_gaps if not g["gateway"] and not g["models"]}
     for row in rows:
         requests = _requests_for(row, prefs, profile)
         row["mantle_requests"] = requests
@@ -259,7 +301,9 @@ def build_plan(profile: dict, prefs: dict) -> dict:
         "quota_risk_floor": "high" if volume in HIGH_VOLUMES else None,
         "rows": rows,
         "not_designed": [{"provider": s["provider"], "source_service": s["source_service"], "reason": "model not observed"}
-                         for s in profile["ai_sources"] if s["model_evidence"] == "not_observed"],
+                         for s in profile["ai_sources"] if s["model_evidence"] == "not_observed"
+                         and (s["provider"], s["source_service"]) not in gapped],
+        "capability_gaps": capability_gaps,
     }
 
 
@@ -334,6 +378,14 @@ def check_design(design: Any, profile: dict, prefs: dict, schema: dict | None = 
         _err(errors, "projection_mismatch", "metadata.ai_sources and metadata.gateways must equal the profile's verbatim")
 
     blocks = design["design_blocks"]
+    kept = {r["workload_id"] for r in rows}
+    refused = {w: g for g in plan["capability_gaps"] if not g["gateway"] for w in g["workload_ids"] if w not in kept}
+    designed = [b["workload_id"] for b in blocks if b["workload_id"] in refused]
+    if designed:
+        for workload_id in designed:
+            _err(errors, "unsupported_source_designed", f"{workload_id}: {refused[workload_id]['detail']} ({refused[workload_id]['kind']}); "
+                 "remove its design block and bedrock_models row, and name it in the summary as a capability gap")
+        return {"ok": False, "errors": errors}
     if [b["workload_id"] for b in blocks] != [r["workload_id"] for r in rows]:
         _err(errors, "design_blocks_mismatch", f"design_blocks must list {[r['workload_id'] for r in rows]} in that order")
         return {"ok": False, "errors": errors}
@@ -388,6 +440,7 @@ def check_design(design: Any, profile: dict, prefs: dict, schema: dict | None = 
         pairs.append((block, plan_row, row))
     for block, plan_row, row in pairs:
         _check_endpoint(block, plan_row, row, assigned[id(row)], design, errors)
+        _check_gateway_disclosed(block, row, plan["capability_gaps"], errors)
     for row in bedrock_rows:
         if id(row) not in assigned:
             _err(errors, "row_without_block", f"{row.get('source_model_id')}->{row.get('aws_model_id')}: no design_blocks row uses this row")
@@ -545,6 +598,13 @@ def _check_endpoint(block: dict, plan_row: dict, row: dict, row_workloads: list[
                 _err(errors, "in_region_unhonored", f"{label}: in_region_processing on a CRIS id needs a regional_warnings entry")
         elif req["selector"] not in gaps:
             _err(errors, "selector_not_disclosed", f"{label}: the recorded {req['selector']} requirement stays on bedrock-runtime; name it in capability_gaps")
+
+
+def _check_gateway_disclosed(block: dict, row: dict, capability_gaps: list[dict], errors: list) -> None:
+    gaps = " ".join(str(g) for g in row.get("capability_gaps") or [])
+    for gap in capability_gaps:
+        if gap["gateway"] and block["workload_id"] in gap["workload_ids"] and gap["gateway"] not in gaps:
+            _err(errors, "gateway_not_disclosed", f"{block['workload_id']}: {gap['detail']} ({gap['kind']}); name {gap['gateway']} in capability_gaps")
 
 
 def _read_json(path: Path, code: str) -> Any:

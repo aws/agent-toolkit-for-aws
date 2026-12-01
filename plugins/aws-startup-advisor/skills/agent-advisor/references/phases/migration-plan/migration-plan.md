@@ -8,11 +8,14 @@ _input:
   - answers.json
 _fragments:
   - _id: migration-plan-gcp-constraints
-    _trigger: { _when: "always (gcp-to-aws is the migration engine)" }
+    _trigger: { _when: "gcp-to-aws runs the infrastructure phases (every plan except the AI-only plan of Step -1)" }
     _file: phases/migration-plan/migration-plan-gcp-constraints.md
   - _id: migration-plan-ai-track
-    _trigger: { _when: "always (the AI track runs in bedrock-migration-assessment as host AGENT_ADVISOR)" }
+    _trigger: { _when: "gcp-to-aws runs the infrastructure phases (the AI track runs in bedrock-migration-assessment as host AGENT_ADVISOR)" }
     _file: phases/migration-plan/migration-plan-ai-track.md
+  - _id: migration-plan-ai-only
+    _trigger: { _when: "Step -1 found gcp-to-aws not installed and no Google Cloud infrastructure in the repo" }
+    _file: phases/migration-plan/migration-plan-ai-only.md
 _assemble:
   _file: phases/migration-plan/migration-plan-assemble.md
 _produces:
@@ -24,7 +27,7 @@ _preconditions:
 _postconditions:
   - _assert: "unless migration_plan was set not_applicable (idea-only) — migration-plan-injection.json exists and is valid JSON, carrying the translated injected constraints, the advisor rationale, and the absolute repo + migration_dir paths"
     _on_failure: _halt_and_inform
-  - _assert: "the inline engine's Generate phase reached HANDOFF_OK and bedrock-migration-assessment's AI track was accepted through generate as host AGENT_ADVISOR (in the recorded migration_dir, ai-handoff.json records through generate, generation-ai.json exists, and aws-design-ai.json has a non-empty ai_architecture), and migration_plan_ctx {repo, migration_dir} was recorded in .phase-status.json"
+  - _assert: "the inline engine's Generate phase reached HANDOFF_OK (on the AI-only plan, the assessment's Generate) and bedrock-migration-assessment's AI track was accepted through generate as host AGENT_ADVISOR (in the recorded migration_dir, ai-handoff.json records through generate, generation-ai.json exists, and aws-design-ai.json has a non-empty ai_architecture), and migration_plan_ctx {repo, migration_dir} was recorded in .phase-status.json"
     _on_failure: _halt_and_inform
   - _assert: "model contract validation (Step 3.5) is settled — every model-bearing unit's plan output matches the advisor-confirmed model and api_path, or the phase halted with a mismatch that must be resolved by changing Model Recommend inputs and rerunning its deterministic engine; migration-plan never rewrote design.json model decisions"
     _on_failure: _halt_and_inform
@@ -75,7 +78,21 @@ nothing else, or a partial `npx skills add` install that installed `agent-adviso
 installing `gcp-to-aws`.
 
 With `$GCP_BASE` resolved per the section above, check whether
-`$GCP_BASE/references/phases/design/design.md` exists. **If it does not:**
+`$GCP_BASE/references/phases/design/design.md` exists. When it does, continue past this step.
+When it does not, the plan can still cover the AI workloads, as long as the repo has no Google Cloud
+infrastructure to move:
+
+- Resolve `$REPO` with the first two bullets of Step 1 (the recorded `migration_plan_ctx.repo`, or
+  the Discover repo, or ask), without creating any directory; an idea-only migrate stops there as
+  Step 1 says.
+- Run `python3 "$ADVISOR_BASE/scripts/bma-handoff.py" scope "$REPO"`. It needs no gcp-to-aws file
+  and never opens secret files. When it prints `"gcp_infrastructure": false` and an empty `unread`,
+  load `references/phases/migration-plan/migration-plan-ai-only.md` and follow it instead of every
+  step below. When `unread` lists paths, name them, say they could not be checked, and ask whether
+  the app runs any Google Cloud infrastructure: on no, load that file; on yes, follow items 1 to 4.
+  When it prints `true`, the plan needs gcp-to-aws: name the files in `evidence` and
+  follow items 1 to 4. On `repo_not_found`, ask for the repo path again and run `scope` again. On
+  any other failure, quote `detail` and follow items 1 to 4.
 
 1. Read-merge-write `$RUN_DIR/.phase-status.json`: set `phases.migration_plan =
    "not_applicable"` AND `migration_plan_unavailable = "engine_absent"`, then advance
