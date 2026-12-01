@@ -324,7 +324,10 @@ the raw verdict):
   ecs shape with no separate authoring. The
   deploy.sh guardrails template from 3d applies to every runtime (typed
   `deploy` confirmation, cost warning, env-var parameterization, no
-  credentials). Steps 2 (model id) and 2.5 (plan.md) already ran and their
+  credentials). The budget guard is **not** part of that shared set: it is
+  emitted only by the 3d AgentCore code/container `deploy.sh` and the 3-F
+  reuse of it; the other runtimes' scripts create no budget and their READMEs
+  do not name `BUDGET_EMAIL`. Steps 2 (model id) and 2.5 (plan.md) already ran and their
   outputs feed the shape. A plan-backed 3-F migration on a container runtime
   ships the user's migrated app in the Dockerfile instead of the hello agent
   — 3-F's file-selection logic applies before containerization.
@@ -355,7 +358,8 @@ tools/Gateway + Memory), not custom serving code. Generate:
    `managedMemoryConfiguration: {}` when Memory is confirmed), session limits from the AgentCore
    card; the one-line system prompt goes in `system-prompt.md`. Mark external wiring (Gateway
    targets, KB sources) as `TODO`.
-2. **`poc/deploy.sh`** — same guardrails as 3d (cost warning + typed `deploy` confirmation),
+2. **`poc/deploy.sh`** — same guardrails as 3d (cost warning + typed `deploy` confirmation;
+   no budget guard, so the Harness README must not name `BUDGET_EMAIL`),
    but the commands are the **Harness CLI flow**, which is DIFFERENT from the code path. The
    AgentCore CLI (`@aws/agentcore`) keeps the project in `agentcore/agentcore.json` and deploys
    it as a CloudFormation stack:
@@ -638,6 +642,13 @@ entrypoint = "agent.py"
 - **Names:** project names are letters and digits only, start with a letter, at most 23
   characters; runtime names are letters, digits, and underscores, start with a letter, at
   most 48 characters. No hyphens in either.
+- **Budget guard before the first billable call** (this 3d script and its 3-F reuse only; no
+  other runtime shape emits it): when `BUDGET_EMAIL` is set, create a
+  notification-only monthly cost budget (`BUDGET_LIMIT`, default `50` USD, 80% ACTUAL alert
+  to that address) named after the agent before `agentcore create`; when it is not set,
+  print one warning line that no budget exists and continue. Idempotent: a `DuplicateRecordException`
+  from `create-budget` is not an error. Notification-only budgets are free
+  (aws.amazon.com/aws-cost-management/aws-budgets/pricing/, read 2026-11-29).
 - The commands and flags in the template are checked against `@aws/agentcore` 1.0–1.3. If
   `agentcore --version` reports another major version, confirm them with `agentcore <command>
   --help` (or the AWS MCP Server, freshness rule) before writing the script, and say so in the
@@ -659,6 +670,26 @@ export AWS_REGION="${AWS_REGION:-us-east-1}"
 export BEDROCK_MODEL_ID="${BEDROCK_MODEL_ID:-<MODEL_ID>}"
 PROJECT_NAME="${PROJECT_NAME:-PocAgent}"   # letters and digits only, max 23 chars
 AGENT_NAME="${AGENT_NAME:-poc_agent}"      # letters, digits, underscores
+
+# Budget guard: a notification-only monthly cost budget (free) so the first surprise is an email, not an invoice.
+if [ -n "${BUDGET_EMAIL:-}" ]; then
+  ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+  BUDGET_NAME="$AGENT_NAME-monthly"
+  BUDGET_LIMIT="${BUDGET_LIMIT:-50}"
+  BUDGET_ERR="$(mktemp)"
+  if aws budgets create-budget --account-id "$ACCOUNT_ID" \
+      --budget "{\"BudgetName\":\"$BUDGET_NAME\",\"BudgetType\":\"COST\",\"TimeUnit\":\"MONTHLY\",\"BudgetLimit\":{\"Amount\":\"$BUDGET_LIMIT\",\"Unit\":\"USD\"}}" \
+      --notifications-with-subscribers "[{\"Notification\":{\"NotificationType\":\"ACTUAL\",\"ComparisonOperator\":\"GREATER_THAN\",\"Threshold\":80,\"ThresholdType\":\"PERCENTAGE\"},\"Subscribers\":[{\"SubscriptionType\":\"EMAIL\",\"Address\":\"$BUDGET_EMAIL\"}]}]" 2>"$BUDGET_ERR"; then
+    echo "Budget $BUDGET_NAME: alerts $BUDGET_EMAIL at 80% of \$$BUDGET_LIMIT/month."
+  elif grep -q DuplicateRecordException "$BUDGET_ERR"; then
+    echo "Budget $BUDGET_NAME already exists; keeping it."
+  else
+    cat "$BUDGET_ERR"; echo "Could not create the budget; continuing without one."
+  fi
+  rm -f "$BUDGET_ERR"
+else
+  echo "WARNING: BUDGET_EMAIL is not set, so no cost budget guards this deployment. Set BUDGET_EMAIL (and optionally BUDGET_LIMIT, USD) to get an alert at 80% of the monthly limit."
+fi
 
 cd "$(dirname "$0")"
 if [ ! -d "$PROJECT_NAME" ]; then   # first run: create the CLI project
@@ -695,7 +726,10 @@ and may incur charges."** Then:
   and that the account-wide `CDKToolkit` bootstrap stack, if `agentcore deploy` created it, is
   left in place because other CDK projects may use it.
 - **Cost note:** POC-scale resources are small but non-zero; point to the recommendation doc's
-  cost-magnitude section, no dollar figures here.
+  cost-magnitude section, no dollar figures here. Only when this POC's `deploy.sh` is the 3d
+  script (or its 3-F reuse) that reads them: name the `BUDGET_EMAIL` / `BUDGET_LIMIT`
+  variables and say that without `BUDGET_EMAIL` no budget is created. A Harness, ECS, EKS,
+  Lambda or Batch README names neither variable, because its script creates no budget.
 
 ## Step 4 — Mode B: assisted build (ONLY if chosen at Gate 2b)
 

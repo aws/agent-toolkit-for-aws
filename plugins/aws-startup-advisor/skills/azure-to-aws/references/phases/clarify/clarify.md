@@ -22,9 +22,6 @@ _fragments:
   - _id: identity
     _trigger: { _always: true }
     _file: phases/clarify/clarify-identity.md
-  - _id: ai
-    _trigger: { _when: "ai-workload-profile.json exists in $MIGRATION_DIR" }
-    _file: phases/clarify/clarify-ai.md
 _assemble:
   _file: phases/clarify/clarify-assemble.md
 _produces:
@@ -50,21 +47,21 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _validate_json: preferences.json
     _on_failure: _halt_and_inform
-  - _assert: "all Validation Checklist items in clarify-assemble.md pass"
+  - _assert: "WHEN azure-resource-inventory.json exists: all Validation Checklist items in clarify-assemble.md pass. An AI-only run does not run the assembler"
     _on_failure: _halt_and_inform
   - _assert: "every row a fragment returned appears in preferences.json with a disposition of DETECTED, PROPOSED, ESSENTIAL, or N/A, and a value that is either the user's answer or the documented default. On the wizard path every such DETECTED/PROPOSED row was shown on the assumption sheet; on the fast path (metadata.clarify_mode == fast_path) no DETECTED/PROPOSED row was shown and every PROPOSED row that took its default — other than rows carrying deferred_to_generate: true, which are listed only in metadata.deferred_to_generate[] — is listed in metadata.questions_defaulted[]"
     _on_failure: _halt_and_inform
-  - _assert: "global.target_region is set, and design_constraints.cpu_architecture is set with x86_64 as the recorded default unless the user chose otherwise"
+  - _assert: "WHEN azure-resource-inventory.json exists: global.target_region is set, and design_constraints.cpu_architecture is set with x86_64 as the recorded default unless the user chose otherwise. WHEN the run is AI-only: design_constraints.target_region and design_constraints.compliance are set"
     _on_failure: _halt_and_inform
-  - _assert: "identity is set (Category J always fires); its value is the fresh IAM Identity Center re-invite path unless the user chose full Entra ID federation"
+  - _assert: "WHEN azure-resource-inventory.json exists: identity is set (Category J always fires); its value is the fresh IAM Identity Center re-invite path unless the user chose full Entra ID federation"
     _on_failure: _halt_and_inform
-  - _assert: "if the inventory contains Windows VM images, any Microsoft.Sql/* resource, or a SQL-on-VM signature, then licensing is set (License Included vs BYOL via Dedicated Hosts); otherwise licensing is N/A and no licensing question was asked"
+  - _assert: "WHEN azure-resource-inventory.json exists: if the inventory contains Windows VM images, any Microsoft.Sql/* resource, or a SQL-on-VM signature, then licensing is set (License Included vs BYOL via Dedicated Hosts); otherwise licensing is N/A and no licensing question was asked"
     _on_failure: _halt_and_inform
   - _assert: "if azure-resource-clusters.json assigns any cluster a pattern_id, its clusters[n].pattern_id row is recorded in preferences.json — on the wizard path the user confirmed or corrected that pattern on the assumption sheet; on the fast path (metadata.clarify_mode == fast_path) the row carries the detected pattern as its documented default, a PROPOSED row is listed in metadata.questions_defaulted[] under its index key clusters[n].pattern_id, and it is disclosed at estimate-assemble.md § Step 2"
     _on_failure: _halt_and_inform
   - _assert: "if any Microsoft.Web/serverfarms plan hosts more than one Microsoft.Web/sites app, its app_service_plans[n].isolation_split row is recorded in preferences.json — on the wizard path the isolation row was shown and the user's answer or the default of no split recorded; on the fast path (metadata.clarify_mode == fast_path) the row carries its documented default of no split, is listed in metadata.questions_defaulted[] under its index key app_service_plans[n].isolation_split, and is disclosed at estimate-assemble.md § Step 2. A fast-path run whose row lacks the list entry fails this gate"
     _on_failure: _halt_and_inform
-  - _assert: "if ai-workload-profile.json exists, preferences.json carries workloads[] and (when agentic_profile.is_agentic) ai_constraints.agentic; every persisted workload row carries workload_id, capability, and target_bedrock_model; and startup_program_status is present (ESSENTIAL, value null until answered) — the workloads[] in preferences.json, not ai-workload-profile.json, is the downstream source of truth"
+  - _assert: "if ai-workload-profile.json exists, either its summary.ai_source is 'other' (the traditional_ml route, which writes no ai-handoff.json and asks no AI questions), or ai-handoff.json exists and either has status deferred, or has through set and preferences.json metadata.ai_preferences_source.assessment_dir equal to its assessment_dir — the AI and startup answers come only from bedrock-migration-assessment through references/shared/ai-handoff.md"
     _on_failure: _halt_and_inform
 _forbids_files:
   - README.md
@@ -121,10 +118,14 @@ the estimate by multiples:
 
 ## Status — build step 5 (infra categories)
 
-Five fragments: global, compute, database, licensing (conditional), identity. The AI
-category `clarify-ai.md` is wired (it fires when `ai-workload-profile.json` exists alongside infra), and the standalone `clarify-ai-only.md` route is wired via Step 0's Migration Type Detection (an app-code-only / AI-only run, plan §19.12). The pattern-confirmation section fills in when `patterns.md` lands, and
-the pattern-confirmation section fills in when `patterns.md` lands — until then every
-cluster's `pattern_id` is `unclassified` and its row is DETECTED with nothing to correct.
+Five fragments: global, compute, database, licensing (conditional), identity. They ask
+infrastructure questions only. **AI workloads are not clarified here.** When
+`ai-workload-profile.json` exists, § Step: AI handoff runs
+`references/shared/ai-handoff.md`, and the bedrock-migration-assessment skill asks the AI and
+startup-program questions; `bma-handoff.py accept --through clarify` merges its answers into
+`preferences.json`. The pattern-confirmation section fills in when `patterns.md` lands —
+until then every cluster's `pattern_id` is `unclassified` and its row is DETECTED with
+nothing to correct.
 
 ## Step 0: Migration Type Detection (route AI-only runs first)
 
@@ -133,16 +134,16 @@ Before running any fragment, detect the migration type from which discovery arti
 
 - **Full or mixed migration** — `azure-resource-inventory.json` exists (it may also have
   `ai-workload-profile.json`). Run the normal flow below: the infra fragments fire on inventory
-  content, and the `ai` fragment adds the AI categories.
+  content, and § Step: AI handoff runs after the assembler when the profile exists.
 - **AI-only migration** — ONLY `ai-workload-profile.json` exists (no `azure-resource-inventory.json`,
   because the run was app-code-only and discover-assemble left the inventory absent). Infrastructure
   stays on Azure; only AI/LLM calls move to Bedrock.
 
-> **HARD GATE — AI-only path.** If the run is AI-only, read `clarify-ai-only.md` NOW and follow
-> that flow to completion. **Skip the normal flow below entirely** — its question text, batching,
-> and interpretation rules live only in `clarify-ai-only.md`, which writes `preferences.json` with
-> `metadata.migration_type: "ai-only"`. Do not run the infra fragments (there is no inventory for
-> their triggers to read) and do not fabricate an assumption sheet from the summaries here.
+> **HARD GATE — AI-only path.** If the run is AI-only, skip Step 0.5 and the fragments and
+> assembler of § Step: Run the phase, and go straight to its item 3 (§ Step: AI handoff). Do not
+> ask AI questions from this skill: their text, options, and interpretation rules are only in
+> bedrock-migration-assessment's Clarify, which the handoff runs, and `accept` writes
+> `preferences.json`. Do not fabricate an assumption sheet from the summaries here.
 
 ## Step 0.5: Fast-path gate (simple estates)
 
@@ -210,7 +211,9 @@ that split matters, so it is stated here rather than left to each unit:
    ESSENTIAL questions, then the answer recap, then it writes `preferences.json`. (On the
    fast path from Step 0.5 the assembler runs its § Fast-path mode instead — same rows,
    ESSENTIALs first, defaults applied, one summary.)
-3. Evaluate `_postconditions`. On all-pass emit `HANDOFF_OK`; on any failure emit
+3. Run § Step: AI handoff once, after the assembler wrote `preferences.json` (or straight away
+   on an AI-only run).
+4. Evaluate `_postconditions`. On all-pass emit `HANDOFF_OK`; on any failure emit
    `GATE_FAIL` and stop.
 
 Why presentation sits in the assembler: with five fragments each presenting its own
@@ -218,3 +221,22 @@ section the user would face five sheets and five rounds of essentials, interleav
 runs **one** sheet as a single mandatory gate and then batches the essentials, and this
 phase's own postcondition says _"every assumption-sheet row the user was shown"_ —
 singular. One gate, one recap, one place that knows the full row set.
+
+## Step: AI handoff
+
+When `ai-workload-profile.json` does not exist, go to item 4 of § Step: Run the phase.
+
+1. Load `references/shared/ai-handoff.md` and run its Steps 1 to 4 with `<phase>` `clarify`.
+   A `stop` route leaves `phases.clarify` `"in_progress"` and ends the run; a `defer` route
+   skips item 2 and goes to item 4 of § Step: Run the phase.
+2. After `accept --through clarify` succeeds, `preferences.json` holds this skill's
+   infrastructure answers and the assessment's AI and startup answers, and `ai-handoff.json`
+   records the assessment run. Show the assessment's Clarify summary, then go to item 4.
+3. On the `traditional_ml` route nothing is handed over and no AI or startup question is
+   asked. A run with infrastructure goes to item 4 with the assembler's `preferences.json`. An
+   AI-only run has no assembler, so ask Q-A1 (target Region; no Azure region was discovered,
+   so it is ESSENTIAL) and Q-A1c (compliance) with the wording in `clarify-global.md`, then
+   write `preferences.json` in bedrock-migration-assessment's AI-only shape
+   (`references/shared/schema-preferences.md` § Status): `metadata.migration_type: "ai-only"`
+   and `design_constraints.target_region` and `design_constraints.compliance` rows, each with
+   `value`, `chosen_by: "user"`, `prompt`, and `design_consequence`. Then go to item 4.

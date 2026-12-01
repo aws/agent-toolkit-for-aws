@@ -58,7 +58,7 @@ The MIGRATION_GUIDE.md follows this structure:
 - **Enable root MFA (ACCT.05).** Operators must complete root MFA setup before first console sign-in. The plugin does not manage MFA devices.
 - **Restrict use of the root user (ACCT.02).** Store root credentials in a password manager; use only for account recovery or the small handful of tasks that require root. Do not use for daily work.
 - **Remove any root access keys.** Root access keys should not exist; if any are present, delete them before any migration work.
-- **Plan for day-to-day access via IAM Identity Center (ACCT.03, ACCT.04, ACCT.13).** Creating IAM Identity Center users, group-based permission sets, and short-lived credentials is out of scope for this plan and is covered by the landing-zone spec.
+- **Plan for day-to-day access via IAM Identity Center (ACCT.03, ACCT.04, ACCT.13).** Creating IAM Identity Center users, group-based permission sets, and short-lived credentials is out of scope for this plan; set them up from the IAM Identity Center console before the team starts applying Terraform. The control IDs are from the AWS Startup Security Baseline (docs.aws.amazon.com/prescriptive-guidance/latest/aws-startup-security-baseline/).
 
 Include these checklists:
 
@@ -375,7 +375,7 @@ operations, support, migration labor, and other ownership costs are excluded.
 |                | GCP monthly                                       | AWS Balanced monthly                             |
 | -------------- | ------------------------------------------------- | ------------------------------------------------ |
 | Infrastructure | from `current_costs.gcp_monthly`                  | from `projected_costs.aws_monthly_balanced`      |
-| AI / ML        | from `current_costs.gcp_monthly_ai_spend`         | from `cost_comparison.projected_bedrock_monthly` |
+| AI / ML        | from `current_costs.monthly_ai_spend`             | from `cost_comparison.projected_bedrock_monthly` |
 | **Combined**   | sum only when every source baseline is comparable | sum                                              |
 
 Note BigQuery/deferred services excluded if applicable. If any GCP source

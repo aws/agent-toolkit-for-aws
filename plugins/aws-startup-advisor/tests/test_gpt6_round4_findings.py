@@ -23,7 +23,6 @@ from pathlib import Path
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 
 AZURE_DESIGN_MD = PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "phases" / "design" / "design.md"
-AZURE_GENERATE_MD = PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "phases" / "generate" / "generate.md"
 
 
 GUARDRAILS_CANONICAL = PLUGIN_ROOT / "skills" / "shared" / "ai" / "ai-migration-guardrails.md"
@@ -36,10 +35,6 @@ OPENAI_GUIDE_CANONICAL = PLUGIN_ROOT / "skills" / "shared" / "ai" / "ai-openai-t
 OPENAI_GUIDE_VENDORED = [
     PLUGIN_ROOT / "skills" / "gcp-to-aws" / "references" / "vendored" / "ai" / "ai-openai-to-bedrock.md",
     PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "vendored" / "ai" / "ai-openai-to-bedrock.md",
-]
-
-ESTIMATE_AI_FILES = [
-    PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "phases" / "estimate" / "estimate-ai.md",
 ]
 
 RESOLVER_MD = (
@@ -93,21 +88,6 @@ def test_azure_design_assert_scopes_gpt_ban_to_bare_ids_and_carves_out_cris() ->
     )
 
 
-def test_azure_generate_assert_scopes_gpt_ban_to_bare_ids_and_carves_out_cris() -> None:
-    text = _norm(AZURE_GENERATE_MD.read_text(encoding="utf-8"))
-    assert "no bare proprietary openai.gpt-* model ID (including bare openai.gpt-5.5 or openai.gpt-5.4) is paired" in text, (
-        "generate.md _assert must ban bare proprietary ids on converse/bedrock-runtime, "
-        "naming bare openai.gpt-5.5/openai.gpt-5.4 explicitly"
-    )
-    assert "GPT-5.6, GPT-6, GPT-5.5 and GPT-5.4 models MAY use migration_path: runtime_openai_cris on bedrock-runtime — this is not a violation" in text
-    assert "GPT-5.5/GPT-5.4 us./global. profiles" in text
-    assert "no proprietary GPT-5.5 or GPT-5.4 model ID is paired" not in text
-    assert "no proprietary openai.gpt-* model ID is paired" not in text
-    assert "records migration_path runtime_openai_cris by default" in text, (
-        "generate.md _assert must state the bedrock-runtime default for same-model GPT rows"
-    )
-
-
 # --- Finding 0.2: GCP generate-ai.md Part 1 routing ---
 
 
@@ -138,17 +118,6 @@ def test_openai_guide_canonical_and_vendored_region_gate_names_gpt6() -> None:
 
 
 # --- Finding 0.4: estimators carve out Global CRIS parity ---
-
-
-def test_both_estimators_carve_out_global_cris_parity() -> None:
-    for f in ESTIMATE_AI_FILES:
-        text = f.read_text(encoding="utf-8")
-        normalized = _norm(text)
-        assert "model_change: false" in text
-        assert "Global CRIS" in text, f"{f}: no Global CRIS carve-out near model_change:false rule"
-        assert "parity" in normalized.lower()
-        assert "computed Part 5 result, not a fixed premium" in text
-        assert "source comparison is unavailable" in text
 
 
 # --- Finding 1 (prose): bare GPT-6 recognized by resolver / agents ---

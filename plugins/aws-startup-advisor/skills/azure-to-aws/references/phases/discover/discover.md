@@ -282,6 +282,16 @@ only maps prepared JSON.
    condition — running them any earlier (as a pre-dispatch action, before
    fragments/assembly) would see that file not yet exist on a fresh run.
 
+   **Usage readers when bedrock-migration-assessment is installed.** When
+   `ai-workload-profile.json` exists, its `summary.ai_source` is not `other`, and
+   `python3 "<AZURE_BASE>/scripts/bma-handoff.py" probe` exits 0 (`<AZURE_BASE>` as in
+   `references/shared/ai-handoff.md` § Paths), skip `discover-openai-api.md`,
+   `discover-openrouter-api.md`, and `discover-anthropic-api.md`: the assessment's own Discover
+   measures that usage during the AI handoff, with its own single consent prompt per provider,
+   and `accept` copies each usage profile into `$MIGRATION_DIR`. A resumed run whose
+   `openai-capture/`, `openrouter-capture/`, or `anthropic-capture/` manifest already exists
+   still follows that sub-file's resume rule below.
+
    ### OpenAI usage-API consent + capture
 
    Run `discover-openai-api.md` in full (Steps 0–4) when EITHER:

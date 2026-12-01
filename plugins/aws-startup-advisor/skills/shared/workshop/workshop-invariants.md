@@ -59,8 +59,10 @@ reprice:
 
 ## 4. Scenario store
 
-- Max **5** scenarios. Before evicting, WARN and NAME the victim (id + label);
-  never delete `baseline_scenario_id` unless the user explicitly resets.
+- Max **5** scenarios. When a sixth would be added, the victim is the **oldest
+  non-baseline** scenario that is not the active one. Before evicting, WARN and
+  NAME the victim (id + label); never delete `baseline_scenario_id` unless the
+  user explicitly resets.
 - Working tree == active scenario: the skill's preference/design/estimate
   artifacts always match `index.active_scenario_id`.
 - Each manifest's `estimation_summary` carries at minimum:

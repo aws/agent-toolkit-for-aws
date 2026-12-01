@@ -1,37 +1,34 @@
-# Graviton (ARM64) Cost Optimization
+# Graviton (ARM64) Cost Optimization — GCP layer
 
 > **Conditionally loaded.** Load this file during Design, Estimate, and Generate when the inventory contains compute, database, or cache resources, OR when a `graviton_profile` is present in discovery output. Do not load for billing-only or AI-only runs.
 
-AWS Graviton (ARM64) instances cost **~15–20% less per hour** than same-spec x86 instances and are the default target for eligible workloads. This file is the single source of truth for Graviton compatibility tiering, instance mapping, and per-phase behavior. Other files reference it; they do not duplicate its tables.
+## Load order
+
+1. **Load `references/vendored/design/graviton-core.md` first.** That vendored copy is the canonical, cloud-agnostic core — the savings model, the compatibility tiers and escape path, managed-service compatibility, Terraform emission for Graviton targets, and tooling references. It lives inside this skill; read no other skill's file.
+2. **Then apply this file.** It supplies what the canonical leaves to the skill: the GCP → Graviton instance mapping, the measured right-sizing mechanism, this skill's architecture policy (default to Graviton when every service is `ready`), and the per-phase touchpoints. Nothing here overrides a canonical rule; where this file is silent, the canonical rule applies unchanged.
 
 ---
 
-## Savings model (keep the mechanisms separate)
+## Measured right-sizing (GCP-only savings mechanism)
 
-| Mechanism                                     | Magnitude                                           | Modeled in Estimate?                                                                                                      |
-| --------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| **Instance-hour price discount**              | 15–20% lower per hour vs x86 at same vCPU/memory    | **Yes** — the only Graviton-specific savings counted in automated math                                                    |
-| **Performance uplift** (may allow downsizing) | workload-dependent, up to ~25% more throughput/vCPU | **No** — mention in Design narrative only ("validate with load test; you may be able to downsize further"); the uplift is never counted |
-| **Measured right-sizing** (`sizing_provenance: "measured"`) | per resource: `utilization.cpu.p95` / `memory.p95` × `headroom_factor` against `knowledge/design/instance-catalog.json` | **Yes** — a different mechanism from the uplift. Estimate prices the right-sized pick in its right-sized band and rebuilds the like-for-like band from `sized_from.like_for_like` (`estimate-infra.md` Part 2D). The "never counted" rule above is scoped to the architecture uplift and does not apply to measured right-sizing |
+This skill models one mechanism beyond the canonical savings table:
 
-**Why vCPU ≠ capacity:** Graviton vCPUs are physical cores; x86 vCPUs are typically hyperthreaded logical cores. The instance mapping below is a _starting point_, not a capacity guarantee. Right-sizing beyond what the measured rule in `design-refs/compute.md` § Measured sizing produces requires benchmarking.
+| Mechanism                                                   | Magnitude                                                                                                                                | Modeled in Estimate?                                                                                                                                                                                                                                                                                             |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Measured right-sizing** (`sizing_provenance: "measured"`) | per resource: `utilization.cpu.p95` / `memory.p95` × `headroom_factor` against `knowledge/design/instance-catalog.json` | **Yes** — a different mechanism from the uplift. Estimate prices the right-sized pick in its right-sized band and rebuilds the like-for-like band from `sized_from.like_for_like` (`estimate-infra.md` Part 2D). The canonical "never counted" rule is scoped to the architecture uplift and does not apply to measured right-sizing |
+
+Right-sizing beyond what the measured rule in `design-refs/compute.md` § Measured sizing produces requires benchmarking.
 
 ---
 
-## Compatibility tiers
+## Design behavior per tier (this skill's policy)
 
-Discover assigns each compute service a `tier`. Design and Estimate branch on it.
-
-| Tier           | Meaning                                                                                                                          | Design behavior                                                                          |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `ready`        | arm64-native, no code changes (Python, Node.js, Go, PHP, Ruby, pure-JVM Java, .NET 6+ on Linux)                                  | Default to Graviton; no Clarify question needed                                          |
-| `conditional`  | likely fine but needs verification (JNI deps, niche C extensions, Rust/C/C++ recompile, native gem extensions, vendor AMIs)      | Default to Graviton **with caveat noted**; surface in Clarify if risk signals are strong |
-| `incompatible` | cannot run on Graviton (Windows/.NET Framework, GPU/CUDA → route to G5/G6, RDS SQL Server, heavy SSE/AVX SIMD without NEON port) | Keep x86; never recommend Graviton                                                       |
-| `unknown`      | architecture not determinable (IaC-only or billing-only signal)                                                                  | Treat as `conditional`; ask in Clarify before defaulting                                 |
-
-### Managed services (instance-family swap only — no code impact)
-
-RDS (MySQL/PostgreSQL/MariaDB), Aurora, ElastiCache, OpenSearch, and MSK all support Graviton node/instance families and are **`ready`** by default. ECS Fargate and Lambda support ARM64 via a single config setting. **RDS SQL Server is `incompatible`**; RDS Oracle is `conditional` (version-dependent).
+| Tier           | Design behavior                                                                          |
+| -------------- | ---------------------------------------------------------------------------------------- |
+| `ready`        | Default to Graviton; no Clarify question needed                                          |
+| `conditional`  | Default to Graviton **with caveat noted**; surface in Clarify if risk signals are strong |
+| `incompatible` | Keep x86; never recommend Graviton                                                       |
+| `unknown`      | Treat as `conditional`; ask in Clarify before defaulting                                 |
 
 ---
 
@@ -92,14 +89,7 @@ Until then, numeric agreement between report and `architecture_comparison` is a 
 
 ### Generate (`generate-artifacts-infra.md`)
 
-Emit ARM64 in Terraform:
-
-- EC2: `instance_type = "m7g.xlarge"` (etc.)
-- ECS Fargate: `runtime_platform { cpu_architecture = "ARM64", operating_system_family = "LINUX" }`
-- Lambda: `architectures = ["arm64"]`
-- EKS: arm64 AMI node group (single-arch on dev; note optional mixed-cluster module for prod)
-- Docker build step in the runbook: `docker build --platform linux/arm64` (not multi-arch by default)
-  Include a "Graviton Migration Notes" section in the output docs: services moved to arm64, any `conditional` caveats, and the recommendation to validate with a load test post-migration.
+Emit ARM64 in Terraform per the canonical § Terraform emission for Graviton targets. Include a "Graviton Migration Notes" section in the output docs: services moved to arm64, any `conditional` caveats, and the recommendation to validate with a load test post-migration.
 
 ---
 
@@ -109,12 +99,4 @@ Emit ARM64 in Terraform:
 
 **Ask in Clarify** when any service is `conditional` with risk signals (JNI, niche C extensions, native gems, vendor AMIs, recompile-required languages).
 
-**Never recommend Graviton** for Windows/.NET Framework, GPU/CUDA (route to G5/G6), RDS SQL Server, or x86-only native dependencies without an arm64 alternative — or when the user opted out in Clarify.
-
----
-
-## Tooling references (for narrative/docs, not automated math)
-
-- [Porting Advisor for Graviton](https://aws.amazon.com/blogs/compute/using-porting-advisor-for-graviton/) — source scan for arm64 compatibility issues
-- [AWS Graviton Getting Started](https://github.com/aws/aws-graviton-getting-started) — language-specific guides, ISV compatibility list
-- [AWS Compute Optimizer Graviton guidance](https://aws.amazon.com/blogs/compute/aws-compute-optimizer-supports-aws-graviton-migration-guidance/) — per-instance migration effort ratings (existing AWS customers)
+**Never recommend Graviton** when the canonical escape path fires (Windows/.NET Framework, GPU/CUDA, RDS SQL Server, x86-only native dependencies without an arm64 alternative) or when the user opted out in Clarify.
