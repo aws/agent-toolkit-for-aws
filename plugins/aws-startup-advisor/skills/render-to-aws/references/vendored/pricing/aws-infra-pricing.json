@@ -1,6 +1,6 @@
 {
   "_comment": "Shared AWS infrastructure pricing rates (us-east-1, USD) for the estimate phase. Rates evolve on AWS's cadence, independent of the cost algorithm, so they live here as DATA and the estimate procedure does a lookup, not a guess. Each service carries its rates + a multi_az_handling key; the cost FORMULAS live in the estimate phase's prose (the algorithm is not data). Consumed by the heroku-to-aws and azure-to-aws skills; intended to be shared with gcp-to-aws, which still has its own markdown cache. AI-model / DynamoDB / Redshift / Athena / SageMaker rates are NOT here (they remain in the gcp-to-aws pricing cache). Lambda WAS on that exclusion list and no longer is — azure-to-aws maps consumption-plan Function Apps to Lambda, so the rates were harvested here from gcp's cache.",
-  "_region_warning": "EVERY rate in this file is _meta.region (us-east-1). For a design targeting another region, apply region_multipliers.factors[<region>][<family>] to each line of that family and say so next to every total (region, factor applied, widened band). For a region not in region_multipliers, price at us-east-1, state the mismatch next to every total, and widen the accuracy band — never present us-east-1 figures as another region's estimate.",
+  "_region_warning": "EVERY rate in this file is _meta.region (us-east-1). For a design targeting another region, apply region_multipliers.factors[<region>][<family>] to each line of that family and say so next to every total (region, factor applied, widened band). For a region not in region_multipliers, price at us-east-1, state the mismatch next to every total, and widen the accuracy band \u2014 never present us-east-1 figures as another region's estimate.",
   "_meta": {
     "last_updated": "2026-11-09",
     "region": "us-east-1",
@@ -365,69 +365,22 @@
     "essentials_per_mau": 0.015,
     "plus_per_mau": 0.02,
     "lite_per_mau_tiers": [
-      {
-        "from_mau": 0,
-        "to_mau": 90000,
-        "rate": 0.0055
-      },
-      {
-        "from_mau": 90000,
-        "to_mau": 990000,
-        "rate": 0.0046
-      },
-      {
-        "from_mau": 990000,
-        "to_mau": 9990000,
-        "rate": 0.00325
-      },
-      {
-        "from_mau": 9990000,
-        "to_mau": null,
-        "rate": 0.0025
-      }
+      {"from_mau": 0, "to_mau": 90000, "rate": 0.0055},
+      {"from_mau": 90000, "to_mau": 990000, "rate": 0.0046},
+      {"from_mau": 990000, "to_mau": 9990000, "rate": 0.00325},
+      {"from_mau": 9990000, "to_mau": null, "rate": 0.0025}
     ],
     "user_pools_legacy_per_mau_tiers": [
-      {
-        "from_mau": 0,
-        "to_mau": 50000,
-        "rate": 0.0055
-      },
-      {
-        "from_mau": 50000,
-        "to_mau": 950000,
-        "rate": 0.0046
-      },
-      {
-        "from_mau": 950000,
-        "to_mau": 9950000,
-        "rate": 0.00325
-      },
-      {
-        "from_mau": 9950000,
-        "to_mau": null,
-        "rate": 0.0025
-      }
+      {"from_mau": 0, "to_mau": 50000, "rate": 0.0055},
+      {"from_mau": 50000, "to_mau": 950000, "rate": 0.0046},
+      {"from_mau": 950000, "to_mau": 9950000, "rate": 0.00325},
+      {"from_mau": 9950000, "to_mau": null, "rate": 0.0025}
     ],
-    "multi_region_replication_per_mau": {
-      "essentials": 0.0045,
-      "plus": 0.006
-    },
+    "multi_region_replication_per_mau": {"essentials": 0.0045, "plus": 0.006},
     "m2m_per_token_request_tiers": [
-      {
-        "from_requests": 0,
-        "to_requests": 250000,
-        "rate": 0.00225
-      },
-      {
-        "from_requests": 250000,
-        "to_requests": 5000000,
-        "rate": 0.0015
-      },
-      {
-        "from_requests": 5000000,
-        "to_requests": null,
-        "rate": 0.001125
-      }
+      {"from_requests": 0, "to_requests": 250000, "rate": 0.00225},
+      {"from_requests": 250000, "to_requests": 5000000, "rate": 0.0015},
+      {"from_requests": 5000000, "to_requests": null, "rate": 0.001125}
     ],
     "multi_az_handling": "intrinsic",
     "_note": "The Price List returns the Lite/Essentials/Plus feature plans and the legacy User Pool MAU SKUs side by side. Render's design does not select a plan; with no captured MAU count and no chosen plan, price Essentials (the default feature plan) as MAU x essentials_per_mau and name the assumption. Free-tier allowances are not in the Price List rows and are not modelled. Advanced-security, enterprise-federation and incremental-RPS SKUs exist in the Price List and are not recorded here."
@@ -447,7 +400,7 @@
   },
   "lambda_durable_functions": {
     "_comment": "AWS Lambda durable functions rates (us-east-1). Verified 2026-11-14 via the AWS Pricing MCP server (get_pricing, us-east-1, OnDemand), service code AWSLambda, filtered on usagetype containing 'urable'. Durable-execution SKUs are billed in addition to the standard lambda request and duration rates in the lambda section.",
-    "per_durable_operation": 8e-06,
+    "per_durable_operation": 0.000008,
     "data_written_per_gb": 0.25,
     "retained_data_per_gb_month": 0.15,
     "multi_az_handling": "intrinsic",
@@ -500,190 +453,34 @@
     },
     "unmultiplied": "s3, cloudwatch, secrets_manager, sqs, sns, ecr, efs, step_functions, eventbridge_scheduler, ssm_parameter_store, cognito, waf: price at us-east-1 and state the mismatch; their regional spread is small or they are global.",
     "factors": {
-      "us-east-1": {
-        "compute": 1.0,
-        "database": 1.0,
-        "cache": 1.0,
-        "networking": 1.0
-      },
-      "us-east-2": {
-        "compute": 1.0,
-        "database": 1.0,
-        "cache": 1.0,
-        "networking": 1.0
-      },
-      "us-west-2": {
-        "compute": 1.0,
-        "database": 1.0,
-        "cache": 1.0,
-        "networking": 1.0
-      },
-      "eu-west-1": {
-        "compute": 1.05,
-        "database": 1.07,
-        "cache": 1.06,
-        "networking": 1.09
-      },
-      "eu-west-2": {
-        "compute": 1.14,
-        "database": 1.12,
-        "cache": 1.12,
-        "networking": 1.14
-      },
-      "eu-central-1": {
-        "compute": 1.15,
-        "database": 1.16,
-        "cache": 1.12,
-        "networking": 1.18
-      },
-      "eu-north-1": {
-        "compute": 1.07,
-        "database": 1.01,
-        "cache": 1.22,
-        "networking": 1.04
-      },
-      "ap-southeast-1": {
-        "compute": 1.26,
-        "database": 1.57,
-        "cache": 1.5,
-        "networking": 1.22
-      },
-      "ap-southeast-2": {
-        "compute": 1.23,
-        "database": 1.57,
-        "cache": 1.5,
-        "networking": 1.22
-      },
-      "ap-south-1": {
-        "compute": 1.06,
-        "database": 1.29,
-        "cache": 1.28,
-        "networking": 1.15
-      },
-      "ap-northeast-1": {
-        "compute": 1.28,
-        "database": 1.57,
-        "cache": 1.53,
-        "networking": 1.23
-      },
-      "ca-central-1": {
-        "compute": 1.11,
-        "database": 1.09,
-        "cache": 1.09,
-        "networking": 1.11
-      },
-      "sa-east-1": {
-        "compute": 1.67,
-        "database": 2.13,
-        "cache": 1.91,
-        "networking": 1.79
-      }
+      "us-east-1": {"compute": 1.0, "database": 1.0, "cache": 1.0, "networking": 1.0},
+      "us-east-2": {"compute": 1.0, "database": 1.0, "cache": 1.0, "networking": 1.0},
+      "us-west-2": {"compute": 1.0, "database": 1.0, "cache": 1.0, "networking": 1.0},
+      "eu-west-1": {"compute": 1.05, "database": 1.07, "cache": 1.06, "networking": 1.09},
+      "eu-west-2": {"compute": 1.14, "database": 1.12, "cache": 1.12, "networking": 1.14},
+      "eu-central-1": {"compute": 1.15, "database": 1.16, "cache": 1.12, "networking": 1.18},
+      "eu-north-1": {"compute": 1.07, "database": 1.01, "cache": 1.22, "networking": 1.04},
+      "ap-southeast-1": {"compute": 1.26, "database": 1.57, "cache": 1.5, "networking": 1.22},
+      "ap-southeast-2": {"compute": 1.23, "database": 1.57, "cache": 1.5, "networking": 1.22},
+      "ap-south-1": {"compute": 1.06, "database": 1.29, "cache": 1.28, "networking": 1.15},
+      "ap-northeast-1": {"compute": 1.28, "database": 1.57, "cache": 1.53, "networking": 1.23},
+      "ca-central-1": {"compute": 1.11, "database": 1.09, "cache": 1.09, "networking": 1.11},
+      "sa-east-1": {"compute": 1.67, "database": 2.13, "cache": 1.91, "networking": 1.79}
     },
     "_evidence": {
-      "us-east-1": {
-        "fargate_vcpu": 0.04048,
-        "ec2_t3_medium": 0.0416,
-        "rds_pg_t4g_medium_multiaz": 0.129,
-        "elasticache_t4g_small_valkey": 0.0256,
-        "nat_hour": 0.045,
-        "alb_hour": 0.0225
-      },
-      "us-east-2": {
-        "fargate_vcpu": 0.04048,
-        "ec2_t3_medium": 0.0416,
-        "rds_pg_t4g_medium_multiaz": 0.129,
-        "elasticache_t4g_small_valkey": 0.0256,
-        "nat_hour": 0.045,
-        "alb_hour": 0.0225
-      },
-      "us-west-2": {
-        "fargate_vcpu": 0.04048,
-        "ec2_t3_medium": 0.0416,
-        "rds_pg_t4g_medium_multiaz": 0.129,
-        "elasticache_t4g_small_valkey": 0.0256,
-        "nat_hour": 0.045,
-        "alb_hour": 0.0225
-      },
-      "eu-west-1": {
-        "fargate_vcpu": 0.04048,
-        "ec2_t3_medium": 0.0456,
-        "rds_pg_t4g_medium_multiaz": 0.138,
-        "elasticache_t4g_small_valkey": 0.0272,
-        "nat_hour": 0.048,
-        "alb_hour": 0.0252
-      },
-      "eu-west-2": {
-        "fargate_vcpu": 0.04656,
-        "ec2_t3_medium": 0.0472,
-        "rds_pg_t4g_medium_multiaz": 0.145,
-        "elasticache_t4g_small_valkey": 0.0288,
-        "nat_hour": 0.05,
-        "alb_hour": 0.02646
-      },
-      "eu-central-1": {
-        "fargate_vcpu": 0.04656,
-        "ec2_t3_medium": 0.048,
-        "rds_pg_t4g_medium_multiaz": 0.149,
-        "elasticache_t4g_small_valkey": 0.0288,
-        "nat_hour": 0.052,
-        "alb_hour": 0.027
-      },
-      "eu-north-1": {
-        "fargate_vcpu": 0.0445,
-        "ec2_t3_medium": 0.0432,
-        "rds_pg_t4g_medium_multiaz": 0.13,
-        "elasticache_t4g_small_valkey": 0.0312,
-        "nat_hour": 0.046,
-        "alb_hour": 0.02394
-      },
-      "ap-southeast-1": {
-        "fargate_vcpu": 0.05056,
-        "ec2_t3_medium": 0.0528,
-        "rds_pg_t4g_medium_multiaz": 0.203,
-        "elasticache_t4g_small_valkey": 0.0384,
-        "nat_hour": 0.059,
-        "alb_hour": 0.0252
-      },
-      "ap-southeast-2": {
-        "fargate_vcpu": 0.04856,
-        "ec2_t3_medium": 0.0528,
-        "rds_pg_t4g_medium_multiaz": 0.203,
-        "elasticache_t4g_small_valkey": 0.0384,
-        "nat_hour": 0.059,
-        "alb_hour": 0.0252
-      },
-      "ap-south-1": {
-        "fargate_vcpu": 0.04256,
-        "ec2_t3_medium": 0.0448,
-        "rds_pg_t4g_medium_multiaz": 0.167,
-        "elasticache_t4g_small_valkey": 0.0328,
-        "nat_hour": 0.056,
-        "alb_hour": 0.0239
-      },
-      "ap-northeast-1": {
-        "fargate_vcpu": 0.05056,
-        "ec2_t3_medium": 0.0544,
-        "rds_pg_t4g_medium_multiaz": 0.202,
-        "elasticache_t4g_small_valkey": 0.0392,
-        "nat_hour": 0.062,
-        "alb_hour": 0.0243
-      },
-      "ca-central-1": {
-        "fargate_vcpu": 0.04456,
-        "ec2_t3_medium": 0.0464,
-        "rds_pg_t4g_medium_multiaz": 0.141,
-        "elasticache_t4g_small_valkey": 0.028,
-        "nat_hour": 0.05,
-        "alb_hour": 0.02475
-      },
-      "sa-east-1": {
-        "fargate_vcpu": 0.0696,
-        "ec2_t3_medium": 0.0672,
-        "rds_pg_t4g_medium_multiaz": 0.275,
-        "elasticache_t4g_small_valkey": 0.0488,
-        "nat_hour": 0.093,
-        "alb_hour": 0.034
-      }
+      "us-east-1": {"fargate_vcpu": 0.04048, "ec2_t3_medium": 0.0416, "rds_pg_t4g_medium_multiaz": 0.129, "elasticache_t4g_small_valkey": 0.0256, "nat_hour": 0.045, "alb_hour": 0.0225},
+      "us-east-2": {"fargate_vcpu": 0.04048, "ec2_t3_medium": 0.0416, "rds_pg_t4g_medium_multiaz": 0.129, "elasticache_t4g_small_valkey": 0.0256, "nat_hour": 0.045, "alb_hour": 0.0225},
+      "us-west-2": {"fargate_vcpu": 0.04048, "ec2_t3_medium": 0.0416, "rds_pg_t4g_medium_multiaz": 0.129, "elasticache_t4g_small_valkey": 0.0256, "nat_hour": 0.045, "alb_hour": 0.0225},
+      "eu-west-1": {"fargate_vcpu": 0.04048, "ec2_t3_medium": 0.0456, "rds_pg_t4g_medium_multiaz": 0.138, "elasticache_t4g_small_valkey": 0.0272, "nat_hour": 0.048, "alb_hour": 0.0252},
+      "eu-west-2": {"fargate_vcpu": 0.04656, "ec2_t3_medium": 0.0472, "rds_pg_t4g_medium_multiaz": 0.145, "elasticache_t4g_small_valkey": 0.0288, "nat_hour": 0.05, "alb_hour": 0.02646},
+      "eu-central-1": {"fargate_vcpu": 0.04656, "ec2_t3_medium": 0.048, "rds_pg_t4g_medium_multiaz": 0.149, "elasticache_t4g_small_valkey": 0.0288, "nat_hour": 0.052, "alb_hour": 0.027},
+      "eu-north-1": {"fargate_vcpu": 0.0445, "ec2_t3_medium": 0.0432, "rds_pg_t4g_medium_multiaz": 0.13, "elasticache_t4g_small_valkey": 0.0312, "nat_hour": 0.046, "alb_hour": 0.02394},
+      "ap-southeast-1": {"fargate_vcpu": 0.05056, "ec2_t3_medium": 0.0528, "rds_pg_t4g_medium_multiaz": 0.203, "elasticache_t4g_small_valkey": 0.0384, "nat_hour": 0.059, "alb_hour": 0.0252},
+      "ap-southeast-2": {"fargate_vcpu": 0.04856, "ec2_t3_medium": 0.0528, "rds_pg_t4g_medium_multiaz": 0.203, "elasticache_t4g_small_valkey": 0.0384, "nat_hour": 0.059, "alb_hour": 0.0252},
+      "ap-south-1": {"fargate_vcpu": 0.04256, "ec2_t3_medium": 0.0448, "rds_pg_t4g_medium_multiaz": 0.167, "elasticache_t4g_small_valkey": 0.0328, "nat_hour": 0.056, "alb_hour": 0.0239},
+      "ap-northeast-1": {"fargate_vcpu": 0.05056, "ec2_t3_medium": 0.0544, "rds_pg_t4g_medium_multiaz": 0.202, "elasticache_t4g_small_valkey": 0.0392, "nat_hour": 0.062, "alb_hour": 0.0243},
+      "ca-central-1": {"fargate_vcpu": 0.04456, "ec2_t3_medium": 0.0464, "rds_pg_t4g_medium_multiaz": 0.141, "elasticache_t4g_small_valkey": 0.028, "nat_hour": 0.05, "alb_hour": 0.02475},
+      "sa-east-1": {"fargate_vcpu": 0.0696, "ec2_t3_medium": 0.0672, "rds_pg_t4g_medium_multiaz": 0.275, "elasticache_t4g_small_valkey": 0.0488, "nat_hour": 0.093, "alb_hour": 0.034}
     }
   }
 }
