@@ -132,7 +132,7 @@ never silently resolved — see `discover-assemble.md` § Merge & Drift Rules.
 
 Run this in the main window after the inventory exists and before the completion message. `<SKILL_BASE>` is the directory containing this skill's `SKILL.md`, as the harness reports it. The scan lives in the sibling skill at `<SKILL_BASE>/../bedrock-migration-assessment/`.
 
-First delete any `ai-workload-profile.json` and `ai-track.json` that an earlier Discover run left in `$MIGRATION_DIR`. This section rewrites both from the current scan, so a re-run that finds no AI leaves neither file.
+First delete any `ai-workload-profile.json` and `ai-track.json` that an earlier Discover run left in `$MIGRATION_DIR`. This section rewrites the profile from the current scan and no longer writes `ai-track.json`, so a re-run that finds no AI leaves neither file.
 
 Skip the rest of this section, with the stated message, in either case:
 
@@ -149,19 +149,8 @@ Skip the rest of this section, with the stated message, in either case:
    ```
 
    A non-zero exit deletes the file. Tell the user the AI scan did not produce a valid profile, and continue the infrastructure migration.
-4. On success, write `$MIGRATION_DIR/ai-track.json`:
 
-   ```json
-   {
-     "status": "deferred_shared_ai_engine",
-     "profile_path": "ai-workload-profile.json",
-     "profile_digest": "sha256:<hex digest of the profile bytes>",
-     "reason": "provider-neutral AI Design, Estimate, and Generate stay in bedrock-migration-assessment",
-     "resume_from": "ai-workload-profile.json"
-   }
-   ```
-
-   Do not put this object in `.phase-status.json`. Do not pick a Bedrock model or write AI Terraform.
+   Do not pick a Bedrock model or write AI Terraform. Clarify hands the profile to bedrock-migration-assessment (`references/shared/ai-handoff.md`).
 
 ## Handoff
 
@@ -190,7 +179,7 @@ Then build the user-facing completion message from the inventory contents:
 - If Pipeline detected: "Detected N pipeline(s) (detect-only)."
 - If Cedar/Fir mixed: "Generation detection: N Cedar, M Fir, P unknown."
 
-Format: "Discover phase complete. [artifact summaries] When `ai-workload-profile.json` exists, say that AI calls were found and that Bedrock model design runs next, then follow the AI handoff in `SKILL.md` before Clarify. Otherwise the next required step is Phase 2 — Clarify. Load `references/phases/clarify/clarify.md` now. Do not load Design, Estimate, or Generate until Clarify completes and `.phase-status.json` marks `phases.clarify` as `completed`."
+Format: "Discover phase complete. [artifact summaries] When `ai-workload-profile.json` exists, say that AI calls were found and that their Bedrock design runs during Clarify, Design, Estimate, and Generate, after the infrastructure questions. The next required step is Phase 2 — Clarify. Load `references/phases/clarify/clarify.md` now. Do not load Design, Estimate, or Generate until Clarify completes and `.phase-status.json` marks `phases.clarify` as `completed`."
 
 ---
 

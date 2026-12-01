@@ -56,6 +56,8 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "no Fir-specific Terraform (ARM/Graviton instance targeting, Fir builder project.toml) appears anywhere in output; Cedar containerization via pack build (containerization_method cnb_heroku_builder) is not Fir-specific"
     _on_failure: _halt_and_inform
+  - _assert: "if ai-workload-profile.json exists and ai-handoff.json has a status other than deferred, aws-design-ai.json exists and ai-handoff.json through is design, estimate or generate (§ Step: AI track); otherwise aws-design-ai.json does not exist"
+    _on_failure: _halt_and_inform
 _forbids_files:
   - README.md
   - "*.txt"
@@ -87,6 +89,18 @@ EB/Fargate paths. On the EB default path, persistent non-web formations with
 `quantity > 1` route to Fargate to preserve Heroku worker capacity because EB
 SingleInstance cannot horizontally scale that process model.
 On the Fargate path, a web formation gets `ecs_mode: "express"` only when its app does not resolve to CNB (`app_containerization_method != "cnb_heroku_builder"`); CNB web formations use a standard ECS service (`ecs_mode_reason: "cnb_image"`) because their image comes from the app's ECR repository and an image-tag variable, which the Express template does not support.
+
+---
+
+## Step: AI track
+
+Run this in the main window, after `design-assemble.md` writes `aws-design.json` and before its Completion Handoff Gate. The AI design shares no state with the infrastructure design. Take the first line that matches:
+
+1. `ai-workload-profile.json` does not exist: there is no AI track. When `aws-design-ai.json` or another AI file is on disk, follow § AI files no handoff recorded in `references/shared/ai-handoff.md` first.
+2. `ai-handoff.json` does not exist: load `references/shared/ai-handoff.md` and follow its § Runs without a handoff record, then take the first line that matches again.
+3. `ai-handoff.json` has no `infrastructure_moves` field and its `status` is not `deferred`: an earlier version wrote it. Load `references/shared/ai-handoff.md` and follow its § Records from an earlier version, then take the first line that matches again.
+4. `ai-handoff.json` has `status` `deferred`: when its `reason` is `bma_absent`, run `references/shared/ai-handoff.md` Step 1 first, and take the first line that matches again when it no longer defers (the user installed the assessment). Otherwise skip the AI track, and name the deferral and its `reason` in the Design summary. When `aws-design-ai.json` or another AI file is on disk, follow § AI files no handoff recorded in `references/shared/ai-handoff.md` first.
+5. Otherwise: load `references/shared/ai-handoff.md` and run its Step 4 with `<phase>` `design`. bedrock-migration-assessment runs its Design on the AI workloads, and `accept` copies its `aws-design-ai.json` here.
 
 ---
 

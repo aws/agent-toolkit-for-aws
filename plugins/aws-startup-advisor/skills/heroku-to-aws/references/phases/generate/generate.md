@@ -93,6 +93,8 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "no placeholder {{VARIABLE}} tokens remain in Terraform .tf files (those belong in variables.tf as var.* references)"
     _on_failure: _halt_and_inform
+  - _assert: "if ai-workload-profile.json exists and ai-handoff.json has a status other than deferred, generation-ai.json exists, ai-handoff.json through is generate, and every ai-migration/ file it lists is on disk (§ Step: AI track); otherwise generation-ai.json does not exist"
+    _on_failure: _halt_and_inform
 _forbids_files:
   - heroku-resource-inventory.json
   - preferences.json
@@ -201,11 +203,16 @@ returns and before `_postconditions`**.
      "$MIGRATION_DIR/migration-report.html" \
      --profile heroku \
      --estimation-infra "$MIGRATION_DIR/estimation-infra.json" \
+     --estimation-ai "$MIGRATION_DIR/estimation-ai.json" \
      --migration-dir "$MIGRATION_DIR"
    python3 "<SKILL_BASE>/scripts/validate-heroku-migration-report.py" \
      "$MIGRATION_DIR/migration-report.html" \
      --migration-dir "$MIGRATION_DIR"
    ```
+
+   Pass `--estimation-ai` only when `estimation-ai.json` exists (the AI track ran); drop
+   that line otherwise. With it, the shared validator requires the combined `exec-tco`
+   run rate; the heroku add-on reads the AI artifacts from `--migration-dir` itself.
 
    Both commands must print `REPORT_OK` and exit 0. Either `REPORT_FAIL` blocks; a
    validator that does not run (non-0/1 exit, missing `python3`, missing
@@ -236,4 +243,14 @@ worker, so the pasted error list is what makes the next attempt actionable.
 `report-validation-status.json` is a temp status sidecar (like the policy sidecar) — not a
 `_produces` artifact; it exists only to carry the validator result across the worker→gate boundary.
 
-The AI handoff does not wait until this step. When Discover wrote `ai-workload-profile.json`, `SKILL.md` already started `bedrock-migration-assessment` before Clarify. Generate still emits no AI model, price, adapter, or Terraform.
+## Step: AI track
+
+Run this in the main window, after the consent guard and before the interpreter dispatches the Generate worker, so the report fragment sees the AI artifacts. The AI generate shares no state with the infrastructure generate. Take the first line that matches:
+
+1. `ai-workload-profile.json` does not exist: there is no AI track. When `generation-ai.json` or another AI file is on disk, follow § AI files no handoff recorded in `references/shared/ai-handoff.md` first.
+2. `ai-handoff.json` does not exist: load `references/shared/ai-handoff.md` and follow its § Runs without a handoff record, then take the first line that matches again.
+3. `ai-handoff.json` has no `infrastructure_moves` field and its `status` is not `deferred`: an earlier version wrote it. Load `references/shared/ai-handoff.md` and follow its § Records from an earlier version, then take the first line that matches again.
+4. `ai-handoff.json` has `status` `deferred`: when its `reason` is `bma_absent`, run `references/shared/ai-handoff.md` Step 1 first, and take the first line that matches again when it no longer defers (the user installed the assessment). Otherwise skip the AI track, and name the deferral and its `reason` in the Generate summary. When `generation-ai.json` or another AI file is on disk, follow § AI files no handoff recorded in `references/shared/ai-handoff.md` first.
+5. Otherwise: load `references/shared/ai-handoff.md` and run its Step 4 with `<phase>` `generate`. bedrock-migration-assessment runs its Generate on the AI workloads, and `accept` copies `generation-ai.json` and every `ai-migration/` file it lists here.
+
+`accept` also writes the assessment's AI answers into `preferences.json` again; that main-window write is the one exception to `_forbids_files`. Generate itself still writes no AI model, price, adapter, or Terraform: the AI migration files are the assessment's, copied as they are.
