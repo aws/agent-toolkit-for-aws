@@ -76,10 +76,10 @@ def test_gate_lists_the_amplify_regions() -> None:
 
 def test_architect_references_mention_amplify_only_with_the_gate() -> None:
     refs = SKILLS / "architect-for-startups" / "references"
-    for path in refs.glob("*.md"):
+    for path in [ARCHITECT_MD, *refs.glob("*.md")]:
         for n, line in enumerate(_read(path).splitlines(), 1):
-            if "Amplify" in line:
-                assert "amplify-gate.md" in line, f"{path.name}:{n} recommends Amplify outside the gate"
+            if "amplify" in line.lower():
+                assert "amplify-gate.md" in line, f"{path.name}:{n} mentions Amplify outside the gate"
 
 
 def test_architect_keeps_output_format_and_offers_after_the_gate() -> None:
