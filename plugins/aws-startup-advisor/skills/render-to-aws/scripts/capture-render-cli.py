@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture one exact read-only Render CLI 2.35.0 category."""
+"""Capture one exact read-only Render CLI category (2.35.x; the table was verified at 2.35.0)."""
 
 from __future__ import annotations
 
