@@ -470,7 +470,7 @@ def test_neutral_fixture_skips_provider_artifacts_and_expected_snapshots(tmp_pat
 
 
 @pytest.mark.parametrize("skill", ["azure-to-aws"])
-@pytest.mark.parametrize("artifact", ["estimation-ai.json", "generation-ai.json"])
+@pytest.mark.parametrize("artifact", ["generation-ai.json"])
 def test_target_only_ai_contracts_do_not_validate_current_skill_outputs(
     tmp_path: Path, skill: str, artifact: str
 ):
@@ -531,65 +531,6 @@ def test_injected_off_contract_key_fails(tmp_path: Path):
     report = json.loads(r.stdout)
     assert any(e["code"] == "UNKNOWN_KEY" and e["path"] == "resources[0].invented_by_a_phase_file"
                for e in report["errors"]), report["errors"]
-
-
-def _ai_only_preferences_example() -> dict:
-    """Load the real `## preferences.json (AI-only)` example from
-    `clarify-ai-only.md`, filling in its `chosen_by` placeholder so it is a concrete,
-    schema-valid document rather than a documentation template."""
-    doc = (
-        PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "phases" / "clarify"
-        / "clarify-ai-only.md"
-    ).read_text()
-    import re
-    m = re.search(r"## preferences\.json \(AI-only\)\s*```jsonc\n(.*?)\n```", doc, re.S)
-    lines = []
-    for line in m.group(1).split("\n"):
-        idx = line.find(" //")
-        lines.append(line[:idx] if idx != -1 else line)
-    data = json.loads("\n".join(lines))
-
-    def fix_chosen_by(node):
-        if isinstance(node, dict):
-            if node.get("chosen_by") == "user|extracted|default|derived":
-                node["chosen_by"] = "extracted"
-            for v in node.values():
-                fix_chosen_by(v)
-        elif isinstance(node, list):
-            for v in node:
-                fix_chosen_by(v)
-
-    fix_chosen_by(data)
-    return data
-
-
-def test_required_inline_array_field_cannot_be_omitted_on_either_route(tmp_path: Path):
-    """Finding 3 regression. `clarify-ai-only.md`'s `workloads[].call_sites` is declared
-    `// REQUIRED` as `"call_sites": [{ "file": "app.py", "line": 1 }], // REQUIRED` — an
-    inline array of objects on one line. Before the `strip_jsonc` key-attribution fix,
-    the trailing comment bound to `line` (the last key opened on the line, nested inside
-    the array) instead of `call_sites` (the enclosing field), so omitting the entire
-    `call_sites` array passed validation with no MISSING_REQUIRED finding. `priority` is
-    the control: a plain top-level sibling on the same object, correctly flagged either
-    way, proving the fix did not just start over-flagging unrelated keys."""
-    manifest = va.load_manifest(PLUGIN_ROOT / "scripts" / "artifact-contracts.json")
-
-    base = _ai_only_preferences_example()
-    for mutate, missing_path in (
-        (lambda d: d["workloads"][0].pop("call_sites"), "workloads[0].call_sites"),
-        (lambda d: d["workloads"][0].pop("priority"), "workloads[0].priority"),
-    ):
-        import copy
-        data = copy.deepcopy(base)
-        mutate(data)
-        run = tmp_path / missing_path.replace("[", "_").replace("]", "").replace(".", "_")
-        run.mkdir()
-        (run / "preferences.json").write_text(json.dumps(data))
-        findings = []
-        va.validate_run_dir(run, "azure-to-aws", manifest, findings)
-        assert any(
-            f.code == "MISSING_REQUIRED" and f.path == missing_path for f in findings
-        ), (missing_path, [f.as_dict() for f in findings])
 
 
 def test_agent_advisor_delegated_state_envelope_passes_shared_schema(
@@ -978,108 +919,52 @@ def test_schema_declared_estimate_properties_are_admitted(tmp_path: Path):
 
 
 def test_azure_preferences_follow_the_producer_route(tmp_path: Path):
-    """Review finding on #387: the infra shape was the only preferences contract, so an
-    AI-only file failed clarify_status and the mixed flow's AI rows were unknown keys."""
+    """Review finding on #387, after #389 moved azure-to-aws's AI questions to bedrock-migration-assessment:
+    the infra run, the infra run with merged AI answers, and both AI-only routes each validate on their own shape."""
     infra = json.loads((PLUGIN_ROOT / "fixtures/azure-iac-terraform/after-clarify/preferences.json").read_text())
-    rows = _doc_example(PLUGIN_ROOT / "skills/azure-to-aws/references/phases/clarify/clarify-ai.md",
-                        "Step 3: Rows returned")
-    mixed = json.loads(json.dumps(infra))
-    mixed.update(rows)
+    assessment = json.loads((PLUGIN_ROOT / "fixtures/bma-ai-only-clarify/preferences.json").read_text())
+    source = {"assessment_dir": "1130-1801", "sha256": "0" * 64}
 
     def run(name, data):
         return _errors(_run("--run-dir", str(_write_run(tmp_path, name, "preferences.json", data)),
                             "--skill", "azure-to-aws", "--no-baseline", "--json"))
 
-    assert ("MISSING_REQUIRED", "clarify_status") not in run("infra", infra)
-    mixed_errors = run("mixed", mixed)
-    assert mixed_errors - run("infra", infra) == set()
-    # The mixed-route AI rows are imported directly from clarify-ai.md's own "Step 3:
-    # Rows returned" example (via _doc_example above), so they must now be the final
-    # assembled {disposition, value, default} envelope clarify-assemble.md's merge
-    # rules require, not the bare per-fragment values the example previously showed
-    # ("ai_priority": "balanced" with no wrapper). Assert zero AI-specific errors
-    # explicitly, not merely "no new errors beyond infra's own pre-existing ones" --
-    # confirms the AI rows genuinely validate, not that two broken sets happen to match.
-    assert not any(path.startswith(("ai_", "startup_program_status", "ai_constraints"))
-                   for _, path in mixed_errors), mixed_errors
+    infra_errors = run("infra", infra)
+    assert ("MISSING_REQUIRED", "clarify_status") not in infra_errors
+    mixed = json.loads(json.dumps(infra))
+    mixed["ai_constraints"] = assessment["ai_constraints"]
+    mixed["startup_constraints"] = assessment["startup_constraints"]
+    mixed["metadata"]["ai_preferences_source"] = source | {"startup_keys": sorted(assessment["startup_constraints"]),
+                                                           "startup_before": {}, "startup_absent": True}
+    assert run("mixed", mixed) - infra_errors == set()
     bad = json.loads(json.dumps(mixed))
     bad["not_a_preference"] = 1
     assert ("UNKNOWN_KEY", "not_a_preference") in run("mixed-bad", bad)
-    bad = json.loads(json.dumps(mixed))
-    bad["workloads"] = [42]
-    assert ("TYPE_MISMATCH", "workloads[0]") in run("mixed-scalar", bad)
 
-    ai = _doc_example(PLUGIN_ROOT / "skills/azure-to-aws/references/phases/clarify/clarify-ai-only.md",
-                      "preferences.json (AI-only)")
+    ai = json.loads(json.dumps(assessment))
+    ai["metadata"]["ai_preferences_source"] = source
     assert run("ai", ai) == set(), run("ai", ai)
-    omitted = json.loads(json.dumps(ai))
-    del omitted["workloads"]
-    assert ("MISSING_REQUIRED", "workloads") in run("ai-omit", omitted)
-    dropped = json.loads(json.dumps(ai))
-    del dropped["ai_constraints"]["ai_framework"]
-    assert ("MISSING_REQUIRED", "ai_constraints.ai_framework") in run("ai-framework", dropped)
     invented = json.loads(json.dumps(ai))
     invented["metadata"]["invented"] = 1
     assert ("UNKNOWN_KEY", "metadata.invented") in run("ai-invented", invented)
+    traditional = {"metadata": {"migration_type": "ai-only"},
+                   "design_constraints": {key: assessment["design_constraints"][key] for key in ("target_region", "compliance")}}
+    assert run("traditional", traditional) == set(), run("traditional", traditional)
 
-    # Q1 is documented as select-all with a ["direct"] array default, skipped/defaulted
-    # Q1.5 compliance is documented as appending a metadata.report_caveats entry, and
-    # source is REQUIRED on every chosen_by: "extracted" row per schema-preferences.md's
-    # own fundamental rule -- but route_shapes does not inherit the parent preferences
-    # .json entry's allowed_anywhere, so source was previously rejected on this route even
-    # though the general contract requires it. Prove the producer contract now accepts
-    # the documented shapes it describes, not only its own single literal example.
-    multi_framework = json.loads(json.dumps(ai))
-    multi_framework["ai_constraints"]["ai_framework"]["value"] = ["direct", "langchain"]
-    assert run("ai-multi-framework", multi_framework) == set(), run("ai-multi-framework", multi_framework)
-    with_caveat = json.loads(json.dumps(ai))
-    with_caveat["metadata"]["report_caveats"] = ["Compliance requirements were not confirmed by the user"]
-    assert run("ai-caveat", with_caveat) == set(), run("ai-caveat", with_caveat)
-    with_source = json.loads(json.dumps(ai))
-    with_source["design_constraints"]["target_region"]["source"] = "discovery.ai-workload-profile.json"
-    assert run("ai-source", with_source) == set(), run("ai-source", with_source)
-
-    # Q21 (ai_latency) is documented in clarify-ai.md's own prose and "Who consumes
-    # these" table but, like every other top-level AI row here, was never marked
-    # `// REQUIRED` in the contract itself (only `workloads[]`'s own fields are).
-    # The review finding is that ADDING the documented row used to fail UNKNOWN_KEY
-    # because the example omitted it; prove the now-fixed example accepts it (part of
-    # the `mixed` assertions above) and that it is a genuinely typed row, not that this
-    # top-level field is contractually required (it is not).
-    assert "ai_latency" in mixed and mixed["ai_latency"]["value"] == "important"
-
-    # the infra verdict stays required on the infra route
     no_status = json.loads(json.dumps(infra))
     no_status.pop("clarify_status", None)
     assert ("MISSING_REQUIRED", "clarify_status") in run("infra-status", no_status)
 
 
-def test_ai_workload_capability_uses_the_discovery_design_vocabulary(tmp_path: Path):
-    """Review finding: clarify-ai-only.md's and clarify-ai.md's workloads[] examples both
-    persisted `capability: "chat"`, but schema-discover-ai.md's capability enum is
-    `text_generation`, `structured_output`, `image_generation`, `embedding`, … -- "chat"
-    is not a member, and design-ai.md has no routing case for it. Clarify's persisted
-    workloads[] is Design's source of truth, so a published example using an off-vocabulary
-    value is a real source-contract mismatch even though the shape validator (which only
-    checks type, not enum membership against a different file) accepts it either way.
-    """
-    discover_vocab_text = (
-        PLUGIN_ROOT / "skills/azure-to-aws/references/shared/schema-discover-ai.md"
-    ).read_text()
-    assert "`capability` enum: `text_generation`" in discover_vocab_text
-
-    def run(name, data):
-        return _errors(_run("--run-dir", str(_write_run(tmp_path, name, "preferences.json", data)),
-                            "--skill", "azure-to-aws", "--no-baseline", "--json"))
-
-    ai = _doc_example(PLUGIN_ROOT / "skills/azure-to-aws/references/phases/clarify/clarify-ai-only.md",
-                      "preferences.json (AI-only)")
-    assert ai["workloads"][0]["capability"] == "text_generation", ai["workloads"][0]["capability"]
-    assert run("ai-only-capability", ai) == set(), run("ai-only-capability", ai)
-
-    mixed_workloads = _doc_example(PLUGIN_ROOT / "skills/azure-to-aws/references/phases/clarify/clarify-ai.md",
-                                   "workloads[]")
-    assert mixed_workloads[0]["capability"] == "text_generation", mixed_workloads[0]["capability"]
+@pytest.mark.parametrize(("data", "ok"), [
+    (json.loads((PLUGIN_ROOT / "fixtures/azure-traditional-ml/estimation-ai.json").read_text()), True),
+    ({"phase": "estimate", "pricing_source": "cached", "current_costs": {"source": "billing", "azure_monthly_ai_spend": 100.0,
+      "services": []}, "cost_comparison": {"current_azure_monthly": 100.0, "projected_bedrock_monthly": 110.0}}, False),
+], ids=["neutral", "retired-azure-fields"])
+def test_azure_estimation_ai_follows_the_neutral_schema(tmp_path: Path, data: dict, ok: bool):
+    errors = _errors(_run("--run-dir", str(_write_run(tmp_path, "run", "estimation-ai.json", data)),
+                          "--skill", "azure-to-aws", "--no-baseline", "--json"))
+    assert (errors == set()) is ok, errors
 
 
 def test_gcp_drift_values_keep_their_json_types(tmp_path: Path):

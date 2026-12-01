@@ -27,6 +27,8 @@ def _engine():
     spec.loader.exec_module(module)
     module.HOST_SKILL, module.INITIATED_BY, module.INSTALL_HINT = HOST_SKILL, INITIATED_BY, INSTALL_HINT
     engine_route = module.route
+    if not callable(engine_route) or not callable(module.main):
+        raise TypeError("route and main must be functions")
 
     def route(gcp_dir: Path, infra_only: bool) -> tuple[int, dict]:
         code, result = engine_route(gcp_dir, infra_only)
@@ -38,11 +40,19 @@ def _engine():
     return module
 
 
+def _fail(error: str, detail: str) -> int:
+    print(json.dumps({"ok": False, "error": error, "detail": detail}, indent=2))
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     if not ENGINE.is_file():
-        print(json.dumps({"ok": False, "error": "engine_absent", "detail": f"{ENGINE.parent.parent.name} is not installed"}, indent=2))
-        return 1
-    return _engine().main(argv)
+        return _fail("engine_absent", f"{ENGINE.parent.parent.name} is not installed")
+    try:
+        engine = _engine()
+    except (Exception, SystemExit) as exc:  # deliberately broad: any failure while loading the sibling script
+        return _fail("engine_tampered", f"{ENGINE.parent.parent.name}'s {ENGINE.name} failed to load ({type(exc).__name__})")
+    return engine.main(argv)
 
 
 if __name__ == "__main__":

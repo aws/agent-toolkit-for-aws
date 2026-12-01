@@ -260,39 +260,16 @@
           "deferred_to_generate"
         ],
         "_allowed_anywhere_why": "schema-preferences.md defines these as row annotations usable on any row (\u00a7 'The justification key is source' \u2014 REQUIRED on DETECTED; reason on N/A rows; context on ESSENTIAL rows; unanswered/blocks_phase/conflict per clarify-assemble.md \u00a7 clarify_status; default_basis/deferred_to_generate per Q-D2). They are documented as a vocabulary, not per row, so the example block cannot list them on every row.",
-        "extra_shapes": [
-          {
-            "shape": "skills/azure-to-aws/references/phases/clarify/clarify-ai.md",
-            "heading": "Step 3: Rows returned",
-            "path": ""
-          },
-          {
-            "shape": "skills/azure-to-aws/references/phases/clarify/clarify-ai.md",
-            "heading": "workloads[]",
-            "path": "workloads[]"
-          }
-        ],
         "route_shapes": [
           {
             "when_path": "metadata.migration_type",
             "when_value": "ai-only",
-            "shape": "skills/azure-to-aws/references/phases/clarify/clarify-ai-only.md",
-            "root_heading": "preferences.json (AI-only)",
+            "shape": "skills/bedrock-migration-assessment/references/shared/schema-preferences.md",
+            "root_heading": "Top-level shape",
             "allowed_anywhere": [
-              "source",
-              "reason",
-              "context",
-              "note",
-              "unanswered",
-              "blocks_phase",
-              "conflict",
-              "forced_by",
-              "residency_warning",
-              "detail",
-              "default_basis",
-              "deferred_to_generate"
+              "ai_preferences_source"
             ],
-            "_why": "clarify.md Step 0 sends an AI-only run through clarify-ai-only.md and skips the infra assembler. That file is a different preferences layout; infra requiredness (clarify_status) does not apply, and the AI fields stay required. route_shapes does not inherit the parent entry's allowed_anywhere (build_shape_contract is called with only this route object), so it is repeated here -- schema-preferences.md's row-annotation vocabulary, especially `source` REQUIRED on a chosen_by: extracted row, applies to this route's rows the same as the infra route's."
+            "_why": "An AI-only azure-to-aws run has no infrastructure rows: bedrock-migration-assessment writes its own preferences.json and bma-handoff.py accept adds metadata.ai_preferences_source (or, on the traditional_ml route, clarify.md writes the same shape with only region and compliance). See skills/azure-to-aws/references/shared/ai-handoff.md."
           }
         ]
       },
@@ -300,9 +277,8 @@
         "shape": "skills/azure-to-aws/references/shared/schema-design-aws.md",
         "root_heading": "Shape"
       },
-      "aws-design-ai.json": {
-        "shape": "skills/azure-to-aws/references/shared/schema-design-aws-ai.md",
-        "root_heading": "Shape"
+      "estimation-ai.json": {
+        "json_schema": "scripts/contracts/estimation-ai.schema.json"
       },
       "estimation-infra.json": {
         "json_schema": "skills/shared/estimate/estimation-infra.schema.json"

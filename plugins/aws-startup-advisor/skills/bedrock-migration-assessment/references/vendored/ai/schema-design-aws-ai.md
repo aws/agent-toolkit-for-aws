@@ -13,9 +13,10 @@
 > **This is a target-only contract, like `ai-migration-scenario.schema.json` (#410) and
 > `ai-workload-profile.schema.json` (#415).** Structural validity against this document or its
 > companion JSON Schema (`scripts/contracts/aws-design-ai.schema.json`) does NOT imply an
-> implemented detector, adapter, route, model mapping, or runtime-supported identity, and does
-> NOT imply that Azure's current `design-ai.md` emits this shape yet. One skill produces it:
-> `bedrock-migration-assessment`, whose Design phase gcp-to-aws runs in combined mode; see Status.
+> implemented detector, adapter, route, model mapping, or runtime-supported identity. One skill
+> produces it for model workloads: `bedrock-migration-assessment`, whose Design phase gcp-to-aws
+> and azure-to-aws run in combined mode; azure-to-aws also writes it for traditional AI services
+> only. See Status.
 >
 > **What changed from the prior Azure-only contract.** The prior contract's `metadata.ai_source`
 > was a single scalar string (`azure_openai | openai | anthropic | both | other`) that MUST
@@ -374,20 +375,18 @@ rubric file (`ai.md`, a provider-to-Bedrock mapping guide, or a `vendored/ai/*` 
       used only if no Active alternative exists, with the EOL date noted).
 - [ ] `"App Runner"` appears nowhere in the artifact.
 
-## Status — one producer, Azure deferred
+## Status — one producer, two copiers
 
 `bedrock-migration-assessment` produces this contract: its Design phase
 (`skills/bedrock-migration-assessment/references/phases/design/design-ai.md`) writes
 `aws-design-ai.json` and checks it with `skills/bedrock-migration-assessment/scripts/design-ai.py check`.
-gcp-to-aws runs that phase in combined mode and copies the file
-(`skills/gcp-to-aws/references/shared/ai-handoff.md`), so `scripts/artifact-contracts.json` has no
-`gcp-to-aws` shadow entry for `aws-design-ai.json`: the shared `json_schema` entry applies.
+gcp-to-aws and azure-to-aws run that phase in combined mode and copy the file
+(`skills/gcp-to-aws/references/shared/ai-handoff.md`,
+`skills/azure-to-aws/references/shared/ai-handoff.md`), so `scripts/artifact-contracts.json` has
+no shadow entry for `aws-design-ai.json` in either skill: the shared `json_schema` entry applies.
 
-The CURRENT emission contract for Azure's `aws-design-ai.json` is still
-`skills/azure-to-aws/references/shared/schema-design-aws-ai.md` — the single-scalar
-`metadata.ai_source` shape (MUST equal `summary.ai_source` from the profile) that its `design.md`,
-`design-ai.md`, and `estimate-ai.md` read and assert today. `scripts/artifact-contracts.json`'s
-`azure-to-aws` entry for `aws-design-ai.json` shadows the shared `json_schema` entry with that
-file's `Shape` block for exactly this reason: Azure's actual runtime output has not changed.
-For `azure-to-aws` this document is the TARGET contract; repointing its `design-ai.md` is deferred
-runtime-adoption work.
+azure-to-aws also writes this file itself when its profile's `summary.ai_source` is `other`
+(only traditional AI services): `skills/azure-to-aws/references/design-refs/ai.md` § Write the
+design emits `design_blocks[]` rows with `target_aws_service` set and empty `ai_sources[]`.
+Azure's Generate does not read this file yet: it writes no AI migration artifacts until it moves
+to the assessment too.

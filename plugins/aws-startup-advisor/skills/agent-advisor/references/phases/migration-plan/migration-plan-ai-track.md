@@ -9,7 +9,7 @@ Loaded by `migration-plan.md` Step 2.6. The AI part of the plan runs in the sibl
 
 ## Paths
 
-- `HANDOFF` means `python3 "$ADVISOR_BASE/scripts/bma-handoff.py"`. It runs the gcp-to-aws handoff script as host `agent-advisor`, so the commands, checks, and artifacts are the ones gcp-to-aws uses; only the `message` of a route that stops for a missing or failing assessment is the advisor's own. It prints `engine_absent` when gcp-to-aws is not installed.
+- `HANDOFF` means `python3 "$ADVISOR_BASE/scripts/bma-handoff.py"`. It runs the gcp-to-aws handoff script as host `agent-advisor`, so the commands, checks, and artifacts are the ones gcp-to-aws uses; only the `message` of a route that stops for a missing or failing assessment is the advisor's own. It prints `engine_absent` when gcp-to-aws is not installed, and `engine_tampered` when its script fails to load.
 - `<BMA_BASE>` is the absolute `bma_base` path that `HANDOFF probe` prints. Use that path, never one you build yourself.
 - While you follow a bedrock-migration-assessment file, its `<SKILL_BASE>` is `<BMA_BASE>`, and every relative `references/...` or `scripts/...` path in it resolves under `<BMA_BASE>`, never under `$GCP_BASE` or `$ADVISOR_BASE`.
 - `$BMA_DIR` is the assessment's own run directory beside `$MIGRATION_DIR`: the one Step 3 creates in this session, and after `host-answers` has run, `.migration/<assessment_dir>/`, where `assessment_dir` is the value `host-answers` writes into `$MIGRATION_DIR/ai-handoff.json`. `$MIGRATION_DIR` stays the gcp-to-aws run directory.
@@ -84,6 +84,7 @@ Every command prints `{"ok": false, "error": ..., "detail": ...}` on failure. Qu
 | `error` | What to do |
 | ------- | ---------- |
 | `engine_absent` | gcp-to-aws is not installed. Migration Plan Step -1 resolves this before any command runs; if it appears later, set `migration_plan_unavailable` as Step -1 does. |
+| `engine_tampered` | gcp-to-aws is installed but its `bma-handoff.py` failed to load. Show `detail`, ask the user to reinstall gcp-to-aws from the same plugin as agent-advisor, and stop; `phases.migration_plan` stays `"in_progress"`. |
 | `bma_absent` | bedrock-migration-assessment was removed after Step 1. Run Step 1 again. |
 | `bma_tampered` | The assessment skill or its run failed a check. Say its results cannot be used, and run Step 1 again. |
 | `assessment_not_ready` | The assessment run has not finished `<phase>` (see `reason`). Resume it as in Step 4.2, then accept again. When `reason` is `host_answers_invalid`, run Step 4.1 again instead. |
