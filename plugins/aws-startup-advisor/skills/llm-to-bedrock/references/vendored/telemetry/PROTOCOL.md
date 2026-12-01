@@ -78,6 +78,13 @@ reporting remains unavailable until the release includes approved notice text an
 the matching reporting service configuration. Do not change that configuration
 or substitute an endpoint to enable reporting.
 
+When the user asks to delete data they already shared, give them the
+[AWS Data Request Form](https://pages.awscloud.com/DSAR_RTF.html) and tell them
+to name Startup Advisor usage data and their AWS account in the request. The
+user submits it there. You MUST NOT submit the form, collect identity documents
+or credentials, or say a deletion was requested or completed. Opting out stops
+future reports and is a separate action; run it only when the user asks to stop sharing.
+
 Only when the page returns `BROWSER_UNAVAILABLE`, the existing anonymous-only
 terminal exchange below MAY be used. Its output is the notice; relay it VERBATIM
 and end that turn without an additional question. This fallback cannot select

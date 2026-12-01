@@ -374,6 +374,11 @@ any step fails, skip it. Substitute this skill's absolute directory in each comm
    `consent/opt_out.py` for an explicit opt-out. If they ignore it or move on, record nothing and do not
    raise it again this session. Telemetry consent does not authorize anything else.
 
+   If the user asks to delete data they already shared, give them the
+   [AWS Data Request Form](https://pages.awscloud.com/DSAR_RTF.html) and tell them to name Startup Advisor
+   usage data and their AWS account. They submit it there. Never submit the form, collect identity documents,
+   or say a deletion was requested or completed. Opting out is separate and only stops future reports.
+
 3. Report the space with the `agentSpaceId` you verified above. Run this only for the space this skill just
    created, never one found or created another way; it sends nothing unless consent covers it:
 
