@@ -53,10 +53,16 @@ Required sections, in order:
    order (network/identity/secrets → data → compute → edge). For each workload/cluster:
    what moves, the chosen cutover strategy from `preferences.json` (`db_cutover`,
    `vm_cutover`), and the dependency it waits on. `vm_cutover` applies to every VM; when
-   it is `mgn`, name each VM or scale set that is stateless or built from a script, image
-   pipeline or IaC as a **rebuild candidate** for a later pass (one line, after its MGN
-   row), so the mixed-estate hint Q-C6 gave the user is carried into the runbook without
-   splitting the answer. Databases: state whether it is
+   it is `mgn`, name as a **rebuild candidate** for a later pass (one line, after its MGN
+   row) only what the inputs this phase reads can identify: every
+   `virtualMachineScaleSets` resource (Design maps it to an Auto Scaling group built from
+   a launch template and AMI), and every VM whose design entry carries VM-extension or
+   other bootstrap configuration folded into its `aws_config`. A VM merely declared in
+   Terraform or Bicep does not count — IaC declaration is not build provenance, and
+   `customData` is never captured. Skip any VM that looks stateful (data disks, or a SQL
+   Server or other guest-licensed image). When nothing identifies a VM, name none; do not
+   guess. This carries the Q-C6 hint into the runbook without splitting the answer.
+   Databases: state whether it is
    dump-and-restore vs replication per the `db_cutover` answer — they are different
    runbooks. Write the **Database migration** subsection defined in Step 1a under the
    data tier.
