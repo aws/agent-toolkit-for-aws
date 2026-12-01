@@ -658,7 +658,7 @@ agentcore eval ondemand simulate \
 For a shared, versioned suite, upload the dataset and run it service-side:
 
 ```bash
-agentcore eval dataset create --name support_regression --source file://evals/regression.jsonl --schema-type predefined
+agentcore eval dataset create --name support_regression --source file://evals/regression.jsonl
 agentcore eval dataset publish --id <dataset-id>            # freezes the DRAFT; prints the datasetVersion
 
 agentcore eval batch-evaluation simulate \
