@@ -25,12 +25,11 @@ SKILLS = PLUGIN_ROOT / "skills"
 
 SCHEMA_DOCS = {
     "shared": SKILLS / "shared" / "ai" / "schema-design-aws-ai.md",
-    "azure-shadow": SKILLS / "azure-to-aws" / "references" / "shared" / "schema-design-aws-ai.md",
     "gcp-vendored": SKILLS / "gcp-to-aws" / "references" / "vendored" / "ai" / "schema-design-aws-ai.md",
     "azure-vendored": SKILLS / "azure-to-aws" / "references" / "vendored" / "ai" / "schema-design-aws-ai.md",
 }
 GENERATE_FILES = {
-    "azure-artifacts": SKILLS / "azure-to-aws" / "references" / "phases" / "generate" / "generate-artifacts-ai.md",
+    "assessment-generator": SKILLS / "bedrock-migration-assessment" / "scripts" / "generate-ai.py",
 }
 LLM_TO_BEDROCK_SKILL = SKILLS / "llm-to-bedrock" / "SKILL.md"
 REPORT_GENERATOR = PLUGIN_ROOT / "agents" / "llm2bedrock-report-generator.md"

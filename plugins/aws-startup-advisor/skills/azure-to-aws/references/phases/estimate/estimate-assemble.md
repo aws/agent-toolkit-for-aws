@@ -110,12 +110,14 @@ Say a row name to change it — I'll re-run Design and Estimate and show this pa
 [C] Generate the migration artifacts — Terraform, migration scripts (operator-run, dry-run by default), the migration guide, and the report
 ```
 
-When `aws-design-ai.json` also exists (a mixed run), append " (the report also covers the AI design and estimate; this version does not generate the AI migration scripts)" to option [C], so the label does not promise AI artifacts that Generate does not write (`generate.md` § Step: AI track).
+When `aws-design-ai.json` also exists (a mixed run), append to option [C] what Generate writes for the AI track (`generate.md` § Step: AI track): " (plus the AI migration artifacts from bedrock-migration-assessment: Bedrock client files, a comparison harness, an IAM policy, and a dry-run setup script)" on the assessment route, or " (the report also covers the AI design and estimate; no AI migration scripts are generated for traditional AI services)" when `ai-workload-profile.json` `summary.ai_source` is `other`.
 
 For an AI-only run (Step 1 item 0 — no `estimation-infra.json` because
 `azure-resource-inventory.json` is absent), present the gate without option B
 (there is no infra to reprice) and replace option C's label with
-`[C] Generate the migration report from the AI design and estimate (this version does not generate the AI migration scripts)`.
+`[C] Generate the AI migration artifacts and the migration report: Bedrock client files, a comparison harness, an IAM policy, and a dry-run setup script from bedrock-migration-assessment`,
+or, when `summary.ai_source` is `other`, with
+`[C] Generate the migration report from the AI design and estimate (no AI migration scripts are generated for traditional AI services)`.
 Add a line to the presented gate saying that this writes no Terraform, deploys
 nothing, and does not change the application code.
 

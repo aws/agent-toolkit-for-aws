@@ -4,7 +4,7 @@
 > GCP and Azure until #416 canonicalized it (`schema-design-aws-ai.md`). `estimation-ai.json` is
 > the same risk one phase over: `estimate-ai.md` produces it (bedrock-migration-assessment's
 > `skills/bedrock-migration-assessment/references/phases/estimate/estimate-ai.md`, which gcp-to-aws and
-> azure-to-aws run in combined mode), and `generate-ai.md` / `generate-artifacts-ai.md` consume it.
+> azure-to-aws run in combined mode), and the assessment's `generate-ai.md` consumes it.
 > GCP's and Azure's own estimate phases once carried the same field set under cloud-named keys
 > (`gcp_monthly_ai_spend`, `azure_monthly_ai_spend`) before both moved their AI track to
 > bedrock-migration-assessment, which writes the neutral fields. This file is the

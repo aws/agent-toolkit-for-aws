@@ -32,7 +32,6 @@ DESIGN_AI_FILES = [
 
 SCHEMA_FILES = [
     PLUGIN_ROOT / "skills" / "shared" / "ai" / "schema-design-aws-ai.md",
-    PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "shared" / "schema-design-aws-ai.md",
 ]
 
 MANTLE_SELECTOR_ENUM = [

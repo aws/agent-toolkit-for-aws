@@ -9,11 +9,12 @@ GCP_ESTIMATE = PLUGIN_ROOT / "skills" / "gcp-to-aws" / "references" / "phases" /
 AZURE_ESTIMATE_ASSEMBLE = PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "phases" / "estimate" / "estimate-assemble.md"
 
 
-def test_azure_ai_only_option_c_promises_only_the_report() -> None:
+def test_azure_ai_only_option_c_names_what_each_route_generates() -> None:
     text = AZURE_ESTIMATE_ASSEMBLE.read_text(encoding="utf-8")
     gate = text[text.index("For an AI-only run (Step 1 item 0"):text.index('**The "Assumptions behind this number" block**')]
-    assert "[C] Generate the migration report from the AI design and estimate" in gate
-    assert "does not generate the AI migration scripts" in gate and "does not change the application code" in gate
+    assert "[C] Generate the AI migration artifacts and the migration report" in gate and "bedrock-migration-assessment" in gate
+    assert "[C] Generate the migration report from the AI design and estimate (no AI migration scripts are generated for traditional AI services)" in gate
+    assert "`summary.ai_source` is `other`" in gate and "does not change the application code" in gate
     assert "OpenRouter subroute" not in text and "migration_path" not in text
 
 

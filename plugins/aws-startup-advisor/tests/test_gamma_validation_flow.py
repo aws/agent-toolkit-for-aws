@@ -22,7 +22,8 @@ builder = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(builder)
 
 
-@pytest.fixture(scope="module", params=builder.SUPPORTED_SKILLS)
+# azure-to-aws validates Terraform through the tf-best-practices skill and validation-report.json, not this checker.
+@pytest.fixture(scope="module", params=[skill for skill in builder.SUPPORTED_SKILLS if skill != "azure-to-aws"])
 def extracted(request, tmp_path_factory):
     directory = tmp_path_factory.mktemp("extracted gamma")
     archive = directory / "candidate.zip"

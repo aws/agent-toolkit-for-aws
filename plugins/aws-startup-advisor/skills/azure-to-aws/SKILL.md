@@ -81,9 +81,9 @@ consent-gated live `az`, RDfA archive parsing, and application-code fragments ca
 apply in one run. Load only the fragments whose supported inputs are actually present;
 billing exports, Bicep, and ARM inputs are not implemented or ingested.
 
-**AI workloads:** Clarify, Design, and Estimate do not load AI design or pricing
-references. When Discover writes `ai-workload-profile.json`, the bedrock-migration-assessment
-skill runs the AI Clarify, Design, and Estimate through `references/shared/ai-handoff.md`, so
+**AI workloads:** Clarify, Design, Estimate, and Generate do not load AI design, pricing, or
+code-generation references. When Discover writes `ai-workload-profile.json`, the bedrock-migration-assessment
+skill runs the AI Clarify, Design, Estimate, and Generate through `references/shared/ai-handoff.md`, so
 its instructions never share this skill's per-phase budget. Azure OpenAI, direct OpenAI, and
 Anthropic workloads all go there. The one exception is `summary.ai_source: "other"` (only
 Azure AI Vision, Document Intelligence, Speech, Language, Translator, or Azure Machine
@@ -176,7 +176,7 @@ When reading `$MIGRATION_DIR/.phase-status.json`, validate before proceeding:
 
 1. **Multiple sessions**: If multiple directories exist under `.migration/`, list them with their phase status and ask: [A] Resume latest, [B] Start fresh, [C] Cancel.
 2. **Invalid JSON**: If `.phase-status.json` fails to parse, do NOT delete it and do NOT restart from Discover — the phase artifacts on disk are the durable record of progress. Reconstruct instead:
-   1. Enumerate `$MIGRATION_DIR` and infer completed phases from artifacts: any of `azure-resource-inventory.json` / `ai-workload-profile.json` → discover completed; `preferences.json` → clarify completed; `aws-design.json` / `aws-design-ai.json` → design completed; `estimation-*.json` → estimate completed. **Partial-write check:** the AI track is active when `ai-workload-profile.json` exists and either its `summary.ai_source` is `other` or `ai-handoff.json` exists with a `status` other than `deferred`. When it is active, Clarify is completed only if `preferences.json` exists and, unless `summary.ai_source` is `other`, `ai-handoff.json` has `through` set; Design is completed only if `aws-design-ai.json` also exists; Estimate is completed only if `estimation-ai.json` also exists. Otherwise treat that phase as **incomplete** and propose resuming there. `ai-handoff.json` itself is not a phase marker: rerunning the phase repeats its handoff step, and `accept` resumes from what the record already holds; `generation-*.json` or `MIGRATION_GUIDE.md` → generate completed.
+   1. Enumerate `$MIGRATION_DIR` and infer completed phases from artifacts: any of `azure-resource-inventory.json` / `ai-workload-profile.json` → discover completed; `preferences.json` → clarify completed; `aws-design.json` / `aws-design-ai.json` → design completed; `estimation-*.json` → estimate completed. **Partial-write check:** the AI track is active when `ai-workload-profile.json` exists and either its `summary.ai_source` is `other` or `ai-handoff.json` exists with a `status` other than `deferred`. When it is active, Clarify is completed only if `preferences.json` exists and, unless `summary.ai_source` is `other`, `ai-handoff.json` has `through` set; Design is completed only if `aws-design-ai.json` also exists; Estimate is completed only if `estimation-ai.json` also exists. `generation-warnings.json` or `MIGRATION_GUIDE.md` → generate completed, except that Generate is completed only if `ai-handoff.json` also has `through` `generate` when the AI track is active and `summary.ai_source` is not `other`; `generation-ai.json` alone is not a marker, because the AI handoff copies it before the rest of Generate runs. Otherwise treat that phase as **incomplete** and propose resuming there. `ai-handoff.json` itself is not a phase marker: rerunning the phase repeats its handoff step, and `accept` resumes from what the record already holds.
    2. Present the inferred status to the user: "Your state file was corrupted, but I can see [phases] completed from the artifacts on disk. Resume at [next phase]? (Y/N)". **Confirmation is the safety net for residual ambiguity** (e.g. other partial writes the heuristic misses) — on N, the user picks the phase to resume.
    3. On Y: rewrite `.phase-status.json` with the inferred phases marked `"completed"`, the next phase `"pending"`, `current_phase` set to it, a fresh `last_updated`, `owning_skill` set to `AZURE_TO_AWS`, and a fresh `run_id` (the original is unrecoverable from a corrupt file). Continue normally. On N: ask which phase to resume from and write that instead.
       This is reconstruction of ground truth from artifacts, not artifact-patching to pass a gate — the handoff-gate prohibition does not apply to `.phase-status.json` recovery.
@@ -268,7 +268,7 @@ phase contract. Both are `_kind: sidebar` — off-backbone, trigger-entered, nev
 
 ## Defaults
 
-- **IaC output**: Terraform configurations, migration scripts (dry-run by default; none is run during Generate), documentation, and the migration report (the AI design and estimate appear in the report; AI migration scripts are not generated yet)
+- **IaC output**: Terraform configurations, migration scripts (dry-run by default; none is run during Generate), documentation, and the migration report; on the AI track, the AI migration artifacts bedrock-migration-assessment generates (`ai-migration/`), and `STARTUP_PROGRAMS.md` when the startup-program question was answered
 - **Region**: `us-east-1` unless the user specifies otherwise; Azure regions are mapped, not assumed
 - **Sizing**: Development tier, upgraded from measured utilization when RDfA or consent-gated `az monitor` metrics are available
 - **CPU architecture**: `x86_64` (see Philosophy — Graviton is an offered optimization here, not the default)

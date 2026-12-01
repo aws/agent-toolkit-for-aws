@@ -1,6 +1,6 @@
 # AI handoff to bedrock-migration-assessment
 
-azure-to-aws does not clarify, design, or price Azure OpenAI, OpenAI, or Anthropic workloads itself. When Discover wrote `ai-workload-profile.json`, the bedrock-migration-assessment skill runs those phases in combined mode, and `bma-handoff.py` checks its run and copies its artifacts into `$MIGRATION_DIR`. Traditional AI services (Azure AI Vision, Document Intelligence, Speech, Language, Translator, Azure Machine Learning) stay on this skill's own rubric, `<AZURE_BASE>/references/design-refs/ai.md`. This file says when each azure-to-aws phase calls the handoff.
+azure-to-aws does not clarify, design, price, or generate Azure OpenAI, OpenAI, or Anthropic workloads itself. When Discover wrote `ai-workload-profile.json`, the bedrock-migration-assessment skill runs those phases in combined mode, and `bma-handoff.py` checks its run and copies its artifacts into `$MIGRATION_DIR`. Traditional AI services (Azure AI Vision, Document Intelligence, Speech, Language, Translator, Azure Machine Learning) stay on this skill's own rubric, `<AZURE_BASE>/references/design-refs/ai.md`. This file says when each azure-to-aws phase calls the handoff.
 
 ## Paths
 
@@ -17,10 +17,10 @@ Clarify runs this step once, after its infrastructure questions are written to `
 
 | `route`          | `reason`                | What to do |
 | ---------------- | ----------------------- | ---------- |
-| `no_ai`          | —                       | No AI track in this run. Skip the rest of this file in every phase. |
-| `traditional_ml` | —                       | Show `message`. `summary.ai_source` is `other`, so nothing is handed over and Clarify asks no AI questions. Design and Estimate follow `<AZURE_BASE>/references/design-refs/ai.md` § Write the design and § Write the estimate. Skip the rest of this file, including § Runs without a handoff record. |
+| `no_ai`          | —                       | No AI track in this run. Skip the rest of this file in every phase, except § Generate files from an earlier version. |
+| `traditional_ml` | —                       | Show `message`. `summary.ai_source` is `other`, so nothing is handed over and Clarify asks no AI questions. Design and Estimate follow `<AZURE_BASE>/references/design-refs/ai.md` § Write the design and § Write the estimate, and Generate writes no AI migration artifacts. Skip the rest of this file, including § Runs without a handoff record, except § Generate files from an earlier version. |
 | `delegate`       | —                       | Go to Step 2. |
-| `defer`          | `bma_absent`            | Show `message`. The AI workloads are deferred: Design and Estimate skip the AI track, and each phase summary says the AI workloads are deferred and why. |
+| `defer`          | `bma_absent`            | Show `message`. The AI workloads are deferred: Design, Estimate, and Generate skip the AI track, and each phase summary says the AI workloads are deferred and why. |
 | `defer`          | `bma_tampered`          | Show `message`. The AI workloads are deferred, as for `bma_absent`. |
 | `defer`          | `user_chose_infra_only` | Show `message`. The AI workloads are deferred at the user's request, as for `bma_absent`. |
 | `stop`           | `bma_required`          | Show `message` and stop the run; `phases.clarify` stays `"in_progress"`. After the user installs bedrock-migration-assessment, resuming runs this step again. |
@@ -53,19 +53,26 @@ Each azure-to-aws phase names its `<phase>` in § Phase entry points.
 | Clarify            | `clarify`  | Steps 1 to 4 | the AI answers, merged into `preferences.json` (`ai_constraints`, startup answers) |
 | Design             | `design`   | Step 4       | `aws-design-ai.json` |
 | Estimate           | `estimate` | Step 4       | `estimation-ai.json` |
+| Generate           | `generate` | Step 4       | `generation-ai.json` and every `ai-migration/` file it lists |
 
-Design and Estimate run Step 4 only when `ai-handoff.json` has a `status` other than `deferred`; with a deferred one, they skip the AI track. When `ai-workload-profile.json` exists, its `summary.ai_source` is not `other`, and `ai-handoff.json` does not exist, they follow § Runs without a handoff record first.
-
-Generate does not use this file yet and writes no AI migration artifacts: `<AZURE_BASE>/references/phases/generate/generate.md` § Step: AI track renders the copied AI design and estimate in the report only.
+Design, Estimate, and Generate run Step 4 only when `ai-handoff.json` has a `status` other than `deferred`; with a deferred one, they skip the AI track. When `ai-workload-profile.json` exists, its `summary.ai_source` is not `other`, and `ai-handoff.json` does not exist, they follow § Runs without a handoff record first. Generate also follows § Generate files from an earlier version before its AI track, on every route. Generate is opt-in in this skill (`generate.md` needs `run_mode` `decide_and_execute`), so reaching its Step 4 means the user chose to generate; only then write `stop_after` `generate`, which is what lets the assessment run its own Generate.
 
 ## Runs without a handoff record
 
 A run whose `ai-workload-profile.json` has a `summary.ai_source` other than `other` but which has no `ai-handoff.json` was started by an earlier version of this skill, which wrote its own AI files, or its handoff was withdrawn and not opened again. (With `other`, the run is on the `traditional_ml` route, which never writes a handoff record, and this section does not apply.) Before the phase that sent you here goes on:
 
-1. List the AI files this skill wrote that are present: `aws-design-ai.json` and `estimation-ai.json`. When there are any, tell the user that the AI workloads now run in bedrock-migration-assessment, that these files are removed so they are not mixed with its results, and that the infrastructure results stay. Ask them to confirm. When they do not, stop the phase and say that it continues once they confirm.
+1. List the AI files this skill wrote that are present: `aws-design-ai.json`, `estimation-ai.json`, `generation-ai.json`, and `ai-migration/`. When there are any, tell the user that the AI workloads now run in bedrock-migration-assessment, that these files are removed so they are not mixed with its results, and that the infrastructure results stay; suggest copying `ai-migration/` first. Ask them to confirm. When they do not, stop the phase and say that it continues once they confirm.
 2. Run Step 1. When it stops the run, stop and keep the listed files.
 3. Delete the listed files. They are not copies `accept` recorded, so `route` does not remove them.
 4. When Step 1 deferred the AI workloads, the phase skips the AI track. Otherwise run Steps 2 to 4 with `<phase>` `clarify`, as Clarify does, then return to the phase that sent you here. Its own Step 4 has the assessment run the earlier phases it still needs, and `accept` copies their files.
+
+## Generate files from an earlier version
+
+A run can hold `generation-ai.json` or `ai-migration/` files that this run's handoff did not copy: an earlier version of this skill's Generate wrote them (it wrote `ai-migration/` first, so an interrupted run can hold only that folder), or someone added them by hand. That Generate also wrote `STARTUP_PROGRAMS.md`, which this skill now writes only when `preferences.json` has a startup-program or AI-spend answer. `accept` records every file it copies in `ai-handoff.json` `artifacts`; a run with no `ai-handoff.json` has no recorded files. Generate runs this section whenever `generation-ai.json`, `ai-migration/`, or `STARTUP_PROGRAMS.md` exists, on every route, including a run with no `ai-workload-profile.json`, `traditional_ml`, and a deferred handoff:
+
+1. List `generation-ai.json` when it exists and `artifacts` does not list it, every file under `ai-migration/` that `artifacts` does not list, and `STARTUP_PROGRAMS.md` when `preferences.json` has neither `startup_constraints.startup_program_status` nor `ai_constraints.ai_monthly_spend` (Generate will not rewrite it). When the list is empty, skip the rest of this section.
+2. Tell the user that these files did not come from this run's bedrock-migration-assessment handoff and are removed so they are not mixed with its results; suggest copying `ai-migration/` first. Ask them to confirm. When they do not, stop the phase and say that it continues once they confirm or move every listed file out of `$MIGRATION_DIR` (the root-level `generation-ai.json` and `STARTUP_PROGRAMS.md` as well as the `ai-migration/` files).
+3. Delete the listed files, and `ai-migration/` when nothing is left in it.
 
 ## Errors
 
