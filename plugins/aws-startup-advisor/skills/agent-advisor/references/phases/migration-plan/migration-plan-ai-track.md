@@ -105,5 +105,6 @@ Every command prints `{"ok": false, "error": ..., "detail": ...}` on failure. Qu
 | `convert_invalid` | The converted profile was rejected. Stop and quote `detail`; this is a defect in the handoff. |
 | `convert_conflict` | A gateway in the scan already routes to Vertex AI, so the Vertex AI models proved by Terraform or Cloud Monitoring cannot be added safely. Stop and suggest running bedrock-migration-assessment on its own for this code. |
 | `no_ai_sources` | See Step 2.3. |
-| `unsafe_destination` | A path under `$MIGRATION_DIR` is a symbolic link. Ask the user to remove it, then accept again. |
+| `unsafe_destination` | A path under `$MIGRATION_DIR`, or the `host-answers.json` in `$BMA_DIR`, is a symbolic link or not a regular file. Ask the user to remove it, then run the command again. |
 | `destination_changed` | The user edited an `ai-migration/` file since the last accept. Ask the user to copy the named file elsewhere and remove it, then accept again. |
+| `filesystem_error` | A read or write failed (permissions, a full disk, a missing directory). Tell the user the file and the system error from `detail`, and run the same command again once they have fixed it. |
