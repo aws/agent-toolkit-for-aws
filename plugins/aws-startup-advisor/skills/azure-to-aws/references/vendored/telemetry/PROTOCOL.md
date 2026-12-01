@@ -78,6 +78,19 @@ reporting remains unavailable until the release includes approved notice text an
 the matching reporting service configuration. Do not change that configuration
 or substitute an endpoint to enable reporting.
 
+When the user asks to delete data they already shared, give them the route
+below and let them submit it. AWS customers open an
+[AWS Support case](https://console.aws.amazon.com/support/home): Account and
+Billing Support > General Info and Getting Started > Data Privacy Query. They
+say it is for AWS Startup Advisor usage data and include the `installId` from
+the consent record, which every report carries, plus the AWS account ID for
+reports shared with that account. People with no AWS account or console access
+use the [AWS data request form](https://pages.awscloud.com/DSAR_RTF.html).
+You MUST NOT read the record for them, open the case, submit the form, collect
+identity documents or credentials, or say a deletion was requested or
+completed. Opting out stops future reports and is a separate action; run it
+only when the user asks to stop sharing.
+
 Only when the page returns `BROWSER_UNAVAILABLE`, the existing anonymous-only
 terminal exchange below MAY be used. Its output is the notice; relay it VERBATIM
 and end that turn without an additional question. This fallback cannot select

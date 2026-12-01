@@ -71,6 +71,18 @@ def test_local_page_denies_missing_token_cross_origin_and_wrong_host(home):
         assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
 
 
+def test_page_links_the_aws_privacy_request_form(home):
+    with page() as server:
+        req = urllib.request.Request(server.origin + "/", headers={"X-Sharing-Token": server.token})
+        with urllib.request.urlopen(req, timeout=4) as response:
+            html = response.read().decode()
+    assert 'href="https://console.aws.amazon.com/support/home" target="_blank" rel="noopener noreferrer"' in html
+    assert "General Info and Getting Started &gt; Data Privacy Query" in html
+    assert "<code>installId</code>" in html
+    assert html.index("Data Privacy Query") < html.index("no AWS account or console access") < html.index("DSAR_RTF.html")
+    assert html.count("DSAR_RTF.html") == 1
+
+
 def test_choices_cannot_be_submitted_without_exact_origin(home):
     with page() as server:
         with pytest.raises(urllib.error.HTTPError) as error:
