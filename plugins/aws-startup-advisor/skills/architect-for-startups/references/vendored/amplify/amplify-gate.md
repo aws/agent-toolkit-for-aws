@@ -1,0 +1,100 @@
+# AWS Amplify gate (canonical)
+
+> Canonical source, vendored into `start-building-for-startups` and `architect-for-startups`
+> (`references/vendored/amplify/amplify-gate.md`) and kept byte-identical by `tools/sync-vendored.py`.
+> Edit this file, then sync. Each skill decides **when** to run the gate; this file owns **what** it checks
+> and says.
+
+AWS Amplify builds and hosts web apps on AWS, and adds a managed Postgres database, sign-in, and a data API
+when the app needs them. The `aws-amplify` skill (in the `aws-core` plugin) runs every Amplify command. This
+plugin decides **who** Amplify fits, says **why**, and hands off. It never writes `amplify.jsonc` or runs the
+Amplify CLI itself.
+
+## Skip the gate: hand off straight away
+
+Hand off to `aws-amplify` with no questions when any of these is true:
+
+- The user asks for Amplify by name.
+- The repo is already an Amplify project: `amplify.jsonc`, `amplify/backend.ts`, `amplify_outputs.json`,
+  or `@aws-amplify/*` in `package.json`.
+
+## The gate
+
+Recommend Amplify only when all three checks pass. If any check fails, continue the skill's normal flow and
+mention Amplify only if the user asks about it.
+
+**1. It is a web app.** Pass on a website or web app, static or server-rendered, with or without a database
+and sign-in. Signals: Next.js, Nuxt, Astro, SvelteKit, Remix, Vue, Angular, React with Vite, plain HTML,
+or an empty folder for a new web app. When the repo and the conversation do not answer it, ask one picker:
+
+> What kind of app are you deploying?
+>
+> 1. A website or web app, with or without a database and sign-in
+> 2. An API or backend service
+> 3. An AI agent
+> 4. Something else, like a mobile app, data pipeline, or ML model
+
+Only option 1 continues the gate. Option 3 goes to `agent-advisor`. Options 2 and 4 continue the normal
+flow.
+
+**2. Nothing rules it out.** Any one of these fails the gate:
+
+- Terraform, AWS CDK, or AWS CloudFormation already in the repo
+- A Dockerfile or other container setup, or a request for containers
+- A backend service that is not JavaScript or TypeScript (Python, Go, Java, Ruby, .NET)
+- Long-running workers, queues, or scheduled jobs outside the web app
+- GPU, model training, or self-hosted model serving
+- A need for DynamoDB, AppSync, or realtime GraphQL
+- SOC 2, HIPAA, PCI DSS, or FedRAMP requirements
+- A required AWS Region outside: us-east-1, us-east-2, us-west-2, eu-west-1, eu-west-2, eu-north-1,
+  ap-south-1, ap-southeast-2, ap-northeast-1
+- Another host named for this app (Vercel, Netlify, Cloudflare, Render, Firebase)
+- An app built in Lovable, Bolt, or Replit (the `launch-with-aws` skill covers those)
+- WordPress or another server-installed CMS (Amazon Lightsail fits better)
+
+**3. The user is new to AWS.** Pass when the conversation says so ("first time on AWS", "never used AWS"),
+when an AWS experience rating is 1 or 2 out of 5, or when the team is non-technical. Otherwise ask one
+picker:
+
+> How familiar are you with AWS?
+>
+> 1. New to AWS
+> 2. I've used a few AWS services
+> 3. I run infrastructure on AWS today
+
+Only option 1 passes.
+
+## Recommend (gate passed)
+
+Two or three plain sentences, then a picker. Adapt this example to the app:
+
+> AWS Amplify fits this app. It builds and hosts your Next.js app on AWS, and adds a Postgres database and
+> sign-in when you need them. You start free on the Basic plan, and you won't write IAM policies or
+> Terraform.
+>
+> 1. Deploy with AWS Amplify (recommended)
+> 2. Show me other AWS options
+
+Option 2 continues the skill's normal flow, with no further Amplify pitch.
+
+## Hand off
+
+- **`aws-amplify` is in the available skills list:** load it and let it run the deploy. It deploys to a
+  preview URL first and asks before production.
+- **It is not:** give the user both ways to get it, then stop. Do not improvise Amplify commands.
+  - Ask your agent: "Set up Amplify for me using
+    https://docs.aws.amazon.com/amplify/latest/userguide/deploy-with-ai-agents.md and deploy my app."
+  - Or install the skill and restart the agent: `aws agent-toolkit add-skill --skill-name aws-amplify`
+
+## After the deploy
+
+Pick back up for the startup topics only:
+
+- **Cost:** the Basic plan is $0 and pauses a resource when it reaches its monthly allowance. Pro ($20/month)
+  and Pro Plus ($45/month) have overages off by default, with an optional cap. Still set up AWS Budgets.
+  Check current prices at https://aws.amazon.com/amplify/pricing/.
+- **Credits:** Amplify charges appear on the AWS bill. Do not promise that AWS Activate credits cover them;
+  tell the founder to check their credit terms, and point to `knowledge-base-for-startups` for Activate.
+- **What to add next:** Amazon S3 and Amazon Bedrock connect to the app through Amplify integrations.
+- **When to outgrow it:** containers, long-running workers, DynamoDB, multi-account, or compliance needs.
+  At that point, return to this skill's normal recommendations.
