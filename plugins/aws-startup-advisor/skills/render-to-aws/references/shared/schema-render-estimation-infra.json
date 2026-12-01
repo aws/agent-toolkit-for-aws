@@ -472,6 +472,51 @@
           "type": "string"
         }
       }
+    },
+    "usage_assumptions": {
+      "type": "array",
+      "description": "Usage quantities the estimate had to assume to price a metered line (NAT data processing, LCU-hours, request volumes). One entry per assumed quantity. Rendered in the report's exec-assumptions section so the reader can correct the number that moves the line.",
+      "items": {
+        "type": "object",
+        "required": [
+          "line",
+          "metric",
+          "value",
+          "unit",
+          "source"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "type": "string",
+            "description": "The projected_costs.breakdown line the quantity feeds, e.g. nat_gateway"
+          },
+          "metric": {
+            "type": "string",
+            "description": "What was assumed, e.g. data_processed"
+          },
+          "value": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string",
+            "description": "e.g. GB/month"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "measured",
+              "user",
+              "default"
+            ],
+            "description": "measured = read from discovery or billing; user = a Clarify answer; default = the skill's stated default"
+          },
+          "note": {
+            "type": "string",
+            "description": "One sentence: where the number came from, or the default's rationale"
+          }
+        }
+      }
     }
   }
 }
