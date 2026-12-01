@@ -3,10 +3,10 @@
 > **Why this file exists.** `aws-design.json` had no schema once and a capability run
 > reverse-engineered its shape from postconditions, inventing key names the golden did not
 > share (§13.3a). The AI design artifact is the same risk one layer over: `design-ai.md`
-> produces it, `estimate-ai.md` and `generate-artifacts-ai.md` consume it, and a prose-only
+> produces it, `estimate-ai.md` and `generate-ai.md` consume it, and a prose-only
 > contract drifts between producers by construction. This file is the single, provider-neutral
-> written contract for `aws-design-ai.json`, canonicalized from Azure's prior
-> `references/shared/schema-design-aws-ai.md` so GCP and Azure share one definition instead of
+> written contract for `aws-design-ai.json`, canonicalized from Azure's prior skill-local
+> contract so GCP and Azure share one definition instead of
 > drifting independently (GCP had none). Each consuming skill carries a byte-identical vendored
 > copy at `references/vendored/ai/schema-design-aws-ai.md`.
 >
@@ -388,5 +388,4 @@ no shadow entry for `aws-design-ai.json` in either skill: the shared `json_schem
 azure-to-aws also writes this file itself when its profile's `summary.ai_source` is `other`
 (only traditional AI services): `skills/azure-to-aws/references/design-refs/ai.md` § Write the
 design emits `design_blocks[]` rows with `target_aws_service` set and empty `ai_sources[]`.
-Azure's Generate does not read this file yet: it writes no AI migration artifacts until it moves
-to the assessment too.
+azure-to-aws Generate writes no AI migration artifacts for those rows.

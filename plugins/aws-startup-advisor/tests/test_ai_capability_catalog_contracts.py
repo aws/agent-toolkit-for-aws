@@ -24,7 +24,6 @@ VALIDATOR_PATH = PLUGIN_ROOT / "scripts" / "validate-artifacts.py"
 
 VENDORED_COPIES = [
     PLUGIN_ROOT / "skills" / "gcp-to-aws" / "references" / "vendored" / "ai" / "ai-capability-catalog.json",
-    PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "vendored" / "ai" / "ai-capability-catalog.json",
 ]
 
 

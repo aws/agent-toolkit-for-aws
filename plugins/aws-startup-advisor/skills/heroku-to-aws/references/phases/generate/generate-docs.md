@@ -100,6 +100,14 @@ This guide provides step-by-step instructions for migrating your Heroku applicat
 
 Before beginning the migration, ensure the following are in place:
 
+### Pre-migration: root user security
+
+These controls come from the AWS Startup Security Baseline (docs.aws.amazon.com/prescriptive-guidance/latest/aws-startup-security-baseline/). `baseline.tf` cannot set them; complete them in the console before anyone runs `terraform apply`.
+
+- [ ] Signed in as root once to enable root MFA (ACCT.05) and create the first administrative access
+- [ ] Root used only for tasks that require root credentials, such as account recovery; credentials in a password manager; any root access keys deleted (ACCT.02)
+- [ ] Day-to-day access planned through IAM Identity Center with group-based permission sets and short-lived credentials (ACCT.03, ACCT.04, ACCT.13); this plan does not create them
+
 ### AWS Account Setup
 
 - [ ] AWS account with appropriate IAM permissions for resource creation
