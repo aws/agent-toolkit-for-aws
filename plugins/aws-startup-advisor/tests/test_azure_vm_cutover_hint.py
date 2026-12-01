@@ -29,6 +29,12 @@ def test_q_c6_keeps_no_default_and_carries_the_sizing_hint() -> None:
     q = text[start:stop]
     assert "**No default.**" in q
     assert "it is advice, not a default" in q
-    assert "Fewer than about ten VMs" in q and "point at **[B]**" in q
-    assert "point at **[A]**" in q and "stateful" in q
+    assert "Build provenance decides first" in q
+    assert "virtualMachineScaleSets" in q and "point at **[B]** at any count" in q
+    assert "point at **[A]**, unless the Azure Edition blocker below suppresses [A]" in q
+    assert "stateful" in q
+    assert "one answer for the whole estate" in q and "the runbook and the estimate apply" in q
+    assert "`generate-artifacts-docs.md` step 3" in q
+    docs = (AZURE / "phases/generate/generate-artifacts-docs.md").read_text(encoding="utf-8")
+    assert "`vm_cutover` applies to every VM" in docs and "**rebuild candidate**" in docs
     assert "overrides[]" not in q, "vm_cutover is a scalar in preferences.json; do not invent a per-VM field"

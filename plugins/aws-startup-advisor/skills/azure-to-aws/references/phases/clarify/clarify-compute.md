@@ -161,17 +161,25 @@ gcp's Q7 (cutover strategy), which is also ESSENTIAL and also never assumed.
 **Size the recommendation to the estate, and say which way it points.** Show the hint
 under the options; it is advice, not a default, and the user still answers:
 
-- Fewer than about ten VMs that are stateless or already built from a script, image
-  pipeline or IaC (Packer, Ansible, cloud-init, Bicep/ARM extensions) → point at **[B]**:
-  rebuilding onto a current AMI takes less setup than an MGN replication project, drops the
-  Azure agent and extension baggage, and gives a reproducible instance from day one. This
-  is the common startup estate.
-- Many VMs, stateful VMs with hand-configured guests, licensed software tied to the guest
-  (SQL Server, Windows line-of-business apps), or nobody left who knows how a box was built
-  → point at **[A]**: MGN moves the guest exactly as it is and the cutover window is the
-  shortest on offer. `vm_cutover` is one answer for the estate; a mixed estate answers for
-  the group that carries the risk (the stateful or hand-built VMs) and the runbook names the
-  rest as rebuild candidates.
+Build provenance decides first; VM count is only a tiebreaker when provenance is unknown.
+
+- VMs that are stateless or already built from a script, image pipeline or IaC (Packer,
+  Ansible, cloud-init, Bicep/ARM extensions), and every `virtualMachineScaleSets` resource
+  (it maps to an EC2 Auto Scaling group built from an AMI, so a rebuild is the natural
+  path) → point at **[B]** at any count: rebuilding onto a current AMI takes less setup
+  than an MGN replication project, drops the Azure agent and extension baggage, and gives
+  a reproducible instance from day one. Fewer than about ten VMs of unknown provenance
+  also lean **[B]**; this is the common startup estate.
+- Stateful VMs with hand-configured guests, licensed software tied to the guest (SQL
+  Server, Windows line-of-business apps), or nobody left who knows how a box was built →
+  point at **[A]**, unless the Azure Edition blocker below suppresses [A] for that VM: MGN
+  moves the guest exactly as it is and the cutover window is the shortest on offer. Many
+  VMs of unknown provenance also lean **[A]**.
+- `vm_cutover` is one answer for the whole estate, and the runbook and the estimate apply
+  it to every VM. A mixed estate answers for the group that carries the risk (the stateful
+  or hand-built VMs). When that answer is `mgn`, the cutover sequence still names the VMs
+  that match the [B] profile as rebuild candidates for a later pass
+  (`generate-artifacts-docs.md` step 3); it does not split the answer.
 
 **Hard blocker, not a question:** if any VM's `image_sku` contains `azure-edition`, MGN
 will **refuse** the image until it is re-imaged to a standard Windows Server edition. Say

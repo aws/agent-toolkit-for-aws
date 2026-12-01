@@ -52,7 +52,11 @@ Required sections, in order:
 3. **Cutover sequence (tier order)** — walk `clusters[]`/tiering in dependency tier
    order (network/identity/secrets → data → compute → edge). For each workload/cluster:
    what moves, the chosen cutover strategy from `preferences.json` (`db_cutover`,
-   `vm_cutover`), and the dependency it waits on. Databases: state whether it is
+   `vm_cutover`), and the dependency it waits on. `vm_cutover` applies to every VM; when
+   it is `mgn`, name each VM or scale set that is stateless or built from a script, image
+   pipeline or IaC as a **rebuild candidate** for a later pass (one line, after its MGN
+   row), so the mixed-estate hint Q-C6 gave the user is carried into the runbook without
+   splitting the answer. Databases: state whether it is
    dump-and-restore vs replication per the `db_cutover` answer — they are different
    runbooks. Write the **Database migration** subsection defined in Step 1a under the
    data tier.
