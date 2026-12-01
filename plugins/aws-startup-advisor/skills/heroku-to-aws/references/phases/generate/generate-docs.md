@@ -42,6 +42,7 @@ Also extract:
 - `target_region` — from `preferences.json`.global.target_region (default: `us-east-1`)
 - `heroku_apps[]` — list of unique app names from design services
 - `space_name` — `config.space_name` of the first `resource_type == "space"` inventory resource (only meaningful when `has_private_space`; with several spaces, render the Private Space checklist once per space)
+- `express_app_names` — comma-separated `heroku_app` of every service that satisfies the Express-web-present row (only meaningful when `has_express`)
 - `beanstalk_web_apps[]` — unique app names from Elastic Beanstalk web services, plus each name sanitized by replacing `-` with `_`
 - `eb_processes[]` — per app, one entry per Elastic Beanstalk service in `aws-design.json`.services[]: `{ heroku_app, process_type, environment_name }` where `environment_name` is the generated environment name from `generate-terraform.md` § EB name resolution: `${project_name}-<process_type>` with one EB app, `${project_name}-<eb_app_slug>-<process_type>` with two or more (the same names `EB_ENVIRONMENT_NAMES` lists). `app_has_eb_web` is true when that app's `web` formation is among them.
 - `fargate_processes[]` — per app, one entry per Fargate service in `aws-design.json`.services[]: `{ heroku_app, process_type, service_name, log_group }` where `service_name` is the generated service and task family name `<cluster>-<process_type>`, the container name is `<process_type>`, and `log_group` is `/ecs/<cluster>/<process_type>`. `app_has_fargate_web` is true when that app's `web` formation is among them (an `ALB` service exists). A web app whose `worker` formation was routed to Fargate by the Horizontal Non-Web Capacity Guard (`design-mapping.md`) has `app_has_eb_web = true`, `app_has_fargate_web = false`, and a `fargate_processes[]` entry only for `worker`.
@@ -127,8 +128,8 @@ Before beginning the migration, ensure the following are in place:
 - [ ] DNS records identified for cutover
       {{IF has_private_space}}
 - [ ] Stable outbound IPs replaced: run `heroku spaces:info --space {{space_name}}` for the current "Outbound IPs", hand the new egress IPs to every party that allowlists them, and get confirmation before the DNS cutover. New-VPC designs: the NAT gateway Elastic IP(s) from `terraform output nat_gateway_public_ips`. Peered designs (`vpc_design.mode: existing_vpc`): the existing VPC's NAT or egress IPs, which this pack does not create; keep the Heroku IPs allowlisted until rollback is ruled out
-- [ ] Trusted IP Ranges carried over: `heroku spaces:trusted-ips --space {{space_name}}` lists them. Discover copied that list into the design, and Generate declared `trusted_ip_ranges` in `variables.tf` (default `[]`) and emitted a restricted WAF web ACL (priority-0 block outside the IP set) for every ALB whose space carries ranges; confirm `terraform.tfvars` matches the current Heroku list before `apply`. If the design carried no ranges, the variable exists but no restricted ACL does; adding ranges later means re-running Generate, not only editing `terraform.tfvars`
-- [ ] Internal Routing apps (`apps[].internal_routing == true`) got an internal ALB (`scheme: internal`, no public listener); confirm each one is reachable only from inside the VPC after cutover. VPN connections (`heroku spaces:vpn:connections --space {{space_name}}`) are listed in `aws-design.json` `warnings[]` as `private_space_vpn_not_designed` and are deferred (design-mapping 3D.1); each must have an owner before the Heroku space is deleted
+- [ ] Trusted IP Ranges carried over: `heroku spaces:trusted-ips --space {{space_name}}` lists them. Heroku's default (`0.0.0.0/0`, plus `::/0` on Fir) means unrestricted and produces no restricted ACL. For a real list, Discover copied it into the design and Generate declared `trusted_ip_ranges_<n>` in `variables.tf` and emitted a restricted WAF web ACL (priority-0 block outside the IPv4/IPv6 IP sets) for every ALB and Elastic Beanstalk web environment in that space; confirm each `trusted_ip_ranges_<n>` in `terraform.tfvars` matches the current Heroku list before `apply`. If the design carried no effective ranges, only the empty `trusted_ip_ranges` variable exists; adding ranges later means re-running Generate, not only editing `terraform.tfvars`
+- [ ] Internal Routing apps (`apps[].internal_routing == true`) got an internal load balancer (`scheme: internal`: an internal ALB for Fargate, `ELBScheme = internal` for Elastic Beanstalk; no public listener, no WAF); confirm each one is reachable only from inside the VPC after cutover. VPN connections (`heroku spaces:vpn:connections --space {{space_name}}`) are listed in `aws-design.json` `warnings[]` as `private_space_vpn_not_designed` and are deferred (design-mapping 3D.1); each must have an owner before the Heroku space is deleted
       {{ENDIF}}
 
 ### Application Preparation
@@ -2059,6 +2060,10 @@ This directory contains all artifacts needed to migrate your Heroku application(
 | `aws-design.json` | Designed AWS architecture (input) |
 | `estimation-infra.json` | Cost estimates (input) |
 | `scenarios/` | Optional what-if workshop snapshots (baseline + priced variants; see skill workshop docs) |
+
+{{IF has_express}}
+> **Express Mode ALBs carry no WAF.** ECS Express Mode provisions and manages the load balancer for `{{express_app_names}}`, so this pack cannot attach `aws_wafv2_web_acl.app` to it (see `generation-warnings.json`, `express_alb_no_waf`). After the first `terraform apply`, associate the ACL yourself: `aws wafv2 associate-web-acl --web-acl-arn <aws_wafv2_web_acl.app ARN from terraform output> --resource-arn <Express ALB ARN from the ECS console>`.
+{{ENDIF}}
 
 > **SA tip:** After Estimate (before or instead of regenerating), you can re-enter
 > what-if workshop mode to change region, HA, compute target, or Graviton

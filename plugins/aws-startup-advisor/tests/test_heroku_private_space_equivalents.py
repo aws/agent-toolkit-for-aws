@@ -25,6 +25,8 @@ ASSEMBLE = HEROKU / "design" / "design-assemble.md"
 DISCOVER_LIVE = HEROKU / "discover" / "discover-live.md"
 CAPTURE = HEROKU / "discover" / "discover-live-capture.md"
 SCHEMA = PLUGIN_ROOT / "skills" / "heroku-to-aws" / "references" / "shared" / "schema-discover-heroku.md"
+PRICING = PLUGIN_ROOT / "skills" / "shared" / "pricing" / "aws-infra-pricing.json"
+VENDORED_PRICING = PLUGIN_ROOT / "skills" / "heroku-to-aws" / "references" / "vendored" / "pricing" / "aws-infra-pricing.json"
 
 FEATURES = (
     "VPC peering",
@@ -68,6 +70,9 @@ def test_design_alb_entry_carries_waf_and_trusted_ip_ranges() -> None:
     # The two inputs come from Discover, not from the operator, and Express is named as the exception.
     assert "`internal_routing` is `true`" in alb_rule and '"scheme": "internal"' in alb_rule
     assert "config.trusted_ip_ranges" in alb_rule and "express_alb_no_waf" in alb_rule
+    eb_rule = _section(text, "5. **Append to `services[]`**", "6. **Multi-instance non-web safety check**") if "5. **Append to `services[]`**" in text else text
+    assert "The same two fields go on an Elastic Beanstalk web entry" in alb_rule
+    assert "add the two Private Space inputs from 3D.1 exactly as the Fargate ALB entry does" in text
 
 
 def test_terraform_alb_template_associates_the_web_acl() -> None:
@@ -88,13 +93,22 @@ def test_terraform_alb_template_associates_the_web_acl() -> None:
     lbt = eb_hcl.index('name      = "LoadBalancerType"')
     r53 = eb_hcl.index("# {{IF has_route53_dns}}", eb_hcl.index('# {{IF process_type == "web"}}'))
     assert lbt < r53, "LoadBalancerType = application is gated on Route 53; without it EB builds a classic LB that WAFv2 cannot attach to"
+    assert 'name      = "ELBScheme"' in eb_hcl and "PRIVATE subnet IDs" in eb_hcl, "an Internal Routing EB app needs an internal load balancer"
+    assert '# {{IF aws_config.scheme != "internal"}}' in eb_hcl, "an internal EB load balancer gets no WAF association"
     security = _section(text, "## Step 5: Generate `security.tf`", "### Private Space Migration")
     assert "Elastic Beanstalk web environment" in security
     assert "`aws_wafv2_web_acl.app`" in security and "tf-best-practices § Internet-facing ALB" in security
     assert "aws_wafv2_ip_set" in security and "default action **allow**" in security
-    assert "not_statement { ip_set_reference_statement" in security and "action { block {} }" in security
+    assert "not_statement { or_statement { ... } }" in security and "action { block {} }" in security
     assert "never use a priority-0 allow" in security and "one ACL never merges lists" in security
     assert "default `[]`" in security, "trusted_ip_ranges must always be declared when a space exists"
+    # Heroku's default list is unrestricted; WAF rejects /0 and one IP set cannot mix versions.
+    assert "`0.0.0.0/0` or `::/0`" in security and "treat it as empty" in security
+    assert "rejecting any `/0` prefix" in security
+    assert 'variable "trusted_ip_ranges_<n>"' in security, "each distinct list needs its own input"
+    assert "trusted_<n>_v4" in security and "trusted_<n>_v6" in security and 'ip_address_version = "IPV4"' in security
+    assert "ALB entries and Elastic Beanstalk web entries alike" in security
+    assert "each EB web environment (Step 6.5)" in security
     outputs = _section(text, "## Step 3: Generate `outputs.tf`", "## Step 4")
     assert 'output "nat_gateway_public_ips"' in outputs and "aws_eip.nat.public_ip" in outputs
     assert '{{IF vpc_design.mode != "existing_vpc"}}' in outputs
@@ -126,6 +140,7 @@ def test_discover_captures_the_private_space_inputs_design_reads() -> None:
     capture = CAPTURE.read_text(encoding="utf-8")
     assert "heroku spaces:trusted-ips -s <space> --json" in capture
     assert "heroku spaces:vpn:connections -s <space> --json" in capture
+    assert "the normal value is Heroku's default `0.0.0.0/0`" in capture
     live = DISCOVER_LIVE.read_text(encoding="utf-8")
     assert "`trusted_ip_ranges` = the CIDR list" in live and "never omitted" in live
     assert "`vpn_connections` = one `{ \"name\", \"public_ip\" }`" in live
@@ -136,11 +151,18 @@ def test_discover_captures_the_private_space_inputs_design_reads() -> None:
     assemble = ASSEMBLE.read_text(encoding="utf-8")
     assert "`private_space_vpn_not_designed`" in assemble
     assert "`aws_config.scheme == \"internal\"`" in assemble and "`aws_config.trusted_ip_ranges` equal to it" in assemble
+    assert "Elastic Beanstalk web entry" in assemble, "the postconditions must cover the default EB target too"
 
 
 def test_estimate_prices_the_waf_acl() -> None:
     text = ESTIMATE.read_text(encoding="utf-8")
     row = next(ln for ln in text.splitlines() if ln.startswith("| **WAF web ACL**"))
     assert "`waf.web_acl_monthly`" in row and "`waf.rule_monthly`" in row and "`waf.per_million_requests`" in row
-    assert "one per distinct `aws_config.trusted_ip_ranges` list" in row
+    assert "one per distinct effective `aws_config.trusted_ip_ranges` list" in row
     assert "Express-managed ALBs carry no ACL" in row
+    assert "the shared ACL has 3 rules" in row and "restricted ACL has 4" in row
+    import json
+    waf = json.loads(PRICING.read_text(encoding="utf-8"))["waf"]
+    assert waf["web_acl_monthly"] == 5.0 and waf["rule_monthly"] == 1.0 and waf["per_million_requests"] == 0.6
+    assert "awswaf" in waf["_comment"] and "Verified" in waf["_comment"], "rates must be sourced, not asserted"
+    assert json.loads(VENDORED_PRICING.read_text(encoding="utf-8"))["waf"] == waf, "vendored copy out of sync"
