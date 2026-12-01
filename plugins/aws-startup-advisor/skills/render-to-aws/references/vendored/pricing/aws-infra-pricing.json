@@ -28,6 +28,14 @@
     "monthly_fixed": 16.43,
     "per_lcu_hour": 0.008
   },
+  "waf": {
+    "_comment": "AWS WAF (WAFv2, REGIONAL scope) rates (us-east-1). Verified 2026-12-01 via the AWS Pricing MCP server (get_pricing, us-east-1, OnDemand), service code awswaf: USE1-WebACLV2 $5.00/month, USE1-RuleV2 $1.00/month, USE1-RequestV2-Tier0 $0.0000006/request. Shield Standard is included at no charge.",
+    "web_acl_monthly": 5.0,
+    "rule_monthly": 1.0,
+    "per_million_requests": 0.6,
+    "multi_az_handling": "intrinsic",
+    "_note": "A managed rule group counts as one rule. The shared ACL heroku-to-aws emits has 3 rules (three AWS managed rule groups); a Trusted-IP-restricted ACL has 4 (plus block-outside-trusted-ranges). Bot Control, Fraud Control, CAPTCHA and Shield Advanced are not priced here and are never emitted by default."
+  },
   "nlb": {
     "monthly_fixed": 16.43,
     "per_lcu_hour": 0.006,
@@ -365,22 +373,69 @@
     "essentials_per_mau": 0.015,
     "plus_per_mau": 0.02,
     "lite_per_mau_tiers": [
-      {"from_mau": 0, "to_mau": 90000, "rate": 0.0055},
-      {"from_mau": 90000, "to_mau": 990000, "rate": 0.0046},
-      {"from_mau": 990000, "to_mau": 9990000, "rate": 0.00325},
-      {"from_mau": 9990000, "to_mau": null, "rate": 0.0025}
+      {
+        "from_mau": 0,
+        "to_mau": 90000,
+        "rate": 0.0055
+      },
+      {
+        "from_mau": 90000,
+        "to_mau": 990000,
+        "rate": 0.0046
+      },
+      {
+        "from_mau": 990000,
+        "to_mau": 9990000,
+        "rate": 0.00325
+      },
+      {
+        "from_mau": 9990000,
+        "to_mau": null,
+        "rate": 0.0025
+      }
     ],
     "user_pools_legacy_per_mau_tiers": [
-      {"from_mau": 0, "to_mau": 50000, "rate": 0.0055},
-      {"from_mau": 50000, "to_mau": 950000, "rate": 0.0046},
-      {"from_mau": 950000, "to_mau": 9950000, "rate": 0.00325},
-      {"from_mau": 9950000, "to_mau": null, "rate": 0.0025}
+      {
+        "from_mau": 0,
+        "to_mau": 50000,
+        "rate": 0.0055
+      },
+      {
+        "from_mau": 50000,
+        "to_mau": 950000,
+        "rate": 0.0046
+      },
+      {
+        "from_mau": 950000,
+        "to_mau": 9950000,
+        "rate": 0.00325
+      },
+      {
+        "from_mau": 9950000,
+        "to_mau": null,
+        "rate": 0.0025
+      }
     ],
-    "multi_region_replication_per_mau": {"essentials": 0.0045, "plus": 0.006},
+    "multi_region_replication_per_mau": {
+      "essentials": 0.0045,
+      "plus": 0.006
+    },
     "m2m_per_token_request_tiers": [
-      {"from_requests": 0, "to_requests": 250000, "rate": 0.00225},
-      {"from_requests": 250000, "to_requests": 5000000, "rate": 0.0015},
-      {"from_requests": 5000000, "to_requests": null, "rate": 0.001125}
+      {
+        "from_requests": 0,
+        "to_requests": 250000,
+        "rate": 0.00225
+      },
+      {
+        "from_requests": 250000,
+        "to_requests": 5000000,
+        "rate": 0.0015
+      },
+      {
+        "from_requests": 5000000,
+        "to_requests": null,
+        "rate": 0.001125
+      }
     ],
     "multi_az_handling": "intrinsic",
     "_note": "The Price List returns the Lite/Essentials/Plus feature plans and the legacy User Pool MAU SKUs side by side. Render's design does not select a plan; with no captured MAU count and no chosen plan, price Essentials (the default feature plan) as MAU x essentials_per_mau and name the assumption. Free-tier allowances are not in the Price List rows and are not modelled. Advanced-security, enterprise-federation and incremental-RPS SKUs exist in the Price List and are not recorded here."
@@ -400,7 +455,7 @@
   },
   "lambda_durable_functions": {
     "_comment": "AWS Lambda durable functions rates (us-east-1). Verified 2026-11-14 via the AWS Pricing MCP server (get_pricing, us-east-1, OnDemand), service code AWSLambda, filtered on usagetype containing 'urable'. Durable-execution SKUs are billed in addition to the standard lambda request and duration rates in the lambda section.",
-    "per_durable_operation": 0.000008,
+    "per_durable_operation": 8e-06,
     "data_written_per_gb": 0.25,
     "retained_data_per_gb_month": 0.15,
     "multi_az_handling": "intrinsic",

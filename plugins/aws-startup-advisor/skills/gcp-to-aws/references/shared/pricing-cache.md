@@ -503,6 +503,16 @@ Prices per 1M tokens. Source: [claude.com/pricing](https://claude.com/pricing), 
 > `us.`-prefixed Geo inference profile runs about 10% higher (see the Geo vs. Global note in the
 > Bedrock Models section).
 
+### AWS WAF (REGIONAL web ACL)
+
+| Metric                 | Rate  |
+| ---------------------- | ----- |
+| Per web ACL per month  | $5.00 |
+| Per rule per month     | $1.00 |
+| Per million requests   | $0.60 |
+
+A managed rule group counts as one rule; the generated ACL carries three. Shield Standard is included at no charge. Rates verified 2026-12-01 (Price List API, `awswaf`, us-east-1); canonical in `references/vendored/pricing/aws-infra-pricing.json` → `waf`.
+
 ## Security Baseline
 
 **Per-unit rates verified via AWS Pricing API for us-east-1 on 2026-05-04.**
