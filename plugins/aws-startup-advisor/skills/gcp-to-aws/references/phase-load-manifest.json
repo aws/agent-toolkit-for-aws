@@ -1,0 +1,57 @@
+{
+  "_what_this_is": "Per-phase list of the instruction files the phase orchestrator loads unconditionally on the named route, read by tools/phase-load-budget.py (mise lint:phase-load-budget). Paths are relative to this skill's directory. Conditional loads (behind a trigger in the phase file or in SKILL.md's conditional-reference table) are deliberately absent: the budget in SKILL.md § Context Budget is about what every run of the phase pays. When a phase file is renamed or a new unconditional load is added, update the route here in the same change; a listed path that does not exist fails the lint.",
+  "budget_lines": 800,
+  "budget_source": "SKILL.md § Context Budget: 'Each phase should load no more than ~800 lines of instructions (excluding user artifacts like JSON profiles and MCP tool results).'",
+  "routes": {
+    "discover (Terraform + app code, no live capture)": {
+      "files": [
+        "references/phases/discover/discover.md",
+        "references/phases/discover/discover-iac.md",
+        "references/phases/discover/discover-app-code.md",
+        "references/phases/discover/discover-preview.md",
+        "references/shared/handoff-gates.md"
+      ]
+    },
+    "clarify (infra route)": {
+      "files": [
+        "references/phases/clarify/clarify.md",
+        "references/phases/clarify/clarify-global.md",
+        "references/phases/clarify/clarify-assemble.md",
+        "references/vendored/telemetry/PROTOCOL.md"
+      ]
+    },
+    "design (infra route)": {
+      "files": [
+        "references/phases/design/design.md",
+        "references/phases/design/design-infra.md",
+        "references/design-refs/index.md",
+        "references/design-refs/fast-path.md",
+        "references/shared/handoff-gates.md",
+        "references/vendored/telemetry/PROTOCOL.md"
+      ]
+    },
+    "estimate (infra route)": {
+      "files": [
+        "references/phases/estimate/estimate.md",
+        "references/phases/estimate/estimate-infra.md",
+        "references/shared/pricing-cache.md",
+        "references/shared/migration-complexity.md",
+        "references/shared/report-decision-core.md",
+        "references/shared/handoff-gates.md",
+        "references/vendored/telemetry/PROTOCOL.md"
+      ]
+    },
+    "generate (infra route, full run_mode)": {
+      "files": [
+        "references/phases/generate/generate.md",
+        "references/phases/generate/generate-infra.md",
+        "references/phases/generate/generate-artifacts-infra.md",
+        "references/phases/generate/generate-artifacts-scripts.md",
+        "references/phases/generate/generate-artifacts-docs.md",
+        "references/phases/generate/generate-artifacts-report.md",
+        "references/shared/handoff-gates.md",
+        "references/vendored/telemetry/PROTOCOL.md"
+      ]
+    }
+  }
+}
