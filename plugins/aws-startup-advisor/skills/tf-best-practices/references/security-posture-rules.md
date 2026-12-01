@@ -178,8 +178,9 @@ lookup (an ARN is not a valid `aws_lb` name and the lookup fails at apply). A Cl
 ACL in `us-east-1` instead of a regional one; never attach both to the same request path.
 
 Reach of this rule: it binds every skill that authors Terraform from this posture **and**
-every literal ALB template a skill ships (render's `network.tf` goldens and heroku's
-`compute.tf` / `beanstalk.tf` templates carry the ACL and association). An ECS Express Mode
+every literal ALB template a skill ships. Render's `network.tf` goldens carry the ACL and
+association; heroku's `compute.tf` / `beanstalk.tf` templates gain them in companion PR #819.
+An ECS Express Mode
 web service is the exception: `aws_ecs_express_gateway_service` exposes no load balancer ARN
 (provider v6.74 schema: `ingress_paths[].endpoint` only), so its managed ALB cannot take a
 WAFv2 association in Terraform. Say so in the generated README for an Express service and
