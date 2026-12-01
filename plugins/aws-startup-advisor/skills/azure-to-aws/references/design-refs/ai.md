@@ -9,27 +9,19 @@ targets are identical (they do not depend on the source cloud); only the source-
 signals change.
 
 > **Not for Azure OpenAI.** A `Microsoft.CognitiveServices/accounts` with `kind: OpenAI`, or an
-> app-code workload whose `ai_source` is `azure_openai`/`openai`/`anthropic`, routes to the
-> Bedrock guides, not here — see § LLM Routing.
+> app-code workload whose `ai_source` is `azure_openai`/`openai`/`anthropic`, is designed by
+> bedrock-migration-assessment, not here — see § LLM Routing.
 
 ## LLM Routing
 
-If the detected AI workload is LLM-based (generative text/chat), load the source-specific
-Bedrock guide instead of this file:
-
-- `summary.ai_source == "azure_openai"` or `"openai"` → `vendored/ai/ai-openai-to-bedrock.md`
-  (source-cloud-agnostic — its header explicitly serves Azure OpenAI, since the Bedrock target
-  does not depend on which endpoint served the calls).
-- `summary.ai_source == "anthropic"` → `vendored/ai/ai-anthropic-to-bedrock.md`.
-- `summary.ai_source == "both"` → both of the above.
-- `summary.ai_source == "other"` or absent, OR the workload is traditional ML (Vision,
-  Document Intelligence, Speech, Language, Translator, custom Azure ML models) → use the
-  SageMaker/Rekognition/Textract/Comprehend/Transcribe/Translate/Polly rubric below.
-
-A generative `ai_source` does not exempt a traditional-AI workload: an `azure_openai` codebase
-that also calls Azure AI Document Intelligence needs BOTH the OpenAI guide (for its GPT
-workload) and this file (for the Document Intelligence workload). Capability is evaluated
-per workload.
+- `summary.ai_source == "other"` (the `traditional_ml` route of
+  `references/shared/ai-handoff.md`) → this file designs and estimates every AI workload:
+  § Write the design and § Write the estimate.
+- Any other `ai_source` → bedrock-migration-assessment designs and prices the generative
+  workloads (`references/shared/ai-handoff.md`). A traditional-AI workload in the same run
+  (an `azure_openai` codebase that also calls Document Intelligence) is not handed over:
+  Design and Estimate name it in their summaries with its target from § Signals below, and
+  write no row for it.
 
 ## Signals (Decision Criteria)
 
@@ -139,14 +131,76 @@ recognition → Amazon Comprehend"`. This section has no gcp analogue — it is 
 
 `kind: SpeechServices`, batch transcription → `target_aws_service: "transcribe"`,
 `confidence: inferred`, `honest_assessment: "not_applicable"`. If the resource also does
-synthesis, emit a SECOND `design_block` mapping the TTS capability to Polly.
+synthesis, name Polly in its `services_to_migrate[]` row and add a `speech_separate`
+`multi_model_warnings[]` entry; the workload keeps one `design_blocks[]` row.
 
 ## Output Schema
 
-Each mapped resource contributes a `design_blocks[]` row (see
-`references/shared/schema-design-aws-ai.md`). Traditional-AI workloads set
-`target_aws_service` (one of `textract`, `rekognition`, `comprehend`, `transcribe`,
-`translate`, `polly`, `sagemaker`), leave `target_bedrock_model: null`, and carry
-`honest_assessment: "not_applicable"` — they are feature/service swaps, not Bedrock model
-migrations. Confidence is `inferred` (or `measured` when utilization backed a SageMaker size).
-`azure_id` / `azure_type` / `azure_config` carry the source facts.
+The examples above name the decision per resource. § Write the design says where each fact
+goes: the neutral `design_blocks[]` row carries the target, and `confidence`,
+`honest_assessment`, `aws_config`, and the Azure source facts go in
+`ai_architecture.services_to_migrate[]`, because the neutral row allows no other keys.
+
+## Write the design
+
+Runs on the `traditional_ml` route only (`design.md` § Step: AI track line 2). Write
+`$MIGRATION_DIR/aws-design-ai.json` against `references/vendored/ai/schema-design-aws-ai.md`
+(JSON Schema `scripts/contracts/aws-design-ai.schema.json`), from `ai-workload-profile.json`
+and `preferences.json`:
+
+1. **Items.** One item per `workloads[]` entry, in input order. When `workloads[]` is empty,
+   one per `models[]` entry; when both are empty, one per `infrastructure[]` Cognitive
+   Services account or Machine Learning workspace (not a deployment).
+2. **`design_blocks[]`**, one row per item, with exactly these keys: `workload_id` (the
+   workload's id; for a `models[]` item its `model_id`; for an `infrastructure[]` item its
+   `address`, else its `azure_id`; when two items would share an id, append `#2`, `#3`, … in
+   input order), `model_id` (the workload's or model's `model_id`; for an `infrastructure[]`
+   item its `config.kind`, else its `type`), `target_bedrock_model: null`,
+   `target_aws_service` (from § Signals: `textract`, `rekognition`, `transcribe`, `comprehend`,
+   `translate`, `polly`, or `sagemaker`), `capability` (the workload's; for other items
+   `document_extraction` for Document Intelligence, `image_analysis` for Vision,
+   `speech_transcription` for Speech, `unknown` otherwise), `capability_confidence` (the
+   workload's; `medium` for other items), `rationale`, and `confidence_warning` (names the
+   item and asks for manual review when `capability_confidence` is `low`; `null` otherwise).
+3. **`metadata`**: `ai_sources: []` and `gateways: []` (no Bedrock source is migrated),
+   `bedrock_models_selected: []`, and `regional_validation` — `checked` when
+   `aws___get_regional_availability` confirmed every target service in
+   `design_constraints.target_region` (or `global.target_region`), `fallback_static` when the
+   call failed. With `fallback_static`, write no `regional_warnings[]` entry and say in the
+   Design summary that each target service's availability in that Region is not confirmed.
+4. **`ai_architecture`**: `bedrock_models: []` and `services_to_migrate[]`, one entry per
+   row: `workload_id`, `azure_source` (the Azure service or resource type, with `azure_id`
+   when known), `aws_service`, `aws_config`, `confidence` (`inferred`, or `measured` when
+   utilization sized a SageMaker endpoint), `sizing_provenance`, and `notes`.
+5. `phase: "design"`, `focus: "ai"`, `timestamp`, `source_profile: "ai-workload-profile.json"`,
+   `regional_warnings[]` (one per target service the Region lacks: `service`,
+   `target_region`, `nearest_available`, `impact`), and `multi_model_warnings[]` (`[]` unless
+   Example 5's synthesis case applies). No `agentic_design`.
+
+## Write the estimate
+
+Runs on the `traditional_ml` route only (`estimate.md` § Step: AI track line 2). These
+services are priced per page, image, character, or minute, and this skill's estimate does not
+price them. Write `$MIGRATION_DIR/estimation-ai.json` against
+`references/vendored/ai/schema-estimate-ai.md` (JSON Schema
+`scripts/contracts/estimation-ai.schema.json`), so the user sees each one as not estimated
+rather than free:
+
+1. `services_not_estimated[]`: one entry per `aws-design-ai.json` `design_blocks[]` row, in
+   the same order — `{ workload_id, target_aws_service, reason: "not_token_priced" }`.
+2. `current_costs`: `source`, `monthly_ai_spend`, and `services` copied from the profile's
+   `current_costs` (`source`, `monthly_ai_spend`, `services_detected`); with no
+   `current_costs`, `source: "unavailable"`, `monthly_ai_spend: null`, `services: []`.
+3. `cost_comparison`: `current_source_monthly` is `current_costs.monthly_ai_spend`; the four
+   other fields are `null`. Never write `0` for a cost that was not computed.
+4. `pricing_source: "unavailable"`, `accuracy_confidence: "not estimated"`,
+   `token_volume: {}`, `model_comparison: []`, `recommended_model: {}`, `backup_model: {}`,
+   `roi_analysis: {}`, `optimization_opportunities: []`, `optimized_projection: {}`,
+   `cost_by_source: []`, and `migration_cost_considerations` with `categories: []`, one
+   `complexity_factors[]` line per AWS service in `ai_architecture.services_to_migrate[]`
+   (including Polly from Example 5's synthesis case, which has no row of its own), and a
+   `note` saying these services are not estimated.
+5. `recommendation`: `path: "migrate_phased"` (each service moves on its own, behind its own
+   API calls), `confidence: "low"` (nothing was priced), and `path_label`, `migrate_if`,
+   `stay_if`, and `rationale` that say the AWS cost of these services is not estimated and
+   that the user should price them from the AWS pricing pages before committing.
