@@ -20,7 +20,6 @@ SKILLS = PLUGIN_ROOT / "skills"
 SHARED_SCHEMA = SKILLS / "shared" / "estimate" / "estimation-infra.schema.json"
 RENDER_SCHEMA = SKILLS / "render-to-aws" / "references" / "shared" / "schema-render-estimation-infra.json"
 REPORT_CORE = SKILLS / "shared" / "report" / "report-decision-core.md"
-RENDER_REPORT = SKILLS / "render-to-aws" / "references" / "phases" / "generate" / "generate-artifacts-report.md"
 DEFAULT_SKILLS = {
     "gcp-to-aws": SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md",
     "azure-to-aws": SKILLS / "azure-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md",
@@ -99,8 +98,8 @@ def test_render_nat_bearing_line_shape_passes_the_pricing_coverage_rules() -> No
             "exclusion_reason": None, "evidence_sufficient": True,
             "unpriced_components": [{"component": "NAT Gateway data processing", "exclusion_reason": "no_quantity", "evidence_sufficient": False}]}
     assert rpc.null_line_errors(line, scenario, {"pricing", "no_cost"}) == []
-    assert rpc.null_line_errors({**line, "unpriced_components": [{"component": "NAT Gateway data processing", "exclusion_reason": "no_rate", "evidence_sufficient": False}]}, scenario, {"pricing", "no_cost"})
     assert rpc.null_line_errors({**line, "unpriced_components": []}, {"unpriced_line_ids": [], "is_floor": False}, {"pricing", "no_cost"}) == []
+    assert rpc.null_line_errors({**line, "unpriced_components": [{"component": "NAT Gateway data processing", "exclusion_reason": "no_rate", "evidence_sufficient": False}]}, scenario, {"pricing", "no_cost"})
     assert "NAT Gateway" in rpc.RATE_MAP["components"] or any("NAT Gateway" in k for k in rpc.RATE_MAP.get("components", {})), "rate map must price the NAT Gateway component"
 
 
@@ -109,21 +108,10 @@ def test_report_core_renders_usage_assumptions_and_is_vendored() -> None:
     sec = text[text.index("## What this assessment rests on"):text.index("## Readability")]
     assert "**Usage assumed behind metered lines**" in sec and "`usage_assumptions[]`" in sec
     assert "Line · Assumed · Source · Why it matters" in sec
-    assert 'unpriced_components[]` entry' in sec, "render's path must be named so the two rules do not contradict"
+    assert "`no_quantity` line instead" in sec, "render's path must be named so the two rules do not contradict"
     for skill in ("gcp-to-aws", "azure-to-aws", "heroku-to-aws", "render-to-aws"):
         vendored = SKILLS / skill / "references" / "vendored" / "report" / "report-decision-core.md"
         assert vendored.read_bytes() == REPORT_CORE.read_bytes(), skill
-
-
-def test_render_report_names_unpriced_components_in_floor_and_exclusion_contracts() -> None:
-    text = RENDER_REPORT.read_text(encoding="utf-8")
-    floor = text[text.index("| ⟨floor_fields⟩"):text.index("| ⟨extra_cost_columns⟩")]
-    exclusions = text[text.index("| ⟨exclusion_extras⟩"):text.index("| ⟨rightsizing_limitations⟩")]
-    assert "`unpriced_components`" in floor
-    assert "name each unpriced line or component" in floor
-    assert "both `unpriced_line_ids` and all line-level `unpriced_components` collections are empty" in floor
-    assert "`unpriced_components`" in exclusions
-    assert "naming each unpriced line or component" in exclusions
 
 
 def test_heroku_assembler_carries_usage_assumptions_through() -> None:

@@ -347,11 +347,15 @@
                     "type": "array",
                     "items": {
                       "type": "object",
-                      "required": ["component", "exclusion_reason", "evidence_sufficient"],
+                      "required": [
+                        "component",
+                        "exclusion_reason",
+                        "evidence_sufficient"
+                      ],
                       "properties": {
-                        "component": {"type": "string"},
-                        "exclusion_reason": {"const": "no_quantity"},
-                        "evidence_sufficient": {"const": false}
+                        "component": { "type": "string" },
+                        "exclusion_reason": { "const": "no_quantity" },
+                        "evidence_sufficient": { "const": false }
                       },
                       "additionalProperties": false
                     }
@@ -391,11 +395,15 @@
                     "type": "array",
                     "items": {
                       "type": "object",
-                      "required": ["component", "exclusion_reason", "evidence_sufficient"],
+                      "required": [
+                        "component",
+                        "exclusion_reason",
+                        "evidence_sufficient"
+                      ],
                       "properties": {
-                        "component": {"type": "string"},
-                        "exclusion_reason": {"const": "no_quantity"},
-                        "evidence_sufficient": {"const": false}
+                        "component": { "type": "string" },
+                        "exclusion_reason": { "const": "no_quantity" },
+                        "evidence_sufficient": { "const": false }
                       },
                       "additionalProperties": false
                     }
@@ -436,11 +444,15 @@
                     "type": "array",
                     "items": {
                       "type": "object",
-                      "required": ["component", "exclusion_reason", "evidence_sufficient"],
+                      "required": [
+                        "component",
+                        "exclusion_reason",
+                        "evidence_sufficient"
+                      ],
                       "properties": {
-                        "component": {"type": "string"},
-                        "exclusion_reason": {"const": "no_quantity"},
-                        "evidence_sufficient": {"const": false}
+                        "component": { "type": "string" },
+                        "exclusion_reason": { "const": "no_quantity" },
+                        "evidence_sufficient": { "const": false }
                       },
                       "additionalProperties": false
                     }
@@ -483,11 +495,15 @@
                     "type": "array",
                     "items": {
                       "type": "object",
-                      "required": ["component", "exclusion_reason", "evidence_sufficient"],
+                      "required": [
+                        "component",
+                        "exclusion_reason",
+                        "evidence_sufficient"
+                      ],
                       "properties": {
-                        "component": {"type": "string"},
-                        "exclusion_reason": {"const": "no_quantity"},
-                        "evidence_sufficient": {"const": false}
+                        "component": { "type": "string" },
+                        "exclusion_reason": { "const": "no_quantity" },
+                        "evidence_sufficient": { "const": false }
                       },
                       "additionalProperties": false
                     }
