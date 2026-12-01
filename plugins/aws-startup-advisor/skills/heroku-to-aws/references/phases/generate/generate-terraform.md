@@ -673,6 +673,8 @@ resource "aws_internet_gateway" "main" {
 }
 
 # NAT Gateway (for private subnet internet access)
+# NAT Gateway: ~$32.85/mo per gateway + $0.045 per GB processed (us-east-1, references/vendored/pricing/aws-infra-pricing.json).
+# S3 and ECR image-layer traffic bypasses it through the S3 gateway endpoint below.
 resource "aws_eip" "nat" {
   domain = "vpc"
 
@@ -730,13 +732,25 @@ resource "aws_route_table_association" "private" {
   subnet_id      = aws_subnet.private[count.index].id
   route_table_id = aws_route_table.private.id
 }
+
+# S3 gateway endpoint — free; keeps S3 and ECR image-layer pulls off the NAT gateway's per-GB meter
+resource "aws_vpc_endpoint" "s3" {
+  vpc_id            = aws_vpc.main.id
+  service_name      = "com.amazonaws.${var.aws_region}.s3"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = [aws_route_table.private.id]
+
+  tags = {
+    Name = "${var.project_name}-${var.environment}-s3-endpoint"
+  }
+}
 ```
 
 **VPC rules:**
 
 - Always use at least 2 subnets across separate AZs (per Requirement 9.4)
 - Public subnets host ALBs; private subnets host Fargate, databases, caches, and messaging. The one exception is an ECS Express Mode web formation (`ecs_mode == "express"`), whose tasks sit in the public subnets because Express Mode derives the internet-facing ALB scheme from them (Step 6 Express Mode rules)
-- Single NAT gateway for cost optimization (user can expand for HA post-apply)
+- Single NAT gateway for cost optimization (user can expand for HA post-apply); the NAT cost comment and the S3 gateway endpoint are always emitted (tf-best-practices § Networking rules 3–4)
 
 ---
 
