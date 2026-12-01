@@ -83,3 +83,18 @@ def test_region_warning_points_at_the_factors() -> None:
     d = json.loads(PRICING.read_text(encoding="utf-8"))
     assert "region_multipliers.factors" in d["_region_warning"]
     assert "never present us-east-1 figures as another region" in d["_region_warning"].lower()
+
+
+def test_gcp_pricing_cache_table_equals_the_shared_factors() -> None:
+    """gcp-to-aws does not vendor aws-infra-pricing.json; its estimator reads pricing-cache.md.
+    The Target-Region factors table there must stay byte-equal in value to region_multipliers."""
+    import re
+
+    cache = (SKILLS / "gcp-to-aws" / "references" / "shared" / "pricing-cache.md").read_text(encoding="utf-8")
+    section = cache.split("## Target-Region factors", 1)[1].split("\n## ", 1)[0]
+    rows = re.findall(r"^\| `([a-z0-9-]+)` \| ([0-9.]+) \| ([0-9.]+) \| ([0-9.]+) \| ([0-9.]+) \|$", section, re.M)
+    table = {r: {"compute": float(c), "database": float(d), "cache": float(ca), "networking": float(n)} for r, c, d, ca, n in rows}
+    assert table == _mult()["factors"]
+    gcp = (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8")
+    assert "**Target-Region factors** table of `references/shared/pricing-cache.md`" in gcp
+    assert "vendored/pricing/aws-infra-pricing.json" not in gcp

@@ -25,6 +25,31 @@ Bedrock Models section)
 
 ---
 
+## Target-Region factors
+
+**Every rate in this file is us-east-1.** When `preferences.json` → `global.target_region` is another Region, multiply each priced line by its family factor below before summing. The factors are the `region_multipliers.factors` table of the canonical `skills/shared/pricing/aws-infra-pricing.json` (derived 2026-12-01 from the AWS Price List API on a fixed basket: compute = Fargate vCPU-hour and EC2 t3.medium; database = RDS PostgreSQL db.t4g.medium Multi-AZ; cache = ElastiCache Valkey cache.t4g.small; networking = NAT Gateway hour and ALB hour; basket means rounded to 0.01). A test keeps this table equal to that file.
+
+- **Compute** family: Fargate, EC2, EKS node rates, Lambda. **Database**: RDS PostgreSQL, Aurora, RDS Proxy, DMS. **Cache**: ElastiCache (node and serverless). **Networking**: NAT Gateway, ALB, NLB, Route 53, Cloud Map.
+- **Unmultiplied** (priced at us-east-1 with the mismatch stated): S3, CloudWatch, Secrets Manager, SQS, SNS, ECR, EFS, Step Functions, EventBridge Scheduler, SSM Parameter Store, Cognito, WAF, and every Security Baseline row below.
+- A Region not in the table is priced at us-east-1 with `region_factor.applied: false`, the band widened and the mismatch stated next to every total.
+- Applying any factor other than 1.00 widens `accuracy_confidence` one step: the factors carry the file's ±5–10% band plus a few points.
+
+| Region | Compute | Database | Cache | Networking |
+| ------ | ------- | -------- | ----- | ---------- |
+| `us-east-1` | 1.00 | 1.00 | 1.00 | 1.00 |
+| `us-east-2` | 1.00 | 1.00 | 1.00 | 1.00 |
+| `us-west-2` | 1.00 | 1.00 | 1.00 | 1.00 |
+| `eu-west-1` | 1.05 | 1.07 | 1.06 | 1.09 |
+| `eu-west-2` | 1.14 | 1.12 | 1.12 | 1.14 |
+| `eu-central-1` | 1.15 | 1.16 | 1.12 | 1.18 |
+| `eu-north-1` | 1.07 | 1.01 | 1.22 | 1.04 |
+| `ap-southeast-1` | 1.26 | 1.57 | 1.50 | 1.22 |
+| `ap-southeast-2` | 1.23 | 1.57 | 1.50 | 1.22 |
+| `ap-south-1` | 1.06 | 1.29 | 1.28 | 1.15 |
+| `ap-northeast-1` | 1.28 | 1.57 | 1.53 | 1.23 |
+| `ca-central-1` | 1.11 | 1.09 | 1.09 | 1.11 |
+| `sa-east-1` | 1.67 | 2.13 | 1.91 | 1.79 |
+
 ## Compute
 
 ### Fargate
