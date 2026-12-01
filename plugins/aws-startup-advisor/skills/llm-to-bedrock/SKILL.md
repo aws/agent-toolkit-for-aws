@@ -1231,9 +1231,14 @@ prior-phase file paths), then validate its output file:
   `bedrock:InvokeModel*` for a Converse target, or the `bedrock-mantle:*` actions
   (`CreateInference`, `CallWithBearerToken`) for a bare proprietary GPT target (GPT-5.x or `openai.gpt-6-astra`).
   Scope them: `bedrock:InvokeModel*` to the inference-profile and destination foundation-model
-  ARNs, `bedrock-mantle:CreateInference` to the project ARN; `bedrock-mantle:CallWithBearerToken`
-  is the one action with no resource type and sits alone on `Resource "*"` (the tf-best-practices skill's
-  security-posture-rules reference, § IAM, "Amazon Bedrock grants"). Never `bedrock:*`.
+  ARNs, plus `bedrock:GetInferenceProfile` on the profile ARN. A runtime GPT CRIS target
+  (`global.`/`us.openai.gpt-5.x`) on `responses` or `chat_completions` also needs
+  `bedrock:InvokeModel` on `arn:${partition}:bedrock:${region}:${account}:project/default`;
+  Converse targets and non-OpenAI targets get no project resource. `bedrock-mantle:CreateInference`
+  goes to the project ARN; `bedrock-mantle:CallWithBearerToken` is the one action with no resource
+  type and sits alone on `Resource "*"`. Never `bedrock:*`. For the exact statements run
+  `python3 "<SKILL_BASE>/scripts/iam_policy.py" --target <model-id>=<api>`; it applies these rules
+  (`requires_default_project_grant`).
   User fixes IAM; nothing fingerprinted changes, so re-dispatch the blocked phase only.
   Do NOT route this to `model_access` — the console Model access page is the wrong fix
   for an IAM denial and vice versa.
