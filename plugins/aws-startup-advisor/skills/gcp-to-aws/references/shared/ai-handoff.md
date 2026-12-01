@@ -5,14 +5,14 @@ gcp-to-aws does not clarify, design, price, or generate AI workloads itself. Whe
 ## Paths
 
 - `<GCP_BASE>` is this skill's own directory, the one that holds the gcp-to-aws `SKILL.md`. A skill that runs these files inline uses its own name for that directory: `$GCP_BASE` in agent-advisor, `$ASSESS_BASE` in llm-to-bedrock.
-- `HANDOFF` means `python3 <GCP_BASE>/scripts/bma-handoff.py`.
+- `HANDOFF` means `python3 "<GCP_BASE>/scripts/bma-handoff.py"`.
 - `<BMA_BASE>` is the absolute `bma_base` path that `HANDOFF probe` prints. Run the probe once at the start of each phase that uses this file, and use that path, never one you build yourself.
 - While you follow a bedrock-migration-assessment file, its `<SKILL_BASE>` is `<BMA_BASE>`, and every relative `references/...` or `scripts/...` path in it resolves under `<BMA_BASE>`, never under `<GCP_BASE>` or the skill that called gcp-to-aws.
 - `$BMA_DIR` is the assessment's own run directory, `.migration/<assessment_dir>/` beside `$MIGRATION_DIR`, where `assessment_dir` is the value `host-answers` writes into `$MIGRATION_DIR/ai-handoff.json`. `$MIGRATION_DIR` stays this skill's run directory throughout.
 
 ## Step 1: Route
 
-Clarify runs this step once, after its infrastructure questions are written to `preferences.json` (or straight away for an AI-only run); § Runs without a handoff record also runs it. Run `HANDOFF probe`, then `HANDOFF route $MIGRATION_DIR`, and follow the row for the printed `route` and `reason` (`—` when there is no `reason`):
+Clarify runs this step once, after its infrastructure questions are written to `preferences.json` (or straight away for an AI-only run); § Runs without a handoff record also runs it. Run `HANDOFF probe`, then `HANDOFF route "$MIGRATION_DIR"`, and follow the row for the printed `route` and `reason` (`—` when there is no `reason`):
 
 | `route`    | `reason`                | What to do |
 | ---------- | ----------------------- | ---------- |
@@ -22,15 +22,15 @@ Clarify runs this step once, after its infrastructure questions are written to `
 | `defer`    | `bma_tampered`          | Show `message`. The AI workloads are deferred, as for `bma_absent`. |
 | `defer`    | `user_chose_infra_only` | Show `message`. The AI workloads are deferred at the user's request, as for `bma_absent`. |
 | `stop`     | `bma_required`          | Show `message` and stop the run; `phases.clarify` stays `"in_progress"`. After the user installs bedrock-migration-assessment, resuming runs this step again. |
-| `stop`     | `bma_tampered`          | Show `message`. When infrastructure moves, ask whether to continue with the infrastructure only; on yes run `HANDOFF route $MIGRATION_DIR --infra-only` and follow its row. Otherwise stop the run, as for `bma_required`. |
+| `stop`     | `bma_tampered`          | Show `message`. When infrastructure moves, ask whether to continue with the infrastructure only; on yes run `HANDOFF route "$MIGRATION_DIR" --infra-only` and follow its row. Otherwise stop the run, as for `bma_required`. |
 
-The user can also ask to defer the AI workloads at any point before Step 4 accepts Clarify: run `HANDOFF route $MIGRATION_DIR --infra-only` and follow its row.
+The user can also ask to defer the AI workloads at any point before Step 4 accepts Clarify: run `HANDOFF route "$MIGRATION_DIR" --infra-only` and follow its row.
 
 ## Step 2: Scan and convert
 
 1. Load `<BMA_BASE>/references/phases/discover/discover-app-code.md` and follow it against the same code directory this run's Discover read, under the same secret-file rule. Write the profile it builds to `$MIGRATION_DIR/ai-workload-profile.scan.json`, not to `ai-workload-profile.json`, which stays this skill's own profile. When its detection gate exits without a profile, skip the scan.
-2. Run `HANDOFF convert $MIGRATION_DIR --scan $MIGRATION_DIR/ai-workload-profile.scan.json`, without `--scan` when step 1 wrote nothing. It adds the Vertex AI models that Terraform or Cloud Monitoring proved and writes `ai-workload-profile.neutral.json`.
-3. On `no_ai_sources`, tell the user that nothing the assessment can read proves an AI source, and list `not_converted`. When infrastructure moves, run `HANDOFF route $MIGRATION_DIR --infra-only` and follow its row; otherwise stop the run. On any other error, use § Errors.
+2. Run `HANDOFF convert "$MIGRATION_DIR" --scan "$MIGRATION_DIR/ai-workload-profile.scan.json"`, without `--scan` when step 1 wrote nothing. It adds the Vertex AI models that Terraform or Cloud Monitoring proved and writes `ai-workload-profile.neutral.json`.
+3. On `no_ai_sources`, tell the user that nothing the assessment can read proves an AI source, and list `not_converted`. When infrastructure moves, run `HANDOFF route "$MIGRATION_DIR" --infra-only` and follow its row; otherwise stop the run. On any other error, use § Errors.
 
 ## Step 3: Start the assessment
 
@@ -40,9 +40,9 @@ Load `<BMA_BASE>/SKILL.md` in combined mode, with the host identifier `GCP_TO_AW
 
 Each gcp-to-aws phase names its `<phase>` in § Phase entry points.
 
-1. Run `HANDOFF host-answers $MIGRATION_DIR $BMA_DIR --stop-after <phase>`. It passes this run's `target_region` and `compliance` answers and opens the handoff.
+1. Run `HANDOFF host-answers "$MIGRATION_DIR" "$BMA_DIR" --stop-after <phase>`. It passes this run's `target_region` and `compliance` answers and opens the handoff.
 2. Resume `<BMA_BASE>/SKILL.md` on `$BMA_DIR`. Its Step 0 combined-run rules pick the phase. Relay its questions to the user and its answers back. It stops after `<phase>` and returns control here.
-3. Run `HANDOFF accept $MIGRATION_DIR $BMA_DIR --through <phase>`. It re-checks the run with the assessment's `readiness.py` and copies the artifacts below into `$MIGRATION_DIR`, with each file's SHA-256 in `ai-handoff.json`. It also copies each `*-usage-profile.json` the assessment measured, unless this run's Discover already wrote one with that name.
+3. Run `HANDOFF accept "$MIGRATION_DIR" "$BMA_DIR" --through <phase>`. It re-checks the run with the assessment's `readiness.py` and copies the artifacts below into `$MIGRATION_DIR`, with each file's SHA-256 in `ai-handoff.json`. It also copies each `*-usage-profile.json` the assessment measured, unless this run's Discover already wrote one with that name.
 
 ## Phase entry points
 
@@ -91,7 +91,8 @@ Every command prints `{"ok": false, "error": ..., "detail": ...}` on failure. Qu
 | `scan_unreadable` | The scan file cannot be read. Run Step 2 again. |
 | `scan_invalid` | The assessment's validator rejected the scan. Fix the scan from its findings and run Step 2.2 again. |
 | `convert_invalid` | The converted profile was rejected. Stop and quote `detail`; this is a defect in the handoff. |
-| `convert_conflict` | A gateway in the scan already routes to Vertex AI, so the Vertex AI models Terraform or Cloud Monitoring proved cannot be added safely. When infrastructure moves, offer to defer the AI workloads with `HANDOFF route $MIGRATION_DIR --infra-only`; otherwise stop and suggest running bedrock-migration-assessment on its own for this code. |
+| `convert_conflict` | A gateway in the scan already routes to Vertex AI, so the Vertex AI models Terraform or Cloud Monitoring proved cannot be added safely. When infrastructure moves, offer to defer the AI workloads with `HANDOFF route "$MIGRATION_DIR" --infra-only`; otherwise stop and suggest running bedrock-migration-assessment on its own for this code. |
 | `no_ai_sources` | See Step 2.3. |
-| `unsafe_destination` | A path under `$MIGRATION_DIR` is a symbolic link. Ask the user to remove it, then accept again. |
+| `unsafe_destination` | A path under `$MIGRATION_DIR`, or the `host-answers.json` in `$BMA_DIR`, is a symbolic link or not a regular file. Ask the user to remove it, then run the command again. |
 | `destination_changed` | The user edited an `ai-migration/` file since the last accept, and the new one differs. Ask the user to copy the named file elsewhere and remove it, then accept again. |
+| `filesystem_error` | A read or write failed (permissions, a full disk, a missing directory). Tell the user the file and the system error from `detail`, and run the same command again once they have fixed it. |

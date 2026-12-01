@@ -348,7 +348,7 @@ and volume:
      "cost_status": <this profile's metadata.cost_status, or the
      partial_window-derived default per SKILL.md's rule if this profile doesn't
      write cost_status itself> }` — stamp both fields here even in the
-     single-provider case, so Clarify's Q3 (`clarify-ai-only.md`) can check them
+     single-provider case, so later readers of `current_costs` can check them
      without re-opening the usage-profile file itself.
    - **Existing Azure-Cost-Management costs for a DIFFERENT provider** (e.g.
      `ai_source` is `both`, the export captured Azure OpenAI spend) → SUM the

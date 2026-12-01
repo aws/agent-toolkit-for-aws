@@ -149,7 +149,7 @@ def test_a_missing_or_failing_assessment_message_offers_no_path_the_advisor_does
 
 
 def test_the_advisor_never_passes_infra_only() -> None:
-    assert not re.search(r"HANDOFF route \$MIGRATION_DIR --infra-only", _track())
+    assert not re.search(r'HANDOFF route "?\$MIGRATION_DIR"? --infra-only', _track())
     assert "Never pass `--infra-only`" in _track()
 
 
@@ -198,7 +198,34 @@ def test_without_the_gcp_engine_the_wrapper_reports_engine_absent(tree: Path) ->
     assert code == 1 and out["error"] == "engine_absent"
 
 
+@pytest.mark.parametrize("body", ["def main(:\n", "raise ImportError('broken')\n", "import no_such_module_x\n",
+                                  "def main(argv=None):\n    return 0\n", "import sys\nsys.exit(0)\n",
+                                  "def route(gcp_dir, infra_only):\n    return 0, {}\n",
+                                  "def route(gcp_dir, infra_only):\n    return 0, {}\nmain = 1\n",
+                                  "route = None\ndef main(argv=None):\n    return route(None, False)\n"],
+                         ids=["syntax", "raises", "import", "no-route", "exits", "no-main", "main-not-callable",
+                              "route-not-callable"])
+@pytest.mark.parametrize("command", ["probe", "route"])
+def test_a_gcp_engine_that_fails_to_load_reports_engine_tampered(body: str, command: str, tree: Path, tmp_path: Path) -> None:
+    (tree / "gcp-to-aws" / "scripts" / ENGINE.name).write_text(body)
+    args = [command] + ([str(_gcp_run(tmp_path, infra=False))] if command == "route" else [])
+    out = subprocess.run([sys.executable, str(tree / "agent-advisor" / "scripts" / WRAPPER.name), *args],
+                         capture_output=True, text=True, cwd=tree, timeout=120)
+    assert "Traceback" not in out.stderr, out.stderr
+    result = json.loads(out.stdout)
+    assert out.returncode == 1 and result["ok"] is False and result["error"] == "engine_tampered" and result["detail"], result
+
+
 # --------------------------------------------------------------------------- the procedure doc
+
+def test_a_file_system_error_in_the_gcp_engine_reaches_the_advisor_as_json(tree: Path, tmp_path: Path) -> None:
+    gcp = _gcp_run(tmp_path, infra=True, ai=False)
+    (gcp / "ai-workload-profile.json").mkdir()
+    (gcp / "ai-handoff.json").write_text(json.dumps({"status": "converted"}))
+    code, out = _cli(tree, "route", str(gcp))
+    assert code == 1 and out["error"] == "filesystem_error" and "ai-workload-profile.json" in out["detail"], out
+    assert str(tmp_path) not in out["detail"]
+
 
 def test_the_track_runs_the_commands_in_order_with_the_advisor_host() -> None:
     doc = _track()
@@ -227,10 +254,14 @@ def test_the_probe_checks_every_assessment_file_the_track_loads() -> None:
 
 
 def test_the_error_table_covers_every_error_the_engine_raises() -> None:
-    raised = set(re.findall(r'HandoffError\("([a-z_]+)"', ENGINE.read_text(encoding="utf-8")))
+    source = ENGINE.read_text(encoding="utf-8")
+    raised = set(re.findall(r'HandoffError\("([a-z_]+)"', source)) | set(re.findall(r'"error": "([a-z_]+)"', source))
+    assert "filesystem_error" in raised
     named = set(re.findall(r"`([a-z_]+)`", "\n".join(re.findall(r"^\| ((?:`[a-z_]+`(?:, )?)+) \|", _section(_track(), "## Errors"), re.M))))
     assert raised <= named, raised - named
-    assert "engine_absent" in named and "bma_absent" in named
+    wrapper = set(re.findall(r'_fail\("([a-z_]+)"', WRAPPER.read_text(encoding="utf-8")))
+    assert wrapper == {"engine_absent", "engine_tampered"} and wrapper <= named, wrapper - named
+    assert "bma_absent" in named
 
 
 @pytest.mark.parametrize(("phase", "label"), [("clarify", "Phase B"), ("design", "Phase C"), ("estimate", "Phase D"), ("generate", "Phase E")])
@@ -283,7 +314,7 @@ def test_the_advisor_resolves_its_own_base() -> None:
     assert "$ADVISOR_BASE = ${CLAUDE_PLUGIN_ROOT}/skills/agent-advisor" in plan
     assert "This formula resolves correctly" not in plan
     table = plan[plan.index("relative path resolution table"):plan.index("## Step 0")]
-    assert re.search(r"\| `<BMA_BASE>/\.\.\.`\s*\|[^|]*\$ADVISOR_BASE/scripts/bma-handoff\.py probe", table)
+    assert re.search(r'\| `<BMA_BASE>/\.\.\.`\s*\|[^|]*`HANDOFF probe`[^|]*`python3 "\$ADVISOR_BASE/scripts/bma-handoff\.py"`', table)
 
 
 # --------------------------------------------------------------------------- resume

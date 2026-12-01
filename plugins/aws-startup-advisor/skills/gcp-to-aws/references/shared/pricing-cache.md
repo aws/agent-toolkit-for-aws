@@ -1,6 +1,6 @@
 # AWS Pricing Cache
 
-**Last updated:** 2026-10-10 (added the GPT-6 family — GPT-6 Astra, GPT-6 Sol, GPT-6 Luna, GPT-6.1 Sol — sourced
+**Last updated:** 2026-11-29 (AWS-side rates re-verified against the AWS Price List API (us-east-1, 2026-11-29): Fargate, Lambda, EC2 x86/Graviton, RDS PostgreSQL Multi-AZ t4g, Aurora PostgreSQL (incl. r8g.large $0.276, r8g.xlarge $0.552, r8g.4xlarge $2.208, r8g.8xlarge $4.416, r7g.xlarge $0.553, r6i.large $0.29), ElastiCache Valkey (incl. cache.r6g.large $0.1648), ALB/NLB/NAT Gateway, EKS cluster fee, S3 Standard/IA/Glacier and request tiers, DynamoDB on-demand, CloudWatch Logs/metrics, Secrets Manager, Route 53 — all unchanged. Every row that also appears in skills/shared/pricing/aws-infra-pricing.json (as_of 2026-11-14) matches it. Source-provider rows (Gemini/OpenAI/Anthropic) match the shared source-provider-pricing.md. Not re-verified this refresh: CloudFront, SQS/SNS/EventBridge, X-Ray, Container Insights, Redshift Serverless, Athena, SageMaker, CloudTrail/GuardDuty/Config — they stand at their 2026-10-05 values). Prior refresh 2026-10-10: added the GPT-6 family — GPT-6 Astra, GPT-6 Sol, GPT-6 Luna, GPT-6.1 Sol — sourced
 from each model's own AWS Bedrock model card and OpenAI's own API pricing page, fetched 2026-10-10; see
 `references/vendored/ai/openai-on-bedrock.md` for full citations. Prior refresh, 2026-10-05: re-verified via the AWS Pricing MCP
 server, aws.amazon.com/bedrock/pricing, and the Bedrock model cards' Geo/Global inference ID tables — Claude
@@ -112,6 +112,8 @@ Worker nodes billed separately as EC2 or Fargate.
 ## Database
 
 ### Aurora PostgreSQL (On-Demand)
+
+Rates below are the **Aurora Standard** cluster configuration (instance + storage at $0.10/GB-month + per-request I/O). Aurora I/O-Optimized has no I/O charge and bills the instance at about 30% more per hour (e.g. db.r8g.large $0.359 vs $0.276) **and consumed storage at $0.225/GB-month instead of $0.10** (Price List API, `Aurora:IO-OptimizedStorageUsage`, us-east-1, 2026-11-29) — an I/O-Optimized estimate must use both rates, or 1 TB is understated by $125/month; choose it only when I/O exceeds roughly 25% of Aurora spend ([Aurora pricing](https://aws.amazon.com/rds/aurora/pricing/), read 2026-11-29).
 
 Aurora replicates across 3 AZs by default. Pricing is listed as Single-AZ — do NOT use Multi-AZ filter with MCP.
 

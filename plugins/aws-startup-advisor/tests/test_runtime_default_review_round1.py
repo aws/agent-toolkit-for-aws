@@ -35,7 +35,6 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SKILLS = PLUGIN_ROOT / "skills"
 SKILL_MD = SKILLS / "llm-to-bedrock" / "SKILL.md"
 SCRIPTS = SKILLS / "llm-to-bedrock" / "scripts"
-AZURE_GENERATE_ARTIFACTS = SKILLS / "azure-to-aws" / "references" / "phases" / "generate" / "generate-artifacts-ai.md"
 REPORT_GENERATOR = PLUGIN_ROOT / "agents" / "llm2bedrock-report-generator.md"
 CANONICAL_GUIDE = SKILLS / "shared" / "ai" / "ai-openai-to-bedrock.md"
 VENDORED_GUIDES = [
@@ -69,7 +68,7 @@ def _section(text: str, start: str, end: str) -> str:
 # --- Finding 1: the grant reaches every runtime Responses / Chat target, GPT-5.6 included ---
 
 def test_setup_recipes_grant_project_default_to_every_runtime_openai_target() -> None:
-    for path in (CANONICAL_GUIDE, AZURE_GENERATE_ARTIFACTS, REPORT_GENERATOR):
+    for path in (CANONICAL_GUIDE, REPORT_GENERATOR):
         text = path.read_text()
         windows = [text[max(0, m.start() - 900): m.end() + 900]
                    for m in re.finditer(r"project/default", text)]
@@ -103,7 +102,7 @@ def test_report_generator_iam_recipe_passes_one_target_pair_per_row() -> None:
     assert "`invoke` for an embedding row" in recipe
     # The legacy single-API form is documented as single-row only, never as the default.
     assert "use it only for a single-row plan" in recipe
-    for path in (CANONICAL_GUIDE, AZURE_GENERATE_ARTIFACTS):
+    for path in (CANONICAL_GUIDE,):
         assert "iam_policy.py --target <aws_model_id>=<required_client_api>" in path.read_text(), path
         assert "iam_policy.py --runtime-api" not in path.read_text(), path
 

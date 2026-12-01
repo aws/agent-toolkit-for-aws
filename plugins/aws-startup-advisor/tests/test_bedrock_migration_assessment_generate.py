@@ -1089,7 +1089,7 @@ def test_generate_contract_names_bedrock_migration_assessment_as_its_producer() 
     assert "no producer" not in text.lower() and "No producer has been repointed" not in text
     assert "`bedrock-migration-assessment`" in text and "scripts/generate-ai.py" in text
     status = text.split("## Status", 1)[1]
-    assert "gcp-to-aws" in status and "azure-to-aws" in status and "deferred" in status
+    assert "gcp-to-aws" in status and "azure-to-aws" in status and "deferred" not in status
 
 
 @pytest.mark.parametrize("name", ["schema-design-aws-ai.md", "schema-estimate-ai.md", "schema-generate-ai.md"])

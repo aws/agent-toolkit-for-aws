@@ -3,10 +3,8 @@ _assemble: assemble-design
 _of_phase: design
 _reads:
   - infra (fragment contribution)
-  - ai (fragment contribution, when ai-workload-profile.json exists)
 _produces:
   - aws-design.json
-  - aws-design-ai.json
 ---
 
 # Design — Assemble Design
@@ -19,8 +17,8 @@ _produces:
 0. **AI-only run (the infra fragment did not run because
    `azure-resource-inventory.json` is absent): do not write `aws-design.json` at
    all.** There is no infra to design, so an empty or placeholder file would
-   misrepresent a route that was never run. Write only `aws-design-ai.json` (when
-   the AI fragment ran) and proceed to the postconditions, which no longer require
+   misrepresent a route that was never run. `design.md` § Step: AI track then
+   provides `aws-design-ai.json`, and the postconditions do not require
    `aws-design.json` on this route (see `design.md`'s AI-only postcondition).
 1. Merge fragment contributions into one `aws-design.json`.
 2. **Cluster-level fields come first in the artifact and first in the report**:
@@ -59,6 +57,6 @@ does not overclaim architectural insight it does not have.
 
 ## Status — implemented
 
-Writes `aws-design.json` and, when the AI fragment ran, `aws-design-ai.json`.
+Writes `aws-design.json`. `aws-design-ai.json` comes from `design.md` § Step: AI track.
 `patterns.md` is not on disk, so cluster `pattern_id` stays `unclassified` with
 `pattern_status: "catalog_absent"`.

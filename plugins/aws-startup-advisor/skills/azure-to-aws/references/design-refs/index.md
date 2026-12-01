@@ -165,13 +165,13 @@ to a fresh IAM Identity Center re-invite rather than an Entra ID federation.
 
 | Canonical ARM type                                      | Reference                             | Target / candidate set                                         |
 | ------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------- |
-| `Microsoft.CognitiveServices/accounts` (`kind: OpenAI`) | `vendored/ai/ai-openai-to-bedrock.md` | {Bedrock}                                                      |
+| `Microsoft.CognitiveServices/accounts` (`kind: OpenAI`) | `shared/ai-handoff.md`                | {Bedrock}, designed by bedrock-migration-assessment            |
 | `Microsoft.CognitiveServices/accounts` (other kinds)    | `ai.md`                               | {Textract, Rekognition, Comprehend, Transcribe} by capability  |
-| `Microsoft.CognitiveServices/accounts/deployments`      | `vendored/ai/ai-openai-to-bedrock.md` | a config source — the deployed model name is the mapping input |
+| `Microsoft.CognitiveServices/accounts/deployments`      | `shared/ai-handoff.md`                | a config source — the deployed model name is the mapping input |
 
-Azure OpenAI has no ARM provider of its own; `kind` is the only signal. The model
-catalogue and the Bedrock mapping do not change based on which endpoint served the
-calls, which is why this routes to the same shared guide as an OpenAI-direct workload.
+Azure OpenAI has no ARM provider of its own; `kind` is the only signal. The Bedrock
+mapping does not depend on which endpoint served the calls, so bedrock-migration-assessment
+designs Azure OpenAI the same way as an OpenAI-direct workload (`design.md` § Step: AI track).
 
 ## Analytics
 

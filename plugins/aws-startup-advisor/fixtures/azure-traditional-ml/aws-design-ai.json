@@ -1,0 +1,63 @@
+{
+  "phase": "design",
+  "focus": "ai",
+  "timestamp": "2026-11-30T18:10:00Z",
+  "source_profile": "ai-workload-profile.json",
+  "metadata": {
+    "ai_sources": [],
+    "gateways": [],
+    "bedrock_models_selected": [],
+    "regional_validation": "checked"
+  },
+  "design_blocks": [
+    {
+      "workload_id": "wl_2438dd",
+      "model_id": "prebuilt-invoice",
+      "target_bedrock_model": null,
+      "target_aws_service": "textract",
+      "capability": "document_extraction",
+      "capability_confidence": "high",
+      "rationale": "Azure AI Document Intelligence invoice model maps to Amazon Textract AnalyzeExpense.",
+      "confidence_warning": null
+    },
+    {
+      "workload_id": "wl_0a231d",
+      "model_id": "image-analysis-4.0",
+      "target_bedrock_model": null,
+      "target_aws_service": "rekognition",
+      "capability": "image_analysis",
+      "capability_confidence": "low",
+      "rationale": "Azure AI Vision image tagging maps to Amazon Rekognition DetectLabels.",
+      "confidence_warning": "wl_0a231d: the image-analysis capability was detected with low confidence; review the call site before migrating."
+    }
+  ],
+  "ai_architecture": {
+    "bedrock_models": [],
+    "services_to_migrate": [
+      {
+        "workload_id": "wl_2438dd",
+        "azure_source": "Azure AI Document Intelligence (prebuilt-invoice)",
+        "aws_service": "Amazon Textract",
+        "aws_config": {
+          "api": "AnalyzeExpense"
+        },
+        "confidence": "inferred",
+        "sizing_provenance": "not_applicable",
+        "notes": "Pay-per-page API; no capacity to size."
+      },
+      {
+        "workload_id": "wl_0a231d",
+        "azure_source": "Azure AI Vision (Image Analysis 4.0)",
+        "aws_service": "Amazon Rekognition",
+        "aws_config": {
+          "api": "DetectLabels"
+        },
+        "confidence": "inferred",
+        "sizing_provenance": "not_applicable",
+        "notes": "Pay-per-image API; no capacity to size."
+      }
+    ]
+  },
+  "regional_warnings": [],
+  "multi_model_warnings": []
+}
