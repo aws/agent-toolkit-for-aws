@@ -27,7 +27,7 @@ Bedrock Models section)
 
 ## Target-Region factors
 
-**Every rate in this file is us-east-1.** When `preferences.json` → `global.target_region` is another Region, multiply each priced line by its family factor below before summing. The factors are the `region_multipliers.factors` table of the canonical `skills/shared/pricing/aws-infra-pricing.json` (derived 2026-12-01 from the AWS Price List API on a fixed basket: compute = Fargate vCPU-hour and EC2 t3.medium; database = RDS PostgreSQL db.t4g.medium Multi-AZ; cache = ElastiCache Valkey cache.t4g.small; networking = NAT Gateway hour and ALB hour; basket means rounded to 0.01). A test keeps this table equal to that file.
+**Every rate in this file is us-east-1.** When `preferences.json` → `design_constraints.target_region` is another Region, multiply each priced line by its family factor below before summing. The factors are the `region_multipliers.factors` table of the canonical `skills/shared/pricing/aws-infra-pricing.json` (derived 2026-12-01 from the AWS Price List API on a fixed basket: compute = Fargate vCPU-hour and EC2 t3.medium; database = RDS PostgreSQL db.t4g.medium Multi-AZ; cache = ElastiCache Valkey cache.t4g.small; networking = NAT Gateway hour and ALB hour; basket means rounded to 0.01). A test keeps this table equal to that file.
 
 - **Compute** family: Fargate, EC2, EKS node rates, Lambda. **Database**: RDS PostgreSQL, Aurora, RDS Proxy, DMS. **Cache**: ElastiCache (node and serverless). **Networking**: NAT Gateway, ALB, NLB, Route 53, Cloud Map.
 - **Unmultiplied** (priced at us-east-1 with the mismatch stated): S3, CloudWatch, Secrets Manager, SQS, SNS, ECR, EFS, Step Functions, EventBridge Scheduler, SSM Parameter Store, Cognito, WAF, and every Security Baseline row below.

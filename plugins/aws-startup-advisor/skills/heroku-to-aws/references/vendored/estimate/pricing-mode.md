@@ -37,7 +37,8 @@ Before any calculation, surface the status:
 ## Step 0c: Apply the target-Region factor
 
 Every rate in the pricing file is `_meta.region` (us-east-1). Read the design's
-`target_region` (`preferences.json` → `global.target_region`). When it differs:
+`target_region` (`preferences.json` → `global.target_region`; in render-to-aws the key is
+`global.aws_region`). When it differs:
 
 1. Look up `region_multipliers.factors[<target_region>]`. When the Region is listed,
    multiply each priced line by the factor of its family — `compute`, `database`,
