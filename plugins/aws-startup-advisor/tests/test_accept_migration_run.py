@@ -1002,6 +1002,159 @@ class AcceptanceTests(unittest.TestCase):
             self.assertEqual(2, code)
             self.assertEqual("UNVERIFIED", json.loads(output.read_text())["verdict"])
 
+def render_execution_run(parent: Path) -> Path:
+    """The committed render acceptance fixture, derived from the skill's Generate golden."""
+    root = parent / "after-generate"
+    shutil.copytree(PLUGIN / "fixtures/render-generate/after-generate", root)
+    return root
+
+
+def render_decision_run(parent: Path) -> Path:
+    """A render 'Done for now' terminal: run_mode decide, Generate pending, no generated files."""
+    root = render_execution_run(parent)
+    state = json.loads((root / ".phase-status.json").read_text())
+    state["run_mode"] = "decide"
+    state["phases"]["generate"] = "pending"
+    write_json(root / ".phase-status.json", state)
+    for name in ("MIGRATION_GUIDE.md", "README.md", "migration-report.html",
+                 "generation-warnings.json", "validation-report.json"):
+        (root / name).unlink()
+    shutil.rmtree(root / "terraform")
+    shutil.rmtree(root / "scripts")
+    return root
+
+
+class RenderAcceptanceTests(unittest.TestCase):
+    def test_fixture_is_the_derivation_of_the_render_golden(self):
+        import subprocess
+        import sys
+
+        result = subprocess.run(  # nosec B603 — committed script, list args
+            [sys.executable, str(PLUGIN / "fixtures/render-generate/derive_from_golden.py"), "--check"],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_render_execution_fixture_passes_every_check_except_the_terraform_opt_in(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report = acceptance.accept(render_execution_run(Path(temp)), "render-to-aws")
+            self.assertEqual("execution", report["scope"])
+            self.assertEqual(["terraform"], [item["name"] for item in report["checks"]
+                                             if item["status"] != "PASS"], report["checks"])
+            names = [item["name"] for item in report["checks"]]
+            self.assertIn("render_accounting", names)
+            self.assertNotIn("discovery_facts", names)
+            self.assertNotIn("generated_artifacts", names)
+            self.assertEqual({"shared", "render"}, set(by_name(report, "rendered_report")["detail"]))
+            self.assertTrue(any("render-to-aws: generated-artifact shape rules" in item
+                                for item in report["limitations"]))
+            self.assertIn("skills/render-to-aws/scripts/validate-render-migration-report.py",
+                          report["checker_sha256"])
+
+    def test_render_design_must_account_for_exactly_the_inventory_resources(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            inventory = json.loads((root / "render-resource-inventory.json").read_text())
+            extra = dict(inventory["resources"][0], id="rr-" + "f" * 24, name="orphan")
+            inventory["resources"].append(extra)
+            inventory["accounting"]["resource_count"] += 1
+            inventory["accounting"]["accounted_resource_ids"].append(extra["id"])
+            write_json(root / "render-resource-inventory.json", inventory)
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "render_accounting")
+            self.assertEqual("FAIL", detail["status"])
+            self.assertTrue(any("mappings must cover exactly" in error for error in detail["detail"]["errors"]))
+            self.assertTrue(any("inventory_fingerprint" in error for error in detail["detail"]["errors"]))
+
+    def test_render_accounting_names_malformed_shapes_instead_of_crashing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            inventory = json.loads((root / "render-resource-inventory.json").read_text())
+            inventory["accounting"] = ["not", "an", "object"]
+            write_json(root / "render-resource-inventory.json", inventory)
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "render_accounting")
+            self.assertEqual("FAIL", detail["status"])
+            self.assertEqual(["accounting must be an object"], detail["detail"]["errors"])
+            inventory["accounting"] = {"resource_count": "15", "accounted_resource_ids": "rr-x"}
+            write_json(root / "render-resource-inventory.json", inventory)
+            design = json.loads((root / "aws-design.json").read_text())
+            design["mappings"] = {"rr-x": {}}
+            write_json(root / "aws-design.json", design)
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "render_accounting")
+            self.assertEqual("FAIL", detail["status"])
+            for fragment in ("accounting.resource_count", "accounted_resource_ids", "mappings must cover"):
+                self.assertTrue(any(fragment in error for error in detail["detail"]["errors"]), fragment)
+
+    def test_render_fingerprint_is_the_digest_of_the_inventory_bytes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            # Same object, different bytes: the fingerprint rule is about the exact file.
+            inventory = json.loads((root / "render-resource-inventory.json").read_text())
+            (root / "render-resource-inventory.json").write_text(json.dumps(inventory, indent=2))
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "render_accounting")
+            self.assertEqual("FAIL", detail["status"])
+            self.assertEqual(2, sum("inventory_fingerprint" in error for error in detail["detail"]["errors"]))
+
+    def test_render_validation_report_follows_its_own_contract(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            path = root / "validation-report.json"
+            value = json.loads(path.read_text())
+            value["checks"]["policy"]["policy_status"] = "POLICY_FAIL"
+            write_json(path, value)
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "runtime_report_contract")
+            self.assertEqual("FAIL", detail["status"])
+            self.assertIn("checks.policy.policy_status must be POLICY_OK", detail["detail"])
+            value["checks"]["policy"]["policy_status"] = "POLICY_OK"
+            value["status"] = "passed_degraded_offline"
+            value["offline_fallback_used"] = True
+            value["checks"]["terraform_init"]["status"] = "provider_registry_unavailable"
+            write_json(path, value)
+            self.assertEqual("PASS", by_name(acceptance.accept(root, "render-to-aws"),
+                                             "runtime_report_contract")["status"])
+            value["offline_fallback_used"] = False
+            write_json(path, value)
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "runtime_report_contract")
+            self.assertIn("offline_fallback_used must be true exactly for passed_degraded_offline", detail["detail"])
+            # The shared v2 checker's vocabulary (attempts, errors_found, ...) is never demanded of render.
+            self.assertFalse(any("attempts" in error for error in detail["detail"]))
+
+    def test_render_always_emitted_terraform_files_and_report_are_required(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            (root / "terraform/baseline.tf").unlink()
+            (root / "generation-warnings.json").unlink()
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "required_outputs")["detail"]
+            self.assertIn("terraform/baseline.tf", detail)
+            self.assertIn("generation-warnings.json", detail)
+            self.assertNotIn("artifact-validation-status.json", detail)
+
+    def test_render_report_gate_is_two_commands_and_both_must_pass(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            ledger = json.loads((root / "generation-warnings.json").read_text())
+            ledger["accounting"]["source_resource_ids"].reverse()
+            write_json(root / "generation-warnings.json", ledger)
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "rendered_report")
+            self.assertEqual("FAIL", detail["status"])
+            self.assertEqual(0, detail["detail"]["shared"]["returncode"])
+            self.assertNotEqual(0, detail["detail"]["render"]["returncode"])
+
+    def test_render_decision_scope_has_no_decision_pack(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report = acceptance.accept(render_decision_run(Path(temp)), "render-to-aws")
+            self.assertEqual("decision", report["scope"])
+            self.assertEqual("PASS", report["verdict"], report["checks"])
+            names = [item["name"] for item in report["checks"]]
+            self.assertNotIn("rendered_report", names)
+            self.assertNotIn("DECISION.md", by_name(report, "required_outputs")["detail"])
+
+    def test_render_owner_mismatch_fails(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            report = acceptance.accept(root, "heroku-to-aws")
+            self.assertEqual("FAIL", by_name(report, "owning_skill")["status"])
+            self.assertIn("heroku-resource-inventory.json", by_name(report, "required_outputs")["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()
