@@ -464,6 +464,7 @@ def host_answers(heroku_dir: Path, bma_dir: Path, stop_after: str) -> dict:
         _restore_preferences(heroku_dir)
         record.pop("through", None)
         record.update(status="in_progress", artifacts={})
+    stop_after = max(stop_after, record.get("through", "clarify"), key=PHASE_ORDER.index)  # a rerun keeps the accepted phase
     _write_json(record_path, record)
     _write_json(held_path, _host_doc(design, startup, stop_after))
     return {"ok": True, "assessment_dir": bma_dir.name, "stop_after": stop_after, "host_answers": sorted([*design, *startup])}

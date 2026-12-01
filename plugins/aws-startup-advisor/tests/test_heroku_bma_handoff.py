@@ -615,14 +615,27 @@ def test_accepting_phase_by_phase_never_reports_unchanged_answers_as_stale(tree:
     assert record["status"] == "assessment_completed" and record["through"] == "estimate"
 
 
-@pytest.mark.parametrize("earlier", ["clarify", "design"])
-def test_rerunning_an_earlier_phase_rechecks_and_keeps_the_later_accept(earlier, tree: Path, tmp_path: Path) -> None:
-    heroku, bma, _ = _accepted_estimate(tree, tmp_path)
+def _accepted_generate(tree: Path, tmp_path: Path) -> tuple[Path, Path, dict]:
+    heroku = _heroku_run(tmp_path)
+    prefs = _heroku_prefs(heroku, startup=None)
+    bma = _generated_bma_run(tmp_path)
+    assert _open(tree, heroku, bma, "generate")[0] == 0
+    code, out = _accept(tree, heroku, bma, "generate")
+    assert code == 0, out
+    return heroku, bma, prefs
+
+
+@pytest.mark.parametrize(("accepted", "earlier"), [("estimate", "clarify"), ("estimate", "design"),
+                                                   ("generate", "clarify"), ("generate", "design"), ("generate", "estimate")])
+def test_rerunning_an_earlier_phase_rechecks_and_keeps_the_later_accept(accepted, earlier, tree: Path, tmp_path: Path) -> None:
+    heroku, bma, _ = (_accepted_generate if accepted == "generate" else _accepted_estimate)(tree, tmp_path)
     before = _snapshot(heroku)
-    assert _cli(tree, "host-answers", str(heroku), str(bma), "--stop-after", earlier)[0] == 0
+    code, out = _cli(tree, "host-answers", str(heroku), str(bma), "--stop-after", earlier)
+    assert code == 0 and out["stop_after"] == accepted, out
+    assert json.loads((bma / "host-answers.json").read_text())["stop_after"] == accepted
     code, out = _accept(tree, heroku, bma, earlier)
-    assert code == 0 and out["through"] == "estimate", out
-    assert json.loads((heroku / "ai-handoff.json").read_text())["through"] == "estimate"
+    assert code == 0 and out["through"] == accepted, out
+    assert json.loads((heroku / "ai-handoff.json").read_text())["through"] == accepted
     assert {k: v for k, v in _snapshot(heroku).items() if k != "ai-handoff.json"} == \
         {k: v for k, v in before.items() if k != "ai-handoff.json"}
 
@@ -702,6 +715,7 @@ def test_new_host_answers_after_a_region_change_reopen_clarify(tree: Path, tmp_p
     merged["global"]["target_region"] = prefs["global"]["target_region"] = "eu-west-1"
     (heroku / "preferences.json").write_text(json.dumps(merged))
     assert _cli(tree, "host-answers", str(heroku), str(bma), "--stop-after", "clarify")[0] == 0
+    assert json.loads((bma / "host-answers.json").read_text())["stop_after"] == "clarify"
     assert not (heroku / "aws-design-ai.json").exists() and not (heroku / "estimation-ai.json").exists()
     assert json.loads((heroku / "preferences.json").read_text()) == prefs
     code, out = _accept(tree, heroku, bma, "clarify")
