@@ -76,11 +76,13 @@ def test_real_gcp_manifest_paths_exist_and_are_loaded_by_the_phase_files() -> No
         phase = route.split(" ")[0]
         orchestrator = (GCP / "references" / "phases" / phase / f"{phase}.md").read_text(encoding="utf-8")
         skill_md = (GCP / "SKILL.md").read_text(encoding="utf-8")
+        siblings = "\n".join((GCP / f).read_text(encoding="utf-8") for f in spec["files"] if (GCP / f).is_file())
         for rel in spec["files"]:
             assert (GCP / rel).is_file(), f"{route}: {rel}"
             name = Path(rel).name
-            # the orchestrator itself, or a file it (or SKILL.md's workflow) names
-            assert name == f"{phase}.md" or name in orchestrator or name in skill_md, f"{route}: {rel} is not referenced by {phase}.md"
+            # the orchestrator itself, a file it (or SKILL.md's workflow) names, or a nested load
+            # named by another file on the route (schema a fragment reads, vendored canonical a shared file loads)
+            assert name == f"{phase}.md" or name in orchestrator or name in skill_md or name in siblings, f"{route}: {rel} is not referenced by {phase}.md or any listed file"
 
 
 def test_real_gcp_manifest_has_no_hard_failures() -> None:
@@ -99,3 +101,54 @@ def test_ci_collects_the_non_strict_task_only() -> None:
 def test_skill_md_points_at_the_lint() -> None:
     text = (GCP / "SKILL.md").read_text(encoding="utf-8")
     assert "phase-load-manifest.json" in text and "lint:phase-load-budget" in text
+
+
+# Unconditional nested loads: file listed in a route -> files it always loads. Built from the
+# phase files' own "Load `x.md`" statements that sit outside any branch. When a fragment gains
+# an unconditional load, add it here AND to the manifest; the test below fails if the manifest
+# lags. Conditional loads (Decision-gate choice A's report-decision-core in estimate.md, the
+# per-provider discover-*-api.md files, design-refs behind an inventory type) stay out.
+NESTED_UNCONDITIONAL = {
+    "references/phases/discover/discover-iac.md": ["references/shared/schema-discover-iac.md"],
+    "references/phases/estimate/estimate-infra.md": ["references/shared/schema-estimate-infra.md"],
+    "references/phases/generate/generate-artifacts-report.md": [
+        "references/shared/validate-artifacts.md",
+        "references/shared/report-decision-core.md",
+        "references/vendored/report/report-appendix-skeleton.md",
+        "references/shared/validate-migration-report.md",
+    ],
+    "references/shared/report-decision-core.md": ["references/vendored/report/report-decision-core.md"],
+}
+
+
+def test_manifest_routes_include_every_nested_unconditional_load() -> None:
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    for route, spec in manifest["routes"].items():
+        files = set(spec["files"])
+        for parent, children in NESTED_UNCONDITIONAL.items():
+            if parent in files:
+                for child in children:
+                    assert child in files, f"{route}: {parent} always loads {child}, which the route does not list"
+
+
+def test_nested_map_matches_the_phase_files() -> None:
+    """Every child in NESTED_UNCONDITIONAL is named by its parent (so the map cannot drift from the docs)."""
+    for parent, children in NESTED_UNCONDITIONAL.items():
+        text = (GCP / parent).read_text(encoding="utf-8")
+        for child in children:
+            assert Path(child).name in text, f"{parent} no longer mentions {Path(child).name}"
+
+
+def test_estimate_route_excludes_the_decision_gate_only_load() -> None:
+    """estimate.md loads report-decision-core.md only after Decision-gate choice A (branch), so the route must not list it."""
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    est = manifest["routes"]["estimate (infra route)"]["files"]
+    assert "references/shared/report-decision-core.md" not in est
+
+
+def test_skill_md_ratios_match_the_tool() -> None:
+    f = plb.Findings(); plb.check_manifest(MANIFEST, PLUGIN_ROOT, f)
+    text = (GCP / "SKILL.md").read_text(encoding="utf-8")
+    for entry in f.report:
+        phase = entry["route"].split(" ")[0].capitalize()
+        assert f"{phase} {entry['loaded_lines']:,} lines ({entry['ratio']}x)" in text, (phase, entry["loaded_lines"], entry["ratio"])
