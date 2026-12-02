@@ -133,7 +133,7 @@ Four tiers, set per resource and per mapping decision:
 | Label              | Meaning                                                    | Source                                              |
 | ------------------ | ---------------------------------------------------------- | --------------------------------------------------- |
 | `deterministic`    | fixed 1:1 table lookup                                     | the fast-path Direct Mappings table                 |
-| `measured`         | rubric backed by eligible utilization: no error, positive samples, known sufficient window | metric source that serializes query bounds |
+| `measured`         | rubric backed by eligible utilization: no error, positive samples, known sufficient window | metric source with query bounds or RDfA's `MetricTotalCount × MetricTimeGrain` sample grid |
 | `inferred`         | rubric from declared config only                           | IaC, or live CLI without metrics                    |
 | `billing_inferred` | billing-only fallback                                      | Cost Management export                              |
 

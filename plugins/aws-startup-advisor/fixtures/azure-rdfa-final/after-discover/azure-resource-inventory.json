@@ -32,8 +32,8 @@
           "cpu_percent": {
             "p95": 42.3,
             "sample_count": 720,
-            "window_days": null,
-            "window_provenance": "unavailable_rdfa_query_bounds",
+            "window_days": 31,
+            "window_provenance": "derived_from_sample_grid",
             "metric_error": false,
             "source_metric": "Percentage CPU"
           }

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import zipfile
@@ -14,6 +15,7 @@ DISCOVER = DISCOVER_DIR / "discover.md"
 DISCOVER_RDFA = DISCOVER_DIR / "discover-rdfa.md"
 DISCOVER_ASSEMBLE = DISCOVER_DIR / "discover-assemble.md"
 DISCOVER_LIVE = DISCOVER_DIR / "discover-live.md"
+ESTIMATE = DISCOVER_DIR.parent / "estimate/estimate.md"
 SCHEMA_AZURE = PLUGIN_ROOT / "skills/azure-to-aws/references/shared/schema-discover-azure.md"
 SCHEMA_AI = PLUGIN_ROOT / "skills/azure-to-aws/references/shared/schema-discover-ai.md"
 THRESHOLDS = PLUGIN_ROOT / "skills/azure-to-aws/knowledge/estimate/rightsizing-thresholds.json"
@@ -45,6 +47,58 @@ def _eligible(row: dict, window_days=None, minimum=14) -> bool:
         and isinstance(window_days, (int, float))
         and window_days >= minimum
     )
+
+
+def _parse_grain_hours(value) -> float | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    timespan = re.fullmatch(
+        r"(?:(?P<days>\d+)\.)?(?P<hours>\d{1,2}):(?P<minutes>\d{2}):(?P<seconds>\d{2}(?:\.\d+)?)",
+        text,
+    )
+    if timespan:
+        parts = {key: float(number or 0) for key, number in timespan.groupdict().items()}
+        if parts["hours"] > 23 or parts["minutes"] > 59 or parts["seconds"] >= 60:
+            return None
+        hours = parts["days"] * 24 + parts["hours"] + parts["minutes"] / 60 + parts["seconds"] / 3600
+        return hours if hours > 0 else None
+    iso8601 = re.fullmatch(
+        r"P(?:(?P<days>\d+(?:\.\d+)?)D)?(?:T(?:(?P<hours>\d+(?:\.\d+)?)H)?(?:(?P<minutes>\d+(?:\.\d+)?)M)?(?:(?P<seconds>\d+(?:\.\d+)?)S)?)?",
+        text,
+    )
+    if not iso8601 or not any(iso8601.groupdict().values()):
+        return None
+    parts = {key: float(number or 0) for key, number in iso8601.groupdict().items()}
+    hours = parts["days"] * 24 + parts["hours"] + parts["minutes"] / 60 + parts["seconds"] / 3600
+    return hours if hours > 0 else None
+
+
+def _window_days(row: dict):
+    grain_hours = _parse_grain_hours(row.get("MetricTimeGrain"))
+    total = row.get("MetricTotalCount")
+    if (
+        grain_hours is None
+        or isinstance(total, bool)
+        or not isinstance(total, (int, float))
+        or total <= 0
+    ):
+        return None
+    return round(total * grain_hours / 24, 4)
+
+
+def _project_metric(row: dict) -> dict:
+    fields = (
+        "ID",
+        "Service",
+        "Metric",
+        "MetricPercentile",
+        "MetricCount",
+        "MetricTimeGrain",
+        "MetricTotalCount",
+        "MetricError",
+    )
+    return {field: row.get(field) for field in fields}
 
 
 def _normalize_pool(row: dict) -> dict:
@@ -159,6 +213,49 @@ def test_metrics_batches_flatten_real_envelopes_and_accept_empty_batch() -> None
     rows = _flatten_metric_batches([batch, {"Metrics": []}])
     assert len(rows) == len(batch["Metrics"])
     assert all("StartTime" not in row and "EndTime" not in row for row in rows)
+
+
+def test_metric_projection_keeps_sample_grid_and_drops_series() -> None:
+    row = _load("metrics.json")["Metrics"][0]
+    projected = _project_metric(row)
+    assert projected["MetricTimeGrain"] == "01:00:00"
+    assert projected["MetricTotalCount"] == 744
+    assert "MetricSeries" not in projected
+    assert "MetricValue" not in projected
+
+
+def test_window_derives_from_sample_grid_for_each_row() -> None:
+    rows = _load("metrics.json")["Metrics"]
+    web = next(row for row in rows if row["Name"] == "vm-web-01" and row["Metric"] == "Percentage CPU")
+    errored = next(row for row in rows if row["MetricError"])
+    empty = next(row for row in rows if row["Name"] == "vm-empty")
+    sampled_zero = next(row for row in rows if row["Name"] == "vm-idle")
+    assert _window_days(web) == 31
+    assert _window_days(errored) is None
+    assert _window_days(empty) == 31
+    assert _window_days(sampled_zero) == 31
+    assert _eligible(web, _window_days(web))
+    assert not _eligible(errored, _window_days(errored))
+    assert not _eligible(empty, _window_days(empty))
+    assert _eligible(sampled_zero, _window_days(sampled_zero))
+
+
+def test_window_parser_accepts_rdfa_timespan_and_iso8601() -> None:
+    cases = {
+        "01:00:00": 1,
+        "1.00:00:00": 24,
+        "0.00:01:00": 1 / 60,
+        "PT1H": 1,
+        "PT15M": 0.25,
+        "P1DT1H": 25,
+    }
+    for raw, expected in cases.items():
+        assert _parse_grain_hours(raw) == expected
+    for raw in (None, "", "P", "PT", "not-a-duration", "25:00:00"):
+        assert _parse_grain_hours(raw) is None
+    assert _window_days({"MetricTimeGrain": "01:00:00", "MetricTotalCount": 0}) is None
+    assert _window_days({"MetricTimeGrain": "bad", "MetricTotalCount": 744}) is None
+    assert _window_days({"MetricTimeGrain": "01:00:00"}) is None
 
 
 def test_error_empty_and_sampled_zero_have_distinct_eligibility() -> None:
@@ -346,3 +443,16 @@ def test_final_rdfa_inventory_passes_real_artifact_validator() -> None:
         text=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+    inventory = json.loads((FINAL_RUN / "azure-resource-inventory.json").read_text())
+    metric = inventory["resources"][0]["config"]["measured_utilization"]["cpu_percent"]
+    assert metric["window_days"] == 31
+    assert metric["window_provenance"] == "derived_from_sample_grid"
+
+
+def test_sample_grid_window_contract_reaches_consumers() -> None:
+    fragment = _text(DISCOVER_RDFA)
+    estimate = _text(ESTIMATE)
+    assert "MetricTotalCount × MetricTimeGrain" in fragment
+    assert "derived_from_sample_grid" in fragment
+    assert "Every emitted metric carries `window_days: null`" not in fragment
+    assert "current RDfA exports) fall back" not in estimate
