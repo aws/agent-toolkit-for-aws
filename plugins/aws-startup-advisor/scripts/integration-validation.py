@@ -191,6 +191,17 @@ def _infrastructure(run: Run) -> Part:
     return part
 
 
+def _profile_name(run_dir: Path) -> str:
+    return "ai-workload-profile.neutral.json" if (run_dir / "ai-workload-profile.neutral.json").is_file() else "ai-workload-profile.json"
+
+
+def _real_file_inside(run_dir: Path, path: Path) -> bool:
+    try:
+        return path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(run_dir.resolve())
+    except OSError:
+        return False
+
+
 def _copy_path(run_dir: Path, name: str) -> Path | None:
     rel = PurePosixPath(name)
     if not name or rel.is_absolute() or ".." in rel.parts or "\\" in name:
@@ -199,7 +210,7 @@ def _copy_path(run_dir: Path, name: str) -> Path | None:
 
 
 def _ai(run: Run) -> Part:
-    part = Part("ai", [*AI_FILES, "ai-handoff.json"])
+    part = Part("ai", [*AI_FILES, _profile_name(run.dir), "ai-handoff.json"])
     handoff = _require(part, run, "ai-handoff.json")
     for name in AI_FILES:
         _require(part, run, name)
@@ -219,11 +230,11 @@ def _ai(run: Run) -> Part:
         path = _copy_path(run.dir, name) if isinstance(name, str) else None
         if path is None or not isinstance(digest, str):
             part.fail("copy_path_invalid", str(name))
-        elif path.is_symlink() or not path.is_file():
+        elif not _real_file_inside(run.dir, path):
             part.fail("copy_missing", name)
         elif _sha(path) != digest:
             part.fail("copy_changed", name)
-    profile_name = "ai-workload-profile.neutral.json" if (run.dir / "ai-workload-profile.neutral.json").is_file() else "ai-workload-profile.json"
+    profile_name = _profile_name(run.dir)
     profile_path = run.dir / profile_name
     if profile_path.is_file() and f"sha256:{_sha(profile_path)}" != handoff.get("assessment_profile_digest"):
         part.fail("profile_changed", profile_name)
@@ -309,6 +320,9 @@ def _iam_and_secrets(run: Run, region: str | None) -> Part:
     if region is None:
         part.fail("target_region_missing", "preferences.json", host=run.host)
     root = run.dir / "ai-migration"
+    if root.is_symlink() or (root.exists() and not root.is_dir()):
+        part.fail("file_unreadable", "ai-migration/", "ai-migration is a symlink or not a directory", owner=_owner(run.host, "ai-migration/"))
+        return part
     for path in sorted(root.rglob("*")) if root.is_dir() else []:
         name = path.relative_to(run.dir).as_posix()
         if path.is_dir() and not path.is_symlink():
@@ -368,11 +382,11 @@ def _expected_models(profile: dict) -> list[tuple[str, str, str, str]]:
 
 
 def _data_flow(run: Run) -> Part:
-    part = Part("data_flow", ["ai-workload-profile.json", "aws-design-ai.json", "estimation-ai.json", "generation-ai.json", "aws-design.json"])
+    profile_name = _profile_name(run.dir)
+    part = Part("data_flow", [profile_name, "aws-design-ai.json", "estimation-ai.json", "generation-ai.json", "aws-design.json"])
     design = _require(part, run, "aws-design.json")
     if design is not None and not isinstance(design.get("services"), list):
         part.fail("infra_design_malformed", "aws-design.json", host=run.host)
-    profile_name = "ai-workload-profile.neutral.json" if (run.dir / "ai-workload-profile.neutral.json").is_file() else "ai-workload-profile.json"
     profile = _require(part, run, profile_name)
     plan, design_ai, estimate = (_require(part, run, n) for n in ("generation-ai.json", "aws-design-ai.json", "estimation-ai.json"))
     if None in (profile, plan, design_ai, estimate):
@@ -500,7 +514,7 @@ def _validation_dependencies(run: Run) -> Part:
         part.fail("infra_validation_not_passed", "validation-report.json", host=run.host)
     artifacts = _d(_d(run.obj("ai-handoff.json")).get("artifacts"))
     path = run.dir / "ai-migration" / "test_comparison.py"
-    if harness not in artifacts or path.is_symlink() or not path.is_file() or _sha(path) != artifacts[harness]:
+    if harness not in artifacts or not _real_file_inside(run.dir, path) or _sha(path) != artifacts[harness]:
         part.fail("ai_harness_missing", "ai-handoff.json")
     return part
 

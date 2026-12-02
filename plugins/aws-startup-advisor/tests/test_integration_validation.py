@@ -438,6 +438,28 @@ def test_an_unscannable_file_under_ai_migration_fails_the_secret_sweep(tmp_path:
     assert os.geteuid() == 0 or "ai-migration/locked.txt" in files
 
 
+def test_a_symlinked_ai_migration_directory_fails_the_copies_and_the_sweep(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    shutil.move(run_dir / "ai-migration", tmp_path / "outside")
+    os.symlink(tmp_path / "outside", run_dir / "ai-migration")
+    _, out = _write(run_dir)
+    failed = _failed(out)
+    assert "copy_missing" in failed["ai"] and "file_unreadable" in failed["iam_and_secrets"]
+    assert "ai_harness_missing" in failed["validation_dependencies"]
+
+
+def test_the_profile_each_part_read_is_the_one_it_references(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _write(run_dir)
+    data = _json(run_dir / OUT)
+    assert "ai-workload-profile.neutral.json" in data["checks"]["data_flow"]["references"]
+    assert "ai-workload-profile.json" not in data["checks"]["data_flow"]["references"]
+    assert "ai-workload-profile.neutral.json" in data["track_results"]["ai"]["references"]
+    (run_dir / "ai-workload-profile.neutral.json").unlink()
+    _write(run_dir)
+    assert "ai-workload-profile.json" in _json(run_dir / OUT)["checks"]["data_flow"]["references"]
+
+
 def test_the_engine_s_wildcard_resource_grants_pass(tmp_path: Path) -> None:
     run_dir = _combined(tmp_path)
     _edit_copy(run_dir, "ai-migration/iam-policy.json", lambda d: d["Statement"].extend([
