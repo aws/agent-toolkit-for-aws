@@ -74,6 +74,8 @@ Required sections, in order:
 6. **Rollback / cutover notes** — keep the Azure resource running until verification
    passes; DNS/traffic cutover last.
 
+When `generation-ai.json` exists (the AI track ran on the assessment route), the Cutover sequence section states that the AI switch stays at `<rollback_plan.flag_name>=<rollback_plan.default_value>` until the edge tier is cut over and verified, and only then follows the `generation-ai.json` `migration_plan.phases`; the Rollback section gives `<rollback_plan.flag_name>=<rollback_plan.default_value>` as the AI rollback step. Both values come from `generation-ai.json` and are written literally (for example `AI_PROVIDER=source`); `integration-validation.py` checks each section for that text.
+
 ## Step 1a: MIGRATION_GUIDE.md — Database migration subsection
 Write this subsection whenever the Azure inventory or `aws-design.json` contains a data
 store of any engine: a relational database, Cosmos DB, Azure Cache for Redis, or anything
