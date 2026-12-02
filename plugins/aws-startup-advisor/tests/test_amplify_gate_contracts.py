@@ -118,3 +118,21 @@ def test_gen1_markers_win_over_amplify_yml() -> None:
     skip = _flat(_read(GATE)[_read(GATE).index("## Skip the gate"):_read(GATE).index("## The gate")])
     assert "`amplify.yml` with no Gen 1 marker below" in skip
     assert "even with an `amplify.yml` build spec" in skip
+
+
+def test_hosting_only_iac_offers_amplify_alongside_the_existing_iac() -> None:
+    text = _flat(_read(GATE))
+    assert "IaC that only hosts a static site (S3, CloudFront, a deploy pipeline for them) does not fail this check" in text
+    assert "creates more than static hosting" in text
+    assert "Keep using my existing CDK" in text
+
+
+def test_scheduled_reminders_still_rule_amplify_out() -> None:
+    text = _flat(_read(GATE))
+    assert "scheduled jobs outside the web app (for example appointment reminders sent on a schedule)" in text
+
+
+def test_start_building_runs_the_gate_for_build_requests() -> None:
+    text = _flat(_read(START_BUILDING_MD))
+    assert "When my request is to build, deploy, or host a website or web app" in text
+    assert "Build it with AWS Amplify (recommended)" in _flat(_read(GATE))
