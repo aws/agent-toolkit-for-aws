@@ -617,11 +617,12 @@ def _read_doc(path: Path) -> tuple[dict, str]:
         doc = json.loads(raw.decode("utf-8"))
     except (OSError, UnicodeDecodeError, ValueError, RecursionError):
         doc = None
-    ok = isinstance(doc, dict) and doc.get("verdict") in ("passed", "failed") and all(
-        isinstance(doc.get(g), dict) and all(isinstance(p, dict) and p.get("verdict") in ("passed", "failed")
-                                             and isinstance(p.get("references"), list) and all(isinstance(r, str) for r in p["references"])
-                                             and k in LABELS for k, p in doc[g].items())
-        for g in ("track_results", "checks"))
+    groups = {"track_results": ("infrastructure", "ai"), "checks": CHECKS}
+    ok = isinstance(doc, dict) and all(isinstance(doc.get(g), dict) and set(doc[g]) == set(keys) for g, keys in groups.items())
+    parts = [doc[g][k] for g in groups for k in doc[g]] if ok else []
+    ok = ok and all(isinstance(p, dict) and p.get("verdict") in ("passed", "failed") and _str_list(p.get("references"))
+                    and p["references"] for p in parts)
+    ok = ok and doc.get("verdict") == ("failed" if any(p["verdict"] == "failed" for p in parts) else "passed")
     if not ok:
         raise UsageError("integration_file_unreadable", f"{OUT} is not a readable integration result; run write again")
     return doc, hashlib.sha256(raw).hexdigest()

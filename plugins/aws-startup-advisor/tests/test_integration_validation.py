@@ -727,6 +727,24 @@ def test_report_refuses_a_symlinked_report_and_an_unreadable_file(tmp_path: Path
     assert target.read_text(encoding="utf-8") == before
 
 
+@pytest.mark.parametrize("edit", [
+    lambda d: d.update(track_results={}, checks={}),
+    lambda d: d["checks"].pop("cutover"),
+    lambda d: d["checks"].update(extra={"verdict": "passed", "references": ["x"]}),
+    lambda d: d["checks"]["cutover"].update(verdict="failed"),
+    lambda d: d.update(verdict="failed"),
+    lambda d: d["checks"]["cutover"].update(references=[]),
+])
+def test_report_refuses_an_integration_file_whose_parts_do_not_add_up(edit, tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _write(run_dir)
+    data = _json(run_dir / OUT)
+    edit(data)
+    _dump(run_dir / OUT, data)
+    result = _run(SCRIPT, "report", run_dir)
+    assert result.returncode == 2 and json.loads(result.stdout)["error"] == "integration_file_unreadable"
+
+
 def test_report_with_no_file_and_no_report_is_a_no_op(tmp_path: Path) -> None:
     result = _run(SCRIPT, "report", tmp_path)
     assert result.returncode == 0 and json.loads(result.stdout)["report"] == "absent"
