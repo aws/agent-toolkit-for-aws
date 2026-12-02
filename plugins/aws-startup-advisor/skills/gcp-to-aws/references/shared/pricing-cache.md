@@ -294,6 +294,16 @@ VPC itself is free. Add-ons:
 
 ---
 
+### AWS WAF (REGIONAL web ACL)
+
+| Metric                 | Rate  |
+| ---------------------- | ----- |
+| Per web ACL per month  | $5.00 |
+| Per rule per month     | $1.00 |
+| Per million requests   | $0.60 |
+
+A managed rule group counts as one rule; the generated ACL carries three. Shield Standard is included at no charge. Rates verified 2026-12-01 (Price List API, `awswaf`, us-east-1); canonical in `references/vendored/pricing/aws-infra-pricing.json` → `waf`. **From 2027-02-01** AWS WAF drops the web ACL and rule charges and bills $0.01 per hour per protected resource (about $7.30/month per ALB) plus $0.60 per million requests; a three-rule ACL on one ALB goes from $8.00 to $7.30 fixed. Reprice from the shared file's `waf_pricing_from_2027_02_01` block at the first refresh on or after that date.
+
 ## Supporting Services
 
 ### Secrets Manager
