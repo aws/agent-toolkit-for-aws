@@ -28,6 +28,14 @@
     "monthly_fixed": 16.43,
     "per_lcu_hour": 0.008
   },
+  "waf": {
+    "_comment": "AWS WAF (WAFv2, REGIONAL scope) rates (us-east-1). Verified 2026-12-01 via the AWS Pricing MCP server (get_pricing, us-east-1, OnDemand), service code awswaf: USE1-WebACLV2 $5.00/month, USE1-RuleV2 $1.00/month, USE1-RequestV2-Tier0 $0.0000006/request. Shield Standard is included at no charge.",
+    "web_acl_monthly": 5.0,
+    "rule_monthly": 1.0,
+    "per_million_requests": 0.6,
+    "multi_az_handling": "intrinsic",
+    "_note": "A managed rule group counts as one rule. The shared ACL heroku-to-aws emits has 3 rules (three AWS managed rule groups); a Trusted-IP-restricted ACL has 4 (plus block-outside-trusted-ranges). Bot Control, Fraud Control, CAPTCHA and Shield Advanced are not priced here and are never emitted by default."
+  },
   "nlb": {
     "monthly_fixed": 16.43,
     "per_lcu_hour": 0.006,

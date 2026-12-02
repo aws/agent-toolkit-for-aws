@@ -30,6 +30,7 @@ PHASES = (("discover", ("ai-workload-profile.json",)), ("clarify", ("preferences
           ("design", ("aws-design-ai.json",)), ("estimate", ("estimation-ai.json",)), ("generate", ("generation-ai.json",)))
 THROUGH = tuple(name for name, _ in PHASES)
 HOST_FIELDS = ("target_region", "compliance")
+HOST_STARTUP_FIELDS = ("startup_program_status",)  # a host that asked about credits passes its answer (clarify-ai-only.md § Combined mode)
 HOST_STOPS = ("clarify", "design", "estimate", "generate")
 
 
@@ -69,11 +70,18 @@ def _status(run_dir: Path) -> dict:
     return status
 
 
+def _wrappers_ok(given: Any, fields: tuple[str, ...]) -> bool:
+    return isinstance(given, dict) and not set(given) - set(fields) and all(isinstance(v, dict) and "value" in v for v in given.values())
+
+
 def _host_shape_ok(host: Any) -> bool:
-    given = host.get("design_constraints") if isinstance(host, dict) else None
-    return isinstance(host, dict) and isinstance(host.get("host_skill"), str) and isinstance(given, dict) \
+    return isinstance(host, dict) and isinstance(host.get("host_skill"), str) and _wrappers_ok(host.get("design_constraints"), HOST_FIELDS) \
         and host.get("stop_after") in HOST_STOPS and isinstance(host.get("infrastructure_moves"), bool) \
-        and not set(given) - set(HOST_FIELDS) and all(isinstance(v, dict) and "value" in v for v in given.values())
+        and _wrappers_ok(host.get("startup_constraints", {}), HOST_STARTUP_FIELDS)
+
+
+HOST_SHAPE = (f"host-answers.json must name host_skill, stop_after, infrastructure_moves, only {', '.join(HOST_FIELDS)} wrappers "
+              f"in design_constraints and only a {', '.join(HOST_STARTUP_FIELDS)} wrapper in startup_constraints")
 
 
 def _host_answers(run_dir: Path, prefs: dict) -> None:
@@ -81,14 +89,13 @@ def _host_answers(run_dir: Path, prefs: dict) -> None:
     if not path.exists():
         return
     host = _json(path, "host_answers_invalid", "host_answers_invalid")
-    given = host.get("design_constraints") if isinstance(host, dict) else None
     if not _host_shape_ok(host):
-        raise NotReady("host_answers_invalid", f"host-answers.json must name host_skill, stop_after, infrastructure_moves "
-                       f"and only {', '.join(HOST_FIELDS)} wrappers")
-    kept = prefs.get("design_constraints") or {}
-    for field, answer in given.items():
-        if not isinstance(kept.get(field), dict) or kept[field].get("value") != answer["value"]:
-            raise NotReady("host_answers_mismatch", f"preferences.json design_constraints.{field} differs from the host's answer")
+        raise NotReady("host_answers_invalid", HOST_SHAPE)
+    for section in ("design_constraints", "startup_constraints"):
+        kept = prefs.get(section) or {}
+        for field, answer in host.get(section, {}).items():
+            if not isinstance(kept.get(field), dict) or kept[field].get("value") != answer["value"]:
+                raise NotReady("host_answers_mismatch", f"preferences.json {section}.{field} differs from the host's answer")
 
 
 def is_combined(run_dir: Path, initiated_by: str | None) -> bool:
@@ -105,8 +112,7 @@ def refuse_combined(run_dir: Path, migration_id: str, initiated_by: str | None) 
     elif host.is_symlink() or not host.is_file():
         raise NotReady("host_answers_invalid", "host-answers.json must be a regular file in the run directory")
     elif not _host_shape_ok(answers := _json(host, "host_answers_invalid", "host_answers_invalid")):
-        raise NotReady("host_answers_invalid", f"host-answers.json must name host_skill, stop_after, infrastructure_moves "
-                       f"and only {', '.join(HOST_FIELDS)} wrappers")
+        raise NotReady("host_answers_invalid", HOST_SHAPE)
     if answers is None or answers["stop_after"] != "generate":
         raise NotReady("combined_run", f"run {migration_id!r} is a host skill's run (initiated_by {initiated_by!r} or host-answers.json) "
                        "and the host did not ask for Generate; Generate runs only in a run this skill started on its own, "

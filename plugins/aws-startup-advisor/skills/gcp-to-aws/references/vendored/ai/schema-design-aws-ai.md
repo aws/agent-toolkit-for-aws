@@ -380,10 +380,10 @@ rubric file (`ai.md`, a provider-to-Bedrock mapping guide, or a `vendored/ai/*` 
 `bedrock-migration-assessment` produces this contract: its Design phase
 (`skills/bedrock-migration-assessment/references/phases/design/design-ai.md`) writes
 `aws-design-ai.json` and checks it with `skills/bedrock-migration-assessment/scripts/design-ai.py check`.
-gcp-to-aws and azure-to-aws run that phase in combined mode and copy the file
+gcp-to-aws, azure-to-aws and heroku-to-aws run that phase in combined mode and copy the file
 (`skills/gcp-to-aws/references/shared/ai-handoff.md`,
-`skills/azure-to-aws/references/shared/ai-handoff.md`), so `scripts/artifact-contracts.json` has
-no shadow entry for `aws-design-ai.json` in either skill: the shared `json_schema` entry applies.
+`skills/azure-to-aws/references/shared/ai-handoff.md`, `skills/heroku-to-aws/references/shared/ai-handoff.md`), so `scripts/artifact-contracts.json` has
+no shadow entry for `aws-design-ai.json` in any of them: the shared `json_schema` entry applies.
 
 azure-to-aws also writes this file itself when its profile's `summary.ai_source` is `other`
 (only traditional AI services): `skills/azure-to-aws/references/design-refs/ai.md` § Write the
