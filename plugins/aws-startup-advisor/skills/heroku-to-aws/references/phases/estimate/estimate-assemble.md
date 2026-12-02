@@ -399,6 +399,7 @@ restricted to the Terraform policy checker.
        --profile heroku \
        --mode decision \
        --estimation-infra "$MIGRATION_DIR/estimation-infra.json" \
+       --estimation-ai "$MIGRATION_DIR/estimation-ai.json" \
        --migration-dir "$MIGRATION_DIR"
      python3 "<SKILL_BASE>/scripts/validate-heroku-migration-report.py" \
        "$MIGRATION_DIR/decision-report.html" \
@@ -406,7 +407,8 @@ restricted to the Terraform policy checker.
        --migration-dir "$MIGRATION_DIR"
      ```
 
-     Both must print `REPORT_OK` and exit 0; either `REPORT_FAIL` blocks, and a
+     Pass `--estimation-ai` only when `estimation-ai.json` exists (the AI track ran);
+     drop that line otherwise. Both must print `REPORT_OK` and exit 0; either `REPORT_FAIL` blocks, and a
      validator that does not run is not a pass (no skip path). Absolute paths — cwd
      must not be load-bearing; `--migration-dir` is required so the add-on's
      decision-mode pre-execution check — `.phase-status.json`'s `phases.generate`

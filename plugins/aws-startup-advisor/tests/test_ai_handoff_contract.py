@@ -1,6 +1,7 @@
 """Heroku and Render hand the shared AI profile to bedrock-migration-assessment.
 
-Neither skill vendors the OpenAI-on-Bedrock guide or designs a Bedrock target.
+Neither skill vendors the OpenAI-on-Bedrock guide or designs a Bedrock target. Render starts the
+assessment standalone; Heroku runs it in combined mode (test_heroku_ai_handoff_doc.py).
 """
 
 from __future__ import annotations
@@ -48,8 +49,7 @@ def test_heroku_discover_writes_the_shared_profile_and_does_not_design_it():
     # bare plugin-root paths only resolve from a full plugin checkout with that cwd
     assert "python3 skills/" not in text
     assert "$PLUGIN_ROOT/" not in text
-    assert '"status": "deferred_shared_ai_engine"' in text
-    assert "Do not put this object in `.phase-status.json`" in text
+    assert "deferred_shared_ai_engine" not in text
     assert "openai-on-bedrock.md" not in text
 
 
@@ -113,8 +113,10 @@ def test_both_skills_skip_the_assessment_when_it_is_not_installed():
         assert "not installed" in text
 
 
-def test_both_skills_start_the_assessment_on_the_profile_route():
-    for path in (HEROKU_SKILL, RENDER_SKILL):
+def test_render_starts_the_assessment_on_the_profile_route_and_heroku_in_combined_mode():
+    heroku = _text(HEROKU_SKILL)
+    assert "combined mode" in heroku and "references/shared/ai-handoff.md" in heroku and "profile route" not in heroku
+    for path in (RENDER_SKILL,):
         text = _text(path)
         assert f"<SKILL_BASE>/../{ASSESSMENT}/SKILL.md" in text
         assert "profile route" in text
@@ -138,7 +140,7 @@ def test_bma_run_directories_do_not_trip_the_single_run_check():
 
 
 def test_handoff_state_is_tied_to_the_current_profile():
-    for path in (HEROKU_SKILL, RENDER_SKILL):
+    for path in (RENDER_SKILL,):
         text = _text(path)
         assert "ai-handoff.json" in text
         assert "`profile_digest`" in text and "\"assessment_dir\"" in text
@@ -176,7 +178,7 @@ def test_handoff_completes_on_the_estimate_summary_not_on_design():
     # bedrock-migration-assessment runs Clarify, Design and Estimate and stops after Estimate
     # (its Step 4 offers opt-in Generate; a host skill answers no). Marking the handoff done
     # on the Design summary would let a session interrupted during Estimate skip the resume.
-    for path in (HEROKU_SKILL, RENDER_SKILL):
+    for path in (RENDER_SKILL,):
         text = _text(path)
         assert "runs Clarify, Design and Estimate and stops" in text, path
         assert "When it asks whether to generate the migration artifacts, answer no" in text, path

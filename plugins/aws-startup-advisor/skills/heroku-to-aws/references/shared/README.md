@@ -6,6 +6,7 @@ self-contained.
 
 | File                                      | Purpose                                                         |
 | ----------------------------------------- | --------------------------------------------------------------- |
+| `ai-handoff.md`                           | When each phase runs the AI track in bedrock-migration-assessment |
 | `application-source-contract.schema.json` | Application-source request and findings definitions             |
 | `application-source-contract.md`          | Contract semantics and retained-field purpose review            |
 | `heroku-pricing-cache.md`                 | Heroku plan pricing (source-side baseline for the estimate)     |
