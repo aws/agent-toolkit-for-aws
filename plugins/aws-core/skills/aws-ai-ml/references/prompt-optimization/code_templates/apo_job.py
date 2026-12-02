@@ -884,7 +884,7 @@ if ACTION in RUN_ACTIONS:
     # The failed result a retry supersedes, so the retried attempt's result is recorded afresh.
     previous = (latest_entry(PROJECT_DIR, kind="job", step=RUN_LOG_STEP, arn=launch["arn"],
                              status="failed") if ACTION == "retry" else None)
-    done, billing = True, None
+    done, live_endpoint = True, None
     if ACTION == "stop":
         # Stops the execution, its eval jobs and its APO job (waiting up to 15 minutes for
         # them), then deletes the run's temporary endpoint unless it was kept
@@ -896,7 +896,7 @@ if ACTION in RUN_ACTIONS:
         if done and deletes_its_endpoint():
             name = run_endpoint_name(acted_run.run_id or launch.get("sdk_run_id"))
             if endpoint_billing(name):
-                done, billing = False, name
+                done, live_endpoint = False, name
     elif ACTION == "retry":
         acted_run.retry()  # re-runs the failed step and its dependents; reuses the endpoint
     else:
@@ -907,8 +907,8 @@ if ACTION in RUN_ACTIONS:
                                  run_id=RUN_ID, action=ACTION, approval=answer.get("id"),
                                  retried_result=previous["id"] if previous else None)
         print(f"{ACTION} done for {launch['arn']} ({RUN_ID}); run-log entry {applied_id}")
-    elif billing:
-        print(f"{launch['arn']} is {acted_run.status}, but its temporary endpoint {billing} "
+    elif live_endpoint:
+        print(f"{launch['arn']} is {acted_run.status}, but its temporary endpoint {live_endpoint} "
               "still exists and keeps billing per instance-hour: stop() waited 15 minutes for "
               "the run's jobs to end and deleted nothing. The stop approval is not used up. "
               "Run this script again with the same ACTION on a later turn to finish the stop.")
