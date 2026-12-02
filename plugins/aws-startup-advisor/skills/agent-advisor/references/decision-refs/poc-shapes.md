@@ -20,6 +20,32 @@ mode, or fallback rule requires updating that test in the same commit.
   model-access prerequisite, and NO Bedrock smoke check — its POC is the runtime shape alone
   (container/job/function + its trigger). Every runtime shape below (ECS/EKS/Lambda/Batch/Fargate)
   applies its Bedrock-specific artifacts, env, IAM, and smoke ONLY when the unit is model-bearing.
+- **Bedrock IAM grant (every model-bearing unit, every runtime).** Never hand-write the model
+  statement, and never grant a single `foundation-model/<id>` ARN: the invocation ids this skill
+  recommends are cross-Region inference profiles (`us.`, `eu.`, `global.`, …), whose call is
+  authorized on the **inference-profile ARN and the foundation-model ARN together**, and a bare
+  Mantle id (`anthropic.claude-opus-5-5`, `openai.gpt-5.5`) is not a `bedrock:InvokeModel` target
+  at all but `bedrock-mantle:CreateInference` on the project. A one-ARN grant fails the first smoke
+  call with `AccessDeniedException`, and the usual reaction, widening to `Resource "*"`, is what
+  this rule exists to prevent. Generate the statements with the vendored helper, once per unit (it
+  is a pure local script: no AWS call, no packages beyond the standard library):
+
+  ```bash
+  # Same plugin-root fallback as Clarify's $SCRIPTS; the helper needs no extra packages.
+  python3 -B "${CLAUDE_PLUGIN_ROOT}/skills/agent-advisor/references/vendored/ai/iam_policy.py" \
+    --target "<invocation_model_id>=<api>" --region "$AWS_REGION" --account-id "$AWS_ACCOUNT_ID"
+  ```
+
+  `<invocation_model_id>` is the unit's `model_recommendation.invocation_model_id` (the `TODO:
+  verify model id` placeholder means: emit the policy block with a `TODO` and no statements, never
+  a guessed ARN). `<api>` follows the unit's `model_recommendation.api_path`: `runtime_converse` →
+  `converse`; `runtime_invoke` → `invoke`; `runtime_messages` and `mantle_messages` → `messages`;
+  `runtime_openai_chat` and `mantle_openai_chat` → `chat_completions`; `runtime_openai_responses`
+  and `mantle_openai_responses` → `responses`. Paste the helper's `Statement` list verbatim into the
+  role's inline policy (`jsonencode` in Terraform; the IRSA/node-role prerequisite text for EKS)
+  and nothing else Bedrock-related. The account id comes from `aws sts get-caller-identity` in
+  Mode B; in Mode A use the account id the user gave, or `000000000000` with a `TODO: replace with
+  your account id` comment on the pasted statements.
 - `deploy.sh` guardrails (all runtimes): cost warning at top; typed
   `read -p "Type 'deploy' to continue"` confirmation before any
   resource-creating call; region via env var, and model via env var ONLY for a model-bearing
@@ -76,8 +102,8 @@ Artifacts: `Dockerfile`, `ecs-poc.tf`, `agent.py`, `deploy.sh`, `README.md`.
   create one. Public IP = ENABLED when in the default VPC (no NAT
   assumption).
 - IAM: task execution role attaches the managed
-  `AmazonECSTaskExecutionRolePolicy`; task role gets `bedrock:InvokeModel`
-  scoped to the resolved model ARN only.
+  `AmazonECSTaskExecutionRolePolicy`; task role gets exactly the `Statement` list
+  `iam_policy.py` emits for the unit (Common contract → Bedrock IAM grant), nothing wider.
 - Image tag: `poc-<run_id>`. deploy.sh creates the ECR repo if missing
   (inside the typed-confirm section), builds, pushes.
 - Teardown: `terraform destroy`; note that the ECR repo (if Terraform-created)
@@ -103,8 +129,10 @@ Artifacts: `Dockerfile`, `k8s/namespace.yaml`, `k8s/deployment.yaml`,
   resource).
 - Bedrock auth: manifests include a commented IRSA `serviceAccountName`
   block; README states the prerequisite "your node role or an IRSA service
-  account must allow bedrock:InvokeModel". **The EKS POC creates no IAM
-  resources.**
+  account must carry this policy" and prints the `Statement` list `iam_policy.py`
+  emits for the unit (Common contract → Bedrock IAM grant) — not a bare
+  "allow bedrock:InvokeModel", which a reader turns into `Resource "*"`. **The EKS
+  POC creates no IAM resources.**
 - deploy.sh: build/push to ECR, then `kubectl apply -f k8s/`.
 - Teardown: `kubectl delete -f k8s/` — deletes exactly what it created.
 
@@ -122,7 +150,8 @@ Artifacts: `handler.py`, `lambda-poc.tf`, `deploy.sh`, `README.md`.
   `curl --aws-sigv4` or `aws lambda invoke`.
 - Terraform locks: timeout 60s, memory 512 MB, `source_code_hash` on the
   package, CloudWatch log group, env vars `AWS_REGION` + `BEDROCK_MODEL_ID`,
-  role with `bedrock:InvokeModel` scoped to the resolved model ARN.
+  role carrying exactly the `Statement` list `iam_policy.py` emits for the unit
+  (Common contract → Bedrock IAM grant).
 - Packaging: zip via pip target-dir; if deps exceed zip limits, container
   image packaging (note it in README).
 - Teardown: `terraform destroy`.
@@ -152,9 +181,9 @@ Artifacts: `Dockerfile`, `batch-poc.tf`, `job.py`, `deploy.sh`, `README.md`.
 - **Terraform may create ONLY**: `aws_batch_compute_environment` (Fargate
   compute environment), `aws_batch_job_queue`, `aws_batch_job_definition`,
   `aws_ecr_repository`, CloudWatch log group, IAM execution role and job
-  role. Job role gets `bedrock:InvokeModel` scoped to the resolved model ARN
-  when the job calls a model, plus least-privilege policies for whatever the
-  job reads/writes (e.g. S3 GetObject/PutObject for bucket-scoped data).
+  role. Job role gets exactly the `Statement` list `iam_policy.py` emits for the
+  unit (Common contract → Bedrock IAM grant) when the job calls a model, plus
+  least-privilege policies for whatever the job reads/writes (e.g. S3 GetObject/PutObject for bucket-scoped data).
 - **Terraform must NEVER create**: VPC, subnets, NAT gateway, internet
   gateway, always-on compute resources.
 - Networking: `VPC_ID`/`SUBNET_IDS` env vars → if unset, data-source the
