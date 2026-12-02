@@ -9,7 +9,7 @@ Loaded by `migration-plan.md` Step 2.6. The AI part of the plan runs in the sibl
 
 ## Paths
 
-- `HANDOFF` means `python3 "$ADVISOR_BASE/scripts/bma-handoff.py"`. It runs the gcp-to-aws handoff script as host `agent-advisor`, so the commands, checks, and artifacts are the ones gcp-to-aws uses; only the `message` of a route that stops for a missing or failing assessment is the advisor's own. It prints `engine_absent` when gcp-to-aws is not installed.
+- `HANDOFF` means `python3 "$ADVISOR_BASE/scripts/bma-handoff.py"`. It runs the gcp-to-aws handoff script as host `agent-advisor`, so the commands, checks, and artifacts are the ones gcp-to-aws uses; only the `message` of a route that stops for a missing or failing assessment is the advisor's own. It prints `engine_absent` when gcp-to-aws is not installed, and `engine_tampered` when its script fails to load.
 - `<BMA_BASE>` is the absolute `bma_base` path that `HANDOFF probe` prints. Use that path, never one you build yourself.
 - While you follow a bedrock-migration-assessment file, its `<SKILL_BASE>` is `<BMA_BASE>`, and every relative `references/...` or `scripts/...` path in it resolves under `<BMA_BASE>`, never under `$GCP_BASE` or `$ADVISOR_BASE`.
 - `$BMA_DIR` is the assessment's own run directory beside `$MIGRATION_DIR`: the one Step 3 creates in this session, and after `host-answers` has run, `.migration/<assessment_dir>/`, where `assessment_dir` is the value `host-answers` writes into `$MIGRATION_DIR/ai-handoff.json`. `$MIGRATION_DIR` stays the gcp-to-aws run directory.
@@ -84,6 +84,7 @@ Every command prints `{"ok": false, "error": ..., "detail": ...}` on failure. Qu
 | `error` | What to do |
 | ------- | ---------- |
 | `engine_absent` | gcp-to-aws is not installed. Migration Plan Step -1 resolves this before any command runs; if it appears later, set `migration_plan_unavailable` as Step -1 does. |
+| `engine_tampered` | gcp-to-aws is installed but its `bma-handoff.py` failed to load. Show `detail`, ask the user to reinstall gcp-to-aws from the same plugin as agent-advisor, and stop; `phases.migration_plan` stays `"in_progress"`. |
 | `bma_absent` | bedrock-migration-assessment was removed after Step 1. Run Step 1 again. |
 | `bma_tampered` | The assessment skill or its run failed a check. Say its results cannot be used, and run Step 1 again. |
 | `assessment_not_ready` | The assessment run has not finished `<phase>` (see `reason`). Resume it as in Step 4.2, then accept again. When `reason` is `host_answers_invalid`, run Step 4.1 again instead. |
@@ -104,5 +105,6 @@ Every command prints `{"ok": false, "error": ..., "detail": ...}` on failure. Qu
 | `convert_invalid` | The converted profile was rejected. Stop and quote `detail`; this is a defect in the handoff. |
 | `convert_conflict` | A gateway in the scan already routes to Vertex AI, so the Vertex AI models proved by Terraform or Cloud Monitoring cannot be added safely. Stop and suggest running bedrock-migration-assessment on its own for this code. |
 | `no_ai_sources` | See Step 2.3. |
-| `unsafe_destination` | A path under `$MIGRATION_DIR` is a symbolic link. Ask the user to remove it, then accept again. |
+| `unsafe_destination` | A path under `$MIGRATION_DIR`, or the `host-answers.json` in `$BMA_DIR`, is a symbolic link or not a regular file. Ask the user to remove it, then run the command again. |
 | `destination_changed` | The user edited an `ai-migration/` file since the last accept. Ask the user to copy the named file elsewhere and remove it, then accept again. |
+| `filesystem_error` | A read or write failed (permissions, a full disk, a missing directory). Tell the user the file and the system error from `detail`, and run the same command again once they have fixed it. |

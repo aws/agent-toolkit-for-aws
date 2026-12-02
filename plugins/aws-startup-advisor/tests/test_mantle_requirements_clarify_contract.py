@@ -27,13 +27,11 @@ import pytest
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SKILLS = PLUGIN_ROOT / "skills"
 
-AZURE_CLARIFY_AI = SKILLS / "azure-to-aws" / "references" / "phases" / "clarify" / "clarify-ai.md"
-AZURE_CLARIFY_AI_ONLY = SKILLS / "azure-to-aws" / "references" / "phases" / "clarify" / "clarify-ai-only.md"
 BMA_CLARIFY_AI_ONLY = SKILLS / "bedrock-migration-assessment" / "references" / "phases" / "clarify" / "clarify-ai-only.md"
 BMA_PREFERENCES_SCHEMA = SKILLS / "bedrock-migration-assessment" / "references" / "shared" / "schema-preferences.md"
 BMA_RUN_FIXTURE = PLUGIN_ROOT / "fixtures" / "bma-ai-only-clarify" / "preferences.json"
 
-CLARIFY_FILES = [AZURE_CLARIFY_AI, AZURE_CLARIFY_AI_ONLY, BMA_CLARIFY_AI_ONLY]
+CLARIFY_FILES = [BMA_CLARIFY_AI_ONLY]
 
 CONSTRAINT = "ai_constraints.mantle_requirements"
 ENTRY_KEYS = {"workload_id", "selector", "source", "evidence", "region"}
@@ -105,22 +103,6 @@ def test_q10_5_interpret_line_names_the_full_vocabulary() -> None:
     assert "mantle_signals_detected" in bma["Q10.5"]
 
 
-# --------------------------------------------------------------------------- (c) full flow wiring
-
-def test_full_flow_files_wire_q22b() -> None:
-    azure = _read(AZURE_CLARIFY_AI)
-    assert "**Q22b — Mantle-only requirements.**" in azure
-    assert '"mantle_requirements": { "disposition": "ESSENTIAL"' in azure
-    assert f"| `{CONSTRAINT}`" in azure
-
-
-def test_ai_only_fast_paths_list_q10_5() -> None:
-    azure = _read(AZURE_CLARIFY_AI_ONLY)
-    assert "present ONLY Q1.5, Q2, Q3, Q4, Q10.5, Q11" in azure
-    assert "**Q10.5 — Mantle-only requirements**" in azure
-    assert "`mantle_requirements` (Q10.5)" in azure
-
-
 # --------------------------------------------------------------------------- (d) the preferences catalogs know the field
 
 def test_preferences_catalogs_list_the_field_with_its_question_ids() -> None:
@@ -148,27 +130,6 @@ def test_bma_run_fixture_records_a_valid_mantle_requirements_answer() -> None:
         assert "Q10.5" in preferences["metadata"]["questions_defaulted"]
     else:
         assert "Q10.5" in preferences["metadata"]["questions_asked"]
-
-
-# --------------------------------------------------------------------------- (f) the azure AI-only example documents the same entry shape
-
-def _azure_ai_only_example() -> dict:
-    # Same parse as tests/test_validate_artifacts.py::_ai_only_preferences_example (strip ` //` tails, json-load).
-    doc = _read(AZURE_CLARIFY_AI_ONLY)
-    m = re.search(r"## preferences\.json \(AI-only\)\s*```jsonc\n(.*?)\n```", doc, re.S)
-    lines = []
-    for line in m.group(1).split("\n"):
-        idx = line.find(" //")
-        lines.append(line[:idx] if idx != -1 else line)
-    return json.loads("\n".join(lines))
-
-
-def test_azure_ai_only_example_documents_the_entry_shape() -> None:
-    row = _azure_ai_only_example()["ai_constraints"]["mantle_requirements"]
-    _check_entries(row["value"])
-    assert row["question_id"] == "Q10.5"
-    selectors = {entry["selector"] for entry in row["value"]}
-    assert "in_region_processing" in selectors, "the example must show the `region` key so the shape contract accepts it"
 
 
 # --------------------------------------------------------------------------- (g) Clarify never writes the Design-derived selector

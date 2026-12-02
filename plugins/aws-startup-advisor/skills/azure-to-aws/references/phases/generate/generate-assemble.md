@@ -5,12 +5,11 @@ _reads:
   - artifacts-infra (fragment contribution)
   - artifacts-docs (fragment contribution)
   - artifacts-scripts (fragment contribution, when the run has an infra track)
+  - startup-programs (fragment contribution, when preferences.json has a startup-program or AI-spend answer)
   - artifacts-report (fragment contribution)
-  - artifacts-ai (fragment contribution, when aws-design-ai.json exists and run_mode is decide_and_execute)
 _produces:
   - generation-warnings.json
-  - validation-report.json
-  - generation-ai.json
+  - { file: validation-report.json, _when: "run has an infra track" }
 ---
 
 # Generate — Assemble and Account
@@ -30,7 +29,7 @@ _produces:
 
 ## Step 1: Account for every designed service
 
-**Route on what exists (mirrors gcp-to-aws generate accounting).** When the run is AI-only / app-code-only there is no `aws-design.json` and no emitted `terraform/` — account against the AI artifacts instead: every `aws-design-ai.json` `models_to_migrate` entry is either **generated** (its adapter/monitoring landed in `ai-migration/`, e.g. `provider_adapter.py` / `migrate_to_mantle.sh`, `bedrock_monitoring.tf`) or carries a `generation-warnings.json` entry (e.g. `already_on_bedrock` model_change:false, or a `residual_azure_dependency` such as an Azure AI Search vector store to retarget). Any AI model or residual coupling that is neither generated nor warned is a dropped item — a gate failure. The `.tf`/secret/placeholder scans in Step 3 run against `ai-migration/*.tf` on this path. The rest of this step (below) applies to a run WITH an infra track.
+**Route on what exists.** When `aws-design-ai.json` exists and `ai-workload-profile.json` `summary.ai_source` is `other` (the `traditional_ml` route), write one `generation-warnings.json` entry per `design_blocks[]` entry with reason `ai_artifacts_not_generated`, its `workload_id` as the subject, and its `target_aws_service`: no AI migration artifacts are generated for traditional AI services (`generate.md` § Step: AI track, line 2). On that route an AI design block with no such entry is a dropped item, a gate failure. On the assessment route, bedrock-migration-assessment's Generate accounts for every design block in `generation-ai.json`, so this step writes no AI entry. When the run is AI-only there is no `aws-design.json`, no `terraform/` and no `.tf` file, so Step 3's scans have nothing to read. The rest of this step (below) applies to a run WITH an infra track.
 
 Walk `aws-design.json` `services[]`. Each entry must be in exactly one of these states,
 and the state must be demonstrable:

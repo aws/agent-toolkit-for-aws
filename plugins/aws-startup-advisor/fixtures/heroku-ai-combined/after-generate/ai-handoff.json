@@ -1,0 +1,23 @@
+{
+  "profile_digest": "sha256:6c3266b74e3615e6774288029931ec941b80a5fb66b54a190e98dc2755b0c870",
+  "status": "assessment_completed",
+  "assessment_profile_digest": "sha256:6c3266b74e3615e6774288029931ec941b80a5fb66b54a190e98dc2755b0c870",
+  "artifacts": {
+    "preferences.json": "6110f5ed63f393028998d2ecc9f70c31e31a080f0f65a2e9eeb07361f932de12",
+    "aws-design-ai.json": "d0cbca89e4437d49af4e04cc9860a45c8ce3943277cec35a139ee281763266fc",
+    "estimation-ai.json": "f60645c0ef26cf3750dc6cfddfba17b1a979d05cba3c75dde74326efd794b845",
+    "generation-ai.json": "70c20b2f3132695e2b42638a5d6757a1b9bad02974a92600bf9b2bb66907b410",
+    "ai-migration/README.md": "6a23806b0d44efa82088dbea342205a5f48dd7d2e6aaaec7523c7f6c8772ff0e",
+    "ai-migration/iam-policy.json": "d7c77d007168122bbf5aa98bde7a299227fd1dee4479a793254b57eb2a3ab580",
+    "ai-migration/prompts.json": "c43e2b881759528e27cac96831e28f16ab8434e0e9fa7e2991e97bbc248ff69a",
+    "ai-migration/routes/gpt-4o__runtime-openai-cris__chat-completions.py": "445f090d6d22050e4f5bd3014b3674fe6a6acc379b754722d9393ca6b251bb38",
+    "ai-migration/setup_bedrock.sh": "829c677190d3d03fda862a7ca950bd3b49a446f41d963fed5f106474bc8f4a94",
+    "ai-migration/test_comparison.py": "3723c70194478a2daf07a38d0927e8f0235c166464f5caf84e075c4c9e7cec33"
+  },
+  "infrastructure_moves": true,
+  "assessment_dir": "bma-1116-1900",
+  "through": "generate",
+  "usage_copies": {
+    "openai-usage-profile.json": "b4dbf980d6bf3da8526fdb9cef850ab48eece910bf1f38f8e43804ea5871e862"
+  }
+}

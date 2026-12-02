@@ -16,6 +16,8 @@ import iam_policy
 
 PLUGIN = Path(__file__).resolve().parents[3]
 EVALUATOR = PLUGIN / "agents/llm2bedrock-prompt-evaluator.md"
+GCP_INSTALLED = (PLUGIN / "skills/gcp-to-aws/SKILL.md").is_file()
+requires_gcp = pytest.mark.skipif(not GCP_INSTALLED, reason="gcp-to-aws is not installed")
 
 
 def snippet(section, end):
@@ -387,20 +389,6 @@ def test_chat_image_helper_validates_missing_bytes():
     assert image_input.chat_message("text")["content"] == [{"type": "text", "text": "text"}]
 
 
-@pytest.mark.parametrize("source,target,expected", [(60, 60, 0), (60, 66, 10), (120, 60, -50), (0, 60, None)])
-@pytest.mark.parametrize("skill", ["azure-to-aws"])
-def test_roi_executes_rate_derived_formula(source, target, expected, skill):
-    text = (PLUGIN / "skills" / skill / "references/phases/estimate/estimate-ai.md").read_text()
-    roi = text.split("## Part 5: ROI Analysis", 1)[1].split("## Part 6:", 1)[0]
-    code = re.search(r"```python\n(.*?)\n```", roi, re.S).group(1)
-    ns = {"source_monthly": source, "bedrock_monthly": target}
-    exec(compile(code, "ROI formula", "exec"), ns)  # nosec B102 - committed formula
-    assert ns["percentage_difference"] == expected
-    assert ns["monthly_difference"] == target - source
-    assert "mark the source comparison unavailable" in roi
-    assert "projected cost is **about 10% higher**" not in roi
-
-
 def test_api_handoff_paths_and_real_evaluator_classifier_are_consistent():
     helper = (PLUGIN / "skills/llm-to-bedrock/references/helpers/behavior-delta-detection/behavior-delta-detection.md").read_text()
     reference = (PLUGIN / "skills/llm-to-bedrock/references/helpers/behavior-delta-detection/references/openai-to-bedrock.md").read_text()
@@ -455,11 +443,12 @@ def test_c3_and_c5_use_shared_normalization_instructions():
 def test_astra_shared_contract_survives_each_vendored_consumer(name):
     canonical = (PLUGIN / "skills/shared/ai" / name).read_bytes()
     assert b"Astra" in canonical
-    for skill in ["bedrock-migration-assessment", "gcp-to-aws", "azure-to-aws"]:
+    consumers = ["bedrock-migration-assessment", "gcp-to-aws"] + ([] if name == "bedrock-quotas.md" else ["azure-to-aws"])
+    for skill in (s for s in consumers if s != "gcp-to-aws" or GCP_INSTALLED):
         assert (PLUGIN / "skills" / skill / "references/vendored/ai" / name).read_bytes() == canonical
 
 
-@pytest.mark.parametrize("skill", ["bedrock-migration-assessment", "gcp-to-aws", "azure-to-aws"])
+@pytest.mark.parametrize("skill", ["bedrock-migration-assessment", pytest.param("gcp-to-aws", marks=requires_gcp), "azure-to-aws"])
 def test_astra_policy_has_consumer_local_facts_and_prices(skill):
     refs = PLUGIN / "skills" / skill / "references/vendored/ai"
     facts = (refs / "openai-on-bedrock.md").read_text()
@@ -470,15 +459,11 @@ def test_astra_policy_has_consumer_local_facts_and_prices(skill):
 
 
 def test_shared_astra_paths_reach_azure_schema_and_generator():
-    refs = PLUGIN / "skills/azure-to-aws/references"
-    for relative in ["phases/design/design-ai.md", "shared/schema-design-aws-ai.md",
-                     "phases/generate/generate-artifacts-ai.md"]:
-        text = (refs / relative).read_text()
-        assert "mantle_openai_chat" in text, relative
-        assert "runtime_openai_cris" in text, relative
-    generator = (refs / "phases/generate/generate-artifacts-ai.md").read_text()
-    row = next(line for line in generator.splitlines() if line.startswith("| `mantle_openai_responses`"))
-    assert "mantle_openai_chat" in row and "migrate_to_mantle.sh" in row
+    for path in [PLUGIN / "skills/azure-to-aws/references/vendored/ai/schema-design-aws-ai.md",
+                 PLUGIN / "skills/bedrock-migration-assessment/scripts/generate-ai.py"]:
+        text = path.read_text()
+        assert "mantle_openai_chat" in text, path.name
+        assert "runtime_openai_cris" in text, path.name
 
 
 @pytest.mark.parametrize("model_id,region,allowed", [
@@ -496,25 +481,15 @@ def test_azure_runtime_parent_gate_contract(model_id, region, allowed):
     witness = {"aws_model_id": model_id, "migration_path": "runtime_openai_cris", "model_change": False}
     assert (region in runtime["inference_profile_regions"].get(witness["aws_model_id"], [])) is allowed
     refs = PLUGIN / "skills/azure-to-aws/references"
-    for parent in ["phases/design/design.md", "phases/generate/generate.md"]:
+    for parent in ["phases/design/design.md"]:
         text = (refs / parent).read_text().split("---", 2)[1]
         rule = next(line for line in text.splitlines() if "runtime_openai_cris accepts documented" in line)
         assert "bare proprietary openai.gpt-* IDs use Mantle only" in rule
         assert "Astra us./global." in rule and "caller-region checks" in rule
         assert "no proprietary openai.gpt-* model ID is paired" not in text
-    schema = (refs / "shared/schema-design-aws-ai.md").read_text()
-    assert "**`code_migration`** — `migration_path`" in schema
 
 
-@pytest.mark.parametrize("skill", ["azure-to-aws"])
-def test_final_recommendation_uses_computed_roi(skill):
-    text = (PLUGIN / "skills" / skill / "references/phases/estimate/estimate-ai.md").read_text()
-    final = text.split("## Part 7: Migration Recommendation", 1)[1].split("## Output", 1)[0]
-    assert "computed Part 5 result, not a fixed premium" in final
-    assert "source comparison is unavailable" in final
-    assert "~10% higher" not in final and "costs ~10% more" not in final
-
-
+@requires_gcp
 def test_gcp_report_never_lists_profile_attribution():
     path = PLUGIN / "skills/gcp-to-aws/references/phases/generate/generate-artifacts-report.md"
     text = path.read_text()
