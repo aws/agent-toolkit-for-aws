@@ -30,7 +30,10 @@ This file enforces only what the shared validator does not:
     mitigated" columns;
   - `exec-assumptions` is rendered when `recommendation.decision_basis` exists;
   - decision mode: `.phase-status.json` `phases.generate` is not completed /
-    in_progress, and an unreadable status file fails.
+    in_progress, and an unreadable status file fails;
+  - the AI track: full mode renders `appendix-ai` exactly when `aws-design-ai.json` or
+    `estimation-ai.json` is in `--migration-dir`, and both modes render `exec-tco`
+    exactly when `estimation-ai.json` is.
 
 Both validators must print REPORT_OK and exit 0. Exit 0 on PASS, 1 on FAIL.
 
@@ -917,6 +920,27 @@ def _validate_security_appendix(html: str, mode: str) -> list[str]:
 
 
 
+AI_DESIGN, AI_ESTIMATE = "aws-design-ai.json", "estimation-ai.json"  # copied by scripts/bma-handoff.py accept
+
+
+def _validate_ai_track(counts: dict[str, int], migration_dir: Path | None, mode: str) -> list[str]:
+    if migration_dir is None:
+        return []
+    present = {name for name in (AI_DESIGN, AI_ESTIMATE) if (migration_dir / name).is_file()}
+    rules = [("exec-tco", AI_ESTIMATE in present, AI_ESTIMATE, f"no {AI_ESTIMATE}")]
+    if mode == "full":
+        rules.append(("appendix-ai", bool(present), " or ".join(sorted(present)), f"no {AI_DESIGN} or {AI_ESTIMATE}"))
+    errors = []
+    for section_id, wanted, have, missing in rules:
+        rendered = counts.get(section_id, 0) >= 1
+        if wanted and not rendered:
+            errors.append(f'{have} is in the run directory (the AI track ran) but the report has no <section id="{section_id}">')
+        elif rendered and not wanted:
+            errors.append(f'<section id="{section_id}"> is rendered but the run directory has {missing}: there is no AI track '
+                          "(none, or deferred) to show")
+    return errors
+
+
 def validate(html: str, migration_dir: Path | None, mode: str = "full") -> list[str]:
     errors: list[str] = []
     counts = _section_counts(html)
@@ -953,6 +977,7 @@ def validate(html: str, migration_dir: Path | None, mode: str = "full") -> list[
     errors.extend(_validate_activate_callout(html, migration_dir))
     errors.extend(_validate_security_appendix(html, mode))
     errors.extend(_validate_cost_figures(html, migration_dir))
+    errors.extend(_validate_ai_track(counts, migration_dir, mode))
 
 
     # exec-optimization and appendix-optimization (Appendix B.1) must carry
