@@ -117,6 +117,18 @@ class Run:
             return None
 
 
+def _d(value: Any) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _l(value: Any) -> list:
+    return value if isinstance(value, list) else []
+
+
+def _strs(value: Any) -> list[str]:
+    return [v for v in _l(value) if isinstance(v, str)]
+
+
 def _read_json(path: Path) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
@@ -222,8 +234,7 @@ def _ai(run: Run) -> Part:
 
 def _target_region(run: Run) -> str | None:
     section, field = HOSTS[run.host]["region"]
-    prefs = run.obj("preferences.json") or {}
-    value = (prefs.get(section) or {}).get(field) if isinstance(prefs.get(section), dict) else None
+    value = _d(_d(run.obj("preferences.json")).get(section)).get(field)
     value = value.get("value") if isinstance(value, dict) else value
     return value if isinstance(value, str) and REGION_RE.match(value) else None
 
@@ -234,17 +245,6 @@ def _partition(region: str) -> str:
 
 def _as_list(value: Any) -> list:
     return value if isinstance(value, list) else [value]
-
-
-def _row_regions(run: Run) -> set[str]:
-    design = run.obj("aws-design-ai.json") or {}
-    rows = (design.get("ai_architecture") or {}).get("bedrock_models") if isinstance(design.get("ai_architecture"), dict) else None
-    regions = set()
-    for row in rows if isinstance(rows, list) else []:
-        requirement = row.get("mantle_requirement") if isinstance(row, dict) else None
-        if isinstance(requirement, dict) and isinstance(requirement.get("region"), str):
-            regions.add(requirement["region"])
-    return regions
 
 
 def _networking(run: Run, region: str | None) -> Part:
@@ -261,7 +261,7 @@ def _networking(run: Run, region: str | None) -> Part:
             part.fail("region_mismatch", setup, f"REGION={found} target={region}")
     design = _require(part, run, "aws-design-ai.json")
     if design is not None:
-        if (design.get("metadata") or {}).get("regional_validation") not in ("checked", "fallback_static"):
+        if _d(design.get("metadata")).get("regional_validation") not in ("checked", "fallback_static"):
             part.fail("regional_validation_missing", "aws-design-ai.json")
         warnings = design.get("regional_warnings")
         if not isinstance(warnings, list) or warnings:
@@ -276,8 +276,7 @@ def _statement_errors(statement: Any, region: str) -> list[tuple[str, str]]:
     if not actions or not resources or not all(isinstance(a, str) and a for a in actions + resources):
         return [("iam_unscoped", "statement has an empty or non-string Action or Resource")]
     errors = [("iam_unscoped", f"action {a}") for a in actions if a == "*" or a.endswith(":*")]
-    condition = statement.get("Condition")
-    region_bound = isinstance(condition, dict) and (condition.get("StringEquals") or {}).get("aws:RequestedRegion") == region
+    region_bound = _d(_d(statement.get("Condition")).get("StringEquals")).get("aws:RequestedRegion") == region
     for resource in resources:
         if resource == "*":
             if not (set(actions) <= STAR_RESOURCE_ACTIONS or (set(actions) <= REGION_CONDITIONED_ACTIONS and region_bound)):
@@ -287,10 +286,11 @@ def _statement_errors(statement: Any, region: str) -> list[tuple[str, str]]:
         if match is None:
             errors.append(("iam_unscoped", f"resource {resource}"))
             continue
-        partition, _, arn_region, _, _ = match.groups()
+        partition, service, arn_region, _, name = match.groups()
         if partition != _partition(region):
             errors.append(("iam_partition_mismatch", resource))
-        if arn_region not in ("", "*", region):
+        any_region_model = arn_region == "*" and service == "bedrock" and name.startswith("foundation-model/")
+        if arn_region not in ("", region) and not any_region_model:
             errors.append(("iam_region_mismatch", resource))
     return errors
 
@@ -302,11 +302,8 @@ def _iam_and_secrets(run: Run, region: str | None) -> Part:
     statements = _as_list(policy.get("Statement")) if policy is not None else []
     if policy is not None and (not statements or policy.get("Statement") is None):
         part.fail("iam_unscoped", policy_name, "no statements")
-    allowed = _row_regions(run)
     for statement in statements if region is not None else []:
         for reason, detail in _statement_errors(statement, region):
-            if reason == "iam_region_mismatch" and ARN_RE.match(detail).group(3) in allowed:
-                continue
             part.fail(reason, policy_name, detail)
     if region is None:
         part.fail("target_region_missing", "preferences.json", host=run.host)
@@ -322,13 +319,19 @@ def _iam_and_secrets(run: Run, region: str | None) -> Part:
     return part
 
 
-def _expected_models(profile: dict) -> list[tuple[str, str, str]]:
-    workloads = profile.get("workloads")
-    if isinstance(workloads, list) and workloads:
-        rows = [(w.get("provider"), w.get("source_service"), w.get("model")) for w in workloads if isinstance(w, dict)]
+def _workload_id(service: str, model: str) -> str:
+    # Same id bedrock-migration-assessment design-ai.py _rows builds for a profile without workloads.
+    return f"{service}.{''.join({'_': '_5f', ':': '_3a', '/': '_2f'}.get(ch, ch) for ch in model)}".lower()
+
+
+def _expected_models(profile: dict) -> list[tuple[str, str, str, str]]:
+    workloads = [w for w in _l(profile.get("workloads")) if isinstance(w, dict)]
+    if workloads:
+        rows = [(w.get("provider"), w.get("source_service"), w.get("model"), w.get("workload_id")) for w in workloads]
     else:
-        rows = [(s.get("provider"), s.get("source_service"), m) for s in profile.get("ai_sources") or [] if isinstance(s, dict)
-                for m in s.get("models") or []]
+        rows = [(s.get("provider"), s.get("source_service"), m, None) for s in _l(profile.get("ai_sources")) if isinstance(s, dict)
+                for m in _strs(s.get("models"))]
+        rows = [(p, s, m, _workload_id(s, m) if isinstance(s, str) else None) for p, s, m, _ in rows]
     return list(dict.fromkeys(r for r in rows if all(isinstance(v, str) for v in r)))
 
 
@@ -342,20 +345,21 @@ def _data_flow(run: Run) -> Part:
     plan, design_ai, estimate = (_require(part, run, n) for n in ("generation-ai.json", "aws-design-ai.json", "estimation-ai.json"))
     if None in (profile, plan, design_ai, estimate):
         return part
-    reached = {(e.get("provider"), e.get("source_service"), m.get("model")) for e in plan.get("artifacts_by_source") or [] if isinstance(e, dict)
-               for m in e.get("models") or [] if isinstance(m, dict)}
-    other_service = {r.get("workload_id") for r in estimate.get("services_not_estimated") or [] if isinstance(r, dict)}
-    elsewhere = {b.get("model_id") for b in design_ai.get("design_blocks") or [] if isinstance(b, dict) and b.get("workload_id") in other_service}
+    reached = {(e.get("provider"), e.get("source_service"), m.get("model")) for e in _l(plan.get("artifacts_by_source")) if isinstance(e, dict)
+               for m in _l(e.get("models")) if isinstance(m, dict) and isinstance(m.get("model"), str)}
+    other_service = {r.get("workload_id") for r in _l(estimate.get("services_not_estimated")) if isinstance(r, dict)}
+    elsewhere = {b.get("workload_id") for b in _l(design_ai.get("design_blocks")) if isinstance(b, dict)
+                 and isinstance(b.get("workload_id"), str) and b["workload_id"] in other_service}
     expected = _expected_models(profile)
-    for provider, service, model in expected:
-        if (provider, service, model) not in reached and model not in elsewhere:
+    for provider, service, model, workload_id in expected:
+        if (provider, service, model) not in reached and workload_id not in elsewhere:
             part.fail("ai_source_dropped", "generation-ai.json", f"{provider}/{service}/{model}")
-    for gateway in profile.get("gateways") or []:
-        for upstream in (gateway.get("upstreams") or []) if isinstance(gateway, dict) else []:
+    for gateway in _l(profile.get("gateways")):
+        for upstream in _l(gateway.get("upstreams")) if isinstance(gateway, dict) else []:
             if not isinstance(upstream, dict):
                 continue
             matches = [r for r in expected if r[0] == upstream.get("provider") and r[1] == upstream.get("source_service", r[1])]
-            models = [m for f in upstream.get("model_families") or [] if isinstance(f, dict) for m in f.get("models") or []]
+            models = [m for f in _l(upstream.get("model_families")) if isinstance(f, dict) for m in _strs(f.get("models"))]
             label = f"{gateway.get('product')}->{upstream.get('provider')}/{upstream.get('source_service')}"
             if not matches or any(m not in {r[2] for r in matches} for m in models):
                 part.fail("gateway_upstream_dropped", profile_name, label, host=run.host)
@@ -366,7 +370,7 @@ def _observability(run: Run) -> Part:
     part = Part("observability", ["generation-ai.json", "terraform/baseline.tf"])
     plan = _require(part, run, "generation-ai.json")
     if plan is not None:
-        monitoring = plan.get("monitoring") if isinstance(plan.get("monitoring"), dict) else {}
+        monitoring = _d(plan.get("monitoring"))
         if not all(isinstance(monitoring.get(k), list) and monitoring[k] for k in ("dashboards", "alerting_rules")):
             part.fail("ai_monitoring_empty", "generation-ai.json")
     baseline = run.text("terraform/baseline.tf")
@@ -387,7 +391,7 @@ def _deployment_order(run: Run) -> Part:
     plan = _require(part, run, "generation-ai.json")
     if plan is None:
         return part
-    phases = (plan.get("migration_plan") or {}).get("phases") if isinstance(plan.get("migration_plan"), dict) else None
+    phases = _d(plan.get("migration_plan")).get("phases")
     sequence = [p.get("sequence") for p in phases] if isinstance(phases, list) and all(isinstance(p, dict) for p in phases) else []
     if not sequence or not all(type(s) is int for s in sequence) or any(b <= a for a, b in zip(sequence, sequence[1:])):
         part.fail("ai_phase_order", "generation-ai.json", f"sequence={sequence}")
@@ -439,7 +443,7 @@ def _cost_estimate(run: Run) -> Part:
     part = Part("cost_estimate", ["estimation-infra.json", "estimation-ai.json"])
     infra, ai = _require(part, run, "estimation-infra.json"), _require(part, run, "estimation-ai.json")
     if infra is not None:
-        costs = infra.get("projected_costs") if isinstance(infra.get("projected_costs"), dict) else {}
+        costs = _d(infra.get("projected_costs"))
         lines = [n for n in _breakdown_names(costs.get("breakdown")) if "bedrock" in n.lower()]
         if lines:
             part.fail("bedrock_double_counted", "estimation-infra.json", ", ".join(lines), host=run.host)
@@ -454,8 +458,7 @@ def _validation_dependencies(run: Run) -> Part:
     report = _require(part, run, "validation-report.json")
     if report is not None and not _validation_passes(report):
         part.fail("infra_validation_not_passed", "validation-report.json", host=run.host)
-    handoff = run.obj("ai-handoff.json") or {}
-    artifacts = handoff.get("artifacts") if isinstance(handoff.get("artifacts"), dict) else {}
+    artifacts = _d(_d(run.obj("ai-handoff.json")).get("artifacts"))
     path = run.dir / "ai-migration" / "test_comparison.py"
     if harness not in artifacts or path.is_symlink() or not path.is_file() or _sha(path) != artifacts[harness]:
         part.fail("ai_harness_missing", "ai-handoff.json")
@@ -516,6 +519,11 @@ def write(run_dir: Path, host: str) -> tuple[int, dict]:
             except OSError as exc:
                 raise UsageError("filesystem_error", f"could not remove {OUT}: {exc.strerror or exc}") from None
         return 0, {"mode": run_mode, "written": None, "removed": removed, "verdict": None, "failures": []}
+    _refuse_non_regular(out, "output_not_regular")
+    try:
+        out.unlink(missing_ok=True)
+    except OSError as exc:
+        raise UsageError("filesystem_error", f"could not remove {OUT}: {exc.strerror or exc}") from None
     doc, failures = evaluate(run_dir, host)
     _atomic_write(out, (json.dumps(doc, indent=2) + "\n").encode("utf-8"), "output_not_regular")
     return (0 if doc["verdict"] == "passed" else 1), {"mode": run_mode, "written": OUT, "removed": False, "verdict": doc["verdict"],
@@ -616,6 +624,8 @@ def main(argv: list[str] | None = None) -> int:
         code, out = write(args.run_dir, args.host) if args.command == "write" else report(args.run_dir)
     except UsageError as exc:
         code, out = 2, {"error": exc.code, "message": exc.message}
+    except Exception as exc:  # noqa: BLE001 - exit 1 means verdict failed, so an unexpected crash must not exit 1
+        code, out = 2, {"error": "internal_error", "message": f"{type(exc).__name__}: {exc}"}
     print(json.dumps(out, indent=2))
     return code
 

@@ -433,14 +433,20 @@ def test_a_web_search_grant_without_the_region_condition_fails(tmp_path: Path) -
     assert _failed(out) == {"iam_and_secrets": {"iam_unscoped"}}
 
 
-def test_a_mantle_row_in_its_own_region_passes(tmp_path: Path) -> None:
+def test_an_any_region_arn_passes_only_for_foundation_models(tmp_path: Path) -> None:
     run_dir = _combined(tmp_path)
-    _edit_copy(run_dir, "aws-design-ai.json", lambda d: d["ai_architecture"]["bedrock_models"][0].update(
-        mantle_requirement={"region": "us-west-2", "reason": "single-Region processing"}))
+    _edit_copy(run_dir, "ai-migration/iam-policy.json", lambda d: d["Statement"][1].update(
+        Resource=["arn:aws:bedrock:*:ACCOUNT_ID:inference-profile/us.openai.gpt-5.6-terra"]))
+    _, out = _write(run_dir)
+    assert _failed(out) == {"iam_and_secrets": {"iam_region_mismatch"}}
+
+
+def test_a_mantle_arn_in_another_region_fails(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
     _edit_copy(run_dir, "ai-migration/iam-policy.json", lambda d: d["Statement"].append(
         {"Effect": "Allow", "Action": ["bedrock-mantle:CreateInference"], "Resource": "arn:aws:bedrock-mantle:us-west-2:ACCOUNT_ID:project/*"}))
-    result, out = _write(run_dir)
-    assert result.returncode == 0, out
+    _, out = _write(run_dir)
+    assert _failed(out) == {"iam_and_secrets": {"iam_region_mismatch"}}
 
 
 def test_static_regional_validation_passes(tmp_path: Path) -> None:
@@ -473,6 +479,63 @@ def test_a_model_designed_to_another_aws_service_counts_as_reached(tmp_path: Pat
         {"workload_id": "gemini_api.gemini-2.5-flash", "target_aws_service": "amazon_polly", "reason": "not_token_priced"}))
     result, out = _write(run_dir)
     assert result.returncode == 0, out
+
+
+def test_a_not_estimated_block_covers_only_its_own_source_when_two_sources_share_a_model(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _edit_profile(run_dir, lambda d: d["ai_sources"].append(
+        {"provider": "microsoft", "source_service": "azure_openai", "model_families": ["gpt"], "model_evidence": "observed",
+         "models": ["gpt-4o"], "model_observations": []}))
+    _edit_copy(run_dir, "aws-design-ai.json", lambda d: d["design_blocks"].append(
+        {"workload_id": "openai_api.gpt-4o-audio", "model_id": "gpt-4o", "target_bedrock_model": None,
+         "target_aws_service": "amazon_transcribe", "capability": "unknown", "capability_confidence": "low", "rationale": "x",
+         "confidence_warning": None}))
+    _edit_copy(run_dir, "estimation-ai.json", lambda d: d["services_not_estimated"].append(
+        {"workload_id": "openai_api.gpt-4o-audio", "target_aws_service": "amazon_transcribe", "reason": "not_token_priced"}))
+    _, out = _write(run_dir)
+    dropped = [f["detail"] for f in out["failures"] if f["reason"] == "ai_source_dropped"]
+    assert dropped == ["microsoft/azure_openai/gpt-4o"]
+    _edit_copy(run_dir, "aws-design-ai.json", lambda d: d["design_blocks"].append(
+        {"workload_id": "azure_openai.gpt-4o", "model_id": "gpt-4o", "target_bedrock_model": None,
+         "target_aws_service": "amazon_transcribe", "capability": "unknown", "capability_confidence": "low", "rationale": "x",
+         "confidence_warning": None}))
+    _edit_copy(run_dir, "estimation-ai.json", lambda d: d["services_not_estimated"].append(
+        {"workload_id": "azure_openai.gpt-4o", "target_aws_service": "amazon_transcribe", "reason": "not_token_priced"}))
+    result, out = _write(run_dir)
+    assert result.returncode == 0, out
+
+
+@pytest.mark.parametrize("change", [
+    lambda run_dir: _edit_copy(run_dir, "aws-design-ai.json", lambda d: d.update(metadata="x")),
+    lambda run_dir: _edit_copy(run_dir, "ai-migration/iam-policy.json", lambda d: d["Statement"][0].update(Condition={"StringEquals": "x"})),
+    lambda run_dir: _edit_profile(run_dir, lambda d: d.update(ai_sources=5, gateways=5)),
+    lambda run_dir: _edit_profile(run_dir, lambda d: d["ai_sources"][0].update(models=[{"m": 1}])),
+    lambda run_dir: _edit_profile(run_dir, lambda d: d.update(gateways=[{"upstreams": 5}, {"upstreams": [{"model_families": 5}]},
+                                                                         {"upstreams": [{"model_families": [{"models": [{"x": 1}]}]}]}])),
+    lambda run_dir: _edit_copy(run_dir, "generation-ai.json", lambda d: d.update(artifacts_by_source=5)),
+    lambda run_dir: _edit_copy(run_dir, "generation-ai.json", lambda d: d["artifacts_by_source"][0].update(models=[{"model": ["x"]}])),
+    lambda run_dir: _edit_copy(run_dir, "generation-ai.json", lambda d: d.update(migration_plan=5, monitoring=5, rollback_plan=5)),
+    lambda run_dir: _dump(run_dir / "preferences.json", {"global": 5}),
+    lambda run_dir: _dump(run_dir / "ai-handoff.json", [1]),
+])
+def test_wrong_nested_types_fail_with_named_results_not_a_traceback(change, tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    change(run_dir)
+    result, out = _write(run_dir)
+    assert result.returncode in (0, 1), result.stdout + result.stderr
+    assert "Traceback" not in result.stderr and "verdict" in out
+
+
+def test_a_write_that_cannot_finish_removes_an_earlier_passed_file(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _write(run_dir)
+    assert _json(run_dir / OUT)["verdict"] == "passed"
+    status = _json(run_dir / ".phase-status.json")
+    status["run_id"] = "not-a-uuid"
+    _dump(run_dir / ".phase-status.json", status)
+    result, out = _write(run_dir)
+    assert result.returncode == 2 and out["error"] == "run_id_invalid"
+    assert not (run_dir / OUT).exists()
 
 
 def test_an_openrouter_gateway_whose_upstreams_all_reach_the_plan_passes(tmp_path: Path) -> None:
