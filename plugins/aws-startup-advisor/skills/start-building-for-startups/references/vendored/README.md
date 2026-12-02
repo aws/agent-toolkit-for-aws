@@ -16,6 +16,8 @@ see a new `skills/shared/` file no skill vendors yet — adding one here means t
 | Vendored path                  | Canonical source                             |
 | ------------------------------ | -------------------------------------------- |
 | `journey/startup-journey.md`   | `skills/shared/journey/startup-journey.md`   |
+| `amplify/amplify-gate.md`      | `skills/shared/amplify/amplify-gate.md`      |
 
-This skill vendors the startup journey (steps, skill names, full and compact forms) shared with the
-other skill that shows it.
+This skill vendors the startup journey (steps, skill names, full and compact forms) and the AWS Amplify
+gate (who Amplify fits and how to hand off to `aws-amplify`), both shared with the other skill that
+shows them.

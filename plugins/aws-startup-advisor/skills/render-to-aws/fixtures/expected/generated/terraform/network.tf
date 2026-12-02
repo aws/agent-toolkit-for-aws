@@ -44,6 +44,8 @@ resource "aws_eip" "nat" {
   depends_on = [aws_internet_gateway.main]
 }
 
+# NAT Gateway: ~$32.85/mo per gateway + $0.045 per GB processed (us-east-1).
+# S3 and ECR image-layer traffic bypasses it through the S3 gateway endpoint below.
 resource "aws_nat_gateway" "main" {
   allocation_id = aws_eip.nat.id
   subnet_id     = aws_subnet.public[0].id
@@ -64,6 +66,18 @@ resource "aws_route_table_association" "private" {
   count          = 2
   subnet_id      = aws_subnet.private[count.index].id
   route_table_id = aws_route_table.private.id
+}
+
+# Free. Keeps S3 and ECR image-layer pulls off the NAT gateway's per-GB meter.
+resource "aws_vpc_endpoint" "s3" {
+  vpc_id            = aws_vpc.main.id
+  service_name      = "com.amazonaws.${var.aws_region}.s3"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = [aws_route_table.private.id]
+
+  tags = {
+    Name = "${local.name_prefix}-s3-endpoint"
+  }
 }
 
 data "aws_availability_zones" "available" {
@@ -260,4 +274,56 @@ resource "aws_service_discovery_service" "private" {
   health_check_custom_config {
     failure_threshold = 1
   }
+}
+
+# WAF web ACL — tf-best-practices § Internet-facing ALB: three AWS managed rule groups in block mode.
+# WAF: $5.00/mo per web ACL + $1.00/mo per rule (each managed rule group counts as one)
+# + $0.60 per million requests. Shield Standard is included at no charge.
+resource "aws_wafv2_web_acl" "web" {
+  name  = "${local.name_prefix}-web-acl"
+  scope = "REGIONAL"
+
+  default_action {
+    allow {}
+  }
+
+  dynamic "rule" {
+    for_each = {
+      common        = { priority = 10, group = "AWSManagedRulesCommonRuleSet" }
+      known_bad     = { priority = 20, group = "AWSManagedRulesKnownBadInputsRuleSet" }
+      ip_reputation = { priority = 30, group = "AWSManagedRulesAmazonIpReputationList" }
+    }
+    content {
+      name     = rule.key
+      priority = rule.value.priority
+
+      override_action {
+        none {}
+      }
+
+      statement {
+        managed_rule_group_statement {
+          name        = rule.value.group
+          vendor_name = "AWS"
+        }
+      }
+
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = rule.key
+        sampled_requests_enabled   = true
+      }
+    }
+  }
+
+  visibility_config {
+    cloudwatch_metrics_enabled = true
+    metric_name                = "${local.name_prefix}-web-acl"
+    sampled_requests_enabled   = true
+  }
+}
+
+resource "aws_wafv2_web_acl_association" "web" {
+  resource_arn = aws_lb.web.arn
+  web_acl_arn  = aws_wafv2_web_acl.web.arn
 }
