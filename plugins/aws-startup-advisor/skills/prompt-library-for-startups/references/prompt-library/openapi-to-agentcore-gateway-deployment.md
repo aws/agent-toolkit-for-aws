@@ -83,12 +83,13 @@ agentcore add gateway \
 ```
 `--enable-semantic-search` requires `--protocol-type MCP`. The CLI creates the Gateway's IAM role, scoped to the Lambda functions the targets name; pass `--role-arn` instead to use a role you reviewed yourself.
 ### Step 4: Add Target
-**For REST API targets:** OpenAPI targets require outbound credentials (API key, OAuth, or the Gateway's IAM role). Store the API key as a project credential by passing it on stdin with `--api-key -` (inline values are rejected). The CLI writes a copy of the key into the gitignored `agentcore/.env.local` (and into AgentCore Identity on deploy); it never moves or deletes a key file you pass it. The project directory is a git repository whose `.gitignore` covers `.env.local` but not other key files, so never write the key to a file inside the project. Read it without echoing, then add the target:
+**For REST API targets:** OpenAPI targets require outbound credentials (API key, OAuth, or the Gateway's IAM role). Store the API key as a project credential by passing it on stdin with `--api-key -` (inline values are rejected). The CLI writes a copy of the key into the gitignored `agentcore/.env.local` (and into AgentCore Identity on deploy); it never moves or deletes a key file you pass it. The project directory is a git repository whose `.gitignore` covers `.env.local` but not other key files, so never write the key to a file inside the project. An AI assistant usually runs commands in a non-interactive shell, where `read` gets no input and the key stays empty, and the CLI accepts an empty key; so the assistant asks the user to run this block in their own terminal, from the project directory, and continues only after it succeeds. It reads the key without echoing, stops if none was entered, and keeps the key inside a subshell (the parentheses also keep `exit` from closing the terminal):
 ```bash
-printf 'API key: '; IFS= read -r -s API_KEY; echo
-printf '%s' "$API_KEY" | agentcore add credentials api-key --name <api-credential-name> --api-key -
-unset API_KEY
-agentcore add gateway-target --gateway <gateway-name> --target-configuration file://openapi-target.json
+(
+  printf 'API key: '; IFS= read -r -s API_KEY; echo
+  [ -n "$API_KEY" ] || { echo 'No API key entered.'; exit 1; }
+  printf '%s' "$API_KEY" | agentcore add credentials api-key --name <api-credential-name> --api-key -
+) && agentcore add gateway-target --gateway <gateway-name> --target-configuration file://openapi-target.json
 ```
 If the key is already in a file, keep that file outside the project directory and pass it with `--api-key - < <path-outside-the-project>`; delete any temporary key file once the command succeeds.
 `openapi-target.json` (the schema path is relative to the project root; use `{"s3": {"uri": "s3://<bucket>/<path>/openapi.json"}}` for a spec in S3):

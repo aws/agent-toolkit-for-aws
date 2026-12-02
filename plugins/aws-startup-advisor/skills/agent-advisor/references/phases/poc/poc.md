@@ -353,11 +353,21 @@ tools/Gateway + Memory), not custom serving code. Generate:
 
 1. **`poc/harness.yaml` + `poc/system-prompt.md`** — the deployable agent declaration itself
    (NOT a side artifact), in the AgentCore CLI's harness format (`app/<name>/harness.yaml` in a
-   CLI project): `name`, `model.bedrockModelConfig.modelId` = the model id from Step 2, the
-   confirmed `agentcore_services` from `confirm.json` (e.g. a `memory` block with
-   `managedMemoryConfiguration: {}` when Memory is confirmed), session limits from the AgentCore
-   card; the one-line system prompt goes in `system-prompt.md`. Mark external wiring (Gateway
-   targets, KB sources) as `TODO`.
+   CLI project): `name`, `model.bedrockModelConfig.modelId` = the model id from Step 2,
+   `tools: []`, `allowedTools: ["*"]`, session limits from the AgentCore card
+   (`maxIterations`, `timeoutSeconds`); the one-line system prompt goes in `system-prompt.md`.
+   Write a confirmed `agentcore_services` entry from `confirm.json` only where `harness.yaml`
+   has a field for it:
+   - `memory` → `memory: { managedMemoryConfiguration: {} }`; when Memory is not confirmed,
+     `memory: { disabled: {} }` (the scaffold turns managed memory on).
+   - `gateway` → a commented-out `TODO` `remote_mcp` entry under `tools:` for the Gateway's MCP
+     URL, which does not exist until a Gateway is deployed (`harness.yaml` has no Gateway block).
+   - Every other service, including the four every unit carries (`identity`, `observability`,
+     `evaluations`, `optimization`), is **not a `harness.yaml` key**. The CLI's schema rejects
+     unknown keys, and `agentcore build` and `agentcore deploy` then fail with `Invalid
+     harness.yaml ... Unrecognized key`. Do not write them into the file; list them in the README.
+
+   Mark other external wiring (Gateway targets, KB sources) as `TODO` in the README.
 2. **`poc/deploy.sh`** — same guardrails as 3d (cost warning + typed `deploy` confirmation;
    no budget guard, so the Harness README must not name `BUDGET_EMAIL`),
    but the commands are the **Harness CLI flow**, which is DIFFERENT from the code path. The
@@ -367,8 +377,12 @@ tools/Gateway + Memory), not custom serving code. Generate:
       `./$PROJECT_NAME` (letters and digits only, starts with a letter, at most 23 characters).
       `PROJECT_NAME` defaults to the run-unique name from 3d (**Project name**), never a bare
       `PocAgent`. Skip this step when `./$PROJECT_NAME` already holds `agentcore/agentcore.json`.
-   2. `cd "$PROJECT_NAME"` and, unless `agentcore/agentcore.json` already lists the harness in
-      `harnesses[]`, `agentcore add harness --name "$HARNESS_NAME" --model
+   2. `cd "$PROJECT_NAME"`. When `agentcore/agentcore.json` already lists the harness in
+      `harnesses[]` (a re-run), the region is fixed by the first run: `agentcore deploy` uses
+      the `default` target in `agentcore/aws-targets.json` and ignores `AWS_REGION`. As in the
+      3d template, compare that target's `region` with `AWS_REGION` when the file has a
+      `default` target, and on a mismatch stop before deploying with an error that names both
+      regions. Otherwise (not listed yet), `agentcore add harness --name "$HARNESS_NAME" --model
       '{"provider":"bedrock","modelId":"<MODEL_ID>"}'` — registers the harness and scaffolds
       `app/$HARNESS_NAME/` (harness names: letters, digits, underscores; start with a letter;
       project + target + harness name must fit the 40-character Harness name limit).
@@ -759,8 +773,8 @@ fi
 cp ../agent.py ../pyproject.toml "app/$AGENT_NAME/"
 agentcore deploy
 
-echo "Deployed. Test: cd $PROJECT_NAME && agentcore invoke --runtime $AGENT_NAME --payload '{\"prompt\": \"Say hello\"}'"
-echo "Tear down (deletes only this project's stack): cd $PROJECT_NAME && agentcore remove all --yes && agentcore deploy --yes"
+echo "Deployed. Test, from the directory that contains deploy.sh: cd $PROJECT_NAME && agentcore invoke --runtime $AGENT_NAME --payload '{\"prompt\": \"Say hello\"}'"
+echo "Tear down (deletes only this project's stack), from the directory that contains deploy.sh: cd $PROJECT_NAME && agentcore remove all --yes && agentcore deploy --yes"
 ```
 
 ### 3e. `README.md` — the POC runbook
@@ -775,10 +789,13 @@ and may incur charges."** Then:
   `bedrock-agentcore-starter-toolkit` first if present — both install an `agentcore` command),
   `uv` (direct code deploy), model access enabled for the resolved Bedrock model.
 - **Deploy:** `./deploy.sh` (one command).
-- **Test after deploy:** from the project directory, `agentcore invoke --runtime <runtime>
+- **Test after deploy:** from the project directory (`./<project>`, which `agentcore create`
+  made next to `deploy.sh`; from the directory that contains `deploy.sh`, `cd <project>`
+  first, as the script's closing lines do), `agentcore invoke --runtime <runtime>
   --payload '{"prompt": "Say hello"}'` (the CLI sends it to `/invocations`), and the expected
   shape of the response (`{"response": "..."}`).
-- **Tear down:** so the user doesn't leave resources running — from the project directory,
+- **Tear down:** so the user doesn't leave resources running — from the project directory
+  (`./<project>`, as above),
   `agentcore remove all --yes` (empties `agentcore.json`; code under `app/` is kept) then
   `agentcore deploy --yes` (deletes this project's `AgentCore-<project>-<target>` stack and
   nothing else). Say plainly that this is destructive and permanent for the deployed runtime,
