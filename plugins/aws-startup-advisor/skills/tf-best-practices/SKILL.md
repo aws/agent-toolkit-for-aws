@@ -69,8 +69,10 @@ caller-context signals the caller passes in.
 >   ElastiCache encryption-at-rest, no-public-DB-port ingress, no-public admin/datastore-port
 >   ingress, no-wildcard-IAM.
 > - **Authoring-only** (not gate-checkable, still required): `deletion_protection`,
->   master-password-via-Secrets-Manager, S3 hardening, Fargate/EKS/ECR settings, private-subnet
->   placement, backups, baseline monitoring.
+>   master-password-via-Secrets-Manager, WAF web ACL on internet-facing ALBs, S3 hardening,
+>   Fargate/EKS/ECR settings, private-subnet placement, S3 gateway endpoint + NAT cost comment,
+>   Bedrock grants scoped to model/profile ARNs, backups, baseline monitoring, one account-wide cost
+>   budget per root.
 > - **Compliance-conditional** (emitted when the caller declares `soc2`/`pci`/`hipaa`/`fedramp`):
 >   VPC flow logs, S3 access logging, secret rotation, customer-managed KMS.
 >
@@ -223,11 +225,12 @@ for the caller, so a false positive would block a real migration).
 `aws_iam_user_policy`):
 
 - **`no_wildcard_iam`** — an `Allow` statement must not use `Action`/`Resource` `"*"`.
-  Two narrow exceptions, for actions AWS defines no resource-level permissions for:
-  an isolated `elasticbeanstalk:CreateStorageLocation` statement, and an ECS Exec
+  Three narrow exceptions, for actions AWS defines no resource-level permissions for:
+  an isolated `elasticbeanstalk:CreateStorageLocation` statement, an ECS Exec
   statement listing only the four `ssmmessages` channel actions
   (`CreateControlChannel`, `CreateDataChannel`, `OpenControlChannel`, `OpenDataChannel`)
-  as string literals. Any other action, or any non-literal member (`local.x`, `var.y`),
+  as string literals, and an isolated `bedrock-mantle:CallWithBearerToken` or `bedrock:CallWithBearerToken` statement.
+  Any other action, or any non-literal member (`local.x`, `var.y`),
   in the same statement disqualifies it.
   `aws_iam_policy_document` data sources and assume-role trust policies fail open.
 

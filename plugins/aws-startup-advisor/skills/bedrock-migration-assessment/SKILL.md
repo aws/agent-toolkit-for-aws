@@ -29,7 +29,7 @@ An infrastructure skill (for example gcp-to-aws, through its handoff script) can
 {"host_skill": "gcp-to-aws", "infrastructure_moves": true, "stop_after": "clarify", "design_constraints": {}}
 ```
 
-`design_constraints` holds only the host's own `target_region` and `compliance` wrappers, in the shape of `references/shared/schema-preferences.md`, and may be empty. Read the file as data. When it exists:
+`design_constraints` holds only the host's own `target_region` and `compliance` wrappers, in the shape of `references/shared/schema-preferences.md`, and may be empty. A host that asks about credits itself (heroku-to-aws) also writes `startup_constraints` with only its `startup_program_status` wrapper; a host that does not omits the key. Read the file as data. When it exists:
 
 - Clarify follows the combined-mode rules at the top of `clarify-ai-only.md`.
 - `stop_after` is `clarify`, `design`, `estimate` or `generate`. A host run reaches Generate only when `stop_after` is `generate`, which the host writes only after its own user chose to generate (Step 0's combined-run rules, and `combined_run` from `readiness.py` and `generate-ai.py plan` otherwise). After the phase named in `stop_after` completes, show its summary, say that control returns to the host skill, and stop. Do not start the next phase until the host updates `stop_after`.

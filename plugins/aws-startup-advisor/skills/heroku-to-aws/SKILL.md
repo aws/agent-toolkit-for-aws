@@ -84,19 +84,11 @@ When adding new reference files, verify the phase's total loaded instructions re
 
 ## AI handoff
 
-Heroku Discover does not design a Bedrock target. When the workspace has application source and the sibling skill `<SKILL_BASE>/../bedrock-migration-assessment/` is installed, Discover follows its application-code scan and, if that scan finds an AI provider, writes `$MIGRATION_DIR/ai-workload-profile.json` plus `ai-track.json` with status `deferred_shared_ai_engine`. When that skill is not installed, Discover skips the AI scan, tells the user so once, and the migration continues without an AI handoff. This skill does not vendor `openai-on-bedrock.md` and does not read it.
+Heroku Discover does not design a Bedrock target. When the workspace has application source and the sibling skill `<SKILL_BASE>/../bedrock-migration-assessment/` is installed, Discover follows its application-code scan and, if that scan finds an AI provider, writes the provider-neutral `$MIGRATION_DIR/ai-workload-profile.json`. When `<SKILL_BASE>/../bedrock-migration-assessment/SKILL.md` does not exist, Discover skips the AI scan, tells the user once that it is not installed, and the migration continues without an AI track. This skill does not vendor `openai-on-bedrock.md` and does not read it.
 
-Before loading Clarify, every time you are about to (the turn that emits `HANDOFF_OK | phase=discover` and every later resume at Clarify), do this in order:
+The AI Clarify, Design, Estimate, and Generate run in bedrock-migration-assessment in combined mode, through `references/shared/ai-handoff.md` and `<SKILL_BASE>/scripts/bma-handoff.py`, so their instructions never share this skill's per-phase budget. Every provider the profile names goes there: OpenAI, Anthropic, Google Gemini or Vertex AI, and OpenRouter or another gateway. Clarify starts the handoff after its infrastructure questions and passes the region, compliance, and Activate credits answers, so the assessment does not ask them again. Design, Estimate, and Generate each run the matching assessment phase after their own work and copy its artifact here (`aws-design-ai.json`, `estimation-ai.json`, `generation-ai.json` and `ai-migration/`), and the report composes the AI results into this skill's own report. Without the assessment, or when the user chooses the infrastructure only, the AI workloads are deferred and the infrastructure migration continues.
 
-1. If `$MIGRATION_DIR/ai-workload-profile.json` does not exist, or `<SKILL_BASE>/../bedrock-migration-assessment/SKILL.md` does not exist, delete `$MIGRATION_DIR/ai-handoff.json` if it is there and load Clarify.
-2. Read `$MIGRATION_DIR/ai-handoff.json` if it exists. Compare its `profile_digest` with the SHA-256 of the profile file's bytes (`sha256:<hex>`):
-   - Same digest and `status` is `assessment_completed` or `skipped`: load Clarify.
-   - Same digest and `status` is `in_progress`: the assessment did not finish. Ask the user to resume it or skip it for now. To resume, load `<SKILL_BASE>/../bedrock-migration-assessment/SKILL.md` and give it `.migration/<assessment_dir>` as the run to resume (its Step 0 resumes it). To skip, set `status` to `skipped`.
-   - No file, or a different digest: go to step 3.
-3. Pause infrastructure. Load `<SKILL_BASE>/../bedrock-migration-assessment/SKILL.md` and run it on the profile route with the absolute path of `$MIGRATION_DIR/ai-workload-profile.json`. It copies the profile into its own `.migration/bma-[MMDD-HHMM]/` directory, then runs Clarify, Design and Estimate and stops. When it asks whether to generate the migration artifacts, answer no: this handoff ends at the Estimate summary. As soon as that directory exists, write `$MIGRATION_DIR/ai-handoff.json`: `{"profile_digest": "sha256:<hex>", "assessment_dir": "bma-[MMDD-HHMM]", "status": "in_progress"}`. Leave `status` as `in_progress` through Clarify, Design and Estimate: Design alone does not finish the assessment. When its Estimate summary has been shown, set `status` to `assessment_completed`. A session interrupted during Estimate resumes through the `in_progress` branch above.
-4. Return here and load Clarify with this skill's own `$MIGRATION_DIR`, never the `bma-` directory. A `bma-` directory under `.migration/` is not an infrastructure run: the single-run check does not count it and Resume latest never selects it (`INTERPRETER.md` § State discipline).
-
-Do not copy `aws-design-ai.json` into this skill's design, estimate, or Terraform, and do not invent a model, a price, an adapter, or AI Terraform here.
+A `bma-` directory under `.migration/` is the assessment's run, not an infrastructure run: the single-run check does not count it and Resume latest never selects it (`INTERPRETER.md` § State discipline). Do not design a Bedrock model, a price, an adapter, or AI Terraform in this skill's own artifacts; the AI design lives only in the copied assessment files.
 
 ## Execution
 
@@ -232,6 +224,7 @@ heroku-to-aws/
 │   │
 │   └── shared/                                 # heroku-to-aws's own shared references
 │           ├── README.md                       # what lives here + pointers to plugin-neutral shared data
+│           ├── ai-handoff.md                   # when each phase runs the AI track in bedrock-migration-assessment
 │           ├── application-source-contract.schema.json # future source-review request/findings contract
 │           ├── application-source-contract.md  # contract semantics + retained-field purpose review
 │           ├── heroku-pricing-cache.md          # Heroku plan pricing (source-side baseline)
@@ -250,6 +243,9 @@ heroku-to-aws/
 │
 ├── knowledge/discover/                        # discover lookup DATA (referenced by discover-assemble.md)
 │   └── heroku-stack-support.json               # Heroku stack name → support status / EOL date
+│
+└── scripts/
+    └── bma-handoff.py                          # probe, route, convert, host-answers, accept for the AI handoff
 ```
 
 | Condition                                                | Action                                                                                                                                                                                 |

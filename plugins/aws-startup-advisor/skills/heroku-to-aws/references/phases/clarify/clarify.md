@@ -42,6 +42,8 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "if Private Space peering was detected and subnet IDs were required, then network.subnet_ids is a non-empty array"
     _on_failure: _halt_and_inform
+  - _assert: "if ai-workload-profile.json exists, ai-handoff.json exists and either has status deferred, or has through set and preferences.json metadata.ai_preferences_source.assessment_dir equal to its assessment_dir: the AI and startup answers come only from bedrock-migration-assessment through references/shared/ai-handoff.md"
+    _on_failure: _halt_and_inform
 _forbids_files:
   - README.md
   - "*.txt"
@@ -75,7 +77,26 @@ contains the full Question Catalog and Defaults Table.
 Load `references/phases/clarify/clarify-assemble.md` (the phase's assembler) and
 follow it to assemble the final `preferences.json`, run the validation checklist +
 completion handoff gate, and update `.phase-status.json`. It owns the artifact-level
-contract for this phase.
+contract for this phase. Run § Step 3 after its Validation Checklist passes and before
+its Completion Handoff Gate.
+
+---
+
+## Step 3: AI handoff
+
+Run this in the main window, after `preferences.json` holds the infrastructure answers
+and before the Completion Handoff Gate in `clarify-assemble.md`.
+
+- When `ai-workload-profile.json` does not exist, run
+  `python3 "<SKILL_BASE>/scripts/bma-handoff.py" route "$MIGRATION_DIR"` once. It prints
+  `no_ai` and removes every copy an earlier handoff made (and the AI answers it merged
+  into `preferences.json`). Then go to the gate.
+- Otherwise load `references/shared/ai-handoff.md` and run its Steps 1 to 4 with
+  `<phase>` `clarify`. A `stop` route leaves `phases.clarify` `"in_progress"` and ends the run; a
+  `defer` route goes to the gate. After `accept --through clarify` succeeds,
+  `preferences.json` holds this skill's answers and the assessment's AI and startup
+  answers, and `ai-handoff.json` records the assessment run. Show the assessment's Clarify
+  summary, then go to the gate.
 
 ---
 
