@@ -42,10 +42,30 @@ mode, or fallback rule requires updating that test in the same commit.
   `converse`; `runtime_invoke` → `invoke`; `runtime_messages` and `mantle_messages` → `messages`;
   `runtime_openai_chat` and `mantle_openai_chat` → `chat_completions`; `runtime_openai_responses`
   and `mantle_openai_responses` → `responses`. Paste the helper's `Statement` list verbatim into the
-  role's inline policy (`jsonencode` in Terraform; the IRSA/node-role prerequisite text for EKS)
-  and nothing else Bedrock-related. The account id comes from `aws sts get-caller-identity` in
-  Mode B; in Mode A use the account id the user gave, or `000000000000` with a `TODO: replace with
-  your account id` comment on the pasted statements.
+  role's inline policy (`jsonencode` in Terraform; the IRSA/node-role prerequisite text for EKS).
+  **One named addition, for the three bedrock-runtime paths whose poc.md client authenticates with
+  a Bedrock API key instead of SigV4** (`runtime_messages`: Anthropic SDK on `…/anthropic`;
+  `runtime_openai_chat` / `runtime_openai_responses`: OpenAI SDK on `…/openai/v1`, both with a
+  short-term token from `aws-bedrock-token-generator`): append this statement, which the helper
+  does not emit for a CRIS id and without which those three paths are still denied —
+
+  ```json
+  {"Sid": "BedrockRuntimeCallWithBearerToken", "Effect": "Allow",
+   "Action": ["bedrock:CallWithBearerToken"], "Resource": "*",
+   "Condition": {"StringEquals": {"bedrock:bearerTokenType": "SHORT_TERM"}}}
+  ```
+
+  `bedrock:CallWithBearerToken` takes no resource type, so `*` is its only shape; the condition
+  keeps long-term API keys out. `runtime_converse`, `runtime_invoke` (SigV4) and every `mantle_*`
+  path (the helper already emits `bedrock-mantle:CallWithBearerToken`) get no addition. Nothing
+  else Bedrock-related goes in the policy. `--region` is the Region the unit deploys to: the
+  unit's `model_recommendation.verification.region` (the Region its invocation id was resolved
+  for), which `deploy.sh` must export as `AWS_REGION`; never an empty value — the helper accepts
+  `--region ""` and emits ARNs that match nothing. The account id comes from
+  `aws sts get-caller-identity` in Mode B; in Mode A use the account id the user gave, or
+  `000000000000` with a `TODO: replace with your account id` comment on the pasted statements.
+  When the Region is also unknown in Mode A, use the user's stated Region or emit the policy block
+  as a `TODO: set region and account id` with no statements, never a guessed or empty Region.
 - `deploy.sh` guardrails (all runtimes): cost warning at top; typed
   `read -p "Type 'deploy' to continue"` confirmation before any
   resource-creating call; region via env var, and model via env var ONLY for a model-bearing
@@ -102,8 +122,8 @@ Artifacts: `Dockerfile`, `ecs-poc.tf`, `agent.py`, `deploy.sh`, `README.md`.
   create one. Public IP = ENABLED when in the default VPC (no NAT
   assumption).
 - IAM: task execution role attaches the managed
-  `AmazonECSTaskExecutionRolePolicy`; task role gets exactly the `Statement` list
-  `iam_policy.py` emits for the unit (Common contract → Bedrock IAM grant), nothing wider.
+  `AmazonECSTaskExecutionRolePolicy`; task role gets exactly the Bedrock IAM grant
+  statements for the unit (Common contract → Bedrock IAM grant), nothing wider.
 - Image tag: `poc-<run_id>`. deploy.sh creates the ECR repo if missing
   (inside the typed-confirm section), builds, pushes.
 - Teardown: `terraform destroy`; note that the ECR repo (if Terraform-created)
@@ -129,8 +149,8 @@ Artifacts: `Dockerfile`, `k8s/namespace.yaml`, `k8s/deployment.yaml`,
   resource).
 - Bedrock auth: manifests include a commented IRSA `serviceAccountName`
   block; README states the prerequisite "your node role or an IRSA service
-  account must carry this policy" and prints the `Statement` list `iam_policy.py`
-  emits for the unit (Common contract → Bedrock IAM grant) — not a bare
+  account must carry this policy" and prints the Bedrock IAM grant statements
+  for the unit (Common contract → Bedrock IAM grant) — not a bare
   "allow bedrock:InvokeModel", which a reader turns into `Resource "*"`. **The EKS
   POC creates no IAM resources.**
 - deploy.sh: build/push to ECR, then `kubectl apply -f k8s/`.
@@ -150,7 +170,7 @@ Artifacts: `handler.py`, `lambda-poc.tf`, `deploy.sh`, `README.md`.
   `curl --aws-sigv4` or `aws lambda invoke`.
 - Terraform locks: timeout 60s, memory 512 MB, `source_code_hash` on the
   package, CloudWatch log group, env vars `AWS_REGION` + `BEDROCK_MODEL_ID`,
-  role carrying exactly the `Statement` list `iam_policy.py` emits for the unit
+  role carrying exactly the Bedrock IAM grant statements for the unit
   (Common contract → Bedrock IAM grant).
 - Packaging: zip via pip target-dir; if deps exceed zip limits, container
   image packaging (note it in README).
@@ -181,7 +201,7 @@ Artifacts: `Dockerfile`, `batch-poc.tf`, `job.py`, `deploy.sh`, `README.md`.
 - **Terraform may create ONLY**: `aws_batch_compute_environment` (Fargate
   compute environment), `aws_batch_job_queue`, `aws_batch_job_definition`,
   `aws_ecr_repository`, CloudWatch log group, IAM execution role and job
-  role. Job role gets exactly the `Statement` list `iam_policy.py` emits for the
+  role. Job role gets exactly the Bedrock IAM grant statements for the
   unit (Common contract → Bedrock IAM grant) when the job calls a model, plus
   least-privilege policies for whatever the job reads/writes (e.g. S3 GetObject/PutObject for bucket-scoped data).
 - **Terraform must NEVER create**: VPC, subnets, NAT gateway, internet

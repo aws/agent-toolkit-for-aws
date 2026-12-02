@@ -352,7 +352,40 @@ def test_shapes_never_describe_a_single_model_arn_grant():
     assert "inference-profile ARN and the foundation-model ARN together" in text
     assert 'widening to `Resource "*"`' in text
     # Each Terraform-emitting shape (ecs/lambda/batch) and the EKS README prerequisite point at it.
-    assert text.count("`iam_policy.py` emits for the unit") == 4
+    assert text.count("(Common contract → Bedrock IAM grant)") == 4
+
+
+BEARER_TOKEN_PATHS = {"runtime_messages", "runtime_openai_chat", "runtime_openai_responses"}
+
+
+def test_bearer_token_paths_get_the_one_named_runtime_statement_and_sigv4_paths_do_not():
+    text = _norm(SHAPES_MD)
+    bullet = text[text.index("Bedrock IAM grant (every model-bearing unit"):text.index("`deploy.sh` guardrails")]
+    for path in sorted(BEARER_TOKEN_PATHS):
+        assert f"`{path}`" in bullet, path
+    assert '"Action": ["bedrock:CallWithBearerToken"], "Resource": "*"' in bullet
+    assert '"bedrock:bearerTokenType": "SHORT_TERM"' in bullet
+    assert "`runtime_converse`, `runtime_invoke` (SigV4) and every `mantle_*` path" in bullet
+    assert "get no addition" in bullet
+    # The helper itself emits no runtime bearer statement for a CRIS id on those APIs — that is
+    # why the shape names the addition. If the helper starts emitting it, drop the addition here.
+    for api in ("messages", "responses"):
+        model = "us.openai.gpt-5.5" if api == "responses" else "us.anthropic.claude-sonnet-5"
+        actions = {a for s in _helper(f"{model}={api}") for a in (s["Action"] if isinstance(s["Action"], list) else [s["Action"]])}
+        assert "bedrock:CallWithBearerToken" not in actions, api
+    assert BEARER_TOKEN_PATHS < set(API_PATH_TO_HELPER_API)
+
+
+def test_region_comes_from_the_units_verification_record_never_empty():
+    text = _norm(SHAPES_MD)
+    bullet = text[text.index("Bedrock IAM grant (every model-bearing unit"):text.index("`deploy.sh` guardrails")]
+    assert "`model_recommendation.verification.region`" in bullet
+    assert "never an empty value" in bullet and '`--region ""`' in bullet
+    assert "`TODO: set region and account id`" in bullet
+    # The schema really has that field, so the instruction points at something that exists.
+    schema = json.loads(SCHEMA.read_text())
+    ref = schema["$defs"]["recommendation"]["properties"]["verification"]["$ref"].rsplit("/", 1)[1]
+    assert "region" in schema["$defs"][ref]["required"]
 
 
 def test_shapes_api_mapping_covers_every_schema_api_path():
