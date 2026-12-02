@@ -19,6 +19,8 @@ POC_MD = (pathlib.Path(__file__).parent.parent
 POC_REPORT_MD = (pathlib.Path(__file__).parent.parent
                  / "references" / "phases" / "poc" / "poc-report.md")
 SKILL_MD = pathlib.Path(__file__).parent.parent / "SKILL.md"
+MODEL_RECOMMEND_MD = (pathlib.Path(__file__).parent.parent
+              / "references" / "phases" / "model-recommend" / "model-recommend.md")
 
 
 def _norm(path):
@@ -382,6 +384,13 @@ def test_region_comes_from_the_units_verification_record_never_empty():
     assert "`model_recommendation.verification.region`" in bullet
     assert "never an empty value" in bullet and '`--region ""`' in bullet
     assert "`TODO: set region and account id`" in bullet
+    # model-recommend writes `region: unknown` when no Region was given and the helper accepts it
+    # (`arn:aws:bedrock:unknown:...`), so the literal is named and routed to the same fallback
+    # in both modes.
+    assert "`verification.region` holds the literal `unknown`" in bullet
+    assert "`arn:aws:bedrock:unknown:...`" in bullet
+    assert "(`verification.region` is `unknown`, in either mode)" in bullet
+    assert "top-level `region`; use `unknown` when no concrete region was given" in _norm(MODEL_RECOMMEND_MD)
     # The schema really has that field, so the instruction points at something that exists.
     schema = json.loads(SCHEMA.read_text())
     ref = schema["$defs"]["recommendation"]["properties"]["verification"]["$ref"].rsplit("/", 1)[1]

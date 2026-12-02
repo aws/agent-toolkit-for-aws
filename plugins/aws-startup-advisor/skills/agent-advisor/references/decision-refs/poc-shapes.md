@@ -61,11 +61,16 @@ mode, or fallback rule requires updating that test in the same commit.
   else Bedrock-related goes in the policy. `--region` is the Region the unit deploys to: the
   unit's `model_recommendation.verification.region` (the Region its invocation id was resolved
   for), which `deploy.sh` must export as `AWS_REGION`; never an empty value — the helper accepts
-  `--region ""` and emits ARNs that match nothing. The account id comes from
-  `aws sts get-caller-identity` in Mode B; in Mode A use the account id the user gave, or
-  `000000000000` with a `TODO: replace with your account id` comment on the pasted statements.
-  When the Region is also unknown in Mode A, use the user's stated Region or emit the policy block
-  as a `TODO: set region and account id` with no statements, never a guessed or empty Region.
+  `--region ""` and emits ARNs that match nothing. `verification.region` holds the literal
+  `unknown` when model-recommend had no concrete Region (its Step 2 writes the top-level
+  `region` as `unknown` and `model_recommendation.py` copies it into every workload); that value
+  is never passed to `--region` either — the helper accepts it and emits
+  `arn:aws:bedrock:unknown:...` ARNs that match nothing. The account id comes from
+  `aws sts get-caller-identity` in Mode B; in Mode A
+  use the account id the user gave, or `000000000000` with a `TODO: replace with your account id`
+  comment on the pasted statements. When the Region is unknown (`verification.region` is
+  `unknown`, in either mode), use the user's stated Region or emit the policy block as a
+  `TODO: set region and account id` with no statements, never a guessed or empty Region.
 - `deploy.sh` guardrails (all runtimes): cost warning at top; typed
   `read -p "Type 'deploy' to continue"` confirmation before any
   resource-creating call; region via env var, and model via env var ONLY for a model-bearing
