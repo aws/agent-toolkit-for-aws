@@ -195,6 +195,8 @@ PROSE_SELECTED = {
     "Application Load Balancer": ("alb", {"monthly_fixed", "per_lcu_hour"}),
     "CloudFront": ("fast_path_services.cloudfront", {"per_gb_first_10tb"}),
     "NAT Gateway": ("nat_gateway", {"monthly_fixed", "per_gb_processed"}),
+    # tf-best-practices § Internet-facing ALB puts one REGIONAL web ACL on every public ALB; estimate-infra.md prices it as a component of the web line.
+    "AWS WAF web ACL": ("waf", {"web_acl_monthly", "rule_monthly", "per_million_requests"}),
 }
 
 
