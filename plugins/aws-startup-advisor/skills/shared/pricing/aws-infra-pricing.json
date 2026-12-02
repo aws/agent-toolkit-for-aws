@@ -465,7 +465,7 @@
       "cache": "elasticache, elasticache_serverless",
       "networking": "nat_gateway, alb, nlb, route53, cloud_map"
     },
-    "unmultiplied": "s3, cloudwatch, secrets_manager, sqs, sns, ecr, efs, step_functions, eventbridge_scheduler, ssm_parameter_store, cognito, waf, msk, ebs, lambda_durable_functions, ses, eventbridge, amazon_mq, opensearch, cloudfront: price at us-east-1 and state the mismatch. For s3, cloudwatch, secrets_manager, sqs, sns, ecr, efs, step_functions, eventbridge_scheduler, ssm_parameter_store, cognito and waf the regional spread is small or the service is global. For msk, ebs, lambda_durable_functions, ses, eventbridge, amazon_mq, opensearch and cloudfront the regional spread was not measured.",
+    "unmultiplied": "s3, cloudwatch, secrets_manager, sqs, sns, ecr, efs, step_functions, eventbridge_scheduler, ssm_parameter_store, cognito, waf, waf_pricing_from_2027_02_01, msk, ebs, lambda_durable_functions, ses, eventbridge, amazon_mq, opensearch, cloudfront: price at us-east-1 and state the mismatch. For s3, cloudwatch, secrets_manager, sqs, sns, ecr, efs, step_functions, eventbridge_scheduler, ssm_parameter_store, cognito, waf and waf_pricing_from_2027_02_01 the regional spread is small or the service is global (the 2027 WAF rates are the same in every Region). For msk, ebs, lambda_durable_functions, ses, eventbridge, amazon_mq, opensearch and cloudfront the regional spread was not measured.",
     "factors": {
       "us-east-1": {"compute": 1.0, "database": 1.0, "cache": 1.0, "networking": 1.0},
       "us-east-2": {"compute": 1.0, "database": 1.0, "cache": 1.0, "networking": 1.0},

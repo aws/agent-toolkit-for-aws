@@ -135,6 +135,7 @@ _GCP_CACHE_SECTIONS = {
     "VPC": "VPC",
     "Route 53": "Route 53",
     "CloudFront (US/Europe)": "CloudFront",
+    "AWS WAF (REGIONAL web ACL)": "WAF",
     "Secrets Manager": "Secrets Manager",
     "CloudWatch": "CloudWatch",
     "X-Ray": "X-Ray",
