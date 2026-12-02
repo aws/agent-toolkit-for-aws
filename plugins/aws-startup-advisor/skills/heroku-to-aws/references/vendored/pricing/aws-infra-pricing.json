@@ -36,6 +36,12 @@
     "multi_az_handling": "intrinsic",
     "_note": "A managed rule group counts as one rule. The shared ACL heroku-to-aws emits has 3 rules (three AWS managed rule groups); a Trusted-IP-restricted ACL has 4 (plus block-outside-trusted-ranges). Bot Control, Fraud Control, CAPTCHA and Shield Advanced are not priced here and are never emitted by default."
   },
+  "waf_pricing_from_2027_02_01": {
+    "effective": "2027-02-01",
+    "_comment": "AWS WAF pricing changes for usage from 2027-02-01 (aws.amazon.com/waf/pricing, read 2026-12-01 via the AWS Knowledge MCP server): web ACL, rule and rule-group charges are removed; billing becomes $0.01 per hour per protected resource (a web ACL association, about $7.30/month per ALB) plus $0.60 per million base requests, same in every Region. Through 2027-01-31 the `waf` block above applies. At the first pricing refresh on or after 2027-02-01 replace `waf.web_acl_monthly` and `waf.rule_monthly` with `protected_resource_hourly` 0.01 and re-derive the estimate rows (one ALB with a three-rule ACL moves from $8.00 to $7.30 fixed).",
+    "protected_resource_hourly": 0.01,
+    "per_million_requests": 0.6
+  },
   "nlb": {
     "monthly_fixed": 16.43,
     "per_lcu_hour": 0.006,
