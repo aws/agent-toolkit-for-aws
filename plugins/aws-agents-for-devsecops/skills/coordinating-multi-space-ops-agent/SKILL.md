@@ -1,13 +1,13 @@
 ---
-name: coordinating-multi-space-devops-agent
-description: Coordinate the AWS DevOps Agent across multiple AgentSpaces from one Claude Code session — route questions to the right space (prod vs staging vs knowledge), query several spaces in parallel and synthesize, or compare findings across accounts. Use whenever the user has more than one AgentSpace configured, mentions multiple AWS accounts, or asks something like "check both prod and staging", "compare across accounts", or "ask the knowledge space".
+name: coordinating-multi-space-ops-agent
+description: Coordinate the AWS Ops Agent across multiple AgentSpaces from one Claude Code session — route questions to the right space (prod vs staging vs knowledge), query several spaces in parallel and synthesize, or compare findings across accounts. Use whenever the user has more than one AgentSpace configured, mentions multiple AWS accounts, or asks something like "check both prod and staging", "compare across accounts", or "ask the knowledge space".
 ---
 
 # Querying multiple AgentSpaces
 
 ## Pre-flight
 
-If `aws_devops_agent__list_agent_spaces` is **not** in your available tools, the remote MCP server is not connected. Tell the user to ask "help me set up the AWS DevOps Agent" so the `setup-devops-agent` skill auto-loads.
+If `aws_ops_agent__list_agent_spaces` is **not** in your available tools, the remote MCP server is not connected. Tell the user to ask "help me set up the AWS Ops Agent" so the `setup-ops-agent` skill auto-loads.
 
 ## Prerequisite: SigV4 auth required
 
@@ -20,11 +20,11 @@ This skill is the routing brain. Use it when the user has multiple spaces config
 ## Discovering spaces
 
 ```
-aws_devops_agent__list_agent_spaces()
+aws_ops_agent__list_agent_spaces()
 → {"agentSpaces": [{"agentSpaceId": "as-abc123", "name": "prod"}, ...]}
 ```
 
-If only one space is returned, this skill doesn't apply — use `chatting-with-aws-devops-agent` or `investigating-incidents-with-aws-devops-agent` directly (no `agent_space_id` needed).
+If only one space is returned, this skill doesn't apply — use `chatting-with-aws-ops-agent` or `investigating-incidents-with-aws-ops-agent` directly (no `agent_space_id` needed).
 
 If more than one is returned, decide whether the user's question is:
 
@@ -49,8 +49,8 @@ If the user has a routing guide stored locally (e.g. `.claude/aws-agents-for-dev
 
 If no guide exists, run discovery:
 
-1. `aws_devops_agent__list_agent_spaces()` → get all spaces.
-2. For each space: `aws_devops_agent__chat(message="Summarize the AWS accounts, services, and runbooks you have access to.", agent_space_id="<SPACE_ID>")` → get a one-paragraph summary.
+1. `aws_ops_agent__list_agent_spaces()` → get all spaces.
+2. For each space: `aws_ops_agent__chat(message="Summarize the AWS accounts, services, and runbooks you have access to.", agent_space_id="<SPACE_ID>")` → get a one-paragraph summary.
 3. Offer to write the routing guide to the project (e.g. `.claude/aws-agents-for-devsecops.md`, `AGENTS.md`, or per-project notes) so future sessions skip discovery.
 
 ## Pattern A — Parallel queries, one synthesized answer
@@ -59,10 +59,10 @@ Use when the user wants a comparison: "compare prod and staging error rates", "i
 
 ```
 # 1. Query each space in parallel with environment-specific context
-aws_devops_agent__chat(message="<question> | env=prod | <prod IaC context>", agent_space_id="PROD_ID")
+aws_ops_agent__chat(message="<question> | env=prod | <prod IaC context>", agent_space_id="PROD_ID")
 → {"executionId": "...", "answer": "..."}
 
-aws_devops_agent__chat(message="<question> | env=stage | <stage IaC context>", agent_space_id="STAGE_ID")
+aws_ops_agent__chat(message="<question> | env=stage | <stage IaC context>", agent_space_id="STAGE_ID")
 → {"executionId": "...", "answer": "..."}
 
 # 2. Synthesize locally — present a side-by-side summary, not two separate dumps
@@ -74,23 +74,25 @@ aws_devops_agent__chat(message="<question> | env=stage | <stage IaC context>", a
 
 Use when one space holds runbooks/knowledge that informs work in another space.
 
+> **A knowledge space answers from its own skills and memories, and neither is shared.** A dedicated knowledge space is useful because the Ops Agent reads that space's stored knowledge — its skills (runbooks) and its **memories** (facts it has learned or been told) — when it answers. Both are scoped to one AgentSpace, so the agent cannot read the knowledge space's memories while working in the prod space. You bridge them by hand: ask the knowledge space (it reads its own skills and memories to answer), then quote that answer into the target space's `chat` / `investigate` call, as below. Likewise, a fact you have one space *remember* stays in that space; if it also belongs in the knowledge space, offer to record it there too.
+
 ```
 # 1. Ask the knowledge space first
-aws_devops_agent__chat(
+aws_ops_agent__chat(
     message="What's our standard runbook for ECS 503 errors?",
     agent_space_id="KB_ID"
 )
 → {"answer": "<runbook text>"}
 
 # 2. Apply that runbook in the target environment
-aws_devops_agent__investigate(
+aws_ops_agent__investigate(
     title="ECS 503 errors on checkout-service. [Runbook from knowledge space] <runbook text> [Local context] ...",
     agent_space_id="PROD_ID",
     priority="HIGH"
 )
 ```
 
-The DevOps Agent doesn't share state between spaces — you bridge it by quoting the knowledge space's response into the investigation's `title`.
+The Ops Agent doesn't share state between spaces — you bridge it by quoting the knowledge space's response into the investigation's `title`.
 
 ## Pattern C — Targeted single-space query
 
@@ -98,7 +100,7 @@ Use when the user explicitly names a space or environment.
 
 ```
 # Pick the matching agentSpaceId from your routing memory, pass it on the call
-aws_devops_agent__chat(message="<question>", agent_space_id="<matched_space_id>")
+aws_ops_agent__chat(message="<question>", agent_space_id="<matched_space_id>")
 ```
 
 If the routing is ambiguous and the user doesn't say, **ask once** — better than firing into the wrong account.
@@ -108,8 +110,8 @@ If the routing is ambiguous and the user doesn't say, **ask once** — better th
 Investigations are per-space. If an issue spans accounts, you may need *two* investigations:
 
 ```
-aws_devops_agent__investigate(title="Latency spike — prod side", agent_space_id="PROD_ID", priority="HIGH")
-aws_devops_agent__investigate(title="Latency spike — stage side", agent_space_id="STAGE_ID", priority="HIGH")
+aws_ops_agent__investigate(title="Latency spike — prod side", agent_space_id="PROD_ID", priority="HIGH")
+aws_ops_agent__investigate(title="Latency spike — stage side", agent_space_id="STAGE_ID", priority="HIGH")
 ```
 
 Track both `taskId`s. Poll both. Surface findings together.
@@ -130,4 +132,4 @@ The `chat` tool buffers the full response server-side before returning. Complex 
 ## See also
 
 - `examples/multi-space-walkthrough.md` for a fully worked scenario (prod incident with staging comparison and knowledge-space runbook lookup).
-- The `setup-devops-agent` skill for first-time configuration of multiple AgentSpaces, AWS profiles, and shell wrappers.
+- The `setup-ops-agent` skill for first-time configuration of multiple AgentSpaces, AWS profiles, and shell wrappers.
