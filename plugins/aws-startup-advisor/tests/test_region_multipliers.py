@@ -94,6 +94,12 @@ def test_pricing_mode_step_0c_and_gcp_rule_tell_the_estimator_to_apply_factors()
     assert "only when a recorded factor is other than 1.00" in pm and "applied = false" in pm
     gcp = (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8")
     assert "**Target-Region factor.**" in gcp and "pricing_source.region_factor" in gcp
+    render = (SKILLS / "render-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8")
+    assert "widens confidence when an applied factor is other than 1.00 or the Region is not listed" in render
+    defaults = json.loads(
+        (SKILLS / "render-to-aws" / "knowledge" / "estimate" / "estimate-defaults.json").read_text(encoding="utf-8")
+    )
+    assert defaults["region_mismatch"]["widen_accuracy"] == "when_factor_other_than_1.00_or_region_unlisted"
     for skill in ("azure-to-aws", "heroku-to-aws", "render-to-aws"):
         vendored = SKILLS / skill / "references" / "vendored" / "estimate" / "pricing-mode.md"
         assert vendored.read_bytes() == PRICING_MODE.read_bytes(), skill

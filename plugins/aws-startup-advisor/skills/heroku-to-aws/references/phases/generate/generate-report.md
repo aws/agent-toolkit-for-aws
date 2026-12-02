@@ -343,8 +343,10 @@ from the artifacts — invent nothing:
    Estimate chat summary. When `region_factor.applied` is true, say
    "us-east-1 rates × the <region> factors (…)" with the recorded factors.
    When `applied` is false, say "us-east-1 rates; design targets <region>".
-   When `region_factor` is absent, the design is us-east-1: "Estimates based
-   on cached AWS pricing (us-east-1), accuracy ±5–10%."
+   When `region_factor` is absent, compare the design's target Region with
+   us-east-1. If it differs, say "us-east-1 rates; design targets <region>".
+   If it is us-east-1, say "Estimates based on cached AWS pricing (us-east-1),
+   accuracy ±5–10%."
 
 The anti-stub rule applies: render the settings and consequences themselves,
 never "see the preferences file".
