@@ -467,8 +467,15 @@ Run the database migration script:
 Or execute manually:
 
 ```bash
+# Passwords are never typed into a command (shell history) or filled into this file: read each
+# one silently into a variable and expand it. Source: `heroku pg:credentials:url -a {{app_name}}`. Target:
+# `db_password` in terraform/terraform.tfvars (with RDS Proxy, also the `password` field of
+# {{DB_CREDENTIALS_SECRET}}). The variables last for this shell session; `unset` them when done.
+printf 'Heroku Postgres password: '; read -rs SOURCE_DB_PASSWORD; echo
+printf 'AWS database password: '; read -rs TARGET_DB_PASSWORD; echo
+
 # Export from Heroku Postgres
-PGPASSWORD="{{SOURCE_DB_PASSWORD}}" pg_dump \
+PGPASSWORD="$SOURCE_DB_PASSWORD" pg_dump \
   -h {{SOURCE_DB_HOST}} \
   -p {{SOURCE_DB_PORT}} \
   -U {{SOURCE_DB_USER}} \
@@ -480,7 +487,7 @@ PGPASSWORD="{{SOURCE_DB_PASSWORD}}" pg_dump \
   > heroku_backup.dump
 
 # Import to AWS RDS/Aurora
-PGPASSWORD="{{TARGET_DB_PASSWORD}}" pg_restore \
+PGPASSWORD="$TARGET_DB_PASSWORD" pg_restore \
   -h {{TARGET_DB_HOST}} \
   -p {{TARGET_DB_PORT}} \
   -U {{TARGET_DB_USER}} \
@@ -502,8 +509,9 @@ PGPASSWORD="{{TARGET_DB_PASSWORD}}" pg_restore \
 Or compare by hand:
 
 ```bash
-# Connect to target and verify row counts
-PGPASSWORD="{{TARGET_DB_PASSWORD}}" psql \
+# Connect to target and verify row counts (prompts for the password again; nothing is cached)
+printf 'AWS database password: '; read -rs TARGET_DB_PASSWORD; echo
+PGPASSWORD="$TARGET_DB_PASSWORD" psql \
   -h {{TARGET_DB_HOST}} \
   -p {{TARGET_DB_PORT}} \
   -U {{TARGET_DB_USER}} \
@@ -549,8 +557,9 @@ Complete every part of Step 1 and pass its verification gate before touching Ste
 3. **Prepare the AWS connection string with full certificate verification** (`verify-full`, not `require` — `require` encrypts but does not authenticate the server). This is the value the database handoff (Heroku CLI Cutover Sequence, step 5 below) will set; do **not** set it yet — the network path from Step 2 does not exist, and `DATABASE_URL` is still an add-on attachment value that `heroku config:set` refuses to overwrite:
 
    ```bash
-   # Used in the handoff (step 5 of the cutover sequence), after Step 2's path is open:
-   # postgres://{{TARGET_DB_USER}}:{{TARGET_DB_PASSWORD}}@{{TARGET_DB_HOST}}:{{TARGET_DB_PORT}}/{{TARGET_DB_NAME}}?sslmode=verify-full&sslrootcert=config/rds-ca-bundle.pem
+   # Used in the handoff (step 5 of the cutover sequence), after Step 2's path is open. The handoff
+   # reads the password into $TARGET_DB_PASSWORD with `read -s` so it never appears on a command line:
+   # postgres://{{TARGET_DB_USER}}:${TARGET_DB_PASSWORD}@{{TARGET_DB_HOST}}:{{TARGET_DB_PORT}}/{{TARGET_DB_NAME}}?sslmode=verify-full&sslrootcert=config/rds-ca-bundle.pem
    ```
 
 4. **Verification gate.** From a host that can already reach the database (for example the workstation or bastion you ran `pg_restore` from), confirm enforcement is real rather than assumed:
@@ -740,7 +749,13 @@ heroku pg:backups:capture -a {{app_name}}
 heroku addons -a {{app_name}}                 # record the Heroku Postgres add-on name, e.g. postgresql-rectangular-1234 — you need it to fail back
 heroku addons:attach <heroku-postgres-addon-name> --as HEROKU_POSTGRESQL_LEGACY -a {{app_name}}   # second attachment, so the next line is allowed
 heroku addons:detach DATABASE -a {{app_name}} # removes the DATABASE name only; the add-on stays attached as HEROKU_POSTGRESQL_LEGACY with its data
-heroku config:set DATABASE_URL="postgres://{{TARGET_DB_USER}}:{{TARGET_DB_PASSWORD}}@{{TARGET_DB_HOST}}:{{TARGET_DB_PORT}}/{{TARGET_DB_NAME}}?sslmode=verify-full&sslrootcert=config/rds-ca-bundle.pem" -a {{app_name}}
+#    Keep the AWS database password out of what you type: a literal inside `config:set` lands in
+#    shell history (and in this file, if you fill the placeholder here). Read it into a variable
+#    first (`read -s` echoes nothing), expand the variable, then drop it. The value is `db_password`
+#    in terraform/terraform.tfvars (with RDS Proxy, also the `password` field of {{DB_CREDENTIALS_SECRET}}).
+printf 'AWS database password: '; read -rs TARGET_DB_PASSWORD; echo
+heroku config:set DATABASE_URL="postgres://{{TARGET_DB_USER}}:${TARGET_DB_PASSWORD}@{{TARGET_DB_HOST}}:{{TARGET_DB_PORT}}/{{TARGET_DB_NAME}}?sslmode=verify-full&sslrootcert=config/rds-ca-bundle.pem" -a {{app_name}}
+unset TARGET_DB_PASSWORD
 
 # 6. Restore the formation and Scheduler jobs recorded in step 1. Confirm the web
 #    dynos are up and the health path answers, then disable maintenance.
@@ -750,8 +765,9 @@ heroku ps -a {{app_name}}    # web must be up, at the recorded quantity
 curl -fsS -o /dev/null -w '%{http_code}\n' "https://{{app_name}}.herokuapp.com{{health_check_path}}"
 heroku maintenance:off -a {{app_name}}
 
-# 7. Verify application is working with new database
-heroku config:get DATABASE_URL -a {{app_name}}   # must show {{TARGET_DB_HOST}}
+# 7. Verify application is working with new database (the sed masks the credentials; the value
+#    `config:get` prints is the full URL, password included)
+heroku config:get DATABASE_URL -a {{app_name}} | sed -E 's#://[^@]*@#://<credentials>@#'   # must show {{TARGET_DB_HOST}}
 ```
 
 **From this point the AWS database is the single primary** for Heroku dynos and, once deployed, for AWS compute. Heroku Postgres is a frozen pre-handoff snapshot that stays attached to the app as `HEROKU_POSTGRESQL_LEGACY` (`HEROKU_POSTGRESQL_LEGACY_URL`): keep the add-on (do not `addons:destroy` or `addons:detach HEROKU_POSTGRESQL_LEGACY` it) through the Phase 6 rollback window — it is the target of a database failback — and keep the interim path open for the same period (Interim Database Exposure Step 4). Because every writer shares one database, the Phase 5 weighted canary is safe and a DNS rollback at any weight moves no data.
@@ -1328,7 +1344,7 @@ Web formations routed to Fargate with `aws_config.ecs_mode: "express"` (never a 
 {{ENDIF}}
 {{IF has_postgres}}
 {{IF migration_approach == "interim_cutover_data_first"}}
-- [ ] The database handoff is done: `heroku config:get DATABASE_URL -a {{app_name}}` shows the AWS host, and the interim path (`interim_heroku_ingress_cidrs`) is open — Heroku and AWS share the AWS database, so a weighted canary cannot split writes
+- [ ] The database handoff is done: `heroku config:get DATABASE_URL -a {{app_name}}` (piped through the credential-masking `sed` from cutover step 7) shows the AWS host, and the interim path (`interim_heroku_ingress_cidrs`) is open — Heroku and AWS share the AWS database, so a weighted canary cannot split writes
 {{ENDIF}}
 {{IF migration_approach == "full_cutover"}}
 - [ ] Heroku is in maintenance mode and the Phase 2 export/import (cutover sequence steps 1–4) completed **after** `maintenance:on`, inside this maintenance window — Heroku Postgres is your rollback snapshot for data
@@ -1657,7 +1673,10 @@ Until the Phase 5 flip the primary is Heroku Postgres, frozen under `maintenance
    Confirm the AWS database has no application session before the dump, including idle ones. A draining task whose connection is `idle` can still issue a write after a check that skips that state. Repeat until the query returns zero rows. `rdsadmin` is the only excluded role.
 
    ```bash
-   PGPASSWORD="{{TARGET_DB_PASSWORD}}" psql -h {{TARGET_DB_HOST}} -p {{TARGET_DB_PORT}} \
+   # Read both passwords silently once; steps 1–3 run in this shell. `unset` them after step 3.
+   printf 'AWS database password: '; read -rs TARGET_DB_PASSWORD; echo
+   printf 'Heroku Postgres password: '; read -rs SOURCE_DB_PASSWORD; echo
+   PGPASSWORD="$TARGET_DB_PASSWORD" psql -h {{TARGET_DB_HOST}} -p {{TARGET_DB_PORT}} \
      -U {{TARGET_DB_USER}} -d {{TARGET_DB_NAME}} -v ON_ERROR_STOP=1 -c \
      "SELECT pid, usename, application_name, state FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND backend_type = 'client backend' AND usename IS DISTINCT FROM 'rdsadmin';"
    ```
@@ -1665,17 +1684,18 @@ Until the Phase 5 flip the primary is Heroku Postgres, frozen under `maintenance
 2. **Dump the current primary (the AWS database) completely.** Do not dump while the query above still returns rows.
 
    ```bash
-   PGPASSWORD="{{TARGET_DB_PASSWORD}}" pg_dump -h {{TARGET_DB_HOST}} -p {{TARGET_DB_PORT}} -U {{TARGET_DB_USER}} -d {{TARGET_DB_NAME}} -Fc --no-owner --no-acl -f aws_failback_$(date +%Y%m%d_%H%M%S).dump
+   PGPASSWORD="$TARGET_DB_PASSWORD" pg_dump -h {{TARGET_DB_HOST}} -p {{TARGET_DB_PORT}} -U {{TARGET_DB_USER}} -d {{TARGET_DB_NAME}} -Fc --no-owner --no-acl -f aws_failback_$(date +%Y%m%d_%H%M%S).dump
    ```
 
 3. **Replace the contents of Heroku Postgres.** Dropping the database is not available. Reset `public`, then restore, and stop on the first error. Do not continue to DNS or `maintenance:off` if either command exits non-zero — a table that existed only on Heroku would otherwise survive next to the restored copy.
 
    ```bash
-   PGPASSWORD="{{SOURCE_DB_PASSWORD}}" psql -h {{SOURCE_DB_HOST}} -p {{SOURCE_DB_PORT}} \
+   PGPASSWORD="$SOURCE_DB_PASSWORD" psql -h {{SOURCE_DB_HOST}} -p {{SOURCE_DB_PORT}} \
      -U {{SOURCE_DB_USER}} -d {{SOURCE_DB_NAME}} -v ON_ERROR_STOP=1 \
      -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
-   PGPASSWORD="{{SOURCE_DB_PASSWORD}}" pg_restore -h {{SOURCE_DB_HOST}} -p {{SOURCE_DB_PORT}} \
+   PGPASSWORD="$SOURCE_DB_PASSWORD" pg_restore -h {{SOURCE_DB_HOST}} -p {{SOURCE_DB_PORT}} \
      -U {{SOURCE_DB_USER}} -d {{SOURCE_DB_NAME}} --exit-on-error --no-owner --no-acl aws_failback_*.dump
+   unset SOURCE_DB_PASSWORD TARGET_DB_PASSWORD
    ```
 
 4. **Verify, read-only:** `./scripts/migrate-postgres.sh --verify` — both sides are quiesced, so the per-table counts must match exactly. A non-zero exit stops the procedure.
@@ -1685,7 +1705,7 @@ Until the Phase 5 flip the primary is Heroku Postgres, frozen under `maintenance
    ```bash
    heroku config:unset DATABASE_URL -a {{app_name}}
    heroku addons:attach <heroku-postgres-addon-name> --as DATABASE -a {{app_name}}
-   heroku config:get DATABASE_URL -a {{app_name}}   # must show a Heroku Postgres host
+   heroku config:get DATABASE_URL -a {{app_name}} | sed -E 's#://[^@]*@#://<credentials>@#'   # must show a Heroku Postgres host
    # Optional, once DATABASE is attached again (never before — it would be the last attachment):
    # heroku addons:detach HEROKU_POSTGRESQL_LEGACY -a {{app_name}}
    ```
