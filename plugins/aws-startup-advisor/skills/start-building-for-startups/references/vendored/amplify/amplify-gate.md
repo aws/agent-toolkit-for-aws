@@ -16,14 +16,16 @@ Hand off to `aws-amplify` with no questions when any of these is true:
 
 - The user asks for Amplify by name.
 - The repo is a Gen 3 project (`amplify.jsonc`) or a Gen 2 project (`amplify/backend.ts`,
-  `@aws-amplify/backend` in `package.json`, `amplify_outputs.json`, or `amplify.yml`).
+  `@aws-amplify/backend` in `package.json`, `amplify_outputs.json`, or `amplify.yml` with no Gen 1 marker
+  below).
 
 These two cases do not skip the gate:
 
 - **Only an Amplify library** (`aws-amplify`, `@aws-amplify/ui-react`, or another `@aws-amplify/*` package
   with none of the markers above): treat it as a hint, and run the gate from check 1.
-- **A Gen 1 project** (`amplify/.config/` or `aws-exports.js`): `aws-amplify` does not cover Gen 1. Do not
-  hand off and do not recommend Amplify; continue the skill's normal flow.
+- **A Gen 1 project** (`amplify/.config/` or `aws-exports.js`), even with an `amplify.yml` build spec:
+  `aws-amplify` does not cover Gen 1. Do not hand off and do not recommend Amplify; continue the skill's
+  normal flow.
 
 If `aws-amplify` already took this request earlier in the conversation, do not run the gate or argue against
 it. Pick up at "After the deploy" once the deploy has finished.
