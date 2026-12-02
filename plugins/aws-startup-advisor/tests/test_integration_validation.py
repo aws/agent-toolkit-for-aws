@@ -423,6 +423,35 @@ def test_a_nested_cutover_heading_under_another_section_counts(tmp_path: Path) -
     assert result.returncode == 0, out
 
 
+def test_a_switch_under_bold_items_instead_of_headings_fails_both_guide_checks(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    guide = ("# Guide\n\n3. **Cutover sequence (tier order)** — keep `AI_PROVIDER=source` until the edge tier is verified.\n\n"
+             "6. **Rollback / cutover notes** — set `AI_PROVIDER=source`.\n")
+    (run_dir / "MIGRATION_GUIDE.md").write_text(guide, encoding="utf-8")
+    result, out = _write(run_dir)
+    assert result.returncode == 1
+    assert _failed(out) == {"cutover": {"guide_ai_switch_missing"}, "rollback": {"guide_ai_switch_missing"}}
+
+
+GUIDE_DOCS = {
+    "gcp-to-aws": "skills/gcp-to-aws/references/phases/generate/generate-artifacts-docs.md",
+    "azure-to-aws": "skills/azure-to-aws/references/phases/generate/generate-artifacts-docs.md",
+    "heroku-to-aws": "skills/heroku-to-aws/references/phases/generate/generate-docs.md",
+}
+
+
+@pytest.mark.parametrize("host", HOSTS)
+def test_the_headings_each_host_doc_names_for_the_ai_switch_pass_the_guide_checks(tmp_path: Path, host: str) -> None:
+    rule = next(p for p in (PLUGIN_ROOT / GUIDE_DOCS[host]).read_text(encoding="utf-8").split("\n\n") if "integration-validation.py` checks" in p)
+    headings = re.findall(r"`(#{1,6} [^`]+)`", rule)
+    assert len(headings) == 2, headings
+    run_dir = _combined(tmp_path, host)
+    guide = "# Guide\n\n" + "".join(f"{h}\n\nSet `AI_PROVIDER=source`.\n\n" for h in headings)
+    (run_dir / "MIGRATION_GUIDE.md").write_text(guide, encoding="utf-8")
+    result, out = _write(run_dir, host)
+    assert result.returncode == 0, out
+
+
 def test_an_unscannable_file_under_ai_migration_fails_the_secret_sweep(tmp_path: Path) -> None:
     run_dir = _combined(tmp_path)
     os.symlink(tmp_path / "elsewhere.txt", run_dir / "ai-migration" / "linked.txt")
