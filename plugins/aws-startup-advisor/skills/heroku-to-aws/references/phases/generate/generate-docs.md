@@ -464,16 +464,24 @@ Run the database migration script:
 ./scripts/migrate-postgres.sh
 ```
 
-Or execute manually:
+Or execute manually. First read both passwords into shell variables, one block at a time — `read -s`
+takes the terminal, so a block pasted with commands after it stops at the prompt in a shell without
+bracketed paste (bash before 5.1, including macOS `/bin/bash`). Passwords are never typed into a
+command (shell history) or filled into this file. Source: `heroku pg:credentials:url -a {{app_name}}`;
+target: `db_password` in terraform/terraform.tfvars (with RDS Proxy, also the `password` field of
+`{{DB_CREDENTIALS_SECRET}}`). The variables last for this shell session; `unset` them when done.
 
 ```bash
-# Passwords are never typed into a command (shell history) or filled into this file: read each
-# one silently into a variable and expand it. Source: `heroku pg:credentials:url -a {{app_name}}`. Target:
-# `db_password` in terraform/terraform.tfvars (with RDS Proxy, also the `password` field of
-# {{DB_CREDENTIALS_SECRET}}). The variables last for this shell session; `unset` them when done.
 printf 'Heroku Postgres password: '; read -rs SOURCE_DB_PASSWORD; echo
-printf 'AWS database password: '; read -rs TARGET_DB_PASSWORD; echo
+```
 
+```bash
+printf 'AWS database password: '; read -rs TARGET_DB_PASSWORD; echo
+```
+
+Then run the export and import:
+
+```bash
 # Export from Heroku Postgres
 PGPASSWORD="$SOURCE_DB_PASSWORD" pg_dump \
   -h {{SOURCE_DB_HOST}} \
@@ -506,11 +514,14 @@ PGPASSWORD="$TARGET_DB_PASSWORD" pg_restore \
 ./scripts/migrate-postgres.sh --verify
 ```
 
-Or compare by hand:
+Or compare by hand. Read the password first (its own block, for the paste reason above), then query:
 
 ```bash
-# Connect to target and verify row counts (prompts for the password again; nothing is cached)
 printf 'AWS database password: '; read -rs TARGET_DB_PASSWORD; echo
+```
+
+```bash
+# Connect to target and verify row counts
 PGPASSWORD="$TARGET_DB_PASSWORD" psql \
   -h {{TARGET_DB_HOST}} \
   -p {{TARGET_DB_PORT}} \
@@ -558,7 +569,7 @@ Complete every part of Step 1 and pass its verification gate before touching Ste
 
    ```bash
    # Used in the handoff (step 5 of the cutover sequence), after Step 2's path is open. The handoff
-   # reads the password into $TARGET_DB_PASSWORD with `read -s` so it never appears on a command line:
+   # reads the password into $TARGET_DB_PASSWORD with `read -s`, so it is never typed into shell history:
    # postgres://{{TARGET_DB_USER}}:${TARGET_DB_PASSWORD}@{{TARGET_DB_HOST}}:{{TARGET_DB_PORT}}/{{TARGET_DB_NAME}}?sslmode=verify-full&sslrootcert=config/rds-ca-bundle.pem
    ```
 
@@ -737,6 +748,16 @@ heroku pg:backups:capture -a {{app_name}}
 
 {{IF migration_approach == "interim_cutover_data_first"}}
 
+Before step 5, read the AWS database password into a shell variable. Run this block on its own: `read -s`
+takes the terminal, so pasted together with the commands below it would stop the handoff between
+`addons:detach` and `config:set` in a shell without bracketed paste (bash before 5.1, including
+macOS `/bin/bash`). The value is `db_password` in terraform/terraform.tfvars (with RDS Proxy, also
+the `password` field of `{{DB_CREDENTIALS_SECRET}}`).
+
+```bash
+printf 'AWS database password: '; read -rs TARGET_DB_PASSWORD; echo
+```
+
 ```bash
 # 5. DATABASE HANDOFF — Heroku dynos switch to the AWS database over the interim path
 #    (Interim Database Exposure Step 2 must be open and Step 1's gate must have passed).
@@ -749,12 +770,10 @@ heroku pg:backups:capture -a {{app_name}}
 heroku addons -a {{app_name}}                 # record the Heroku Postgres add-on name, e.g. postgresql-rectangular-1234 — you need it to fail back
 heroku addons:attach <heroku-postgres-addon-name> --as HEROKU_POSTGRESQL_LEGACY -a {{app_name}}   # second attachment, so the next line is allowed
 heroku addons:detach DATABASE -a {{app_name}} # removes the DATABASE name only; the add-on stays attached as HEROKU_POSTGRESQL_LEGACY with its data
-#    Keep the AWS database password out of what you type: a literal inside `config:set` lands in
-#    shell history (and in this file, if you fill the placeholder here). Read it into a variable
-#    first (`read -s` echoes nothing), expand the variable, then drop it. The value is `db_password`
-#    in terraform/terraform.tfvars (with RDS Proxy, also the `password` field of {{DB_CREDENTIALS_SECRET}}).
-printf 'AWS database password: '; read -rs TARGET_DB_PASSWORD; echo
-heroku config:set DATABASE_URL="postgres://{{TARGET_DB_USER}}:${TARGET_DB_PASSWORD}@{{TARGET_DB_HOST}}:{{TARGET_DB_PORT}}/{{TARGET_DB_NAME}}?sslmode=verify-full&sslrootcert=config/rds-ca-bundle.pem" -a {{app_name}}
+#    The password comes from the $TARGET_DB_PASSWORD you read above, so it is not typed here (shell
+#    history) and not filled into this file. `config:set` echoes every value it set, so its stdout goes
+#    to /dev/null; a non-zero exit still shows, and step 7 checks the masked value.
+heroku config:set DATABASE_URL="postgres://{{TARGET_DB_USER}}:${TARGET_DB_PASSWORD}@{{TARGET_DB_HOST}}:{{TARGET_DB_PORT}}/{{TARGET_DB_NAME}}?sslmode=verify-full&sslrootcert=config/rds-ca-bundle.pem" -a {{app_name}} >/dev/null
 unset TARGET_DB_PASSWORD
 
 # 6. Restore the formation and Scheduler jobs recorded in step 1. Confirm the web
@@ -1670,12 +1689,19 @@ Until the Phase 5 flip the primary is Heroku Postgres, frozen under `maintenance
    {{ENDIF}}
    ```
 
+   Read both passwords into shell variables, each block on its own (`read -s` takes the terminal; a shell without bracketed paste stops a pasted block at it). Steps 1–3 run in this shell; step 3 `unset`s them.
+
+   ```bash
+   printf 'AWS database password: '; read -rs TARGET_DB_PASSWORD; echo
+   ```
+
+   ```bash
+   printf 'Heroku Postgres password: '; read -rs SOURCE_DB_PASSWORD; echo
+   ```
+
    Confirm the AWS database has no application session before the dump, including idle ones. A draining task whose connection is `idle` can still issue a write after a check that skips that state. Repeat until the query returns zero rows. `rdsadmin` is the only excluded role.
 
    ```bash
-   # Read both passwords silently once; steps 1–3 run in this shell. `unset` them after step 3.
-   printf 'AWS database password: '; read -rs TARGET_DB_PASSWORD; echo
-   printf 'Heroku Postgres password: '; read -rs SOURCE_DB_PASSWORD; echo
    PGPASSWORD="$TARGET_DB_PASSWORD" psql -h {{TARGET_DB_HOST}} -p {{TARGET_DB_PORT}} \
      -U {{TARGET_DB_USER}} -d {{TARGET_DB_NAME}} -v ON_ERROR_STOP=1 -c \
      "SELECT pid, usename, application_name, state FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND backend_type = 'client backend' AND usename IS DISTINCT FROM 'rdsadmin';"

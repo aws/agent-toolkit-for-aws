@@ -29,21 +29,40 @@ def _handoff_block() -> str:
     return DOCS[start:end]
 
 
-def test_no_config_set_line_carries_the_password_literal() -> None:
-    for line in DOCS.splitlines():
-        if line.startswith("heroku config:set DATABASE_URL="):
-            assert "{{TARGET_DB_PASSWORD}}" not in line, line
-            assert "${TARGET_DB_PASSWORD}" in line, line
+def test_no_config_set_line_carries_the_password_literal_or_echoes_it() -> None:
+    lines = [line for line in DOCS.splitlines() if line.startswith("heroku config:set DATABASE_URL=")]
+    assert len(lines) == 1, lines
+    for line in lines:
+        assert "{{TARGET_DB_PASSWORD}}" not in line, line
+        assert "${TARGET_DB_PASSWORD}" in line, line
+        # `heroku config:set` prints every value it set, password included.
+        assert line.endswith(" >/dev/null"), line
 
 
-def test_handoff_reads_the_password_silently_before_setting_and_unsets_it_after() -> None:
+def test_handoff_reads_the_password_in_its_own_block_before_step_5_and_unsets_it_after() -> None:
+    step4 = DOCS.index("# 4. Verify data in target database")
     block = _handoff_block()
-    read_at = block.index(READ)
+    read_at = DOCS.index(READ, step4)
+    assert read_at < DOCS.index("# 5. DATABASE HANDOFF", step4)
     set_at = block.index("\nheroku config:set DATABASE_URL=")
     unset_at = block.index("unset TARGET_DB_PASSWORD")
-    assert read_at < set_at < unset_at
+    assert set_at < unset_at
     # The explanation stays next to the command so a reader of the rendered guide sees why.
-    assert "shell history" in block[:set_at]
+    assert "shell history" in re.sub(r"\s+", " ", block[:set_at].replace("\n#", " "))
+    assert "never appears on a command line" not in DOCS
+
+
+def test_every_read_is_alone_in_its_fenced_block() -> None:
+    # `read -s` takes the terminal: in a shell without bracketed paste (bash < 5.1, macOS
+    # /bin/bash), a pasted block stops at the prompt and the commands after it never run — in the
+    # handoff that would leave the app between `addons:detach` and `config:set`. So a block that
+    # reads a password contains nothing else.
+    blocks = re.findall(r"```bash\n(.*?)```", DOCS, flags=re.S)
+    reads = [b for b in blocks if "read -rs" in b]
+    assert len(reads) == 6, len(reads)
+    for b in reads:
+        commands = [l for l in b.splitlines() if l.strip() and not l.lstrip().startswith("#")]
+        assert len(commands) == 1 and "read -rs" in commands[0], b
 
 
 def test_every_printed_database_url_is_masked() -> None:
