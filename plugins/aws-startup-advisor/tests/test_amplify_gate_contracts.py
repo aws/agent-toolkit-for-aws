@@ -110,3 +110,11 @@ def test_skip_markers_match_how_aws_amplify_classifies_projects() -> None:
         assert gen1 in text[text.index("**2. Nothing rules it out.**"):], f"Gen 1 marker {gen1} must fail check 2"
     assert "`@aws-amplify/*`" not in handoff, "a bare Amplify library must not skip check 2"
     assert "Only an Amplify library" in skip and "run the gate from check 1" in _flat(skip)
+
+
+def test_gen1_markers_win_over_amplify_yml() -> None:
+    # aws-amplify decides by first match and lists Gen 1 before `amplify.yml`, so a Gen 1 app with an
+    # Amplify Hosting build spec must not be handed off.
+    skip = _flat(_read(GATE)[_read(GATE).index("## Skip the gate"):_read(GATE).index("## The gate")])
+    assert "`amplify.yml` with no Gen 1 marker below" in skip
+    assert "even with an `amplify.yml` build spec" in skip

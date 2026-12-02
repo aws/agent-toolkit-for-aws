@@ -5,8 +5,9 @@ whether it applies right away or waits for a curator in the AWS Context console.
 a session by sending a **trace**.
 
 Change sets take the graph's ID or ARN. Traces take the graph's full agent context ARN
-(`arn:aws:context:<region>:<account>:agent-context/<id>`). If you only have the ID, ask the
-user for the ARN from the graph's Settings tab in the AWS Context console.
+(`arn:aws:context:<region>:<account>:agent-context/<id>`). If you only have the ID, read the
+ARN with GetAgentContext. If that tool is not listed, ask the user for the ARN from the graph's
+Settings tab in the AWS Context console.
 
 ## Change sets
 
