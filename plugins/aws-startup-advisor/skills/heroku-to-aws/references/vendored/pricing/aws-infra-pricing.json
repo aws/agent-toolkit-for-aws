@@ -1,6 +1,6 @@
 {
   "_comment": "Shared AWS infrastructure pricing rates (us-east-1, USD) for the estimate phase. Rates evolve on AWS's cadence, independent of the cost algorithm, so they live here as DATA and the estimate procedure does a lookup, not a guess. Each service carries its rates + a multi_az_handling key; the cost FORMULAS live in the estimate phase's prose (the algorithm is not data). Consumed by the heroku-to-aws and azure-to-aws skills; intended to be shared with gcp-to-aws, which still has its own markdown cache. AI-model / DynamoDB / Redshift / Athena / SageMaker rates are NOT here (they remain in the gcp-to-aws pricing cache). Lambda WAS on that exclusion list and no longer is — azure-to-aws maps consumption-plan Function Apps to Lambda, so the rates were harvested here from gcp's cache.",
-  "_region_warning": "EVERY rate in this file is _meta.region (us-east-1). For a design targeting another region, apply region_multipliers.factors[<region>][<family>] to each line of that family and say so next to every total (region, factor applied, widened band). For a region not in region_multipliers, price at us-east-1, state the mismatch next to every total, and widen the accuracy band \u2014 never present us-east-1 figures as another region's estimate.",
+  "_region_warning": "EVERY rate in this file is _meta.region (us-east-1). For a design targeting another region, apply region_multipliers.factors[<region>][<family>] to each line of that family and say so next to every total (region and factor applied). Widen the accuracy band only when an applied factor is other than 1.00. For a region not in region_multipliers, price at us-east-1, state the mismatch next to every total, and widen the accuracy band \u2014 never present us-east-1 figures as another region's estimate.",
   "_meta": {
     "last_updated": "2026-11-09",
     "region": "us-east-1",
@@ -451,7 +451,7 @@
       "cache": "elasticache, elasticache_serverless",
       "networking": "nat_gateway, alb, nlb, route53, cloud_map"
     },
-    "unmultiplied": "s3, cloudwatch, secrets_manager, sqs, sns, ecr, efs, step_functions, eventbridge_scheduler, ssm_parameter_store, cognito, waf: price at us-east-1 and state the mismatch; their regional spread is small or they are global.",
+    "unmultiplied": "s3, cloudwatch, secrets_manager, sqs, sns, ecr, efs, step_functions, eventbridge_scheduler, ssm_parameter_store, cognito, waf, msk, ebs, lambda_durable_functions, ses, eventbridge, amazon_mq, opensearch, cloudfront: price at us-east-1 and state the mismatch. For s3, cloudwatch, secrets_manager, sqs, sns, ecr, efs, step_functions, eventbridge_scheduler, ssm_parameter_store, cognito and waf the regional spread is small or the service is global. For msk, ebs, lambda_durable_functions, ses, eventbridge, amazon_mq, opensearch and cloudfront the regional spread was not measured.",
     "factors": {
       "us-east-1": {"compute": 1.0, "database": 1.0, "cache": 1.0, "networking": 1.0},
       "us-east-2": {"compute": 1.0, "database": 1.0, "cache": 1.0, "networking": 1.0},

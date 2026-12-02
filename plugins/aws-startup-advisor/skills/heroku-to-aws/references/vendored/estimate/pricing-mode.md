@@ -45,10 +45,11 @@ Every rate in the pricing file is `_meta.region` (us-east-1). Read the design's
    `cache` or `networking` per `region_multipliers.families` — before summing.
    Services in `region_multipliers.unmultiplied` keep the us-east-1 rate.
 2. Record it on the artifact: `pricing_source.region_factor = { "target_region",
-   "basis_region": "us-east-1", "factors": {family: factor}, "applied": true }`, widen
-   `accuracy_confidence` by one step (the factors are basket means, see the file's
-   `_comment`), and say next to every total: "Priced at us-east-1 rates × the
-   <region> factor (compute ×1.15, database ×1.16, …)".
+   "basis_region": "us-east-1", "factors": {family: factor}, "applied": true }`.
+   Widen `accuracy_confidence` by one step only when a recorded factor is other than 1.00
+   (us-east-2 and us-west-2 are 1.00, so the band stays); the factors are basket
+   means, see the file's `_comment`. Say next to every total: "Priced at us-east-1
+   rates × the <region> factor (compute ×1.15, database ×1.16, …)".
 3. When the Region is **not** listed: price at us-east-1, set
    `pricing_source.region_factor.applied = false` with the Region named, widen the band,
    and state the mismatch next to every total. Never present us-east-1 figures as

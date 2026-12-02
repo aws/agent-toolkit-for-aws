@@ -50,12 +50,32 @@ def test_factors_are_the_basket_means_of_the_recorded_evidence() -> None:
             assert round(sum(ratios) / len(ratios), 2) == m["factors"][region][fam], (region, fam)
 
 
+def _section_names(text: str) -> set[str]:
+    return {part.strip().split(" ")[0] for part in text.split(":")[0].split(",") if part.strip()}
+
+
 def test_every_priced_family_name_resolves_to_a_pricing_section() -> None:
     d = json.loads(PRICING.read_text(encoding="utf-8"))
     for fam, text in _mult()["families"].items():
         for section in [s.strip() for s in text.split(",")]:
             key = section.split(" ")[0]
             assert key in d or key in d["fast_path_services"], (fam, key)
+
+
+def test_every_priced_section_is_a_family_or_named_unmultiplied() -> None:
+    """A section with rates and neither a family nor an unmultiplied entry has no Step 0c instruction."""
+    d = json.loads(PRICING.read_text(encoding="utf-8"))
+    classified = set()
+    for text in list(_mult()["families"].values()) + [_mult()["unmultiplied"]]:
+        classified |= _section_names(text)
+    priced = {key for key, value in d.items() if isinstance(value, dict) and not key.startswith("_")
+              and key not in {"region_multipliers", "fast_path_services"}}
+    priced |= {key for key, value in d["fast_path_services"].items()
+               if key != "_comment" and isinstance(value, dict) and "_use" not in value}
+    missing = priced - classified
+    assert not missing, missing
+    # elasticache_memcached has no rates of its own; it redirects at the cache-family table.
+    assert "elasticache" in d["fast_path_services"]["elasticache_memcached"]["_use"]
 
 
 def test_schema_carries_region_factor_and_render_mirrors_it() -> None:
@@ -71,7 +91,7 @@ def test_pricing_mode_step_0c_and_gcp_rule_tell_the_estimator_to_apply_factors()
     pm = PRICING_MODE.read_text(encoding="utf-8")
     assert "## Step 0c: Apply the target-Region factor" in pm
     assert "region_multipliers.factors[<target_region>]" in pm and "pricing_source.region_factor" in pm
-    assert "widen" in pm and "applied = false" in pm
+    assert "only when a recorded factor is other than 1.00" in pm and "applied = false" in pm
     gcp = (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8")
     assert "**Target-Region factor.**" in gcp and "pricing_source.region_factor" in gcp
     for skill in ("azure-to-aws", "heroku-to-aws", "render-to-aws"):
