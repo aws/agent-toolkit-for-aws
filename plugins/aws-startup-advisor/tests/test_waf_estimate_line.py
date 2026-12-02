@@ -30,7 +30,11 @@ def test_gcp_and_azure_estimate_rows_price_three_rules_and_requests() -> None:
     for r in (row, row2):
         assert "`waf.web_acl_monthly` + 3 × `waf.rule_monthly`" in r and "`waf.per_million_requests`" in r
         assert "1M requests/month (assumed, no measured volume)" in r, "an assumed request volume must be stated in the line's calculation"
-        assert "Express Mode" in r
+        assert "Express Mode" in r or "express" in r
+    assert "including each LoadBalanced" in row
+    assert "minus LoadBalanced" not in row
+    eb = next(ln for ln in gcp.splitlines() if ln.startswith("| Compute (Elastic Beanstalk)"))
+    assert "waf." not in eb
 
 
 def test_gcp_pricing_cache_carries_the_waf_section() -> None:
@@ -44,7 +48,9 @@ def test_render_prices_waf_as_a_component_of_the_web_line() -> None:
     assert rate_map["components"]["AWS WAF web ACL"] == {"pricing": "waf"}
     text = (SKILLS / "render-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8")
     assert "`AWS WAF web ACL` as a component of the public web service's line" in text
-    assert "never an assumed number" in text
+    assert 'aws_config.ecs_mode` is `"express"`' in text
+    assert "unpriced_components" not in text
+    assert "set `is_floor` true" in text and "omitted request charge" in text
 
 
 def test_pricing_file_records_the_2027_waf_pricing_change() -> None:
