@@ -252,8 +252,8 @@ timeseries (token totals, request counts, cache-write tokens, and average
 time-to-response) and never prompts, completions, or keys. Rows marked **E** are enrichment rows run after the `az resource list`
 fast path for the ARM types it found; unmarked rows run in the per-service fallthrough.
 Double-quote every value copied from an earlier capture into a later command (`"<rg>"`,
-`"<name>"`): a resource group name may contain `(`, `)` or spaces, and unquoted the shell
-rejects or splits it, which records the row as `failed` for a well-formed resource.
+`"<name>"`): a resource group name may contain `(` or `)`, which an unquoted shell rejects as
+a syntax error, and that records the row as `failed` for a well-formed resource.
 
 | #   | Command (always `--subscription "$AZURE_SUBSCRIPTION" --output json`)                                                                                                                                                                                                                                                                                                                                                    | Output file            | Mode | Canonical ARM type                                          |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ---- | ----------------------------------------------------------- |
