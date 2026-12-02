@@ -180,10 +180,10 @@ priced, not token priced, and are listed here instead of silently omitted.
 (`skills/bedrock-migration-assessment/references/phases/estimate/estimate-ai.md`) writes
 `estimation-ai.json`, and `skills/bedrock-migration-assessment/scripts/estimate-ai.py check`
 validates it against the companion JSON Schema (`scripts/contracts/estimation-ai.schema.json`)
-before the phase completes. gcp-to-aws and azure-to-aws run that phase in combined mode and copy
-the file (`skills/gcp-to-aws/references/shared/ai-handoff.md`,
-`skills/azure-to-aws/references/shared/ai-handoff.md`); `scripts/artifact-contracts.json` maps
-both skills' `estimation-ai.json` to the companion JSON Schema.
+before the phase completes. gcp-to-aws, azure-to-aws and heroku-to-aws run that phase in combined
+mode and copy the file (`skills/gcp-to-aws/references/shared/ai-handoff.md`,
+`skills/azure-to-aws/references/shared/ai-handoff.md`, `skills/heroku-to-aws/references/shared/ai-handoff.md`); `scripts/artifact-contracts.json` maps
+each of those skills' `estimation-ai.json` to the companion JSON Schema.
 
 azure-to-aws also writes this file itself when its profile's `summary.ai_source` is `other`
 (only traditional AI services): `skills/azure-to-aws/references/design-refs/ai.md` § Write the
