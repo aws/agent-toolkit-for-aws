@@ -1117,6 +1117,15 @@ class RenderAcceptanceTests(unittest.TestCase):
             self.assertIn("offline_fallback_used must be true exactly for passed_degraded_offline", detail["detail"])
             # The shared v2 checker's vocabulary (attempts, errors_found, ...) is never demanded of render.
             self.assertFalse(any("attempts" in error for error in detail["detail"]))
+            # schema-validation-report.json requires evidence and an array of violations.
+            value["offline_fallback_used"] = True
+            value["checks"]["policy"]["violations"] = None
+            value["checks"]["secret_scan"].pop("evidence")
+            write_json(path, value)
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "runtime_report_contract")
+            self.assertEqual("FAIL", detail["status"])
+            self.assertTrue(any("violations must be an empty array" in error for error in detail["detail"]))
+            self.assertTrue(any("secret_scan.evidence" in error for error in detail["detail"]))
 
     def test_render_always_emitted_terraform_files_and_report_are_required(self):
         with tempfile.TemporaryDirectory() as temp:

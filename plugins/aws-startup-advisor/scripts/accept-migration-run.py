@@ -360,10 +360,14 @@ def render_validation_report_errors(value: dict[str, Any]) -> list[str]:
             errors.append(f"checks.{name}.status must be {' or '.join(sorted(allowed))}")
         if not isinstance(item.get("command"), str) or not item.get("command"):
             errors.append(f"checks.{name}.command must name the command that ran")
+        if not isinstance(item.get("evidence"), str) or not item.get("evidence"):
+            errors.append(f"checks.{name}.evidence must record what the check observed")
+    if not isinstance(value.get("timestamp"), str) or not value.get("timestamp"):
+        errors.append("timestamp is required")
     policy = checks.get("policy") if isinstance(checks.get("policy"), dict) else {}
     if policy.get("policy_status") != "POLICY_OK":
         errors.append("checks.policy.policy_status must be POLICY_OK")
-    if policy.get("violations") not in ([], None) or "violations" not in policy:
+    if not isinstance(policy.get("violations"), list) or policy.get("violations"):
         errors.append("checks.policy.violations must be an empty array")
     return errors
 
