@@ -103,7 +103,9 @@ Options 2 and 3 continue the skill's normal flow, with no further Amplify pitch.
 founder picks option 1. In `start-building-for-startups` only, for a request to build an app rather than
 deploy one, option 1 reads "Build it with AWS Amplify (recommended)"; `architect-for-startups` keeps "Deploy
 with AWS Amplify". A build hand-off passes along what the founder has described (what the app does, who uses
-it, sign-in and data needs); `aws-amplify` builds the app from there, so this skill's discovery stops.
+it, sign-in and data needs); `aws-amplify` builds the app from there, so this skill's discovery stops. Any
+hand-off also says when hosting-only IaC already serves the site, and that retiring it or moving a domain
+are separate steps that need the founder's yes.
 
 **Existing hosting-only IaC.** When the repo's Terraform, CDK, or CloudFormation only hosts a static site, add
 one sentence that names it and says Amplify would host the site instead, for example: "Your repo already has

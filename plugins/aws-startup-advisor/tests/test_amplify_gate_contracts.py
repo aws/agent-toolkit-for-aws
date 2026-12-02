@@ -58,6 +58,7 @@ def test_start_building_keeps_todays_flow_when_the_gate_fails() -> None:
     assert "continue with the discovery flow and defaults below as if the gate had not run" in text
     assert "if it fails, discovery continues with every topic still open" in text
     assert "AWS Budgets still does" in text
+    assert "After a hand-off to `aws-amplify`, skip this skill's implementation phase" in text
 
 
 def test_journey_names_aws_amplify_only_behind_the_gate() -> None:
