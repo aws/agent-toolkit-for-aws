@@ -65,6 +65,7 @@ FIX = {
     "ai_source_dropped": "an AI model in the profile has no generated artifact or not-estimated design block" "; that file is bedrock-migration-assessment Generate output, so report it as a bug in that skill and do not edit the copy",
     "gateway_upstream_dropped": "a gateway upstream in the profile matches no AI source model; run {host} Discover again so the "
                                 "profile lists the upstream as a source, then run the AI handoff again from convert",
+    "ai_input_malformed": "{file} has a field of a type the step that writes it never produces; run the {owner} step that writes it again",
     "ai_monitoring_empty": "generation-ai.json has no dashboards or alerting rules; that file is bedrock-migration-assessment Generate output, so report it as a bug in that skill and do not edit the copy",
     "infra_audit_trail_missing": "terraform/baseline.tf has no aws_cloudtrail resource; run {host} Generate again",
     "ai_phase_order": "generation-ai.json migration_plan.phases sequences do not increase; run bedrock-migration-assessment Generate "
@@ -123,10 +124,6 @@ def _d(value: Any) -> dict:
 
 def _l(value: Any) -> list:
     return value if isinstance(value, list) else []
-
-
-def _strs(value: Any) -> list[str]:
-    return [v for v in _l(value) if isinstance(v, str)]
 
 
 def _read_json(path: Path) -> Any:
@@ -324,15 +321,41 @@ def _workload_id(service: str, model: str) -> str:
     return f"{service}.{''.join({'_': '_5f', ':': '_3a', '/': '_2f'}.get(ch, ch) for ch in model)}".lower()
 
 
+def _str_list(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
+
+
+def _rows_of(value: Any, keys: tuple[str, ...]) -> bool:
+    return isinstance(value, list) and all(isinstance(r, dict) and all(isinstance(r.get(k), str) for k in keys) for r in value)
+
+
+def _profile_ok(profile: dict) -> bool:
+    if "workloads" in profile and not _rows_of(profile["workloads"], ("workload_id", "provider", "source_service", "model")):
+        return False
+    sources, gateways = profile.get("ai_sources"), profile.get("gateways", [])
+    if not _rows_of(sources, ("provider", "source_service")) or not all(_str_list(s.get("models")) for s in sources):
+        return False
+    if not _rows_of(gateways, ()) or not all(_rows_of(g.get("upstreams"), ("provider",)) for g in gateways):
+        return False
+    families = [f for g in gateways for u in g["upstreams"] for f in _l(u.get("model_families"))]
+    return (all(isinstance(u.get("model_families"), list) for g in gateways for u in g["upstreams"])
+            and _rows_of(families, ()) and all(_str_list(f.get("models", [])) for f in families))
+
+
+def _plan_reached(plan: dict) -> set[tuple[str, str, str]] | None:
+    entries = plan.get("artifacts_by_source")
+    if not _rows_of(entries, ("provider", "source_service")) or not all(_rows_of(e.get("models"), ("model",)) for e in entries):
+        return None
+    return {(e["provider"], e["source_service"], m["model"]) for e in entries for m in e["models"] if _str_list(m.get("generated_files"))
+            and m["generated_files"]}
+
+
 def _expected_models(profile: dict) -> list[tuple[str, str, str, str]]:
-    workloads = [w for w in _l(profile.get("workloads")) if isinstance(w, dict)]
-    if workloads:
-        rows = [(w.get("provider"), w.get("source_service"), w.get("model"), w.get("workload_id")) for w in workloads]
+    if profile.get("workloads"):
+        rows = [(w["provider"], w["source_service"], w["model"], w["workload_id"]) for w in profile["workloads"]]
     else:
-        rows = [(s.get("provider"), s.get("source_service"), m, None) for s in _l(profile.get("ai_sources")) if isinstance(s, dict)
-                for m in _strs(s.get("models"))]
-        rows = [(p, s, m, _workload_id(s, m) if isinstance(s, str) else None) for p, s, m, _ in rows]
-    return list(dict.fromkeys(r for r in rows if all(isinstance(v, str) for v in r)))
+        rows = [(s["provider"], s["source_service"], m, _workload_id(s["source_service"], m)) for s in profile["ai_sources"] for m in s["models"]]
+    return list(dict.fromkeys(rows))
 
 
 def _data_flow(run: Run) -> Part:
@@ -345,8 +368,13 @@ def _data_flow(run: Run) -> Part:
     plan, design_ai, estimate = (_require(part, run, n) for n in ("generation-ai.json", "aws-design-ai.json", "estimation-ai.json"))
     if None in (profile, plan, design_ai, estimate):
         return part
-    reached = {(e.get("provider"), e.get("source_service"), m.get("model")) for e in _l(plan.get("artifacts_by_source")) if isinstance(e, dict)
-               for m in _l(e.get("models")) if isinstance(m, dict) and isinstance(m.get("model"), str)}
+    if not _profile_ok(profile):
+        part.fail("ai_input_malformed", profile_name, owner=f"{run.host} Discover, then AI handoff convert,")
+        return part
+    reached = _plan_reached(plan)
+    if reached is None:
+        part.fail("ai_input_malformed", "generation-ai.json", owner="bedrock-migration-assessment Generate, then AI handoff accept,")
+        return part
     other_service = {r.get("workload_id") for r in _l(estimate.get("services_not_estimated")) if isinstance(r, dict)}
     elsewhere = {b.get("workload_id") for b in _l(design_ai.get("design_blocks")) if isinstance(b, dict)
                  and isinstance(b.get("workload_id"), str) and b["workload_id"] in other_service}
@@ -354,12 +382,10 @@ def _data_flow(run: Run) -> Part:
     for provider, service, model, workload_id in expected:
         if (provider, service, model) not in reached and workload_id not in elsewhere:
             part.fail("ai_source_dropped", "generation-ai.json", f"{provider}/{service}/{model}")
-    for gateway in _l(profile.get("gateways")):
-        for upstream in _l(gateway.get("upstreams")) if isinstance(gateway, dict) else []:
-            if not isinstance(upstream, dict):
-                continue
-            matches = [r for r in expected if r[0] == upstream.get("provider") and r[1] == upstream.get("source_service", r[1])]
-            models = [m for f in _l(upstream.get("model_families")) if isinstance(f, dict) for m in _strs(f.get("models"))]
+    for gateway in profile.get("gateways", []):
+        for upstream in gateway["upstreams"]:
+            matches = [r for r in expected if r[0] == upstream["provider"] and r[1] == upstream.get("source_service", r[1])]
+            models = [m for f in upstream["model_families"] for m in f.get("models", [])]
             label = f"{gateway.get('product')}->{upstream.get('provider')}/{upstream.get('source_service')}"
             if not matches or any(m not in {r[2] for r in matches} for m in models):
                 part.fail("gateway_upstream_dropped", profile_name, label, host=run.host)
@@ -371,7 +397,9 @@ def _observability(run: Run) -> Part:
     plan = _require(part, run, "generation-ai.json")
     if plan is not None:
         monitoring = _d(plan.get("monitoring"))
-        if not all(isinstance(monitoring.get(k), list) and monitoring[k] for k in ("dashboards", "alerting_rules")):
+        rules = monitoring.get("alerting_rules")
+        if not (_str_list(monitoring.get("dashboards")) and monitoring["dashboards"] and _rows_of(rules, ("severity", "condition", "action"))
+                and rules):
             part.fail("ai_monitoring_empty", "generation-ai.json")
     baseline = run.text("terraform/baseline.tf")
     if baseline is None:

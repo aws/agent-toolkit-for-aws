@@ -507,7 +507,8 @@ def test_a_not_estimated_block_covers_only_its_own_source_when_two_sources_share
 
 @pytest.mark.parametrize("change", [
     lambda run_dir: _edit_copy(run_dir, "aws-design-ai.json", lambda d: d.update(metadata="x")),
-    lambda run_dir: _edit_copy(run_dir, "ai-migration/iam-policy.json", lambda d: d["Statement"][0].update(Condition={"StringEquals": "x"})),
+    lambda run_dir: _edit_copy(run_dir, "ai-migration/iam-policy.json", lambda d: d["Statement"].append(
+        {"Effect": "Allow", "Action": ["bedrock-websearch:InvokeSearch"], "Resource": "*", "Condition": {"StringEquals": "x"}})),
     lambda run_dir: _edit_profile(run_dir, lambda d: d.update(ai_sources=5, gateways=5)),
     lambda run_dir: _edit_profile(run_dir, lambda d: d["ai_sources"][0].update(models=[{"m": 1}])),
     lambda run_dir: _edit_profile(run_dir, lambda d: d.update(gateways=[{"upstreams": 5}, {"upstreams": [{"model_families": 5}]},
@@ -517,13 +518,26 @@ def test_a_not_estimated_block_covers_only_its_own_source_when_two_sources_share
     lambda run_dir: _edit_copy(run_dir, "generation-ai.json", lambda d: d.update(migration_plan=5, monitoring=5, rollback_plan=5)),
     lambda run_dir: _dump(run_dir / "preferences.json", {"global": 5}),
     lambda run_dir: _dump(run_dir / "ai-handoff.json", [1]),
+    lambda run_dir: _edit_copy(run_dir, "generation-ai.json", lambda d: d["monitoring"].update(dashboards=[42])),
+    lambda run_dir: _edit_copy(run_dir, "generation-ai.json", lambda d: d["monitoring"].update(alerting_rules=["x"])),
+    lambda run_dir: _edit_profile(run_dir, lambda d: d["ai_sources"].append(5)),
+    lambda run_dir: _edit_profile(run_dir, lambda d: d.update(workloads=[5])),
 ])
 def test_wrong_nested_types_fail_with_named_results_not_a_traceback(change, tmp_path: Path) -> None:
     run_dir = _combined(tmp_path)
     change(run_dir)
     result, out = _write(run_dir)
-    assert result.returncode in (0, 1), result.stdout + result.stderr
-    assert "Traceback" not in result.stderr and "verdict" in out
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Traceback" not in result.stderr and out["verdict"] == "failed" and out["failures"]
+
+
+@pytest.mark.parametrize("model_row", [{"model": "gpt-4o"}, {"model": "gpt-4o", "generated_files": []},
+                                       {"model": "gpt-4o", "generated_files": [""]}])
+def test_a_model_row_without_generated_files_is_not_reached(model_row, tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _edit_copy(run_dir, "generation-ai.json", lambda d: d["artifacts_by_source"][0].update(models=[model_row]))
+    _, out = _write(run_dir)
+    assert _failed(out) == {"data_flow": {"ai_source_dropped"}}
 
 
 def test_a_write_that_cannot_finish_removes_an_earlier_passed_file(tmp_path: Path) -> None:
