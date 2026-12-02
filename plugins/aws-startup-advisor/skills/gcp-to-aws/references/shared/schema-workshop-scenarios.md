@@ -129,5 +129,4 @@ monthly tiers, `complexity_tier`, `pricing_source`, optional
 `recommendation.outcome` from the inner estimate when it wrote v2 decision
 fields, else omit/null — feeds the compare view's Outcome column and flip
 callout), and `calculator_url` — always `null`. No shareable AWS Pricing
-Calculator link is produced; no calculator MCP is configured. Regional price differences are surfaced via cache-tier comparison
-notes instead.
+Calculator link is produced; no calculator MCP is configured. A listed Region is us-east-1 rates × the family factors in `pricing-cache.md`; an unlisted Region stays on us-east-1 rates with the mismatch stated.

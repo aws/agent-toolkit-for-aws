@@ -105,6 +105,61 @@ def test_region_warning_points_at_the_factors() -> None:
     assert "never present us-east-1 figures as another region" in d["_region_warning"].lower()
 
 
+# Every priced ### section under these headings must be named by the family or unmultiplied
+# bullets. A new section fails here until it is classified. Source-provider and Bedrock
+# sections are not AWS infrastructure rates.
+_GCP_CACHE_SECTIONS = {
+    "Fargate": "Fargate",
+    "Lambda": "Lambda",
+    "Elastic Beanstalk": "Elastic Beanstalk",
+    "EKS": "EKS",
+    "EC2 (On-Demand, Linux, x86)": "EC2",
+    "EC2 (On-Demand, Linux, Graviton/ARM64)": "EC2",
+    "Aurora PostgreSQL (On-Demand)": "Aurora",
+    "Aurora MySQL (On-Demand)": "Aurora",
+    "Aurora Serverless v2": "Aurora",
+    "RDS PostgreSQL (On-Demand, Multi-AZ)": "RDS PostgreSQL",
+    "RDS MySQL (On-Demand, Single-AZ)": "RDS MySQL",
+    "DynamoDB (On-Demand)": "DynamoDB",
+    "ElastiCache Valkey (On-Demand)": "ElastiCache",
+    "S3": "S3",
+    "Application Load Balancer": "ALB",
+    "Network Load Balancer": "NLB",
+    "NAT Gateway": "NAT Gateway",
+    "VPC": "VPC",
+    "Route 53": "Route 53",
+    "CloudFront (US/Europe)": "CloudFront",
+    "Secrets Manager": "Secrets Manager",
+    "CloudWatch": "CloudWatch",
+    "X-Ray": "X-Ray",
+    "CloudWatch Container Insights (ECS/Fargate)": "CloudWatch Container Insights",
+    "SQS": "SQS",
+    "SNS": "SNS",
+    "EventBridge": "EventBridge",
+    "Redshift Serverless": "Redshift Serverless",
+    "Athena": "Athena",
+    "SageMaker": "SageMaker",
+}
+_GCP_PRICED_HEADINGS = ("Compute", "Database", "Storage", "Networking", "Supporting Services", "Analytics")
+
+
+def test_every_gcp_cache_service_section_is_a_family_or_named_unmultiplied() -> None:
+    cache = (SKILLS / "gcp-to-aws" / "references" / "shared" / "pricing-cache.md").read_text(encoding="utf-8")
+    bullets = cache.split("## Target-Region factors", 1)[1].split("\n## ", 1)[0]
+    found: list[str] = []
+    current = ""
+    for line in cache.splitlines():
+        if line.startswith("## "):
+            current = line[3:].strip()
+        elif line.startswith("### ") and current in _GCP_PRICED_HEADINGS:
+            found.append(line[4:].strip())
+    assert found == list(_GCP_CACHE_SECTIONS), found
+    for heading, token in _GCP_CACHE_SECTIONS.items():
+        assert token in bullets, (heading, token)
+    assert "every Security Baseline row" in bullets
+    assert "regional spread was not measured" in bullets
+
+
 def test_gcp_pricing_cache_table_equals_the_shared_factors() -> None:
     """gcp-to-aws does not vendor aws-infra-pricing.json; its estimator reads pricing-cache.md.
     The Target-Region factors table there must stay byte-equal in value to region_multipliers."""
