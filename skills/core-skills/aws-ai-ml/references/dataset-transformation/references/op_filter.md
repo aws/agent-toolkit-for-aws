@@ -27,7 +27,6 @@ When filtering based on `dataset-quality`'s `record_level/evaluated_data.jsonl` 
 - Graded criterion: extract
   `dq_spec_eval_criteria[<id>]["value"]` and keep null or values at/above the
   requested threshold.
-- Toxicity: `mask = df["dq_toxicity_label__dq_input__completion"] != "toxic"`.
 - Word count: `mask = df["dq_word_count__dq_input__completion"] >= 20`.
 - Compound policies combine masks with pandas `&` or `|`.
 - Language-detection flag:

@@ -1,0 +1,11 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadWatchedEndpoint",
+      "Effect": "Allow",
+      "Action": "sagemaker:DescribeEndpoint",
+      "Resource": "arn:[PARTITION]:sagemaker:[REGION]:[ACCOUNT_ID]:endpoint/[ENDPOINT_NAME]"
+    }
+  ]
+}

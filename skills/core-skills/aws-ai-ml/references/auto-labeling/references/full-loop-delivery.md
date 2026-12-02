@@ -2,22 +2,28 @@
 
 Loaded from `references/full-loop.md` after Step 7 (and after Step 7b when a review ran,
 `references/full-loop-review.md`). Step 8 writes the run report, Step 8b registers the labeled
-dataset in the Hub, Step 8c emits the reproducible delivery artifact and Step 9 is the planning
-run-report integration. The step numbers are unchanged. Then finish with Step 10 and Step 11 in
-`references/full-loop.md`.
+dataset in the Hub and then runs the hand-off cleanup, Step 8c emits the reproducible delivery
+artifact and Step 9 is the planning run-report integration. The step numbers are unchanged. Then
+finish with Step 10 and Step 11 in `references/full-loop.md`.
 
 ## Step 8 - Report
 
 This step is required for every task, ordinal and llm_judge included. Do not tell
 the user the run is done until the run report has written `report.html` and
-`report.md` in the project directory. A held-out score that only sits in a score
-file, or only in the chat, has not been reported.
+`report.md` in the project directory (or `OUT`, below). A held-out score
+that only sits in a score file, or only in the chat, has not been reported.
 
 Produce a single self-contained HTML the user can open and share:
 
 `code_templates/run_report.py` with `[PROJECT_DIR]` `<proj>` and `[DATASET]` `"<name>"` (the other settings keep
 their defaults; `FORMAT` is `both`). Set `[CALIBRATION]` only when the job's `labeling_summary.json` is not
 `<proj>/labeling_summary.json`.
+
+The report goes in the project directory. When the user wants the run folder left as
+it is, or names another place for the outputs, set `[OUT]` to that directory: both
+files go there and nothing is written into `<proj>`. If `OUT` already holds a `report.html`
+or `report.md`, tell the user and ask whether to overwrite them or pick another directory
+before running the template.
 
 It needs no task, gold or threshold flag: the job graded the task, chose the cutoff
 (`AcceptThreshold` in `labeling_summary.json`) and wrote the held-out score, and the
@@ -40,10 +46,11 @@ labels instead, and the report states its rows, who labeled them, the class bala
 few samples and the columns. With neither file the report fails loudly: the run did not
 complete.
 
-Both `report.html` and `report.md` are written by default (`--format html|md|both`).
+Both `report.html` and `report.md` are written by default: `FORMAT` is `html | md | both` (default
+`both`); with one format, `[OUT]` is the file path.
 Unknown values read "n/a".
 
-## Step 8b - Register the labeled dataset (Hub)
+## Step 8b - Register the labeled dataset (Hub) and the hand-off cleanup
 
 **By default there is nothing to register: the corpus job registered both DataSets**
 (`dataset_arn`, the labeled rows under `DATASET_NAME`, and `review_dataset_arn`,
@@ -168,8 +175,7 @@ synthetic-dataset-generation skill's `report_s3_paths`:
   reconstructed from the ARN. The planning skill copies this **verbatim** into the
   DataGeneration / Labeling step's `s3_paths`.
 - `run_report`: a ready-made planning step entry (`type: "Labeling"`, description,
-  `arn`, `region`, `s3_paths`) shaped to the planning skill's run-report-spec
-  (the `sagemaker_jobs[]` step-entry schema; `type` is a DataGeneration/Labeling job).
+  `arn`, `region`, `s3_paths`); `type` is a DataGeneration/Labeling job.
 
 Under the planning skill, treat auto-labeling as the pre-step that PRODUCES the
 dataset a later fine-tuning / DI / model-customization step consumes.

@@ -1,6 +1,6 @@
 # Label Studio Setup Example
 
-This file is the one home for the `scripts/ls_space_client.py` command lines used in Steps 3a.3–3a.7, the job status check, Step 5, and Step 7's relabel round. The annotator deep-link is not one of them: it is an AWS CLI command the user or the annotator runs (`references/label-studio-space.md` → Presigned deep-links). Every command prints JSON to stdout; errors print `{error, message}` JSON to stderr (exit codes: `references/label-studio-space.md` → Troubleshooting). Run from the skill directory (or use the full path to the script). Add `--region <region>` to every command when the agent's AWS config has no default region, and run every command with the endpoint stage the space was found on (`references/label-studio-space.md` → Endpoint stage).
+This file is the one home for the `scripts/ls_space_client.py` command lines used in Steps 3a.3–3a.7, the job status check, Step 5, and Step 7's relabel round. The annotator deep-link is not one of them: it is an AWS CLI command the user or the annotator runs (`references/label-studio-space.md` → Presigned deep-links). Every command prints JSON to stdout; errors print `{error, message}` JSON to stderr (exit codes: `references/label-studio-space.md` → Troubleshooting). Run from this reference's own directory, `<skill-root>/references/human-in-the-loop` (or use the full path to the script). Add `--region <region>` to every command when the agent's AWS config has no default region.
 
 **3a.3 — find the running Label Studio space** (exit 2 = not found or not running; stdout then has `not_running` and `domains`):
 
@@ -13,12 +13,14 @@ python scripts/ls_space_client.py discover   # add --domain-id <domain-id> --spa
 ```bash
 python scripts/ls_space_client.py profiles --domain-id <domain-id>
 python scripts/ls_space_client.py estimate-storage --records <local-path-to-data>
+python scripts/ls_space_client.py instance-types      # local: the types create accepts, for the checkpoint
 ```
 
-Then create the space and start its app, or start the app in the space `discover` reported as not running (waits, `--no-wait` and Failed apps: `references/label-studio-space.md` → Creating or starting the space). They print `{"progress"}` lines on stderr while they wait. Both print `space` (the `discover` coordinates), `app_status` and `replaced_failed_app`; `create` also prints `created_space` and `unused_space` (`references/label-studio-space.md` → Creating or starting the space):
+Then create the space and start its app, or start the app in the space `discover` reported as not running (waits, `--no-wait` and Failed apps: `references/label-studio-space.md` → Creating or starting the space). They print `{"progress"}` lines on stderr while they wait. Both print `space` (the `discover` coordinates), `app_status`, `replaced_failed_app` and `instance_type` (the type the app started on); `create` also prints `created_space` and `unused_space` (`references/label-studio-space.md` → Creating or starting the space):
 
 ```bash
-python scripts/ls_space_client.py create --domain-id <domain-id> --admin-profile <admin-profile> [--ebs-gb <ebs-gb>]
+python scripts/ls_space_client.py create --domain-id <domain-id> --admin-profile <admin-profile> \
+  [--ebs-gb <ebs-gb>] [--instance-type <instance-type>]
 python scripts/ls_space_client.py start --domain-id <domain-id> --space-name <space-name> [--replace-failed-app]
 ```
 
@@ -78,7 +80,7 @@ python scripts/ls_space_client.py setup --domain-id <domain-id> --space-name <sp
   --relabel-of <approval-id> --project-dir <project-dir> --out <project-dir>/data/hil/ls_setup_relabel_<n>.json
 ```
 
-If `setup` saved the round's output but couldn't record it in the HIL log (exit 3, `OutputWriteError`), record it without a new project:
+If `setup` saved the round's output but couldn't record it in the run log (exit 3, `OutputWriteError`), record it without a new project:
 
 ```bash
 python scripts/ls_space_client.py record-relabel-round \
@@ -94,7 +96,7 @@ python scripts/ls_space_client.py export --domain-id <domain-id> --space-name <s
   --relabel-setup <project-dir>/data/hil/ls_setup_relabel_1.json [--relabel-setup <project-dir>/data/hil/ls_setup_relabel_<n>.json ...]
 ```
 
-The same operations are available as Python functions (`find_label_studio_space`, `create_label_studio_space`, `start_label_studio_app`, `estimate_storage`, `list_annotator_profiles`, `check_admin_profile`, `setup_projects`, `get_progress`, `export_annotations`) if a step needs them in code.
+The same operations are available as Python functions (`find_label_studio_space`, `create_label_studio_space`, `start_label_studio_app`, `estimate_storage`, `instance_type_table`, `list_annotator_profiles`, `check_admin_profile`, `setup_projects`, `get_progress`, `export_annotations`) if a step needs them in code.
 
 ## Placeholders
 
@@ -106,16 +108,18 @@ The same operations are available as Python functions (`find_label_studio_space`
 | `<domain-id>` | From `discover` output | `d-xxxxxxxxxxxx` |
 | `<space-name>` | Shared space hosting the Label Studio app, from `discover` (or `create`) output | `label-studio-20260101120000` |
 | `<ebs-gb>` | The new space's storage volume in whole GB; default 5, up to the domain's `max_ebs_gb` from `discover` | `10` |
+| `<instance-type>` | The new space's instance type, one of the types `instance-types` prints, defaulting to the `default` it prints (`references/label-studio-space.md` → Instance types) | `ml.t3.medium` |
 | `<space-host>` | Host of the space's `space_url` from `discover` | `<space-id>.studio.<region>.sagemaker.aws` |
 | `<admin-profile>` | The admin profile, which the skill acts as in Label Studio; confirmed at Step 3a.4 (required) | `data-scientist-1` |
 | `<annotator-profile>` | SageMaker user profile name from `profiles` output | `annotator-1` |
 | `<project-name>` | Short slug, no spaces | `fill-missing-outputs` |
 | `<project-id>` | Label Studio project id from `ls_setup.json` → `assignments` | `12` |
 | `<project-dir>` | The human-in-the-loop project directory in the user's workspace | `./my-hil-project` |
+| `<skill-root>` | The installed `aws-ai-ml` skill's own directory, which holds `SKILL.md` and `references/`. The run-log writer this skill records through is `<skill-root>/references/directory-management/scripts/run_log.py` (`directory-management/overview.md` → Run Log); a bare `run_log.py` in this skill's prose means that path | `~/.kiro/skills/aws-ai-ml` |
 | `<bucket>` | Existing S3 bucket in the user's account | `my-bucket` |
 | `<s3-uri>` | The S3 destination the user chose, from `export_destination`: a bucket, a prefix, or a full key. The script derives the upload URI (`references/label-studio-space.md` → S3 copy of the export → Upload URI) | `s3://my-bucket/hil/` |
 | `<plan-step>` | The plan step's name in kebab-case; omit outside a plan | `export-annotations` |
-| `<approval-id>` | The `id` of the Step 7 approval entry in the HIL log (`hil_log.py write` prints it) | `approval-human-in-the-loop-edit-plan-iter0-approved` |
+| `<approval-id>` | The `id` of **this review's newest** Step 7 approval entry, which `python3 <skill-root>/references/directory-management/scripts/run_log.py write` prints; its `setup` names this review's setup output | `approval-human-in-the-loop-edit-plan-iter0-approved` |
 | `<relabel-profile>` | The profile the user chose to relabel the discarded rows, from `profiles` output | `annotator-2` |
 | `<n>` | The relabel round's number: 1 for a cycle's first relabel round, then 2, 3, ... | `1` |
 | `<iteration>` | The plan's loop iteration; omit outside a loop | `2` |
@@ -126,7 +130,6 @@ The same operations are available as Python functions (`find_label_studio_space`
 | `<input-field>` | A record field annotators see, comma-separated for several; without `--data-fields` every field except the `_`-prefixed and `--hide-fields` ones is uploaded | `text`, the labeling run's `--text-fields` |
 | `<hidden-field>` | A record field no task carries, comma-separated for several, even without `--data-fields`; a `--data-fields` name among them is refused | `split,_review_reason`, auto-labeling's hidden fields |
 | `<id-field>` | The record id field; every record needs a value no other record shares, or `setup` exits 4 and creates nothing | `id` |
-| `<endpoint-url>` | Non-prod SageMaker endpoint the space was found on; omit for prod (`references/label-studio-space.md` → Endpoint stage) | (none for prod) |
 
 ## Setup output (`ls_setup.json`)
 
