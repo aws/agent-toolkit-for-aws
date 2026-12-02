@@ -1,6 +1,6 @@
 ---
 name: aws-context
-description: Uses AWS Context, a graph of the user's own data and documents (tables, columns, dashboards, documents, owners, business terms and how they connect), to answer questions about their organization, correct or extend the graph, and record agent sessions. Applies when the answer depends on company knowledge that is not in the conversation, the local code or general knowledge, or when the user mentions AWS Context or a context graph. Load it before calling any AWS Context tool, including PutTrace and CreateChangeSet. Also for connecting an agent to AWS Context and signing in. NOT for creating a new context graph (use setting-up-aws-context), calling Amazon Bedrock Knowledge Bases APIs such as Retrieve (use amazon-bedrock), even when the user also names a context graph, or administering the AWS Glue Data Catalog.
+description: Uses AWS Context, a graph of the user's own data and documents (tables, columns, dashboards, documents, owners, business terms and how they connect), to answer questions about their organization, correct or extend the graph, and record agent sessions. Applies when the answer depends on company knowledge that is not in the conversation, the local code or general knowledge, or when the user mentions AWS Context or a context graph. Load it before calling any AWS Context tool, including PutTrace and CreateChangeSet. Also for connecting an MCP client or coding agent to AWS Context and signing in. NOT for creating a new context graph or adding a data source such as a Glue catalog or a Bedrock knowledge base to one (use setting-up-aws-context), calling Amazon Bedrock Knowledge Bases APIs such as Retrieve directly (use amazon-bedrock), even when the user also names a context graph, or administering the AWS Glue Data Catalog. Exact passages through the AWS Context RetrieveKnowledgeBase tool are in scope.
 metadata:
   version: "3"
 ---
@@ -24,7 +24,9 @@ tables, columns, dashboards and documents. Edges are typed relationships between
 You do not need to know what is in the graph up front. You discover it at query time.
 Each graph is an AgentContext (agent context): its knowledge graph is what the tools below
 search and change. An AgentContext has an ID and an ARN on its Settings tab in the AWS Context
-console. IDs start with `ac-`. Ask the user once and reuse them for the session.
+console. IDs start with `ac-`. If the user has not named one, ask which agent context to use.
+Offer to list agent contexts, and call ListAgentContexts when the user asks. Read an agent
+context's ARN and status with GetAgentContext. Reuse the ID and ARN for the session.
 
 ## Critical rules
 
@@ -42,11 +44,15 @@ console. IDs start with `ac-`. Ask the user once and reuse them for the session.
 | AgenticRetrieveStream | Questions that name no specific entity, have an ambiguous retrieval plan, need facts combined across several entities, or need data values from tables |
 | SearchAgentContext | Finding specific entities or documents by keyword or meaning |
 | TraverseAgentContext | Following relationships from a node you already have |
+| ExecuteSql | Running one read-only SQL query that you write, over an AWS Glue Data Catalog or Amazon S3 table bucket table you have found in the agent context's account and Region, to get exact values from its rows. For Amazon Redshift tables, or Glue tables in another account, use AgenticRetrieveStream |
+| ListAgentContexts, GetAgentContext | Listing the agent contexts when the user asks for the list, and reading one agent context's ARN and status |
+| RetrieveKnowledgeBase | Exact passages from an Amazon Bedrock knowledge base the user names. Read `references/retrieval.md`, section "Exact passages from a knowledge base", before calling it |
 | CreateChangeSet | Proposing an add, update, delete, merge of duplicates, or ontology import |
 | GetChangeSet, ListChangeSets | Checking the status of change sets |
 | PutTrace | Recording an agent session against a graph |
 
-Parameters, limits and error codes are in each tool's description.
+Parameters, limits and error codes are in each tool's description. Use the tools your client
+lists. If a tool this skill names is not listed, tell the user and work with the tools that are.
 
 ## Which task do you need?
 
@@ -63,6 +69,8 @@ Parameters, limits and error codes are in each tool's description.
 
 - "Who owns the billing reconciliation table?" Read `references/retrieval.md`. Search for the table, then traverse to its owner.
 - "How do we calculate monthly active users?" Read `references/retrieval.md`. The question names no entity, so use AgenticRetrieveStream.
+- "Give me the exact refund total by region from the orders table, and show me the SQL." Read `references/retrieval.md`. Find the table with SearchAgentContext. If it is a Glue Data Catalog or S3 table bucket table in the agent context's account, query it with ExecuteSql. Otherwise use AgenticRetrieveStream.
+- The user asks about their data and names no agent context. Ask which one to use, and offer to list them. Call ListAgentContexts when the user asks.
 - "That owner is wrong, it's the payments team now." Read `references/curation.md`.
 - "Save this session to Context." Read `references/curation.md`, section "Traces".
 - The tools return 401, or the user runs `/context-login`. Read `references/connecting.md`.
