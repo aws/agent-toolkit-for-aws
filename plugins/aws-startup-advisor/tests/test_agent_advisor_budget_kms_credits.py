@@ -31,7 +31,7 @@ def _deploy_template() -> str:
 
 def test_deploy_template_has_budget_guard_before_agentcore_calls() -> None:
     script = _deploy_template()
-    assert script.index("# Budget guard") < script.index("agentcore configure")
+    assert script.index("# Budget guard") < script.index("agentcore create")
     assert 'if [ -n "${BUDGET_EMAIL:-}" ]' in script
     assert "aws budgets create-budget" in script and "DuplicateRecordException" in script
     assert "WARNING: BUDGET_EMAIL is not set" in script
