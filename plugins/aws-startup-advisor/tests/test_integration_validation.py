@@ -441,6 +441,23 @@ def test_an_any_region_arn_passes_only_for_foundation_models(tmp_path: Path) -> 
     assert _failed(out) == {"iam_and_secrets": {"iam_region_mismatch"}}
 
 
+@pytest.mark.parametrize("resource", ["arn:aws:*:us-east-1:*:*", "arn:aws:*::*:*", "arn:aws:bedrock:us-east-1:*:inference-profile/x",
+                                      "arn:aws:bedrock:us-east-1:ACCOUNT_ID:*", "arn:aws:b?drock:us-east-1:ACCOUNT_ID:project/default"])
+def test_a_wildcard_inside_an_arn_fails(resource, tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _edit_copy(run_dir, "ai-migration/iam-policy.json", lambda d: d["Statement"][1].update(Resource=[resource]))
+    _, out = _write(run_dir)
+    assert _failed(out) == {"iam_and_secrets": {"iam_unscoped"}}
+
+
+def test_an_arn_without_a_region_fails(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _edit_copy(run_dir, "ai-migration/iam-policy.json", lambda d: d["Statement"][1].update(
+        Resource=["arn:aws:bedrock::ACCOUNT_ID:inference-profile/us.openai.gpt-5.6-terra"]))
+    _, out = _write(run_dir)
+    assert _failed(out) == {"iam_and_secrets": {"iam_region_mismatch"}}
+
+
 def test_a_mantle_arn_in_another_region_fails(tmp_path: Path) -> None:
     run_dir = _combined(tmp_path)
     _edit_copy(run_dir, "ai-migration/iam-policy.json", lambda d: d["Statement"].append(

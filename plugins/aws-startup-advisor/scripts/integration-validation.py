@@ -31,6 +31,7 @@ CHECKS = ("networking", "iam_and_secrets", "data_flow", "observability", "deploy
 VALIDATION_OK = ("passed", "passed_degraded_offline", "skipped_user_continue")
 RUN_ID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 REGION_RE = re.compile(r"^[a-z]{2}(?:-gov)?-[a-z]+-\d$")
+SERVICE_RE = re.compile(r"^[a-z0-9-]+$")
 ARN_RE = re.compile(r"^arn:([^:]+):([^:]+):([^:]*):([^:]*):(.+)$")
 ACCESS_KEY_RE = re.compile(rb"(?<![A-Z0-9])(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}(?![A-Z0-9])")
 SETUP_REGION_RE = re.compile(r"""^REGION=["']?([^"'\s]+)["']?\s*$""", re.M)
@@ -283,11 +284,14 @@ def _statement_errors(statement: Any, region: str) -> list[tuple[str, str]]:
         if match is None:
             errors.append(("iam_unscoped", f"resource {resource}"))
             continue
-        partition, service, arn_region, _, name = match.groups()
+        partition, service, arn_region, account, name = match.groups()
+        if not SERVICE_RE.match(service) or name == "*" or any(c in account for c in "*?"):
+            errors.append(("iam_unscoped", f"resource {resource}"))
+            continue
         if partition != _partition(region):
             errors.append(("iam_partition_mismatch", resource))
         any_region_model = arn_region == "*" and service == "bedrock" and name.startswith("foundation-model/")
-        if arn_region not in ("", region) and not any_region_model:
+        if arn_region != region and not any_region_model:
             errors.append(("iam_region_mismatch", resource))
     return errors
 
