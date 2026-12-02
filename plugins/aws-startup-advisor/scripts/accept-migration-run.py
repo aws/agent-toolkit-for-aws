@@ -362,14 +362,43 @@ def render_validation_report_errors(value: dict[str, Any]) -> list[str]:
             errors.append(f"checks.{name}.command must name the command that ran")
         if not isinstance(item.get("evidence"), str) or not item.get("evidence"):
             errors.append(f"checks.{name}.evidence must record what the check observed")
-    if not isinstance(value.get("timestamp"), str) or not value.get("timestamp"):
+        elif len(item["evidence"]) > 300:
+            errors.append(f"checks.{name}.evidence must be at most 300 characters")
+        allowed_keys = {"status", "command", "evidence", "policy_status", "violations"} if name == "policy" else {"status", "command", "evidence"}
+        extra = sorted(set(item) - allowed_keys)
+        if extra:
+            errors.append(f"checks.{name} has unknown fields: {', '.join(extra)}")
+    extra_checks = sorted(set(checks) - set(names))
+    if extra_checks:
+        errors.append(f"checks has unknown fields: {', '.join(extra_checks)}")
+    extra_top = sorted(set(value) - {"schema_version", "status", "offline_fallback_used", "checks", "timestamp"})
+    if extra_top:
+        errors.append(f"unknown fields: {', '.join(extra_top)}")
+    timestamp = value.get("timestamp")
+    if not isinstance(timestamp, str) or not timestamp:
         errors.append("timestamp is required")
+    elif not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})", timestamp):
+        errors.append("timestamp must be a date-time")
     policy = checks.get("policy") if isinstance(checks.get("policy"), dict) else {}
     if policy.get("policy_status") != "POLICY_OK":
         errors.append("checks.policy.policy_status must be POLICY_OK")
     if not isinstance(policy.get("violations"), list) or policy.get("violations"):
         errors.append("checks.policy.violations must be an empty array")
     return errors
+
+
+def render_validation_schema_errors(value: dict[str, Any]) -> list[str] | None:
+    """Apply schema-validation-report.json when jsonschema is installed.
+
+    None means the schema was not applied. The hand-written checks stay the fallback.
+    """
+    try:
+        import jsonschema
+    except ImportError:
+        return None
+    schema = json.loads(RENDER_VALIDATION_SCHEMA.read_text(encoding="utf-8"))
+    validator = jsonschema.Draft202012Validator(schema, format_checker=jsonschema.FormatChecker())
+    return [error.message for error in sorted(validator.iter_errors(value), key=lambda item: list(item.path))]
 
 
 def discovery_facts(inventory: dict[str, Any], skill: str) -> dict[str, Any]:
@@ -801,19 +830,36 @@ def accept(root: Path, skill: str, terraform: Path | None = None) -> dict[str, A
             for name, args in runs.items():
                 results[name] = command(args, root, clean_environment(Path(temp)))
         passed = all(result.get("returncode") == 0 for result in results.values())
-        # The render add-on imports jsonschema; without it the gate did not run at all.
-        unverified = any(result.get("returncode") != 0 and "ModuleNotFoundError" in str(result.get("stderr", ""))
-                         for result in results.values())
+        # The render add-on imports jsonschema. UNVERIFIED only when every failure is that
+        # missing import. A real validator failure stays FAIL even if the add-on could not import.
+        failing = [result for result in results.values() if result.get("returncode") != 0]
+        unverified = bool(failing) and all(
+            "ModuleNotFoundError" in str(result.get("stderr", "")) for result in failing
+        )
         checks.append(check("rendered_report", "PASS" if passed else "UNVERIFIED" if unverified else "FAIL",
                             results["shared"] if skill == "gcp-to-aws" else results))
     if route == "execution":
         try:
             report_value = read_object(root / "validation-report.json")
-            errors = (render_validation_report_errors(report_value) if skill == "render-to-aws"
-                      else validation_report_errors(report_value))
+            if skill == "render-to-aws":
+                errors = render_validation_report_errors(report_value)
+                schema_errors = render_validation_schema_errors(report_value)
+            else:
+                errors = validation_report_errors(report_value)
+                schema_errors = []
         except (OSError, ValueError) as exc:
             errors = [str(exc)]
-        checks.append(check("runtime_report_contract", "FAIL" if errors else "PASS", errors))
+            schema_errors = []
+        if errors or schema_errors:
+            status = "FAIL"
+            detail = [*errors, *(schema_errors or [])]
+        elif skill == "render-to-aws" and schema_errors is None:
+            status = "UNVERIFIED"
+            detail = ["jsonschema is not installed; schema-validation-report.json was not applied"]
+        else:
+            status = "PASS"
+            detail = errors
+        checks.append(check("runtime_report_contract", status, detail))
         stamp_errors = []
         for filename, key, expected in (
             # render-to-aws writes no status stamps: validation-report.json is its single

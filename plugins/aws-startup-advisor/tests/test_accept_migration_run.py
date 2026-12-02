@@ -1127,6 +1127,44 @@ class RenderAcceptanceTests(unittest.TestCase):
             self.assertTrue(any("violations must be an empty array" in error for error in detail["detail"]))
             self.assertTrue(any("secret_scan.evidence" in error for error in detail["detail"]))
 
+    def test_render_validation_report_rejects_keys_the_schema_rejects(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            path = root / "validation-report.json"
+            value = json.loads(path.read_text())
+            value["checks"]["terraform_fmt"]["status_override"] = "user_continue"
+            value["unexpected"] = True
+            value["timestamp"] = "yesterday"
+            value["checks"]["secret_scan"]["evidence"] = "x" * 301
+            write_json(path, value)
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "runtime_report_contract")
+            self.assertEqual("FAIL", detail["status"])
+            blob = "\n".join(detail["detail"])
+            self.assertIn("status_override", blob)
+            self.assertIn("unexpected", blob)
+            self.assertIn("date-time", blob)
+            self.assertIn("300", blob)
+
+    def test_a_real_report_failure_stays_fail_when_the_addon_cannot_import(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            report = (root / "migration-report.html").read_text(encoding="utf-8")
+            (root / "migration-report.html").write_text(
+                report.replace('id="what-if-scenarios"', 'id="removed"', 1), encoding="utf-8")
+            real = acceptance.command
+
+            def addon_missing(args, cwd, env, timeout=180):
+                if any(str(arg).endswith("validate-render-migration-report.py") for arg in args):
+                    return {"argv": args, "returncode": 1, "stdout": "",
+                            "stderr": "ModuleNotFoundError: No module named 'jsonschema'\n"}
+                return real(args, cwd, env, timeout)
+
+            with patch.object(acceptance, "command", addon_missing):
+                detail = by_name(acceptance.accept(root, "render-to-aws"), "rendered_report")
+            self.assertEqual("FAIL", detail["status"])
+            self.assertNotEqual(0, detail["detail"]["shared"]["returncode"])
+            self.assertIn("ModuleNotFoundError", detail["detail"]["render"]["stderr"])
+
     def test_render_always_emitted_terraform_files_and_report_are_required(self):
         with tempfile.TemporaryDirectory() as temp:
             root = render_execution_run(Path(temp))
