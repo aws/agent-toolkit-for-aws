@@ -80,8 +80,8 @@
       "skill": "heroku-to-aws",
       "mode": "combined",
       "initiated_by": "HEROKU_TO_AWS",
-      "entry": null,
-      "status": "pending"
+      "entry": "scripts/bma-handoff.py",
+      "status": "implemented"
     }
   ]
 }

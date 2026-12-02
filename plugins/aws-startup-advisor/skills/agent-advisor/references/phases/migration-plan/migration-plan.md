@@ -161,7 +161,8 @@ Read agent-advisor's `$RUN_DIR/.phase-status.json` before selecting a provider r
 
 - If it already carries a schema-valid `migration_plan_ctx` object with absolute `repo` and
   `migration_dir` paths, reuse those exact paths on re-entry. Do not derive a directory from
-  the current minute, mint another UUID, or rewrite the provider envelope.
+  the current minute, mint another UUID, or rewrite the provider envelope. The one exception is an
+  AI-only plan directory, below.
 - Otherwise resolve the target repo. If Discover ran (`phases.discover == "completed"`), reuse
   the repo path the user gave then (from `context-notes.md` or `context-signals.json`); otherwise
   ask for it now. Resolve to an absolute path (`$REPO`). If the user has no code (idea-only
@@ -177,6 +178,15 @@ Read agent-advisor's `$RUN_DIR/.phase-status.json` before selecting a provider r
 
 Create `$MIGRATION_DIR` and `.migration/.gitignore` (`*\n!.gitignore`) only after the advisor
 pointer is durable. Then inspect `$MIGRATION_DIR/.phase-status.json`:
+
+- Check this first, on this gcp-to-aws path only (not from `migration-plan-ai-only.md`): if the reused
+  `migration_dir` has no `.phase-status.json` and is not empty, it is an AI-only plan directory
+  (`migration-plan-ai-only.md` never writes this envelope), started or finished before gcp-to-aws
+  was installed. Leave it untouched and do not resume it here: handle this as a first entry,
+  choosing an unused directory as above, and rewrite `migration_plan_ctx` with it before
+  continuing with the new directory's (absent) `.phase-status.json`. Tell the user the new plan
+  covers the Google Cloud infrastructure and the AI workloads, and that the AI-only plan stays
+  where it was.
 
 - If it exists, validate it before doing anything else. It must parse, satisfy the provider
   state schema, and carry `owning_skill: GCP_TO_AWS` plus `initiated_by: AGENT_ADVISOR`.

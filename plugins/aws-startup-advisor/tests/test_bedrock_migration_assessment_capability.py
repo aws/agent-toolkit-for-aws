@@ -265,14 +265,17 @@ def _run(tmp_path: Path, initiated_by: str | None) -> Path:
     return run
 
 
-@pytest.mark.parametrize("initiated_by", [None, "GCP_TO_AWS", "AZURE_TO_AWS", "AGENT_ADVISOR"])
+@pytest.mark.parametrize("initiated_by", [None, "GCP_TO_AWS", "AZURE_TO_AWS", "AGENT_ADVISOR", "HEROKU_TO_AWS"])
 def test_supported_hosts_and_direct_runs_are_ready(initiated_by, tmp_path: Path) -> None:
     assert READY.check(_run(tmp_path, initiated_by), "estimate")["initiated_by"] == initiated_by
 
 
 @pytest.mark.parametrize("initiated_by", ["HEROKU_TO_AWS", "SOME_OTHER_HOST"])
 @pytest.mark.parametrize("through", ["discover", "estimate", "generate"])
-def test_a_pending_or_unknown_host_is_not_supported(initiated_by: str, through: str, tmp_path: Path) -> None:
+def test_a_pending_or_unknown_host_is_not_supported(initiated_by: str, through: str, tmp_path: Path, monkeypatch) -> None:
+    catalog = copy.deepcopy(READER.load())
+    next(h for h in catalog["hosts"] if h["initiated_by"] == "HEROKU_TO_AWS").update(status="pending", entry=None)
+    monkeypatch.setattr(READY.catalog_reader, "load", lambda *args, **kwargs: catalog)
     with pytest.raises(READY.NotReady) as info:
         READY.check(_run(tmp_path, initiated_by), through)
     assert info.value.reason == "host_not_supported" and initiated_by in info.value.detail

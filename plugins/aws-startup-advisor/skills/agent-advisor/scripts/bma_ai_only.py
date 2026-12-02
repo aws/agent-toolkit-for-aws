@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 BMA_BASE = Path(__file__).resolve().parent.parent.parent / "bedrock-migration-assessment"
 HOST_SKILL = "agent-advisor"
@@ -38,7 +38,9 @@ TERRAFORM_GOOGLE = re.compile(r'provider\s+"google(-beta)?"|resource\s+"google_|
                               r"|terraform-google-modules/|hashicorp/google")
 GCP_DEPLOY = re.compile(r"google-github-actions/|\bgsutil\s[^\n]*?\bmb\b|\bbq\s[^\n]*?\bmk\b|gcloud\s[^\n]*?\b(deploy|create)\b|gcloud\s[^\n]*?\b(run|app|functions|compute|container|deployment-manager)\s|gcp-types/"
                         r"|pulumi[-_]gcp|@pulumi/gcp|type:\s*gcp:|provider-google|\.googleapis\.com/v1/projects/"
-                        r"|type:\s*[a-z]+\.v[0-9]+(beta[0-9]*)?\.[a-z]+|(type|path):\s*\S+\.(py|jinja)\b|run\.googleapis\.com/|cloud\.google\.com/")
+                        r"|run\.googleapis\.com/|cnrm\.cloud\.google\.com/|\bcloud\.google\.com/[a-z0-9.-]+[\"']?\s*:")
+DM_RESOURCE = re.compile(r"type:\s*[a-z]+\.v[0-9]+(beta[0-9]*)?\.[a-z]+|(type|path):\s*\S+\.(py|jinja)\b")
+DM_CONFIG = re.compile(r"^(resources|imports):", re.M)
 DEPLOY_SUFFIXES = (".yaml", ".yml", ".sh", ".jinja", ".toml", ".cfg")
 DEPLOY_NAMES = {"package.json", "requirements.txt", "pyproject.toml", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts",
                 "Pulumi.yaml", "Makefile", "Dockerfile"}
@@ -120,8 +122,8 @@ def scope(repo: Path) -> dict:
                     unread.append(path.relative_to(repo).as_posix() + (" (secret file, not read)" if SECRET_NAME.match(name)
                                                                        else " (symbolic link, not read)"))
                 continue
-            found = name in GCP_FILES or (name.endswith((".tf", ".tf.json", ".hcl")) and _names_google(path, TERRAFORM_GOOGLE)) \
-                or ((name.endswith(DEPLOY_SUFFIXES) or name in DEPLOY_NAMES) and _names_google(path, GCP_DEPLOY))
+            found = name in GCP_FILES or (name.endswith((".tf", ".tf.json", ".hcl")) and _names_google(path, TERRAFORM_GOOGLE.search)) \
+                or ((name.endswith(DEPLOY_SUFFIXES) or name in DEPLOY_NAMES) and _names_google(path, _deploys_google))
             if found is True:
                 evidence.append(path.relative_to(repo).as_posix())
             elif found:
@@ -131,9 +133,13 @@ def scope(repo: Path) -> dict:
     return {"ok": True, "gcp_infrastructure": bool(evidence), "evidence": evidence[:MAX_EVIDENCE], "unread": unread[:MAX_EVIDENCE]}
 
 
-def _names_google(path: Path, pattern: re.Pattern) -> bool | str:
+def _deploys_google(text: str) -> bool:
+    return bool(GCP_DEPLOY.search(text) or (DM_CONFIG.search(text) and DM_RESOURCE.search(text)))
+
+
+def _names_google(path: Path, matches: Callable[[str], Any]) -> bool | str:
     try:
-        return bool(pattern.search(path.read_bytes().decode("utf-8", "replace")))
+        return bool(matches(path.read_bytes().decode("utf-8", "replace")))
     except OSError:
         return "unreadable"
 

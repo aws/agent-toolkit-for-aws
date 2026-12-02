@@ -15,9 +15,9 @@ Loaded by `migration-plan.md` Step -1 when gcp-to-aws is not installed and `scop
 
 ## Step 1: State and directory
 
-Run `migration-plan.md` Step 0, then its Step 1 with one change: write no provider `.phase-status.json` envelope. A first entry needs an empty `$MIGRATION_DIR`. On re-entry the directory holds `ai-handoff.json` with `mode` `ai_only` and the files this file writes (`migration-plan-injection.json`, the scan, the neutral profile, and the copies `accept` makes); a `.phase-status.json` or another skill's handoff record is an occupied-directory conflict: halt and inform. `ai-only open` refuses such a directory with `directory_in_use`. Then run `migration-plan.md` Step 2 (the injection context) and tell the user:
+Run `migration-plan.md` Step 0, then its Step 1 with two changes: write no provider `.phase-status.json` envelope, and skip its bullet for an AI-only plan directory, which applies only on the gcp-to-aws path. A first entry needs an empty `$MIGRATION_DIR`. On re-entry the directory holds `ai-handoff.json` with `mode` `ai_only` and the files this file writes (`migration-plan-injection.json`, the scan, the neutral profile, and the copies `accept` makes); a `.phase-status.json` (a gcp-to-aws plan started while gcp-to-aws was installed) or another skill's handoff record means the directory is not this plan's: leave it untouched, choose an unused directory as that Step 1 does for a first entry, rewrite `migration_plan_ctx` with it, and continue there. `ai-only open` refuses such a directory with `directory_in_use`. Then run `migration-plan.md` Step 2 (the injection context) and tell the user:
 
-> "I'm now generating the AI part of the migration plan, with the AI workloads designed and priced by the Bedrock migration assessment. gcp-to-aws, which plans Google Cloud infrastructure, is not installed, and I found no Google Cloud infrastructure in the repository, so this plan covers the AI workloads only. If the app does run on Google Cloud, install gcp-to-aws and run the migration plan again."
+> "I'm now generating the AI part of the migration plan, with the AI workloads designed and priced by the Bedrock migration assessment. gcp-to-aws, which plans Google Cloud infrastructure, is not installed, and I found no Google Cloud infrastructure in the repository, so this plan covers the AI workloads only. If the app does run on Google Cloud, install gcp-to-aws and run the migration plan again; it starts a new plan directory and leaves this one as it is."
 
 ## Step 2: Probe
 
@@ -48,7 +48,7 @@ Run `migration-plan.md` Step 5, Step 5.5 and Step 6. Skip Step 5.6: there is no 
 
 ## Resume
 
-On re-entry, when `$MIGRATION_DIR/ai-handoff.json` has `mode` `ai_only`: run Step 2. When the record has no `assessment_dir`, run Steps 3 and 4 again. Otherwise set `$BMA_DIR` from it and run Step 5 from the phase after the record's `through` (from `clarify` when it has none).
+On re-entry, when `$MIGRATION_DIR/ai-handoff.json` has `mode` `ai_only`: run Step 2. When the record has no `assessment_dir`, run Steps 3 and 4 again. Otherwise set `$BMA_DIR` from it. When `through` is `generate`, run Step 6; otherwise run Step 5 from the phase after `through` (from `clarify` when it has none).
 
 ## Errors
 

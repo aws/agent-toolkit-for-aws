@@ -117,8 +117,17 @@ def test_hosts_cover_every_skill_that_reaches_the_engine() -> None:
         "azure-to-aws": ("combined", "AZURE_TO_AWS", "implemented"),
         "agent-advisor": ("combined", "AGENT_ADVISOR", "implemented"),
         "llm-to-bedrock": ("consumer", None, "implemented"),
-        "heroku-to-aws": ("combined", "HEROKU_TO_AWS", "pending"),
+        "heroku-to-aws": ("combined", "HEROKU_TO_AWS", "implemented"),
     }
+
+
+def test_every_combined_host_tells_the_agent_resuming_cannot_fix_an_unsupported_host() -> None:
+    for host in _load(CATALOG_DATA)["hosts"]:
+        doc = SKILLS / host["skill"] / "references" / "shared" / "ai-handoff.md"
+        if host["mode"] != "combined" or not doc.is_file():
+            continue
+        row = next(line for line in doc.read_text(encoding="utf-8").splitlines() if line.startswith("| `assessment_not_ready` |"))
+        assert "`host_not_supported` or `catalog_invalid`, resuming cannot help" in row, host["skill"]
 
 
 def test_google_keeps_vertex_ai_and_the_gemini_api_distinct() -> None:

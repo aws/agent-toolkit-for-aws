@@ -459,9 +459,15 @@ def _plan_dir(tmp_path: Path) -> Path:
     ({"k8s/svc.yaml": "metadata:\n  annotations:\n    run.googleapis.com/ingress: all\n"}, ["k8s/svc.yaml"]),
     ({"infra/gcp-secrets/main.tf": 'provider "google" {}\n'}, ["infra/gcp-secrets/main.tf"]),
     ({".env": 'provider "google"\n', "node_modules/x/main.tf": 'resource "google_x" "y" {}\n', "app.py": ""}, []),
+    ({"go.mod": "module app\n\nrequire cloud.google.com/go/vertexai v0.12.0\n"}, []),
+    ({".github/workflows/ci.yml": "steps:\n  - uses: actions/upload-artifact@v4\n    with:\n      path: reports/coverage.py\n"}, []),
+    ({"ci/matrix.yaml": "inputs:\n  type: compute.v1.instance\n"}, []),
+    ({"k8s/svc.yaml": "metadata:\n  annotations:\n    cloud.google.com/neg: '{\"ingress\": true}'\n"}, ["k8s/svc.yaml"]),
+    ({"k8s/db.yaml": "apiVersion: sql.cnrm.cloud.google.com/v1beta1\nkind: SQLInstance\n"}, ["k8s/db.yaml"]),
 ], ids=["terraform-google", "app-engine", "no-gcp", "terraform-json", "github-actions", "pulumi", "terragrunt-module", "pulumi-yaml",
                               "gcloud-flags", "gcloud-sql", "gsutil-and-bq", "gcloud-storage", "pulumi-go", "deployment-manager", "deployment-manager-python-template", "firebase", "cloud-run-manifest", "secret-named-infra-directory-read",
-                              "secret-and-vendored-ignored"])
+                              "secret-and-vendored-ignored", "go-vertex-ai-client", "workflow-upload-path", "dm-type-outside-deployment-manager",
+                              "gke-annotation", "config-connector"])
 def test_scope_finds_google_cloud_infrastructure_without_gcp_to_aws(files: dict, expected: list, tree: Path, tmp_path: Path) -> None:
     shutil.rmtree(tree / "gcp-to-aws")
     repo = tmp_path / "repo"
@@ -538,6 +544,19 @@ def test_step_minus_one_runs_the_ai_only_plan_only_without_google_cloud_infrastr
     assert 'bma-handoff.py" scope "$REPO"' in step and "migration-plan-ai-only.md" in step
     assert '"gcp_infrastructure": false' in step and "follow items 1 to 4" in step and "When `unread` lists paths" in step
     assert "id: migration-plan-ai-only" in plan.replace("_id: ", "id: ")
+
+
+def test_with_gcp_to_aws_installed_step_one_never_reuses_an_ai_only_plan_directory() -> None:
+    step1 = " ".join(_section(PLAN.read_text(encoding="utf-8"), "## Step 1 — ").split())
+    rule = step1[step1.index("Check this first, on this gcp-to-aws path only"):step1.index("- If it exists")]
+    assert "has no `.phase-status.json` and is not empty" in rule and "Leave it untouched" in rule, rule
+    assert "first entry" in rule and "rewrite `migration_plan_ctx`" in rule, rule
+    first = " ".join(_section(AI_ONLY_PLAN.read_text(encoding="utf-8"), "## Step 1").split())
+    assert "starts a new plan directory and leaves this one as it is" in first, first
+    assert "skip its bullet for an AI-only plan directory" in first and "gcp-to-aws path only" in rule, first
+    assert "a gcp-to-aws plan started while gcp-to-aws was installed" in first and "leave it untouched" in first, first
+    resume = " ".join(_section(AI_ONLY_PLAN.read_text(encoding="utf-8"), "## Resume").split())
+    assert "When `through` is `generate`, run Step 6" in resume, resume
 
 
 def test_the_ai_only_plan_never_reads_gcp_to_aws_and_names_every_error() -> None:
