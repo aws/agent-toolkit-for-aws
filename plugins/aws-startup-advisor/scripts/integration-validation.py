@@ -310,13 +310,18 @@ def _iam_and_secrets(run: Run, region: str | None) -> Part:
         part.fail("target_region_missing", "preferences.json", host=run.host)
     root = run.dir / "ai-migration"
     for path in sorted(root.rglob("*")) if root.is_dir() else []:
-        if path.is_file() and not path.is_symlink():
-            try:
-                found = ACCESS_KEY_RE.search(path.read_bytes())
-            except OSError:
-                continue
-            if found:
-                part.fail("access_key_literal", path.relative_to(run.dir).as_posix())
+        name = path.relative_to(run.dir).as_posix()
+        if path.is_dir() and not path.is_symlink():
+            continue
+        try:
+            found = None if path.is_symlink() else ACCESS_KEY_RE.search(path.read_bytes())
+        except OSError:
+            found = None
+            part.fail("file_unreadable", name, owner=_owner(run.host, name))
+        if path.is_symlink():
+            part.fail("file_unreadable", name, "a symlink is not scanned", owner=_owner(run.host, name))
+        elif found:
+            part.fail("access_key_literal", name)
     return part
 
 
@@ -433,14 +438,17 @@ def _deployment_order(run: Run) -> Part:
 
 
 def _sections(text: str, word: str) -> str:
-    lines, out, level = text.splitlines(), [], None
-    for line in lines:
+    # A line belongs to its innermost Cutover or Rollback heading; a heading naming both is Rollback.
+    stack: list[tuple[int, str | None]] = []
+    out = []
+    for line in text.splitlines():
         match = HEADING_RE.match(line)
-        if match and level is not None and len(match.group(1)) <= level:
-            level = None
-        if match and level is None and word in match.group(2).lower():
-            level = len(match.group(1))
-        if level is not None:
+        if match:
+            level, title = len(match.group(1)), match.group(2).lower()
+            stack = [s for s in stack if s[0] < level]
+            stack.append((level, "rollback" if "rollback" in title else "cutover" if "cutover" in title else None))
+        owner = next((kind for _, kind in reversed(stack) if kind), None)
+        if owner == word:
             out.append(line)
     return "\n".join(out)
 

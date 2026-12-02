@@ -405,6 +405,39 @@ def test_each_broken_input_fails_only_the_parts_that_read_it(change, expected, t
         assert item["file"] and item["fix"], item
 
 
+def test_a_switch_named_only_under_a_heading_that_names_both_counts_for_rollback_only(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    guide = ("# Guide\n\n## Cutover sequence (tier order)\n\nMove the data tier.\n\n### Rollback for the data tier\n\n"
+             "Set `AI_PROVIDER=source`.\n\n## Rollback / cutover notes\n\nSet `AI_PROVIDER=source`.\n")
+    (run_dir / "MIGRATION_GUIDE.md").write_text(guide, encoding="utf-8")
+    _, out = _write(run_dir)
+    assert _failed(out) == {"cutover": {"guide_ai_switch_missing"}}
+
+
+def test_a_nested_cutover_heading_under_another_section_counts(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    guide = ("# Guide\n\n## Phase 2\n\n### DNS Cutover\n\nKeep `AI_PROVIDER=source`.\n\n## Phase 6: Rollback\n\n"
+             "Set `AI_PROVIDER=source`.\n")
+    (run_dir / "MIGRATION_GUIDE.md").write_text(guide, encoding="utf-8")
+    result, out = _write(run_dir)
+    assert result.returncode == 0, out
+
+
+def test_an_unscannable_file_under_ai_migration_fails_the_secret_sweep(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    os.symlink(tmp_path / "elsewhere.txt", run_dir / "ai-migration" / "linked.txt")
+    unreadable = run_dir / "ai-migration" / "locked.txt"
+    unreadable.write_text("x", encoding="utf-8")
+    unreadable.chmod(0)
+    try:
+        _, out = _write(run_dir)
+    finally:
+        unreadable.chmod(0o644)
+    files = {f["file"] for f in out["failures"] if f["part"] == "iam_and_secrets" and f["reason"] == "file_unreadable"}
+    assert "ai-migration/linked.txt" in files
+    assert os.geteuid() == 0 or "ai-migration/locked.txt" in files
+
+
 def test_the_engine_s_wildcard_resource_grants_pass(tmp_path: Path) -> None:
     run_dir = _combined(tmp_path)
     _edit_copy(run_dir, "ai-migration/iam-policy.json", lambda d: d["Statement"].extend([
