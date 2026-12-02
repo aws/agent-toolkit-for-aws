@@ -16,6 +16,8 @@ import iam_policy
 
 PLUGIN = Path(__file__).resolve().parents[3]
 EVALUATOR = PLUGIN / "agents/llm2bedrock-prompt-evaluator.md"
+GCP_INSTALLED = (PLUGIN / "skills/gcp-to-aws/SKILL.md").is_file()
+requires_gcp = pytest.mark.skipif(not GCP_INSTALLED, reason="gcp-to-aws is not installed")
 
 
 def snippet(section, end):
@@ -442,11 +444,11 @@ def test_astra_shared_contract_survives_each_vendored_consumer(name):
     canonical = (PLUGIN / "skills/shared/ai" / name).read_bytes()
     assert b"Astra" in canonical
     consumers = ["bedrock-migration-assessment", "gcp-to-aws"] + ([] if name == "bedrock-quotas.md" else ["azure-to-aws"])
-    for skill in consumers:
+    for skill in (s for s in consumers if s != "gcp-to-aws" or GCP_INSTALLED):
         assert (PLUGIN / "skills" / skill / "references/vendored/ai" / name).read_bytes() == canonical
 
 
-@pytest.mark.parametrize("skill", ["bedrock-migration-assessment", "gcp-to-aws", "azure-to-aws"])
+@pytest.mark.parametrize("skill", ["bedrock-migration-assessment", pytest.param("gcp-to-aws", marks=requires_gcp), "azure-to-aws"])
 def test_astra_policy_has_consumer_local_facts_and_prices(skill):
     refs = PLUGIN / "skills" / skill / "references/vendored/ai"
     facts = (refs / "openai-on-bedrock.md").read_text()
@@ -487,6 +489,7 @@ def test_azure_runtime_parent_gate_contract(model_id, region, allowed):
         assert "no proprietary openai.gpt-* model ID is paired" not in text
 
 
+@requires_gcp
 def test_gcp_report_never_lists_profile_attribution():
     path = PLUGIN / "skills/gcp-to-aws/references/phases/generate/generate-artifacts-report.md"
     text = path.read_text()
