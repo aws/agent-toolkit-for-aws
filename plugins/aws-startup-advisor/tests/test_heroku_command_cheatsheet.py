@@ -361,55 +361,47 @@ def test_pg_psql_credential_path_is_the_operator_not_the_session_role() -> None:
         [
             'creds=$(printf %s \'{"username":"u","password":"p"}\')',
             """jq -rn --argjson c "$creds" '$c.username, $c.password'""",
-            "lb_name=$(printf %s awseb-e-x)",
-            'lb_arn=$(printf %s "$lb_name")',
+            'lb_arn=$(printf %s "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/awseb-x/abc")',
             'printf %s "$lb_arn"',
         ]
     )
-    for cmd in ("creds=", "jq -rn --argjson", "lb_name=$(", "lb_arn=$("):
+    for cmd in ("creds=", "jq -rn --argjson", "lb_arn=$("):
         assert cmd in section, cmd
     result = subprocess.run([sh, "-n"], input=script, text=True, capture_output=True)  # nosec B603
     assert result.returncode == 0, result.stderr
 
 
-def test_eb_maintenance_row_branches_on_the_actual_load_balancer_type() -> None:
-    # Outside has_route53_dns beanstalk.tf omits LoadBalancerType (API default:
-    # classic) — no ELBv2 listener to point at a fixed response. With Route 53 DNS
-    # it sets LoadBalancerType=application and EB reports the load balancer by
-    # NAME, so the ARN must be resolved before describe-listeners.
+def test_eb_maintenance_row_uses_the_alb_arn_eb_reports() -> None:
+    # Every EB web environment is ALB-type (beanstalk.tf sets LoadBalancerType=application
+    # unconditionally; the classic default has no listener actions and no WAF). For an ALB,
+    # describe-environment-resources reports the load balancer's ARN in the Name field, so
+    # the row uses it directly instead of resolving a "name" that is not one.
     section = _section()
     eb = section[section.index("{{IF has_beanstalk}}"):section.index("{{IF has_fargate}}")]
     row = [line for line in eb.splitlines() if line.startswith("| `heroku maintenance:on")]
     assert len(row) == 1
     row = row[0]
-    assert row.count("{{IF has_route53_dns}}") == 1 and row.count("{{ELSE}}") == 1
-    alb, classic = row.split("{{ELSE}}")
-    assert "`beanstalk.tf` sets `LoadBalancerType=application`" in alb
-    name = alb.index("EnvironmentResources.LoadBalancers[0].Name")
-    arn = alb.index("aws elbv2 describe-load-balancers --names \"$lb_name\"")
-    listeners = alb.index("aws elbv2 describe-listeners --load-balancer-arn \"$lb_arn\"")
-    assert name < arn < listeners
+    assert "{{IF has_route53_dns}}" not in row and "{{ELSE}}" not in row, "the row no longer branches; every EB web environment is ALB-type"
+    assert "`beanstalk.tf` sets `LoadBalancerType=application` on every web environment" in row
+    assert "reports the load balancer's **ARN** in the `Name` field" in row
+    arn = row.index("lb_arn=$(aws elasticbeanstalk describe-environment-resources")
+    listeners = row.index("aws elbv2 describe-listeners --load-balancer-arn \"$lb_arn\"")
+    assert arn < listeners
+    assert "describe-load-balancers --names" not in row, "an ARN is not a valid --names value"
     # Every forwarding listener is switched (EB keeps HTTP:80 forwarding next to the
     # generated HTTPS:443 listener), saved before replacement and restored afterwards.
-    assert "**every** forwarding listener" in alb
-    assert alb.count("Listeners[?DefaultActions[0].Type=='forward'].ListenerArn") == 1
-    assert "maint-$(basename \"$l\").json" in alb
-    assert alb.index("> \"maint-") < alb.index("aws elbv2 modify-listener --listener-arn \"$l\" --default-actions Type=fixed-response")
-    assert "Type=='fixed-response'].ListenerArn" in alb
-    assert "--default-actions \"file://$f\"" in alb
-    assert "Classic Load Balancer" in classic
-    assert "aws elbv2" not in classic.split("do not exist")[1]
-    assert (
-        "aws elasticbeanstalk update-environment --environment-name {{EB_RUN_ENVIRONMENT}}"
-        " --version-label <maintenance-version>"
-    ) in classic
-    assert "`LoadBalancerType=application` in `beanstalk.tf`" in classic
-    # The template really does gate LoadBalancerType on has_route53_dns.
+    assert "**every** forwarding listener" in row
+    assert row.count("Listeners[?DefaultActions[0].Type=='forward'].ListenerArn") == 1
+    assert "maint-$(basename \"$l\").json" in row
+    assert row.index("> \"maint-") < row.index("aws elbv2 modify-listener --listener-arn \"$l\" --default-actions Type=fixed-response")
+    assert "Type=='fixed-response'].ListenerArn" in row
+    assert "--default-actions \"file://$f\"" in row
+    # The template really does set LoadBalancerType for every web environment, outside the Route 53 block.
     eb_env = TERRAFORM[TERRAFORM.index('resource "aws_elastic_beanstalk_environment"'):]
     eb_env = eb_env[: eb_env.index('resource "aws_iam_instance_profile"')]
-    gated = eb_env[eb_env.index("# {{IF has_route53_dns}}"):eb_env.index("# {{ENDIF}}")]
-    assert 'name      = "LoadBalancerType"' in gated
     assert eb_env.count('name      = "LoadBalancerType"') == 1
+    lbt = eb_env.index('name      = "LoadBalancerType"')
+    assert lbt < eb_env.index("# {{IF has_route53_dns}}"), "LoadBalancerType must not be gated on Route 53 DNS"
 
 
 def test_open_hostname_is_the_rendered_apps_own_dns_hostname() -> None:

@@ -45,6 +45,8 @@ Handoff Gate below (this phase's `_postconditions`, re-read from disk).
 - If inventory had `heroku-redis` add-ons with recognized plans → `services[]` MUST contain ElastiCache entries.
 - If inventory had `heroku-kafka` add-ons with recognized plans → `services[]` MUST contain MSK entries.
 - If inventory had pipelines → `warnings[]` MUST contain pipeline detect-only warnings.
+- If any `space` entry has a non-empty `config.vpn_connections` → `warnings[]` MUST contain `private_space_vpn_not_designed`, naming each connection (3D.1).
+- If any app has `internal_routing: true` → its ALB entry or Elastic Beanstalk web entry MUST have `aws_config.scheme == "internal"`; if any `space` entry has a non-empty `config.trusted_ip_ranges` → every internet-facing ALB entry and Elastic Beanstalk web entry of that space's apps MUST carry `aws_config.trusted_ip_ranges` equal to it (3D.1).
 
 ---
 
