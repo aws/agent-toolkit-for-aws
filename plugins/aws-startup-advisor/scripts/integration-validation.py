@@ -141,7 +141,12 @@ def _sha(path: Path) -> str | None:
         return None
 
 
+PROFILES = ("ai-workload-profile.json", "ai-workload-profile.neutral.json")
+
+
 def _owner(host: str, name: str) -> str:
+    if name in PROFILES:
+        return f"{host} Discover, then AI handoff convert,"
     phase = {"aws-design.json": "Design", "estimation-infra.json": "Estimate"}.get(name, "Generate")
     return f"{host} {phase}" if name in HOSTS[host]["infra"] or name in ("terraform/baseline.tf", "MIGRATION_GUIDE.md") else \
         "bedrock-migration-assessment and AI handoff accept"
@@ -392,7 +397,7 @@ def _data_flow(run: Run) -> Part:
     if None in (profile, plan, design_ai, estimate):
         return part
     if not _profile_ok(profile):
-        part.fail("ai_input_malformed", profile_name, owner=f"{run.host} Discover, then AI handoff convert,")
+        part.fail("ai_input_malformed", profile_name, owner=_owner(run.host, profile_name))
         return part
     reached = _plan_reached(plan)
     if reached is None:

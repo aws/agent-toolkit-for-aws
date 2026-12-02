@@ -460,6 +460,15 @@ def test_the_profile_each_part_read_is_the_one_it_references(tmp_path: Path) -> 
     assert "ai-workload-profile.json" in _json(run_dir / OUT)["checks"]["data_flow"]["references"]
 
 
+@pytest.mark.parametrize("name", ["ai-workload-profile.json", "ai-workload-profile.neutral.json"])
+def test_an_unreadable_profile_names_discover_as_the_step_to_rerun(name, tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    (run_dir / name).write_bytes(b"\xff")
+    _, out = _write(run_dir)
+    fixes = [f["fix"] for f in out["failures"] if f["reason"] == "file_unreadable" and f["file"] == name]
+    assert fixes and all("heroku-to-aws Discover" in fix for fix in fixes)
+
+
 def test_the_engine_s_wildcard_resource_grants_pass(tmp_path: Path) -> None:
     run_dir = _combined(tmp_path)
     _edit_copy(run_dir, "ai-migration/iam-policy.json", lambda d: d["Statement"].extend([
