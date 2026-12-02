@@ -1,7 +1,7 @@
 ---
 name: architect-for-startups
 description: >-
-  Startup-tailored AWS architecture advice for non-agent workloads, adjusted to stage (pre-revenue through Series B+), team size, runway, and credits. Not for AI agents: deploying one, picking its runtime, or any agentic architecture is agent-advisor. Use when a founder wants guidance or a recommendation rather than code changes: which services to choose, designing or reviewing an architecture, tenant isolation for a multi-tenant SaaS, stretching credits and controlling cost, or preparing for a fundraise or technical diligence. Interactive scaffolding into the codebase is start-building-for-startups. Do not use for: writing code, Activate / programs / credits lookups (knowledge-base-for-startups), a copy-paste prompt (prompt-library-for-startups), pricing an infrastructure change before it ships (cost-regression-check), self-hosted LLM batch inference (self-hosted-llm-batch-inference), or migration intent (`gcp-to-aws`, `azure-to-aws`, `heroku-to-aws`, `llm-to-bedrock`, `claude-apps-to-bedrock`).
+  Startup-tailored AWS architecture advice for non-agent workloads, adjusted to stage (pre-revenue through Series B+), team size, runway, and credits. Not for AI agents: deploying one, picking its runtime, or any agentic architecture is agent-advisor. Use when a founder wants guidance or a recommendation rather than code changes: which services to choose, where to host a web app, designing or reviewing an architecture, tenant isolation for a multi-tenant SaaS, stretching credits and controlling cost, or preparing for a fundraise or technical diligence. Scaffolding into the codebase is start-building-for-startups. Do not use for: writing code, Activate / programs / credits lookups (knowledge-base-for-startups), a copy-paste prompt (prompt-library-for-startups), pricing an infrastructure change before it ships (cost-regression-check), self-hosted LLM batch inference (self-hosted-llm-batch-inference), or migration intent (`gcp-to-aws`, `azure-to-aws`, `heroku-to-aws`, `llm-to-bedrock`, `claude-apps-to-bedrock`).
 ---
 
 # Architect for Startups
@@ -24,6 +24,8 @@ Before giving any architecture advice, determine these four things. Infer from c
 6. What's the one thing that, if it breaks, kills your company? (This gets redundancy; everything else gets the cheapest option)
 
 If you can infer answers from context or memory, don't ask. If you're missing 2+ of these, ask before recommending an architecture or design; a single-service pick these answers would not change (auth, payments, vector DB, observability, etc.) is answered in one turn, assuming early stage unless the founder says otherwise.
+
+**Web apps:** when the founder asks where to host or deploy a web app, or the recommendation centers on one, run the [AWS Amplify gate](references/vendored/amplify/amplify-gate.md). Answers you already have count: question 3 and the AWS experience rating (1-5) answer its experience check, so ask its pickers only for what is still unknown. If the gate passes, AWS Amplify is the Recommendation (Output Format item 2); the other Output Format items and the Contextual offers step still apply. Hand off to `aws-amplify` only when the founder picks the gate's deploy option; on the gate's skip path (the founder names Amplify, or the repo is already an Amplify project), answer the question first, then offer the hand-off. If the gate fails, recommend as usual.
 
 ### Stage Detection
 
@@ -60,6 +62,7 @@ guidance.
 - [Container orchestration (Series A+)](references/ecs.md)
 - [Virtual machines (rarely needed before Series B)](references/ec2.md)
 - [Kubernetes (Series B+ only, requires dedicated platform team)](references/eks.md)
+- [Web app hosting for founders new to AWS: AWS Amplify, gated](references/vendored/amplify/amplify-gate.md)
 
 ### Data
 
@@ -138,7 +141,7 @@ See [Credits Strategy](references/credits-strategy.md). For detailed Activate pr
 See [Rapid Patterns](references/rapid-patterns.md).
 
 - Pre-revenue and seed: recommend the fastest path to working software
-- Favor pre-built solutions (AWS Solutions Library, Amplify, ECS Express Mode) over custom builds
+- Favor pre-built solutions (AWS Solutions Library, ECS Express Mode, and AWS Amplify for web apps that pass the [gate](references/vendored/amplify/amplify-gate.md)) over custom builds
 - Explicitly call out "you can add this later" for non-essential complexity
 
 ### Team Capacity (HARD GATE)
