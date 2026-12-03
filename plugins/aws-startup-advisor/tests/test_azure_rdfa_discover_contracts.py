@@ -124,7 +124,81 @@ def _map_vm(row: dict) -> dict:
         disk["storage_account_type"] = row["OSDisk"]
     if row.get("OSDiskSizeGB") is not None:
         disk["disk_size_gb"] = row["OSDiskSizeGB"]
-    return {"size": row["Size"], "os_disk": disk}
+    mapped = {
+        "size": row["Size"],
+        "os_type": row.get("OSType"),
+        "image_publisher": row.get("ImageReference"),
+        "image_offer": row.get("ImageOffer"),
+        "image_sku": row.get("ImageSku"),
+        "vcpus": row.get("CPU"),
+        "memory_gb": row.get("Memory"),
+        "availability_set_id": row.get("Set"),
+        "created_at": row.get("CreatedTime"),
+        "power_state": row.get("PowerState"),
+        "zone_count": row.get("Zones"),
+        "os_disk": disk,
+    }
+    return {key: value for key, value in mapped.items() if value is not None}
+
+
+def _map_flexible(row: dict) -> dict:
+    prefixes = {"Burstable": "B", "GeneralPurpose": "GP", "MemoryOptimized": "MO"}
+    prefix = prefixes.get(row.get("Tier"))
+    sku = row["SKU"]
+    if prefix and not sku.startswith(f"{prefix}_"):
+        sku = f"{prefix}_{sku}"
+    mapped = {
+        "sku_name": sku,
+        "storage_mb": row["StorageSizeGB"] * 1024,
+        "version": row.get("Version"),
+        "zone": row.get("Zone"),
+        "backup_retention_days": row.get("BackupRetentionDays"),
+    }
+    if row.get("HighAvailability") not in {None, "None"}:
+        mapped["high_availability"] = {"mode": row["HighAvailability"]}
+    return {key: value for key, value in mapped.items() if value is not None}
+
+
+def _map_sql_db(row: dict) -> dict:
+    mapped = {
+        "sku_name": row.get("Sku"),
+        "tier": row.get("Tier"),
+        "capacity": row.get("Capacity"),
+        "compute_tier": row.get("ComputeTier"),
+        "storage_account_type": row.get("StorageAccountType"),
+        "zone_redundant": row.get("ZoneRedundant"),
+        "elastic_pool_id": row.get("ElasticPoolID"),
+    }
+    return {key: value for key, value in mapped.items() if value is not None}
+
+
+def _map_app_service_plan(row: dict) -> dict:
+    return {
+        "sku_name": row["Size"],
+        "worker_count": row["CurrentInstances"],
+        "max_worker_count": row.get("MaxInstances"),
+        "autoscale_enabled": row.get("AutoscaleEnabled"),
+        "zone_balancing_enabled": row.get("ZoneRedundant"),
+    }
+
+
+def _map_redis(row: dict) -> dict:
+    if row["Family"] == "enterprise":
+        sku_name = row["Sku"]
+    else:
+        sku_name = f'{row["Sku"]}_{row["Family"]}{row["Capacity"]}'
+    return {"sku_name": sku_name, "family": row["Family"], "capacity": row["Capacity"]}
+
+
+def _map_storage(row: dict) -> dict:
+    tier, separator, replication = row["SKU"].partition("_")
+    return {
+        "account_tier": tier,
+        "account_replication_type": replication if separator else None,
+        "account_kind": row.get("Kind"),
+        "access_tier": row.get("AccessTier"),
+        "hierarchical_namespace": row.get("HierarchicalNamespace"),
+    }
 
 
 def _fingerprint_directory(files: dict[str, bytes]) -> str:
@@ -354,6 +428,72 @@ def test_vm_os_disk_maps_to_canonical_nested_shape() -> None:
         "disk_size_gb": 128,
     }
     assert "caching" not in mapped["os_disk"]
+
+
+def test_vm_os_image_and_capacity_reach_licensing_and_sizing() -> None:
+    mapped = _map_vm(_load("inventory.json")["VirtualMachines"][0])
+    assert mapped["os_type"] == "Windows"
+    assert mapped["image_publisher"] == "MicrosoftWindowsServer"
+    assert mapped["image_offer"] == "WindowsServer"
+    assert mapped["image_sku"] == "2022-datacenter-azure-edition"
+    assert mapped["vcpus"] == 4
+    assert mapped["memory_gb"] == 16
+    assert mapped["availability_set_id"].endswith("/avset-web")
+    assert mapped["created_at"] == "2025-01-15T12:30:00Z"
+
+
+def test_flexible_server_sku_prefix_storage_and_ha_are_canonical() -> None:
+    mapped = _map_flexible(_load("inventory.json")["PostgreSQLflexible"][0])
+    assert mapped["sku_name"] == "GP_Standard_D2s_v3"
+    assert mapped["storage_mb"] == 65536
+    assert mapped["version"] == "16"
+    assert mapped["high_availability"] == {"mode": "ZoneRedundant"}
+    assert mapped["backup_retention_days"] == 7
+
+
+def test_app_service_plan_uses_current_instances_as_worker_count() -> None:
+    mapped = _map_app_service_plan(_load("inventory.json")["AppServicePlan"][0])
+    assert mapped == {
+        "sku_name": "S1",
+        "worker_count": 2,
+        "max_worker_count": 5,
+        "autoscale_enabled": True,
+        "zone_balancing_enabled": False,
+    }
+
+
+def test_redis_sku_combines_tier_family_and_capacity() -> None:
+    basic, enterprise = _load("inventory.json")["RedisCache"]
+    assert _map_redis(basic) == {"sku_name": "Basic_C1", "family": "C", "capacity": 1}
+    assert _map_redis(enterprise) == {
+        "sku_name": "Enterprise_E5",
+        "family": "enterprise",
+        "capacity": 2,
+    }
+
+
+def test_storage_sku_splits_tier_and_replication() -> None:
+    mapped = _map_storage(_load("inventory.json")["StorageAcc"][0])
+    assert mapped == {
+        "account_tier": "Standard",
+        "account_replication_type": "GRS",
+        "account_kind": "StorageV2",
+        "access_tier": "Hot",
+        "hierarchical_namespace": False,
+    }
+
+
+def test_sqldb_uses_producer_fields_and_does_not_invent_storage() -> None:
+    row = _load("inventory.json")["SQLDB"][0]
+    assert "MaxSizeBytes" not in row
+    assert _map_sql_db(row) == {
+        "sku_name": "GP_Gen5_2",
+        "tier": "GeneralPurpose",
+        "capacity": 2,
+        "compute_tier": "Provisioned",
+        "storage_account_type": "GRS",
+        "zone_redundant": False,
+    }
 
 
 def test_rdfa_ml_workspace_contributes_and_mixed_identity_reconciles() -> None:

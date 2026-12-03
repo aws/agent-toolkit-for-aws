@@ -24,6 +24,16 @@
       "source": "rdfa",
       "config": {
         "size": "Standard_D4s_v5",
+        "vcpus": 4,
+        "memory_gb": 16,
+        "os_type": "Windows",
+        "image_publisher": "MicrosoftWindowsServer",
+        "image_offer": "WindowsServer",
+        "image_sku": "2022-datacenter-azure-edition",
+        "availability_set_id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/availabilitySets/avset-web",
+        "created_at": "2025-01-15T12:30:00Z",
+        "power_state": "VM running",
+        "zone_count": 1,
         "os_disk": {
           "storage_account_type": "Premium_LRS",
           "disk_size_gb": 128

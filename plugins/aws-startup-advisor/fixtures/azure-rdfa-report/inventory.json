@@ -7,6 +7,15 @@
       "Name": "vm-web-01",
       "Location": "eastus",
       "Size": "Standard_D4s_v5",
+      "OSType": "Windows",
+      "OSName": "Windows Server 2022 Datacenter",
+      "ImageReference": "MicrosoftWindowsServer",
+      "ImageOffer": "WindowsServer",
+      "ImageSku": "2022-datacenter-azure-edition",
+      "CPU": 4,
+      "Memory": 16,
+      "Set": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/availabilitySets/avset-web",
+      "CreatedTime": "2025-01-15T12:30:00Z",
       "OSDisk": "Premium_LRS",
       "OSDiskSizeGB": 128,
       "PowerState": "VM running",
@@ -76,6 +85,53 @@
       "MaxPodsPerNode": 30
     }
   ],
+  "AppServicePlan": [
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Web/serverfarms/asp-web",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-app",
+      "Name": "asp-web",
+      "Location": "eastus",
+      "Size": "S1",
+      "Tier": "Standard",
+      "CurrentInstances": 2,
+      "MaxInstances": 5,
+      "AutoscaleEnabled": true,
+      "ZoneRedundant": false,
+      "Apps": ["app-web"]
+    }
+  ],
+  "PostgreSQLflexible": [
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-data/providers/Microsoft.DBforPostgreSQL/flexibleServers/pg-web",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-data",
+      "Name": "pg-web",
+      "Location": "eastus",
+      "SKU": "Standard_D2s_v3",
+      "Tier": "GeneralPurpose",
+      "StorageSizeGB": 64,
+      "Version": "16",
+      "HighAvailability": "ZoneRedundant",
+      "Zone": "1",
+      "BackupRetentionDays": 7,
+      "ReplicaCapacity": 0
+    }
+  ],
+  "StorageAcc": [
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stwebprod",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-data",
+      "Name": "stwebprod",
+      "Location": "eastus",
+      "SKU": "Standard_GRS",
+      "Kind": "StorageV2",
+      "Tier": "Standard",
+      "AccessTier": "Hot",
+      "HierarchicalNamespace": false
+    }
+  ],
   "RedisCache": [
     {
       "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-data/providers/Microsoft.Cache/Redis/redis-basic",
@@ -83,7 +139,9 @@
       "ResourceGroup": "rg-data",
       "Name": "redis-basic",
       "Location": "eastus",
-      "Family": "C1"
+      "Sku": "Basic",
+      "Family": "C",
+      "Capacity": 1
     },
     {
       "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-data/providers/Microsoft.Cache/redisEnterprise/redis-ent",
@@ -91,7 +149,9 @@
       "ResourceGroup": "rg-data",
       "Name": "redis-ent",
       "Location": "eastus",
-      "Family": "enterprise"
+      "Sku": "Enterprise_E5",
+      "Family": "enterprise",
+      "Capacity": 2
     }
   ],
   "SQLMIDB": [
@@ -130,7 +190,10 @@
       "Sku": "GP_Gen5_2",
       "Tier": "GeneralPurpose",
       "Capacity": 2,
-      "MaxSizeBytes": 268435456000
+      "ComputeTier": "Provisioned",
+      "StorageAccountType": "GRS",
+      "ZoneRedundant": false,
+      "ElasticPoolID": null
     }
   ]
 }

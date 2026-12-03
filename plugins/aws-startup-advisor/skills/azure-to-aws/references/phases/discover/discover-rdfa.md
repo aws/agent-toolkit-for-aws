@@ -210,19 +210,39 @@ same way `discover-live.md`'s own Step 3 rename table does for its capture rows 
 non-canonical key reads as absent to every downstream reader and breaks a drift
 comparison against an IaC-sourced duplicate of the same resource:
 
-- `VirtualMachines.ps1`'s `Size` → **`size`** (lowercase — `extract-terraform.md` line 264
-  states the canonical `Microsoft.Compute/virtualMachines` key is lowercase `size`; a
-  passthrough as `Size` would leave an RDfA-sourced VM on a different JSON key than a
-  Terraform-sourced one, breaking drift-matching, right-sizing lookups, and any
-  merge-by-field logic).
-- `HybridBenefit` → license-info parity with live `az`'s row-5 `Lic` handling.
+| Collector module(s) | Raw RDfA field → canonical `config` key |
+| --- | --- |
+| `VirtualMachines` | `Size` → `size`; `OSType` → `os_type`; `ImageReference` → `image_publisher`; `ImageOffer` → `image_offer`; `ImageSku` → `image_sku`; `CPU` → `vcpus`; `Memory` → `memory_gb`; `Set` → `availability_set_id`; `CreatedTime` → `created_at`; `PowerState` → `power_state`; `Zones` → `zone_count` |
+| `AppServicePlan` | `Size` → `sku_name`; `CurrentInstances` → `worker_count`; `MaxInstances` → `max_worker_count`; `AutoscaleEnabled` → `autoscale_enabled`; `ZoneRedundant` → `zone_balancing_enabled` |
+| `PostgreSQLflexible`, `MySQLflexible` | `SKU` + `Tier` → `sku_name` using the tier-prefix rule below; `StorageSizeGB` → `storage_mb` (×1024); `Version` → `version`; `HighAvailability` → `high_availability.mode`; `Zone` → `zone`; `BackupRetentionDays` → `backup_retention_days` |
+| `POSTGRE`, `MySQL`, `MariaDB` | `SKU` → `sku_name`; `StorageSizeGB` → `storage_mb` (×1024); `Version` → `version`; `Zone` → `zone`; `BackupRetentionDays` → `backup_retention_days` |
+| `SQLDB` | `Sku` → `sku_name`; `Tier` → `tier`; `Capacity` → `capacity` (vCores or DTUs according to `Tier`, never storage); `ComputeTier` → `compute_tier`; `StorageAccountType` → `storage_account_type`; `ZoneRedundant` → `zone_redundant`; `ElasticPoolID` → `elastic_pool_id` |
+| `RedisCache` | non-enterprise: `Sku` + `Family` + `Capacity` → `sku_name` as `<Sku>_<Family><Capacity>` (for example `Basic_C1`), plus `family` and `capacity`; enterprise: `Sku` → `sku_name`, `Family` → `family`, `Capacity` → `capacity` |
+| `StorageAcc` | `SKU` → split on the first `_` into `account_tier` + `account_replication_type`; `Kind` → `account_kind`; `AccessTier` → `access_tier`; `HierarchicalNamespace` → `hierarchical_namespace` |
+
+Additional rules for those rows:
+
+- **Flexible Server SKU prefix.** `flexible-server-rds-sizing.json` keys are
+  `B_...`, `GP_...`, and `MO_...`. Map `Tier` `Burstable` → `B_`, `GeneralPurpose` →
+  `GP_`, and `MemoryOptimized` → `MO_`, then prepend it to `SKU` when the prefix is not
+  already present. For example `SKU: Standard_D2s_v3` + `Tier: GeneralPurpose` becomes
+  `sku_name: GP_Standard_D2s_v3`. Do not prepend a prefix twice.
+- **`HighAvailability` is a nested object.** Write
+  `config.high_availability = { "mode": "<HighAvailability value>" }`, matching the
+  IaC/live shape. A bare string breaks drift comparison.
+- **Storage `Tier` is not `AccessTier`.** `Tier` is the Standard/Premium performance
+  tier already represented in `SKU`; `AccessTier` is Hot/Cool/Archive and maps to
+  `access_tier`. Never use one for the other.
+- **Do not invent SQLDB storage.** The SQLDB collector does not emit
+  `MaxSizeBytes`/`StorageSizeGB`; leave `max_size_gb` absent rather than manufacturing it
+  from `Capacity`.
+- `VirtualMachines`/`VMSS` `HybridBenefit` → license-info parity with live `az`'s row-5
+  `Lic` handling.
 - `OSDisk` → `os_disk.storage_account_type` and `OSDiskSizeGB` →
   `os_disk.disk_size_gb`. Omit `os_disk.caching`: RDfA does not collect it. Treat
   `OSDisk` values `Custom VHD` and `None` as unknown/non-SKU rather than a storage tier.
   This nested shape is the canonical inline root-volume contract consumed by
   `disk-ebs-sizing.json`.
-- `PowerState` → `power_state`.
-- `Zones` → `zone_count`.
 
 `azure_type_provenance` is `"table"` when the module key matched the table above,
 `"derived_uncorroborated"` otherwise (see below). `source` is `"rdfa"` on every entry.
