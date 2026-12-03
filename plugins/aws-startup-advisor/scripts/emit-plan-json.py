@@ -33,7 +33,7 @@ Reads:
   <dir>/.phase-status.json              run_id, owning_skill
   <dir>/estimation-infra.json           projected_costs.aws_monthly_balanced, current_costs.*
   <dir>/estimation-billing.json         cost_comparison.aws_monthly_mid / .gcp_monthly, aws_projection.services[]
-  <dir>/estimation-ai.json              cost_comparison.projected_bedrock_monthly, current_costs.gcp_monthly_ai_spend
+  <dir>/estimation-ai.json              cost_comparison.projected_bedrock_monthly (its source baseline is not read)
   <dir>/aws-design*.json, preferences.json, usage profiles and selected scenario snapshots (v2 only)
   <PLUGIN_ROOT>/.claude-plugin/plugin.json   version
 
