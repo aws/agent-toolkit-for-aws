@@ -94,7 +94,8 @@ shows; where the users are, it does not). When the regions that lead (the primar
 region tied for primary) all map to the same AWS Region (`europe-west3` and `europe-west10` are
 both `eu-central-1`) that is the answer whichever of them is primary, a tie included. When the
 tied regions map to different AWS Regions (there is no primary), when a `compute` or `database`
-resource is in a multi-region location, or when there is no inventory, no table row decides it:
+resource is in a multi-region location (other than an App Engine app's own `(default)` Firestore
+database, which counts as the app's region), or when there is no inventory, no table row decides it:
 default `target_region` to `us-east-1` (the `SKILL.md` Defaults value) and say so in
 `design_consequence`. A default that leaves the source country (a European estate on
 `us-east-1`, or a row with `same_country: false`) also says so in `design_consequence` and

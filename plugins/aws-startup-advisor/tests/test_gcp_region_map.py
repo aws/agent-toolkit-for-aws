@@ -311,8 +311,10 @@ def test_a_skipped_q1_defaults_to_the_primary_regions_table_row() -> None:
     flat = " ".join(q1.split())
     assert "When the tied regions map to different AWS Regions (there is no primary)" in flat
     row = next(l for l in (CLARIFY / "clarify-assemble.md").read_text(encoding="utf-8").splitlines() if l.startswith("| Q1 "))
-    for phrase in ("for the primary region when there are several", "when the tied regions map to different AWS Regions (no primary)", "no inventory"):
+    for phrase in ("for the primary region when there are several", "when the tied regions map to different AWS Regions (no primary)", "no inventory",
+                   "other than an App Engine app's own `(default)` Firestore database, which counts as the app's region"):
         assert phrase in row, phrase
+    assert "other than an App Engine app's own `(default)` Firestore database, which counts as the app's region" in flat
     assert "when no single region is present" not in row
 
     db, comp, stor = "database", "compute", "storage"
@@ -356,6 +358,8 @@ def test_an_app_engine_default_firestore_database_counts_as_the_apps_region() ->
     assert _skipped_q1_default(resources(app_eu, ("database", "eur3", {"app_location": "europe-west"}))) == regions["europe-west1"]["aws"]
     app_us = ("compute", "us-central", {})
     assert _skipped_q1_default(resources(app_us, ("database", "nam5", {"app_location": "us-central"}))) == regions["us-central1"]["aws"]
+    # the F6 case: the app's own database beside a Cloud Run service in another region still defaults to the app's region
+    assert _skipped_q1_default(resources(app_eu, ("database", "eur3", {"app_location": "europe-west"}), ("compute", "us-central1", {}))) == regions["europe-west1"]["aws"]
     # a Firestore database in a multi-region location that is NOT the app's default still has no row
     assert _skipped_q1_default(resources(app_eu, ("database", "eur3", {}))) == "us-east-1"
     # a mismatched pair is not App Engine's default database
