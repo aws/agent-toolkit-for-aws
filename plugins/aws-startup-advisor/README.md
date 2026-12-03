@@ -31,7 +31,7 @@ If you get `Plugin not found`, run `/plugin marketplace update claude-plugins-of
 /reload-plugins
 ```
 
-**VS Code, Cursor, Kiro** (IDE extension). Search for **AWS Startup Advisor** in the Extensions view, or from the command line:
+**VS Code, Cursor, Kiro** (IDE extension: alerts and prompts, plus a button for the skills-only install below; it does not bundle the skills). Search for **AWS Startup Advisor** in the Extensions view, or from the command line:
 
 ```sh
 code --install-extension AmazonWebServices.aws-startup-advisor     # VS Code (Visual Studio Marketplace)
@@ -41,7 +41,7 @@ kiro --install-extension amazonwebservices.aws-startup-advisor     # Kiro (Open 
 
 Sign in with IAM Identity Center, an AWS CLI profile, or access keys; a read-only profile is enough, the extension never writes to your account. Listings: [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=AmazonWebServices.aws-startup-advisor), [Open VSX](https://open-vsx.org/extension/amazonwebservices/aws-startup-advisor).
 
-**Codex, Devin, fx, GitHub Copilot and other agents** (skills only). Codex: `codex plugin marketplace add aws/agent-toolkit-for-aws`, then `/plugins` and install **aws-startup-advisor**. Others: point the skills CLI at this plugin's `skills/` tree (the repository's top-level `skills/` tree does not contain these skills):
+**Codex, Devin, fx, GitHub Copilot and other agents.** Codex and Devin install the whole plugin. Codex: `codex plugin marketplace add aws/agent-toolkit-for-aws`, then `/plugins` and install **aws-startup-advisor**. Devin: `devin plugins install aws/agent-toolkit-for-aws#plugins/aws-startup-advisor`. fx, GitHub Copilot and other agents get the skills only: point the skills CLI at this plugin's `skills/` tree (the repository's top-level `skills/` tree does not contain these skills):
 
 ```sh
 npx skills add aws/agent-toolkit-for-aws/plugins/aws-startup-advisor/skills --skill '*'
@@ -57,7 +57,7 @@ Install all 19 skills together rather than a subset. The skills call each other 
 | `agent-advisor`, for its migration-plan step | `gcp-to-aws` | Migration plan reports `not_applicable`; runtime advice and POCs still work |
 | `monetize-for-startups` | `aws-app-monetization` (owned by the AWS App Monetization team, shipped in `aws-core`; not copied into this plugin) | The skill uses an installed copy first, otherwise the AWS MCP Server catalog with the `aws-mcp` server connected; without either, it stops at the hand-off and tells you |
 
-A skills-only install (`npx skills add`) carries the `skills/` tree but not the top-level `scripts/` or the `aws-mcp` server, so the four migration skills cannot complete a report from it; use the Claude Code plugin or the IDE extension when you need one. Standalone installs are a snapshot: run `npx skills update` to pick up new versions. To add the hand-off target for `monetize-for-startups` on a skills-only host: `npx skills add aws/agent-toolkit-for-aws/skills --skill aws-app-monetization`. Prerequisites and AWS credentials are in [Setup](docs/setup.md).
+A skills-only install (`npx skills add`) carries the `skills/` tree but not the top-level `scripts/` or the `aws-mcp` server, so the four migration skills cannot complete a report from it; use the Claude Code, Codex or Devin plugin install when you need one. The IDE extension does not help here: its skills button runs the same skills-only install. Standalone installs are a snapshot: run `npx skills update` to pick up new versions. To add the hand-off target for `monetize-for-startups` on a skills-only host: `npx skills add aws/agent-toolkit-for-aws/skills --skill aws-app-monetization`. Prerequisites and AWS credentials are in [Setup](docs/setup.md).
 
 ## Skills
 
