@@ -7,10 +7,21 @@ _input:
   - estimation-infra.json
   - preferences.json
   - heroku-resource-inventory.json
+_knowledge:
+  - { file: references/phases/generate/generate-docs-phase2-template.md, _when: "aws-design.json has a service with aws_service containing 'RDS PostgreSQL' or 'Aurora PostgreSQL', OR aws_service == 'ElastiCache Valkey' OR aws_service == 'ElastiCache Redis' OR aws_service == 'Amazon MSK' (has_data_store); rendered into MIGRATION_GUIDE.md by the docs fragment" }
 _fragments:
   - _id: terraform
     _trigger: { _always: true }
     _file: phases/generate/generate-terraform.md
+  - _id: terraform-beanstalk
+    _trigger: { _when: "aws-design.json has a service with aws_service == 'Elastic Beanstalk'" }
+    _file: phases/generate/generate-terraform-beanstalk.md
+  - _id: terraform-dns
+    _trigger: { _when: "preferences.json data.dns_strategy == 'route53' AND at least one heroku-resource-inventory.json domain belongs to a heroku_app whose web formation is Elastic Beanstalk or Fargate in aws-design.json" }
+    _file: phases/generate/generate-terraform-dns.md
+  - _id: docs-data
+    _trigger: { _when: "aws-design.json has a service with aws_service containing 'RDS PostgreSQL' or 'Aurora PostgreSQL', OR aws_service == 'ElastiCache Valkey' OR aws_service == 'ElastiCache Redis' OR aws_service == 'Amazon MSK'" }
+    _file: phases/generate/generate-docs-data.md
   - _id: docs
     _trigger: { _always: true }
     _file: phases/generate/generate-docs.md

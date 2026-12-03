@@ -547,7 +547,7 @@ class AcceptanceTests(unittest.TestCase):
                 result = by_name(acceptance.accept(root, "heroku-to-aws"), "conditional_outputs")
                 self.assertEqual("FAIL", result["status"])
                 self.assertEqual(["scripts/migrate-redis.sh"], result["detail"]["missing"])
-            docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+            docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs-data.md").read_text()
             section = docs.split("Write to `$MIGRATION_DIR/scripts/migrate-redis.sh`:", 1)[1]
             path.write_text(section.split("```bash\n", 1)[1].split("\n```", 1)[0] + "\n")
             report = acceptance.accept(root, "heroku-to-aws")
@@ -601,7 +601,7 @@ class AcceptanceTests(unittest.TestCase):
 
     def test_two_eb_apps_need_one_deploy_workflow_each(self):
         # With two or more Elastic Beanstalk apps the default workflow is one deploy-eb-<slug>.yml per app
-        # (generate-terraform.md, EB name resolution); a single deploy-eb.yml cannot name two applications.
+        # (generate-terraform-beanstalk.md, EB name resolution); a single deploy-eb.yml cannot name two applications.
         workflow = ("name: Deploy\non: push\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n"
                     "    steps:\n      - uses: einaregilsson/beanstalk-deploy@v22\n")
         design = {"services": [
