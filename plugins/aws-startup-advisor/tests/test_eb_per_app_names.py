@@ -4,7 +4,7 @@
 `${var.project_name}-<process_type>`. Two Heroku apps on Elastic Beanstalk in one Terraform root then
 asked for the same application, environments and instance role: `terraform apply` cannot create the
 second, and a staging and a production app resolve to the same environments (a "staging" deploy lands
-in production). generate-terraform.md § "EB name resolution" now gives each app its own names when
+in production). generate-terraform-beanstalk.md § "EB name resolution" now gives each app its own names when
 there are two or more, and keeps today's names for one.
 
 These tests pin that section: a reference implementation of its slug rule (the same shortening a
@@ -23,14 +23,14 @@ from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent
 GENERATE = PLUGIN / "skills/heroku-to-aws/references/phases/generate"
-TERRAFORM = (GENERATE / "generate-terraform.md").read_text(encoding="utf-8")
+TERRAFORM = (GENERATE / "generate-terraform-beanstalk.md").read_text(encoding="utf-8")
 DOCS = (GENERATE / "generate-docs.md").read_text(encoding="utf-8")
 EB_ENV_MAX = 40
 IAM_ROLE_MAX = 64
 
 
 def eb_suffixes(project_name: str, apps: dict[str, list[str]]) -> dict[str, str]:
-    """Reference for generate-terraform.md § EB name resolution. apps: Heroku app -> its EB process types.
+    """Reference for generate-terraform-beanstalk.md § EB name resolution. apps: Heroku app -> its EB process types.
 
     Returns the `<eb_app_suffix>` per app: "" with one EB app, "-<slug>" with two or more."""
     eb_apps = sorted(apps)

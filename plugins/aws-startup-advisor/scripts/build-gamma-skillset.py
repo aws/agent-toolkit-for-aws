@@ -97,13 +97,15 @@ ROOT_HELPERS = {
         "emit-plan-json.py",
         "validate-startup-program-artifacts.py",
         "validate-artifacts.py",
+        "integration-validation.py",
     ),
     "gcp-to-aws": (
         "validate-migration-report.py",
         "emit-plan-json.py",
         "validate-startup-program-artifacts.py",
+        "integration-validation.py",
     ),
-    "heroku-to-aws": ("validate-migration-report.py",),
+    "heroku-to-aws": ("validate-migration-report.py", "integration-validation.py"),
 }
 # Plugin-root fixtures a skill's docs name through `$PLUGIN_ROOT/fixtures/`; copied to references/gamma/.
 ROOT_FIXTURES = {"azure-to-aws": ("migration-report-reference.html",)}
