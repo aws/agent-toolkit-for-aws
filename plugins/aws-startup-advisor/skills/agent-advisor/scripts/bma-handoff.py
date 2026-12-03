@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run gcp-to-aws's bma-handoff.py as agent-advisor: the same commands and checks, host identifier AGENT_ADVISOR, advisor stop messages."""
+"""Run gcp-to-aws's bma-handoff.py as agent-advisor (host AGENT_ADVISOR, advisor stop messages); scope and ai-only run without gcp-to-aws."""
 from __future__ import annotations
 
 import importlib.util
@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 
 ENGINE = Path(__file__).resolve().parent.parent.parent / "gcp-to-aws" / "scripts" / "bma-handoff.py"
+AI_ONLY = Path(__file__).resolve().with_name("bma_ai_only.py")
+OWN_COMMANDS = ("scope", "ai-only")
 HOST_SKILL = "agent-advisor"
 INITIATED_BY = "AGENT_ADVISOR"
 INSTALL_HINT = ("Install the bedrock-migration-assessment skill from the same plugin as agent-advisor, "
@@ -45,7 +47,25 @@ def _fail(error: str, detail: str) -> int:
     return 1
 
 
+def _ai_only():
+    spec = importlib.util.spec_from_file_location("advisor_bma_ai_only", AI_ONLY)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] and argv[0] in OWN_COMMANDS:
+        if not AI_ONLY.is_file():
+            return _fail("ai_only_tampered", f"{AI_ONLY.name} is missing; reinstall agent-advisor")
+        try:
+            own_main = _ai_only().main
+            if not callable(own_main):
+                raise TypeError("main must be a function")
+        except (Exception, SystemExit) as exc:  # deliberately broad: any failure while loading this skill's module
+            return _fail("ai_only_tampered", f"{AI_ONLY.name} failed to load ({type(exc).__name__}); reinstall agent-advisor")
+        return own_main(argv)
     if not ENGINE.is_file():
         return _fail("engine_absent", f"{ENGINE.parent.parent.name} is not installed")
     try:

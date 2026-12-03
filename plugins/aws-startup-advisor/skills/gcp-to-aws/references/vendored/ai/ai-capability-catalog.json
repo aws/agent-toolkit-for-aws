@@ -1,7 +1,7 @@
 {
-  "schema_version": 1,
-  "catalog_version": 2,
-  "verified_at": "2026-10-19",
+  "schema_version": 2,
+  "catalog_version": 3,
+  "verified_at": "2026-12-01",
   "providers": [
     {
       "identity": "anthropic",
@@ -9,24 +9,24 @@
       "source_services": ["anthropic_api"],
       "model_families": ["claude"],
       "status": "supported",
-      "implemented_adapter": null
+      "implemented_adapter": "bedrock_migration_assessment"
     },
     {
       "identity": "openai",
       "aliases": ["chatgpt", "gpt"],
       "source_services": ["openai_api", "azure_openai"],
-      "model_families": ["gpt"],
+      "model_families": ["gpt", "o_series", "embedding", "dall", "whisper", "tts"],
       "status": "supported",
-      "implemented_adapter": null
+      "implemented_adapter": "bedrock_migration_assessment"
     },
     {
       "identity": "google",
       "aliases": ["gemini"],
-      "source_services": ["vertex_ai"],
-      "model_families": ["gemini"],
+      "source_services": ["vertex_ai", "gemini_api"],
+      "model_families": ["gemini", "embedding", "imagen"],
       "status": "supported",
-      "implemented_adapter": null,
-      "note": "Gemini now has a shared, cross-skill Bedrock-mapping guide at skills/shared/ai/ai-gemini-to-bedrock.md (vendored into gcp-to-aws, azure-to-aws and bedrock-migration-assessment), the same bar anthropic's and openai's guides meet, so this provider clears status: supported. gcp-to-aws loads its vendored copy at references/vendored/ai/ai-gemini-to-bedrock.md. supported reflects documentation coverage only, not an implemented adapter: implemented_adapter stays null."
+      "implemented_adapter": "bedrock_migration_assessment",
+      "note": "vertex_ai and gemini_api stay distinct source services: the same Gemini models reach Bedrock the same way, but the source bills and authenticates differently."
     }
   ],
   "gateways": [
@@ -36,8 +36,52 @@
       "product": "openrouter",
       "upstream_providers": ["anthropic", "openai", "google"],
       "status": "supported",
-      "route": null,
-      "note": "OpenRouter now has a shared, cross-skill gateway-routing guide at skills/shared/ai/ai-openrouter-to-bedrock.md (vendored into gcp-to-aws and azure-to-aws) that documents how an OpenRouter-fronted upstream model maps onto a Bedrock target and defers per-model selection to the per-provider guides. That is the mapping-guide bar this catalog uses for supported, so this entry moves from unknown to supported. This is still documentation coverage only, not code: discover-openrouter-api.md already detects OpenRouter usage and BYOK-vs-credits attribution per upstream model at runtime, but route stays null because an implemented routing adapter is a separate, stricter bar tracked by route and no such adapter is wired up yet."
+      "route": "bedrock_migration_assessment"
+    }
+  ],
+  "hosts": [
+    {
+      "skill": "bedrock-migration-assessment",
+      "mode": "direct",
+      "initiated_by": null,
+      "entry": "SKILL.md",
+      "status": "implemented"
+    },
+    {
+      "skill": "gcp-to-aws",
+      "mode": "combined",
+      "initiated_by": "GCP_TO_AWS",
+      "entry": "scripts/bma-handoff.py",
+      "status": "implemented"
+    },
+    {
+      "skill": "azure-to-aws",
+      "mode": "combined",
+      "initiated_by": "AZURE_TO_AWS",
+      "entry": "scripts/bma-handoff.py",
+      "status": "implemented"
+    },
+    {
+      "skill": "agent-advisor",
+      "mode": "combined",
+      "initiated_by": "AGENT_ADVISOR",
+      "entry": "scripts/bma-handoff.py",
+      "status": "implemented"
+    },
+    {
+      "skill": "llm-to-bedrock",
+      "mode": "consumer",
+      "initiated_by": null,
+      "entry": "SKILL.md",
+      "status": "implemented",
+      "note": "Reads finished runs through bedrock-migration-assessment's scripts/readiness.py; it never starts a combined run."
+    },
+    {
+      "skill": "heroku-to-aws",
+      "mode": "combined",
+      "initiated_by": "HEROKU_TO_AWS",
+      "entry": "scripts/bma-handoff.py",
+      "status": "implemented"
     }
   ]
 }
