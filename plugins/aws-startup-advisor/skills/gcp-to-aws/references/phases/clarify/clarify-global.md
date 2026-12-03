@@ -71,8 +71,11 @@ downstream price wrong.
 - A `compute` or `database` resource in a multi-region or dual-region location has no row, so
   Q1 is ESSENTIAL. These are Spanner multi-region and dual-region configurations (`nam3`,
   for example) and Firestore multi-region locations (`nam5`, `eur3`, `nam7`). An App Engine app in `us-central` or `europe-west` is one region
-  (`us-central1`, `europe-west1`); its default Firestore database and bucket are the
-  `nam5`/`eur3` and `US`/`EU` multi-region locations, which do not decide Q1 on their own.
+  (`us-central1`, `europe-west1`). The default Firestore database and bucket App Engine creates
+  for it are in the `nam5`/`eur3` and `US`/`EU` multi-region locations. A `(default)` Firestore
+  database in `nam5` beside an App Engine app in `us-central`, or in `eur3` beside one in
+  `europe-west`, is that app's own database: it counts as the app's region and does not make Q1
+  ESSENTIAL. Any other Firestore database in a multi-region location still does.
 - `global.target_region` from the user always wins over the table.
 
 **GCP's auto-extraction shortcut:** unlike Azure (which asks a separate user-geography
@@ -87,12 +90,13 @@ reader can tell the assumption apart from a genuine multi-signal confirmation.
 the GCP region present in the inventory). With several GCP regions the default is the table's
 AWS Region for the **primary** region: the region that holds the most `database`-tier
 resources, ties broken by the most `compute`-tier resources (data gravity, which the inventory
-shows; where the users are, it does not). When every region maps to the same AWS Region
-(`europe-west3` and `europe-west10` are both `eu-central-1`) that is the answer whichever
-region is primary. When there is no primary (a tie on both counts), when a `compute` or
-`database` resource is in a multi-region location, or when there is no inventory, no table row
-decides it: default `target_region` to `us-east-1` (the `SKILL.md` Defaults value) and say so
-in `design_consequence`. A default that leaves the source country (a European estate on
+shows; where the users are, it does not). When the regions that lead (the primary, or every
+region tied for primary) all map to the same AWS Region (`europe-west3` and `europe-west10` are
+both `eu-central-1`) that is the answer whichever of them is primary, a tie included. When the
+tied regions map to different AWS Regions (there is no primary), when a `compute` or `database`
+resource is in a multi-region location, or when there is no inventory, no table row decides it:
+default `target_region` to `us-east-1` (the `SKILL.md` Defaults value) and say so in
+`design_consequence`. A default that leaves the source country (a European estate on
 `us-east-1`, or a row with `same_country: false`) also says so in `design_consequence` and
 points the user at Q2.
 

@@ -263,12 +263,26 @@ def test_q1_is_decided_by_tier_and_the_classifier_agrees_with_the_examples_it_gi
     assert "storage-tier" in note and "compute or database" in note and "non-primary" not in note
 
 
+# An App Engine app's default Firestore database is created in a multi-region location.
+APP_ENGINE_DEFAULT_FIRESTORE = {"us-central": "nam5", "europe-west": "eur3"}
+
+
 def _skipped_q1_default(resources: list[dict]) -> str:
     """The skipped-Q1 default Q1 describes, as code, so its cases are checked against the map.
 
     Each resource is {"tier": "compute" | "database" | "storage", "location": <GCP location>}.
+    A `(default)` Firestore database may carry "app_location": the location of the App Engine app
+    beside it; when the pair is the one App Engine creates, the database counts as the app's region.
     """
-    counted = [r for r in resources if r["tier"] in ("compute", "database")]
+    counted = []
+    for r in resources:
+        if r["tier"] not in ("compute", "database"):
+            continue
+        app = r.get("app_location")
+        if app and APP_ENGINE_DEFAULT_FIRESTORE.get(app) == r["location"]:
+            counted.append({"tier": r["tier"], "location": app})  # the app's own database: the app's region
+        else:
+            counted.append(r)
     if not counted:
         return "us-east-1"
     regions = [_reduce(r["location"]) for r in counted]
@@ -278,10 +292,10 @@ def _skipped_q1_default(resources: list[dict]) -> str:
     for r, region in zip(counted, regions):
         db, comp = by_region.get(region, (0, 0))
         by_region[region] = (db + (r["tier"] == "database"), comp + (r["tier"] == "compute"))
-    ranked = sorted(by_region.items(), key=lambda kv: kv[1], reverse=True)
-    if len(ranked) > 1 and ranked[0][1] == ranked[1][1]:
-        return "us-east-1"  # a tie on both counts: no primary region
-    return _regions()[ranked[0][0]]["aws"]
+    top = max(by_region.values())
+    leaders = {_regions()[region]["aws"] for region, counts in by_region.items() if counts == top}
+    # The leading regions (the primary, or every region tied for it) decide it when they agree on one AWS Region.
+    return leaders.pop() if len(leaders) == 1 else "us-east-1"
 
 
 def test_a_skipped_q1_defaults_to_the_primary_regions_table_row() -> None:
@@ -289,15 +303,15 @@ def test_a_skipped_q1_defaults_to_the_primary_regions_table_row() -> None:
     for phrase in (
         "the **primary** region: the region that holds the most `database`-tier",
         "ties broken by the most `compute`-tier resources",
-        "whichever\nregion is primary",
-        "no table row\ndecides it: default `target_region` to `us-east-1`",
+        "whichever of them is primary, a tie included",
+        "no table row decides it: default `target_region` to `us-east-1`",
         "points the user at Q2",
     ):
-        assert phrase in q1, phrase
+        assert phrase in " ".join(q1.split()), phrase
     flat = " ".join(q1.split())
-    assert "no primary (a tie on both counts)" in flat
+    assert "When the tied regions map to different AWS Regions (there is no primary)" in flat
     row = next(l for l in (CLARIFY / "clarify-assemble.md").read_text(encoding="utf-8").splitlines() if l.startswith("| Q1 "))
-    for phrase in ("for the primary region when there are several", "`us-east-1` when there is no primary", "no inventory"):
+    for phrase in ("for the primary region when there are several", "when the tied regions map to different AWS Regions (no primary)", "no inventory"):
         assert phrase in row, phrase
     assert "when no single region is present" not in row
 
@@ -305,12 +319,17 @@ def test_a_skipped_q1_defaults_to_the_primary_regions_table_row() -> None:
     cases = [
         # the reviewer's example: two German regions, both Frankfurt, whichever is primary
         ([(comp, "europe-west3-a"), (db, "europe-west10")], "eu-central-1"),
+        # the same two regions TIED on both counts: both are Frankfurt, so the tie decides nothing
+        ([(comp, "europe-west3"), (comp, "europe-west10")], "eu-central-1"),
+        ([(db, "europe-west3"), (db, "europe-west10"), (comp, "europe-west3"), (comp, "europe-west10")], "eu-central-1"),
         # data gravity: the database region wins over a larger compute footprint elsewhere
         ([(db, "europe-west3"), (comp, "europe-west4-a"), (comp, "europe-west4-b")], "eu-central-1"),
         # tie on databases broken by compute
         ([(db, "asia-northeast1"), (db, "asia-southeast1"), (comp, "asia-northeast1-a")], "ap-northeast-1"),
-        # tie on both counts: there is no primary region, so nothing is guessed
+        # tie on both counts between regions that map to different AWS Regions: nothing is guessed
         ([(comp, "us-central1"), (comp, "europe-west1")], "us-east-1"),
+        # a tie between two Frankfurt regions does not rescue a third, different, leader
+        ([(comp, "europe-west3"), (comp, "europe-west10"), (comp, "us-central1")], "us-east-1"),
         # a storage-tier resource elsewhere does not count
         ([(db, "asia-southeast1"), (stor, "europe-west1"), (stor, "europe-west1")], "ap-southeast-1"),
         # a database in a multi-region location has no row
@@ -322,6 +341,25 @@ def test_a_skipped_q1_defaults_to_the_primary_regions_table_row() -> None:
     for resources, expected in cases:
         got = _skipped_q1_default([{"tier": tier, "location": loc} for tier, loc in resources])
         assert got == expected, (resources, got)
+
+
+def test_an_app_engine_default_firestore_database_counts_as_the_apps_region() -> None:
+    """The F5 case: App Engine `europe-west` beside Firestore `eur3` is one region, not two rules."""
+    flat = " ".join(_q1().split())
+    assert "is that app's own database: it counts as the app's region and does not make Q1 ESSENTIAL" in flat
+    assert "Any other Firestore database in a multi-region location still does." in flat
+    for pair in ("`nam5` beside an App Engine app in `us-central`", "`eur3` beside one in `europe-west`"):
+        assert pair in flat, pair
+    regions = _regions()
+    resources = lambda *rs: [{"tier": t, "location": loc, **extra} for t, loc, extra in rs]
+    app_eu = ("compute", "europe-west", {})
+    assert _skipped_q1_default(resources(app_eu, ("database", "eur3", {"app_location": "europe-west"}))) == regions["europe-west1"]["aws"]
+    app_us = ("compute", "us-central", {})
+    assert _skipped_q1_default(resources(app_us, ("database", "nam5", {"app_location": "us-central"}))) == regions["us-central1"]["aws"]
+    # a Firestore database in a multi-region location that is NOT the app's default still has no row
+    assert _skipped_q1_default(resources(app_eu, ("database", "eur3", {}))) == "us-east-1"
+    # a mismatched pair is not App Engine's default database
+    assert _skipped_q1_default(resources(app_eu, ("database", "nam5", {"app_location": "europe-west"}))) == "us-east-1"
 
 
 def test_the_default_enabled_tie_break_is_stated_and_pins_the_rows_that_apply_it() -> None:
