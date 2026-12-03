@@ -601,7 +601,7 @@ class AcceptanceTests(unittest.TestCase):
 
     def test_two_eb_apps_need_one_deploy_workflow_each(self):
         # With two or more Elastic Beanstalk apps the default workflow is one deploy-eb-<slug>.yml per app
-        # (generate-terraform.md, EB name resolution); a single deploy-eb.yml cannot name two applications.
+        # (generate-terraform-beanstalk.md, EB name resolution); a single deploy-eb.yml cannot name two applications.
         workflow = ("name: Deploy\non: push\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n"
                     "    steps:\n      - uses: einaregilsson/beanstalk-deploy@v22\n")
         design = {"services": [
