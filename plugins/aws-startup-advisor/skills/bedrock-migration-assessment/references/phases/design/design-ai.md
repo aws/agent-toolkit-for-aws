@@ -20,6 +20,7 @@ On a non-zero exit, stop and tell the user:
 | `preferences_not_ai_only` | `preferences.json` was not written by this skill's Clarify; re-run Clarify.           |
 | `preferences_invalid`     | A `preferences.json` field has the wrong type or a value Clarify does not write; quote `detail` and re-run Clarify: choose Start fresh, or re-use the answers and re-answer the question Clarify Step 4 names. |
 | `profile_*`               | The profile no longer validates; quote `detail` and re-run Discover.                  |
+| `catalog_invalid`         | This skill's capability catalog is damaged; quote `detail` and reinstall the skill.   |
 | any other value           | Quote `detail`.                                                                       |
 
 On success the JSON has:
@@ -29,9 +30,10 @@ On success the JSON has:
 - `constraints`: the Clarify answers this phase reads, with each documented default filled in for a key Clarify did not write.
 - `projection`: the profile's `ai_sources[]` and `gateways[]`. Copy them into `metadata` verbatim.
 - `not_designed[]`: sources whose model was not observed. They get no row; name each in the summary and say Discover must record the model before it can be designed.
+- `capability_gaps[]`: what the profile names that this skill's capability catalog (`references/vendored/ai/ai-capability-catalog.json`) does not support, each with `kind`, `provider`, `source_service`, `models`, `gateway`, `detail`, and the `workload_ids` it affects. A source gap (`provider_not_in_catalog`, `provider_not_supported`, `provider_no_adapter`, `source_service_not_supported`, `model_family_not_supported`) removes its workloads from `rows[]`: never design them, and name each in the summary as not moved by this assessment. A gateway gap (`gateway_not_supported`, `gateway_upstream_not_supported`) keeps its rows: name the gateway in `capability_gaps` of every `bedrock_models[]` row that serves an affected workload, and say its routing must be moved by hand.
 - `tiered_strategy_required` and `quota_risk_floor`.
 
-If `rows[]` is empty, write `aws-design-ai.json` with the required fields, empty arrays, and `halt: {"reason": "no observed model to design", "blocking": [...]}` naming each `not_designed[]` source with `kind: "model_not_observed"`. Tell the user and stop.
+If `rows[]` is empty, write `aws-design-ai.json` with the required fields, empty arrays, and `halt: {"reason": "no observed model to design", "blocking": [...]}` naming each `not_designed[]` source with `kind: "model_not_observed"` and each source gap in `capability_gaps[]` with its own `kind`. Tell the user and stop.
 
 ## Step 1: Region and compliance
 
@@ -133,7 +135,7 @@ Write `$MIGRATION_DIR/aws-design-ai.json` with `phase: "design"`, `focus: "ai"`,
 python3 <SKILL_BASE>/scripts/design-ai.py check $MIGRATION_DIR
 ```
 
-Fix every reported `errors[]` entry and run the check again until it prints `"ok": true`. Do not complete Design while it fails. The check enforces the contract, the verbatim projection, the row order, the endpoint and client-API rules in Step 3, the weakest-row roll-up and the `recommend_stay` reason, and the quota and warning rules above. It cannot judge the model choice or the Step 4 price comparison, so those stay your responsibility.
+Fix every reported `errors[]` entry and run the check again until it prints `"ok": true`. Do not complete Design while it fails. The check enforces the contract, the verbatim projection, the row order, the endpoint and client-API rules in Step 3, the weakest-row roll-up and the `recommend_stay` reason, the quota and warning rules above, and the Step 0 capability gaps (`unsupported_source_designed` for a design block the catalog does not support, `gateway_not_disclosed` for a row behind an unsupported gateway that does not name it). It cannot judge the model choice or the Step 4 price comparison, so those stay your responsibility.
 
 ## Step 8: Present the summary
 
@@ -142,6 +144,6 @@ In under 25 lines:
 1. The overall assessment, flagged prominently when it is `weak_migrate` or `recommend_stay`, with the reason.
 2. A table per row: source model, Bedrock target, endpoint (`bedrock-mantle (<selector>, <source>)` or `bedrock-runtime`), price comparison, assessment.
 3. The integration pattern and migration complexity.
-4. Capability gaps, including every disclosed Mantle requirement and every `not_designed[]` source.
+4. Capability gaps, including every disclosed Mantle requirement, every `not_designed[]` source, and every `capability_gaps[]` entry from Step 0.
 5. The compliance regimes applied, or the caveat when compliance was not confirmed.
 6. That Estimate runs next.

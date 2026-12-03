@@ -23,6 +23,7 @@ def _load(name: str, file: str):
 design_ai = _load("bma_readiness_design", "design-ai.py")
 estimate_ai = _load("bma_readiness_estimate", "estimate-ai.py")
 validator = design_ai.validator
+catalog_reader = design_ai.catalog_reader
 
 STATUS_SCHEMA = HERE.parent / "references" / "vendored" / "state" / "phase-status.schema.json"
 # Phases in run order, each with the artifacts that phase leaves behind.
@@ -119,8 +120,21 @@ def refuse_combined(run_dir: Path, migration_id: str, initiated_by: str | None) 
                        "or when host-answers.json has stop_after generate")
 
 
+def _check_host(status: dict) -> None:
+    try:
+        catalog = catalog_reader.load()
+    except catalog_reader.CatalogInvalid as exc:
+        raise NotReady("catalog_invalid", exc.detail)
+    initiated_by = status.get("initiated_by")
+    if initiated_by is not None and catalog_reader.host(catalog, initiated_by) is None:
+        raise NotReady("host_not_supported", f"run {status['migration_id']!r} was started by {initiated_by!r}, which is not a host "
+                       "skill this release of bedrock-migration-assessment supports; update the plugin, or start the run with that "
+                       "host skill's supported release")
+
+
 def check(run_dir: Path, through: str) -> dict:
     status = _status(run_dir)
+    _check_host(status)
     if through == "generate":
         refuse_combined(run_dir, status["migration_id"], status.get("initiated_by"))
     read: dict[str, bytes] = {}
@@ -142,6 +156,8 @@ def check(run_dir: Path, through: str) -> dict:
             raise design_ai.DesignInputError("preferences_invalid", "preferences.json must be a JSON object")
         design_ai.build_plan(profile, prefs)
     except design_ai.DesignInputError as exc:
+        if exc.code == "catalog_invalid":
+            raise NotReady("catalog_invalid", exc.detail)
         raise NotReady("preferences_invalid", f"{exc.code}: {exc.detail}")
     _host_answers(run_dir, prefs)
     if through == "clarify":

@@ -21,7 +21,7 @@ before opening a pull request.
 | `design-ref-harness.md`              | AgentCore Harness design reference                             |
 | `design-ref-agentic-to-agentcore.md` | Strands Agents + AgentCore Runtime design reference            |
 | `sdk-capability-map.json`            | SDK method → capability lookup used by app-code discovery      |
-| `ai-capability-catalog.json`         | Target-only source-provider/gateway capability catalog (schema_version, provider/gateway status, no implemented-adapter claim) |
+| `ai-capability-catalog.json`         | Provider, source-service, model-family, gateway and host catalog that bedrock-migration-assessment enforces at run time (vendored into it and gcp-to-aws) |
 | `bedrock-pricing-cache.md`           | Provider-neutral Bedrock model and service pricing             |
 | `bedrock-pricing.json`               | **Source of truth** for Bedrock token rates per model and inference-profile prefix (Geo, Global, long-context tiers); read by llm-to-bedrock's `bedrock_pricing.py`, and the cache's table rows must agree with it |
 | `models/bedrock-model-registry.json` | **Source of truth** for model-selection data: one record per Bedrock model (shared facts, canonical capability vocabulary, `selection_status`) plus per-provider views. Edit this file, then run `tools/build-model-catalogs.py` and `tools/sync-vendored.py`. Contract: `scripts/contracts/model-registry.schema.json` |
