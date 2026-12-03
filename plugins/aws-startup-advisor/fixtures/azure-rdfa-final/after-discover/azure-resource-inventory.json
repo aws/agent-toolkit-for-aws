@@ -4,7 +4,7 @@
     "discovery_timestamp": "2026-10-20T00:00:00Z",
     "discovery_sources": ["rdfa"],
     "subscriptions_discovered": ["contoso-prod"],
-    "total_resources": 1,
+    "total_resources": 4,
     "clustering_mode": "full",
     "confidence": "inferred",
     "clarify_fast_path": {
@@ -55,6 +55,115 @@
       "edges": [],
       "drift": [],
       "unmanaged_by_iac": true
+    },
+    {
+      "azure_id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/disks/vm-web-01_OsDisk_1",
+      "azure_type": "Microsoft.Compute/disks",
+      "azure_type_provenance": "table",
+      "name": "vm-web-01_OsDisk_1",
+      "resource_group": "rg-app",
+      "subscription_id": "00000000-0000-0000-0000-000000000001",
+      "location": "eastus",
+      "source": "rdfa",
+      "config": {
+        "storage_account_type": "Premium_LRS",
+        "disk_tier": "Premium",
+        "disk_size_gb": 128,
+        "disk_iops_read_write": 5000,
+        "disk_mbps_read_write": 200,
+        "os_type": "Windows",
+        "disk_role": "os",
+        "attached_to": "vm-web-01",
+        "disk_state": "Attached",
+        "created_at": "2025-01-15 12:30"
+      },
+      "tags": {},
+      "edges": [],
+      "drift": [],
+      "unmanaged_by_iac": true
+    },
+    {
+      "azure_id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/disks/vm-web-01_DataDisk_0",
+      "azure_type": "Microsoft.Compute/disks",
+      "azure_type_provenance": "table",
+      "name": "vm-web-01_DataDisk_0",
+      "resource_group": "rg-app",
+      "subscription_id": "00000000-0000-0000-0000-000000000001",
+      "location": "eastus",
+      "source": "rdfa",
+      "config": {
+        "storage_account_type": "Premium_LRS",
+        "disk_tier": "Premium",
+        "disk_size_gb": 256,
+        "disk_iops_read_write": 5000,
+        "disk_mbps_read_write": 200,
+        "disk_role": "data",
+        "attached_to": "vm-web-01",
+        "disk_state": "Attached",
+        "created_at": "2025-01-15 12:31",
+        "measured_utilization": {
+          "disk_read_iops": {
+            "p95": 2200.5,
+            "sample_count": 720,
+            "window_days": 31,
+            "window_provenance": "derived_from_sample_grid",
+            "metric_error": false,
+            "source_metric": "Composite Disk Read Operations/sec"
+          },
+          "disk_write_iops": {
+            "p95": 1100.25,
+            "sample_count": 720,
+            "window_days": 31,
+            "window_provenance": "derived_from_sample_grid",
+            "metric_error": false,
+            "source_metric": "Composite Disk Write Operations/sec"
+          },
+          "disk_read_bytes_per_sec": {
+            "p95": 157286400,
+            "sample_count": 720,
+            "window_days": 31,
+            "window_provenance": "derived_from_sample_grid",
+            "metric_error": false,
+            "source_metric": "Composite Disk Read Bytes/sec"
+          },
+          "disk_write_bytes_per_sec": {
+            "p95": 41943040,
+            "sample_count": 720,
+            "window_days": 31,
+            "window_provenance": "derived_from_sample_grid",
+            "metric_error": false,
+            "source_metric": "Composite Disk Write Bytes/sec"
+          }
+        }
+      },
+      "tags": {},
+      "edges": [],
+      "drift": [],
+      "unmanaged_by_iac": true
+    },
+    {
+      "azure_id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-data/providers/Microsoft.Compute/disks/orphan-disk",
+      "azure_type": "Microsoft.Compute/disks",
+      "azure_type_provenance": "table",
+      "name": "orphan-disk",
+      "resource_group": "rg-data",
+      "subscription_id": "00000000-0000-0000-0000-000000000001",
+      "location": "eastus",
+      "source": "rdfa",
+      "config": {
+        "storage_account_type": "StandardSSD_LRS",
+        "disk_tier": "StandardSSD",
+        "disk_size_gb": 128,
+        "disk_iops_read_write": 500,
+        "disk_mbps_read_write": 60,
+        "disk_role": "data",
+        "disk_state": "Unattached",
+        "created_at": "2025-02-01 09:00"
+      },
+      "tags": {},
+      "edges": [],
+      "drift": [],
+      "unmanaged_by_iac": true
     }
   ],
   "rdfa_metadata": {
@@ -65,7 +174,7 @@
     "obfuscated": false,
     "lookback_days": 31,
     "subscriptions": ["contoso-prod"],
-    "collectors_found": ["VirtualMachines"],
+    "collectors_found": ["VirtualMachines", "VMDisk"],
     "unmapped_collectors": [],
     "other_reports_found": [],
     "consumption_csv": {
@@ -76,6 +185,9 @@
   },
   "warnings": [],
   "unclustered": [
-    "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/virtualMachines/vm-web-01"
+    "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/virtualMachines/vm-web-01",
+    "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/disks/vm-web-01_OsDisk_1",
+    "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/disks/vm-web-01_DataDisk_0",
+    "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-data/providers/Microsoft.Compute/disks/orphan-disk"
   ]
 }

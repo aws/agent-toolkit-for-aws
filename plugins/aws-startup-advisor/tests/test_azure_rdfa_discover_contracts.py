@@ -19,6 +19,7 @@ ESTIMATE = DISCOVER_DIR.parent / "estimate/estimate.md"
 SCHEMA_AZURE = PLUGIN_ROOT / "skills/azure-to-aws/references/shared/schema-discover-azure.md"
 SCHEMA_AI = PLUGIN_ROOT / "skills/azure-to-aws/references/shared/schema-discover-ai.md"
 THRESHOLDS = PLUGIN_ROOT / "skills/azure-to-aws/knowledge/estimate/rightsizing-thresholds.json"
+DISK_EBS = PLUGIN_ROOT / "skills/azure-to-aws/knowledge/design/disk-ebs-sizing.json"
 FIXTURE_ROOT = PLUGIN_ROOT / "fixtures/azure-rdfa-report"
 FINAL_RUN = PLUGIN_ROOT / "fixtures/azure-rdfa-final/after-discover"
 VALIDATOR = PLUGIN_ROOT / "scripts/validate-artifacts.py"
@@ -208,6 +209,22 @@ def _map_storage(row: dict) -> dict:
         "access_tier": row.get("AccessTier"),
         "hierarchical_namespace": row.get("HierarchicalNamespace"),
     }
+
+
+def _map_disk(row: dict) -> dict:
+    mapped = {
+        "storage_account_type": row.get("SKU"),
+        "disk_tier": row.get("Tier"),
+        "disk_size_gb": row.get("Size"),
+        "disk_iops_read_write": row.get("DiskIOPS"),
+        "disk_mbps_read_write": row.get("DiskMBps"),
+        "os_type": row.get("OSType"),
+        "disk_role": "os" if row.get("OSType") else "data",
+        "attached_to": row.get("AssociatedResource"),
+        "disk_state": row.get("State"),
+        "created_at": row.get("CreatedTime"),
+    }
+    return {key: value for key, value in mapped.items() if value is not None}
 
 
 def _fingerprint_directory(files: dict[str, bytes]) -> str:
@@ -513,6 +530,41 @@ def test_sqldb_uses_producer_fields_including_max_size() -> None:
     }
 
 
+def test_vmdisk_distinguishes_os_data_and_unattached_disks() -> None:
+    os_disk, data_disk, orphan = _load("inventory.json")["VMDisk"]
+    assert _map_disk(os_disk)["disk_role"] == "os"
+    assert _map_disk(os_disk)["os_type"] == "Windows"
+    assert _map_disk(data_disk)["disk_role"] == "data"
+    assert _map_disk(data_disk)["disk_iops_read_write"] == 5000
+    assert _map_disk(data_disk)["attached_to"] == "vm-web-01"
+    assert _map_disk(orphan)["disk_role"] == "data"
+    assert _map_disk(orphan)["disk_state"] == "Unattached"
+    assert "attached_to" not in _map_disk(orphan)
+
+
+def test_managed_disk_metrics_use_sample_grid_window() -> None:
+    rows = [
+        row
+        for row in _load("metrics.json")["Metrics"]
+        if row["Service"] == "Managed Disk"
+    ]
+    assert {row["Metric"] for row in rows} == {
+        "Composite Disk Read Operations/sec",
+        "Composite Disk Write Operations/sec",
+        "Composite Disk Read Bytes/sec",
+        "Composite Disk Write Bytes/sec",
+    }
+    assert all(_window_days(row) == 31 for row in rows)
+    assert all(_eligible(row, _window_days(row)) for row in rows)
+
+
+def test_disk_sizing_contract_consumes_measured_iops_and_blocks_os_double_count() -> None:
+    rules = json.loads(DISK_EBS.read_text())
+    assert "ceil(read p95 + write p95)" in rules["measured_provisioning"]["rule"]
+    assert "disk_role == 'os'" in rules["os_disk_vs_data_disk"]["inline_os_disk"]
+    assert rules["unattached_disks"]["rule"].startswith("A managed disk with no VM attachment")
+
+
 def test_rdfa_ml_workspace_contributes_and_mixed_identity_reconciles() -> None:
     workspace = _load("inventory.json")["MachineLearning"][0]
     rdfa = {"azure_id": workspace["ID"], "source": "rdfa", "config": {"sku": "Basic"}}
@@ -604,6 +656,13 @@ def test_final_rdfa_inventory_passes_real_artifact_validator() -> None:
     metric = inventory["resources"][0]["config"]["measured_utilization"]["cpu_percent"]
     assert metric["window_days"] == 31
     assert metric["window_provenance"] == "derived_from_sample_grid"
+    assert inventory["metadata"]["total_resources"] == len(inventory["resources"])
+    by_name = {resource["name"]: resource for resource in inventory["resources"]}
+    data_disk = by_name["vm-web-01_DataDisk_0"]["config"]
+    assert data_disk["disk_role"] == "data"
+    assert data_disk["measured_utilization"]["disk_read_iops"]["window_days"] == 31
+    assert by_name["vm-web-01_OsDisk_1"]["config"]["disk_role"] == "os"
+    assert by_name["orphan-disk"]["config"]["disk_state"] == "Unattached"
 
 
 def test_sample_grid_window_contract_reaches_consumers() -> None:
