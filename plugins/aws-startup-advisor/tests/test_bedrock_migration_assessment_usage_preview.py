@@ -211,7 +211,7 @@ def test_merge_keeps_the_verbatim_model_string(tmp_path) -> None:
     assert raws[ft.lower()] == ft and raws["gpt-4o"] == "gpt-4o"
     assert sum(o["normalized_model"] == ft.lower() for o in openai["model_observations"]) == 1
     summary = next(s for s in PREVIEW.validator.validate_profile(merged)["ai_sources"] if s["source_service"] == "openai_api")
-    assert {"model": ft.lower(), "raw_model": ft, "high_confidence": True} in summary["models"]
+    assert {"model": ft.lower(), "raw_model": ft, "high_confidence": True, "via_gateways": []} in summary["models"]
 
 def _caps(**on) -> dict:
     keys = ("text_generation", "streaming", "function_calling", "vision", "embeddings", "batch_processing", "speech_to_text", "text_to_speech", "image_generation")

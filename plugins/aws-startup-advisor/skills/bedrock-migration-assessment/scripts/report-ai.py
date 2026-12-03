@@ -174,13 +174,22 @@ def gather(run_dir: Path) -> dict:
         data[name], raw = _read(run_dir, name)
         if hashlib.sha256(raw).hexdigest() != inputs[name]:
             raise ReportError("artifact_changed", f"{name} changed while the report was being rendered; run the command again")
+    try:
+        catalog_raw = readiness.catalog_reader.CATALOG_PATH.read_bytes()
+        capability_gaps = readiness.design_ai._gaps(data["ai-workload-profile.json"], readiness.catalog_reader.load())
+        changed = catalog_raw != readiness.catalog_reader.CATALOG_PATH.read_bytes()
+    except (OSError, readiness.catalog_reader.CatalogInvalid) as exc:
+        raise ReportError("catalog_invalid", getattr(exc, "detail", "ai-capability-catalog.json cannot be read; reinstall the skill"))
+    if changed:
+        raise ReportError("artifact_changed", "ai-capability-catalog.json changed while the report was being rendered; run the command again")
+    inputs[readiness.catalog_reader.CATALOG_PATH.name] = hashlib.sha256(catalog_raw).hexdigest()
     for name in USAGE_FILES:
         if (run_dir / name).is_file():
             try:
                 inputs[name] = hashlib.sha256((run_dir / name).read_bytes()).hexdigest()
             except OSError as exc:
                 raise ReportError("artifact_unreadable", f"{name}: {exc}")
-    return {"migration_id": status["migration_id"], "generated": generated, "data": data,
+    return {"migration_id": status["migration_id"], "generated": generated, "data": data, "capability_gaps": capability_gaps,
             "inputs": dict(sorted(inputs.items(), key=lambda kv: ("/" in kv[0], kv[0])))}
 
 
@@ -309,8 +318,18 @@ def render_risks(ctx: dict) -> str:
         if row.get("quota_risk") == "high":
             risks.append(f"Quota risk is high for {e(row['aws_model_id'])}: request a quota increase before you move traffic.")
     risks += [e(w) for w in (design.get("regional_warnings") or []) + (design.get("multi_model_warnings") or [])]
+    risks += [_gap_risk(g) for g in ctx.get("capability_gaps", [])]
     risks = list(dict.fromkeys(risks)) or ["No risk was recorded beyond the confidence of the estimate."]
     return _section("exec-risks", _ul(risks))
+
+
+def _gap_risk(gap: dict) -> str:
+    if gap["gateway"] and gap["workload_ids"]:
+        return f"{e(gap['detail'])}: the models behind it were designed, but move the {e(gap['gateway'])} setup by hand."
+    if gap["gateway"]:
+        return f"{e(gap['detail'])}: no designed workload sits behind it, so move or retire the {e(gap['gateway'])} setup separately."
+    what = ", ".join(gap["models"]) or f"{gap['provider']}/{gap['source_service']}"
+    return f"Not designed: {e(what)}. {e(gap['detail'])}; keep it on its current provider or plan its move separately."
 
 
 def render_ai(ctx: dict) -> str:

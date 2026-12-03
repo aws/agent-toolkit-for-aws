@@ -6,14 +6,29 @@ Usage:
         [--snapshot-file <path>] [region]
 
 Arguments:
-    hub-name       Name of the SageMaker Hub to query (e.g., SageMakerPublicHub)
+    hub-name       Name of the SageMaker Hub to query (for example SageMakerPublicHub)
     region         Optional AWS region override (defaults to boto3 session default)
     snapshot-file  Optional short-lived selection-session cache for public-Hub Search
 
 Output:
-    JSON array of model objects with fields: name, data_types, input_modalities,
-    output_modalities, size, license, languages, context_window, model_type,
-    framework, provider, tasks, bedrock_eligible.
+    JSON array of model objects with fields: name, hub_content_type, model_access,
+    data_types, input_modalities, output_modalities, size, license, languages,
+    context_window, model_type, framework, provider, tasks, bedrock_eligible,
+    customization_techniques.
+
+    The query reads Model and ModelReference content, so a hub that holds only
+    references returns them. A Search result carries the
+    HubContentDocument, and model_access follows the document rule of hub_api.py:
+    "subscription" for a Marketplace field, "gated" for GatedBucket or
+    HostingEulaUri, else "open". A List summary has no document, so model_access
+    comes from the search keywords: "subscription" for a @marketplace-version
+    keyword, "gated" for @model-access:gated, "open" for @model-access:open or
+    @model-access:open weight, else "unknown".
+
+Errors:
+    A failed ListHubContents call prints one stderr line that names the API,
+    hub, region, error code, and message, then the script exits 1. The shared
+    Hub client, error line, and access rule live in hub_api.py next to this script.
 """
 
 import json
@@ -23,10 +38,18 @@ import tempfile
 from collections.abc import Mapping
 from datetime import datetime, timezone
 
-import boto3
-import botocore.exceptions
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-os.environ.setdefault("AWS_SDK_UA_APP_ID", "AWSSkill-SageMaker")
+import discovery_metadata_contracts  # noqa: E402
+from hub_api import (  # noqa: E402
+    HubApiError,
+    HubRequest,
+    hub_client,
+    list_hub_models,
+    model_access_from_document,
+    model_access_from_keywords,
+    parse_hub_document,
+)
 
 SNAPSHOT_SCHEMA_VERSION = 1
 USAGE = (
@@ -119,23 +142,41 @@ def _parse_billions(token):
         return None
 
 
-# Document fields read when the matching keyword is absent. The Hub writes at
-# most 50 keywords per model and a model with many languages can run out of
-# slots before these are written, while the document still carries them. Only
-# Search returns HubContentDocument; ListHubContents does not, so the snapshot
-# is unaffected. normalized field -> (document field, keyword prefix)
+# The Hub writes at most this many search keywords per model. A summary with
+# this many keywords may have lost scalar keywords to the cap, so a caller that
+# filters ListHubContents summaries reads the document for such a model first.
+KEYWORD_CAP = 50
+RECIPE_TECHNIQUE_PREFIX = "@recipe:finetuning_"
+SUPPORTED_CUSTOMIZATION_TECHNIQUES = ("sft", "dpo", "rlvr", "rlaif")
+
+# Document fields read when the keyword cap dropped them. The Hub writes at
+# most KEYWORD_CAP keywords per model. A model with many languages runs out of slots:
+# its language list is cut short, and ``@model-size:`` and ``@context-window:``
+# are never written, while the document still carries every value. Only Search
+# returns HubContentDocument; ListHubContents does not, so the snapshot is
+# unaffected. normalized field -> (document field, keyword prefix)
+#
+# Scalar fields fall back: the document is read only when no keyword with the
+# prefix exists. List fields merge: document values the keywords lack are
+# appended, because a truncated keyword list is still partially present.
 _DOCUMENT_FALLBACK_FIELDS = {
     "size": ("ModelSize", "@model-size:"),
     "context_window": ("ContextWindow", "@context-window:"),
+    "license": ("License", "@license:"),
+    "provider": ("Provider", "@provider:"),
+    "model_type": ("ModelTypes", "@model-type:"),
+}
+_DOCUMENT_MERGE_FIELDS = {
+    "languages": ("Languages", "@language:"),
+    "tasks": ("Task", "@task:"),
+    "data_types": ("DataType", "@data-type:"),
+    "input_modalities": ("InputModalities", "@input-modality:"),
+    "output_modalities": ("OutputModalities", "@output-modality:"),
 }
 
 
-def _document_scalar(model, field):
-    """Return one lower-cased string value of a top-level document field, or None.
-
-    Keywords are the lower-cased document value, so lower-casing here keeps the
-    normalized shape identical whichever source supplied it.
-    """
+def _document_object(model):
+    """Return a parsed HubContentDocument object, or None when unreadable."""
     document = model.get("HubContentDocument")
     if not isinstance(document, str) or not document:
         return None
@@ -143,14 +184,52 @@ def _document_scalar(model, field):
         parsed = json.loads(document)
     except ValueError:
         return None
-    if not isinstance(parsed, dict):
-        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _field_strings(parsed, field):
+    """Return the non-empty string values of a top-level field of a parsed document, in the
+    producer's own casing. A scalar field yields one value; a list field yields each string."""
+    if parsed is None:
+        return []
     value = parsed.get(field)
-    if isinstance(value, list):
-        value = next((item for item in value if isinstance(item, str) and item), None)
-    if isinstance(value, str) and value:
-        return value.lower()
-    return None
+    items = value if isinstance(value, list) else [value]
+    return [item for item in items if isinstance(item, str) and item]
+
+
+def _document_values(parsed, field):
+    """Return the lower-cased string values of a top-level field of a parsed document.
+
+    Keywords are the lower-cased document value, so lower-casing here keeps the
+    normalized shape identical whichever source supplied it.
+    """
+    return [item.lower() for item in _field_strings(parsed, field)]
+
+
+def _document_scalar(parsed, field):
+    """Return the first lower-cased string value of a document field, or None."""
+    values = _document_values(parsed, field)
+    return values[0] if values else None
+
+
+def _document_spelling(parsed, field):
+    """Return the first string value of a document field in the producer's own casing, or None."""
+    values = _field_strings(parsed, field)
+    return values[0] if values else None
+
+
+def _model_access(model):
+    """Apply the document access rule to a Search record, or the keyword rule to a List summary.
+
+    The keyword rule reports "unknown" for a model without an access keyword. The two
+    elyza models carry a HostingEulaUri and no access keyword, so only the document
+    rule reports them as gated.
+    """
+    try:
+        document = parse_hub_document(model)
+    except ValueError:
+        return model_access_from_keywords(model.get("HubContentSearchKeywords", []))
+    return model_access_from_document(document)
 
 
 def normalize_hub_content(model):
@@ -165,6 +244,8 @@ def normalize_hub_content(model):
     keywords = model.get("HubContentSearchKeywords", [])
     entry = {
         "name": model.get("HubContentName"),
+        "hub_content_type": model.get("HubContentType"),
+        "model_access": _model_access(model),
     }
 
     for kw in keywords:
@@ -196,16 +277,44 @@ def normalize_hub_content(model):
             entry["provider"] = kw.split(":", 1)[1]
         elif kw.startswith("@task:"):
             entry.setdefault("tasks", []).append(kw.split(":", 1)[1])
+        elif kw.startswith(RECIPE_TECHNIQUE_PREFIX):
+            technique = kw[len(RECIPE_TECHNIQUE_PREFIX) :].split("_", 1)[0]
+            techniques = entry.setdefault("customization_techniques", [])
+            if technique in SUPPORTED_CUSTOMIZATION_TECHNIQUES and technique not in techniques:
+                techniques.append(technique)
 
     entry["bedrock_eligible"] = "@capability:bedrock_console" in keywords
-    entry["customization_eligible"] = "@capability:customization" in keywords
+    if "@capability:customization" in keywords:
+        entry["customization_capable"] = True
+
+    # Search returns the document, so customization remains visible even when
+    # its keyword was omitted. ListHubContents has no document and keeps the
+    # existing keyword-derived behavior. The document is parsed once per model.
+    document = _document_object(model)
+    if "customization" in _document_values(document, "Capabilities"):
+        entry["customization_capable"] = True
+
+    # Search returns the authoritative top-level technique list. A List summary
+    # has no document, so local fallback uses the recipe keywords above, which
+    # the Hub derives from the same regionalized RecipeCollection.
+    if document is not None and "SupportedCustomizationTechniques" in document:
+        entry["customization_techniques"] = [
+            technique
+            for technique in _document_values(document, "SupportedCustomizationTechniques")
+            if technique in SUPPORTED_CUSTOMIZATION_TECHNIQUES
+        ]
 
     # A keyword, when present, is authoritative; the document fills in only
-    # what the keyword cap dropped.
+    # what the keyword cap dropped. The document's own spelling of the provider
+    # and the license is kept beside the keyword copy (`provider_document`,
+    # `license_document`). A later Search filter thus sends the exact casing the
+    # producer wrote instead of a guessed one.
     for normalized_field, (document_field, prefix) in _DOCUMENT_FALLBACK_FIELDS.items():
+        value = _document_scalar(document, document_field)
+        if value is not None and normalized_field in ("provider", "license"):
+            entry[f"{normalized_field}_document"] = _document_spelling(document, document_field)
         if any(kw.startswith(prefix) for kw in keywords):
             continue
-        value = _document_scalar(model, document_field)
         if value is None:
             continue
         if normalized_field == "size":
@@ -213,6 +322,14 @@ def normalize_hub_content(model):
             entry["size"] = normalize_size_bucket(value)
         else:
             entry[normalized_field] = value
+
+    for normalized_field, (document_field, _prefix) in _DOCUMENT_MERGE_FIELDS.items():
+        present = entry.get(normalized_field, [])
+        missing = [
+            value for value in _document_values(document, document_field) if value not in present
+        ]
+        if missing:
+            entry[normalized_field] = list(present) + missing
 
     # ListHubContents exposes this model-level catalog date, while Search only
     # exposes version-level CreationTime. Cache the List field so a version
@@ -239,31 +356,35 @@ def get_deployable_models(hub_name, region_name=None, sm_client=None):
 
     Returns:
         List of model dicts with extracted metadata fields.
+
+    Raises:
+        HubApiError: client setup or ListHubContents failed.
     """
-    sm_client = sm_client or boto3.client("sagemaker", region_name=region_name)
+    request = HubRequest(hub_name, region_name=region_name)
+    client = sm_client or hub_client(request)
+    return [normalize_hub_content(model) for model in list_hub_models(client, request)]
 
-    # Retrieve all models with pagination
-    all_contents = []
-    next_token = None
 
-    while True:
-        params = {
-            "HubName": hub_name,
-            "HubContentType": "Model",
-            "MaxResults": 100,
-        }
+def canonical_value_output(hub_name):
+    """Return public-Hub producer contracts for value discovery.
 
-        if next_token:
-            params["NextToken"] = next_token
+    Private Hubs have no Hub producer contract and keep their existing
+    ListHubContents-only discovery behavior, so they receive no extra fields.
 
-        response = sm_client.list_hub_contents(**params)
-        all_contents.extend(response.get("HubContentSummaries", []))
-
-        next_token = response.get("NextToken")
-        if not next_token:
-            break
-
-    return [normalize_hub_content(model) for model in all_contents]
+    For SageMakerPublicHub, ``available_values`` lists what current models kept
+    as keywords, which the 50-keyword cap can truncate. ``canonical_values``
+    lists every value the producer contract allows, and ``canonical_rules``
+    describes fields that have a rule instead of a vocabulary. A canonical
+    value absent from ``available_values`` can still be requested: the Search
+    adapter resolves it through the contract and lets Search decide whether any
+    model carries it.
+    """
+    if hub_name != "SageMakerPublicHub":
+        return {}
+    return {
+        "canonical_values": discovery_metadata_contracts.canonical_values_for_requests(),
+        "canonical_rules": discovery_metadata_contracts.canonical_rules_for_requests(),
+    }
 
 
 def list_available_values(models):
@@ -271,8 +392,7 @@ def list_available_values(models):
 
     Returns a dict of field_name -> sorted list of unique values.
     """
-    values: dict[str, set[str]] = {
-        "tasks": set(),
+    values: dict = {
         "data_types": set(),
         "input_modalities": set(),
         "output_modalities": set(),
@@ -283,11 +403,11 @@ def list_available_values(models):
         "model_types": set(),
         "providers": set(),
         "frameworks": set(),
+        "model_access": set(),
+        "customization_techniques": set(),
     }
 
     for model in models:
-        for task in model.get("tasks", []):
-            values["tasks"].add(task)
         for dt in model.get("data_types", []):
             values["data_types"].add(dt)
         for im in model.get("input_modalities", []):
@@ -308,6 +428,10 @@ def list_available_values(models):
             values["providers"].add(model["provider"])
         if "framework" in model:
             values["frameworks"].add(model["framework"])
+        if "model_access" in model:
+            values["model_access"].add(model["model_access"])
+        for technique in model.get("customization_techniques", []):
+            values["customization_techniques"].add(technique)
 
     return {k: sorted(v) for k, v in values.items()}
 
@@ -327,9 +451,7 @@ def build_catalog_snapshot(hub_name, region_name, models, fetched_at=None):
         raise CatalogSnapshotError(
             "A configured AWS region is required to create a catalog snapshot"
         )
-    if not isinstance(models, list) or not all(
-        isinstance(model, Mapping) for model in models
-    ):
+    if not isinstance(models, list) or not all(isinstance(model, Mapping) for model in models):
         raise CatalogSnapshotError("Snapshot catalog_models must be a list of objects")
 
     timestamp = fetched_at or datetime.now(timezone.utc)
@@ -349,8 +471,7 @@ def build_catalog_snapshot(hub_name, region_name, models, fetched_at=None):
             {
                 model["size_raw"]
                 for model in models
-                if model.get("size") == bucket
-                and isinstance(model.get("size_raw"), str)
+                if model.get("size") == bucket and isinstance(model.get("size_raw"), str)
             },
             key=str.lower,
         )
@@ -399,9 +520,7 @@ def validate_catalog_snapshot(snapshot, expected_hub=None, expected_region=None)
         )
     if not isinstance(fetched_at, str) or not fetched_at:
         raise CatalogSnapshotError("Catalog snapshot fetched_at must be a timestamp string")
-    if not isinstance(models, list) or not all(
-        isinstance(model, Mapping) for model in models
-    ):
+    if not isinstance(models, list) or not all(isinstance(model, Mapping) for model in models):
         raise CatalogSnapshotError("Catalog snapshot catalog_models must be a list of objects")
     if not isinstance(model_count, int) or isinstance(model_count, bool):
         raise CatalogSnapshotError("Catalog snapshot model_count must be an integer")
@@ -449,7 +568,7 @@ def write_catalog_snapshot(path, snapshot):
 def create_catalog_snapshot_file(snapshot):
     """Create a unique snapshot path and remove it if writing fails."""
     validate_catalog_snapshot(snapshot)
-    descriptor, path = tempfile.mkstemp(prefix="sherpa-model-catalog.")
+    descriptor, path = tempfile.mkstemp(prefix="sagemaker-model-catalog.")
     os.close(descriptor)
     try:
         write_catalog_snapshot(path, snapshot)
@@ -503,9 +622,7 @@ def _parse_cli_args(argv):
         del args[option_index : option_index + 2]
 
     if create_snapshot and snapshot_path:
-        raise CatalogSnapshotError(
-            "Use either --create-snapshot or --snapshot-file, not both"
-        )
+        raise CatalogSnapshotError("Use either --create-snapshot or --snapshot-file, not both")
     if create_snapshot and not list_values_mode:
         raise CatalogSnapshotError("--create-snapshot requires --list-values")
     if not args or len(args) > 2 or any(arg.startswith("-") for arg in args):
@@ -535,7 +652,7 @@ def main(argv=None):
         return 1
 
     try:
-        sm_client = boto3.client("sagemaker", region_name=region_name)
+        sm_client = hub_client(HubRequest(hub_name, region_name=region_name))
         results = get_deployable_models(
             hub_name,
             region_name,
@@ -549,22 +666,11 @@ def main(argv=None):
                 snapshot_path = create_catalog_snapshot_file(snapshot)
             else:
                 write_catalog_snapshot(snapshot_path, snapshot)
-    except botocore.exceptions.ClientError as e:
-        error_code = e.response["Error"]["Code"]
-        error_msg = e.response["Error"]["Message"]
-        print(f"Error: AWS API call failed ({error_code}): {error_msg}", file=sys.stderr)
+    except HubApiError as error:
+        print(error, file=sys.stderr)
         return 1
-    except botocore.exceptions.NoCredentialsError:
-        print(
-            "Error: No AWS credentials found. Configure credentials via 'aws configure' or environment variables.",
-            file=sys.stderr,
-        )
-        return 1
-    except botocore.exceptions.EndpointConnectionError as e:
-        print(f"Error: Could not connect to SageMaker endpoint: {e}", file=sys.stderr)
-        return 1
-    except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
+    except Exception as error:
+        print(f"Error: {error}", file=sys.stderr)
         return 1
 
     if create_snapshot:
@@ -574,17 +680,15 @@ def main(argv=None):
                 {
                     "snapshot_file": snapshot_path,
                     "available_values": snapshot["available_values"],
+                    **canonical_value_output(hub_name),
                 }
             )
         )
     elif list_values_mode:
-        print(
-            json.dumps(
-                snapshot["available_values"]
-                if snapshot is not None
-                else list_available_values(results)
-            )
+        available_values = (
+            snapshot["available_values"] if snapshot is not None else list_available_values(results)
         )
+        print(json.dumps({**available_values, **canonical_value_output(hub_name)}))
     else:
         print(json.dumps(results))
     return 0

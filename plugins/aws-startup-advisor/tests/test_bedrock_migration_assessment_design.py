@@ -56,6 +56,15 @@ def _with_mantle(prefs: dict, entries: list[dict]) -> dict:
     return prefs
 
 
+def _as_provider(source: dict, workloads: list[dict], provider: str) -> None:
+    service, family = {"openai": ("openai_api", "gpt"), "anthropic": ("anthropic_api", "claude"), "google": ("gemini_api", "gemini")}[provider]
+    source.update(provider=provider, source_service=service, model_families=[family])
+    for item in source["model_observations"]:
+        item["model_family"] = family
+    for workload in workloads:
+        workload.update(provider=provider, source_service=service)
+
+
 def _openai_profile(sdk_method: str, model: str = "gpt-5.5", signals: list[dict] | None = None) -> dict:
     profile = copy.deepcopy(_load(MANTLE_FIXTURE)[1])
     profile["workloads"] = [w for w in profile["workloads"] if w["model"] == model][:1]
@@ -437,12 +446,12 @@ def test_lane_per_requirement(method, entries, lane) -> None:
     ("openai", "openai.chat.completions.create", "server_side_tools", "api_conflict"),
     ("openai", "openai.responses.create", "server_side_tools", "mantle"),
     ("anthropic", "anthropic.messages.create", "projects", "provider_mismatch"),
-    ("mistral", "openai.chat.completions.create", "projects", "no_mantle_path"),
+    ("google", "openai.chat.completions.create", "projects", "no_mantle_path"),
 ])
 def test_lane_depends_on_the_provider_and_its_api(provider, method, selector, lane) -> None:
     profile = _openai_profile(method)
     source, workload = profile["ai_sources"][0], profile["workloads"][0]
-    source["provider"] = workload["provider"] = provider
+    _as_provider(source, [workload], provider)
     entry = {"workload_id": "*", "selector": selector, "source": "user"}
     row = DESIGN.build_plan(profile, _with_mantle(_load(MANTLE_FIXTURE)[2], [entry]))["rows"][0]
     assert row["mantle"]["lane"] == lane
@@ -452,8 +461,7 @@ def test_check_accepts_moving_a_gateway_anthropic_call_to_mantle_messages() -> N
     def mutate(d, p, f):
         entry = {"workload_id": "*", "selector": "workspaces", "source": "user"}
         f["ai_constraints"]["mantle_requirements"]["value"] = [entry]
-        for item in (p["ai_sources"][0], *p["workloads"]):
-            item["provider"] = "anthropic"
+        _as_provider(p["ai_sources"][0], p["workloads"], "anthropic")
         d["metadata"]["ai_sources"] = p["ai_sources"]
         d["ai_architecture"]["bedrock_models"] = [r for r in d["ai_architecture"]["bedrock_models"] if r["aws_model_id"] != MANTLE_ID]
         d["design_blocks"][0]["target_bedrock_model"] = RUNTIME_ID

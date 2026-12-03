@@ -10,16 +10,15 @@ import json
 import os
 import re
 import sys
+import unicodedata
 
 try:
-    import ftfy
-except ImportError:
-    print(
-        "Error: 'ftfy' is required for encoding fixes (e.g., 'naÃ¯ve' → 'naïve').\n"
-        "Install it with: pip install ftfy==6.3.1",
-        file=sys.stderr,
-    )
-    sys.exit(1)
+    from ftfy import fix_text
+except ImportError:  # ftfy is optional; NFC does not repair mojibake
+    print("Note: ftfy not installed; using Unicode NFC normalization.", file=sys.stderr)
+
+    def fix_text(text):
+        return unicodedata.normalize("NFC", text)
 
 
 # Cell 2: Transform functions
@@ -27,7 +26,7 @@ def clean_text(text: str) -> str:
     """Normalize and clean a text string.
 
     Default operations:
-    - Fix encoding (ftfy)
+    - Fix encoding (ftfy if installed, else Unicode NFC)
     - Strip zero-width/BOM characters
     - Normalize CRLF to LF
     - Collapse whitespace
@@ -37,7 +36,7 @@ def clean_text(text: str) -> str:
     if not isinstance(text, str):
         return text
 
-    text = ftfy.fix_text(text)
+    text = fix_text(text)
 
     # Strip zero-width characters and BOM
     text = re.sub(r"[\u200B\u200C\u200D\u2060\uFEFF\u00AD\u180E]", "", text)
