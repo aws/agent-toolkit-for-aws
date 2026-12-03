@@ -15,9 +15,12 @@ import subprocess
 from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
-DOCS = (
-    PLUGIN_ROOT / "skills" / "heroku-to-aws" / "references" / "phases" / "generate" / "generate-docs.md"
-).read_text(encoding="utf-8")
+DOCS = "\n".join(
+    (
+        PLUGIN_ROOT / "skills" / "heroku-to-aws" / "references" / "phases" / "generate" / name
+    ).read_text(encoding="utf-8")
+    for name in ("generate-docs.md", "generate-docs-data.md", "generate-docs-phase2-template.md")
+)
 
 MASK = "| sed -E 's#://[^@]*@#://<credentials>@#'"
 READ = "printf 'AWS database password: '; read -rs TARGET_DB_PASSWORD; echo"

@@ -1,0 +1,26 @@
+# The looser short-prompt check of § The spec of references/dq-judging.md: an aggregate code!
+# criterion for the DQ spec. Copy it into dq_spec_c<k>.md's criteria as written, with the
+# dataset's id and prompt columns in place of `id` and `prompt_text` and [JACCARD_THRESHOLD]
+# replaced by the run's fuzzy_dedup JaccardThreshold. These comment lines are not copied.
+- id: short_near_dup_pairs
+  kind: rule
+  type: code!
+  scope: aggregate
+  reads: [id, prompt_text]
+  description: Normalize each row's `prompt_text` into a word list: lowercase it, replace every
+    run of characters other than a-z and 0-9 with one space, split on spaces and drop
+    empty strings. A row is short when its word list has one to four words. Its word
+    set is the set of distinct words of that list. Count the unordered pairs of
+    distinct short rows whose word sets have Jaccard similarity of at least [JACCARD_THRESHOLD], where
+    the similarity is the size of the intersection divided by the size of the union.
+    A short row is compared only with other short rows, never with a row of five or
+    more words. Build an inverted index that maps each word to the list of the short
+    rows that contain it. For each short row take the candidate rows from the index
+    lists of its own words, count the words it shares with each candidate, compute
+    the similarity only for those candidates and count each pair once, by row
+    position. Do not compare every pair of rows, with a nested loop over all rows or
+    with itertools.combinations on the rows. Return a dictionary with keys
+    short_rows (the number of short rows), pairs (the number of such pairs) and
+    pair_ids (a list of at most 20 pairs, each a list of the two `id` values in
+    ascending order, the list sorted in ascending order). The verdict is true when
+    pairs is 0, else false.

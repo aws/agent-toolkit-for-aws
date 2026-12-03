@@ -107,6 +107,26 @@ provider "aws" {
     return root
 
 
+def heroku_minimal_design(services: list[dict]) -> dict:
+    """The smallest aws-design.json the heroku contract accepts
+    (skills/heroku-to-aws/references/shared/schema-heroku-aws-design.json). Tests that
+    used to write {"services": [...]} stubs go through here so they exercise a design the
+    skill could actually have emitted."""
+    full = []
+    for i, svc in enumerate(services):
+        entry = {"service_id": f"svc:{i}", "source_resource_id": f"formation:example:{i}",
+                 "heroku_app": "example", "aws_service": "Fargate", "confidence": "deterministic",
+                 "aws_config": {"region": "us-east-1"}}
+        entry.update(svc)
+        full.append(entry)
+    return {"phase": "design", "design_source": "fixture", "timestamp": "2026-11-01T00:00:00Z",
+            "metadata": {"total_services": len(full), "total_apps_migrated": 1},
+            "services": full, "deferred": [], "warnings": [],
+            "vpc_design": {"mode": "new_vpc", "cidr_block": "10.0.0.0/16", "subnets": [
+                {"cidr": "10.0.1.0/24", "az": "a", "type": "public"},
+                {"cidr": "10.0.2.0/24", "az": "b", "type": "public"}]}}
+
+
 def heroku_decision_run(parent: Path) -> Path:
     root = parent / "0818-1400"
     shutil.copytree(PLUGIN / "fixtures/heroku-decision-gate/after-decide-complete", root)
@@ -130,9 +150,9 @@ def heroku_decision_run(parent: Path) -> Path:
 def heroku_execution_run(parent: Path) -> Path:
     """Minimal compute-only pack with Heroku's required output names."""
     root = execution_artifacts(heroku_decision_run(parent), gcp=False)
-    write_json(root / "aws-design.json", {"phase": "design", "services": [
+    write_json(root / "aws-design.json", heroku_minimal_design([
         {"aws_service": "Fargate", "source_resource_id": "formation:example:web"},
-    ]})
+    ]))
     main = root / "terraform/main.tf"
     main.write_text(main.read_text().replace(
         'resource "aws_s3_bucket" "assets" {\n  bucket = "example-migration-bucket"\n}',
@@ -441,7 +461,7 @@ class AcceptanceTests(unittest.TestCase):
         ):
             with self.subTest(service=service), tempfile.TemporaryDirectory() as temp:
                 root = heroku_execution_run(Path(temp))
-                write_json(root / "aws-design.json", {"services": [service]})
+                write_json(root / "aws-design.json", heroku_minimal_design([service]))
                 report = acceptance.accept(root, "heroku-to-aws")
                 result = by_name(report, "generated_artifacts")
                 self.assertEqual("FAIL", result["status"])
@@ -457,7 +477,7 @@ class AcceptanceTests(unittest.TestCase):
         ):
             with self.subTest(service=service), tempfile.TemporaryDirectory() as temp:
                 root = heroku_execution_run(Path(temp))
-                write_json(root / "aws-design.json", {"services": [service]})
+                write_json(root / "aws-design.json", heroku_minimal_design([service]))
                 result = by_name(acceptance.accept(root, "heroku-to-aws"), "generated_artifacts")
                 self.assertNotIn("postgres_script_missing", [item["rule"] for item in result["detail"]["findings"]])
 
@@ -502,15 +522,14 @@ class AcceptanceTests(unittest.TestCase):
         for node_type in ("managed", "self-managed"):
             with self.subTest(node_type=node_type), tempfile.TemporaryDirectory() as temp:
                 root = heroku_execution_run(Path(temp))
-                write_json(root / "aws-design.json", {
-                    "services": [{"service_id": "eks:example:web", "aws_service": "EKS",
-                                  "source_resource_id": "formation:example:web",
-                                  "heroku_app": "example",
-                                  "aws_config": {"namespace": "example", "deployment_name": "web",
-                                                 "process_type": "web", "node_group_type": node_type}}],
-                    "eks_cluster": {"cluster_name": "heroku-migration-cluster",
-                                    "node_group_type": node_type},
-                })
+                design = heroku_minimal_design([
+                    {"service_id": "eks:example:web", "aws_service": "EKS",
+                     "source_resource_id": "formation:example:web", "heroku_app": "example",
+                     "aws_config": {"region": "us-east-1", "namespace": "example", "deployment_name": "web",
+                                    "process_type": "web", "node_group_type": node_type}}])
+                design["eks_cluster"] = {"cluster_name": "heroku-migration-cluster",
+                                         "node_group_type": node_type}
+                write_json(root / "aws-design.json", design)
                 eks_outputs(root, node_type)
                 before = acceptance.file_hashes(root)
                 report = acceptance.accept(root, "heroku-to-aws")
@@ -547,7 +566,7 @@ class AcceptanceTests(unittest.TestCase):
                 result = by_name(acceptance.accept(root, "heroku-to-aws"), "conditional_outputs")
                 self.assertEqual("FAIL", result["status"])
                 self.assertEqual(["scripts/migrate-redis.sh"], result["detail"]["missing"])
-            docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+            docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs-data.md").read_text()
             section = docs.split("Write to `$MIGRATION_DIR/scripts/migrate-redis.sh`:", 1)[1]
             path.write_text(section.split("```bash\n", 1)[1].split("\n```", 1)[0] + "\n")
             report = acceptance.accept(root, "heroku-to-aws")
@@ -560,7 +579,7 @@ class AcceptanceTests(unittest.TestCase):
                                   ("codepipeline", ["terraform/pipeline.tf"]), ("manual", [])):
             with self.subTest(method=method), tempfile.TemporaryDirectory() as temp:
                 root = heroku_execution_run(Path(temp))
-                write_json(root / "aws-design.json", {"services": [{"aws_service": "Elastic Beanstalk"}]})
+                write_json(root / "aws-design.json", heroku_minimal_design([{"aws_service": "Elastic Beanstalk"}]))
                 preferences = {"design_constraints": {}}
                 if method:
                     preferences["design_constraints"]["eb_deploy_method"] = {"value": method}
@@ -601,7 +620,7 @@ class AcceptanceTests(unittest.TestCase):
 
     def test_two_eb_apps_need_one_deploy_workflow_each(self):
         # With two or more Elastic Beanstalk apps the default workflow is one deploy-eb-<slug>.yml per app
-        # (generate-terraform.md, EB name resolution); a single deploy-eb.yml cannot name two applications.
+        # (generate-terraform-beanstalk.md, EB name resolution); a single deploy-eb.yml cannot name two applications.
         workflow = ("name: Deploy\non: push\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n"
                     "    steps:\n      - uses: einaregilsson/beanstalk-deploy@v22\n")
         design = {"services": [
@@ -665,7 +684,7 @@ class AcceptanceTests(unittest.TestCase):
             })
             self.assertEqual("PASS", by_name(
                 acceptance.accept(root, "heroku-to-aws"), "conditional_outputs")["status"])
-            write_json(root / "aws-design.json", {"services": [{"aws_service": "Elastic Beanstalk"}]})
+            write_json(root / "aws-design.json", heroku_minimal_design([{"aws_service": "Elastic Beanstalk"}]))
             (root / "terraform/beanstalk.tf").write_text("# Present\n")
             result = by_name(acceptance.accept(root, "heroku-to-aws"), "conditional_outputs")
             self.assertEqual("UNVERIFIED", result["status"])
@@ -677,7 +696,7 @@ class AcceptanceTests(unittest.TestCase):
         for label in ("ElastiCache Valkey", "ElastiCache Redis", "elasticache valkey"):
             with self.subTest(label=label), tempfile.TemporaryDirectory() as temp:
                 root = heroku_execution_run(Path(temp))
-                write_json(root / "aws-design.json", {"services": [{"aws_service": label}]})
+                write_json(root / "aws-design.json", heroku_minimal_design([{"aws_service": label}]))
                 result = by_name(acceptance.accept(root, "heroku-to-aws"), "conditional_outputs")
                 self.assertEqual("FAIL", result["status"])
                 self.assertIn("scripts/migrate-redis.sh", result["detail"]["missing"])
@@ -686,20 +705,29 @@ class AcceptanceTests(unittest.TestCase):
         # Memcachier maps to ElastiCache Memcached — a different protocol; no Redis script.
         with tempfile.TemporaryDirectory() as temp:
             root = heroku_execution_run(Path(temp))
-            write_json(root / "aws-design.json", {"services": [{"aws_service": "ElastiCache Memcached"}]})
+            write_json(root / "aws-design.json", heroku_minimal_design([{"aws_service": "ElastiCache Memcached"}]))
             result = by_name(acceptance.accept(root, "heroku-to-aws"), "conditional_outputs")
             self.assertNotIn("scripts/migrate-redis.sh", result["detail"].get("missing", []))
 
     def test_heroku_decision_does_not_require_execution_outputs(self):
         with tempfile.TemporaryDirectory() as temp:
             root = heroku_decision_run(Path(temp))
-            write_json(root / "aws-design.json", {
-                "services": [{"aws_service": "EKS"}, {"aws_service": "ElastiCache Valkey"},
-                             {"aws_service": "Elastic Beanstalk"}],
-            })
+            write_json(root / "aws-design.json", heroku_minimal_design([
+                {"aws_service": "EKS"}, {"aws_service": "ElastiCache Valkey"},
+                {"aws_service": "Elastic Beanstalk"}]))
             report = acceptance.accept(root, "heroku-to-aws")
             self.assertEqual("PASS", report["verdict"], report["checks"])
             self.assertNotIn("conditional_outputs", [item["name"] for item in report["checks"]])
+
+    def test_heroku_off_contract_design_stub_fails_the_contract(self):
+        # Before the heroku aws-design.json contract existed, {"services": [...]} passed
+        # acceptance; it now fails on the published contract, not on a parse error.
+        with tempfile.TemporaryDirectory() as temp:
+            root = heroku_decision_run(Path(temp))
+            write_json(root / "aws-design.json", {"services": [{"aws_service": "EKS"}]})
+            report = acceptance.accept(root, "heroku-to-aws")
+            self.assertEqual("FAIL", report["verdict"], report["checks"])
+            self.assertEqual("FAIL", by_name(report, "artifact_contracts")["status"])
 
     def test_matching_owner_passes_wrong_owner_fails_and_absent_owner_is_unverified(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -717,7 +745,7 @@ class AcceptanceTests(unittest.TestCase):
             self.assertEqual("UNVERIFIED", report["verdict"], report["checks"])
             self.assertEqual("UNVERIFIED", by_name(report, "owning_skill")["status"])
 
-    def test_heroku_design_must_parse_even_without_a_published_contract(self):
+    def test_heroku_malformed_design_fails_and_is_contract_covered(self):
         with tempfile.TemporaryDirectory() as temp:
             root = heroku_decision_run(Path(temp))
             (root / "aws-design.json").write_text("{ malformed")
@@ -725,7 +753,8 @@ class AcceptanceTests(unittest.TestCase):
             self.assertEqual("FAIL", report["verdict"])
             self.assertEqual("FAIL", by_name(report, "required_json_objects")["status"])
             coverage = by_name(report, "artifact_contracts")["detail"]["coverage_limitations"]
-            self.assertTrue(any("aws-design.json" in item["artifact"] for item in coverage))
+            # aws-design.json now has a published contract, so it must not be listed as uncovered.
+            self.assertFalse(any(item["artifact"].endswith("aws-design.json") for item in coverage), coverage)
 
     def test_heroku_missing_metadata_is_unverified_but_explicit_null_is_valid(self):
         with tempfile.TemporaryDirectory() as temp:

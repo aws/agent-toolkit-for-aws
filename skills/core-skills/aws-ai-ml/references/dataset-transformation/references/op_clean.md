@@ -22,7 +22,7 @@ When the instruction is generic (e.g., "clean", "normalize text", "clean the dat
 
 **Text cleaning (applied to all string fields or specified fields):**
 
-1. Fix encoding issues (mojibake) via `ftfy.fix_text()` — required dependency
+1. Fix mojibake via `ftfy.fix_text()` if installed; otherwise only NFC-normalize (mojibake is not repaired) and tell the user that mojibake repair was skipped
 2. Strip zero-width characters and BOM markers (`\u200B`, `\u200C`, `\u200D`, `\u2060`, `\uFEFF`, `\u00AD`, `\u180E`)
 3. Normalize CRLF → LF (`\r\n` → `\n`, `\r` → `\n`)
 4. Collapse multiple spaces/tabs to single space

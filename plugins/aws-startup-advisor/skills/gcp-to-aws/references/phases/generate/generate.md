@@ -164,6 +164,20 @@ AFTER all above artifact generation sub-files complete:
 
 Produces: `MIGRATION_GUIDE.md`, `README.md`
 
+### Integration Check (ALWAYS runs, after documentation and before the HTML report)
+
+AFTER generate-artifacts-docs.md completes, run:
+
+```bash
+python3 "$PLUGIN_ROOT/scripts/integration-validation.py" write "$MIGRATION_DIR" --host gcp-to-aws
+```
+
+It prints JSON whose `mode` says whether this is a combined run (`combined`: an infrastructure design, an AI profile and an AI handoff that is not `deferred`). Only a combined run gets `integration-validation.json` (contract: the plugin's `integration-validation.schema.json`); for every other mode the script writes nothing and removes a stale file. Branch on the exit code:
+
+- `0`: continue.
+- `1` (verdict `failed`): show the user each `failures[]` entry's `file` and `fix`, continue to the HTML report so it shows the failed check, and let Phase Completion fail. Do **NOT** edit the AI copies or the file to pass; each `fix` names the step to run again.
+- any other code: show `error` and `message`; the check did not run, so Phase Completion fails on a combined run.
+
 ### HTML Report (ALWAYS runs last, after documentation)
 
 AFTER generate-artifacts-docs.md completes:
@@ -174,7 +188,7 @@ Produces: `migration-report.html`
 
 **Validation gate:** Report generation runs `shared/validate-artifacts.md` first. If validation emits `GATE_FAIL`: log the failure to the user, **do not write** `migration-report.html`, and continue to Phase Completion (report is optional output; validation failure is not a silent skip). Do **NOT** patch artifacts to pass validation.
 
-After writing `migration-report.html`, run `shared/validate-migration-report.md` (automated script). `REPORT_OK` means the decision-core content checks passed, not that the section IDs alone were present — the HTML must still have been rendered from `references/shared/report-decision-core.md`. Branch on the shell exit code per that doc's table — `0` (`REPORT_OK`), `1` (`REPORT_FAIL`: remove or rename incomplete HTML and warn the user — do not present a stub report as complete), or anything else (validator did not run, e.g. `python3` missing — tell the user validation was skipped, do not treat it as pass or fail).
+After writing `migration-report.html`, run `python3 "$PLUGIN_ROOT/scripts/integration-validation.py" report "$MIGRATION_DIR"`, which inserts, replaces or removes the integration check section (`references/vendored/report/report-integration-validation.md`; never write that section by hand). Then run `shared/validate-migration-report.md` (automated script). `REPORT_OK` means the decision-core content checks passed, not that the section IDs alone were present — the HTML must still have been rendered from `references/shared/report-decision-core.md`. Branch on the shell exit code per that doc's table — `0` (`REPORT_OK`), `1` (`REPORT_FAIL`: remove or rename incomplete HTML and warn the user — do not present a stub report as complete), or anything else (validator did not run, e.g. `python3` missing — tell the user validation was skipped, do not treat it as pass or fail).
 
 ### Final infrastructure artifact checks
 
@@ -212,6 +226,7 @@ Verify both stages are complete:
    - For that same infra route, require `artifact-validation-status.json` to be valid JSON with `artifact_status` exactly `ARTIFACTS_OK`. Missing, failed, or unexecuted checks block completion.
    - If AI route is active (`generation-ai.json` AND `aws-design-ai.json`) -> require every `ai-migration/` file `ai-handoff.json` lists under `artifacts`, each matching its SHA-256
    - If billing artifact route is active (`generation-billing.json` AND `aws-design-billing.json`) -> require `terraform/skeleton.tf`
+   - If `aws-design.json` and `ai-workload-profile.json` exist and `ai-handoff.json` does not have `status` `deferred` (a combined run; a missing `ai-handoff.json` counts, and fails the AI track) -> require `integration-validation.json` with verdict `passed`, written by the Integration Check step above. Otherwise require that `integration-validation.json` does not exist.
 3. **Documentation gate (always)**:
    - Require `MIGRATION_GUIDE.md` and `README.md`
 4. If any active route is missing expected outputs: Emit `GATE_FAIL | phase=generate | field=<artifact> | reason=missing`. **Do NOT modify artifacts.** STOP — do not mark phase complete.

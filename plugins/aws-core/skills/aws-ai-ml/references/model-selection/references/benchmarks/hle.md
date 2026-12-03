@@ -1,44 +1,20 @@
-# HLE (Humanity's Last Exam)
+# Humanity's Last Exam (no tools)
 
-2,500 frontier-difficulty questions across dozens of subjects. Most models score in the single digits.
+> A reply may name this benchmark, never its Source line, a link, or the publisher (`../../overview.md`, Step 3B).
 
-**Use this for:** Differentiating the most capable frontier models. Less useful for mid-range comparisons.
+Expert-written questions across mathematics, science, and the humanities, answered without tools. Used only to choose among the prioritized Bedrock models of `../prioritized-models.md`; no use case names it, so it holds rows for those models alone.
 
-**Source:** Artificial Analysis (artificialanalysis.ai).
-"—" = no data — infer from similar models in the same family, but tell the user you're inferring.
+**Source:** the developer's published score linked in each row.
 
-|   # | Model                                  | Family      | Score |
-|-----|----------------------------------------|-------------|-------|
-|   1 | Gemma 4 31B (mode: reasoning)          | Google      | 22.7% |
-|   2 | Qwen3.5 27B (mode: reasoning)          | Qwen        | 22.2% |
-|   3 | Qwen3.6 27B (mode: reasoning)          | Qwen        | 21.6% |
-|   4 | Qwen3.5 9B (mode: reasoning)           | Qwen        | 13.3% |
-|   5 | GPT-OSS 120B (mode: medium (averaged)) | OpenAI      | 11.9% |
-|   6 | Nova 2.0 Lite (mode: high)             | Amazon Nova | 10.9% |
-|   7 | Qwen3 32B (mode: reasoning)            | Qwen        |  8.3% |
-|   8 | Qwen3.5 4B (mode: reasoning)           | Qwen        |  7.8% |
-|   9 | GPT-OSS 20B (mode: medium (averaged))  | OpenAI      |  7.4% |
-|  10 | DeepSeek R1 Distill Llama 70B          | DeepSeek    |  6.1% |
-|  11 | Qwen3 0.6B (mode: reasoning)           | Qwen        |  5.7% |
-|  12 | DeepSeek R1 Distill Qwen 32B           | DeepSeek    |  5.5% |
-|  13 | Llama 3.2 1B Instruct                  | Meta Llama  |  5.3% |
-|  14 | Llama 3.2 3B Instruct                  | Meta Llama  |  5.2% |
-|  15 | Llama 3.1 8B Instruct                  | Meta Llama  |  5.1% |
-|  16 | Qwen3 4B (mode: reasoning)             | Qwen        |  5.1% |
-|  17 | Qwen3 1.7B (mode: reasoning)           | Qwen        |  4.8% |
-|  18 | Nova Micro                             | Amazon Nova |  4.7% |
-|  19 | Nemotron 3 Nano 30B                    | NVIDIA      |  4.6% |
-|  20 | Nova Lite                              | Amazon Nova |  4.6% |
-|  21 | DeepSeek R1 Distill Qwen 14B           | DeepSeek    |  4.4% |
-|  22 | Llama 4 Scout 17B                      | Meta Llama  |  4.3% |
-|  23 | Qwen3 14B (mode: reasoning)            | Qwen        |  4.3% |
-|  24 | Qwen2.5 72B Instruct                   | Qwen        |  4.2% |
-|  25 | DeepSeek R1 Distill Llama 8B           | DeepSeek    |  4.2% |
-|  26 | Qwen3 8B (mode: reasoning)             | Qwen        |  4.2% |
-|  27 | Llama 3.3 70B Instruct                 | Meta Llama  |  4.0% |
-|  28 | Qwen2.5 32B Instruct                   | Qwen        |  3.8% |
-|  29 | Nova Pro                               | Amazon Nova |  3.4% |
-|  30 | DeepSeek R1 Distill Qwen 1.5B          | DeepSeek    |  3.3% |
-|   — | Qwen2.5 14B Instruct                   | Qwen        |     — |
-|   — | Qwen2.5 7B Instruct                    | Qwen        |     — |
-|   — | DeepSeek R1 Distill Qwen 7B            | DeepSeek    |     — |
+| # | Model | Family | Score | Source |
+|---|---|---|---|---|
+| 1 | Claude Fable 5.2 | Anthropic Claude | 73.2% | https://www.anthropic.com/document/claude-fable-5-2-mythos-5-2-system-card |
+| 2 | Claude Opus 5.5 | Anthropic Claude | 64.4% | https://www.anthropic.com/claude-opus-5-5-system-card |
+| 3 | Claude Sonnet 5.5 | Anthropic Claude | 56.9% | https://www.anthropic.com/document/claude-sonnet-5-5-system-card |
+| 4 | Kimi K3.1 | Moonshot Kimi | 51.1% | https://huggingface.co/moonshotai/Kimi-K3.1-Pro |
+| 5 | Claude Haiku 5.5 | Anthropic Claude | 45.9% | https://www.anthropic.com/claude-haiku-5-5 |
+| 6 | Kimi-K3 | Moonshot Kimi | 43.5% | https://huggingface.co/moonshotai/Kimi-K3 |
+| 7 | DeepSeek-V3.2 | DeepSeek | 25.1% | https://huggingface.co/deepseek-ai/DeepSeek-V3.2 |
+| 8 | MiniMax-M2.5 | MiniMax | 19.4% | https://huggingface.co/MiniMaxAI/MiniMax-M2.5 |
+| 9 | Nemotron-3-Super-120B-A12B | NVIDIA Nemotron | 18.26% | https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16 |
+| 10 | GPT-OSS 120B | OpenAI GPT | 14.9% | https://arxiv.org/abs/2508.10925 |

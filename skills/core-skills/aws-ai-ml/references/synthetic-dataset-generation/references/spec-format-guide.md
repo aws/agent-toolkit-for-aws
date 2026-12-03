@@ -174,6 +174,37 @@ Kitchen sink (all options in one field):
     reference. Only when review_length is "medium" or "long".
 ```
 
+### Thinking-capture fields
+
+A field tagged `[source: think]` stores the reasoning of the generator call that writes another field, rather than text the model writes as output. The reasoning comes back only from a generator that returns it; which generators qualify is under *Generation and verification models* in Step 1 of [the overview](../overview.md#step-1-gather-generation-parameters).
+
+Write the reasoning and the answer as a pair of fields, and say in the generation step which call they come from. For a math dataset, one call writes the problem and a second call solves it:
+
+```
+- problem (Core): a new competition problem with one integer answer
+- think (Core): [source: think] the reasoning of the call that solves problem
+- answer (Core): that call's final answer, in the answer format
+```
+
+- Give the solving call the prompt the trained model will see, without output-format instructions, because a trace written under format instructions reasons about the format.
+- Structural checks: `think` is non-empty, and `answer` matches the answer marker of the answer format.
+- Label by construction: when the record is built for a sampled label or carries a gold answer, that label or gold is the record's reference, and a record whose `answer` differs from it is rejected or regenerated.
+- Answer comparison: the check compares `answer` with the reference after normalizing equivalent forms, using only the modules of [execution-environment.md](execution-environment.md#allowed-modules); `fractions` is not among them. Describe a LaTeX answer format in words ("`\boxed{N}` with N an integer"), or give its regex with single backslashes.
+
+Read the response's `thinking` only for a field tagged `[source: think]`. Make that field its own call, which produces only that field and takes inputs an earlier call already finalized (in the math example, the solving call). No generator call accepts, rejects, or scores the sample it just produced; `verify_sample` is the one quality gate.
+
+### Long-context fields
+
+A field longer than one generator call writes well (a contract, a report, a multi-page document) comes back shorter than asked and loses structure. For such a field:
+
+- Assemble it over several calls: an outline call, then one call per group of sections that follows the outline, joined programmatically.
+- Or anchor on real or raw documents and reuse them (see *Reused context* under [Anchoring samples on input rows](#anchoring-samples-on-input-rows)).
+- Set its length buckets as [Length buckets](#length-buckets) says.
+
+### Length buckets
+
+When a reference set fixes the length distribution (seed rows or a train set), choose a length field's buckets and their weights so that the generated lengths reproduce the reference's p10, p50, and p90. The verifier's length check accepts every length inside the record's bucket, so a record at a bucket's edge passes.
+
 ---
 ## Programmatic Fields
 
@@ -322,7 +353,7 @@ Get the schema by reading the input file when it is reachable; a few records is 
 
 Input data typically falls into three categories:
 
-- **Seed examples**: Representative input-output pairs that demonstrate expected quality and format. Used as few-shot examples or style references.
+- **Seed examples**: Representative input-output pairs that demonstrate expected quality and format. Pass them as input data and anchor samples on them (see [Anchoring samples on input rows](#anchoring-samples-on-input-rows)); do not paste them into the spec as few-shot text.
 - **Context documents**: Files the generator should reference during data creation (e.g., source documents to summarize, raw text to label).
 - **Reference material**: Domain knowledge, large value sets, or schemas that the generator should draw from (e.g., a CSV of 500 product names, a company FAQ, a JSON schema for output format).
 
@@ -348,14 +379,35 @@ For each input file or directory, describe:
         "hypothesis": "example hypothesis (style reference)"
     }
 
-- demo_examples.jsonl — JSONL file of labeled examples for few-shot
-    prompting. Each line:
+- demo_examples.jsonl — JSONL file of labeled examples that anchor
+    generation. Each line:
     {
         "premise": "text excerpt from a legal contract",
         "hypothesis": "a hypothesis about the premise",
         "label": "entailment | contradiction | neutral"
     }
 ```
+
+### Anchoring samples on input rows
+
+To steer each sample by a specific input row — a seed example, a row a model got wrong, a raw document — give the spec one field that draws one input row per sample, and condition the other fields on it. Without such a field the generated code may load the rows and never use them.
+
+- **Anchor field.** Says which rows qualify (by `role`, `category`, or another key), the weights across them, and how to spread reuse, for example "cycle through the rows so each repeats as rarely as possible". To weight anchors toward a group of rows without naming what the rows have in common, weight by a neutral group key of the input file.
+- **Row count.** An anchor field can make the generated code read one input row per output row (indexed code). The input rows a job from such code needs are under *A configuration failure before the job logs* in [reading-synthetic-dataset-generation-job-logs.md](reading-synthetic-dataset-generation-job-logs.md#a-configuration-failure-before-the-job-logs).
+- **Conditioned fields.** Each LLM-generated field names the anchor keys it uses and what to keep or change.
+- **Reused context.** For long or domain-specific contexts, copy the anchor's context programmatically instead of generating a new one; it keeps real lengths and vocabulary.
+- **Anchor metadata.** Copy the anchor's id (its `id` key), and its role and category when present, into a metadata key of the output row so the delivery can be checked for anchor coverage. Only flexible-key output formats can carry an extra key ([supported-output-formats.md](supported-output-formats.md#validation-rules-summary)).
+- **Anti-copy checks** apply to generated fields, for example an n-gram overlap limit between the new question and the anchor's question, never to a context reused on purpose.
+- **Many records per anchor.** Above about five records per anchor, keep a per-anchor set of the generated text's normalized form (casefolded, whitespace collapsed) in both the generator and the verifier: the generator regenerates a record whose text is already in its anchor's set, and the verifier rejects it. Close rephrases of one short anchor repeat at that volume, and a small sample shows none of it.
+
+```
+- anchor (Core): one input row per sample; anchor_group weighted (40% g1, 60% g0); within each, role weighted (60% seed_failure, 40% seed); cycle so each row repeats as rarely as possible
+- question (Core): Use anchor.prompt. Write a new question on the same context that needs the same kind of reasoning and has a different answer
+- answer (Core): computed from the figures the question uses
+- meta (Auxiliary): {"anchor_id": anchor.id, "anchor_role": anchor.role}
+```
+
+The `seed_review` field of [sample-spec-restaurant-reviews.md](sample-spec-restaurant-reviews.md) is the same pattern with a filter on two categorical fields.
 
 ---
 
@@ -412,6 +464,19 @@ Verification procedures applied to each generated record. This is the "did we ac
 
 There are two types of checks: Structural (programmatic) and Semantic (LLM-based)
 
+### Record validity contract
+
+Every authored or refined spec defines:
+
+- **Required structure:** the complete output schema, field types and allowed values, conditional fields, answer conventions, and cross-field constraints. These checks reject a violating record.
+- **Content correctness:** how an answer is established from its context or inputs, including grounding and the decision rules for labels. Equality with a sampled label or a copied gold field checks consistency; it does not establish that newly generated content supports that answer.
+- **Verification mode:** `deterministic` means all checks use pure Python and make no LLM calls. `llm-augmented` means `verify_sample` makes one LLM call per record for the semantic checks the spec names: the spec states that this call is required for every record and is never skipped, and that those checks are never implemented as pure-Python heuristics. Recommend `deterministic` when content correctness can also be checked independently in code and `llm-augmented` otherwise, and the user chooses (Step 5 of [spec-authoring-workflow.md](spec-authoring-workflow.md)).
+- **Acceptance:** a record is accepted when every required structure and correctness check passes. Optional style or realism checks count only through a threshold the spec states explicitly, such as at least K of N.
+
+Review the rules against known valid seed/train gold and counterexamples for each categorical or conditional branch, including boundary values and wrong labels or answers. Keep example rows in the input or review artifacts rather than pasting them into the spec. Resolve a rule's disagreement with gold before relying on it; ambiguous gold needs a clarified convention.
+
+The sample-review cycle checks actual generated records, the generated verifier's implementation of these rules, and service verification verdicts and feedback. Fix omissions or incorrect verdicts in the spec or code and generate a new sample before scaling. Full generation reuses the reviewed code artifacts; editing the spec requires fresh code. Sample evidence supports that decision but does not prove every delivered record valid.
+
 ### Structural checks
 Deterministic validations — format, field presence, value ranges, cross-field consistency. These are relatively fast and cheap.
 
@@ -422,6 +487,12 @@ Deterministic validations — format, field presence, value ranges, cross-field 
 - Array fields have the right number of elements
 - Cross-field consistency (e.g., label matches a categorical field)
 - Text length within specified bounds
+
+**Answer conventions.** When the dataset's answers follow conventions, such as span boundaries, units, which words a count or name keeps, and qualifiers kept or dropped, write each convention as a structural check in code. For example: the answer is a verbatim span of the context, a count answer holds the number without the noun it counts, and a span neither starts nor ends inside a word. Leave to semantic checks only what code cannot decide, because an LLM verifier passes answers that break a convention it was given in prose.
+
+**Answer precision.** Round a computed answer to the dataset's own convention, the decimal places its seed or train gold shows, never to a fixed number of decimals, and enforce it with a structural check.
+
+**Verifier code.** In the verification section, state the restrictions of *Restricted Builtins* in [execution-environment.md](execution-environment.md#restricted-builtins) as rules for the verifier code, and have it name its helper functions `verify_*`, so that none shares a name with a helper of the generation code.
 
 ### Semantic checks (LLM-based)
 Use an LLM to validate content quality — things that can't be checked deterministically. These are slower and more expensive, so use them for the checks that matter most.
