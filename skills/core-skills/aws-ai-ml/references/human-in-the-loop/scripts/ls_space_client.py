@@ -1,4 +1,3 @@
-# mypy: disable-error-code="arg-type,assignment,attr-defined,misc,operator,return-value,type-var,union-attr,var-annotated"
 """
 Client for the Label Studio app running in a SageMaker Studio shared space.
 
@@ -60,12 +59,12 @@ still prints not_running and domains on stdout);
 3 Label Studio unreachable, Studio rejected the session URL twice, a Label
 Studio call failed, setup created the
 projects but could not save --out, s3-check could not record its result in
-the HIL log (OutputWriteError; stdout has the result), or export could not write
+the run log (OutputWriteError; stdout has the result), or export could not write
 --out / --discarded-out (OutputWriteError; any earlier file is unchanged, nothing uploaded); 4 missing/invalid
-arguments, no AWS region, the SageMaker Python SDK not importable (SdkUnavailableError), unreadable input file, fewer records than annotators,
+arguments, no AWS region, an --instance-type this skill does not run Label Studio on, the SageMaker Python SDK not importable (SdkUnavailableError), unreadable input file, fewer records than annotators,
 a record with no --id-field value or one another record shares,
 export --s3-uri without a passed s3-check of that upload URI, or an --approval-id /
---relabel-of the HIL log doesn't hold as an approval entry with discarded_unique_ids
+--relabel-of the run log doesn't hold as an approval entry with discarded_unique_ids
 (nothing was changed);
 5 an AWS call failed (no credentials, AccessDenied, throttling; for export --s3-uri the
 local export is still written and printed, with s3_error), the SageMaker Python SDK failed to
@@ -82,7 +81,9 @@ in the domain, in admin_profile_check (exit 0).
 
     python ls_space_client.py discover [--domain-id d-xxx] [--space-name <name>]
     python ls_space_client.py estimate-storage --records data.jsonl     # local: storage estimate for create
-    python ls_space_client.py create --domain-id d-xxx --admin-profile <p> [--ebs-gb 5] [--no-wait]
+    python ls_space_client.py instance-types                            # local: the types create accepts
+    python ls_space_client.py create --domain-id d-xxx --admin-profile <p> [--ebs-gb 5] \\
+        [--instance-type ml.t3.medium] [--no-wait]
     python ls_space_client.py start --domain-id d-xxx --space-name label-studio-20260101000000 [--replace-failed-app] [--no-wait]
     python ls_space_client.py profiles --domain-id d-xxx [--space-name <name>] [--admin-profile <p>]
     python ls_space_client.py setup --domain-id d-xxx --space-name label-studio-20260101000000 \\
@@ -94,7 +95,7 @@ in the domain, in admin_profile_check (exit 0).
     python ls_space_client.py s3-inspect --s3-uri s3://bucket/prefix/ \\
         --assignments ls_setup.json --out export.jsonl          # read-only: key and bucket settings
     python ls_space_client.py s3-check --s3-uri s3://bucket/prefix/ \\
-        --assignments ls_setup.json --project-dir <dir>         # can we write there? recorded in the HIL log
+        --assignments ls_setup.json --project-dir <dir>         # can we write there? recorded in the run log
     python ls_space_client.py export ... --assignments ls_setup.json --out export.jsonl \\
         [--s3-uri s3://bucket/prefix/ --project-dir <dir>]      # uploads only where s3-check passed
     python ls_space_client.py setup ... --relabel-of <approval-id> --project-dir <dir>  # a relabel project
@@ -135,15 +136,42 @@ if _HERE not in sys.path:
 from record_ids import record_id_problems  # noqa: E402
 
 # A Label Studio space is a shared JupyterLab space on this first-party image: exact name, in an
-# account other than the customer's own, and on prod in one of the regions label-studio-images.json
-# lists, with that region's image account (is_label_studio_image_arn). The space name is never
-# trusted, because any user can give a space on another image a similar name.
+# account other than the customer's own, in one of the regions label-studio-images.json lists, and
+# with that region's image account, except against an endpoint other than the Region's default one
+# (is_label_studio_image_arn). The space name is never trusted, because any user can give a space
+# on another image a similar name.
 LS_IMAGE_NAME = "label-studio-jupyterlab"
 # Spaces the skill (and the Studio Label Studio page) create: <prefix><UTC YYYYMMDDHHMMSS>.
 LS_SPACE_NAME_PREFIX = "label-studio-"
 LS_SPACE_DISPLAY_NAME = "Label Studio"
 LS_APP_NAME = "default"
 DEFAULT_INSTANCE_TYPE = "ml.t3.medium"
+# The instance types validated for the Label Studio image, in size order per family: the only ones
+# create accepts. What each field means and how to choose:
+# references/label-studio-space.md -> Instance types. ``instance-types`` prints this for the agent,
+# so the reference never repeats the data.
+# (type, memory GiB, warm pool). Warm pool: SageMaker keeps a JupyterLab pool for it in every
+# region the image ships in, so its app skips a cold start. Not AWS's published "Fast launch" set.
+_INSTANCE_TYPES = (
+    ("ml.t3.medium", 4, True),
+    ("ml.t3.large", 8, True),
+    ("ml.t3.xlarge", 16, True),
+    ("ml.t3.2xlarge", 32, True),
+    ("ml.m5.large", 8, True),
+    ("ml.m5.xlarge", 16, True),
+    ("ml.m5.2xlarge", 32, True),
+    ("ml.m5.4xlarge", 64, False),
+    ("ml.m6i.large", 8, False),
+    ("ml.m6i.xlarge", 16, False),
+    ("ml.m6i.2xlarge", 32, False),
+    ("ml.m6i.4xlarge", 64, False),
+    ("ml.m7i.large", 8, False),
+    ("ml.m7i.xlarge", 16, False),
+    ("ml.m7i.2xlarge", 32, False),
+    ("ml.m7i.4xlarge", 64, False),
+)
+INSTANCE_TYPES = tuple(t for t, _, _ in _INSTANCE_TYPES)
+WARM_POOL_INSTANCE_TYPES = frozenset(t for t, _, warm in _INSTANCE_TYPES if warm)
 DEFAULT_EBS_GB = 5
 # Per-region first-party image account and alias; no public API serves them.
 IMAGE_CONFIG_PATH = os.path.join(
@@ -166,9 +194,15 @@ TITLE_MAX_LEN = 50  # Label Studio Project.title max_length
 class SpaceNotFoundError(RuntimeError):
     """No shared Label Studio space (a shared JupyterLab space on the Label Studio image) was found."""
 
+    not_running: list
+    domains: list
+
 
 class AppNotRunningError(RuntimeError):
     """A Label Studio space exists but its JupyterLab app (which hosts Label Studio) is not InService."""
+
+    not_running: list
+    domains: list
 
 
 class DomainNotReadyError(RuntimeError):
@@ -198,9 +232,12 @@ class UsageError(ValueError):
 class FailedAppError(UsageError):
     """start without --replace-failed-app found a Failed app (exit code 4); nothing was changed."""
 
-    def __init__(self, message: str, space: Optional[dict] = None):
+    def __init__(
+        self, message: str, space: Optional[dict] = None, instance_type: Optional[str] = None
+    ):
         super().__init__(message)
         self.space = space
+        self.instance_type = instance_type  # the space's own type, for create's report
 
 
 class SetupPartialError(LabelStudioError):
@@ -258,7 +295,7 @@ class SetupResult:
     run_id: str
     annotator_links: list = field(default_factory=list)
     project_name: str = ""
-    created_at: str = ""  # when setup ran, ISO 8601 UTC (the HIL log's form); run_id is local time
+    created_at: str = ""  # when setup ran, ISO 8601 UTC (the run log's form); run_id is local time
     relabel_of: Optional[str] = (
         None  # the approval entry whose discarded rows this project relabels
     )
@@ -313,7 +350,7 @@ class SetupResult:
 # ---------------------------------------------------------------------------
 
 
-_ATTRIBUTED = []
+_ATTRIBUTED: list = []
 
 
 def _pysdk():
@@ -505,11 +542,19 @@ def image_arn_of(resource_spec: Optional[dict]) -> Optional[str]:
     return spec.get("SageMakerImageArn") or spec.get("SageMakerImageVersionArn")
 
 
-def _is_non_prod_stage() -> bool:
-    """SageMaker calls go to a non-prod stage: AWS_ENDPOINT_URL_SAGEMAKER (or AWS_ENDPOINT_URL)
-    names a host outside amazonaws.com. Unset, ignored by AWS_IGNORE_CONFIGURED_ENDPOINT_URLS, or an
-    amazonaws.com host is prod. An endpoint set only in the AWS config file isn't read here, so it
-    gets prod's stricter image check."""
+def _endpoint_overridden() -> bool:
+    """SageMaker calls are routed away from the Region's default AWS endpoint:
+    ``AWS_ENDPOINT_URL_SAGEMAKER`` (or ``AWS_ENDPOINT_URL``) names a host outside AWS's
+    ``amazonaws.com`` domains, which are ``.amazonaws.com`` (commercial and GovCloud, a FIPS or a
+    VPC endpoint included) and ``.amazonaws.com.cn`` (China). Unset, ignored by
+    ``AWS_IGNORE_CONFIGURED_ENDPOINT_URLS``, or one of those hosts is the default endpoint. An
+    endpoint set only in the AWS config file isn't read here, so it keeps the full image check.
+
+    label-studio-images.json lists the image account per Region for the default endpoint, so it
+    cannot be checked against an endpoint that isn't it: there the image counts from any account
+    other than the caller's own, in any Region (_no_label_studio_here,
+    is_label_studio_image_arn). The skill never sets either variable, and never asks anyone to.
+    """
     if os.environ.get("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "").lower() == "true":
         return False
     url = os.environ.get("AWS_ENDPOINT_URL_SAGEMAKER") or os.environ.get("AWS_ENDPOINT_URL")
@@ -545,7 +590,7 @@ def _image_table(path: Optional[str] = None) -> Optional[dict]:
     return table
 
 
-def _prod_image_account(region: str) -> Optional[str]:
+def _listed_image_account(region: str) -> Optional[str]:
     """The region's image account; None for a region the table doesn't list, and "" when the
     table can't be read or is damaged (_image_table). Neither matches an account, so the check
     fails closed."""
@@ -563,10 +608,10 @@ IMAGE_TABLE_UNREADABLE = (
 
 
 def _no_label_studio_here(region: str) -> Optional[str]:
-    """Why no Label Studio space can be found in ``region`` on prod, or None when one can."""
-    if _is_non_prod_stage():
+    """Why no Label Studio space can be found in ``region``, or None when one can."""
+    if _endpoint_overridden():
         return None
-    account = _prod_image_account(region)
+    account = _listed_image_account(region)
     if account == "":
         return IMAGE_TABLE_UNREADABLE
     if account is None:
@@ -585,20 +630,20 @@ def _image_regions() -> list:
 def is_label_studio_image_arn(arn: Optional[str], own_account: str) -> bool:
     """The first-party Label Studio image: exact name, in the image owner's account.
 
-    At CreateApp, Studio resolves an image of this name to the stage's registered first-party image,
-    so a running app's resource spec shows the owner account. An image of this name in the
-    customer's own account is their custom image and never counts. On prod the image ships only
-    in the regions label-studio-images.json lists, so the region must be listed and the account
-    must be that region's account. Other stages' accounts aren't shipped with the skill, so there
-    any account other than the caller's own counts. The region is looked up exactly, so on prod a
+    At CreateApp, Studio resolves an image of this name to the registered first-party image, so a
+    running app's resource spec shows the owner account. An image of this name in the customer's
+    own account is their custom image and never counts. The image ships only in the regions
+    label-studio-images.json lists, so the region must be listed and the account must be that
+    region's account, unless SageMaker calls are routed away from the Region's default endpoint,
+    where that table cannot apply (_endpoint_overridden). The region is looked up exactly, so a
     region spelled otherwise (``US-WEST-2``, ``us-west-2x``) is not listed and never counts.
     """
     match = _IMAGE_ARN.match(arn or "")
     if not match or match.group(3) != LS_IMAGE_NAME or match.group(2) == own_account:
         return False
-    if _is_non_prod_stage():
+    if _endpoint_overridden():
         return True
-    listed = _prod_image_account(match.group(1))  # None: no Label Studio image in that region
+    listed = _listed_image_account(match.group(1))  # None: no Label Studio image in that region
     return bool(listed) and match.group(2) == listed
 
 
@@ -655,7 +700,7 @@ def _describe_space_or_none(sm, domain_id: str, space_name: str) -> Optional[dic
 
 def _creation_time(summary: dict) -> float:
     created = summary.get("CreationTime")
-    return created.timestamp() if hasattr(created, "timestamp") else float("inf")
+    return created.timestamp() if hasattr(created, "timestamp") else float("inf")  # type: ignore[union-attr]
 
 
 def find_space_in_domain(
@@ -685,7 +730,8 @@ def find_space_in_domain(
             and app.get("Status") in ("InService", "Pending")
         ):
             running[app["SpaceName"]] = app  # SpaceName is case-sensitive: never fold it
-    matches, to_describe = [], []
+    matches: list = []
+    to_describe: list = []
     for sp in spaces:
         arn = image_arn_of(running.get(sp["SpaceName"], {}).get("ResourceSpec"))
         if not arn:
@@ -715,7 +761,7 @@ def find_space_in_domain(
     for summary, described in matches:
         space = described or _describe_space_or_none(sm, domain_id, summary["SpaceName"])
         if space:
-            return space
+            return space  # type: ignore[return-value]
     if skipped:  # every match vanished meanwhile: the skipped spaces are candidates again
         return find_space_in_domain(sm, domain_id, own_account, read_all=True)
     return None
@@ -730,6 +776,14 @@ def _space_info(region: str, domain_id: str, domain_name: str, space: dict) -> S
         owner_profile=(space.get("OwnershipSettings") or {}).get("OwnerUserProfileName"),
         space_url=_origin(space["Url"]) if space.get("Url") else "",
     )
+
+
+def _space_instance_type(space: dict) -> Optional[str]:
+    """The space's own instance type, which its app starts on, or None when the space sets none."""
+    spec = ((space.get("SpaceSettings") or {}).get("JupyterLabAppSettings") or {}).get(
+        "DefaultResourceSpec"
+    ) or {}
+    return spec.get("InstanceType")
 
 
 def _domain_settings(domain: dict) -> dict:
@@ -794,7 +848,7 @@ def find_label_studio_space(
             if isinstance(e, SdkUnavailableError) or _is_sdk_model_error(e):
                 raise  # neither is this domain's: main() reports them
             if _is_not_found(e) or _error_code(e) == "ValidationException":
-                err = SpaceNotFoundError(
+                err: "SpaceNotFoundError | AppNotRunningError" = SpaceNotFoundError(
                     f"Domain '{domain_id}' was not found in {region} ({type(e).__name__})."
                 )
                 err.not_running, err.domains = [], []
@@ -834,19 +888,16 @@ def find_label_studio_space(
         searched.append(d)
         if not space:
             continue
-        info = _space_info(region, did, dname, space)
+        info = _space_info(region, did, dname, space)  # type: ignore[arg-type]
         if space.get("Status") == "InService" and app == "InService":
             found.append(info)
         else:
-            spec = ((space.get("SpaceSettings") or {}).get("JupyterLabAppSettings") or {}).get(
-                "DefaultResourceSpec"
-            ) or {}
             not_running.append(
                 {
                     **asdict(info),
                     "space_status": space.get("Status"),
                     "app_status": app,
-                    "instance_type": spec.get("InstanceType"),
+                    "instance_type": _space_instance_type(space),
                 }
             )
 
@@ -880,7 +931,7 @@ def find_label_studio_space(
     else:
         wanted = f"named '{space_name}' " if space_name else ""
         # no first-party image here (or no way to tell), so launching from Studio or 'create' can't help
-        launch = _no_label_studio_here(region) or LAUNCH_INSTRUCTIONS
+        launch = _no_label_studio_here(region) or LAUNCH_INSTRUCTIONS  # type: ignore[arg-type]
         err = SpaceNotFoundError(
             f"No Label Studio space {wanted}(a shared JupyterLab space on the "
             f"{LS_IMAGE_NAME} image) found in {region}.{denied} " + launch
@@ -1058,6 +1109,10 @@ def start_label_studio_app(
     ``replace_failed_app`` (the user approved it); without it a Failed app is a UsageError and
     nothing changes. The space and its storage are always kept. The app is space-scoped (no user profile), so any domain user can start it. With
     ``wait``, returns once the app is InService; without it, once CreateApp is accepted.
+
+    The app starts on the space's own instance type, reported as ``instance_type`` (None when the
+    space sets none, in which case the domain's default applies). ``start`` never changes it: the
+    space is shared, and its type is fixed when the space is created.
     """
     sm = sm or _sm_client(region)
     domain = domain or _describe_domain(sm, domain_id)
@@ -1084,6 +1139,7 @@ def start_label_studio_app(
             "and its projects are kept); run start again with --replace-failed-app once the user "
             "approves.",
             asdict(info),
+            _space_instance_type(space),
         )
     if status == "Failed":
         auto_deleted = False
@@ -1115,7 +1171,44 @@ def start_label_studio_app(
     if wait and status != "InService":
         status = _wait_app_in_service(sm, domain_id, space_name, sleep)
     info = _space_info(sm.meta.region_name, domain_id, domain.get("DomainName", domain_id), space)
-    return {"space": asdict(info), "app_status": status, "replaced_failed_app": replaced_failed_app}
+    return {
+        "space": asdict(info),
+        "app_status": status,
+        "replaced_failed_app": replaced_failed_app,
+        "instance_type": _space_instance_type(space),
+    }
+
+
+def instance_type_table() -> dict:
+    """The types ``create`` accepts, for the agent to show at the Step 3a.3b checkpoint.
+
+    ``memory_gib`` is the only field that changes what the app can do; ``warm_pool`` types skip a
+    cold start. Carries no price: those differ by region and change (references/label-studio-space.md
+    -> Instance types).
+    """
+    return {
+        "default": DEFAULT_INSTANCE_TYPE,
+        "instance_types": [
+            {"type": t, "memory_gib": gib, "warm_pool": warm} for t, gib, warm in _INSTANCE_TYPES
+        ],
+    }
+
+
+def check_instance_type(instance_type: str) -> None:
+    """Raise UsageError unless ``instance_type`` is one of INSTANCE_TYPES.
+
+    A request that names an off-list type is refused when the app starts, so checking here turns
+    that into an exit 4 that creates nothing instead of a space whose app can never start. Do not
+    assume that refusal also covers the CreateApp this skill sends, which names neither an image
+    ARN nor a type: that is unverified, so treat this check as possibly the only guard and keep it.
+    The message says the skill doesn't offer the type rather than that it cannot work, because the
+    permitted set is SageMaker's to change and INSTANCE_TYPES can trail it.
+    """
+    if instance_type not in INSTANCE_TYPES:
+        raise UsageError(
+            f"'{instance_type}' is not an instance type this skill runs Label Studio on. "
+            f"Use one of: {', '.join(INSTANCE_TYPES)}."
+        )
 
 
 def create_label_studio_space(
@@ -1126,16 +1219,23 @@ def create_label_studio_space(
     wait: bool = True,
     sleep=time.sleep,
     now: Optional[datetime] = None,
+    instance_type: str = DEFAULT_INSTANCE_TYPE,
 ) -> dict:
     """Create the domain's Label Studio space (unless one exists) and start its app.
 
     Looks for the domain's Label Studio space again right before creating, and creates one only
     when there is none: shared, owned by ``admin_profile``, named label-studio-<UTC timestamp>,
-    on the first-party image for the region. If an older Label Studio space shows up right after,
-    that one is used and the new space is reported in ``unused_space``; nothing is ever deleted.
-    If the space it ends up with has a Failed app, the app is left as it is and ``app_status`` is
-    "Failed": replacing it is ``start --replace-failed-app``, after the user approves.
+    on the first-party image for the region, on ``instance_type``. If an older Label Studio space
+    shows up right after, that one is used and the new space is reported in ``unused_space``;
+    nothing is ever deleted. If the space it ends up with has a Failed app, the app is left as it
+    is and ``app_status`` is "Failed": replacing it is ``start --replace-failed-app``, after the
+    user approves.
+
+    ``instance_type`` must be one of INSTANCE_TYPES, and applies only to a space this call creates:
+    an existing space is reused on its own type, which this never changes. The type the app runs
+    on is reported as ``instance_type``, so a reuse is visible in the output.
     """
+    check_instance_type(instance_type)  # before any AWS call: a typo never creates a space
     sm = _sm_client(region)
     region = sm.meta.region_name
     domain = _describe_domain(sm, domain_id)
@@ -1160,7 +1260,7 @@ def create_label_studio_space(
                 f"--ebs-gb must be at least {DEFAULT_EBS_GB}"
                 + (f" and at most {max_gb}, this domain's limit." if max_gb else ".")
             )
-        image = load_image_config(region)
+        image = load_image_config(region)  # type: ignore[arg-type]
         space_name = new_space_name(now)
         _progress(f"creating space {space_name}")
         already = _with_busy_retry(
@@ -1174,9 +1274,9 @@ def create_label_studio_space(
                     "AppType": "JupyterLab",
                     "JupyterLabAppSettings": {
                         "DefaultResourceSpec": {
-                            "SageMakerImageArn": label_studio_image_arn(region, image),
+                            "SageMakerImageArn": label_studio_image_arn(region, image),  # type: ignore[arg-type]
                             "SageMakerImageVersionAlias": image["alias"],
-                            "InstanceType": DEFAULT_INSTANCE_TYPE,
+                            "InstanceType": instance_type,
                         }
                     },
                     "SpaceStorageSettings": {"EbsStorageSettings": {"EbsVolumeSizeInGb": ebs_gb}},
@@ -1203,7 +1303,12 @@ def create_label_studio_space(
             space_name, domain_id, region, wait, sleep, sm=sm, domain=domain
         )
     except FailedAppError as e:  # an existing space's app failed: report it with what create did
-        result = {"space": e.space, "app_status": "Failed", "replaced_failed_app": False}
+        result = {
+            "space": e.space,
+            "app_status": "Failed",
+            "replaced_failed_app": False,
+            "instance_type": e.instance_type,
+        }
     return {**result, "created_space": created, "unused_space": unused}
 
 
@@ -1400,7 +1505,7 @@ class LabelStudioSession:
     def _csrf(self) -> str:
         for c in self.jar:
             if c.name == "csrftoken":
-                return c.value
+                return c.value  # type: ignore[return-value]
         return ""
 
     def request(self, method: str, path: str, body=None):
@@ -1470,7 +1575,8 @@ class LabelStudioSession:
 
     def list_task_counters(self, project_id: int) -> list:
         """[(total_annotations, cancelled_annotations)] per task; Label Studio's own per-task counters."""
-        out, page = [], 1
+        out: list = []
+        page = 1
         while True:
             try:
                 resp = self.request(
@@ -1844,7 +1950,7 @@ def _profiles(annotations: list, key: str) -> list:
 def attribution_summary(rows: list) -> dict:
     """Export-level count of flagged tasks, plus the first ATTRIBUTION_ROWS_SHOWN of them."""
     flagged = [r for r in rows if r.get("attribution")]
-    by_flag = {}
+    by_flag: dict = {}
     for r in flagged:
         for f in r["attribution"]:
             by_flag[f] = by_flag.get(f, 0) + 1
@@ -1945,7 +2051,8 @@ def apply_discards(rounds: list, approvals: list) -> tuple:
             uid = _unique_id(row)
             if uid is not None:
                 newest[uid] = i
-    kept, left_out = [], {}
+    kept: list = []
+    left_out: dict = {}
     for i, (relabel_of, created, rows) in enumerate(rounds):
         later = set().union(*[ids for t, ids in approvals if t > created])
         for row in rows:
@@ -1955,7 +2062,7 @@ def apply_discards(rounds: list, approvals: list) -> tuple:
                 continue
             kept.append(row if relabel_of is None else {**row, "relabel_of": relabel_of})
     present = {_unique_id(r) for r in kept}
-    relabeled = sorted({_unique_id(r) for r in kept if "relabel_of" in r} - {None})
+    relabeled = sorted({_unique_id(r) for r in kept if "relabel_of" in r} - {None})  # type: ignore[type-var]
     missing = sorted(set(left_out) - present)
     return kept, missing, relabeled, [left_out[u] for u in missing]
 
@@ -2206,7 +2313,7 @@ def _bucket_settings(session, s3, bucket: str, owner: dict) -> dict:
     ``public_acl_grants`` lists ACL grants to AllUsers / AuthenticatedUsers.
     ``default_encryption``: ``{sse_algorithm, kms_key_id, bucket_key_enabled}`` or None.
     """
-    s = {
+    s: dict = {
         "public_access_block": None,
         "account_public_access_block": None,
         "policy_is_public": None,
@@ -2250,7 +2357,7 @@ def _bucket_settings(session, s3, bucket: str, owner: dict) -> dict:
             s, "public_acl_grants", lambda: s3.get_bucket_acl(Bucket=bucket, **owner)
         )
         groups = {
-            _PUBLIC_GROUPS.get((g.get("Grantee") or {}).get("URI"))
+            _PUBLIC_GROUPS.get((g.get("Grantee") or {}).get("URI"))  # type: ignore[arg-type]
             for g in (resp or {}).get("Grants") or []
         }
         s["public_acl_grants"] = sorted(g for g in groups if g)
@@ -2397,7 +2504,7 @@ def upload_export(
     except Exception as e:
         # S3Transfer re-raises the ClientError as S3UploadFailedError (no .response); the original is __context__.
         code = _error_code(
-            e.__context__ if type(e).__name__ == "S3UploadFailedError" and e.__context__ else e
+            e.__context__ if type(e).__name__ == "S3UploadFailedError" and e.__context__ else e  # type: ignore[arg-type]
         )
         hint = (
             " (if the bucket belongs to another AWS account: the skill copies the export only to a bucket "
@@ -2450,39 +2557,106 @@ def _load_setup_output(path: str) -> dict:
     return data
 
 
+_RUN_LOG_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "..", "directory-management", "scripts"
+)
 S3_CHECK = "s3-export-destination"  # the ``check`` field that marks an s3-check entry
 S3_CHECK_STEP = "human-in-the-loop-s3-check"  # the entry's step outside a plan
 
 
-def _hil_log():
-    """The HIL log writer (hil_log.py, beside this script); OSError if it is missing."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    if here not in sys.path:
-        sys.path.insert(0, here)
+def _run_log():
+    """The shared run-log writer module; OSError if the skill's copy of it is missing."""
+    if _RUN_LOG_DIR not in sys.path:
+        sys.path.insert(0, _RUN_LOG_DIR)
     try:
-        import hil_log
+        import run_log
     except ImportError as e:
-        raise OSError(f"The HIL log writer was not found in {here}: {e}") from None
-    return hil_log
+        raise OSError(f"The run-log writer was not found in {_RUN_LOG_DIR}: {e}") from None
+    return run_log
 
 
 RELABEL_ROUND = (
-    "relabel-round"  # the ``artifact`` field value that marks a relabel round's HIL log entry
+    "relabel-round"  # the ``artifact`` field value that marks a relabel round's run-log entry
 )
 
 
-def _approval_entry(project_dir: str, approval_id: str) -> dict:
-    """The Step 7 approval entry ``approval_id`` (UsageError if the HIL log doesn't hold it with its list)."""
-    entries = _hil_log().read_entries(project_dir, kind="approval", id=approval_id)
+def _approval_entry(project_dir: str, approval_id: str, setup_path: Optional[str] = None) -> dict:
+    """The Step 7 approval entry ``approval_id``, confirmed to be this review's.
+
+    UsageError when the run log holds no such entry, when it has no ``discarded_unique_ids``
+    list, or when it belongs to another review.
+
+    That last check is why this reads more than the id. ``--approval-id`` exists to prove the
+    rows an export leaves out are the ones the *user* approved leaving out, which is the only
+    reason code may drop them (``write_entry`` refuses ``kind="approval"``). The run log lives
+    at the project root, so every review under that root appends to one file and an id alone
+    does not say whose entry it is: ids collide, and the writer adds a counter to whichever
+    entry was written second, this review's included, so a counter says only that an entry was
+    written later, never whose it is. Each entry therefore names its own setup output in
+    ``setup``, as ``record_s3_check`` and ``record_relabel_round`` already record theirs.
+
+    With ``setup_path`` -- the ``--assignments`` setup output, which the caller has wherever an
+    export is about to drop rows -- the entry's ``setup`` must be *that* file. That is exact, so
+    it holds however the directories nest. Without it -- at ``setup --relabel-of`` and
+    ``record-relabel-round`` time, where only the relabel round's own output is in hand -- the
+    entry's ``setup`` must instead resolve inside ``project_dir``; that admits a review nested
+    below this directory, so the caller that can be exact passes ``setup_path``.
+
+    An entry written without ``setup`` at all predates this field. It is accepted only when the
+    log is this directory's own and no review is nested below it, the one shape where no other
+    review can be writing to the same file.
+    """
+    run_log = _run_log()
+    entries = run_log.read_entries(project_dir, kind="approval", id=approval_id)
     if not entries:
         raise UsageError(
-            f"{approval_id} is not an approval entry in {project_dir}'s HIL log. Nothing was changed."
+            f"{approval_id} is not an approval entry in {project_dir}'s run log. Nothing was changed."
         )
-    if not isinstance(entries[-1].get("discarded_unique_ids"), list):
+    entry = entries[-1]
+    if not isinstance(entry.get("discarded_unique_ids"), list):
         raise UsageError(
             f"Approval entry {approval_id} has no discarded_unique_ids list. Nothing was changed."
         )
-    return entries[-1]
+    root = run_log.resolve_project_dir(project_dir)
+    here = os.path.realpath(project_dir)
+    setup = entry.get("setup")
+    if setup:
+        resolved = os.path.realpath(os.path.join(root, str(setup)))
+        if setup_path is not None:
+            if resolved != os.path.realpath(setup_path):
+                raise UsageError(
+                    f"Approval entry {approval_id} was recorded for {setup}, not for {setup_path}: it "
+                    "belongs to another review sharing this project's run log. Pass the id this "
+                    "review's Step 7 recorded. Nothing was changed."
+                )
+        elif resolved != here and not resolved.startswith(here + os.sep):
+            raise UsageError(
+                f"Approval entry {approval_id} was recorded for {setup}, which is not in {project_dir}: "
+                "it belongs to another review sharing this project's run log. Pass the id this review's "
+                "Step 7 recorded. Nothing was changed."
+            )
+    elif os.path.realpath(root) != here or _nested_review_dirs(here):
+        raise UsageError(
+            f"Approval entry {approval_id} names no setup output, so it cannot be told apart from "
+            f"another review's approval in {root}'s run log. Record this review's Step 7 decision "
+            "again, with its setup output. Nothing was changed."
+        )
+    return entry
+
+
+def _nested_review_dirs(project_dir: str) -> bool:
+    """Whether any directory below ``project_dir`` looks like another review's project directory.
+
+    Used only to refuse an approval entry that predates the ``setup`` field: such an entry can be
+    trusted when this directory owns its run log and nothing is nested below it, and not when a
+    nested review writes its own approvals to the same file.
+    """
+    for entry in os.scandir(project_dir) if os.path.isdir(project_dir) else ():
+        if not entry.is_dir() or entry.name in ("data", "manifests", "specs", "scripts"):
+            continue
+        if os.path.isdir(os.path.join(entry.path, "data", "hil")):
+            return True
+    return False
 
 
 def discarded_unique_ids(project_dir: str, approval_id: str) -> set:
@@ -2499,22 +2673,22 @@ def _entry_time(entry: dict) -> float:
         return _utc_epoch(str(entry.get("created_at", "")))
     except ValueError:
         raise UsageError(
-            f"Could not read the time of HIL log entry {entry.get('id')} "
+            f"Could not read the time of run log entry {entry.get('id')} "
             f"(created_at={entry.get('created_at')!r}). Nothing was changed."
         ) from None
 
 
 def _recorded_rounds(project_dir: str) -> dict:
-    """{absolute setup output path: its relabel-round HIL log entry}."""
-    root = _hil_log().resolve_project_dir(project_dir)
+    """{absolute setup output path: its relabel-round run log entry}."""
+    root = _run_log().resolve_project_dir(project_dir)
     return {
         os.path.realpath(os.path.join(root, e.get("setup") or "")): e
-        for e in _hil_log().read_entries(project_dir, kind="artifact", artifact=RELABEL_ROUND)
+        for e in _run_log().read_entries(project_dir, kind="artifact", artifact=RELABEL_ROUND)
     }
 
 
 def record_relabel_round(project_dir: str, setup_path: str, relabel_of: str) -> str:
-    """Record a relabel round's setup output in the HIL log, under its approval entry's step; returns the id.
+    """Record a relabel round's setup output in the run log, under its approval entry's step; returns the id.
 
     A setup output already recorded is not recorded twice: its entry's id is returned.
     """
@@ -2526,7 +2700,7 @@ def record_relabel_round(project_dir: str, setup_path: str, relabel_of: str) -> 
                 f"{setup_path} is already recorded as a relabel round of {existing.get('relabel_of')}."
             )
         return existing["id"]
-    return _hil_log().write_entry(
+    return _run_log().write_entry(
         project_dir,
         kind="artifact",
         step=approval["step"],
@@ -2539,7 +2713,7 @@ def record_relabel_round(project_dir: str, setup_path: str, relabel_of: str) -> 
 
 
 def _setup_time(setup_path: str) -> float:
-    """When the ``--assignments`` setup ran, comparable with HIL log ``created_at`` (UTC).
+    """When the ``--assignments`` setup ran, comparable with run log ``created_at`` (UTC).
 
     Its ``created_at`` (UTC). A setup output written before setup recorded it falls back to
     its ``run_id`` (``YYYYMMDD-HHMMSS``, read as this machine's local time, so it is right
@@ -2562,13 +2736,13 @@ def _setup_time(setup_path: str) -> float:
 def relabel_rounds(
     project_dir: str, setup_path: str, approval_id: str, relabel_paths: list
 ) -> tuple:
-    """Check the export's approval and relabel rounds against the HIL log, before anything is read.
+    """Check the export's approval and relabel rounds against the run log, before anything is read.
 
     Returns (original round's time, [(relabel_of, time, assignments), ...] oldest first,
     [(time, discarded unique_ids), ...] for ``approval_id`` and every round's approval).
     UsageError when ``approval_id`` or a round's ``relabel_of`` is not an approval made after
     the ``--assignments`` setup, when a round was set up before that setup, or when a
-    ``--relabel-setup`` file is not a relabel round recorded in this project's HIL log.
+    ``--relabel-setup`` file is not a relabel round recorded in this project's run log.
     """
     setup_time = _setup_time(setup_path)
     setup_run = str(_load_setup_output(setup_path).get("run_id", "")) if relabel_paths else ""
@@ -2576,7 +2750,7 @@ def relabel_rounds(
 
     def approval(aid):
         if aid not in approvals:
-            entry = _approval_entry(project_dir, aid)
+            entry = _approval_entry(project_dir, aid, setup_path=setup_path)
             t = _entry_time(entry)
             if t < setup_time:
                 raise UsageError(
@@ -2598,7 +2772,7 @@ def relabel_rounds(
             or entry.get("relabel_of") != data["relabel_of"]
         ):
             raise UsageError(
-                f"{path} is not a relabel round recorded in {project_dir}'s HIL log (setup "
+                f"{path} is not a relabel round recorded in {project_dir}'s run log (setup "
                 "--relabel-of). Nothing was changed."
             )
         if not setup_run or str(data.get("run_id", "")) < setup_run:
@@ -2615,7 +2789,7 @@ def relabel_rounds(
 def record_s3_check(
     project_dir: str, setup_path: str, check: dict, step: str = S3_CHECK_STEP, iteration: int = 0
 ) -> str:
-    """Append the s3-check result to the project's HIL log; returns the entry id.
+    """Append the s3-check result to the project's run log; returns the entry id.
 
     ``status`` is ``passed`` when the check proved the upload URI writable in the caller's
     own bucket, else ``failed``. ``step`` and ``iteration`` follow the plan (the plan step's
@@ -2630,7 +2804,7 @@ def record_s3_check(
     }
     if check.get("error"):
         fields["error"] = check["error"]
-    return _hil_log().write_entry(
+    return _run_log().write_entry(
         project_dir,
         kind="analysis",
         step=step,
@@ -2641,7 +2815,7 @@ def record_s3_check(
 
 
 def _utc_epoch(created_at: str) -> float:
-    """Seconds since the epoch for a HIL log ``created_at``; ValueError if it can't be read.
+    """Seconds since the epoch for a run log ``created_at``; ValueError if it can't be read.
 
     Accepts the writer's ``…T..:..:..ffffffZ`` and also no microseconds or an explicit offset;
     a time without a zone is taken as UTC.
@@ -2653,31 +2827,47 @@ def _utc_epoch(created_at: str) -> float:
 def require_passed_s3_check(
     project_dir: str, upload_uri: str, setup_path: str, kms_key_id: Optional[str] = None
 ) -> None:
-    """UsageError unless the project's newest s3-check passed for exactly ``upload_uri`` and ``kms_key_id``.
+    """UsageError unless the newest s3-check recorded for ``setup_path`` passed for exactly
+    ``upload_uri`` and ``kms_key_id``.
 
-    A newer check of another destination, or a failed one, supersedes an earlier pass, and so
-    does a setup output written after the check (a new setup run needs a new check, even for a
-    full key whose URI doesn't change).
+    Supersede applies within one setup output: for ``setup_path``, a newer check of another
+    destination or a failed one supersedes an earlier pass, and so does a setup output written
+    after the check (a new setup run needs a new check, even for a full key whose URI doesn't
+    change).
+
+    It does not cross setup outputs. Only ``setup_path``'s own checks are read, so a check
+    recorded under any other setup output -- a review in a sibling subdirectory sharing this
+    project's run log, or a second setup output in this one -- neither unlocks nor blocks this
+    export. That is deliberate for the sibling case, which is why the scoping exists; the cost is
+    that a later *failed* check of this same URI under another setup output no longer blocks here,
+    so an unwritable destination surfaces at upload instead of pre-flight.
     """
-    entry = _hil_log().latest_entry(project_dir, kind="analysis", check=S3_CHECK)
-    if not entry:
+    entries = _run_log().read_entries(project_dir, kind="analysis", check=S3_CHECK)
+    if not entries:
         raise UsageError(
-            f"No s3-check is recorded in {project_dir}'s HIL log; run s3-check on this "
+            f"No s3-check is recorded in {project_dir}'s run log; run s3-check on this "
             "destination first. Nothing was exported."
         )
-    root = _hil_log().resolve_project_dir(project_dir)
-    same_setup = os.path.realpath(os.path.join(root, entry.get("setup") or "")) == os.path.realpath(
-        setup_path
-    )
+    root = _run_log().resolve_project_dir(project_dir)
+    wanted = os.path.realpath(setup_path)
+    # The run log lives at the project root, which `resolve_project_dir` walks up to, so reviews in
+    # sibling subdirectories share one file. Prefer the newest check recorded for THIS setup output,
+    # so a sibling review's later check never supersedes this one; with none of its own, fall back to
+    # the newest in the log, which the same_setup test below then rejects as it always has.
+    mine = [
+        e for e in entries if os.path.realpath(os.path.join(root, e.get("setup") or "")) == wanted
+    ]
+    entry = mine[-1] if mine else entries[-1]
+    same_setup = os.path.realpath(os.path.join(root, entry.get("setup") or "")) == wanted
     if entry.get("status") != "passed" or entry.get("upload_uri") != upload_uri or not same_setup:
         raise UsageError(
             f"{upload_uri} with {setup_path} is not the destination the last s3-check passed "
-            f"(HIL log entry {entry.get('id')}: {entry.get('status')} for {entry.get('upload_uri')}, "
+            f"(run log entry {entry.get('id')}: {entry.get('status')} for {entry.get('upload_uri')}, "
             f"setup {entry.get('setup')}); run s3-check on it first. Nothing was exported."
         )
     if (entry.get("kms_key_id") or None) != (kms_key_id or None):
         raise UsageError(
-            f"The last s3-check (HIL log entry {entry.get('id')}) used --s3-kms-key-id "
+            f"The last s3-check (run log entry {entry.get('id')}) used --s3-kms-key-id "
             f"{entry.get('kms_key_id') or '(none)'}, not {kms_key_id or '(none)'}; run s3-check with the "
             "same key. Nothing was exported."
         )
@@ -2685,12 +2875,12 @@ def require_passed_s3_check(
         checked_at = _utc_epoch(str(entry.get("created_at", "")))
     except ValueError:
         raise UsageError(
-            f"Could not read the time of the last s3-check (HIL log entry {entry.get('id')}, "
+            f"Could not read the time of the last s3-check (run log entry {entry.get('id')}, "
             f"created_at={entry.get('created_at')!r}); run s3-check again. Nothing was exported."
         ) from None
     if os.path.getmtime(setup_path) > checked_at:
         raise UsageError(
-            f"{setup_path} was written after the last s3-check (HIL log entry {entry.get('id')}); "
+            f"{setup_path} was written after the last s3-check (run log entry {entry.get('id')}); "
             "run s3-check again. Nothing was exported."
         )
 
@@ -2802,6 +2992,7 @@ def main(argv=None) -> int:
             "create",
             "start",
             "estimate-storage",
+            "instance-types",
         ],
     )
     ap.add_argument(
@@ -2823,6 +3014,12 @@ def main(argv=None) -> int:
         type=int,
         default=None,
         help=f"create: the new space's storage volume in GB (default {DEFAULT_EBS_GB})",
+    )
+    ap.add_argument(
+        "--instance-type",
+        default=None,
+        help=f"create: the new space's instance type, one of {', '.join(INSTANCE_TYPES)} "
+        f"(default {DEFAULT_INSTANCE_TYPE}); a reused space keeps its own",
     )
     ap.add_argument(
         "--replace-failed-app",
@@ -2878,27 +3075,27 @@ def main(argv=None) -> int:
     )
     ap.add_argument(
         "--project-dir",
-        help="s3-check / export --s3-uri: project directory holding data/hil/hil-log.jsonl",
+        help="s3-check / export --s3-uri: the project directory whose run log records the entry",
     )
     ap.add_argument(
-        "--step", default=S3_CHECK_STEP, help="s3-check: HIL log step (the plan step's name)"
+        "--step", default=S3_CHECK_STEP, help="s3-check: run log step (the plan step's name)"
     )
     ap.add_argument(
         "--iteration",
         type=int,
         default=0,
-        help="s3-check: HIL log iteration (the plan's loop iteration)",
+        help="s3-check: run log iteration (the plan's loop iteration)",
     )
     ap.add_argument(
         "--approval-id",
-        help="export: the Step 7 approval entry (HIL log id, needs --project-dir); "
+        help="export: the Step 7 approval entry (run log id, needs --project-dir); "
         "the export leaves out the rows it discarded",
     )
     ap.add_argument(
         "--relabel-setup",
         action="append",
         default=[],
-        help="export --approval-id: a relabel round's setup output (repeatable; recorded in the HIL "
+        help="export --approval-id: a relabel round's setup output (repeatable; recorded in the run "
         "log by setup --relabel-of); its rows replace the discarded ones",
     )
     ap.add_argument(
@@ -2910,7 +3107,7 @@ def main(argv=None) -> int:
         "--relabel-of",
         help="setup: set up a relabel round for the rows this approval entry "
         "discarded (needs --project-dir and --out; --records is the export); "
-        "recorded in the HIL log",
+        "recorded in the run log",
     )
     args = ap.parse_args(argv)
 
@@ -2918,6 +3115,11 @@ def main(argv=None) -> int:
         if args.ebs_gb is not None and args.command != "create":
             raise UsageError(
                 "--ebs-gb is used only by create; a reused space keeps its own volume."
+            )
+        if args.instance_type is not None and args.command != "create":
+            raise UsageError(
+                "--instance-type is used only by create; a space's app always starts on "
+                "the space's own instance type."
             )
         if args.no_wait and args.command not in ("create", "start"):
             raise UsageError("--no-wait is used only by create and start.")
@@ -2996,7 +3198,7 @@ def main(argv=None) -> int:
             print(
                 json.dumps(
                     {
-                        "hil_log_entry": entry_id,
+                        "run_log_entry": entry_id,
                         "setup": args.assignments,
                         "relabel_of": data["relabel_of"],
                     }
@@ -3005,13 +3207,13 @@ def main(argv=None) -> int:
             )
             return 0
         if args.command == "s3-inspect":
-            out = inspect_s3_destination(upload_uri, args.region)
-            out["object_uri"] = export_object_uri(upload_uri, args.out)
+            out = inspect_s3_destination(upload_uri, args.region)  # type: ignore[arg-type]
+            out["object_uri"] = export_object_uri(upload_uri, args.out)  # type: ignore[arg-type]
             print(json.dumps(out, indent=2), file=_stdout())
             return 0
         if args.command == "s3-check":
             try:
-                check = check_s3_destination(upload_uri, args.region, args.s3_kms_key_id)
+                check = check_s3_destination(upload_uri, args.region, args.s3_kms_key_id)  # type: ignore[arg-type]
             except (
                 Exception
             ) as e:  # any check that doesn't finish is a failure, so an older pass can't unlock export
@@ -3027,17 +3229,17 @@ def main(argv=None) -> int:
                     pass  # the AWS failure is the error to report; an older entry stands until the next check
                 raise
             try:
-                check["hil_log_entry"] = record_s3_check(
+                check["run_log_entry"] = record_s3_check(
                     args.project_dir, args.assignments, check, args.step, args.iteration
                 )
-            except (OSError, ValueError) as e:  # HilLogError is a ValueError
+            except (OSError, ValueError) as e:  # RunLogError is a ValueError
                 check["recorded"] = False
                 print(json.dumps(check, indent=2), file=_stdout())
                 print(
                     json.dumps(
                         {
                             "error": "OutputWriteError",
-                            "message": f"The check ran, but recording it in the HIL log failed: {e}. "
+                            "message": f"The check ran, but recording it in the run log failed: {e}. "
                             "Fix the project directory and run s3-check again.",
                         }
                     ),
@@ -3050,11 +3252,14 @@ def main(argv=None) -> int:
             require_passed_s3_check(
                 args.project_dir, upload_uri, args.assignments, args.s3_kms_key_id
             )  # before any AWS call or write
+        if args.command == "instance-types":  # local only: the create checkpoint's choices
+            print(json.dumps(instance_type_table(), indent=2), file=_stdout())
+            return 0
         if args.command == "estimate-storage":  # local only
             print(json.dumps(estimate_storage(args.records), indent=2), file=_stdout())
             return 0
         if args.command == "discover":
-            skipped = []
+            skipped: list = []
             try:
                 spaces = find_label_studio_space(
                     args.space_name, args.domain_id, args.region, skipped
@@ -3097,6 +3302,9 @@ def main(argv=None) -> int:
                     args.region,
                     DEFAULT_EBS_GB if args.ebs_gb is None else args.ebs_gb,
                     wait=not args.no_wait,
+                    instance_type=(
+                        DEFAULT_INSTANCE_TYPE if args.instance_type is None else args.instance_type
+                    ),
                 )
             else:
                 out = start_label_studio_app(
@@ -3181,13 +3389,13 @@ def main(argv=None) -> int:
             if args.relabel_of:
                 try:
                     record_relabel_round(args.project_dir, args.out, args.relabel_of)
-                except (OSError, ValueError) as e:  # HilLogError is a ValueError
+                except (OSError, ValueError) as e:  # RunLogError is a ValueError
                     print(
                         json.dumps(
                             {
                                 "error": "OutputWriteError",
                                 "message": f"The relabel project was created and {args.out} saved, but "
-                                f"recording it in the HIL log failed: {e}. Record it with "
+                                f"recording it in the run log failed: {e}. Record it with "
                                 "'record-relabel-round' before exporting.",
                             }
                         ),

@@ -2,8 +2,8 @@
 
 # Cell 1: Setup
 
-# sagemaker>=3.20.0 ships the download_huggingface_model helper.
-# %pip install --upgrade "sagemaker>=3.20.0,<4.0" --quiet  # NOTEBOOK_ONLY
+# The SDK comes from sdk-getting-started. Do not install or upgrade it here: that can
+# change the SDK that sdk-getting-started checked, and a running kernel keeps the old one loaded.
 
 # Cell 2: Configuration
 

@@ -176,8 +176,9 @@ Surface to the user:
 
    If the user provides a `.sqlite` or `.db` file as input context (via InputDataS3Uri), the service extracts each table as a CSV and hands those to the generator. Add to `prepare_batch`:
 
-- "Load each extracted CSV with `pandas.read_csv`."
-- "Introspect schema per table: columns, types, FK relationships (from CSV headers and content)."
+- "Each table's extracted CSV is in the input directory — find each one by its table name and load it with `pandas.read_csv`."
+- "Never open the seed database file itself: no sqlite3, DuckDB or pandas.read_sql." Generated code imports only the modules [execution-environment.md](execution-environment.md) lists, so the database file cannot be opened.
+- "Introspect schema per table: columns, types, FK relationships (from CSV headers and content). State the tables' foreign keys in the spec's Input Data section."
 - "Sample distribution characteristics: min/max for numerics, distinct counts for categoricals, null rates."
 - "Generated data must match the schema and distributions of the seed tables."
 

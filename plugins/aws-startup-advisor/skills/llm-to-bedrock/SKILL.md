@@ -624,7 +624,8 @@ python3 "$BMA_BASE/scripts/readiness.py" "$MIGRATION_DIR" --through estimate
   `ai-workload-profile.json`, `preferences.json`, `aws-design-ai.json`, and
   `estimation-ai.json`). Phase B reads only those printed paths.
 - **Exit 1, `"ready": false`** (any `reason`: `run_not_found`, `status_not_found`,
-  `status_unreadable`, `status_invalid`, `not_this_skill`, `phase_incomplete`,
+  `status_unreadable`, `status_invalid`, `not_this_skill`, `catalog_invalid`,
+  `host_not_supported`, `phase_incomplete`,
   `artifact_missing`, `artifact_unreadable`, `profile_invalid`, `preferences_invalid`,
   `host_answers_invalid`, `host_answers_mismatch`, `design_invalid`, `estimate_invalid`, or
   `generate_invalid` and `combined_run`, which only `--through generate` returns) → **stop.**
