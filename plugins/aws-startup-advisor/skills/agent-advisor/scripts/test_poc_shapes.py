@@ -6,8 +6,11 @@ fallback rules, the Temporal TLS contract) so a wording "simplification"
 cannot silently turn a locked-down POC into a footgun. Matching is
 whitespace-normalized throughout (markdown wraps lines).
 """
+import json
 import pathlib
 import re
+import subprocess
+import sys
 
 SHAPES_MD = (pathlib.Path(__file__).parent.parent
              / "references" / "decision-refs" / "poc-shapes.md")
@@ -16,6 +19,8 @@ POC_MD = (pathlib.Path(__file__).parent.parent
 POC_REPORT_MD = (pathlib.Path(__file__).parent.parent
                  / "references" / "phases" / "poc" / "poc-report.md")
 SKILL_MD = pathlib.Path(__file__).parent.parent / "SKILL.md"
+MODEL_RECOMMEND_MD = (pathlib.Path(__file__).parent.parent
+              / "references" / "phases" / "model-recommend" / "model-recommend.md")
 
 
 def _norm(path):
@@ -307,3 +312,115 @@ def test_poc_md_multiunit_dispatch_is_unconditionally_first():
     first_count = step3_text.group(0).lower().count("dispatch first")
     assert first_count <= 1, \
         f"Step 3 has {first_count} 'DISPATCH FIRST' headings; only the multi-unit gate may be first"
+
+
+# --------------------------------------------------------------- Bedrock IAM grant (every shape)
+# A single `foundation-model/<id>` ARN denies every cross-Region inference profile id this skill
+# recommends (`us.`, `global.`, …) and never covers a bare Mantle id, so the shapes delegate the
+# statement list to the vendored shared helper instead of describing one ARN in prose.
+
+VENDORED_AI = pathlib.Path(__file__).parent.parent / "references" / "vendored" / "ai"
+SHARED_AI = pathlib.Path(__file__).parents[2] / "shared" / "ai"
+SCHEMA = pathlib.Path(__file__).parent / "schemas" / "model-recommendation.json"
+
+API_PATH_TO_HELPER_API = {
+    "runtime_converse": "converse",
+    "runtime_invoke": "invoke",
+    "runtime_messages": "messages",
+    "mantle_messages": "messages",
+    "runtime_openai_chat": "chat_completions",
+    "mantle_openai_chat": "chat_completions",
+    "runtime_openai_responses": "responses",
+    "mantle_openai_responses": "responses",
+}
+
+
+def _helper(target):
+    out = subprocess.run(
+        [sys.executable, "-B", str(VENDORED_AI / "iam_policy.py"), "--target", target,
+         "--region", "us-east-1", "--account-id", "123456789012"],
+        capture_output=True, text=True, check=True, cwd=str(VENDORED_AI.parents[3]),
+    ).stdout
+    return json.loads(out)["Statement"]
+
+
+def test_shapes_never_describe_a_single_model_arn_grant():
+    text = _norm(SHAPES_MD)
+    assert "scoped to the resolved model ARN" not in text
+    assert "must allow bedrock:InvokeModel" not in text
+    assert "Bedrock IAM grant" in text
+    assert ('"${CLAUDE_PLUGIN_ROOT}/skills/agent-advisor/references/vendored/ai/iam_policy.py" \\ '
+            '--target "<invocation_model_id>=<api>"') in text
+    assert "inference-profile ARN and the foundation-model ARN together" in text
+    assert 'widening to `Resource "*"`' in text
+    # Each Terraform-emitting shape (ecs/lambda/batch) and the EKS README prerequisite point at it.
+    assert text.count("(Common contract → Bedrock IAM grant)") == 4
+
+
+BEARER_TOKEN_PATHS = {"runtime_messages", "runtime_openai_chat", "runtime_openai_responses"}
+
+
+def test_bearer_token_paths_get_the_one_named_runtime_statement_and_sigv4_paths_do_not():
+    text = _norm(SHAPES_MD)
+    bullet = text[text.index("Bedrock IAM grant (every model-bearing unit"):text.index("`deploy.sh` guardrails")]
+    for path in sorted(BEARER_TOKEN_PATHS):
+        assert f"`{path}`" in bullet, path
+    assert '"Action": ["bedrock:CallWithBearerToken"], "Resource": "*"' in bullet
+    assert '"bedrock:bearerTokenType": "SHORT_TERM"' in bullet
+    assert "`runtime_converse`, `runtime_invoke` (SigV4) and every `mantle_*` path" in bullet
+    assert "get no addition" in bullet
+    # The helper itself emits no runtime bearer statement for a CRIS id on those APIs — that is
+    # why the shape names the addition. If the helper starts emitting it, drop the addition here.
+    for api in ("messages", "responses"):
+        model = "us.openai.gpt-5.5" if api == "responses" else "us.anthropic.claude-sonnet-5"
+        actions = {a for s in _helper(f"{model}={api}") for a in (s["Action"] if isinstance(s["Action"], list) else [s["Action"]])}
+        assert "bedrock:CallWithBearerToken" not in actions, api
+    assert BEARER_TOKEN_PATHS < set(API_PATH_TO_HELPER_API)
+
+
+def test_region_comes_from_the_units_verification_record_never_empty():
+    text = _norm(SHAPES_MD)
+    bullet = text[text.index("Bedrock IAM grant (every model-bearing unit"):text.index("`deploy.sh` guardrails")]
+    assert "`model_recommendation.verification.region`" in bullet
+    assert "never an empty value" in bullet and '`--region ""`' in bullet
+    assert "`TODO: set region and account id`" in bullet
+    # model-recommend writes `region: unknown` when no Region was given and the helper accepts it
+    # (`arn:aws:bedrock:unknown:...`), so the literal is named and routed to the same fallback
+    # in both modes.
+    assert "`verification.region` holds the literal `unknown`" in bullet
+    assert "`arn:aws:bedrock:unknown:...`" in bullet
+    assert "(`verification.region` is `unknown`, in either mode)" in bullet
+    assert "top-level `region`; use `unknown` when no concrete region was given" in _norm(MODEL_RECOMMEND_MD)
+    # The schema really has that field, so the instruction points at something that exists.
+    schema = json.loads(SCHEMA.read_text())
+    ref = schema["$defs"]["recommendation"]["properties"]["verification"]["$ref"].rsplit("/", 1)[1]
+    assert "region" in schema["$defs"][ref]["required"]
+
+
+def test_shapes_api_mapping_covers_every_schema_api_path():
+    text = _norm(SHAPES_MD)
+    schema_paths = set(json.loads(SCHEMA.read_text())["$defs"]["apiPath"]["enum"])
+    assert schema_paths == set(API_PATH_TO_HELPER_API), "update the mapping here and in poc-shapes.md"
+    for api_path, api in API_PATH_TO_HELPER_API.items():
+        assert f"`{api_path}`" in text, api_path
+        assert f"→ `{api}`" in text, api
+
+
+def test_vendored_helper_is_the_shared_copy_and_resolves_its_catalogs():
+    for name in ("iam_policy.py", "model_catalog.py"):
+        assert (VENDORED_AI / name).read_bytes() == (SHARED_AI / name).read_bytes(), name
+    statements = _helper("us.anthropic.claude-sonnet-5=converse")
+    invoke = next(s for s in statements if s["Sid"] == "BedrockInvokeModelScoped")
+    assert invoke["Resource"] == [
+        "arn:aws:bedrock:*::foundation-model/anthropic.claude-sonnet-5",
+        "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-5",
+    ]
+    mantle = _helper("anthropic.claude-opus-5-5=messages")
+    assert {s["Sid"] for s in mantle} == {"BedrockMantleInference", "BedrockMantleCallWithBearerToken"}
+    assert not list(VENDORED_AI.rglob("__pycache__"))
+
+
+def test_every_mapped_helper_api_is_accepted():
+    for api in sorted(set(API_PATH_TO_HELPER_API.values())):
+        model = "us.openai.gpt-5.5" if api in {"chat_completions", "responses"} else "us.anthropic.claude-sonnet-5"
+        assert _helper(f"{model}={api}"), api
