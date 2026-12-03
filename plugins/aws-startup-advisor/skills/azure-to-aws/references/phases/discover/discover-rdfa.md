@@ -263,7 +263,7 @@ Additional rules for those rows:
 ### Unmapped collectors: derive-or-flag, never guess
 
 A collector module present in the Inventory JSON but absent from the table above (57
-collectors exist upstream; this fragment maps 17 on first cut) follows the same
+collectors exist upstream; this fragment maps 18 collectors) follows the same
 derive-or-warn path `discover-live.md` already uses for an unrecognized live `az` type:
 do not drop the resource — stamp `azure_type_provenance: "derived_uncorroborated"` and
 record the module name in `rdfa_metadata.unmapped_collectors[]` (an RDfA-local field, not
