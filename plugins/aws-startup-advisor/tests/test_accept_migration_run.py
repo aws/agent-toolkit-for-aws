@@ -1051,6 +1051,21 @@ class RenderAcceptanceTests(unittest.TestCase):
             self.assertIn("skills/render-to-aws/scripts/validate-render-migration-report.py",
                           report["checker_sha256"])
 
+    def test_render_execution_requires_the_scripts_directory_and_each_helper(self):
+        helpers = ("promote-image.sh", "migrate-postgres.sh", "migrate-disk.sh")
+        for helper in helpers:
+            with self.subTest(removed=helper), tempfile.TemporaryDirectory() as temp:
+                root = render_execution_run(Path(temp))
+                (root / "scripts" / helper).unlink()
+                detail = by_name(acceptance.accept(root, "render-to-aws"), "required_outputs")
+                self.assertEqual("FAIL", detail["status"])
+                self.assertIn("scripts/" + helper, detail["detail"])
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            shutil.rmtree(root / "scripts")
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "required_outputs")
+            self.assertEqual("FAIL", detail["status"])
+            self.assertIn("scripts/", detail["detail"])
     def test_render_design_must_account_for_exactly_the_inventory_resources(self):
         with tempfile.TemporaryDirectory() as temp:
             root = render_execution_run(Path(temp))

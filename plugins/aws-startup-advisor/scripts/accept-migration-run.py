@@ -33,10 +33,12 @@ INVENTORIES = {"gcp-to-aws": "gcp-resource-inventory.json", "heroku-to-aws": "he
 RENDER_SCRIPTS = PLUGIN / "skills/render-to-aws/scripts"
 RENDER_VALIDATION_SCHEMA = PLUGIN / "skills/render-to-aws/references/shared/schema-validation-report.json"
 # render-to-aws Generate always emits these (generate-artifacts-infra.md, generate-artifacts-baseline.md,
-# generate.md `_produces`); the rest of terraform/ depends on the design.
+# generate.md `_produces`) and the three helper scripts generate-artifacts-docs.md always emits; the rest
+# of terraform/ depends on the design.
 RENDER_EXECUTION_OUTPUTS = ("migration-report.html", "generation-warnings.json", "terraform/main.tf",
                             "terraform/baseline.tf", "terraform/variables.tf", "terraform/outputs.tf",
-                            "terraform/.gitignore", "terraform/terraform.tfvars.example", "terraform/README.md")
+                            "terraform/.gitignore", "terraform/terraform.tfvars.example", "terraform/README.md",
+                            "scripts/promote-image.sh", "scripts/migrate-postgres.sh", "scripts/migrate-disk.sh")
 IAC_COMPUTE_TYPES = {
     "google_compute_instance", "google_cloud_run_service", "google_cloud_run_v2_service",
     "google_container_cluster", "google_app_engine_application",
@@ -782,7 +784,7 @@ def accept(root: Path, skill: str, terraform: Path | None = None) -> dict[str, A
         if (skill == "gcp-to-aws"
                 and len(required_files(root, list(GCP_DOMAIN_TERRAFORM))) == len(GCP_DOMAIN_TERRAFORM)):
             missing.append("terraform/<domain>.tf (one nonempty vpc/security/storage/database/compute/monitoring file)")
-        for directory in ("terraform", "scripts") if skill == "gcp-to-aws" else ("terraform",):
+        for directory in ("terraform", "scripts") if skill in ("gcp-to-aws", "render-to-aws") else ("terraform",):
             if not (root / directory).is_dir() or not any((root / directory).iterdir()):
                 missing.append(directory + "/")
     checks.append(check("required_outputs", "FAIL" if missing else "PASS", missing))
