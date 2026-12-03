@@ -63,7 +63,7 @@ def test_documented_gate_runs_and_rejects_conflict(extracted, tmp_path):
     if skill == "heroku-to-aws":
         # Use the same trusted template that the source instructs Generate to
         # copy. The gate syntax-checks it; no database client is executed.
-        source = (root / "references/phases/generate/generate-docs.md").read_text()
+        source = (root / "references/phases/generate/generate-docs-data.md").read_text()
         script = source.split("### 3A: PostgreSQL Migration Script", 1)[1]
         script = script.split("```bash\n", 1)[1].split("\n```", 1)[0] + "\n"
         (run / "scripts").mkdir()
