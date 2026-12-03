@@ -1,0 +1,25 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "TransactionSearchXRayAccess",
+      "Effect": "Allow",
+      "Principal": {
+        "Service": "xray.amazonaws.com"
+      },
+      "Action": "logs:PutLogEvents",
+      "Resource": [
+        "arn:[PARTITION]:logs:[REGION]:[ACCOUNT_ID]:log-group:aws/spans:*",
+        "arn:[PARTITION]:logs:[REGION]:[ACCOUNT_ID]:log-group:/aws/application-signals/data:*"
+      ],
+      "Condition": {
+        "ArnLike": {
+          "aws:SourceArn": "arn:[PARTITION]:xray:[REGION]:[ACCOUNT_ID]:*"
+        },
+        "StringEquals": {
+          "aws:SourceAccount": "[ACCOUNT_ID]"
+        }
+      }
+    }
+  ]
+}

@@ -38,10 +38,9 @@ The minimum applies to the **training partition**, not the total pool.
   backwards through the split ratios to get the required total, and quote it with
   margin — a pool that clears 200 can still leave a training partition that
   doesn't.
-- **If generation is additive** (topping up an existing pool, as in the
-  iterative-SDG loop), compare against the resulting total, not this job's output.
-  A 70-record top-up onto 300 existing records is fine. Do not warn on the
-  increment.
+- **If generation is additive**, compare against the resulting total, not this
+  job's output. A 70-record top-up onto 300 existing records is fine. Do not
+  warn on the increment.
 
 ## How to count
 
