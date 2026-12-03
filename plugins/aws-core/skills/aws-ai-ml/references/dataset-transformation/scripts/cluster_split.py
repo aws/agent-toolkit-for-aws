@@ -1,19 +1,15 @@
 #!/usr/bin/env python3
-"""Cluster-aware stratified split into dev / val / test.
-
-Why not a random split: a random split leaks semantically-similar rows across
-partitions, so the held-out number is inflated. This embeds inputs, clusters
-them, and stratifies by (cluster_id, gt_label) so every partition sees the full
-distribution of both semantic neighborhoods and labels. Seeded → reproducible.
+"""Label-stratified split into dev / val / test, seeded so it is reproducible.
+Every partition sees every gold label.
 
 - dev:  refiner signal (the labeler is tuned against this).
 - val:  per-iteration gate (steering signal; rotated during refinement).
 - test: RESERVED. Never shown to labeler or refiner. The only partition the
         reported macro-F1 is measured on.
 
-Falls back to label-only stratification when clustering is impossible (n<6, or
-sentence-transformers / scikit-learn not installed). The fallback is reported in
-the manifest so the run stays honest about which strategy was used.
+`--strategy cluster` is kept as an alias of `label` for existing callers. In the
+auto-labeling flow, near-duplicates across partitions are caught by the split
+freeze (auto-labeling/code_templates/split_freeze.py, `freeze`).
 
 `--strategy random` asks for that random split outright: it reads neither gold nor
 text. A certificate on the test rows (the labeling job's) assumes those rows are a random
@@ -34,16 +30,12 @@ ambiguous (class ids 0..19, or a 0-100 rating), so `--gold-kind class|score` say
 it is; with the default `auto`, integer gold is binned only in a score field (a name with
 `score` or `rating`, e.g. `gt_score`) and otherwise stays exact class strata.
 
-Dependencies (optional, for cluster strategy), pinned in references/dependencies.md:
-    pip install scikit-learn==1.7.2 sentence-transformers==6.3.0
-
 CLI: python cluster_split.py --labeled JSONL --gt-field F --out-dir DIR
-     [--strategy cluster|label --gold-kind auto|class|score
-      --dev-frac 0.5 --val-frac 0.25 --text-fields a,b,c --seed 42]
+     [--strategy label|cluster|random --gold-kind auto|class|score
+      --dev-frac 0.5 --val-frac 0.25 --seed 42]
 Writes dev.jsonl, val.jsonl, test.jsonl, manifest.json under --out-dir.
-Full reference: references/op_split.md -> "Shared Cluster Splitter".
+Full reference: references/op_split.md -> "Shared Seed Splitter".
 """
-
 import argparse
 import json
 import random
@@ -55,11 +47,6 @@ from pathlib import Path
 DEFAULT_DEV_FRAC = 0.5
 DEFAULT_VAL_FRAC = 0.25  # test gets the remaining 1 - dev - val
 DEFAULT_SEED = 42
-DEFAULT_TEXT_FIELDS = ["text", "premise", "hypothesis", "dialogue", "content"]
-# @secure_recommendation: In a restricted runtime, use an approved internal
-# model artifact source; direct external download requires the user's explicit
-# approval and any required AppSec sign-off.
-EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 # A row missing the gt field cannot be stratified: it falls into the catch-all
 # `None` bucket and is split at random. A few such rows only blunt the
 # stratification; once they are the MAJORITY the split is a random split wearing a
@@ -80,8 +67,8 @@ MIN_KEYED_FOR_FREE_TEXT = 6
 FRAC_DIVERGENCE_TOL = 0.05
 # Numeric gold (an llm_judge / ordinal score) with more distinct values than this is
 # stratified by quantile bin instead of by raw value. Raw continuous gold (e.g. a mean
-# of several expert ratings) makes one tiny bucket per value; crossed with ~20
-# clusters most (cluster, value) buckets hold 1-2 rows, and the small-bucket rules in
+# of several expert ratings) makes one tiny bucket per value; most buckets then hold
+# 1-2 rows, and the small-bucket rules in
 # _three_way (1 row -> dev, 2 rows -> dev + val) skew the split toward dev, leaving
 # a small test split.
 NUMERIC_GOLD_BINS = 5
@@ -93,21 +80,6 @@ NUMERIC_GOLD_BINS = 5
 GOLD_KINDS = ("auto", "class", "score")
 SCORE_FIELD_HINTS = ("score", "rating")
 # -----------------------------------------------------------------------------
-
-
-def _input_text(rec, text_fields):
-    parts = [str(rec[f]) for f in text_fields if rec.get(f) is not None]
-    return " ".join(parts) if parts else json.dumps(rec, default=str)
-
-
-def _cluster_ids(texts, n_clusters, seed):
-    from sentence_transformers import SentenceTransformer
-    from sklearn.cluster import KMeans
-
-    emb = SentenceTransformer(EMBED_MODEL).encode(
-        texts, show_progress_bar=False, normalize_embeddings=True
-    )
-    return KMeans(n_clusters=n_clusters, random_state=seed, n_init=10).fit_predict(emb)
 
 
 def _three_way(buckets, dev_frac, val_frac, seed):
@@ -241,8 +213,8 @@ def split(records, gt_field, dev_frac, val_frac, text_fields, strategy, seed, go
         # uniform random subset of the seed. On a random sample of the corpus (the
         # cold-start seed) the val and test rows that back the certificate are then a
         # random sample of the corpus too. The stratified strategies are not: they
-        # read gold, and on many-class seeds they send rows from rare (cluster,
-        # label) buckets to dev, so val + test were more accurate than the corpus
+        # read gold, and on many-class seeds they send rows from rare label
+        # buckets to dev, so val + test were more accurate than the corpus
         # (banking77 unanimous rows 0.939 vs 0.922) and the certificate fired too often.
         # Return before any gold inspection, so no gold WARNING or numeric_gold field
         # is recorded for a split that ignores gold.
@@ -253,7 +225,7 @@ def split(records, gt_field, dev_frac, val_frac, text_fields, strategy, seed, go
         }
         dev, val, test = _random_split(n, dev_frac, val_frac, seed)
         return dev, val, test, _with_sizes(info, n, dev, val, test, dev_frac, val_frac)
-    info = {"strategy": strategy}
+    info = {"strategy": "label"}
     kind, why = _numeric_gold_kind(records, gt_field, gold_kind)
     if kind is not None:
         info.update(numeric_gold=kind, numeric_gold_reason=why)
@@ -268,12 +240,8 @@ def split(records, gt_field, dev_frac, val_frac, text_fields, strategy, seed, go
     strat_key = _strat_key_fn(records, gt_field, gold_kind)
     gt_present = sum(1 for r in records if gt_field in r)
     # Free-text gold (QA answers, untyped NER spans) keys near-uniquely, so every
-    # stratum bucket is a singleton on EITHER path - the cluster path's
-    # (cluster, key) bucket is just as singleton-dominated as a label bucket - and
-    # _three_way would dump almost everything into dev. Detect it BEFORE choosing a
-    # strategy so a free-text corpus takes the random split regardless of --strategy
-    # (the default is cluster); otherwise the B4 drain still happens on the default
-    # path.
+    # bucket is a singleton and _three_way would dump almost everything into dev,
+    # so take the random split instead.
     uniq_frac, n_keyed = _free_text_unique_frac(records, strat_key)
     # Require most of the dataset to actually be keyed, not just the keyed subset to
     # be near-unique: otherwise a mis-specified --gt-field (only a minority of rows
@@ -295,36 +263,7 @@ def split(records, gt_field, dev_frac, val_frac, text_fields, strategy, seed, go
             free_text_unique_frac=round(uniq_frac, 4),
             strategy_reason="gold is free-text / mostly-unique, " "stratification not meaningful",
         )
-    use_cluster = (not free_text) and strategy == "cluster" and n >= 6
-    if use_cluster:
-        try:
-            labels = {strat_key(r) for r in records}
-            n_clusters = max(2, min(20, n // 5, max(int(n**0.5), len(labels) * 2)))
-            n_clusters = min(n_clusters, n - 1)
-            cids = _cluster_ids([_input_text(r, text_fields) for r in records], n_clusters, seed)
-            buckets = defaultdict(list)
-            for i, r in enumerate(records):
-                buckets[(int(cids[i]), strat_key(r))].append(i)
-            info.update(strategy="cluster", n_clusters=n_clusters, n_buckets=len(buckets))
-            # Clustering still stratifies by semantic cluster, but note when the
-            # label half of the (cluster, label) key was absent from the data.
-            if gt_present == 0:
-                info["gt_field_missing"] = True
-        except Exception as e:  # noqa: BLE001 - any import/runtime failure → fallback
-            use_cluster = False
-            info["fallback_reason"] = f"{type(e).__name__}: {e}"
-            # Warn on stderr, not just in the manifest: the label-stratified fallback
-            # leaks semantically-similar rows across partitions, so the held-out
-            # number becomes optimistic. The operator must see this.
-            print(
-                f"WARNING: cluster split unavailable ({type(e).__name__}: {e}); "
-                "falling back to a label-stratified split. This inflates the "
-                "held-out macro-F1 (semantically-similar rows leak across "
-                "partitions). Install sentence-transformers + scikit-learn for the "
-                "cluster split.",
-                file=sys.stderr,
-            )
-    if not free_text and not use_cluster:
+    else:
         # Label stratification requires the gt field. If it is absent from every
         # record, every row collapses into a single bucket and the split is a
         # RANDOM split, not a stratified one — fail loudly rather than silently.
@@ -333,9 +272,7 @@ def split(records, gt_field, dev_frac, val_frac, text_fields, strategy, seed, go
             raise ValueError(
                 f"gt field {gt_field!r} is not present in any of {n} records; a "
                 f"label-stratified split would silently reduce to a random split. "
-                f"Pass --gt-field matching your data (sampled fields: {sampled}), or "
-                f"use --strategy cluster with sentence-transformers + scikit-learn "
-                f"installed for semantic stratification."
+                f"Pass --gt-field matching your data (sampled fields: {sampled})."
             )
         # PARTIAL presence used to pass silently: the missing rows all bucket under
         # `None`, so n_buckets >= 2 and `degraded_to_random` stayed False even with
@@ -353,13 +290,11 @@ def split(records, gt_field, dev_frac, val_frac, text_fields, strategy, seed, go
         buckets = defaultdict(list)
         for i, r in enumerate(records):
             buckets[strat_key(r)].append(i)
-        info.update(strategy="label", n_buckets=len(buckets))
+        info["n_buckets"] = len(buckets)
 
-    # Recorded for BOTH strategies — the cluster path's (cluster, label) key loses
-    # its label half exactly the same way. Deliberately NOT folded into
-    # `degraded_to_random`, which means one bucket / a wholly random split: these
-    # rows are "stratified" on `None`, so the real strata are weaker than
-    # `n_buckets` suggests.
+    # Deliberately NOT folded into `degraded_to_random`, which means one bucket / a
+    # wholly random split: these rows are "stratified" on `None`, so the real strata
+    # are weaker than `n_buckets` suggests.
     info["gt_present"] = gt_present
     info["gt_missing"] = n - gt_present
     info["partially_stratified"] = bool(n) and (n - gt_present) > 0
@@ -379,7 +314,7 @@ def split(records, gt_field, dev_frac, val_frac, text_fields, strategy, seed, go
 def _with_sizes(info, n, dev, val, test, dev_frac, val_frac):
     info.update(dev_size=len(dev), val_size=len(val), test_size=len(test))
     # Record realised vs requested fractions so callers can warn when the split
-    # diverges from what was asked for (the B4 failure was a SILENT divergence).
+    # diverges from what was asked for (the free-text drain was a SILENT divergence).
     if n:
         test_frac = max(0.0, 1.0 - dev_frac - val_frac)
         info["requested_fracs"] = {"dev": dev_frac, "val": val_frac, "test": test_frac}
@@ -394,13 +329,13 @@ def main():
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--dev-frac", type=float, default=DEFAULT_DEV_FRAC)
     ap.add_argument("--val-frac", type=float, default=DEFAULT_VAL_FRAC)
-    ap.add_argument("--text-fields", default=",".join(DEFAULT_TEXT_FIELDS))
+    ap.add_argument("--text-fields", help="unused; accepted for existing callers")
     ap.add_argument(
         "--strategy",
-        choices=["cluster", "label", "random"],
-        default="cluster",
-        help="cluster (default): stratify by (embedding cluster, gold); label: by "
-        "gold; random: uniform, reads neither gold nor text. Use random for a "
+        choices=["label", "cluster", "random"],
+        default="label",
+        help="label (default): stratify by gold; cluster: alias of label; "
+        "random: uniform, reads neither gold nor text. Use random for a "
         "seed that is a random sample of the corpus and backs a certificate "
         "(the cold start): only then are val and test a random sample of it",
     )
@@ -426,7 +361,7 @@ def main():
                 # collides with a corpus row that happens to share the same index
                 # (report.py joins gold by `id`; bare str(i) let seed row 5 and
                 # corpus row 5 cross-join). setdefault: rows that already carry an
-                # id keep it, so legitimate same-item joins still match (B2). A null id
+                # id keep it, so legitimate same-item joins still match. A null id
                 # is no id: setdefault would keep it, and the row would take its
                 # position downstream, which collides with a corpus row's.
                 if obj.get("id") is None:
@@ -441,14 +376,13 @@ def main():
         "client (cloud desktop), not in the SDG container.",
         file=sys.stderr,
     )
-    text_fields = [s for s in args.text_fields.split(",") if s]
     try:
         dev, val, test, info = split(
             records,
             args.gt_field,
             args.dev_frac,
             args.val_frac,
-            text_fields,
+            None,
             args.strategy,
             args.seed,
             gold_kind=args.gold_kind,
@@ -489,7 +423,7 @@ def main():
         # is the contract. The stratified path intentionally deviates on small buckets
         # (the small-GT guarantee forces >=1 test row from any bucket of >=3 and >=1
         # val row from any bucket of >=2), so warning there is a false alarm that
-        # trains operators to ignore the signal the B4 free-text drain needs.
+        # trains operators to ignore the signal the free-text drain needs.
         if worst > FRAC_DIVERGENCE_TOL and info.get("strategy") == "random":
             print(
                 f"WARNING: realised split fractions diverge from requested by up "

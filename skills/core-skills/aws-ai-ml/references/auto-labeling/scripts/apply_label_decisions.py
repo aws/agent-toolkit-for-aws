@@ -16,7 +16,6 @@ and rehashes the split (refused when the copy is missing, test.jsonl changed, or
 changed since). --dry-run prints what would change and writes nothing. The spec, --seed and split
 must be the ones the review read; no test row is read or written.
 """
-
 import argparse
 import json
 import os
@@ -34,10 +33,10 @@ from io_utils import (  # noqa: E402
     warn_client_read,
     write_text_atomic,
 )
-from labelcheck.lc_decide import apply_decisions  # noqa: E402
-from labelcheck.lc_decide import (
+from labelcheck.lc_decide import (  # noqa: E402
     RUN_LOG_STEP,
     OverrideOutsideItem,
+    apply_decisions,
     logged_decisions,
     next_spec_name,
     read_decisions_csv,
@@ -308,9 +307,9 @@ def main(argv=None):
     if relabel:  # the copy --undo restores, then the relabel, last: it moves the split sha
         try:
             backup.mkdir(parents=True, exist_ok=True)
-            for name in SPLIT_FILES:
-                shutil.copyfile(os.path.join(splits, name), backup / (name + ".tmp"))
-                os.replace(backup / (name + ".tmp"), backup / name)
+            for f in SPLIT_FILES:  # type: ignore[assignment]
+                shutil.copyfile(os.path.join(splits, f), backup / (f + ".tmp"))  # type: ignore[call-overload, operator]
+                os.replace(backup / (f + ".tmp"), backup / f)  # type: ignore[operator]
         except OSError as e:
             _undo()
             shutil.rmtree(backup, ignore_errors=True)

@@ -141,6 +141,8 @@ These hold for every labeling request, including a one-liner, whether or not a w
    summarize what `references/full-loop.md` HARD RULE #2 lists (on a standalone
    apply run too), and get an explicit "yes" from the user. Do not proceed on
    assumed approval; launching a labeling run without a fresh user yes is an error.
+   A dev/val yes does not cover the corpus run; it needs its own yes
+   (`references/full-loop.md`, Step 7).
 3. **Run each `scripts/` command as its own step; never batch the loop.** Do NOT
    write a wrapper script (e.g. `auto_label_workflow.py`) that chains the loop and
    runs it in one shot - that skips the Principle 2 gate. The one exception is a
@@ -150,21 +152,16 @@ These hold for every labeling request, including a one-liner, whether or not a w
 ## Prerequisites
 
 - **Dependencies.** The non-LLM scripts (scoring, routing, folds) make no model call;
-  they run on the V3 SDK's `sagemaker.ai_registry.data_preparer.operators`.
-  **Exception:** the cluster-aware split (`cluster_split.py`, owned by
-  `dataset-transformation`) needs `sentence-transformers` + `scikit-learn`. Without
-  them the split falls back to a plain label-stratified split, which leaks
-  semantically similar rows across partitions and inflates the held-out number (the
-  script records the fallback in its manifest and warns on stderr). Labeling, the
+  they run on the V3 SDK's `sagemaker.ai_registry.data_preparer.operators`. The seed
+  split (`cluster_split.py`, owned by `dataset-transformation`) is stdlib only. Labeling, the
   confidence jury, the held-out score and the certificate run inside **one
   labeling job** (the SageMaker `DataPreparer` job service, V3 SDK); the one
   single-invoke LLM call, spec induction, goes through boto3
   `bedrock-runtime` inside the SDK operator `sagemaker.ai_registry.data_preparer.auto_labeling.operators.spec.induce`. Requires: the V3 SDK, an
   account that can run labeling jobs, a writable S3 prefix, and an IAM role that trusts
-  `sagemaker.amazonaws.com` for the job, with Bedrock access. Dependencies: the
-  `sagemaker` build that ships `sagemaker.ai_registry.data_preparer.auto_labeling.operators`
-  (`sdk-getting-started` installs it) and
-  `sagemaker>=3.7.0` for telemetry attribution. See
+  `sagemaker.amazonaws.com` for the job, with Bedrock access. Dependencies: the `sagemaker` baseline that
+  `sdk-getting-started/references/sagemaker-python-sdk-setup.md` Step 1 installs. It ships
+  `sagemaker.ai_registry.data_preparer.auto_labeling.operators` and supports telemetry attribution. See
   `references/sdg-indexed-backend.md` for the backend contract and
   `references/task-types.md` for per-task dependency notes.
 - The SDK environment is verified (region, execution role). This is a hard
@@ -203,6 +200,19 @@ Determine intent, then load exactly one workflow reference:
 
 If the user is ambiguous, default to the **full loop** - it subsumes the others
 (refine → gate → apply) and is the safe choice.
+
+**Eval dataset construction.** The *F1 Validate and qualify* step of
+`planning/references/eval-dataset-construction-plan.md` hands this skill the S3 URI of its
+collect job's output file, which `INPUT_DATA` takes as a remote corpus (Prerequisites above). Its
+rows carry the `id` the labeled DataSet keeps, so the plan reads the labels back by row id from the
+labels' S3 URI in `labeled_dataset.json`. The label set of the plan's frozen contract is the spec's
+Label Set. Which rows may come is F1 of `eval-dataset-construction/overview.md`; which models the
+jury leaves out is § *Qualification* of `eval-dataset-construction/references/contracts.md`: set
+that list as `JURY_MODELS`, one list for the whole run. When held-out rows come, the plan's held-out
+labeling gate shares HARD RULE #2's pause (§ *Gates* of the plan). A seed is rows the user labeled,
+never rows the agent labeled. The skill's pauses, the HARD STOP among them, stay the user's whatever
+go-ahead the plan's request gave. Full-loop Steps 7a to 9 (review, fold, report, registration and
+delivery) and Step 11 do not run: the plan is the next step.
 
 ## What the skill produces
 
@@ -251,7 +261,9 @@ fails closed), `TASK` overrides, and classification is the outcome only when the
 signal it. **Binding routing rule:** every task MUST run through its own `TASK` value; you MUST NOT
 hand-roll a bespoke scoring script or force a non-default shape into `classification`
 (summaries → `TASK = summarization`, graded by `GRADERS`; ratings → `TASK = ordinal`, string
-tiers through `LABEL_MAP`). The cross-model jury does NOT apply to `summarization`, `ordinal` or
+tiers through `LABEL_MAP`). A gold column of ordered tiers, written as words ("very negative" to
+"very positive") or as numbers, is a rating and runs as `ordinal`, with `LABEL_MAP` for words.
+Getting a certificate is not a reason to switch task types. The cross-model jury does NOT apply to `summarization`, `ordinal` or
 `llm_judge`. The task table, each task's conventions and the detection contract:
 `references/task-types.md` and `references/full-loop.md` Step 0.5.
 
@@ -294,6 +306,21 @@ The job then picks the accept cutoff that certifies the target on the held-out g
 and routes the remainder to a human reviewer. Details and the model lineup:
 `references/apply-and-confidence.md`. For the numeric and free-text tasks, see the
 jury note under Task types above.
+
+## Data security
+
+- **Where the data goes.** The corpus and seed stay in S3: a remote corpus in the customer's
+  bucket, a local one uploaded to the skill's prefix. The labeling job sends each row's text
+  fields to the Bedrock models the run uses (labeler, jury, judge), and spec induction sends
+  the seed to the reflection model. Rows routed to a human reviewer leave only through the
+  `human-in-the-loop` hand-off, to the people the user names. Tell the user which of these a run
+  uses, with the exact S3 locations, before the first upload.
+- **Encryption.** S3 applies SSE-S3 at rest by default, and the AWS SDK and CLI use TLS in
+  transit. If the user's compliance rules call for a customer-managed KMS key (SSE-KMS), do not
+  invent a key, change a bucket policy or disable encryption: the user-approved bucket default
+  encryption, key policy and execution-role KMS permissions must be in place before any upload
+  or job. The hand-off's S3 export takes the key as `--s3-kms-key-id`
+  (`human-in-the-loop/references/label-studio-space.md`).
 
 ## Critical guardrails (do NOT relax)
 
@@ -343,8 +370,8 @@ jury note under Task types above.
   - `adopt_pick.py` - adopt the in-job search's pick after the user's recorded yes; ship it.
   - `run_report.py` - roll the run artifacts into report.html and report.md.
 - `scripts/` - what has no SDK home: the human-in-the-loop fold and hand-off, the label
-  review, and the delivery artifact, run as commands (the router's Packaged scripts rule
-  applies). The helpers:
+  review, and the delivery artifact, run as commands (`SKILL.md`, "Guardrail — where this
+  skill's own files live", says where to read them from). The helpers:
   - `cluster_split.py` - not in this skill's `scripts/`: owned by `dataset-transformation`.
   - `hil_handoff.py` - fill the human-in-the-loop hand-off spec.
   - `io_utils.py` - the human-in-the-loop scripts' glue: the project's run-log writer, the SDK-missing message.
