@@ -10,6 +10,7 @@ is next refreshed.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
@@ -194,34 +195,148 @@ def test_the_map_is_wired_into_every_place_that_chooses_a_gcp_target_region() ->
         assert phrase in q1, phrase
 
 
-def test_q1_reduces_zones_urls_and_upper_case_locations_before_the_lookup() -> None:
-    # Inventory carries `us-central1-a` (VM zones, GKE locations), zone URLs, and upper-case
-    # bucket locations. The map is keyed by bare region names, so a Q1 that does not say how to
-    # reduce them leaves the lookup to judgment for exactly the inputs live discovery produces.
-    q1 = (PLUGIN_ROOT / "skills/gcp-to-aws/references/phases/clarify/clarify-global.md").read_text(encoding="utf-8")
-    for phrase in ("trailing `-<letter>`", "last path segment", "lower-case it"):
+CLARIFY = PLUGIN_ROOT / "skills/gcp-to-aws/references/phases/clarify"
+RULES = PLUGIN_ROOT / "skills/gcp-to-aws/references/clustering/terraform/classification-rules.md"
+
+
+def _q1() -> str:
+    return (CLARIFY / "clarify-global.md").read_text(encoding="utf-8")
+
+
+def _reduce(location: str) -> str:
+    """The reduction Q1 describes, written as code so its cases are checked against the map."""
+    name = location.rstrip("/").rsplit("/", 1)[-1].lower()  # URL -> last segment; upper case -> lower
+    name = {"us-central": "us-central1", "europe-west": "europe-west1"}.get(name, name)  # App Engine names
+    if name.startswith("regional-"):  # Spanner regional configuration
+        name = name[len("regional-"):]
+    if name not in GCP_REGIONS and name[-2:-1] == "-" and name[-1].isalpha():  # zone: region + -<letter>
+        name = name[:-2]
+    return name
+
+
+def test_every_location_form_q1_names_reduces_to_a_map_key() -> None:
+    q1 = _q1()
+    for phrase in ("trailing `-<letter>`", "last path segment", "lower-cased", "`regional-`"):
         assert phrase in q1, phrase
-    # And the reduction the prose describes gives a key the map has, for every zone of every region.
-    for region in GCP_REGIONS:
-        for zone in (f"{region}-a", f"{region}-b", f"{region}-c"):
-            assert zone.rsplit("-", 1)[0] in _regions(), zone
-    assert "ASIA-SOUTHEAST1".lower() in _regions()
+    # The App Engine names are the two a lower-case-and-strip rule would get wrong, so pin both
+    # whole mappings (the prose wraps after "is", so collapse whitespace first).
+    flat = " ".join(q1.split())
+    assert "`us-central` is `us-central1`" in flat
+    assert "`europe-west` is `europe-west1`" in flat
+    cases = {
+        "asia-southeast1-b": "asia-southeast1",
+        "https://www.googleapis.com/compute/v1/projects/p/zones/asia-southeast1-b": "asia-southeast1",
+        "projects/p/regions/europe-west3": "europe-west3",
+        "ASIA-SOUTHEAST1": "asia-southeast1",
+        "regional-us-central1": "us-central1",
+        "projects/p/instanceConfigs/regional-europe-west10": "europe-west10",
+        "us-central": "us-central1",
+        "europe-west": "europe-west1",
+        "us-east4": "us-east4",
+    }
+    for raw, expected in cases.items():
+        assert _reduce(raw) == expected, raw
+        assert expected in _regions(), raw
+    # A multi-region configuration has no row and must not be mistaken for a region.
+    for multi in ("nam3", "nam5", "nam7", "eur3"):
+        assert _reduce(multi) not in _regions(), multi
 
 
-def test_a_non_primary_multi_region_location_does_not_force_the_region_question() -> None:
-    # Q1's disposition is decided by PRIMARY compute/database resources only. A bucket in the US
-    # location must not turn a single-region estate into an ESSENTIAL question.
-    q1 = (PLUGIN_ROOT / "skills/gcp-to-aws/references/phases/clarify/clarify-global.md").read_text(encoding="utf-8")
-    assert "A PRIMARY compute or database resource in a multi-region" in q1
-    assert "does not decide Q1" in q1
+def test_q1_is_decided_by_tier_and_the_classifier_agrees_with_the_examples_it_gives() -> None:
+    q1 = _q1()
+    assert "classifier `tier` is `compute` or `database`" in q1
+    rules = RULES.read_text(encoding="utf-8")
+    sections = {m.group(1): m.group(2) for m in re.finditer(r"^### [A-Za-z]+ \(`tier: \"([a-z]+)\"`\)\n(.*?)(?=^### |^## )", rules, re.M | re.S)}
+    assert {"compute", "database", "storage"} <= set(sections)
+    # Examples Q1 says decide the region are compute or database in the classifier.
+    for resource in ("google_app_engine_application", "google_compute_instance"):
+        assert f"`{resource}`" in sections["compute"], resource
+    for resource in ("google_spanner_instance", "google_firestore_database", "google_sql_database_instance"):
+        assert f"`{resource}`" in sections["database"], resource
+    # Examples Q1 says do not decide it are storage-tier, so the prose cannot call them non-PRIMARY.
+    for resource in ("google_storage_bucket", "google_bigquery_dataset", "google_filestore_instance"):
+        assert f"`{resource}`" in sections["storage"], resource
+        assert f"`{resource}`" not in sections["compute"] + sections["database"], resource
+    assert "Storage-tier resources never do" in q1
+    assert "non-primary" not in q1
     note = json.loads(MAP.read_text(encoding="utf-8"))["_multi_region_locations"]
-    assert "PRIMARY" in note and "does not decide" in note
+    assert "storage-tier" in note and "compute or database" in note and "non-primary" not in note
 
 
-def test_a_skipped_region_question_with_no_single_region_has_a_stated_default() -> None:
-    # Q1 is ESSENTIAL for several regions, a PRIMARY resource in a multi-region location, or no
-    # inventory. None of those has a table row, so "skip" must still resolve to a real Region.
-    clarify = PLUGIN_ROOT / "skills/gcp-to-aws/references/phases/clarify"
-    q1 = (clarify / "clarify-global.md").read_text(encoding="utf-8")
-    assert "default `target_region` to `us-east-1`" in q1
-    assert "`us-east-1` when no single region is present" in (clarify / "clarify-assemble.md").read_text(encoding="utf-8")
+def _skipped_q1_default(resources: list[dict]) -> str:
+    """The skipped-Q1 default Q1 describes, as code, so its cases are checked against the map.
+
+    Each resource is {"tier": "compute" | "database" | "storage", "location": <GCP location>}.
+    """
+    counted = [r for r in resources if r["tier"] in ("compute", "database")]
+    if not counted:
+        return "us-east-1"
+    regions = [_reduce(r["location"]) for r in counted]
+    if any(region not in _regions() for region in regions):  # a multi-region location has no row
+        return "us-east-1"
+    by_region: dict[str, tuple[int, int]] = {}
+    for r, region in zip(counted, regions):
+        db, comp = by_region.get(region, (0, 0))
+        by_region[region] = (db + (r["tier"] == "database"), comp + (r["tier"] == "compute"))
+    ranked = sorted(by_region.items(), key=lambda kv: kv[1], reverse=True)
+    if len(ranked) > 1 and ranked[0][1] == ranked[1][1]:
+        return "us-east-1"  # a tie on both counts: no primary region
+    return _regions()[ranked[0][0]]["aws"]
+
+
+def test_a_skipped_q1_defaults_to_the_primary_regions_table_row() -> None:
+    q1 = _q1()
+    for phrase in (
+        "the **primary** region: the region that holds the most `database`-tier",
+        "ties broken by the most `compute`-tier resources",
+        "whichever\nregion is primary",
+        "no table row\ndecides it: default `target_region` to `us-east-1`",
+        "points the user at Q2",
+    ):
+        assert phrase in q1, phrase
+    flat = " ".join(q1.split())
+    assert "no primary (a tie on both counts)" in flat
+    row = next(l for l in (CLARIFY / "clarify-assemble.md").read_text(encoding="utf-8").splitlines() if l.startswith("| Q1 "))
+    for phrase in ("for the primary region when there are several", "`us-east-1` when there is no primary", "no inventory"):
+        assert phrase in row, phrase
+    assert "when no single region is present" not in row
+
+    db, comp, stor = "database", "compute", "storage"
+    cases = [
+        # the reviewer's example: two German regions, both Frankfurt, whichever is primary
+        ([(comp, "europe-west3-a"), (db, "europe-west10")], "eu-central-1"),
+        # data gravity: the database region wins over a larger compute footprint elsewhere
+        ([(db, "europe-west3"), (comp, "europe-west4-a"), (comp, "europe-west4-b")], "eu-central-1"),
+        # tie on databases broken by compute
+        ([(db, "asia-northeast1"), (db, "asia-southeast1"), (comp, "asia-northeast1-a")], "ap-northeast-1"),
+        # tie on both counts: there is no primary region, so nothing is guessed
+        ([(comp, "us-central1"), (comp, "europe-west1")], "us-east-1"),
+        # a storage-tier resource elsewhere does not count
+        ([(db, "asia-southeast1"), (stor, "europe-west1"), (stor, "europe-west1")], "ap-southeast-1"),
+        # a database in a multi-region location has no row
+        ([(db, "nam5"), (comp, "us-central1")], "us-east-1"),
+        # no inventory
+        ([], "us-east-1"),
+        ([(stor, "us-east1")], "us-east-1"),
+    ]
+    for resources, expected in cases:
+        got = _skipped_q1_default([{"tier": tier, "location": loc} for tier, loc in resources])
+        assert got == expected, (resources, got)
+
+
+def test_the_default_enabled_tie_break_is_stated_and_pins_the_rows_that_apply_it() -> None:
+    data = json.loads(MAP.read_text(encoding="utf-8"))
+    rows = data["regions"]
+    assert "default-enabled one wins" in data["_selection_rule"]
+    assert "same default-enabled tie-break" in data["_unlisted_region"]
+    # Rows where a nearer or same-city opt-in Region was passed over for an enabled one.
+    for key, target, opt_in_alternative in (
+        ("australia-southeast2", "ap-southeast-2", "ap-southeast-4"),
+        ("asia-south2", "ap-south-1", "ap-south-2"),
+    ):
+        assert rows[key]["aws"] == target and target not in OPT_IN, key
+        assert opt_in_alternative in OPT_IN, key
+        assert opt_in_alternative in data["_selection_rule"], key
+        assert opt_in_alternative in rows[key]["note"], key
+    # The converse the rule also states: no enabled same-country alternative, so the opt-in Region is used.
+    assert rows["asia-southeast2"]["aws"] == "ap-southeast-3" and "opt-in" in rows["asia-southeast2"]["note"]

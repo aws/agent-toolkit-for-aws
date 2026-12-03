@@ -49,8 +49,11 @@ no infrastructure inventory at all (billing-only or AI-only mode reaching this f
 **Region mapping:** reduce the resource's location to a bare region name, look it up in
 `knowledge/design/gcp-region-map.json`, and use the row's `aws` value. A zone
 (`asia-southeast1-b`) is its region plus a trailing `-<letter>`; a zone or region URL
-(`.../zones/asia-southeast1-b`) is its last path segment; a bucket or Firestore location is
-upper case (`ASIA-SOUTHEAST1`), so lower-case it. Do not pick the "closest" AWS region by
+(`.../zones/asia-southeast1-b`) is its last path segment; an upper-case location
+(`ASIA-SOUTHEAST1`) is lower-cased; a Spanner regional configuration
+(`regional-us-central1`, or `.../instanceConfigs/regional-us-central1`) loses its `regional-`
+prefix. App Engine names two Regions differently from the rest of GCP: `us-central` is
+`us-central1` and `europe-west` is `europe-west1`. Do not pick the "closest" AWS region by
 judgment: `asia-southeast1` is `ap-southeast-1`, and an invented or wrong Region makes every
 downstream price wrong.
 
@@ -60,9 +63,16 @@ downstream price wrong.
   must enable it before use.
 - A GCP region the file does not list: derive it from geography, prefer the same country, and
   say in `design_consequence` that it was derived rather than looked up. Never invent a Region name.
-- A PRIMARY compute or database resource in a multi-region or dual-region location (a
-  multi-region Spanner configuration, for example) has no row: Q1 is ESSENTIAL. A non-primary
-  resource in one, such as a Cloud Storage bucket in the `US` location, does not decide Q1.
+- Only resources whose classifier `tier` is `compute` or `database` decide Q1
+  (`classification-rules.md`: Cloud Run, GKE, Compute Engine, Cloud Functions, App Engine,
+  Cloud SQL, Spanner, Firestore, Bigtable, Memorystore for Redis). Storage-tier resources never do:
+  a Cloud Storage bucket, a BigQuery dataset or a Filestore instance is PRIMARY but
+  `tier: "storage"`, so one in the `US` or `EU` location does not make Q1 ESSENTIAL.
+- A `compute` or `database` resource in a multi-region or dual-region location has no row, so
+  Q1 is ESSENTIAL. These are Spanner multi-region and dual-region configurations (`nam3`,
+  for example) and Firestore multi-region locations (`nam5`, `eur3`, `nam7`). An App Engine app in `us-central` or `europe-west` is one region
+  (`us-central1`, `europe-west1`); its default Firestore database and bucket are the
+  `nam5`/`eur3` and `US`/`EU` multi-region locations, which do not decide Q1 on their own.
 - `global.target_region` from the user always wins over the table.
 
 **GCP's auto-extraction shortcut:** unlike Azure (which asks a separate user-geography
@@ -74,10 +84,17 @@ independently verified where end users are. State this on the sheet row's source
 reader can tell the assumption apart from a genuine multi-signal confirmation.
 
 **Default when ESSENTIAL and skipped:** answer 1 (single region, the table's AWS region for
-the GCP region present in the inventory). When no single GCP region is present (several
-regions, a PRIMARY resource in a multi-region location, or no inventory), the table has no
-row to use: default `target_region` to `us-east-1` (the `SKILL.md` Defaults value) and say so
-in `design_consequence`.
+the GCP region present in the inventory). With several GCP regions the default is the table's
+AWS Region for the **primary** region: the region that holds the most `database`-tier
+resources, ties broken by the most `compute`-tier resources (data gravity, which the inventory
+shows; where the users are, it does not). When every region maps to the same AWS Region
+(`europe-west3` and `europe-west10` are both `eu-central-1`) that is the answer whichever
+region is primary. When there is no primary (a tie on both counts), when a `compute` or
+`database` resource is in a multi-region location, or when there is no inventory, no table row
+decides it: default `target_region` to `us-east-1` (the `SKILL.md` Defaults value) and say so
+in `design_consequence`. A default that leaves the source country (a European estate on
+`us-east-1`, or a row with `same_country: false`) also says so in `design_consequence` and
+points the user at Q2.
 
 ### Q2 — Compliance and regulatory requirements — **ESSENTIAL, always**
 
