@@ -89,7 +89,7 @@ An adjacent cohort program for agentic AI startups, distinct from the AWS Activa
 - If `startup_constraints.startup_program_status.value == "eligible_portfolio"`: may recommend Portfolio specifically; still mention Founders for self-funded teams
 - Do NOT include any credit amounts not sourced from official AWS pages (aws.amazon.com)
 - Do NOT reference MAP, IW Migrate, or ISV Workload Migration Program — these are enterprise/partner programs, not startup self-service paths
-- Do not run the checker here: the `rw` worker cannot run `python3`, so `generate.md` § Step: Run the phase step 7 runs `validate-startup-program-artifacts.py` in the main window after this fragment returns.
+- Do not run the checker here: the `rw` worker cannot run `python3`, so `generate.md` § Step: Run the phase step 8 runs `validate-startup-program-artifacts.py` in the main window after this fragment returns.
 
 ## Status — implemented
 

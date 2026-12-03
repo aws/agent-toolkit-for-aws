@@ -20,6 +20,7 @@ Agents should invoke it via Path(__file__) resolution or:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -1760,6 +1761,32 @@ def _validate_accessibility(html: str) -> list[str]:
     return errors
 
 
+def _validate_integration_section(html: str, migration_dir: Path | None) -> list[str]:
+    """The integration-validation section matches integration-validation.json (report-integration-validation.md)."""
+    if migration_dir is None:
+        return []
+    source = migration_dir / "integration-validation.json"
+    count = _section_id_counts(html).get("integration-validation", 0)
+    rerun = "run integration-validation.py report again"
+    if not source.is_file():
+        return [f'<section id="integration-validation"> is rendered but the run has no integration-validation.json; {rerun}'] if count else []
+    try:
+        raw = source.read_bytes()
+        verdict = json.loads(raw.decode("utf-8")).get("verdict")
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError, AttributeError):
+        return ["integration-validation.json is not readable JSON; run integration-validation.py write again"]
+    if count != 1:
+        return [f'integration-validation.json exists but the report has {count} <section id="integration-validation">; {rerun}']
+    tag = re.search(r'<section\b[^>]*\bid=["\']integration-validation["\'][^>]*>', html, re.IGNORECASE)
+    attrs = dict(re.findall(r'\b(data-[a-z0-9-]+)=["\']([^"\']*)["\']', tag.group(0) if tag else ""))
+    errors = []
+    if attrs.get("data-integration-verdict") != verdict:
+        errors.append(f'integration-validation section verdict {attrs.get("data-integration-verdict")!r} is not the file\'s {verdict!r}; {rerun}')
+    if attrs.get("data-source-sha256") != hashlib.sha256(raw).hexdigest():
+        errors.append(f"integration-validation section was rendered from another integration-validation.json; {rerun}")
+    return errors
+
+
 def _validate_fixture_bleed(html: str, migration_dir: Path | None) -> list[str]:
     """Catch agents that copied the reference fixture verbatim into a real run.
 
@@ -2449,6 +2476,7 @@ def validate_report(
 
     # Catch verbatim copies of the reference fixture into a real run.
     errors.extend(_validate_fixture_bleed(html, migration_dir))
+    errors.extend(_validate_integration_section(html, migration_dir))
 
     # What-if workshop scenario table — required when ≥2 scenarios were snapshotted.
     if migration_dir is not None:
