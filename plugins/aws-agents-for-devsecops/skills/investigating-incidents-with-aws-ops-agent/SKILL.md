@@ -1,17 +1,17 @@
 ---
-name: investigating-incidents-with-aws-devops-agent
-description: Run a deep root-cause investigation on the AWS DevOps Agent. Use when the user describes an incident, alarm, outage, or unexplained behavior — keywords like "5xx", "503", "OOM", "latency spike", "deployment failure", "rollback", "sev1", "investigate", "root cause", "debug", "alarm fired", "service down". Polls and streams progress, then surfaces recommendations.
+name: investigating-incidents-with-aws-ops-agent
+description: Run a deep root-cause investigation on the AWS Ops Agent. Use when the user describes an incident, alarm, outage, or unexplained behavior — keywords like "5xx", "503", "OOM", "latency spike", "deployment failure", "rollback", "sev1", "investigate", "root cause", "debug", "alarm fired", "service down". Polls and streams progress, then surfaces recommendations.
 ---
 
 # Investigate an AWS incident
 
 > **AgentSpace routing (SigV4 only):** If `list_agent_spaces` is available in your tool list and the multi-space orchestration skill has NOT been invoked yet this session, invoke it first to determine which `agent_space_id` to use. Then pass `agent_space_id` on all tool calls below. For bearer token auth this is unnecessary — the token is already scoped to one space.
 
-Use this when the user is reporting or describing an operational problem that needs deep async analysis (5–8 minutes of agent work). For fast questions about cost, architecture, or topology, use the `chatting-with-aws-devops-agent` skill instead.
+Use this when the user is reporting or describing an operational problem that needs deep async analysis (5–8 minutes of agent work). For fast questions about cost, architecture, or topology, use the `chatting-with-aws-ops-agent` skill instead.
 
 ## Pre-flight
 
-Before starting an investigation, gather **local context** and pack it into the `title` parameter. This is the killer feature — the DevOps Agent knows your AWS cloud; you know the user's local workspace.
+Before starting an investigation, gather **local context** and pack it into the `title` parameter. This is the killer feature — the Ops Agent knows your AWS cloud; you know the user's local workspace.
 
 Always collect:
 
@@ -24,10 +24,12 @@ When investigating errors, also include:
 - The full stack trace or relevant log excerpt
 - Any IaC files relevant to the failing resource (CDK / CloudFormation / Terraform / ECS task def)
 
+> **Memories do the heavy lifting here.** The agent carries **memories** about your AgentSpace — recurring root causes for a monitor, known quirks, how services connect — and reads the ones that match the incident on its own, server-side. A specific `title` (the exact service, alarm, and error) helps it find the relevant memories. You don't call a memory tool. See the `chatting-with-aws-ops-agent` skill's "Using the agent's memories" for the full recall/remember model.
+
 ## Start the investigation
 
 ```
-aws_devops_agent__investigate(
+aws_ops_agent__investigate(
     title="ECS 503 errors on checkout-service since commit abc1234 deployed 2h ago. CDK: ECS Fargate behind ALB. Error: upstream connect error."
 )
 → {"status": "investigation_started", "taskId": "...", "executionId": "...", "message": "...", "next_steps": "..."}
@@ -46,14 +48,14 @@ Loop every 30–45 seconds:
 ### 1. Check status
 
 ```
-aws_devops_agent__get_task(task_id="TASK_ID")
+aws_ops_agent__get_task(task_id="TASK_ID")
 → {"task": {"taskId": "...", "status": "IN_PROGRESS", ...}}
 ```
 
 ### 2. Fetch new findings
 
 ```
-aws_devops_agent__list_journal_records(execution_id="EXEC_ID", order="ASC")
+aws_ops_agent__list_journal_records(execution_id="EXEC_ID", order="ASC")
 → {"records": [...]}
 ```
 
@@ -81,29 +83,42 @@ Example updates:
 ### 1. Get final findings
 
 ```
-aws_devops_agent__list_journal_records(execution_id="EXEC_ID", order="DESC", limit=10)
+aws_ops_agent__list_journal_records(execution_id="EXEC_ID", order="DESC", limit=10)
 ```
 
 ### 2. Get recommendations
 
 ```
-aws_devops_agent__list_recommendations(task_id="TASK_ID")
+aws_ops_agent__list_recommendations(task_id="TASK_ID")
 → {"recommendations": [...]}
 ```
 
 For detailed mitigation specs:
 
 ```
-aws_devops_agent__get_recommendation(recommendation_id="REC_ID")
+aws_ops_agent__get_recommendation(recommendation_id="REC_ID")
 ```
 
 ### 3. Present to the user
 
 If recommendations contain IaC changes (CDK / CFN / Terraform), generate the fix locally **but do not apply it**. Show the diff, explain it, and let the user approve.
 
+### 4. Offer to persist the root cause as a memory
+
+A confirmed root cause is a useful fact for the agent to carry, as context for a later investigation of the same alarm. Record it as what happened, with its date and the deploy that caused it, rather than as a standing fix (the same alarm can have a different cause next time). Once the user confirms the finding, **offer to save it, show the exact text, and write it only on an explicit yes**:
+
+```
+aws_ops_agent__send_message(
+    execution_id="EXEC_ID",
+    content="In the monitors store, remember that on 2026-11-20, after commit abc1234, checkout-service 503s were caused by the task definition memory being cut from 512MB to 256MB (OOM kills)."
+)
+```
+
+Persist only what the user confirmed, not the agent's raw hypothesis — a wrong memory misleads every future investigation. If the investigation ended inconclusive, don't write a memory. See the `chatting-with-aws-ops-agent` skill's "Using the agent's memories" for the full model.
+
 ## Fallback path (aws-mcp)
 
-If the remote MCP server (`aws-devops-agent`) is unavailable, fall back to `aws-mcp`:
+If the remote MCP server (`aws-ops-agent`) is unavailable, fall back to `aws-mcp`:
 
 ```
 aws devops-agent create-backlog-task \
