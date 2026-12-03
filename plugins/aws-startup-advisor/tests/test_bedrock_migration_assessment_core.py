@@ -173,7 +173,7 @@ def _with(fixture: str, mutate) -> dict:
         ("openrouter-multi-upstream", lambda p: p["gateways"][0]["upstreams"].append(
             {k: v for k, v in copy.deepcopy(p["gateways"][0]["upstreams"][0]).items() if k != "source_service"}),
          "duplicate_gateway_upstream"),
-        ("openrouter-multi-upstream", lambda p: p["gateways"][0]["upstreams"][0]["model_families"][0]["models"].pop(),
+        ("openrouter-multi-upstream", lambda p: p["gateways"][0]["upstreams"][0]["model_families"][0]["models"].append("claude-unseen-1"),
          "upstream_models_mismatch"),
         ("openrouter-multi-upstream", lambda p: p["gateways"][0]["upstreams"][0]["model_families"][0].update(family="gpt"),
          "upstream_family_mismatch"),
@@ -182,7 +182,7 @@ def _with(fixture: str, mutate) -> dict:
         ("openrouter-unresolved", lambda p: p["gateways"][0].update(upstream_evidence="observed"), "schema_violation"),
     ],
     ids=["duplicate-source", "unobserved-model", "wrong-family", "unmatched-upstream", "overlapping-upstream",
-         "dropped-upstream-model", "wrong-upstream-family", "openrouter-as-provider", "wrong-version",
+         "unobserved-upstream-model", "wrong-upstream-family", "openrouter-as-provider", "wrong-version",
          "observed-gateway-without-upstreams"],
 )
 def test_inconsistent_profiles_are_rejected(fixture: str, mutate, code: str) -> None:

@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0",
+  "ai_sources": [
+    {
+      "provider": "anthropic",
+      "source_service": "anthropic_api",
+      "model_families": [
+        "claude"
+      ],
+      "model_evidence": "observed",
+      "models": [
+        "claude-haiku-4-5",
+        "claude-sonnet-5"
+      ],
+      "model_observations": [
+        {
+          "normalized_model": "claude-haiku-4-5",
+          "raw_model": "anthropic/claude-haiku-4.5",
+          "model_family": "claude",
+          "evidence": [
+            {
+              "provenance": "code",
+              "confidence": "high",
+              "detail": "app/router.py:14 OpenRouter chat.completions.create"
+            }
+          ]
+        },
+        {
+          "normalized_model": "claude-sonnet-5",
+          "raw_model": "claude-sonnet-5",
+          "model_family": "claude",
+          "evidence": [
+            {
+              "provenance": "code",
+              "confidence": "high",
+              "detail": "app/agent.py:31 client.messages.create"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "gateways": [
+    {
+      "product": "openrouter",
+      "type": "llm_router",
+      "upstream_evidence": "observed",
+      "upstreams": [
+        {
+          "provider": "anthropic",
+          "source_service": "anthropic_api",
+          "model_families": [
+            {
+              "family": "claude",
+              "model_evidence": "observed",
+              "models": [
+                "claude-haiku-4-5"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

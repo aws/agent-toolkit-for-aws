@@ -20,21 +20,23 @@
 
    Replace the metric name and `algo-<index>` for each container. Correlate peaks with status transitions and decisive log timestamps; do not infer utilization from logs alone.
 
-Do not relaunch, stop, change quota, or modify IAM without explicit approval.
+Do not relaunch, stop, change quota, or modify IAM without explicit approval. A retry of the same prepared config after a quota rejection or `InsufficientCapacityError` is a relaunch: offer it, and run it only after the customer agrees.
 
 ## Classification
 
 | Signature/evidence | Category | Likely fix |
 |---|---|---|
 | `CreateTrainingJob` `ValidationException` or local SDK validation before an ARN exists | Submission/config | Correct the rejected field, image/algorithm, channel, or name; preserve request ID and do not search nonexistent job logs |
-| `ResourceLimitExceeded`, quota value below requested count | Quota | Request quota or choose approved compute; do not silently downsize |
+| `ResourceLimitExceeded`, quota value below requested count, or a quota rejection at launch | Quota | Name the instance type. For a job launched from compute selection's prepared config, offer to retry the same config when its quota is in use by another job. When the quota is below the requested count (any job type, including recipe and JumpStart jobs, which launch on one `INSTANCE_TYPE`), a retry fails the same way: say how the customer can request an increase in Service Quotas themselves, and offer no retry until it is granted. Do not submit a request, switch to serverless, or silently downsize |
+| `InsufficientCapacityError`, or a long `Pending` with quota available | Capacity | For a job launched from compute selection's prepared config, SageMaker already tried every type in the `InstancePreferences` list: follow `../../finetuning/references/compute-prepared-config.md` § At launch. For a recipe or JumpStart job on one `INSTANCE_TYPE`, offer a retry later, an approved training plan, or another verified instance type the customer chooses |
 | `AccessDenied`, `iam:PassRole`, S3/ECR/KMS denial | IAM | Add the missing least-privilege action/resource or correct the execution role trust |
 | Missing object, wrong channel/path, malformed records | Data | Correct S3 URI/channel/schema; keep data and job in the same region |
 | `CUDA out of memory`, exit 137, memory metric saturation | OOM | Reduce batch/model footprint or use verified larger/distributed compute |
 | `AlgorithmError`, image entrypoint/module/dependency failure, or nonzero user-code exit | Container/algorithm | Use `FailureReason` plus the first decisive container traceback; fix code/image/dependencies before resubmission |
 | NaN/Inf loss or divergence without infrastructure errors | Training config | Validate data, learning rate, precision, and recipe overrides |
-| Long `Pending`/capacity message with quota available | Capacity | Use an approved training plan/reservation or another verified instance type/region |
 | Internal service error with healthy user code | Service | Capture request/job ARN and timestamps; retry only when documented as transient |
+
+For the Quota category, read `training-quota.md` § When a Job Fails for Quota or Capacity. Its check gives the quota, what is in use, and the value to ask for.
 
 ## Escalation
 

@@ -178,7 +178,7 @@ Where lines 1 to 5 give `gemini_api` without "not confirmed":
 
 Call sites that resolve to different services produce separate sources (`google`/`vertex_ai` and `google`/`gemini_api`), each with only its own models.
 
-A provider reached through two services produces two sources. Other LLM SDKs (Cohere, Mistral, and so on) use the SDK's company name as `provider` and `<provider>_api` as `source_service`.
+A provider reached through two services produces two sources. Other LLM SDKs (Cohere, Mistral, and so on) use the SDK's company name as `provider` and `<provider>_api` as `source_service`. Record them as found: Design reads the capability catalog and lists a provider it does not support as a capability gap instead of designing it.
 
 **OpenRouter is a gateway, never a source.** Record it in `gateways[]` with `product: "openrouter"` and `type: "llm_router"` when code or config sets a `base_url` containing `openrouter.ai`, or when source code or a non-secret config file (for example `docker-compose.yml` or a CI workflow) names `OPENROUTER_API_KEY` or `OR_API_KEY`. Check names only; never read secret values. The Step 0 secret exclusions still apply: never open `.env*` files, even to look for variable names. LiteLLM (`from litellm import completion` or `litellm` in dependencies) is recorded the same way with `product: "litellm"`.
 
