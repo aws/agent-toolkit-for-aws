@@ -25,17 +25,14 @@ archive can be days old), wins on measurement (live has no utilization rollup).
 
 **Execute ALL steps in order. Do not skip or optimize.**
 
-## Status — net-new (build step: Discover, RDfA path)
+## Scope
 
-Fills the capability `discover.md`'s Status table reserves ("the `rdfa` fragment (RDfA
-archive parse). Live `az` has landed (`discover-live.md`)") and that `SKILL.md`'s "Still
-missing" line previously named. This fragment maps the 17 highest-value RDfA collectors
-(VMs, scale sets, App Service + plans, flexible and non-flexible Postgres/MySQL/MariaDB,
-SQL Database + SQL Server, Cosmos, Redis, Storage, ACR, AKS, container groups) per the §
-Step 2 table; the remaining collectors derive-or-flag per § Step 2's unmapped-collector
-rule rather than being dropped. Consumption-CSV parsing is explicitly deferred (§ Step 4)
-— this fragment contributes `measured_utilization` from the Metrics report, never a
-dollar figure.
+Maps the 18 highest-value RDfA collectors (VMs, managed disks, scale sets, App Service +
+plans, flexible and non-flexible Postgres/MySQL/MariaDB, SQL Database + SQL Server,
+Cosmos, Redis, Storage, ACR, AKS, container groups) per the § Step 2 table; the remaining
+collectors derive-or-flag per § Step 2's unmapped-collector rule rather than being
+dropped. Consumption-CSV parsing is explicitly deferred (§ Step 4) — this fragment
+contributes `measured_utilization` from the Metrics report, never a dollar figure.
 
 ## Step 0: Read the prepared source manifest
 
@@ -424,17 +421,16 @@ row here before its metrics can be trusted, matching
 
 This fragment does **not** implement consumption-CSV parsing. Two independent reasons:
 
-1. **No join path to the inventory, by RDfA's own design.** On an obfuscated report (the
-   only shape RDfA's own docs expect to be shared externally), `Consumption_*.csv`'s
-   `ResourceId` is tokenized through a **separate, per-run cache** from the
-   Inventory/Metrics obfuscation dictionary. Only the ARM path *structure*
-   (`/subscriptions/<tok>/resourcegroups/<tok>/providers/<rp>/<type>/<tok>`) survives,
-   which can categorize a row by resource TYPE but can never attach a quantity to one
-   specific `azure_id` the way `measured_utilization` does.
+1. **No consumer is implemented yet.** Current RDfA no longer has the old obfuscated
+   join blocker: consumption rows use the same `$ResourceIdDictionary` as
+   Inventory/Metrics, so their ARM-shaped `ResourceId` can join exactly to an inventory
+   `azure_id`. The remaining gap is ours: this fragment does not yet map
+   `ReservationId`/`ReservationOrderId`, `Quantity` + `Unit`, or the
+   `InstanceData.additionalInfo` fields into the inventory/reservation contract.
 2. **No dollar signal exists in the source at all.** RDfA's `Get-UsageAggregates` call
    returns usage quantity (`Quantity` + `Unit`), never billed cost — there is no price or
-   spend column. So even a successful parse could only ever produce a usage-quantity
-   confidence signal, never a baseline dollar figure.
+   spend column. Even a successful parse could only produce reservation and
+   usage-quantity evidence, never a baseline dollar figure.
 
 Metrics obfuscation is unaffected by this deferral — it looks up the SAME primary
 dictionary first for every metric row's `ID`, falling back to per-run caches only when an
@@ -448,7 +444,7 @@ the CSV:
 "consumption_csv": {
   "found": true,
   "parsed": false,
-  "reason": "Deferred: RDfA consumption uses a separate obfuscation token cache from inventory/metrics, so an obfuscated report's consumption rows cannot be ID-joined to the inventory this fragment writes; only ARM path structure survives. Even unobfuscated, the CSV carries usage quantities, never dollar cost (Get-UsageAggregates has no price column). See discover-rdfa.md § Consumption CSV (deferred)."
+  "reason": "Deferred: this skill does not yet map consumption rows to inventory/reservation fields. Current RDfA uses the same ResourceIdDictionary for consumption and inventory/metrics, so the old obfuscated-join blocker no longer applies. The CSV carries usage quantities, never dollar cost, so it cannot produce a baseline dollar figure. See discover-rdfa.md § Consumption CSV (deferred)."
 }
 ```
 
@@ -480,7 +476,7 @@ Write `rdfa_metadata` to `azure-resource-inventory.json`'s top level, parallel t
   "report_path": "<manifest.source_path: the selected customer ZIP or external directory>",
   "source_type": "zip",               // zip | directory
   "source_fingerprint": "<SHA-256 from the preparation manifest>",
-  "obfuscated": true,                 // detected by scanning for prod_/nonprod_ token shapes in ID fields
+  "obfuscated": true,                 // scan ID fields for prod_/nonprod_ tokens; legacy obfuscated_<guid> also counts; rg_mc_ marks AKS-managed resource groups
   "lookback_days": 31,                // display-only report setting; per-row windows come from MetricTotalCount × MetricTimeGrain
   "subscriptions": ["<name or token>"],
   "collectors_found": ["VirtualMachines", "PostgreSQLflexible", "AppServices"],
@@ -517,10 +513,9 @@ has anything to read.
 ─── Resource Discovery for Azure (RDfA) — optional accuracy upgrade ───
 
 I can get a much more accurate picture of your actual Azure usage — real
-CPU/memory utilization (not just declared SKU size) and reserved-vs-pay-as-you-go
-status — if you run Resource Discovery for Azure (RDfA; the tool's own README
-calls itself "RDA"), AWS's own open-source inventory tool, and hand me the
-resulting report.
+CPU/memory utilization (not just declared SKU size) — if you run Resource
+Discovery for Azure (RDfA; the tool's own README calls itself "RDA"), AWS's own
+open-source inventory tool, and hand me the resulting report.
 
 This is a SEPARATE tool you run yourself; I cannot run it for you (it needs its
 own Azure PowerShell session on your machine). It is a ONE-TIME, single-sitting
@@ -528,8 +523,10 @@ run: it reaches back over the 31 days of utilization history Azure Monitor
 already retains, it does not wait 31 days or run continuously.
 
   1. Clone https://github.com/awslabs/resource-discovery-for-azure
-  2. Ensure your Azure account has: Reader, Billing Reader, Monitoring Reader,
-     and Cost Management Reader roles
+  2. Ensure your Azure account has: Reader, Billing Reader, and Monitoring Reader
+     roles. Consumption data also needs Microsoft.Commerce/UsageAggregates/read
+     on each subscription (included in Reader and Billing Reader; Cost
+     Management Reader alone is not enough)
   3. Run ./Run-AllSubscriptions.ps1 (or ./ResourceInventory.ps1 for one
      subscription) — add -Obfuscate first if you want to mask resource names/IDs
      before sharing the report with anyone, including me
@@ -539,11 +536,13 @@ This is entirely optional — I can continue with Terraform / live `az` discover
 alone, with inferred (not measured) sizing.
 ```
 
-The roles named are the exact four RDfA's own `README.md` § "Required Azure Roles"
-lists: Reader, Billing Reader, Monitoring Reader, Cost Management Reader. `-Obfuscate` is
-the customer's own choice, not something this fragment requests or depends on — the
-fragment parses an obfuscated report exactly as it parses an unobfuscated one (§ Step 3's
-join is unaffected; § Step 4 explicitly accounts for the obfuscated-consumption
-limitation). "ONE-TIME... reaches back over the already-retained trailing 31-day
-history, NOT a 31-day wait" is stated explicitly because a reader skimming "31 days"
-could otherwise assume this blocks the whole migration for a month.
+The three roles match RDfA's own `README.md` § "Required Azure Roles": Reader, Billing
+Reader, Monitoring Reader. Consumption data additionally needs
+`Microsoft.Commerce/UsageAggregates/read` on every subscription in the run; Reader and
+Billing Reader include it, while Cost Management Reader does not and is not sufficient
+on its own. `-Obfuscate` is the customer's own choice, not something this fragment
+requests or depends on — the fragment parses an obfuscated report exactly as it parses
+an unobfuscated one (§ Step 3's join is unaffected; § Step 4 records the remaining
+consumption-parser gap). "ONE-TIME... reaches back over the already-retained trailing
+31-day history, NOT a 31-day wait" is stated explicitly because a reader skimming
+"31 days" could otherwise assume this blocks the whole migration for a month.

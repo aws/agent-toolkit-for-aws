@@ -16,6 +16,7 @@ DISCOVER_RDFA = DISCOVER_DIR / "discover-rdfa.md"
 DISCOVER_ASSEMBLE = DISCOVER_DIR / "discover-assemble.md"
 DISCOVER_LIVE = DISCOVER_DIR / "discover-live.md"
 ESTIMATE = DISCOVER_DIR.parent / "estimate/estimate.md"
+ESTIMATE_INFRA = DISCOVER_DIR.parent / "estimate/estimate-infra.md"
 SCHEMA_AZURE = PLUGIN_ROOT / "skills/azure-to-aws/references/shared/schema-discover-azure.md"
 SCHEMA_AI = PLUGIN_ROOT / "skills/azure-to-aws/references/shared/schema-discover-ai.md"
 THRESHOLDS = PLUGIN_ROOT / "skills/azure-to-aws/knowledge/estimate/rightsizing-thresholds.json"
@@ -675,3 +676,17 @@ def test_sample_grid_window_contract_reaches_consumers() -> None:
     assert "derived_from_sample_grid" in fragment
     assert "Every emitted metric carries `window_days: null`" not in fragment
     assert "current RDfA exports) fall back" not in estimate
+
+
+def test_rdfa_guidance_matches_current_producer() -> None:
+    fragment = " ".join(_text(DISCOVER_RDFA).split())
+    estimate_infra = _text(ESTIMATE_INFRA)
+    assert "Status — net-new" not in fragment
+    assert "separate, per-run cache" not in fragment
+    assert "same `$ResourceIdDictionary`" in fragment
+    assert "reserved-vs-pay-as-you-go status" not in fragment
+    assert "Reader, Billing Reader, and Monitoring Reader" in fragment
+    assert "Cost Management Reader alone is not enough" in fragment
+    assert "legacy obfuscated_<guid>" in fragment
+    assert "every estate today" not in estimate_infra
+    assert "without eligible live or RDfA metrics" in estimate_infra
