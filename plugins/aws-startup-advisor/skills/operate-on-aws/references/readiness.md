@@ -337,7 +337,7 @@ them this to send, filled in, with the policy above:
 > "I'm setting up AWS Ops Agent in AWS account `<ACCOUNT_ID>` for incident investigation. My sign-in
 > `<CALLER ARN>` can't create the access role it needs. Could you add the attached setup-only policy to it
 > (for IAM Identity Center, as an inline policy on my permission set)? It allows only the setup steps:
-> creating the `DevOpsAgentRole-*` role with AWS's `AIDevOpsAgentAccessPolicy`, and creating the DevOps
+> creating the `DevOpsAgentRole-*` role with AWS's `AIDevOpsAgentAccessPolicy`, and creating the Ops
 > Agent workspace. It isn't administrator access, and it can be removed once setup is done."
 
 If they would rather the administrator create the role, offer the shorter alternative: role name

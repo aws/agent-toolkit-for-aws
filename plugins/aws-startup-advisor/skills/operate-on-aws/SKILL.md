@@ -159,7 +159,7 @@ been paying attention.
    [`references/readiness.md`](references/readiness.md) — three read-only commands that tell you whether
    there is a CLI, whether there are credentials, whether they are *expired* rather than absent, and which
    region. Expired is a ten-second fix and must not be treated as "not set up".
-2. **Is there an Agent Space in any region?** If credentials already work, check every region DevOps
+2. **Is there an Agent Space in any region?** If credentials already work, check every region Ops
    Agent runs in, not only theirs — see "Detecting whether an Agent Space exists" in
    [`references/readiness.md`](references/readiness.md). A region whose lookup fails is unknown, not
    empty: never conclude there is no space from a failed lookup. But an incomplete lookup does **not**

@@ -63,7 +63,7 @@ setting that **only the root user can turn on**:
 
 When you hit this, do not report it as "no credits found" and do not turn it into a permissions task. Keep
 the general Activate line in the approval notice ("if you have available AWS Activate credits that apply,
-AWS uses them automatically") and continue — billing access is not needed to approve or set up DevOps
+AWS uses them automatically") and continue — billing access is not needed to approve or set up Ops
 Agent. If they ask why their balance isn't shown, explain:
 
 > I can't read your credit balance — your AWS account's root user needs to turn on IAM access to billing
