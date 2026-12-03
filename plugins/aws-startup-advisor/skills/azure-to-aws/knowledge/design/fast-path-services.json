@@ -40,8 +40,8 @@
     },
     "Microsoft.Compute/disks": {
       "aws_service": "EBS",
-      "condition": "Always",
-      "notes": "Volume TYPE (gp3 up to 80K IOPS, then io2) is post-selection sizing from knowledge/design/disk-ebs-sizing.json, not part of this row. Sizing after the fact does not compromise the Always condition."
+      "condition": "config.disk_role != \"os\" (absent for Terraform-discovered managed disks, which are data disks)",
+      "notes": "Volume TYPE and per-volume IOPS/throughput come from knowledge/design/disk-ebs-sizing.json, not this row. An OS disk is the VM's root volume, not a second EBS service entry."
     },
     "Microsoft.Network/virtualNetworks": {
       "aws_service": "VPC",

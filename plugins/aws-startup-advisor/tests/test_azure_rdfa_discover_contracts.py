@@ -20,6 +20,7 @@ SCHEMA_AZURE = PLUGIN_ROOT / "skills/azure-to-aws/references/shared/schema-disco
 SCHEMA_AI = PLUGIN_ROOT / "skills/azure-to-aws/references/shared/schema-discover-ai.md"
 THRESHOLDS = PLUGIN_ROOT / "skills/azure-to-aws/knowledge/estimate/rightsizing-thresholds.json"
 DISK_EBS = PLUGIN_ROOT / "skills/azure-to-aws/knowledge/design/disk-ebs-sizing.json"
+FAST_PATH = PLUGIN_ROOT / "skills/azure-to-aws/knowledge/design/fast-path-services.json"
 FIXTURE_ROOT = PLUGIN_ROOT / "fixtures/azure-rdfa-report"
 FINAL_RUN = PLUGIN_ROOT / "fixtures/azure-rdfa-final/after-discover"
 VALIDATOR = PLUGIN_ROOT / "scripts/validate-artifacts.py"
@@ -563,6 +564,8 @@ def test_disk_sizing_contract_consumes_measured_iops_and_blocks_os_double_count(
     assert "ceil(read p95 + write p95)" in rules["measured_provisioning"]["rule"]
     assert "disk_role == 'os'" in rules["os_disk_vs_data_disk"]["inline_os_disk"]
     assert rules["unattached_disks"]["rule"].startswith("A managed disk with no VM attachment")
+    fast_path = json.loads(FAST_PATH.read_text())
+    assert 'config.disk_role != "os"' in fast_path["direct_mappings"]["Microsoft.Compute/disks"]["condition"]
 
 
 def test_rdfa_ml_workspace_contributes_and_mixed_identity_reconciles() -> None:

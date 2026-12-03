@@ -105,7 +105,7 @@ Aurora regardless of rubric output, because availability is never inferable from
 | `Microsoft.Storage/storageAccounts/fileServices/shares`     | fast-path: **direct** | FSx for Windows File Server (SMB) / EFS (NFS) |
 | `Microsoft.Storage/storageAccounts/queueServices/queues`    | fast-path: **direct** | SQS                                           |
 | `Microsoft.Storage/storageAccounts/tableServices/tables`    | fast-path: **direct** | DynamoDB                                      |
-| `Microsoft.Compute/disks`                                   | fast-path: **direct** | EBS                                           |
+| `Microsoft.Compute/disks`                                   | fast-path: **direct** when `config.disk_role != "os"` | EBS (data disks only; an OS disk is the VM root volume) |
 
 `storage.md` carries the rubric for anything that reaches it — today only the share
 row's protocol reasoning and the lifecycle/tiering notes. It exists because the
