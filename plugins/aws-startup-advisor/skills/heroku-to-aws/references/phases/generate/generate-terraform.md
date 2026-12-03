@@ -9,6 +9,7 @@ _contributes:
   - terraform/security.tf
   - terraform/.gitignore
   - terraform/terraform.tfvars.example
+  - generation-warnings.json
 ---
 
 # Generate Phase: Terraform Configuration Generation

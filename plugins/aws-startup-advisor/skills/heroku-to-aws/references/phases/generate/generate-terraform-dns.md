@@ -3,7 +3,6 @@ _fragment: terraform-dns
 _of_phase: generate
 _contributes:
   - terraform/dns.tf
-  - generation-warnings.json
 ---
 
 # Route 53 cutover Terraform
