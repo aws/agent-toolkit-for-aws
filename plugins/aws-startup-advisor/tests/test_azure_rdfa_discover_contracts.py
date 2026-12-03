@@ -124,6 +124,7 @@ def _map_vm(row: dict) -> dict:
         disk["storage_account_type"] = row["OSDisk"]
     if row.get("OSDiskSizeGB") is not None:
         disk["disk_size_gb"] = row["OSDiskSizeGB"]
+    availability = row.get("AvailabilitySet")
     mapped = {
         "size": row["Size"],
         "os_type": row.get("OSType"),
@@ -132,7 +133,9 @@ def _map_vm(row: dict) -> dict:
         "image_sku": row.get("ImageSku"),
         "vcpus": row.get("CPU"),
         "memory_gb": row.get("Memory"),
-        "availability_set_id": row.get("Set"),
+        "vmss_id": row.get("Set"),
+        "in_availability_set": None if availability is None else str(availability).lower() == "true",
+        "license_type": row.get("HybridBenefit"),
         "created_at": row.get("CreatedTime"),
         "power_state": row.get("PowerState"),
         "zone_count": row.get("Zones"),
@@ -164,11 +167,15 @@ def _map_sql_db(row: dict) -> dict:
         "sku_name": row.get("Sku"),
         "tier": row.get("Tier"),
         "capacity": row.get("Capacity"),
+        "capacity_type": row.get("Type"),
         "compute_tier": row.get("ComputeTier"),
         "storage_account_type": row.get("StorageAccountType"),
+        "max_size_gb": row.get("DataMaxSizeGB"),
         "zone_redundant": row.get("ZoneRedundant"),
-        "elastic_pool_id": row.get("ElasticPoolID"),
+        "license_type": row.get("License"),
     }
+    if row.get("ElasticPoolID") not in {None, "None"}:
+        mapped["elastic_pool_id"] = row["ElasticPoolID"]
     return {key: value for key, value in mapped.items() if value is not None}
 
 
@@ -178,6 +185,8 @@ def _map_app_service_plan(row: dict) -> dict:
         "worker_count": row["CurrentInstances"],
         "max_worker_count": row.get("MaxInstances"),
         "autoscale_enabled": row.get("AutoscaleEnabled"),
+        "os_type": row.get("AppPlanOS"),
+        "spot": row.get("Spot"),
         "zone_balancing_enabled": row.get("ZoneRedundant"),
     }
 
@@ -438,8 +447,10 @@ def test_vm_os_image_and_capacity_reach_licensing_and_sizing() -> None:
     assert mapped["image_sku"] == "2022-datacenter-azure-edition"
     assert mapped["vcpus"] == 4
     assert mapped["memory_gb"] == 16
-    assert mapped["availability_set_id"].endswith("/avset-web")
-    assert mapped["created_at"] == "2025-01-15T12:30:00Z"
+    assert mapped["vmss_id"].endswith("/vmss-web")
+    assert mapped["in_availability_set"] is False
+    assert mapped["license_type"] == "AHUB for Windows"
+    assert mapped["created_at"] == "2025-01-15 12:30"
 
 
 def test_flexible_server_sku_prefix_storage_and_ha_are_canonical() -> None:
@@ -458,6 +469,8 @@ def test_app_service_plan_uses_current_instances_as_worker_count() -> None:
         "worker_count": 2,
         "max_worker_count": 5,
         "autoscale_enabled": True,
+        "os_type": "Linux",
+        "spot": False,
         "zone_balancing_enabled": False,
     }
 
@@ -483,16 +496,20 @@ def test_storage_sku_splits_tier_and_replication() -> None:
     }
 
 
-def test_sqldb_uses_producer_fields_and_does_not_invent_storage() -> None:
+def test_sqldb_uses_producer_fields_including_max_size() -> None:
     row = _load("inventory.json")["SQLDB"][0]
     assert "MaxSizeBytes" not in row
+    assert row["DataMaxSizeGB"] == 250
     assert _map_sql_db(row) == {
         "sku_name": "GP_Gen5_2",
         "tier": "GeneralPurpose",
         "capacity": 2,
+        "capacity_type": "vcore",
         "compute_tier": "Provisioned",
         "storage_account_type": "GRS",
+        "max_size_gb": 250,
         "zone_redundant": False,
+        "license_type": "LicenseIncluded",
     }
 
 

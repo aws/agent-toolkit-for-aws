@@ -212,11 +212,11 @@ comparison against an IaC-sourced duplicate of the same resource:
 
 | Collector module(s) | Raw RDfA field → canonical `config` key |
 | --- | --- |
-| `VirtualMachines` | `Size` → `size`; `OSType` → `os_type`; `ImageReference` → `image_publisher`; `ImageOffer` → `image_offer`; `ImageSku` → `image_sku`; `CPU` → `vcpus`; `Memory` → `memory_gb`; `Set` → `availability_set_id`; `CreatedTime` → `created_at`; `PowerState` → `power_state`; `Zones` → `zone_count` |
-| `AppServicePlan` | `Size` → `sku_name`; `CurrentInstances` → `worker_count`; `MaxInstances` → `max_worker_count`; `AutoscaleEnabled` → `autoscale_enabled`; `ZoneRedundant` → `zone_balancing_enabled` |
+| `VirtualMachines` | `Size` → `size`; `OSType` → `os_type`; `ImageReference` → `image_publisher`; `ImageOffer` → `image_offer`; `ImageSku` → `image_sku`; `CPU` → `vcpus`; `Memory` → `memory_gb`; `Set` → `vmss_id`; `AvailabilitySet` → `in_availability_set`; `HybridBenefit` → `license_type`; `CreatedTime` → `created_at`; `PowerState` → `power_state`; `Zones` → `zone_count` |
+| `AppServicePlan` | `Size` → `sku_name`; `CurrentInstances` → `worker_count`; `MaxInstances` → `max_worker_count`; `AutoscaleEnabled` → `autoscale_enabled`; `AppPlanOS` → `os_type`; `Spot` → `spot`; `ZoneRedundant` → `zone_balancing_enabled` |
 | `PostgreSQLflexible`, `MySQLflexible` | `SKU` + `Tier` → `sku_name` using the tier-prefix rule below; `StorageSizeGB` → `storage_mb` (×1024); `Version` → `version`; `HighAvailability` → `high_availability.mode`; `Zone` → `zone`; `BackupRetentionDays` → `backup_retention_days` |
 | `POSTGRE`, `MySQL`, `MariaDB` | `SKU` → `sku_name`; `StorageSizeGB` → `storage_mb` (×1024); `Version` → `version`; `Zone` → `zone`; `BackupRetentionDays` → `backup_retention_days` |
-| `SQLDB` | `Sku` → `sku_name`; `Tier` → `tier`; `Capacity` → `capacity` (vCores or DTUs according to `Tier`, never storage); `ComputeTier` → `compute_tier`; `StorageAccountType` → `storage_account_type`; `ZoneRedundant` → `zone_redundant`; `ElasticPoolID` → `elastic_pool_id` |
+| `SQLDB` | `Sku` → `sku_name`; `Tier` → `tier`; `Capacity` → `capacity` (vCores or DTUs according to `Type`, never storage); `Type` → `capacity_type`; `ComputeTier` → `compute_tier`; `StorageAccountType` → `storage_account_type`; `DataMaxSizeGB` → `max_size_gb`; `ZoneRedundant` → `zone_redundant`; `License` → `license_type`; `ElasticPoolID` → `elastic_pool_id` (the literal string `"None"` means no pool — leave the key absent) |
 | `RedisCache` | non-enterprise: `Sku` + `Family` + `Capacity` → `sku_name` as `<Sku>_<Family><Capacity>` (for example `Basic_C1`), plus `family` and `capacity`; enterprise: `Sku` → `sku_name`, `Family` → `family`, `Capacity` → `capacity` |
 | `StorageAcc` | `SKU` → split on the first `_` into `account_tier` + `account_replication_type`; `Kind` → `account_kind`; `AccessTier` → `access_tier`; `HierarchicalNamespace` → `hierarchical_namespace` |
 
@@ -233,11 +233,15 @@ Additional rules for those rows:
 - **Storage `Tier` is not `AccessTier`.** `Tier` is the Standard/Premium performance
   tier already represented in `SKU`; `AccessTier` is Hot/Cool/Archive and maps to
   `access_tier`. Never use one for the other.
-- **Do not invent SQLDB storage.** The SQLDB collector does not emit
-  `MaxSizeBytes`/`StorageSizeGB`; leave `max_size_gb` absent rather than manufacturing it
-  from `Capacity`.
-- `VirtualMachines`/`VMSS` `HybridBenefit` → license-info parity with live `az`'s row-5
-  `Lic` handling.
+- **Do not confuse SQLDB capacity with storage.** `Capacity` is vCores or DTUs (per
+  `Type`), while `DataMaxSizeGB` is the database's maximum size. The collector does not
+  emit `MaxSizeBytes`; map `DataMaxSizeGB` to `max_size_gb`, and never derive storage from
+  `Capacity`.
+- **VM `Set` is not an availability set.** The collector writes the VM's scale-set ID to
+  `Set` (`vmss_id`, or null), and writes a separate `AvailabilitySet` boolean string for
+  availability-set membership (`in_availability_set`). `HybridBenefit` is also a string
+  (`AHUB for Windows`, `License Included`, etc.), not a boolean; preserve it as
+  `license_type`.
 - `OSDisk` → `os_disk.storage_account_type` and `OSDiskSizeGB` →
   `os_disk.disk_size_gb`. Omit `os_disk.caching`: RDfA does not collect it. Treat
   `OSDisk` values `Custom VHD` and `None` as unknown/non-SKU rather than a storage tier.

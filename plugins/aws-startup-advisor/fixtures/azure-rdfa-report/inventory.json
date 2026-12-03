@@ -14,13 +14,14 @@
       "ImageSku": "2022-datacenter-azure-edition",
       "CPU": 4,
       "Memory": 16,
-      "Set": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/availabilitySets/avset-web",
-      "CreatedTime": "2025-01-15T12:30:00Z",
+      "Set": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/virtualMachineScaleSets/vmss-web",
+      "AvailabilitySet": "false",
+      "CreatedTime": "2025-01-15 12:30",
       "OSDisk": "Premium_LRS",
       "OSDiskSizeGB": 128,
       "PowerState": "VM running",
       "Zones": 1,
-      "HybridBenefit": false
+      "HybridBenefit": "AHUB for Windows"
     }
   ],
   "AKS": [
@@ -98,7 +99,9 @@
       "MaxInstances": 5,
       "AutoscaleEnabled": true,
       "ZoneRedundant": false,
-      "Apps": ["app-web"]
+      "AppPlanOS": "Linux",
+      "Spot": false,
+      "Apps": 1
     }
   ],
   "PostgreSQLflexible": [
@@ -190,10 +193,13 @@
       "Sku": "GP_Gen5_2",
       "Tier": "GeneralPurpose",
       "Capacity": 2,
+      "Type": "vcore",
       "ComputeTier": "Provisioned",
       "StorageAccountType": "GRS",
       "ZoneRedundant": false,
-      "ElasticPoolID": null
+      "License": "LicenseIncluded",
+      "DataMaxSizeGB": 250,
+      "ElasticPoolID": "None"
     }
   ]
 }

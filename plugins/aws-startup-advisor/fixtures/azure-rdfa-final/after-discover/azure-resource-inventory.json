@@ -30,8 +30,10 @@
         "image_publisher": "MicrosoftWindowsServer",
         "image_offer": "WindowsServer",
         "image_sku": "2022-datacenter-azure-edition",
-        "availability_set_id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/availabilitySets/avset-web",
-        "created_at": "2025-01-15T12:30:00Z",
+        "vmss_id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/virtualMachineScaleSets/vmss-web",
+        "in_availability_set": false,
+        "license_type": "AHUB for Windows",
+        "created_at": "2025-01-15 12:30",
         "power_state": "VM running",
         "zone_count": 1,
         "os_disk": {
