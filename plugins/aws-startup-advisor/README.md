@@ -97,9 +97,15 @@ The Startup advisor workflow runs on pull requests that change this plugin, the 
 ### Independently accept a migration run
 
 From `plugins/aws-startup-advisor` in a repository checkout, use the local
-acceptance checker after a GCP or Heroku infrastructure run. It
+acceptance checker after a GCP, Heroku or Render infrastructure run. It
 re-runs the contract, report, Terraform policy and generated-artifact checks
 instead of trusting a job's `Completed` label or its saved `PASS` reports.
+`--skill` is `gcp-to-aws`, `heroku-to-aws` or `render-to-aws`; the Render
+run is held to its own Generate contract (`validation-report.json`, both
+report validators, the policy validator, shell syntax) and a decide-only
+Render run has no decision pack, so its decision scope covers the four phase
+artifacts. `fixtures/render-generate/after-generate/` is a complete Render
+execution run the checker passes.
 Python 3.10 or newer is required.
 
 ```sh
@@ -356,7 +362,7 @@ In your local environment, configure AWS credentials and set your target region 
 - Python 3.12 (required by the locked `render-to-aws` script project; other bundled validators require Python 3)
 - Git (the `llm-to-bedrock` flow delivers its rewrite on a branch)
 - The Heroku CLI, authenticated, only if you want live discovery in `heroku-to-aws`
-- Render CLI 2.35.0, authenticated by a user-supplied `RENDER_API_KEY` or an existing saved CLI token, only if you want consented live discovery or Blueprint semantic validation in `render-to-aws`; the skill never starts browser login. Prefer an early-access workspace-scoped API key with read access only to the selected discovery resources. Saved CLI tokens and unscoped API keys remain supported fallbacks; secret-value and write access are never required.
+- Render CLI 2.35.x (verified at 2.35.0; any patch release of that minor is accepted, another minor or major is refused), authenticated by a user-supplied `RENDER_API_KEY` or an existing saved CLI token, only if you want consented live discovery or Blueprint semantic validation in `render-to-aws`; the skill never starts browser login. Prefer an early-access workspace-scoped API key with read access only to the selected discovery resources. Saved CLI tokens and unscoped API keys remain supported fallbacks; secret-value and write access are never required.
 - The Azure CLI, authenticated, only if you want live discovery in `azure-to-aws`
 - The [gcloud CLI](https://cloud.google.com/sdk/docs/install), authenticated, only if you want live discovery in `gcp-to-aws`
 - Terraform, only if you want to run `fmt`, `init`, or `validate` over generated Terraform

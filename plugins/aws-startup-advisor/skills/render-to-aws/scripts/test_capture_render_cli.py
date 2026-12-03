@@ -277,3 +277,25 @@ def test_live_combined_pipe_cap_stops_stdout_stderr_and_mixed_children() -> None
     for program in programs:
         with pytest.raises(module.CaptureError, match="output_limit_exceeded"):
             module._run([python, "-c", program], 5, 4096, module.child_environment())
+
+
+def test_patch_release_of_the_contract_minor_is_accepted_and_recorded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 2.35.3 keeps the 2.35 command table; the capture must run and record what it saw.
+    install_process(monkeypatch, [(b"render 2.35.3\n", 0), (b"[]", 0)])
+    result = module.capture(arguments(tmp_path, "services_list"))
+    assert result["transport"] == "render_cli_2.35.0", "transport names the contract version, not the binary"
+    assert result["cli_version_observed"] == "2.35.3"
+
+
+def test_new_minor_major_or_older_minor_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for banner in (b"render 2.36.0\n", b"render 3.0.0\n", b"render 2.34.9\n"):
+        install_process(monkeypatch, [(banner, 0), (b"[]", 0)])
+        with pytest.raises(module.CaptureError) as exc:
+            module.capture(arguments(tmp_path, "services_list"))
+        assert str(exc.value) == "unsupported_version", banner
+
+
+def test_version_supported_rejects_non_semver() -> None:
+    assert module._version_supported("2.35.0") and module._version_supported("2.35.12")
+    for bad in ("2.35", "2.35.0-beta", "2.36.0", "x.y.z"):
+        assert not module._version_supported(bad), bad
