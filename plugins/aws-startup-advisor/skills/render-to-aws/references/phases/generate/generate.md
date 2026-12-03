@@ -55,6 +55,8 @@ _preconditions:
     _on_failure: _halt_and_inform
   - _check_file_exists: [render-resource-inventory.json, preferences.json, aws-design.json, estimation-infra.json]
     _on_failure: _unrecoverable
+  - _assert: "region-availability.json, when present, has region_verdict ok or unverified. A blocked verdict stops Generate (Terraform for a service the Region does not offer cannot apply): tell the user which services, and offer another Region (re-run Design) or removing them. An absent file means Design ran before the check existed; say the Region was not checked and continue."
+    _on_failure: _halt_and_inform
   - _assert: "run_mode is decide_and_execute; absent or decide is not execution consent"
     _on_failure: _halt_and_inform
   - _assert: "if inventory discovery_sources contains render_blueprint, Blueprint semantic validation evidence is valid, consented, and bound to the current source SHA-256; otherwise the Blueprint semantic gate is not applicable"

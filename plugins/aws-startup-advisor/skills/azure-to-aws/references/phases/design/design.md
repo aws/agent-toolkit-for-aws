@@ -28,6 +28,7 @@ _assemble:
 _produces:
   - aws-design.json
   - aws-design-ai.json
+  - { file: region-availability.json, _when: "an infra route is active (azure-resource-inventory.json exists) and aws-design.json services[] is non-empty" }
 _advances_to: estimate
 _re_entry_guard:
   _stale_if_completed: estimate
@@ -75,6 +76,8 @@ _postconditions:
   - _assert: "WHEN aws-design-ai.json exists AND its metadata.ai_sources[] has an entry with provider openai: every source model that is available on Bedrock and carried by the target region maps to itself with model_change false — not to a Claude/Nova substitute; and no bare proprietary openai.gpt-* model ID (including bare openai.gpt-5.5 or openai.gpt-5.4) is paired with a converse/bedrock-runtime migration path (bare proprietary openai.gpt-* IDs use Mantle only; runtime_openai_cris accepts documented Astra us./global., GPT-5.6/GPT-6 and GPT-5.5/GPT-5.4 us./global. profiles with caller-region checks and the selected API; GPT-5.6, GPT-6, GPT-5.5 and GPT-5.4 models MAY use migration_path: runtime_openai_cris on bedrock-runtime — this is not a violation; a same-model proprietary GPT row records migration_path runtime_openai_cris by default and a mantle_* path only with a recorded mantle_selector)"
     _on_failure: _halt_and_inform
   - _assert: "WHEN aws-design-ai.json exists: regional_warnings[] and multi_model_warnings[] are present (empty is fine), and App Runner appears nowhere"
+    _on_failure: _halt_and_inform
+  - _assert: "WHEN an infra route is active and aws-design.json services[] is non-empty: region-availability.json exists, validates against the region-availability contract, and its region_verdict is ok, unverified or blocked with every service row derived from its raw signals (references/vendored/region/region-availability.md). A blocked verdict does not fail Design: it is reported to the user with the offer to change Region or drop the service, and Generate stops on it."
     _on_failure: _halt_and_inform
 _forbids_files:
   - README.md

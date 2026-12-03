@@ -6,6 +6,7 @@ _reads:
   - eks-mapping (fragment contribution, when EKS selected)
 _produces:
   - aws-design.json
+  - { file: region-availability.json, _when: "aws-design.json services[] is non-empty" }
 ---
 
 # Design — Assemble and Validate aws-design.json
@@ -37,6 +38,8 @@ Handoff Gate below (this phase's `_postconditions`, re-read from disk).
 ---
 
 ## Step 7: Check Outputs
+
+**Region availability (after `aws-design.json` is written, when `services[]` is non-empty):** run `references/vendored/region/region-availability.md` against the final `aws-design.json` and write `region-availability.json`. This runs in the main window, which has the AWS MCP tools; the lookup is not available to a dispatched worker. A `blocked` verdict is reported with the offer to change Region or remove the service; it does not edit the design.
 
 **Route output gates (fail closed):**
 

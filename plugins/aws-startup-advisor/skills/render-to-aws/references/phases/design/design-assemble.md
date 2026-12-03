@@ -5,6 +5,7 @@ _reads:
   - infra
 _produces:
   - aws-design.json
+  - { file: region-availability.json, _when: "aws-design.json services[] is non-empty" }
 ---
 
 # Assemble AWS design
@@ -20,3 +21,7 @@ Re-read the inventory and verify all of these invariants before writing:
 5. AI state, when present, is exactly `deferred_shared_ai_engine`; infrastructure remains completed and no AI execution output exists.
 
 Any missing decisive fact returns a structured list of preference question IDs to Clarify and emits `GATE_FAIL`; do not write a completed design. Otherwise validate `schema-render-aws-design.json` and atomically write canonical JSON.
+
+## Region availability
+
+After the design validates and when `services[]` is non-empty, run `references/vendored/region/region-availability.md` against `aws-design.json` and write `region-availability.json`. This runs in the main window, which has the AWS MCP tools. A `blocked` verdict is told to the user with the offer to change Region or remove the service; it never edits the design.

@@ -31,6 +31,7 @@ Both stages must complete for the phase to succeed.
 
 1. Read `$MIGRATION_DIR/.phase-status.json`. If missing, invalid, or `phases.clarify` is not exactly `"completed"`: **STOP**. Output: "Phase 2 (Clarify) not completed or phase state is missing/invalid. Complete Clarify before Generate."
 2. Read `$MIGRATION_DIR/preferences.json`. If missing: **STOP**. Output: "Phase 2 (Clarify) not completed. Run Phase 2 first."
+2a. When `$MIGRATION_DIR/region-availability.json` exists and its `region_verdict` is `blocked`: **STOP**. Output: "Design found services that are not available in `<target_region>`: `<blocked_services>`. Choose another Region (re-run Design) or remove them from the design." A verdict of `unverified` does not stop Generate; the report names those services as not confirmed.
 
 Check which estimation artifacts exist in `$MIGRATION_DIR/`:
 

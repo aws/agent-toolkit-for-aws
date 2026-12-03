@@ -5,6 +5,7 @@ _reads:
   - infra (fragment contribution)
 _produces:
   - aws-design.json
+  - { file: region-availability.json, _when: "an infra route is active (azure-resource-inventory.json exists) and aws-design.json services[] is non-empty" }
 ---
 
 # Design — Assemble Design
@@ -30,9 +31,11 @@ _produces:
    uniqueness with no derivation.
 4. Set `confidence` per row from the tier that produced it, and record
    `rubric_applied` when pass 2 ran.
-5. Validate secondaries against regional availability and feature parity via
-   `aws___get_regional_availability` on the AWS MCP Server. This is non-blocking: a
-   failed check becomes a warning, not a gate failure.
+5. Check regional availability by running `references/vendored/region/region-availability.md`
+   on the final design: it writes `region-availability.json` from the catalog's exact names and
+   never reports a service as available on a cfn answer alone. A `blocked` verdict is told to
+   the user with the offer to change Region or drop the service, and Generate stops on it; an
+   `unverified` verdict does not stop anything. Feature parity stays a non-blocking warning.
 6. Re-check the invariant before writing: no `deterministic` row's `aws_service` was
    changed by a pattern constraint. Verify it against
    `knowledge/design/fast-path-services.json` rather than from memory — every row
