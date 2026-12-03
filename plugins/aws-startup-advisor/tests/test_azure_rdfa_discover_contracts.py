@@ -20,6 +20,8 @@ SCHEMA_AZURE = PLUGIN_ROOT / "skills/azure-to-aws/references/shared/schema-disco
 SCHEMA_AI = PLUGIN_ROOT / "skills/azure-to-aws/references/shared/schema-discover-ai.md"
 THRESHOLDS = PLUGIN_ROOT / "skills/azure-to-aws/knowledge/estimate/rightsizing-thresholds.json"
 FIXTURE_ROOT = PLUGIN_ROOT / "fixtures/azure-rdfa-report"
+PROJECTION_VERSION = 2
+ESTIMATE_INFRA = DISCOVER_DIR.parent / "estimate/estimate-infra.md"
 FINAL_RUN = PLUGIN_ROOT / "fixtures/azure-rdfa-final/after-discover"
 VALIDATOR = PLUGIN_ROOT / "scripts/validate-artifacts.py"
 
@@ -144,6 +146,7 @@ def _source_manifest(path: str, source_type: str, files: dict[str, bytes]) -> di
         "source_path": path,
         "source_type": source_type,
         "fingerprint": _fingerprint_directory(files),
+        "projection_version": PROJECTION_VERSION,
     }
 
 
@@ -317,6 +320,14 @@ def test_source_identity_reuses_only_exact_source_and_replacement_wins() -> None
     assert first == repeated
     assert first != replaced
     assert first != changed_zip
+def test_cache_prepared_under_older_projection_is_rebuilt() -> None:
+    phase = _text(DISCOVER)
+    assert f"`projection_version` is `{PROJECTION_VERSION}`" in phase
+    assert "rebuild it even when the source is unchanged" in phase
+    current = _source_manifest("/reports/a", "directory", {"Inventory_a.json": b"one"})
+    old = {k: v for k, v in current.items() if k != "projection_version"}
+    assert old != current
+    assert {**current, "projection_version": PROJECTION_VERSION - 1} != current
 
 
 def test_external_directory_reentry_seeds_recorded_source_without_new_input(tmp_path: Path) -> None:
@@ -478,10 +489,14 @@ def test_final_rdfa_inventory_passes_real_artifact_validator() -> None:
 
 def test_sample_grid_window_contract_reaches_consumers() -> None:
     fragment = _text(DISCOVER_RDFA)
-    estimate = _text(ESTIMATE)
+    consumers = [_text(ESTIMATE), _text(ESTIMATE_INFRA), _text(DISCOVER_ASSEMBLE)]
+    estimate = consumers[0]
     assert "MetricCount × MetricTimeGrain" in fragment
     assert "MetricTotalCount × MetricTimeGrain" not in fragment
-    assert "MetricTotalCount × MetricTimeGrain" not in estimate
+    assert "MetricCount × MetricTimeGrain" in consumers[1]
+    assert "MetricCount × MetricTimeGrain" in consumers[2]
+    for text in consumers:
+        assert "MetricTotalCount × MetricTimeGrain" not in text
     assert "derived_from_sample_grid" in fragment
     assert "Every emitted metric carries `window_days: null`" not in fragment
     assert "current RDfA exports) fall back" not in estimate

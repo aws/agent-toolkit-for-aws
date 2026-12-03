@@ -45,10 +45,11 @@ main-window pre-dispatch action. Read `$MIGRATION_DIR/rdfa-cache/manifest.json` 
 the prepared paths it names.
 
 The manifest records `source_path`, `source_type` (`zip` or `directory`), SHA-256
-`fingerprint`, `prepared_at`, and prepared inventory/metrics paths. `source_path` always
+`fingerprint`, `projection_version`, `prepared_at`, and prepared inventory/metrics paths. `source_path` always
 names the customer-supplied ZIP or external extracted directory; it never names
 `rdfa-cache` or a generated projection. On re-entry, reuse derived files only when all
-three identity fields exactly match the currently selected source. A newly confirmed
+three identity fields exactly match the currently selected source and `projection_version`
+equals the version `discover.md` step 4 names. A newly confirmed
 source wins, invalidates the old cache, and is prepared before this fragment dispatches.
 
 A missing manifest means this fragment's trigger is false. The optional-accuracy block
