@@ -30,8 +30,8 @@ Bedrock Models section)
 **Every rate in this file is us-east-1.** When `preferences.json` → `design_constraints.target_region` is another Region, multiply each priced line by its family factor below before summing, except the lines in the **Line factors** table, which take their own measured factor. The factors are the `region_multipliers.factors` table of the canonical `skills/shared/pricing/aws-infra-pricing.json` (derived 2026-12-01 from the AWS Price List API on a fixed basket: compute = Fargate vCPU-hour and EC2 t3.medium; database = RDS PostgreSQL db.t4g.medium Multi-AZ; cache = ElastiCache Valkey cache.t4g.small; networking = NAT Gateway hour and ALB hour; basket means rounded to 0.01). A test keeps this table equal to that file.
 
 - **Compute** family: Fargate, EC2, EKS node rates, Lambda, Elastic Beanstalk (the platform fee is $0; the profile totals are the underlying EC2 and load-balancer rows). **Database**: RDS PostgreSQL, RDS MySQL (same database factor; the basket measured RDS PostgreSQL), Aurora, RDS Proxy, DMS. **Cache**: ElastiCache (node and serverless). **Networking**: NAT Gateway, ALB, NLB, Route 53, Cloud Map.
-- **Line factors** (`region_multipliers.line_factors`, measured on the line with `tools/region-line-rates.py`): Aurora storage and I/O, RDS storage, NAT Gateway per GB processed, and S3 Standard storage take the factor in the second table below instead of their family factor, because storage, I/O and per-GB rates do not move with the instance-hour basket (in `ap-southeast-1`, Aurora storage is ×1.10 against a database factor of 1.57). Aurora MySQL storage and I/O and RDS MySQL storage have no measurement row of their own and use the Aurora PostgreSQL and RDS PostgreSQL line factors; spot-checked equal for RDS MySQL gp3 storage in `ap-southeast-1` and `sa-east-1`, and for Aurora MySQL storage and I/O in `sa-east-1`, not measured in the other Regions. Hourly rates (instance, NAT hour, ALB hour) keep their family factor. This cache has no EBS rate; where a design prices EBS, use `line_factors.ebs_gp3` from the canonical pricing file.
-- **Unmultiplied** (priced at us-east-1 with the mismatch stated): CloudWatch, CloudWatch Container Insights, Secrets Manager, SQS, SNS, ECR, EFS, Step Functions, EventBridge Scheduler, SSM Parameter Store, Cognito, WAF, and every Security Baseline row below — their regional spread is small or the service is global. DynamoDB, VPC, X-Ray, Redshift Serverless, Athena, SageMaker, MSK, EBS, Lambda durable functions, SES, EventBridge, Amazon MQ, OpenSearch and CloudFront stay at us-east-1 too; say that their regional spread was not measured.
+- **Line factors** (`region_multipliers.line_factors`, measured on the line with `tools/region-line-rates.py`): Aurora storage and I/O, RDS storage, EBS gp3 storage, NAT Gateway per GB processed, and S3 Standard storage take the factor in the second table below instead of their family factor, because storage, I/O and per-GB rates do not move with the instance-hour basket (in `ap-southeast-1`, Aurora storage is ×1.10 against a database factor of 1.57). Aurora MySQL storage and I/O and RDS MySQL storage have no measurement row of their own and use the Aurora PostgreSQL and RDS PostgreSQL line factors; spot-checked equal for RDS MySQL gp3 storage in `ap-southeast-1` and `sa-east-1`, and for Aurora MySQL storage and I/O in `sa-east-1`, not measured in the other Regions. Hourly rates (instance, NAT hour, ALB hour) keep their family factor. This cache has no EBS rate; where a design prices EBS (the root or data volume of an EC2-backed target), apply the EBS gp3 column to the us-east-1 per-GB rate the design uses.
+- **Unmultiplied** (priced at us-east-1 with the mismatch stated): CloudWatch, CloudWatch Container Insights, Secrets Manager, SQS, SNS, ECR, EFS, Step Functions, EventBridge Scheduler, SSM Parameter Store, Cognito, WAF, and every Security Baseline row below — their regional spread is small or the service is global. DynamoDB, VPC, X-Ray, Redshift Serverless, Athena, SageMaker, MSK, Lambda durable functions, SES, EventBridge, Amazon MQ, OpenSearch and CloudFront stay at us-east-1 too; say that their regional spread was not measured.
 - A Region not in the table is priced at us-east-1 with `region_factor.applied: false`, the band widened and the mismatch stated next to every total.
 - Applying any factor other than 1.00 widens `accuracy_confidence` one step: the factors carry the file's ±5–10% band plus a few points.
 
@@ -53,21 +53,21 @@ Bedrock Models section)
 
 **Line factors** (second table; see the **Line factors** bullet above):
 
-| Region | Aurora storage | Aurora I/O | RDS PostgreSQL storage | NAT per GB | S3 Standard |
-| ------ | -------------- | ---------- | ---------------------- | ---------- | ----------- |
-| `us-east-1` | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
-| `us-east-2` | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
-| `us-west-2` | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
-| `eu-west-1` | 1.10 | 1.10 | 1.10 | 1.07 | 1.00 |
-| `eu-west-2` | 1.00 | 1.00 | 1.16 | 1.11 | 1.04 |
-| `eu-central-1` | 1.19 | 1.10 | 1.19 | 1.16 | 1.07 |
-| `eu-north-1` | 1.10 | 1.05 | 1.04 | 1.02 | 1.00 |
-| `ap-southeast-1` | 1.10 | 1.10 | 1.20 | 1.31 | 1.09 |
-| `ap-southeast-2` | 1.10 | 1.10 | 1.20 | 1.31 | 1.09 |
-| `ap-south-1` | 1.10 | 1.10 | 1.14 | 1.24 | 1.09 |
-| `ap-northeast-1` | 1.20 | 1.20 | 1.20 | 1.38 | 1.09 |
-| `ca-central-1` | 1.10 | 1.10 | 1.10 | 1.11 | 1.09 |
-| `sa-east-1` | 1.90 | 1.40 | 1.90 | 2.07 | 1.76 |
+| Region | Aurora storage | Aurora I/O | RDS PostgreSQL storage | EBS gp3 | NAT per GB | S3 Standard |
+| ------ | -------------- | ---------- | ---------------------- | ------- | ---------- | ----------- |
+| `us-east-1` | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `us-east-2` | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `us-west-2` | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `eu-west-1` | 1.10 | 1.10 | 1.10 | 1.10 | 1.07 | 1.00 |
+| `eu-west-2` | 1.00 | 1.00 | 1.16 | 1.16 | 1.11 | 1.04 |
+| `eu-central-1` | 1.19 | 1.10 | 1.19 | 1.19 | 1.16 | 1.07 |
+| `eu-north-1` | 1.10 | 1.05 | 1.04 | 1.04 | 1.02 | 1.00 |
+| `ap-southeast-1` | 1.10 | 1.10 | 1.20 | 1.20 | 1.31 | 1.09 |
+| `ap-southeast-2` | 1.10 | 1.10 | 1.20 | 1.20 | 1.31 | 1.09 |
+| `ap-south-1` | 1.10 | 1.10 | 1.14 | 1.14 | 1.24 | 1.09 |
+| `ap-northeast-1` | 1.20 | 1.20 | 1.20 | 1.20 | 1.38 | 1.09 |
+| `ca-central-1` | 1.10 | 1.10 | 1.10 | 1.10 | 1.11 | 1.09 |
+| `sa-east-1` | 1.90 | 1.40 | 1.90 | 1.90 | 2.07 | 1.76 |
 
 ## Compute
 

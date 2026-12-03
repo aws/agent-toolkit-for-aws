@@ -142,8 +142,8 @@ def test_gcp_pricing_cache_line_table_equals_the_shared_line_factors() -> None:
     cache = GCP_CACHE.read_text(encoding="utf-8")
     section = cache.split("## Target-Region factors", 1)[1].split("\n## ", 1)[0]
     second = section.split("**Line factors** (second table", 1)[1]
-    rows = re.findall(r"^\| `([a-z0-9-]+)` \| ([0-9.]+) \| ([0-9.]+) \| ([0-9.]+) \| ([0-9.]+) \| ([0-9.]+) \|$", second, re.M)
-    columns = ["aurora_postgresql_storage", "aurora_postgresql_io", "rds_postgresql_storage", "nat_gateway_per_gb", "s3_standard_storage"]
+    rows = re.findall(r"^\| `([a-z0-9-]+)` \| ([0-9.]+) \| ([0-9.]+) \| ([0-9.]+) \| ([0-9.]+) \| ([0-9.]+) \| ([0-9.]+) \|$", second, re.M)
+    columns = ["aurora_postgresql_storage", "aurora_postgresql_io", "rds_postgresql_storage", "ebs_gp3", "nat_gateway_per_gb", "s3_standard_storage"]
     table = {r[0]: dict(zip(columns, map(float, r[1:]))) for r in rows}
     expected = {region: {c: lf[c] for c in columns} for region, lf in _mult()["line_factors"].items()}
     assert table == expected
@@ -184,3 +184,11 @@ def test_no_surface_still_describes_only_family_factors() -> None:
         assert "recorded family and line factors" in text, rel
     core = (SKILLS / "shared" / "report" / "report-decision-core.md").read_text(encoding="utf-8")
     assert "any line factors the artifact recorded" in core
+
+
+def test_the_gcp_unmultiplied_bullet_does_not_list_a_service_that_has_a_line_factor() -> None:
+    """gcp pricing-cache.md must not say EBS or S3 stay at us-east-1 while the line table prices them."""
+    cache = GCP_CACHE.read_text(encoding="utf-8")
+    bullet = next(line for line in cache.splitlines() if line.startswith("- **Unmultiplied**"))
+    for name in ("EBS", "S3"):
+        assert not re.search(rf"\b{name}\b", bullet), f"{name} has a line factor but is listed as unmultiplied"
