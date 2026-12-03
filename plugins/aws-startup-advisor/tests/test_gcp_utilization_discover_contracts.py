@@ -163,7 +163,7 @@ def test_row_7_projects_the_instance_id_and_row_21_checks_the_monitoring_api():
 def test_mig_rows_branch_on_zone_or_region():
     assert "instance-groups managed list " in ROWS["22"][1]
     assert ROWS["22"][2] == "`mig-groups.json`"
-    assert "instance-groups managed list-instances <group>" in ROWS["22a"][1]
+    assert 'instance-groups managed list-instances "<group>"' in ROWS["22a"][1]
     assert "--zone=" in ROWS["22a"][1]
     assert "--region=" in ROWS["22a"][1]
     assert ROWS["22a"][2] == "`mig-members-<group>.json`"
