@@ -146,7 +146,10 @@ same turn; their existing consent gates remain the authorization boundary.
    remains the external directory/ZIP; generated files are never source candidates.
 5. In this MAIN window, extract ZIPs (including nested subscription ZIPs), validate JSON,
    flatten each producer metrics object by concatenating its `Metrics` array, and project
-   large inputs. Write prepared files under `$MIGRATION_DIR/rdfa-cache/prepared/`. Before
+   large inputs. When projecting a metric row, keep exactly the fields named in
+   `discover-rdfa.md` Step 1 (`ID`, `Service`, `Metric`, `MetricPercentile`,
+   `MetricCount`, `MetricTimeGrain`, `MetricError`); dropping `MetricTimeGrain` or
+   `MetricCount` leaves every window unknown. Write prepared files under `$MIGRATION_DIR/rdfa-cache/prepared/`. Before
    preparation, create `$MIGRATION_DIR/rdfa-cache/preparation-result.json`; update it
    atomically with `selected_source`, `status` (`prepared`, `partial`, or `failed`), the
    count of valid reports, and schema-shaped `warnings[]`. Write the successful identity

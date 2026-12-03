@@ -103,20 +103,24 @@ and contributes no evidence. Reject a top-level flat array rather than silently 
 the old synthetic fixture shape.
 
 Prepared metric rows retain only `ID`, `Service`, `Metric`, `MetricPercentile`,
-`MetricCount`, `MetricTimeGrain`, `MetricTotalCount`, and `MetricError`. The last two
-fields are the sample grid RDfA actually serializes: the grain is the interval and the
-total count is the number of grid slots. `MetricSeries`, aggregate/value fields, and
-inventory duplicates are omitted. Large inventory files are likewise projected in the
+`MetricCount`, `MetricTimeGrain`, and `MetricError`. `MetricTimeGrain` is the sample
+interval RDfA serializes and `MetricCount` is the number of non-null samples. The
+main-window preparer in `discover.md` step 5 names the same list. `MetricSeries`,
+`MetricTotalCount`, aggregate/value fields, and inventory duplicates are omitted. Large inventory files are likewise projected in the
 executable pre-dispatch stage. This `rw` fragment reads only prepared files and never
 writes or runs `_extract_rdfa.py`.
 
-For each row, derive `window_days = MetricTotalCount × grain_hours / 24` when both fields
-are present and valid. Parse RDfA's TimeSpan forms (`01:00:00`, `1.00:00:00`,
-`0.00:01:00`) and the ISO-8601 forms used by older fixtures (`PT1H`, `PT15M`,
-`P1DT1H`). A positive result carries `window_provenance: "derived_from_sample_grid"`.
-If either field is absent, unparseable, or non-positive, keep `window_days: null` and
-`window_provenance: "unavailable_rdfa_query_bounds"`; never guess. This is a covered
-sample-grid window, not a claim that RDfA serialized query start/end bounds.
+For each row, derive `window_days = MetricCount × grain_hours / 24` when both fields
+are present and valid. `MetricCount` counts only non-null samples, so a row that reported
+for one day of a 31-day query covers one day, not 31. (`MetricTotalCount` counts every
+grid slot, null or not, and is never used for the window.) Parse RDfA's TimeSpan forms
+(`1:00:00` and `01:00:00`, `1.00:00:00`, `0.00:01:00`; RDfA emits `1:00:00` without a
+leading zero for VM `Percentage CPU`, VM `Available Memory Bytes`, and several SQL
+metrics) and the ISO-8601 forms used by older fixtures (`PT1H`, `PT15M`, `P1DT1H`). A
+positive result carries `window_provenance: "derived_from_sample_grid"`. If either field
+is absent, unparseable, or non-positive, keep `window_days: null` and
+`window_provenance: "unavailable_rdfa_query_bounds"`; never guess. This is the window the
+samples cover, not a claim that RDfA serialized query start/end bounds.
 `rdfa_metadata.lookback_days` remains display-only and must never replace the per-row
 derivation.
 
@@ -303,7 +307,7 @@ Write, per qualifying `resources[]` entry, `config.measured_utilization`:
     "cpu_percent": {
       "p95": 42.3,                     // MetricPercentile, as-is
       "sample_count": 720,              // MetricCount — the non-null sample size the P95 was computed over
-      "window_days": 31,                // MetricTotalCount × MetricTimeGrain / 24
+      "window_days": 30,                // MetricCount × MetricTimeGrain / 24 (720 × 1 h)
       "window_provenance": "derived_from_sample_grid",
       "metric_error": false,            // MetricError, verbatim — REQUIRED, caller must check before trusting p95
       "source_metric": "Percentage CPU" // RDfA's own metric name, kept for traceability/debugging — not re-derived
@@ -311,7 +315,7 @@ Write, per qualifying `resources[]` entry, `config.measured_utilization`:
     "memory_available_bytes": {
       "p95": 1073741824,
       "sample_count": 720,
-      "window_days": 31,
+      "window_days": 30,
       "window_provenance": "derived_from_sample_grid",
       "metric_error": false,
       "source_metric": "Available Memory Bytes"
@@ -327,8 +331,10 @@ Write, per qualifying `resources[]` entry, `config.measured_utilization`:
   may enter the utilization rubric; `p95: 0` remains valid when samples are positive.
 - `sample_count` comes from `MetricCount` after null filtering, never
   `MetricTotalCount`.
-- **`window_days` is derived per row from `MetricTotalCount × MetricTimeGrain / 24`**
+- **`window_days` is derived per row from `MetricCount × MetricTimeGrain / 24`**
   when both fields are valid, with `window_provenance: "derived_from_sample_grid"`.
+  A sparse row (24 hourly samples out of a 744-slot query) gets one day and stays
+  `inferred`.
   Otherwise it is `null` with `window_provenance:
   "unavailable_rdfa_query_bounds"`. Unknown fails
   `confidence_rules.min_window_days`; consumers fall back to `inferred` and explain that
@@ -374,7 +380,7 @@ signal name before writing `measured_utilization`:
 | CosmosDB                                                             | `ProvisionedThroughput`                 | `provisioned_throughput_ru`                                                                                     | sample grid   |
 | ContainerRegistry                                                    | `StorageUsed`                           | `storage_used_bytes`                                                                                           | sample grid   |
 
-Every row uses the same sample-grid evidence: `MetricTotalCount × MetricTimeGrain`.
+Every row uses the same sample-grid evidence: `MetricCount × MetricTimeGrain`.
 The tool may use different internal lookbacks per metric, so derive each row separately
 rather than stamping the report-level 31-day setting onto every measurement.
 
@@ -448,7 +454,7 @@ Write `rdfa_metadata` to `azure-resource-inventory.json`'s top level, parallel t
   "source_type": "zip",               // zip | directory
   "source_fingerprint": "<SHA-256 from the preparation manifest>",
   "obfuscated": true,                 // detected by scanning for prod_/nonprod_ token shapes in ID fields
-  "lookback_days": 31,                // display-only report setting; per-row windows come from MetricTotalCount × MetricTimeGrain
+  "lookback_days": 31,                // display-only report setting; per-row windows come from MetricCount × MetricTimeGrain
   "subscriptions": ["<name or token>"],
   "collectors_found": ["VirtualMachines", "PostgreSQLflexible", "AppServices"],
   "unmapped_collectors": [],           // module keys present but not in the § Step 2 table, each entry carrying its derived azure_type alongside the module name
