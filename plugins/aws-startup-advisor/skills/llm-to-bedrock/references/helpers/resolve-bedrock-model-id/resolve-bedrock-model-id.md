@@ -172,7 +172,7 @@ an ID-only comparison set is fine for an ID-shaped `plan_model_id` (the name's
 tokens rarely add new overlap there) but is why a friendly-name input like
 `anthropic claude haiku` found nothing: the display name is where "claude"
 and "haiku" actually appear as separate words; the ID
-(`anthropic.claude-3-5-haiku-...`) has "claude" and "haiku" too, but a
+(`anthropic.claude-haiku-5-5-...`) has "claude" and "haiku" too, but a
 provider name typed as a separate word ("anthropic") only ever appears in the
 profile _name_, not the ID, for some providers' listings — do not restrict
 matching to the ID alone.

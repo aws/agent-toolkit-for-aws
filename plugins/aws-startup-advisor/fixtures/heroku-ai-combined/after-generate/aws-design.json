@@ -1,6 +1,14 @@
 {
-  "migration_id": "0818-1600",
   "phase": "design",
+  "design_source": "fixture",
+  "timestamp": "2026-11-01T00:00:00Z",
+  "migration_id": "0818-1600",
+  "metadata": {
+    "total_services": 2,
+    "total_apps_migrated": 1,
+    "fir_workloads_detected": [],
+    "fir_generation_note": ""
+  },
   "services": [
     {
       "service_id": "eb:acme-web:web",
@@ -36,5 +44,55 @@
     }
   ],
   "deferred": [],
-  "warnings": []
+  "warnings": [],
+  "vpc_design": {
+    "mode": "new_vpc",
+    "cidr_block": "10.0.0.0/16",
+    "subnets": [
+      {
+        "cidr": "10.0.1.0/24",
+        "az": "a",
+        "type": "public"
+      },
+      {
+        "cidr": "10.0.2.0/24",
+        "az": "b",
+        "type": "public"
+      },
+      {
+        "cidr": "10.0.3.0/24",
+        "az": "a",
+        "type": "private"
+      },
+      {
+        "cidr": "10.0.4.0/24",
+        "az": "b",
+        "type": "private"
+      }
+    ],
+    "route_table": {
+      "destination": "0.0.0.0/0",
+      "target": "internet_gateway"
+    },
+    "internet_gateway": true,
+    "security_groups": [
+      {
+        "name": "heroku-migrated-app-sg",
+        "inbound_rules": [
+          {
+            "port": 443,
+            "protocol": "tcp",
+            "cidr": "0.0.0.0/0"
+          }
+        ],
+        "outbound_rules": [
+          {
+            "port": 0,
+            "protocol": "-1",
+            "cidr": "0.0.0.0/0"
+          }
+        ]
+      }
+    ]
+  }
 }
