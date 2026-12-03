@@ -19,7 +19,7 @@ DOCS = "\n".join(
     (
         PLUGIN_ROOT / "skills" / "heroku-to-aws" / "references" / "phases" / "generate" / name
     ).read_text(encoding="utf-8")
-    for name in ("generate-docs.md", "generate-docs-data.md")
+    for name in ("generate-docs.md", "generate-docs-data.md", "generate-docs-phase2-template.md")
 )
 
 MASK = "| sed -E 's#://[^@]*@#://<credentials>@#'"

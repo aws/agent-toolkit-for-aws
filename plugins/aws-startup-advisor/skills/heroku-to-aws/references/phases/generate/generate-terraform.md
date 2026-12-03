@@ -60,7 +60,8 @@ Generate `$MIGRATION_DIR/terraform/` with the following file organization. Only 
 - `messaging.tf` — Emitted when `aws_service` contains "MSK" entries
 - `dns.tf` — Emitted when `preferences.data.dns_strategy == "route53"` (Clarify Q10 writes it under `data`, not `global` — `clarify-assemble.md`) AND at least one inventory `resource_type: "domain"` hostname resolves to an Elastic Beanstalk or Fargate web service (`generate-docs.md` Step 0 `eligible_hostnames[]`). Owns the ACM certificate too, so `compute.tf` / `beanstalk.tf` reference it instead of `var.acm_certificate_arn` (see Step 6 here and `generate-terraform-beanstalk.md`). When `dns_strategy` is anything other than `"route53"`, no custom domain was discovered, or the design is EKS (no EB/Fargate web service exists — `design-eks.md` "All-or-Nothing Rule"), no `dns.tf` is written and the guide's cutover section gives manual record instructions.
   Set `has_route53_dns` from this same condition before Step 6; the separate
-  `generate-terraform-dns.md` fragment only emits the file and its warnings.
+  `generate-terraform-dns.md` fragment only emits the file. The non-emission duties
+  (stale `dns.tf` reconciliation and unroutable-hostname warnings) are in Step 10.
 - `security.tf` — ALWAYS emitted (security groups required for all deployments)
 
 **Service-to-file routing:**
@@ -2360,8 +2361,34 @@ If every service mapped successfully, still write the file with an empty
 - S3 + CloudFront composite (Cloudinary mapping)
 - ECS Express Mode web formation placed in public subnets for an internet-facing ALB (Step 6 Express Mode rules — `recommendation`: "Documented Express Mode topology; keep tasks private by selecting a standard ECS service if this is not acceptable")
 - Standard web formation whose `release_strategy` is `canary` (Express Mode ruled out by `ecs_mode_reason`) or a worker under `blue_green` — deploys with a rolling update (Step 6 Service rules)
+- A custom hostname whose app has no EB/Fargate web formation (`target_kind` `eks` or `none`) — left out of `dns.tf`; the guide's manual DNS branch covers it (see § DNS non-emission duties below)
 
 **Exception:** If `aws_service == "CloudWatch Logs"` and it maps from a logging add-on (Papertrail, Rollbar, Sentry), the log group is already emitted in `compute.tf` Step 6. Do NOT log a warning for this case.
+
+### DNS non-emission duties (always loaded)
+
+`generate-terraform-dns.md` loads only when `preferences.data.dns_strategy == "route53"`
+and at least one hostname is eligible for `dns.tf`. The two duties below apply in the
+opposite cases — a same-directory rerun that leaves Route 53, an EKS design, or a
+design with no eligible hostname — so they live in this always-loaded fragment.
+
+**A previous `dns.tf` is not left in place.** A same-directory rerun that leaves Route 53 (external DNS, or an EKS design) keeps the last execution pack. Skipping emission does not remove `terraform/dns.tf`, and `generate.md` requires that file to be absent. Before the read-only gate:
+
+1. If `terraform/dns.tf` does not exist, continue.
+2. If it exists, stop. Do not delete it. Show the user the file and ask whether they edited it after the previous generation.
+3. When they edited it, they reconcile those edits into the manual DNS path in the guide, then remove `terraform/dns.tf` themselves. The generator does not delete an edited file.
+4. When they confirm it is the unmodified previous generation and this run should not own DNS, they remove `terraform/dns.tf`. The generator still does not delete it.
+5. Run the gate only after the file is absent. The absence check stays; a leftover file is still `GATE_FAIL`.
+
+**Unroutable hostnames are warned.** `generate-docs.md` Step 0 classifies every
+`dns_hostnames[]` entry. Entries whose app has no EB/Fargate web formation
+(`target_kind` `eks` or `none`) are left out of `dns.tf`; append each to
+`generation-warnings.json` using the schema above with
+`service_id: "domain:<app>:<hostname>"`, `aws_service: "Route 53"`, reason
+`"no Elastic Beanstalk or Fargate web service for heroku_app <app>"`, and
+recommendation `"create this record manually — MIGRATION_GUIDE.md Phase 5 manual DNS
+branch"`. This applies to every design, including EKS and all-unroutable designs where
+the DNS fragment never loads.
 
 ---
 

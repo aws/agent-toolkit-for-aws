@@ -58,7 +58,7 @@ Also extract:
 - `dns_strategy` — from `preferences.json`.data.dns_strategy (Clarify Q10 writes it inside the `"data"` block — `clarify-assemble.md`; there is no `global.dns_strategy`). `"route53"` or `"external"`; treat any other or missing value (e.g. a legacy `"manual_cutover"`) as `"external"`.
 - `custom_domains[]` — every `resource_type == "domain"` resource's `config.hostname` from `heroku-resource-inventory.json` (deduplicated).
 - `dns_hostnames[]` — one entry per `custom_domains[]` hostname, preserving the associations the inventory and design already carry: `{ hostname, heroku_app, app_sanitized, target_kind, output_name }`. `heroku_app` is the domain resource's `heroku_app` (the `{app_name}` segment of `domain:{app_name}:{hostname}`); `app_sanitized` replaces `-` with `_`. `target_kind` is resolved from that app's **web** formation in `aws-design.json`.services[] — not from any worker: `alb:{heroku_app}:web` present → `"alb"` (`output_name: "alb_dns_name_<app_sanitized>"`); else `fargate:{heroku_app}:web` present with `aws_config.ecs_mode == "express"` → `"express"` (`output_name: "<app_sanitized>_web_endpoint"` — the AWS-provided HTTPS endpoint `generate-terraform.md` Step 6 emits for the `aws_ecs_express_gateway_service`; an Express web formation has no `alb:` entry, so without this branch it would be misread as `"none"`); else `eb:{heroku_app}:web` present → `"eb"` (`output_name: "eb_environment_url_<app_sanitized>"` — the per-app output Step 3 of `generate-terraform.md` actually emits; there is no `eb_environment_cname`); else `eks:{heroku_app}:web` present → `"eks"` (`output_name: null` — the endpoint is the Kubernetes Service's `EXTERNAL-IP`, known only after Phase 3); else `"none"` (worker-only app, or its formations were deferred).
-- `eligible_hostnames[]` — the `dns_hostnames[]` entries with `target_kind` `"alb"` or `"eb"`: the only hostnames `dns.tf` can route. `has_route53_dns = true` when `dns_strategy == "route53"` AND `eligible_hostnames` is non-empty — the same condition under which `generate-terraform-dns.md` emits `dns.tf`. An EKS design therefore always has `has_route53_dns = false`, and so does an all-Express design (Design forces `standard` when `dns_strategy == "route53"`, so `"express"` only occurs with external DNS). Entries with `target_kind` `"express"`, `"eks"`, or `"none"` are rendered only in the manual DNS branch (and `generate-terraform-dns.md` records them in `generation-warnings.json`). Whether a hostname is a zone apex is not known at generation time (it depends on the zone the user supplies), so `dns.tf` decides it at plan time and the guide covers the apex unconditionally inside the Route 53 branch.
+- `eligible_hostnames[]` — the `dns_hostnames[]` entries with `target_kind` `"alb"` or `"eb"`: the only hostnames `dns.tf` can route. `has_route53_dns = true` when `dns_strategy == "route53"` AND `eligible_hostnames` is non-empty — the same condition under which `generate-terraform-dns.md` emits `dns.tf`. An EKS design therefore always has `has_route53_dns = false`, and so does an all-Express design (Design forces `standard` when `dns_strategy == "route53"`, so `"express"` only occurs with external DNS). Entries with `target_kind` `"express"`, `"eks"`, or `"none"` are rendered only in the manual DNS branch (the always-loaded `generate-terraform.md` Step 10 records them in `generation-warnings.json`). Whether a hostname is a zone apex is not known at generation time (it depends on the zone the user supplies), so `dns.tf` decides it at plan time and the guide covers the apex unconditionally inside the Route 53 branch.
 
 ---
 
@@ -72,11 +72,13 @@ Write the migration guide to `$MIGRATION_DIR/MIGRATION_GUIDE.md` using the templ
 - OMIT the entire section (heading and content) for data store types NOT present in the design.
 - Include deferred add-ons as manual migration items if any exist.
 - Use connection parameter placeholders (never real credentials).
-- When `has_postgres`, `has_redis`, or `has_kafka` is true, read
-  `$MIGRATION_DIR/.generate/data-migration.md` and insert its contents at the Phase 2
-  placeholder, replacing the bracketed insertion instruction. Delete
-  `$MIGRATION_DIR/.generate/` after insertion; it is temporary and must not appear in
-  the final artifact list or the generated guide.
+- When `has_data_store` is true, read
+  `phases/generate/generate-docs-phase2-template.md` (a conditional reference
+  template, not another fragment's output) and render it in place of the Phase 2
+  placeholder below, resolving its conditional blocks and `{{...}}` placeholders per
+  this file's Template Variable Resolution rules. When `has_data_store` is false, omit
+  Phase 2 entirely. No temporary snippet is written: `generate-docs-data.md` writes
+  only the migration scripts.
 
 ### Template: MIGRATION_GUIDE.md
 
@@ -443,8 +445,9 @@ Record the output values — they are needed for data migration and application 
 ---
 
 {{IF has_data_store}}
-[Insert the contents of `$MIGRATION_DIR/.generate/data-migration.md` here verbatim,
-then remove this instruction from the rendered guide.]
+[Render `phases/generate/generate-docs-phase2-template.md` here, resolving its
+conditional blocks and placeholders, then remove this instruction from the rendered
+guide.]
 {{ENDIF}}
 
 ## Phase 3: Application Deployment

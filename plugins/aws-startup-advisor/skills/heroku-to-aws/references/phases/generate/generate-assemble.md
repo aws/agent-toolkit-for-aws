@@ -5,7 +5,7 @@ _reads:
   - terraform (fragment contribution)
   - terraform-beanstalk (fragment contribution, when Elastic Beanstalk is in the design)
   - terraform-dns (fragment contribution, when Route 53 cutover is eligible)
-  - docs-data (fragment contribution, when a data store is in the design)
+  - docs-data (database migration scripts, when a data store is in the design)
   - docs (fragment contribution)
   - report (fragment contribution)
   - eks-generate (fragment contribution, when EKS in design)

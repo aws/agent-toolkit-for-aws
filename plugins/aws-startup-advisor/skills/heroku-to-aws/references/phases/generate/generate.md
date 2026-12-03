@@ -7,6 +7,8 @@ _input:
   - estimation-infra.json
   - preferences.json
   - heroku-resource-inventory.json
+_knowledge:
+  - { file: references/phases/generate/generate-docs-phase2-template.md, _when: "aws-design.json has a service with aws_service containing 'RDS PostgreSQL' or 'Aurora PostgreSQL', OR aws_service == 'ElastiCache Valkey' OR aws_service == 'ElastiCache Redis' OR aws_service == 'Amazon MSK' (has_data_store); rendered into MIGRATION_GUIDE.md by the docs fragment" }
 _fragments:
   - _id: terraform
     _trigger: { _always: true }
