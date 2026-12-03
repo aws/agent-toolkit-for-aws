@@ -216,3 +216,12 @@ def test_a_non_primary_multi_region_location_does_not_force_the_region_question(
     assert "does not decide Q1" in q1
     note = json.loads(MAP.read_text(encoding="utf-8"))["_multi_region_locations"]
     assert "PRIMARY" in note and "does not decide" in note
+
+
+def test_a_skipped_region_question_with_no_single_region_has_a_stated_default() -> None:
+    # Q1 is ESSENTIAL for several regions, a PRIMARY resource in a multi-region location, or no
+    # inventory. None of those has a table row, so "skip" must still resolve to a real Region.
+    clarify = PLUGIN_ROOT / "skills/gcp-to-aws/references/phases/clarify"
+    q1 = (clarify / "clarify-global.md").read_text(encoding="utf-8")
+    assert "default `target_region` to `us-east-1`" in q1
+    assert "`us-east-1` when no single region is present" in (clarify / "clarify-assemble.md").read_text(encoding="utf-8")

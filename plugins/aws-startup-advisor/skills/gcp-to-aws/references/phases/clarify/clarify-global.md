@@ -50,8 +50,9 @@ no infrastructure inventory at all (billing-only or AI-only mode reaching this f
 `knowledge/design/gcp-region-map.json`, and use the row's `aws` value. A zone
 (`asia-southeast1-b`) is its region plus a trailing `-<letter>`; a zone or region URL
 (`.../zones/asia-southeast1-b`) is its last path segment; a bucket or Firestore location is
-upper case (`ASIA-SOUTHEAST1`), so lower-case it. Do not pick the "closest" AWS region by judgment: `asia-southeast1` is
-`ap-southeast-1`, and an invented or wrong Region makes every downstream price wrong.
+upper case (`ASIA-SOUTHEAST1`), so lower-case it. Do not pick the "closest" AWS region by
+judgment: `asia-southeast1` is `ap-southeast-1`, and an invented or wrong Region makes every
+downstream price wrong.
 
 - A row with `same_country: false` crosses a border. Say so in the row's
   `design_consequence` and point the user at Q2 (compliance) instead of resolving it silently.
@@ -73,7 +74,10 @@ independently verified where end users are. State this on the sheet row's source
 reader can tell the assumption apart from a genuine multi-signal confirmation.
 
 **Default when ESSENTIAL and skipped:** answer 1 (single region, the table's AWS region for
-the GCP region present in the inventory).
+the GCP region present in the inventory). When no single GCP region is present (several
+regions, a PRIMARY resource in a multi-region location, or no inventory), the table has no
+row to use: default `target_region` to `us-east-1` (the `SKILL.md` Defaults value) and say so
+in `design_consequence`.
 
 ### Q2 — Compliance and regulatory requirements — **ESSENTIAL, always**
 
