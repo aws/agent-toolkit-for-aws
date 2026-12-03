@@ -321,13 +321,24 @@ def test_source_identity_reuses_only_exact_source_and_replacement_wins() -> None
     assert first != replaced
     assert first != changed_zip
 def test_cache_prepared_under_older_projection_is_rebuilt() -> None:
-    phase = _text(DISCOVER)
-    assert f"`projection_version` is `{PROJECTION_VERSION}`" in phase
-    assert "rebuild it even when the source is unchanged" in phase
+    phase = " ".join(_text(DISCOVER).split())
+    rdfa = " ".join(_text(DISCOVER_RDFA).split())
+    # Step 4 compares all four identity keys, projection_version included.
+    assert "Compare `{source_path, source_type, fingerprint, projection_version}` with" in phase
+    assert "Reuse prepared files only on an exact match." in phase
+    assert f"The current `projection_version` is `{PROJECTION_VERSION}`" in phase
+    assert ("A manifest with no `projection_version` or a lower one was prepared under an older "
+            "field list, so rebuild it even when the source is unchanged.") in phase
+    # Step 5 writes projection_version into the manifest it writes last.
+    assert ("Write the successful identity manifest last (including `projection_version`)") in phase
+    # The RDfA fragment's Step 0 reuse rule requires the same version.
+    assert "`fingerprint`, `projection_version`, `prepared_at`" in rdfa
+    assert ("reuse derived files only when all three identity fields exactly match the currently "
+            "selected source and `projection_version` equals the version `discover.md` step 4 names"
+            ) in rdfa
+    # The manifest the tests build carries the current version, so a stale one cannot match it.
     current = _source_manifest("/reports/a", "directory", {"Inventory_a.json": b"one"})
-    old = {k: v for k, v in current.items() if k != "projection_version"}
-    assert old != current
-    assert {**current, "projection_version": PROJECTION_VERSION - 1} != current
+    assert current["projection_version"] == PROJECTION_VERSION
 
 
 def test_external_directory_reentry_seeds_recorded_source_without_new_input(tmp_path: Path) -> None:
