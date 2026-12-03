@@ -37,4 +37,7 @@ def test_q_c6_keeps_no_default_and_carries_the_sizing_hint() -> None:
     assert "`generate-artifacts-docs.md` step 3" in q
     docs = (AZURE / "phases/generate/generate-artifacts-docs.md").read_text(encoding="utf-8")
     assert "`vm_cutover` applies to every VM" in docs and "**rebuild candidate**" in docs
+    flat = " ".join(docs.split())
+    assert "a VM extension that builds or configures the guest" in flat
+    assert "Monitoring, login, and security agents" in flat and "do not count" in flat
     assert "overrides[]" not in q, "vm_cutover is a scalar in preferences.json; do not invent a per-VM field"
