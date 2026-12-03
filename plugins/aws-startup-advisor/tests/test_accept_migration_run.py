@@ -547,7 +547,7 @@ class AcceptanceTests(unittest.TestCase):
                 result = by_name(acceptance.accept(root, "heroku-to-aws"), "conditional_outputs")
                 self.assertEqual("FAIL", result["status"])
                 self.assertEqual(["scripts/migrate-redis.sh"], result["detail"]["missing"])
-            docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+            docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs-data.md").read_text()
             section = docs.split("Write to `$MIGRATION_DIR/scripts/migrate-redis.sh`:", 1)[1]
             path.write_text(section.split("```bash\n", 1)[1].split("\n```", 1)[0] + "\n")
             report = acceptance.accept(root, "heroku-to-aws")

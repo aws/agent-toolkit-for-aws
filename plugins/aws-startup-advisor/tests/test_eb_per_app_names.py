@@ -23,7 +23,7 @@ from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent
 GENERATE = PLUGIN / "skills/heroku-to-aws/references/phases/generate"
-TERRAFORM = (GENERATE / "generate-terraform.md").read_text(encoding="utf-8")
+TERRAFORM = (GENERATE / "generate-terraform-beanstalk.md").read_text(encoding="utf-8")
 DOCS = (GENERATE / "generate-docs.md").read_text(encoding="utf-8")
 EB_ENV_MAX = 40
 IAM_ROLE_MAX = 64
