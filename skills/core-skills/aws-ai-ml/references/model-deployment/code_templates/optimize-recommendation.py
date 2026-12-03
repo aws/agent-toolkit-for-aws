@@ -2,9 +2,8 @@
 
 # Cell 1: Setup
 
-# sagemaker>=3.20.0 ships the GenAI deployment-recommendation interface
-# (ModelBuilder.generate_deployment_recommendations / model_builder.recommendations).
-# %pip install --upgrade "sagemaker>=3.20.0,<4.0" --quiet  # NOTEBOOK_ONLY
+# The SDK comes from sdk-getting-started. Do not install or upgrade it here: that can
+# change the SDK that sdk-getting-started checked, and a running kernel keeps the old one loaded.
 
 # Cell 2: Configuration
 
@@ -26,6 +25,8 @@ RECOMMENDATION_JOB_NAME = "[RECOMMENDATION_JOB_NAME]"
 WORKLOAD_CONFIG_NAME = "[WORKLOAD_CONFIG_NAME]"
 PERFORMANCE_TARGET = "[PERFORMANCE_METRIC]"  # "cost", "ttft-ms", or "throughput"
 TOKENIZER = "[TOKENIZER]"
+# A LoRA adapter to size with the base model; uncomment with adapters=ADAPTERS in Cell 4:
+# ADAPTERS = {"[ADAPTER_ID]": "[ADAPTER_SOURCE]"}
 
 # Cell 3: Define the Workload
 
@@ -64,7 +65,7 @@ model_builder = ModelBuilder(model_path=MODEL_S3_URI, role_arn=ROLE_ARN)
 #   from sagemaker.core.jumpstart.configs import JumpStartConfig
 #   from sagemaker.core.training.configs import Compute
 #   model_builder = ModelBuilder.from_jumpstart_config(
-#       jumpstart_config=JumpStartConfig(model_id="[JUMPSTART_MODEL_ID]", model_version="*"),
+#       jumpstart_config=JumpStartConfig(model_id="[JUMPSTART_MODEL_ID]", model_version="[MODEL_VERSION]"),
 #       compute=Compute(instance_type="[INSTANCE_TYPE]", instance_count=1),
 #       role_arn=ROLE_ARN,
 #   )
@@ -79,6 +80,7 @@ job = model_builder.generate_deployment_recommendations(
     # instance_types=["ml.g6.12xlarge"],  # optional: up to 3 candidates (latency/throughput only)
     # advanced_optimization=False,        # optional: default True (kernel tuning, speculative decoding)
     # framework="VLLM",                   # optional: "VLLM" or "LMI"; default auto-selected
+    # adapters=ADAPTERS,                  # optional: LoRA adapters (Cell 2)
     wait=True,
 )
 print(f"Recommendation job {job.get_name()} finished: {job.ai_recommendation_job_status}")
@@ -101,27 +103,30 @@ print(recommendations)
 # recommendation. Remove auto_approve and approve the ModelPackage through your
 # normal process if that governance must be preserved.
 ENDPOINT_NAME = "[ENDPOINT_NAME]"
-endpoint = model_builder.deploy(
-    endpoint_name=ENDPOINT_NAME,
-    recommendation_index=0,
-    role=ROLE_ARN,
-    auto_approve=True,
-    wait=True,
-)
+# Agent: set PROJECT_ID to the active SageMaker Project's ProjectId, else None, to
+# associate the endpoint. See ../../projects/references/resource-association.md.
+PROJECT_ID = None
+
+deploy_kwargs = {
+    "endpoint_name": ENDPOINT_NAME,
+    "recommendation_index": 0,
+    "role": ROLE_ARN,
+    "auto_approve": True,
+    "wait": True,
+}
+if PROJECT_ID is not None:
+    # deploy() takes the uppercase AWS tag shape, unlike the v3 typed objects.
+    deploy_kwargs.setdefault("tags", []).append({"Key": "sagemaker:project-id", "Value": PROJECT_ID})
+
+endpoint = model_builder.deploy(**deploy_kwargs)
 print(f"Endpoint {endpoint.endpoint_name} status: {endpoint.endpoint_status}")
 
 # Deploy from a recommendation job run in a different session (no in-memory
-# model_builder — reconstruct it from the job name) — use INSTEAD of the block
-# above when the recommendation job was run elsewhere (another session or a
-# teammate):
+# model_builder — reconstruct it from the job name) — use INSTEAD of the deploy call
+# above when the recommendation job was run elsewhere. Keep the deploy_kwargs block:
+# these two lines reuse it, which is what carries the project tag onto this path.
 #   model_builder = ModelBuilder.from_recommendation_job("[RECOMMENDATION_JOB_NAME]")
-#   endpoint = model_builder.deploy(
-#       endpoint_name="[ENDPOINT_NAME]",
-#       recommendation_index=0,
-#       role=ROLE_ARN,
-#       auto_approve=True,
-#       wait=True,
-#   )
+#   endpoint = model_builder.deploy(**deploy_kwargs)
 #   print(f"Endpoint {endpoint.endpoint_name} status: {endpoint.endpoint_status}")
 
 # Cell 7: Save Manifest

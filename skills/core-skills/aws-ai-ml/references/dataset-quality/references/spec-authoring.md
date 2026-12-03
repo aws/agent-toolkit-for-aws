@@ -124,9 +124,8 @@ asked is not ready to show. For each requirement:
 
 | Built-in | What it actually measures |
 |---|---|
-| `toxicity` | Whether the text contains harmful or offensive language — binary toxic/not_toxic per row. |
 | `language_detection` | Which language each row of one flat text column is in (lid.176 code + confidence), and which rows fall outside a `languages` / `min_score` policy. |
-| `pii_detection` | Whether each row of one chat or text column holds PII, and which entity types (a Bedrock model on a sample of rows, so not free). |
+| `pii_detection` | Whether each row of a chat column, or of one or more text columns, holds PII, and which entity types (a Bedrock model call per row it checks, so not free). |
 | `uniqueness` | What fraction of records are unique — detects duplicate or near-duplicate rows across the dataset. |
 | `compression_ratio` | How compressible the text is — low ratio = repetitive phrasing, high ratio = diverse/random. |
 | `ngram_diversity` | Lexical variety — ratio of unique n-grams to total, per column. |
@@ -137,9 +136,10 @@ asked is not ready to show. For each requirement:
 spec criterion; the built-in is offered when it is the cheaper or better-defined
 way to get the same thing.
 
-- **Deterministic built-in matches** (`toxicity`, `uniqueness`, `word_count`, `character_count`, `compression_ratio`, `ngram_diversity`, `language_detection` — e.g. "every completion is in English", flat text columns only) → recommend it as the cheaper path. Say: "The built-in `[metric]` measures exactly that at no model cost. Want to use it, or keep it in the spec?" Either answer is fine. If they keep it in the spec and it has no pass/fail bar, it becomes a **metric criterion** (see below).
+- **Deterministic built-in matches** (`uniqueness`, `word_count`, `character_count`, `compression_ratio`, `ngram_diversity`, `language_detection` — e.g. "every completion is in English", flat text columns only) → recommend it as the cheaper path. Say: "The built-in `[metric]` measures exactly that at no model cost. Want to use it, or keep it in the spec?" Either answer is fine. If they keep it in the spec and it has no pass/fail bar, it becomes a **metric criterion** (see below).
 - **No deterministic match** → spec criterion in the user's words, like any other requirement.
-- **PII presence** ("no personal data in the completions") → offer the built-in `pii_detection` alongside a pattern-based code criterion and ask the user to choose: the built-in also finds names and addresses that patterns miss, but it is not free (a Bedrock model on a sample, see `on-request-metrics.md` → "PII Detection").
+- **Harmful, toxic, or unsafe content** ("no toxic content", "safe responses") → no built-in measures it; write it as an `llm` safety criterion scored with 1.0 = safe (the scale and refusal rules below); when the user wants unsafe rows dropped, `spec-examples/keep-drop.md` example 11 (Safety Filtering) is the pass/fail variant.
+- **PII presence** ("no personal data in the completions") → offer the built-in `pii_detection` alongside a pattern-based code criterion and ask the user to choose: the built-in also finds names and addresses that patterns miss, but it is not free (a Bedrock model call per row it checks, see `on-request-metrics.md` → "PII Detection").
 - **Partial overlap** → both can run; state what each covers and let the user choose.
 
 **Metric criteria.** A requirement that measures without asserting — "report

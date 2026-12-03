@@ -29,6 +29,7 @@ The synthetic dataset generation platform validates generated data against **9 d
 | RLHF / PPO | Nova | Nova_PPO |
 | RLVR | Nova | Nova_RLVR |
 | RLVR | Open-source / Verl | Verl |
+| RLAIF | Open-source / Verl | Verl |
 | Evaluation | SageMaker eval pipelines | SageMaker_Eval |
 
 ## Format Schemas
@@ -158,6 +159,8 @@ Requires `prompt`. Must NOT have `completion`, `chosen`, or `rejected`. Extra ke
   "extra_info": {"answer": "4"}
 }
 ```
+
+**RLVR training rows** also carry the reward payload in `reward_model.ground_truth`, exactly in the shape RLVR defines in `finetuning/references/rlvr_reward_function.md`, never a paraphrase of the answer. `extra_info` may carry metadata.
 
 ### 7. OpenAI_Messages
 

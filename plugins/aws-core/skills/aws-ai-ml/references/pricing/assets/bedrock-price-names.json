@@ -1,0 +1,536 @@
+[
+  {
+    "model_id": "amazon.nova-2-lite-v1:0",
+    "model_name": "Nova 2 Lite",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Nova 2.0 Lite"
+  },
+  {
+    "model_id": "amazon.nova-2-5-sonic",
+    "model_name": "Nova 2.5 Sonic",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Nova 2.5 Sonic"
+  },
+  {
+    "model_id": "amazon.nova-lite-v1:0",
+    "model_name": "Nova Lite",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Nova Lite"
+  },
+  {
+    "model_id": "amazon.nova-micro-v1:0",
+    "model_name": "Nova Micro",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Nova Micro"
+  },
+  {
+    "model_id": "amazon.nova-pro-v1:0",
+    "model_name": "Nova Pro",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Nova Pro"
+  },
+  {
+    "model_id": "anthropic.claude-fable-5",
+    "model_name": "Claude Fable 5",
+    "service_code": "AmazonBedrockFoundationModels",
+    "price_list_model": "Claude Fable 5"
+  },
+  {
+    "model_id": "anthropic.claude-fable-5-1",
+    "model_name": "Claude Fable 5.1",
+    "service_code": "AmazonBedrockFoundationModels",
+    "price_list_model": "Claude Fable 5.1"
+  },
+  {
+    "model_id": "anthropic.claude-haiku-4-5-20251001-v1:0",
+    "model_name": "Claude Haiku 4.5",
+    "service_code": "AmazonBedrockFoundationModels",
+    "price_list_model": "Claude Haiku 4.5"
+  },
+  {
+    "model_id": "anthropic.claude-haiku-5-5",
+    "model_name": "Claude Haiku 5.5",
+    "service_code": "AmazonBedrockFoundationModels",
+    "price_list_model": "Claude Haiku 5.5"
+  },
+  {
+    "model_id": "anthropic.claude-opus-4-5-20251101-v1:0",
+    "model_name": "Claude Opus 4.5",
+    "service_code": "AmazonBedrockFoundationModels",
+    "price_list_model": "Claude Opus 4.5"
+  },
+  {
+    "model_id": "anthropic.claude-opus-4-6-v1",
+    "model_name": "Claude Opus 4.6",
+    "service_code": "AmazonBedrockFoundationModels",
+    "price_list_model": "Claude Opus 4.6"
+  },
+  {
+    "model_id": "anthropic.claude-opus-4-7",
+    "model_name": "Claude Opus 4.7",
+    "service_code": "AmazonBedrockFoundationModels",
+    "price_list_model": "Claude Opus 4.7"
+  },
+  {
+    "model_id": "anthropic.claude-opus-4-8",
+    "model_name": "Claude Opus 4.8",
+    "service_code": "AmazonBedrockFoundationModels",
+    "price_list_model": "Claude Opus 4.8"
+  },
+  {
+    "model_id": "anthropic.claude-opus-5",
+    "model_name": "Claude Opus 5",
+    "service_code": "AmazonBedrockFoundationModels",
+    "price_list_model": "Claude Opus 5"
+  },
+  {
+    "model_id": "anthropic.claude-opus-5-5",
+    "model_name": "Claude Opus 5.5",
+    "service_code": "AmazonBedrockFoundationModels",
+    "price_list_model": "Claude Opus 5.5"
+  },
+  {
+    "model_id": "anthropic.claude-sonnet-4-6",
+    "model_name": "Claude Sonnet 4.6",
+    "service_code": "AmazonBedrockFoundationModels",
+    "price_list_model": "Claude Sonnet 4.6"
+  },
+  {
+    "model_id": "anthropic.claude-sonnet-5",
+    "model_name": "Claude Sonnet 5",
+    "service_code": "AmazonBedrockFoundationModels",
+    "price_list_model": "Claude Sonnet 5"
+  },
+  {
+    "model_id": "anthropic.claude-sonnet-5-5",
+    "model_name": "Claude Sonnet 5.5",
+    "service_code": "AmazonBedrockFoundationModels",
+    "price_list_model": "Claude Sonnet 5.5"
+  },
+  {
+    "model_id": "anthropic.claude-haiku-4-5",
+    "model_name": "Claude Haiku 4.5",
+    "service_code": "AmazonBedrockFoundationModels",
+    "price_list_model": "Claude Haiku 4.5"
+  },
+  {
+    "model_id": "deepseek.r1-v1:0",
+    "model_name": "DeepSeek-R1",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "R1"
+  },
+  {
+    "model_id": "deepseek.v3-v1:0",
+    "model_name": "DeepSeek-V3.1",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "DeepSeek V3.1"
+  },
+  {
+    "model_id": "deepseek.v3.2",
+    "model_name": "DeepSeek V3.2",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "DeepSeek v3.2"
+  },
+  {
+    "model_id": "deepseek.v3.1",
+    "model_name": "DeepSeek-V3.1",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "DeepSeek V3.1"
+  },
+  {
+    "model_id": "google.gemma-3-12b-it",
+    "model_name": "Gemma 3 12B IT",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Gemma 3 12B"
+  },
+  {
+    "model_id": "google.gemma-3-27b-it",
+    "model_name": "Gemma 3 27B PT",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Gemma 3 27B"
+  },
+  {
+    "model_id": "google.gemma-3-4b-it",
+    "model_name": "Gemma 3 4B IT",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Gemma 3 4B"
+  },
+  {
+    "model_id": "google.gemma-4-26b-a4b",
+    "model_name": "Gemma 4 26B A4B",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "google.gemma-4-26b-a4b"
+  },
+  {
+    "model_id": "google.gemma-4-31b",
+    "model_name": "Gemma 4 31B",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "google.gemma-4-31b"
+  },
+  {
+    "model_id": "google.gemma-4-e2b",
+    "model_name": "Gemma 4 E2B",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "google.gemma-4-e2b"
+  },
+  {
+    "model_id": "meta.llama3-1-70b-instruct-v1:0",
+    "model_name": "Llama 3.1 70B Instruct",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Llama 3.1 70B"
+  },
+  {
+    "model_id": "meta.llama3-1-8b-instruct-v1:0",
+    "model_name": "Llama 3.1 8B Instruct",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Llama 3.1 8B"
+  },
+  {
+    "model_id": "meta.llama3-3-70b-instruct-v1:0",
+    "model_name": "Llama 3.3 70B Instruct",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Llama 3.3 70B"
+  },
+  {
+    "model_id": "meta.llama3-70b-instruct-v1:0",
+    "model_name": "Llama 3 70B Instruct",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Llama 3 70B"
+  },
+  {
+    "model_id": "meta.llama3-8b-instruct-v1:0",
+    "model_name": "Llama 3 8B Instruct",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Llama 3 8B"
+  },
+  {
+    "model_id": "meta.llama4-maverick-17b-instruct-v1:0",
+    "model_name": "Llama 4 Maverick 17B Instruct",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Llama 4 Maverick 17B"
+  },
+  {
+    "model_id": "meta.llama4-scout-17b-instruct-v1:0",
+    "model_name": "Llama 4 Scout 17B Instruct",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Llama 4 Scout 17B"
+  },
+  {
+    "model_id": "minimax.minimax-m2",
+    "model_name": "MiniMax M2",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Minimax M2"
+  },
+  {
+    "model_id": "minimax.minimax-m2.1",
+    "model_name": "MiniMax M2.1",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Minimax M2.1"
+  },
+  {
+    "model_id": "minimax.minimax-m2.5",
+    "model_name": "MiniMax M2.5",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "MiniMax M2.5"
+  },
+  {
+    "model_id": "mistral.devstral-2-123b",
+    "model_name": "Devstral 2 123B",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Devstral"
+  },
+  {
+    "model_id": "mistral.magistral-small-2509",
+    "model_name": "Magistral Small 2509",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Magistral Small 1.2"
+  },
+  {
+    "model_id": "mistral.ministral-3-14b-instruct",
+    "model_name": "Ministral 14B 3.0",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Ministral 14B 3.0"
+  },
+  {
+    "model_id": "mistral.ministral-3-3b-instruct",
+    "model_name": "Ministral 3B",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Ministral 3B 3.0"
+  },
+  {
+    "model_id": "mistral.ministral-3-8b-instruct",
+    "model_name": "Ministral 3 8B",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Ministral 8B 3.0"
+  },
+  {
+    "model_id": "mistral.mistral-7b-instruct-v0:2",
+    "model_name": "Mistral 7B Instruct",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Mistral 7B"
+  },
+  {
+    "model_id": "mistral.mistral-large-2402-v1:0",
+    "model_name": "Mistral Large (24.02)",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Mistral Large"
+  },
+  {
+    "model_id": "mistral.mistral-large-2407-v1:0",
+    "model_name": "Mistral Large (24.07)",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Mistral Large 2407"
+  },
+  {
+    "model_id": "mistral.mistral-large-3-675b-instruct",
+    "model_name": "Mistral Large 3",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Mistral Large 3"
+  },
+  {
+    "model_id": "mistral.mistral-small-2402-v1:0",
+    "model_name": "Mistral Small (24.02)",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Mistral Small"
+  },
+  {
+    "model_id": "mistral.mixtral-8x7b-instruct-v0:1",
+    "model_name": "Mixtral 8x7B Instruct",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Mixtral 8x7B"
+  },
+  {
+    "model_id": "mistral.pixtral-large-2502-v1:0",
+    "model_name": "Pixtral Large (25.02)",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Pixtral Large 25.02"
+  },
+  {
+    "model_id": "mistral.voxtral-mini-3b-2507",
+    "model_name": "Voxtral Mini 3B 2507",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Voxtral Mini 1.0"
+  },
+  {
+    "model_id": "mistral.voxtral-small-24b-2507",
+    "model_name": "Voxtral Small 24B 2507",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Voxtral Small 1.0"
+  },
+  {
+    "model_id": "moonshot.kimi-k2-thinking",
+    "model_name": "Kimi K2 Thinking",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Kimi K2 Thinking"
+  },
+  {
+    "model_id": "moonshotai.kimi-k2.5",
+    "model_name": "Kimi K2.5",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Kimi K2.5"
+  },
+  {
+    "model_id": "moonshotai.kimi-k3",
+    "model_name": "Kimi K3",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Kimi K3"
+  },
+  {
+    "model_id": "moonshotai.kimi-k2-thinking",
+    "model_name": "Kimi K2 Thinking",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Kimi K2 Thinking"
+  },
+  {
+    "model_id": "nvidia.nemotron-nano-12b-v2",
+    "model_name": "NVIDIA Nemotron Nano 12B v2 VL BF16",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "NVIDIA Nemotron Nano 2 VL"
+  },
+  {
+    "model_id": "nvidia.nemotron-nano-3-30b",
+    "model_name": "Nemotron Nano 3 30B",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Nemotron Nano 3 30B"
+  },
+  {
+    "model_id": "nvidia.nemotron-nano-9b-v2",
+    "model_name": "NVIDIA Nemotron Nano 9B v2",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "NVIDIA Nemotron Nano 2"
+  },
+  {
+    "model_id": "nvidia.nemotron-super-3-120b",
+    "model_name": "NVIDIA Nemotron 3 Super 120B A12B",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "NVIDIA Nemotron 3 Super 120B A12B"
+  },
+  {
+    "model_id": "openai.gpt-6-astra",
+    "model_name": "GPT-6 Astra",
+    "service_code": "AmazonBedrockFoundationModels",
+    "price_list_model": "OpenAI GPT-6 Astra"
+  },
+  {
+    "model_id": "openai.gpt-oss-120b-1:0",
+    "model_name": "gpt-oss-120b",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "gpt-oss-120b"
+  },
+  {
+    "model_id": "openai.gpt-oss-20b-1:0",
+    "model_name": "gpt-oss-20b",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "gpt-oss-20b"
+  },
+  {
+    "model_id": "openai.gpt-oss-safeguard-120b",
+    "model_name": "GPT OSS Safeguard 120B",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "GPT OSS Safeguard 120B"
+  },
+  {
+    "model_id": "openai.gpt-oss-safeguard-20b",
+    "model_name": "GPT OSS Safeguard 20B",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "GPT OSS Safeguard 20B"
+  },
+  {
+    "model_id": "openai.gpt-oss-120b",
+    "model_name": "gpt-oss-120b",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "gpt-oss-120b"
+  },
+  {
+    "model_id": "openai.gpt-oss-20b",
+    "model_name": "gpt-oss-20b",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "gpt-oss-20b"
+  },
+  {
+    "model_id": "qwen.qwen3-235b-a22b-2507-v1:0",
+    "model_name": "Qwen3 235B A22B 2507",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Qwen3 235B A22B 2507"
+  },
+  {
+    "model_id": "qwen.qwen3-32b-v1:0",
+    "model_name": "Qwen3 32B (dense)",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Qwen3 32B"
+  },
+  {
+    "model_id": "qwen.qwen3-coder-30b-a3b-v1:0",
+    "model_name": "Qwen3-Coder-30B-A3B-Instruct",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Qwen3 Coder 30B A3B"
+  },
+  {
+    "model_id": "qwen.qwen3-coder-480b-a35b-v1:0",
+    "model_name": "Qwen3 Coder 480B A35B Instruct",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Qwen3 Coder 480B A35B"
+  },
+  {
+    "model_id": "qwen.qwen3-coder-next",
+    "model_name": "Qwen3 Coder Next",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Qwen3 Coder Next"
+  },
+  {
+    "model_id": "qwen.qwen3-vl-235b-a22b",
+    "model_name": "Qwen3 VL 235B A22B",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Qwen3 VL 235B A22B"
+  },
+  {
+    "model_id": "qwen.qwen3-next-80b-a3b",
+    "model_name": "Qwen3 Next 80B A3B",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Qwen3 Next 80B A3B"
+  },
+  {
+    "model_id": "qwen.qwen3-235b-a22b-2507",
+    "model_name": "Qwen3 235B A22B 2507",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Qwen3 235B A22B 2507"
+  },
+  {
+    "model_id": "qwen.qwen3-32b",
+    "model_name": "Qwen3 32B (dense)",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Qwen3 32B"
+  },
+  {
+    "model_id": "qwen.qwen3-coder-30b-a3b-instruct",
+    "model_name": "Qwen3-Coder-30B-A3B-Instruct",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Qwen3 Coder 30B A3B"
+  },
+  {
+    "model_id": "qwen.qwen3-coder-480b-a35b-instruct",
+    "model_name": "Qwen3 Coder 480B A35B Instruct",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Qwen3 Coder 480B A35B"
+  },
+  {
+    "model_id": "qwen.qwen3-next-80b-a3b-instruct",
+    "model_name": "Qwen3 Next 80B A3B",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Qwen3 Next 80B A3B"
+  },
+  {
+    "model_id": "qwen.qwen3-vl-235b-a22b-instruct",
+    "model_name": "Qwen3 VL 235B A22B",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Qwen3 VL 235B A22B"
+  },
+  {
+    "model_id": "twelvelabs.pegasus-1-5-v1:0",
+    "model_name": "Pegasus v1.5",
+    "service_code": "AmazonBedrockFoundationModels",
+    "price_list_model": "TwelveLabs Pegasus 1.5"
+  },
+  {
+    "model_id": "writer.palmyra-vision-7b",
+    "model_name": "Writer Palmyra Vision 7B",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Writer Palmyra Vision 7B"
+  },
+  {
+    "model_id": "xai.grok-4.6",
+    "model_name": "Grok 4.6",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "xai.grok-4.6"
+  },
+  {
+    "model_id": "xai.grok-4.7",
+    "model_name": "Grok 4.7",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "Grok 4.7"
+  },
+  {
+    "model_id": "xai.grok-4.3",
+    "model_name": "Grok 4.3",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "xai.grok-4.3"
+  },
+  {
+    "model_id": "zai.glm-4.7",
+    "model_name": "GLM 4.7",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "GLM 4.7"
+  },
+  {
+    "model_id": "zai.glm-4.7-flash",
+    "model_name": "GLM 4.7 Flash",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "GLM 4.7 Flash"
+  },
+  {
+    "model_id": "zai.glm-5",
+    "model_name": "GLM 5",
+    "service_code": "AmazonBedrock",
+    "price_list_model": "GLM 5"
+  }
+]
