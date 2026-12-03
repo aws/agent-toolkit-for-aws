@@ -33,7 +33,7 @@ _produces:
    `rubric_applied` when pass 2 ran.
 5. Check regional availability by running `references/vendored/region/region-availability.md`
    on the final design: it writes `region-availability.json` from the catalog's exact names and
-   never reports a service as available on a cfn answer alone. A `blocked` verdict is told to
+   never reports a service as available on a cfn answer alone. An empty `services[]` writes nothing and deletes any `region-availability.json` an earlier run left. A `blocked` verdict is told to
    the user with the offer to change Region or drop the service, and Generate stops on it; an
    `unverified` verdict does not stop anything. Feature parity stays a non-blocking warning.
 6. Re-check the invariant before writing: no `deterministic` row's `aws_service` was

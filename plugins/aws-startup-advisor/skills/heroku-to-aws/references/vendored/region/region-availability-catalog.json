@@ -12,7 +12,7 @@
       "cfn": ["AWS::ElasticBeanstalk::Environment"]
     },
     "fargate": {
-      "aliases": ["Fargate", "ECS Fargate", "ECS Express Mode"],
+      "aliases": ["Fargate", "ECS Fargate", "ECS Express Mode", "ECS on Fargate", "ECS on Fargate service"],
       "product": ["AWS Fargate"],
       "cfn": ["AWS::ECS::Service", "AWS::ECS::Cluster", "AWS::ECS::ExpressGatewayService"]
     },
@@ -27,7 +27,7 @@
       "cfn": ["AWS::EKS::Cluster"]
     },
     "rds_postgresql": {
-      "aliases": ["RDS PostgreSQL", "RDS MySQL", "RDS Proxy"],
+      "aliases": ["RDS PostgreSQL", "RDS MySQL", "RDS Proxy", "Amazon RDS for PostgreSQL"],
       "product": ["Amazon RDS"],
       "cfn": ["AWS::RDS::DBInstance"]
     },
@@ -37,7 +37,7 @@
       "cfn": ["AWS::RDS::DBCluster"]
     },
     "elasticache": {
-      "aliases": ["ElastiCache Valkey", "ElastiCache Redis", "ElastiCache Memcached", "ElastiCache"],
+      "aliases": ["ElastiCache Valkey", "ElastiCache Redis", "ElastiCache Memcached", "ElastiCache", "Amazon ElastiCache for Valkey node-based"],
       "product": ["Amazon ElastiCache"],
       "cfn": ["AWS::ElastiCache::ReplicationGroup", "AWS::ElastiCache::ServerlessCache"]
     },
@@ -135,6 +135,11 @@
       "aliases": ["DynamoDB", "Amazon DynamoDB"],
       "product": [],
       "cfn": ["AWS::DynamoDB::Table"]
+    },
+    "step_functions": {
+      "aliases": ["Step Functions", "AWS Step Functions Standard"],
+      "product": [],
+      "cfn": ["AWS::StepFunctions::StateMachine"]
     }
   },
   "regionless": {
@@ -142,7 +147,19 @@
     "note": "IAM and Route 53 are global; CloudFront is a global edge service; Security Groups live inside the VPC row. Systems Manager Session Manager has no product row and no verified name, so it is listed here only so a design that uses it is not reported as an unverified service; it is the one entry here that is a judgment, not a global service, and a test pins that it stays the only one."
   },
   "excluded": {
-    "aliases": ["Deferred — specialist engagement", "Amazon Textract", "Amazon Rekognition", "SageMaker"],
-    "note": "Never looked up: a deferred row has no AWS target, and Textract, Rekognition and SageMaker are not accepted by the lookup under those names (verified 2026-12-03). They are reported `no_catalog_row` so the gap is visible."
+    "aliases": [
+      "Deferred — specialist engagement",
+      "Amazon Textract",
+      "Amazon Rekognition",
+      "SageMaker",
+      "AWS Certificate Manager + external DNS",
+      "AWS Secrets Manager + AWS Systems Manager Parameter Store",
+      "Amazon ECR + CI/CD immutable digest promotion",
+      "Amazon EventBridge Scheduler + ECS on Fargate RunTask",
+      "Amazon S3 + Amazon CloudFront",
+      "AWS account and VPC environment strategy",
+      "AWS deployment environment stack"
+    ],
+    "note": "Never looked up. A deferred row has no AWS target, and Textract, Rekognition and SageMaker are not accepted by the lookup under those names (verified 2026-12-03). The render-to-aws entries are a bundle of several services or a strategy descriptor, so no single catalog name stands for them, and naming one component would check only part of what the design selected. All are reported `no_catalog_row` so the gap is visible."
   }
 }

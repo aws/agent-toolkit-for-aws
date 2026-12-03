@@ -5,7 +5,7 @@ _reads:
   - infra
 _produces:
   - aws-design.json
-  - { file: region-availability.json, _when: "aws-design.json services[] is non-empty" }
+  - { file: region-availability.json, _when: "aws-design.json has at least one mappings[] entry with disposition mapped" }
 ---
 
 # Assemble AWS design
@@ -24,4 +24,4 @@ Any missing decisive fact returns a structured list of preference question IDs t
 
 ## Region availability
 
-After the design validates and when `services[]` is non-empty, run `references/vendored/region/region-availability.md` against `aws-design.json` and write `region-availability.json`. This runs in the main window, which has the AWS MCP tools. A `blocked` verdict is told to the user with the offer to change Region or remove the service; it never edits the design.
+After the design validates, run `references/vendored/region/region-availability.md` against `aws-design.json` and write `region-availability.json`. The services it checks are the `aws_service` values of the `mappings[]` entries whose `disposition` is `mapped`, never `decision.candidate_set` or `decision.rejected_candidates[]`. When there is no such entry it writes nothing and deletes any `region-availability.json` an earlier run left. This runs in the main window, which has the AWS MCP tools. A `blocked` verdict is told to the user with the offer to change Region or remove the service; it never edits the design.

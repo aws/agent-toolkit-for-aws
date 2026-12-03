@@ -14,6 +14,19 @@
     "region_verdict": { "type": "string", "enum": ["ok", "unverified", "blocked"] },
     "blocked_services": { "type": "array", "items": { "type": "string" } },
     "unverified_services": { "type": "array", "items": { "type": "string" } },
+    "failed_calls": {
+      "type": "array",
+      "description": "Lookup batches that failed while others answered. A service whose product (or, with no product name, cfn) names are in a failed batch is unverified with reason mcp_unavailable unless a product answer that did return is negative. Empty or absent when no call failed, and when source is unavailable. tools/region_availability.py checks it against the services.",
+      "items": {
+        "type": "object",
+        "required": ["granularity", "names"],
+        "additionalProperties": false,
+        "properties": {
+          "granularity": { "type": "string", "enum": ["product", "cfn"] },
+          "names": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "minLength": 1 } }
+        }
+      }
+    },
     "services": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/service" } }
   },
   "oneOf": [
@@ -144,11 +157,11 @@
           }
         },
         {
-          "description": "unverified because the availability lookup was not available in this run.",
+          "description": "unverified because the availability lookup failed for this service: the whole tool was unavailable, or a batch carrying its product name failed. answers that did return stay recorded, and none of them is negative (a negative one would make it blocked or conflicting).",
           "properties": {
             "status": { "const": "unverified" },
             "reason": { "const": "mcp_unavailable" },
-            "signals": { "maxItems": 0 }
+            "product_negative": { "maximum": 0 }
           }
         },
         {

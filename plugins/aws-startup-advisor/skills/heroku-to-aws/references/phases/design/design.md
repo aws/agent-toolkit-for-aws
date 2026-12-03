@@ -45,7 +45,7 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _validate_json: aws-design.json
     _on_failure: _halt_and_inform
-  - _assert: "WHEN aws-design.json services[] is non-empty: region-availability.json exists, validates against the region-availability contract, and its region_verdict is ok, unverified or blocked with every service row derived from its raw signals (references/vendored/region/region-availability.md). A blocked verdict does not fail Design: it is reported to the user with the offer to change Region or drop the service, and Generate stops on it."
+  - _assert: "WHEN aws-design.json services[] is non-empty: region-availability.json exists, validates against the region-availability contract, is current (its target_region equals preferences.json `global.target_region` and its services[].aws_service values are exactly the distinct `aws_service` strings of services[]), and its region_verdict is ok, unverified or blocked with every service row derived from its raw signals and failed_calls (references/vendored/region/region-availability.md). A blocked verdict does not fail Design: it is reported to the user with the offer to change Region or drop the service, and Generate stops on it. WHEN aws-design.json services[] is empty: no region-availability.json exists (a file left by an earlier Design run is deleted, not kept)."
     _on_failure: _halt_and_inform
   - _assert: "aws-design.json has phase == 'design' and a valid timestamp; services[] is present (empty only if all resources deferred)"
     _on_failure: _halt_and_inform

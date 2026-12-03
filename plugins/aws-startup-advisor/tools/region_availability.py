@@ -15,6 +15,10 @@ Why the rules are not "any available means available":
     `isBeingPlannedIn`. It is recorded, never sufficient.
   * A `product` signal is the only one that can say no. `Not Found` is not a no: AWS Fargate
     returns it in ap-southeast-1. It means this granularity has no row for the name.
+  * A call that fails leaves its names with no answer. A service whose product lookup failed is
+    `unverified` (`mcp_unavailable`) unless a product answer that did come back is negative,
+    because the missing answer could have been negative. The batches that failed are recorded in
+    `failed_calls`, so the status can be derived from the file alone.
   * Sibling product names for one service can disagree. That is `unverified`
     (`conflicting_signals`), not a block and not a pass: a person resolves it.
 
@@ -32,6 +36,7 @@ CATALOG = PLUGIN_ROOT / "skills" / "shared" / "region" / "region-availability-ca
 AVAILABLE = "isAvailableIn"
 NEGATIVE = frozenset({"isNotAvailableIn", "isPlannedIn", "isBeingPlannedIn", "isNotExpandingIn"})
 NO_ANSWER = "Not Found"
+BATCH_SIZE = 8  # the lookup rejected a call with 23 names
 
 
 def load_catalog() -> dict[str, Any]:
@@ -55,6 +60,39 @@ def resolve(aws_service: str, catalog: dict[str, Any]) -> tuple[str, str | None]
     return "unknown", None
 
 
+def selected_services(design: dict[str, Any]) -> list[str]:
+    """Distinct `aws_service` strings a design selected, in order: `services[]`, or for a
+    render-to-aws design the `mappings[]` entries whose disposition is `mapped`. Deferred entries,
+    consumed or skipped mappings and `decision.rejected_candidates[]` are never looked up."""
+    if "mappings" in design:
+        rows = [m for m in design["mappings"] if m.get("disposition") == "mapped"]
+    else:
+        rows = design.get("services", [])
+    seen: dict[str, None] = {}
+    for row in rows:
+        seen.setdefault(row["aws_service"], None)
+    return list(seen)
+def lookup_plan(aws_services: list[str], catalog: dict[str, Any] | None = None) -> dict[str, list[list[str]]]:
+    """The calls to make: each granularity's distinct names split into batches of at most 8."""
+    catalog = catalog or load_catalog()
+    names: dict[str, dict[str, None]] = {"product": {}, "cfn": {}}
+    for service in aws_services:
+        kind, key = resolve(service, catalog)
+        if kind == "row":
+            for gran in names:
+                names[gran].update(dict.fromkeys(catalog["services"][key][gran]))
+    return {g: [list(n)[i:i + BATCH_SIZE] for i in range(0, len(n), BATCH_SIZE)] for g, n in names.items()}
+def lookup_failed(key: str, artifact: dict[str, Any], catalog: dict[str, Any]) -> bool:
+    """True when a call that carried the service's deciding names failed (see the procedure)."""
+    if artifact["source"] == "unavailable":
+        return True
+    row = catalog["services"][key]
+    gran = "product" if row["product"] else "cfn"
+    wanted = set(row[gran])
+    return any(c["granularity"] == gran and wanted & set(c["names"]) for c in artifact.get("failed_calls", []))
+def is_current(artifact: dict[str, Any], region: str, aws_services: list[str]) -> bool:
+    """True when the artifact describes this design: same Region, same distinct services."""
+    return artifact["target_region"] == region and sorted(s["aws_service"] for s in artifact["services"]) == sorted(aws_services)
 def counts(signals: list[dict[str, Any]]) -> tuple[int, int, int]:
     """(product_available, product_negative, weak_available) from raw signals."""
     pa = sum(1 for s in signals if s["granularity"] == "product" and s["raw_status"] == AVAILABLE)
@@ -102,7 +140,7 @@ def recompute(artifact: dict[str, Any], catalog: dict[str, Any] | None = None) -
             expected = ("not_applicable", "regionless")
         elif kind in ("unknown", "excluded"):
             expected = ("unverified", "no_catalog_row")
-        elif artifact["source"] == "unavailable":
+        elif not pn and lookup_failed(key, artifact, catalog):
             expected = ("unverified", "mcp_unavailable")
         else:
             expected = derive_service(row["signals"])
@@ -120,6 +158,16 @@ def recompute(artifact: dict[str, Any], catalog: dict[str, Any] | None = None) -
             blocked.append(name)
         if row["status"] == "unverified":
             unverified.append(name)
+    failed_names = {(c["granularity"], n) for c in artifact.get("failed_calls", []) for n in c["names"]}
+    for c in artifact.get("failed_calls", []):
+        if len(c["names"]) > BATCH_SIZE:
+            errors.append(f"failed_calls batch has {len(c['names'])} names, more than {BATCH_SIZE}")
+    if artifact["source"] == "unavailable" and artifact.get("failed_calls"):
+        errors.append("source unavailable records no batches: failed_calls must be empty")
+    for row in artifact["services"]:
+        for s in row["signals"]:
+            if artifact["source"] == "unavailable" or (s["granularity"], s["name"]) in failed_names:
+                errors.append(f"{row['aws_service']}: signal {s['granularity']}:{s['name']} comes from a call that failed")
     if artifact["region_verdict"] != derive_verdict(statuses):
         errors.append(f"verdict {artifact['region_verdict']} != derived {derive_verdict(statuses)}")
     if sorted(artifact.get("blocked_services", [])) != sorted(blocked):

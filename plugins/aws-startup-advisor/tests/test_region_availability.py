@@ -64,9 +64,11 @@ def _svc(artifact: dict, name: str) -> dict:
 # --------------------------------------------------------------------------- fixtures
 
 
-def test_the_four_cases_cover_ok_unverified_blocked_and_no_lookup() -> None:
-    assert CASES == ["mcp-unavailable", "new-zealand-blocked", "singapore-fargate-unverified", "singapore-ok"]
+def test_the_six_cases_cover_ok_unverified_blocked_no_lookup_and_a_failed_batch() -> None:
+    assert CASES == ["frankfurt-fargate-unverified", "mcp-unavailable", "new-zealand-blocked", "singapore-fargate-unverified", "singapore-ok", "singapore-partial-failure"]
     assert {c: _fixture(c)["region_verdict"] for c in CASES} == {
+        "singapore-partial-failure": "unverified",
+        "frankfurt-fargate-unverified": "unverified",
         "singapore-ok": "ok",
         "singapore-fargate-unverified": "unverified",
         "new-zealand-blocked": "blocked",
@@ -215,6 +217,9 @@ def test_every_aws_service_spelling_in_the_repo_resolves_or_is_reported_as_unkno
     entry, or fail this test, so a new spelling is a visible catalog gap and not a silent skip."""
     cat = ra.load_catalog()
     found: set[str] = set()
+    for path in sorted(SKILLS.glob("*/fixtures/**/aws-design*.json")):
+        # A skill's own fixture is read the way Design reads it: selected services only.
+        found.update(ra.selected_services(json.loads(path.read_text(encoding="utf-8"))))
     for path in (PLUGIN_ROOT / "fixtures").glob("**/aws-design*.json"):
         data = json.loads(path.read_text(encoding="utf-8"))
 
@@ -306,7 +311,7 @@ def test_generate_stops_on_a_blocked_verdict_in_every_skill_and_not_on_unverifie
     for skill in DSL_SKILLS:
         front = _frontmatter(f"{skill}/references/phases/generate/generate.md")
         pre = front.split("_preconditions:")[1].split("_postconditions:")[0]
-        assert "A blocked verdict stops Generate" in pre, skill
+        assert "A blocked verdict on a current file stops Generate" in pre, skill
         assert "region_verdict ok or unverified" in pre, skill
         assert "An absent file means Design ran before the check existed" in pre, skill
     gcp = _text("gcp-to-aws/references/phases/generate/generate.md")
@@ -323,17 +328,17 @@ def test_the_procedure_states_every_rule_the_derivation_code_implements() -> Non
         "`mcp_unavailable`",
         "`no_catalog_row`",
         "Never guess a name",
-        "at most 8 names",
+        "batches of at most 8 names",
         "Generate does not run while the verdict is `blocked`",
         "Do not pick a different Region for the user",
     ):
         assert phrase in text, phrase
-    # the status table in the procedure has the same five derivation rows the code has
+    # the status table in the procedure has the same six derivation rows the code has, in order
     rows = re.findall(r"^\| .*`(available|blocked|unverified)` \| `(\w+)` \|$", text, re.M)
-    assert {(s, r) for s, r in rows} == {
-        ("unverified", "conflicting_signals"), ("available", "product_available"), ("blocked", "product_negative"),
-        ("unverified", "only_weak_signals"), ("unverified", "no_answer"),
-    }
+    assert rows == [
+        ("unverified", "conflicting_signals"), ("unverified", "mcp_unavailable"), ("available", "product_available"),
+        ("blocked", "product_negative"), ("unverified", "only_weak_signals"), ("unverified", "no_answer"),
+    ]
     sample = {
         "conflicting_signals": [("product", "isAvailableIn"), ("product", "isBeingPlannedIn")],
         "product_available": [("product", "isAvailableIn"), ("cfn", "isAvailableIn")],
@@ -349,8 +354,182 @@ def test_the_procedure_states_every_rule_the_derivation_code_implements() -> Non
 def test_a_design_with_no_services_is_not_asked_for_an_artifact_the_contract_cannot_hold() -> None:
     schema = json.loads(SCHEMA.read_text())
     assert schema["properties"]["services"]["minItems"] == 1
-    assert "no services" in PROCEDURE.read_text()
+    assert "there is nothing to check" in PROCEDURE.read_text()
     for skill in DSL_SKILLS:
         front = _frontmatter(f"{skill}/references/phases/design/design.md")
-        assert "services[] is non-empty" in front.split("_advances_to")[0], skill
-        assert "services[] is non-empty: region-availability.json exists" in front, skill
+        gate = "mappings[] entry with disposition mapped" if skill == "render-to-aws" else "services[] is non-empty"
+        assert gate in front.split("_advances_to")[0], skill
+        assert f"{gate}: region-availability.json exists" in front, skill
+
+# --------------------------------------------------------------------------- batching, partial failure, currency
+AZURE_DESIGN = PLUGIN_ROOT / "fixtures" / "azure-iac-terraform" / "after-design" / "aws-design.json"
+
+
+def test_the_sweep_reads_render_to_awss_selected_mappings() -> None:
+    design = json.loads((SKILLS / "render-to-aws" / "fixtures" / "expected" / "aws-design.json").read_text(encoding="utf-8"))
+    selected = ra.selected_services(design)
+    assert len(selected) >= 10
+    cat = ra.load_catalog()
+    assert [s for s in selected if ra.resolve(s, cat)[0] == "unknown"] == []
+    rejected = {c["aws_service"] for m in design["mappings"] for c in m["decision"]["rejected_candidates"]}
+    # a rejected alternative resolves to a real row, and must never be looked up
+    assert any(ra.resolve(r, cat)[0] == "row" for r in rejected)
+    plan_names = {n for batches in ra.lookup_plan(selected, cat).values() for b in batches for n in b}
+    assert "AWS::ElasticBeanstalk::Environment" not in plan_names and "AWS Elastic Beanstalk" not in plan_names
+    skipped = {m["aws_service"] for m in design["mappings"] if m["disposition"] != "mapped"}
+    assert skipped and not skipped & set(selected)
+
+
+def test_a_design_with_more_than_eight_names_is_split_into_batches_that_cover_every_name() -> None:
+    cat = ra.load_catalog()
+    design = json.loads(AZURE_DESIGN.read_text(encoding="utf-8"))
+    services = ra.selected_services(design)
+    plan = ra.lookup_plan(services, cat)
+    wanted: dict[str, set[str]] = {"product": set(), "cfn": set()}
+    for svc in services:
+        kind, key = ra.resolve(svc, cat)
+        if kind == "row":
+            for gran in wanted:
+                wanted[gran].update(cat["services"][key][gran])
+    assert len(wanted["product"]) > 8 and len(wanted["cfn"]) > 8, "the fixture must need more than one batch"
+    for gran, batches in plan.items():
+        assert len(batches) >= 2, gran
+        assert all(1 <= len(b) <= ra.BATCH_SIZE for b in batches), gran
+        flat = [n for b in batches for n in b]
+        assert len(flat) == len(set(flat)) and set(flat) == wanted[gran], gran
+
+
+def test_the_procedure_tells_the_agent_to_split_and_to_record_failed_batches() -> None:
+    text = PROCEDURE.read_text(encoding="utf-8")
+    for phrase in ("Split each list into batches of at most 8 names", "`failed_calls`", "`lookup_plan`", "one\ncall per batch"):
+        assert phrase in text, phrase
+    assert "one call per granularity" not in text
+
+
+def test_a_failed_batch_is_recorded_and_the_service_is_unverified_with_its_other_answers_kept() -> None:
+    artifact = _fixture("singapore-partial-failure")
+    assert artifact["source"] == "aws_mcp_get_regional_availability" and artifact["failed_calls"]
+    aurora = _svc(artifact, "Aurora PostgreSQL")
+    assert (aurora["status"], aurora["reason"]) == ("unverified", "mcp_unavailable")
+    assert aurora["signals"] and {s["granularity"] for s in aurora["signals"]} == {"cfn"}
+    assert _svc(artifact, "ALB")["status"] == "available"
+    assert artifact["unverified_services"] == ["Aurora PostgreSQL"]
+
+
+@pytest.mark.parametrize(
+    "mutation, expected",
+    [
+        (lambda a: _svc(a, "Aurora PostgreSQL").update(status="unverified", reason="only_weak_signals"), "derived"),
+        (lambda a: a.update(failed_calls=[]), "derived"),
+        (lambda a: a["failed_calls"][0].update(names=["Amazon Aurora"] * 9), "more than"),
+        (lambda a: _svc(a, "ALB")["signals"].append({"granularity": "product", "name": "Amazon Aurora", "raw_status": "isAvailableIn"}), "call that failed"),
+    ],
+)
+def test_the_recompute_rejects_a_partial_failure_written_the_old_way(mutation, expected: str) -> None:
+    artifact = copy.deepcopy(_fixture("singapore-partial-failure"))
+    mutation(artifact)
+    assert any(expected in p for p in ra.recompute(artifact)), ra.recompute(artifact)
+
+
+def test_a_negative_answer_survives_a_failed_sibling_batch() -> None:
+    """A failed lookup never makes a service available, and never hides a negative that did return."""
+    nz = copy.deepcopy(_fixture("new-zealand-blocked"))
+    fsx = _svc(nz, "FSx for Windows File Server")
+    nz["failed_calls"] = [{"granularity": "product", "names": ["FSx Open ZFS"]}]
+    fsx["signals"] = [s for s in fsx["signals"] if s["name"] != "FSx Open ZFS"]
+    fsx["product_negative"] = 1
+    assert ra.recompute(nz) == []
+    assert fsx["status"] == "blocked"
+
+
+def test_a_failed_product_name_stops_a_service_being_available_but_a_failed_cfn_name_does_not() -> None:
+    ok = copy.deepcopy(_fixture("singapore-ok"))
+    eb = _svc(ok, "Elastic Beanstalk")
+    # cfn failed, product answered available: still available (cfn is weak either way)
+    eb["signals"] = [s for s in eb["signals"] if s["granularity"] != "cfn"]
+    eb["weak_available"] = 0
+    ok["failed_calls"] = [{"granularity": "cfn", "names": ["AWS::ElasticBeanstalk::Environment"]}]
+    assert ra.recompute(ok) == []
+    # product failed: the same row may not stay available
+    ok["failed_calls"] = [{"granularity": "product", "names": ["AWS Elastic Beanstalk"]}]
+    assert any("derived" in p for p in ra.recompute(ok)), ra.recompute(ok)
+
+
+def test_the_contract_allows_a_row_with_signals_and_mcp_unavailable() -> None:
+    assert _contract_errors(_fixture("singapore-partial-failure")) == []
+    bad = copy.deepcopy(_fixture("singapore-partial-failure"))
+    _svc(bad, "Aurora PostgreSQL").update(product_negative=1)
+    assert _contract_errors(bad)
+    bad = copy.deepcopy(_fixture("singapore-partial-failure"))
+    bad["failed_calls"][0]["names"] = []
+    assert _contract_errors(bad)
+
+
+def test_an_artifact_is_current_only_for_its_own_region_and_services() -> None:
+    artifact = _fixture("singapore-ok")
+    names = [s["aws_service"] for s in artifact["services"]]
+    assert ra.is_current(artifact, "ap-southeast-1", names)
+    assert not ra.is_current(artifact, "ap-southeast-6", names)
+    assert not ra.is_current(artifact, "ap-southeast-1", names[:-1])
+    assert not ra.is_current(artifact, "ap-southeast-1", names + ["Amazon SQS"])
+
+
+def test_every_skill_deletes_a_leftover_artifact_when_the_design_has_nothing_to_check() -> None:
+    assert "delete any existing `region-availability.json`" in PROCEDURE.read_text(encoding="utf-8")
+    for skill in DSL_SKILLS:
+        front = _frontmatter(f"{skill}/references/phases/design/design.md")
+        assert "no region-availability.json exists (a file left by an earlier Design run is deleted" in front, skill
+        assert "is current (its target_region equals" in front, skill
+    assert "no `region-availability.json` may exist" in _text("gcp-to-aws/references/phases/design/design.md")
+
+
+def test_every_generate_gate_ignores_a_file_that_is_not_current_and_names_the_region_field() -> None:
+    fields = {"azure-to-aws": "global.target_region", "heroku-to-aws": "global.target_region", "render-to-aws": "global.aws_region"}
+    for skill, field in fields.items():
+        pre = _frontmatter(f"{skill}/references/phases/generate/generate.md").split("_preconditions:")[1].split("_postconditions:")[0]
+        assert f"Current means its target_region equals preferences.json `{field}`" in pre, skill
+        assert "ignore it" in pre and "and continue" in pre, skill
+    gcp = _text("gcp-to-aws/references/phases/generate/generate.md")
+    assert "`design_constraints.target_region`" in gcp and "ignore it" in gcp
+
+
+def test_render_to_aws_keys_the_check_on_mapped_mappings_not_on_services() -> None:
+    for rel in ("design.md", "design-assemble.md"):
+        text = _text(f"render-to-aws/references/phases/design/{rel}")
+        assert "services[] is non-empty" not in text, rel
+        assert "mappings[] entry with disposition mapped" in text or "`disposition` is `mapped`" in text, rel
+    assert "decision.rejected_candidates[]" in PROCEDURE.read_text(encoding="utf-8")
+
+
+def test_gcp_design_cannot_complete_without_a_valid_current_artifact() -> None:
+    design = _text("gcp-to-aws/references/phases/design/design.md")
+    assert "also `region-availability.json`, valid, current for this design" in design
+    infra = _text("gcp-to-aws/references/phases/design/design-infra.md").split("## Completion Handoff Gate")[1]
+    assert "`region-availability.json` exists, validates against its contract, and is current" in infra
+    assert "region-availability.json" in _text("gcp-to-aws/references/shared/handoff-gates.md")
+
+
+def test_the_procedure_names_the_region_field_each_skill_reads_and_no_missing_step() -> None:
+    text = PROCEDURE.read_text(encoding="utf-8")
+    assert "Step 0c" not in text and "pricing-mode.md" not in text
+    for field in ("design_constraints.target_region", "global.target_region", "global.aws_region"):
+        assert f"`{field}`" in text, field
+
+
+def test_no_generate_step_promises_report_content_nothing_produces() -> None:
+    gcp = _text("gcp-to-aws/references/phases/generate/generate.md")
+    assert "the report names those services" not in gcp
+    for skill in SKILL_NAMES:
+        for path in (SKILLS / skill / "references").rglob("*.md"):
+            if "/vendored/region/" in str(path) or "/phases/design/" in str(path) or "/phases/generate/generate.md" in str(path):
+                continue
+            assert "region-availability.json" not in path.read_text(encoding="utf-8") or "handoff-gates" in path.name, path
+
+
+def test_fargate_is_unverified_in_europe_as_well_as_asia() -> None:
+    """The product level answers Not Found for Fargate in every Region probed, so this is not a Singapore quirk."""
+    artifact = _fixture("frankfurt-fargate-unverified")
+    assert artifact["target_region"] == "eu-central-1"
+    fargate = _svc(artifact, "Fargate")
+    assert (fargate["status"], fargate["reason"]) == ("unverified", "only_weak_signals")
+    assert artifact["region_verdict"] == "unverified" and artifact["blocked_services"] == []

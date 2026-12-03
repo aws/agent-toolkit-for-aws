@@ -19,12 +19,28 @@
 So a green result must come from a `product` signal, and a service with only weak signals is
 `unverified`, which is a finding the user sees and not a pass.
 
-## Step 1: Resolve each service
-When `aws-design.json` has no services (every resource was deferred), there is nothing to check:
-write no artifact and say so. The contract requires at least one service row.
+## Step 1: Choose the Region and the services, then resolve each service
 
-Take every distinct `aws_service` string in `aws-design.json`, wherever it appears. Look each up by
-exact alias in `references/vendored/region/region-availability-catalog.json`:
+Read the target Region and the services from these fields, and no others:
+
+| Skill | Target Region | Services to check |
+| --- | --- | --- |
+| gcp-to-aws | `preferences.json` `design_constraints.target_region` | `aws_service` of every `services[]` entry in `aws-design.json` |
+| azure-to-aws | `preferences.json` `global.target_region` | the same |
+| heroku-to-aws | `preferences.json` `global.target_region` | the same |
+| render-to-aws | `preferences.json` `global.aws_region` | `aws_service` of every `mappings[]` entry in `aws-design.json` whose `disposition` is `mapped` |
+
+Only what the design selected is checked. Do not look up `deferred[]` entries, `mappings[]` entries
+that are `consumed_topology` or `skipped_with_reason`, or anything under `decision.candidate_set`
+or `decision.rejected_candidates[]`: a rejected alternative must never block Generate.
+
+When that list is empty (every resource was deferred), there is nothing to check: write no
+artifact, **delete any existing `region-availability.json`**, and say so. The contract requires at
+least one service row. A file left from an earlier run of Design would otherwise keep Generate
+stopped on a service that is no longer in the design.
+
+Take each distinct `aws_service` string from that list. Look it up by exact alias in
+`references/vendored/region/region-availability-catalog.json`:
 
 | Found in the catalog under | Result |
 | --- | --- |
@@ -37,18 +53,24 @@ fails the whole call when one name is wrong.
 
 ## Step 2: Look up the names
 
-The target Region is the design's Region, the same field `pricing-mode.md` Step 0c reads. Make one
-call per granularity and keep each to at most 8 names (a call with 23 names was rejected):
-
-- `resource_type: "product"`, `regions: [<target Region>]`, `filters:` the `product` names of every
-  catalog row in use.
-- `resource_type: "cfn"`, the same Region, `filters:` the `cfn` names.
+Collect the `product` names and the `cfn` names of every catalog row in use and remove duplicates.
+Split each list into batches of at most 8 names (a call with 23 names was rejected), and make one
+call per batch with `regions: [<target Region>]`: `resource_type: "product"` for the product
+batches, `resource_type: "cfn"` for the cfn batches. A design with 12 product names makes two
+product calls. `tools/region_availability.py` `lookup_plan` computes the same batches.
 
 Record each answer exactly as returned in `signals[].raw_status`, with its `launch_date` when the
-tool gives one. A name the response omits is `Not Found`. If a call fails, or the tool is not
-available, no signal from it exists: the services that depended on it are `unverified` with
-reason `mcp_unavailable`, and `source` is `unavailable` when no call succeeded. Never retry with a
-different spelling, and never fill a missing answer in from memory.
+tool gives one. A name that a successful call omits is `Not Found`.
+
+When a call fails, no answer exists for the names in that batch. Record the batch in
+`failed_calls` (its `granularity` and its `names`), keep every answer the other batches gave, and
+never retry with a different spelling or fill an answer in from memory. When the tool is not
+available or no call succeeded, set `source` to `unavailable`, record no signals, and leave
+`failed_calls` empty: every service with a catalog row is then `mcp_unavailable`.
+
+A service's lookup failed when a batch in `failed_calls` holds one of its `product` names, or, for
+a catalog row with no `product` name, one of its `cfn` names. A failed `cfn` batch on a service
+that has a `product` name changes nothing, because a `cfn` signal is weak either way.
 
 ## Step 3: Derive each status
 
@@ -60,10 +82,15 @@ that matches:
 | Counts | `status` | `reason` |
 | --- | --- | --- |
 | `product_available` ≥ 1 and `product_negative` ≥ 1 | `unverified` | `conflicting_signals` |
+| the service's lookup failed (Step 2) and `product_negative` = 0 | `unverified` | `mcp_unavailable` |
 | `product_available` ≥ 1 | `available` | `product_available` |
 | `product_negative` ≥ 1 | `blocked` | `product_negative` |
 | `weak_available` ≥ 1 | `unverified` | `only_weak_signals` |
 | nothing above | `unverified` | `no_answer` |
+
+A failed lookup never lets a service be `available`: the answer that did not come back could have
+been negative. It does not hide a negative answer that did come back, so `blocked` and
+`conflicting_signals` still apply. The `cfn` signals that did answer stay recorded on the row.
 
 Two product names for one service can disagree (`Amazon DocumentDB` and `Amazon DocumentDB (with
 MongoDB compatibility)` in `ap-southeast-6`). That is `conflicting_signals`: the row blocks nothing
@@ -71,12 +98,19 @@ and passes nothing until a person reads the two answers.
 
 ## Step 4: Write `region-availability.json`
 
-One row per distinct `aws_service`, with its `catalog_key`, `status`, `reason`, the three counts
-and the raw `signals`. Then `region_verdict`: `blocked` when any row is `blocked`, else
-`unverified` when any row is `unverified`, else `ok`. List the `blocked_services` and
-`unverified_services` by `aws_service`. `checked_on` is today's date. The counts and verdict are
-checked against the signals by the plugin's tests; a row that says `available` without a
-`product` signal fails the contract.
+`target_region` is the Region from Step 1. One row per distinct `aws_service`, with its
+`catalog_key`, `status`, `reason`, the three counts and the raw `signals`. Then `region_verdict`:
+`blocked` when any row is `blocked`, else `unverified` when any row is `unverified`, else `ok`.
+List the `blocked_services` and `unverified_services` by `aws_service`. `failed_calls` lists the
+failed batches, and is left out when none failed. `checked_on` is today's date. The counts and
+verdict are checked against the signals by the plugin's tests; a row that says `available` without
+a `product` signal fails the contract.
+
+The file belongs to one design. It is current only when its `target_region` equals the Region
+from Step 1 and its `services[].aws_service` values are exactly the distinct strings from Step 1.
+Design replaces a file that is not current, and Generate ignores one that is not current: it says
+the Region check is out of date for this design and continues, because the file no longer
+describes what Generate would build.
 
 ## Step 5: Tell the user
 
