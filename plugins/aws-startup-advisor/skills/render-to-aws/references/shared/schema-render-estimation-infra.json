@@ -101,6 +101,15 @@
                 "minimum": 0.5,
                 "maximum": 3
               }
+            },
+            "line_factors": {
+              "type": "object",
+              "description": "Measured per-line factors applied to the keys named in region_multipliers.lines, keyed by line id.",
+              "additionalProperties": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 3
+              }
             }
           },
           "description": "Set whenever target_region differs from the pricing file's _meta.region (pricing-mode.md Step 0c). applied=true means region_multipliers.factors were multiplied in; false means the Region is not in the table and totals are us-east-1 figures with the mismatch stated."

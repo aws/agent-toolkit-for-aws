@@ -96,7 +96,7 @@ Show knob → current value. Invite confirm-or-change per row.
 
 **Region / pricing honesty:**
 
-> Region repricing applies the pricing file's `region_multipliers` family factors
+> Region repricing applies the pricing file's `region_multipliers` family and line factors
 > when the Region is listed (us-east-1 rates × factor, see `region_note`); a Region
 > without a factor stays on us-east-1 rates with a qualitative note.
 
