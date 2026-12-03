@@ -88,6 +88,8 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "WHEN the AI track runs on the assessment route (ai-workload-profile.json exists, its summary.ai_source is not 'other', and ai-handoff.json exists with a status other than deferred): ai-handoff.json has through 'generate', and generation-ai.json and every ai-migration/ file ai-handoff.json artifacts lists exist with the SHA-256 recorded there. On the traditional_ml route (summary.ai_source 'other'): there is no generation-ai.json and no ai-migration/ directory, and generation-warnings.json has one ai_artifacts_not_generated entry per aws-design-ai.json design_blocks[] entry. WHEN the AI track is deferred or absent: there is no generation-ai.json and no ai-migration/ directory (§ Step: AI track)"
     _on_failure: _halt_and_inform
+  - _assert: "WHEN the run has an infra track, ai-workload-profile.json exists with a summary.ai_source other than 'other', and ai-handoff.json does not have status deferred (a combined run; a missing ai-handoff.json counts, and fails the AI track): integration-validation.json exists with verdict `passed`, written by the main-window integration check (§ Step: Run the phase, step 7), and migration-report.html carries the integration-validation section that check inserted. On every other path integration-validation.json does not exist."
+    _on_failure: _halt_and_inform
   - _assert: "WHEN STARTUP_PROGRAMS.md exists: preferences.json has startup_constraints.startup_program_status or ai_constraints.ai_monthly_spend, and the main-window startup-program check in § Step: Run the phase printed STARTUP_OK"
     _on_failure: _halt_and_inform
 _forbids_files:
@@ -163,7 +165,7 @@ fragment's own `## Status`, not this line, for its emitter detail.
 ## Step: Run the phase
 
 Steps 4–5 are the phase's WORK and are dispatched to the file-only `rw` worker. Steps 1–3
-and steps 6–8 run in the MAIN window — the worker cannot invoke skills or run
+and steps 6–9 run in the MAIN window — the worker cannot invoke skills or run
 `terraform`/`python`.
 
 1. Verify the entry gate, including `run_mode`.
@@ -201,15 +203,29 @@ and steps 6–8 run in the MAIN window — the worker cannot invoke skills or ru
      pin the skill's raw verdict path as the report.
    - An unresolved `POLICY_FAIL` the user does not `skip`/`abort` sets `status: policy_failed`
      and blocks completion (the `_postconditions` `_assert`).
-7. **Startup-program check — MAIN WINDOW.** When `STARTUP_PROGRAMS.md` exists, run
+7. **Integration check — MAIN WINDOW, after step 6 and on every path.** Run
+   `python3 "$PLUGIN_ROOT/scripts/integration-validation.py" write "$MIGRATION_DIR" --host azure-to-aws`.
+   It prints JSON whose `mode` says whether this is a combined run (`combined`: an infra track, an
+   AI profile whose `summary.ai_source` is not `other`, and an AI handoff that is not `deferred`).
+   Only a combined run gets `integration-validation.json`; every other mode writes nothing and
+   removes a stale file. Then run
+   `python3 "$PLUGIN_ROOT/scripts/integration-validation.py" report "$MIGRATION_DIR"`, which
+   inserts, replaces or removes the integration check section of `migration-report.html`
+   (`references/vendored/report/report-integration-validation.md`; the worker never writes it), and
+   re-run the report validator with the arguments of `generate-artifacts-report.md` Step 5, because
+   the report changed, and branch on its exit code as Step 5 does. `write` exit `1` (verdict `failed`): show each `failures[]` entry's `file`
+   and `fix`, emit `GATE_FAIL | phase=generate | field=integration-validation.json | reason=integration_failed`,
+   and stop; do **NOT** edit the AI copies or the file to pass. Any other non-zero exit from either
+   command: show `error` and `message` and stop.
+8. **Startup-program check — MAIN WINDOW.** When `STARTUP_PROGRAMS.md` exists, run
    `python3 "$PLUGIN_ROOT/scripts/validate-startup-program-artifacts.py" --migration-dir "$MIGRATION_DIR"`.
    Exit `0` (`STARTUP_OK`): continue. Exit `1` (`STARTUP_FAIL`): show its lines, emit
    `GATE_FAIL | phase=generate | fragment=startup-programs | reason=startup_program_status`, and stop.
    Any other exit code: tell the user the check was skipped and never record it as a pass.
-8. Evaluate `_postconditions`. On all-pass emit `HANDOFF_OK` and advance to
+9. Evaluate `_postconditions`. On all-pass emit `HANDOFF_OK` and advance to
    `complete`; on any failure emit `GATE_FAIL` and stop.
 
-On an AI-only run there is no `terraform/`, so step 6 does not run and `validation-report.json` is not written.
+On an AI-only run there is no `terraform/`, so step 6 does not run and `validation-report.json` is not written; step 7 still runs and writes no file.
 
 ## Step: AI track
 

@@ -215,7 +215,7 @@ def heroku_conditional_outputs(
             }
             if len(eb_apps) >= 2:
                 # Per-app mode: one deploy-eb-<slug>.yml per Elastic Beanstalk app. The slug is derived in
-                # generate-terraform.md (EB name resolution), so the file names are not recomputed here.
+                # generate-terraform-beanstalk.md (EB name resolution), so the file names are not recomputed here.
                 have = sorted(path.name for path in (root / ".github/workflows").glob("deploy-eb-*.yml")
                               if path.is_file() and path.stat().st_size) if (root / ".github/workflows").is_dir() else []
                 if len(have) < len(eb_apps):

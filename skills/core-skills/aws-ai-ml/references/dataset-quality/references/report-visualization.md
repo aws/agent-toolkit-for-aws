@@ -25,6 +25,10 @@ There is no fixed template: the agent writes the charting code for each report,
 because a report's contents vary with the metrics the job ran. The code charts the
 metrics the report holds and renders no empty panel.
 
+Every file the dashboard step writes (the cell's code, a helper script, the notebook) goes in
+the project folder. Keep every file written for the user; never delete one
+(`quality-job-submit.md`, Delivery Mode).
+
 1. **Read the report** — chart only sections that exist. Skip
    `{"success": false, ...}` sections.
 
@@ -35,7 +39,7 @@ metrics the report holds and renders no empty panel.
    | 0–1 scores (spec criterion pass rates from `spec_eval[0].result.row_level_criteria`) | Horizontal bars, sorted by value |
    | Distributions (category→count maps, e.g. `topic_counts`) | Horizontal bar chart |
    | Per-record score arrays (only when the customer asks; the rows come from the drill-down script, "Per-record charts" below) | Count heatmap (scores are quantized, scatter overplots) |
-   | Scalar counts (`toxic_records`, `total_volume`) | KPI tile row at the top |
+   | Scalar counts (`duplicate_records`, `total_volume`) | KPI tile row at the top |
    | Ratios (`uniqueness_ratio`, `compression_ratio`'s `corpus_ratio`) | KPI tile with status color |
 
 3. **Compose the cell.** Use Plotly (`plotly.graph_objects` + `make_subplots`).
@@ -87,7 +91,7 @@ When the customer asks for per-record charts, do these in order:
    kept rows, and say in the dashboard that they are the first 100 rows of the
    file. A `--where <score column> '>=' 0` filter is not the chart read: it
    leaves out every row whose column holds a label (a label-only metric such as
-   `toxicity` writes `dq_toxicity_label__<column>` and no score column), a
+   `content_structures` writes `dq_content_structures__<column>` and no score column), a
    negative score, or no value, so its chart is of a subset the user did not
    choose; the sample keeps every row, and a row without the score column comes
    back without it. `--lowest` or `--highest <score column>` gives the extremes
