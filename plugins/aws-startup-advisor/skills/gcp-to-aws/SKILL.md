@@ -47,7 +47,7 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 | `shared/graviton.md`                             | Compute, DB, or cache in inventory OR `graviton_profile` present (Design/Estimate/Generate)                                                                                                                                                                                                                                                                                                                                                                            |
 | `shared/bq-assess-next-step.md`                  | BigQuery detected (`bigquery_present` true, or a BigQuery resource marked `Deferred — specialist engagement`): the end-of-run offer (Workflow Execution step 10) and the BigQuery callouts in the reports, `MIGRATION_GUIDE.md`, the Terraform note, and the migration script                                                                                                                                                                                          |
 
-`references/phase-load-manifest.json` lists what each phase route loads unconditionally and `mise run lint:phase-load-budget` measures it against this budget on every CI run (warn-only; `:strict` fails). Today every infra route is over: Discover 2,670 lines (3.34x), Clarify 1,553 lines (1.94x), Design 864 lines (1.08x), Estimate 2,935 lines (3.67x), Generate 5,185 lines (6.48x). When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
+`references/phase-load-manifest.json` lists what each phase route loads unconditionally and `mise run lint:phase-load-budget` measures it against this budget on every CI run (warn-only; `:strict` fails). Today every infra route is over: Discover 2,670 lines (3.34x), Clarify 1,570 lines (1.96x), Design 864 lines (1.08x), Estimate 2,935 lines (3.67x), Generate 5,185 lines (6.48x). When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
 
 **AI workloads:** this skill does not load AI design references. When Discover writes
 `ai-workload-profile.json`, the bedrock-migration-assessment skill runs the AI Clarify, Design,
@@ -368,7 +368,7 @@ gcp-to-aws/
 ## Defaults
 
 - **IaC output**: Terraform configurations, migration scripts, AI migration code, and documentation
-- **Region**: `us-east-1` (unless user specifies, or GCP region → AWS region mapping suggests otherwise)
+- **Region**: `us-east-1` (unless the user specifies one, or `knowledge/design/gcp-region-map.json` maps the estate's GCP region to another AWS region)
 - **Sizing**: Development tier (e.g., `db.t4g.micro` for databases, 0.5 CPU for Fargate)
 - **CPU architecture**: Graviton (ARM64) for all eligible compute when the workload is arm64-compatible; x86 only for incompatible workloads (Windows/.NET Framework, GPU/CUDA, RDS SQL Server). See `references/shared/graviton.md`.
 - **Migration mode**: Adapts based on available inputs (infrastructure, AI, or billing-only)

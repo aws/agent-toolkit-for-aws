@@ -43,9 +43,26 @@ question discovery could have answered is a question that should not have been a
 Canonical question: `references/vendored/clarify/clarify-region.md`.
 
 **Disposition:** DETECTED when the inventory has a **single** GCP region among PRIMARY
-compute/database resources — map to the closest AWS region and record
+compute/database resources — map it with the region table below and record
 `chosen_by: "extracted"`. **ESSENTIAL** when multiple regions are present, or when there is
 no infrastructure inventory at all (billing-only or AI-only mode reaching this fragment).
+**Region mapping:** reduce the resource's location to a bare region name, look it up in
+`knowledge/design/gcp-region-map.json`, and use the row's `aws` value. A zone
+(`asia-southeast1-b`) is its region plus a trailing `-<letter>`; a zone or region URL
+(`.../zones/asia-southeast1-b`) is its last path segment; a bucket or Firestore location is
+upper case (`ASIA-SOUTHEAST1`), so lower-case it. Do not pick the "closest" AWS region by judgment: `asia-southeast1` is
+`ap-southeast-1`, and an invented or wrong Region makes every downstream price wrong.
+
+- A row with `same_country: false` crosses a border. Say so in the row's
+  `design_consequence` and point the user at Q2 (compliance) instead of resolving it silently.
+- A row whose note says the AWS Region is opt-in: say in `design_consequence` that the account
+  must enable it before use.
+- A GCP region the file does not list: derive it from geography, prefer the same country, and
+  say in `design_consequence` that it was derived rather than looked up. Never invent a Region name.
+- A PRIMARY compute or database resource in a multi-region or dual-region location (a
+  multi-region Spanner configuration, for example) has no row: Q1 is ESSENTIAL. A non-primary
+  resource in one, such as a Cloud Storage bucket in the `US` location, does not decide Q1.
+- `global.target_region` from the user always wins over the table.
 
 **GCP's auto-extraction shortcut:** unlike Azure (which asks a separate user-geography
 question whenever the map alone can't decide a CDN strategy), GCP treats a single detected
@@ -55,8 +72,8 @@ independently verified where end users are. State this on the sheet row's source
 (`"terraform:single-region-assumed-single-geography"`) rather than a bare `"extracted"`, so a
 reader can tell the assumption apart from a genuine multi-signal confirmation.
 
-**Default when ESSENTIAL and skipped:** answer 1 (single region, closest AWS region to the
-GCP region present in the inventory).
+**Default when ESSENTIAL and skipped:** answer 1 (single region, the table's AWS region for
+the GCP region present in the inventory).
 
 ### Q2 — Compliance and regulatory requirements — **ESSENTIAL, always**
 
