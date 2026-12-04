@@ -1088,7 +1088,7 @@ def main() -> None:
         type=_region_arg,
         help=(
             "deploy region, selecting the judge model's inference-profile prefix "
-            "(us/eu/apac/au/jp). Must match the region deployer.py is run with, or the "
+            "(us/eu/au/jp). Must match the region deployer.py is run with, or the "
             "IAM policy will not cover the model the handler invokes. "
             "Defaults to $AWS_REGION, then $AWS_DEFAULT_REGION, then us-east-1."
         ),

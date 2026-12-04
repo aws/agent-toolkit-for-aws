@@ -166,7 +166,13 @@ JUDGE_FOUNDATION_MODEL = "anthropic.claude-sonnet-4-5-20250929-v1:0"
 #: the IAM policy both read it from here, so they cannot drift apart.
 EMBEDDINGS_MODEL = "amazon.titan-embed-text-v2:0"
 
-#: Region -> cross-region inference-profile prefix.
+#: Region -> geographic cross-region inference-profile prefix.
+#:
+#: The judge model has no in-Region option, so every judge request goes through a profile
+#: that Bedrock may route to another Region. Only geographic profiles appear here: each one
+#: routes within its geography, never worldwide. A Region whose geography has no profile
+#: for the judge model is left out, not mapped to ``global``: Mumbai and Singapore have
+#: none, so they are unsupported rather than silently routed out of their geography.
 _REGION_PREFIX_MAP = {
     "us-east-1": "us",
     "us-west-2": "us",
@@ -174,9 +180,15 @@ _REGION_PREFIX_MAP = {
     "eu-central-1": "eu",
     "eu-west-1": "eu",
     "ap-southeast-2": "au",
-    "ap-south-1": "apac",
-    "ap-southeast-1": "apac",
     "ap-northeast-1": "jp",
+}
+
+#: Geography each profile prefix keeps judge requests inside, for the data-routing notice.
+JUDGE_GEOGRAPHIES = {
+    "us": "the United States",
+    "eu": "the European Union",
+    "au": "Australia",
+    "jp": "Japan",
 }
 
 
@@ -195,6 +207,11 @@ def judge_model_id(region: str) -> str:
             f"supported regions: {', '.join(sorted(_REGION_PREFIX_MAP))}."
         ) from None
     return f"{prefix}.{JUDGE_FOUNDATION_MODEL}"
+
+
+def judge_geography(region: str) -> str:
+    """Return the geography that judge requests from ``region`` stay inside."""
+    return JUDGE_GEOGRAPHIES[judge_model_id(region).split(".", 1)[0]]
 
 
 def validate_region(region: str) -> str:
@@ -219,7 +236,8 @@ def judge_invoke_resources(region: str, account_id: str) -> list[str]:
     handlers call the profile and the embeddings model in their own Lambda's region, the
     deploy region; only the judge's foundation model takes a wildcard region, because the
     cross-region profile routes each request to one of several regions. ``account_id`` must
-    be a 12-digit account ID.
+    be a 12-digit account ID. Grant them with ``judge_invoke_statements``, which confines
+    that wildcard to requests made through the profile.
     """
     if not (
         isinstance(account_id, str)
@@ -234,6 +252,31 @@ def judge_invoke_resources(region: str, account_id: str) -> list[str]:
         f"arn:aws:bedrock:{region}:{account_id}:inference-profile/{judge_model_id(region)}",
         f"arn:aws:bedrock:*::foundation-model/{JUDGE_FOUNDATION_MODEL}",
         f"arn:aws:bedrock:{region}::foundation-model/{EMBEDDINGS_MODEL}",
+    ]
+
+
+def judge_invoke_statements(region: str, account_id: str) -> list[dict]:
+    """IAM policy statements granting ``bedrock:InvokeModel`` on the judge_invoke_resources ARNs.
+
+    Use these, not a single statement over the bare ARN list. The foundation-model ARN needs
+    a wildcard Region, because the profile routes each request to one of its Regions, so on
+    its own it would also allow calling the model directly in any Region. The
+    ``bedrock:InferenceProfileArn`` condition allows it only through this deployment's
+    geographic profile, which keeps requests inside the profile's geography.
+    """
+    profile_arn, foundation_model_arn, embeddings_arn = judge_invoke_resources(region, account_id)
+    return [
+        {
+            "Effect": "Allow",
+            "Action": ["bedrock:InvokeModel"],
+            "Resource": [profile_arn, embeddings_arn],
+        },
+        {
+            "Effect": "Allow",
+            "Action": ["bedrock:InvokeModel"],
+            "Resource": [foundation_model_arn],
+            "Condition": {"StringEquals": {"bedrock:InferenceProfileArn": profile_arn}},
+        },
     ]
 
 
@@ -654,27 +697,46 @@ python3 {shlex.quote(str(tools_dir / "package_ragas_lambda.py"))} --project-dir 
 export UV_OVERRIDE="$PROJECT_DIR/overrides.txt"
 """
 
+    judge_policy = json.dumps(
+        {
+            "Version": "2012-10-17",
+            "Statement": judge_invoke_statements(region, account_id=_ACCOUNT_PLACEHOLDER),
+        },
+        indent=2,
+    )
+    # Printed before anything deploys, so the run log records where judge requests go. The
+    # profile's Region list is best-effort: it needs bedrock:GetInferenceProfile, which the
+    # deploy itself does not.
+    judge_profile = judge_model_id(region)
+    routing_notice_step = f"""
+# ===========================================================================
+# 7b. Where LLM judge requests are processed
+# ===========================================================================
+echo ""
+echo "[DATA] LLM judge requests use the geographic inference profile {judge_profile}."
+echo "       Bedrock may process evaluation inputs (traces, prompts, model responses) in"
+echo "       any Region of that profile. All of them are in {judge_geography(region)}."
+python3 - <<'PROFILE_EOF' || true
+import boto3
+
+try:
+    profile = boto3.client("bedrock", region_name="{region}").get_inference_profile(
+        inferenceProfileIdentifier="{judge_profile}"
+    )
+    regions = sorted({{m["modelArn"].split(":")[3] for m in profile.get("models", [])}})
+    print("       Profile Regions: " + ", ".join(regions))
+except Exception as exc:
+    print("       Could not list the profile's Regions (" + type(exc).__name__ + ").")
+PROFILE_EOF
+"""
+
     iam_patch_cmds = []
     for name, _, _ in evaluator_names:
-        judge_resources = json.dumps(
-            judge_invoke_resources(region, account_id=_ACCOUNT_PLACEHOLDER), indent=8
-        )
         policy_file = shlex.quote(f"app/{name}/execution-role-policy.json")
         iam_patch_cmds.append(f"""\
 # Add Bedrock InvokeModel permission for {name}, scoped to the judge model only
 cat > {policy_file} << 'POLICY'
-{{
-  "Version": "2012-10-17",
-  "Statement": [
-    {{
-      "Effect": "Allow",
-      "Action": [
-        "bedrock:InvokeModel"
-      ],
-      "Resource": {judge_resources}
-    }}
-  ]
-}}
+{judge_policy}
 POLICY
 sed -i "s/{_ACCOUNT_PLACEHOLDER}/$AWS_ACCOUNT/g" {policy_file}
 """)
@@ -948,7 +1010,7 @@ if ! grep -q "$AWS_ACCOUNT" "$AWS_TARGETS_FILE" 2>/dev/null; then
 ]
 TARGETS
 fi
-
+{routing_notice_step}
 # ===========================================================================
 # 8. Add evaluators
 # ===========================================================================

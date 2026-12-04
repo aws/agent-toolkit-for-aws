@@ -96,33 +96,35 @@ LLM-calling metrics silently return 0.0.
 ```python
 import boto3, json, sys
 sys.path.insert(0, "<this skill's directory>")  # same path as $SKILL
-from scripts.deployer import judge_invoke_resources
+from scripts.deployer import judge_invoke_statements
 lambda_client = boto3.client('lambda')
 config = lambda_client.get_function_configuration(FunctionName=func_name)
 role_name = config['Role'].split('/')[-1]
 account = boto3.client('sts').get_caller_identity()['Account']
 boto3.client('iam').put_role_policy(
     RoleName=role_name, PolicyName='BedrockAccess',
-    PolicyDocument=json.dumps({"Version": "2012-10-17", "Statement": [{
-        "Effect": "Allow",
-        "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
-        # Name the models this evaluator invokes. `"Resource": "*"` would grant invoke
-        # on every model in the account. Use the same three ARNs the deployer grants:
-        # scripts/deployer.py::judge_invoke_resources(region, account).
-        "Resource": judge_invoke_resources(region, account)
-    }]})
+    # Name the models this evaluator invokes. `"Resource": "*"` would grant invoke on
+    # every model in the account. Use the same statements the deployer grants:
+    # scripts/deployer.py::judge_invoke_statements(region, account).
+    PolicyDocument=json.dumps({
+        "Version": "2012-10-17",
+        "Statement": judge_invoke_statements(region, account),
+    })
 )
 ```
 
-`judge_invoke_resources(region, account)` returns the cross-region inference profile
-the evaluator calls, its underlying foundation model (a profile invokes it in whichever
-region it routes to, so only this ARN has a wildcard region), and the embeddings model
-every RAGAS `needs_embeddings` metric invokes. The profile and embeddings ARNs are
-scoped to `region`, the Lambda's own region, which is where the handler calls them.
-`account` is required and must be the 12-digit account ID: the helper raises rather
-than widening the profile ARN to every account. Import it rather than re-deriving the
-ARNs, so the literal the Lambda invokes and the ARN the policy grants cannot drift
-apart.
+`judge_invoke_statements(region, account)` grants the three ARNs from
+`judge_invoke_resources(region, account)`: the cross-region inference profile the
+evaluator calls, its underlying foundation model, and the embeddings model every RAGAS
+`needs_embeddings` metric invokes. The profile and embeddings ARNs are scoped to
+`region`, the Lambda's own region, which is where the handler calls them. The
+foundation-model ARN has a wildcard region, because the profile invokes it in whichever
+region it routes to. Its statement carries a `bedrock:InferenceProfileArn` condition, so
+the role can call the model only through that profile and never directly in another
+region. Do not merge the statements into one: that drops the condition. `account` is
+required and must be the 12-digit account ID: the helper raises rather than widening the
+profile ARN to every account. Import it rather than re-deriving the ARNs, so the literal
+the Lambda invokes and the ARN the policy grants cannot drift apart.
 
 ### 3. DeepEval Model Configuration
 
