@@ -123,13 +123,116 @@ def _normalize_pool(row: dict) -> dict:
     return {"desired_size": desired, "min_size": minimum, "max_size": maximum}
 
 
+# VirtualMachines.ps1 builds HybridBenefit from the ARM licenseType; the canonical value is the ARM one.
+_LICENSE_BY_DISPLAY = {
+    "AHUB for Windows": "Windows_Server",
+    "Windows Client Multi-Tenant": "Windows_Client",
+    "AHUB for Redhat": "RHEL_BYOS",
+    "AHUB for SUSE": "SLES_BYOS",
+    "License Included": "None",
+}
+
+
 def _map_vm(row: dict) -> dict:
     disk = {}
     if row.get("OSDisk") not in {None, "None", "Custom VHD"}:
         disk["storage_account_type"] = row["OSDisk"]
     if row.get("OSDiskSizeGB") is not None:
         disk["disk_size_gb"] = row["OSDiskSizeGB"]
-    return {"size": row["Size"], "os_disk": disk}
+    availability = row.get("AvailabilitySet")
+    mapped = {
+        "size": row["Size"],
+        "os_type": row.get("OSType"),
+        "image_publisher": row.get("ImageReference"),
+        "image_offer": row.get("ImageOffer"),
+        "image_sku": row.get("ImageSku"),
+        "vcpus": row.get("CPU"),
+        "memory_gb": row.get("Memory"),
+        "vmss_id": row.get("Set"),
+        "in_availability_set": None if availability is None else str(availability).lower() == "true",
+        "license_type": _LICENSE_BY_DISPLAY.get(row.get("HybridBenefit"), row.get("HybridBenefit")),
+        "created_at": row.get("CreatedTime"),
+        "power_state": row.get("PowerState"),
+        "zone_count": row.get("Zones"),
+        "os_disk": disk,
+    }
+    return {key: value for key, value in mapped.items() if value is not None}
+
+
+def _map_flexible(row: dict) -> dict:
+    prefixes = {"Burstable": "B", "GeneralPurpose": "GP", "MemoryOptimized": "MO"}
+    prefix = prefixes.get(row.get("Tier"))
+    sku = row["SKU"]
+    if prefix and not sku.startswith(f"{prefix}_"):
+        sku = f"{prefix}_{sku}"
+    mapped = {
+        "sku_name": sku,
+        "storage_mb": row["StorageSizeGB"] * 1024,
+        "version": row.get("Version"),
+        "zone": row.get("Zone"),
+        "backup_retention_days": row.get("BackupRetentionDays"),
+    }
+    if row.get("HighAvailability") not in {None, "None"}:
+        mapped["high_availability"] = {"mode": row["HighAvailability"]}
+    return {key: value for key, value in mapped.items() if value is not None}
+
+
+def _map_single_server(row: dict) -> dict:
+    """POSTGRE.ps1, MySQL.ps1 and MariaDB.ps1 rows: StorageMB, an engine-specific version, no Zone."""
+    version = row.get("PostgreVersion") or row.get("MySQLVersion") or row.get("MariaDBVersion")
+    if isinstance(version, str):
+        version = version.removeprefix("=")  # MySQL.ps1 writes "=<version>"
+    mapped = {
+        "sku_name": row["SKU"],
+        "storage_mb": row.get("StorageMB"),
+        "version": version,
+        "backup_retention_days": row.get("BackupRetentionDays"),
+    }
+    return {key: value for key, value in mapped.items() if value is not None}
+
+
+def _map_sql_db(row: dict) -> dict:
+    mapped = {
+        "sku_name": row.get("Sku"),
+        "tier": row.get("Tier"),
+        "capacity": row.get("Capacity"),
+        "capacity_type": row.get("Type"),
+        "compute_tier": row.get("ComputeTier"),
+        "storage_account_type": row.get("StorageAccountType"),
+        "max_size_gb": row.get("DataMaxSizeGB"),
+        "zone_redundant": row.get("ZoneRedundant"),
+        "license_type": row.get("License"),
+    }
+    if row.get("ElasticPoolID") not in {None, "None"}:
+        mapped["elastic_pool_id"] = row["ElasticPoolID"]
+    return {key: value for key, value in mapped.items() if value is not None}
+
+
+def _map_app_service_plan(row: dict) -> dict:
+    return {
+        "sku_name": row["Size"],
+        "worker_count": row["CurrentInstances"],
+        "max_worker_count": row.get("MaxInstances"),
+        "autoscale_enabled": row.get("AutoscaleEnabled"),
+        "os_type": row.get("AppPlanOS"),
+        "spot": row.get("Spot"),
+        "zone_balancing_enabled": row.get("ZoneRedundant"),
+    }
+
+
+def _map_redis(row: dict) -> dict:
+    return {"sku_name": row["Sku"], "family": row["Family"], "capacity": row["Capacity"]}
+
+
+def _map_storage(row: dict) -> dict:
+    tier, separator, replication = row["SKU"].partition("_")
+    return {
+        "account_tier": tier,
+        "account_replication_type": replication if separator else None,
+        "account_kind": row.get("Kind"),
+        "access_tier": row.get("AccessTier"),
+        "is_hns_enabled": row.get("HierarchicalNamespace"),
+    }
 
 
 def _fingerprint_directory(files: dict[str, bytes]) -> str:
@@ -405,6 +508,80 @@ def test_vm_os_disk_maps_to_canonical_nested_shape() -> None:
     assert "caching" not in mapped["os_disk"]
 
 
+def test_vm_os_image_and_capacity_reach_licensing_and_sizing() -> None:
+    mapped = _map_vm(_load("inventory.json")["VirtualMachines"][0])
+    assert mapped["os_type"] == "Windows"
+    assert mapped["image_publisher"] == "MicrosoftWindowsServer"
+    assert mapped["image_offer"] == "WindowsServer"
+    assert mapped["image_sku"] == "2022-datacenter-azure-edition"
+    assert mapped["vcpus"] == 4
+    assert mapped["memory_gb"] == 16
+    assert mapped["vmss_id"].endswith("/vmss-web")
+    assert mapped["in_availability_set"] is False
+    assert mapped["license_type"] == "Windows_Server"
+    assert mapped["created_at"] == "2025-01-15 12:30"
+
+
+def test_flexible_server_sku_prefix_storage_and_ha_are_canonical() -> None:
+    mapped = _map_flexible(_load("inventory.json")["PostgreSQLflexible"][0])
+    assert mapped["sku_name"] == "GP_Standard_D2s_v3"
+    assert mapped["storage_mb"] == 65536
+    assert mapped["version"] == "16"
+    assert mapped["high_availability"] == {"mode": "ZoneRedundant"}
+    assert mapped["backup_retention_days"] == 7
+
+
+def test_app_service_plan_uses_current_instances_as_worker_count() -> None:
+    mapped = _map_app_service_plan(_load("inventory.json")["AppServicePlan"][0])
+    assert mapped == {
+        "sku_name": "S1",
+        "worker_count": 2,
+        "max_worker_count": 5,
+        "autoscale_enabled": True,
+        "os_type": "Linux",
+        "spot": False,
+        "zone_balancing_enabled": False,
+    }
+
+
+def test_redis_sku_is_written_as_the_other_sources_write_it() -> None:
+    basic, enterprise = _load("inventory.json")["RedisCache"]
+    assert _map_redis(basic) == {"sku_name": "Basic", "family": "C", "capacity": 1}
+    assert _map_redis(enterprise) == {
+        "sku_name": "Enterprise_E5",
+        "family": "enterprise",
+        "capacity": 2,
+    }
+
+
+def test_storage_sku_splits_tier_and_replication() -> None:
+    mapped = _map_storage(_load("inventory.json")["StorageAcc"][0])
+    assert mapped == {
+        "account_tier": "Standard",
+        "account_replication_type": "GRS",
+        "account_kind": "StorageV2",
+        "access_tier": "Hot",
+        "is_hns_enabled": False,
+    }
+
+
+def test_sqldb_uses_producer_fields_including_max_size() -> None:
+    row = _load("inventory.json")["SQLDB"][0]
+    assert "MaxSizeBytes" not in row
+    assert row["DataMaxSizeGB"] == 250
+    assert _map_sql_db(row) == {
+        "sku_name": "GP_Gen5_2",
+        "tier": "GeneralPurpose",
+        "capacity": 2,
+        "capacity_type": "vcore",
+        "compute_tier": "Provisioned",
+        "storage_account_type": "GRS",
+        "max_size_gb": 250,
+        "zone_redundant": False,
+        "license_type": "LicenseIncluded",
+    }
+
+
 def test_rdfa_ml_workspace_contributes_and_mixed_identity_reconciles() -> None:
     workspace = _load("inventory.json")["MachineLearning"][0]
     rdfa = {"azure_id": workspace["ID"], "source": "rdfa", "config": {"sku": "Basic"}}
@@ -511,3 +688,50 @@ def test_sample_grid_window_contract_reaches_consumers() -> None:
     assert "derived_from_sample_grid" in fragment
     assert "Every emitted metric carries `window_days: null`" not in fragment
     assert "current RDfA exports) fall back" not in estimate
+
+
+# Rows shaped exactly like the producers write them (Services/Data/POSTGRE.ps1, MySQL.ps1, MariaDB.ps1
+# at the RDfA commit the fragment cites): StorageMB and an engine-specific version, no StorageSizeGB,
+# Version or Zone; MySQL.ps1 writes the version as "=<version>".
+SINGLE_SERVER_ROWS = {
+    "POSTGRE": {"SKU": "GP_Gen5_4", "Tier": "GeneralPurpose", "PostgreVersion": "11", "StorageMB": 102400, "BackupRetentionDays": 7},
+    "MySQL": {"SKU": "B_Gen5_1", "Tier": "Basic", "MySQLVersion": "=5.7", "StorageMB": 51200, "BackupRetentionDays": 14},
+    "MariaDB": {"SKU": "GP_Gen5_2", "Tier": "GeneralPurpose", "MariaDBVersion": "10.3", "StorageMB": 5120, "BackupRetentionDays": 7},
+}
+
+
+def test_single_server_rows_keep_storage_and_version_from_the_fields_the_collectors_emit() -> None:
+    assert _map_single_server(SINGLE_SERVER_ROWS["POSTGRE"]) == {"sku_name": "GP_Gen5_4", "storage_mb": 102400, "version": "11", "backup_retention_days": 7}
+    assert _map_single_server(SINGLE_SERVER_ROWS["MySQL"]) == {"sku_name": "B_Gen5_1", "storage_mb": 51200, "version": "5.7", "backup_retention_days": 14}
+    assert _map_single_server(SINGLE_SERVER_ROWS["MariaDB"]) == {"sku_name": "GP_Gen5_2", "storage_mb": 5120, "version": "10.3", "backup_retention_days": 7}
+    for module, row in SINGLE_SERVER_ROWS.items():
+        assert "Zone" not in row and "StorageSizeGB" not in row and "Version" not in row, module
+        assert "zone" not in _map_single_server(row), module
+
+
+def test_single_server_prose_names_only_fields_the_collectors_emit() -> None:
+    row = next(line for line in _text(DISCOVER_RDFA).splitlines() if line.startswith("| `POSTGRE`, `MySQL`, `MariaDB`"))
+    for emitted in ("`StorageMB`", "`PostgreVersion`", "`MySQLVersion`", "`MariaDBVersion`", "leading `=`", "no ×1024"):
+        assert emitted in row, emitted
+    for not_emitted in ("StorageSizeGB", "`Version`", "`Zone` → `zone`"):
+        assert not_emitted not in row, not_emitted
+
+
+def test_rdfa_writes_the_same_redis_vm_license_and_storage_keys_as_live_and_terraform() -> None:
+    fragment = " ".join(_text(DISCOVER_RDFA).split())
+    assert "Never fold family and capacity into `sku_name`" in fragment
+    assert "Basic_C1" not in fragment.split("Never fold family and capacity into `sku_name`")[0].split("`RedisCache`")[-1]
+    for pair in ("`AHUB for Windows` → `Windows_Server`", "`License Included` → `None`", "`AHUB for Redhat` → `RHEL_BYOS`"):
+        assert pair in fragment, pair
+    assert "`HierarchicalNamespace` → `is_hns_enabled`" in fragment
+    assert "hierarchical_namespace" not in fragment
+    # the reader of the Data Lake signal and the Terraform table use the same key
+    storage_ref = (PLUGIN_ROOT / "skills/azure-to-aws/references/design-refs/storage.md").read_text(encoding="utf-8")
+    terraform = (PLUGIN_ROOT / "skills/azure-to-aws/references/shared/extract-terraform.md").read_text(encoding="utf-8")
+    assert "`is_hns_enabled`" in storage_ref and "`is_hns_enabled`" in terraform
+    assert "hierarchical_namespace" not in terraform
+    live = " ".join(_text(DISCOVER_LIVE).split())
+    assert "Rename `tier` → `access_tier`" in live
+    # a Windows Server VM and a License Included VM carry the ARM values terraform carries
+    assert _map_vm({"Size": "Standard_D2s_v3", "HybridBenefit": "License Included"})["license_type"] == "None"
+    assert _map_vm({"Size": "Standard_D2s_v3", "HybridBenefit": "AHUB for Windows"})["license_type"] == "Windows_Server"

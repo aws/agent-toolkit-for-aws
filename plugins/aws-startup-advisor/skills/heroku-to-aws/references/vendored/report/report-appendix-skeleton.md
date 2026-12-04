@@ -253,10 +253,10 @@ lines; generated Terraform matches **Balanced**._
 
 **Floors and provenance.** State the baseline provenance (user-stated bracket
 vs invoice vs unavailable) and the accuracy band. When the estimate's
-⟨floor_fields⟩ say so (`is_floor: true`, non-empty unpriced-line lists), label
-that total a **known-cost floor** and name the unpriced lines; when a `$0`
+⟨floor_fields⟩ say so (`is_floor: true`, non-empty unpriced-line lists, or any line with non-empty `unpriced_components`), label
+that total a **known-cost floor** and name the unpriced lines and components; when a `$0`
 consumption line was substituted with a reserved-equivalent rate, say so —
-never present it as free. When no floor applies, say no unpriced lines remain.
+never present it as free. When no floor applies, say no unpriced lines or components remain.
 
 > **Security baseline costs** are included as a line item in the breakdown
 > above. For control names and ⟨source_cloud⟩ equivalents, see Appendix G.
