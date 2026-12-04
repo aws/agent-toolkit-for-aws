@@ -238,11 +238,12 @@ Two facts the frontmatter cannot express:
    subscription and resource group — one field supplies the cluster seed key, the
    environment scope, and uniqueness with no derivation.
 
-## Status — Terraform, live `az`, and app code
+## Status — Terraform, live `az`, RDfA, and app code
 
-Terraform discovery is real, live `az` discovery is real, and clustering is real:
-`discover-iac.md` (Terraform), `discover-live.md` (live `az` capture + parse), and
-`discover-app-code.md` (AI signal), plus an assembler that writes both artifacts.
+Terraform discovery is real, live `az` discovery is real, RDfA archive parsing is real, and
+clustering is real: `discover-iac.md` (Terraform), `discover-live.md` (live `az` capture +
+parse), `discover-rdfa.md` (RDfA report archive), and `discover-app-code.md` (AI signal),
+plus an assembler that writes both artifacts.
 
 The **live `az` path is implemented** (`discover-live.md` — the security contract,
 main-window capture pre-work, and the parsing fragment, in that order). Terraform IaC
@@ -252,7 +253,7 @@ AI signal.
 | Lands in | What                                                                                                                                                                                                                   |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | step 2   | Bicep + ARM inside `discover-iac.md`; the `billing` fragment                                                                                                                                                           |
-| step 2   | RDfA archive parsing is real (`discover-rdfa.md`), alongside live `az` (`discover-live.md`)                                                                                                                            |
+| done     | RDfA archive parsing is real (`discover-rdfa.md`), alongside live `az` (`discover-live.md`)                                                                                                                            |
 | step 4   | `patterns.md` — pattern RECOGNITION only. Seed / split / merge / tier / primary / roles are implemented in `references/clustering/`; every cluster carries `pattern_status: "catalog_absent"` until the catalog exists |
 
 The live `az` path is NOT a plain fragment. This phase runs under

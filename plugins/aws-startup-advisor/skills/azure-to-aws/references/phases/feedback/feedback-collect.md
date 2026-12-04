@@ -10,7 +10,13 @@ _contributes:
 
 > **Fragment unit.** See `feedback.md` for how it is composed into the sidebar.
 
-Asks the five optional questions and builds the anonymized trace.
+Intended to ask five optional questions and build the anonymized trace. **Neither exists
+yet: this fragment defines no question set and no trace builder.** Until it does, load it
+only to say so. Tell the user the feedback step is not available for `azure-to-aws` yet,
+ask nothing, and write neither `feedback.json` nor `trace.json`. Do not improvise
+questions and do not assemble a trace by hand: an improvised trace is the way an `azure_id`
+or subscription ID ends up in it. The sidebar's `_warn_and_skip` postconditions then let
+the migration continue without the artifacts.
 
 **The anonymization rule is a hard boundary, not a best effort.** `trace.json` carries
 phase timings, counts, size bands, and which routes fired. It never carries resource
@@ -21,4 +27,4 @@ resource ID embeds the subscription ID and the resource group name in a single s
 
 ## Status — skeleton (build step 1)
 
-Wiring only; the question set and the trace builder land alongside the fixtures work.
+Wiring only; the question set and the trace builder land alongside the fixtures work. `render-to-aws`'s `feedback-collect.md` is the implemented sibling to compare when this is written.
