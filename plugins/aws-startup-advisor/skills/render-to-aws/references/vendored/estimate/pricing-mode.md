@@ -53,17 +53,18 @@ Every rate in the pricing file is `_meta.region` (us-east-1). Read the design's
 3. **Family factor.** When the Region is in `region_multipliers.factors` (look up
    `region_multipliers.factors[<target_region>]`), multiply the row by the
    factor of its family (`compute`, `database`, `cache` or `networking` per
-   `region_multipliers.families`). Services in `region_multipliers.unmultiplied` keep the
-   us-east-1 rate.
-4. **Basis rate.** A Region in none of the tables, or a row none of the rules above reaches, is
-   priced at the us-east-1 rate.
+   `region_multipliers.families`).
+4. **Basis rate.** A row none of the rules above reaches is priced at the us-east-1 rate: a
+   Region in none of the tables, and a service in `region_multipliers.unmultiplied` (which has
+   no factor to apply). These rows are the ones `rows_at_basis` counts.
 
 Record it on the artifact: `pricing_source.region_factor = { "target_region",
 "basis_region": "us-east-1", "applied", "measured_rows", "rows_at_basis", "measured_on",
 "factors": {family: factor}, "line_factors": {line: factor} }`. `applied` is true when any
-row used a measured rate or a factor, and `applied = false` when no rule reached any row. `measured_rows` counts rows priced by rule 1,
-`rows_at_basis` counts rows priced by rule 4, and `measured_on` is the Region file's `measured_on`. `factors` and `line_factors` list only what the design priced, and are omitted when
-empty.
+row used a measured rate or a factor, and `applied = false` when no rule reached any row.
+`measured_rows` counts rows priced by rule 1, `rows_at_basis` counts rows priced by rule 4, and
+`measured_on` is the Region file's `measured_on`. `factors` and `line_factors` list only what
+the design priced, and are omitted when empty.
 
 Widen `accuracy_confidence` by one step when `rows_at_basis` is above zero, or when a recorded
 factor other than 1.00 replaces no measured row (us-east-2 and us-west-2 are 1.00, so

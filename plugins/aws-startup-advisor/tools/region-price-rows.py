@@ -26,7 +26,6 @@ Stdlib only.
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import re
 import subprocess
@@ -42,11 +41,6 @@ OUT_DIR = PLUGIN_ROOT / "skills" / "shared" / "pricing" / "regions"
 BASIS = "us-east-1"
 HOURS = 730
 PFX = r"^(?:[A-Z0-9]+-)?"  # the Region prefix on a usagetype: USE1-, APS1-, none for us-east-1 on some SKUs
-
-_spec = importlib.util.spec_from_file_location("region_line_rates", PLUGIN_ROOT / "tools" / "region-line-rates.py")
-line_rates = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(line_rates)  # reuse the six storage lines measured for the line factors
-
 
 def S(service: str, usage: str, *, desc: str | None = None, begin: str = "0", scale: float = 1.0, **filters: str) -> dict:
     return {"service": service, "usage": usage, "desc": desc, "begin": begin, "scale": scale, "filters": filters}

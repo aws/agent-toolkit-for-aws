@@ -243,6 +243,43 @@ def test_step_0c_names_the_regions_file_and_orders_measured_rows_first() -> None
         assert field in step, field
 
 
+def test_rule_4_owns_the_unmultiplied_services_so_rows_at_basis_counts_them() -> None:
+    text = _text("shared/estimate/pricing-mode.md")
+    step = text[text.index("## Step 0c"): text.index("## Pricing hierarchy")]
+    rule3 = step[step.index("3. **Family factor.**"): step.index("4. **Basis rate.**")]
+    rule4 = step[step.index("4. **Basis rate.**"): step.index("Record it on the artifact")]
+    assert "unmultiplied" not in rule3
+    assert "region_multipliers.unmultiplied" in rule4 and "`rows_at_basis` counts" in rule4
+
+
+STALE_FORMS = (
+    "a Region the table does not list",
+    "A Region the table does not list",
+    "an unlisted Region stays",
+    "an unlisted Region's totals",
+    "when the Region is listed",
+    "A region not listed is priced",
+    '"unlisted_region"',  # render estimate-defaults key; azure-region-map's "_unlisted_region" is a different rule
+    '"listed_region"',
+)
+
+
+def test_no_surface_still_says_an_unlisted_region_stays_on_us_east_1() -> None:
+    """Step 0c now measures a Region before it factors it, so a Region without factors can still be priced.
+    The stale forms below each survived one sweep; grep every textual form, in every skill and the pricing file."""
+    hits = []
+    for path in sorted(SKILLS.rglob("*")):
+        if not path.is_file() or path.suffix not in {".md", ".json"} or "node_modules" in path.parts or ".venv" in path.parts:
+            continue
+        if path.parts[-3:-1] == ("pricing", "regions"):
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for form in STALE_FORMS:
+            if form in text:
+                hits.append((str(path.relative_to(SKILLS)), form))
+    assert hits == [], hits
+
+
 @pytest.mark.parametrize("schema", [
     "shared/estimate/estimation-infra.schema.json",
     "render-to-aws/references/shared/schema-render-estimation-infra.json",
