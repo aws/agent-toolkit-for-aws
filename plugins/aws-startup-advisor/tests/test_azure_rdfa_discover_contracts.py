@@ -875,6 +875,23 @@ def test_every_vmdisk_fixture_row_resolves_to_exactly_one_documented_disposition
         assert (reached, unattached) == expected[name], name
 
 
+def test_the_config_source_row_counts_quoted_in_prose_match_skip_mappings() -> None:
+    """child_type_rule._evidence and design-infra.md quote counts of skip_mappings rows; a row added without
+    updating them (the attached-OS-disk row made it 34) leaves two documents disagreeing with the data."""
+    fast = json.loads(FAST_PATH.read_text(encoding="utf-8"))
+    rows = {k: v for k, v in fast["skip_mappings"].items() if not k.startswith("_") and isinstance(v, dict)}
+    config_source = [k for k, v in rows.items() if v.get("kind") == "config_source"]
+    noise = [k for k, v in rows.items() if v.get("kind") == "noise"]
+    child = [k for k in config_source if k.split("#")[0].count("/") >= 2]
+    assert (len(child), len(config_source), len(noise)) == (27, 34, 19)
+    evidence = fast["child_type_rule"]["_evidence"]
+    assert f"{len(child)} of the {len(config_source)} config_source rows" in evidence
+    assert f"{len([k for k in noise if k.split('#')[0].count('/') >= 2])} of the {len(noise)} noise rows" in evidence
+    prose = " ".join((PLUGIN_ROOT / "skills/azure-to-aws/references/phases/design/design-infra.md").read_text(encoding="utf-8").split())
+    assert f"Twenty-seven of the {len(config_source)} `config_source` rows" in prose
+    assert f"none of the {len(noise)} `noise` rows are" in prose
+
+
 def test_the_attached_os_disk_fold_is_documented_in_design_data_and_prose() -> None:
     fast = _fast_path()
     skip = fast["skip_mappings"]["Microsoft.Compute/disks#attached_os_disk"]
