@@ -160,6 +160,20 @@ NESTED_UNCONDITIONAL: dict[str, dict[str, list[str]]] = {
     "bedrock-migration-assessment": {
         "references/vendored/ai/ai-anthropic-to-bedrock.md": ["references/vendored/ai/bedrock-endpoint-policy.md"],
     },
+    "agent-advisor": {
+        "references/phases/clarify/clarify.md": ["references/decision-refs/maturity-readiness.md"],
+        "references/phases/design/design.md": [
+            "references/decision-refs/freshness.md",
+            "references/decision-refs/maturity-readiness.md",
+        ],
+        "references/phases/generate/generate.md": [
+            "references/diagram/build-diagram.md",
+            "references/output-templates/recommendation-doc.md",
+        ],
+        "references/phases/generate/generate-report.md": ["references/report-shell.md", "references/report-help-banner.md"],
+        "references/phases/poc/poc-report.md": ["references/report-shell.md", "references/report-help-banner.md"],
+        "references/phases/migration-plan/migration-plan.md": ["references/diagram/build-diagram.md"],
+    },
 }
 
 
@@ -608,10 +622,6 @@ def test_llm_to_bedrock_router_holds_no_mode_procedure() -> None:
 # the general "every unconditional load is listed" check (a later item); it pins the omissions found in review so
 # they cannot return, and ties each one to the sentence in the phase file that makes it unconditional.
 BODY_LOADS = [
-    ("agent-advisor", "generate (always-on)", "references/report-shell.md", "references/phases/generate/generate-report.md", "references/report-shell.md"),
-    ("agent-advisor", "generate (always-on)", "references/report-help-banner.md", "references/phases/generate/generate-report.md", "references/report-help-banner.md"),
-    ("agent-advisor", "poc (always-on)", "references/report-shell.md", "references/phases/poc/poc-report.md", "references/report-shell.md"),
-    ("agent-advisor", "poc (always-on)", "references/report-help-banner.md", "references/phases/poc/poc-report.md", "references/report-help-banner.md"),
     ("heroku-to-aws", "estimate (always-on)", "references/vendored/estimate/cost-export-inputs.md", "references/phases/estimate/estimate-cost-engine.md", "cost-export-inputs.md"),
     ("heroku-to-aws", "estimate (always-on)", "references/vendored/estimate/pricing-mode.md", "references/phases/estimate/estimate-cost-engine.md", "pricing-mode.md"),
     ("heroku-to-aws", "estimate (always-on)", "references/vendored/estimate/ri-sp-eligibility.md", "references/phases/estimate/estimate-cost-engine.md", "ri-sp-eligibility.md"),
