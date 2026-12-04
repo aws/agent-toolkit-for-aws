@@ -116,21 +116,21 @@ as much as its value. Use the best available source; first match wins.
 | Rung | Source                                                                    | `current_costs.source`     | Reachable today?                             |
 | ---- | ------------------------------------------------------------------------- | -------------------------- | -------------------------------------------- |
 | 1    | An Azure Cost Management export the customer supplied                     | `"cost_management_export"` | **No** — needs the billing source (deferred) |
-| 2    | Consumption data from an RDfA report                                      | `"consumption_data"`       | **Partial** — RDfA's own CSV is usage-quantity-only (`discover-rdfa.md` § Step 4), never cost; this rung stays unreachable for a dollar baseline until a future PR lands consumption parsing AND this skill ships an Azure rate card. |
+| 2    | Consumption data from an RDfA report                                      | `"consumption_data"`       | **Partial** — RDfA's own CSV is usage-quantity-only (`discover-rdfa.md` § Step 4), never cost; this rung stays unreachable for a dollar baseline until this skill parses consumption rows AND ships an Azure rate card. |
 | 3    | `preferences.baseline.azure_monthly_spend`, when the user stated a figure | `"user_stated"`            | **Yes**                                      |
 | 4    | Derived from discovered SKUs against an Azure rate card                   | `"derived_from_skus"`      | **No** — this skill ships no Azure rate card |
 | 5    | No baseline                                                               | `"unavailable"`            | —                                            |
 
-`config.measured_utilization` (`discover-rdfa.md` § Step 3, this PR) feeds
-right-sizing confidence in Part 2B below, not the Part 1 baseline above — the two
-are different consumers of RDfA, and this PR lands only the right-sizing one.
+`config.measured_utilization` (`discover-rdfa.md` § Step 3) feeds right-sizing
+confidence in Part 2B below, not the Part 1 baseline above — the two are different
+consumers of RDfA, and the RDfA path supplies only the right-sizing one.
 
-**Say plainly which rungs are reachable.** On a Terraform-only estate — every
-estate today — rungs 1, 2 and 4 cannot fire for a dollar baseline: rung 1 needs a
-discovery source that is not built, rung 2's own CSV carries no dollar signal at
-all (see above), and rung 4 needs Azure rates this skill does not ship. So the
-baseline is the user's stated figure, or nothing. Do not report rung 4 as
-attempted; there is nothing to attempt it against.
+**Say plainly which rungs are reachable.** Whatever the discovery sources, rungs 1, 2
+and 4 cannot fire for a dollar baseline today: rung 1 needs an ingest path this skill does not ship, rung 2's RDfA CSV carries
+no dollar signal and its parser is deferred (see above), and rung 4 needs Azure rates this
+skill does not ship. Live `az` and RDfA metrics do not change those baseline rungs; they
+feed right-sizing in Part 2B. So the baseline is the user's stated figure, or nothing. Do
+not report rung 4 as attempted; there is nothing to attempt it against.
 
 Record the rung on the artifact, and never present a derived figure as an
 invoice:
@@ -172,12 +172,13 @@ stand-in, and record the substitution:
 ]
 ```
 
-**This rule is unreachable today and must not be presented as exercised.** A `$0`
-consumption figure only appears in Cost Management or RDfA data — rungs 1 and 2,
-both deferred. A `user_stated` baseline has no per-resource figures at all, so
-`reservation_substitutions` is an empty array: the rule is a contract for when
-the billing source lands, not something this run tested. Write the empty array
-rather than omitting the key, so its emptiness is visible to a reader.
+**This rule stays unreachable until a per-resource consumption source is parsed.** A
+`$0` consumption figure only appears in Cost Management or RDfA consumption data; RDfA
+Metrics does not supply it, and this skill's consumption parser remains deferred. A
+`user_stated` baseline has no per-resource figures at all, so
+`reservation_substitutions` is an empty array: the rule is a contract for when a
+consumption source lands, not something this run tested. Write the empty array rather
+than omitting the key, so its emptiness is visible to a reader.
 
 ### Metrics lookback affects confidence, not just precision
 
@@ -237,12 +238,12 @@ Utilization-based right-sizing is unreachable without a metrics source, and
 declared SKU — a SKU is what was bought, not what is used. Declared-waste
 right-sizing is reachable from Terraform alone.
 
-**So on a Terraform-only estate the delta comes entirely from declared waste, and
-it can legitimately be `$0`.** When it is, say so and say why in the delta line
-itself: "No utilization data was discovered, so no size was reduced on measured
-evidence; this delta reflects declared waste only." A `$0` delta presented
-without that sentence reads as a broken calculation — and a reader who assumes
-right-sizing was attempted and found nothing has been actively misled.
+**On an estate without eligible live or RDfA metrics the delta comes entirely from
+declared waste, and it can legitimately be `$0`.** When it is, say so and say why in the
+delta line itself: "No utilization data was discovered, so no size was reduced on measured
+evidence; this delta reflects declared waste only." A `$0` delta presented without that
+sentence reads as a broken calculation — and a reader who assumes right-sizing was
+attempted and found nothing has been actively misled.
 
 Right-sizing never revisits the **service choice**. The rubric's six criteria
 picked the service; this fragment only picks a size within it. If no size in the
