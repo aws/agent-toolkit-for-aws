@@ -87,7 +87,7 @@ row.
 **Default:** every environment found.
 
 Under an obfuscated RDfA report the `prod_` / `nonprod_` prefixes give this directly.
-Legacy `obfuscated_<guid>` tokens carry no environment signal, so leave the environment
+An `obfuscated_<guid>` token carries no environment signal, so leave the environment
 unknown rather than guessing. From Terraform it is a name-pattern heuristic (`-dev`,
 `-prod`, `d-`, `t-`, `s-`), so treat it as a strong hint and show what was inferred rather
 than asserting it.

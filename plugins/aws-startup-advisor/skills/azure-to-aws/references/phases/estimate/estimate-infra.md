@@ -116,7 +116,7 @@ as much as its value. Use the best available source; first match wins.
 | Rung | Source                                                                    | `current_costs.source`     | Reachable today?                             |
 | ---- | ------------------------------------------------------------------------- | -------------------------- | -------------------------------------------- |
 | 1    | An Azure Cost Management export the customer supplied                     | `"cost_management_export"` | **No** — needs the billing source (deferred) |
-| 2    | Consumption data from an RDfA report                                      | `"consumption_data"`       | **Partial** — RDfA's own CSV is usage-quantity-only (`discover-rdfa.md` § Step 4), never cost; this rung stays unreachable for a dollar baseline until a future PR lands consumption parsing AND this skill ships an Azure rate card. |
+| 2    | Consumption data from an RDfA report                                      | `"consumption_data"`       | **Partial** — RDfA's own CSV is usage-quantity-only (`discover-rdfa.md` § Step 4), never cost; this rung stays unreachable for a dollar baseline until this skill parses consumption rows AND ships an Azure rate card. |
 | 3    | `preferences.baseline.azure_monthly_spend`, when the user stated a figure | `"user_stated"`            | **Yes**                                      |
 | 4    | Derived from discovered SKUs against an Azure rate card                   | `"derived_from_skus"`      | **No** — this skill ships no Azure rate card |
 | 5    | No baseline                                                               | `"unavailable"`            | —                                            |
@@ -125,9 +125,8 @@ as much as its value. Use the best available source; first match wins.
 confidence in Part 2B below, not the Part 1 baseline above — the two are different
 consumers of RDfA, and the RDfA path supplies only the right-sizing one.
 
-**Say plainly which rungs are reachable.** On an estate with no Cost Management export
-and no parsed per-resource consumption file, rungs 1, 2 and 4 cannot fire for a dollar
-baseline: rung 1 needs an ingest path this skill does not ship, rung 2's RDfA CSV carries
+**Say plainly which rungs are reachable.** Whatever the discovery sources, rungs 1, 2
+and 4 cannot fire for a dollar baseline today: rung 1 needs an ingest path this skill does not ship, rung 2's RDfA CSV carries
 no dollar signal and its parser is deferred (see above), and rung 4 needs Azure rates this
 skill does not ship. Live `az` and RDfA metrics do not change those baseline rungs; they
 feed right-sizing in Part 2B. So the baseline is the user's stated figure, or nothing. Do

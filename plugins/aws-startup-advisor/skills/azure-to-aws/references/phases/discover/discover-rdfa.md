@@ -490,7 +490,7 @@ Write `rdfa_metadata` to `azure-resource-inventory.json`'s top level, parallel t
   "report_path": "<manifest.source_path: the selected customer ZIP or external directory>",
   "source_type": "zip",               // zip | directory
   "source_fingerprint": "<SHA-256 from the preparation manifest>",
-  "obfuscated": true,                 // scan ID fields for prod_/nonprod_ tokens; legacy obfuscated_<guid> also counts; rg_mc_ marks AKS-managed resource groups
+  "obfuscated": true,                 // scan ID fields for prod_/nonprod_ tokens; an obfuscated_<guid> token also counts; rg_mc_ marks AKS-managed resource groups in consumption rows (inventory names use an aks_ hint)
   "lookback_days": 31,                // display-only report setting; per-row windows come from MetricCount × MetricTimeGrain
   "subscriptions": ["<name or token>"],
   "collectors_found": ["VirtualMachines", "PostgreSQLflexible", "AppServices"],

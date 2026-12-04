@@ -772,9 +772,21 @@ def test_rdfa_guidance_matches_current_producer() -> None:
     assert "reserved-vs-pay-as-you-go status" not in fragment
     assert "Reader, Billing Reader, and Monitoring Reader" in fragment
     assert "Cost Management Reader alone is not enough" in fragment
-    assert "legacy obfuscated_<guid>" in fragment
+    assert "an obfuscated_<guid> token also counts" in fragment
+    assert "legacy obfuscated_<guid>" not in fragment
     assert "every estate today" not in estimate_infra
     assert "without eligible live or RDfA metrics" in estimate_infra
+    # The Estimate phase loads estimate.md and estimate-infra.md together: neither may contradict the other.
+    flat_infra = " ".join(estimate_infra.split())
+    assert "Whatever the discovery sources, rungs 1, 2 and 4 cannot fire for a dollar baseline today" in flat_infra
+    assert "On an estate with no Cost Management export" not in flat_infra
+    assert "until a future PR lands" not in flat_infra
+    estimate = " ".join(_text(ESTIMATE).split())
+    assert "No billing or metrics source is built" not in estimate
+    assert "No billing source is built" in estimate
+    assert "needs eligible live or RDfA metrics" in estimate
+    assert "Terraform-only run exercises" not in estimate and "on a Terraform-only estate" not in estimate
+    assert "when the billing source lands" not in estimate
 
 
 # Rows shaped exactly like the producers write them (Services/Data/POSTGRE.ps1, MySQL.ps1, MariaDB.ps1
