@@ -188,6 +188,17 @@ NESTED_UNCONDITIONAL: dict[str, dict[str, list[str]]] = {
         "references/shared/report-decision-core.md": ["references/vendored/report/report-decision-core.md"],
         "references/phases/workshop/workshop-refresh.md": ["references/vendored/workshop/workshop-invariants.md"],
     },
+    "heroku-to-aws": {
+        "references/phases/estimate/estimate-assemble.md": ["references/vendored/estimate/cost-export-inputs.md"],
+        "references/phases/estimate/estimate-cost-engine.md": [
+            "references/vendored/estimate/cost-export-inputs.md",
+            "references/vendored/estimate/pricing-mode.md",
+            "references/vendored/estimate/ri-sp-eligibility.md",
+        ],
+        "references/phases/generate/generate-report.md": ["references/vendored/report/report-appendix-skeleton.md"],
+        "references/phases/workshop/workshop-assemble.md": ["references/vendored/workshop/workshop-invariants.md"],
+        "references/phases/workshop/workshop-refresh.md": ["references/vendored/workshop/workshop-invariants.md"],
+    },
 }
 
 
@@ -233,13 +244,18 @@ CONDITIONAL_LOADS: dict[tuple[str, str], dict] = {
         "children": ["references/vendored/migration/upfront-credits.md"],
         "reason": "Rendered once on a fresh run only; a resumed run skips it (gcp-to-aws's Discover route leaves the same notice off).",
     },
+    ("heroku-to-aws", "references/phases/discover/discover.md"): {
+        "children": ["references/vendored/migration/upfront-credits.md"],
+        "reason": "Same as azure-to-aws: rendered once right after _init resolves to a fresh run, skipped on resume or re-entry.",
+    },
 }
 
 # Discovery heuristic. A load is a sentence that tells the agent to load, read, follow, execute or render a backticked
 # `.md` path, outside every branch form: an IF/When/Only if/Unless/Otherwise/Choice heading, section guard or list item
 # (and everything nested under it), a decision-gate choice (`→`), a keyed "first line that matches" list item, a
 # {{IF}} block, a table row, a fenced block or HTML comment, or a condition before the verb or after the path in the
-# same sentence. Frontmatter (`_fragments`, `_knowledge`, `_when`) is skipped; the DSL test owns it.
+# same sentence. Frontmatter (`_fragments`, `_assemble`, `_knowledge`, `_when`) is skipped; the DSL test and the
+# manifests own it.
 _LOAD_TOKEN = re.compile(r"`([^`\s]+\.md)[^`]*`")
 _LOAD_VERB = re.compile(r"\b(load|loads|read|follow|following|execute|render)\b(?!-)", re.I)  # not "follow-up"
 _HEAD_COND = re.compile(r"\b(if|when|whenever|only|unless|otherwise|else|for each|for every|choice|instead)\b|\bfor\s+`|→|=>", re.I)
@@ -364,8 +380,8 @@ def _load_sentences(skill_dir: Path, rel: str) -> list[tuple[str, str]]:
 
 def _owned_elsewhere(skill_dir: Path, routes: dict, parent: str, child: str) -> bool:
     """Loads another test or route already measures: the parent itself, a skill-level load, another phase's file (a
-    transition or re-run, measured on that phase's routes), a DSL fragment of the parent's own phase, or the first
-    file of a conditional route this parent orchestrates."""
+    transition or re-run, measured on that phase's routes), a fragment or assembler the parent's own phase declares
+    in DSL frontmatter (`_fragments`, `_assemble`), or the first file of a conditional route this parent orchestrates."""
     if child == parent or child in _SKILL_LEVEL_LOADS:
         return True
     p_phase = re.match(r"references/phases/([^/]+)/", parent)
@@ -374,7 +390,9 @@ def _owned_elsewhere(skill_dir: Path, routes: dict, parent: str, child: str) -> 
         return True
     if p_phase:
         orch = skill_dir / "references" / "phases" / p_phase.group(1) / f"{p_phase.group(1)}.md"
-        if orch.is_file() and child in {"references/" + f for _, _, f in _fragments(orch)}:
+        text = orch.read_text(encoding="utf-8") if orch.is_file() else ""
+        front = text[4:text.find("\n---", 4)] if text.startswith("---\n") else ""
+        if child in {"references/" + f for f in re.findall(r"_file: (\S+)", front)}:
             return True
     return any(s["orchestrator"] == parent and parent not in s["files"] and s["files"][0] == child for s in routes.values())
 
@@ -633,25 +651,6 @@ def test_llm_to_bedrock_router_holds_no_mode_procedure() -> None:
     for heading in ("## Step 1.5", "## Phase A", "## Phase B", "## Phase C", "## Access-only mode",
                     "## Endpoint policy", "## Inline mode"):
         assert f"\n{heading}" not in router, heading
-
-
-# Files a phase body loads on every run that the first manifests left off their always-on route. Each entry is
-# (skill, route, file on the route, phase file that loads it, text in that phase file naming the file). This is not
-# the general "every unconditional load is listed" check (a later item); it pins the omissions found in review so
-# they cannot return, and ties each one to the sentence in the phase file that makes it unconditional.
-BODY_LOADS = [
-    ("heroku-to-aws", "estimate (always-on)", "references/vendored/estimate/cost-export-inputs.md", "references/phases/estimate/estimate-cost-engine.md", "cost-export-inputs.md"),
-    ("heroku-to-aws", "estimate (always-on)", "references/vendored/estimate/pricing-mode.md", "references/phases/estimate/estimate-cost-engine.md", "pricing-mode.md"),
-    ("heroku-to-aws", "estimate (always-on)", "references/vendored/estimate/ri-sp-eligibility.md", "references/phases/estimate/estimate-cost-engine.md", "ri-sp-eligibility.md"),
-    ("heroku-to-aws", "workshop (always-on)", "references/vendored/workshop/workshop-invariants.md", "references/phases/workshop/workshop-assemble.md", "workshop-invariants.md"),
-]
-
-
-@pytest.mark.parametrize("skill,route,listed,phase_file,named", BODY_LOADS)
-def test_routes_list_the_body_loads_the_review_found_missing(skill: str, route: str, listed: str, phase_file: str, named: str) -> None:
-    assert listed in _manifest(skill)["routes"][route]["files"], f"{skill} {route} omits {listed}"
-    assert (SKILLS / skill / listed).is_file(), listed
-    assert named in (SKILLS / skill / phase_file).read_text(encoding="utf-8"), f"{phase_file} no longer names {named}"
 
 
 def test_bedrock_design_route_lists_every_always_guide_design_ai_returns() -> None:
