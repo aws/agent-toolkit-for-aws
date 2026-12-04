@@ -186,7 +186,7 @@ AFTER generate-artifacts-docs.md completes:
 
 Produces: `migration-report.html`
 
-**Report rules load at this step only.** Load `generate-artifacts-report.md` here and in no earlier step. It is the only file in this phase that loads the report contract: `references/shared/validate-artifacts.md`, `references/shared/report-decision-core.md` (which loads `references/vendored/report/report-decision-core.md`), `references/vendored/report/report-appendix-skeleton.md` and `references/shared/validate-migration-report.md`. Stage 1, Stage 2, Documentation and the Integration Check do not read them. `references/phase-load-manifest.json` measures them on the `generate: report` route.
+**Report rules load at this step.** `generate-artifacts-report.md` and the report contract it loads are measured on the `generate: report` route of `references/phase-load-manifest.json`, not on the infra route.
 
 **Validation gate:** Report generation runs `shared/validate-artifacts.md` first. If validation emits `GATE_FAIL`: log the failure to the user, **do not write** `migration-report.html`, and continue to Phase Completion (report is optional output; validation failure is not a silent skip). Do **NOT** patch artifacts to pass validation.
 
