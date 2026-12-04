@@ -395,7 +395,9 @@ def _route_workloads(run_dir: Path) -> tuple[dict[str, list[str]], list[str]]:
     routes: dict[str, list[str]] = {}
     unreadable = []
     root = run_dir / "ai-migration" / "routes"
-    for path in sorted(root.glob("*.py")) if root.is_dir() and not root.is_symlink() else []:
+    if root.exists() and (not root.is_dir() or root.resolve() != run_dir.resolve() / "ai-migration" / "routes"):
+        return routes, ["ai-migration/routes/"]
+    for path in sorted(root.glob("*.py")) if root.is_dir() else []:
         name = path.relative_to(run_dir).as_posix()
         try:
             tree = None if path.is_symlink() or not path.is_file() else ast.parse(path.read_text(encoding="utf-8"))

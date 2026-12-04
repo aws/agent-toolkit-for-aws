@@ -289,6 +289,16 @@ def _input_types_detected(profile: dict) -> str | None:
     return "vision" if capabilities["vision"] else None
 
 
+def _workload_paths(profile: dict) -> dict[tuple[str, str, str], set[str | None]] | None:
+    """Gateways each model's workloads go through (None for a direct call), only for a 1.2 profile with workloads."""
+    if profile["schema_version"] != "1.2" or not profile.get("workloads"):
+        return None
+    paths: dict[tuple[str, str, str], set[str | None]] = {}
+    for workload in profile["workloads"]:
+        paths.setdefault((workload["provider"], workload["source_service"], workload["model"]), set()).add(workload.get("gateway"))
+    return paths
+
+
 def _summary(profile: dict) -> dict:
     via: dict[tuple[str, str], list[str]] = {}
     sources_by_provider: dict[str, list[tuple[str, str]]] = {}
@@ -302,6 +312,7 @@ def _summary(profile: dict) -> dict:
                 for model in family["models"]:
                     via.setdefault((*key, model), []).append(gateway["product"])
 
+    paths = _workload_paths(profile)
     ai_sources = []
     all_high = bool(profile["ai_sources"])
     for source in profile["ai_sources"]:
@@ -310,16 +321,28 @@ def _summary(profile: dict) -> dict:
         for item in source["model_observations"]:
             high = any(entry["confidence"] == "high" for entry in item["evidence"])
             all_high = all_high and high
-            models.append({"model": item["normalized_model"], "raw_model": item["raw_model"], "high_confidence": high,
-                           "via_gateways": sorted(set(via.get((*key, item["normalized_model"]), [])))})
+            model = {"model": item["normalized_model"], "raw_model": item["raw_model"], "high_confidence": high,
+                     "via_gateways": sorted(set(via.get((*key, item["normalized_model"]), [])))}
+            if paths is not None:
+                gateways = paths.get((*key, item["normalized_model"]))
+                model["direct"] = None
+                if gateways is not None:
+                    model["via_gateways"] = sorted(g for g in gateways if g is not None)
+                    model["direct"] = None in gateways
+            models.append(model)
         all_high = all_high and source["model_evidence"] == "observed"
-        ai_sources.append({
+        entry = {
             "provider": source["provider"],
             "source_service": source["source_service"],
             "model_evidence": source["model_evidence"],
             "models": models,
             "via_gateways": sorted(set(via.get(key, []))),
-        })
+        }
+        if paths is not None:
+            entry["direct"] = any(m["direct"] is True for m in models)
+            if models:
+                entry["via_gateways"] = sorted(set().union(*(m["via_gateways"] for m in models)))
+        ai_sources.append(entry)
     return {
         "ok": True,
         "schema_version": profile["schema_version"],

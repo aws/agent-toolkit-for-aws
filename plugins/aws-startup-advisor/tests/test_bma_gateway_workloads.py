@@ -181,6 +181,86 @@ def test_every_schema_copy_accepts_1_2_and_the_gateway_field() -> None:
         assert schema["definitions"]["workload"]["properties"]["gateway"]["$ref"] == "#/definitions/gatewayIdentity", path
 
 
+# --------------------------------------------------------------------------- discover and the validator summary
+
+SCAN = (BMA / "references/phases/discover/discover-app-code.md").read_text(encoding="utf-8")
+CLARIFY = (BMA / "references/phases/clarify/clarify-ai-only.md").read_text(encoding="utf-8")
+
+
+def _gateway_rule() -> str:
+    start = SCAN.index("**`gateway`**")
+    return SCAN[start:SCAN.index("**`sdk_method`**", start)]
+
+
+def test_discover_attributes_a_prefixed_model_on_a_key_detected_openrouter_to_the_gateway() -> None:
+    rule = _gateway_rule()
+    assert "Use the first line that matches" in rule and "An API key name alone does not show where a call goes." not in rule
+    for line in ("1. The call goes through LiteLLM", "2. The client's `base_url` contains `openrouter.ai`", "4. Otherwise: omit `gateway`"):
+        assert line in rule, line
+    third = rule[rule.index("3. "):rule.index("4. ")]
+    assert all(t in third for t in ("`anthropic/`", "`openai/`", "routed `google/`", "no literal `base_url`", "Agents SDK"))
+
+
+def test_the_key_name_fixture_designs_its_call_through_openrouter() -> None:
+    profile = json.loads((FIXTURES / "bma-scan-openrouter-key-name" / "ai-workload-profile.json").read_text(encoding="utf-8"))
+    assert _fronted(profile) == {"anthropic_api.claude-3.5-sonnet.openai.chat.completions.create.plain.openrouter": ["openrouter"]}
+
+
+def _summary(profile: dict) -> dict:
+    return VALIDATOR.validate_profile(profile)["ai_sources"][0]
+
+
+def test_the_summary_shows_a_model_called_directly_and_through_openrouter() -> None:
+    source = _summary(_profile())
+    assert (source["via_gateways"], source["direct"]) == (["openrouter"], True)
+    assert source["models"] == [{"model": "claude-sonnet-5", "raw_model": "claude-sonnet-5", "high_confidence": True,
+                                 "via_gateways": ["openrouter"], "direct": True}]
+
+
+def test_the_summary_takes_routing_from_workloads_not_from_a_merged_upstream() -> None:
+    profile = _profile()
+    profile["ai_sources"] = [_source("anthropic", "anthropic_api", "claude", "claude-haiku-4-5", "claude-sonnet-5")]
+    profile["gateways"] = [_gateway("openrouter", "anthropic", "anthropic_api", "claude", "claude-haiku-4-5", "claude-sonnet-5")]
+    haiku = "anthropic_api.claude-haiku-4-5.openai.chat.completions.create.plain.openrouter"
+    profile["workloads"] = [profile["workloads"][0], _workload(haiku, "claude-haiku-4-5", "openai.chat.completions.create", "openrouter")]
+    source = _summary(profile)
+    assert {m["model"]: (m["via_gateways"], m["direct"]) for m in source["models"]} == {
+        "claude-haiku-4-5": (["openrouter"], False), "claude-sonnet-5": ([], True)}
+    assert (source["via_gateways"], source["direct"]) == (["openrouter"], True)
+
+
+def test_a_source_lists_only_the_gateways_its_models_go_through() -> None:
+    profile = _profile()
+    profile["gateways"].append({**_gateway("litellm", "anthropic", None, "claude", "claude-sonnet-5"), "type": "api_gateway"})
+    assert _summary(profile)["via_gateways"] == ["openrouter"]
+
+
+def test_a_model_without_a_workload_keeps_its_upstream_routing_in_a_1_2_summary() -> None:
+    profile = _profile()
+    profile["ai_sources"] = [_source("anthropic", "anthropic_api", "claude", "claude-haiku-4-5", "claude-sonnet-5")]
+    profile["gateways"] = [_gateway("openrouter", "anthropic", "anthropic_api", "claude", "claude-haiku-4-5", "claude-sonnet-5")]
+    models = {m["model"]: (m["via_gateways"], m["direct"]) for m in _summary(profile)["models"]}
+    assert models == {"claude-haiku-4-5": (["openrouter"], None), "claude-sonnet-5": (["openrouter"], True)}
+
+
+@pytest.mark.parametrize("version", ["1.1", "1.2"])
+def test_a_summary_without_per_path_workloads_is_unchanged(version: str) -> None:
+    profile = _profile(version)
+    if version == "1.1":
+        del profile["workloads"][1]["gateway"]
+    else:
+        profile["workloads"] = []
+    source = _summary(profile)
+    assert "direct" not in source and all("direct" not in m for m in source["models"])
+    assert source["via_gateways"] == ["openrouter"] and source["models"][0]["via_gateways"] == ["openrouter"]
+
+
+def test_clarify_says_directly_and_through_the_gateway() -> None:
+    sources, models = (line for line in CLARIFY.splitlines() if line.startswith(("> **AI sources:**", "> **Models detected:**")))
+    assert "`direct` is not `true`" in sources and "partly through" in sources
+    assert "\"directly and through [gateway product]\"" in models and "`direct` is `true`" in models
+
+
 # --------------------------------------------------------------------------- generate routes
 
 def _generate_run(tmp_path: Path) -> Path:
@@ -386,6 +466,15 @@ def test_a_symlinked_route_file_is_a_named_failure(run_dir: Path, tmp_path: Path
     os.symlink(outside, run_dir / "ai-migration/routes/via.py")
     code, failures = _data_flow(run_dir)
     assert code == 1 and ("ai_input_malformed", "ai-migration/routes/via.py") in failures
+
+
+@pytest.mark.parametrize("linked", ["ai-migration", "ai-migration/routes"])
+def test_a_symlinked_route_directory_is_a_named_failure_and_its_routes_do_not_count(linked: str, run_dir: Path, tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    shutil.move(run_dir / linked, outside)
+    os.symlink(outside, run_dir / linked)
+    code, failures = _data_flow(run_dir)
+    assert code == 1 and ("ai_input_malformed", "ai-migration/routes/") in failures
 
 
 def test_a_gateway_value_of_the_wrong_type_is_malformed_input_not_a_traceback(run_dir: Path) -> None:

@@ -235,7 +235,14 @@ When a source's SDK is used but no model string can be located (for example, it 
 
 A workload is one way the code calls one model. Write one `workloads[]` entry per distinct `(provider, source_service, model, sdk_method, structured_output, gateway)`, only for calls whose model is in that source's `models`. A call with no source, or whose model is not observed, gets no workload.
 
-**`gateway`** is the `product` of the `gateways[]` entry the call goes through: its client's `base_url` contains `openrouter.ai` (OpenRouter), or it calls LiteLLM (LiteLLM). An API key name alone does not show where a call goes. Omit it for a call that goes to the provider directly. For an observed gateway, its upstream for the call's source lists the call's model (Step 5); a call through an unresolved gateway names that gateway too. So one model called directly and through a gateway gives two workloads. In a 1.2 profile Design reads only `gateway` to decide which workload is fronted, so a gateway call without it is designed as a direct call.
+**`gateway`** is the `product` of the `gateways[]` entry the call goes through. Use the first line that matches:
+
+1. The call goes through LiteLLM (it calls LiteLLM): `litellm`.
+2. The client's `base_url` contains `openrouter.ai`: `openrouter`.
+3. `gateways[]` has OpenRouter, the client sets no literal `base_url` (none, or one read from an environment variable or a file you may not open), and the model string has an `anthropic/`, `openai/`, or routed `google/` prefix that the OpenRouter rule above recorded in a source: `openrouter`. The provider's own API does not accept that prefix. An Agents SDK model string (`Agent(model="openai/…")`, `RunConfig(model=…)`) is not such a prefix.
+4. Otherwise: omit `gateway`, because the call goes to the provider directly. A key name such as `OPENROUTER_API_KEY` with an unprefixed model string does not show where a call goes.
+
+For an observed gateway, its upstream for the call's source lists the call's model (Step 5); a call through an unresolved gateway names that gateway too. So one model called directly and through a gateway gives two workloads. In a 1.2 profile Design reads only `gateway` to decide which workload is fronted, so a gateway call without it is designed as a direct call.
 
 **`sdk_method`** is the package name followed by the call path after the client object, exactly as written: `openai.chat.completions.create`, `anthropic.messages.create`, `genai.models.generate_content` (Python) or `genai.models.generateContent` (JavaScript), `langchain_openai.ChatOpenAI.invoke`, `agents.Runner.run`. For a model chosen when the object is created (a framework class, `GenerativeModel`, `client.chats.create(model=…)`, an `Agent`, an agent factory), the call path is the class, object type, or factory name and the method that sends the request, for example `langgraph.create_react_agent.invoke`.
 
