@@ -37,7 +37,7 @@ If that fails with `Unable to locate credentials`, the user has no AWS credentia
 That is **not an error to report and stop on** — it is a normal state, especially for someone evaluating
 before committing to anything.
 
-Everything up to this point still works. You can assess whether DevOps Agent fits, explain what it does,
+Everything up to this point still works. You can assess whether Ops Agent fits, explain what it does,
 and give list pricing. What you cannot do is show *their* numbers or connect anything.
 
 Say it as a fact, not a failure:
@@ -63,7 +63,7 @@ setting that **only the root user can turn on**:
 
 When you hit this, do not report it as "no credits found" and do not turn it into a permissions task. Keep
 the general Activate line in the approval notice ("if you have available AWS Activate credits that apply,
-AWS uses them automatically") and continue — billing access is not needed to approve or set up DevOps
+AWS uses them automatically") and continue — billing access is not needed to approve or set up Ops
 Agent. If they ask why their balance isn't shown, explain:
 
 > I can't read your credit balance — your AWS account's root user needs to turn on IAM access to billing
@@ -91,7 +91,7 @@ Agent. If they ask why their balance isn't shown, explain:
 }
 ```
 
-### Does this credit cover AWS DevOps Agent?
+### Does this credit cover AWS Ops Agent?
 
 Check `applicableProductNames` for the literal string:
 
@@ -99,7 +99,7 @@ Check `applicableProductNames` for the literal string:
 AWSDevOpsAgent
 ```
 
-**PascalCase, no spaces.** Matching the display name `"AWS DevOps Agent"` finds nothing. Product naming is
+**PascalCase, no spaces.** Matching the display name `"AWS Ops Agent"` finds nothing. Product naming is
 inconsistent *within the same array* — `AWS Security Agent` has spaces, `AWSDevOpsAgent` does not. Treat
 these as opaque identifiers; never build the match string from a product's display name.
 
@@ -129,8 +129,8 @@ itself. **Never assert "Activate credits" unless the description says so.**
 
 Aggregate across credits where `remainingAmount > 0` and `creditStatus == "ENABLED"`.
 
-- **Covered** — *"You have $X in {description} credits, expiring {date}. They cover AWS DevOps Agent."*
-- **Not covered** — *"You have $X in credits, but they don't cover AWS DevOps Agent. Usage will bill to
+- **Covered** — *"You have $X in {description} credits, expiring {date}. They cover AWS Ops Agent."*
+- **Not covered** — *"You have $X in credits, but they don't cover AWS Ops Agent. Usage will bill to
   your payment method at about $29.88 per agent-hour."*
 - **No usable credits** — *"You have no credits with a remaining balance. Usage bills at about $29.88 per
   agent-hour."*
@@ -140,7 +140,7 @@ Show a specific balance or coverage only when the response supports it. Label a 
 its description says so.
 
 If a credit with a balance expires within 30 days, mention it. Unused credits expiring is worth a founder's
-attention on its own, independent of anything to do with DevOps Agent.
+attention on its own, independent of anything to do with Ops Agent.
 
 ## Cost
 

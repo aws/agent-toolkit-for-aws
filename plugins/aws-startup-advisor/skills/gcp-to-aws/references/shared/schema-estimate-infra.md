@@ -64,7 +64,13 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
       ],
       "estimated": []
     },
-    "services_with_missing_fallback": []
+    "services_with_missing_fallback": [],
+    "region_factor": {
+      "target_region": "eu-central-1",
+      "basis_region": "us-east-1",
+      "factors": { "compute": 1.15, "database": 1.16, "cache": 1.12, "networking": 1.18 },
+      "applied": true
+    }
   },
   "accuracy_confidence": "±5-10%|±15-25%",
   "complexity_tier": "small|medium|large",
