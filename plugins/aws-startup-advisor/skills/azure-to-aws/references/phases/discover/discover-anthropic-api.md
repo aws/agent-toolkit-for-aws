@@ -402,7 +402,7 @@ The parent `discover.md` owns the phase status update — do not touch
 | `KEY_REJECTED` on probe (exit 2) | Not an Admin key. The key file is gone — offer re-intake or skip |
 | `ORG_NOT_SUPPORTED` on probe (exit 8) | Tell the user Enterprise Analytics API is not yet implemented in this flow; the script deleted the key file; exit cleanly |
 | `KEY_INVALID_MID_RUN` (exit 3) | The key stopped working mid-run; the script deleted it. Tell the user; offer Step 1 re-intake then Step 2, or skip |
-| Capture stops: at least one `--workspace` is required | The script deleted the key file; pick the workspaces again in 2b, then Step 1 intake and Step 2, or skip |
+| Capture stops: at least one `--workspace` is required | The script deleted the key file; run Step 1 intake, then Step 2 again and pick at least one workspace in 2b, or skip |
 | `ALL_USAGE_FAILED` (exit 4) | Exit with no usage profile; tell the user which scope is missing |
 | The script stops on a network error, a timeout, or any other HTTP error | The script deleted the key file; offer re-intake once, or skip |
 | One row `failed` (including a second `429`) | Continue; Step 3 lists it in `capture_warnings` — zero usage on an endpoint is normal, never a halt |

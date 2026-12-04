@@ -370,7 +370,7 @@ The parent `discover.md` owns the phase status update — do not touch
 | `KEY_FORMAT_BAD`                                            | Re-run intake once (do not echo file contents), or skip. On `probe` or `capture` the script already deleted the key file                                                                        |
 | `KEY_REJECTED` on probe (exit 2)                            | Not an Admin key or Usage is not set to Read (API error may say `api.usage.read`). The key file is gone — offer re-intake or skip |
 | `KEY_INVALID_MID_RUN` (exit 3)                              | The key stopped working mid-run; the script deleted it. Tell the user; offer Step 1 re-intake ("create/fix the key, then tell me to continue") then Step 2, or skip |
-| Capture stops: at least one `--project` is required | The script deleted the key file; pick the projects again in 2b, then Step 1 intake and Step 2, or skip |
+| Capture stops: at least one `--project` is required | The script deleted the key file; run Step 1 intake, then Step 2 again and pick at least one project in 2b, or skip |
 | `ALL_USAGE_FAILED` (exit 4)                                 | Exit with no usage profile; tell the user the key likely lacks Usage read                                                      |
 | The script stops on a network error, a timeout, or any other HTTP error (for example a 403 on the OpenAI probe)              | The script deleted the key file; offer re-intake once, or skip                                                                 |
 | One row `failed` (including a second `429`)                 | Continue; Step 3 lists it in `capture_warnings` — zero usage on an endpoint is normal, never a halt                            |
