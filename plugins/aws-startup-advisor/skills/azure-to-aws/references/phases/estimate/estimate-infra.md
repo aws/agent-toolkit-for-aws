@@ -899,7 +899,7 @@ services, and the AWS-side estimate can almost always be produced. Prefer
 | - | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | 3 | `data.availability` was defaulted rather than confirmed                | "Confirm the availability requirement — Multi-AZ roughly doubles the database line"                       |
 | 4 | Any line is `unavailable` or `partial`, so a total is a floor          | "Price `<services>` before treating the total as decision-grade — today it is a floor"                    |
-| 5 | `target_region` differs from the pricing cache region                  | "Reprice in `<target_region>` — these are `<cache region>` rates"                                         |
+| 5 | `target_region` differs from the pricing cache region                  | "Reprice in `<target_region>` — these are `<cache region>` rates × the `<target_region>` basket factor (or unscaled when no factor is listed)" |
 | 6 | The pricing cache is past its own staleness window                     | "Refresh pricing before treating the delta as decision-grade"                                             |
 | 7 | `licensing._fired` and the Windows licence cost is not in the estimate | "Confirm the Windows licensing basis — it is the line most likely to move the total"                      |
 | 8 | The right-sizing delta is `$0` for want of utilization data            | "Supply utilization data to see what right-sizing is worth; today the delta reflects declared waste only" |

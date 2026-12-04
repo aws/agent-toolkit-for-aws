@@ -14,7 +14,7 @@
     "database_savings_plans": {"rate_key": "rates.database_savings_plan_provisioned", "aws_services": ["Amazon RDS for PostgreSQL", "Amazon Aurora PostgreSQL", "Amazon ElastiCache for Valkey node-based"], "_comment": "ElastiCache qualifies only for the Valkey engine; a Redis OSS exception is Database-SP-ineligible and its line is unchanged. A provisioned line is eligible only when its recorded class passes the vendored generation_gate (Generation 7 or newer)."}
   },
   "missing_rate": {"monthly_amount": null, "exclude_from_sum": true, "total_label": "known-cost floor", "is_floor": true},
-  "region_mismatch": {"reprice": false, "basis": "us-east-1", "require_region_note": true, "widen_accuracy": true},
+  "region_mismatch": {"listed_region": "reprice_with_family_factor", "basis": "us-east-1", "unlisted_region": "us-east-1_rates_mismatch_stated", "require_region_note": true, "widen_accuracy": "when_factor_other_than_1.00_or_region_unlisted"},
   "human_labor": {"include_as_consideration": true, "monthly_amount": null},
   "cron_runtime": {"default": null, "schedule_is_runtime_evidence": false},
   "calculator_url": null
