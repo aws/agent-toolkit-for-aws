@@ -95,7 +95,7 @@ the child is a `config_source` of that parent: emit no target, contribute its at
 the parent's `aws_config`, and emit one `skipped_config_source` warning naming what it
 contributed.
 
-Twenty-seven of the 33 `config_source` rows in `skip_mappings` are child types, and none of
+Twenty-seven of the 34 `config_source` rows in `skip_mappings` are child types, and none of
 the 19 `noise` rows are. The disposition was always derivable from the type path; only the
 description of what it contributes needed authoring.
 

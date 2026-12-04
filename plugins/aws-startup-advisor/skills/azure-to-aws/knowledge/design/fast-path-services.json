@@ -814,7 +814,7 @@
   "child_type_rule": {
     "_what_this_is": "A canonical type with two or more segments after the provider (Microsoft.Sql/servers/databases) is a CHILD of the type formed by dropping its last segment (Microsoft.Sql/servers).",
     "_rule": "If a child type has no row of its own anywhere AND its parent type resolves to a disposition, the child is a config_source of that parent: emit no target of its own, contribute its attributes to the parent's aws_config, and emit one skipped_config_source warning whose detail names what it contributed.",
-    "_evidence": "27 of the 33 config_source rows in skip_mappings are child types, and 0 of the 19 noise rows are. The disposition was always derivable from the type path; only the description of WHAT it contributes needed authoring.",
+    "_evidence": "27 of the 34 config_source rows in skip_mappings are child types, and 0 of the 19 noise rows are. The disposition was always derivable from the type path; only the description of WHAT it contributes needed authoring.",
     "_exceptions": "An explicit row always wins. Eight child types have their own direct_mappings row (a storage container is its own bucket or prefix) and one has its own gate row (elasticPools). Those are not covered by this rule.",
     "_does_not_apply_when": "The PARENT has no disposition either. Then the child inherits nothing and falls through to namespace_routing, and then to the unknown-type policy.",
     "_provenance": "routing_provenance: \"child_type_rule\".",
