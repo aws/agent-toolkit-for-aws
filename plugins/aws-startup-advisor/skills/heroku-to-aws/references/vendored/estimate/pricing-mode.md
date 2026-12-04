@@ -44,8 +44,8 @@ Every rate in the pricing file is `_meta.region` (us-east-1). Read the design's
    read only that one) → `rates` mirrors the pricing file, so a row is looked up by the same
    path (`fargate.per_vcpu_hour`, `rds_postgresql.instances.db.t4g.medium`). A row found there is
    that Region's measured rate: use it as is, with no factor. A row listed under the file's
-   `unresolved` was not measured (an instance class the Region may not offer): do not treat it as
-   measured, and say so if the design prices it.
+   `unresolved` was not measured (the Region may not offer that instance class, or the query found
+   no SKU for it): do not treat it as measured, take the next rule, and say so if the design prices it.
 2. **Line factor.** A pricing key named in `region_multipliers.lines` (RDS and Aurora storage,
    Aurora I/O, EBS gp3, NAT per GB, S3 Standard storage) takes
    `region_multipliers.line_factors[<target_region>][<line>]`. Those ratios are measured on the
