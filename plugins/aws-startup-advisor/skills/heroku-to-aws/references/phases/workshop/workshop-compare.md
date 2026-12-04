@@ -45,7 +45,7 @@ Under the table:
 - One line of knob deltas for the active scenario vs baseline
   (`preferences_subset` from the active manifest).
 - If any scenario has a non-null `region_note`, quote it once. A listed Region
-  is us-east-1 rates × the family factors; an unlisted Region stays on us-east-1
+  is us-east-1 rates × the family and line factors; an unlisted Region stays on us-east-1
   rates with the mismatch stated.
 - `estimation_summary.calculator_url` is always `null` — no shareable calculator
   link is produced.

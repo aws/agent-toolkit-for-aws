@@ -269,10 +269,10 @@ def test_siblings_skip_payments_offers_beside_a_suggestion() -> None:
 
 def test_readme_lists_the_new_skill_and_how_to_get_app_monetization() -> None:
     text = _read(README_MD)
-    assert "The nineteen skills below are the catalog." in text
-    assert "Install all 19 skills together" in text
+    assert "The twenty skills below are the catalog." in text
+    assert "Install all 20 skills together" in text
     assert "| 19 | `monetize-for-startups` |" in text
-    assert "| 20 |" not in text, "aws-app-monetization belongs to aws-core, not this plugin"
+    assert "| `aws-app-monetization` |" not in text, "aws-app-monetization belongs to aws-core, not this plugin"
     assert "npx skills add aws/agent-toolkit-for-aws/skills --skill aws-app-monetization" in text
     assert "## Charging Your Users" in text
     assert "/plugin marketplace update agent-toolkit-for-aws" in text
