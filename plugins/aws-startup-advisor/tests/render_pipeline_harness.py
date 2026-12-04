@@ -217,6 +217,8 @@ def estimate_from_design(design: dict[str, Any]) -> dict[str, Any]:
                     "confidence": "measured" if evidence_sufficient else mapping["confidence"],
                     "exclusion_reason": "No reviewed rate row" if amount is None else None,
                     "evidence_sufficient": evidence_sufficient,
+                    "unpriced_components": ([{"component": "NAT Gateway data processing", "exclusion_reason": "no_quantity", "evidence_sufficient": False}]
+                                             if kind == "render.project" else []),
                 }
             )
         return lines
@@ -224,7 +226,8 @@ def estimate_from_design(design: dict[str, Any]) -> dict[str, Any]:
     def block(lines: list[dict[str, Any]]) -> dict[str, Any]:
         known = round(sum(row["monthly_amount"] for row in lines if row["monthly_amount"] is not None), 2)
         missing = [row["line_id"] for row in lines if row["monthly_amount"] is None]
-        return {"known_cost_monthly_usd": known, "is_floor": bool(missing), "unpriced_line_ids": missing, "lines": lines}
+        components = [component for row in lines for component in row.get("unpriced_components", [])]
+        return {"known_cost_monthly_usd": known, "is_floor": bool(missing or components), "unpriced_line_ids": missing, "unpriced_components": components, "lines": lines}
 
     balanced_lines = build_lines(BALANCED_FACTORS, measured=True)
     like_for_like_lines = build_lines({}, measured=False)

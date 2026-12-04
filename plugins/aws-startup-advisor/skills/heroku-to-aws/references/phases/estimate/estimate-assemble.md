@@ -76,7 +76,9 @@ active-ID behavior. Do not derive a new ID in the assembler.
 Write to `$MIGRATION_DIR/estimation-infra.json`.
 
 Preserve the cost-engine's optional `export_inputs` object unchanged, following
-`references/vendored/estimate/cost-export-inputs.md`. Do not reconstruct missing
+`references/vendored/estimate/cost-export-inputs.md`, and its optional
+`usage_assumptions[]` array unchanged (the NAT data-processing default the Part 2
+NAT row writes; the report renders it under What This Assessment Rests On). Do not reconstruct missing
 row evidence or recapture a pre-pricing snapshot in the assembler.
 
 ---

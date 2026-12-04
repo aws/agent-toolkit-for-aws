@@ -315,7 +315,8 @@ Render `<section id="exec-assumptions">` **immediately after** `exec-risks`
 (the shared validator fails `exec-assumptions` placed before `exec-risks`) and
 before `decision-cta` (decision mode) or the appendix divider (full mode). The
 `decision-summary` confidence pointer links here. Heading: `What This
-Assessment Rests On` (plain title — never "Section N"). Three parts, all read
+Assessment Rests On` (plain title — never "Section N"). Up to four parts (the
+fourth only when `estimation-infra.json` carries `usage_assumptions[]`), all read
 from the artifacts — invent nothing:
 
 1. **Assumptions applied by default.** A table (caption, scoped headers),
@@ -346,6 +347,15 @@ from the artifacts — invent nothing:
    us-east-1. If it differs, say "us-east-1 rates; design targets <region>".
    If it is us-east-1, say "Estimates based on cached AWS pricing (us-east-1),
    accuracy ±5–10%."
+4. **Usage assumed behind metered lines.** When `estimation-infra.json` carries a
+   non-empty `usage_assumptions[]` (the Part 2 NAT row writes the
+   `nat_gateway` / `data_processed` entry; `estimate-assemble.md` preserves the
+   array), a table (caption, scoped headers) with columns **Line / Assumed /
+   Source / Why it matters**: one row per entry, `value unit` in Assumed, the
+   `source` enum rendered as "Measured" / "Your answer" / "Default", and the
+   entry's `note` in the last cell. Omit this part entirely when the array is
+   absent or empty. `DECISION.md` carries the same rows as a short list under
+   its assumptions heading.
 
 The anti-stub rule applies: render the settings and consequences themselves,
 never "see the preferences file".
@@ -840,7 +850,7 @@ the report is edited — a stub is never acceptable):
 2. Contains `decision-summary` (before the TOC, with the "Migrate if" / "Stay entirely if" lists and the `<h3>Next steps</h3><ol class="compact">`), `exec-share`, `exec-services`, `exec-costs`, `exec-optimization`, `developer-workflow`, `exec-timeline`, `exec-risks`, `exec-assumptions` (in that order, `exec-assumptions` last, with `exec-tco` between `exec-services` and `exec-costs` when `estimation-ai.json` exists), the eight appendix sections A, B, B.1, E, F, G, I, J with their lettered headings (plus D when `aws-design-ai.json` or `estimation-ai.json` exists), a TOC link to each of them, the visual-shell selectors (including `.share-card`), one `<h1>`, and `draft for review`. The security appendix table has What it does and Threat mitigated columns; the configuration appendix has Question / Your choice / Source / Design consequence columns and at least two rows; the glossary is a `glossary-table` with at least three rows. No week, month or hour figure appears anywhere.
 3. `decision-summary` must **not contain** any `badge-verdict-*` class; when
    `recommendation.outcome` exists it must render a `verdict-headline` element.
-4. `exec-assumptions` renders the defaults table (or the nothing-assumed line), the confidence line (or the `decision_basis` columns when the estimate declares them) and the pricing-provenance line; the confidence pointer in `decision-summary` links to `#exec-assumptions`. `exec-risks` has at least one table row.
+4. `exec-assumptions` renders the defaults table (or the nothing-assumed line), the confidence line (or the `decision_basis` columns when the estimate declares them), the pricing-provenance line, and the usage-assumptions table whenever `estimation-infra.json` has a non-empty `usage_assumptions[]` (one row per entry); the confidence pointer in `decision-summary` links to `#exec-assumptions`. `exec-risks` has at least one table row.
 5. If `scenarios/index.json` has ≥2 scenarios, contains `what-if-scenarios`.
 6. `exec-optimization` and `appendix-optimization` are non-empty — the posture table
    plus the not-additive sentence and the B.1 opportunity table, or the explicit
