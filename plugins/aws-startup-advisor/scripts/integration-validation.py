@@ -412,13 +412,14 @@ def _route_workloads(run_dir: Path) -> tuple[dict[str, list[str]], list[str]]:
     return routes, unreadable
 
 
-def _route_paths(run: Run, profile: dict, designed: set, elsewhere: set, part: Part) -> None:
+def _route_paths(run: Run, profile: dict, reached: set, elsewhere: set, part: Part) -> None:
     routes, unreadable = _route_workloads(run.dir)
     for name in unreadable:
         part.fail("ai_input_malformed", name, owner="bedrock-migration-assessment Generate, then AI handoff accept,")
     gateway_of = {w["workload_id"]: w.get("gateway") for w in profile.get("workloads", [])}
+    model_of = {w["workload_id"]: (w["provider"], w["source_service"], w["model"]) for w in profile.get("workloads", [])}
     for workload_id, gateway in gateway_of.items():
-        if workload_id in elsewhere or workload_id not in designed:
+        if workload_id in elsewhere or model_of[workload_id] not in reached:
             continue
         serving = [ids for ids in routes.values() if workload_id in ids]
         if not serving or any({gateway_of[w] for w in ids if w in gateway_of} != {gateway} for ids in serving):
@@ -458,7 +459,7 @@ def _data_flow(run: Run) -> Part:
             if not matches or any(m not in {r[2] for r in matches} for m in models):
                 part.fail("gateway_upstream_dropped", profile_name, label, host=run.host)
     if profile.get("schema_version") == "1.2":
-        _route_paths(run, profile, designed, elsewhere, part)
+        _route_paths(run, profile, reached, elsewhere, part)
     return part
 
 

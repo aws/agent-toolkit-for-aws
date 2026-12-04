@@ -463,6 +463,16 @@ def test_a_workload_design_left_as_a_capability_gap_needs_no_route(version: str,
     assert _data_flow(run_dir) == (1, [("ai_source_dropped", "mistral/mistral_api/mistral-large-3")])
 
 
+def test_a_gateway_path_dropped_from_the_design_fails_when_its_model_has_a_direct_route(run_dir: Path) -> None:
+    design = _json(run_dir / "aws-design-ai.json")
+    design["design_blocks"] = [b for b in design["design_blocks"] if b["workload_id"] != GOLDEN_ROUTED]
+    _dump(run_dir / "aws-design-ai.json", design)
+    handoff = _json(run_dir / "ai-handoff.json")
+    handoff["artifacts"]["aws-design-ai.json"] = _sha(run_dir / "aws-design-ai.json")
+    _dump(run_dir / "ai-handoff.json", handoff)
+    assert _data_flow(run_dir) == (1, [("route_path_missing", f"{GOLDEN_ROUTED} through openrouter")])
+
+
 def test_a_1_1_profile_is_not_checked_per_path(tmp_path: Path) -> None:
     run_dir = _combined(tmp_path, "1.1")
     _set_ids(run_dir, GOLDEN_ROUTE, (GOLDEN_DIRECT, GOLDEN_ROUTED))
