@@ -787,6 +787,11 @@ def test_rdfa_guidance_matches_current_producer() -> None:
     assert "whenever RDfA or billing ran" not in design
     assert "RDfA/billing" not in design  # no spelling of "RDfA consumption exists" may return: it parses none
     assert "with non-zero cost in a consumption or billing source parsed this run" in design
+    # the Benign bullet is where an RDfA-only run went wrong: with no consumption data ever parsed, "no non-zero cost in
+    # consumption data" is vacuously true, so it may only hold when a consumption or billing source was actually parsed
+    assert "no non-zero cost in consumption data" not in design
+    assert "billing source was parsed this run and shows no non-zero cost for it, or none was parsed" in design
+    assert "its provider namespace is configuration or metadata rather than a billable service" in design
     assert "mechanical only when a consumption or billing source was actually parsed this run" in design
     assert "an RDfA-only run has no consumption data and uses the namespace test" in design
     assert "every estate today" not in estimate_infra
