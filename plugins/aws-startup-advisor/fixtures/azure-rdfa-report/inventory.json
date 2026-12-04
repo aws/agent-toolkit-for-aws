@@ -183,6 +183,22 @@
       "DiskIOPS": 500,
       "DiskMBps": 60,
       "CreatedTime": "2025-02-01 09:00"
+    },
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-data/providers/Microsoft.Compute/disks/old-vm_OsDisk_1",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-data",
+      "Name": "old-vm_OsDisk_1",
+      "Location": "eastus",
+      "State": "Unattached",
+      "AssociatedResource": null,
+      "SKU": "Premium_LRS",
+      "Tier": "Premium",
+      "Size": 64,
+      "OSType": "Linux",
+      "DiskIOPS": 240,
+      "DiskMBps": 50,
+      "CreatedTime": "2024-11-03 08:15"
     }
   ],
   "RedisCache": [

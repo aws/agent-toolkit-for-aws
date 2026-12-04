@@ -126,6 +126,16 @@ def _normalize_pool(row: dict) -> dict:
     return {"desired_size": desired, "min_size": minimum, "max_size": maximum}
 
 
+# VirtualMachines.ps1 builds HybridBenefit from the ARM licenseType; the canonical value is the ARM one.
+_LICENSE_BY_DISPLAY = {
+    "AHUB for Windows": "Windows_Server",
+    "Windows Client Multi-Tenant": "Windows_Client",
+    "AHUB for Redhat": "RHEL_BYOS",
+    "AHUB for SUSE": "SLES_BYOS",
+    "License Included": "None",
+}
+
+
 def _map_vm(row: dict) -> dict:
     disk = {}
     if row.get("OSDisk") not in {None, "None", "Custom VHD"}:
@@ -143,7 +153,7 @@ def _map_vm(row: dict) -> dict:
         "memory_gb": row.get("Memory"),
         "vmss_id": row.get("Set"),
         "in_availability_set": None if availability is None else str(availability).lower() == "true",
-        "license_type": row.get("HybridBenefit"),
+        "license_type": _LICENSE_BY_DISPLAY.get(row.get("HybridBenefit"), row.get("HybridBenefit")),
         "created_at": row.get("CreatedTime"),
         "power_state": row.get("PowerState"),
         "zone_count": row.get("Zones"),
@@ -167,6 +177,20 @@ def _map_flexible(row: dict) -> dict:
     }
     if row.get("HighAvailability") not in {None, "None"}:
         mapped["high_availability"] = {"mode": row["HighAvailability"]}
+    return {key: value for key, value in mapped.items() if value is not None}
+
+
+def _map_single_server(row: dict) -> dict:
+    """POSTGRE.ps1, MySQL.ps1 and MariaDB.ps1 rows: StorageMB, an engine-specific version, no Zone."""
+    version = row.get("PostgreVersion") or row.get("MySQLVersion") or row.get("MariaDBVersion")
+    if isinstance(version, str):
+        version = version.removeprefix("=")  # MySQL.ps1 writes "=<version>"
+    mapped = {
+        "sku_name": row["SKU"],
+        "storage_mb": row.get("StorageMB"),
+        "version": version,
+        "backup_retention_days": row.get("BackupRetentionDays"),
+    }
     return {key: value for key, value in mapped.items() if value is not None}
 
 
@@ -200,11 +224,7 @@ def _map_app_service_plan(row: dict) -> dict:
 
 
 def _map_redis(row: dict) -> dict:
-    if row["Family"] == "enterprise":
-        sku_name = row["Sku"]
-    else:
-        sku_name = f'{row["Sku"]}_{row["Family"]}{row["Capacity"]}'
-    return {"sku_name": sku_name, "family": row["Family"], "capacity": row["Capacity"]}
+    return {"sku_name": row["Sku"], "family": row["Family"], "capacity": row["Capacity"]}
 
 
 def _map_storage(row: dict) -> dict:
@@ -214,8 +234,13 @@ def _map_storage(row: dict) -> dict:
         "account_replication_type": replication if separator else None,
         "account_kind": row.get("Kind"),
         "access_tier": row.get("AccessTier"),
-        "hierarchical_namespace": row.get("HierarchicalNamespace"),
+        "is_hns_enabled": row.get("HierarchicalNamespace"),
     }
+
+
+def _is_attached(row: dict) -> bool:
+    """Attached means a VM owns it: an AssociatedResource and a State that is not Unattached."""
+    return bool(row.get("AssociatedResource")) and row.get("State") != "Unattached"
 
 
 def _map_disk(row: dict) -> dict:
@@ -226,7 +251,7 @@ def _map_disk(row: dict) -> dict:
         "disk_iops_read_write": row.get("DiskIOPS"),
         "disk_mbps_read_write": row.get("DiskMBps"),
         "os_type": row.get("OSType"),
-        "disk_role": "os" if row.get("OSType") else "data",
+        "disk_role": "os" if row.get("OSType") and _is_attached(row) else "data",
         "attached_to": row.get("AssociatedResource"),
         "disk_state": row.get("State"),
         "created_at": row.get("CreatedTime"),
@@ -517,7 +542,7 @@ def test_vm_os_image_and_capacity_reach_licensing_and_sizing() -> None:
     assert mapped["memory_gb"] == 16
     assert mapped["vmss_id"].endswith("/vmss-web")
     assert mapped["in_availability_set"] is False
-    assert mapped["license_type"] == "AHUB for Windows"
+    assert mapped["license_type"] == "Windows_Server"
     assert mapped["created_at"] == "2025-01-15 12:30"
 
 
@@ -543,9 +568,9 @@ def test_app_service_plan_uses_current_instances_as_worker_count() -> None:
     }
 
 
-def test_redis_sku_combines_tier_family_and_capacity() -> None:
+def test_redis_sku_is_written_as_the_other_sources_write_it() -> None:
     basic, enterprise = _load("inventory.json")["RedisCache"]
-    assert _map_redis(basic) == {"sku_name": "Basic_C1", "family": "C", "capacity": 1}
+    assert _map_redis(basic) == {"sku_name": "Basic", "family": "C", "capacity": 1}
     assert _map_redis(enterprise) == {
         "sku_name": "Enterprise_E5",
         "family": "enterprise",
@@ -560,7 +585,7 @@ def test_storage_sku_splits_tier_and_replication() -> None:
         "account_replication_type": "GRS",
         "account_kind": "StorageV2",
         "access_tier": "Hot",
-        "hierarchical_namespace": False,
+        "is_hns_enabled": False,
     }
 
 
@@ -582,7 +607,7 @@ def test_sqldb_uses_producer_fields_including_max_size() -> None:
 
 
 def test_vmdisk_distinguishes_os_data_and_unattached_disks() -> None:
-    os_disk, data_disk, orphan = _load("inventory.json")["VMDisk"]
+    os_disk, data_disk, orphan, orphan_os = _load("inventory.json")["VMDisk"]
     assert _map_disk(os_disk)["disk_role"] == "os"
     assert _map_disk(os_disk)["os_type"] == "Windows"
     assert _map_disk(data_disk)["disk_role"] == "data"
@@ -591,6 +616,11 @@ def test_vmdisk_distinguishes_os_data_and_unattached_disks() -> None:
     assert _map_disk(orphan)["disk_role"] == "data"
     assert _map_disk(orphan)["disk_state"] == "Unattached"
     assert "attached_to" not in _map_disk(orphan)
+    # an orphaned OS disk keeps its OSType but is a standalone data disk, not a root volume
+    assert _map_disk(orphan_os)["os_type"] == "Linux"
+    assert _map_disk(orphan_os)["disk_role"] == "data"
+    assert _map_disk(orphan_os)["disk_state"] == "Unattached"
+    assert "attached_to" not in _map_disk(orphan_os)
 
 
 def test_managed_disk_metrics_use_sample_grid_window() -> None:
@@ -745,3 +775,113 @@ def test_rdfa_guidance_matches_current_producer() -> None:
     assert "legacy obfuscated_<guid>" in fragment
     assert "every estate today" not in estimate_infra
     assert "without eligible live or RDfA metrics" in estimate_infra
+
+
+# Rows shaped exactly like the producers write them (Services/Data/POSTGRE.ps1, MySQL.ps1, MariaDB.ps1
+# at the RDfA commit the fragment cites): StorageMB and an engine-specific version, no StorageSizeGB,
+# Version or Zone; MySQL.ps1 writes the version as "=<version>".
+SINGLE_SERVER_ROWS = {
+    "POSTGRE": {"SKU": "GP_Gen5_4", "Tier": "GeneralPurpose", "PostgreVersion": "11", "StorageMB": 102400, "BackupRetentionDays": 7},
+    "MySQL": {"SKU": "B_Gen5_1", "Tier": "Basic", "MySQLVersion": "=5.7", "StorageMB": 51200, "BackupRetentionDays": 14},
+    "MariaDB": {"SKU": "GP_Gen5_2", "Tier": "GeneralPurpose", "MariaDBVersion": "10.3", "StorageMB": 5120, "BackupRetentionDays": 7},
+}
+
+
+def test_single_server_rows_keep_storage_and_version_from_the_fields_the_collectors_emit() -> None:
+    assert _map_single_server(SINGLE_SERVER_ROWS["POSTGRE"]) == {"sku_name": "GP_Gen5_4", "storage_mb": 102400, "version": "11", "backup_retention_days": 7}
+    assert _map_single_server(SINGLE_SERVER_ROWS["MySQL"]) == {"sku_name": "B_Gen5_1", "storage_mb": 51200, "version": "5.7", "backup_retention_days": 14}
+    assert _map_single_server(SINGLE_SERVER_ROWS["MariaDB"]) == {"sku_name": "GP_Gen5_2", "storage_mb": 5120, "version": "10.3", "backup_retention_days": 7}
+    for module, row in SINGLE_SERVER_ROWS.items():
+        assert "Zone" not in row and "StorageSizeGB" not in row and "Version" not in row, module
+        assert "zone" not in _map_single_server(row), module
+
+
+def test_single_server_prose_names_only_fields_the_collectors_emit() -> None:
+    row = next(line for line in _text(DISCOVER_RDFA).splitlines() if line.startswith("| `POSTGRE`, `MySQL`, `MariaDB`"))
+    for emitted in ("`StorageMB`", "`PostgreVersion`", "`MySQLVersion`", "`MariaDBVersion`", "leading `=`", "no ×1024"):
+        assert emitted in row, emitted
+    for not_emitted in ("StorageSizeGB", "`Version`", "`Zone` → `zone`"):
+        assert not_emitted not in row, not_emitted
+
+
+def test_rdfa_writes_the_same_redis_vm_license_and_storage_keys_as_live_and_terraform() -> None:
+    fragment = " ".join(_text(DISCOVER_RDFA).split())
+    assert "Never fold family and capacity into `sku_name`" in fragment
+    assert "Basic_C1" not in fragment.split("Never fold family and capacity into `sku_name`")[0].split("`RedisCache`")[-1]
+    for pair in ("`AHUB for Windows` → `Windows_Server`", "`License Included` → `None`", "`AHUB for Redhat` → `RHEL_BYOS`"):
+        assert pair in fragment, pair
+    assert "`HierarchicalNamespace` → `is_hns_enabled`" in fragment
+    assert "hierarchical_namespace" not in fragment
+    # the reader of the Data Lake signal and the Terraform table use the same key
+    storage_ref = (PLUGIN_ROOT / "skills/azure-to-aws/references/design-refs/storage.md").read_text(encoding="utf-8")
+    terraform = (PLUGIN_ROOT / "skills/azure-to-aws/references/shared/extract-terraform.md").read_text(encoding="utf-8")
+    assert "`is_hns_enabled`" in storage_ref and "`is_hns_enabled`" in terraform
+    assert "hierarchical_namespace" not in terraform
+    live = " ".join(_text(DISCOVER_LIVE).split())
+    assert "Rename `tier` → `access_tier`" in live
+    # a Windows Server VM and a License Included VM carry the ARM values terraform carries
+    assert _map_vm({"Size": "Standard_D2s_v3", "HybridBenefit": "License Included"})["license_type"] == "None"
+    assert _map_vm({"Size": "Standard_D2s_v3", "HybridBenefit": "AHUB for Windows"})["license_type"] == "Windows_Server"
+
+
+def _fast_path() -> dict:
+    return json.loads((PLUGIN_ROOT / "skills/azure-to-aws/knowledge/design/fast-path-services.json").read_text(encoding="utf-8"))
+
+
+def _holds(condition_role: str, config: dict) -> bool:
+    return (config["disk_role"] == "os") if condition_role == "os" else (config["disk_role"] != "os")
+
+
+def _disk_dispositions(row: dict) -> tuple[list[str], bool]:
+    """Every disposition a VMDisk row can reach in Design, and whether it raises unattached_disks.
+
+    Design applies skip_mappings first (the conditional #attached_os_disk row), then direct_mappings.
+    """
+    config = _map_disk(row)
+    fast = _fast_path()
+    reached = []
+    if _holds("os", config):  # skip_mappings Microsoft.Compute/disks#attached_os_disk: condition config.disk_role == "os"
+        reached.append("skipped_config_source")
+    elif _holds("not-os", config):  # direct_mappings Microsoft.Compute/disks: condition config.disk_role != "os"
+        reached.append("ebs")
+    assert fast["skip_mappings"]["Microsoft.Compute/disks#attached_os_disk"]["kind"] == "config_source"
+    return reached, not _is_attached(row)
+
+
+def test_every_vmdisk_fixture_row_resolves_to_exactly_one_documented_disposition() -> None:
+    rows = {row["Name"]: row for row in _load("inventory.json")["VMDisk"]}
+    expected = {
+        "vm-web-01_OsDisk_1": (["skipped_config_source"], False),   # attached OS disk: the VM's root volume
+        "vm-web-01_DataDisk_0": (["ebs"], False),                    # attached data disk: its own EBS line
+        "orphan-disk": (["ebs"], True),                              # unattached data disk: EBS + unattached_disks
+        "old-vm_OsDisk_1": (["ebs"], True),                          # unattached OS disk: EBS + unattached_disks, never dropped
+    }
+    assert set(rows) == set(expected)
+    for name, row in rows.items():
+        reached, unattached = _disk_dispositions(row)
+        assert len(reached) == 1, (name, reached)
+        assert (reached, unattached) == expected[name], name
+
+
+def test_the_attached_os_disk_fold_is_documented_in_design_data_and_prose() -> None:
+    fast = _fast_path()
+    skip = fast["skip_mappings"]["Microsoft.Compute/disks#attached_os_disk"]
+    assert skip["kind"] == "config_source" and 'config.disk_role == "os"' in skip["condition"]
+    assert "skipped_config_source" in " ".join(
+        (PLUGIN_ROOT / "skills/azure-to-aws/references/phases/design/design-infra.md").read_text(encoding="utf-8").split()
+    )
+    direct = fast["direct_mappings"]["Microsoft.Compute/disks"]
+    assert direct["condition"].startswith('config.disk_role != "os"')
+    assert "attached_os_disk" in direct["notes"] and "unattached_disks" in direct["notes"]
+    # the conditional form is the only disks entry outside direct_mappings: the plain type is in one table
+    assert "Microsoft.Compute/disks" not in fast["skip_mappings"] and "Microsoft.Compute/disks" not in fast["specialist_gates"]
+    steps = " ".join((PLUGIN_ROOT / "skills/azure-to-aws/references/design-refs/fast-path.md").read_text(encoding="utf-8").split())
+    assert "Check conditional skips (the `#attached_os_disk` form)" in steps
+    index = next(l for l in (PLUGIN_ROOT / "skills/azure-to-aws/references/design-refs/index.md").read_text(encoding="utf-8").splitlines() if "`Microsoft.Compute/disks`" in l)
+    assert "attached_os_disk" in index and "skipped_config_source" in index
+    rules = json.loads(DISK_EBS.read_text(encoding="utf-8"))
+    assert "attached_os_disk" in rules["os_disk_vs_data_disk"]["inline_os_disk"]
+    assert "OS disk or data disk" in rules["unattached_disks"]["rule"]
+    fragment = " ".join(_text(DISCOVER_RDFA).split())
+    assert "only when `OSType` is non-empty **and** it is attached" in fragment
+    assert 'including an unattached disk that still carries `OSType`' in fragment

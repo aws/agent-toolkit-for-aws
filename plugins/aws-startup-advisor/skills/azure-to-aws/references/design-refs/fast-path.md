@@ -106,7 +106,10 @@ Per resource, in this order. Stop at the first match.
 1. **`skip_mappings`** → no target. Write a `warnings[]` entry with the reason. If the
    row's `kind` is `config_source`, read its contribution FIRST and name what it
    contributed in the warning. Never route a skip through the rubric, and never
-   through the unknown-type STOP.
+   through the unknown-type STOP. Check conditional skips (the `#attached_os_disk`
+   form) against config, not just the type: an attached OS disk is folded into its VM's
+   root volume with a `skipped_config_source` warning, while every other disk falls
+   through to `direct_mappings`.
 2. **`specialist_gates`** → a `deferred[]` entry with `aws_service:
    "Deferred — specialist engagement"` and the row's reason. Check conditional gates
    (the `#sql_on_vm` form) against config, not just the type.
