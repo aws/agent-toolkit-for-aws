@@ -41,6 +41,7 @@ SKILL_IDS = {
     "architect-for-startups": "ARCHITECT_FOR_STARTUPS",
     "azure-to-aws": "AZURE_TO_AWS",
     "bedrock-migration-assessment": "BEDROCK_MIGRATION_ASSESSMENT",
+    "bedrock-model-access-for-startups": "BEDROCK_MODEL_ACCESS_FOR_STARTUPS",
     "contextual-offers-for-startups": "CONTEXTUAL_OFFERS_FOR_STARTUPS",
     "cost-regression-check": "COST_REGRESSION_CHECK",
     "gcp-to-aws": "GCP_TO_AWS",

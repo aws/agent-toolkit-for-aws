@@ -1,6 +1,6 @@
 ---
 name: llm-to-bedrock
-description: "Use to migrate code that calls OpenAI, Gemini/Google AI, or the Anthropic API to Amazon Bedrock — a pure model/SDK rewrite. End-to-end: assesses the codebase, optionally captures OpenAI, OpenRouter, or Anthropic cost and token usage through consent-gated provider APIs, rewrites SDK calls, evaluates output quality against Bedrock, and delivers a ready-to-merge branch. Also has an access-only mode for checking or enabling Bedrock model access for specific models (e.g. 'request access to Claude on Bedrock', 'which models do I turn on') with no code migration — it checks each model and walks the access step, then stops. Not for agent runtime selection or agent migration planning (use agent-advisor), self-hosted LLM batch inference (use self-hosted-llm-batch-inference), nor standalone cost estimates or infra-only migration. The full migration REQUIRES bedrock-migration-assessment installed alongside this skill; access-only mode does not need it."
+description: "Use to migrate code that calls OpenAI, Gemini/Google AI, or the Anthropic API to Amazon Bedrock — a pure model/SDK rewrite. End-to-end: assesses the codebase, optionally captures OpenAI, OpenRouter, or Anthropic cost and token usage through consent-gated provider APIs, rewrites SDK calls, evaluates output quality against Bedrock, and delivers a ready-to-merge branch. Also has an access-only mode for checking or enabling Bedrock model access for specific models (e.g. 'enable Claude on Bedrock', 'which models do I turn on'; to request access from AWS, use bedrock-model-access-for-startups) with no code migration — it checks each model and walks the access step, then stops. Not for agent runtime selection or agent migration planning (use agent-advisor), self-hosted LLM batch inference (use self-hosted-llm-batch-inference), nor standalone cost estimates or infra-only migration. The full migration REQUIRES bedrock-migration-assessment installed alongside this skill; access-only mode does not need it."
 ---
 
 # Migrate to Bedrock (Assess + Execute)
@@ -59,6 +59,12 @@ If the user wants the Claude apps themselves (Claude Desktop or Claude Code) run
 with no application code to migrate, stop and use `claude-apps-to-bedrock` instead. It calls this
 skill's Access-only mode for the model-access step when both are installed.
 
+If the user wants to *request* Bedrock model access for their AWS account from AWS (for example
+"request Bedrock model access", "I can't use Bedrock models yet", "get my startup access to
+frontier models"), or asks about the status of such a request, and `bedrock-model-access-for-startups`
+is installed, stop and use that skill instead. It submits the request and tracks it. Access-only
+mode (`references/access-only.md`) stays for checking or enabling access to specific named models in the account.
+
 Route to **Access-only mode** (load `references/access-only.md`, skip 0b and
 Steps 1+) when either is true:
 
@@ -66,9 +72,10 @@ Steps 1+) when either is true:
   `enable model access`, `just access`, or `preflight` (and no source-code path). Do **not** route
   on the bare words `enable` or `access` alone — "enable the Bedrock rewrite" is a full migration,
   not an access request. When in doubt, use the AskUserQuestion below rather than the keyword. **Or**
-- the user's request is about *getting Bedrock model access enabled* rather than rewriting code —
-  e.g. "help me request access to Claude on Bedrock", "enable GPT models on Bedrock", "which
-  models do I need to turn on", "I just want access, my engineers will do the migration".
+- the user's request is about *getting Bedrock model access enabled* for specific models rather
+  than rewriting code — e.g. "enable GPT models on Bedrock", "can my account call Claude on
+  Bedrock", "which models do I need to turn on", "I just want access, my engineers will do the
+  migration".
 
 If it is ambiguous (the user mentions both a codebase and access), **AskUserQuestion**:
 

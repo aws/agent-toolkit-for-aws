@@ -11,7 +11,7 @@ Ask it things like:
 - "Which runtime should this agent use?"
 - "Our API started returning 502s after the last deploy."
 
-The nineteen skills below are the catalog. Install them together.
+The twenty skills below are the catalog. Install them together.
 
 ## Agent Skills
 
@@ -36,6 +36,7 @@ The nineteen skills below are the catalog. Install them together.
 | 17 | `prefill-aws-activate-credits-application` | Interviews a founder, stages an AWS Activate credits application, and returns a one-time link for them to sign in and submit. Staging only — nothing is submitted on their behalf, and a staged application cannot be looked up again | [SKILL.md](skills/prefill-aws-activate-credits-application/SKILL.md) |
 | 18 | `claude-apps-to-bedrock` | Moves the Claude apps a team uses, Claude Desktop and Claude Code, from Anthropic direct to Claude on Amazon Bedrock without losing claude.ai history. Guides an individual, an IT admin rolling out with Jamf or Intune, or a user on a managed computer. No application code changes; for those use `llm-to-bedrock` | [SKILL.md](skills/claude-apps-to-bedrock/SKILL.md) |
 | 19 | `monetize-for-startups` | Decides when and how a founder should start charging their app's users, adds what's known about the startup, and hands off to `aws-app-monetization` | [SKILL.md](skills/monetize-for-startups/SKILL.md) |
+| 20 | `bedrock-model-access-for-startups` | Requests Amazon Bedrock model access for a startup's AWS account from the coding agent: confirms the signed-in account, asks for standard or all models, submits only after the founder says yes, and reports the request's status. After approval, offers Anthropic's one-time use case step for older Claude models and a first model call | [SKILL.md](skills/bedrock-model-access-for-startups/SKILL.md) |
 
 `contextual-offers-for-startups` is consulted by the other skills rather than invoked directly: it runs only after a recommendation, plan, or build is already final, and it never influences the technical advice.
 
@@ -77,7 +78,7 @@ For standalone skill installs — Kiro, fx, and other hosts that consume skills 
 npx skills add aws/agent-toolkit-for-aws/plugins/aws-startup-advisor/skills --skill '*'
 ```
 
-Install all 19 skills together rather than a subset: `agent-advisor` delegates to `gcp-to-aws`, and the migration skills share vendored fragments. A standalone install covers the skills only — it does not configure the `aws-mcp` server declared in `.mcp.json`, which the host needs separately. It also does not carry the plugin-root `scripts/` directory, so `heroku-to-aws` and `render-to-aws` cannot finish a report from a skills-only install: their Generate and Decision-gate report checks run `scripts/validate-migration-report.py` and stop without it. Install the plugin (not only the `skills/` tree) when you need those two skills to complete a report. Standalone installs are a snapshot: run `npx skills update` to pick up new versions.
+Install all 20 skills together rather than a subset: `agent-advisor` delegates to `gcp-to-aws`, and the migration skills share vendored fragments. A standalone install covers the skills only — it does not configure the `aws-mcp` server declared in `.mcp.json`, which the host needs separately. It also does not carry the plugin-root `scripts/` directory, so `heroku-to-aws` and `render-to-aws` cannot finish a report from a skills-only install: their Generate and Decision-gate report checks run `scripts/validate-migration-report.py` and stop without it. Install the plugin (not only the `skills/` tree) when you need those two skills to complete a report. Standalone installs are a snapshot: run `npx skills update` to pick up new versions.
 
 `monetize-for-startups` hands off to `aws-app-monetization`, which the AWS App Monetization team owns and ships in aws-core. This plugin doesn't include a copy. With the `aws-mcp` server connected, the skill loads the latest version from the catalog. Without it, install the skill once:
 
