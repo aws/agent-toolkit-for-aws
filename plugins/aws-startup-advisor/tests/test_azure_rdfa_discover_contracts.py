@@ -16,6 +16,7 @@ DISCOVER_RDFA = DISCOVER_DIR / "discover-rdfa.md"
 DISCOVER_ASSEMBLE = DISCOVER_DIR / "discover-assemble.md"
 DISCOVER_LIVE = DISCOVER_DIR / "discover-live.md"
 ESTIMATE = DISCOVER_DIR.parent / "estimate/estimate.md"
+ESTIMATE_INFRA = DISCOVER_DIR.parent / "estimate/estimate-infra.md"
 SCHEMA_AZURE = PLUGIN_ROOT / "skills/azure-to-aws/references/shared/schema-discover-azure.md"
 SCHEMA_AI = PLUGIN_ROOT / "skills/azure-to-aws/references/shared/schema-discover-ai.md"
 THRESHOLDS = PLUGIN_ROOT / "skills/azure-to-aws/knowledge/estimate/rightsizing-thresholds.json"
@@ -760,6 +761,52 @@ def test_sample_grid_window_contract_reaches_consumers() -> None:
     assert "derived_from_sample_grid" in fragment
     assert "Every emitted metric carries `window_days: null`" not in fragment
     assert "current RDfA exports) fall back" not in estimate
+
+
+def test_rdfa_guidance_matches_current_producer() -> None:
+    fragment = " ".join(_text(DISCOVER_RDFA).split())
+    estimate_infra = _text(ESTIMATE_INFRA)
+    assert "Status — net-new" not in fragment
+    assert "separate, per-run cache" not in fragment
+    assert "same `$ResourceIdDictionary`" in fragment
+    assert "reserved-vs-pay-as-you-go status" not in fragment
+    assert "Reader, Billing Reader, and Monitoring Reader" in fragment
+    assert "Cost Management Reader alone is not enough" in fragment
+    assert "an obfuscated_<guid> token also counts" in fragment
+    assert "legacy obfuscated_<guid>" not in fragment
+    # Consumption shares the primary ResourceIdDictionary: no consumer may still describe a separate cache
+    assert "separate token" not in fragment and "Consumption's separate" not in fragment
+    assert "Inventory, Metrics and Consumption rows alike" in fragment
+    # current RDfA writes no rg_mc_ marker; it survives only as an older shape the detector accepts
+    assert "rg_mc_ marks" not in fragment
+    assert "aks_ hint on its name segment" in fragment and "older masked-id shapes the detector still accepts" in fragment
+    assemble = " ".join(_text(DISCOVER_ASSEMBLE).split())
+    assert "utilization, reservations, consumption" not in assemble
+    assert "**RDfA** (utilization only" in assemble
+    design = " ".join((PLUGIN_ROOT / "skills/azure-to-aws/references/phases/design/design-infra.md").read_text(encoding="utf-8").split())
+    assert "whenever RDfA or billing ran" not in design
+    assert "RDfA/billing" not in design  # no spelling of "RDfA consumption exists" may return: it parses none
+    assert "with non-zero cost in a consumption or billing source parsed this run" in design
+    # the Benign bullet is where an RDfA-only run went wrong: with no consumption data ever parsed, "no non-zero cost in
+    # consumption data" is vacuously true, so it may only hold when a consumption or billing source was actually parsed
+    assert "no non-zero cost in consumption data" not in design
+    assert "billing source was parsed this run and shows no non-zero cost for it, or none was parsed" in design
+    assert "its provider namespace is configuration or metadata rather than a billable service" in design
+    assert "mechanical only when a consumption or billing source was actually parsed this run" in design
+    assert "an RDfA-only run has no consumption data and uses the namespace test" in design
+    assert "every estate today" not in estimate_infra
+    assert "without eligible live or RDfA metrics" in estimate_infra
+    # The Estimate phase loads estimate.md and estimate-infra.md together: neither may contradict the other.
+    flat_infra = " ".join(estimate_infra.split())
+    assert "Whatever the discovery sources, rungs 1, 2 and 4 cannot fire for a dollar baseline today" in flat_infra
+    assert "On an estate with no Cost Management export" not in flat_infra
+    assert "until a future PR lands" not in flat_infra
+    estimate = " ".join(_text(ESTIMATE).split())
+    assert "No billing or metrics source is built" not in estimate
+    assert "No billing source is built" in estimate
+    assert "needs eligible live or RDfA metrics" in estimate
+    assert "Terraform-only run exercises" not in estimate and "on a Terraform-only estate" not in estimate
+    assert "when the billing source lands" not in estimate
 
 
 # Rows shaped exactly like the producers write them (Services/Data/POSTGRE.ps1, MySQL.ps1, MariaDB.ps1

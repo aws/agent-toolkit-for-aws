@@ -57,8 +57,8 @@ region.
 
 Each skill's `clarify-global.md` (or equivalent) fills in:
 
-1. **The region-mapping table** — GCP maps GCP regions to AWS regions from
-   inventory; Azure maps Azure regions to AWS regions via
+1. **The region-mapping table** — GCP maps GCP regions to AWS regions via
+   `knowledge/design/gcp-region-map.json`; Azure maps Azure regions to AWS regions via
    `knowledge/design/azure-region-map.json`. This file has no opinion on the
    mapping table itself, only on the question that decides _when_ a single
    answer suffices versus when geography needs asking directly.
@@ -71,7 +71,7 @@ Each skill's `clarify-global.md` (or equivalent) fills in:
    on region-count alone must say so as a documented shortcut, not silently
    claim `chosen_by: "extracted"` for the geography row.
 3. **Cross-border / residency framing** — a skill whose source estate can span
-   country borders (Azure explicitly does — see `clarify-global.md`'s
+   country borders (Azure and GCP both do — see each `clarify-global.md`'s
    `same_country` handling) states the residency warning; this file's
    question is deliberately silent on legal residency, which belongs to the
    compliance question (`clarify-compliance.md`).

@@ -256,7 +256,7 @@ to make the row look complete.
    reads this row flag to choose its label; leaving it `true` makes the confirmed
    answer print as "assumed".
 3. Remove the key from `metadata.deferred_to_generate[]` **and** from
-   `metadata.questions_defaulted[]`. The lists are disjoint from this PR on, so the
+   `metadata.questions_defaulted[]`. The lists are disjoint under the current contract, so the
    second removal is a no-op on a fresh file; it is kept so a `preferences.json`
    written before the lists were disjoint is also cleaned and Step 2 cannot re-list
    the confirmed answer.
