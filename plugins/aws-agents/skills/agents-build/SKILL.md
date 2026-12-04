@@ -12,9 +12,10 @@ description: >
   "browser tool", "code
   interpreter", "delete agent", "tear down", "agentcore remove",
   "cross-account memory",
-  "add payments capability to my agent", "wire payments plugin",
-  "integrate x402 payments with the agent I'm building",
-  "add MPP payments", "Machine Payments Protocol".
+  "add payments to my agent", "wire payments plugin",
+  "x402 or MPP payments", "pay with AWS Billing",
+  "accept payments with Amazon Pay, Stripe, or PayPal",
+  "checkout with buyer approval".
   External APIs via Gateway: use agents-connect. New project:
   use agents-get-started. CLI/dev-server errors: use agents-debug.
   Runtime x402/MPP payments: use agents-pay. Migration-specific Strands vs
@@ -40,7 +41,8 @@ Add capabilities to your AgentCore agent project.
 - Migrating an existing Bedrock Agent to AgentCore
 - Adding the Browser tool so the agent can navigate websites
 - Adding the Code Interpreter so the agent can execute code in a sandbox
-- Adding AgentCore Payments so the agent can pay for x402- or MPP-protected APIs, tools, or content
+- Adding AgentCore Payments so the agent can pay for x402- or MPP-protected APIs, tools, or content, from a stablecoin wallet or with AWS Billing
+- Accepting payments from buyers through the agent with Amazon Pay, Stripe, or PayPal (agentic e-commerce)
 - Removing resources from your project or tearing down a deployment
 
 Do NOT use for:
@@ -98,7 +100,8 @@ Based on the developer's prompt and `$ARGUMENTS`, load the appropriate reference
 | Migrate Bedrock Agent, import agent, move to AgentCore | [`references/migrate.md`](references/migrate.md) |
 | Browser tool, web navigation, form filling, scraping, Nova Act, Playwright, live view | [`references/browser.md`](references/browser.md) |
 | Code Interpreter, execute code, sandbox, run Python/JS/TS, data analysis in agent, pandas | [`references/code-interpreter.md`](references/code-interpreter.md) |
-| Payments, pay for x402 or MPP content, 402 Payment Required, Machine Payments Protocol, WWW-Authenticate: Payment, microtransactions, paid API/tool, payment manager/connector | [`references/payments.md`](references/payments.md) |
+| Agent pays: x402 or MPP content, 402 Payment Required, Machine Payments Protocol, WWW-Authenticate: Payment, microtransactions, paid API/tool, stablecoin wallet, Coinbase, Stripe Privy, AWS Billing, AWS Marketplace seller, payment manager/connector | [`references/payments/microtransactions.md`](references/payments/microtransactions.md) |
+| Buyers pay: accept payments, checkout, sell, merchant, Amazon Pay, PayPal, Stripe card payments, payment intent, buyer approval, agentic e-commerce | [`references/payments/agentic-commerce.md`](references/payments/agentic-commerce.md) |
 | Delete agent, remove resource, tear down, clean up, destroy, start fresh | [`references/teardown.md`](references/teardown.md) |
 | Change model, switch model, use Haiku/Sonnet/Nova, different model | Inline — see "Changing the model" below |
 
@@ -106,7 +109,7 @@ If the developer asks about the difference between local dev and deployed (e.g.,
 
 Read the matching file into context and follow its Process section step by step — do not summarize.
 
-If the intent is ambiguous, ask the developer which capability they want to add.
+If the intent is ambiguous, ask the developer which capability they want to add. For payments, if it's unclear whether the agent pays or buyers pay ("add payments", or "Stripe" alone), load [`references/payments/microtransactions.md`](references/payments/microtransactions.md) — its Step 2a asks one question and routes.
 
 ### Changing the model
 

@@ -1,13 +1,22 @@
-"""Framework-agnostic payment tool for AgentCore Payments (x402 and MPP).
+"""Framework-agnostic payment tool for AgentCore Payments (x402, MPP, and AWS Billing).
 
 Copy this file into your agent project and register `x402_fetch` as a tool in
 whatever framework you use (Strands, LangGraph, OpenAI Agents SDK, etc.). The
 core logic is pure Python with no framework dependency.
 
-Flow:
+Flow (stablecoin wallet):
   request -> detect 402 -> PaymentManager.generate_payment_header (the SDK
   validates the 402, selects the network, processes the payment, and builds the
   version-aware v1/v2 proof header) -> retry with a fresh client.
+
+Flow (AWS Billing, when PAYMENT_INSTRUMENT_ID is aws.agentcorepayments.awsbilling.v1):
+  request -> detect 402 -> pick the `accepts` entry whose network is `aws:base`
+  (unchanged, including the seller-signed extra.quoteToken) -> ProcessPayment with
+  paymentType AWS_BILLING_X402 -> build the x402 v2 PAYMENT-SIGNATURE header
+  {"x402Version": 2, "resource", "accepted", "payload": {"paymentToken"}} -> retry
+  with a fresh client. The charge appears on the AWS bill of the account that
+  owns the payment manager. The payment token is valid for 5 minutes and is a
+  credential: it is never logged or returned to the agent.
 
 Transient settlement: the SDK builds a valid header, but the merchant's
 on-chain settlement is occasionally transient and the paid retry still returns
@@ -24,13 +33,15 @@ Control-plane resources (payment manager/connector) are created by the AgentCore
 CLI; the per-user instrument/session are created by setup_payment_user.py. This
 tool only consumes them, via these environment variables:
 
-  PAYMENT_MANAGER_ARN        payment manager ARN      (from deployed-state.json)
-  PAYMENT_INSTRUMENT_ID      per-user wallet ID       (from setup_payment_user.py)
+  PAYMENT_MANAGER_ARN        payment manager ARN      (from `agentcore status`)
+  PAYMENT_INSTRUMENT_ID      per-user wallet ID, or aws.agentcorepayments.awsbilling.v1
+                             for AWS Billing           (from setup_payment_user.py)
   PAYMENT_SESSION_ID         per-conversation session (from setup_payment_user.py)
   PAYMENT_USER_ID            end-user identity        (required)
   AWS_REGION                 region                   (default us-west-2)
-  X402_MAX_PAYMENT_ATTEMPTS  transient-402 retry cap  (default 5)
+  X402_MAX_PAYMENT_ATTEMPTS  transient-402 retry cap  (default 5; wallet payments only)
 """
+import base64
 import ipaddress
 import json
 import os
@@ -49,6 +60,10 @@ REGION = os.getenv("AWS_REGION", "us-west-2")
 # Transient on-chain settlement can leave the paid retry at 402 even though the
 # header was valid; re-settle (fresh header + idempotency token) up to this many times.
 MAX_PAYMENT_ATTEMPTS = int(os.getenv("X402_MAX_PAYMENT_ATTEMPTS", "5"))
+
+# AWS Billing: the service-managed instrument ID and the x402 network of AWS Marketplace quotes.
+AWS_BILLING_INSTRUMENT_ID = "aws.agentcorepayments.awsbilling.v1"
+AWS_BILLING_NETWORK = "aws:base"
 
 # AgentCore Payments data-plane client (SDK). Created when configured.
 _manager = PaymentManager(payment_manager_arn=PAYMENT_MANAGER_ARN, region_name=REGION) if PAYMENT_MANAGER_ARN else None
@@ -96,6 +111,73 @@ def _settle_and_retry(url, method, response, client_token):
         return client.request(method, url, headers=payment_header, timeout=30)
 
 
+def _payment_required(response):
+    """Return the x402 PaymentRequired object from a 402: PAYMENT-REQUIRED header (base64 JSON) or JSON body."""
+    header = response.headers.get("payment-required")
+    if header:
+        return json.loads(base64.b64decode(header))
+    return response.json()
+
+
+def _pay_with_aws_billing(url, method, response, client_token):
+    """Pay an AWS Marketplace seller's x402 quote with AWS Billing, then replay the request.
+
+    Forwards the seller's `aws:base` accepts entry unchanged (any change to
+    extra.quoteToken invalidates its signature), gets a payment token from
+    ProcessPayment, and retries with the x402 v2 PAYMENT-SIGNATURE header.
+    Returns the retry httpx.Response. Raises on a payment failure.
+    """
+    payment_required = _payment_required(response)
+    if str(payment_required.get("x402Version")) != "2":
+        # AWS Billing quotes are paid with an x402 v2 PAYMENT-SIGNATURE header; refuse before paying anything else.
+        raise ValueError(f"AWS Billing needs an x402 version 2 quote, got x402Version {payment_required.get('x402Version')!r}")
+    accepted = next(
+        (entry for entry in payment_required.get("accepts", []) if entry.get("network") == AWS_BILLING_NETWORK),
+        None,
+    )
+    if accepted is None:
+        raise ValueError("The 402 response offers no AWS Billing (aws:base) payment option")
+
+    result = _manager.process_payment(
+        payment_session_id=PAYMENT_SESSION_ID,
+        payment_instrument_id=AWS_BILLING_INSTRUMENT_ID,
+        payment_type="AWS_BILLING_X402",
+        payment_input={
+            "awsBillingX402": {
+                "version": "2",
+                "payload": accepted,
+            }
+        },
+        user_id=PAYMENT_USER_ID,
+        client_token=client_token,
+    )
+    payment_token = result["paymentOutput"]["awsBillingX402"]["paymentToken"]
+    proof = {
+        "x402Version": 2,
+        "resource": payment_required.get("resource"),
+        "accepted": accepted,
+        "payload": {"paymentToken": payment_token},
+    }
+    header_value = base64.b64encode(json.dumps(proof, separators=(",", ":")).encode()).decode()
+    # Retry within the token's 5-minute lifetime, with a FRESH client (no cookies from the 402).
+    with httpx.Client(verify=True) as client:
+        return client.request(method, url, headers={"PAYMENT-SIGNATURE": header_value}, timeout=30)
+
+
+def _aws_billing_fetch(url, method, response):
+    """Settle a 402 with AWS Billing. One attempt: a fresh 402 carries a new quote, which needs a new payment."""
+    try:
+        retry_response = _pay_with_aws_billing(url, method, response, str(uuid.uuid4()))
+    except Exception as e:  # noqa: BLE001 - surface any payment failure (incl. typed SDK errors) to the agent
+        return json.dumps({"status_code": 402, "error": f"AWS Billing payment failed: {e}"})
+    return json.dumps({
+        "status_code": retry_response.status_code,
+        "body": retry_response.text,
+        "payment_made": 200 <= retry_response.status_code < 300,
+        "payment_method": "AWS_BILLING_X402",
+    })
+
+
 def x402_fetch(url, method="GET"):
     """Fetch a URL, automatically settling any x402 402 Payment Required response.
 
@@ -117,6 +199,9 @@ def x402_fetch(url, method="GET"):
             "error": "No payment configuration. Set PAYMENT_MANAGER_ARN.",
             "body": response.text,
         })
+
+    if PAYMENT_INSTRUMENT_ID == AWS_BILLING_INSTRUMENT_ID:
+        return _aws_billing_fetch(url, method, response)
 
     # One idempotency token for the whole fetch: every retry replays the SAME
     # authorization/nonce, so a transient 402 can be re-settled without ever double-charging.
