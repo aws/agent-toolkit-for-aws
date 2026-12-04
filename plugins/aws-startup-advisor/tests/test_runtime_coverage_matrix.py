@@ -38,6 +38,18 @@ def _reached(gen: dict) -> set[tuple[str, str, str]]:
     return {(e["provider"], e["source_service"], m["model"]) for e in gen["artifacts_by_source"] for m in e["models"] if m["generated_files"]}
 
 
+def _route_files_by_model(gen: dict, routes: list[dict]) -> dict[tuple[str, str, str], set[str]]:
+    route_files = {f for r in routes for f in r["files"]}
+    return {(e["provider"], e["source_service"], m["model"]): set(m["generated_files"]) & route_files
+            for e in gen["artifacts_by_source"] for m in e["models"]}
+
+
+def _own_route_files(routes: list[dict], key: tuple[str, str, str]) -> set[str]:
+    provider, service, model = key
+    (route,) = [r for r in routes if r["source_model_id"] == model and {"provider": provider, "source_service": service} in r["sources"]]
+    return set(route["files"])
+
+
 def _routes(steps: dict) -> dict[str, dict]:
     return {r["source_model_id"]: r for r in steps["generate_plan"]["routes"]}
 
@@ -63,6 +75,18 @@ def test_every_stand_in_target_is_an_active_pricing_cache_row(source: str) -> No
     base = re.sub(r"^(us|eu|apac|global)\.", "", h.MATRIX["targets"][source]["aws_model_id"])
     rows = [line for line in CACHE.splitlines() if f"| {base} " in line]
     assert rows and all(re.search(r"\|\s*active\b", line) for line in rows), base
+
+
+SOURCE_PRICES = (h.SKILLS / "bedrock-migration-assessment" / "references" / "vendored" / "ai" / "source-provider-pricing.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("source", sorted(h.MATRIX["targets"]))
+def test_every_stand_in_source_price_is_the_published_source_rate(source: str) -> None:
+    target = h.MATRIX["targets"][source]
+    table = [[c.strip() for c in line.split("|")[1:4]] for line in SOURCE_PRICES.splitlines() if line.startswith("|")]
+    ((rate_in, rate_out),) = [cells[1:] for cells in table if cells[0] == target["source_pricing_row"]]
+    published = "unverified" if "_unverified_" in (rate_in, rate_out) else f"{rate_in}/{rate_out} per 1M tokens"
+    assert target["source_provider_price"] == published
 
 
 def test_ai_only_direct_anthropic_runs_in_the_engines_direct_mode(runs) -> None:
@@ -126,8 +150,12 @@ def test_every_source_model_reaches_a_design_row_an_estimate_and_a_generated_fil
     assert {b["model_id"] for b in design["design_blocks"]} == {m for _, _, m in expected}
     assert {(e["provider"], e["source_service"], m["model"]) for e in estimate["cost_by_source"] for m in e["models"]} == expected
     assert {c["model"] for c in estimate["model_comparison"]} == {h.MATRIX["targets"][m]["aws_model_id"] for _, _, m in expected}
-    assert _reached(h.read(host_dir / "generation-ai.json")) == expected
-    for route in steps["generate_plan"]["routes"]:
+    gen = h.read(host_dir / "generation-ai.json")
+    assert _reached(gen) == expected
+    routes = steps["generate_plan"]["routes"]
+    linked = _route_files_by_model(gen, routes)
+    assert {key: _own_route_files(routes, key) for key in expected} == linked
+    for route in routes:
         for rel in route["files"]:
             assert (host_dir / rel).is_file(), rel
 
