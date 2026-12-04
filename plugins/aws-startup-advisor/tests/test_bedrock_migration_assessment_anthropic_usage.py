@@ -36,18 +36,28 @@ OPENAI = _module("bma_openai_usage_for_anthropic_tests", "openai-usage.py")
 PREVIEW = _module("bma_migration_preview_for_anthropic_tests", "migration-preview.py")
 
 
+EMPTY = {"data": [], "has_more": False, "next_page": None}
 class FakeAPI:
-    """Stands in for urlopen: records every request and answers from a script of responses per (path, bucket_width)."""
-
+    """Stands in for urlopen: records every request and answers from a script of responses per (path, bucket_width).
+    Like the live API it rejects more than 5 group_by[] dimensions. The unfiltered read consumes the
+    (path, bucket_width) script; a `speeds[]=fast` read gets the (path, bucket_width, "fast") script, else no rows."""
     def __init__(self, answers: dict):
         self.answers, self.requests = answers, []
-
     def __call__(self, request, timeout=None):
         self.requests.append(request)
         path, _, query = request.full_url.removeprefix(USAGE.BASE_URL).partition("?")
-        width = dict(urllib.parse.parse_qsl(query)).get("bucket_width")
-        answer = self.answers.get((path, width), self.answers.get(path, {"data": [], "has_more": False, "next_page": None}))
-        answer = answer.pop(0) if isinstance(answer, list) else answer
+        pairs = urllib.parse.parse_qsl(query)
+        if sum(1 for k, _ in pairs if k == "group_by[]") > 5:
+            body = json.dumps({"type": "error", "error": {"type": "invalid_request_error",
+                                                          "message": "Cannot specify more than 5 `group_by[]` dimensions."}}).encode()
+            raise urllib.error.HTTPError(request.full_url, 400, "err", {}, io.BytesIO(body))
+        width = dict(pairs).get("bucket_width")
+        speeds = [v for k, v in pairs if k == "speeds[]"]
+        if speeds == ["fast"]:
+            answer = self.answers.get((path, width, "fast"), EMPTY)
+        else:
+            answer = self.answers.get((path, width), self.answers.get(path, EMPTY))
+        answer = (answer.pop(0) if answer else EMPTY) if isinstance(answer, list) else answer
         if isinstance(answer, int):
             body = json.dumps({"error": {"message": f"invalid x-api-key {KEY}"}}).encode()
             raise urllib.error.HTTPError(request.full_url, answer, "err", {}, io.BytesIO(body))
@@ -385,3 +395,63 @@ def test_reader_controller_and_clarify_wiring() -> None:
         assert "not scaled to a month" in q and "(measured)" in q and 'recorded with `chosen_by: "user"`' in q
     assert "do not fill this from a usage-profile file" in q7 and "total_tokens" in q7
     assert "for the fast-path check in Step 1.5 and the measured values Q3 and Q7 show" in CLARIFY
+
+
+
+def test_usage_reads_stay_within_the_live_group_by_limit_and_split_speed_from_the_total(monkeypatch, tmp_path, key_file) -> None:
+    """The live usage endpoint answers HTTP 400 to more than 5 group_by[] dimensions (seen 2026-12-04). Each usage
+    row is read unfiltered (the total) and with speeds[]=fast; standard is total minus fast, so totals still match
+    the unfiltered read."""
+    usage = USAGE.USAGE_PATH
+    opus_total = _row("wrkspc_app", model="claude-opus-5-5", unc=7, out=3)
+    opus_fast = _row("wrkspc_app", model="claude-opus-5-5", unc=5, out=2)
+    code, api, manifest = _capture(monkeypatch, tmp_path, key_file, {
+        (usage, "1d"): _page([_row("wrkspc_app"), opus_total]),
+        (usage, "1d", "fast"): _page([opus_fast]),
+        (usage, "1h"): _page([_row("wrkspc_app")]),
+    })
+    assert code == 0 and manifest["result"] == "complete"
+    usage_requests = [r for r in api.requests if usage in r.full_url]
+    assert usage_requests and all(sum(1 for k, _ in _query(r) if k == "group_by[]") <= USAGE.MAX_GROUP_BY for r in usage_requests)
+    assert not any(("group_by[]", "speed") in _query(r) for r in usage_requests)
+    daily = [r for r in usage_requests if ("bucket_width", "1d") in _query(r)]
+    assert sorted(tuple(v for k, v in _query(r) if k == "speeds[]") for r in daily) == [(), ("fast",)]
+    kept = json.loads((tmp_path / "cap" / "usage-messages.json").read_text())
+    assert len(kept) == 1, "the fast read merges into the total's bucket"
+    rows = sorted((r["model"], r["speed"], r["uncached_input_tokens"], r["output_tokens"]) for r in kept[0]["results"])
+    assert rows == [("claude-opus-5-5", "fast", 5, 2), ("claude-opus-5-5", "standard", 2, 1), ("claude-sonnet-5", "standard", 10, 1)]
+    totals = {}
+    for r in kept[0]["results"]:
+        totals[r["model"]] = totals.get(r["model"], 0) + r["uncached_input_tokens"] + r["output_tokens"]
+    assert totals == {"claude-opus-5-5": 10, "claude-sonnet-5": 11}, "per-model totals equal the unfiltered read"
+
+
+def test_a_fully_fast_row_writes_no_empty_standard_row() -> None:
+    fast = {"model": "m", "service_tier": "standard", "context_window": "0-200k", "inference_geo": "us", "workspace_id": "w",
+            "uncached_input_tokens": 4, "output_tokens": 1, "cache_creation": {"ephemeral_5m_input_tokens": 0}}
+    calls = []
+    def fake_get(key, path, query):
+        calls.append(query.get("speeds"))
+        return [{"starting_at": "a", "ending_at": "b", "results": [dict(fast)]}]
+    original = USAGE.get
+    USAGE.get = fake_get
+    try:
+        out = USAGE._usage_by_speed(KEY, USAGE.USAGE_PATH, {"bucket_width": "1d"})
+    finally:
+        USAGE.get = original
+    assert calls == [None, ["fast"]]
+    assert [(r["speed"], r["uncached_input_tokens"]) for r in out[0]["results"]] == [("fast", 4)]
+
+
+def test_get_refuses_more_group_by_dimensions_than_the_api_accepts() -> None:
+    with pytest.raises(ValueError, match="at most 5"):
+        USAGE.get(KEY, USAGE.USAGE_PATH, {"group_by": USAGE.USAGE_GROUPS + ["speed"]})
+
+
+def test_fake_api_enforces_the_live_limit(monkeypatch, tmp_path, key_file) -> None:
+    """Negative control: the six-dimension request main sent before this fix fails against the fake, as it did live."""
+    api = FakeAPI({})
+    monkeypatch.setattr(USAGE, "opener", api)
+    monkeypatch.setattr(USAGE, "MAX_GROUP_BY", 6)
+    with pytest.raises(RuntimeError, match="more than 5"):
+        USAGE.get(KEY, USAGE.USAGE_PATH, {"group_by": ["model", "service_tier", "context_window", "inference_geo", "speed", "workspace_id"]})

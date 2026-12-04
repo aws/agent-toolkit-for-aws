@@ -139,6 +139,27 @@ def factor_regions() -> list[str]:
     return list(data["region_multipliers"]["factors"])
 
 
+def incomplete(evidence: dict, regions: list[str]) -> list[str]:
+    """What stops a run that does not match the factor table from replacing line_factors: a Region or line missing,
+    or a Region or line the table and the catalog do not have (which would leave line_factors and factors disagreeing)."""
+    problems = []
+    expected = [BASIS] + [r for r in regions if r != BASIS]
+    missing = [r for r in expected if r not in evidence]
+    if missing:
+        problems.append("no evidence for " + ", ".join(missing))
+    extra = [r for r in evidence if r not in expected]
+    if extra:
+        problems.append("evidence for Regions outside region_multipliers.factors: " + ", ".join(extra))
+    for region, rows in evidence.items():
+        absent = [line for line in LINES if line not in rows]
+        if absent:
+            problems.append(f"{region} lacks " + ", ".join(absent))
+        unknown = [line for line in rows if line not in LINES]
+        if unknown:
+            problems.append(f"{region} has lines the catalog does not define: " + ", ".join(unknown))
+    return problems
+
+
 def _inline(mapping: dict) -> str:
     """One object on one line, the way the pricing file writes its per-Region rows."""
     return json.dumps(mapping, ensure_ascii=False)
@@ -204,6 +225,9 @@ def main() -> int:
         print(json.dumps(evidence, indent=2))
         return 0
 
+    problems = incomplete(evidence, factor_regions())
+    if problems:
+        raise SystemExit("refusing to update: " + "; ".join(problems) + " (measure every Region in region_multipliers.factors, or do not use --update)")
     PRICING.write_text(splice(PRICING.read_text(encoding="utf-8"), evidence), encoding="utf-8")
     print(f"updated {PRICING}", file=sys.stderr)
     return 0

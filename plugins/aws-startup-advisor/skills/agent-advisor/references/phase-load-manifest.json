@@ -1,0 +1,131 @@
+{
+  "_what_this_is": "Per-route list of the instruction files a run of the named route loads unconditionally, read by tools/phase-load-budget.py (mise lint:phase-load-budget). Paths are relative to this skill's directory. `orchestrator` is the phase file that owns the route. An always-on (or infra) route lists the orchestrator, every fragment whose `_trigger` is `_always` (or names the infra track), the assembler, and the Markdown files those files load without a condition (frontmatter `_knowledge` without `_when`, and body loads outside any branch). Each other fragment has its own route listing only that fragment and what it always loads, because the tool does not evaluate `_when`. Skill-level loads made once by SKILL.md (SKILL.md itself, the vendored DSL INTERPRETER.md, the telemetry PROTOCOL.md) and JSON data files are not listed. Update a route in the same change that renames a phase file or adds an unconditional load; a listed path that does not exist fails the lint.",
+  "budget_lines": 800,
+  "budget_source": "This skill's SKILL.md declares no budget of its own; 800 is the plugin's per-phase figure from gcp-to-aws, azure-to-aws and heroku-to-aws SKILL.md \u00a7 Context Budget ('Each phase should load no more than ~800 lines of instructions').",
+  "routes": {
+    "add-capabilities (always-on)": {
+      "orchestrator": "references/phases/add-capabilities/add-capabilities.md",
+      "files": [
+        "references/phases/add-capabilities/add-capabilities.md",
+        "references/phases/add-capabilities/add-capabilities-assemble.md",
+        "references/decision-refs/freshness.md"
+      ]
+    },
+    "clarify (always-on)": {
+      "orchestrator": "references/phases/clarify/clarify.md",
+      "files": [
+        "references/phases/clarify/clarify.md",
+        "references/phases/clarify/clarify-assemble.md",
+        "references/decision-refs/maturity-readiness.md"
+      ]
+    },
+    "clarify: clarify-technical fragment": {
+      "orchestrator": "references/phases/clarify/clarify.md",
+      "files": [
+        "references/phases/clarify/clarify-technical.md"
+      ]
+    },
+    "clarify: clarify-business fragment": {
+      "orchestrator": "references/phases/clarify/clarify.md",
+      "files": [
+        "references/phases/clarify/clarify-business.md"
+      ]
+    },
+    "confirm (always-on)": {
+      "orchestrator": "references/phases/confirm/confirm.md",
+      "files": [
+        "references/phases/confirm/confirm.md",
+        "references/phases/confirm/confirm-assemble.md"
+      ]
+    },
+    "design (always-on)": {
+      "orchestrator": "references/phases/design/design.md",
+      "files": [
+        "references/phases/design/design.md",
+        "references/phases/design/design-assemble.md",
+        "references/decision-refs/model-selection.md",
+        "references/decision-refs/managed-alternatives.md",
+        "references/decision-refs/freshness.md",
+        "references/decision-refs/maturity-readiness.md"
+      ]
+    },
+    "discover (always-on)": {
+      "orchestrator": "references/phases/discover/discover.md",
+      "files": [
+        "references/phases/discover/discover.md",
+        "references/phases/discover/discover-assemble.md"
+      ]
+    },
+    "estimate (always-on)": {
+      "orchestrator": "references/phases/estimate/estimate.md",
+      "files": [
+        "references/phases/estimate/estimate.md",
+        "references/phases/estimate/estimate-assemble.md",
+        "references/decision-refs/cost-levers.md"
+      ]
+    },
+    "generate (always-on)": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate.md",
+        "references/phases/generate/generate-report.md",
+        "references/phases/generate/generate-assemble.md",
+        "references/decision-refs/model-selection.md",
+        "references/diagram/build-diagram.md",
+        "references/output-templates/recommendation-doc.md",
+        "references/report-shell.md",
+        "references/report-help-banner.md"
+      ]
+    },
+    "intake (always-on)": {
+      "orchestrator": "references/phases/intake/intake.md",
+      "files": [
+        "references/phases/intake/intake.md",
+        "references/phases/intake/intake-assemble.md"
+      ]
+    },
+    "migration-plan (always-on)": {
+      "orchestrator": "references/phases/migration-plan/migration-plan.md",
+      "files": [
+        "references/phases/migration-plan/migration-plan.md",
+        "references/phases/migration-plan/migration-plan-assemble.md"
+      ]
+    },
+    "migration-plan: migration-plan-gcp-constraints fragment": {
+      "orchestrator": "references/phases/migration-plan/migration-plan.md",
+      "files": [
+        "references/phases/migration-plan/migration-plan-gcp-constraints.md"
+      ]
+    },
+    "migration-plan: migration-plan-ai-track fragment": {
+      "orchestrator": "references/phases/migration-plan/migration-plan.md",
+      "files": [
+        "references/phases/migration-plan/migration-plan-ai-track.md"
+      ]
+    },
+    "migration-plan: migration-plan-ai-only fragment": {
+      "orchestrator": "references/phases/migration-plan/migration-plan.md",
+      "files": [
+        "references/phases/migration-plan/migration-plan-ai-only.md"
+      ]
+    },
+    "model-recommend (always-on)": {
+      "orchestrator": "references/phases/model-recommend/model-recommend.md",
+      "files": [
+        "references/phases/model-recommend/model-recommend.md",
+        "references/phases/model-recommend/model-recommend-assemble.md",
+        "references/vendored/ai/bedrock-endpoint-policy.md"
+      ]
+    },
+    "poc (always-on)": {
+      "orchestrator": "references/phases/poc/poc.md",
+      "files": [
+        "references/phases/poc/poc.md",
+        "references/phases/poc/poc-report.md",
+        "references/phases/poc/poc-assemble.md",
+        "references/report-shell.md",
+        "references/report-help-banner.md"
+      ]
+    }
+  }
+}

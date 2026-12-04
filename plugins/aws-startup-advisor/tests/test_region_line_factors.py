@@ -165,6 +165,7 @@ def test_no_surface_still_describes_only_family_factors() -> None:
         "render-to-aws/references/phases/workshop/workshop-sheet.md",
         "render-to-aws/references/phases/workshop/workshop-compare.md",
         "render-to-aws/references/phases/estimate/estimate-infra.md",
+        "heroku-to-aws/SKILL.md",
     ]
     for rel in surfaces:
         text = " ".join((SKILLS / rel).read_text(encoding="utf-8").split())
@@ -186,9 +187,34 @@ def test_no_surface_still_describes_only_family_factors() -> None:
     assert "any line factors the artifact recorded" in core
 
 
-def test_the_gcp_unmultiplied_bullet_does_not_list_a_service_that_has_a_line_factor() -> None:
-    """gcp pricing-cache.md must not say EBS or S3 stay at us-east-1 while the line table prices them."""
+def test_the_gcp_unmultiplied_bullet_names_the_s3_rows_that_have_no_line_factor_and_not_the_ones_that_do() -> None:
+    """S3 Standard storage and EBS have line factors, so the bullet may not list them. Every other S3 row has no rule
+    of its own, so the bullet must name it, or it falls under no Region rule at all."""
     cache = GCP_CACHE.read_text(encoding="utf-8")
     bullet = next(line for line in cache.splitlines() if line.startswith("- **Unmultiplied**"))
-    for name in ("EBS", "S3"):
-        assert not re.search(rf"\b{name}\b", bullet), f"{name} has a line factor but is listed as unmultiplied"
+    assert not re.search(r"\bEBS\b", bullet), "EBS has a line factor but is listed as unmultiplied"
+    listed = bullet.replace("only S3 Standard storage has a line factor", "")
+    assert not re.search(r"S3 Standard (storage|\()", listed), "S3 Standard storage has a line factor but is listed as unmultiplied"
+    for row in ("S3 requests", "Standard-IA", "Glacier", "retrieval"):
+        assert row in bullet, f"{row} has no Region rule: it is neither a line factor nor named as unmultiplied"
+    s3 = cache[cache.index("### S3"):cache.index("## Networking")]
+    for row in ("Standard (first 50 TB)", "Standard-IA", "Glacier Flexible Retrieval", "PUT per 1K", "GET per 1K", "S3-IA retrieval per GB", "Glacier retrieval per GB"):
+        assert row in s3, row
+
+
+def test_update_refuses_a_partial_run_that_would_rewrite_line_factors_for_only_some_regions() -> None:
+    tool = _script()
+    regions = tool.factor_regions()
+    full = {r: {line: {} for line in tool.LINES} for r in regions}
+    assert tool.incomplete(full, regions) == []
+    problems = tool.incomplete({r: full[r] for r in regions[:2]}, regions)
+    assert problems and "no evidence for" in problems[0] and regions[-1] in problems[0]
+    assert any(tool.BASIS in p for p in tool.incomplete({r: full[r] for r in regions if r != tool.BASIS}, regions))
+    short = {**full, regions[1]: {k: v for k, v in full[regions[1]].items() if k != next(iter(tool.LINES))}}
+    assert any("lacks" in p for p in tool.incomplete(short, regions))
+    # the other direction: a Region outside the factor table, or a line the catalog does not define, is refused too
+    extra = {**full, "eu-south-1": {line: {} for line in tool.LINES}}
+    assert any("outside region_multipliers.factors" in p and "eu-south-1" in p for p in tool.incomplete(extra, regions))
+    stray = {**full, tool.BASIS: {**full[tool.BASIS], "made_up_line": {}}}
+    assert any("lines the catalog does not define" in p and "made_up_line" in p for p in tool.incomplete(stray, regions))
+    assert tool.incomplete({**full, "eu-south-1": full[regions[0]]}, regions) != []

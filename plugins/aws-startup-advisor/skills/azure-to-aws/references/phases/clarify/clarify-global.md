@@ -86,9 +86,11 @@ row.
 **Disposition:** DETECTED from the resource groups and name patterns present.
 **Default:** every environment found.
 
-Under an obfuscated RDfA report the `prod_` / `nonprod_` prefixes give this directly. From
-Terraform it is a name-pattern heuristic (`-dev`, `-prod`, `d-`, `t-`, `s-`), so treat it as
-a strong hint and show what was inferred rather than asserting it.
+Under an obfuscated RDfA report the `prod_` / `nonprod_` prefixes give this directly.
+An `obfuscated_<guid>` token carries no environment signal, so leave the environment
+unknown rather than guessing. From Terraform it is a name-pattern heuristic (`-dev`,
+`-prod`, `d-`, `t-`, `s-`), so treat it as a strong hint and show what was inferred rather
+than asserting it.
 
 ### Q-A3 — Migration window
 
