@@ -215,19 +215,46 @@ same way `discover-live.md`'s own Step 3 rename table does for its capture rows 
 non-canonical key reads as absent to every downstream reader and breaks a drift
 comparison against an IaC-sourced duplicate of the same resource:
 
-- `VirtualMachines.ps1`'s `Size` → **`size`** (lowercase — `extract-terraform.md` line 264
-  states the canonical `Microsoft.Compute/virtualMachines` key is lowercase `size`; a
-  passthrough as `Size` would leave an RDfA-sourced VM on a different JSON key than a
-  Terraform-sourced one, breaking drift-matching, right-sizing lookups, and any
-  merge-by-field logic).
-- `HybridBenefit` → license-info parity with live `az`'s row-5 `Lic` handling.
+| Collector module(s) | Raw RDfA field → canonical `config` key |
+| --- | --- |
+| `VirtualMachines` | `Size` → `size`; `OSType` → `os_type`; `ImageReference` → `image_publisher`; `ImageOffer` → `image_offer`; `ImageSku` → `image_sku`; `CPU` → `vcpus`; `Memory` → `memory_gb`; `Set` → `vmss_id`; `AvailabilitySet` → `in_availability_set`; `HybridBenefit` → `license_type` (translated, see the VM license rule below); `CreatedTime` → `created_at`; `PowerState` → `power_state`; `Zones` → `zone_count` |
+| `AppServicePlan` | `Size` → `sku_name`; `CurrentInstances` → `worker_count`; `MaxInstances` → `max_worker_count`; `AutoscaleEnabled` → `autoscale_enabled`; `AppPlanOS` → `os_type`; `Spot` → `spot`; `ZoneRedundant` → `zone_balancing_enabled` |
+| `PostgreSQLflexible`, `MySQLflexible` | `SKU` + `Tier` → `sku_name` using the tier-prefix rule below; `StorageSizeGB` → `storage_mb` (×1024); `Version` → `version`; `HighAvailability` → `high_availability.mode`; `Zone` → `zone`; `BackupRetentionDays` → `backup_retention_days` |
+| `POSTGRE`, `MySQL`, `MariaDB` | `SKU` → `sku_name`; `StorageMB` → `storage_mb` (already MB, no ×1024); `PostgreVersion` / `MySQLVersion` / `MariaDBVersion` (whichever the module writes) → `version`, stripping the leading `=` that `MySQL.ps1` writes (`"=5.7"` becomes `5.7`); `BackupRetentionDays` → `backup_retention_days`. Single servers have no zone field: write no `zone` |
+| `SQLDB` | `Sku` → `sku_name`; `Tier` → `tier`; `Capacity` → `capacity` (vCores or DTUs according to `Type`, never storage); `Type` → `capacity_type`; `ComputeTier` → `compute_tier`; `StorageAccountType` → `storage_account_type`; `DataMaxSizeGB` → `max_size_gb`; `ZoneRedundant` → `zone_redundant`; `License` → `license_type`; `ElasticPoolID` → `elastic_pool_id` (the literal string `"None"` means no pool — leave the key absent) |
+| `RedisCache` | `Sku` → `sku_name` as written (`Basic`, `Standard`, `Premium`, or an enterprise name such as `Enterprise_E5`), `Family` → `family`, `Capacity` → `capacity`. Never fold family and capacity into `sku_name`: `discover-live.md` and `azurerm_redis_cache` keep `Basic` with `family` and `capacity` separate, so a joined `Basic_C1` would report drift on the same cache |
+| `StorageAcc` | `SKU` → split on the first `_` into `account_tier` + `account_replication_type`; `Kind` → `account_kind`; `AccessTier` → `access_tier`; `HierarchicalNamespace` → `is_hns_enabled` |
+
+Additional rules for those rows:
+
+- **Flexible Server SKU prefix.** `flexible-server-rds-sizing.json` keys are
+  `B_...`, `GP_...`, and `MO_...`. Map `Tier` `Burstable` → `B_`, `GeneralPurpose` →
+  `GP_`, and `MemoryOptimized` → `MO_`, then prepend it to `SKU` when the prefix is not
+  already present. For example `SKU: Standard_D2s_v3` + `Tier: GeneralPurpose` becomes
+  `sku_name: GP_Standard_D2s_v3`. Do not prepend a prefix twice.
+- **`HighAvailability` is a nested object.** Write
+  `config.high_availability = { "mode": "<HighAvailability value>" }`, matching the
+  IaC/live shape. A bare string breaks drift comparison.
+- **Storage `Tier` is not `AccessTier`.** `Tier` is the Standard/Premium performance
+  tier already represented in `SKU`; `AccessTier` is Hot/Cool/Archive and maps to
+  `access_tier`. Never use one for the other.
+- **Do not confuse SQLDB capacity with storage.** `Capacity` is vCores or DTUs (per
+  `Type`), while `DataMaxSizeGB` is the database's maximum size. The collector does not
+  emit `MaxSizeBytes`; map `DataMaxSizeGB` to `max_size_gb`, and never derive storage from
+  `Capacity`.
+- **VM `Set` is not an availability set.** The collector writes the VM's scale-set ID to
+  `Set` (`vmss_id`, or null), and writes a separate `AvailabilitySet` boolean string for
+  availability-set membership (`in_availability_set`). `HybridBenefit` is a display string
+  that `VirtualMachines.ps1` builds from the ARM `licenseType`, not a boolean and not the
+  value the other sources carry. Write the ARM value to `license_type`, so RDfA, live and
+  Terraform agree: `AHUB for Windows` → `Windows_Server`; `Windows Client Multi-Tenant` →
+  `Windows_Client`; `AHUB for Redhat` → `RHEL_BYOS`; `AHUB for SUSE` → `SLES_BYOS`;
+  `License Included` → `None`. Any other string is kept as written and is not guessed.
 - `OSDisk` → `os_disk.storage_account_type` and `OSDiskSizeGB` →
   `os_disk.disk_size_gb`. Omit `os_disk.caching`: RDfA does not collect it. Treat
   `OSDisk` values `Custom VHD` and `None` as unknown/non-SKU rather than a storage tier.
   This nested shape is the canonical inline root-volume contract consumed by
   `disk-ebs-sizing.json`.
-- `PowerState` → `power_state`.
-- `Zones` → `zone_count`.
 
 `azure_type_provenance` is `"table"` when the module key matched the table above,
 `"derived_uncorroborated"` otherwise (see below). `source` is `"rdfa"` on every entry.
