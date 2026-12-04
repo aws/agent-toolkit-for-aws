@@ -4,12 +4,7 @@
 
 ## LLM Routing
 
-If the detected AI workload is LLM-based (generative models), load the source-specific design reference instead of this file:
-
-- If `ai-workload-profile.json` → `summary.ai_source` = `"gemini"`: load `references/vendored/ai/ai-gemini-to-bedrock.md`
-- If `ai-workload-profile.json` → `summary.ai_source` = `"openai"`: load `references/vendored/ai/ai-openai-to-bedrock.md`
-- If `ai-workload-profile.json` → `summary.ai_source` = `"both"`: load both files
-- If `ai-workload-profile.json` → `summary.ai_source` = `"other"` or absent, OR if the workload is traditional ML (custom models, Vision API, Speech API): use the SageMaker/Rekognition/Textract rubric below.
+Do not design LLM-based (generative model) workloads with this file. bedrock-migration-assessment designs them through the AI route in `references/phases/design/design.md` (`references/shared/ai-handoff.md` Step 4), whatever the profile's `summary.ai_source` says. Use the SageMaker/Rekognition/Textract rubric below only for traditional ML: custom models, Vision API, Speech API, and Vertex AI pipelines.
 
 ---
 

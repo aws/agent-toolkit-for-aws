@@ -20,6 +20,8 @@ SCHEMA_AZURE = PLUGIN_ROOT / "skills/azure-to-aws/references/shared/schema-disco
 SCHEMA_AI = PLUGIN_ROOT / "skills/azure-to-aws/references/shared/schema-discover-ai.md"
 THRESHOLDS = PLUGIN_ROOT / "skills/azure-to-aws/knowledge/estimate/rightsizing-thresholds.json"
 FIXTURE_ROOT = PLUGIN_ROOT / "fixtures/azure-rdfa-report"
+PROJECTION_VERSION = 2
+ESTIMATE_INFRA = DISCOVER_DIR.parent / "estimate/estimate-infra.md"
 FINAL_RUN = PLUGIN_ROOT / "fixtures/azure-rdfa-final/after-discover"
 VALIDATOR = PLUGIN_ROOT / "scripts/validate-artifacts.py"
 
@@ -75,30 +77,33 @@ def _parse_grain_hours(value) -> float | None:
 
 
 def _window_days(row: dict):
+    # MetricCount counts non-null samples; MetricTotalCount counts every grid slot,
+    # so only the former reflects how long the resource actually reported.
     grain_hours = _parse_grain_hours(row.get("MetricTimeGrain"))
-    total = row.get("MetricTotalCount")
+    count = row.get("MetricCount")
     if (
         grain_hours is None
-        or isinstance(total, bool)
-        or not isinstance(total, (int, float))
-        or total <= 0
+        or isinstance(count, bool)
+        or not isinstance(count, (int, float))
+        or count <= 0
     ):
         return None
-    return round(total * grain_hours / 24, 4)
+    return round(count * grain_hours / 24, 4)
+
+
+def _prepared_metric_fields() -> tuple[str, ...]:
+    """The retained-field list exactly as discover.md step 5 instructs the preparer."""
+    step = _text(DISCOVER)
+    match = re.search(
+        r"keep exactly the fields named in\s+`discover-rdfa\.md` Step 1 \((?P<fields>[^)]*)\)",
+        step,
+    )
+    assert match, "discover.md step 5 no longer names the retained metric fields"
+    return tuple(re.findall(r"`([A-Za-z]+)`", match.group("fields")))
 
 
 def _project_metric(row: dict) -> dict:
-    fields = (
-        "ID",
-        "Service",
-        "Metric",
-        "MetricPercentile",
-        "MetricCount",
-        "MetricTimeGrain",
-        "MetricTotalCount",
-        "MetricError",
-    )
-    return {field: row.get(field) for field in fields}
+    return {field: row.get(field) for field in _prepared_metric_fields()}
 
 
 def _normalize_pool(row: dict) -> dict:
@@ -224,6 +229,7 @@ def _source_manifest(path: str, source_type: str, files: dict[str, bytes]) -> di
         "source_path": path,
         "source_type": source_type,
         "fingerprint": _fingerprint_directory(files),
+        "projection_version": PROJECTION_VERSION,
     }
 
 
@@ -299,12 +305,20 @@ def test_metrics_batches_flatten_real_envelopes_and_accept_empty_batch() -> None
 
 
 def test_metric_projection_keeps_sample_grid_and_drops_series() -> None:
+    # The projection runs in discover.md step 5 (main window) before the rdfa fragment
+    # loads, so the preparer instruction itself must name the fields the window needs.
+    assert "MetricTimeGrain" in _prepared_metric_fields()
+    assert "MetricCount" in _prepared_metric_fields()
+    fragment = " ".join(_text(DISCOVER_RDFA).split())
+    for field in _prepared_metric_fields():
+        assert f"`{field}`" in fragment
     row = _load("metrics.json")["Metrics"][0]
     projected = _project_metric(row)
-    assert projected["MetricTimeGrain"] == "01:00:00"
-    assert projected["MetricTotalCount"] == 744
+    assert projected["MetricTimeGrain"] == "1:00:00"
+    assert projected["MetricCount"] == 720
     assert "MetricSeries" not in projected
     assert "MetricValue" not in projected
+    assert _window_days(projected) == 30
 
 
 def test_window_derives_from_sample_grid_for_each_row() -> None:
@@ -313,18 +327,34 @@ def test_window_derives_from_sample_grid_for_each_row() -> None:
     errored = next(row for row in rows if row["MetricError"])
     empty = next(row for row in rows if row["Name"] == "vm-empty")
     sampled_zero = next(row for row in rows if row["Name"] == "vm-idle")
-    assert _window_days(web) == 31
+    assert _window_days(web) == 30
     assert _window_days(errored) is None
-    assert _window_days(empty) == 31
-    assert _window_days(sampled_zero) == 31
+    assert _window_days(empty) is None
+    assert _window_days(sampled_zero) == 30
     assert _eligible(web, _window_days(web))
     assert not _eligible(errored, _window_days(errored))
     assert not _eligible(empty, _window_days(empty))
     assert _eligible(sampled_zero, _window_days(sampled_zero))
 
 
+def test_sparse_row_does_not_pass_the_window_gate() -> None:
+    # A 31-day hourly query returns 744 grid slots; RDfA reports MetricTotalCount 744 even
+    # when the VM reported for one day (MetricCount 24). Counting slots would give 31 days.
+    sparse = {
+        "MetricTimeGrain": "1:00:00",
+        "MetricTotalCount": 744,
+        "MetricCount": 24,
+        "MetricError": False,
+        "MetricPercentile": 3.0,
+    }
+    assert _window_days(sparse) == 1
+    assert not _eligible(sparse, _window_days(sparse))
+    assert _eligible({**sparse, "MetricCount": 336}, _window_days({**sparse, "MetricCount": 336}))
+
+
 def test_window_parser_accepts_rdfa_timespan_and_iso8601() -> None:
     cases = {
+        "1:00:00": 1,
         "01:00:00": 1,
         "1.00:00:00": 24,
         "0.00:01:00": 1 / 60,
@@ -336,9 +366,9 @@ def test_window_parser_accepts_rdfa_timespan_and_iso8601() -> None:
         assert _parse_grain_hours(raw) == expected
     for raw in (None, "", "P", "PT", "not-a-duration", "25:00:00"):
         assert _parse_grain_hours(raw) is None
-    assert _window_days({"MetricTimeGrain": "01:00:00", "MetricTotalCount": 0}) is None
-    assert _window_days({"MetricTimeGrain": "bad", "MetricTotalCount": 744}) is None
-    assert _window_days({"MetricTimeGrain": "01:00:00"}) is None
+    assert _window_days({"MetricTimeGrain": "1:00:00", "MetricCount": 0}) is None
+    assert _window_days({"MetricTimeGrain": "bad", "MetricCount": 720}) is None
+    assert _window_days({"MetricTimeGrain": "1:00:00"}) is None
 
 
 def test_error_empty_and_sampled_zero_have_distinct_eligibility() -> None:
@@ -373,6 +403,25 @@ def test_source_identity_reuses_only_exact_source_and_replacement_wins() -> None
     assert first == repeated
     assert first != replaced
     assert first != changed_zip
+def test_cache_prepared_under_older_projection_is_rebuilt() -> None:
+    phase = " ".join(_text(DISCOVER).split())
+    rdfa = " ".join(_text(DISCOVER_RDFA).split())
+    # Step 4 compares all four identity keys, projection_version included.
+    assert "Compare `{source_path, source_type, fingerprint, projection_version}` with" in phase
+    assert "Reuse prepared files only on an exact match." in phase
+    assert f"The current `projection_version` is `{PROJECTION_VERSION}`" in phase
+    assert ("A manifest with no `projection_version` or a lower one was prepared under an older "
+            "field list, so rebuild it even when the source is unchanged.") in phase
+    # Step 5 writes projection_version into the manifest it writes last.
+    assert ("Write the successful identity manifest last (including `projection_version`)") in phase
+    # The RDfA fragment's Step 0 reuse rule requires the same version.
+    assert "`fingerprint`, `projection_version`, `prepared_at`" in rdfa
+    assert ("reuse derived files only when all three identity fields exactly match the currently "
+            "selected source and `projection_version` equals the version `discover.md` step 4 names"
+            ) in rdfa
+    # The manifest the tests build carries the current version, so a stale one cannot match it.
+    current = _source_manifest("/reports/a", "directory", {"Inventory_a.json": b"one"})
+    assert current["projection_version"] == PROJECTION_VERSION
 
 
 def test_external_directory_reentry_seeds_recorded_source_without_new_input(tmp_path: Path) -> None:
@@ -602,14 +651,20 @@ def test_final_rdfa_inventory_passes_real_artifact_validator() -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     inventory = json.loads((FINAL_RUN / "azure-resource-inventory.json").read_text())
     metric = inventory["resources"][0]["config"]["measured_utilization"]["cpu_percent"]
-    assert metric["window_days"] == 31
+    assert metric["window_days"] == 30
     assert metric["window_provenance"] == "derived_from_sample_grid"
 
 
 def test_sample_grid_window_contract_reaches_consumers() -> None:
     fragment = _text(DISCOVER_RDFA)
-    estimate = _text(ESTIMATE)
-    assert "MetricTotalCount × MetricTimeGrain" in fragment
+    consumers = [_text(ESTIMATE), _text(ESTIMATE_INFRA), _text(DISCOVER_ASSEMBLE)]
+    estimate = consumers[0]
+    assert "MetricCount × MetricTimeGrain" in fragment
+    assert "MetricTotalCount × MetricTimeGrain" not in fragment
+    assert "MetricCount × MetricTimeGrain" in consumers[1]
+    assert "MetricCount × MetricTimeGrain" in consumers[2]
+    for text in consumers:
+        assert "MetricTotalCount × MetricTimeGrain" not in text
     assert "derived_from_sample_grid" in fragment
     assert "Every emitted metric carries `window_days: null`" not in fragment
     assert "current RDfA exports) fall back" not in estimate

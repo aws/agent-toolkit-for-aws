@@ -20,8 +20,18 @@ from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 GENERATE = PLUGIN_ROOT / "skills" / "heroku-to-aws" / "references" / "phases" / "generate"
-DOCS = (GENERATE / "generate-docs.md").read_text(encoding="utf-8")
-TERRAFORM = (GENERATE / "generate-terraform.md").read_text(encoding="utf-8")
+DOCS = "\n".join(
+    (GENERATE / name).read_text(encoding="utf-8")
+    for name in ("generate-docs.md", "generate-docs-data.md", "generate-docs-phase2-template.md")
+)
+TERRAFORM = "\n".join(
+    (GENERATE / name).read_text(encoding="utf-8")
+    for name in (
+        "generate-terraform.md",
+        "generate-terraform-beanstalk.md",
+        "generate-terraform-dns.md",
+    )
+)
 
 HEADING = "## Day-to-day commands: Heroku → AWS"
 DEFERRED_GUARD = "{{IF deferred_addons.length > 0}}"

@@ -185,8 +185,8 @@ When metrics exist, evaluate each row: `metric_error` must be false, `sample_cou
 be positive, and `window_days` must be numeric and meet
 `confidence_rules.min_window_days`. Error/empty rows and null/unknown windows are
 traceability, not measured sizing evidence; fall back to `inferred` and say why. RDfA
-rows derive a numeric window from `MetricTotalCount × MetricTimeGrain` when the sample
-grid is usable. Never replace a null window with `rdfa_metadata.lookback_days`. A P95 of
+rows derive a numeric window from `MetricCount × MetricTimeGrain` (non-null samples only) when
+the sample grid is usable. Never replace a null window with `rdfa_metadata.lookback_days`. A P95 of
 zero remains eligible when positively sampled.
 
 ---

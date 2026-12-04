@@ -7,10 +7,21 @@ _input:
   - estimation-infra.json
   - preferences.json
   - heroku-resource-inventory.json
+_knowledge:
+  - { file: references/phases/generate/generate-docs-phase2-template.md, _when: "aws-design.json has a service with aws_service containing 'RDS PostgreSQL' or 'Aurora PostgreSQL', OR aws_service == 'ElastiCache Valkey' OR aws_service == 'ElastiCache Redis' OR aws_service == 'Amazon MSK' (has_data_store); rendered into MIGRATION_GUIDE.md by the docs fragment" }
 _fragments:
   - _id: terraform
     _trigger: { _always: true }
     _file: phases/generate/generate-terraform.md
+  - _id: terraform-beanstalk
+    _trigger: { _when: "aws-design.json has a service with aws_service == 'Elastic Beanstalk'" }
+    _file: phases/generate/generate-terraform-beanstalk.md
+  - _id: terraform-dns
+    _trigger: { _when: "preferences.json data.dns_strategy == 'route53' AND at least one heroku-resource-inventory.json domain belongs to a heroku_app whose web formation is Elastic Beanstalk or Fargate in aws-design.json" }
+    _file: phases/generate/generate-terraform-dns.md
+  - _id: docs-data
+    _trigger: { _when: "aws-design.json has a service with aws_service containing 'RDS PostgreSQL' or 'Aurora PostgreSQL', OR aws_service == 'ElastiCache Valkey' OR aws_service == 'ElastiCache Redis' OR aws_service == 'Amazon MSK'" }
+    _file: phases/generate/generate-docs-data.md
   - _id: docs
     _trigger: { _always: true }
     _file: phases/generate/generate-docs.md
@@ -93,6 +104,8 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "no placeholder {{VARIABLE}} tokens remain in Terraform .tf files (those belong in variables.tf as var.* references)"
     _on_failure: _halt_and_inform
+  - _assert: "if aws-design.json and ai-workload-profile.json exist and ai-handoff.json does not have status deferred (a combined run; a missing ai-handoff.json counts, and fails the AI track), integration-validation.json exists with verdict `passed`, written by the main-window 'Finish Generate' integration check (step 0, run BEFORE this gate); otherwise integration-validation.json does not exist. This gate is READ-ONLY: do not run the check or edit the file here."
+    _on_failure: _halt_and_inform
   - _assert: "if ai-workload-profile.json exists and ai-handoff.json has a status other than deferred, generation-ai.json exists, ai-handoff.json through is generate, and every ai-migration/ file it lists is on disk (§ Step: AI track); otherwise generation-ai.json does not exist"
     _on_failure: _halt_and_inform
 _forbids_files:
@@ -156,11 +169,11 @@ FORBIDDEN — Do NOT include ANY of:
 exceptions. Running the tf-best-practices policy checker against the generated `terraform/` and
 applying its `fix_hint`s is part of _producing_ the artifacts: the assembler does this after all
 Terraform-producing fragments (Generate is dispatched at `_exec._agent: rwx`, which grants exactly
-the scoped shell the checker needs — nothing else). Running the report validator over
-`migration-report.html` is a separate, main-window exception: the dispatched worker's shell is
-scoped to the policy checker only (it cannot run the report validator), so that check is part of
-_finishing_ the artifacts and happens in the "Finish Generate" step below, after the worker
-returns. Design/estimate decisions stay final.
+the scoped shell the checker needs — nothing else). Running the integration check and the report
+validator over `migration-report.html` is a separate, main-window exception: the dispatched
+worker's shell is scoped to the policy checker only (it cannot run either script), so those checks
+are part of _finishing_ the artifacts and happen in the "Finish Generate" step below, after the
+worker returns. Design/estimate decisions stay final.
 
 ---
 
@@ -170,6 +183,26 @@ This is **leftover Generate work**, before the read-only gate. The dispatched
 `_exec._agent: rwx` worker has a shell scoped to the Terraform policy checker;
 the interpreter runs the additional checks in the MAIN window **after the worker
 returns and before `_postconditions`**.
+
+0. Run the integration check (**required, blocking**), then let its script update the report:
+
+   ```bash
+   python3 "$PLUGIN_ROOT/scripts/integration-validation.py" write "$MIGRATION_DIR" --host heroku-to-aws
+   python3 "$PLUGIN_ROOT/scripts/integration-validation.py" report "$MIGRATION_DIR"
+   ```
+
+   `write` prints JSON whose `mode` says whether this is a combined run (`combined`: an
+   infrastructure design, an AI profile and an AI handoff that is not `deferred`). Only a combined
+   run gets `integration-validation.json`; every other mode writes nothing and removes a stale
+   file. `report` then inserts, replaces or removes the integration check section of
+   `migration-report.html` (`references/vendored/report/report-integration-validation.md`). The
+   script makes that edit; you do not edit the HTML yourself, here or in the steps below. Run
+   `report` whenever `write` exits `0` or `1`, so the report shows the result the validators in
+   step 2 compare against. `write` exit `1` (verdict `failed`): show each `failures[]` entry's
+   `file` and `fix`, finish steps 1 to 3, then emit `GATE_FAIL` naming
+   `integration-validation.json`; do **NOT** edit the AI copies or the file to pass. Any other
+   non-zero exit from either command: show `error` and `message`; the check did not run, so the
+   gate fails on a combined run.
 
 1. Run the read-only generated-artifact checker (**required, blocking**):
 

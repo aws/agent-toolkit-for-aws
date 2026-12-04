@@ -3,6 +3,9 @@ _assemble: assemble-generation
 _of_phase: generate
 _reads:
   - terraform (fragment contribution)
+  - terraform-beanstalk (fragment contribution, when Elastic Beanstalk is in the design)
+  - terraform-dns (fragment contribution, when Route 53 cutover is eligible)
+  - docs-data (database migration scripts, when a data store is in the design)
   - docs (fragment contribution)
   - report (fragment contribution)
   - eks-generate (fragment contribution, when EKS in design)
@@ -14,6 +17,8 @@ _produces:
 # Generate — Validate and Assemble
 
 > **Assembler unit.** Runs after the generation fragments (`generate-terraform.md`,
+> `generate-terraform-beanstalk.md` when EB is present, `generate-terraform-dns.md` when
+> Route 53 cutover is eligible, `generate-docs-data.md` when a data store is present,
 > `generate-docs.md`, `generate-report.md`, and `generate-eks.md` when EKS is in
 > the design) have written their artifacts. It runs the cross-artifact validation
 > (every-service-generated-or-warned, reference integrity, no `{{VAR}}` leak) and

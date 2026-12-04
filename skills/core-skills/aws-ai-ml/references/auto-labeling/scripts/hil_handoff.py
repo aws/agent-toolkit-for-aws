@@ -53,17 +53,17 @@ review row of a local review file); unreturned
 or skipped rows count as wrong; a spot-check row whose value equals the prediction is a
 confirmation; the spot-check withdraws the promise at `SpotCheckWithdrawAt` errors.
 """
-
 import argparse
 import json
 import os
 import re
 import sys
+from typing import Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from io_utils import STATED_CONFIDENCE_FIELDS  # noqa: E402
-from io_utils import (
+from io_utils import (  # noqa: E402
     GT_FIELD_FOR_PRED,
+    STATED_CONFIDENCE_FIELDS,
     VERBALIZED_CONFIDENCE_FIELDS,
     model_output_path,
     read_jsonl,
@@ -282,7 +282,7 @@ def build_handoff(
             "--review-rows (the local review.jsonl)"
         )
     if review_rows is not None:
-        rows: int | None = len(review_rows)
+        rows: Optional[int] = len(review_rows)
         spot = sum(
             1 for r in review_rows if isinstance(r, dict) and r.get(SPLIT_FIELD) == "spot_check"
         )
