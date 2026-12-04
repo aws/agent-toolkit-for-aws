@@ -6,7 +6,7 @@
   "service_card": "agentcore.md",
   "hard_constraints": [],
   "affinities": {
-    "session_duration": { "under_15min": 3, "15min_to_8hr": 5, "over_8hr": 4, "unknown": 3 },
+    "session_duration": { "under_30min": 3, "30min_to_8hr": 5, "over_8hr": 4, "unknown": 3 },
     "traffic_pattern": { "bursty": 5, "steady": 2, "idle": 4, "unknown": 3 },
     "platform_fit": { "ecs": 1, "eks": 1, "lambda": 2, "none": 3, "unknown": 2 },
     "session_state": { "stateless": 2, "stateful": 4, "hitl": 5, "unknown": 3 },
@@ -45,7 +45,7 @@
     {
       "key": "microvms_compute_cap",
       "verification_key": "agentcore.microvms_compute_cap",
-      "value": "2vCPU/8GB",
+      "value": "8vCPU/32GB (V2 runtime; V1 2vCPU/8GB)",
       "verify_via_mcp": true
     },
     {

@@ -40,7 +40,7 @@
     }
   ],
   "affinities": {
-    "session_duration": { "under_15min": 3, "15min_to_8hr": 5, "over_8hr": 0, "unknown": 3 },
+    "session_duration": { "under_30min": 3, "30min_to_8hr": 5, "over_8hr": 0, "unknown": 3 },
     "traffic_pattern": { "bursty": 4, "steady": 3, "idle": 5, "unknown": 3 },
     "platform_fit": { "ecs": 1, "eks": 1, "lambda": 3, "none": 3, "unknown": 2 },
     "session_state": { "stateless": 3, "stateful": 5, "hitl": 5, "unknown": 3 },
