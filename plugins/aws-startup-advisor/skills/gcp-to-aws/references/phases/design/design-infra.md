@@ -231,7 +231,7 @@ application replica requirement.
 Before returning control to `design.md`, require:
 
 - `aws-design.json` exists and passes the Output Validation Checklist above.
-- When `services[]` is non-empty: `region-availability.json` exists, validates against its contract, and is current (its `target_region` equals `preferences.json` `design_constraints.target_region` and its `services[].aws_service` values are exactly the distinct `aws_service` strings of `services[]`). When `services[]` is empty: no `region-availability.json` exists.
+- When `services[]` is non-empty: `region-availability.json` exists, validates against its contract, and is current (its `target_region` equals `preferences.json` `design_constraints.target_region.value` and its `services[].aws_service` values are exactly the distinct `aws_service` strings of `services[]`). When `services[]` is empty: no `region-availability.json` exists.
 
 If this gate fails: STOP and output: "design-infra did not produce a valid `aws-design.json` and `region-availability.json`; do not complete Phase 3."
 

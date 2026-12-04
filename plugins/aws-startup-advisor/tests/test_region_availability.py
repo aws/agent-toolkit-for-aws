@@ -484,13 +484,13 @@ def test_every_skill_deletes_a_leftover_artifact_when_the_design_has_nothing_to_
 
 
 def test_every_generate_gate_ignores_a_file_that_is_not_current_and_names_the_region_field() -> None:
-    fields = {"azure-to-aws": "global.target_region", "heroku-to-aws": "global.target_region", "render-to-aws": "global.aws_region"}
+    fields = {"azure-to-aws": "global.target_region.value", "heroku-to-aws": "global.target_region", "render-to-aws": "global.aws_region"}
     for skill, field in fields.items():
         pre = _frontmatter(f"{skill}/references/phases/generate/generate.md").split("_preconditions:")[1].split("_postconditions:")[0]
         assert f"Current means its target_region equals preferences.json `{field}`" in pre, skill
         assert "ignore it" in pre and "and continue" in pre, skill
     gcp = _text("gcp-to-aws/references/phases/generate/generate.md")
-    assert "`design_constraints.target_region`" in gcp and "ignore it" in gcp
+    assert "`design_constraints.target_region.value`" in gcp and "ignore it" in gcp
 
 
 def test_render_to_aws_keys_the_check_on_mapped_mappings_not_on_services() -> None:
@@ -512,8 +512,78 @@ def test_gcp_design_cannot_complete_without_a_valid_current_artifact() -> None:
 def test_the_procedure_names_the_region_field_each_skill_reads_and_no_missing_step() -> None:
     text = PROCEDURE.read_text(encoding="utf-8")
     assert "Step 0c" not in text and "pricing-mode.md" not in text
-    for field in ("design_constraints.target_region", "global.target_region", "global.aws_region"):
+    for field in ("design_constraints.target_region.value", "global.target_region.value", "global.target_region", "global.aws_region"):
         assert f"`{field}`" in text, field
+
+
+REGION_STRING = re.compile(r"^[a-z]{2}(-[a-z]+)+-\d$")
+PREFERENCE_FIXTURES = {
+    "gcp-to-aws": "fixtures/gcp-workshop/after-graviton-reprice/preferences.json",
+    "azure-to-aws": "fixtures/azure-iac-terraform/after-clarify-complete/preferences.json",
+    "heroku-to-aws": "fixtures/heroku-ai-combined/after-generate/preferences.json",
+    "render-to-aws": "fixtures/render-generate/after-generate/preferences.json",
+}
+
+
+def _resolve(document: dict, path: str):
+    for part in path.split("."):
+        if not isinstance(document, dict) or part not in document:
+            return None
+        document = document[part]
+    return document
+
+
+def _procedure_region_fields() -> dict[str, str]:
+    rows = re.findall(r"^\| ([a-z]+-to-aws) \| `preferences\.json` `([^`]+)` \|", PROCEDURE.read_text(encoding="utf-8"), re.M)
+    return dict(rows)
+
+
+def test_each_skills_region_field_resolves_to_a_region_string_in_its_own_preferences_fixture() -> None:
+    """gcp-to-aws and azure-to-aws store the Region as an object; the field must name its `value`, or the
+    currency check compares a Region string with a dict and no Design gate can pass."""
+    fields = _procedure_region_fields()
+    assert set(fields) == set(PREFERENCE_FIXTURES), fields
+    for skill, fixture in PREFERENCE_FIXTURES.items():
+        document = json.loads((PLUGIN_ROOT / fixture).read_text(encoding="utf-8"))
+        value = _resolve(document, fields[skill])
+        assert isinstance(value, str) and REGION_STRING.match(value), (skill, fields[skill], value)
+    assert fields["gcp-to-aws"].endswith(".value") and fields["azure-to-aws"].endswith(".value")
+    assert not fields["heroku-to-aws"].endswith(".value") and not fields["render-to-aws"].endswith(".value")
+    # the object-valued parents alone are what the first version named: they are not Region strings
+    for skill, parent in (("gcp-to-aws", "design_constraints.target_region"), ("azure-to-aws", "global.target_region")):
+        document = json.loads((PLUGIN_ROOT / PREFERENCE_FIXTURES[skill]).read_text(encoding="utf-8"))
+        assert isinstance(_resolve(document, parent), dict), skill
+
+
+def test_every_gate_that_checks_currency_names_the_same_region_path_as_the_procedure() -> None:
+    fields = _procedure_region_fields()
+    gates = {
+        "gcp-to-aws": ("references/phases/design/design-infra.md", "references/phases/generate/generate.md"),
+        "azure-to-aws": ("references/phases/design/design.md", "references/phases/generate/generate.md"),
+        "heroku-to-aws": ("references/phases/generate/generate.md",),
+        "render-to-aws": ("references/phases/generate/generate.md",),
+    }
+    for skill, files in gates.items():
+        for rel in files:
+            text = _text(f"{skill}/{rel}")
+            assert f"`{fields[skill]}`" in text or f"preferences.json `{fields[skill]}`" in text, (skill, rel, fields[skill])
+            # no gate may still name the object-valued parent without `.value`
+            for parent in ("design_constraints.target_region", "global.target_region"):
+                if fields[skill].startswith(parent) and fields[skill] != parent:
+                    assert f"`{parent}`" not in text, (skill, rel, parent)
+
+
+def test_the_catalog_attributes_the_new_spellings_to_the_skill_and_fixture_that_carry_them() -> None:
+    catalog = CATALOG.read_text(encoding="utf-8")
+    assert "heroku-to-aws design contract" not in catalog
+    assert "render-to-aws" in catalog and "#842" in catalog
+    fixture = (PLUGIN_ROOT / "fixtures/render-generate/after-generate/aws-design.json").read_text(encoding="utf-8")
+    for spelling in ("Plaintext environment variables", "Amazon EventBridge Scheduler + AWS Batch", "Elastic Beanstalk Cluster Mode"):
+        assert spelling in fixture, spelling
+        assert spelling in catalog, spelling
+        for path in (SKILLS / "heroku-to-aws").rglob("*"):
+            if path.is_file() and "/vendored/" not in str(path) and path.suffix in {".md", ".json"}:
+                assert spelling not in path.read_text(encoding="utf-8", errors="ignore"), (spelling, str(path))
 
 
 def test_no_generate_step_promises_report_content_nothing_produces() -> None:

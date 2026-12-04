@@ -21,12 +21,14 @@ So a green result must come from a `product` signal, and a service with only wea
 
 ## Step 1: Choose the Region and the services, then resolve each service
 
-Read the target Region and the services from these fields, and no others:
+Read the target Region and the services from these fields, and no others. In gcp-to-aws and
+azure-to-aws the preference is an object and the Region is its `value`; in heroku-to-aws and
+render-to-aws the preference is the Region string itself:
 
 | Skill | Target Region | Services to check |
 | --- | --- | --- |
-| gcp-to-aws | `preferences.json` `design_constraints.target_region` | `aws_service` of every `services[]` entry in `aws-design.json` |
-| azure-to-aws | `preferences.json` `global.target_region` | the same |
+| gcp-to-aws | `preferences.json` `design_constraints.target_region.value` | `aws_service` of every `services[]` entry in `aws-design.json` |
+| azure-to-aws | `preferences.json` `global.target_region.value` | the same |
 | heroku-to-aws | `preferences.json` `global.target_region` | the same |
 | render-to-aws | `preferences.json` `global.aws_region` | `aws_service` of every `mappings[]` entry in `aws-design.json` whose `disposition` is `mapped` |
 
