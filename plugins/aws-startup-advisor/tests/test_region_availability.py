@@ -556,21 +556,25 @@ def test_each_skills_region_field_resolves_to_a_region_string_in_its_own_prefere
 
 
 def test_every_gate_that_checks_currency_names_the_same_region_path_as_the_procedure() -> None:
+    """Found by content, not by a hand-picked file list: a gate file that states the currency rule
+    ("its target_region equals ..." or "Current means its target_region equals ...") must name the
+    procedure's path for its skill, and none may name the object-valued parent without `.value`."""
     fields = _procedure_region_fields()
-    gates = {
-        "gcp-to-aws": ("references/phases/design/design-infra.md", "references/phases/generate/generate.md"),
-        "azure-to-aws": ("references/phases/design/design.md", "references/phases/generate/generate.md"),
-        "heroku-to-aws": ("references/phases/generate/generate.md",),
-        "render-to-aws": ("references/phases/generate/generate.md",),
-    }
-    for skill, files in gates.items():
-        for rel in files:
-            text = _text(f"{skill}/{rel}")
-            assert f"`{fields[skill]}`" in text or f"preferences.json `{fields[skill]}`" in text, (skill, rel, fields[skill])
-            # no gate may still name the object-valued parent without `.value`
+    checked: dict[str, list[str]] = {skill: [] for skill in fields}
+    for skill, field in fields.items():
+        for path in sorted((SKILLS / skill / "references" / "phases").rglob("*.md")):
+            text = path.read_text(encoding="utf-8")
+            if "region-availability" not in text or "target_region` equals" not in text.replace("target_region equals", "target_region` equals"):
+                continue
+            checked[skill].append(str(path.relative_to(SKILLS / skill)))
+            assert f"`{field}`" in text, (skill, path.name, field)
             for parent in ("design_constraints.target_region", "global.target_region"):
-                if fields[skill].startswith(parent) and fields[skill] != parent:
-                    assert f"`{parent}`" not in text, (skill, rel, parent)
+                if field.startswith(parent) and field != parent:
+                    assert f"`{parent}`" not in text, (skill, path.name, parent)
+    # every gate this PR wires is among them: gcp has three (Design infra, Design completion, Generate)
+    assert len(checked["gcp-to-aws"]) == 3, checked["gcp-to-aws"]
+    assert len(checked["azure-to-aws"]) == 2 and len(checked["heroku-to-aws"]) == 2, checked
+    assert any(path.endswith("generate.md") for path in checked["render-to-aws"]), checked["render-to-aws"]
 
 
 def test_the_catalog_attributes_the_new_spellings_to_the_skill_and_fixture_that_carry_them() -> None:
