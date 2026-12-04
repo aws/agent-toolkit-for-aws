@@ -218,14 +218,14 @@ comparison against an IaC-sourced duplicate of the same resource:
 
 | Collector module(s) | Raw RDfA field → canonical `config` key |
 | --- | --- |
-| `VirtualMachines` | `Size` → `size`; `OSType` → `os_type`; `ImageReference` → `image_publisher`; `ImageOffer` → `image_offer`; `ImageSku` → `image_sku`; `CPU` → `vcpus`; `Memory` → `memory_gb`; `Set` → `vmss_id`; `AvailabilitySet` → `in_availability_set`; `HybridBenefit` → `license_type`; `CreatedTime` → `created_at`; `PowerState` → `power_state`; `Zones` → `zone_count` |
+| `VirtualMachines` | `Size` → `size`; `OSType` → `os_type`; `ImageReference` → `image_publisher`; `ImageOffer` → `image_offer`; `ImageSku` → `image_sku`; `CPU` → `vcpus`; `Memory` → `memory_gb`; `Set` → `vmss_id`; `AvailabilitySet` → `in_availability_set`; `HybridBenefit` → `license_type` (translated, see the VM license rule below); `CreatedTime` → `created_at`; `PowerState` → `power_state`; `Zones` → `zone_count` |
 | `VMDisk` | `SKU` → `storage_account_type`; `Tier` → `disk_tier`; `Size` → `disk_size_gb`; `DiskIOPS` → `disk_iops_read_write`; `DiskMBps` → `disk_mbps_read_write`; `OSType` → `os_type`; `AssociatedResource` → `attached_to`; `State` → `disk_state`; `CreatedTime` → `created_at` |
 | `AppServicePlan` | `Size` → `sku_name`; `CurrentInstances` → `worker_count`; `MaxInstances` → `max_worker_count`; `AutoscaleEnabled` → `autoscale_enabled`; `AppPlanOS` → `os_type`; `Spot` → `spot`; `ZoneRedundant` → `zone_balancing_enabled` |
 | `PostgreSQLflexible`, `MySQLflexible` | `SKU` + `Tier` → `sku_name` using the tier-prefix rule below; `StorageSizeGB` → `storage_mb` (×1024); `Version` → `version`; `HighAvailability` → `high_availability.mode`; `Zone` → `zone`; `BackupRetentionDays` → `backup_retention_days` |
-| `POSTGRE`, `MySQL`, `MariaDB` | `SKU` → `sku_name`; `StorageSizeGB` → `storage_mb` (×1024); `Version` → `version`; `Zone` → `zone`; `BackupRetentionDays` → `backup_retention_days` |
+| `POSTGRE`, `MySQL`, `MariaDB` | `SKU` → `sku_name`; `StorageMB` → `storage_mb` (already MB, no ×1024); `PostgreVersion` / `MySQLVersion` / `MariaDBVersion` (whichever the module writes) → `version`, stripping the leading `=` that `MySQL.ps1` writes (`"=5.7"` becomes `5.7`); `BackupRetentionDays` → `backup_retention_days`. Single servers have no zone field: write no `zone` |
 | `SQLDB` | `Sku` → `sku_name`; `Tier` → `tier`; `Capacity` → `capacity` (vCores or DTUs according to `Type`, never storage); `Type` → `capacity_type`; `ComputeTier` → `compute_tier`; `StorageAccountType` → `storage_account_type`; `DataMaxSizeGB` → `max_size_gb`; `ZoneRedundant` → `zone_redundant`; `License` → `license_type`; `ElasticPoolID` → `elastic_pool_id` (the literal string `"None"` means no pool — leave the key absent) |
-| `RedisCache` | non-enterprise: `Sku` + `Family` + `Capacity` → `sku_name` as `<Sku>_<Family><Capacity>` (for example `Basic_C1`), plus `family` and `capacity`; enterprise: `Sku` → `sku_name`, `Family` → `family`, `Capacity` → `capacity` |
-| `StorageAcc` | `SKU` → split on the first `_` into `account_tier` + `account_replication_type`; `Kind` → `account_kind`; `AccessTier` → `access_tier`; `HierarchicalNamespace` → `hierarchical_namespace` |
+| `RedisCache` | `Sku` → `sku_name` as written (`Basic`, `Standard`, `Premium`, or an enterprise name such as `Enterprise_E5`), `Family` → `family`, `Capacity` → `capacity`. Never fold family and capacity into `sku_name`: `discover-live.md` and `azurerm_redis_cache` keep `Basic` with `family` and `capacity` separate, so a joined `Basic_C1` would report drift on the same cache |
+| `StorageAcc` | `SKU` → split on the first `_` into `account_tier` + `account_replication_type`; `Kind` → `account_kind`; `AccessTier` → `access_tier`; `HierarchicalNamespace` → `is_hns_enabled` |
 
 Additional rules for those rows:
 
@@ -246,9 +246,12 @@ Additional rules for those rows:
   `Capacity`.
 - **VM `Set` is not an availability set.** The collector writes the VM's scale-set ID to
   `Set` (`vmss_id`, or null), and writes a separate `AvailabilitySet` boolean string for
-  availability-set membership (`in_availability_set`). `HybridBenefit` is also a string
-  (`AHUB for Windows`, `License Included`, etc.), not a boolean; preserve it as
-  `license_type`.
+  availability-set membership (`in_availability_set`). `HybridBenefit` is a display string
+  that `VirtualMachines.ps1` builds from the ARM `licenseType`, not a boolean and not the
+  value the other sources carry. Write the ARM value to `license_type`, so RDfA, live and
+  Terraform agree: `AHUB for Windows` → `Windows_Server`; `Windows Client Multi-Tenant` →
+  `Windows_Client`; `AHUB for Redhat` → `RHEL_BYOS`; `AHUB for SUSE` → `SLES_BYOS`;
+  `License Included` → `None`. Any other string is kept as written and is not guessed.
 - **VMDisk contains OS disks too.** When `OSType` is non-empty, stamp
   `disk_role: "os"`; it is the root volume already represented by the VM's inline
   `os_disk`, never a second standalone EBS line item. When `OSType` is empty, stamp

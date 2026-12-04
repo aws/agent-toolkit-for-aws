@@ -32,7 +32,7 @@
         "image_sku": "2022-datacenter-azure-edition",
         "vmss_id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/virtualMachineScaleSets/vmss-web",
         "in_availability_set": false,
-        "license_type": "AHUB for Windows",
+        "license_type": "Windows_Server",
         "created_at": "2025-01-15 12:30",
         "power_state": "VM running",
         "zone_count": 1,
