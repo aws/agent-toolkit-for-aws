@@ -105,7 +105,7 @@
           "disk_read_iops": {
             "p95": 2200.5,
             "sample_count": 720,
-            "window_days": 31,
+            "window_days": 30,
             "window_provenance": "derived_from_sample_grid",
             "metric_error": false,
             "source_metric": "Composite Disk Read Operations/sec"
@@ -113,7 +113,7 @@
           "disk_write_iops": {
             "p95": 1100.25,
             "sample_count": 720,
-            "window_days": 31,
+            "window_days": 30,
             "window_provenance": "derived_from_sample_grid",
             "metric_error": false,
             "source_metric": "Composite Disk Write Operations/sec"
@@ -121,7 +121,7 @@
           "disk_read_bytes_per_sec": {
             "p95": 157286400,
             "sample_count": 720,
-            "window_days": 31,
+            "window_days": 30,
             "window_provenance": "derived_from_sample_grid",
             "metric_error": false,
             "source_metric": "Composite Disk Read Bytes/sec"
@@ -129,7 +129,7 @@
           "disk_write_bytes_per_sec": {
             "p95": 41943040,
             "sample_count": 720,
-            "window_days": 31,
+            "window_days": 30,
             "window_provenance": "derived_from_sample_grid",
             "metric_error": false,
             "source_metric": "Composite Disk Write Bytes/sec"

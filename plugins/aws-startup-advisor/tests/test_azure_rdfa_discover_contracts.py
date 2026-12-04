@@ -605,7 +605,7 @@ def test_managed_disk_metrics_use_sample_grid_window() -> None:
         "Composite Disk Read Bytes/sec",
         "Composite Disk Write Bytes/sec",
     }
-    assert all(_window_days(row) == 31 for row in rows)
+    assert all(_window_days(row) == 30 for row in rows)
     assert all(_eligible(row, _window_days(row)) for row in rows)
 
 
@@ -713,7 +713,7 @@ def test_final_rdfa_inventory_passes_real_artifact_validator() -> None:
     by_name = {resource["name"]: resource for resource in inventory["resources"]}
     data_disk = by_name["vm-web-01_DataDisk_0"]["config"]
     assert data_disk["disk_role"] == "data"
-    assert data_disk["measured_utilization"]["disk_read_iops"]["window_days"] == 31
+    assert data_disk["measured_utilization"]["disk_read_iops"]["window_days"] == 30
     assert by_name["vm-web-01_OsDisk_1"]["config"]["disk_role"] == "os"
     assert by_name["orphan-disk"]["config"]["disk_state"] == "Unattached"
 
