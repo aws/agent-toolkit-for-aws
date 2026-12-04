@@ -65,6 +65,8 @@ Before loading Clarify, every time you are about to (the turn that emits `HANDOF
 
 Do not copy `aws-design-ai.json` into this skill's design, estimate, or Terraform.
 
+`references/phase-load-manifest.json` lists the instruction files each phase route loads unconditionally, and `mise run lint:phase-load-budget` measures them against the plugin's ~800-line per-phase budget on every CI run (warn-only).
+
 ## Failure discipline
 
 Fail closed on invalid state, stale semantic evidence, malformed or unsafe source data, missing required artifacts, unknown schema fields, unresolved references, dependency drift, and gate failures. Never patch an artifact merely to satisfy a gate. Advance only after the main window emits the interpreter-defined `HANDOFF_OK` line.

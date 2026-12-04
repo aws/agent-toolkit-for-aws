@@ -16,7 +16,8 @@ MCP results) do not, matching the budget's own wording.
 Two failure classes, gated differently (same pattern as model-staleness.py and
 pricing-staleness.py):
 
-    - A manifest that names a file that does not exist, or a route with no files, is a
+    - A manifest that names a file that does not exist, a route with no files, or a route whose
+      `orchestrator` (the phase file or SKILL.md that loads the route) is missing, is a
       correctness problem (a phase file was renamed and the manifest was not). Fails ALWAYS.
     - A route over its budget is a design debt, not a defect: it warns by default and fails
       only under --strict, so the number is visible on every CI run without blocking work.
@@ -74,6 +75,12 @@ def check_manifest(manifest_path: Path, plugin_root: Path, findings: Findings) -
         if not isinstance(files, list) or not files:
             findings.hard.append(f"{skill}/{route}: route lists no files.")
             continue
+        orchestrator = spec.get("orchestrator")
+        if not isinstance(orchestrator, str) or not (skill_dir / orchestrator).is_file():
+            findings.hard.append(
+                f"{skill}/{route}: `orchestrator` {orchestrator!r} is not a file in the skill — every route names the "
+                "phase file (or SKILL.md) that loads it, so the route-coverage test does not have to guess it from the route name."
+            )
         total = 0
         per_file: list[dict] = []
         for rel in files:
