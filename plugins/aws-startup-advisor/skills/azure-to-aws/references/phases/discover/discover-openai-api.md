@@ -16,9 +16,9 @@
 > if your application calls OpenAI's own API directly (not through an Azure
 > OpenAI resource).
 >
-> The vendored capture script `<SKILL_BASE>/references/vendored/usage/openai_capture.py`
-> makes every API call (`<SKILL_BASE>` is this skill's own directory, the one
-> that holds `SKILL.md`). This file runs it and merges its output into this
+> The vendored capture script `<AZURE_BASE>/references/vendored/usage/openai_capture.py`
+> makes every API call (`<AZURE_BASE>` as in
+> `references/shared/ai-handoff.md` § Paths). This file runs it and merges its output into this
 > skill's profile.
 
 **Execute ALL steps in order. Do not skip or optimize.**
@@ -144,7 +144,7 @@ directory, never echoed, and deleted when capture completes).
    other prefixes catches a pasted project key early:
 
    ```bash
-   python3 <SKILL_BASE>/references/vendored/usage/openai_capture.py check-key --key-file "$MIGRATION_DIR/.openai-admin-env"
+   python3 <AZURE_BASE>/references/vendored/usage/openai_capture.py check-key --key-file "$MIGRATION_DIR/.openai-admin-env"
    ```
 
    On `KEY_FORMAT_BAD`: tell the user the file does not contain one
@@ -157,14 +157,14 @@ above.
 
 ## Step 2: Capture
 
-**2a. The capture script.** Only `<SKILL_BASE>/references/vendored/usage/openai_capture.py`
+**2a. The capture script.** Only `<AZURE_BASE>/references/vendored/usage/openai_capture.py`
 touches the key and calls the API. Run it exactly as shown below; never write
 or run another capture script.
 
 **2b. Probe and project scoping.**
 
 ```bash
-python3 <SKILL_BASE>/references/vendored/usage/openai_capture.py probe --key-file "$MIGRATION_DIR/.openai-admin-env"
+python3 <AZURE_BASE>/references/vendored/usage/openai_capture.py probe --key-file "$MIGRATION_DIR/.openai-admin-env"
 ```
 
 The probe is row 1 grouped by `project_id`, without `project_ids`: the one
@@ -191,7 +191,7 @@ per project, largest first, and writes nothing to disk.
 **2c. Capture.** One command, with one `--project` per ID in `$PROJECT_IDS`:
 
 ```bash
-python3 <SKILL_BASE>/references/vendored/usage/openai_capture.py capture --key-file "$MIGRATION_DIR/.openai-admin-env" --out-dir "$MIGRATION_DIR/openai-capture" --project proj_abc --project proj_def
+python3 <AZURE_BASE>/references/vendored/usage/openai_capture.py capture --key-file "$MIGRATION_DIR/.openai-admin-env" --out-dir "$MIGRATION_DIR/openai-capture" --project proj_abc --project proj_def
 ```
 
 The script deletes capture files and the manifest from any earlier attempt,
@@ -231,7 +231,7 @@ one of them.
 ## Step 3: Summarize into the Usage Profile
 
 ```bash
-python3 <SKILL_BASE>/references/vendored/usage/openai_capture.py summarize --capture-dir "$MIGRATION_DIR/openai-capture" --out "$MIGRATION_DIR/openai-usage-profile.json" --label proj_abc=production
+python3 <AZURE_BASE>/references/vendored/usage/openai_capture.py summarize --capture-dir "$MIGRATION_DIR/openai-capture" --out "$MIGRATION_DIR/openai-usage-profile.json" --label proj_abc=production
 ```
 
 Pass one `--label <id>=<label>` per label from Step 2b. The script reads only

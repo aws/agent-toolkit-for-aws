@@ -102,6 +102,8 @@ SKILL_MD = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "SKILL.md"
 
 
 def _step3(text: str) -> str:
+    # Each host names its own base directory in the script path; the rest must match word for word.
+    text = text.replace("<AZURE_BASE>", "<GCP_BASE>")
     return text[text.index("## Step 3:"):text.index("## Step 4:")]
 
 
@@ -739,7 +741,7 @@ def test_openrouter_discover_copies_remain_mirrored_for_utc_window_fix() -> None
     marker = "**2b. Capture.**"
     gcp_block = gcp_text[gcp_text.index(marker):gcp_text.index("**2c.")]
     azure_block = azure_text[azure_text.index(marker):azure_text.index("**2c.")]
-    assert gcp_block == azure_block, (
+    assert gcp_block == azure_block.replace("<AZURE_BASE>", "<GCP_BASE>"), (
         "the capture window text has drifted between the gcp-to-aws and azure-to-aws discover-openrouter-api.md copies"
     )
 

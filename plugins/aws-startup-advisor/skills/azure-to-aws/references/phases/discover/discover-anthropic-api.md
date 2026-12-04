@@ -10,9 +10,9 @@
 > are out of scope (see the Step 2b organization-type exit). If the user
 > declines consent or has no Admin API key, exits cleanly with no output.
 >
-> The vendored capture script `<SKILL_BASE>/references/vendored/usage/anthropic_capture.py`
-> makes every API call (`<SKILL_BASE>` is this skill's own directory, the one
-> that holds `SKILL.md`). This file runs it and merges its output into this
+> The vendored capture script `<AZURE_BASE>/references/vendored/usage/anthropic_capture.py`
+> makes every API call (`<AZURE_BASE>` as in
+> `references/shared/ai-handoff.md` § Paths). This file runs it and merges its output into this
 > skill's profile.
 
 **Execute ALL steps in order. Do not skip or optimize.**
@@ -159,7 +159,7 @@ it as not yet implemented.
    rejecting other prefixes catches a pasted regular/non-admin key early:
 
    ```bash
-   python3 <SKILL_BASE>/references/vendored/usage/anthropic_capture.py check-key --key-file "$MIGRATION_DIR/.anthropic-admin-env"
+   python3 <AZURE_BASE>/references/vendored/usage/anthropic_capture.py check-key --key-file "$MIGRATION_DIR/.anthropic-admin-env"
    ```
 
    On `KEY_FORMAT_BAD`: tell the user the file does not contain one
@@ -172,7 +172,7 @@ above.
 
 ## Step 2: Capture
 
-**2a. The capture script.** Only `<SKILL_BASE>/references/vendored/usage/anthropic_capture.py`
+**2a. The capture script.** Only `<AZURE_BASE>/references/vendored/usage/anthropic_capture.py`
 touches the key and calls the API, sending `x-api-key` and
 `anthropic-version: 2023-06-01` on every request. Run it exactly as shown
 below; never write or run another capture script.
@@ -180,7 +180,7 @@ below; never write or run another capture script.
 **2b. Probe and workspace scoping.**
 
 ```bash
-python3 <SKILL_BASE>/references/vendored/usage/anthropic_capture.py probe --key-file "$MIGRATION_DIR/.anthropic-admin-env"
+python3 <AZURE_BASE>/references/vendored/usage/anthropic_capture.py probe --key-file "$MIGRATION_DIR/.anthropic-admin-env"
 ```
 
 The probe is row 1 grouped by `workspace_id` only: the one read of every
@@ -210,7 +210,7 @@ default workspace is listed as `default`.
 `$WORKSPACE_IDS` (`--workspace default` for the default workspace):
 
 ```bash
-python3 <SKILL_BASE>/references/vendored/usage/anthropic_capture.py capture --key-file "$MIGRATION_DIR/.anthropic-admin-env" --out-dir "$MIGRATION_DIR/anthropic-capture" --workspace wrkspc_abc --workspace default
+python3 <AZURE_BASE>/references/vendored/usage/anthropic_capture.py capture --key-file "$MIGRATION_DIR/.anthropic-admin-env" --out-dir "$MIGRATION_DIR/anthropic-capture" --workspace wrkspc_abc --workspace default
 ```
 
 The script deletes capture files and the manifest from any earlier attempt,
@@ -255,7 +255,7 @@ succeeded: the key was revoked or rotated mid-run); `4` `ALL_USAGE_FAILED`
 ## Step 3: Summarize into the Usage Profile
 
 ```bash
-python3 <SKILL_BASE>/references/vendored/usage/anthropic_capture.py summarize --capture-dir "$MIGRATION_DIR/anthropic-capture" --out "$MIGRATION_DIR/anthropic-usage-profile.json" --label wrkspc_abc=production
+python3 <AZURE_BASE>/references/vendored/usage/anthropic_capture.py summarize --capture-dir "$MIGRATION_DIR/anthropic-capture" --out "$MIGRATION_DIR/anthropic-usage-profile.json" --label wrkspc_abc=production
 ```
 
 Pass one `--label <id>=<label>` per label from Step 2b. The script reads only

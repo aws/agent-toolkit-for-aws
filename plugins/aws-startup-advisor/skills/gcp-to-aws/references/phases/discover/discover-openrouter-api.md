@@ -15,9 +15,9 @@
 > with token counts and dollar cost — so Estimate can size the Bedrock target
 > against real volume instead of guessing.
 >
-> The vendored capture script `<SKILL_BASE>/references/vendored/usage/openrouter_capture.py`
-> makes every API call (`<SKILL_BASE>` is this skill's own directory, the one
-> that holds `SKILL.md`). This file runs it and merges its output into this
+> The vendored capture script `<GCP_BASE>/references/vendored/usage/openrouter_capture.py`
+> makes every API call (`<GCP_BASE>` as in
+> `references/shared/ai-handoff.md` § Paths). This file runs it and merges its output into this
 > skill's profile.
 
 **Execute ALL steps in order. Do not skip or optimize.**
@@ -153,7 +153,7 @@ and deleted when capture completes.)
    `KEY_FORMAT_BAD`, never the key):
 
    ```bash
-   python3 <SKILL_BASE>/references/vendored/usage/openrouter_capture.py check-key --key-file "$MIGRATION_DIR/.openrouter-key-env"
+   python3 <GCP_BASE>/references/vendored/usage/openrouter_capture.py check-key --key-file "$MIGRATION_DIR/.openrouter-key-env"
    ```
 
    On `KEY_FORMAT_BAD`: tell the user the file does not hold one
@@ -167,7 +167,7 @@ above.
 ## Step 1.5: Probe and Workspace Scoping
 
 ```bash
-python3 <SKILL_BASE>/references/vendored/usage/openrouter_capture.py probe --key-file "$MIGRATION_DIR/.openrouter-key-env"
+python3 <GCP_BASE>/references/vendored/usage/openrouter_capture.py probe --key-file "$MIGRATION_DIR/.openrouter-key-env"
 ```
 
 The probe calls `GET /credits` and `GET /workspaces` (paginated). It prints one
@@ -202,7 +202,7 @@ The probe calls `GET /credits` and `GET /workspaces` (paginated). It prints one
 
 ## Step 2: Capture
 
-**2a. The capture script.** Only `<SKILL_BASE>/references/vendored/usage/openrouter_capture.py`
+**2a. The capture script.** Only `<GCP_BASE>/references/vendored/usage/openrouter_capture.py`
 touches the key and calls the API. Run it exactly as shown below; never write
 or run another capture script.
 
@@ -210,7 +210,7 @@ or run another capture script.
 only when the user picked one in Step 1.5:
 
 ```bash
-python3 <SKILL_BASE>/references/vendored/usage/openrouter_capture.py capture --key-file "$MIGRATION_DIR/.openrouter-key-env" --out-dir "$MIGRATION_DIR/openrouter-capture"
+python3 <GCP_BASE>/references/vendored/usage/openrouter_capture.py capture --key-file "$MIGRATION_DIR/.openrouter-key-env" --out-dir "$MIGRATION_DIR/openrouter-capture"
 ```
 
 The script deletes capture files and the manifest from any earlier attempt,
@@ -259,7 +259,7 @@ never stops the capture; a failed `analytics.json` only makes
 ## Step 3: Summarize into the Usage Profile
 
 ```bash
-python3 <SKILL_BASE>/references/vendored/usage/openrouter_capture.py summarize --capture-dir "$MIGRATION_DIR/openrouter-capture" --out "$MIGRATION_DIR/openrouter-usage-profile.json"
+python3 <GCP_BASE>/references/vendored/usage/openrouter_capture.py summarize --capture-dir "$MIGRATION_DIR/openrouter-capture" --out "$MIGRATION_DIR/openrouter-usage-profile.json"
 ```
 
 The script reads only files the manifest records as `ok`, refuses with

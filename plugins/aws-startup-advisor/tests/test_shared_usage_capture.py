@@ -230,6 +230,17 @@ def test_every_skip_and_decline_removes_the_key_file(skill, provider) -> None:
     row = [line for line in _section(text, "Error Handling").splitlines() if line.startswith("|") and "skips or declines" in line]
     for found in (decline, skip, row):
         assert len(found) == 1 and rm in found[0], (skill, provider, found)
+# The script path uses the host's own base, which agent-advisor maps on its inline route ---------------------------
+HOST_BASE = {"gcp-to-aws": "<GCP_BASE>", "azure-to-aws": "<AZURE_BASE>"}
+@pytest.mark.parametrize("skill,provider", HOST_CASES)
+def test_every_capture_command_uses_the_host_base_placeholder(skill, provider) -> None:
+    text = (SKILLS_DIR / skill / "references" / "phases" / "discover" / f"discover-{provider}-api.md").read_text()
+    script = f"/references/vendored/usage/{provider}_capture.py"
+    commands = [line for line in text.splitlines() if "python3 " in line and script in line]
+    assert len(commands) >= 4, (skill, provider, commands)
+    for line in commands:
+        assert f"python3 {HOST_BASE[skill]}{script}" in line, (skill, provider, line)
+    assert "<SKILL_BASE>" not in text, (skill, provider)
 
 
 # Host Step 4 reads only what summarize writes -----------------------------------------------------------------------

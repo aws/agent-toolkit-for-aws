@@ -57,6 +57,8 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _step3(text: str) -> str:
+    # Each host names its own base directory in the script path; the rest must match word for word.
+    text = text.replace("<AZURE_BASE>", "<GCP_BASE>")
     return text[text.index("## Step 3:"):text.index("## Step 4:")]
 
 
