@@ -1,13 +1,48 @@
 {
-  "_what_this_is": "Per-route list of the instruction files a run of the named route loads unconditionally, read by tools/phase-load-budget.py (mise lint:phase-load-budget). Paths are relative to this skill's directory. This skill has no phase files: SKILL.md is the orchestrator and loads in full on every trigger, so its one route is SKILL.md plus what it loads with no condition (the telemetry PROTOCOL.md it loads before starting). Loads behind a mode or step (the assessment skill in Phase A, the helpers under references/helpers/) are not listed. A listed path that does not exist fails the lint; update the route in the same change that splits SKILL.md.",
+  "_what_this_is": "Per-route list of the instruction files a run of the named route loads unconditionally, read by tools/phase-load-budget.py (mise lint:phase-load-budget). Paths are relative to this skill's directory. SKILL.md is the router: it loads on every trigger, with the telemetry PROTOCOL.md it loads before starting, and its Mode files table names the one file each step loads. Every route's orchestrator is SKILL.md, and each route is the router plus that one mode file plus what the mode file always loads: access-only.md loads execute-prep.md for B2 and B4, and assess.md loads ../bedrock-migration-assessment/SKILL.md in A1. The assessment skill's phase files (discover, clarify, design, estimate) are left out: A1 skips them for a finished assessment, and that skill's own manifest measures them one phase at a time. A full migration runs assess, execute-prep and execute in turn in one session, so its whole-session load is the sum of those routes less the repeated router. Loads behind a step (the helpers under references/helpers/) are not listed. A listed path that does not exist fails the lint.",
   "budget_lines": 800,
   "budget_source": "This skill's SKILL.md declares no budget of its own; 800 is the plugin's per-phase figure from gcp-to-aws, azure-to-aws and heroku-to-aws SKILL.md \u00a7 Context Budget ('Each phase should load no more than ~800 lines of instructions').",
   "routes": {
-    "every trigger (SKILL.md)": {
+    "access-only": {
       "orchestrator": "SKILL.md",
       "files": [
         "SKILL.md",
-        "references/vendored/telemetry/PROTOCOL.md"
+        "references/vendored/telemetry/PROTOCOL.md",
+        "references/access-only.md",
+        "references/execute-prep.md"
+      ]
+    },
+    "usage profile (Step 1.5)": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/vendored/telemetry/PROTOCOL.md",
+        "references/usage-profile.md"
+      ]
+    },
+    "assess": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/vendored/telemetry/PROTOCOL.md",
+        "references/assess.md",
+        "../bedrock-migration-assessment/SKILL.md"
+      ]
+    },
+    "execute-prep": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/vendored/telemetry/PROTOCOL.md",
+        "references/execute-prep.md"
+      ]
+    },
+    "execute": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/vendored/telemetry/PROTOCOL.md",
+        "references/execute.md"
       ]
     }
   }
