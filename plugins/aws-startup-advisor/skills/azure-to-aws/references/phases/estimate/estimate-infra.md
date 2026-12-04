@@ -184,9 +184,10 @@ rather than omitting the key, so its emptiness is visible to a reader.
 When metrics exist, evaluate each row: `metric_error` must be false, `sample_count` must
 be positive, and `window_days` must be numeric and meet
 `confidence_rules.min_window_days`. Error/empty rows and null/unknown windows are
-traceability, not measured sizing evidence; fall back to `inferred` and say why. Current
-RDfA exports omit query bounds, so never replace null with
-`rdfa_metadata.lookback_days`. A P95 of zero remains eligible when positively sampled.
+traceability, not measured sizing evidence; fall back to `inferred` and say why. RDfA
+rows derive a numeric window from `MetricCount × MetricTimeGrain` (non-null samples only) when
+the sample grid is usable. Never replace a null window with `rdfa_metadata.lookback_days`. A P95 of
+zero remains eligible when positively sampled.
 
 ---
 
@@ -898,7 +899,7 @@ services, and the AWS-side estimate can almost always be produced. Prefer
 | - | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | 3 | `data.availability` was defaulted rather than confirmed                | "Confirm the availability requirement — Multi-AZ roughly doubles the database line"                       |
 | 4 | Any line is `unavailable` or `partial`, so a total is a floor          | "Price `<services>` before treating the total as decision-grade — today it is a floor"                    |
-| 5 | `target_region` differs from the pricing cache region                  | "Reprice in `<target_region>` — these are `<cache region>` rates"                                         |
+| 5 | `target_region` differs from the pricing cache region                  | "Reprice in `<target_region>` — these are `<cache region>` rates × the `<target_region>` basket factor (or unscaled when no factor is listed)" |
 | 6 | The pricing cache is past its own staleness window                     | "Refresh pricing before treating the delta as decision-grade"                                             |
 | 7 | `licensing._fired` and the Windows licence cost is not in the estimate | "Confirm the Windows licensing basis — it is the line most likely to move the total"                      |
 | 8 | The right-sizing delta is `$0` for want of utilization data            | "Supply utilization data to see what right-sizing is worth; today the delta reflects declared waste only" |

@@ -126,9 +126,9 @@ is written rather than omitted so that its emptiness is visible.
 
 Read `window_days` from each measurement, never report-level metadata. A metric is
 eligible only when `metric_error` is false, `sample_count > 0`, and `window_days` is a
-number at least `confidence_rules.min_window_days`. Null/unknown windows (including
-current RDfA exports) fall back to `inferred`; never substitute
-`rdfa_metadata.lookback_days`.
+number at least `confidence_rules.min_window_days`. Null/unknown windows fall back to
+`inferred`; RDfA rows derive their window from the per-row sample grid, and rows with an
+absent or unusable grid stay unknown. Never substitute `rdfa_metadata.lookback_days`.
 
 ## What this phase can and cannot know today
 
@@ -140,7 +140,7 @@ assumes otherwise will misread the output.
 | No billing or metrics source is built            | The Azure baseline is the user's stated figure or nothing — see `estimate-infra.md` Part 1. Rungs 1, 2 and 4 cannot fire                       |
 | The reservation `$0` rule needs consumption data | It is a **contract for later**, not something a Terraform-only run exercises. `reservation_substitutions` is legitimately an empty array       |
 | Utilization-based right-sizing needs metrics     | The right-sizing delta comes from **declared waste** only, and may legitimately be `$0`. When it is, the artifact must say why                 |
-| The pricing cache is `us-east-1`                 | Most Azure estates map to another AWS region, so the region mismatch fires on most runs and must be stated rather than absorbed                |
+| The pricing cache is `us-east-1`                 | Most Azure estates map to another AWS region, so the region mismatch fires on most runs: apply the `region_multipliers` family factor (`pricing-mode.md` Step 0c) when the Region is listed, and state the mismatch rather than absorb it                |
 | Three services have no rates anywhere            | DocumentDB, FSx for Windows, and the Windows licence adder. Their lines are `unavailable` or `partial`, and both totals then become **floors** |
 
 None of these is a reason to produce a number anyway. A floor that says it is a

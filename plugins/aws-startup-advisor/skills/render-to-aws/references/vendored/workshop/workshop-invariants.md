@@ -75,10 +75,13 @@ reprice:
 
 ## 5. Region honesty
 
-The sheet always shows: numbers stay on the us-east-1 cache basis and every
-affected estimate carries a `region_note`. Regional dollar deltas are not
-available (no live pricing access). Never present cache-based numbers as
-regional.
+The sheet always shows the pricing basis. Region repricing applies the
+family factors of `region_multipliers` in the pricing file (`pricing-mode.md`
+Step 0c) when the Region is listed — the sheet says "us-east-1 rates × the
+<region> factor" — and every affected estimate carries a `region_note`. A Region
+the table does not list stays on the us-east-1 cache basis with a qualitative
+note only (no live pricing access). Never present cache-based numbers as
+regional without that basis sentence.
 
 ## 6. Shareable calculator link
 
