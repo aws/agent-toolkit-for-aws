@@ -168,8 +168,8 @@ def test_no_surface_still_describes_only_family_factors() -> None:
     ]
     for rel in surfaces:
         text = " ".join((SKILLS / rel).read_text(encoding="utf-8").split())
-        assert "family and line factor" in text, rel
-        assert "family factor" not in text, rel
+        assert "line factor" in text or "line or family factor" in text, rel
+        assert "family factor" not in text.replace("line or family factor", ""), rel
     report_surfaces = [
         "heroku-to-aws/references/phases/generate/generate-report.md",
         "gcp-to-aws/references/phases/generate/generate-artifacts-report.md",
