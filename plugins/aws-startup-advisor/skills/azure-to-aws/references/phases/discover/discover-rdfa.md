@@ -25,17 +25,14 @@ archive can be days old), wins on measurement (live has no utilization rollup).
 
 **Execute ALL steps in order. Do not skip or optimize.**
 
-## Status — net-new (build step: Discover, RDfA path)
+## Scope
 
-Fills the capability `discover.md`'s Status table reserves ("the `rdfa` fragment (RDfA
-archive parse). Live `az` has landed (`discover-live.md`)") and that `SKILL.md`'s "Still
-missing" line previously named. This fragment maps the 17 highest-value RDfA collectors
-(VMs, scale sets, App Service + plans, flexible and non-flexible Postgres/MySQL/MariaDB,
-SQL Database + SQL Server, Cosmos, Redis, Storage, ACR, AKS, container groups) per the §
-Step 2 table; the remaining collectors derive-or-flag per § Step 2's unmapped-collector
-rule rather than being dropped. Consumption-CSV parsing is explicitly deferred (§ Step 4)
-— this fragment contributes `measured_utilization` from the Metrics report, never a
-dollar figure.
+Maps the 18 highest-value RDfA collectors (VMs, managed disks, scale sets, App Service +
+plans, flexible and non-flexible Postgres/MySQL/MariaDB, SQL Database + SQL Server,
+Cosmos, Redis, Storage, ACR, AKS, container groups) per the § Step 2 table; the remaining
+collectors derive-or-flag per § Step 2's unmapped-collector rule rather than being
+dropped. Consumption-CSV parsing is explicitly deferred (§ Step 4) — this fragment
+contributes `measured_utilization` from the Metrics report, never a dollar figure.
 
 ## Step 0: Read the prepared source manifest
 
@@ -137,6 +134,7 @@ emission. Map the module key to a canonical ARM type via this table:
 | RDfA Inventory JSON key (collector module name) | Canonical ARM type                                                                         | Shape note                                                                                                                                      |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `VirtualMachines`                                 | `Microsoft.Compute/virtualMachines`                                                        | one row per VM, one `azure_id` per row                                                                                                          |
+| `VMDisk`                                          | `Microsoft.Compute/disks`                                                                  | one row per managed disk; `OSType` distinguishes OS disks from data disks so root volumes are not counted twice                                  |
 | `VMSS`                                             | `Microsoft.Compute/virtualMachineScaleSets`                                                | one row per scale set                                                                                                                           |
 | `AppServices`                                      | `Microsoft.Web/sites`                                                                      | kind-qualify per `arm-type-canonicalization.md`'s trap row — the Inventory row's `AppType`/`KIND` field is the discriminator, same as live `az` |
 | `AppServicePlan`                                   | `Microsoft.Web/serverfarms`                                                                | one row per plan                                                                                                                                 |
@@ -218,6 +216,7 @@ comparison against an IaC-sourced duplicate of the same resource:
 | Collector module(s) | Raw RDfA field → canonical `config` key |
 | --- | --- |
 | `VirtualMachines` | `Size` → `size`; `OSType` → `os_type`; `ImageReference` → `image_publisher`; `ImageOffer` → `image_offer`; `ImageSku` → `image_sku`; `CPU` → `vcpus`; `Memory` → `memory_gb`; `Set` → `vmss_id`; `AvailabilitySet` → `in_availability_set`; `HybridBenefit` → `license_type` (translated, see the VM license rule below); `CreatedTime` → `created_at`; `PowerState` → `power_state`; `Zones` → `zone_count` |
+| `VMDisk` | `SKU` → `storage_account_type`; `Tier` → `disk_tier`; `Size` → `disk_size_gb`; `DiskIOPS` → `disk_iops_read_write`; `DiskMBps` → `disk_mbps_read_write`; `OSType` → `os_type`; `AssociatedResource` → `attached_to`; `State` → `disk_state`; `CreatedTime` → `created_at` |
 | `AppServicePlan` | `Size` → `sku_name`; `CurrentInstances` → `worker_count`; `MaxInstances` → `max_worker_count`; `AutoscaleEnabled` → `autoscale_enabled`; `AppPlanOS` → `os_type`; `Spot` → `spot`; `ZoneRedundant` → `zone_balancing_enabled` |
 | `PostgreSQLflexible`, `MySQLflexible` | `SKU` + `Tier` → `sku_name` using the tier-prefix rule below; `StorageSizeGB` → `storage_mb` (×1024); `Version` → `version`; `HighAvailability` → `high_availability.mode`; `Zone` → `zone`; `BackupRetentionDays` → `backup_retention_days` |
 | `POSTGRE`, `MySQL`, `MariaDB` | `SKU` → `sku_name`; `StorageMB` → `storage_mb` (already MB, no ×1024); `PostgreVersion` / `MySQLVersion` / `MariaDBVersion` (whichever the module writes) → `version`, stripping the leading `=` that `MySQL.ps1` writes (`"=5.7"` becomes `5.7`); `BackupRetentionDays` → `backup_retention_days`. Single servers have no zone field: write no `zone` |
@@ -250,6 +249,17 @@ Additional rules for those rows:
   Terraform agree: `AHUB for Windows` → `Windows_Server`; `Windows Client Multi-Tenant` →
   `Windows_Client`; `AHUB for Redhat` → `RHEL_BYOS`; `AHUB for SUSE` → `SLES_BYOS`;
   `License Included` → `None`. Any other string is kept as written and is not guessed.
+- **VMDisk contains OS disks too, and orphaned ones.** `VMDisk.ps1` writes `OSType` from
+  `properties.osType` for every disk, attached or not, and the Azure CLI and PowerShell
+  detach a VM's OS disk by default when the VM is deleted. A disk is the VM's root volume
+  only when `OSType` is non-empty **and** it is attached (`AssociatedResource` is present
+  and `State` is not `Unattached`): stamp `disk_role: "os"`. Design folds it into the VM's
+  root volume, which the inline `os_disk` already represents, never a second standalone
+  EBS line item. Every other disk is `disk_role: "data"` and is its own EBS volume,
+  including an unattached disk that still carries `OSType` (keep `os_type` on the row).
+  `AssociatedResource` is the collector's VM name or obfuscated token, not a guaranteed
+  full ARM id; do not invent a join key. Any unattached disk, OS or data, remains in
+  inventory and raises the `unattached_disks` finding from `disk-ebs-sizing.json`.
 - `OSDisk` → `os_disk.storage_account_type` and `OSDiskSizeGB` →
   `os_disk.disk_size_gb`. Omit `os_disk.caching`: RDfA does not collect it. Treat
   `OSDisk` values `Custom VHD` and `None` as unknown/non-SKU rather than a storage tier.
@@ -262,7 +272,7 @@ Additional rules for those rows:
 ### Unmapped collectors: derive-or-flag, never guess
 
 A collector module present in the Inventory JSON but absent from the table above (57
-collectors exist upstream; this fragment maps 17 on first cut) follows the same
+collectors exist upstream; this fragment maps 18 collectors) follows the same
 derive-or-warn path `discover-live.md` already uses for an unrecognized live `az` type:
 do not drop the resource — stamp `azure_type_provenance: "derived_uncorroborated"` and
 record the module name in `rdfa_metadata.unmapped_collectors[]` (an RDfA-local field, not
@@ -308,8 +318,7 @@ module name in `rdfa_metadata.unmapped_collectors[]` as before, now alongside th
 RDfA metrics arrive from Step 1 as the concatenation of each producer object's `Metrics`
 array. Join rows onto Step 2 inventory entries by `ID` (exact match — safe even on an obfuscated
 report, because `Extension/Metrics.ps1`'s obfuscation block looks up the same primary
-dictionary for both Inventory and Metrics rows, unlike Consumption's separate token
-cache — see § Step 4). For AKS/CONTAINER's grouped entries, the join is unaffected since
+dictionary for Inventory, Metrics and Consumption rows alike — see § Step 4). For AKS/CONTAINER's grouped entries, the join is unaffected since
 those two types never appear in the Metrics report's metric definitions at all —
 `measured_utilization` is simply absent there, the correct "no evidence" outcome.
 
@@ -425,17 +434,16 @@ row here before its metrics can be trusted, matching
 
 This fragment does **not** implement consumption-CSV parsing. Two independent reasons:
 
-1. **No join path to the inventory, by RDfA's own design.** On an obfuscated report (the
-   only shape RDfA's own docs expect to be shared externally), `Consumption_*.csv`'s
-   `ResourceId` is tokenized through a **separate, per-run cache** from the
-   Inventory/Metrics obfuscation dictionary. Only the ARM path *structure*
-   (`/subscriptions/<tok>/resourcegroups/<tok>/providers/<rp>/<type>/<tok>`) survives,
-   which can categorize a row by resource TYPE but can never attach a quantity to one
-   specific `azure_id` the way `measured_utilization` does.
+1. **No consumer is implemented yet.** Current RDfA no longer has the old obfuscated
+   join blocker: consumption rows use the same `$ResourceIdDictionary` as
+   Inventory/Metrics, so their ARM-shaped `ResourceId` can join exactly to an inventory
+   `azure_id`. The remaining gap is ours: this fragment does not yet map
+   `ReservationId`/`ReservationOrderId`, `Quantity` + `Unit`, or the
+   `InstanceData.additionalInfo` fields into the inventory/reservation contract.
 2. **No dollar signal exists in the source at all.** RDfA's `Get-UsageAggregates` call
    returns usage quantity (`Quantity` + `Unit`), never billed cost — there is no price or
-   spend column. So even a successful parse could only ever produce a usage-quantity
-   confidence signal, never a baseline dollar figure.
+   spend column. Even a successful parse could only produce reservation and
+   usage-quantity evidence, never a baseline dollar figure.
 
 Metrics obfuscation is unaffected by this deferral — it looks up the SAME primary
 dictionary first for every metric row's `ID`, falling back to per-run caches only when an
@@ -449,7 +457,7 @@ the CSV:
 "consumption_csv": {
   "found": true,
   "parsed": false,
-  "reason": "Deferred: RDfA consumption uses a separate obfuscation token cache from inventory/metrics, so an obfuscated report's consumption rows cannot be ID-joined to the inventory this fragment writes; only ARM path structure survives. Even unobfuscated, the CSV carries usage quantities, never dollar cost (Get-UsageAggregates has no price column). See discover-rdfa.md § Consumption CSV (deferred)."
+  "reason": "Deferred: this skill does not yet map consumption rows to inventory/reservation fields. Current RDfA uses the same ResourceIdDictionary for consumption and inventory/metrics, so the old obfuscated-join blocker no longer applies. The CSV carries usage quantities, never dollar cost, so it cannot produce a baseline dollar figure. See discover-rdfa.md § Consumption CSV (deferred)."
 }
 ```
 
@@ -481,7 +489,7 @@ Write `rdfa_metadata` to `azure-resource-inventory.json`'s top level, parallel t
   "report_path": "<manifest.source_path: the selected customer ZIP or external directory>",
   "source_type": "zip",               // zip | directory
   "source_fingerprint": "<SHA-256 from the preparation manifest>",
-  "obfuscated": true,                 // detected by scanning for prod_/nonprod_ token shapes in ID fields
+  "obfuscated": true,                 // scan ID fields for prod_/nonprod_ tokens; an obfuscated_<guid> token also counts; current builds mark a resource in an AKS-managed (mc_) group with an aks_ hint on its name segment in inventory, metrics and consumption alike (sub_/rg_/rg_mc_ are older masked-id shapes the detector still accepts)
   "lookback_days": 31,                // display-only report setting; per-row windows come from MetricCount × MetricTimeGrain
   "subscriptions": ["<name or token>"],
   "collectors_found": ["VirtualMachines", "PostgreSQLflexible", "AppServices"],
@@ -518,10 +526,9 @@ has anything to read.
 ─── Resource Discovery for Azure (RDfA) — optional accuracy upgrade ───
 
 I can get a much more accurate picture of your actual Azure usage — real
-CPU/memory utilization (not just declared SKU size) and reserved-vs-pay-as-you-go
-status — if you run Resource Discovery for Azure (RDfA; the tool's own README
-calls itself "RDA"), AWS's own open-source inventory tool, and hand me the
-resulting report.
+CPU/memory utilization (not just declared SKU size) — if you run Resource
+Discovery for Azure (RDfA; the tool's own README calls itself "RDA"), AWS's own
+open-source inventory tool, and hand me the resulting report.
 
 This is a SEPARATE tool you run yourself; I cannot run it for you (it needs its
 own Azure PowerShell session on your machine). It is a ONE-TIME, single-sitting
@@ -529,8 +536,10 @@ run: it reaches back over the 31 days of utilization history Azure Monitor
 already retains, it does not wait 31 days or run continuously.
 
   1. Clone https://github.com/awslabs/resource-discovery-for-azure
-  2. Ensure your Azure account has: Reader, Billing Reader, Monitoring Reader,
-     and Cost Management Reader roles
+  2. Ensure your Azure account has: Reader, Billing Reader, and Monitoring Reader
+     roles. Consumption data also needs Microsoft.Commerce/UsageAggregates/read
+     on each subscription (included in Reader and Billing Reader; Cost
+     Management Reader alone is not enough)
   3. Run ./Run-AllSubscriptions.ps1 (or ./ResourceInventory.ps1 for one
      subscription) — add -Obfuscate first if you want to mask resource names/IDs
      before sharing the report with anyone, including me
@@ -540,11 +549,13 @@ This is entirely optional — I can continue with Terraform / live `az` discover
 alone, with inferred (not measured) sizing.
 ```
 
-The roles named are the exact four RDfA's own `README.md` § "Required Azure Roles"
-lists: Reader, Billing Reader, Monitoring Reader, Cost Management Reader. `-Obfuscate` is
-the customer's own choice, not something this fragment requests or depends on — the
-fragment parses an obfuscated report exactly as it parses an unobfuscated one (§ Step 3's
-join is unaffected; § Step 4 explicitly accounts for the obfuscated-consumption
-limitation). "ONE-TIME... reaches back over the already-retained trailing 31-day
-history, NOT a 31-day wait" is stated explicitly because a reader skimming "31 days"
-could otherwise assume this blocks the whole migration for a month.
+The three roles match RDfA's own `README.md` § "Required Azure Roles": Reader, Billing
+Reader, Monitoring Reader. Consumption data additionally needs
+`Microsoft.Commerce/UsageAggregates/read` on every subscription in the run; Reader and
+Billing Reader include it, while Cost Management Reader does not and is not sufficient
+on its own. `-Obfuscate` is the customer's own choice, not something this fragment
+requests or depends on — the fragment parses an obfuscated report exactly as it parses
+an unobfuscated one (§ Step 3's join is unaffected; § Step 4 records the remaining
+consumption-parser gap). "ONE-TIME... reaches back over the already-retained trailing
+31-day history, NOT a 31-day wait" is stated explicitly because a reader skimming
+"31 days" could otherwise assume this blocks the whole migration for a month.

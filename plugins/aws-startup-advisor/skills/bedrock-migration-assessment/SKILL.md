@@ -87,6 +87,8 @@ Combined run: when `.phase-status.json` has `initiated_by` or the directory hold
 9. If that file has `phases.discover` set to `"in_progress"`, resume Discover in that directory. When `ai-workload-profile.json` is already there, load `discover.md` at Step 2c and follow each usage reader's resume rows: `complete` starts at summarize, and `key_invalid_mid_run` or `all_usage_failed` starts at Step 1 intake. When the profile is not there yet, continue Step 2 in that same directory. Do not create a second run directory.
 10. Otherwise start a new run. Never write into a run directory another skill created; if the user named one, say that this skill did not create it and that this run starts fresh.
 
+`references/phase-load-manifest.json` lists the instruction files each phase route loads unconditionally, and `mise run lint:phase-load-budget` measures them against the plugin's ~800-line per-phase budget on every CI run (warn-only).
+
 ## Step 1: Discover
 
 Load `references/phases/discover/discover.md` and follow it. It either validates a profile the user supplies or scans their code, and it ends with a validated `$MIGRATION_DIR/ai-workload-profile.json`.

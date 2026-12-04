@@ -1,0 +1,131 @@
+{
+  "_what_this_is": "Per-route list of the instruction files a run of the named route loads unconditionally, read by tools/phase-load-budget.py (mise lint:phase-load-budget). Paths are relative to this skill's directory. `orchestrator` is the phase file that owns the route. An always-on (or infra) route lists the orchestrator, every fragment whose `_trigger` is `_always` (or names the infra track), the assembler, and the Markdown files those files load without a condition (frontmatter `_knowledge` without `_when`, and body loads outside any branch). Each other fragment has its own route listing only that fragment and what it always loads, because the tool does not evaluate `_when`. Skill-level loads made once by SKILL.md (SKILL.md itself, the vendored DSL INTERPRETER.md, the telemetry PROTOCOL.md) and JSON data files are not listed. Update a route in the same change that renames a phase file or adds an unconditional load; a listed path that does not exist fails the lint.",
+  "budget_lines": 800,
+  "budget_source": "SKILL.md \u00a7 Context Budget: 'Each phase should load no more than ~800 lines of instructions (excluding user artifacts like JSON profiles and MCP tool results).'",
+  "routes": {
+    "clarify (always-on)": {
+      "orchestrator": "references/phases/clarify/clarify.md",
+      "files": [
+        "references/phases/clarify/clarify.md",
+        "references/phases/clarify/clarify-interview.md",
+        "references/phases/clarify/clarify-assemble.md"
+      ]
+    },
+    "design (always-on)": {
+      "orchestrator": "references/phases/design/design.md",
+      "files": [
+        "references/phases/design/design.md",
+        "references/phases/design/design-mapping.md",
+        "references/phases/design/design-assemble.md"
+      ]
+    },
+    "design: eks-mapping fragment": {
+      "orchestrator": "references/phases/design/design.md",
+      "files": [
+        "references/phases/design/design-eks.md"
+      ]
+    },
+    "discover (always-on)": {
+      "orchestrator": "references/phases/discover/discover.md",
+      "files": [
+        "references/phases/discover/discover.md",
+        "references/phases/discover/discover-terraform.md",
+        "references/phases/discover/discover-assemble.md"
+      ]
+    },
+    "discover: live fragment": {
+      "orchestrator": "references/phases/discover/discover.md",
+      "files": [
+        "references/phases/discover/discover-live.md"
+      ]
+    },
+    "discover: billing fragment": {
+      "orchestrator": "references/phases/discover/discover.md",
+      "files": [
+        "references/phases/discover/discover-billing.md"
+      ]
+    },
+    "estimate (always-on)": {
+      "orchestrator": "references/phases/estimate/estimate.md",
+      "files": [
+        "references/phases/estimate/estimate.md",
+        "references/phases/estimate/estimate-cost-engine.md",
+        "references/phases/estimate/estimate-assemble.md",
+        "references/vendored/estimate/cost-export-inputs.md",
+        "references/vendored/estimate/pricing-mode.md",
+        "references/vendored/estimate/ri-sp-eligibility.md"
+      ]
+    },
+    "feedback (always-on)": {
+      "orchestrator": "references/phases/feedback/feedback.md",
+      "files": [
+        "references/phases/feedback/feedback.md",
+        "references/phases/feedback/feedback-collect.md",
+        "references/phases/feedback/feedback-assemble.md"
+      ]
+    },
+    "generate (always-on)": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate.md",
+        "references/phases/generate/generate-terraform.md",
+        "references/phases/generate/generate-docs.md",
+        "references/phases/generate/generate-report.md",
+        "references/phases/generate/generate-assemble.md",
+        "references/vendored/report/report-appendix-skeleton.md"
+      ]
+    },
+    "generate: terraform-beanstalk fragment": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-terraform-beanstalk.md"
+      ]
+    },
+    "generate: terraform-dns fragment": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-terraform-dns.md"
+      ]
+    },
+    "generate: docs-data fragment": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-docs-data.md"
+      ]
+    },
+    "generate: eks-generate fragment": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-eks.md"
+      ]
+    },
+    "workshop (always-on)": {
+      "orchestrator": "references/phases/workshop/workshop.md",
+      "files": [
+        "references/phases/workshop/workshop.md",
+        "references/phases/workshop/workshop-sheet.md",
+        "references/phases/workshop/workshop-assemble.md",
+        "references/shared/schema-workshop-scenarios.md",
+        "references/vendored/workshop/workshop-invariants.md"
+      ]
+    },
+    "workshop: refresh fragment": {
+      "orchestrator": "references/phases/workshop/workshop.md",
+      "files": [
+        "references/phases/workshop/workshop-refresh.md"
+      ]
+    },
+    "workshop: compare fragment": {
+      "orchestrator": "references/phases/workshop/workshop.md",
+      "files": [
+        "references/phases/workshop/workshop-compare.md"
+      ]
+    },
+    "discover: live-capture pre-work": {
+      "orchestrator": "references/phases/discover/discover.md",
+      "files": [
+        "references/phases/discover/discover-live-capture.md"
+      ]
+    }
+  }
+}

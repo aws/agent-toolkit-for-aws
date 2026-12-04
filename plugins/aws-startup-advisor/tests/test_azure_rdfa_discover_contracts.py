@@ -16,9 +16,12 @@ DISCOVER_RDFA = DISCOVER_DIR / "discover-rdfa.md"
 DISCOVER_ASSEMBLE = DISCOVER_DIR / "discover-assemble.md"
 DISCOVER_LIVE = DISCOVER_DIR / "discover-live.md"
 ESTIMATE = DISCOVER_DIR.parent / "estimate/estimate.md"
+ESTIMATE_INFRA = DISCOVER_DIR.parent / "estimate/estimate-infra.md"
 SCHEMA_AZURE = PLUGIN_ROOT / "skills/azure-to-aws/references/shared/schema-discover-azure.md"
 SCHEMA_AI = PLUGIN_ROOT / "skills/azure-to-aws/references/shared/schema-discover-ai.md"
 THRESHOLDS = PLUGIN_ROOT / "skills/azure-to-aws/knowledge/estimate/rightsizing-thresholds.json"
+DISK_EBS = PLUGIN_ROOT / "skills/azure-to-aws/knowledge/design/disk-ebs-sizing.json"
+FAST_PATH = PLUGIN_ROOT / "skills/azure-to-aws/knowledge/design/fast-path-services.json"
 FIXTURE_ROOT = PLUGIN_ROOT / "fixtures/azure-rdfa-report"
 PROJECTION_VERSION = 2
 ESTIMATE_INFRA = DISCOVER_DIR.parent / "estimate/estimate-infra.md"
@@ -233,6 +236,27 @@ def _map_storage(row: dict) -> dict:
         "access_tier": row.get("AccessTier"),
         "is_hns_enabled": row.get("HierarchicalNamespace"),
     }
+
+
+def _is_attached(row: dict) -> bool:
+    """Attached means a VM owns it: an AssociatedResource and a State that is not Unattached."""
+    return bool(row.get("AssociatedResource")) and row.get("State") != "Unattached"
+
+
+def _map_disk(row: dict) -> dict:
+    mapped = {
+        "storage_account_type": row.get("SKU"),
+        "disk_tier": row.get("Tier"),
+        "disk_size_gb": row.get("Size"),
+        "disk_iops_read_write": row.get("DiskIOPS"),
+        "disk_mbps_read_write": row.get("DiskMBps"),
+        "os_type": row.get("OSType"),
+        "disk_role": "os" if row.get("OSType") and _is_attached(row) else "data",
+        "attached_to": row.get("AssociatedResource"),
+        "disk_state": row.get("State"),
+        "created_at": row.get("CreatedTime"),
+    }
+    return {key: value for key, value in mapped.items() if value is not None}
 
 
 def _fingerprint_directory(files: dict[str, bytes]) -> str:
@@ -582,6 +606,48 @@ def test_sqldb_uses_producer_fields_including_max_size() -> None:
     }
 
 
+def test_vmdisk_distinguishes_os_data_and_unattached_disks() -> None:
+    os_disk, data_disk, orphan, orphan_os = _load("inventory.json")["VMDisk"]
+    assert _map_disk(os_disk)["disk_role"] == "os"
+    assert _map_disk(os_disk)["os_type"] == "Windows"
+    assert _map_disk(data_disk)["disk_role"] == "data"
+    assert _map_disk(data_disk)["disk_iops_read_write"] == 5000
+    assert _map_disk(data_disk)["attached_to"] == "vm-web-01"
+    assert _map_disk(orphan)["disk_role"] == "data"
+    assert _map_disk(orphan)["disk_state"] == "Unattached"
+    assert "attached_to" not in _map_disk(orphan)
+    # an orphaned OS disk keeps its OSType but is a standalone data disk, not a root volume
+    assert _map_disk(orphan_os)["os_type"] == "Linux"
+    assert _map_disk(orphan_os)["disk_role"] == "data"
+    assert _map_disk(orphan_os)["disk_state"] == "Unattached"
+    assert "attached_to" not in _map_disk(orphan_os)
+
+
+def test_managed_disk_metrics_use_sample_grid_window() -> None:
+    rows = [
+        row
+        for row in _load("metrics.json")["Metrics"]
+        if row["Service"] == "Managed Disk"
+    ]
+    assert {row["Metric"] for row in rows} == {
+        "Composite Disk Read Operations/sec",
+        "Composite Disk Write Operations/sec",
+        "Composite Disk Read Bytes/sec",
+        "Composite Disk Write Bytes/sec",
+    }
+    assert all(_window_days(row) == 30 for row in rows)
+    assert all(_eligible(row, _window_days(row)) for row in rows)
+
+
+def test_disk_sizing_contract_consumes_measured_iops_and_blocks_os_double_count() -> None:
+    rules = json.loads(DISK_EBS.read_text())
+    assert "ceil(read p95 + write p95)" in rules["measured_provisioning"]["rule"]
+    assert "disk_role == 'os'" in rules["os_disk_vs_data_disk"]["inline_os_disk"]
+    assert rules["unattached_disks"]["rule"].startswith("A managed disk with no VM attachment")
+    fast_path = json.loads(FAST_PATH.read_text())
+    assert 'config.disk_role != "os"' in fast_path["direct_mappings"]["Microsoft.Compute/disks"]["condition"]
+
+
 def test_rdfa_ml_workspace_contributes_and_mixed_identity_reconciles() -> None:
     workspace = _load("inventory.json")["MachineLearning"][0]
     rdfa = {"azure_id": workspace["ID"], "source": "rdfa", "config": {"sku": "Basic"}}
@@ -673,6 +739,13 @@ def test_final_rdfa_inventory_passes_real_artifact_validator() -> None:
     metric = inventory["resources"][0]["config"]["measured_utilization"]["cpu_percent"]
     assert metric["window_days"] == 30
     assert metric["window_provenance"] == "derived_from_sample_grid"
+    assert inventory["metadata"]["total_resources"] == len(inventory["resources"])
+    by_name = {resource["name"]: resource for resource in inventory["resources"]}
+    data_disk = by_name["vm-web-01_DataDisk_0"]["config"]
+    assert data_disk["disk_role"] == "data"
+    assert data_disk["measured_utilization"]["disk_read_iops"]["window_days"] == 30
+    assert by_name["vm-web-01_OsDisk_1"]["config"]["disk_role"] == "os"
+    assert by_name["orphan-disk"]["config"]["disk_state"] == "Unattached"
 
 
 def test_sample_grid_window_contract_reaches_consumers() -> None:
@@ -688,6 +761,52 @@ def test_sample_grid_window_contract_reaches_consumers() -> None:
     assert "derived_from_sample_grid" in fragment
     assert "Every emitted metric carries `window_days: null`" not in fragment
     assert "current RDfA exports) fall back" not in estimate
+
+
+def test_rdfa_guidance_matches_current_producer() -> None:
+    fragment = " ".join(_text(DISCOVER_RDFA).split())
+    estimate_infra = _text(ESTIMATE_INFRA)
+    assert "Status — net-new" not in fragment
+    assert "separate, per-run cache" not in fragment
+    assert "same `$ResourceIdDictionary`" in fragment
+    assert "reserved-vs-pay-as-you-go status" not in fragment
+    assert "Reader, Billing Reader, and Monitoring Reader" in fragment
+    assert "Cost Management Reader alone is not enough" in fragment
+    assert "an obfuscated_<guid> token also counts" in fragment
+    assert "legacy obfuscated_<guid>" not in fragment
+    # Consumption shares the primary ResourceIdDictionary: no consumer may still describe a separate cache
+    assert "separate token" not in fragment and "Consumption's separate" not in fragment
+    assert "Inventory, Metrics and Consumption rows alike" in fragment
+    # current RDfA writes no rg_mc_ marker; it survives only as an older shape the detector accepts
+    assert "rg_mc_ marks" not in fragment
+    assert "aks_ hint on its name segment" in fragment and "older masked-id shapes the detector still accepts" in fragment
+    assemble = " ".join(_text(DISCOVER_ASSEMBLE).split())
+    assert "utilization, reservations, consumption" not in assemble
+    assert "**RDfA** (utilization only" in assemble
+    design = " ".join((PLUGIN_ROOT / "skills/azure-to-aws/references/phases/design/design-infra.md").read_text(encoding="utf-8").split())
+    assert "whenever RDfA or billing ran" not in design
+    assert "RDfA/billing" not in design  # no spelling of "RDfA consumption exists" may return: it parses none
+    assert "with non-zero cost in a consumption or billing source parsed this run" in design
+    # the Benign bullet is where an RDfA-only run went wrong: with no consumption data ever parsed, "no non-zero cost in
+    # consumption data" is vacuously true, so it may only hold when a consumption or billing source was actually parsed
+    assert "no non-zero cost in consumption data" not in design
+    assert "billing source was parsed this run and shows no non-zero cost for it, or none was parsed" in design
+    assert "its provider namespace is configuration or metadata rather than a billable service" in design
+    assert "mechanical only when a consumption or billing source was actually parsed this run" in design
+    assert "an RDfA-only run has no consumption data and uses the namespace test" in design
+    assert "every estate today" not in estimate_infra
+    assert "without eligible live or RDfA metrics" in estimate_infra
+    # The Estimate phase loads estimate.md and estimate-infra.md together: neither may contradict the other.
+    flat_infra = " ".join(estimate_infra.split())
+    assert "Whatever the discovery sources, rungs 1, 2 and 4 cannot fire for a dollar baseline today" in flat_infra
+    assert "On an estate with no Cost Management export" not in flat_infra
+    assert "until a future PR lands" not in flat_infra
+    estimate = " ".join(_text(ESTIMATE).split())
+    assert "No billing or metrics source is built" not in estimate
+    assert "No billing source is built" in estimate
+    assert "needs eligible live or RDfA metrics" in estimate
+    assert "Terraform-only run exercises" not in estimate and "on a Terraform-only estate" not in estimate
+    assert "when the billing source lands" not in estimate
 
 
 # Rows shaped exactly like the producers write them (Services/Data/POSTGRE.ps1, MySQL.ps1, MariaDB.ps1
@@ -735,3 +854,83 @@ def test_rdfa_writes_the_same_redis_vm_license_and_storage_keys_as_live_and_terr
     # a Windows Server VM and a License Included VM carry the ARM values terraform carries
     assert _map_vm({"Size": "Standard_D2s_v3", "HybridBenefit": "License Included"})["license_type"] == "None"
     assert _map_vm({"Size": "Standard_D2s_v3", "HybridBenefit": "AHUB for Windows"})["license_type"] == "Windows_Server"
+
+
+def _fast_path() -> dict:
+    return json.loads((PLUGIN_ROOT / "skills/azure-to-aws/knowledge/design/fast-path-services.json").read_text(encoding="utf-8"))
+
+
+def _holds(condition_role: str, config: dict) -> bool:
+    return (config["disk_role"] == "os") if condition_role == "os" else (config["disk_role"] != "os")
+
+
+def _disk_dispositions(row: dict) -> tuple[list[str], bool]:
+    """Every disposition a VMDisk row can reach in Design, and whether it raises unattached_disks.
+
+    Design applies skip_mappings first (the conditional #attached_os_disk row), then direct_mappings.
+    """
+    config = _map_disk(row)
+    fast = _fast_path()
+    reached = []
+    if _holds("os", config):  # skip_mappings Microsoft.Compute/disks#attached_os_disk: condition config.disk_role == "os"
+        reached.append("skipped_config_source")
+    elif _holds("not-os", config):  # direct_mappings Microsoft.Compute/disks: condition config.disk_role != "os"
+        reached.append("ebs")
+    assert fast["skip_mappings"]["Microsoft.Compute/disks#attached_os_disk"]["kind"] == "config_source"
+    return reached, not _is_attached(row)
+
+
+def test_every_vmdisk_fixture_row_resolves_to_exactly_one_documented_disposition() -> None:
+    rows = {row["Name"]: row for row in _load("inventory.json")["VMDisk"]}
+    expected = {
+        "vm-web-01_OsDisk_1": (["skipped_config_source"], False),   # attached OS disk: the VM's root volume
+        "vm-web-01_DataDisk_0": (["ebs"], False),                    # attached data disk: its own EBS line
+        "orphan-disk": (["ebs"], True),                              # unattached data disk: EBS + unattached_disks
+        "old-vm_OsDisk_1": (["ebs"], True),                          # unattached OS disk: EBS + unattached_disks, never dropped
+    }
+    assert set(rows) == set(expected)
+    for name, row in rows.items():
+        reached, unattached = _disk_dispositions(row)
+        assert len(reached) == 1, (name, reached)
+        assert (reached, unattached) == expected[name], name
+
+
+def test_the_config_source_row_counts_quoted_in_prose_match_skip_mappings() -> None:
+    """child_type_rule._evidence and design-infra.md quote counts of skip_mappings rows; a row added without
+    updating them (the attached-OS-disk row made it 34) leaves two documents disagreeing with the data."""
+    fast = json.loads(FAST_PATH.read_text(encoding="utf-8"))
+    rows = {k: v for k, v in fast["skip_mappings"].items() if not k.startswith("_") and isinstance(v, dict)}
+    config_source = [k for k, v in rows.items() if v.get("kind") == "config_source"]
+    noise = [k for k, v in rows.items() if v.get("kind") == "noise"]
+    child = [k for k in config_source if k.split("#")[0].count("/") >= 2]
+    assert (len(child), len(config_source), len(noise)) == (27, 34, 19)
+    evidence = fast["child_type_rule"]["_evidence"]
+    assert f"{len(child)} of the {len(config_source)} config_source rows" in evidence
+    assert f"{len([k for k in noise if k.split('#')[0].count('/') >= 2])} of the {len(noise)} noise rows" in evidence
+    prose = " ".join((PLUGIN_ROOT / "skills/azure-to-aws/references/phases/design/design-infra.md").read_text(encoding="utf-8").split())
+    assert f"Twenty-seven of the {len(config_source)} `config_source` rows" in prose
+    assert f"none of the {len(noise)} `noise` rows are" in prose
+
+
+def test_the_attached_os_disk_fold_is_documented_in_design_data_and_prose() -> None:
+    fast = _fast_path()
+    skip = fast["skip_mappings"]["Microsoft.Compute/disks#attached_os_disk"]
+    assert skip["kind"] == "config_source" and 'config.disk_role == "os"' in skip["condition"]
+    assert "skipped_config_source" in " ".join(
+        (PLUGIN_ROOT / "skills/azure-to-aws/references/phases/design/design-infra.md").read_text(encoding="utf-8").split()
+    )
+    direct = fast["direct_mappings"]["Microsoft.Compute/disks"]
+    assert direct["condition"].startswith('config.disk_role != "os"')
+    assert "attached_os_disk" in direct["notes"] and "unattached_disks" in direct["notes"]
+    # the conditional form is the only disks entry outside direct_mappings: the plain type is in one table
+    assert "Microsoft.Compute/disks" not in fast["skip_mappings"] and "Microsoft.Compute/disks" not in fast["specialist_gates"]
+    steps = " ".join((PLUGIN_ROOT / "skills/azure-to-aws/references/design-refs/fast-path.md").read_text(encoding="utf-8").split())
+    assert "Check conditional skips (the `#attached_os_disk` form)" in steps
+    index = next(l for l in (PLUGIN_ROOT / "skills/azure-to-aws/references/design-refs/index.md").read_text(encoding="utf-8").splitlines() if "`Microsoft.Compute/disks`" in l)
+    assert "attached_os_disk" in index and "skipped_config_source" in index
+    rules = json.loads(DISK_EBS.read_text(encoding="utf-8"))
+    assert "attached_os_disk" in rules["os_disk_vs_data_disk"]["inline_os_disk"]
+    assert "OS disk or data disk" in rules["unattached_disks"]["rule"]
+    fragment = " ".join(_text(DISCOVER_RDFA).split())
+    assert "only when `OSType` is non-empty **and** it is attached" in fragment
+    assert 'including an unattached disk that still carries `OSType`' in fragment

@@ -117,9 +117,10 @@ recommendation. Every reserved resource is priced from its pay-as-you-go rate
 instead, and the substitution is recorded so the report can show its work.
 
 **Not reachable yet.** A `$0` consumption figure only appears in Cost Management
-or RDfA data, and both of those sources are deferred — so on a Terraform-only
-estate `reservation_substitutions` is an empty array and this rule is a contract
-for when the billing source lands, not something a run has tested. The empty array
+or RDfA consumption data, and this skill ingests neither (Cost Management export
+discovery is not implemented and the RDfA consumption parser is deferred) — so
+`reservation_substitutions` is an empty array and this rule is a contract for when a
+consumption source is parsed, not something a run has tested. The empty array
 is written rather than omitted so that its emptiness is visible.
 
 ## Metrics lookback affects confidence
@@ -137,9 +138,9 @@ assumes otherwise will misread the output.
 
 | Constraint                                       | Consequence                                                                                                                                    |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| No billing or metrics source is built            | The Azure baseline is the user's stated figure or nothing — see `estimate-infra.md` Part 1. Rungs 1, 2 and 4 cannot fire                       |
-| The reservation `$0` rule needs consumption data | It is a **contract for later**, not something a Terraform-only run exercises. `reservation_substitutions` is legitimately an empty array       |
-| Utilization-based right-sizing needs metrics     | The right-sizing delta comes from **declared waste** only, and may legitimately be `$0`. When it is, the artifact must say why                 |
+| No billing source is built                       | The Azure baseline is the user's stated figure or nothing — see `estimate-infra.md` Part 1. Rungs 1, 2 and 4 cannot fire, whatever the discovery sources: live `az` and RDfA metrics feed right-sizing, not the baseline |
+| The reservation `$0` rule needs consumption data | It is a **contract for later**, not something any run exercises today. `reservation_substitutions` is legitimately an empty array             |
+| Utilization-based right-sizing needs eligible live or RDfA metrics | Without them the right-sizing delta comes from **declared waste** only, and may legitimately be `$0`. When it is, the artifact must say why |
 | The pricing cache is `us-east-1`                 | Most Azure estates map to another AWS region, so the region mismatch fires on most runs: apply the `region_multipliers` family factor (`pricing-mode.md` Step 0c) when the Region is listed, and state the mismatch rather than absorb it                |
 | Three services have no rates anywhere            | DocumentDB, FSx for Windows, and the Windows licence adder. Their lines are `unavailable` or `partial`, and both totals then become **floors** |
 

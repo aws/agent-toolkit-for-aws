@@ -1,0 +1,14 @@
+{
+  "_what_this_is": "Per-route list of the instruction files a run of the named route loads unconditionally, read by tools/phase-load-budget.py (mise lint:phase-load-budget). Paths are relative to this skill's directory. This skill has no phase files: SKILL.md is the orchestrator and loads in full on every trigger, so its one route is SKILL.md plus what it loads with no condition (the telemetry PROTOCOL.md it loads before starting). Loads behind a mode or step (the assessment skill in Phase A, the helpers under references/helpers/) are not listed. A listed path that does not exist fails the lint; update the route in the same change that splits SKILL.md.",
+  "budget_lines": 800,
+  "budget_source": "This skill's SKILL.md declares no budget of its own; 800 is the plugin's per-phase figure from gcp-to-aws, azure-to-aws and heroku-to-aws SKILL.md \u00a7 Context Budget ('Each phase should load no more than ~800 lines of instructions').",
+  "routes": {
+    "every trigger (SKILL.md)": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/vendored/telemetry/PROTOCOL.md"
+      ]
+    }
+  }
+}
