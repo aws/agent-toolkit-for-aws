@@ -140,15 +140,23 @@ def factor_regions() -> list[str]:
 
 
 def incomplete(evidence: dict, regions: list[str]) -> list[str]:
-    """What stops a partial run from replacing line_factors: a Region of the factor table, the basis Region, or a line missing."""
+    """What stops a run that does not match the factor table from replacing line_factors: a Region or line missing,
+    or a Region or line the table and the catalog do not have (which would leave line_factors and factors disagreeing)."""
     problems = []
-    missing = [r for r in [BASIS] + [r for r in regions if r != BASIS] if r not in evidence]
+    expected = [BASIS] + [r for r in regions if r != BASIS]
+    missing = [r for r in expected if r not in evidence]
     if missing:
         problems.append("no evidence for " + ", ".join(missing))
+    extra = [r for r in evidence if r not in expected]
+    if extra:
+        problems.append("evidence for Regions outside region_multipliers.factors: " + ", ".join(extra))
     for region, rows in evidence.items():
         absent = [line for line in LINES if line not in rows]
         if absent:
             problems.append(f"{region} lacks " + ", ".join(absent))
+        unknown = [line for line in rows if line not in LINES]
+        if unknown:
+            problems.append(f"{region} has lines the catalog does not define: " + ", ".join(unknown))
     return problems
 
 
