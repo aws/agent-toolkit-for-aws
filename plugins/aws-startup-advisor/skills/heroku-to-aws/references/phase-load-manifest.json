@@ -50,7 +50,10 @@
       "files": [
         "references/phases/estimate/estimate.md",
         "references/phases/estimate/estimate-cost-engine.md",
-        "references/phases/estimate/estimate-assemble.md"
+        "references/phases/estimate/estimate-assemble.md",
+        "references/vendored/estimate/cost-export-inputs.md",
+        "references/vendored/estimate/pricing-mode.md",
+        "references/vendored/estimate/ri-sp-eligibility.md"
       ]
     },
     "feedback (always-on)": {
@@ -102,7 +105,8 @@
         "references/phases/workshop/workshop.md",
         "references/phases/workshop/workshop-sheet.md",
         "references/phases/workshop/workshop-assemble.md",
-        "references/shared/schema-workshop-scenarios.md"
+        "references/shared/schema-workshop-scenarios.md",
+        "references/vendored/workshop/workshop-invariants.md"
       ]
     },
     "workshop: refresh fragment": {

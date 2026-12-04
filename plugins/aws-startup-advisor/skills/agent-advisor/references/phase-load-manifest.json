@@ -72,7 +72,9 @@
         "references/phases/generate/generate-assemble.md",
         "references/decision-refs/model-selection.md",
         "references/diagram/build-diagram.md",
-        "references/output-templates/recommendation-doc.md"
+        "references/output-templates/recommendation-doc.md",
+        "references/report-shell.md",
+        "references/report-help-banner.md"
       ]
     },
     "intake (always-on)": {
@@ -120,7 +122,9 @@
       "files": [
         "references/phases/poc/poc.md",
         "references/phases/poc/poc-report.md",
-        "references/phases/poc/poc-assemble.md"
+        "references/phases/poc/poc-assemble.md",
+        "references/report-shell.md",
+        "references/report-help-banner.md"
       ]
     }
   }

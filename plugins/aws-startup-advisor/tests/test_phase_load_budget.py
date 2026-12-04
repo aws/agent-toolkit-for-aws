@@ -283,3 +283,43 @@ def test_llm_to_bedrock_has_one_route_rooted_at_skill_md() -> None:
     assert len(routes) == 1
     (spec,) = routes.values()
     assert spec["orchestrator"] == "SKILL.md" and spec["files"][0] == "SKILL.md"
+
+
+# Files a phase body loads on every run that the first manifests left off their always-on route. Each entry is
+# (skill, route, file on the route, phase file that loads it, text in that phase file naming the file). This is not
+# the general "every unconditional load is listed" check (a later item); it pins the omissions found in review so
+# they cannot return, and ties each one to the sentence in the phase file that makes it unconditional.
+BODY_LOADS = [
+    ("agent-advisor", "generate (always-on)", "references/report-shell.md", "references/phases/generate/generate-report.md", "references/report-shell.md"),
+    ("agent-advisor", "generate (always-on)", "references/report-help-banner.md", "references/phases/generate/generate-report.md", "references/report-help-banner.md"),
+    ("agent-advisor", "poc (always-on)", "references/report-shell.md", "references/phases/poc/poc-report.md", "references/report-shell.md"),
+    ("agent-advisor", "poc (always-on)", "references/report-help-banner.md", "references/phases/poc/poc-report.md", "references/report-help-banner.md"),
+    ("heroku-to-aws", "estimate (always-on)", "references/vendored/estimate/cost-export-inputs.md", "references/phases/estimate/estimate-cost-engine.md", "cost-export-inputs.md"),
+    ("heroku-to-aws", "estimate (always-on)", "references/vendored/estimate/pricing-mode.md", "references/phases/estimate/estimate-cost-engine.md", "pricing-mode.md"),
+    ("heroku-to-aws", "estimate (always-on)", "references/vendored/estimate/ri-sp-eligibility.md", "references/phases/estimate/estimate-cost-engine.md", "ri-sp-eligibility.md"),
+    ("heroku-to-aws", "workshop (always-on)", "references/vendored/workshop/workshop-invariants.md", "references/phases/workshop/workshop-assemble.md", "workshop-invariants.md"),
+    ("render-to-aws", "discover (always-on)", "references/shared/deterministic-identities.md", "references/phases/discover/discover-assemble.md", "deterministic-identities.md"),
+    ("render-to-aws", "workshop (always-on)", "references/vendored/workshop/workshop-invariants.md", "references/phases/workshop/workshop.md", "workshop-invariants.md"),
+]
+
+
+@pytest.mark.parametrize("skill,route,listed,phase_file,named", BODY_LOADS)
+def test_routes_list_the_body_loads_the_review_found_missing(skill: str, route: str, listed: str, phase_file: str, named: str) -> None:
+    assert listed in _manifest(skill)["routes"][route]["files"], f"{skill} {route} omits {listed}"
+    assert (SKILLS / skill / listed).is_file(), listed
+    assert named in (SKILLS / skill / phase_file).read_text(encoding="utf-8"), f"{phase_file} no longer names {named}"
+
+
+def test_bedrock_design_route_lists_every_always_guide_design_ai_returns() -> None:
+    """scripts/design-ai.py puts every ALWAYS_GUIDES entry in guides[] on every run and design-ai.md says to load them all;
+    read the list from the script so the route cannot drift from it."""
+    skill = SKILLS / "bedrock-migration-assessment"
+    source = (skill / "scripts" / "design-ai.py").read_text(encoding="utf-8")
+    block = re.search(r"ALWAYS_GUIDES\s*=\s*\((.*?)\)\n", source, re.S).group(1)
+    guides = re.findall(r'"([^"]+\.md)"', block)
+    assert len(guides) == 8, guides
+    guide_dir = re.search(r'GUIDE_DIR\s*=\s*"([^"]+)"', source).group(1)
+    route = _manifest("bedrock-migration-assessment")["routes"]["design"]["files"]
+    missing = [g for g in guides if f"{guide_dir}/{g}" not in route]
+    assert missing == [], f"design route omits ALWAYS_GUIDES entries: {missing}"
+    assert "load every file listed" in (skill / "references/phases/design/design-ai.md").read_text(encoding="utf-8")

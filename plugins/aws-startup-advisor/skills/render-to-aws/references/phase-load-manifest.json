@@ -65,7 +65,8 @@
       "orchestrator": "references/phases/discover/discover.md",
       "files": [
         "references/phases/discover/discover.md",
-        "references/phases/discover/discover-assemble.md"
+        "references/phases/discover/discover-assemble.md",
+        "references/shared/deterministic-identities.md"
       ]
     },
     "discover: blueprint fragment": {
@@ -149,7 +150,8 @@
         "references/phases/workshop/workshop.md",
         "references/phases/workshop/workshop-sheet.md",
         "references/phases/workshop/workshop-assemble.md",
-        "references/shared/schema-workshop-scenarios.md"
+        "references/shared/schema-workshop-scenarios.md",
+        "references/vendored/workshop/workshop-invariants.md"
       ]
     },
     "workshop: refresh fragment": {
