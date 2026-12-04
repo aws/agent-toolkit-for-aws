@@ -90,9 +90,9 @@ When the sample is the whole corpus (Step A), the cold start ends here. The corp
 
 ## Step D - Run the loop from the seed
 
-Continue with `references/full-loop.md` from **Step 1 (split)**, with `<seed.jsonl>` as the labeled seed. Step 1 splits on the seed's gold field (`gt_label`, or the `GT_FIELD` that Step C used) and clusters on the input fields Step A kept (`<fields>`). A drafted spec's rules are a first pass (`references/spec-authoring.md`), so Step 1b induces rules from the seed's dev split and keeps them only if they beat the spec without them on val (`references/spec-induction.md`). The rest of the loop (refine → gate → apply) runs as written, with three additions.
+Continue with `references/full-loop.md` from **Step 1 (split)**, with `<seed.jsonl>` as the labeled seed. Step 1 splits on the seed's gold field (`gt_label`, or the `GT_FIELD` that Step C used). A drafted spec's rules are a first pass (`references/spec-authoring.md`), so Step 1b induces rules from the seed's dev split and keeps them only if they beat the spec without them on val (`references/spec-induction.md`). The rest of the loop (refine → gate → apply) runs as written, with three additions.
 
-**Split at random.** Add `--strategy random` to Step 1's `cluster_split.py` command (still pass `GT_FIELD` and `TEXT_FIELDS`; the random split reads neither). The val and test rows that back the certificate must stay a random sample of the corpus. The default cluster split stratifies on the people's labels and sends small (cluster, label) groups to dev, so on many-class seeds val and test come out easier than the corpus and the certificate fires more often than the labels deserve.
+**Split at random.** Add `--strategy random` to Step 1's `cluster_split.py` command (still pass `--gt-field`; the random split does not read it). The val and test rows that back the certificate must stay a random sample of the corpus. The default split stratifies on the people's labels and sends small label groups to dev, so on many-class seeds val and test come out easier than the corpus and the certificate fires more often than the labels deserve.
 
 **Addition 1: the corpus count in the summary.**
 

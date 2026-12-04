@@ -8,16 +8,16 @@ metric in it runs without a View on the prompt/completion text the service deriv
 sets; `supported-metrics.md` gives each metric's Role, parameters and output, and `on-request-metrics.md`
 the five families that are never in a default set.
 
-The ten deterministic metrics of every default set, in one line for the plan summary: word_count, character_count,
-format_distribution, plain_text_ratio, compression_ratio, uniqueness, ngram_diversity, mif_score, toxicity (each
-runs on the derived text) and effectiveness (dataset-level, one run, no View).
+The nine deterministic metrics of every default set, in one line for the plan summary: word_count, character_count,
+format_distribution, plain_text_ratio, compression_ratio, uniqueness, ngram_diversity, mif_score (each runs on the
+derived text) and effectiveness (dataset-level, one run, no View).
 
 ### Prompt+Completion Formats
 **Applies to:** HF_Prompt_Completion, HF_Preference, Bedrock_Converse, OpenAI_Messages, SageMaker_Eval, Nova_PPO
 
 **Default columns:** derived prompt, completion (fan-out — each text metric runs on both)
 
-| Deterministic (10 metrics → 19 runs) | How it runs |
+| Deterministic (9 metrics → 17 runs) | How it runs |
 |---|---|
 | word_count | fan out → prompt; completion (2 runs) |
 | character_count | fan out → prompt; completion (2 runs) |
@@ -27,7 +27,6 @@ runs on the derived text) and effectiveness (dataset-level, one run, no View).
 | uniqueness | fan out → prompt; completion (2 runs) |
 | ngram_diversity | fan out → prompt; completion (2 runs) |
 | mif_score | fan out → prompt; completion (2 runs) |
-| toxicity | fan out → prompt; completion (2 runs) |
 | effectiveness | zero-operand → whole dataset (1 run) |
 
 | Duplicate detection, on request (2 metrics → 4 runs) | How it runs |
@@ -43,14 +42,14 @@ runs on the derived text) and effectiveness (dataset-level, one run, no View).
 |---|---|
 | pii_detection | explicit View only, one run per bound column: on chat formats the message array with Role `Messages` (`messages`; `conversations` on ShareGPT-style HF); on string-valued columnar formats a flat text column with Role `Text` (`prompt`, `completion`, `chosen`, `rejected`, `query`, `response`). Contract in `on-request-metrics.md` -> "PII Detection" |
 
-**Total: 10 metrics → 19 runs** (adding `exact_dedup` and `fuzzy_dedup` on request, listed next to `default_metrics`, makes 12 metrics → 23 runs)
+**Total: 9 metrics → 17 runs** (adding `exact_dedup` and `fuzzy_dedup` on request, listed next to `default_metrics`, makes 11 metrics → 21 runs)
 
 ### Prompt-Only Formats
 **Applies to:** Nova_CPT, Verl
 
 **Default columns:** derived prompt only (no completion to evaluate)
 
-| Deterministic (10 metrics → 10 runs) | How it runs |
+| Deterministic (9 metrics → 9 runs) | How it runs |
 |---|---|
 | word_count | prompt only (1 run) |
 | character_count | prompt only (1 run) |
@@ -60,7 +59,6 @@ runs on the derived text) and effectiveness (dataset-level, one run, no View).
 | uniqueness | prompt only (1 run) |
 | ngram_diversity | prompt only (1 run) |
 | mif_score | prompt only (1 run) |
-| toxicity | prompt only (1 run) |
 | effectiveness | zero-operand → whole dataset (1 run) |
 
 | Duplicate detection, on request (2 metrics → 2 runs) | How it runs |
@@ -76,7 +74,7 @@ runs on the derived text) and effectiveness (dataset-level, one run, no View).
 |---|---|
 | pii_detection | explicit View only: `text` (Role `Text`) on Nova_CPT; `prompt` on Verl, with Role `Text` for plain strings or Role `Messages` for a message list (1 run) |
 
-**Total: 10 metrics → 10 runs** (adding `exact_dedup` and `fuzzy_dedup` on request, listed next to `default_metrics`, makes 12 metrics → 12 runs)
+**Total: 9 metrics → 9 runs** (adding `exact_dedup` and `fuzzy_dedup` on request, listed next to `default_metrics`, makes 11 metrics → 11 runs)
 
 ### Unrecognized Columnar (Custom)
 

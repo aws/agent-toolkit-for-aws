@@ -23,9 +23,17 @@ Serverless model customization is supported in:
 
 ### Blocking message — fine-tuning (use verbatim when the region is unsupported)
 
+A region outside the list above rules out serverless customization only. The
+compute selection capability (finetuning) checks whether serverful training is
+eligible in that region. When it is, offer serverful training instead and do not
+use this message. Use the message below only when the user wants to fine-tune,
+the region is unsupported, and serverful is not eligible either — first say, in
+one sentence, which serverful requirement compute selection found unmet.
+
 > "Serverless model customization is not available in your region
 > (`<region>`). It is supported in: us-west-2, us-east-1,
-> ap-northeast-1, and eu-west-1. I can help you deploy a base model instead, or
+> ap-northeast-1, and eu-west-1. Serverful training is not an option for this
+> job either. I can help you deploy a base model instead, or
 > you can switch to a supported region and try again."
 
 ## Data preparation skills (synthetic-dataset-generation, dataset-quality, dataset-transformation, auto-labeling)

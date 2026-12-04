@@ -31,19 +31,14 @@ from sagemaker.core import Attribution, set_attribution
 
 set_attribution(Attribution.SAGEMAKER_AGENT_PLUGIN)
 
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators import (
-    print_client_reads,
-    read_jsonl,
-    report_client_read,
-)
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators.seed import split as split_state
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators.spec import induce as induce_spec
 from sagemaker.ai_registry.data_preparer.exceptions import DataPreparerOperatorError
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators import print_client_reads, read_jsonl, report_client_read
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators.spec import induce as induce_spec
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators.seed import split as split_state
 
 if RUN_LOG_SCRIPTS not in sys.path:
     sys.path.insert(0, RUN_LOG_SCRIPTS)
 import run_log  # the project's run-log writer (directory-management)
-
 
 def _guard_project(path):
     """PROJECT_DIR when it (or `path`'s own folder) has a frozen split, else the nearest project

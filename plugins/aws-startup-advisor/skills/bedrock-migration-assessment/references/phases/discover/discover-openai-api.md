@@ -138,7 +138,7 @@ python3 <SKILL_BASE>/scripts/openai-usage.py merge --usage "$MIGRATION_DIR/opena
 
 It adds each model from `usage_by_model` to the `openai`/`openai_api` source (creating it if needed) with evidence `{"provenance": "usage_api", "confidence": "high"}`, and writes the profile only when the validator accepts it. Usage reports snapshot names as OpenAI bills them (for example `gpt-4o-2024-08-06`), so a model can appear next to the alias the code uses: keep both. Code evidence is never removed.
 
-- `GATEWAY_UPSTREAM_CONFLICT`: OpenAI is also reached through a gateway in this profile, so the source's models must match that gateway's upstream. The profile is left unchanged; tell the user the usage profile was written but its models were not added.
+- `GATEWAY_UPSTREAM_CONFLICT`: OpenAI is also reached through a gateway in this profile, and the usage report cannot say which of its models were called directly and which through the gateway. The profile is left unchanged; tell the user the usage profile was written but its models were not added.
 - `MERGE_INVALID`: the profile is left unchanged; quote the message.
 
 The capture already deleted the key file; run `rm -f "$MIGRATION_DIR/.openai-admin-env"` anyway, and tell the user they can also revoke the key if they created it for this run.

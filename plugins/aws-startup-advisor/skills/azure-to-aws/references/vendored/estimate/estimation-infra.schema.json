@@ -26,7 +26,19 @@
             "estimated": { "type": "array", "items": { "type": "string" } }
           }
         },
-        "services_with_missing_fallback": { "type": "array", "items": { "type": "string" } }
+        "services_with_missing_fallback": { "type": "array", "items": { "type": "string" } },
+        "region_factor": {
+          "type": "object",
+          "description": "Set whenever target_region differs from the pricing file's _meta.region (pricing-mode.md Step 0c). applied=true means region_multipliers.factors were multiplied in; false means the Region is not in the table and totals are us-east-1 figures with the mismatch stated.",
+          "required": ["target_region", "basis_region", "applied"],
+          "additionalProperties": false,
+          "properties": {
+            "target_region": { "type": "string" },
+            "basis_region": { "const": "us-east-1" },
+            "applied": { "type": "boolean" },
+            "factors": { "type": "object", "additionalProperties": {"type": "number", "minimum": 0.5, "maximum": 3} }
+          }
+        }
       }
     },
     "accuracy_confidence": { "type": "string" },

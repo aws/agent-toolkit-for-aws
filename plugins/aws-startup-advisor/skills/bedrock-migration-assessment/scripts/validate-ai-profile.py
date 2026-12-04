@@ -151,10 +151,10 @@ def _check_semantics(profile: dict) -> dict[tuple[str, str], dict]:
             resolved.add(key)
 
             families = {f["family"] for f in upstream["model_families"]}
-            if len(families) != len(upstream["model_families"]) or families != set(source["model_families"]):
+            if len(families) != len(upstream["model_families"]) or not families <= set(source["model_families"]):
                 raise ProfileRejected(
                     "upstream_family_mismatch",
-                    f"{gateway['product']}: {key[0]}/{key[1]} families {sorted(families)} must match {sorted(source['model_families'])}",
+                    f"{gateway['product']}: {key[0]}/{key[1]} families {sorted(families)} must be among {sorted(source['model_families'])}",
                 )
             models_by_family: dict[str, set[str]] = {}
             for item in source["model_observations"]:
@@ -166,11 +166,11 @@ def _check_semantics(profile: dict) -> dict[tuple[str, str], dict]:
                         f"{gateway['product']}: {key[0]}/{key[1]} family {family['family']} evidence differs from the source",
                     )
                 expected = models_by_family.get(family["family"], set())
-                if set(family["models"]) != expected:
+                if not set(family["models"]) <= expected:
                     raise ProfileRejected(
                         "upstream_models_mismatch",
                         f"{gateway['product']}: {key[0]}/{key[1]} family {family['family']} lists {sorted(family['models'])}, "
-                        f"but the source observes {sorted(expected)} in that family",
+                        f"but the source observes only {sorted(expected)} in that family",
                     )
     return sources
 
@@ -273,6 +273,9 @@ def _summary(profile: dict) -> dict:
         for upstream in gateway["upstreams"]:
             key = (upstream["provider"], upstream["source_service"]) if "source_service" in upstream else sources_by_provider[upstream["provider"]][0]
             via.setdefault(key, []).append(gateway["product"])
+            for family in upstream["model_families"]:
+                for model in family["models"]:
+                    via.setdefault((*key, model), []).append(gateway["product"])
 
     ai_sources = []
     all_high = bool(profile["ai_sources"])
@@ -282,7 +285,8 @@ def _summary(profile: dict) -> dict:
         for item in source["model_observations"]:
             high = any(entry["confidence"] == "high" for entry in item["evidence"])
             all_high = all_high and high
-            models.append({"model": item["normalized_model"], "raw_model": item["raw_model"], "high_confidence": high})
+            models.append({"model": item["normalized_model"], "raw_model": item["raw_model"], "high_confidence": high,
+                           "via_gateways": sorted(set(via.get((*key, item["normalized_model"]), [])))})
         all_high = all_high and source["model_evidence"] == "observed"
         ai_sources.append({
             "provider": source["provider"],

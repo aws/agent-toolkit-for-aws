@@ -18,7 +18,7 @@ import pytest
 
 PLUGIN = Path(__file__).resolve().parents[1]
 TEMPLATE = (
-    PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md"
+    PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs-data.md"
 )
 
 

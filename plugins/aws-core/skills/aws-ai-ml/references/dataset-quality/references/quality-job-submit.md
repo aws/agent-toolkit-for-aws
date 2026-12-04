@@ -15,6 +15,7 @@ State the Bedrock notice:
 > ⚠️ This evaluation uses Amazon Bedrock. [Bedrock Service Terms](https://aws.amazon.com/service-terms/) and pricing apply.
 > [if spec-driven is in the plan] Spec-driven evaluation — model: [name the spec-evaluation default model from `references/dataset-service-api.md` Spec-driven evaluation, "Model"]. [If the plan sets a `ModelId`, name that model instead.] Deriving the checks from your spec costs a fixed handful of model calls regardless of dataset size (none when re-running from a previously generated code artifact). Per record, only criteria that need judgment call the model; criteria that compile to code cost nothing per record. [when no sample decision has been made yet:] Run a sample first (`DownSampleRecordCount`) to review the derived criteria before evaluating the full dataset.
 > [if taxonomy is in the plan] Taxonomy — calls Bedrock once per record per framing.
+> [if PII detection is in the plan] PII detection — calls Bedrock once per checked row. The job's report says how many rows it checked (`evaluated_count` of `total_records`; `references/on-request-metrics.md`, PII Detection); when it checks a sample, rows outside it are not checked, and every PII count describes the rows checked.
 
 Keep the first line always (every quality evaluation may call Bedrock); include only the family lines that are in the plan, in that order.
 
@@ -28,7 +29,7 @@ Then summarize the evaluation configuration and wait for the user's go:
 > - [when spec-driven evaluation is in the plan, this fixed line:] Code generation: the job first derives the evaluation code from your spec and checks it against a sample of your rows before the evaluation runs, so even a small sample (five rows) takes minutes. The derived code is saved as an artifact, `spec_eval/judge_code.py`, that you can audit, version, rerun at full scale through the API without deriving again, and edit (or edit the spec and derive again).
 > - Deterministic metrics: [list or "defaults" or "not selected"]
 > - Exploratory analysis: [**included** — the service runs it as part of the job, a free-form review of the data for issues no metric or requirement anticipates / **available on request** / **already ran** — findings above]
-> - Report: `dq_report_<job-name>.md` — written by me when the job completes[ notebook delivery: and you return to this chat] (the job name is assigned at submit; don't predict the filename)
+> - Report: `dq_report_<job-name>.md` — written by me when the job completes[ notebook delivery: and you return to this chat] (the job name is assigned at submit; don't predict the filename)[ when `intent = exploratory-only`, instead: none, the findings are shown in this chat]
 > - Delivery: [the user's or the calling capability's own words when the conversation holds a stated preference: notebook you run yourself / script I run and wait for / script I start and don't wait for; ask me "is it done?" later / script you run yourself. Otherwise the default: "a notebook you run yourself (say so here if you would rather I run it as a script, and whether I wait for it or start it and let you check later; a script I run waits unless you say otherwise)". The user changes either part in the confirmation answer.]
 > - Output: [S3 path: the Step 11 item 2 answer, the upstream run's `OUTPUT_S3_URI` or the proposed default `s3://<default bucket>/output/`; this path fills `[OUTPUT_S3_URI]`, None when the default was kept]
 > - Region: [the region the job runs in: the dataset's (the Dataset ARN's region, or the bucket's region for a dataset the run registers), else the session's; a statement, not a question. It fills `REGION` in Cell 3 only when it differs from the session's region]
@@ -44,7 +45,7 @@ The block above has two kinds of text.
 
 **Exploratory analysis line: a fixed rule, never a question (stated here only).** The line is always present, in one of three states.
 
-- *Included* when the dataset is BYOD or the authored spec states fewer than 4 requirements (count stated requirements, not derived criteria);
+- *Included* when the dataset is BYOD or the authored spec states fewer than 4 requirements (count stated requirements, not derived criteria), and as the only operation when `intent = exploratory-only` (the Spec-driven evaluation and Deterministic metrics lines are then "not selected");
 - *available on request* otherwise, and always on the bring-your-own-spec path (`intent = byo-spec`), which overrides the BYOD default;
 - *already ran* when `intent = explored` and the analysis ran in chat.
 - Deferring the analysis to the job is not having run it: when `intent = explored` but the S3 or Dataset ARN object was over the size `exploratory-analysis.md` downloads, so that page did not run it here, the line is *included*.
@@ -72,6 +73,7 @@ The plan's Delivery line settles the mode and the run option; this is the rule f
 
 - The script runs with the Python the SDK was installed into (on a venv setup, `./.venv/bin/python`). Cell 6's upload is a Python call and stays in the script.
 - Combine all cells into a single Python script (`scripts/quality_evaluation.py`) with the same logic.
+- The script stays in `<project-dir>/scripts/` after the run, for the user to inspect and run again. Never delete it, or any other file written for the user, after the job; deleting is the user's decision, never the agent's.
 - After generating the script, run it the way the plan's Delivery line says, as the user confirmed or changed it in the confirmation answer ("run it and wait", "start it and don't wait", "I'll run it myself", or the like). Do not ask which option once the script exists; the plan settled it.
 
 The three run options: *leave it to you* (the user runs `python scripts/quality_evaluation.py` themselves), *run it and wait* (you execute it and report the results when the evaluation completes), *start it but don't wait* (you start it and the two of you check status later). Later text refers to an option by its name.
@@ -103,6 +105,12 @@ The placeholders of `code_templates/notebook_cells.py`, each substituted at gene
 | `[DATASET_FILENAME]` | the file's name in S3 (local-file entry only), written inside a Python string the same way | `train.jsonl` or `customer's-data.jsonl` |
 | `[HUB_CONTENT_NAME]` | the dataset's Hub content name: alphanumeric and hyphens (BYOD only) | `my-data` |
 | `[DATASET_S3_URI]` | the full S3 URI of the one data file the dataset is registered from (BYOD only): the user's file from Step 8, or `s3://<input bucket>/byod/<hub content name>/<filename>` on the local-file entry (Cell 6's upload path); a file, never a folder | `s3://my-input-bucket/datasets/my-data/train.jsonl` |
+| `[PROJECT_DIR]` | the project directory whose `run-log.jsonl` records the job, relative or absolute, inside the template's quotes (`../../directory-management/overview.md` "Run Log") | `my-project` |
+| `[RUN_LOG_STEP]` | the plan step's name in kebab-case; outside a plan, the task's name; inside the template's quotes | `evaluate-dataset` |
+| `[RUN_LOG_ITERATION]` | the iteration integer, unquoted; `0` for setup and the baseline | `0` |
+| `[PROJECT_ID]` | a Python literal: the active SageMaker Project's `ProjectId`, quoted, when one is active in the conversation (quality-job.md Step 11b); `None` unquoted otherwise, and the job carries no tag | `None` or `"p-abc123def456"` |
+| `[MLFLOW_CONFIG]` | a Python literal: `None` unquoted when the user chose to skip MLflow for this job, else the dict with exactly the three keys `MlflowResourceArn` (the app's ARN), `MlflowExperimentName` and `MlflowRunName` (Step 11 item 7) | `None` or `{"MlflowResourceArn": "arn:aws:sagemaker:us-west-2:123456789012:mlflow-app/app-abc123", "MlflowExperimentName": "my-use-case", "MlflowRunName": "dq-my-project"}` |
+| `[RUN_LOG_WRITER_DIR]` | the absolute path of directory-management's `scripts/` directory in the installed skill, inside the template's quotes; the template imports the run-log writer `run_log.py` from it | `/home/me/.kiro/skills/aws-ai-ml/references/directory-management/scripts` |
 | `[DATASET_FORMAT]` | the format name the detector returned at Step 9 (BYOD only); the SDK records it as passed | `HF_Prompt_Completion` |
 
 If a project directory already exists (from earlier in the workflow), use it. Otherwise, activate the **directory-management** capability to set one up.
@@ -165,11 +173,12 @@ Based on the user's selections from Steps 10-10.4, build the `EVALUATION_CONFIG`
 | Deterministic metrics: a curated list | one entry per metric run (below) |
 | Spec-driven evaluation | `{"Operator": "spec_eval", "Config": {"SpecS3Uri": ...}}` (below); with `context: documents` criteria, `"ContextDocumentsS3Uri": ...` beside it in the same `Config` |
 | Exploratory analysis: *included* | `{"Operator": "exploratory_analysis"}` (no `Config`) |
+| Exploratory analysis alone (`intent = exploratory-only`) | `{"Operations": [{"Operator": "exploratory_analysis"}]}`, nothing else |
 
 **Selected metrics, default column binding:** list `Text` metrics without Views (`language_detection` and `pii_detection` excepted; `Column` and `Label` metrics always take a View):
 
 ```json
-{"Operations": [{"Operator": "word_count"}, {"Operator": "toxicity"}]}
+{"Operations": [{"Operator": "word_count"}, {"Operator": "uniqueness"}]}
 ```
 
 **Selected metrics with custom columns, or Custom columnar:** list metrics with explicit Views. Every View entry names its Role (`references/supported-metrics.md`, or `references/on-request-metrics.md` for an on-request family):
@@ -250,7 +259,7 @@ After a spec run (sample or full), the job writes `spec_eval/judge_code.py` — 
 
 This is the recommended path for full-dataset runs after a sample review — same criteria, no re-derivation drift, deterministic results for `code` criteria.
 
-**Binding rules:** bind roles as `references/dataset-service-api.md` "View: binding columns to roles" says (one column per `Text` entry; several columns in one entry for `Column` and `Label` roles; fan-out as separate entries; `language_detection` and `pii_detection` exactly one column each, with `language_detection`'s parameters in their lowercase catalog names).
+**Binding rules:** bind roles as `references/dataset-service-api.md` "View: binding columns to roles" says (one column per `Text` entry; several columns in one entry for `Column` and `Label` roles; fan-out as separate entries, except `pii_detection`, which binds one chat column or several text columns in its one entry; `language_detection` exactly one column, with its parameters in their lowercase catalog names).
 
 **Params:** include as siblings of View inside Config, spelled exactly as Step 10.4 lists them (`language_detection`'s `languages` / `min_score` are lowercase, as above):
 
@@ -262,7 +271,7 @@ This is the recommended path for full-dataset runs after a sample review — sam
 
 **Exploratory analysis:** `{"Operator": "exploratory_analysis"}` with no `Config`, when the plan line is *included*. It runs alongside the other operations; its findings land in `quality_report.json` under `exploratory_analysis` (Step 13). If it writes no findings, the whole job fails with `FailureReason` `INTERNAL_ERROR` (`references/troubleshooting.md`).
 
-**Validation rules (caught at submit time, a 400 error, and at run time, a job failure):** the submit-time rules (an empty `Operations` list, unknown or judged operators, a `Config` on `default_metrics` or `exploratory_analysis`, View errors, duplicate runs, the `language_detection`, `pii_detection` and `spec_eval` schema rules) and the run-time rules (column typos, duplicates found only at run time, two runs writing the same row columns, a `Column` or `Label` metric without a View, no View on Custom or Nova_RLVR data, the `language_detection` and `pii_detection` binding failures) are `references/troubleshooting.md` "Common Errors", with the service's message for each; check them before submitting. A run-time failure's `FailureReason` starts with `ClientError: The job failed due to invalid input or configuration.` and names the CloudWatch log stream that holds the message.
+**Validation rules (caught at submit time, a 400 error, and at run time, a job failure):** the submit-time rules (an empty `Operations` list, unknown or judged operators, a `Config` on `default_metrics` or `exploratory_analysis`, View errors, duplicate runs, a second `pii_detection`, a `DownSampleRecordCount` outside 1 to 300,000, the `language_detection`, `pii_detection` and `spec_eval` schema rules) and the run-time rules (column typos, duplicates found only at run time, two runs writing the same row columns, a `Column` or `Label` metric without a View, no View on Custom or Nova_RLVR data, the `language_detection` and `pii_detection` binding failures, a full `pii_detection` scan over 300,000 records) are `references/troubleshooting.md` "Common Errors", with the service's message for each; check them before submitting. A run-time failure's `FailureReason` starts with `ClientError: The job failed due to invalid input or configuration.` and names the CloudWatch log stream that holds the message. A full `pii_detection` scan over 0.5 GB fails before the job starts, and its `FailureReason` names the limit.
 
 Tell the user that Cell 8 waits for the job and its status panel refreshes about every 30 seconds (with `WAIT = False` it returns right after submitting).
 
@@ -270,7 +279,7 @@ Tell the user that Cell 8 waits for the job and its status panel refreshes about
 
 Run time depends on the record count and on whether a spec runs: a few minutes for deterministic metrics on a small dataset, longer with spec-driven evaluation or many records. Every dataset quality evaluation job, the deduplication and taxonomy jobs included, spends a few minutes starting up before it reads a row, so even a tiny input is not instant. Do not promise a duration (the plan's closing paragraph says the same: nothing beyond the Code generation line); the status panel shows progress.
 
-**Script mode:** If the user chose run-it-and-wait, the script is already executing and prints `Evaluation complete` when the job finishes. If start-but-don't-wait, the script has ended after printing the job name and ARN; keep both, and use `references/progress-check.md` when they ask for status. Skip to "After completion" below.
+**Script mode:** If the user chose run-it-and-wait, the script is already executing and prints `Evaluation complete` when the job finishes. If start-but-don't-wait, the script has ended after printing the job name and ARN; keep both, and use `references/progress-check.md` when they ask for status. Skip to "After completion" below. Cell 8 wrote the job's `launched` entry to the project's run log but, having not waited, no result entry: when the job has ended, write it with `python3 <skill-root>/references/directory-management/scripts/run_log.py write --project-dir <project-dir> --kind job --step <the run-log step> --iteration <the iteration> --status <completed, failed or stopped> --arn <job-arn>` (with `--field metadata_s3_uri=<uri>` on completion), so the result is on record as it is when the template waits.
 
 **Notebook mode:** The notebook contains a long-running cell (Cell 8 waits for the job; its status panel refreshes about every 30 seconds until the job ends). **Do not attempt to execute the notebook via bash or terminal** — its long-polling loop will hang. If you can run notebook cells in this session, offer to run them. Otherwise hand off with this sentence (the report does not exist until you write it, so say so):
 

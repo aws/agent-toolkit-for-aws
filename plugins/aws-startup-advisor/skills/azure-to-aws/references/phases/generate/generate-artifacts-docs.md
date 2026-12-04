@@ -61,7 +61,19 @@ Required sections, in order:
 3. **Cutover sequence (tier order)** — walk `clusters[]`/tiering in dependency tier
    order (network/identity/secrets → data → compute → edge). For each workload/cluster:
    what moves, the chosen cutover strategy from `preferences.json` (`db_cutover`,
-   `vm_cutover`), and the dependency it waits on. Databases: state whether it is
+   `vm_cutover`), and the dependency it waits on. `vm_cutover` applies to every VM; when
+   it is `mgn`, name as a **rebuild candidate** for a later pass (one line, after its MGN
+   row) only what the inputs this phase reads can identify: every
+   `virtualMachineScaleSets` resource (Design maps it to an Auto Scaling group built from
+   a launch template and AMI), and every VM whose design entry carries a VM extension
+   that builds or configures the guest (Custom Script, DSC, run-command style bootstrap)
+   folded into its `aws_config`. Monitoring, login, and security agents (Azure Monitor
+   agent, Dependency agent, AADLogin, Defender for Endpoint) do not count. A VM merely declared in
+   Terraform or Bicep does not count — IaC declaration is not build provenance, and
+   `customData` is never captured. Skip any VM that looks stateful (data disks, or a SQL
+   Server or other guest-licensed image). When nothing identifies a VM, name none; do not
+   guess. This carries the Q-C6 hint into the runbook without splitting the answer.
+   Databases: state whether it is
    dump-and-restore vs replication per the `db_cutover` answer — they are different
    runbooks. Write the **Database migration** subsection defined in Step 1a under the
    data tier.
@@ -73,6 +85,8 @@ Required sections, in order:
    A deferral silent in the runbook is discovered at cutover.
 6. **Rollback / cutover notes** — keep the Azure resource running until verification
    passes; DNS/traffic cutover last.
+
+When `generation-ai.json` exists (the AI track ran on the assessment route), write sections 3 and 6 as the markdown headings `## Cutover sequence (tier order)` and `## Rollback / cutover notes` rather than bold items. The Cutover sequence section states that the AI switch stays at `<rollback_plan.flag_name>=<rollback_plan.default_value>` until the edge tier is cut over and verified, and only then follows the `generation-ai.json` `migration_plan.phases`; the Rollback section gives `<rollback_plan.flag_name>=<rollback_plan.default_value>` as the AI rollback step. Both values come from `generation-ai.json` and are written literally (for example `AI_PROVIDER=source`); `integration-validation.py` checks each section for that text. `integration-validation.py` reads only lines under a markdown heading: a bold item does not count, and a heading whose title names both rollback and cutover counts as Rollback only.
 
 ## Step 1a: MIGRATION_GUIDE.md — Database migration subsection
 Write this subsection whenever the Azure inventory or `aws-design.json` contains a data
