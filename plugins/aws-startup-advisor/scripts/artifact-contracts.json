@@ -233,6 +233,14 @@
       },
       "scenarios/scenario-NNN.estimation-infra.json": {
         "json_schema": "skills/shared/estimate/estimation-infra.schema.json"
+      },
+      "aws-design.json": {
+        "json_schema": "skills/heroku-to-aws/references/shared/schema-heroku-aws-design.json",
+        "_why": "design.md _postconditions assert the shape in prose only; this schema makes services[], deferred[] and vpc_design machine-checked so a fragment that invents an aws-design key (or drops one) fails here instead of in Generate."
+      },
+      "scenarios/scenario-NNN.aws-design.json": {
+        "json_schema": "skills/heroku-to-aws/references/shared/schema-heroku-aws-design.json",
+        "_why": "Workshop scenarios re-emit the design with the same shape."
       }
     },
     "azure-to-aws": {

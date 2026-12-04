@@ -19,6 +19,7 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 HEROKU = PLUGIN_ROOT / "skills" / "heroku-to-aws" / "references" / "phases"
 DESIGN = HEROKU / "design" / "design-mapping.md"
 TERRAFORM = HEROKU / "generate" / "generate-terraform.md"
+BEANSTALK = HEROKU / "generate" / "generate-terraform-beanstalk.md"
 DOCS = HEROKU / "generate" / "generate-docs.md"
 ESTIMATE = HEROKU / "estimate" / "estimate-cost-engine.md"
 ASSEMBLE = HEROKU / "design" / "design-assemble.md"
@@ -77,14 +78,15 @@ def test_design_alb_entry_carries_waf_and_trusted_ip_ranges() -> None:
 
 def test_terraform_alb_template_associates_the_web_acl() -> None:
     text = TERRAFORM.read_text(encoding="utf-8")
-    compute = _section(text, "## Step 6: Generate `compute.tf`", "## Step 6.5:")
+    compute = _section(text, "## Step 6: Generate `compute.tf`", "## Step 7:")
     hcl = "\n".join(re.findall(r"```hcl\n(.*?)```", compute, re.S))
     assoc = re.search(r'resource "aws_wafv2_web_acl_association" "<app_sanitized>_web" \{(.*?)\}', hcl, re.S)
     assert assoc, "ALB template must associate the web ACL"
     assert "aws_lb.<app_sanitized>_web.arn" in assoc.group(1) and "aws_wafv2_web_acl.app.arn" in assoc.group(1)
     assert "trusted_ip_ranges" in compute and "priority-0" in compute
     assert "app_restricted_<n>" in compute and "scheme: internal" in compute
-    beanstalk = _section(text, "## Step 6.5: Generate `beanstalk.tf`", "## Step 7:")
+    beanstalk_text = BEANSTALK.read_text(encoding="utf-8")
+    beanstalk = beanstalk_text[beanstalk_text.index("## Step 6.5: Generate `beanstalk.tf`"):]
     eb_hcl = "\n".join(re.findall(r"```hcl\n(.*?)```", beanstalk, re.S))
     assert 'data "aws_lb"' not in eb_hcl, "EB reports the ALB ARN in load_balancers[0]; a lookup by name fails at apply"
     assoc_eb = re.search(r'resource "aws_wafv2_web_acl_association" "<app_name>_<process_type>" \{(.*?)\}', eb_hcl, re.S)
@@ -112,13 +114,13 @@ def test_terraform_alb_template_associates_the_web_acl() -> None:
     assert 'variable "trusted_ip_ranges_<n>"' in security, "each distinct list needs its own input"
     assert "trusted_<n>_v4" in security and "trusted_<n>_v6" in security and 'ip_address_version = "IPV4"' in security
     assert "ALB entries and Elastic Beanstalk web entries alike" in security
-    assert "each EB web environment (Step 6.5)" in security
+    assert "each EB web environment (`generate-terraform-beanstalk.md`)" in security
     outputs = _section(text, "## Step 3: Generate `outputs.tf`", "## Step 4")
     assert 'output "nat_gateway_public_ips"' in outputs and "aws_eip.nat.public_ip" in outputs
     assert '{{IF vpc_design.mode != "existing_vpc"}}' in outputs
     assert 'output "waf_web_acl_arn"' in outputs, "the Express note needs an ACL ARN to hand to associate-web-acl"
     assert "or an ECS Express web formation" in security, "an Express-only estate still needs the shared ACL to associate by hand"
-    express = _section(text, "**Express Mode rules:**", "## Step 6.5")
+    express = _section(text, "**Express Mode rules:**", "## Step 7:")
     assert "express_alb_no_waf" in express and "no WAF web ACL" in express
 
 

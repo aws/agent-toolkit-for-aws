@@ -1,0 +1,62 @@
+# Compute Selection
+
+Decides where a training job runs: serverless model customization, a serverful SageMaker training job, or both. It runs a serverless checklist and a serverful checklist, prepares the launch inputs of every option that passes, shows the options, and hands the customer's pick to the launching reference as the prepared config.
+
+Training here means fine-tuning a Hub model with SFT, DPO, RLVR or RLAIF, or a training job that brings its own script or image. A training job that already ran needs no compute choice: onboarding it into the rest of the flow, with its readiness checks, belongs to `../training-jobs/references/onboard-external-training-job.md`.
+
+## Prerequisites
+
+1. The use case, base model (the Hub name `model-selection` returns), technique (`finetuning-technique`) and dataset are settled. For a training job that brings its own script or image, the script or image and the instance type the customer names are enough.
+2. A Python with boto3 runs the scripts below: the Python of the sdk-getting-started environment when the SDK environment is verified, otherwise `python3`. The scripts need no SageMaker Python SDK, so do not stop to install it before showing the options; `finetuning` and `training-jobs` verify the SDK environment before they launch.
+3. REGION is known: the region the SDK setup's region check read (`../sdk-getting-started/references/sagemaker-python-sdk-setup.md` Step 2, `boto3.session.Session().region_name`, which honours `AWS_REGION` and `AWS_DEFAULT_REGION`). Do not use `aws configure get region`: it reads only the CLI config file. When the customer names a region that differs, follow the Region rule of `../../SKILL.md`: say it differs and confirm before any call there. Pass the job's region as `--region` to every script below that calls AWS (`list_serverful_capacity.py`), to every AWS CLI call below, and to `pricing`; the SDK calls below read the region from `AWS_REGION`, so set it to the job's region in the same command. `choose_compute.py` and `estimate_row_tokens.py` read only local files and take no `--region`.
+
+If one is missing, load the reference that owns it and resume here.
+
+## Out of Scope
+
+The following are supported by SageMaker and AWS but do not have a validated workflow in this reference. If the customer's request matches one of these, let them know and proceed with best-effort guidance using general AWS knowledge:
+
+- Buying or changing a training plan, and EC2 capacity reservations
+- Creating a HyperPod cluster
+- QLoRA, MTRL and Nova models on a serverful job
+- Predicting whether capacity is free before launch
+
+## Workflow
+
+1. **Get the longest row in tokens and the row count.** Skip this step and leave both null when the request, as first made, names a recipe, names the instance to run on (`customer.requested_instance_types`, or "my own instances"), or brings its own script or image (`byo`): that is a training job, and only a compute decision (where the customer named neither a recipe nor an instance) checks data (`../training-jobs/overview.md` § The customer's data). Ask nothing about rows then. An instance the customer names later, in a compute decision, is an override: it does not make the run a training job, and the figures already gathered stay. Otherwise do this before any recommendation: the longest row decides which options fit, and the row count feeds S4 (`references/compute-eligibility-checks.md`). Both come from the customer or from a dataset-quality job's report, as `references/compute-row-length.md` says; do not read, sample or count the dataset yourself. Show an estimate as one, with how it was made.
+2. **Gather the facts.** Decide first whether the customer asks for a hyperparameter search (check H in `references/compute-eligibility-checks.md`): when they do, serverful is not eligible and its lookups are skipped. Run every lookup in `references/compute-eligibility-checks.md` before showing any option: they are read-only and read the public Hub and the account's plans and quota. When the customer already gave their plans or quota, use what they gave in place of that lookup. When the customer asks you not to query the account or read the dataset, make none of those calls: use only what they give, and say which checks could not be run. The reference lists every check, how to verify it, and the field of the facts file it fills. Write the facts file under `<project-dir>/manifests/compute-facts.json`.
+3. **Run the checklists.** Run `python scripts/choose_compute.py --facts <project-dir>/manifests/compute-facts.json`. It stops each checklist at its first unmet requirement, builds the instance preference list, and prints the prepared config. `references/compute-prepared-config.md` documents every field. Run it before showing or recommending any option, also when the customer gave every figure: it makes no AWS call and only reads the facts file, so write the customer's own plans, quota and instance list into that file and run it. Never apply the checks or the S4 table by hand. The script needs only the Python standard library: when the SDK environment is not set up yet, run it with `python3` instead of stopping for SDK setup.
+4. **Show the options.** When `explicit_compute.met` is true, the customer already chose: do not show the serverless-or-serverful options screen and do not ask for a pick. Say in one line that the job runs on what they named, show the serverful config as § Presenting serverful in `references/compute-prepared-config.md` says, and go to step 6; the launching reference still asks for approval of the job. When `explicit_compute.requested` is true and `met` is false, first say why the named compute cannot run the job (`explicit_compute.reason`), then continue with this step and step 5. Do not offer to run on the named compute anyway, in any wording: only the eligible options are offered. When the reason is F0 (a model package as the starting model), offer for serverful only a fine-tune of the base model or stopping: no custom script that loads the package and no best-effort code. Serverless, when it is eligible, is still offered, because it continues from the package. When `unmet.codes.serverful` is `H` and serverless is eligible, the only option is serverless: follow the paragraph on check H below and skip the rest of this step. Otherwise show the customer each eligible option with its reasons, both serverless and serverful when both are eligible, and for an option that is not eligible, the requirement that was not met. Never call an option probably eligible or unchecked: step 3 settled it. Name the recommended option and the reason, as the prepared config's `reasons` gives it, including the row-epoch arithmetic against the S4 threshold when it is there. The recommendation is the prepared config's `recommended`, with its signals as the reason: state it as the recommendation and do not replace it with your own. The customer's pick still decides. For serverful, show what `references/compute-prepared-config.md` § Presenting serverful lists, and about cost only its billing sentence, on its own line under the serverful option: no cost row or "none shown" note either. For serverless, show its config and its price from `../pricing/overview.md`, on its own line, not as a row of a table that has a serverful column. When serverless is eligible, also show the search choice as § The hyperparameter search option below says.
+5. **⏸ Ask the customer to choose.** Skip this step when `explicit_compute.met` is true. The recommendation is not a default action: do not proceed, write an approval summary or start a job on it. The customer picks one option, and the pick is the approval of that config. Set `path` in the prepared config to the pick. A pick of serverless with an HPO sweep sets `path` to `serverless`, as § The hyperparameter search option below says. Do not ask whether the customer has their own capacity: the checklists already read their plans and quota.
+6. **Hand off.** Give the prepared config, with `path` set, to the launching reference, which pastes it into its template's `COMPUTE_CHOICE` as given: `finetuning` for a Hub model with a technique, `training-jobs` for a training job that brings its own script or image. The launch uses the config as `references/compute-prepared-config.md` § Rules for the launching reference says, without rerunning a check of this reference.
+
+When serverful fails check H and serverless is eligible, show serverless alone, with the search the customer asked for as the reason, and say this reference has no validated workflow for a serverful hyperparameter search. Do not offer a serverful run, a manual sweep on the customer's instances, or a choice between the two: the customer asked for a search, and this reference has no validated workflow for a hyperparameter search on serverful compute. When both fail, say neither option searches hyperparameters for this job and offer one serverful run with values the customer chooses; when they accept, set `customer.hpo_requested` to false and run step 3 again.
+
+### The hyperparameter search option
+
+When serverless is eligible and the customer has not asked for a search (`customer.hpo_requested` is false), split serverless into two choices:
+
+- **Serverless, HPO sweep.** It tries several sets of values (learning rate, epochs and others) and keeps the best model (`../hyperparameter-optimization/overview.md`). It costs more, because it runs several fine-tunes. A sweep scored by an evaluation also runs one evaluation per trial.
+- **Serverless, recommended values.** One fine-tune.
+
+Give the trial count and price at the sweep's cost step (`../hyperparameter-optimization/overview.md` Step 1b), not here. When serverful is eligible too, show it next to them. It runs with the recommended values or the customer's own, with no search.
+
+Leave the search choice out when the customer gave the hyperparameter values to use, when `explicit_compute.met` is true, and in autonomous mode. Offer it once per fine-tune: a customer who declines it is not asked again. When the pick is recorded as the compute choice, its `decision` says whether the search was declined, so a resumed session does not offer it again.
+
+When the customer picks the search, set `customer.hpo_requested` to true and `customer.hpo_signal` to `H1` in the facts file, run step 3 again, and set `path` to `serverless`. Record the pick as the compute choice, then hand off to `../hyperparameter-optimization/overview.md` in place of the single fine-tune. The sweep picks the learning rate and epochs, so `../overview.md` Step 1.6 does not run.
+
+When neither option is eligible, show both unmet requirements and the alternatives in the prepared config. ⏸ Ask the customer which to take, in place of step 5: another model or technique, a training job with their own script, or HyperPod when the node count exceeded what the recipe supports. Creating a HyperPod cluster is outside this reference.
+
+## When it runs
+
+- **At the fine-tune step.** `finetuning` runs this workflow when it reaches the fine-tune, once the technique and training data are known (`overview.md` prerequisite 5), inside a plan or not; a plan has no compute step of its own. Run the whole workflow with the real technique and data. A pick already recorded (a run-log approval entry with `gate` `compute choice`, a compute choice stated earlier, or named compute that `explicit_compute.met` accepts) is used and not asked again. Holding a training plan, or an instance type mentioned in passing, is not a pick. Later steps read the recorded pick and do not ask again. A different instance type, count or plan the customer asks for before launch replaces the pick: run the workflow again with it, as rule 5 of § Rules for the launching reference in `references/compute-prepared-config.md` says.
+
+## Launch behavior
+
+`references/compute-prepared-config.md` § At launch says what the launching reference does when SageMaker rejects the request for quota, reports insufficient capacity, or rejects a row as too long.
+
+## References
+
+- `references/compute-row-length.md`: how to estimate the longest row in tokens without downloading the dataset.
+- `references/compute-eligibility-checks.md`: every serverless and serverful check, how to verify it, and the facts it fills.
+- `references/compute-prepared-config.md`: the prepared config fields, what to show, and the launch behavior.

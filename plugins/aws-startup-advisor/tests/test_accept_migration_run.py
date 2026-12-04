@@ -107,6 +107,26 @@ provider "aws" {
     return root
 
 
+def heroku_minimal_design(services: list[dict]) -> dict:
+    """The smallest aws-design.json the heroku contract accepts
+    (skills/heroku-to-aws/references/shared/schema-heroku-aws-design.json). Tests that
+    used to write {"services": [...]} stubs go through here so they exercise a design the
+    skill could actually have emitted."""
+    full = []
+    for i, svc in enumerate(services):
+        entry = {"service_id": f"svc:{i}", "source_resource_id": f"formation:example:{i}",
+                 "heroku_app": "example", "aws_service": "Fargate", "confidence": "deterministic",
+                 "aws_config": {"region": "us-east-1"}}
+        entry.update(svc)
+        full.append(entry)
+    return {"phase": "design", "design_source": "fixture", "timestamp": "2026-11-01T00:00:00Z",
+            "metadata": {"total_services": len(full), "total_apps_migrated": 1},
+            "services": full, "deferred": [], "warnings": [],
+            "vpc_design": {"mode": "new_vpc", "cidr_block": "10.0.0.0/16", "subnets": [
+                {"cidr": "10.0.1.0/24", "az": "a", "type": "public"},
+                {"cidr": "10.0.2.0/24", "az": "b", "type": "public"}]}}
+
+
 def heroku_decision_run(parent: Path) -> Path:
     root = parent / "0818-1400"
     shutil.copytree(PLUGIN / "fixtures/heroku-decision-gate/after-decide-complete", root)
@@ -130,9 +150,9 @@ def heroku_decision_run(parent: Path) -> Path:
 def heroku_execution_run(parent: Path) -> Path:
     """Minimal compute-only pack with Heroku's required output names."""
     root = execution_artifacts(heroku_decision_run(parent), gcp=False)
-    write_json(root / "aws-design.json", {"phase": "design", "services": [
+    write_json(root / "aws-design.json", heroku_minimal_design([
         {"aws_service": "Fargate", "source_resource_id": "formation:example:web"},
-    ]})
+    ]))
     main = root / "terraform/main.tf"
     main.write_text(main.read_text().replace(
         'resource "aws_s3_bucket" "assets" {\n  bucket = "example-migration-bucket"\n}',
@@ -441,7 +461,7 @@ class AcceptanceTests(unittest.TestCase):
         ):
             with self.subTest(service=service), tempfile.TemporaryDirectory() as temp:
                 root = heroku_execution_run(Path(temp))
-                write_json(root / "aws-design.json", {"services": [service]})
+                write_json(root / "aws-design.json", heroku_minimal_design([service]))
                 report = acceptance.accept(root, "heroku-to-aws")
                 result = by_name(report, "generated_artifacts")
                 self.assertEqual("FAIL", result["status"])
@@ -457,7 +477,7 @@ class AcceptanceTests(unittest.TestCase):
         ):
             with self.subTest(service=service), tempfile.TemporaryDirectory() as temp:
                 root = heroku_execution_run(Path(temp))
-                write_json(root / "aws-design.json", {"services": [service]})
+                write_json(root / "aws-design.json", heroku_minimal_design([service]))
                 result = by_name(acceptance.accept(root, "heroku-to-aws"), "generated_artifacts")
                 self.assertNotIn("postgres_script_missing", [item["rule"] for item in result["detail"]["findings"]])
 
@@ -502,15 +522,14 @@ class AcceptanceTests(unittest.TestCase):
         for node_type in ("managed", "self-managed"):
             with self.subTest(node_type=node_type), tempfile.TemporaryDirectory() as temp:
                 root = heroku_execution_run(Path(temp))
-                write_json(root / "aws-design.json", {
-                    "services": [{"service_id": "eks:example:web", "aws_service": "EKS",
-                                  "source_resource_id": "formation:example:web",
-                                  "heroku_app": "example",
-                                  "aws_config": {"namespace": "example", "deployment_name": "web",
-                                                 "process_type": "web", "node_group_type": node_type}}],
-                    "eks_cluster": {"cluster_name": "heroku-migration-cluster",
-                                    "node_group_type": node_type},
-                })
+                design = heroku_minimal_design([
+                    {"service_id": "eks:example:web", "aws_service": "EKS",
+                     "source_resource_id": "formation:example:web", "heroku_app": "example",
+                     "aws_config": {"region": "us-east-1", "namespace": "example", "deployment_name": "web",
+                                    "process_type": "web", "node_group_type": node_type}}])
+                design["eks_cluster"] = {"cluster_name": "heroku-migration-cluster",
+                                         "node_group_type": node_type}
+                write_json(root / "aws-design.json", design)
                 eks_outputs(root, node_type)
                 before = acceptance.file_hashes(root)
                 report = acceptance.accept(root, "heroku-to-aws")
@@ -547,7 +566,7 @@ class AcceptanceTests(unittest.TestCase):
                 result = by_name(acceptance.accept(root, "heroku-to-aws"), "conditional_outputs")
                 self.assertEqual("FAIL", result["status"])
                 self.assertEqual(["scripts/migrate-redis.sh"], result["detail"]["missing"])
-            docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+            docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs-data.md").read_text()
             section = docs.split("Write to `$MIGRATION_DIR/scripts/migrate-redis.sh`:", 1)[1]
             path.write_text(section.split("```bash\n", 1)[1].split("\n```", 1)[0] + "\n")
             report = acceptance.accept(root, "heroku-to-aws")
@@ -560,7 +579,7 @@ class AcceptanceTests(unittest.TestCase):
                                   ("codepipeline", ["terraform/pipeline.tf"]), ("manual", [])):
             with self.subTest(method=method), tempfile.TemporaryDirectory() as temp:
                 root = heroku_execution_run(Path(temp))
-                write_json(root / "aws-design.json", {"services": [{"aws_service": "Elastic Beanstalk"}]})
+                write_json(root / "aws-design.json", heroku_minimal_design([{"aws_service": "Elastic Beanstalk"}]))
                 preferences = {"design_constraints": {}}
                 if method:
                     preferences["design_constraints"]["eb_deploy_method"] = {"value": method}
@@ -601,7 +620,7 @@ class AcceptanceTests(unittest.TestCase):
 
     def test_two_eb_apps_need_one_deploy_workflow_each(self):
         # With two or more Elastic Beanstalk apps the default workflow is one deploy-eb-<slug>.yml per app
-        # (generate-terraform.md, EB name resolution); a single deploy-eb.yml cannot name two applications.
+        # (generate-terraform-beanstalk.md, EB name resolution); a single deploy-eb.yml cannot name two applications.
         workflow = ("name: Deploy\non: push\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n"
                     "    steps:\n      - uses: einaregilsson/beanstalk-deploy@v22\n")
         design = {"services": [
@@ -665,7 +684,7 @@ class AcceptanceTests(unittest.TestCase):
             })
             self.assertEqual("PASS", by_name(
                 acceptance.accept(root, "heroku-to-aws"), "conditional_outputs")["status"])
-            write_json(root / "aws-design.json", {"services": [{"aws_service": "Elastic Beanstalk"}]})
+            write_json(root / "aws-design.json", heroku_minimal_design([{"aws_service": "Elastic Beanstalk"}]))
             (root / "terraform/beanstalk.tf").write_text("# Present\n")
             result = by_name(acceptance.accept(root, "heroku-to-aws"), "conditional_outputs")
             self.assertEqual("UNVERIFIED", result["status"])
@@ -677,7 +696,7 @@ class AcceptanceTests(unittest.TestCase):
         for label in ("ElastiCache Valkey", "ElastiCache Redis", "elasticache valkey"):
             with self.subTest(label=label), tempfile.TemporaryDirectory() as temp:
                 root = heroku_execution_run(Path(temp))
-                write_json(root / "aws-design.json", {"services": [{"aws_service": label}]})
+                write_json(root / "aws-design.json", heroku_minimal_design([{"aws_service": label}]))
                 result = by_name(acceptance.accept(root, "heroku-to-aws"), "conditional_outputs")
                 self.assertEqual("FAIL", result["status"])
                 self.assertIn("scripts/migrate-redis.sh", result["detail"]["missing"])
@@ -686,20 +705,29 @@ class AcceptanceTests(unittest.TestCase):
         # Memcachier maps to ElastiCache Memcached — a different protocol; no Redis script.
         with tempfile.TemporaryDirectory() as temp:
             root = heroku_execution_run(Path(temp))
-            write_json(root / "aws-design.json", {"services": [{"aws_service": "ElastiCache Memcached"}]})
+            write_json(root / "aws-design.json", heroku_minimal_design([{"aws_service": "ElastiCache Memcached"}]))
             result = by_name(acceptance.accept(root, "heroku-to-aws"), "conditional_outputs")
             self.assertNotIn("scripts/migrate-redis.sh", result["detail"].get("missing", []))
 
     def test_heroku_decision_does_not_require_execution_outputs(self):
         with tempfile.TemporaryDirectory() as temp:
             root = heroku_decision_run(Path(temp))
-            write_json(root / "aws-design.json", {
-                "services": [{"aws_service": "EKS"}, {"aws_service": "ElastiCache Valkey"},
-                             {"aws_service": "Elastic Beanstalk"}],
-            })
+            write_json(root / "aws-design.json", heroku_minimal_design([
+                {"aws_service": "EKS"}, {"aws_service": "ElastiCache Valkey"},
+                {"aws_service": "Elastic Beanstalk"}]))
             report = acceptance.accept(root, "heroku-to-aws")
             self.assertEqual("PASS", report["verdict"], report["checks"])
             self.assertNotIn("conditional_outputs", [item["name"] for item in report["checks"]])
+
+    def test_heroku_off_contract_design_stub_fails_the_contract(self):
+        # Before the heroku aws-design.json contract existed, {"services": [...]} passed
+        # acceptance; it now fails on the published contract, not on a parse error.
+        with tempfile.TemporaryDirectory() as temp:
+            root = heroku_decision_run(Path(temp))
+            write_json(root / "aws-design.json", {"services": [{"aws_service": "EKS"}]})
+            report = acceptance.accept(root, "heroku-to-aws")
+            self.assertEqual("FAIL", report["verdict"], report["checks"])
+            self.assertEqual("FAIL", by_name(report, "artifact_contracts")["status"])
 
     def test_matching_owner_passes_wrong_owner_fails_and_absent_owner_is_unverified(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -717,7 +745,7 @@ class AcceptanceTests(unittest.TestCase):
             self.assertEqual("UNVERIFIED", report["verdict"], report["checks"])
             self.assertEqual("UNVERIFIED", by_name(report, "owning_skill")["status"])
 
-    def test_heroku_design_must_parse_even_without_a_published_contract(self):
+    def test_heroku_malformed_design_fails_and_is_contract_covered(self):
         with tempfile.TemporaryDirectory() as temp:
             root = heroku_decision_run(Path(temp))
             (root / "aws-design.json").write_text("{ malformed")
@@ -725,7 +753,8 @@ class AcceptanceTests(unittest.TestCase):
             self.assertEqual("FAIL", report["verdict"])
             self.assertEqual("FAIL", by_name(report, "required_json_objects")["status"])
             coverage = by_name(report, "artifact_contracts")["detail"]["coverage_limitations"]
-            self.assertTrue(any("aws-design.json" in item["artifact"] for item in coverage))
+            # aws-design.json now has a published contract, so it must not be listed as uncovered.
+            self.assertFalse(any(item["artifact"].endswith("aws-design.json") for item in coverage), coverage)
 
     def test_heroku_missing_metadata_is_unverified_but_explicit_null_is_valid(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -1001,6 +1030,221 @@ class AcceptanceTests(unittest.TestCase):
                                         "--output", str(output)])
             self.assertEqual(2, code)
             self.assertEqual("UNVERIFIED", json.loads(output.read_text())["verdict"])
+
+def render_execution_run(parent: Path) -> Path:
+    """The committed render acceptance fixture, derived from the skill's Generate golden."""
+    root = parent / "after-generate"
+    shutil.copytree(PLUGIN / "fixtures/render-generate/after-generate", root)
+    return root
+
+
+def render_decision_run(parent: Path) -> Path:
+    """A render 'Done for now' terminal: run_mode decide, Generate pending, no generated files."""
+    root = render_execution_run(parent)
+    state = json.loads((root / ".phase-status.json").read_text())
+    state["run_mode"] = "decide"
+    state["phases"]["generate"] = "pending"
+    write_json(root / ".phase-status.json", state)
+    for name in ("MIGRATION_GUIDE.md", "README.md", "migration-report.html",
+                 "generation-warnings.json", "validation-report.json"):
+        (root / name).unlink()
+    shutil.rmtree(root / "terraform")
+    shutil.rmtree(root / "scripts")
+    return root
+
+
+class RenderAcceptanceTests(unittest.TestCase):
+    def test_fixture_is_the_derivation_of_the_render_golden(self):
+        import subprocess
+        import sys
+
+        result = subprocess.run(  # nosec B603 — committed script, list args
+            [sys.executable, str(PLUGIN / "fixtures/render-generate/derive_from_golden.py"), "--check"],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_render_execution_fixture_passes_every_check_except_the_terraform_opt_in(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report = acceptance.accept(render_execution_run(Path(temp)), "render-to-aws")
+            self.assertEqual("execution", report["scope"])
+            self.assertEqual(["terraform"], [item["name"] for item in report["checks"]
+                                             if item["status"] != "PASS"], report["checks"])
+            names = [item["name"] for item in report["checks"]]
+            self.assertIn("render_accounting", names)
+            self.assertNotIn("discovery_facts", names)
+            self.assertNotIn("generated_artifacts", names)
+            self.assertEqual({"shared", "render"}, set(by_name(report, "rendered_report")["detail"]))
+            self.assertTrue(any("render-to-aws: generated-artifact shape rules" in item
+                                for item in report["limitations"]))
+            self.assertIn("skills/render-to-aws/scripts/validate-render-migration-report.py",
+                          report["checker_sha256"])
+
+    def test_render_execution_requires_the_scripts_directory_and_each_helper(self):
+        helpers = ("promote-image.sh", "migrate-postgres.sh", "migrate-disk.sh")
+        for helper in helpers:
+            with self.subTest(removed=helper), tempfile.TemporaryDirectory() as temp:
+                root = render_execution_run(Path(temp))
+                (root / "scripts" / helper).unlink()
+                detail = by_name(acceptance.accept(root, "render-to-aws"), "required_outputs")
+                self.assertEqual("FAIL", detail["status"])
+                self.assertIn("scripts/" + helper, detail["detail"])
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            shutil.rmtree(root / "scripts")
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "required_outputs")
+            self.assertEqual("FAIL", detail["status"])
+            self.assertIn("scripts/", detail["detail"])
+    def test_render_design_must_account_for_exactly_the_inventory_resources(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            inventory = json.loads((root / "render-resource-inventory.json").read_text())
+            extra = dict(inventory["resources"][0], id="rr-" + "f" * 24, name="orphan")
+            inventory["resources"].append(extra)
+            inventory["accounting"]["resource_count"] += 1
+            inventory["accounting"]["accounted_resource_ids"].append(extra["id"])
+            write_json(root / "render-resource-inventory.json", inventory)
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "render_accounting")
+            self.assertEqual("FAIL", detail["status"])
+            self.assertTrue(any("mappings must cover exactly" in error for error in detail["detail"]["errors"]))
+            self.assertTrue(any("inventory_fingerprint" in error for error in detail["detail"]["errors"]))
+
+    def test_render_accounting_names_malformed_shapes_instead_of_crashing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            inventory = json.loads((root / "render-resource-inventory.json").read_text())
+            inventory["accounting"] = ["not", "an", "object"]
+            write_json(root / "render-resource-inventory.json", inventory)
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "render_accounting")
+            self.assertEqual("FAIL", detail["status"])
+            self.assertEqual(["accounting must be an object"], detail["detail"]["errors"])
+            inventory["accounting"] = {"resource_count": "15", "accounted_resource_ids": "rr-x"}
+            write_json(root / "render-resource-inventory.json", inventory)
+            design = json.loads((root / "aws-design.json").read_text())
+            design["mappings"] = {"rr-x": {}}
+            write_json(root / "aws-design.json", design)
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "render_accounting")
+            self.assertEqual("FAIL", detail["status"])
+            for fragment in ("accounting.resource_count", "accounted_resource_ids", "mappings must cover"):
+                self.assertTrue(any(fragment in error for error in detail["detail"]["errors"]), fragment)
+
+    def test_render_fingerprint_is_the_digest_of_the_inventory_bytes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            # Same object, different bytes: the fingerprint rule is about the exact file.
+            inventory = json.loads((root / "render-resource-inventory.json").read_text())
+            (root / "render-resource-inventory.json").write_text(json.dumps(inventory, indent=2))
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "render_accounting")
+            self.assertEqual("FAIL", detail["status"])
+            self.assertEqual(2, sum("inventory_fingerprint" in error for error in detail["detail"]["errors"]))
+
+    def test_render_validation_report_follows_its_own_contract(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            path = root / "validation-report.json"
+            value = json.loads(path.read_text())
+            value["checks"]["policy"]["policy_status"] = "POLICY_FAIL"
+            write_json(path, value)
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "runtime_report_contract")
+            self.assertEqual("FAIL", detail["status"])
+            self.assertIn("checks.policy.policy_status must be POLICY_OK", detail["detail"])
+            value["checks"]["policy"]["policy_status"] = "POLICY_OK"
+            value["status"] = "passed_degraded_offline"
+            value["offline_fallback_used"] = True
+            value["checks"]["terraform_init"]["status"] = "provider_registry_unavailable"
+            write_json(path, value)
+            self.assertEqual("PASS", by_name(acceptance.accept(root, "render-to-aws"),
+                                             "runtime_report_contract")["status"])
+            value["offline_fallback_used"] = False
+            write_json(path, value)
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "runtime_report_contract")
+            self.assertIn("offline_fallback_used must be true exactly for passed_degraded_offline", detail["detail"])
+            # The shared v2 checker's vocabulary (attempts, errors_found, ...) is never demanded of render.
+            self.assertFalse(any("attempts" in error for error in detail["detail"]))
+            # schema-validation-report.json requires evidence and an array of violations.
+            value["offline_fallback_used"] = True
+            value["checks"]["policy"]["violations"] = None
+            value["checks"]["secret_scan"].pop("evidence")
+            write_json(path, value)
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "runtime_report_contract")
+            self.assertEqual("FAIL", detail["status"])
+            self.assertTrue(any("violations must be an empty array" in error for error in detail["detail"]))
+            self.assertTrue(any("secret_scan.evidence" in error for error in detail["detail"]))
+
+    def test_render_validation_report_rejects_keys_the_schema_rejects(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            path = root / "validation-report.json"
+            value = json.loads(path.read_text())
+            value["checks"]["terraform_fmt"]["status_override"] = "user_continue"
+            value["unexpected"] = True
+            value["timestamp"] = "yesterday"
+            value["checks"]["secret_scan"]["evidence"] = "x" * 301
+            write_json(path, value)
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "runtime_report_contract")
+            self.assertEqual("FAIL", detail["status"])
+            blob = "\n".join(detail["detail"])
+            self.assertIn("status_override", blob)
+            self.assertIn("unexpected", blob)
+            self.assertIn("date-time", blob)
+            self.assertIn("300", blob)
+
+    def test_a_real_report_failure_stays_fail_when_the_addon_cannot_import(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            report = (root / "migration-report.html").read_text(encoding="utf-8")
+            (root / "migration-report.html").write_text(
+                report.replace('id="what-if-scenarios"', 'id="removed"', 1), encoding="utf-8")
+            real = acceptance.command
+
+            def addon_missing(args, cwd, env, timeout=180):
+                if any(str(arg).endswith("validate-render-migration-report.py") for arg in args):
+                    return {"argv": args, "returncode": 1, "stdout": "",
+                            "stderr": "ModuleNotFoundError: No module named 'jsonschema'\n"}
+                return real(args, cwd, env, timeout)
+
+            with patch.object(acceptance, "command", addon_missing):
+                detail = by_name(acceptance.accept(root, "render-to-aws"), "rendered_report")
+            self.assertEqual("FAIL", detail["status"])
+            self.assertNotEqual(0, detail["detail"]["shared"]["returncode"])
+            self.assertIn("ModuleNotFoundError", detail["detail"]["render"]["stderr"])
+
+    def test_render_always_emitted_terraform_files_and_report_are_required(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            (root / "terraform/baseline.tf").unlink()
+            (root / "generation-warnings.json").unlink()
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "required_outputs")["detail"]
+            self.assertIn("terraform/baseline.tf", detail)
+            self.assertIn("generation-warnings.json", detail)
+            self.assertNotIn("artifact-validation-status.json", detail)
+
+    def test_render_report_gate_is_two_commands_and_both_must_pass(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            ledger = json.loads((root / "generation-warnings.json").read_text())
+            ledger["accounting"]["source_resource_ids"].reverse()
+            write_json(root / "generation-warnings.json", ledger)
+            detail = by_name(acceptance.accept(root, "render-to-aws"), "rendered_report")
+            self.assertEqual("FAIL", detail["status"])
+            self.assertEqual(0, detail["detail"]["shared"]["returncode"])
+            self.assertNotEqual(0, detail["detail"]["render"]["returncode"])
+
+    def test_render_decision_scope_has_no_decision_pack(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report = acceptance.accept(render_decision_run(Path(temp)), "render-to-aws")
+            self.assertEqual("decision", report["scope"])
+            self.assertEqual("PASS", report["verdict"], report["checks"])
+            names = [item["name"] for item in report["checks"]]
+            self.assertNotIn("rendered_report", names)
+            self.assertNotIn("DECISION.md", by_name(report, "required_outputs")["detail"])
+
+    def test_render_owner_mismatch_fails(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = render_execution_run(Path(temp))
+            report = acceptance.accept(root, "heroku-to-aws")
+            self.assertEqual("FAIL", by_name(report, "owning_skill")["status"])
+            self.assertIn("heroku-resource-inventory.json", by_name(report, "required_outputs")["detail"])
 
 
 if __name__ == "__main__":

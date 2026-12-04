@@ -6,9 +6,10 @@
 > `references/vendored/ai/design-ref-harness.md` and kept byte-identical by
 > `shared:check`; edit HERE, then run `shared:sync`.
 >
-> Loaded by `design-ai.md` Step 0.6 when `agentic_profile.is_agentic == true` AND `ai_constraints.agentic.migration_approach == "harness"`.
+> No phase loads this file today: bedrock-migration-assessment's Design, which designs the AI workloads for every host,
+> writes `agentic_design.migration_approach: "undecided"` and says a Harness design is not in that skill yet.
 
-**Prerequisites:** `references/vendored/ai/ai-migration-guardrails.md` must already be loaded (Step 0.6 loads it before this file). Do NOT duplicate regional caveats, pricing rules, or effort estimation rules here.
+**Prerequisites:** `references/vendored/ai/ai-migration-guardrails.md` must already be loaded. Do NOT duplicate regional caveats, pricing rules, or effort estimation rules here.
 
 ---
 
@@ -33,7 +34,7 @@ Do NOT recommend Harness as primary path when:
 - Agent count > 3 with inter-agent coordination (recommend retarget with AgentCore Runtime, or Strands)
 - Custom runtime dependencies that can't be containerized (evaluate custom container image on Harness, or use AgentCore Runtime directly)
 
-For these cases: fall back to retarget path (standard model-swap design in Parts 1–6 of `design-ai.md`).
+For these cases: fall back to retarget path (the standard model-swap design in bedrock-migration-assessment's `design-ai.md`).
 
 ---
 
@@ -152,7 +153,7 @@ When Harness path is selected, write this to `aws-design-ai.json`:
 
 ## Present Summary (Harness-specific additions)
 
-After the standard model comparison summary from `design-ai.md`, add:
+After the standard model comparison summary from bedrock-migration-assessment's `design-ai.md`, add:
 
 > **Agentic Migration: AgentCore Harness**
 >
