@@ -68,6 +68,11 @@ def test_every_priced_section_is_a_family_or_named_unmultiplied() -> None:
     classified = set()
     for text in list(_mult()["families"].values()) + [_mult()["unmultiplied"]]:
         classified |= _section_names(text)
+    # A section whose rates take a measured line factor (EBS, S3) is classified by `lines`.
+    for keys in _mult().get("lines", {}).values():
+        for key in keys:
+            parts = key.split(".")
+            classified.add(parts[1] if parts[0] == "fast_path_services" else parts[0])
     priced = {key for key, value in d.items() if isinstance(value, dict) and not key.startswith("_")
               and key not in {"region_multipliers", "fast_path_services"}}
     priced |= {key for key, value in d["fast_path_services"].items()
