@@ -1,9 +1,10 @@
 {
-  "_what_this_is": "Per-phase list of the instruction files a run of the named route loads unconditionally, read by tools/phase-load-budget.py (mise lint:phase-load-budget). Paths are relative to this skill's directory. One rule on every route: list the files the phase orchestrator loads on that route without a condition, AND the files those files themselves load unconditionally (a schema a fragment always reads, the vendored canonical a shared file loads first). Leave out any load that happens only on a branch (a Decision-gate choice, a detected resource type, a track that may be absent). The budget in SKILL.md § Context Budget is about what every run of the phase pays. When a phase file is renamed or gains an unconditional load, update the route here in the same change; a listed path that does not exist fails the lint, and tests/test_phase_load_budget.py checks that every nested unconditional load named in a listed file is itself listed.",
+  "_what_this_is": "Per-phase list of the instruction files a run of the named route loads unconditionally, read by tools/phase-load-budget.py (mise lint:phase-load-budget). Paths are relative to this skill's directory. `orchestrator` is the phase file that owns the route. One rule on every route: list the files the phase orchestrator loads on that route without a condition, AND the files those files themselves load unconditionally (a schema a fragment always reads, the vendored canonical a shared file loads first). Leave out any load that happens only on a branch (a Decision-gate choice, a detected resource type, a track that may be absent). The budget in SKILL.md \u00a7 Context Budget is about what every run of the phase pays. When a phase file is renamed or gains an unconditional load, update the route here in the same change; a listed path that does not exist fails the lint, and tests/test_phase_load_budget.py checks that every nested unconditional load named in a listed file is itself listed. Conditional Generate routes (billing-only plan, billing skeleton, startup programs, AI handoff) are listed separately from the infra route and are not part of its total; the AI handoff route counts this skill's ai-handoff.md only, and the assessment files it hands off to are measured on bedrock-migration-assessment's own routes.",
   "budget_lines": 800,
-  "budget_source": "SKILL.md § Context Budget: 'Each phase should load no more than ~800 lines of instructions (excluding user artifacts like JSON profiles and MCP tool results).'",
+  "budget_source": "SKILL.md \u00a7 Context Budget: 'Each phase should load no more than ~800 lines of instructions (excluding user artifacts like JSON profiles and MCP tool results).'",
   "routes": {
     "discover (Terraform + app code, no live capture)": {
+      "orchestrator": "references/phases/discover/discover.md",
       "files": [
         "references/phases/discover/discover.md",
         "references/phases/discover/discover-iac.md",
@@ -14,6 +15,7 @@
       ]
     },
     "clarify (infra route)": {
+      "orchestrator": "references/phases/clarify/clarify.md",
       "files": [
         "references/phases/clarify/clarify.md",
         "references/phases/clarify/clarify-global.md",
@@ -22,6 +24,7 @@
       ]
     },
     "design (infra route)": {
+      "orchestrator": "references/phases/design/design.md",
       "files": [
         "references/phases/design/design.md",
         "references/phases/design/design-infra.md",
@@ -32,6 +35,7 @@
       ]
     },
     "estimate (infra route)": {
+      "orchestrator": "references/phases/estimate/estimate.md",
       "files": [
         "references/phases/estimate/estimate.md",
         "references/phases/estimate/estimate-infra.md",
@@ -43,6 +47,7 @@
       ]
     },
     "generate (infra route, full run_mode)": {
+      "orchestrator": "references/phases/generate/generate.md",
       "files": [
         "references/phases/generate/generate.md",
         "references/phases/generate/generate-infra.md",
@@ -57,6 +62,31 @@
         "references/shared/validate-migration-report.md",
         "references/shared/handoff-gates.md",
         "references/vendored/telemetry/PROTOCOL.md"
+      ]
+    },
+    "generate: billing-only plan": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-billing.md",
+        "references/shared/migration-complexity.md"
+      ]
+    },
+    "generate: billing skeleton artifacts": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-artifacts-billing.md"
+      ]
+    },
+    "generate: startup programs": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-startup-programs.md"
+      ]
+    },
+    "generate: AI handoff": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/shared/ai-handoff.md"
       ]
     }
   }
