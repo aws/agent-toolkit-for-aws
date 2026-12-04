@@ -186,9 +186,13 @@ AFTER generate-artifacts-docs.md completes:
 
 Produces: `migration-report.html`
 
+**Report rules load at this step only.** Load `generate-artifacts-report.md` here and in no earlier step. It is the only file in this phase that loads the report contract: `references/shared/validate-artifacts.md`, `references/shared/report-decision-core.md` (which loads `references/vendored/report/report-decision-core.md`), `references/vendored/report/report-appendix-skeleton.md` and `references/shared/validate-migration-report.md`. Stage 1, Stage 2, Documentation and the Integration Check do not read them. `references/phase-load-manifest.json` measures them on the `generate: report` route.
+
 **Validation gate:** Report generation runs `shared/validate-artifacts.md` first. If validation emits `GATE_FAIL`: log the failure to the user, **do not write** `migration-report.html`, and continue to Phase Completion (report is optional output; validation failure is not a silent skip). Do **NOT** patch artifacts to pass validation.
 
 After writing `migration-report.html`, run `python3 "$PLUGIN_ROOT/scripts/integration-validation.py" report "$MIGRATION_DIR"`, which inserts, replaces or removes the integration check section (`references/vendored/report/report-integration-validation.md`; never write that section by hand). Then run `shared/validate-migration-report.md` (automated script). `REPORT_OK` means the decision-core content checks passed, not that the section IDs alone were present — the HTML must still have been rendered from `references/shared/report-decision-core.md`. Branch on the shell exit code per that doc's table — `0` (`REPORT_OK`), `1` (`REPORT_FAIL`: remove or rename incomplete HTML and warn the user — do not present a stub report as complete), or anything else (validator did not run, e.g. `python3` missing — tell the user validation was skipped, do not treat it as pass or fail).
+
+**Where the report checks run.** This phase declares no `_exec` worker, so every step runs in the main window. This HTML Report step runs both report checks: artifact validation (`shared/validate-artifacts.md`, `generate-artifacts-report.md` Step 0, before any HTML is written) and the report validator (`$PLUGIN_ROOT/scripts/validate-migration-report.py`, per `shared/validate-migration-report.md`, after `migration-report.html` is written).
 
 ### Final infrastructure artifact checks
 

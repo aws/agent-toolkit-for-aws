@@ -139,8 +139,33 @@ def test_estimate_route_excludes_the_decision_gate_only_load() -> None:
     assert "references/shared/report-decision-core.md" not in est
 
 
+GCP_REPORT_FILES = {
+    "references/phases/generate/generate-artifacts-report.md",
+    "references/shared/validate-artifacts.md",
+    "references/shared/report-decision-core.md",
+    "references/vendored/report/report-decision-core.md",
+    "references/vendored/report/report-appendix-skeleton.md",
+    "references/shared/validate-migration-report.md",
+}
+
+
+def test_generate_report_contract_loads_on_the_report_route_only() -> None:
+    """generate.md loads generate-artifacts-report.md only in its HTML Report step, so the report
+    contract is measured on `generate: report` and on no other Generate route."""
+    routes = json.loads(MANIFEST.read_text(encoding="utf-8"))["routes"]
+    report = routes["generate: report"]
+    assert report["orchestrator"] == "references/phases/generate/generate.md"
+    assert set(report["files"]) == GCP_REPORT_FILES
+    for route, spec in routes.items():
+        if route.startswith("generate") and route != "generate: report":
+            assert not GCP_REPORT_FILES & set(spec["files"]), f"{route} lists report-only files"
+    text = (GCP / "references/phases/generate/generate.md").read_text(encoding="utf-8")
+    assert text.index("### HTML Report") < text.index("generate-artifacts-report.md"), (
+        "generate.md names generate-artifacts-report.md before its HTML Report step")
+
+
 # The five always-on infra routes SKILL.md § Context Budget quotes. The conditional Generate routes
-# (billing, startup programs, AI handoff) are measured but not quoted there.
+# (billing, startup programs, AI handoff, HTML report) are measured but not quoted there.
 GCP_QUOTED_ROUTES = {
     "discover (Terraform + app code, no live capture)": "Discover",
     "clarify (infra route)": "Clarify",
@@ -236,6 +261,7 @@ def test_gcp_lists_the_conditional_generate_routes_apart_from_the_infra_route() 
         "generate: billing skeleton artifacts": "references/phases/generate/generate-artifacts-billing.md",
         "generate: startup programs": "references/phases/generate/generate-startup-programs.md",
         "generate: AI handoff": "references/shared/ai-handoff.md",
+        "generate: report": "references/phases/generate/generate-artifacts-report.md",
     }
     for route, file in conditional.items():
         assert file in routes[route]["files"], route
