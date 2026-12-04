@@ -59,8 +59,8 @@ def key_file(tmp_path: Path) -> Path:
 
 def _capture(monkeypatch, tmp_path, key_file, answers):
     api = FakeAPI(answers)
-    monkeypatch.setattr(USAGE, "opener", api)
-    monkeypatch.setattr(USAGE, "sleep", lambda s: None)
+    monkeypatch.setattr(USAGE.capture, "opener", api)
+    monkeypatch.setattr(USAGE.capture, "sleep", lambda s: None)
     code = USAGE.main(["capture", "--key-file", str(key_file), "--out-dir", str(tmp_path / "cap"), "--project", "proj_app"])
     return code, api, json.loads((tmp_path / "cap" / "manifest.json").read_text())
 
@@ -93,7 +93,7 @@ def test_capture_stops_on_a_revoked_key_and_requires_a_project(monkeypatch, tmp_
     key_file.write_text(f"OPENAI_ADMIN_KEY={KEY}\n")
     with pytest.raises(SystemExit):
         USAGE.main(["capture", "--key-file", str(key_file), "--out-dir", str(tmp_path / "c2")])
-    monkeypatch.setattr(USAGE, "opener", FakeAPI({"/v1/organization/costs": 401}))
+    monkeypatch.setattr(USAGE.capture, "opener", FakeAPI({"/v1/organization/costs": 401}))
     assert USAGE.main(["probe", "--key-file", str(key_file)]) == 2 and not key_file.exists()
     (tmp_path / "bad").write_text("OPENAI_ADMIN_KEY=sk-proj-x\n")
     with pytest.raises(SystemExit, match="KEY_FORMAT_BAD"):
@@ -105,7 +105,7 @@ def test_capture_stops_on_a_revoked_key_and_requires_a_project(monkeypatch, tmp_
 def test_a_network_error_still_deletes_the_key_file(monkeypatch, tmp_path, key_file, capsys, command) -> None:
     def network_down(request, timeout=None):
         raise urllib.error.URLError("temporary failure in name resolution")
-    monkeypatch.setattr(USAGE, "opener", network_down)
+    monkeypatch.setattr(USAGE.capture, "opener", network_down)
     argv = [command, "--key-file", str(key_file)] + (["--out-dir", str(tmp_path / "cap"), "--project", "proj_app"] if command == "capture" else [])
     with pytest.raises(urllib.error.URLError):
         USAGE.main(argv)
