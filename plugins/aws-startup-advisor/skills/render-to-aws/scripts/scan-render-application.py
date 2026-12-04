@@ -34,9 +34,9 @@ MODEL_PATTERNS = {
 }
 # Projection of Render-internal provider families onto the shared ai-workload-profile
 # contract (scripts/contracts/ai-workload-profile.schema.json, issue #415). Identifier
-# strings mirror upstream skills/shared/ai/ai-capability-catalog.json (catalog_version 2);
-# `gemini_api` is brief-specified rather than catalog-listed. `amazon_bedrock` (an AWS
-# target), `openrouter` (a gateway, never a provider), and `other` are intentionally absent.
+# strings mirror upstream skills/shared/ai/ai-capability-catalog.json (catalog_version 3).
+# `amazon_bedrock` (an AWS target), `openrouter` (a gateway, never a provider), and
+# `other` are intentionally absent.
 AI_PROJECTION: dict[str, tuple[str, str]] = {
     "openai": ("openai", "openai_api"),
     "azure_openai": ("openai", "azure_openai"),

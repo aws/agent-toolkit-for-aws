@@ -34,6 +34,29 @@ Before any calculation, surface the status:
 - Service not in cache: "Some services not in pricing cache. Those services
   will show `pricing_source: unavailable` in the estimate."
 
+## Step 0c: Apply the target-Region factor
+
+Every rate in the pricing file is `_meta.region` (us-east-1). Read the design's
+`target_region` (`preferences.json` → `global.target_region`; in render-to-aws the key is
+`global.aws_region`). When it differs:
+
+1. Look up `region_multipliers.factors[<target_region>]`. When the Region is listed,
+   multiply each priced line by the factor of its family — `compute`, `database`,
+   `cache` or `networking` per `region_multipliers.families` — before summing.
+   Services in `region_multipliers.unmultiplied` keep the us-east-1 rate.
+2. Record it on the artifact: `pricing_source.region_factor = { "target_region",
+   "basis_region": "us-east-1", "factors": {family: factor}, "applied": true }`.
+   Widen `accuracy_confidence` by one step only when a recorded factor is other than 1.00
+   (us-east-2 and us-west-2 are 1.00, so the band stays); the factors are basket
+   means, see the file's `_comment`. Say next to every total: "Priced at us-east-1
+   rates × the <region> factor (compute ×1.15, database ×1.16, …)".
+3. When the Region is **not** listed: price at us-east-1, set
+   `pricing_source.region_factor.applied = false` with the Region named, widen the band,
+   and state the mismatch next to every total. Never present us-east-1 figures as
+   another Region's estimate without that sentence.
+
+Same Region as the file: no factor, no note.
+
 ## Pricing hierarchy (per-service lookup order)
 
 | Priority | Source                                               | Condition                                                                          | `pricing_source` value |
