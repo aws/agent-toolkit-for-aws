@@ -1,4 +1,4 @@
-"""Tests for tools/phase-load-budget.py and the gcp-to-aws phase-load manifest.
+"""Tests for tools/phase-load-budget.py and the migration skills' phase-load manifests.
 
 The budget lint measures each phase route's unconditional instruction load against the
 budget the skill itself declares. A manifest path that stops existing must fail (a phase
@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
+
+import pytest
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = PLUGIN_ROOT / "tools" / "phase-load-budget.py"
@@ -37,7 +40,7 @@ def _fake_skill(tmp_path: Path, files: dict[str, int], budget: int = 100) -> Pat
         p.write_text("x\n" * n, encoding="utf-8")
     (skill / "references").mkdir(exist_ok=True)
     (skill / "references" / "phase-load-manifest.json").write_text(json.dumps(
-        {"budget_lines": budget, "routes": {"r": {"files": list(files)}}}), encoding="utf-8")
+        {"budget_lines": budget, "routes": {"r": {"orchestrator": next(iter(files)), "files": list(files)}}}), encoding="utf-8")
     return skill / "references" / "phase-load-manifest.json"
 
 
@@ -56,7 +59,7 @@ def test_over_budget_warns_and_names_the_largest_file(tmp_path: Path) -> None:
 
 
 def test_missing_file_is_hard_failure(tmp_path: Path) -> None:
-    m = _fake_skill(tmp_path, {"a.md": 10})
+    m = _fake_skill(tmp_path, {"orch.md": 5, "a.md": 10})
     (tmp_path / "skills" / "fake" / "a.md").unlink()
     f = plb.Findings(); plb.check_manifest(m, tmp_path, f)
     assert len(f.hard) == 1 and "does not exist" in f.hard[0]
@@ -64,7 +67,7 @@ def test_missing_file_is_hard_failure(tmp_path: Path) -> None:
 
 def test_malformed_manifest_is_hard_failure(tmp_path: Path) -> None:
     m = _fake_skill(tmp_path, {"a.md": 10})
-    m.write_text(json.dumps({"routes": {"r": {"files": ["a.md"]}}}), encoding="utf-8")
+    m.write_text(json.dumps({"routes": {"r": {"orchestrator": "a.md", "files": ["a.md"]}}}), encoding="utf-8")
     f = plb.Findings(); plb.check_manifest(m, tmp_path, f)
     assert f.hard and "budget_lines" in f.hard[0]
 
@@ -72,17 +75,7 @@ def test_malformed_manifest_is_hard_failure(tmp_path: Path) -> None:
 def test_real_gcp_manifest_paths_exist_and_are_loaded_by_the_phase_files() -> None:
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     assert manifest["budget_lines"] == 800
-    for route, spec in manifest["routes"].items():
-        phase = route.split(" ")[0]
-        orchestrator = (GCP / "references" / "phases" / phase / f"{phase}.md").read_text(encoding="utf-8")
-        skill_md = (GCP / "SKILL.md").read_text(encoding="utf-8")
-        siblings = "\n".join((GCP / f).read_text(encoding="utf-8") for f in spec["files"] if (GCP / f).is_file())
-        for rel in spec["files"]:
-            assert (GCP / rel).is_file(), f"{route}: {rel}"
-            name = Path(rel).name
-            # the orchestrator itself, a file it (or SKILL.md's workflow) names, or a nested load
-            # named by another file on the route (schema a fragment reads, vendored canonical a shared file loads)
-            assert name == f"{phase}.md" or name in orchestrator or name in skill_md or name in siblings, f"{route}: {rel} is not referenced by {phase}.md or any listed file"
+    _assert_route_coverage(GCP, manifest)
 
 
 def test_real_gcp_manifest_has_no_hard_failures() -> None:
@@ -146,9 +139,147 @@ def test_estimate_route_excludes_the_decision_gate_only_load() -> None:
     assert "references/shared/report-decision-core.md" not in est
 
 
+# The five always-on infra routes SKILL.md § Context Budget quotes. The conditional Generate routes
+# (billing, startup programs, AI handoff) are measured but not quoted there.
+GCP_QUOTED_ROUTES = {
+    "discover (Terraform + app code, no live capture)": "Discover",
+    "clarify (infra route)": "Clarify",
+    "design (infra route)": "Design",
+    "estimate (infra route)": "Estimate",
+    "generate (infra route, full run_mode)": "Generate",
+}
 def test_skill_md_ratios_match_the_tool() -> None:
     f = plb.Findings(); plb.check_manifest(MANIFEST, PLUGIN_ROOT, f)
     text = (GCP / "SKILL.md").read_text(encoding="utf-8")
-    for entry in f.report:
-        phase = entry["route"].split(" ")[0].capitalize()
+    quoted = [e for e in f.report if e["route"] in GCP_QUOTED_ROUTES]
+    assert len(quoted) == len(GCP_QUOTED_ROUTES)
+    for entry in quoted:
+        phase = GCP_QUOTED_ROUTES[entry["route"]]
         assert f"{phase} {entry['loaded_lines']:,} lines ({entry['ratio']}x)" in text, (phase, entry["loaded_lines"], entry["ratio"])
+
+
+# --- Every migration skill: manifest present, paths exist, every route names its orchestrator ---
+
+SKILLS = PLUGIN_ROOT / "skills"
+MIGRATION_SKILLS = (
+    "gcp-to-aws", "azure-to-aws", "heroku-to-aws", "render-to-aws",
+    "agent-advisor", "llm-to-bedrock", "bedrock-migration-assessment",
+)
+
+
+def _manifest(skill: str) -> dict:
+    return json.loads((SKILLS / skill / "references" / "phase-load-manifest.json").read_text(encoding="utf-8"))
+
+
+def _assert_route_coverage(skill_dir: Path, manifest: dict) -> None:
+    """Every listed file is the route's orchestrator, or is named by the orchestrator, by SKILL.md,
+    or by another file on the same route (a nested load). The orchestrator is explicit per route;
+    it is never derived from the route name."""
+    skill_md = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+    for route, spec in manifest["routes"].items():
+        orch_rel = spec["orchestrator"]
+        assert (skill_dir / orch_rel).is_file(), f"{skill_dir.name}/{route}: orchestrator {orch_rel}"
+        orchestrator = (skill_dir / orch_rel).read_text(encoding="utf-8")
+        for rel in spec["files"]:
+            assert (skill_dir / rel).is_file(), f"{skill_dir.name}/{route}: {rel}"
+            name = Path(rel).name
+            siblings = "\n".join((skill_dir / f).read_text(encoding="utf-8") for f in spec["files"] if f != rel)
+            assert rel == orch_rel or name in orchestrator or name in skill_md or name in siblings, (
+                f"{skill_dir.name}/{route}: {rel} is not named by {orch_rel}, SKILL.md, or another file on the route")
+
+
+@pytest.mark.parametrize("skill", MIGRATION_SKILLS)
+def test_every_migration_skill_has_a_manifest_the_tool_accepts(skill: str) -> None:
+    path = SKILLS / skill / "references" / "phase-load-manifest.json"
+    assert path.is_file(), f"{skill} has no phase-load manifest"
+    manifest = _manifest(skill)
+    assert manifest["budget_lines"] == 800 and manifest.get("budget_source")
+    f = plb.Findings(); plb.check_manifest(path, PLUGIN_ROOT, f)
+    assert not f.hard, f.hard
+    assert len(f.report) == len(manifest["routes"])
+
+
+@pytest.mark.parametrize("skill", MIGRATION_SKILLS)
+def test_every_route_is_covered_by_its_orchestrator(skill: str) -> None:
+    _assert_route_coverage(SKILLS / skill, _manifest(skill))
+
+
+@pytest.mark.parametrize("skill", MIGRATION_SKILLS)
+def test_skill_md_points_at_its_manifest_and_the_lint(skill: str) -> None:
+    text = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
+    assert "phase-load-manifest.json" in text and "lint:phase-load-budget" in text
+
+
+def test_route_without_an_orchestrator_is_a_hard_failure(tmp_path: Path) -> None:
+    m = _fake_skill(tmp_path, {"a.md": 10})
+    data = json.loads(m.read_text(encoding="utf-8"))
+    del data["routes"]["r"]["orchestrator"]
+    m.write_text(json.dumps(data), encoding="utf-8")
+    f = plb.Findings(); plb.check_manifest(m, tmp_path, f)
+    assert len(f.hard) == 1 and "orchestrator" in f.hard[0]
+
+
+def test_renamed_orchestrator_is_a_hard_failure(tmp_path: Path) -> None:
+    m = _fake_skill(tmp_path, {"a.md": 10, "b.md": 5})
+    data = json.loads(m.read_text(encoding="utf-8"))
+    data["routes"]["r"]["orchestrator"] = "renamed.md"
+    m.write_text(json.dumps(data), encoding="utf-8")
+    f = plb.Findings(); plb.check_manifest(m, tmp_path, f)
+    assert len(f.hard) == 1 and "renamed.md" in f.hard[0]
+
+
+def test_gcp_lists_the_conditional_generate_routes_apart_from_the_infra_route() -> None:
+    routes = _manifest("gcp-to-aws")["routes"]
+    infra = set(routes["generate (infra route, full run_mode)"]["files"])
+    conditional = {
+        "generate: billing-only plan": "references/phases/generate/generate-billing.md",
+        "generate: billing skeleton artifacts": "references/phases/generate/generate-artifacts-billing.md",
+        "generate: startup programs": "references/phases/generate/generate-startup-programs.md",
+        "generate: AI handoff": "references/shared/ai-handoff.md",
+    }
+    for route, file in conditional.items():
+        assert file in routes[route]["files"], route
+        assert file not in infra, f"{file} loads only on a condition and must not inflate the infra route"
+
+
+def _fragments(orchestrator: Path) -> list[tuple[str, str, str]]:
+    text = orchestrator.read_text(encoding="utf-8")
+    fm = text[4:text.find("\n---", 4)] if text.startswith("---\n") else ""
+    return re.findall(r"_id: (\S+)\n\s+_trigger: (.+)\n\s+_file: (\S+)", fm)
+
+
+INFRA_TRIGGER_HINTS = ("infra track", "resource-inventory.json exists")
+
+
+@pytest.mark.parametrize("skill", ("azure-to-aws", "heroku-to-aws", "render-to-aws", "agent-advisor"))
+def test_dsl_fragments_sit_on_the_right_route(skill: str) -> None:
+    """An `_always` fragment is on its phase's always-on route. A fragment behind any other trigger
+    is NOT on that route (the tool does not evaluate `_when`, so listing it would inflate every run)
+    and has a route of its own. Infra-track fragments ride the phase's infra route."""
+    skill_dir = SKILLS / skill
+    routes = _manifest(skill)["routes"]
+    for orch in sorted((skill_dir / "references" / "phases").glob("*/*.md")):
+        if orch.stem != orch.parent.name:
+            continue
+        frags = _fragments(orch)
+        if not frags:
+            continue
+        orch_rel = str(orch.relative_to(skill_dir))
+        main = [r for r, s in routes.items() if s["orchestrator"] == orch_rel and orch_rel in s["files"]]
+        assert len(main) == 1, f"{skill}: {orch_rel} needs exactly one always-on/infra route, found {main}"
+        main_files = set(routes[main[0]]["files"])
+        for fid, trig, f in frags:
+            rel = "references/" + f
+            if "_always" in trig or any(h in trig for h in INFRA_TRIGGER_HINTS):
+                assert rel in main_files, f"{skill}/{main[0]}: always/infra fragment {fid} ({rel}) is missing"
+            else:
+                assert rel not in main_files, f"{skill}/{main[0]}: conditional fragment {fid} ({rel}) inflates the route"
+                own = [r for r, s in routes.items() if rel in s["files"] and s["orchestrator"] == orch_rel]
+                assert own, f"{skill}: conditional fragment {fid} ({rel}) has no route of its own"
+
+
+def test_llm_to_bedrock_has_one_route_rooted_at_skill_md() -> None:
+    routes = _manifest("llm-to-bedrock")["routes"]
+    assert len(routes) == 1
+    (spec,) = routes.values()
+    assert spec["orchestrator"] == "SKILL.md" and spec["files"][0] == "SKILL.md"
