@@ -120,6 +120,15 @@ def null_line_errors(line: dict, scenario: dict, kinds: set[str]) -> list[str]:
     """Why a line's amount is (il)legally null. A null needs a stated reason and an unpriced_line_ids entry;
     a priced component's line may be null only for `no_quantity`, never for a missing rate it does have."""
     problems: list[str] = []
+    components = line.get("unpriced_components", [])
+    if not isinstance(components, list):
+        problems.append("unpriced_components must be an array")
+        components = []
+    for component in components:
+        if not isinstance(component, dict) or component.get("exclusion_reason") != "no_quantity" or component.get("evidence_sufficient") is not False or not component.get("component"):
+            problems.append("each unpriced component needs a name, no_quantity, and evidence_sufficient=false")
+    if components and not scenario.get("is_floor", False):
+        problems.append("a line with unpriced_components must make the scenario a known-cost floor")
     is_null = line["monthly_amount"] is None
     reason = line.get("exclusion_reason")
     if not is_null:

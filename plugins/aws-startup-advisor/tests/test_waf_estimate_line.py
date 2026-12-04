@@ -49,7 +49,13 @@ def test_render_prices_waf_as_a_component_of_the_web_line() -> None:
     text = (SKILLS / "render-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8")
     assert "`AWS WAF web ACL` as a component of the public web service's line" in text
     assert 'aws_config.ecs_mode` is `"express"`' in text
-    assert "unpriced_components" not in text
+    # The omitted WAF request charge is carried by `is_floor` and the explanation, not by a
+    # line-level component entry; the NAT data-processing meter (same paragraph) is the one
+    # component render records that way, and render's schema defines the field for it.
+    waf = text[text.index("The WAF web ACL ("):text.index("never add a field the schema does not define.")]
+    assert "unpriced_components" not in waf
+    render_schema = json.loads((SKILLS / "render-to-aws" / "references" / "shared" / "schema-render-estimation-infra.json").read_text(encoding="utf-8"))
+    assert "unpriced_components" in json.dumps(render_schema)
     assert "set `is_floor` true" in text and "omitted request charge" in text
 
 
