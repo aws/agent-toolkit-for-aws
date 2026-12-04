@@ -6,8 +6,10 @@ bedrock-migration-assessment runs `scripts/<provider>-usage.py`, a wrapper that 
 `.capture` and adds the neutral-profile merge. These tests drive all nine entry points against the same fake HTTP
 (`usage_capture_fakes.py`, answering from `fixtures/bma-<provider>-usage/capture/`) and check:
 
-- the key file is gone after every capture and every failed probe;
+- the key file is gone after every capture and every failed probe, including a malformed key file and a capture
+  with no scope;
 - each host adapter deletes the key file on every skip and decline;
+- every `<…>` placeholder in a host's Step 4 is a field the summarize output carries;
 - the allowlist refuses other endpoints, forbidden groupings, more than 5 Anthropic `group_by[]` and OpenRouter
   `dimensions` before any request is sent, and a full capture sends only allowlisted requests;
 - the hosts carry no neutral validator and no `merge`;
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -186,6 +189,29 @@ def test_urlerror_on_capture_deletes_the_key(monkeypatch, tmp_path, skill, provi
     assert not (tmp_path / fakes.KEYS[provider][0]).exists()
 
 
+@pytest.mark.parametrize("skill,provider", [(s, p) for s, p in CASES if p != "openrouter"])
+def test_capture_with_no_scope_exits_1_and_deletes_the_key(monkeypatch, tmp_path, skill, provider) -> None:
+    cli, _, api = _fake(monkeypatch, skill, provider)
+    key = fakes.key_file(tmp_path, provider)
+    with pytest.raises(SystemExit, match="at least one --(project|workspace) is required") as exc:
+        cli.main(["capture", "--key-file", str(key), "--out-dir", str(tmp_path / "cap")])
+    assert exc.value.code != 0 and not api.requests and not key.exists()
+
+
+@pytest.mark.parametrize("skill,provider", CASES)
+@pytest.mark.parametrize("command", ("probe", "capture"))
+def test_malformed_key_file_exits_1_and_deletes_the_key(monkeypatch, tmp_path, skill, provider, command) -> None:
+    cli, _, api = _fake(monkeypatch, skill, provider)
+    key = tmp_path / fakes.KEYS[provider][0]
+    key.write_text("not-a-key\n")
+    argv = [command, "--key-file", str(key)]
+    if command == "capture":
+        argv += ["--out-dir", str(tmp_path / "cap")] + fakes.SCOPE[provider]
+    with pytest.raises(SystemExit, match="KEY_FORMAT_BAD") as exc:
+        cli.main(argv)
+    assert exc.value.code != 0 and not api.requests and not key.exists()
+
+
 # Skip and decline in the host adapters ------------------------------------------------------------------------------
 
 
@@ -204,6 +230,76 @@ def test_every_skip_and_decline_removes_the_key_file(skill, provider) -> None:
     row = [line for line in _section(text, "Error Handling").splitlines() if line.startswith("|") and "skips or declines" in line]
     for found in (decline, skip, row):
         assert len(found) == 1 and rm in found[0], (skill, provider, found)
+
+
+# Host Step 4 reads only what summarize writes -----------------------------------------------------------------------
+
+
+# Each `<…>` placeholder in a host's Step 4 and the summarize-output field(s) it is filled from.
+STEP4_FIELDS = {
+    "openai": {
+        "<summary.monthly_cost_usd>": ("summary.monthly_cost_usd",),
+        '<distinct endpoint_type values, prefixed "OpenAI ">': ("usage_by_model[].endpoint_type",),
+        "<model>": ("usage_by_model[].model",),
+        "<N>": ("usage_by_model[].num_model_requests",),
+        "<X>": ("usage_by_model[].input_tokens", "usage_by_model[].output_tokens"),
+        "<ids>": ("metadata.projects[].id",),
+        '<from endpoint_type: completions→"text_generation", embeddings→"embeddings", images→"image_generation", '
+        'audio_speeches→"speech_generation", audio_transcriptions→"transcription">': ("usage_by_model[].endpoint_type",),
+        "<this profile's metadata.cost_status>": ("metadata.cost_status",),
+        "<this profile's metadata.cost_status, or the partial_window-derived default per SKILL.md's rule if this profile "
+        "doesn't write cost_status itself>": ("metadata.cost_status", "metadata.partial_window"),
+        "<this profile's metadata.partial_window>": ("metadata.partial_window",),
+    },
+    "anthropic": {
+        "<summary.monthly_cost_usd>": ("summary.monthly_cost_usd",),
+        "<this profile's metadata.partial_window>": ("metadata.partial_window",),
+        "<this profile's metadata.cost_status>": ("metadata.cost_status",),
+        "<model>": ("usage_by_model[].model",),
+        "<X>": ("usage_by_model[].input_tokens", "usage_by_model[].output_tokens"),
+        "<ids>": ("metadata.workspaces[].id",),
+    },
+    "openrouter": {
+        "<summary.monthly_cost_usd>": ("summary.monthly_cost_usd",),
+        "<model>": ("usage_by_model[].model",),
+        "<string>": ("usage_by_model[].model",),
+        "<N>": ("usage_by_model[].requests",),
+        "<X>": ("usage_by_model[].prompt_tokens", "usage_by_model[].completion_tokens"),
+        "<name>": ("metadata.workspace_scope.workspace_name",),
+        "<total_usage>": ("metadata.credits_lifetime.total_usage",),
+    },
+}
+STEP4_LITERALS = {"<usage_api>"}  # written as-is into call_sites/mantle_signals, not read from the profile
+STEP4_SCOPE = {**fakes.SCOPE, "openrouter": ["--workspace-id", "ws-1", "--workspace-name", "Production"]}
+
+
+def _has_field(profile: dict, path: str) -> bool:
+    node = profile
+    for part in path.split("."):
+        name, is_list = part.removesuffix("[]"), part.endswith("[]")
+        if not isinstance(node, dict) or name not in node:
+            return False
+        node = node[name]
+        if is_list:
+            if not isinstance(node, list) or not node:
+                return False
+            node = node[0]
+    return True
+
+
+@pytest.mark.parametrize("skill,provider", HOST_CASES)
+def test_every_step4_placeholder_is_a_summarize_field(monkeypatch, tmp_path, skill, provider) -> None:
+    text = (SKILLS_DIR / skill / "references" / "phases" / "discover" / f"discover-{provider}-api.md").read_text()
+    step4 = " ".join(_section(text, "Step 4").split())
+    placeholders = set(re.findall(r"<[^<>]+>", step4)) - STEP4_LITERALS
+    unmapped = placeholders - STEP4_FIELDS[provider].keys()
+    assert not unmapped, f"{skill} {provider} Step 4 reads placeholders with no summarize field: {sorted(unmapped)}"
+    code, _, _, _, out = fakes.capture(monkeypatch, tmp_path, skill, provider, scope=STEP4_SCOPE[provider])
+    assert code == 0
+    profile = fakes.summarize(tmp_path, skill, provider, out)
+    for placeholder in placeholders:
+        for path in STEP4_FIELDS[provider][placeholder]:
+            assert _has_field(profile, path), (skill, provider, placeholder, path)
 
 
 # Allowlist ----------------------------------------------------------------------------------------------------------

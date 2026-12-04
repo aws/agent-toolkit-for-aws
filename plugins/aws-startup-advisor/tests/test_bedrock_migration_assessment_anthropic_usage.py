@@ -224,10 +224,11 @@ def test_a_network_error_still_deletes_the_key_file(monkeypatch, tmp_path, key_f
     assert not key_file.exists() and KEY not in out.out + out.err
 
 
-def test_a_missing_workspace_keeps_the_key_for_a_corrected_capture(tmp_path, key_file) -> None:
-    with pytest.raises(SystemExit):
+def test_a_missing_workspace_deletes_the_key_before_any_request(tmp_path, key_file) -> None:
+    # Every early exit deletes the key file; the agent asks for the key again at Step 1 intake.
+    with pytest.raises(SystemExit, match="at least one --workspace is required"):
         USAGE.main(["capture", "--key-file", str(key_file), "--out-dir", str(tmp_path / "cap")])
-    assert key_file.exists()
+    assert not key_file.exists()
 
 
 def _copy(tmp_path, mutate) -> Path:

@@ -421,11 +421,11 @@ The parent `discover.md` owns the phase status update — do not touch
 | Error | Behavior |
 |---|---|
 | `python3` missing, or user skips or declines at any step | Run `rm -f "$MIGRATION_DIR/.openrouter-key-env"`, then exit cleanly with no output |
-| `KEY_FORMAT_BAD` | Re-run intake once (do not echo file contents), or skip |
+| `KEY_FORMAT_BAD` | Re-run intake once (do not echo file contents), or skip. On `probe` or `capture` the script already deleted the key file |
 | `KEY_REJECTED` on probe (exit 2) | Likely an inference key, not a provisioning key. The key file is gone — offer re-intake or skip |
 | `KEY_INVALID_MID_RUN` (exit 3) | The key stopped working on `/credits` or `/activity`; the script deleted it. Tell the user; offer Step 1 re-intake then Step 2, or skip |
 | `ALL_USAGE_FAILED` (exit 4) | `/activity` could not be read: exit with no usage profile, and tell the user OpenRouter usage discovery produced no profile this run |
-| The script stops on a network error or timeout | The script deleted the key file; offer re-intake once, or skip |
+| The script stops on a network error, a timeout, or any other HTTP error | The script deleted the key file; offer re-intake once, or skip |
 | A row 3 to 7 `failed` or `skipped` | Continue; Step 3 lists it in `capture_warnings` |
 | `analytics.json` `failed` or `skipped` | Continue; every model's `cost_provenance` is `unknown` |
 | Resumed run, manifest `result` is `complete` | Start at Step 3; consent and capture already happened |

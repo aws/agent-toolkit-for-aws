@@ -83,7 +83,7 @@ def test_capture_is_get_only_scoped_and_never_leaks_the_key(monkeypatch, tmp_pat
     assert KEY not in everything and KEY not in "".join(r.full_url for r in api.requests)
 
 
-def test_capture_stops_on_a_revoked_key_and_requires_a_project(monkeypatch, tmp_path, key_file) -> None:
+def test_capture_stops_on_a_revoked_key_and_a_missing_project_deletes_the_key(monkeypatch, tmp_path, key_file) -> None:
     (tmp_path / "cap").mkdir()
     (tmp_path / "cap" / "usage-embeddings.json").write_text('[{"start_time": 0, "results": [{"model": "stale", "input_tokens": 123456}]}]')
     code, api, manifest = _capture(monkeypatch, tmp_path, key_file, {"/v1/organization/usage/completions": 401})
@@ -91,8 +91,10 @@ def test_capture_stops_on_a_revoked_key_and_requires_a_project(monkeypatch, tmp_
     assert manifest["result"] == "key_invalid_mid_run" and not key_file.exists() and not (tmp_path / "cap" / "usage-embeddings.json").exists()
     assert USAGE.main(["summarize", "--capture-dir", str(tmp_path / "cap"), "--out", str(tmp_path / "u.json")]) == 7
     key_file.write_text(f"OPENAI_ADMIN_KEY={KEY}\n")
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match="at least one --project is required"):
         USAGE.main(["capture", "--key-file", str(key_file), "--out-dir", str(tmp_path / "c2")])
+    assert not key_file.exists()  # every early exit deletes the key; the agent asks for it again at Step 1 intake
+    key_file.write_text(f"OPENAI_ADMIN_KEY={KEY}\n")
     monkeypatch.setattr(USAGE.capture, "opener", FakeAPI({"/v1/organization/costs": 401}))
     assert USAGE.main(["probe", "--key-file", str(key_file)]) == 2 and not key_file.exists()
     (tmp_path / "bad").write_text("OPENAI_ADMIN_KEY=sk-proj-x\n")

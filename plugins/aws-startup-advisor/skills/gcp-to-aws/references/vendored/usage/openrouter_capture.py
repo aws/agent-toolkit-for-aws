@@ -110,8 +110,8 @@ def cmd_check_key(args) -> int:
 
 def cmd_probe(args) -> int:
     """Account-level credits and the workspace list, printed for the picker and never written to disk."""
-    key = read_key(args.key_file)
     try:
+        key = read_key(args.key_file)
         credits = call(key, "/credits").get("data") or {}
         workspaces, offset = [], 0
         while True:
@@ -145,8 +145,8 @@ def _analytics_body(metrics: list[str], granularity: str | None, start: int, end
 
 
 def cmd_capture(args) -> int:
-    key = read_key(args.key_file)
     try:
+        key = read_key(args.key_file)
         return _capture(args, key)
     finally:
         delete_key(args.key_file)

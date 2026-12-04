@@ -323,15 +323,17 @@ The parent `discover.md` owns the phase status update — do not touch
 | Error                                                       | Behavior                                                                                                                       |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `python3` missing, or user skips or declines at any step    | Run `rm -f "$MIGRATION_DIR/.openai-admin-env"`, then exit cleanly with no output (orchestrator falls back to billing files)     |
-| `KEY_FORMAT_BAD`                                            | Re-run intake once (do not echo file contents), or skip                                                                        |
+| `KEY_FORMAT_BAD`                                            | Re-run intake once (do not echo file contents), or skip. On `probe` or `capture` the script already deleted the key file                                                                        |
 | `KEY_REJECTED` on probe (exit 2)                            | Not an Admin key or Usage is not set to Read (API error may say `api.usage.read`). The key file is gone — offer re-intake or skip |
 | `KEY_INVALID_MID_RUN` (exit 3)                              | The key stopped working mid-run; the script deleted it. Tell the user; offer Step 1 re-intake ("create/fix the key, then tell me to continue") then Step 2, or skip |
+| Capture stops: at least one `--project` is required | The script deleted the key file; pick the projects again in 2b, then Step 1 intake and Step 2, or skip |
 | `ALL_USAGE_FAILED` (exit 4)                                 | Exit with no usage profile; tell the user the key likely lacks Usage read                                                      |
-| The script stops on a network error or timeout              | The script deleted the key file; offer re-intake once, or skip                                                                 |
+| The script stops on a network error, a timeout, or any other HTTP error (for example a 403 on the OpenAI probe)              | The script deleted the key file; offer re-intake once, or skip                                                                 |
 | One row `failed` (including a second `429`)                 | Continue; Step 3 lists it in `capture_warnings` — zero usage on an endpoint is normal, never a halt                            |
 | Row 1 (costs) `failed`                                      | Continue; `cost_status: "cost_unavailable"`, spend `null`, token usage kept                                                    |
 | Selected projects have zero usage in the window             | Re-show the per-project spend list from 2b and let the user re-select once; still zero → write the profile with zeros          |
-| All buckets zero (new org, no usage yet)                    | Write the profile with zeros (`partial_window: true`); warn that Estimate will fall back to token-volume tiers                 |
+| Probe lists no projects | Nothing to scope: tell the user, run `rm -f "$MIGRATION_DIR/.openai-admin-env"`, exit with no usage profile |
+| All buckets zero for the projects the user named (new org, no usage yet) | Write the profile with zeros (`partial_window: true`); warn that Estimate will fall back to token-volume tiers |
 | Resumed run, manifest `result` is `complete`                | Start at Step 3; consent and capture already happened                                                                          |
 | Resumed run, `result` is `key_invalid_mid_run` or `all_usage_failed` | Consent was given: start at Step 1 intake, then Step 2. The next capture replaces these files                         |
 | Resumed run, manifest has no `result` key (written before this skill used the capture script) | If `openai-usage-profile.json` exists, keep it and do not recapture; otherwise start at Step 1 intake |

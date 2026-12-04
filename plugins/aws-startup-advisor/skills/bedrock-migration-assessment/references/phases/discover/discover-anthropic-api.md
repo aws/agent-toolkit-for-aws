@@ -162,6 +162,7 @@ Report: "Anthropic usage: $X over the last N days across M models (workspaces: â
 | `KEY_FORMAT_BAD` or `KEY_REJECTED`                          | Offer intake again once, or skip                                                               |
 | `ORG_NOT_SUPPORTED`                                         | Exit with no output; say the organization type does not offer these endpoints                  |
 | `KEY_INVALID_MID_RUN`                                       | Offer Step 1 intake again and re-run Step 2b, or skip                                          |
+| Capture stops: at least one `--workspace` is required       | The script deleted the key file; pick the workspaces again, then Step 1 intake and Step 2b, or skip |
 | One row `failed`                                            | Continue; Step 3 lists it in `capture_warnings` and ignores the file                           |
 | Cost row `failed`                                           | Continue; `cost_status: "cost_unavailable"`, spend `null`, token usage kept                    |
 | `ALL_USAGE_FAILED`                                          | Exit with no usage profile; say the key likely cannot read usage                               |

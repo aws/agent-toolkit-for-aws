@@ -174,9 +174,9 @@ def cmd_check_key(args) -> int:
 
 def cmd_probe(args) -> int:
     """The one unfiltered read: per-workspace spend totals, printed for the picker and never written to disk."""
-    key = read_key(args.key_file)
     path, params, _ = PROBE_ROW
     try:
+        key = read_key(args.key_file)
         buckets = get(key, path, {**params, "starting_at": _iso(_window_start(args.days))})
     except (KeyRejected, Forbidden):
         delete_key(args.key_file)
@@ -220,10 +220,10 @@ def _busiest_on_demand_day(buckets: list) -> tuple[int, int] | None:
 
 
 def cmd_capture(args) -> int:
-    key = read_key(args.key_file)
-    if not args.workspace:
-        raise SystemExit("at least one --workspace is required; never capture the whole organization by default")
     try:
+        key = read_key(args.key_file)
+        if not args.workspace:
+            raise SystemExit("at least one --workspace is required; never capture the whole organization by default")
         return _capture(args, key)
     finally:
         delete_key(args.key_file)

@@ -103,9 +103,9 @@ def delete_key(key_file: Path) -> None:
 
 def cmd_probe(args) -> int:
     """The one unfiltered read: per-project spend totals, printed for the picker and never written to disk."""
-    key = read_key(args.key_file)
     path, params, _ = PROBE_ROW
     try:
+        key = read_key(args.key_file)
         buckets = get(key, path, {**params, "start_time": _window(args.days)})
     except KeyRejected:
         delete_key(args.key_file)
@@ -137,10 +137,10 @@ def _hourly_busiest_on_demand_day(buckets: list) -> tuple[int, int] | None:
 
 
 def cmd_capture(args) -> int:
-    key = read_key(args.key_file)
-    if not args.project:
-        raise SystemExit("at least one --project is required; never capture the whole organization by default")
     try:
+        key = read_key(args.key_file)
+        if not args.project:
+            raise SystemExit("at least one --project is required; never capture the whole organization by default")
         return _capture(args, key)
     finally:
         delete_key(args.key_file)

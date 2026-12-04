@@ -313,6 +313,16 @@ def test_azure_discover_reentry_still_reoffers_consent_for_fully_completed_run()
     )
 
 
+def test_no_azure_adapter_routes_a_complete_manifest_straight_to_step_3() -> None:
+    # discover.md re-offers Step 0 when the usage profile exists; an adapter row must defer to it, not skip consent.
+    for provider in ("openai", "anthropic", "openrouter"):
+        text = (AZURE_DISCOVER_MD.parent / f"discover-{provider}-api.md").read_text(encoding="utf-8")
+        rows = [line for line in text.splitlines() if line.startswith("| Resumed run, manifest `result` is `complete`")]
+        assert len(rows) == 1, provider
+        assert "Start at Step 3; consent and capture already happened" not in rows[0], provider
+        assert "Route per `discover.md` § Re-entry by capture manifest: re-offer Step 0 when the usage profile exists" in rows[0], provider
+
+
 # ---------------------------------------------------------------------------
 # Finding 3c — retry reuses the original capture's time_range window
 # ---------------------------------------------------------------------------
@@ -773,41 +783,8 @@ def test_both_copies_resume_reads_workspace_scope_before_reasking(monkeypatch, t
         assert "start at Step 1 intake, then Step 1.5 and Step 2" in row
 
 
-def test_workspace_a_interrupted_retry_fixture_does_not_pick_up_workspace_b() -> None:
-    """Fixture: two workspaces A and B. A capture scoped to A is interrupted after
-    the manifest's first write (activity: ok, analytics: failed) with
-    workspace_scope recorded. A resumed Analytics-only retry must reuse workspace
-    A's scope, not silently query account-wide (which would mix in workspace B)."""
-    manifest_after_interruption = {
-        "captured_at": "2026-02-01T00:00:00Z",
-        "window_start_utc": "2026-01-02T00:00:00Z",
-        "window_end_utc": "2026-02-01T00:00:00Z",
-        "workspace_scope": {"workspace_id": "ws-A-uuid", "workspace_name": "Workspace A"},
-        "captures": [
-            {"endpoint": "/credits", "status": "ok"},
-            {"endpoint": "/activity", "status": "ok"},
-            {"endpoint": "/key", "status": "ok"},
-            {"endpoint": "/analytics/query", "status": "failed"},
-        ],
-    }
-
-    def resolve_workspace_id_for_retry(manifest: dict) -> str | None:
-        scope = manifest.get("workspace_scope")
-        if scope is None:
-            return None
-        return scope["workspace_id"]
-
-    resolved = resolve_workspace_id_for_retry(manifest_after_interruption)
-    assert resolved == "ws-A-uuid", (
-        "a resumed Analytics-only retry must restore workspace A's scope from the "
-        "manifest, not default to unset/account-wide (which would silently include "
-        "workspace B's or every workspace's data)"
-    )
-    # Sanity: a manifest with no workspace_scope key at all (pre-fix) must not be
-    # misread as "account-wide" via a KeyError-swallowing default — it is a
-    # distinct, acknowledged gap, not equivalent to an explicit null.
-    pre_fix_manifest = {k: v for k, v in manifest_after_interruption.items() if k != "workspace_scope"}
-    assert "workspace_scope" not in pre_fix_manifest
+# The Analytics-only retry this section used to pin is gone: a capture replaces every file of an earlier attempt.
+# test_both_copies_persist_workspace_scope_in_manifest_schema asserts every analytics query carries the workspace filter.
 
 
 # ---------------------------------------------------------------------------
