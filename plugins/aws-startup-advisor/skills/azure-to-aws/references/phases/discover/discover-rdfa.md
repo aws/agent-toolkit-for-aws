@@ -45,10 +45,11 @@ main-window pre-dispatch action. Read `$MIGRATION_DIR/rdfa-cache/manifest.json` 
 the prepared paths it names.
 
 The manifest records `source_path`, `source_type` (`zip` or `directory`), SHA-256
-`fingerprint`, `prepared_at`, and prepared inventory/metrics paths. `source_path` always
+`fingerprint`, `projection_version`, `prepared_at`, and prepared inventory/metrics paths. `source_path` always
 names the customer-supplied ZIP or external extracted directory; it never names
 `rdfa-cache` or a generated projection. On re-entry, reuse derived files only when all
-three identity fields exactly match the currently selected source. A newly confirmed
+three identity fields exactly match the currently selected source and `projection_version`
+equals the version `discover.md` step 4 names. A newly confirmed
 source wins, invalidates the old cache, and is prepared before this fragment dispatches.
 
 A missing manifest means this fragment's trigger is false. The optional-accuracy block
@@ -103,15 +104,26 @@ and contributes no evidence. Reject a top-level flat array rather than silently 
 the old synthetic fixture shape.
 
 Prepared metric rows retain only `ID`, `Service`, `Metric`, `MetricPercentile`,
-`MetricCount`, and `MetricError`. Current RDfA exports do not serialize query bounds, so
-they cannot prove a measured window. `MetricSeries`, aggregate/value fields, and inventory
-duplicates are omitted. Large inventory files are likewise projected in the executable
-pre-dispatch stage. This `rw` fragment reads only prepared files and never writes or runs
-`_extract_rdfa.py`.
+`MetricCount`, `MetricTimeGrain`, and `MetricError`. `MetricTimeGrain` is the sample
+interval RDfA serializes and `MetricCount` is the number of non-null samples. The
+main-window preparer in `discover.md` step 5 names the same list. `MetricSeries`,
+`MetricTotalCount`, aggregate/value fields, and inventory duplicates are omitted. Large inventory files are likewise projected in the
+executable pre-dispatch stage. This `rw` fragment reads only prepared files and never
+writes or runs `_extract_rdfa.py`.
 
-Every emitted metric carries `window_days: null` and provenance explaining that the
-producer omitted query bounds. `rdfa_metadata.lookback_days` remains display-only and
-must never be substituted for a row's unavailable window.
+For each row, derive `window_days = MetricCount × grain_hours / 24` when both fields
+are present and valid. `MetricCount` counts only non-null samples, so a row that reported
+for one day of a 31-day query covers one day, not 31. (`MetricTotalCount` counts every
+grid slot, null or not, and is never used for the window.) Parse RDfA's TimeSpan forms
+(`1:00:00` and `01:00:00`, `1.00:00:00`, `0.00:01:00`; RDfA emits `1:00:00` without a
+leading zero for VM `Percentage CPU`, VM `Available Memory Bytes`, and several SQL
+metrics) and the ISO-8601 forms used by older fixtures (`PT1H`, `PT15M`, `P1DT1H`). A
+positive result carries `window_provenance: "derived_from_sample_grid"`. If either field
+is absent, unparseable, or non-positive, keep `window_days: null` and
+`window_provenance: "unavailable_rdfa_query_bounds"`; never guess. This is the window the
+samples cover, not a claim that RDfA serialized query start/end bounds.
+`rdfa_metadata.lookback_days` remains display-only and must never replace the per-row
+derivation.
 
 ## Step 2: Map Inventory rows to inventory entries
 
@@ -296,16 +308,16 @@ Write, per qualifying `resources[]` entry, `config.measured_utilization`:
     "cpu_percent": {
       "p95": 42.3,                     // MetricPercentile, as-is
       "sample_count": 720,              // MetricCount — the non-null sample size the P95 was computed over
-      "window_days": null,              // current RDfA export omits query bounds
-      "window_provenance": "unavailable_rdfa_query_bounds",
+      "window_days": 30,                // MetricCount × MetricTimeGrain / 24 (720 × 1 h)
+      "window_provenance": "derived_from_sample_grid",
       "metric_error": false,            // MetricError, verbatim — REQUIRED, caller must check before trusting p95
       "source_metric": "Percentage CPU" // RDfA's own metric name, kept for traceability/debugging — not re-derived
     },
     "memory_available_bytes": {
       "p95": 1073741824,
       "sample_count": 720,
-      "window_days": null,
-      "window_provenance": "unavailable_rdfa_query_bounds",
+      "window_days": 30,
+      "window_provenance": "derived_from_sample_grid",
       "metric_error": false,
       "source_metric": "Available Memory Bytes"
     }
@@ -320,10 +332,14 @@ Write, per qualifying `resources[]` entry, `config.measured_utilization`:
   may enter the utilization rubric; `p95: 0` remains valid when samples are positive.
 - `sample_count` comes from `MetricCount` after null filtering, never
   `MetricTotalCount`.
-- **`window_days` is `null` for current RDfA exports**, with
-  `window_provenance: "unavailable_rdfa_query_bounds"`. Unknown fails
+- **`window_days` is derived per row from `MetricCount × MetricTimeGrain / 24`**
+  when both fields are valid, with `window_provenance: "derived_from_sample_grid"`.
+  A sparse row (24 hourly samples out of a 744-slot query) gets one day and stays
+  `inferred`.
+  Otherwise it is `null` with `window_provenance:
+  "unavailable_rdfa_query_bounds"`. Unknown fails
   `confidence_rules.min_window_days`; consumers fall back to `inferred` and explain that
-  query bounds were not serialized. Never infer a 31-day measured window from
+  the sample grid was absent or unusable. Never infer a 31-day measured window from
   `rdfa_metadata.lookback_days`, which is display-only.
 - `MetricSeries` is **never** parsed into this structure or written anywhere in the
   artifact.
@@ -333,42 +349,41 @@ Write, per qualifying `resources[]` entry, `config.measured_utilization`:
 RDfA's `Metric` field spelling is per-service. Map `(Service, Metric)` to one canonical
 signal name before writing `measured_utilization`:
 
-| RDfA `Service`                                                      | RDfA `Metric`                         | Canonical signal name                                                                                   | Serialized window |
+| RDfA `Service`                                                      | RDfA `Metric`                         | Canonical signal name                                                                                   | Window evidence |
 | ------------------------------------------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------| ------------------- |
-| Virtual Machines                                                     | `Percentage CPU`                       | `cpu_percent`                                                                                             | unavailable    |
-| Virtual Machines                                                     | `Available Memory Bytes`               | `memory_available_bytes`                                                                                   | unavailable    |
-| Virtual Machines Scale Sets                                          | `Percentage CPU`                       | `cpu_percent`                                                                                              | unavailable    |
-| Virtual Machines Scale Sets                                          | `Available Memory Bytes`               | `memory_available_bytes`                                                                                   | unavailable    |
-| Managed Disk                                                         | `Composite Disk Read Operations/sec`   | `disk_read_iops`                                                                                            | unavailable    |
-| Managed Disk                                                         | `Composite Disk Write Operations/sec`  | `disk_write_iops`                                                                                           | unavailable    |
-| Managed Disk                                                         | `Composite Disk Read Bytes/sec`        | `disk_read_bytes_per_sec`                                                                                   | unavailable    |
-| Managed Disk                                                         | `Composite Disk Write Bytes/sec`       | `disk_write_bytes_per_sec`                                                                                  | unavailable    |
-| SQL Database                                                         | `cpu_percent`                           | `cpu_percent`                                                                                               | unavailable    |
-| SQL Database                                                         | `cpu_used`                              | `cpu_vcore_used`                                                                                            | unavailable    |
-| SQL Database                                                         | `cpu_limit`                             | `cpu_vcore_limit`                                                                                           | unavailable   |
-| SQL Database                                                         | `dtu_used`                              | `dtu_used`                                                                                                   | unavailable    |
-| SQL Database                                                         | `dtu_limit`                             | `dtu_limit`                                                                                                  | unavailable   |
-| SQL Database                                                         | `storage`                               | `storage_bytes`                                                                                              | unavailable   |
-| SQL Database                                                         | `storage_percent`                       | `storage_percent`                                                                                            | unavailable   |
-| SQL Database                                                         | `allocated_data_storage`                | `allocated_storage_bytes`                                                                                   | unavailable   |
-| SQL Database                                                         | `physical_data_read_percent`            | `physical_data_read_percent` (passthrough)                                                                  | unavailable    |
-| SQL Database                                                         | `log_write_percent`                     | `log_write_percent` (passthrough)                                                                            | unavailable    |
-| SQL Database (serverless only)                                       | `app_cpu_billed`                        | `cpu_billed_seconds` (not a utilization %, carried for completeness; never fed to the P95 rubric bands)      | unavailable   |
-| Functions                                                            | `FunctionExecutionCount`                | `invocation_count`                                                                                            | unavailable    |
-| Functions                                                            | `FunctionExecutionUnits`                | `invocation_gb_seconds`                                                                                       | unavailable    |
-| MariaDB / MySQL / MySQL Flexible / PostgreSQL / PostgreSQL Flexible   | `cpu_percent`                           | `cpu_percent`                                                                                                 | unavailable    |
-| MariaDB / MySQL / MySQL Flexible / PostgreSQL / PostgreSQL Flexible   | `memory_percent`                        | `memory_percent`                                                                                               | unavailable    |
-| MariaDB / MySQL / MySQL Flexible / PostgreSQL / PostgreSQL Flexible   | `storage_percent`                       | `storage_percent`                                                                                              | unavailable   |
-| CosmosDB                                                             | `TotalRequests`                         | `request_count`                                                                                                | unavailable   |
-| CosmosDB                                                             | `TotalRequestUnits`                     | `request_units_consumed`                                                                                       | unavailable   |
-| CosmosDB                                                             | `DataUsage`                             | `data_usage_bytes`                                                                                             | unavailable   |
-| CosmosDB                                                             | `ProvisionedThroughput`                 | `provisioned_throughput_ru`                                                                                     | unavailable   |
-| ContainerRegistry                                                    | `StorageUsed`                           | `storage_used_bytes`                                                                                           | unavailable   |
+| Virtual Machines                                                     | `Percentage CPU`                       | `cpu_percent`                                                                                             | sample grid    |
+| Virtual Machines                                                     | `Available Memory Bytes`               | `memory_available_bytes`                                                                                   | sample grid    |
+| Virtual Machines Scale Sets                                          | `Percentage CPU`                       | `cpu_percent`                                                                                              | sample grid    |
+| Virtual Machines Scale Sets                                          | `Available Memory Bytes`               | `memory_available_bytes`                                                                                   | sample grid    |
+| Managed Disk                                                         | `Composite Disk Read Operations/sec`   | `disk_read_iops`                                                                                            | sample grid    |
+| Managed Disk                                                         | `Composite Disk Write Operations/sec`  | `disk_write_iops`                                                                                           | sample grid    |
+| Managed Disk                                                         | `Composite Disk Read Bytes/sec`        | `disk_read_bytes_per_sec`                                                                                   | sample grid    |
+| Managed Disk                                                         | `Composite Disk Write Bytes/sec`       | `disk_write_bytes_per_sec`                                                                                  | sample grid    |
+| SQL Database                                                         | `cpu_percent`                           | `cpu_percent`                                                                                               | sample grid    |
+| SQL Database                                                         | `cpu_used`                              | `cpu_vcore_used`                                                                                            | sample grid    |
+| SQL Database                                                         | `cpu_limit`                             | `cpu_vcore_limit`                                                                                           | sample grid   |
+| SQL Database                                                         | `dtu_used`                              | `dtu_used`                                                                                                   | sample grid    |
+| SQL Database                                                         | `dtu_limit`                             | `dtu_limit`                                                                                                  | sample grid   |
+| SQL Database                                                         | `storage`                               | `storage_bytes`                                                                                              | sample grid   |
+| SQL Database                                                         | `storage_percent`                       | `storage_percent`                                                                                            | sample grid   |
+| SQL Database                                                         | `allocated_data_storage`                | `allocated_storage_bytes`                                                                                   | sample grid   |
+| SQL Database                                                         | `physical_data_read_percent`            | `physical_data_read_percent` (passthrough)                                                                  | sample grid    |
+| SQL Database                                                         | `log_write_percent`                     | `log_write_percent` (passthrough)                                                                            | sample grid    |
+| SQL Database (serverless only)                                       | `app_cpu_billed`                        | `cpu_billed_seconds` (not a utilization %, carried for completeness; never fed to the P95 rubric bands)      | sample grid   |
+| Functions                                                            | `FunctionExecutionCount`                | `invocation_count`                                                                                            | sample grid    |
+| Functions                                                            | `FunctionExecutionUnits`                | `invocation_gb_seconds`                                                                                       | sample grid    |
+| MariaDB / MySQL / MySQL Flexible / PostgreSQL / PostgreSQL Flexible   | `cpu_percent`                           | `cpu_percent`                                                                                                 | sample grid    |
+| MariaDB / MySQL / MySQL Flexible / PostgreSQL / PostgreSQL Flexible   | `memory_percent`                        | `memory_percent`                                                                                               | sample grid    |
+| MariaDB / MySQL / MySQL Flexible / PostgreSQL / PostgreSQL Flexible   | `storage_percent`                       | `storage_percent`                                                                                              | sample grid   |
+| CosmosDB                                                             | `TotalRequests`                         | `request_count`                                                                                                | sample grid   |
+| CosmosDB                                                             | `TotalRequestUnits`                     | `request_units_consumed`                                                                                       | sample grid   |
+| CosmosDB                                                             | `DataUsage`                             | `data_usage_bytes`                                                                                             | sample grid   |
+| CosmosDB                                                             | `ProvisionedThroughput`                 | `provisioned_throughput_ru`                                                                                     | sample grid   |
+| ContainerRegistry                                                    | `StorageUsed`                           | `storage_used_bytes`                                                                                           | sample grid   |
 
-The `Serialized window` column is intentionally `unavailable`: current RDfA metric rows
-contain no query bounds. The tool may use different internal lookbacks, but this artifact
-cannot claim which window produced a row, so every row remains ineligible for measured
-confidence until a future producer serializes that evidence.
+Every row uses the same sample-grid evidence: `MetricCount × MetricTimeGrain`.
+The tool may use different internal lookbacks per metric, so derive each row separately
+rather than stamping the report-level 31-day setting onto every measurement.
 
 The **only** canonical names the `measured` rubric bands in `rightsizing-thresholds.json`
 currently consume are `cpu_percent` and `memory_percent`/`memory_available_bytes`. Every
@@ -440,7 +455,7 @@ Write `rdfa_metadata` to `azure-resource-inventory.json`'s top level, parallel t
   "source_type": "zip",               // zip | directory
   "source_fingerprint": "<SHA-256 from the preparation manifest>",
   "obfuscated": true,                 // detected by scanning for prod_/nonprod_ token shapes in ID fields
-  "lookback_days": 31,                // display-only report setting; current metric rows carry window_days: null
+  "lookback_days": 31,                // display-only report setting; per-row windows come from MetricCount × MetricTimeGrain
   "subscriptions": ["<name or token>"],
   "collectors_found": ["VirtualMachines", "PostgreSQLflexible", "AppServices"],
   "unmapped_collectors": [],           // module keys present but not in the § Step 2 table, each entry carrying its derived azure_type alongside the module name

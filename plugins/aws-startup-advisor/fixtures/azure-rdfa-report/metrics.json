@@ -9,7 +9,7 @@
       "Service": "Virtual Machines",
       "Metric": "Percentage CPU",
       "MetricAggregate": "Average",
-      "MetricTimeGrain": "PT1H",
+      "MetricTimeGrain": "1:00:00",
       "MetricMeasure": "Average",
       "MetricPercentile": 42.3,
       "MetricValue": 18.1,
@@ -27,7 +27,7 @@
       "Service": "Virtual Machines",
       "Metric": "Available Memory Bytes",
       "MetricAggregate": "Average",
-      "MetricTimeGrain": "PT1H",
+      "MetricTimeGrain": "1:00:00",
       "MetricMeasure": "Average",
       "MetricPercentile": 0,
       "MetricValue": 0,
@@ -46,6 +46,8 @@
       "Metric": "Percentage CPU",
       "MetricPercentile": 0,
       "MetricCount": 0,
+      "MetricTimeGrain": "01:00:00",
+      "MetricTotalCount": 744,
       "MetricError": false
     },
     {
@@ -58,6 +60,8 @@
       "Metric": "Percentage CPU",
       "MetricPercentile": 0,
       "MetricCount": 720,
+      "MetricTimeGrain": "01:00:00",
+      "MetricTotalCount": 744,
       "MetricError": false
     },
     {
@@ -70,6 +74,8 @@
       "Metric": "cpu_used",
       "MetricPercentile": 1.8,
       "MetricCount": 720,
+      "MetricTimeGrain": "1:00:00",
+      "MetricTotalCount": 744,
       "MetricError": false
     }
   ]
