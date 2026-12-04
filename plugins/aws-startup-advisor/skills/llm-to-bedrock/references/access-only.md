@@ -35,7 +35,9 @@ Tell the user, before collecting models:
 - **Default endpoint for new work is `bedrock-runtime`:** when the user has not yet chosen an
   ID form, offer the runtime form (bare foundation-model ID or a supported `us.`/`global.`
   cross-region profile) first; a bare proprietary GPT ID (`bedrock-mantle`) is checked only
-  when the user names it or has a verified Mantle-only need (see the Endpoint policy section in `references/execute.md`).
+  when the user names it or has a verified Mantle-only need (the selectors are listed in the
+  `## Endpoint policy (bedrock-runtime default)` section at the top of `references/execute.md`;
+  read only that section, which ends at `## Phase C — Execute`, and do not load the rest of that file).
 - **Models (raw request only):** if `$ARGUMENTS` names model IDs, use them directly — skip
   resolution, they're already IDs. Otherwise **AskUserQuestion**: "Which models do you want
   access to? Give Bedrock model IDs (e.g. `anthropic.claude-sonnet-5`,

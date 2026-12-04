@@ -309,7 +309,14 @@ def test_llm_to_bedrock_routes_are_the_router_plus_one_mode_file() -> None:
     assert "references/execute.md" not in routes["access-only"]["files"]
     assert "references/access-only.md" not in routes["execute"]["files"]
     assert routes["assess"]["files"][-1] == "../bedrock-migration-assessment/SKILL.md"
-    assert "load `references/execute-prep.md` before AC3" in (skill_dir / "references/access-only.md").read_text(encoding="utf-8")
+    access_only = (skill_dir / "references/access-only.md").read_text(encoding="utf-8")
+    assert "load `references/execute-prep.md` before AC3" in access_only
+    # The one read of execute.md access-only makes is scoped to the Endpoint policy section, never Phase C.
+    flat = " ".join(access_only.split())
+    sentences = [s for s in re.split(r"(?<=[.])\s+(?=[A-Z*`(-])", flat) if "references/execute.md" in s]
+    assert sentences
+    for sentence in sentences:
+        assert "read only that section" in sentence and "do not load the rest of that file" in sentence, sentence
     assert "**Load `$BMA_BASE/SKILL.md`**" in (skill_dir / "references/assess.md").read_text(encoding="utf-8")
 
 

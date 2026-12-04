@@ -111,6 +111,13 @@ def test_gcp_and_azure_are_never_named_as_the_assess_path() -> None:
                     f"{path.relative_to(PLUGIN_ROOT)} names an infrastructure skill: {sentence[:200]}")
 
 
+def test_agents_do_not_point_at_skill_md_for_procedures_that_moved() -> None:
+    for path in sorted((PLUGIN_ROOT / "agents").glob("llm2bedrock-*.md")):
+        text = _flat(path.read_text(encoding="utf-8"))
+        for stale in ("`SKILL.md`'s Step 1.5", "`SKILL.md` Step 1.5", "`SKILL.md`'s dispatch"):
+            assert stale not in text, f"{path.relative_to(PLUGIN_ROOT)} still says {stale}"
+
+
 def test_phase_a_executes_bedrock_migration_assessment_files() -> None:
     a1 = _flat(_section(ASSESS, "### A1 — Run Discover, Clarify, Design, and Estimate", "### A2"))
     assert "**Load `$BMA_BASE/SKILL.md`**" in a1 and '"Step 0: Resume or start"' in a1
@@ -158,6 +165,9 @@ def test_a2_runs_readiness_through_estimate_and_stops_on_any_non_ready_answer() 
     assert READINESS in a2
     assert '"Readiness for other skills"' in a2
     assert '**Exit 0, `"ready": true`** → continue to A3.' in a2
+    # a usage profile Phase A's own Discover captured still gets its baseline computed before A3
+    assert ("load `references/usage-profile.md` and follow its \"Standalone invocation\" adjustment before A3"
+            in a2)
     assert "`artifacts.<file>.sha256`" in a2
     assert '**Exit 1, `"ready": false`**' in a2 and "→ **stop.**" in a2
     assert "tell them to resume the run with bedrock-migration-assessment" in a2

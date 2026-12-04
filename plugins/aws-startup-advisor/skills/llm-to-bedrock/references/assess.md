@@ -98,7 +98,10 @@ python3 "$BMA_BASE/scripts/readiness.py" "$MIGRATION_DIR" --through estimate
 - **Exit 0, `"ready": true`** → continue to A3. Keep the printed `migration_id`, `run_id`,
   and every `artifacts.<file>.path` and `artifacts.<file>.sha256` (for
   `ai-workload-profile.json`, `preferences.json`, `aws-design-ai.json`, and
-  `estimation-ai.json`). Phase B reads only those printed paths.
+  `estimation-ai.json`). Phase B reads only those printed paths. When Step 1.5 did not run
+  before Phase A and `$MIGRATION_DIR` now holds an `anthropic-`, `openai-` or
+  `openrouter-usage-profile.json`, load `references/usage-profile.md` and follow its
+  "Standalone invocation" adjustment before A3.
 - **Exit 1, `"ready": false`** (any `reason`: `run_not_found`, `status_not_found`,
   `status_unreadable`, `status_invalid`, `not_this_skill`, `catalog_invalid`,
   `host_not_supported`, `phase_incomplete`,
