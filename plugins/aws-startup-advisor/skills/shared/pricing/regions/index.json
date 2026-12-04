@@ -1,7 +1,9 @@
 {
- "_comment": "Index of the per-Region files next to it. Not vendored: tools and tests read it, the skills read a Region file directly.",
+ "_comment": "Index of the per-Region files next to it. Not vendored: tools and tests read it, the skills read a Region file directly. `as_of` is the oldest Region file's measured_on; tools/pricing-staleness.py reads it with `max_age_days`.",
  "basis_region": "us-east-1",
  "hours_per_month": 730,
+ "as_of": "2026-12-03",
+ "max_age_days": 30,
  "measured_on": "2026-12-03",
  "regions": [
   "af-south-1",
@@ -39,7 +41,7 @@
  ],
  "not_measured": {
   "ebs": "storage line: measured as a line factor (ebs.gp3_per_gb_month), not as a row",
-  "route53": "global service: one price in every Region",
+  "route53": "the Route 53 pricing page lists one hosted-zone and query price, not one per Region",
   "waf": "regional but flat per web ACL and rule; not mapped yet",
   "waf_pricing_from_2027_02_01": "future price, not on the Price List yet",
   "step_functions": "not mapped yet",

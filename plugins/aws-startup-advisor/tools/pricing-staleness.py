@@ -60,6 +60,7 @@ CACHES: tuple[Path, ...] = (
     Path("skills/azure-to-aws/references/shared/pricing-cache.md"),
     Path("skills/heroku-to-aws/references/shared/heroku-pricing-cache.md"),
     Path("skills/render-to-aws/knowledge/estimate/render-pricing-cache.json"),
+    Path("skills/shared/pricing/regions/index.json"),
 )
 
 # Markdown contract. The date line may carry a parenthetical refresh note after

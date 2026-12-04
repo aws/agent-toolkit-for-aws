@@ -76,6 +76,17 @@ def test_every_region_file_names_itself_and_its_basis_and_date() -> None:
         assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", entry["measured_on"]), region
         assert entry["source"].startswith("AWS Price List API")
     assert index["measured_on"] >= max(e["measured_on"] for e in regions.values())
+    assert index["as_of"] == min(e["measured_on"] for e in regions.values())
+    assert isinstance(index["max_age_days"], int) and index["max_age_days"] > 0
+
+
+def test_the_staleness_lint_watches_the_region_files() -> None:
+    spec = importlib.util.spec_from_file_location("pricing_staleness", PLUGIN_ROOT / "tools" / "pricing-staleness.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert Path("skills/shared/pricing/regions/index.json") in module.CACHES
+    last, window, error = module.read_contract(REGION_DIR / "index.json")
+    assert error is None and last == index["as_of"] and window == index["max_age_days"]
 
 
 def test_every_measured_path_is_a_numeric_row_of_the_pricing_file_that_the_tool_knows() -> None:
@@ -134,10 +145,9 @@ def test_every_pricing_section_with_a_rate_is_measured_or_named_as_not_measured(
 
 
 def test_the_six_storage_lines_stay_with_line_factors_and_are_not_measured_twice() -> None:
-    lines = set(pricing["region_multipliers"]["lines"])
-    assert lines
-    keys = {k for spec in pricing["region_multipliers"]["lines"].values() for k in spec.get("pricing_keys", [])} if isinstance(
-        next(iter(pricing["region_multipliers"]["lines"].values())), dict) else set()
+    lines = pricing["region_multipliers"]["lines"]
+    keys = {key for pricing_keys in lines.values() for key in pricing_keys}
+    assert len(lines) == 6 and "ebs.gp3_per_gb_month" in keys, "the line list moved; revisit which rows each mechanism owns"
     measured = {".".join(p) for p in tool.pricing_paths(pricing)}
     assert not (keys & measured), sorted(keys & measured)
 
@@ -183,16 +193,20 @@ def test_the_region_prefix_is_optional_because_us_east_1_skus_often_have_none() 
 def test_the_real_load_balancer_queries_ignore_the_traffic_steering_sku_with_the_same_usagetype_tail() -> None:
     """TS-LoadBalancerUsage matches a loose description; the shipped specs must not."""
     nlb = "LoadBalancer hourly usage by Network Load Balancer"
-    products = [
-        _product("APS1-LoadBalancerUsage", ALB, ("0", "0.0252")),
-        _product("APS1-LoadBalancerUsage", nlb, ("0", "0.0252")),
-        _product("APS1-TS-LoadBalancerUsage", TS_ALB, ("0", "0.005")),
-        _product("APS1-TS-LoadBalancerUsage", "TSM hourly usage by Network Load Balancer", ("0", "0.005")),
-        _product("APS1-Outposts-LoadBalancerUsage", ALB + " on Outposts", ("0", "0.0252")),
-    ]
-    for path in ("alb.monthly_fixed", "nlb.monthly_fixed"):
-        q = tool.SINGLES[path]
-        assert tool.select(products, q["usage"], q["desc"], q["begin"], q["scale"]) == ("ok", 18.396), path
+    ts_nlb = "TSM hourly usage by Network Load Balancer"
+    # us-east-1 SKUs carry no Region prefix, so "TS-" is read as the prefix and the SKU matches the usage tail
+    for prefix, price in (("", "0.0225"), ("APS1-", "0.0252")):
+        products = [
+            _product(f"{prefix}LoadBalancerUsage", ALB, ("0", price)),
+            _product(f"{prefix}LoadBalancerUsage", nlb, ("0", price)),
+            _product(f"{prefix}TS-LoadBalancerUsage" if prefix else "TS-LoadBalancerUsage", TS_ALB, ("0", "0.005")),
+            _product("TS-LoadBalancerUsage", ts_nlb, ("0", "0.005")),
+            _product(f"{prefix}Outposts-LoadBalancerUsage", ALB + " on Outposts", ("0", price)),
+        ]
+        expected = float(f"{float(price) * 730:.10g}")
+        for path in ("alb.monthly_fixed", "nlb.monthly_fixed"):
+            q = tool.SINGLES[path]
+            assert tool.select(products, q["usage"], q["desc"], q["begin"], q["scale"]) == ("ok", expected), (prefix, path)
 
 
 def test_every_single_row_spec_pins_a_usage_tail_and_the_tiered_ones_name_their_tier() -> None:

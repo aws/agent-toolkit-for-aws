@@ -115,7 +115,7 @@ TABLES: dict[str, dict] = {
 # sections left on the factor, with the reason, so a reader can tell "not measured" from "forgotten"
 NOT_MEASURED = {
     "ebs": "storage line: measured as a line factor (ebs.gp3_per_gb_month), not as a row",
-    "route53": "global service: one price in every Region",
+    "route53": "the Route 53 pricing page lists one hosted-zone and query price, not one per Region",
     "waf": "regional but flat per web ACL and rule; not mapped yet",
     "waf_pricing_from_2027_02_01": "future price, not on the Price List yet",
     "step_functions": "not mapped yet",
@@ -268,10 +268,14 @@ def write_region(region: str, measured: dict[str, Any], measured_on: str) -> Non
 
 def write_index(measured_on: str) -> None:
     regions = sorted(p.stem for p in OUT_DIR.glob("*.json") if p.stem != "index")
+    oldest = min(json.loads((OUT_DIR / f"{r}.json").read_text())["measured_on"] for r in regions)
     index = {
-        "_comment": "Index of the per-Region files next to it. Not vendored: tools and tests read it, the skills read a Region file directly.",
+        "_comment": "Index of the per-Region files next to it. Not vendored: tools and tests read it, the skills read a Region file directly. "
+                    "`as_of` is the oldest Region file's measured_on; tools/pricing-staleness.py reads it with `max_age_days`.",
         "basis_region": BASIS,
         "hours_per_month": HOURS,
+        "as_of": oldest,
+        "max_age_days": 30,
         "measured_on": measured_on,
         "regions": regions,
         "not_measured": NOT_MEASURED,
