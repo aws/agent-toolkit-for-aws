@@ -252,13 +252,17 @@ Additional rules for those rows:
   Terraform agree: `AHUB for Windows` → `Windows_Server`; `Windows Client Multi-Tenant` →
   `Windows_Client`; `AHUB for Redhat` → `RHEL_BYOS`; `AHUB for SUSE` → `SLES_BYOS`;
   `License Included` → `None`. Any other string is kept as written and is not guessed.
-- **VMDisk contains OS disks too.** When `OSType` is non-empty, stamp
-  `disk_role: "os"`; it is the root volume already represented by the VM's inline
-  `os_disk`, never a second standalone EBS line item. When `OSType` is empty, stamp
-  `disk_role: "data"` and map it as its own EBS volume. `AssociatedResource` is the
-  collector's VM name or obfuscated token, not a guaranteed full ARM id; do not invent a
-  join key. A data disk with `State == "Unattached"` or no `AssociatedResource` remains
-  in inventory and raises the `unattached_disks` finding from `disk-ebs-sizing.json`.
+- **VMDisk contains OS disks too, and orphaned ones.** `VMDisk.ps1` writes `OSType` from
+  `properties.osType` for every disk, attached or not, and the Azure CLI and PowerShell
+  detach a VM's OS disk by default when the VM is deleted. A disk is the VM's root volume
+  only when `OSType` is non-empty **and** it is attached (`AssociatedResource` is present
+  and `State` is not `Unattached`): stamp `disk_role: "os"`. Design folds it into the VM's
+  root volume, which the inline `os_disk` already represents, never a second standalone
+  EBS line item. Every other disk is `disk_role: "data"` and is its own EBS volume,
+  including an unattached disk that still carries `OSType` (keep `os_type` on the row).
+  `AssociatedResource` is the collector's VM name or obfuscated token, not a guaranteed
+  full ARM id; do not invent a join key. Any unattached disk, OS or data, remains in
+  inventory and raises the `unattached_disks` finding from `disk-ebs-sizing.json`.
 - `OSDisk` → `os_disk.storage_account_type` and `OSDiskSizeGB` →
   `os_disk.disk_size_gb`. Omit `os_disk.caching`: RDfA does not collect it. Treat
   `OSDisk` values `Custom VHD` and `None` as unknown/non-SKU rather than a storage tier.

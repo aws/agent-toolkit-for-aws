@@ -237,6 +237,11 @@ def _map_storage(row: dict) -> dict:
     }
 
 
+def _is_attached(row: dict) -> bool:
+    """Attached means a VM owns it: an AssociatedResource and a State that is not Unattached."""
+    return bool(row.get("AssociatedResource")) and row.get("State") != "Unattached"
+
+
 def _map_disk(row: dict) -> dict:
     mapped = {
         "storage_account_type": row.get("SKU"),
@@ -245,7 +250,7 @@ def _map_disk(row: dict) -> dict:
         "disk_iops_read_write": row.get("DiskIOPS"),
         "disk_mbps_read_write": row.get("DiskMBps"),
         "os_type": row.get("OSType"),
-        "disk_role": "os" if row.get("OSType") else "data",
+        "disk_role": "os" if row.get("OSType") and _is_attached(row) else "data",
         "attached_to": row.get("AssociatedResource"),
         "disk_state": row.get("State"),
         "created_at": row.get("CreatedTime"),
@@ -601,7 +606,7 @@ def test_sqldb_uses_producer_fields_including_max_size() -> None:
 
 
 def test_vmdisk_distinguishes_os_data_and_unattached_disks() -> None:
-    os_disk, data_disk, orphan = _load("inventory.json")["VMDisk"]
+    os_disk, data_disk, orphan, orphan_os = _load("inventory.json")["VMDisk"]
     assert _map_disk(os_disk)["disk_role"] == "os"
     assert _map_disk(os_disk)["os_type"] == "Windows"
     assert _map_disk(data_disk)["disk_role"] == "data"
@@ -610,6 +615,11 @@ def test_vmdisk_distinguishes_os_data_and_unattached_disks() -> None:
     assert _map_disk(orphan)["disk_role"] == "data"
     assert _map_disk(orphan)["disk_state"] == "Unattached"
     assert "attached_to" not in _map_disk(orphan)
+    # an orphaned OS disk keeps its OSType but is a standalone data disk, not a root volume
+    assert _map_disk(orphan_os)["os_type"] == "Linux"
+    assert _map_disk(orphan_os)["disk_role"] == "data"
+    assert _map_disk(orphan_os)["disk_state"] == "Unattached"
+    assert "attached_to" not in _map_disk(orphan_os)
 
 
 def test_managed_disk_metrics_use_sample_grid_window() -> None:
@@ -797,3 +807,66 @@ def test_rdfa_writes_the_same_redis_vm_license_and_storage_keys_as_live_and_terr
     # a Windows Server VM and a License Included VM carry the ARM values terraform carries
     assert _map_vm({"Size": "Standard_D2s_v3", "HybridBenefit": "License Included"})["license_type"] == "None"
     assert _map_vm({"Size": "Standard_D2s_v3", "HybridBenefit": "AHUB for Windows"})["license_type"] == "Windows_Server"
+
+
+def _fast_path() -> dict:
+    return json.loads((PLUGIN_ROOT / "skills/azure-to-aws/knowledge/design/fast-path-services.json").read_text(encoding="utf-8"))
+
+
+def _holds(condition_role: str, config: dict) -> bool:
+    return (config["disk_role"] == "os") if condition_role == "os" else (config["disk_role"] != "os")
+
+
+def _disk_dispositions(row: dict) -> tuple[list[str], bool]:
+    """Every disposition a VMDisk row can reach in Design, and whether it raises unattached_disks.
+
+    Design applies skip_mappings first (the conditional #attached_os_disk row), then direct_mappings.
+    """
+    config = _map_disk(row)
+    fast = _fast_path()
+    reached = []
+    if _holds("os", config):  # skip_mappings Microsoft.Compute/disks#attached_os_disk: condition config.disk_role == "os"
+        reached.append("skipped_config_source")
+    elif _holds("not-os", config):  # direct_mappings Microsoft.Compute/disks: condition config.disk_role != "os"
+        reached.append("ebs")
+    assert fast["skip_mappings"]["Microsoft.Compute/disks#attached_os_disk"]["kind"] == "config_source"
+    return reached, not _is_attached(row)
+
+
+def test_every_vmdisk_fixture_row_resolves_to_exactly_one_documented_disposition() -> None:
+    rows = {row["Name"]: row for row in _load("inventory.json")["VMDisk"]}
+    expected = {
+        "vm-web-01_OsDisk_1": (["skipped_config_source"], False),   # attached OS disk: the VM's root volume
+        "vm-web-01_DataDisk_0": (["ebs"], False),                    # attached data disk: its own EBS line
+        "orphan-disk": (["ebs"], True),                              # unattached data disk: EBS + unattached_disks
+        "old-vm_OsDisk_1": (["ebs"], True),                          # unattached OS disk: EBS + unattached_disks, never dropped
+    }
+    assert set(rows) == set(expected)
+    for name, row in rows.items():
+        reached, unattached = _disk_dispositions(row)
+        assert len(reached) == 1, (name, reached)
+        assert (reached, unattached) == expected[name], name
+
+
+def test_the_attached_os_disk_fold_is_documented_in_design_data_and_prose() -> None:
+    fast = _fast_path()
+    skip = fast["skip_mappings"]["Microsoft.Compute/disks#attached_os_disk"]
+    assert skip["kind"] == "config_source" and 'config.disk_role == "os"' in skip["condition"]
+    assert "skipped_config_source" in " ".join(
+        (PLUGIN_ROOT / "skills/azure-to-aws/references/phases/design/design-infra.md").read_text(encoding="utf-8").split()
+    )
+    direct = fast["direct_mappings"]["Microsoft.Compute/disks"]
+    assert direct["condition"].startswith('config.disk_role != "os"')
+    assert "attached_os_disk" in direct["notes"] and "unattached_disks" in direct["notes"]
+    # the conditional form is the only disks entry outside direct_mappings: the plain type is in one table
+    assert "Microsoft.Compute/disks" not in fast["skip_mappings"] and "Microsoft.Compute/disks" not in fast["specialist_gates"]
+    steps = " ".join((PLUGIN_ROOT / "skills/azure-to-aws/references/design-refs/fast-path.md").read_text(encoding="utf-8").split())
+    assert "Check conditional skips (the `#attached_os_disk` form)" in steps
+    index = next(l for l in (PLUGIN_ROOT / "skills/azure-to-aws/references/design-refs/index.md").read_text(encoding="utf-8").splitlines() if "`Microsoft.Compute/disks`" in l)
+    assert "attached_os_disk" in index and "skipped_config_source" in index
+    rules = json.loads(DISK_EBS.read_text(encoding="utf-8"))
+    assert "attached_os_disk" in rules["os_disk_vs_data_disk"]["inline_os_disk"]
+    assert "OS disk or data disk" in rules["unattached_disks"]["rule"]
+    fragment = " ".join(_text(DISCOVER_RDFA).split())
+    assert "only when `OSType` is non-empty **and** it is attached" in fragment
+    assert 'including an unattached disk that still carries `OSType`' in fragment
