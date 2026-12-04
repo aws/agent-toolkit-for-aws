@@ -394,8 +394,12 @@ def _combined(tmp_path: Path, version: str = "1.2") -> Path:
                                 _workload(GOLDEN_ROUTED, "gpt-4o", "openai.chat.completions.create",
                                           "openrouter" if version == "1.2" else None, "openai", "openai_api")]
         _dump(run_dir / name, profile)
+    design = _json(run_dir / "aws-design-ai.json")
+    design["design_blocks"].append({**design["design_blocks"][0], "workload_id": GOLDEN_ROUTED})
+    _dump(run_dir / "aws-design-ai.json", design)
     handoff = _json(run_dir / "ai-handoff.json")
     handoff["assessment_profile_digest"] = "sha256:" + _sha(run_dir / "ai-workload-profile.neutral.json")
+    handoff["artifacts"]["aws-design-ai.json"] = _sha(run_dir / "aws-design-ai.json")
     _dump(run_dir / "ai-handoff.json", handoff)
     return run_dir
 
@@ -441,6 +445,22 @@ def test_one_route_serving_the_direct_and_the_gateway_workload_fails_both(run_di
 def test_a_direct_workload_without_a_route_fails(run_dir: Path) -> None:
     _set_ids(run_dir, GOLDEN_ROUTE, (GOLDEN_ROUTED,))
     assert _data_flow(run_dir) == (1, [("route_path_missing", f"{GOLDEN_DIRECT} direct")])
+
+
+@pytest.mark.parametrize("version", ["1.1", "1.2"])
+def test_a_workload_design_left_as_a_capability_gap_needs_no_route(version: str, tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path, version)
+    _set_ids(run_dir, "ai-migration/routes/gpt-4o__runtime-openai-cris__chat-completions__via-openrouter.py", (GOLDEN_ROUTED,))
+    gap = "mistral_api.mistral-large-3.mistralai.chat.complete.plain"
+    for name in ("ai-workload-profile.json", "ai-workload-profile.neutral.json"):
+        profile = _json(run_dir / name)
+        profile["ai_sources"].append(_source("mistral", "mistral_api", "mistral", "mistral-large-3"))
+        profile["workloads"].append(_workload(gap, "mistral-large-3", "mistralai.chat.complete", None, "mistral", "mistral_api"))
+        _dump(run_dir / name, profile)
+    handoff = _json(run_dir / "ai-handoff.json")
+    handoff["assessment_profile_digest"] = "sha256:" + _sha(run_dir / "ai-workload-profile.neutral.json")
+    _dump(run_dir / "ai-handoff.json", handoff)
+    assert _data_flow(run_dir) == (1, [("ai_source_dropped", "mistral/mistral_api/mistral-large-3")])
 
 
 def test_a_1_1_profile_is_not_checked_per_path(tmp_path: Path) -> None:
