@@ -174,6 +174,20 @@ NESTED_UNCONDITIONAL: dict[str, dict[str, list[str]]] = {
         "references/phases/poc/poc-report.md": ["references/report-shell.md", "references/report-help-banner.md"],
         "references/phases/migration-plan/migration-plan.md": ["references/diagram/build-diagram.md"],
     },
+    "azure-to-aws": {
+        "references/phases/estimate/estimate.md": ["references/vendored/estimate/pricing-mode.md"],
+        "references/phases/estimate/estimate-infra.md": [
+            "references/vendored/estimate/cost-export-inputs.md",
+            "references/vendored/estimate/pricing-mode.md",
+        ],
+        "references/phases/generate/generate-artifacts-report.md": [
+            "references/shared/report-decision-core.md",
+            "references/vendored/report/report-appendix-skeleton.md",
+            "references/vendored/report/report-decision-core.md",
+        ],
+        "references/shared/report-decision-core.md": ["references/vendored/report/report-decision-core.md"],
+        "references/phases/workshop/workshop-refresh.md": ["references/vendored/workshop/workshop-invariants.md"],
+    },
 }
 
 
@@ -214,6 +228,10 @@ CONDITIONAL_LOADS: dict[tuple[str, str], dict] = {
     ("gcp-to-aws", "references/phases/discover/discover-app-code.md"): {
         "children": ["references/shared/schema-discover-ai.md"],
         "reason": "Step 8 runs only past the Step 4 AI Detection Gate, which exits below 70% confidence.",
+    },
+    ("azure-to-aws", "references/phases/discover/discover.md"): {
+        "children": ["references/vendored/migration/upfront-credits.md"],
+        "reason": "Rendered once on a fresh run only; a resumed run skips it (gcp-to-aws's Discover route leaves the same notice off).",
     },
 }
 
