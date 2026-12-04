@@ -147,6 +147,16 @@ NESTED_UNCONDITIONAL: dict[str, dict[str, list[str]]] = {
         "references/phases/generate/generate-infra.md": ["references/shared/migration-complexity.md"],
         "references/phases/generate/generate-billing.md": ["references/shared/migration-complexity.md"],
     },
+    "render-to-aws": {
+        "references/phases/discover/discover-assemble.md": ["references/shared/deterministic-identities.md"],
+        "references/phases/workshop/workshop.md": ["references/vendored/workshop/workshop-invariants.md"],
+        "references/phases/generate/generate-artifacts-report.md": [
+            "references/shared/report-decision-core.md",
+            "references/vendored/report/report-appendix-skeleton.md",
+            "references/vendored/report/report-decision-core.md",
+        ],
+        "references/shared/report-decision-core.md": ["references/vendored/report/report-decision-core.md"],
+    },
 }
 
 
@@ -603,8 +613,6 @@ BODY_LOADS = [
     ("heroku-to-aws", "estimate (always-on)", "references/vendored/estimate/pricing-mode.md", "references/phases/estimate/estimate-cost-engine.md", "pricing-mode.md"),
     ("heroku-to-aws", "estimate (always-on)", "references/vendored/estimate/ri-sp-eligibility.md", "references/phases/estimate/estimate-cost-engine.md", "ri-sp-eligibility.md"),
     ("heroku-to-aws", "workshop (always-on)", "references/vendored/workshop/workshop-invariants.md", "references/phases/workshop/workshop-assemble.md", "workshop-invariants.md"),
-    ("render-to-aws", "discover (always-on)", "references/shared/deterministic-identities.md", "references/phases/discover/discover-assemble.md", "deterministic-identities.md"),
-    ("render-to-aws", "workshop (always-on)", "references/vendored/workshop/workshop-invariants.md", "references/phases/workshop/workshop.md", "workshop-invariants.md"),
 ]
 
 
