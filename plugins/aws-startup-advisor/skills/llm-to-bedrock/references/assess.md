@@ -110,7 +110,7 @@ python3 "$BMA_BASE/scripts/readiness.py" "$MIGRATION_DIR" --through estimate
   `generate_invalid` and `combined_run`, which only `--through generate` returns) → **stop.**
   Show the user the `reason` and `detail`, and tell them to resume the run with
   bedrock-migration-assessment (name `$MIGRATION_DIR`), then ask me to migrate again. On
-  `host_answers_invalid`, follow that section's exception for it instead. Do not repair the run or its state file
+  `host_answers_invalid`, follow the `host_answers_invalid` exception in `$BMA_BASE/SKILL.md` § Readiness for other skills instead. Do not repair the run or its state file
   yourself, and do not continue to Phase B.
 - **Any other exit code, or output that is not one JSON object** → **stop** and show the
   user the command's output. Do not treat it as ready.

@@ -197,8 +197,8 @@ back to this table for the next step. Do not load a file before its step.
 
 A full migration, a resumed one included, runs Phase A, Phase B and Phase C in that order in
 one session: Phase C uses what the earlier files set (`$MIGRATION_DIR`, `$BEDROCK_RUN_DIR`, A2's
-readiness re-check, the B1 to B4 values). Access-only mode loads only its own file and the B2
-and B4 steps it reuses.
+readiness re-check, the B1 to B4 values). Access-only mode loads only its own file, the B2
+and B4 steps it reuses and, for a Mantle ID, the Endpoint policy section of `references/execute.md`.
 
 ---
 
@@ -209,7 +209,8 @@ and B4 steps it reuses.
   the phase). Do not auto-retry more than the 2-retry cap.
 - User aborts at any gate → confirm no SOURCE CODE was modified (C5 never started if aborted
   before then). Note that `.migration/` and `.saws-migrate/` artifacts do exist; show the
-  undo commands from C7 if the user wants them gone.
+  undo commands in `references/execute.md` § C7 (read only that section) if the user wants
+  them gone.
 - Assess fails, or `readiness.py` answers `ready: false` → show the `reason` and `detail` and
   stop. The user resumes the run with `bedrock-migration-assessment`, then re-runs
   `/aws-startup-advisor:llm-to-bedrock`.

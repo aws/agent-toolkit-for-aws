@@ -1,7 +1,8 @@
 # llm-to-bedrock: Access-only mode
 
-`SKILL.md` loads this file when Step 0a-bis routes to Access-only mode. `<SKILL_BASE>`, `$SCRIPTS` and `$HELPERS` are the ones `SKILL.md`
-defines; this mode has no `$REPO` and does not use `$BMA_BASE`.
+`SKILL.md` loads this file when Step 0a-bis routes to Access-only mode. `<SKILL_BASE>` is llm-to-bedrock's directory, even when another skill
+loads this file. `$SCRIPTS` = `<SKILL_BASE>/scripts` and `$HELPERS` = `<SKILL_BASE>/references/helpers`, as `SKILL.md` derives them,
+and every `references/...` path below resolves under `<SKILL_BASE>`. This mode has no `$REPO` and does not use `$BMA_BASE`.
 
 ## Access-only mode
 
