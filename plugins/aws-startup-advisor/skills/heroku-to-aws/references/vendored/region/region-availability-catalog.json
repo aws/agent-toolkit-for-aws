@@ -1,18 +1,18 @@
 {
   "_what_this_is": "Maps the `aws_service` strings the four migration skills write into aws-design.json to the exact names that get_regional_availability accepts. The tool rejects any name that is not spelled exactly as its catalog spells it (it fails the whole call with 'values in filter parameter do not exist'), so these are verified names, not conventional ones. Procedure: references/vendored/region/region-availability.md.",
-  "_verified": "Every `product` and `cfn` name below was accepted by get_regional_availability (aws-knowledge-mcp-server) on 2026-12-03, in ap-southeast-1 and ap-southeast-6, which is also where the response shape and the status vocabulary were read. A name not in this file is never guessed at runtime.",
+  "_verified": "Every `product` and `cfn` name below was accepted by get_regional_availability (aws-knowledge-mcp-server) on 2026-12-03, in ap-southeast-1 and ap-southeast-6, which is also where the response shape and the status vocabulary were read. A name not in this file is never guessed at runtime. The `batch`, `memorydb` and `ebs` rows were added on 2026-12-04, after main's heroku-to-aws design contract introduced those spellings; their product names were accepted by the same tool on that date, in ap-southeast-1 only.",
   "_status_vocabulary": "The tool documents isAvailableIn, isNotAvailableIn and isPlannedIn. Responses also contain isBeingPlannedIn and isNotExpandingIn, and 'Not Found' (the name is accepted but this granularity has no row for it). 'Not Found' is no answer, never 'not available': AWS Fargate returns it in ap-southeast-1.",
   "_why_two_granularities": "A cfn signal says the CloudFormation resource type exists. It returns isAvailableIn in every Region tried, including ap-southeast-6 where product 'Amazon DocumentDB' is isBeingPlannedIn and 'FSx Open ZFS' is isBeingPlannedIn, so it cannot confirm a feature and is recorded as a weak signal. Only a product signal can make a row 'available' or 'blocked'.",
   "_conflicts": "Sibling product names for one service can disagree: in ap-southeast-6 'Amazon DocumentDB' is isBeingPlannedIn and 'Amazon DocumentDB (with MongoDB compatibility)' is isAvailableIn. Such a row is `unverified` with reason `conflicting_signals`. List only the product names that mean the service as the design uses it, and let a disagreement surface.",
   "_regionless": "Services with no Region (global services). A design that uses one gets status `not_applicable`, never a lookup.",
   "services": {
     "elastic_beanstalk": {
-      "aliases": ["Elastic Beanstalk"],
+      "aliases": ["Elastic Beanstalk", "Elastic Beanstalk Cluster Mode"],
       "product": ["AWS Elastic Beanstalk"],
       "cfn": ["AWS::ElasticBeanstalk::Environment"]
     },
     "fargate": {
-      "aliases": ["Fargate", "ECS Fargate", "ECS Express Mode", "ECS on Fargate", "ECS on Fargate service"],
+      "aliases": ["Fargate", "ECS Fargate", "ECS Express Mode", "ECS on Fargate", "ECS on Fargate service", "ECS on Fargate task"],
       "product": ["AWS Fargate"],
       "cfn": ["AWS::ECS::Service", "AWS::ECS::Cluster", "AWS::ECS::ExpressGatewayService"]
     },
@@ -32,12 +32,12 @@
       "cfn": ["AWS::RDS::DBInstance"]
     },
     "aurora": {
-      "aliases": ["Aurora PostgreSQL", "Aurora MySQL", "Aurora Serverless v2"],
+      "aliases": ["Aurora PostgreSQL", "Aurora MySQL", "Aurora Serverless v2", "Amazon Aurora PostgreSQL"],
       "product": ["Amazon Aurora"],
       "cfn": ["AWS::RDS::DBCluster"]
     },
     "elasticache": {
-      "aliases": ["ElastiCache Valkey", "ElastiCache Redis", "ElastiCache Memcached", "ElastiCache", "Amazon ElastiCache for Valkey node-based"],
+      "aliases": ["ElastiCache Valkey", "ElastiCache Redis", "ElastiCache Memcached", "ElastiCache", "Amazon ElastiCache for Valkey node-based", "Amazon ElastiCache for Valkey serverless"],
       "product": ["Amazon ElastiCache"],
       "cfn": ["AWS::ElastiCache::ReplicationGroup", "AWS::ElastiCache::ServerlessCache"]
     },
@@ -62,7 +62,7 @@
       "cfn": ["AWS::Lambda::Function"]
     },
     "ec2": {
-      "aliases": ["EC2", "Amazon EC2"],
+      "aliases": ["EC2", "Amazon EC2", "Self-managed PostgreSQL on Amazon EC2", "Self-managed Valkey on Amazon EC2"],
       "product": ["Amazon EC2"],
       "cfn": ["AWS::EC2::Instance"]
     },
@@ -137,9 +137,24 @@
       "cfn": ["AWS::DynamoDB::Table"]
     },
     "step_functions": {
-      "aliases": ["Step Functions", "AWS Step Functions Standard"],
+      "aliases": ["Step Functions", "AWS Step Functions Standard", "AWS Step Functions Express"],
       "product": [],
       "cfn": ["AWS::StepFunctions::StateMachine"]
+    },
+    "batch": {
+      "aliases": ["Batch", "AWS Batch"],
+      "product": ["AWS Batch"],
+      "cfn": []
+    },
+    "memorydb": {
+      "aliases": ["MemoryDB", "Amazon MemoryDB"],
+      "product": ["Amazon MemoryDB"],
+      "cfn": []
+    },
+    "ebs": {
+      "aliases": ["EBS", "Amazon EBS"],
+      "product": ["Amazon Elastic Block Store (EBS)"],
+      "cfn": []
     }
   },
   "regionless": {
@@ -158,8 +173,17 @@
       "Amazon EventBridge Scheduler + ECS on Fargate RunTask",
       "Amazon S3 + Amazon CloudFront",
       "AWS account and VPC environment strategy",
-      "AWS deployment environment stack"
+      "AWS deployment environment stack",
+      "AWS Certificate Manager + Amazon Route 53",
+      "Amazon EventBridge Scheduler + AWS Batch",
+      "Amazon EventBridge Scheduler + AWS Lambda",
+      "AWS Lambda durable functions",
+      "Amazon S3-backed file access",
+      "Independent per-service builds",
+      "Plaintext environment variables",
+      "Shared unisolated resources",
+      "Single flat default VPC"
     ],
-    "note": "Never looked up. A deferred row has no AWS target, and Textract, Rekognition and SageMaker are not accepted by the lookup under those names (verified 2026-12-03). The render-to-aws entries are a bundle of several services or a strategy descriptor, so no single catalog name stands for them, and naming one component would check only part of what the design selected. All are reported `no_catalog_row` so the gap is visible."
+    "note": "Never looked up. A deferred row has no AWS target, and Textract, Rekognition and SageMaker are not accepted by the lookup under those names (verified 2026-12-03). The render-to-aws entries are a bundle of several services or a strategy descriptor, so no single catalog name stands for them, and naming one component would check only part of what the design selected. All are reported `no_catalog_row` so the gap is visible. The spellings main's heroku-to-aws design contract uses for a strategy or a bundle (for example `Plaintext environment variables` or `Amazon EventBridge Scheduler + AWS Batch`) are listed here for the same reason, as is `AWS Lambda durable functions`, a feature whose Region availability can differ from `AWS Lambda` and so must not borrow its row."
   }
 }
