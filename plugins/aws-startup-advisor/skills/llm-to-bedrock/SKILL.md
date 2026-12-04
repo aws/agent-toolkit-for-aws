@@ -37,6 +37,8 @@ run its read-only status check. Use the returned reporting mode rather than the
 model's identity. Complete the existing notice exchange only when that protocol
 requires it; unavailable or declined telemetry never blocks this skill.
 
+`references/phase-load-manifest.json` lists what one trigger of this skill loads, and `mise run lint:phase-load-budget` measures it against the plugin's ~800-line per-phase budget on every CI run (warn-only).
+
 ## Step 0 — Check prerequisites
 
 ### 0a. Check that `uv` is available

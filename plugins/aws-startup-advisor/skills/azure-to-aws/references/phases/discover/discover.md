@@ -425,7 +425,8 @@ only maps prepared JSON.
    above therefore read "no Azure Cost Management billing signal exists in this run," which
    today is unconditionally true (there is no billing fragment to produce one) — phrased this
    way so the condition degrades gracefully and starts working automatically, with no further
-   edit needed, the day a billing fragment lands; it is not a blocking gap for this PR, since
+   edit needed, the day a billing fragment lands; it is not a blocking gap for the
+   current RDfA integration, since
    the OR's left-hand branches (profile/app-code signal) and the plain "user mentions it" branch
    already cover the common case.
 5. Output to user — build message from whichever artifacts exist:
