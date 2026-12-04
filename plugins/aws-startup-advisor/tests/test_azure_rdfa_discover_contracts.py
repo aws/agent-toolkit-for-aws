@@ -774,6 +774,21 @@ def test_rdfa_guidance_matches_current_producer() -> None:
     assert "Cost Management Reader alone is not enough" in fragment
     assert "an obfuscated_<guid> token also counts" in fragment
     assert "legacy obfuscated_<guid>" not in fragment
+    # Consumption shares the primary ResourceIdDictionary: no consumer may still describe a separate cache
+    assert "separate token" not in fragment and "Consumption's separate" not in fragment
+    assert "Inventory, Metrics and Consumption rows alike" in fragment
+    # current RDfA writes no rg_mc_ marker; it survives only as an older shape the detector accepts
+    assert "rg_mc_ marks" not in fragment
+    assert "aks_ hint on its name segment" in fragment and "older masked-id shapes the detector still accepts" in fragment
+    assemble = " ".join(_text(DISCOVER_ASSEMBLE).split())
+    assert "utilization, reservations, consumption" not in assemble
+    assert "**RDfA** (utilization only" in assemble
+    design = " ".join((PLUGIN_ROOT / "skills/azure-to-aws/references/phases/design/design-infra.md").read_text(encoding="utf-8").split())
+    assert "whenever RDfA or billing ran" not in design
+    assert "RDfA/billing" not in design  # no spelling of "RDfA consumption exists" may return: it parses none
+    assert "with non-zero cost in a consumption or billing source parsed this run" in design
+    assert "mechanical only when a consumption or billing source was actually parsed this run" in design
+    assert "an RDfA-only run has no consumption data and uses the namespace test" in design
     assert "every estate today" not in estimate_infra
     assert "without eligible live or RDfA metrics" in estimate_infra
     # The Estimate phase loads estimate.md and estimate-infra.md together: neither may contradict the other.

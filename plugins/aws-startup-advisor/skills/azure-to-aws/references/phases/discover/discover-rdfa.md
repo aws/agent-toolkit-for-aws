@@ -318,8 +318,7 @@ module name in `rdfa_metadata.unmapped_collectors[]` as before, now alongside th
 RDfA metrics arrive from Step 1 as the concatenation of each producer object's `Metrics`
 array. Join rows onto Step 2 inventory entries by `ID` (exact match — safe even on an obfuscated
 report, because `Extension/Metrics.ps1`'s obfuscation block looks up the same primary
-dictionary for both Inventory and Metrics rows, unlike Consumption's separate token
-cache — see § Step 4). For AKS/CONTAINER's grouped entries, the join is unaffected since
+dictionary for Inventory, Metrics and Consumption rows alike — see § Step 4). For AKS/CONTAINER's grouped entries, the join is unaffected since
 those two types never appear in the Metrics report's metric definitions at all —
 `measured_utilization` is simply absent there, the correct "no evidence" outcome.
 
@@ -490,7 +489,7 @@ Write `rdfa_metadata` to `azure-resource-inventory.json`'s top level, parallel t
   "report_path": "<manifest.source_path: the selected customer ZIP or external directory>",
   "source_type": "zip",               // zip | directory
   "source_fingerprint": "<SHA-256 from the preparation manifest>",
-  "obfuscated": true,                 // scan ID fields for prod_/nonprod_ tokens; an obfuscated_<guid> token also counts; rg_mc_ marks AKS-managed resource groups in consumption rows (inventory names use an aks_ hint)
+  "obfuscated": true,                 // scan ID fields for prod_/nonprod_ tokens; an obfuscated_<guid> token also counts; current builds mark a resource in an AKS-managed (mc_) group with an aks_ hint on its name segment in inventory, metrics and consumption alike (sub_/rg_/rg_mc_ are older masked-id shapes the detector still accepts)
   "lookback_days": 31,                // display-only report setting; per-row windows come from MetricCount × MetricTimeGrain
   "subscriptions": ["<name or token>"],
   "collectors_found": ["VirtualMachines", "PostgreSQLflexible", "AppServices"],
