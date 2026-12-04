@@ -157,6 +157,9 @@ NESTED_UNCONDITIONAL: dict[str, dict[str, list[str]]] = {
         ],
         "references/shared/report-decision-core.md": ["references/vendored/report/report-decision-core.md"],
     },
+    "bedrock-migration-assessment": {
+        "references/vendored/ai/ai-anthropic-to-bedrock.md": ["references/vendored/ai/bedrock-endpoint-policy.md"],
+    },
 }
 
 
