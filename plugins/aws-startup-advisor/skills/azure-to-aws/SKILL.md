@@ -233,19 +233,12 @@ phase contract. Both are `_kind: sidebar` — off-backbone, trigger-entered, nev
   now / enter the what-if workshop / generate artifacts — and writes `run_mode`.
   Outer Estimate keeps `current_phase: estimate` until `workshop` is resolved
   (entered then exited via `workshop-assemble.md`, or declined). Then, if
-  `phases.feedback` is `"pending"`, offer feedback:
-
-  ```
-  Would you like to share quick feedback? (5 optional questions +
-  anonymized usage data — never resource names, file paths, or
-  subscription IDs)
-
-  [A] Yes, share feedback
-  [B] No thanks, continue
-  ```
-
-  - **A** → Load `references/phases/feedback/feedback.md`, execute it, set `phases.feedback` to `"completed"`.
-  - **B** → Set `phases.feedback` to `"completed"`.
+  `phases.feedback` is `"pending"`, **do not offer feedback yet**: the feedback sidebar is
+  wiring only (`feedback-collect.md` defines no questions and no trace builder), so there
+  is nothing to collect. Set `phases.feedback` to `"completed"` and continue. Offer it
+  (the five-question prompt, with `[A] Yes, share feedback` loading
+  `references/phases/feedback/feedback.md` and `[B] No thanks, continue`) only once
+  `feedback-collect.md` carries its question set.
 
 - **Workshop resume (mandatory):** If `current_phase == "estimate"` AND
   `phases.estimate == "completed"` AND `phases.workshop` is `"pending"` or
