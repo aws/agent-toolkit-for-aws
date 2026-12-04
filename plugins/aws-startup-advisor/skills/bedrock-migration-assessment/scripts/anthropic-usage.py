@@ -22,7 +22,13 @@ KEY_LINE = re.compile(r"^ANTHROPIC_ADMIN_KEY=(sk-ant-admin01-\S+)\s*$")
 DEFAULT_WORKSPACE = "default"
 USAGE_PATH = "/v1/organizations/usage_report/messages"
 COST_PATH = "/v1/organizations/cost_report"
-USAGE_GROUPS = ["model", "service_tier", "context_window", "inference_geo", "speed", "workspace_id"]
+# The usage endpoint rejects more than 5 group_by[] dimensions (HTTP 400 "Cannot specify more than 5
+# `group_by[]` dimensions.", live 2026-12-04). workspace_id stays a grouping because the default workspace
+# has no ID `workspace_ids[]` accepts, so its rows are kept by workspace_id. Speed is not a grouping: each
+# usage row is read once unfiltered (the complete total) and once with `speeds[]=fast`; a row's standard
+# share is its total minus its fast share, so totals never depend on how the API labels a row's speed.
+MAX_GROUP_BY = 5
+USAGE_GROUPS = ["model", "service_tier", "context_window", "inference_geo", "workspace_id"]
 DAILY_ROWS = [
     (COST_PATH, {"bucket_width": "1d", "group_by": ["workspace_id", "description"], "limit": 31}, "cost-report.json"),
     (USAGE_PATH, {"bucket_width": "1d", "group_by": USAGE_GROUPS, "limit": 31}, "usage-messages.json"),
@@ -70,10 +76,12 @@ def get(key: str, path: str, params: dict) -> list:
     """GET every page of one allowlisted endpoint and return the concatenated buckets."""
     if path not in ALLOWED_PATHS or FORBIDDEN_GROUPS & set(params.get("group_by", [])):
         raise ValueError(f"endpoint or grouping not allowed: {path}")
+    if len(params.get("group_by", [])) > MAX_GROUP_BY:
+        raise ValueError(f"the usage API accepts at most {MAX_GROUP_BY} group_by[] dimensions")
     data, page, retried = [], None, False
     while True:
-        query = [(k, v) for k, v in params.items() if k not in ("group_by", "workspace_ids")]
-        query += [("group_by[]", g) for g in params.get("group_by", [])] + [("workspace_ids[]", w) for w in params.get("workspace_ids", [])]
+        query = [(k, v) for k, v in params.items() if not isinstance(v, list)]
+        query += [(f"{k}[]", v) for k, values in params.items() if isinstance(values, list) for v in values]
         query += [("page", page)] if page else []
         request = urllib.request.Request(f"{BASE_URL}{path}?{urllib.parse.urlencode(query)}", method="GET",
                                          headers={"x-api-key": key, "anthropic-version": API_VERSION, "Accept": "application/json"})
@@ -109,6 +117,37 @@ def _window_start(days: int) -> int:
     return now - now % 86400 - days * 86400
 
 
+def _minus(total, part):
+    """total - part for every counter (nested dicts too), floored at 0; non-numeric fields keep total's value."""
+    if isinstance(total, dict):
+        part = part if isinstance(part, dict) else {}
+        return {k: _minus(v, part.get(k)) for k, v in total.items()}
+    if isinstance(total, (int, float)) and not isinstance(total, bool):
+        return max(total - (part if isinstance(part, (int, float)) and not isinstance(part, bool) else 0), 0)
+    return total
+def _counted(row) -> bool:
+    if isinstance(row, dict):
+        return any(_counted(v) for k, v in row.items() if k not in USAGE_GROUPS and k != "speed")
+    return isinstance(row, (int, float)) and not isinstance(row, bool) and row > 0
+def _usage_by_speed(key: str, path: str, query: dict) -> list:
+    """The unfiltered read is the total; the `speeds[]=fast` read is the fast share; the rest is standard."""
+    totals = get(key, path, query)
+    fast = {(b.get("starting_at"), b.get("ending_at")): b for b in get(key, path, {**query, "speeds": ["fast"]})}
+    out = []
+    for bucket in totals:
+        fast_rows = {tuple(r.get(g) for g in USAGE_GROUPS): r for r in fast.pop((bucket.get("starting_at"), bucket.get("ending_at")), {}).get("results", [])}
+        results = []
+        for r in bucket.get("results", []):
+            f = fast_rows.pop(tuple(r.get(g) for g in USAGE_GROUPS), None)
+            if f is not None:
+                results.append({**f, "speed": "fast"})
+            rest = _minus(r, f) if f is not None else r
+            if f is None or _counted(rest):
+                results.append({**rest, "speed": "standard"})
+        results += [{**f, "speed": "fast"} for f in fast_rows.values()]
+        out.append({**bucket, "results": results})
+    out += [{**b, "results": [{**r, "speed": "fast"} for r in b.get("results", [])]} for b in fast.values()]
+    return sorted(out, key=lambda b: (b.get("starting_at") or "", b.get("ending_at") or ""))
 def _workspace(result: dict) -> str:
     return result.get("workspace_id") or DEFAULT_WORKSPACE
 
@@ -207,7 +246,7 @@ def _capture(args, key: str) -> int:
                 continue
             query.update(starting_at=_iso(day[0]), ending_at=_iso(day[1]))
         try:
-            buckets = _keep(get(key, path, query), selected)
+            buckets = _keep(_usage_by_speed(key, path, query) if path == USAGE_PATH else get(key, path, query), selected)
         except KeyRejected as err:
             print("KEY_INVALID_MID_RUN")
             entry.update(status="failed", note=str(err))
