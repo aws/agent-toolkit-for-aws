@@ -75,6 +75,35 @@
           "items": {
             "type": "string"
           }
+        },
+        "region_factor": {
+          "type": "object",
+          "required": [
+            "target_region",
+            "basis_region",
+            "applied"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "target_region": {
+              "type": "string"
+            },
+            "basis_region": {
+              "const": "us-east-1"
+            },
+            "applied": {
+              "type": "boolean"
+            },
+            "factors": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 3
+              }
+            }
+          },
+          "description": "Set whenever target_region differs from the pricing file's _meta.region (pricing-mode.md Step 0c). applied=true means region_multipliers.factors were multiplied in; false means the Region is not in the table and totals are us-east-1 figures with the mismatch stated."
         }
       }
     },
@@ -341,7 +370,26 @@
             "lines": {
               "type": "array",
               "items": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "unpriced_components": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "component",
+                        "exclusion_reason",
+                        "evidence_sufficient"
+                      ],
+                      "properties": {
+                        "component": { "type": "string" },
+                        "exclusion_reason": { "const": "no_quantity" },
+                        "evidence_sufficient": { "const": false }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                }
               }
             }
           }
@@ -370,7 +418,26 @@
             "lines": {
               "type": "array",
               "items": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "unpriced_components": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "component",
+                        "exclusion_reason",
+                        "evidence_sufficient"
+                      ],
+                      "properties": {
+                        "component": { "type": "string" },
+                        "exclusion_reason": { "const": "no_quantity" },
+                        "evidence_sufficient": { "const": false }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                }
               }
             }
           }
@@ -400,7 +467,26 @@
             "lines": {
               "type": "array",
               "items": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "unpriced_components": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "component",
+                        "exclusion_reason",
+                        "evidence_sufficient"
+                      ],
+                      "properties": {
+                        "component": { "type": "string" },
+                        "exclusion_reason": { "const": "no_quantity" },
+                        "evidence_sufficient": { "const": false }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                }
               }
             },
             "commitment": {
@@ -432,7 +518,26 @@
             "lines": {
               "type": "array",
               "items": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "unpriced_components": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "component",
+                        "exclusion_reason",
+                        "evidence_sufficient"
+                      ],
+                      "properties": {
+                        "component": { "type": "string" },
+                        "exclusion_reason": { "const": "no_quantity" },
+                        "evidence_sufficient": { "const": false }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                }
               }
             }
           }
@@ -470,6 +575,51 @@
         },
         "what_would_change_this": {
           "type": "string"
+        }
+      }
+    },
+    "usage_assumptions": {
+      "type": "array",
+      "description": "Usage quantities the estimate had to assume to price a metered line (NAT data processing, LCU-hours, request volumes). One entry per assumed quantity. Rendered in the report's exec-assumptions section so the reader can correct the number that moves the line.",
+      "items": {
+        "type": "object",
+        "required": [
+          "line",
+          "metric",
+          "value",
+          "unit",
+          "source"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "type": "string",
+            "description": "The projected_costs.breakdown line the quantity feeds, e.g. nat_gateway"
+          },
+          "metric": {
+            "type": "string",
+            "description": "What was assumed, e.g. data_processed"
+          },
+          "value": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string",
+            "description": "e.g. GB/month"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "measured",
+              "user",
+              "default"
+            ],
+            "description": "measured = read from discovery or billing; user = a Clarify answer; default = the skill's stated default"
+          },
+          "note": {
+            "type": "string",
+            "description": "One sentence: where the number came from, or the default's rationale"
+          }
         }
       }
     }

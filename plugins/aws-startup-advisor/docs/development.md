@@ -14,9 +14,15 @@ The Startup advisor workflow runs on pull requests that change this plugin, the 
 ### Independently accept a migration run
 
 From `plugins/aws-startup-advisor` in a repository checkout, use the local
-acceptance checker after a GCP or Heroku infrastructure run. It
+acceptance checker after a GCP, Heroku or Render infrastructure run. It
 re-runs the contract, report, Terraform policy and generated-artifact checks
 instead of trusting a job's `Completed` label or its saved `PASS` reports.
+`--skill` is `gcp-to-aws`, `heroku-to-aws` or `render-to-aws`; the Render
+run is held to its own Generate contract (`validation-report.json`, both
+report validators, the policy validator, shell syntax) and a decide-only
+Render run has no decision pack, so its decision scope covers the four phase
+artifacts. `fixtures/render-generate/after-generate/` is a complete Render
+execution run the checker passes.
 Python 3.10 or newer is required.
 
 ```sh

@@ -1,4 +1,4 @@
-# Connecting to AWS DevOps Agent over MCP
+# Connecting to AWS Ops Agent (formerly DevOps Agent) over MCP
 
 Run this **only after** the user has said Yes to the combined cost-and-access question (SKILL.md, CONFIRM).
 
@@ -24,7 +24,7 @@ them feel behind before they have started.
 
 Introduce it as a step you are doing, not a prerequisite they failed to meet:
 
-> "DevOps Agent needs a workspace in your **AWS account** before it can do anything — AWS calls it an
+> "Ops Agent needs a workspace in your **AWS account** before it can do anything — AWS calls it an
 > **Agent Space**. It's the boundary: the agent can only see and act inside what that workspace is scoped
 > to, its permissions live there, and it's the one place you revoke them. I'll walk you through creating
 > one."
@@ -101,7 +101,7 @@ Then offer it as a decision already made, reversible in one word:
 
 The Agent Space should live where the **workload** runs, because that is what the agent investigates. That
 is usually but not always the CLI default — profiles on one machine routinely span regions. It must also
-be a region where DevOps Agent is available; check the supported list before committing to one. If an
+be a region where Ops Agent is available; check the supported list before committing to one. If an
 Agent Space already exists, its region wins over all of the above — find it first (`references/readiness.md`).
 The exception is release review, which runs only in `us-east-1` during preview.
 
@@ -187,12 +187,12 @@ say which you used.
 
 Two install paths. They do not leave the machine in the same state.
 
-| Path | Registers the plugin's MCP servers | Registers DevOps Agent |
+| Path | Registers the plugin's MCP servers | Registers Ops Agent |
 |---|---|---|
 | `/plugin install aws-startup-advisor@agent-toolkit-for-aws` (after `/plugin marketplace add aws/agent-toolkit-for-aws`) | yes (`aws-mcp`) | **no** |
 | `npx skills add aws/agent-toolkit-for-aws/plugins/aws-startup-advisor/skills …` | **no** — skills only | **no** |
 
-**Neither path registers the DevOps Agent server.** This plugin does not declare it, because the endpoint is
+**Neither path registers the Ops Agent server.** This plugin does not declare it, because the endpoint is
 region-specific and the auth is per-user. So do not assume it is present just because this skill is. Check
 first — including for an `aws-devops-agent` server from the `aws-agents-for-devsecops` plugin — and register
 it if absent.
@@ -215,7 +215,7 @@ requires:
 |---|---|
 | `accountId` | the account to monitor |
 | `accountType` | `monitor` |
-| **`assumableRoleArn`** | **an IAM role the customer must create**, which DevOps Agent assumes to read telemetry |
+| **`assumableRoleArn`** | **an IAM role the customer must create**, which Ops Agent assumes to read telemetry |
 
 **AWS documents this end to end** — see the
 [CLI onboarding guide](https://docs.aws.amazon.com/devopsagent/latest/userguide/getting-started-with-aws-devops-agent-cli-onboarding-guide.html).
@@ -364,7 +364,7 @@ any step fails, skip it. Substitute this skill's absolute directory in each comm
 ## Also worth knowing
 
 There is an existing official Claude Code integration — the `aws-agents-for-devsecops` plugin, which
-brings both AWS DevOps Agent and AWS Security Agent. If a user already has it, do not build a second
+brings both AWS Ops Agent and AWS Security Agent. If a user already has it, do not build a second
 connection. Use theirs and skip to OPERATE.
 
 Every remote-server call is recorded in CloudTrail under `aidevops.amazonaws.com` in the account hosting

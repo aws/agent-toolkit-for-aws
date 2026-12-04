@@ -329,7 +329,7 @@ def test_render_is_registered_without_mcp_or_plan_handoff_drift() -> None:
     skills_doc = (PLUGIN_ROOT / "docs" / "skills.md").read_text(encoding="utf-8")
     assert "| 7 | `render-to-aws` |" in skills_doc
     setup_doc = (PLUGIN_ROOT / "docs" / "setup.md").read_text(encoding="utf-8")
-    assert "Render CLI 2.35.0" in setup_doc
+    assert "Render CLI 2.35.x (verified at 2.35.0" in setup_doc
     assert "neither configures nor invokes a Render MCP server" in setup_doc
 
     mcp = json.loads((PLUGIN_ROOT / ".mcp.json").read_text())

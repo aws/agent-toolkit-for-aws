@@ -53,27 +53,45 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
       "staleness_warning": null
     },
     "services_by_source": {
-      "cached": ["Fargate", "RDS Aurora", "S3", "ALB"],
-      "fallback": ["NAT Gateway"],
+      "cached": [
+        "Fargate",
+        "RDS Aurora",
+        "S3",
+        "ALB"
+      ],
+      "fallback": [
+        "NAT Gateway"
+      ],
       "estimated": []
     },
-    "services_with_missing_fallback": []
+    "services_with_missing_fallback": [],
+    "region_factor": {
+      "target_region": "eu-central-1",
+      "basis_region": "us-east-1",
+      "factors": { "compute": 1.15, "database": 1.16, "cache": 1.12, "networking": 1.18 },
+      "applied": true
+    }
   },
   "accuracy_confidence": "±5-10%|±15-25%",
   "complexity_tier": "small|medium|large",
-
   "current_costs": {
     "source": "billing_data|inventory_estimate|preferences|user_provided|unavailable",
     "accuracy": "±5% (billing) | ±20-30% (inventory_estimate) — states the SOURCE's confidence; distinct from top-level accuracy_confidence, which covers AWS pricing mode",
     "gcp_monthly": 300,
     "gcp_annual": 3600,
     "baseline_note": "From billing-profile.json actual spend data — or the mandatory derived-baseline caveat for inventory_estimate",
-    "breakdown": { "compute": 75, "database": 50, "cache": 10, "storage": 40, "networking": 20, "other": 15 },
+    "breakdown": {
+      "compute": 75,
+      "database": 50,
+      "cache": 10,
+      "storage": 40,
+      "networking": 20,
+      "other": 15
+    },
     "derivation": [],
     "excluded_resources": [],
     "warnings": []
   },
-
   "projected_costs": {
     "aws_monthly_premium": 1003,
     "aws_monthly_balanced": 265,
@@ -87,21 +105,33 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
         "monthly": 71,
         "calculation": "desired_count × (vCPU per task × hourly rate + GiB per task × hourly rate) × hours",
         "pricing_source": "cached|cached_fallback|estimated|unavailable",
-        "alternative": { "service": "Lambda", "monthly": 9, "savings": 62 }
+        "alternative": {
+          "service": "Lambda",
+          "monthly": 9,
+          "savings": 62
+        }
       },
       "database": {
         "service": "Aurora PostgreSQL",
         "monthly": 269,
         "calculation": "instance hours × rate + allocated storage GB × rate",
         "pricing_source": "cached|cached_fallback|estimated|unavailable",
-        "alternative": { "service": "RDS PostgreSQL", "monthly": 75, "savings": 194 }
+        "alternative": {
+          "service": "RDS PostgreSQL",
+          "monthly": 75,
+          "savings": 194
+        }
       },
       "storage": {
         "service": "S3 Standard + Intelligent-Tiering",
         "monthly": 86,
         "calculation": "storage GB × rate + request quantities × rates",
         "pricing_source": "cached|cached_fallback|estimated|unavailable",
-        "alternative": { "service": "S3-IA", "monthly": 65, "savings": 21 }
+        "alternative": {
+          "service": "S3-IA",
+          "monthly": 65,
+          "savings": 21
+        }
       },
       "messaging": {
         "service": "SQS",
@@ -111,19 +141,31 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
       },
       "networking": {
         "service": "ALB + NAT Gateway",
-        "monthly": 53.01,
+        "monthly": 55.26,
         "calculation": "sum of networking components",
         "pricing_source": "cached|cached_fallback|estimated|unavailable",
         "components": {
-          "alb": { "monthly": 17.01, "calculation": "hours × rate + LCU hours × rate" },
-          "nat_gateway": { "monthly": 35.10, "calculation": "hours × rate + processed GB × rate" },
-          "route_53": { "monthly": 0.90, "calculation": "zones × rate + queries × rate" }
+          "alb": {
+            "monthly": 17.01,
+            "calculation": "hours × rate + LCU hours × rate"
+          },
+          "nat_gateway": {
+            "monthly": 37.35,
+            "calculation": "730 h × $0.045 + 100 GB × $0.045 (one gateway; the GB is the usage_assumptions default)"
+          },
+          "route_53": {
+            "monthly": 0.9,
+            "calculation": "zones × rate + queries × rate"
+          }
         }
       },
       "supporting": {
-        "secrets_manager": 1.20,
-        "cloudwatch": 35.30,
-        "ecr": { "monthly": 0.05, "calculation": "image storage GB × rate" }
+        "secrets_manager": 1.2,
+        "cloudwatch": 35.3,
+        "ecr": {
+          "monthly": 0.05,
+          "calculation": "image storage GB × rate"
+        }
       }
     },
     "sizing_bands": {
@@ -134,7 +176,6 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
       "basis": "30-day Cloud Monitoring p95 × 1.3 headroom, cost_optimization balanced (step cap 2); like-for-like rebuilt from sized_from.like_for_like"
     }
   },
-
   "cost_comparison": {
     "gcp_monthly_baseline": 300,
     "gcp_baseline_quality": "Copied baseline source and accuracy from current_costs",
@@ -170,7 +211,6 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
       "note": "GCP baseline uses list price for apples-to-apples comparison. Customer currently saves 8.2% via CUDs. Database Savings Plans and RDS RIs are mutually exclusive per workload. For Cloud Run → Fargate, establish 30-90 day AWS baseline before Compute Savings Plans."
     }
   },
-
   "migration_cost_considerations": {
     "billing_data_available": true,
     "baseline_available": true,
@@ -179,7 +219,6 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
     ],
     "note": "GCP charges for outbound data transfer during migration. Volume depends on database sizes and storage to migrate."
   },
-
   "roi_analysis": {
     "recurring_savings": {
       "monthly_difference_balanced": -35,
@@ -203,12 +242,14 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
     ],
     "note": "GCP data transfer egress fees (if estimated) are vendor one-time charges excluded from recurring ROI calculations. Human/professional-services migration costs are not modeled here."
   },
-
   "optimization_opportunities": [
     {
       "opportunity": "Database Savings Plans",
       "type": "database_savings_plan",
-      "target_services": ["RDS", "Aurora"],
+      "target_services": [
+        "RDS",
+        "Aurora"
+      ],
       "savings_monthly": 15,
       "savings_percent": "up to 20% (provisioned)",
       "commitment": "1-year no-upfront",
@@ -230,7 +271,10 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
     {
       "opportunity": "Compute Savings Plans",
       "type": "compute_savings_plan",
-      "target_services": ["Fargate", "Lambda"],
+      "target_services": [
+        "Fargate",
+        "Lambda"
+      ],
       "savings_monthly": null,
       "savings_percent": "20-66%",
       "commitment": "1-year or 3-year",
@@ -245,7 +289,9 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
     },
     {
       "opportunity": "S3 Infrequent Access",
-      "target_services": ["S3"],
+      "target_services": [
+        "S3"
+      ],
       "savings_monthly": 52,
       "savings_percent": "38%",
       "commitment": "none",
@@ -254,7 +300,9 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
     },
     {
       "opportunity": "Spot Instances for Batch",
-      "target_services": ["EC2"],
+      "target_services": [
+        "EC2"
+      ],
       "savings_monthly": 6,
       "savings_percent": "70%",
       "commitment": "none",
@@ -262,7 +310,6 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
       "description": "Use Spot instances for fault-tolerant batch processing jobs"
     }
   ],
-
   "financial_summary": {
     "current_gcp_monthly": 300,
     "current_gcp_note": "Copied baseline caveat from current_costs",
@@ -274,7 +321,6 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
     "annual_savings_optimized": 1272,
     "recommendation": "Migrate with optimizations for best ROI"
   },
-
   "recommendation": {
     "path": "migrate_optimized",
     "path_label": "Migrate with Optimizations",
@@ -297,7 +343,11 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
         "outcome": "go",
         "note": "Fargate + RDS; the phased backbone"
       },
-      { "track": "ai_text", "outcome": "go", "note": "Nova Lite via provider adapter" },
+      {
+        "track": "ai_text",
+        "outcome": "go",
+        "note": "Nova Lite via provider adapter"
+      },
       {
         "track": "ai_image",
         "outcome": "conditional_go",
@@ -318,8 +368,13 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
         "GCP baseline from billing export ($8,200/mo)",
         "Cloud SQL disk size from Terraform (10 GB)"
       ],
-      "assumed": ["Multi-AZ availability (defaulted)", "24/7 Cloud Run traffic (defaulted)"],
-      "unknown": ["Compliance requirements (Q2 unanswered)"]
+      "assumed": [
+        "Multi-AZ availability (defaulted)",
+        "24/7 Cloud Run traffic (defaulted)"
+      ],
+      "unknown": [
+        "Compliance requirements (Q2 unanswered)"
+      ]
     },
     "would_flip_if": [
       "Single-AZ acceptable → AWS estimate drops ~$140/mo, strengthens go",
@@ -331,7 +386,17 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
       "Get approval to proceed to Execute phase",
       "Schedule migration timeline per cluster evaluation order"
     ]
-  }
+  },
+  "usage_assumptions": [
+    {
+      "line": "nat_gateway",
+      "metric": "data_processed",
+      "value": 100,
+      "unit": "GB/month",
+      "source": "default",
+      "note": "One NAT gateway. No measured runtime egress in the GCP capture; 100 GB/month per gateway is the stated default (see estimate-infra.md NAT row). Correct it to move the NAT line."
+    }
+  ]
 }
 ```
 

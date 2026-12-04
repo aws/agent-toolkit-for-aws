@@ -96,7 +96,7 @@ All four run the same six phases (discover, clarify, design, estimate, generate,
 
 | Skill | What it does | Try |
 | --- | --- | --- |
-| [`operate-on-aws`](skills/operate-on-aws/SKILL.md) | Incident investigation, root cause, and PR readiness with AWS DevOps Agent; cost and access disclosed before setup | "Our API has returned 502s since the last deploy. What broke?" |
+| [`operate-on-aws`](skills/operate-on-aws/SKILL.md) | Incident investigation, root cause, and PR readiness with AWS Ops Agent; cost and access disclosed before setup | "Our API has returned 502s since the last deploy. What broke?" |
 | [`monetize-for-startups`](skills/monetize-for-startups/SKILL.md) | Decides when and how a founder should start charging users, then hands off to `aws-app-monetization`; suggests no price itself | "We want to start charging our beta users" |
 | [`cost-regression-check`](skills/cost-regression-check/SKILL.md) | Prices each infrastructure PR before apply: the fixed monthly floor it adds and the cost per unit of usage | "What will this Terraform PR add to our monthly bill?" |
 
