@@ -178,7 +178,9 @@ def _check_semantics(profile: dict) -> dict[tuple[str, str], dict]:
 def _check_v11(profile: dict, sources: dict[tuple[str, str], dict]) -> None:
     present = [k for k in V11_FIELDS if k in profile]
     if profile["schema_version"] == "1.0" and present:
-        raise ProfileRejected("version_mismatch", f"{', '.join(present)} requires schema_version \"1.1\"")
+        raise ProfileRejected("version_mismatch", f"{', '.join(present)} requires schema_version \"1.1\" or \"1.2\"")
+    if profile["schema_version"] != "1.2" and any("gateway" in w for w in profile.get("workloads", [])):
+        raise ProfileRejected("version_mismatch", "workloads[].gateway requires schema_version \"1.2\"")
     workload_ids: set[str] = set()
     for workload in profile.get("workloads", []):
         key = (workload["provider"], workload["source_service"])
@@ -187,6 +189,7 @@ def _check_v11(profile: dict, sources: dict[tuple[str, str], dict]) -> None:
         workload_ids.add(workload["workload_id"])
         if key not in sources or workload["model"] not in sources[key]["models"]:
             raise ProfileRejected("unmatched_workload", f"{workload['workload_id']}: {key[0]}/{key[1]} {workload['model']} is not an observed model")
+    _check_workload_gateways(profile, sources)
     agentic = profile.get("agentic_profile")
     tools = profile.get("tool_manifest")
     if tools is not None and agentic is None:
@@ -210,6 +213,28 @@ def _check_v11(profile: dict, sources: dict[tuple[str, str], dict]) -> None:
         unknown = sorted(set(tool["used_by_agents"]) - set(agent_ids))
         if unknown:
             raise ProfileRejected("unmatched_tool_agent", f"tool {tool['name']} names unknown agents {unknown}")
+
+
+def _upstream_models(profile: dict, sources: dict[tuple[str, str], dict]) -> dict[str, set[tuple[str, str, str]]]:
+    listed: dict[str, set[tuple[str, str, str]]] = {}
+    for gateway in profile["gateways"]:
+        for upstream in gateway["upstreams"]:
+            provider = upstream["provider"]
+            service = upstream.get("source_service") or next(s for p, s in sources if p == provider)
+            listed.setdefault(gateway["product"], set()).update(
+                (provider, service, model) for family in upstream["model_families"] for model in family["models"])
+    return listed
+
+
+def _check_workload_gateways(profile: dict, sources: dict[tuple[str, str], dict]) -> None:
+    listed = _upstream_models(profile, sources)
+    unresolved = {g["product"] for g in profile["gateways"] if g["upstream_evidence"] == "unresolved"}
+    for workload in profile.get("workloads", []):
+        call = (workload["provider"], workload["source_service"], workload["model"])
+        gateway = workload.get("gateway")
+        if gateway is not None and gateway not in unresolved and call not in listed.get(gateway, set()):
+            raise ProfileRejected("unmatched_workload_gateway", f"{workload['workload_id']}: gateway {gateway!r} is not in gateways[] "
+                                  f"with {call[0]}/{call[1]} {call[2]} as an upstream model")
 
 
 def _check_mantle_signals(profile: dict, sources: dict[tuple[str, str], dict]) -> None:
@@ -318,7 +343,7 @@ def validate_profile(profile: Any, schema: dict | None = None) -> dict:
         raise ProfileRejected(
             "legacy_profile_rejected",
             f"field {legacy!r} belongs to the GCP-shaped profile; supply the neutral contract "
-            "(schema_version \"1.0\" or \"1.1\", ai_sources[], gateways[])",
+            "(schema_version \"1.0\", \"1.1\" or \"1.2\", ai_sources[], gateways[])",
         )
     confirmed = _confirmed_confidence_path(profile)
     if confirmed is not None:

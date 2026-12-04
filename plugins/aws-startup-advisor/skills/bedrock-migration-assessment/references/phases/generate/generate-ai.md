@@ -29,7 +29,7 @@ Read the JSON it prints. Do not redirect it to a file, not even under `/tmp`: St
 
 On success the JSON has:
 
-- `routes[]`: one per `bedrock_models[]` row, with the workloads it serves, the source and target model, `migration_path`, `required_client_api`, `endpoint`, `base_url`, `credential` (`bedrock_token` or `sigv4`), the Mantle selector or `endpoint_assumption`, `fronted_by`, `call_sites`, and `kind`:
+- `routes[]`: one per `bedrock_models[]` row and gateway set, with the workloads it serves (a row that serves a direct workload and a gateway workload gives one route for each, and the gateway route's id ends in `__via-<gateway>`), the source and target model, `migration_path`, `required_client_api`, `endpoint`, `base_url`, `credential` (`bedrock_token` or `sigv4`), the Mantle selector or `endpoint_assumption`, `fronted_by`, `call_sites`, and `kind`:
 
   | `kind`             | What changes in the user's code                                                                                      |
   | ------------------ | -------------------------------------------------------------------------------------------------------------------- |

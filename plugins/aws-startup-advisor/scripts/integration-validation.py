@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import html
 import json
@@ -66,6 +67,8 @@ FIX = {
     "ai_source_dropped": "an AI model in the profile has no generated artifact or not-estimated design block" "; that file is bedrock-migration-assessment Generate output, so report it as a bug in that skill and do not edit the copy",
     "gateway_upstream_dropped": "a gateway upstream in the profile matches no AI source model; run {host} Discover again so the "
                                 "profile lists the upstream as a source, then run the AI handoff again from convert",
+    "route_path_missing": "a profile workload has no Bedrock route that serves only its own path (direct, or through one gateway)"
+                          "; the routes are bedrock-migration-assessment Generate output, so report it as a bug in that skill and do not edit the copy",
     "ai_input_malformed": "{file} has a field of a type the step that writes it never produces; run the {owner} step that writes it again",
     "ai_monitoring_empty": "generation-ai.json has no dashboards or alerting rules; that file is bedrock-migration-assessment Generate output, so report it as a bug in that skill and do not edit the copy",
     "infra_audit_trail_missing": "terraform/baseline.tf has no aws_cloudtrail resource; run {host} Generate again",
@@ -360,6 +363,8 @@ def _rows_of(value: Any, keys: tuple[str, ...]) -> bool:
 def _profile_ok(profile: dict) -> bool:
     if "workloads" in profile and not _rows_of(profile["workloads"], ("workload_id", "provider", "source_service", "model")):
         return False
+    if any(not isinstance(w.get("gateway", ""), str) for w in profile.get("workloads", [])):
+        return False
     sources, gateways = profile.get("ai_sources"), profile.get("gateways", [])
     if not _rows_of(sources, ("provider", "source_service")) or not all(_str_list(s.get("models")) for s in sources):
         return False
@@ -386,9 +391,42 @@ def _expected_models(profile: dict) -> list[tuple[str, str, str, str]]:
     return list(dict.fromkeys(rows))
 
 
+def _route_workloads(run_dir: Path) -> tuple[dict[str, list[str]], list[str]]:
+    routes: dict[str, list[str]] = {}
+    unreadable = []
+    root = run_dir / "ai-migration" / "routes"
+    for path in sorted(root.glob("*.py")) if root.is_dir() and not root.is_symlink() else []:
+        name = path.relative_to(run_dir).as_posix()
+        try:
+            tree = None if path.is_symlink() or not path.is_file() else ast.parse(path.read_text(encoding="utf-8"))
+            values = [ast.literal_eval(node.value) for node in (tree.body if tree else []) if isinstance(node, ast.Assign)
+                      and [getattr(target, "id", None) for target in node.targets] == ["WORKLOAD_IDS"]]
+        except (OSError, UnicodeDecodeError, SyntaxError, ValueError, TypeError, RecursionError, MemoryError):
+            values = []
+        if len(values) == 1 and isinstance(values[0], tuple) and all(isinstance(v, str) for v in values[0]):
+            routes[name] = list(values[0])
+        else:
+            unreadable.append(name)
+    return routes, unreadable
+
+
+def _route_paths(run: Run, profile: dict, elsewhere: set, part: Part) -> None:
+    routes, unreadable = _route_workloads(run.dir)
+    for name in unreadable:
+        part.fail("ai_input_malformed", name, owner="bedrock-migration-assessment Generate, then AI handoff accept,")
+    gateway_of = {w["workload_id"]: w.get("gateway") for w in profile.get("workloads", [])}
+    for workload_id, gateway in gateway_of.items():
+        if workload_id in elsewhere:
+            continue
+        serving = [ids for ids in routes.values() if workload_id in ids]
+        if not serving or any({gateway_of[w] for w in ids if w in gateway_of} != {gateway} for ids in serving):
+            part.fail("route_path_missing", "ai-migration/routes/", f"{workload_id} through {gateway}" if gateway else f"{workload_id} direct")
+
+
 def _data_flow(run: Run) -> Part:
     profile_name = _profile_name(run.dir)
-    part = Part("data_flow", [profile_name, "aws-design-ai.json", "estimation-ai.json", "generation-ai.json", "aws-design.json"])
+    part = Part("data_flow", [profile_name, "aws-design-ai.json", "estimation-ai.json", "generation-ai.json", "aws-design.json",
+                              "ai-migration/routes/"])
     design = _require(part, run, "aws-design.json")
     if design is not None and not isinstance(design.get("services"), list):
         part.fail("infra_design_malformed", "aws-design.json", host=run.host)
@@ -417,6 +455,8 @@ def _data_flow(run: Run) -> Part:
             label = f"{gateway.get('product')}->{upstream.get('provider')}/{upstream.get('source_service')}"
             if not matches or any(m not in {r[2] for r in matches} for m in models):
                 part.fail("gateway_upstream_dropped", profile_name, label, host=run.host)
+    if profile.get("schema_version") == "1.2":
+        _route_paths(run, profile, elsewhere, part)
     return part
 
 
