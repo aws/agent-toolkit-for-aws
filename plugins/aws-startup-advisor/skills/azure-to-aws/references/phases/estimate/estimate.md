@@ -126,9 +126,9 @@ is written rather than omitted so that its emptiness is visible.
 
 Read `window_days` from each measurement, never report-level metadata. A metric is
 eligible only when `metric_error` is false, `sample_count > 0`, and `window_days` is a
-number at least `confidence_rules.min_window_days`. Null/unknown windows (including
-current RDfA exports) fall back to `inferred`; never substitute
-`rdfa_metadata.lookback_days`.
+number at least `confidence_rules.min_window_days`. Null/unknown windows fall back to
+`inferred`; RDfA rows derive their window from the per-row sample grid, and rows with an
+absent or unusable grid stay unknown. Never substitute `rdfa_metadata.lookback_days`.
 
 ## What this phase can and cannot know today
 

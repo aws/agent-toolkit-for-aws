@@ -175,8 +175,8 @@ the source.
 ```
 
 `report_path`, `source_type`, and `source_fingerprint` must match the preparation
-manifest. `lookback_days` is optional display provenance and cannot replace unavailable
-per-row query bounds. `other_reports_found[]` lists non-selected candidates.
+manifest. `lookback_days` is optional display provenance and cannot replace the per-row
+sample-grid derivation. `other_reports_found[]` lists non-selected candidates.
 
 ## Warnings
 

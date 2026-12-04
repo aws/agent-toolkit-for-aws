@@ -46,7 +46,7 @@ What the source workload _is_ decides more than anything the customer could tell
 | `Microsoft.Web/serverfarms` hosting web apps                                                             | **Elastic Beanstalk**                                                    |
 | `Microsoft.App/containerApps` / `managedEnvironments`                                                    | **Fargate**                                                              |
 | `Microsoft.ContainerInstance/containerGroups`                                                            | **Fargate** — a one-shot task becomes a Fargate task, not a service      |
-| `Microsoft.Compute/virtualMachines`                                                                      | **EC2**, MGN-based cutover                                               |
+| `Microsoft.Compute/virtualMachines`                                                                      | **EC2**; cutover per Q-C6 (MGN replication or rebuild — never assumed)   |
 | `Microsoft.Compute/virtualMachineScaleSets`                                                              | **EC2 Auto Scaling group**                                               |
 | `Microsoft.Web/staticSites`                                                                              | **S3 + CloudFront**, plus Lambda + API Gateway for its managed functions |
 
