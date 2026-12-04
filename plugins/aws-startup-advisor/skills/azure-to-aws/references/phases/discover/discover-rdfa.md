@@ -137,6 +137,7 @@ emission. Map the module key to a canonical ARM type via this table:
 | RDfA Inventory JSON key (collector module name) | Canonical ARM type                                                                         | Shape note                                                                                                                                      |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `VirtualMachines`                                 | `Microsoft.Compute/virtualMachines`                                                        | one row per VM, one `azure_id` per row                                                                                                          |
+| `VMDisk`                                          | `Microsoft.Compute/disks`                                                                  | one row per managed disk; `OSType` distinguishes OS disks from data disks so root volumes are not counted twice                                  |
 | `VMSS`                                             | `Microsoft.Compute/virtualMachineScaleSets`                                                | one row per scale set                                                                                                                           |
 | `AppServices`                                      | `Microsoft.Web/sites`                                                                      | kind-qualify per `arm-type-canonicalization.md`'s trap row — the Inventory row's `AppType`/`KIND` field is the discriminator, same as live `az` |
 | `AppServicePlan`                                   | `Microsoft.Web/serverfarms`                                                                | one row per plan                                                                                                                                 |
@@ -218,6 +219,7 @@ comparison against an IaC-sourced duplicate of the same resource:
 | Collector module(s) | Raw RDfA field → canonical `config` key |
 | --- | --- |
 | `VirtualMachines` | `Size` → `size`; `OSType` → `os_type`; `ImageReference` → `image_publisher`; `ImageOffer` → `image_offer`; `ImageSku` → `image_sku`; `CPU` → `vcpus`; `Memory` → `memory_gb`; `Set` → `vmss_id`; `AvailabilitySet` → `in_availability_set`; `HybridBenefit` → `license_type` (translated, see the VM license rule below); `CreatedTime` → `created_at`; `PowerState` → `power_state`; `Zones` → `zone_count` |
+| `VMDisk` | `SKU` → `storage_account_type`; `Tier` → `disk_tier`; `Size` → `disk_size_gb`; `DiskIOPS` → `disk_iops_read_write`; `DiskMBps` → `disk_mbps_read_write`; `OSType` → `os_type`; `AssociatedResource` → `attached_to`; `State` → `disk_state`; `CreatedTime` → `created_at` |
 | `AppServicePlan` | `Size` → `sku_name`; `CurrentInstances` → `worker_count`; `MaxInstances` → `max_worker_count`; `AutoscaleEnabled` → `autoscale_enabled`; `AppPlanOS` → `os_type`; `Spot` → `spot`; `ZoneRedundant` → `zone_balancing_enabled` |
 | `PostgreSQLflexible`, `MySQLflexible` | `SKU` + `Tier` → `sku_name` using the tier-prefix rule below; `StorageSizeGB` → `storage_mb` (×1024); `Version` → `version`; `HighAvailability` → `high_availability.mode`; `Zone` → `zone`; `BackupRetentionDays` → `backup_retention_days` |
 | `POSTGRE`, `MySQL`, `MariaDB` | `SKU` → `sku_name`; `StorageMB` → `storage_mb` (already MB, no ×1024); `PostgreVersion` / `MySQLVersion` / `MariaDBVersion` (whichever the module writes) → `version`, stripping the leading `=` that `MySQL.ps1` writes (`"=5.7"` becomes `5.7`); `BackupRetentionDays` → `backup_retention_days`. Single servers have no zone field: write no `zone` |
@@ -250,6 +252,17 @@ Additional rules for those rows:
   Terraform agree: `AHUB for Windows` → `Windows_Server`; `Windows Client Multi-Tenant` →
   `Windows_Client`; `AHUB for Redhat` → `RHEL_BYOS`; `AHUB for SUSE` → `SLES_BYOS`;
   `License Included` → `None`. Any other string is kept as written and is not guessed.
+- **VMDisk contains OS disks too, and orphaned ones.** `VMDisk.ps1` writes `OSType` from
+  `properties.osType` for every disk, attached or not, and the Azure CLI and PowerShell
+  detach a VM's OS disk by default when the VM is deleted. A disk is the VM's root volume
+  only when `OSType` is non-empty **and** it is attached (`AssociatedResource` is present
+  and `State` is not `Unattached`): stamp `disk_role: "os"`. Design folds it into the VM's
+  root volume, which the inline `os_disk` already represents, never a second standalone
+  EBS line item. Every other disk is `disk_role: "data"` and is its own EBS volume,
+  including an unattached disk that still carries `OSType` (keep `os_type` on the row).
+  `AssociatedResource` is the collector's VM name or obfuscated token, not a guaranteed
+  full ARM id; do not invent a join key. Any unattached disk, OS or data, remains in
+  inventory and raises the `unattached_disks` finding from `disk-ebs-sizing.json`.
 - `OSDisk` → `os_disk.storage_account_type` and `OSDiskSizeGB` →
   `os_disk.disk_size_gb`. Omit `os_disk.caching`: RDfA does not collect it. Treat
   `OSDisk` values `Custom VHD` and `None` as unknown/non-SKU rather than a storage tier.
@@ -262,7 +275,7 @@ Additional rules for those rows:
 ### Unmapped collectors: derive-or-flag, never guess
 
 A collector module present in the Inventory JSON but absent from the table above (57
-collectors exist upstream; this fragment maps 17 on first cut) follows the same
+collectors exist upstream; this fragment maps 18 collectors) follows the same
 derive-or-warn path `discover-live.md` already uses for an unrecognized live `az` type:
 do not drop the resource — stamp `azure_type_provenance: "derived_uncorroborated"` and
 record the module name in `rdfa_metadata.unmapped_collectors[]` (an RDfA-local field, not
