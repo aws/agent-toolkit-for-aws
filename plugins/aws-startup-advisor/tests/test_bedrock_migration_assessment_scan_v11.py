@@ -56,13 +56,14 @@ def test_rules_are_first_match_lists_tied_to_real_sdk_behavior() -> None:
 
 
 @pytest.mark.parametrize("fixture", FIXTURES, ids=lambda p: p.name)
-def test_scan_fixtures_follow_the_1_1_rules(fixture: Path) -> None:
+def test_scan_fixtures_follow_the_1_2_rules(fixture: Path) -> None:
     profile = _profile(fixture)
-    assert profile["schema_version"] == "1.1" and VALIDATOR.validate_profile(profile)["ok"] is True
+    assert profile["schema_version"] == "1.2" and VALIDATOR.validate_profile(profile)["ok"] is True
     seen = set()
     for w in profile["workloads"]:
-        key = (w["provider"], w["source_service"], w["model"], w["sdk_method"], w["structured_output"])
-        assert key not in seen and w["workload_id"] == f"{w['source_service']}.{_model_id(w['model'])}.{w['sdk_method']}.{'structured' if w['structured_output'] else 'plain'}".lower()
+        key = (w["provider"], w["source_service"], w["model"], w["sdk_method"], w["structured_output"], w.get("gateway"))
+        via = f".{w['gateway']}" if "gateway" in w else ""
+        assert key not in seen and w["workload_id"] == f"{w['source_service']}.{_model_id(w['model'])}.{w['sdk_method']}.{'structured' if w['structured_output'] else 'plain'}{via}".lower()
         seen.add(key)
         assert (w["capability"] == "structured_output") == w["structured_output"]
         sites = [(s["file"], s["line"]) for s in w["call_sites"]]

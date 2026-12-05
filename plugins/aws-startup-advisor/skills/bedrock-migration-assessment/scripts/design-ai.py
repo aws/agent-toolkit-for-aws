@@ -231,8 +231,13 @@ def _candidate_rows(profile: dict) -> list[dict]:
                              "provider": s["provider"], "source_service": s["source_service"], "sdk_method": None,
                              "capability": "unknown", "capability_confidence": "low", "source_api": None, "call_sites": []})
     fronted = _fronting(profile)
+    gateway_of = {w["workload_id"]: w.get("gateway") for w in profile.get("workloads", [])}
+    per_workload = profile["schema_version"] == "1.2" and bool(gateway_of)
     for row in rows:
-        row["fronted_by"] = sorted(fronted.get((row["provider"], row["source_service"], row["model_id"]), set()))
+        if per_workload:
+            row["fronted_by"] = [gateway_of[row["workload_id"]]] if gateway_of[row["workload_id"]] else []
+        else:
+            row["fronted_by"] = sorted(fronted.get((row["provider"], row["source_service"], row["model_id"]), set()))
         row["confidence_warning"] = (
             f"{row['workload_id']}: the capability was not established from code; review the target manually before cutover."
             if row["capability_confidence"] == "low" else None)

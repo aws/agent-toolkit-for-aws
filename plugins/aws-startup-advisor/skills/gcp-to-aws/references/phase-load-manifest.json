@@ -10,6 +10,9 @@
         "references/phases/discover/discover-iac.md",
         "references/shared/schema-discover-iac.md",
         "references/phases/discover/discover-app-code.md",
+        "references/shared/schema-graviton.md",
+        "references/shared/graviton.md",
+        "references/vendored/design/graviton-core.md",
         "references/phases/discover/discover-preview.md",
         "references/shared/handoff-gates.md"
       ]
@@ -20,6 +23,7 @@
         "references/phases/clarify/clarify.md",
         "references/phases/clarify/clarify-global.md",
         "references/phases/clarify/clarify-assemble.md",
+        "references/shared/handoff-gates.md",
         "references/vendored/telemetry/PROTOCOL.md"
       ]
     },
@@ -52,6 +56,7 @@
         "references/phases/estimate/estimate.md",
         "references/phases/estimate/estimate-infra.md",
         "references/shared/schema-estimate-infra.md",
+        "references/vendored/estimate/cost-export-inputs.md",
         "references/shared/pricing-cache.md",
         "references/shared/migration-complexity.md",
         "references/shared/handoff-gates.md",
