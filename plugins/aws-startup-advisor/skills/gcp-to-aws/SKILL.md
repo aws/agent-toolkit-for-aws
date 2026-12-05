@@ -57,7 +57,7 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 
 - Estimate 3,153 lines (3.94x)
 
-- Generate 5,465 lines (6.83x)
+- Generate 5,469 lines (6.84x)
 
 When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
 
