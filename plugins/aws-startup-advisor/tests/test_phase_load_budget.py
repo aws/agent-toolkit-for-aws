@@ -139,6 +139,35 @@ def test_estimate_route_excludes_the_decision_gate_only_load() -> None:
     assert "references/shared/report-decision-core.md" not in est
 
 
+GCP_REPORT_FILES = {
+    "references/phases/generate/generate-artifacts-report.md",
+    "references/shared/validate-artifacts.md",
+    "references/shared/report-decision-core.md",
+    "references/vendored/report/report-decision-core.md",
+    "references/vendored/report/report-appendix-skeleton.md",
+    "references/shared/validate-migration-report.md",
+}
+
+
+def test_generate_report_contract_is_counted_on_the_infra_route_and_loads_only_at_the_report_step() -> None:
+    """The HTML Report step runs on every infra Generate run in the main window (generate.md declares no
+    `_exec` worker), so a run pays for the report contract and the Generate figure must count it. generate.md
+    must also not load any of those files before that step."""
+    routes = json.loads(MANIFEST.read_text(encoding="utf-8"))["routes"]
+    assert "generate: report" not in routes, "a separate report route would hide files every infra run loads"
+    infra = routes["generate (infra route, full run_mode)"]
+    assert GCP_REPORT_FILES <= set(infra["files"]), sorted(GCP_REPORT_FILES - set(infra["files"]))
+    text = (GCP / "references/phases/generate/generate.md").read_text(encoding="utf-8")
+    assert not re.search(r"^_exec:", text, re.M), "generate.md gained a worker: the report step may no longer run in the main window"
+    before_report = text[: text.index("### HTML Report")]
+    # The Tier-basis check cites the report's "How to read cost tiers" section; that is a pointer, not a load.
+    cited = "How to read cost tiers"
+    for line in before_report.splitlines():
+        for path in GCP_REPORT_FILES:
+            if path.rsplit("/", 1)[-1] in line and cited not in line:
+                raise AssertionError(f"generate.md loads {path} before its HTML Report step: {line[:120]}")
+
+
 # The five always-on infra routes SKILL.md § Context Budget quotes. The conditional Generate routes
 # (billing, startup programs, AI handoff) are measured but not quoted there.
 GCP_QUOTED_ROUTES = {
