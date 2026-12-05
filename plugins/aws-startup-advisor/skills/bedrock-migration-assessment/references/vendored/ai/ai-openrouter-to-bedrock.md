@@ -40,7 +40,7 @@ OpenRouter identifies models with a **namespaced id** of the form `provider/mode
 - **Provider segment** (before the `/`) picks which per-provider guide above does the mapping.
 - **Model segment** (after the `/`) picks the row within that guide.
 
-When `discover-openrouter-api.md` captured real usage, each upstream model carries its own `requests`, token counts, and `monthly_cost_usd` over the window, plus a `cost_provenance` classification. These are the exact fields and enum values the producer writes — do not invent others, and do not derive a BYOK-vs-credits volume or token split from the enum (`llm-to-bedrock/SKILL.md` forbids it; the producer records no such ratio):
+When `discover-openrouter-api.md` captured real usage, each upstream model carries its own `requests`, token counts, and `monthly_cost_usd` over the window, plus a `cost_provenance` classification. These are the exact fields and enum values the producer writes — do not invent others, and do not derive a BYOK-vs-credits volume or token split from the enum (`llm-to-bedrock/references/usage-profile.md` forbids it; the producer records no such ratio):
 
 | `cost_provenance` | Meaning | How to read it |
 | ----------------- | ------- | -------------- |

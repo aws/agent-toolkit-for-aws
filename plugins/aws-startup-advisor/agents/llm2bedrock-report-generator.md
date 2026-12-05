@@ -151,9 +151,9 @@ If the source model is not in this table (likely for any model released after th
 
 **Precedence check — existing usage-baseline takes priority over golden-dataset extrapolation.**
 Before doing anything else in this section, read the **`Usage baseline path:`** line from
-your own context block (passed by `SKILL.md`'s dispatch — do NOT derive or assume
+your own context block (passed by `references/execute.md`'s dispatch — do NOT derive or assume
 `$BEDROCK_RUN_DIR` yourself; you are a fresh, stateless dispatch and have no other way to
-resolve it). That line is written by `SKILL.md`'s Step 1.5 / A3 (from the usage profiles
+resolve it). That line is written by `references/usage-profile.md` (Step 1.5) and `references/assess.md` (A3) (from the usage profiles
 `bedrock-migration-assessment`'s Discover captured) and is omitted entirely from your context when no baseline file
 exists. **If the line is absent, nothing below changes — run the rest of §6.3 exactly as
 written, extrapolating from the golden-dataset sample.** If the line is present, read the
@@ -210,7 +210,7 @@ written, extrapolating from the golden-dataset sample.** If the line is present,
   percentage, independently of the two checks above.** A non-empty `capture_warnings` means
   some usage was excluded, uncertain, or otherwise not fully accounted for when
   `usage-baseline.json` was computed (e.g. a `"mixed"`-classified OpenRouter row excluded to
-  avoid double-counting BYOK traffic, per `SKILL.md` Step 1.5's mixed-row disclosure, or a
+  avoid double-counting BYOK traffic, per Step 1.5's mixed-row disclosure in `references/usage-profile.md`, or a
   model whose cost_provenance resolved `"uncertain"`) — this can be true even when the window
   is full (`monthly_cost_usd_is_blended_estimate: false`) and every provider's `cost_status` is
   `"complete"`, since those two checks are about window length and dollar availability, not
