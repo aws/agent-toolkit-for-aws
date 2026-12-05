@@ -81,7 +81,7 @@ OPENROUTER_DISCOVER_FILES = [
     / "discover-openrouter-api.md",
 ]
 
-SKILL_MD = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "SKILL.md"
+USAGE_PROFILE_MD = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "references" / "usage-profile.md"  # Step 1.5, moved out of SKILL.md
 REPORT_GENERATOR = PLUGIN_ROOT / "agents" / "llm2bedrock-report-generator.md"
 
 
@@ -152,7 +152,7 @@ def test_anthropic_discover_copies_remain_mirrored_for_cost_status_text() -> Non
 
 
 def test_skill_md_usage_baseline_schema_has_cost_status_per_window() -> None:
-    text = SKILL_MD.read_text(encoding="utf-8")
+    text = USAGE_PROFILE_MD.read_text(encoding="utf-8")
     assert '"cost_status"' in text, (
         "SKILL.md's usage-baseline.json schema example does not include "
         "cost_status in its windows.<provider> entries"
@@ -163,9 +163,9 @@ def test_skill_md_usage_baseline_schema_has_cost_status_per_window() -> None:
 
 
 def test_skill_md_sum_step_excludes_cost_unavailable_dollars() -> None:
-    text = SKILL_MD.read_text(encoding="utf-8")
+    text = USAGE_PROFILE_MD.read_text(encoding="utf-8")
     step15_idx = text.index("## Step 1.5")
-    phase_a_idx = text.index("## Phase A")
+    phase_a_idx = len(text)  # Step 1.5 is the last section of usage-profile.md
     step15_section = text[step15_idx:phase_a_idx]
     assert "cost_status" in step15_section
     assert "cost_unavailable" in step15_section
@@ -281,9 +281,9 @@ def test_both_anthropic_discover_copies_do_not_mark_priority_tier_as_complete() 
 
 
 def test_skill_md_sum_step_has_byok_overlap_exception() -> None:
-    text = SKILL_MD.read_text(encoding="utf-8")
+    text = USAGE_PROFILE_MD.read_text(encoding="utf-8")
     step15_idx = text.index("## Step 1.5")
-    phase_a_idx = text.index("## Phase A")
+    phase_a_idx = len(text)  # Step 1.5 is the last section of usage-profile.md
     step15_section = text[step15_idx:phase_a_idx]
     assert "byok_passthrough" in step15_section, (
         "Step 1.5 does not document the BYOK/overlap SUM-discipline exception "
@@ -298,9 +298,9 @@ def test_skill_md_step15_consumes_per_model_cost_provenance() -> None:
     per-model usage_by_model[].cost_provenance field the producer now writes,
     including the new no_byok value, while keeping an explicit old-profile
     (field-absent) fallback path for backward compatibility."""
-    text = SKILL_MD.read_text(encoding="utf-8")
+    text = USAGE_PROFILE_MD.read_text(encoding="utf-8")
     step15_idx = text.index("## Step 1.5")
-    phase_a_idx = text.index("## Phase A")
+    phase_a_idx = len(text)  # Step 1.5 is the last section of usage-profile.md
     step15_section = text[step15_idx:phase_a_idx]
     assert "no_byok" in step15_section, (
         "Step 1.5 does not mention no_byok — the new positive-signal "

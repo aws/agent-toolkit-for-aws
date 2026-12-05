@@ -5,9 +5,10 @@
 //
 // The service (Smithy RPC v2 CBOR: every call is POST <servicePath><OperationName> with a CBOR map as its body):
 //   StartBenefitRedemption  { clientToken, request: { increasedBedrockAccess: { accessLevel } } }
-//                           answers { id, arn, benefitName, request, createdAt }: the new request, with no status.
-//   GetBenefitRedemption    { id } answers the request with status, statusDetails.<status>.reason, request,
-//                           createdAt and updatedAt (dates in seconds).
+//                           answers { benefitRedemptionId, arn, benefitName, request, createdAt }: the new request,
+//                           with no status.
+//   GetBenefitRedemption    { benefitRedemptionId } answers the request with status, statusDetails.<status>.reason,
+//                           request, createdAt and updatedAt (dates in seconds).
 //   ListBenefitRedemptions  { benefitName, maxResults, nextToken } answers { benefitRedemptions, nextToken }: every
 //                           request the account ever made, in no useful order, with a status and no reason.
 // What the skill has to work out itself (lib/redemptions.js has the rules, shared with the IDE extension):
@@ -76,9 +77,6 @@ const DEFAULT_CONFIG = Object.freeze({
   // Every operation is POST <servicePath><name>.
   servicePath: '/service/Startups/operation/',
   operations: Object.freeze({ startRequest: 'StartBenefitRedemption', getRequest: 'GetBenefitRedemption', listRequests: 'ListBenefitRedemptions' }),
-  // The name of a request's ID in the get operation's input, tried in this order: the service is moving from the
-  // second name to the first.
-  idMembers: Object.freeze(['id', 'benefitRedemptionId']),
   // Reading the list: the page size, and how many pages and requests one status check reads at most.
   list: Object.freeze({ pageSize: 50, maxPages: 20, maxFetches: 8 }),
 });
@@ -123,7 +121,6 @@ function validate(config) {
   for (const op of OPERATIONS) {
     if (typeof config.operations[op] !== 'string' || !/^[A-Za-z]\w*$/.test(config.operations[op])) throw invalid(`operations.${op} must be the operation's name`);
   }
-  if (!Array.isArray(config.idMembers) || !config.idMembers.length || config.idMembers.some((m) => typeof m !== 'string' || !m)) throw invalid('idMembers must list at least one member name');
   const l = config.list;
   if (!l || !(Number.isInteger(l.pageSize) && l.pageSize >= 1 && l.pageSize <= 50) || !(Number.isInteger(l.maxPages) && l.maxPages >= 1) || !(Number.isInteger(l.maxFetches) && l.maxFetches >= 1)) throw invalid('list needs pageSize 1 to 50, maxPages and maxFetches');
   return config;
@@ -287,7 +284,6 @@ const JUST_CREATED_MS = 60 * 1000;
 function createClient({ config, credentials, sdk, classify, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const transport = rpcTransport(config, credentials, sdk);
   const headers = Object.freeze({ 'user-agent': CLIENT }); // on every call: only the skill and its version
-  let idMember = 0; // which of config.idMembers the service takes
 
   // One operation, with its retries. retrySafe: which failures may be tried again without a second effect.
   async function call(key, input, retrySafe) {
@@ -315,23 +311,13 @@ function createClient({ config, credentials, sdk, classify, sleep = (ms) => new 
   // request may exist, and a second start would create a second one.
   const START = ['throttled'];
 
-  // One request by its ID. The ID's member name is tried under each of config.idMembers: an answer that says the
-  // input was wrong (a 400 of no known kind) moves on to the next name, once.
   async function getRequest(id) {
-    let attempts = 0;
-    for (;;) {
-      const result = await call('getRequest', { [config.idMembers[idMember]]: id }, READ);
-      attempts += result.attempts;
-      if (!result.ok && result.error === 'other' && result.status === 400 && idMember + 1 < config.idMembers.length) {
-        idMember += 1;
-        continue;
-      }
-      if (!result.ok) return { ok: false, error: result.error, attempts };
-      try {
-        return { ok: true, request: REDEMPTIONS.normalize(result.body), now: result.now, attempts };
-      } catch {
-        return { ok: false, error: 'other', attempts };
-      }
+    const result = await call('getRequest', { benefitRedemptionId: id }, READ);
+    if (!result.ok) return { ok: false, error: result.error, attempts: result.attempts };
+    try {
+      return { ok: true, request: REDEMPTIONS.normalize(result.body), now: result.now, attempts: result.attempts };
+    } catch {
+      return { ok: false, error: 'other', attempts: result.attempts };
     }
   }
 

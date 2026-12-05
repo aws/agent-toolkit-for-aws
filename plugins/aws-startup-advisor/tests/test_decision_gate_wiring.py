@@ -28,7 +28,7 @@ HANDOFF_FILES = [
 ]
 
 UPFRONT_NOTICE = PLUGIN_ROOT / "skills" / "shared" / "migration" / "upfront-credits.md"
-LLM_SKILL = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "SKILL.md"
+LLM_ASSESS = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "references" / "assess.md"  # llm-to-bedrock Phase A, moved out of SKILL.md
 PLUGIN_README = PLUGIN_ROOT / "README.md"
 UPFRONT_DISCOVER_FILES = {
     "gcp": PLUGIN_ROOT / "skills" / "gcp-to-aws" / "references" / "phases" / "discover" / "discover.md",
@@ -102,7 +102,7 @@ def test_readme_uses_qualification_based_migration_credit_copy() -> None:
 
 
 def test_llm_a1_runs_assess_through_bma_without_writing_provider_state() -> None:
-    llm_text = LLM_SKILL.read_text(encoding="utf-8")
+    llm_text = LLM_ASSESS.read_text(encoding="utf-8")
     a1 = llm_text[
         llm_text.index("### A1 — Run Discover, Clarify, Design, and Estimate"):
         llm_text.index("### A2 — Confirm Assess is complete")
