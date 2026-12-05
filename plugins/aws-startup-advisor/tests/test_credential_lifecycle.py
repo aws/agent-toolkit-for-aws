@@ -103,23 +103,34 @@ def test_step4_success_path_deletes_the_key_and_the_adapter_runs_rm_anyway(monke
 
 # A manifest an earlier version wrote has no `result`. That version could keep the key for a retry, and its consent
 # text did not name every request the capture script sends, so resume deletes the key first and, with no usage
-# profile, goes back to Step 0 instead of Step 1 intake.
+# profile, goes back to Step 0 instead of Step 1 intake. With a usage profile the hosts differ: gcp-to-aws keeps it and
+# makes no request (its `complete` route goes straight to Step 3), while azure-to-aws re-offers Step 0 for this attempt
+# and removes the manifest and profile on decline, as it does for every other profile an earlier attempt left.
 KEY_FILES = {"openai": ".openai-admin-env", "anthropic": ".anthropic-admin-env", "openrouter": ".openrouter-key-env"}
 HOST_LEGACY_BULLETS = {"gcp-to-aws": "- No `result` key (a manifest written by an earlier version of this skill)",
                        "azure-to-aws": "- **No `result` key** (a manifest written by an earlier version of this skill)"}
 
 
 @pytest.mark.parametrize(("skill", "provider"), CASES)
-def test_legacy_manifest_row_deletes_the_key_then_keeps_the_profile_or_offers_step_0(skill, provider) -> None:
+def test_legacy_manifest_row_deletes_the_key_then_follows_the_host_profile_rule(skill, provider) -> None:
     row = next(line for line in _adapter(skill, provider).splitlines() if "manifest has no `result` key" in line)
-    rm, keep, step0 = (f'rm -f "$MIGRATION_DIR/{KEY_FILES[provider]}"', "keep it and do not recapture", "otherwise go to Step 0")
-    assert rm in row and keep in row and step0 in row, row
-    assert row.index(rm) < row.index(keep) < row.index(step0), row
+    rm = f'rm -f "$MIGRATION_DIR/{KEY_FILES[provider]}"'
     assert "never straight to Step 1 intake" in row and "otherwise start at Step 1 intake" not in row, row
+    if skill == "azure-to-aws":
+        step0 = "Then go to Step 0"
+        reoffer = f"If `{provider}-usage-profile.json` exists, do not keep it silently: re-offer Step 0 for this attempt"
+        decline = "on decline, delete or rename the manifest and the profile"
+        assert rm in row and step0 in row and reoffer in row and decline in row, row
+        assert row.index(rm) < row.index(step0) < row.index(reoffer) < row.index(decline), row
+        assert "keep it and do not recapture" not in row, row
+    else:
+        keep, step0 = "keep it and do not recapture", "otherwise go to Step 0"
+        assert rm in row and keep in row and step0 in row, row
+        assert row.index(rm) < row.index(keep) < row.index(step0), row
 
 
 @pytest.mark.parametrize("skill", fakes.HOSTS)
-def test_host_legacy_manifest_rule_deletes_the_key_then_keeps_the_profile_or_offers_step_0(skill) -> None:
+def test_host_legacy_manifest_rule_deletes_the_key_then_follows_the_host_profile_rule(skill) -> None:
     text = (PLUGIN_ROOT / "skills" / skill / "references" / "phases" / "discover" / "discover.md").read_text(encoding="utf-8")
     start = text.index(HOST_LEGACY_BULLETS[skill])
     # The legacy bullet is the last one in its rule; the next section starts at **1e. (gcp) or ### (azure).
@@ -127,5 +138,12 @@ def test_host_legacy_manifest_rule_deletes_the_key_then_keeps_the_profile_or_off
     bullet = " ".join(text[start:end].split())
     assert "first run `rm -f` on that provider's key file in `$MIGRATION_DIR`" in bullet, bullet
     assert all(f"`{key}`" in bullet for key in KEY_FILES.values()), bullet
-    assert "keep it and make no new request" in bullet and "offer the sub-file's Step 0 consent gate, not Step 1 intake" in bullet
-    assert bullet.index("rm -f") < bullet.index("keep it") < bullet.index("Step 0 consent gate"), bullet
+    assert "offer the sub-file's Step 0 consent gate, not Step 1 intake" in bullet, bullet
+    if skill == "azure-to-aws":
+        distrust = "If the source's usage profile exists, do NOT silently trust it for THIS attempt"
+        decline = "on decline delete/rename the existing manifest and usage profile before continuing"
+        assert distrust in bullet and decline in bullet and "keep it and make no new request" not in bullet, bullet
+        assert bullet.index("rm -f") < bullet.index("Step 0 consent gate") < bullet.index(distrust) < bullet.index(decline), bullet
+    else:
+        assert "keep it and make no new request" in bullet, bullet
+        assert bullet.index("rm -f") < bullet.index("keep it") < bullet.index("Step 0 consent gate"), bullet

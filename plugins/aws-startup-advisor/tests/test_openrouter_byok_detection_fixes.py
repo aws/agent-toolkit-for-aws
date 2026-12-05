@@ -806,7 +806,11 @@ def test_azure_discover_routes_pre_analytics_manifest_to_unknown_provenance() ->
     text = AZURE_DISCOVER_MD.read_text(encoding="utf-8")
     rule = _normalize(text[text.index("**Re-entry by capture manifest"):text.index("### OpenAI usage-API consent + capture")])
     assert "**No `result` key** (a manifest written by an earlier version of this skill)" in rule
-    assert "if the source's usage profile exists, keep it and make no new request" in rule
+    # Azure never upgrades it without consent: it re-offers Step 0 and, on decline, removes the manifest and profile.
+    legacy = rule[rule.index("**No `result` key**"):]
+    assert "offer the sub-file's Step 0 consent gate, not Step 1 intake" in legacy
+    assert "If the source's usage profile exists, do NOT silently trust it for THIS attempt" in legacy
+    assert "on decline delete/rename the existing manifest and usage profile before continuing" in legacy
 
 
 def test_three_entry_pre_analytics_manifest_routes_through_both_callers() -> None:
