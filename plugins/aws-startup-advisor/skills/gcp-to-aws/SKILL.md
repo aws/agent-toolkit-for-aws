@@ -49,15 +49,15 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 
 `references/phase-load-manifest.json` lists what each phase route loads unconditionally and `mise run lint:phase-load-budget` measures it against this budget on every CI run (warn-only; `:strict` fails). Today every infra route is over:
 
-- Discover 2,638 lines (3.3x)
+- Discover 2,921 lines (3.65x)
 
-- Clarify 1,596 lines (2.0x)
+- Clarify 1,738 lines (2.17x)
 
 - Design 864 lines (1.08x)
 
-- Estimate 3,047 lines (3.81x)
+- Estimate 3,110 lines (3.89x)
 
-- Generate 5,206 lines (6.51x)
+- Generate 5,465 lines (6.83x)
 
 When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
 
