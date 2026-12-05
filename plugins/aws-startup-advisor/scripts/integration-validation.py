@@ -6,6 +6,7 @@ import argparse
 import ast
 import hashlib
 import html
+import importlib.util
 import json
 import os
 import re
@@ -23,6 +24,9 @@ HOSTS = {
     "azure-to-aws": {"infra": ("aws-design.json", "estimation-infra.json", "validation-report.json"), "region": ("global", "target_region")},
     "heroku-to-aws": {"infra": ("aws-design.json", "estimation-infra.json", "validation-report.json"), "region": ("global", "target_region")},
 }
+# bedrock-migration-assessment beside this script: under skills/ in the plugin, or a sibling skill when this file is copied into a skill.
+ENGINE_DIRS = (Path(__file__).resolve().parent.parent / "skills" / "bedrock-migration-assessment",
+               Path(__file__).resolve().parent.parent.parent / "bedrock-migration-assessment")
 AI_FILES = ("ai-workload-profile.json", "aws-design-ai.json", "estimation-ai.json", "generation-ai.json")
 AI_COPIES = ("aws-design-ai.json", "estimation-ai.json", "generation-ai.json")
 NOT_HASHED = "preferences.json"
@@ -64,7 +68,7 @@ FIX = {
                            "assessment uses the current Region",
     "iam_partition_mismatch": "{file} uses a partition that does not match the target Region; run the AI handoff again from host-answers",
     "access_key_literal": "{file} contains an AWS access key ID; rotate that key now" "; that file is bedrock-migration-assessment Generate output, so report it as a bug in that skill and do not edit the copy",
-    "ai_source_dropped": "an AI model in the profile has no generated artifact or not-estimated design block" "; that file is bedrock-migration-assessment Generate output, so report it as a bug in that skill and do not edit the copy",
+    "ai_source_dropped": "an AI model in the profile has no generated artifact or not-estimated design block, and bedrock-migration-assessment's capability catalog does not list it as unsupported" "; that file is bedrock-migration-assessment Generate output, so report it as a bug in that skill and do not edit the copy",
     "gateway_upstream_dropped": "a gateway upstream in the profile matches no AI source model; run {host} Discover again so the "
                                 "profile lists the upstream as a source, then run the AI handoff again from convert",
     "route_path_missing": "a profile workload has no Bedrock route that serves only its own path (direct, or through one gateway)"
@@ -391,6 +395,31 @@ def _expected_models(profile: dict) -> list[tuple[str, str, str, str]]:
     return list(dict.fromkeys(rows))
 
 
+def _capability_gap_models(profile: dict) -> set[tuple[str, str, str]]:
+    """The models bedrock-migration-assessment Design leaves undesigned as capability gaps, read from its own catalog.
+
+    Empty when the skill or its catalog cannot be read, so an undesigned model then stays ai_source_dropped.
+    """
+    for engine in ENGINE_DIRS:
+        reader = engine / "scripts" / "capability_catalog.py"
+        if not reader.is_file():
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location("integration_capability_catalog", reader)
+            module = importlib.util.module_from_spec(spec)
+            before = sys.dont_write_bytecode
+            sys.dont_write_bytecode = True  # leave no __pycache__ inside the other skill
+            try:
+                spec.loader.exec_module(module)
+            finally:
+                sys.dont_write_bytecode = before
+            found = module.undesigned({**profile, "gateways": profile.get("gateways", [])}, module.load())
+            return {g for g in found if isinstance(g, tuple) and len(g) == 3}
+        except (Exception, SystemExit):  # noqa: BLE001 - any failure to read the sibling skill means no model is excused
+            return set()
+    return set()
+
+
 def _route_workloads(run_dir: Path) -> tuple[dict[str, list[str]], list[str]]:
     routes: dict[str, list[str]] = {}
     unreadable = []
@@ -448,8 +477,10 @@ def _data_flow(run: Run) -> Part:
     designed = {b["workload_id"] for b in _l(design_ai.get("design_blocks")) if isinstance(b, dict) and isinstance(b.get("workload_id"), str)}
     elsewhere = designed & other_service
     expected = _expected_models(profile)
-    for provider, service, model, workload_id in expected:
-        if (provider, service, model) not in reached and workload_id not in elsewhere:
+    missing = [(p, s, m) for p, s, m, workload_id in expected if (p, s, m) not in reached and workload_id not in elsewhere]
+    gaps = _capability_gap_models(profile) if missing else set()
+    for provider, service, model in dict.fromkeys(missing):
+        if (provider, service, model) not in gaps:
             part.fail("ai_source_dropped", "generation-ai.json", f"{provider}/{service}/{model}")
     for gateway in profile.get("gateways", []):
         for upstream in gateway["upstreams"]:
