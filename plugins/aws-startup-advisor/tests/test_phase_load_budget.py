@@ -301,6 +301,32 @@ def test_gcp_generate_routes_count_each_file_in_the_window_that_loads_it() -> No
     assert worker - {gen} <= units | {"references/shared/migration-complexity.md"}, sorted(worker - units)
 
 
+def test_gcp_generate_worker_skips_the_main_window_loads() -> None:
+    """The worker reads generate.md in full, so the two unconditional Load lines above the dispatch
+    (telemetry PROTOCOL.md and INTERPRETER.md) must be marked main-window-only and skipped by the worker,
+    or the worker route would understate the worker window."""
+    text = (GCP / "references/phases/generate/generate.md").read_text(encoding="utf-8")
+    for heading in ("Telemetry boundary", "Execution model"):
+        assert re.search(rf"^## {heading} \(MAIN WINDOW\)$", text, re.M), heading
+    dispatch = text[text.index("### Dispatch (worker)"):text.index("### Stage 2 dirty-state")]
+    assert "The worker skips the Telemetry boundary and Execution model sections" in dispatch
+
+
+def test_skill_md_quotes_the_two_turn_and_inline_generate_totals() -> None:
+    """An infra run pays the main window and the worker window; an inline host pays both in one window,
+    reading generate.md once."""
+    f = plb.Findings(); plb.check_manifest(MANIFEST, PLUGIN_ROOT, f)
+    by_route = {e["route"]: e for e in f.report}
+    main = by_route["generate (always-on)"]["loaded_lines"]
+    worker = by_route["generate: rw worker (infra run)"]["loaded_lines"]
+    gen = plb.line_count(GCP / "references/phases/generate/generate.md")
+    budget = by_route["generate (always-on)"]["budget_lines"]
+    text = (GCP / "SKILL.md").read_text(encoding="utf-8")
+    assert f"{main + worker:,} lines across two turns" in text, main + worker
+    inline = main + worker - gen
+    assert f"generate.md once: {inline:,} lines ({round(inline / budget, 2)}x)" in text, inline
+
+
 def _fragments(orchestrator: Path) -> list[tuple[str, str, str]]:
     text = orchestrator.read_text(encoding="utf-8")
     fm = text[4:text.find("\n---", 4)] if text.startswith("---\n") else ""

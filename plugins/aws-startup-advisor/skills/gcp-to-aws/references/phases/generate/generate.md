@@ -95,7 +95,7 @@ _postconditions:
 ---
 # Phase 5: Generate Migration Artifacts (Orchestrator)
 
-## Telemetry boundary
+## Telemetry boundary (MAIN WINDOW)
 
 Load `references/vendored/telemetry/PROTOCOL.md` from the GCP skill root, including
 when this phase is executed inline by another skill. In `cli` mode, reconcile
@@ -122,7 +122,7 @@ The Generate phase has **2 mandatory stages** that run sequentially:
 
 Both stages must complete for the phase to succeed.
 
-## Execution model
+## Execution model (MAIN WINDOW)
 
 Load `references/vendored/dsl/INTERPRETER.md` and run this file's frontmatter per its § `_exec` (How to dispatch, with the context block `Skill: gcp-to-aws` and `Phase file: references/phases/generate/generate.md`) and its § Gate protocol.
 The worker runs the `_fragments` in list order, each whose `_trigger` holds, and then the `_assemble` file. The Stage 1 plan fragments come first in that list. **MUST proceed only after Stage 1 completes.**
@@ -165,7 +165,7 @@ Produces: `generation-ai.json`, `ai-migration/`
 
 ### Dispatch (worker)
 
-Dispatch the worker per § Execution model. It runs the fragments `plan-infra`, `plan-billing`, `artifacts-infra`, `artifacts-scripts`, `startup-programs` and `artifacts-billing`, each when its `_trigger` holds, and then the docs assembler, `generate-artifacts-docs.md`. The worker writes files only: it runs no command, prompts no one and does not touch `.phase-status.json`.
+Dispatch the worker per § Execution model. It runs the fragments `plan-infra`, `plan-billing`, `artifacts-infra`, `artifacts-scripts`, `startup-programs` and `artifacts-billing`, each when its `_trigger` holds, and then the docs assembler, `generate-artifacts-docs.md`. The worker writes files only: it runs no command, prompts no one and does not touch `.phase-status.json`. The worker skips the Telemetry boundary and Execution model sections: it loads only its fragments, the files they load, and the docs assembler.
 Each fragment's and the assembler's own `Completion Handoff Gate` / `Phase Completion` artifact gate is fragment work: the worker runs it, and a failure ends the worker with `WORKER_BLOCKED` (these are not the phase `_postconditions` it skips).
 When it returns `WORKER_BLOCKED`, do NOT advance: go to Phase Completion, emit `GATE_FAIL | phase=generate | field=<the reason the worker named> | reason=missing`, and STOP even if every `_postconditions` existence check passes.
 
