@@ -2,7 +2,7 @@
 
 **Standalone flow** — Used when ONLY `ai-workload-profile.json` exists (no infrastructure or billing artifacts). Infrastructure stays where it runs today; only AI/LLM calls move to AWS Bedrock.
 
-**Input contract.** The only profile this flow reads is the provider-neutral `ai-workload-profile.json` (`schema_version`, `ai_sources[]`, `gateways[]`), already accepted by `scripts/validate-ai-profile.py`. Use that script's JSON summary for every detected value below. A 1.1 profile also carries `integration`; from it the summary reports `ai_framework_detected` and `ai_vision_detected`. Both are `null` for a 1.0 profile or when the evidence is not definitive, and then Q1 and Q6 are asked, not extracted. `ai_vision_detected` is only `"vision"` or `"audio"`: finding no image or audio input does not prove the app sends only text, so Q6 is then asked. Do not scan application code or IaC, and do not read usage-profile files or any other run file except `migration-preview.json`, for the fast-path check in Step 1.5 and the measured values Q3 and Q7 show: only the validator summary can supply an extracted answer. Q7 also reads this skill's `references/vendored/ai/token-volume-tiers.json` for its band bounds.
+**Input contract.** The only profile this flow reads is the provider-neutral `ai-workload-profile.json` (`schema_version`, `ai_sources[]`, `gateways[]`), already accepted by `scripts/validate-ai-profile.py`. Use that script's JSON summary for every detected value below. A 1.1 or 1.2 profile also carries `integration`; from it the summary reports `ai_framework_detected` and `ai_vision_detected`. Both are `null` for a 1.0 profile or when the evidence is not definitive, and then Q1 and Q6 are asked, not extracted. `ai_vision_detected` is only `"vision"` or `"audio"`: finding no image or audio input does not prove the app sends only text, so Q6 is then asked. Do not scan application code or IaC, and do not read usage-profile files or any other run file except `migration-preview.json`, for the fast-path check in Step 1.5 and the measured values Q3 and Q7 show: only the validator summary can supply an extracted answer. Q7 also reads this skill's `references/vendored/ai/token-volume-tiers.json` for its band bounds.
 
 Produces the same `preferences.json` output but with `design_constraints` limited to region and compliance, `startup_constraints` populated, and `ai_constraints` fully populated. Questions are presented in **two progressive batches** with an intermediate save — partial answers persist across sessions.
 
@@ -53,8 +53,8 @@ Check `$MIGRATION_DIR/` for existing state:
 > **AI-Only Migration Detected**
 > This release migrates AI calls only. Infrastructure stays where it runs.
 >
-> **AI sources:** [one line per `ai_sources[]` entry: `provider` via `source_service`, plus "through [gateway product]" for each name in `via_gateways` when every model of the source lists it, else "partly through [gateway product]"]
-> **Models detected:** [each source's `models[].model`, with `raw_model` when it differs and "through [gateway product]" for each name in that model's `via_gateways`; "not observed" when `model_evidence` is `not_observed`]
+> **AI sources:** [one line per `ai_sources[]` entry: `provider` via `source_service`, plus "through [gateway product]" for each name in `via_gateways` when every model of the source lists it and the source's `direct` is not `true`, else "partly through [gateway product]"]
+> **Models detected:** [each source's `models[].model`, with `raw_model` when it differs and "through [gateway product]" for each name in that model's `via_gateways`, written "directly and through [gateway product]" when the model's `direct` is `true`; "not observed" when `model_evidence` is `not_observed`]
 > **Gateway/router:** [each `gateways[].product` with "upstreams unresolved" when `upstream_evidence` is `unresolved`, or "None (direct SDK)"]
 
 ---
