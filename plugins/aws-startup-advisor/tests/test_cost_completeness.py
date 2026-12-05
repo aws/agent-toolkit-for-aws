@@ -35,17 +35,48 @@ reads the per-model field (gated on its presence, for backward compatibility
 with profiles written before this change) rather than only the profile-level
 field.
 
-These are documentation-contract checks (string/shape assertions against the
-markdown), matching the existing `test_decision_gate_wiring.py` /
-`test_azure_discover_ordering.py` pattern — this plugin's skill files are
-instructions read by an LLM agent, not executable code, so there is no
-runtime harness to exercise instead.
+Most are documentation-contract checks (string/shape assertions against the
+markdown). The gcp-to-aws and azure-to-aws discover sub-files now run the
+vendored capture scripts (`references/vendored/usage/<provider>_capture.py`),
+which compute `cost_status` and `cost_provenance`; the checks that pinned that
+computation run each host's copy instead (see `usage_capture_fakes.py`).
 """
 from __future__ import annotations
 
+import json
+import shutil
+import sys
 from pathlib import Path
 
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import usage_capture_fakes as fakes  # noqa: E402
+
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _step3(text: str) -> str:
+    # Each host names its own base directory in the script path; the rest must match word for word.
+    text = text.replace("<AZURE_BASE>", "<GCP_BASE>")
+    return text[text.index("## Step 3:"):text.index("## Step 4:")]
+
+
+def _anthropic_capture(tmp_path: Path, tier: str | None = None, cost_ok: bool = True) -> Path:
+    """The Anthropic fixture capture, with one usage row's service tier changed or the cost row recorded failed."""
+    d = tmp_path / "cap"
+    shutil.copytree(fakes.FIXTURES / "bma-anthropic-usage" / "capture", d)
+    if tier:
+        usage = json.loads((d / "usage-messages.json").read_text())
+        next(b for b in usage if b["results"])["results"][0]["service_tier"] = tier
+        (d / "usage-messages.json").write_text(json.dumps(usage))
+    if not cost_ok:
+        manifest = json.loads((d / "manifest.json").read_text())
+        for c in manifest["captures"]:
+            if c["file"] == "cost-report.json":
+                c["status"] = "failed"
+        (d / "manifest.json").write_text(json.dumps(manifest))
+    return d
 
 ANTHROPIC_DISCOVER_FILES = [
     PLUGIN_ROOT
@@ -97,10 +128,21 @@ def test_both_anthropic_discover_copies_document_cost_status_enum() -> None:
             f"{f}: missing metadata.cost_status (finding 4 — cost completeness "
             f"distinct from window completeness)"
         )
-        for value in ('"complete"', '"partial_window"', '"cost_unavailable"'):
+        for value in ("`complete`", "`partial_window`", "`cost_unavailable`"):
             assert value in text, (
                 f"{f}: cost_status enum value {value} not documented"
             )
+
+
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+def test_anthropic_cost_failure_is_cost_unavailable_not_zero(tmp_path, skill) -> None:
+    full = fakes.summarize(tmp_path, skill, "anthropic", _anthropic_capture(tmp_path))
+    assert full["metadata"]["cost_status"] in ("complete", "partial_window") and full["summary"]["monthly_cost_usd"] is not None
+    other = tmp_path / "failed"
+    other.mkdir()
+    failed = fakes.summarize(other, skill, "anthropic", _anthropic_capture(other, cost_ok=False))
+    assert failed["metadata"]["cost_status"] == "cost_unavailable" and failed["summary"]["monthly_cost_usd"] is None
+    assert failed["usage_by_model"], "token usage must still be reported when the cost row failed"
 
 
 def test_both_anthropic_discover_copies_document_cost_unavailable_null_semantics() -> None:
@@ -130,17 +172,11 @@ def test_both_anthropic_discover_copies_error_handling_table_sets_cost_unavailab
 
 
 def test_anthropic_discover_copies_remain_mirrored_for_cost_status_text() -> None:
-    # The cost_status block added to both copies must be the IDENTICAL text
-    # (modulo nothing — the whole block is provider-name-free), confirming the
-    # mirrored-edit discipline the task brief and context.json require for
-    # these structurally-duplicated files.
+    # The Step 3 summary (which names cost_status) must be identical in both copies.
     gcp_text = ANTHROPIC_DISCOVER_FILES[0].read_text(encoding="utf-8")
     azure_text = ANTHROPIC_DISCOVER_FILES[1].read_text(encoding="utf-8")
-    marker = "**`metadata.cost_status` — cost completeness, independent of `partial_window`.**"
-    assert marker in gcp_text and marker in azure_text
-    gcp_block = gcp_text[gcp_text.index(marker):gcp_text.index(marker) + 1200]
-    azure_block = azure_text[azure_text.index(marker):azure_text.index(marker) + 1200]
-    assert gcp_block == azure_block, (
+    assert "`metadata.cost_status` is `cost_unavailable`" in gcp_text
+    assert _step3(gcp_text) == _step3(azure_text), (
         "cost_status block text has drifted between the gcp-to-aws and "
         "azure-to-aws discover-anthropic-api.md copies"
     )
@@ -202,16 +238,16 @@ def test_report_generator_documents_cost_unavailable_presentation_rule() -> None
 def test_both_openrouter_discover_copies_document_real_cost_provenance_detection() -> None:
     for f in OPENROUTER_DISCOVER_FILES:
         text = f.read_text(encoding="utf-8")
+        normalized = " ".join(text.split())
         assert "metadata.cost_provenance" in text, (
             f"{f}: missing metadata.cost_provenance (finding 5 — BYOK/overlap "
             f"spend provenance)"
         )
-        assert "usage_by_model[].cost_provenance" in text, (
-            f"{f}: missing the per-model usage_by_model[].cost_provenance field "
-            f"(openrouter-byok-detection — per-model is the precise signal the "
-            f"llm-to-bedrock consumer needs)"
+        assert "`cost_provenance` per model" in text, (
+            f"{f}: missing the per-model cost_provenance field (openrouter-byok-detection — "
+            f"per-model is the precise signal the llm-to-bedrock consumer needs)"
         )
-        assert '"byok_passthrough" | "mixed" | "no_byok" |' in text, (
+        assert '"byok_passthrough" | "mixed" | "no_byok" |' in normalized, (
             f"{f}: cost_provenance enum must document the 4-value set including "
             f"the new no_byok value"
         )
@@ -225,26 +261,31 @@ def test_both_openrouter_discover_copies_document_real_cost_provenance_detection
         )
 
 
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+def test_openrouter_profile_writes_cost_provenance_per_model(tmp_path, skill) -> None:
+    profile = fakes.summarize(tmp_path, skill, "openrouter")
+    labels = {r["model"]: r["cost_provenance"] for r in profile["usage_by_model"]}
+    assert labels and set(labels.values()) <= {"byok_passthrough", "mixed", "no_byok", "uncertain", "unknown"}
+    assert "no_byok" in labels.values() and profile["metadata"]["cost_provenance"] == "mixed"
+
+
 def test_openrouter_discover_copies_remain_mirrored_for_cost_provenance_text() -> None:
     gcp_text = OPENROUTER_DISCOVER_FILES[0].read_text(encoding="utf-8")
     azure_text = OPENROUTER_DISCOVER_FILES[1].read_text(encoding="utf-8")
-    marker = "**`cost_provenance` — now derived from `/analytics/query`"
-    assert marker in gcp_text and marker in azure_text
-    gcp_block = gcp_text[gcp_text.index(marker):gcp_text.index(marker) + 1800]
-    azure_block = azure_text[azure_text.index(marker):azure_text.index(marker) + 1800]
-    assert gcp_block == azure_block, (
+    assert _step3(gcp_text) == _step3(azure_text), (
         "cost_provenance block text has drifted between the gcp-to-aws and "
         "azure-to-aws discover-openrouter-api.md copies"
     )
 
 
 def test_both_openrouter_discover_copies_have_fourth_analytics_table_row() -> None:
+    # The classification query is row 5 now: row 4 is GET /analytics/meta, which the script reads first.
     for f in OPENROUTER_DISCOVER_FILES:
         text = f.read_text(encoding="utf-8")
-        assert "| 4 | `POST /analytics/query`" in text, (
-            f"{f}: Step 2c Capture Endpoint Table is missing the 4th row for "
-            f"the new /analytics/query capture"
+        assert "| 5 | `POST /analytics/query`   | metrics `byok_usage`, `openrouter_usage`" in text, (
+            f"{f}: Step 2c Capture Endpoint Table is missing the /analytics/query classification row"
         )
+        assert "| 4 | `GET /analytics/meta`" in text
         assert "analytics.json" in text
 
 
@@ -254,30 +295,23 @@ def test_both_openrouter_discover_copies_have_fourth_analytics_table_row() -> No
 # ---------------------------------------------------------------------------
 
 
-def test_both_anthropic_discover_copies_detect_priority_tier_rows() -> None:
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+@pytest.mark.parametrize("tier", ["priority", "priority_on_demand"])
+def test_both_anthropic_discover_copies_detect_priority_tier_rows(tmp_path, skill, tier) -> None:
+    profile = fakes.summarize(tmp_path, skill, "anthropic", _anthropic_capture(tmp_path, tier=tier))
+    assert tier in profile["metadata"]["uncosted_service_tiers"], f"{tier} usage was not detected as uncosted"
     for f in ANTHROPIC_DISCOVER_FILES:
-        text = f.read_text(encoding="utf-8")
-        assert "service_tier" in text, (
-            f"{f}: no service_tier parsing documented — Priority Tier rows "
-            f"cannot be detected (finding B)"
-        )
-        assert '"priority"' in text and '"priority_on_demand"' in text, (
-            f"{f}: must check for both priority and priority_on_demand "
-            f"service_tier values"
-        )
+        assert "`metadata.uncosted_service_tiers` names those tiers" in " ".join(f.read_text(encoding="utf-8").split())
 
 
-def test_both_anthropic_discover_copies_do_not_mark_priority_tier_as_complete() -> None:
-    for f in ANTHROPIC_DISCOVER_FILES:
-        text = f.read_text(encoding="utf-8")
-        assert "Priority Tier dollars are not in" in text, (
-            f"{f}: missing the capture_warnings line for excluded Priority "
-            f"Tier dollars (finding B)"
-        )
-        assert "no Priority Tier usage was detected" in text, (
-            f"{f}: the 'complete' branch must require that no Priority Tier "
-            f"usage was detected, not just a full window + successful cost_report"
-        )
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+def test_both_anthropic_discover_copies_do_not_mark_priority_tier_as_complete(tmp_path, skill) -> None:
+    profile = fakes.summarize(tmp_path, skill, "anthropic", _anthropic_capture(tmp_path, tier="priority"))
+    assert profile["metadata"]["cost_status"] == "partial_window", "Priority Tier usage must not leave cost_status complete"
+    assert profile["summary"]["monthly_cost_usd"] is not None, "the standard/batch total is real, never null"
+    assert any("does not include priority tier spend" in w for w in profile["metadata"]["capture_warnings"]), (
+        "missing the capture_warnings line for excluded Priority Tier dollars (finding B)"
+    )
 
 
 def test_skill_md_sum_step_has_byok_overlap_exception() -> None:

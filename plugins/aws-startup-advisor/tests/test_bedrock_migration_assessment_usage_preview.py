@@ -59,8 +59,8 @@ def key_file(tmp_path: Path) -> Path:
 
 def _capture(monkeypatch, tmp_path, key_file, answers):
     api = FakeAPI(answers)
-    monkeypatch.setattr(USAGE, "opener", api)
-    monkeypatch.setattr(USAGE, "sleep", lambda s: None)
+    monkeypatch.setattr(USAGE.capture, "opener", api)
+    monkeypatch.setattr(USAGE.capture, "sleep", lambda s: None)
     code = USAGE.main(["capture", "--key-file", str(key_file), "--out-dir", str(tmp_path / "cap"), "--project", "proj_app"])
     return code, api, json.loads((tmp_path / "cap" / "manifest.json").read_text())
 
@@ -83,7 +83,7 @@ def test_capture_is_get_only_scoped_and_never_leaks_the_key(monkeypatch, tmp_pat
     assert KEY not in everything and KEY not in "".join(r.full_url for r in api.requests)
 
 
-def test_capture_stops_on_a_revoked_key_and_requires_a_project(monkeypatch, tmp_path, key_file) -> None:
+def test_capture_stops_on_a_revoked_key_and_a_missing_project_deletes_the_key(monkeypatch, tmp_path, key_file) -> None:
     (tmp_path / "cap").mkdir()
     (tmp_path / "cap" / "usage-embeddings.json").write_text('[{"start_time": 0, "results": [{"model": "stale", "input_tokens": 123456}]}]')
     code, api, manifest = _capture(monkeypatch, tmp_path, key_file, {"/v1/organization/usage/completions": 401})
@@ -91,9 +91,11 @@ def test_capture_stops_on_a_revoked_key_and_requires_a_project(monkeypatch, tmp_
     assert manifest["result"] == "key_invalid_mid_run" and not key_file.exists() and not (tmp_path / "cap" / "usage-embeddings.json").exists()
     assert USAGE.main(["summarize", "--capture-dir", str(tmp_path / "cap"), "--out", str(tmp_path / "u.json")]) == 7
     key_file.write_text(f"OPENAI_ADMIN_KEY={KEY}\n")
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match="at least one --project is required"):
         USAGE.main(["capture", "--key-file", str(key_file), "--out-dir", str(tmp_path / "c2")])
-    monkeypatch.setattr(USAGE, "opener", FakeAPI({"/v1/organization/costs": 401}))
+    assert not key_file.exists()  # every early exit deletes the key; the agent asks for it again at Step 1 intake
+    key_file.write_text(f"OPENAI_ADMIN_KEY={KEY}\n")
+    monkeypatch.setattr(USAGE.capture, "opener", FakeAPI({"/v1/organization/costs": 401}))
     assert USAGE.main(["probe", "--key-file", str(key_file)]) == 2 and not key_file.exists()
     (tmp_path / "bad").write_text("OPENAI_ADMIN_KEY=sk-proj-x\n")
     with pytest.raises(SystemExit, match="KEY_FORMAT_BAD"):
@@ -105,7 +107,7 @@ def test_capture_stops_on_a_revoked_key_and_requires_a_project(monkeypatch, tmp_
 def test_a_network_error_still_deletes_the_key_file(monkeypatch, tmp_path, key_file, capsys, command) -> None:
     def network_down(request, timeout=None):
         raise urllib.error.URLError("temporary failure in name resolution")
-    monkeypatch.setattr(USAGE, "opener", network_down)
+    monkeypatch.setattr(USAGE.capture, "opener", network_down)
     argv = [command, "--key-file", str(key_file)] + (["--out-dir", str(tmp_path / "cap"), "--project", "proj_app"] if command == "capture" else [])
     with pytest.raises(urllib.error.URLError):
         USAGE.main(argv)
