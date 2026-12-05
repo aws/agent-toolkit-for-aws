@@ -29,6 +29,16 @@
       "reason": "Lambda functions top out at 10,240 MB of memory (about 6 vCPU)"
     },
     {
+      "field": "compute_tier",
+      "value": "heavy_non_gpu",
+      "reason": "Lambda functions top out at 10,240 MB of memory (about 6 vCPU)"
+    },
+    {
+      "field": "compute_tier",
+      "value": "gpu",
+      "reason": "On-demand Lambda functions have no GPU"
+    },
+    {
       "field": "instance_type_requirement",
       "value": "yes",
       "reason": "Lambda offers no instance-type selection (fixed function environment)"
@@ -47,7 +57,7 @@
     "existing_cluster": { "eks": 0, "ecs": 0, "none": 3, "unknown": 2 },
     "multi_cloud": { "yes": 1, "no": 2, "unknown": 2 },
     "idle_resume": { "process_level": 0, "filesystem": 1, "none": 3, "unknown": 2 },
-    "compute_tier": { "light": 3, "medium": 0, "heavy_non_gpu": 1, "gpu": 0, "unknown": 2 },
+    "compute_tier": { "light": 3, "medium": 0, "heavy_non_gpu": 0, "gpu": 0, "unknown": 2 },
     "launch_concurrency": { "high": 4, "moderate": 3, "low": 2, "unknown": 2 },
     "instance_type_requirement": { "yes": 0, "no": 3, "unknown": 2 },
     "expected_scale": { "prototype": 4, "growing": 3, "high": 2, "unknown": 2 }

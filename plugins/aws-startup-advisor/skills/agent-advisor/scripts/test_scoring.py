@@ -1290,10 +1290,13 @@ _SHORT_STATELESS_BURSTY = {
 }
 
 
-def test_medium_compute_never_yields_lambda():
-    # 7 vCPU / 24 GB does not fit Lambda's 10,240 MB ceiling, however Lambda-shaped the rest is.
-    result = scoring.score({"answers": {**_SHORT_STATELESS_BURSTY, "compute_tier": "medium"}},
-                           profiles=_real_profiles())
+@pytest.mark.parametrize("tier", ["medium", "heavy_non_gpu", "gpu"])
+@pytest.mark.parametrize("platform_fit", ["unknown", "lambda"])
+def test_compute_above_lambda_ceiling_never_yields_lambda(tier, platform_fit):
+    # Above 10,240 MB / about 6 vCPU, or needing a GPU, Lambda cannot run the session, however
+    # Lambda-shaped the rest of the answers are.
+    answers = {**_SHORT_STATELESS_BURSTY, "compute_tier": tier, "platform_fit": platform_fit}
+    result = scoring.score({"answers": answers}, profiles=_real_profiles())
     assert "lambda" in result["eliminated"]
     assert result["verdict"] != "lambda"
     assert "lambda" not in result.get("co_recommend", [])

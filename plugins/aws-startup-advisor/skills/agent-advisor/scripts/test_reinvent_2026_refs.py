@@ -60,7 +60,7 @@ def test_compute_tier_question_uses_v2_cutoff():
     text = _read(REFS / "phases" / "clarify" / "clarify-technical.md")
     assert "light (≤6 vCPU/10 GB)" in text
     assert "medium (up to 8 vCPU/32 GB)" in text
-    assert "heavy non-GPU (>8 vCPU)" in text
+    assert "heavy non-GPU (>8 vCPU or >32 GB)" in text
     assert "up to 30 minutes / more than 30" in text
 
 

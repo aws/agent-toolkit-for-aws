@@ -15,7 +15,8 @@ Seconds-long, stateless, event-driven agent tasks (single tool call, classificat
   [announcement](https://aws.amazon.com/about-aws/whats-new/2026/11/aws-lambda-30-minute-ondemand-event-functions/)).
   Anything longer per invocation eliminates plain Lambda.
 - Compute: up to 10,240 MB of memory (about 6 vCPU) per function. `compute_tier: medium`
-  (more than 6 vCPU or 10 GB, up to 8 vCPU / 32 GB) eliminates Lambda.
+  (more than 6 vCPU or 10 GB, up to 8 vCPU / 32 GB), `heavy_non_gpu` and `gpu` all eliminate
+  plain Lambda.
 
 ## Six dimensions
 
