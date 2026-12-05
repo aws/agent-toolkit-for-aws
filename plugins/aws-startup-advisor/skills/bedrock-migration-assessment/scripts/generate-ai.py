@@ -118,10 +118,10 @@ def _escape(value: str) -> str:
     return "".join(out)
 
 
-def route_ids(keys: list[tuple[str, str, str, str]]) -> list[str]:
-    """One file-safe id per route: an escaped source model, then the Design vocabulary for path, API and selector."""
+def route_ids(keys: list[tuple[str, ...]]) -> list[str]:
+    """One file-safe id per route: an escaped source model, then the Design vocabulary for path, API, selector and gateway part."""
     # An escaped part never holds "__" ("_" is always followed by a hex digit or "u"), so the join is injective.
-    bases = ["__".join([_escape(model)] + [p.replace("_", "-") for p in (path, api, selector) if p]) for model, path, api, selector in keys]
+    bases = ["__".join([_escape(model)] + [p.replace("_", "-") for p in parts if p]) for model, *parts in keys]
     seen: dict[str, int] = {}
     out = []
     for base in bases:
@@ -234,11 +234,17 @@ def build_plan(run_dir: Path) -> dict:
 
     if not rows:
         raise GenerateInputError("no_bedrock_routes", "the design has no Bedrock model row; Generate covers Bedrock models only")
-    keys = [(r["source_model_id"], r["migration_path"], r["required_client_api"], r.get("mantle_selector") or "") for r in rows]
+    paths = []
+    for row in rows:
+        groups: dict[tuple[str, ...], list[dict]] = {}
+        for w in served.get(id(row), []):
+            groups.setdefault(tuple(w["fronted_by"]), []).append(w)
+        for fronted, workloads in (groups or {(): []}).items():
+            paths.append((row, workloads, f"via-{'-'.join(fronted)}" if fronted and len(groups) > 1 else ""))
+    keys = [(r["source_model_id"], r["migration_path"], r["required_client_api"], r.get("mantle_selector") or "", via) for r, _, via in paths]
     disclosures = []
     routes = []
-    for row, rid in zip(rows, route_ids(keys)):
-        workloads = served.get(id(row), [])
+    for (row, workloads, _), rid in zip(paths, route_ids(keys)):
         mid = row["aws_model_id"]
         if not MODEL_ID_RE.match(mid):
             raise GenerateInputError("model_id_invalid", f"aws_model_id {mid!r} is not a Bedrock model id; re-run Design")
