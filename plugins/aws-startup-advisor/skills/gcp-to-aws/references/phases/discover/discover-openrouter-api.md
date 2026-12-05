@@ -713,7 +713,7 @@ into the join logic above.
 `cost_provenance` enum (both `metadata.cost_provenance` and
 `usage_by_model[].cost_provenance`): `"byok_passthrough" | "mixed" | "no_byok" |
 "uncertain" | "unknown"`. `no_byok` is a positive-signal classification distinct from
-`unknown` (no-signal) — the `llm-to-bedrock/SKILL.md` consumer treats them
+`unknown` (no-signal) — the `llm-to-bedrock/references/usage-profile.md` consumer treats them
 differently (see that file's Step 1.5). `uncertain` is distinct from both: it means
 at least one contributing permaslug classified AND at least one other had no
 Analytics signal — the model's tokens/dollars are fully included in the totals, but
@@ -731,7 +731,7 @@ capture (UNKNOWN volume) from a genuinely unused one (zero). Name the output fil
 default, all workspaces) or `{ "workspace_id": "<id>", "workspace_name": "<name>"
 }` when `$WORKSPACE_ID` was set in Step 1.5. This retains the selected scope in
 the written profile so downstream consumers (Clarify, Estimate,
-`llm-to-bedrock/SKILL.md` Step 1.5) can tell a workspace-scoped baseline from an
+`llm-to-bedrock/references/usage-profile.md` Step 1.5) can tell a workspace-scoped baseline from an
 account-wide one.
 
 ## Step 4: Merge into the AI Workload Profile (if it exists), Then Clean Up
