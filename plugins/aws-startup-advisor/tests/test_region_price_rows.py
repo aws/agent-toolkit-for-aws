@@ -70,6 +70,29 @@ def test_every_region_a_region_map_can_send_a_user_to_has_factors() -> None:
     assert len(m["factors"]) == 32
 
 
+def test_every_region_map_target_has_factors_or_is_under_the_non_commercial_rule() -> None:
+    """The maps are read by value, so a GovCloud target (four-part code) is seen. Such a target has no factors and no
+    Price List lookup: the procedure makes no offer for it and the completion checks do not ask for the file."""
+    targets = tool.map_targets()
+    assert {"us-gov-east-1", "us-gov-west-1"} <= targets, "the Azure map sends Azure Government to GovCloud"
+    factors = set(pricing["region_multipliers"]["factors"])
+    unhandled = sorted(r for r in targets if r not in factors and not r.startswith(tool.NON_COMMERCIAL_PREFIXES))
+    assert unhandled == [], unhandled
+    assert not [r for r in factors if not tool.is_commercial(r)]
+    # every textual Region code in a map is one the structural read found
+    for path in sorted(SKILLS.glob("*/knowledge/design/*-region-map.json")):
+        for code in re.findall(r'"(?:aws|aws_region)":\s*"([a-z0-9-]+)"', path.read_text(encoding="utf-8")):
+            assert code in targets, (path.name, code)
+    # the script's own Region check refuses a non-commercial code, and the contract has no file for one
+    pattern = re.search(r're\.match\(r"(\^[^"]+)", TARGET_REGION\)', LOOKUP.read_text(encoding="utf-8")).group(1)
+    assert not re.match(pattern, "us-gov-west-1")
+    for code in ("us-gov-west-1", "cn-north-1"):
+        with pytest.raises(ValueError, match="set TARGET_REGION"):
+            _run(code=LOOKUP.read_text(encoding="utf-8").replace(f'TARGET_REGION = "{tool.PLACEHOLDER}"', f'TARGET_REGION = "{code}"'))
+    when = _flat(PROCEDURE.read_text(encoding="utf-8").split("## When to run it", 1)[1].split("## Step 1", 1)[0])
+    assert "is not in the commercial AWS partition (its code starts with `us-gov-` or `cn-`): do nothing, and write no file" in when
+
+
 # --------------------------------------------------------------------------- the generated script
 def test_the_lookup_script_is_what_the_tool_renders_from_the_catalog_and_the_pricing_file() -> None:
     assert LOOKUP.read_text(encoding="utf-8") == tool.render_lookup(pricing), "run tools/region-price-rows.py --write-lookup, then tools/sync-vendored.py"
@@ -271,12 +294,25 @@ def test_pagination_is_followed_so_a_row_on_a_later_page_is_still_measured() -> 
     assert any("NextToken" in c for c in calls)
 
 
-def test_a_request_that_keeps_failing_loses_its_rows_and_no_others() -> None:
+def test_a_run_with_a_failed_request_is_not_a_measurement() -> None:
+    """A lookup_failed row inside a `measured` answer would be read as "the Region does not list it" and would keep the
+    offer from being made again for 30 days. Any failed request makes the whole answer `lookup_failed`."""
     result, calls = _run(fail=lambda key, n: "ThrottlingException: Rate exceeded" if key[0] == "AmazonMSK" else None)
-    lost = {p for p in PATHS if p.startswith("msk.brokers.")}
-    assert set(result["unresolved"]) == lost
-    assert all(v.startswith("lookup_failed: RuntimeError ThrottlingException") for v in result["unresolved"].values())
+    assert result["status"] == "lookup_failed" and "rates" not in result and "unresolved" not in result
+    assert result["region"] == "eu-south-2" and result["rows_total"] == 167
+    assert result["rows_failed"] == len([p for p in PATHS if p.startswith("msk.brokers.")]) and result["rows_measured"] == 167 - result["rows_failed"]
+    assert result["error"].startswith("RuntimeError ThrottlingException")
     assert sum(1 for c in calls if c["ServiceCode"] == "AmazonMSK") == 5, "a failed request is retried, a bounded number of times"
+
+    # every request denied: no permission, or credentials that expired
+    denied = "AccessDeniedException: User is not authorized to perform: pricing:GetProducts"
+    result, _ = _run(fail=lambda key, n: denied)
+    assert result["status"] == "lookup_failed" and result["rows_measured"] == 0 and result["rows_failed"] == 167
+    assert "pricing:GetProducts" in result["error"] and "rates" not in result
+
+    # a Region code that exists nowhere on the Price List measures nothing
+    result, _ = _run(region="xx-nowhere-1", mutate=lambda books: books.__setitem__("xx-nowhere-1", {}))
+    assert result["status"] == "lookup_failed" and result["rows_failed"] == 0 and "no row has a price in xx-nowhere-1" in result["error"]
 
     # a throttled request that then succeeds loses nothing
     seen: dict[tuple, int] = {}
@@ -286,12 +322,12 @@ def test_a_request_that_keeps_failing_loses_its_rows_and_no_others() -> None:
         return "ThrottlingException: Rate exceeded" if key[0] == "AmazonEKS" and seen[key] == 1 else None
 
     result, _ = _run(fail=once)
-    assert result["unresolved"] == {}
+    assert result["status"] == "measured" and result["unresolved"] == {}
 
     # the tool's call limit is not retried: retrying would only spend more of it
     result, calls = _run(fail=lambda key, n: "Maximum number of tool calls (100) exceeded." if key[0] == "AmazonEFS" else None)
     assert sum(1 for c in calls if c["ServiceCode"] == "AmazonEFS") == 1
-    assert all("Maximum number of tool calls" in v for v in result["unresolved"].values()) and result["unresolved"]
+    assert result["status"] == "lookup_failed" and "Maximum number of tool calls" in result["error"]
 
 
 @pytest.mark.parametrize("region", [tool.PLACEHOLDER, "us-east-1", "eu south 2", "EU-SOUTH-2", ""])
@@ -454,6 +490,10 @@ BAD = {
     "region is the basis": lambda d: {**d, "region": "us-east-1"},
     "negative rate": lambda d: {**d, "rates": {**d["rates"], "alb.per_lcu_hour": -1}},
     "unknown reason": lambda d: {**d, "unresolved": {**d["unresolved"], "sqs.fifo_per_million_requests": "whatever"}},
+    "a failed request inside a measured answer": lambda d: {**d, "unresolved": {**d["unresolved"], "sqs.fifo_per_million_requests": "lookup_failed: RuntimeError AccessDenied"}},
+    "measured with no rates": lambda d: {**d, "rates": {}, "unresolved": {p: "no_price_row" for p in list(d["rates"]) + list(d["unresolved"])}},
+    "a GovCloud region": lambda d: {"status": "declined", "region": "us-gov-west-1", "basis_region": "us-east-1", "asked_on": "2026-12-05"},
+    "a China region": lambda d: {"status": "declined", "region": "cn-north-1", "basis_region": "us-east-1", "asked_on": "2026-12-05"},
     "extra key": lambda d: {**d, "invented": 1},
     "no date": lambda d: {k: v for k, v in d.items() if k != "measured_on"},
     "unknown status": lambda d: {**d, "status": "skipped"},
@@ -506,6 +546,14 @@ def test_the_procedure_runs_the_shipped_script_unchanged_and_accepts_only_a_comp
     assert "Do not shorten, reformat or rewrite the script" in flat
     assert "`aws___get_tasks`" in flat and "`aws___run_script`" in flat
     assert f"`rows_total` is {len(PATHS)}" in flat and f"Measured N of {len(PATHS)} price rows" in flat
+    # a lookup that failed is recorded as unavailable with the script's error, never as measured, and is offered again
+    assert "Its `detail` is the returned object's `error` when its `status` is `lookup_failed`" in flat
+    assert "A lookup that failed is never recorded as measured, so it is offered again on the next Estimate run" in flat
+    assert "When the `detail` names `pricing:GetProducts` or says access is denied, tell the user that permission is missing" in flat
+    step4 = flat[flat.index("## Step 4: Record the answer"):flat.index("## How Estimate uses the file")]
+    for line in ("- `measured`:", "- `declined`:", "- `unavailable`, `not_signed_in`:", "- `unavailable`, `lookup_failed`:", "- `unavailable`, `aws_mcp_not_connected`:"):
+        assert line in step4, line
+    assert "The price lookup failed (`<detail>`)" in step4
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
     reasons = schema["oneOf"][2]["properties"]["reason"]["enum"]
     for reason in reasons:
@@ -517,7 +565,7 @@ def test_the_procedure_runs_the_shipped_script_unchanged_and_accepts_only_a_comp
 
 def test_the_procedure_does_not_ask_again_for_a_region_it_already_has_an_answer_for() -> None:
     when = _flat(PROCEDURE.read_text(encoding="utf-8").split("## When to run it", 1)[1].split("## Step 1", 1)[0])
-    assert "The target Region is us-east-1: do nothing" in when
+    assert "The target Region is us-east-1, or is not in the commercial AWS partition" in when
     assert "what-if workshop reprice: do not offer" in when
     assert "`measured_on` is at most 30 days old" in when and "its `status` is `declined`: it is current. Do not ask again" in when
     assert "`status` `unavailable`" in when, "an unavailable answer is offered again: the user may have signed in since"
@@ -546,7 +594,7 @@ def test_step_0c_runs_the_offer_first_and_orders_measured_rows_first() -> None:
 def test_gcp_runs_the_offer_in_its_own_step_0_and_prices_from_the_runs_file() -> None:
     orchestrator = _text("gcp-to-aws/references/phases/estimate/estimate.md")
     step = orchestrator[orchestrator.index("### Step 0c: Region rates"):orchestrator.index("### Pricing Hierarchy")]
-    assert "is not us-east-1 and an infrastructure estimate will run, load `references/vendored/pricing/region-rates.md` and follow it before any sub-estimate file" in step
+    assert "is not us-east-1 and an infrastructure estimate will run (outer Estimate; an inner workshop reprice makes no offer), load `references/vendored/pricing/region-rates.md` and follow it before any sub-estimate file" in step
     infra = _text("gcp-to-aws/references/phases/estimate/estimate-infra.md")
     rule = infra[infra.index("**Target-Region pricing.**"):].split("\n", 1)[0]
     assert "`$MIGRATION_DIR/region-rates.json` has `status` `measured` for that Region" in rule and "pricing-regions.md" in rule
@@ -564,7 +612,11 @@ def test_estimate_cannot_complete_for_another_region_without_a_recorded_answer_t
     asserts = [line for line in post.splitlines() if "region-rates.json exists in $MIGRATION_DIR" in line]
     assert len(asserts) == 1, skill
     line = asserts[0]
-    assert "the design's target Region is not us-east-1" in line and "its region is that target Region" in line
+    assert "its region is that target Region" in line
+    # outer run only: region-rates.md makes no offer in a what-if workshop, so a Region what-if must not need the file
+    assert "this is the outer Estimate run (not a what-if workshop reprice)" in line
+    # commercial Regions only: a GovCloud target has no offer, no factors and no file
+    assert "the design's target Region is a commercial AWS Region other than us-east-1 (its code does not start with us-gov- or cn-)" in line
     assert "its status is one of {measured, declined, unavailable}" in line
     assert "it never asks the user, calls a tool, or writes the file" in line, "a gate reads; the procedure does the work"
     assert post[post.index(line) + len(line):].lstrip().startswith("_on_failure: _halt_and_inform")
@@ -573,12 +625,17 @@ def test_estimate_cannot_complete_for_another_region_without_a_recorded_answer_t
 def test_gcp_estimate_gate_checks_the_recorded_answer_and_names_the_recovery() -> None:
     text = _text("gcp-to-aws/references/phases/estimate/estimate.md")
     gate = text[text.index("## Completion Handoff Gate"):text.index("### Inner workshop reprice")]
-    assert ("- When `design_constraints.target_region` is not us-east-1: `$MIGRATION_DIR/region-rates.json` exists, its `region` is that Region, "
+    assert ("- Outer Estimate only (an inner workshop reprice skips this check), when `design_constraints.target_region` is a commercial AWS Region "
+            "other than us-east-1 (its code does not start with `us-gov-` or `cn-`): `$MIGRATION_DIR/region-rates.json` exists, its `region` is that Region, "
             "and its `status` ∈ `{measured, declined, unavailable}`") in gate
+    step = text[text.index("### Step 0c: Region rates"):text.index("### Pricing Hierarchy")]
+    assert "(outer Estimate; an inner workshop reprice makes no offer)" in step
     assert "Read the file only; do not ask, look up or write here." in gate
     assert "or Step 0c of this file when the failing field is `region-rates.json`" in gate
     procedure = _flat(PROCEDURE.read_text(encoding="utf-8"))
     assert "When that check fails, the offer was skipped: run this procedure, then re-run Estimate" in procedure
+    assert "It applies to the outer Estimate run only: a what-if workshop reprice is not checked, because this procedure makes no offer there" in procedure
+    assert "requires this file for a commercial target Region other than us-east-1" in procedure
 
 
 def test_rule_4_owns_the_unmultiplied_services_so_rows_at_basis_counts_them() -> None:
@@ -605,6 +662,7 @@ STALE_FORMS = (
     "regions/<target_region>.json",
     "aws-infra-pricing-regions.json",
     "the Region file",
+    "the regions file",
     "no measured file",
     "measured files",
 )

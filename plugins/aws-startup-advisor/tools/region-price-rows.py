@@ -142,9 +142,11 @@ NOT_MEASURED = {
     "fast_path_services (except s3)": "SES, EventBridge, Amazon MQ, OpenSearch, CloudFront are not mapped yet",
 }
 
-# Regions a region map outside this tree can send a user to (the GCP map, which lands with its own PR). Listed so the
-# factor table does not go stale the day that map merges; target_regions() reads every map that is present as well.
-EXTRA_REGIONS = ("ap-southeast-7",)
+# Partitions the Price List lookup and the factor table do not cover. A region map can send a user there (Azure
+# Government maps to us-gov-east-1 and us-gov-west-1): region-rates.md makes no offer for such a Region, Estimate's
+# completion checks do not ask for region-rates.json, and Step 0c prices it at us-east-1 rates with the mismatch stated.
+NON_COMMERCIAL_PREFIXES = ("us-gov-", "cn-")
+_REGION_CODE = re.compile(r"^[a-z]{2}(?:-gov|-iso[a-z]?)?-[a-z]+-\d$")
 
 
 # --------------------------------------------------------------------------- the rows
@@ -186,12 +188,33 @@ def planned_requests(pricing: dict) -> set[tuple]:
     return requests
 
 
-def target_regions(pricing: dict) -> list[str]:
-    """Regions the skills can send a user to: the factor table plus every AWS Region a region map names."""
-    found = set(pricing["region_multipliers"]["factors"]) | set(EXTRA_REGIONS)
+def is_commercial(region: str) -> bool:
+    return not region.startswith(NON_COMMERCIAL_PREFIXES)
+
+
+def map_targets() -> set[str]:
+    """Every AWS Region a region map can send a user to, read from the maps' values (any partition), not by a
+    pattern over their text: a three-part pattern misses us-gov-east-1."""
+    found: set[str] = set()
+
+    def walk(node: Any, key: str = "") -> None:
+        if isinstance(node, dict):
+            for k, v in node.items():
+                walk(v, k)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v, key)
+        elif isinstance(node, str) and key in ("aws", "aws_region") and _REGION_CODE.match(node):
+            found.add(node)
+
     for path in sorted((PLUGIN_ROOT / "skills").glob("*/knowledge/design/*-region-map.json")):
-        found |= set(re.findall(r'"((?:us|eu|ap|sa|ca|me|af|il|mx)-[a-z]+-\d)"', path.read_text()))
-    return sorted(found)
+        walk(json.loads(path.read_text(encoding="utf-8")))
+    return found
+
+
+def target_regions(pricing: dict | None = None) -> list[str]:
+    """The commercial Regions a region map can send a user to. Each needs factors in the pricing file."""
+    return sorted(r for r in map_targets() if is_commercial(r))
 
 
 # --------------------------------------------------------------------------- the lookup script
@@ -201,8 +224,9 @@ def target_regions(pricing: dict) -> list[str]:
 RUNTIME = r'''
 PFX = r"^(?:[A-Z0-9]+-)?"  # the Region prefix on a usagetype: USE1-, APS1-, none for us-east-1 on some SKUs
 # (no nested quantifier in this pattern: the tool's code validation rejects those)
-if not re.match(r"^[a-z]{2}-[a-z]+-\d$", TARGET_REGION) or TARGET_REGION == BASIS_REGION:
-    raise ValueError("set TARGET_REGION to the design's target Region (not us-east-1) before running; got " + repr(TARGET_REGION))
+# Commercial Regions only: a GovCloud code (us-gov-west-1) does not fit the pattern, and China Regions are refused by name.
+if not re.match(r"^[a-z]{2}-[a-z]+-\d$", TARGET_REGION) or TARGET_REGION == BASIS_REGION or TARGET_REGION.startswith("cn-"):
+    raise ValueError("set TARGET_REGION to the design's target Region (a commercial Region, not us-east-1) before running; got " + repr(TARGET_REGION))
 _calls = asyncio.Semaphore(4)
 _cache = {}
 
@@ -313,16 +337,30 @@ for path, rate, why in measured:
         unresolved[path] = why
     else:
         rates[path] = rate
-result = {
-    "status": "measured",
-    "region": TARGET_REGION,
-    "basis_region": BASIS_REGION,
-    "measured_on": datetime.date.today().isoformat(),
-    "source": "AWS Price List API (GetProducts) through the AWS MCP Server",
-    "rows_total": len(measured),
-    "rates": dict(sorted(rates.items())),
-    "unresolved": dict(sorted(unresolved.items())),
-}
+failed = sorted(why for why in unresolved.values() if why.startswith("lookup_failed: "))
+if failed or not rates:
+    # A request that failed (no permission, credentials that expired mid-run, throttling that outlasted the retries)
+    # or a run that measured nothing is not a measurement. The caller records it as unavailable and offers again.
+    result = {
+        "status": "lookup_failed",
+        "region": TARGET_REGION,
+        "basis_region": BASIS_REGION,
+        "rows_total": len(measured),
+        "rows_measured": len(rates),
+        "rows_failed": len(failed),
+        "error": failed[0][len("lookup_failed: "):] if failed else "no row has a price in " + TARGET_REGION + "; check the Region code",
+    }
+else:
+    result = {
+        "status": "measured",
+        "region": TARGET_REGION,
+        "basis_region": BASIS_REGION,
+        "measured_on": datetime.date.today().isoformat(),
+        "source": "AWS Price List API (GetProducts) through the AWS MCP Server",
+        "rows_total": len(measured),
+        "rates": dict(sorted(rates.items())),
+        "unresolved": dict(sorted(unresolved.items())),
+    }
 result
 '''
 
@@ -335,10 +373,13 @@ HEADER = '''# region-rates-lookup.py: measure the pricing file's rows in one tar
 # It only reads public prices (pricing:GetProducts); it reads nothing from the account and changes nothing.
 #
 # WHAT IT RETURNS: {"status": "measured", "region", "basis_region", "measured_on", "source", "rows_total",
-# "rates": {path: rate}, "unresolved": {path: why}}. `rates` is keyed by the pricing file's own dotted paths. A row is in `rates` only when its query also reproduced the pricing file's
+# "rates": {path: rate}, "unresolved": {path: why}}. `rates` is keyed by the pricing file's own dotted paths.
+# A row is in `rates` only when its query also reproduced the pricing file's
 # us-east-1 rate (carried below as `basis`), so a wrong query or an altered script gives an unresolved row.
 # `unresolved` reasons: "no_price_row" (the Region has no Price List row for it: often an instance class the Region
-# does not offer), "ambiguous", "self_check_failed: ...", "lookup_failed: ...".
+# does not offer), "ambiguous", "self_check_failed: ...".
+# When any request failed, or no row was measured, it returns {"status": "lookup_failed", "region", "basis_region",
+# "rows_total", "rows_measured", "rows_failed", "error"} instead: that is not a measurement, and no rate is returned.
 TARGET_REGION = "@@PLACEHOLDER@@"
 BASIS_REGION = "us-east-1"
 TOLERANCE = @@TOLERANCE@@

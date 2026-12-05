@@ -55,7 +55,7 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "complexity_tier is one of {small, medium, large}"
     _on_failure: _halt_and_inform
-  - _assert: "WHEN estimation-infra.json exists and the design's target Region is not us-east-1: region-rates.json exists in $MIGRATION_DIR, its region is that target Region, and its status is one of {measured, declined, unavailable} — the measured-Region-prices offer in references/vendored/pricing/region-rates.md was made and its answer recorded. This check reads the file only: it never asks the user, calls a tool, or writes the file"
+  - _assert: "WHEN estimation-infra.json exists, this is the outer Estimate run (not a what-if workshop reprice), and the design's target Region is a commercial AWS Region other than us-east-1 (its code does not start with us-gov- or cn-): region-rates.json exists in $MIGRATION_DIR, its region is that target Region, and its status is one of {measured, declined, unavailable} — the measured-Region-prices offer in references/vendored/pricing/region-rates.md was made and its answer recorded. This check reads the file only: it never asks the user, calls a tool, or writes the file"
     _on_failure: _halt_and_inform
   - _assert: "if ai-workload-profile.json exists and ai-handoff.json has a status other than deferred, estimation-ai.json exists and ai-handoff.json through is estimate or generate (§ Step: AI track); otherwise estimation-ai.json does not exist"
     _on_failure: _halt_and_inform

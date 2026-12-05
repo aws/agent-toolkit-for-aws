@@ -71,9 +71,12 @@ row used a measured rate or a factor, and `applied = false` when no rule reached
 `measured_on` is `region-rates.json`'s `measured_on`, omitted when no row was measured. `factors`
 and `line_factors` list only what the design priced, and are omitted when empty.
 
-Widen `accuracy_confidence` by one step when `rows_at_basis` is above zero, or when a recorded
-factor other than 1.00 replaces no measured row (us-east-2 and us-west-2 are 1.00, so
-the band stays); the family factors are basket means, see the file's `_comment`. Say next to every
+Widen `accuracy_confidence` by one step when a row is left at the us-east-1 rate because the Region
+is in none of the tables, or when a recorded factor other than 1.00 replaces no measured row
+(us-east-2 and us-west-2 are 1.00, so the band stays); the family factors are basket means, see the
+file's `_comment`. A row of a service in `region_multipliers.unmultiplied` does not widen the band:
+those services have a small regional spread and were always priced at the us-east-1 rate, so a
+us-east-2 design with CloudWatch keeps the base band. Say next to every
 total how the Region was priced: "Priced at <region> rates measured on <measured_on> for N rows, and at
 us-east-1 rates × the <region> factors (compute ×1.15, database ×1.16, …) for the rest", or, with
 no measured row, "Priced at us-east-1 rates × the <region> factors (…)". When

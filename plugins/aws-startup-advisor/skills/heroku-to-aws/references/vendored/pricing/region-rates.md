@@ -16,7 +16,10 @@ sign-in help, the lookup and the record of the answer.
 Read the target Region from the key the skill's Estimate phase names. Then take the first line
 that matches:
 
-1. The target Region is us-east-1: do nothing.
+1. The target Region is us-east-1, or is not in the commercial AWS partition (its code starts
+   with `us-gov-` or `cn-`): do nothing, and write no file. The Price List lookup and the Region
+   factors cover commercial Regions only; such a target is priced at us-east-1 rates with the
+   mismatch stated, as before.
 2. This is a what-if workshop reprice: do not offer. Use `$MIGRATION_DIR/region-rates.json` only
    when it is current for the scenario's Region (line 3); otherwise price with the factors.
 3. `$MIGRATION_DIR/region-rates.json` exists, its `region` equals the target Region, and either
@@ -28,7 +31,9 @@ that matches:
 
 ## Step 1: Offer it, once
 
-Ask one question. Fill in the Region and its family factors from the pricing cache:
+Ask one question. Fill in the Region and its family factors from the pricing cache. When the
+Region has no factors there, replace the factor sentence with "This estimate prices it at
+us-east-1 rates, because I have no factors for `<region>`":
 
 > Your target Region is `<region>`. This estimate prices it from us-east-1 rates multiplied by
 > Region factors (for `<region>`: compute ×N, database ×N, cache ×N, networking ×N). The factors
@@ -87,10 +92,13 @@ price data only: nothing from the account, and no change to it.
 4. Accept the result only when all of these hold: the tool's `status` is `success`; the
    returned object's `status` is `measured`; its `region` is the target Region; and its
    `rows_total` is 167. Otherwise write the `unavailable` record with reason `lookup_failed` and
-   the tool's error text, and continue.
+   continue. Its `detail` is the returned object's `error` when its `status` is `lookup_failed`
+   (a request failed, or no row was measured: the script returns no rates then), and the tool's
+   own error text otherwise.
 
-A permission error on `pricing:GetProducts` is a `lookup_failed` result. Say which permission
-is missing and continue; do not ask the user to change IAM policies during the estimate.
+A lookup that failed is never recorded as measured, so it is offered again on the next Estimate
+run. When the `detail` names `pricing:GetProducts` or says access is denied, tell the user that
+permission is missing and continue; do not ask them to change IAM policies during the estimate.
 
 ## Step 4: Record the answer
 
@@ -102,9 +110,17 @@ Write `$MIGRATION_DIR/region-rates.json`, replacing any earlier one:
 - **Declined**: `{"status": "declined", "region": "<region>", "basis_region": "us-east-1", "asked_on": "<YYYY-MM-DD>"}`.
 - **Unavailable**: `{"status": "unavailable", "region": "<region>", "basis_region": "us-east-1", "asked_on": "<YYYY-MM-DD>", "reason": "<aws_mcp_not_connected | not_signed_in | lookup_failed>", "detail": "<the error text, when there is one>"}`.
 
-Then tell the user in one line what happened: "Measured N of 167 price rows in `<region>`; the
-other M have no `<region>` price row and use the Region factor", or "Continuing with the
-adjusted us-east-1 prices".
+Then tell the user in one line what happened, by status and reason:
+
+- `measured`: "Measured N of 167 price rows in `<region>`. The other M are not on the
+  `<region>` price list and use the Region factor."
+- `declined`: "Continuing with the adjusted us-east-1 prices."
+- `unavailable`, `not_signed_in`: "I could not confirm an AWS sign-in, so this estimate uses the
+  adjusted us-east-1 prices. Sign in and ask for measured prices to try again."
+- `unavailable`, `lookup_failed`: "The price lookup failed (`<detail>`), so this estimate uses
+  the adjusted us-east-1 prices." Name the missing permission when that is the cause.
+- `unavailable`, `aws_mcp_not_connected`: "The AWS MCP Server is not connected in this agent, so
+  this estimate uses the adjusted us-east-1 prices."
 
 ## How Estimate uses the file
 
@@ -114,9 +130,11 @@ target Region is priced at that rate, with no factor. Every other row takes the 
 family factor, or the us-east-1 rate, as before. The estimate records how many rows were
 measured (`pricing_source.region_factor.measured_rows`) and the measurement date.
 
-Estimate's completion check requires this file for a target Region other than us-east-1, with any
-of the three statuses. When that check fails, the offer was skipped: run this procedure, then
-re-run Estimate so the rows are priced from the answer.
+Estimate's completion check requires this file for a commercial target Region other than
+us-east-1, with any of the three statuses. It applies to the outer Estimate run only: a what-if
+workshop reprice is not checked, because this procedure makes no offer there. When that check
+fails, the offer was skipped: run this procedure, then re-run Estimate so the rows are priced
+from the answer.
 
 ## What it does not cover
 

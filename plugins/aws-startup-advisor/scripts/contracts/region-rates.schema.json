@@ -21,8 +21,16 @@
       "type": "string",
       "pattern": "^[a-z]{2}-[a-z]+-[0-9]$",
       "not": {
-        "const": "us-east-1"
-      }
+        "anyOf": [
+          {
+            "const": "us-east-1"
+          },
+          {
+            "pattern": "^cn-"
+          }
+        ]
+      },
+      "description": "A commercial AWS Region other than us-east-1. The offer is not made for us-gov-* or cn-* targets, so no file is written for them."
     },
     "basis_region": {
       "const": "us-east-1"
@@ -51,18 +59,19 @@
         },
         "rates": {
           "type": "object",
-          "description": "Measured rate per pricing-file path, in the unit the pricing file uses for that path. A row is here only when its query also reproduced the pricing file's us-east-1 rate. Keys are pricing-file paths (tests/test_region_price_rows.py checks the fixture's keys against the catalog; this validator does not enforce key patterns).",
+          "description": "Measured rate per pricing-file path, in the unit the pricing file uses for that path. At least one row: a run that measured nothing is recorded as unavailable. A row is here only when its query also reproduced the pricing file's us-east-1 rate. Keys are pricing-file paths (tests/test_region_price_rows.py checks the fixture's keys against the catalog; this validator does not enforce key patterns).",
           "additionalProperties": {
             "type": "number",
             "minimum": 0
-          }
+          },
+          "minProperties": 1
         },
         "unresolved": {
           "type": "object",
-          "description": "Rows with no measured rate, and why. They take the line factor, the family factor or the us-east-1 rate.",
+          "description": "Rows with no measured rate, and why. They take the line factor, the family factor or the us-east-1 rate. A failed request is never a reason here: a run with one is recorded as unavailable with reason lookup_failed.",
           "additionalProperties": {
             "type": "string",
-            "pattern": "^(no_price_row|ambiguous|self_check_failed: .+|lookup_failed: .+)$"
+            "pattern": "^(no_price_row|ambiguous|self_check_failed: .+)$"
           }
         }
       },
