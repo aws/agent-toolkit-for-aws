@@ -70,10 +70,16 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "If `ai-workload-profile.json` exists and `ai-handoff.json` exists and is not `deferred` -> require `generation-ai.json`, and `ai-handoff.json` with `through` `generate`"
     _on_failure: _halt_and_inform
+  - _assert: "If `estimation-infra.json` exists -> `generation-infra.json` passes `generate-infra.md` § Output Validation Checklist"
+    _on_failure: _halt_and_inform
   - _assert: "If `estimation-billing.json` exists -> require `generation-billing.json`"
+    _on_failure: _halt_and_inform
+  - _assert: "If `estimation-billing.json` exists -> `generation-billing.json` passes `generate-billing.md` § Output Validation Checklist"
     _on_failure: _halt_and_inform
   # Stage 2 route gates (fail closed)
   - _assert: "If infra artifact route is active (`generation-infra.json` AND `aws-design.json`) -> require `terraform/`, `scripts/`, and `validation-report.json`. Run `python3 \"$PLUGIN_ROOT/skills/tf-best-practices/scripts/validate-terraform-report.py\" \"$MIGRATION_DIR/validation-report.json\"` and require exit 0. This verifies the complete v2 record, including its permitted completion status and `POLICY_OK`; a partial report with only those two fields is insufficient. A skipped or aborted policy failure does not authorize infrastructure completion."
+    _on_failure: _halt_and_inform
+  - _assert: "If infra artifact route is active -> `generate-artifacts-infra.md` § Phase Completion's artifact output gate holds, including `terraform/baseline.tf`"
     _on_failure: _halt_and_inform
   - _assert: "For that same infra route, require `artifact-validation-status.json` to be valid JSON with `artifact_status` exactly `ARTIFACTS_OK`. Missing, failed, or unexecuted checks block completion."
     _on_failure: _halt_and_inform
@@ -159,7 +165,9 @@ Produces: `generation-ai.json`, `ai-migration/`
 
 ### Dispatch (worker)
 
-Dispatch the worker per § Execution model. It runs the fragments `plan-infra`, `plan-billing`, `artifacts-infra`, `artifacts-scripts`, `startup-programs` and `artifacts-billing`, each when its `_trigger` holds, and then the docs assembler, `generate-artifacts-docs.md`. The worker writes files only: it runs no command, prompts no one and does not touch `.phase-status.json`. When it returns `WORKER_BLOCKED`, continue to Phase Completion, which fails on the missing outputs.
+Dispatch the worker per § Execution model. It runs the fragments `plan-infra`, `plan-billing`, `artifacts-infra`, `artifacts-scripts`, `startup-programs` and `artifacts-billing`, each when its `_trigger` holds, and then the docs assembler, `generate-artifacts-docs.md`. The worker writes files only: it runs no command, prompts no one and does not touch `.phase-status.json`.
+Each fragment's and the assembler's own `Completion Handoff Gate` / `Phase Completion` artifact gate is fragment work: the worker runs it, and a failure ends the worker with `WORKER_BLOCKED` (these are not the phase `_postconditions` it skips).
+When it returns `WORKER_BLOCKED`, do NOT advance: go to Phase Completion, emit `GATE_FAIL | phase=generate | field=<the reason the worker named> | reason=missing`, and STOP even if every `_postconditions` existence check passes.
 
 ### Stage 2 dirty-state (MAIN WINDOW, after the worker returns)
 

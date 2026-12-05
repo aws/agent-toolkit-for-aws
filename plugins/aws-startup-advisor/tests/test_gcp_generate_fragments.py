@@ -106,3 +106,14 @@ def test_consent_guard_dirty_state_and_completion_stay_in_generate_md() -> None:
     for anchor in ("generation-infra.json", "generation-billing.json", "validate-terraform-report.py",
                    "ARTIFACTS_OK", "terraform/skeleton.tf", "integration-validation.json", "MIGRATION_GUIDE.md"):
         assert anchor in post, anchor
+    for anchor in ("`generate-infra.md` § Output Validation Checklist",
+                   "`generate-billing.md` § Output Validation Checklist", "`terraform/baseline.tf`"):
+        assert anchor in post, anchor
+
+
+def test_fragment_gates_and_worker_blocked_fail_closed() -> None:
+    _, body = _split(GENERATE)
+    dispatch = body.split("### Dispatch (worker)", 1)[1].split("\n### ", 1)[0]
+    assert "`Completion Handoff Gate` / `Phase Completion` artifact gate is fragment work" in dispatch
+    blocked = next(s for s in dispatch.split("\n") if s.startswith("When it returns `WORKER_BLOCKED`"))
+    assert "do NOT advance" in blocked and "GATE_FAIL | phase=generate" in blocked and "STOP" in blocked
