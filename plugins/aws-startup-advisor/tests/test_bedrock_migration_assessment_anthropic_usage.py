@@ -83,8 +83,8 @@ def key_file(tmp_path: Path) -> Path:
 
 def _capture(monkeypatch, tmp_path, key_file, answers, workspaces=("wrkspc_app",)):
     api = FakeAPI(answers)
-    monkeypatch.setattr(USAGE, "opener", api)
-    monkeypatch.setattr(USAGE, "sleep", lambda s: None)
+    monkeypatch.setattr(USAGE.capture, "opener", api)
+    monkeypatch.setattr(USAGE.capture, "sleep", lambda s: None)
     args = ["capture", "--key-file", str(key_file), "--out-dir", str(tmp_path / "cap")] + [a for w in workspaces for a in ("--workspace", w)]
     code = USAGE.main(args)
     return code, api, json.loads((tmp_path / "cap" / "manifest.json").read_text())
@@ -149,7 +149,7 @@ def test_a_forbidden_row_fails_alone_and_a_failed_usage_row_ends_the_capture(mon
 
 @pytest.mark.parametrize(("answer", "code", "line"), [(401, 2, "KEY_REJECTED"), (403, 2, "KEY_REJECTED"), (404, 8, "ORG_NOT_SUPPORTED")])
 def test_probe_deletes_the_key_when_it_cannot_read_usage(monkeypatch, tmp_path, key_file, capsys, answer, code, line) -> None:
-    monkeypatch.setattr(USAGE, "opener", FakeAPI({USAGE.COST_PATH: answer}))
+    monkeypatch.setattr(USAGE.capture, "opener", FakeAPI({USAGE.COST_PATH: answer}))
     assert USAGE.main(["probe", "--key-file", str(key_file)]) == code and not key_file.exists()
     assert capsys.readouterr().out.strip() == line
 
@@ -157,7 +157,7 @@ def test_probe_deletes_the_key_when_it_cannot_read_usage(monkeypatch, tmp_path, 
 def test_probe_lists_each_workspace_in_dollars_and_writes_nothing(monkeypatch, tmp_path, key_file, capsys) -> None:
     api = FakeAPI({USAGE.COST_PATH: _page([{"amount": "1250.4", "workspace_id": None}, {"amount": "300", "workspace_id": "wrkspc_app"},
                                            {"amount": "50", "workspace_id": None}])})
-    monkeypatch.setattr(USAGE, "opener", api)
+    monkeypatch.setattr(USAGE.capture, "opener", api)
     before = sorted(tmp_path.iterdir())
     assert USAGE.main(["probe", "--key-file", str(key_file)]) == 0
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
@@ -216,7 +216,7 @@ def _network_down(request, timeout=None):
 
 @pytest.mark.parametrize("command", ["probe", "capture"])
 def test_a_network_error_still_deletes_the_key_file(monkeypatch, tmp_path, key_file, capsys, command) -> None:
-    monkeypatch.setattr(USAGE, "opener", _network_down)
+    monkeypatch.setattr(USAGE.capture, "opener", _network_down)
     argv = [command, "--key-file", str(key_file)] + (["--out-dir", str(tmp_path / "cap"), "--workspace", "wrkspc_app"] if command == "capture" else [])
     with pytest.raises(urllib.error.URLError):
         USAGE.main(argv)
@@ -224,10 +224,11 @@ def test_a_network_error_still_deletes_the_key_file(monkeypatch, tmp_path, key_f
     assert not key_file.exists() and KEY not in out.out + out.err
 
 
-def test_a_missing_workspace_keeps_the_key_for_a_corrected_capture(tmp_path, key_file) -> None:
-    with pytest.raises(SystemExit):
+def test_a_missing_workspace_deletes_the_key_before_any_request(tmp_path, key_file) -> None:
+    # Every early exit deletes the key file; the agent asks for the key again at Step 1 intake.
+    with pytest.raises(SystemExit, match="at least one --workspace is required"):
         USAGE.main(["capture", "--key-file", str(key_file), "--out-dir", str(tmp_path / "cap")])
-    assert key_file.exists()
+    assert not key_file.exists()
 
 
 def _copy(tmp_path, mutate) -> Path:
@@ -433,12 +434,12 @@ def test_a_fully_fast_row_writes_no_empty_standard_row() -> None:
     def fake_get(key, path, query):
         calls.append(query.get("speeds"))
         return [{"starting_at": "a", "ending_at": "b", "results": [dict(fast)]}]
-    original = USAGE.get
-    USAGE.get = fake_get
+    original = USAGE.capture.get
+    USAGE.capture.get = fake_get
     try:
         out = USAGE._usage_by_speed(KEY, USAGE.USAGE_PATH, {"bucket_width": "1d"})
     finally:
-        USAGE.get = original
+        USAGE.capture.get = original
     assert calls == [None, ["fast"]]
     assert [(r["speed"], r["uncached_input_tokens"]) for r in out[0]["results"]] == [("fast", 4)]
 
@@ -451,7 +452,7 @@ def test_get_refuses_more_group_by_dimensions_than_the_api_accepts() -> None:
 def test_fake_api_enforces_the_live_limit(monkeypatch, tmp_path, key_file) -> None:
     """Negative control: the six-dimension request main sent before this fix fails against the fake, as it did live."""
     api = FakeAPI({})
-    monkeypatch.setattr(USAGE, "opener", api)
-    monkeypatch.setattr(USAGE, "MAX_GROUP_BY", 6)
+    monkeypatch.setattr(USAGE.capture, "opener", api)
+    monkeypatch.setattr(USAGE.capture, "MAX_GROUP_BY", 6)
     with pytest.raises(RuntimeError, match="more than 5"):
         USAGE.get(KEY, USAGE.USAGE_PATH, {"group_by": ["model", "service_tier", "context_window", "inference_geo", "speed", "workspace_id"]})

@@ -594,7 +594,7 @@ def test_a_model_designed_to_another_aws_service_counts_as_reached(tmp_path: Pat
 def test_a_not_estimated_block_covers_only_its_own_source_when_two_sources_share_a_model(tmp_path: Path) -> None:
     run_dir = _combined(tmp_path)
     _edit_profile(run_dir, lambda d: d["ai_sources"].append(
-        {"provider": "microsoft", "source_service": "azure_openai", "model_families": ["gpt"], "model_evidence": "observed",
+        {"provider": "openai", "source_service": "azure_openai", "model_families": ["gpt"], "model_evidence": "observed",
          "models": ["gpt-4o"], "model_observations": []}))
     _edit_copy(run_dir, "aws-design-ai.json", lambda d: d["design_blocks"].append(
         {"workload_id": "openai_api.gpt-4o-audio", "model_id": "gpt-4o", "target_bedrock_model": None,
@@ -604,7 +604,7 @@ def test_a_not_estimated_block_covers_only_its_own_source_when_two_sources_share
         {"workload_id": "openai_api.gpt-4o-audio", "target_aws_service": "amazon_transcribe", "reason": "not_token_priced"}))
     _, out = _write(run_dir)
     dropped = [f["detail"] for f in out["failures"] if f["reason"] == "ai_source_dropped"]
-    assert dropped == ["microsoft/azure_openai/gpt-4o"]
+    assert dropped == ["openai/azure_openai/gpt-4o"]
     _edit_copy(run_dir, "aws-design-ai.json", lambda d: d["design_blocks"].append(
         {"workload_id": "azure_openai.gpt-4o", "model_id": "gpt-4o", "target_bedrock_model": None,
          "target_aws_service": "amazon_transcribe", "capability": "unknown", "capability_confidence": "low", "rationale": "x",
@@ -857,3 +857,90 @@ def test_the_gamma_package_ships_the_script_to_each_combined_host() -> None:
     spec.loader.exec_module(builder)
     for host in HOSTS:
         assert "integration-validation.py" in builder.ROOT_HELPERS[host]
+
+
+MISTRAL_SOURCE = {"provider": "mistral", "source_service": "mistral_api", "model_families": ["mistral"], "model_evidence": "observed",
+                  "models": ["mistral-large-3"], "model_observations": []}
+ENGINE = PLUGIN_ROOT / "skills" / "bedrock-migration-assessment"
+ENGINE_READER = "scripts/capability_catalog.py"
+ENGINE_CATALOG = "references/vendored/ai/ai-capability-catalog.json"
+
+
+def _dropped(out: dict) -> list[str]:
+    return [f["detail"] for f in out["failures"] if f["reason"] == "ai_source_dropped"]
+
+
+def _copy_engine(skills: Path) -> Path:
+    for name in ("scripts", "references/contracts", "references/vendored/ai"):
+        shutil.copytree(ENGINE / name, skills / "bedrock-migration-assessment" / name, ignore=shutil.ignore_patterns("__pycache__"))
+    return skills / "bedrock-migration-assessment"
+
+
+def test_a_source_the_capability_catalog_does_not_support_is_not_a_dropped_source(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _edit_profile(run_dir, lambda d: d["ai_sources"].append(dict(MISTRAL_SOURCE)))
+    result, out = _write(run_dir)
+    assert result.returncode == 0 and out["verdict"] == "passed", out
+
+
+def test_a_supported_source_dropped_next_to_a_capability_gap_still_fails(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _edit_profile(run_dir, lambda d: d["ai_sources"].append(dict(MISTRAL_SOURCE)))
+    _second_source_dropped(run_dir)
+    result, out = _write(run_dir)
+    assert result.returncode == 1 and _dropped(out) == ["google/gemini_api/gemini-2.5-flash"], out
+
+
+def test_an_unsupported_model_family_of_a_supported_provider_is_excused_and_its_sibling_model_is_not(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _edit_profile(run_dir, lambda d: d["ai_sources"].append(
+        {"provider": "openai", "source_service": "azure_openai", "model_families": ["gpt", "made-up-family"], "model_evidence": "observed",
+         "models": ["gpt-4o-mini", "made-up-model-1"], "model_observations": [
+             {"model_family": "gpt", "normalized_model": "gpt-4o-mini"},
+             {"model_family": "made-up-family", "normalized_model": "made-up-model-1"}]}))
+    _, out = _write(run_dir)
+    assert _dropped(out) == ["openai/azure_openai/gpt-4o-mini"], out
+
+
+def test_a_profile_the_catalog_reader_cannot_parse_excuses_no_model(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _edit_profile(run_dir, lambda d: d["ai_sources"].extend([dict(MISTRAL_SOURCE), {
+        "provider": "openai", "source_service": "azure_openai", "model_families": ["gpt"], "model_evidence": "observed",
+        "models": ["gpt-4o-mini"], "model_observations": [{"unexpected": 1}]}]))
+    result, out = _write(run_dir)
+    assert result.returncode == 1 and "Traceback" not in result.stderr, result.stderr
+    assert _dropped(out) == ["mistral/mistral_api/mistral-large-3", "openai/azure_openai/gpt-4o-mini"], out
+
+
+@pytest.mark.parametrize("break_engine", ["absent", "catalog_missing", "catalog_not_json", "reader_raises"])
+def test_without_a_readable_catalog_an_undesigned_source_stays_dropped(break_engine: str, tmp_path: Path) -> None:
+    plugin = tmp_path / "plugin"
+    (plugin / "scripts").mkdir(parents=True)
+    script = plugin / "scripts" / SCRIPT.name
+    shutil.copy(SCRIPT, script)
+    if break_engine != "absent":
+        engine = _copy_engine(plugin / "skills")
+        if break_engine == "catalog_missing":
+            (engine / ENGINE_CATALOG).unlink()
+        elif break_engine == "catalog_not_json":
+            (engine / ENGINE_CATALOG).write_text("{", encoding="utf-8")
+        else:
+            (engine / ENGINE_READER).write_text("raise SystemExit(3)\n", encoding="utf-8")
+    run_dir = _combined(tmp_path)
+    _edit_profile(run_dir, lambda d: d["ai_sources"].append(dict(MISTRAL_SOURCE)))
+    result = _run(script, "write", run_dir, "--host", "heroku-to-aws")
+    out = json.loads(result.stdout)
+    assert result.returncode == 1 and "Traceback" not in result.stderr, result.stderr
+    assert _dropped(out) == ["mistral/mistral_api/mistral-large-3"], out
+
+
+def test_the_script_copied_into_a_skill_reads_the_sibling_skills_catalog(tmp_path: Path) -> None:
+    skills = tmp_path / "skills"
+    (skills / "heroku-to-aws" / "scripts").mkdir(parents=True)
+    script = skills / "heroku-to-aws" / "scripts" / SCRIPT.name
+    shutil.copy(SCRIPT, script)
+    _copy_engine(skills)
+    run_dir = _combined(tmp_path)
+    _edit_profile(run_dir, lambda d: d["ai_sources"].append(dict(MISTRAL_SOURCE)))
+    result = _run(script, "write", run_dir, "--host", "heroku-to-aws")
+    assert result.returncode == 0, result.stdout + result.stderr
