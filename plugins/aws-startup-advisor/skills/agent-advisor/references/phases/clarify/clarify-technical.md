@@ -21,7 +21,7 @@ Use direct technical terms. Map each answer onto the keys in clarify.md Step 3.
 - **memory_needs**: "Memory across conversations? cross-session / session-only / none."
 - **ops_preference**: "Ops you want to own? minimal (push code, get URL) / serverless with OS
   control / containers / Kubernetes full control."
-- **compute_tier**: "Per-session compute? light (≤2 vCPU/8 GB) / heavy non-GPU (>2 vCPU) / GPU."
+- **compute_tier**: "Per-session compute? light (≤8 vCPU/32 GB) / heavy non-GPU (>8 vCPU) / GPU."
 - **idle_resume**: "On idle-then-resume, do running processes need to continue exactly
   (process_level), is filesystem persistence enough (filesystem), or not needed (none)?"
 - **launch_concurrency**: "Peak new-session launch rate? high (>5/sec) / moderate / low."

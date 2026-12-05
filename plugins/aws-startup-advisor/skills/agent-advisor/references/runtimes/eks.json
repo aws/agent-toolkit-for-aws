@@ -6,7 +6,7 @@
   "service_card": "eks.md",
   "hard_constraints": [],
   "affinities": {
-    "session_duration": { "under_15min": 1, "15min_to_8hr": 3, "over_8hr": 4, "unknown": 2 },
+    "session_duration": { "under_30min": 1, "30min_to_8hr": 3, "over_8hr": 4, "unknown": 2 },
     "traffic_pattern": { "bursty": 1, "steady": 4, "idle": 0, "unknown": 2 },
     "platform_fit": { "ecs": 1, "eks": 4, "lambda": 0, "none": 1, "unknown": 1 },
     "session_state": { "stateless": 3, "stateful": 3, "hitl": 1, "unknown": 2 },

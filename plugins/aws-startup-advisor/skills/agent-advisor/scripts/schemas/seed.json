@@ -92,7 +92,7 @@
       "additionalProperties": false,
       "properties": {
         "workload_class": { "type": "string" },
-        "session_duration": { "enum": ["under_15min", "15min_to_8hr", "over_8hr", "unknown"] },
+        "session_duration": { "enum": ["under_30min", "30min_to_8hr", "over_8hr", "unknown", "under_15min", "15min_to_8hr"], "description": "under_15min and 15min_to_8hr are legacy values from saved seeds; scoring.py reads them as under_30min and 30min_to_8hr. Write only the current values." },
         "traffic_pattern": { "enum": ["bursty", "steady", "idle", "unknown"] },
         "session_state": { "enum": ["stateless", "stateful", "hitl", "unknown"] },
         "isolation": { "enum": ["required", "nice_to_have", "not_needed", "unknown"] },

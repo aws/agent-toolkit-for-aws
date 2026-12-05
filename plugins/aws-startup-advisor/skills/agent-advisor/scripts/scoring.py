@@ -21,7 +21,7 @@ DIMENSIONS = [
 
 # Legal answer values per scoring dimension (the closed set the engine reasons about).
 LEGAL_VALUES = {
-    "session_duration": ["under_15min", "15min_to_8hr", "over_8hr", "unknown"],
+    "session_duration": ["under_30min", "30min_to_8hr", "over_8hr", "unknown"],
     "traffic_pattern": ["bursty", "steady", "idle", "unknown"],
     "platform_fit": ["ecs", "eks", "lambda", "none", "unknown"],
     "session_state": ["stateless", "stateful", "hitl", "unknown"],
@@ -37,6 +37,14 @@ LEGAL_VALUES = {
     "launch_concurrency": ["high", "moderate", "low", "unknown"],
     "instance_type_requirement": ["yes", "no", "unknown"],
     "expected_scale": ["prototype", "growing", "high", "unknown"],
+}
+
+# Answer values renamed in a later release, read as their current value. Lambda's on-demand
+# timeout rose from 15 to 30 minutes (2026-11), so the session_duration buckets moved with it.
+# A saved `15min_to_8hr` answer cannot say whether the run fits in 30 minutes, so it maps to
+# `30min_to_8hr` and keeps the routing it had.
+LEGACY_VALUE_ALIASES = {
+    "session_duration": {"under_15min": "under_30min", "15min_to_8hr": "30min_to_8hr"},
 }
 
 DEFAULTS = {
@@ -253,7 +261,8 @@ def _select_deployment_model(answers, verdict, profiles):
 
 # Answers that require the Instances compute type (AWS-managed EC2 via a capacity
 # provider): sessions up to 14 days, GPU / heavy compute, and instance-type choice.
-# Everything else runs on the default microVMs compute type (8h, 2 vCPU / 8 GB).
+# Everything else runs on the default microVMs compute type (8h; up to 8 vCPU / 32 GB on the
+# V2 runtime, the default for new runtimes in supported Regions since 2026-11-12).
 def _select_agentcore_compute_type(answers, verdict, co_recommend=None):
     agentcore_wins = (
         verdict == "agentcore"
@@ -321,8 +330,23 @@ def _agentcore_revisit_triggers_by_runtime(answers, profiles, eliminated):
     return result
 
 
-def _collect_assumptions(raw_answers):
-    out = []
+def _normalize_legacy_values(raw_answers):
+    """Return (answers, notes): legacy answer values replaced by their current names, plus one
+    assumption note per replacement."""
+    answers, notes = dict(raw_answers), []
+    for dim, aliases in LEGACY_VALUE_ALIASES.items():
+        value = answers.get(dim)
+        if isinstance(value, str) and value in aliases:
+            answers[dim] = aliases[value]
+            note = f"{dim} legacy value {value} read as {aliases[value]}"
+            if value == "15min_to_8hr":
+                note += " (re-confirm: a run under 30 minutes now fits plain Lambda)"
+            notes.append(note)
+    return answers, notes
+
+
+def _collect_assumptions(raw_answers, legacy_notes=()):
+    out = list(legacy_notes)
     for dim in DIMENSIONS:
         if raw_answers.get(dim, "unknown") == "unknown":
             out.append(f"{dim} defaulted to unknown")
@@ -440,6 +464,7 @@ def score(input_data, profiles=None, run_evidence=None):
         profiles = load_profiles()
     entry_point = input_data.get("entry_point", "build_scratch")
     raw_answers = input_data.get("answers", {})
+    normalized_answers, legacy_notes = _normalize_legacy_values(raw_answers)
     verifications = (
         run_evidence["verifications"]
         if is_run_materialized_evidence(run_evidence)
@@ -447,7 +472,7 @@ def score(input_data, profiles=None, run_evidence=None):
     )
 
     answers = dict(DEFAULTS)
-    answers.update({k: v for k, v in raw_answers.items() if v is not None})
+    answers.update({k: v for k, v in normalized_answers.items() if v is not None})
     answers["_entry_point"] = entry_point
 
     eliminated, deferred = _evaluate_hard_constraints(answers, profiles, verifications)
@@ -486,7 +511,7 @@ def score(input_data, profiles=None, run_evidence=None):
         "agentcore_revisit_triggers_by_runtime": _agentcore_revisit_triggers_by_runtime(
             answers, profiles, eliminated
         ),
-        "assumptions_used": _collect_assumptions(raw_answers),
+        "assumptions_used": _collect_assumptions(normalized_answers, legacy_notes),
         "warnings": _collect_warnings(
             answers, verifications, verdict, co_recommend, selection_requirements,
             agentcore_compute_type,

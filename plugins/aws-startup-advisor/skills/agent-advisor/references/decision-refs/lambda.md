@@ -10,7 +10,13 @@ Seconds-long, stateless, event-driven agent tasks (single tool call, classificat
 
 ## Hard limits
 
-- Execution timeout: 15 minutes (eliminates it for minutes-to-hours sessions)
+- Execution timeout: 30 minutes for on-demand Event Functions, synchronous, asynchronous and
+  event source mapping invocations alike (raised from 15 minutes in 2026-11,
+  [announcement](https://aws.amazon.com/about-aws/whats-new/2026/11/aws-lambda-30-minute-ondemand-event-functions/)).
+  Anything longer per invocation eliminates plain Lambda.
+- Compute: up to 10 GB memory and 6 vCPU per function. The `light` compute tier reaches
+  8 vCPU / 32 GB (the AgentCore microVMs V2 cap), so a light session above 6 vCPU or 10 GB
+  does not fit Lambda even though it scores as light.
 
 ## Six dimensions
 
@@ -23,8 +29,28 @@ Seconds-long, stateless, event-driven agent tasks (single tool call, classificat
 
 ## Tradeoffs
 
-15-minute hard cap; no long sessions, no cross-session memory without external state.
+30-minute hard cap; no long sessions, no cross-session memory without external state.
 Hands off to the source-platform migration skill (`gcp-to-aws` or `heroku-to-aws`) for compute-layer config.
+
+## Lambda Managed Instances (variant, not scored)
+
+Lambda Managed Instances (LMI) run Lambda functions on EC2 instances in the user's account
+while AWS handles provisioning, patching and scaling. Scoring treats a Lambda win as plain
+Lambda; mention LMI as a variant in the recommendation only when one of these holds:
+
+- Steady, hot traffic where per-invocation pricing adds up: LMI bills EC2 capacity (Savings
+  Plans and Reserved Instances apply) and runs several requests per execution environment.
+- Asynchronous or event-source-mapping jobs that need more than 30 minutes: LMI allows up to
+  90 minutes for those, while synchronous calls stay at 30 minutes
+  ([announcement](https://aws.amazon.com/about-aws/whats-new/2026/09/aws-lambda-90-minute-function/)).
+- GPU inference on a Lambda programming model.
+
+LMI can scale execution environments to zero when idle (`MinExecutionEnvironments = 0`,
+[announcement](https://aws.amazon.com/about-aws/whats-new/2026/11/aws-lambda-managed-instances-scale-to-zero/)),
+but scaling back up provisions capacity, so spiky, latency-sensitive traffic still fits
+on-demand Lambda better. LMI does not change the session limits: an interactive agent session
+longer than 30 minutes still goes to AgentCore, Lambda MicroVMs or a container runtime. Do not
+quote LMI prices; point to [AWS Lambda pricing](https://aws.amazon.com/lambda/pricing/).
 
 ## Serving & security notes
 
