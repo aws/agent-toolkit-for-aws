@@ -262,8 +262,8 @@ CONDITIONAL_LOADS: dict[tuple[str, str], dict] = {
 # Discovery heuristic. A load is a sentence that tells the agent to load, read, follow, execute or render a backticked
 # `.md` path, outside every branch form: an IF/When/Only if/Unless/Otherwise/Choice heading, section guard or list item
 # (and everything nested under it), a decision-gate choice (`→`), a keyed "first line that matches" list item, a
-# {{IF}} block, a table row, a fenced block or HTML comment, or a condition before the verb or after the path in the
-# same sentence. Frontmatter (`_fragments`, `_assemble`, `_knowledge`, `_when`) is skipped; the DSL test and the
+# {{IF}}...{{ENDIF}} block, a table row, a fenced block or HTML comment, or a condition before the verb or after the
+# path in the same sentence. Frontmatter (`_fragments`, `_assemble`, `_knowledge`, `_when`) is skipped; the DSL test and the
 # manifests own it.
 _LOAD_TOKEN = re.compile(r"`([^`\s]+\.md)[^`]*`")
 _LOAD_VERB = re.compile(r"\b(load|loads|read|follow|following|execute|render)\b(?!-)", re.I)  # not "follow-up"
@@ -288,7 +288,8 @@ def _body_units(text: str) -> list[tuple[str, bool]]:
     units: list[tuple[str, bool]] = []
     buf: list[str] = []
     buf_branch = False
-    fence = comment = section_first = False
+    fence = ""  # the open fence's marker; a ``` inside a ```` block does not close it
+    comment = section_first = False
     if_depth = 0
     branch_indent: int | None = None  # -1: the whole section is a branch; n >= 0: a branch list item at indent n
 
@@ -300,8 +301,9 @@ def _body_units(text: str) -> list[tuple[str, bool]]:
     for ln in text.split("\n"):
         ln = re.sub(r"^(\s*>)+\s?", "", ln)
         s = ln.strip()
-        if s.startswith("```") or s.startswith("~~~"):
-            fence = not fence
+        marker = re.match(r"(`{3,}|~{3,})", s)
+        if marker and (not fence or (marker.group(1).startswith(fence) and s == marker.group(1))):
+            fence = "" if fence else marker.group(1)
             flush()
             continue
         if fence:
@@ -313,18 +315,19 @@ def _body_units(text: str) -> list[tuple[str, bool]]:
             comment = "-->" not in s
             flush()
             continue
-        closes = len(re.findall(r"\{\{\s*/IF", s))
-        if_depth += len(re.findall(r"\{\{\s*#?IF\b", s))
+        bare = re.sub(r"`[^`]*`", "", s)  # a `{{IF x}}` named in inline code is prose, not a block
+        closes = len(re.findall(r"\{\{\s*(?:/IF|END\s*IF)\b", bare))
+        if_depth += len(re.findall(r"\{\{\s*#?IF\b", bare))
         if not s or s.startswith("|"):
             flush()
-            if_depth -= closes
+            if_depth = max(0, if_depth - closes)
             continue
         indent = len(ln) - len(ln.lstrip())
         is_item = bool(_LIST_ITEM.match(ln))
         if s.startswith("#"):
             flush()
             branch_indent = -1 if _BRANCH_HEAD.match(s.lstrip("# ")) or _SECTION_COND.search(s) else None
-            if_depth -= closes
+            if_depth = max(0, if_depth - closes)
             section_first = True
             continue
         if section_first and _SECTION_GUARD.match(s):
@@ -341,9 +344,18 @@ def _body_units(text: str) -> list[tuple[str, bool]]:
         if not buf:
             buf_branch = in_branch
         buf.append(s)
-        if_depth -= closes
+        if_depth = max(0, if_depth - closes)
     flush()
     return units
+
+
+def test_body_units_close_an_if_block_at_endif() -> None:
+    """A load inside {{IF}}...{{ENDIF}} is in a branch and one after {{ENDIF}} is not. An inline `{{IF y}}` is prose,
+    and a ```bash block inside a ```` block stays code (so `c.md` is skipped and `d.md` is found)."""
+    text = ("Mentions `{{IF y}}` in prose.\n\n{{IF has_x}}\nLoad `a.md` and follow it.\n{{ENDIF}}\n\n"
+            "Load `b.md` and follow it.\n\n````markdown\n```bash\nLoad `c.md` and follow it.\n```\n````\n\n"
+            "Load `d.md` and follow it.\n")
+    assert [branch for unit, branch in _body_units(text) if "Load `" in unit] == [True, False, False]
 
 
 def _resolve(skill_dir: Path, token: str) -> str | None:
