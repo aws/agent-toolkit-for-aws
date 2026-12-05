@@ -21,7 +21,7 @@ Strands Agents is an open-source SDK from AWS (open-sourced May 2025, 1.0 releas
 
 - **Model-driven:** The LLM drives tool selection and planning autonomously — no hardcoded task flows
 - **Multi-agent primitives:** Agents-as-Tools (hierarchical), Swarms (collaborative), Graphs (deterministic), A2A protocol (cross-organization)
-- **AWS-native deployment:** First-class deployment on AgentCore Runtime with microVM isolation, 8-hour sessions, auto-scaling
+- **AWS-native deployment:** First-class deployment on AgentCore Runtime with microVM isolation (now further enhanced with Strands Box per-session sandboxing and Dogwood policy enforcement for file/command/HTTP/MCP checks), 8-hour sessions, auto-scaling
 - **Multi-model:** Supports Bedrock, OpenAI, Anthropic, and any OpenAI-compatible endpoint. Different models per agent in the same system.
 - **Session management:** Built-in durable session persistence (S3, file-based, or custom DAO)
 - **Async-native:** Full async support with streaming, concurrent agent evaluation, cancellation
