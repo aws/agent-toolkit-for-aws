@@ -154,3 +154,8 @@ def test_docs_assembler_exempts_main_window_outputs_from_its_path_gates() -> Non
         assert "named as written after this guide" in line, line
         for name in MAIN_WINDOW_OUTPUTS:
             assert f"`{name}`" in line, (name, line)
+    # The HTML report is optional (not written on GATE_FAIL, removed or renamed on REPORT_FAIL), so the guide must
+    # never list it as a file every run has.
+    assert "`migration-report.html` (only when the HTML Report step writes it)" in catalog, catalog
+    assert catalog.count("`migration-report.html`") == 1, catalog
+    assert "report is optional output" in _split(GENERATE)[1], "generate.md no longer calls the report optional"
