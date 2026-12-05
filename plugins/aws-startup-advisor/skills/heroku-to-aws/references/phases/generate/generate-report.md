@@ -342,7 +342,7 @@ from the artifacts — invent nothing:
 3. **Pricing provenance.** One line from `pricing_source.status`,
    `pricing_source.region_factor` and `accuracy_confidence`, matching the
    Estimate chat summary. When `region_factor.applied` is true, say
-   "us-east-1 rates × the <region> factors (…)" with the recorded factors.
+   "us-east-1 rates × the <region> factors (…)" with the recorded family and line factors.
    When `applied` is false, say "us-east-1 rates; design targets <region>".
    When `region_factor` is absent, compare the design's target Region with
    us-east-1. If it differs, say "us-east-1 rates; design targets <region>".

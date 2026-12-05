@@ -1,0 +1,9 @@
+This bundle (aws-sdk.js) contains code from the AWS SDK for JavaScript v3 and from Smithy TypeScript,
+both licensed under the Apache License, Version 2.0 (see LICENSE).
+
+AWS SDK for JavaScript v3 (https://github.com/aws/aws-sdk-js-v3)
+Copyright 2018-2020 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+Smithy TypeScript (https://github.com/smithy-lang/smithy-typescript), from its NOTICE file:
+Smithy Typescript
+Copyright 2019 Amazon.com, Inc. or its affiliates. All Rights Reserved.
