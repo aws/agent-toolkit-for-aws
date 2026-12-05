@@ -2,13 +2,15 @@
 
 The budget lint measures each phase route's unconditional instruction load against the
 budget the skill itself declares. A manifest path that stops existing must fail (a phase
-file moved), an over-budget route must warn without --strict and fail with it, and the real
-gcp-to-aws manifest must name only files that exist and that the phase orchestrators load.
+file moved), an over-budget route must warn without --strict and fail with it, and every migration skill's
+manifest must name only files that exist and that the phase orchestrators load, including every
+file a listed file loads outside a branch.
 """
 from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -96,40 +98,272 @@ def test_skill_md_points_at_the_lint() -> None:
     assert "phase-load-manifest.json" in text and "lint:phase-load-budget" in text
 
 
-# Unconditional nested loads: file listed in a route -> files it always loads. Built from the
-# phase files' own "Load `x.md`" statements that sit outside any branch. When a fragment gains
-# an unconditional load, add it here AND to the manifest; the test below fails if the manifest
-# lags. Conditional loads (Decision-gate choice A's report-decision-core in estimate.md, the
-# per-provider discover-*-api.md files, design-refs behind an inventory type) stay out.
-NESTED_UNCONDITIONAL = {
-    "references/phases/discover/discover-iac.md": ["references/shared/schema-discover-iac.md"],
-    "references/phases/estimate/estimate-infra.md": ["references/shared/schema-estimate-infra.md"],
-    "references/phases/generate/generate-artifacts-report.md": [
-        "references/shared/validate-artifacts.md",
-        "references/shared/report-decision-core.md",
-        "references/vendored/report/report-appendix-skeleton.md",
-        "references/shared/validate-migration-report.md",
-    ],
-    "references/shared/report-decision-core.md": ["references/vendored/report/report-decision-core.md"],
+# Unconditional nested loads, for every migration skill: skill -> file listed on a route -> files its body always
+# loads. Built from each file's own "Load `x.md`" sentences that sit outside any branch; a phase orchestrator's
+# frontmatter `_fragments` and `_knowledge` are left out because test_dsl_fragments_sit_on_the_right_route and the
+# manifests already cover them. When a change adds an unconditional load, add it here and to the manifest: the
+# route test below fails if the manifest lags, and the discovery test fails if this map lags. Conditional loads stay
+# out, for example gcp-to-aws's Decision-gate choice A report-decision-core.md in estimate.md, the per-provider
+# discover-*-api.md files, and the design-refs behind an inventory type.
+NESTED_UNCONDITIONAL: dict[str, dict[str, list[str]]] = {
+    "gcp-to-aws": {
+        "references/phases/discover/discover-iac.md": [
+            "references/shared/schema-discover-iac.md",
+            "references/shared/schema-graviton.md",
+        ],
+        "references/phases/estimate/estimate-infra.md": [
+            "references/shared/schema-estimate-infra.md",
+            "references/shared/handoff-gates.md",
+            "references/vendored/estimate/cost-export-inputs.md",
+        ],
+        "references/phases/generate/generate-artifacts-report.md": [
+            "references/shared/validate-artifacts.md",
+            "references/shared/report-decision-core.md",
+            "references/vendored/report/report-appendix-skeleton.md",
+            "references/shared/validate-migration-report.md",
+            "references/vendored/report/report-decision-core.md",
+        ],
+        "references/shared/report-decision-core.md": ["references/vendored/report/report-decision-core.md"],
+        "references/phases/discover/discover.md": [
+            "references/phases/discover/discover-preview.md",
+            "references/shared/handoff-gates.md",
+        ],
+        "references/phases/discover/discover-app-code.md": [
+            "references/shared/schema-graviton.md",
+            "references/shared/graviton.md",
+        ],
+        "references/shared/graviton.md": ["references/vendored/design/graviton-core.md"],
+        "references/phases/clarify/clarify-assemble.md": ["references/shared/handoff-gates.md"],
+        "references/phases/design/design.md": ["references/shared/handoff-gates.md"],
+        "references/phases/estimate/estimate.md": [
+            "references/shared/handoff-gates.md",
+            "references/shared/pricing-cache.md",
+        ],
+        "references/phases/generate/generate.md": [
+            "references/phases/generate/generate-artifacts-docs.md",
+            "references/phases/generate/generate-artifacts-report.md",
+            "references/shared/handoff-gates.md",
+        ],
+        "references/phases/generate/generate-infra.md": ["references/shared/migration-complexity.md"],
+        "references/phases/generate/generate-billing.md": ["references/shared/migration-complexity.md"],
+    },
 }
 
 
-def test_manifest_routes_include_every_nested_unconditional_load() -> None:
-    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    for route, spec in manifest["routes"].items():
+@pytest.mark.parametrize("skill", sorted(NESTED_UNCONDITIONAL))
+def test_manifest_routes_include_every_nested_unconditional_load(skill: str) -> None:
+    for route, spec in _manifest(skill)["routes"].items():
         files = set(spec["files"])
-        for parent, children in NESTED_UNCONDITIONAL.items():
+        for parent, children in NESTED_UNCONDITIONAL[skill].items():
             if parent in files:
                 for child in children:
-                    assert child in files, f"{route}: {parent} always loads {child}, which the route does not list"
+                    assert child in files, f"{skill}/{route}: {parent} always loads {child}, which the route does not list"
 
 
-def test_nested_map_matches_the_phase_files() -> None:
-    """Every child in NESTED_UNCONDITIONAL is named by its parent (so the map cannot drift from the docs)."""
-    for parent, children in NESTED_UNCONDITIONAL.items():
-        text = (GCP / parent).read_text(encoding="utf-8")
+@pytest.mark.parametrize("skill", sorted(NESTED_UNCONDITIONAL))
+def test_nested_map_matches_the_phase_files(skill: str) -> None:
+    """Every parent and child in the map exists, and the parent names the child (so the map cannot drift from the docs)."""
+    skill_dir = SKILLS / skill
+    for parent, children in NESTED_UNCONDITIONAL[skill].items():
+        assert (skill_dir / parent).is_file(), f"{skill}: {parent} does not exist"
+        text = (skill_dir / parent).read_text(encoding="utf-8")
         for child in children:
-            assert Path(child).name in text, f"{parent} no longer mentions {Path(child).name}"
+            assert (skill_dir / child).is_file(), f"{skill}: {parent} -> {child}: {child} does not exist"
+            assert Path(child).name in text, f"{skill}: {parent} no longer names {Path(child).name}"
+
+
+# Loads the discovery test below reads as unconditional but that a branch the heuristic cannot see guards. Keep this
+# to a handful; when a new conditional form shows up, tighten the heuristic first. Each entry needs a reason.
+CONDITIONAL_LOADS: dict[tuple[str, str], dict] = {
+    ("gcp-to-aws", "references/phases/discover/discover-iac.md"): {
+        "children": [
+            "references/clustering/terraform/classification-rules.md",
+            "references/clustering/terraform/typed-edges-strategy.md",
+            "references/clustering/terraform/depth-calculation.md",
+            "references/clustering/terraform/clustering-algorithm.md",
+        ],
+        "reason": "Steps 3-6 run only on the full path; Step 2.5 sends <= 8 primary resources to Step 3S and says 'Skip Steps 3-6'.",
+    },
+    ("gcp-to-aws", "references/phases/discover/discover-app-code.md"): {
+        "children": ["references/shared/schema-discover-ai.md"],
+        "reason": "Step 8 runs only past the Step 4 AI Detection Gate, which exits below 70% confidence.",
+    },
+}
+
+# Discovery heuristic. A load is a sentence that tells the agent to load, read, follow, execute or render a backticked
+# `.md` path, outside every branch form: an IF/When/Only if/Unless/Otherwise/Choice heading, section guard or list item
+# (and everything nested under it), a decision-gate choice (`→`), a keyed "first line that matches" list item, a
+# {{IF}} block, a table row, a fenced block or HTML comment, or a condition before the verb or after the path in the
+# same sentence. Frontmatter (`_fragments`, `_knowledge`, `_when`) is skipped; the DSL test owns it.
+_LOAD_TOKEN = re.compile(r"`([^`\s]+\.md)[^`]*`")
+_LOAD_VERB = re.compile(r"\b(load|loads|read|follow|following|execute|render)\b(?!-)", re.I)  # not "follow-up"
+_HEAD_COND = re.compile(r"\b(if|when|whenever|only|unless|otherwise|else|for each|for every|choice|instead)\b|\bfor\s+`|→|=>", re.I)
+_NEGATION = re.compile(r"\b(do not|don't|never|not|nothing|no)\b", re.I)
+_TAIL_COND = re.compile(r"^[^.]*?\b(when|if|unless|only)\b", re.I)
+_BRANCH_HEAD = re.compile(r"^\s*(?:[-*+]|\d+[.)])?\s*(?:\*\*)?\s*(IF|If|When|Only if|Only when|Unless|Otherwise|ELSE|Else|Choice)\b")
+_SECTION_COND = re.compile(r"\((?:only if|only when|optional|conditional)\b|\bOptional\b", re.I)
+_SECTION_GUARD = re.compile(r"^[_*>\s]*(Run only when|Only when|Only if|Only run|Skip (?:this|entirely)|When |If |IF )")
+_KEYED_ITEM = re.compile(
+    r"^(?:[-*+]|\d+[.)])\s+[^:]*`[^`]+`[^:]*\b(is|are|has|have|does not exist|exists|lists|names|equals|is not)\b[^:]*:\s")
+_LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?])\**\s+(?=[A-Z*`(>])")
+# Skill-level loads (every DSL manifest's _what_this_is says so), not a phase file's.
+_SKILL_LEVEL_LOADS = {"SKILL.md", "references/vendored/dsl/INTERPRETER.md", "references/vendored/telemetry/PROTOCOL.md"}
+
+
+def _body_units(text: str) -> list[tuple[str, bool]]:
+    """Split a Markdown body (frontmatter dropped) into paragraphs and list items, each flagged True inside a branch."""
+    if text.startswith("---\n"):
+        text = text[text.find("\n---", 4) + 4:]
+    units: list[tuple[str, bool]] = []
+    buf: list[str] = []
+    buf_branch = False
+    fence = comment = section_first = False
+    if_depth = 0
+    branch_indent: int | None = None  # -1: the whole section is a branch; n >= 0: a branch list item at indent n
+
+    def flush() -> None:
+        if buf:
+            units.append((" ".join(buf), buf_branch))
+        buf.clear()
+
+    for ln in text.split("\n"):
+        ln = re.sub(r"^(\s*>)+\s?", "", ln)
+        s = ln.strip()
+        if s.startswith("```") or s.startswith("~~~"):
+            fence = not fence
+            flush()
+            continue
+        if fence:
+            continue
+        if comment:
+            comment = "-->" not in s
+            continue
+        if s.startswith("<!--"):
+            comment = "-->" not in s
+            flush()
+            continue
+        closes = len(re.findall(r"\{\{\s*/IF", s))
+        if_depth += len(re.findall(r"\{\{\s*#?IF\b", s))
+        if not s or s.startswith("|"):
+            flush()
+            if_depth -= closes
+            continue
+        indent = len(ln) - len(ln.lstrip())
+        is_item = bool(_LIST_ITEM.match(ln))
+        if s.startswith("#"):
+            flush()
+            branch_indent = -1 if _BRANCH_HEAD.match(s.lstrip("# ")) or _SECTION_COND.search(s) else None
+            if_depth -= closes
+            section_first = True
+            continue
+        if section_first and _SECTION_GUARD.match(s):
+            branch_indent = -1
+        section_first = False
+        if branch_indent is not None and branch_indent >= 0 and indent <= branch_indent and (is_item or indent == 0):
+            branch_indent = None
+        if is_item:
+            flush()
+        in_branch = if_depth > 0 or (branch_indent is not None and (branch_indent == -1 or indent > branch_indent))
+        if is_item and branch_indent is None and (_BRANCH_HEAD.match(ln) or "→" in s or _KEYED_ITEM.match(s)):
+            branch_indent = indent
+            in_branch = True
+        if not buf:
+            buf_branch = in_branch
+        buf.append(s)
+        if_depth -= closes
+    flush()
+    return units
+
+
+def _resolve(skill_dir: Path, token: str) -> str | None:
+    """A backticked path as the manifests write it (relative to the skill dir), or None when it names no file."""
+    token = token.split("#")[0]
+    for candidate in (skill_dir / token, skill_dir / "references" / token):
+        if candidate.is_file():
+            return Path(os.path.relpath(candidate, skill_dir)).as_posix()
+    if "/" not in token:
+        hits = list((skill_dir / "references").rglob(token))
+        if len(hits) == 1:
+            return hits[0].relative_to(skill_dir).as_posix()
+    return None
+
+
+def _load_sentences(skill_dir: Path, rel: str) -> list[tuple[str, str]]:
+    """(child, sentence) for every load sentence in `rel` that sits outside a branch and names a file."""
+    found = []
+    for unit, in_branch in _body_units((skill_dir / rel).read_text(encoding="utf-8")):
+        if in_branch:
+            continue
+        for sentence in _SENTENCE_BREAK.split(unit):
+            for tok in _LOAD_TOKEN.finditer(sentence):
+                before = sentence[:tok.start()]
+                verbs = list(_LOAD_VERB.finditer(before))
+                if not verbs:
+                    continue
+                verb = verbs[-1]
+                gap, head, tail = before[verb.end():], before[:verb.start()], sentence[tok.end():]
+                if len(gap.split()) > 6 or re.search(r"[:;`]", gap) or re.search(r"\bof\s*$", gap):
+                    continue
+                if verb.group(1).lower() == "render" and not re.match(r"\s*(it\b|\(|$)", gap):
+                    continue  # "Render" the platform, not "render it"
+                if re.match(r"read by\b", sentence[verb.start():], re.I):
+                    continue
+                if _HEAD_COND.search(head) or _NEGATION.search(head) or _NEGATION.search(gap) or _TAIL_COND.match(tail):
+                    continue
+                child = _resolve(skill_dir, tok.group(1))
+                if child is not None:
+                    found.append((child, " ".join(sentence.split())))
+    return found
+
+
+def _owned_elsewhere(skill_dir: Path, routes: dict, parent: str, child: str) -> bool:
+    """Loads another test or route already measures: the parent itself, a skill-level load, another phase's file (a
+    transition or re-run, measured on that phase's routes), a DSL fragment of the parent's own phase, or the first
+    file of a conditional route this parent orchestrates."""
+    if child == parent or child in _SKILL_LEVEL_LOADS:
+        return True
+    p_phase = re.match(r"references/phases/([^/]+)/", parent)
+    c_phase = re.match(r"references/phases/([^/]+)/", child)
+    if p_phase and c_phase and p_phase.group(1) != c_phase.group(1):
+        return True
+    if p_phase:
+        orch = skill_dir / "references" / "phases" / p_phase.group(1) / f"{p_phase.group(1)}.md"
+        if orch.is_file() and child in {"references/" + f for _, _, f in _fragments(orch)}:
+            return True
+    return any(s["orchestrator"] == parent and parent not in s["files"] and s["files"][0] == child for s in routes.values())
+
+
+@pytest.mark.parametrize("skill", sorted(NESTED_UNCONDITIONAL))
+def test_every_unconditional_body_load_is_in_the_map(skill: str) -> None:
+    """A file on a route that loads another file outside any branch must have that load in NESTED_UNCONDITIONAL (or
+    in CONDITIONAL_LOADS, with a reason). With the route test above, a new always-loaded file cannot go unmeasured."""
+    skill_dir = SKILLS / skill
+    routes = _manifest(skill)["routes"]
+    missing = []
+    for route, spec in routes.items():
+        for parent in spec["files"]:
+            if not (skill_dir / parent).is_file():
+                continue  # test_every_migration_skill_has_a_manifest_the_tool_accepts reports it
+            known = set(NESTED_UNCONDITIONAL[skill].get(parent, ())) | set(
+                CONDITIONAL_LOADS.get((skill, parent), {}).get("children", ()))
+            for child, sentence in _load_sentences(skill_dir, parent):
+                if child not in known and not _owned_elsewhere(skill_dir, routes, parent, child):
+                    missing.append(f"{skill}/{route}: {parent} always loads {child}, which NESTED_UNCONDITIONAL "
+                                   f"does not list: \"{sentence[:200]}\"")
+    assert not missing, "\n".join(dict.fromkeys(missing))
+
+
+def test_conditional_loads_allowlist_is_live() -> None:
+    """Every allowlisted parent and child exists, the parent still names the child, and every entry has a reason."""
+    for (skill, parent), entry in CONDITIONAL_LOADS.items():
+        skill_dir = SKILLS / skill
+        assert entry["reason"].strip(), (skill, parent)
+        assert (skill_dir / parent).is_file(), f"{skill}: {parent} does not exist"
+        text = (skill_dir / parent).read_text(encoding="utf-8")
+        for child in entry["children"]:
+            assert (skill_dir / child).is_file(), f"{skill}: {parent} -> {child}: {child} does not exist"
+            assert Path(child).name in text, f"{skill}: {parent} no longer names {Path(child).name}"
 
 
 def test_estimate_route_excludes_the_decision_gate_only_load() -> None:
