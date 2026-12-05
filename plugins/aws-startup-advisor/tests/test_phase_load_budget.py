@@ -104,6 +104,7 @@ def test_skill_md_points_at_the_lint() -> None:
 NESTED_UNCONDITIONAL = {
     "references/phases/discover/discover-iac.md": ["references/shared/schema-discover-iac.md"],
     "references/phases/estimate/estimate-infra.md": ["references/shared/schema-estimate-infra.md"],
+    "references/phases/generate/generate-infra.md": ["references/shared/migration-complexity.md"],
     "references/phases/generate/generate-artifacts-report.md": [
         "references/shared/validate-artifacts.md",
         "references/shared/report-decision-core.md",
@@ -139,14 +140,50 @@ def test_estimate_route_excludes_the_decision_gate_only_load() -> None:
     assert "references/shared/report-decision-core.md" not in est
 
 
-# The five always-on infra routes SKILL.md § Context Budget quotes. The conditional Generate routes
-# (billing, startup programs, AI handoff) are measured but not quoted there.
+GCP_REPORT_FILES = {
+    "references/phases/generate/generate-artifacts-report.md",
+    "references/shared/validate-artifacts.md",
+    "references/shared/report-decision-core.md",
+    "references/vendored/report/report-decision-core.md",
+    "references/vendored/report/report-appendix-skeleton.md",
+    "references/shared/validate-migration-report.md",
+}
+
+
+def test_generate_report_contract_is_counted_on_the_main_window_route_and_loads_only_at_the_report_step() -> None:
+    """The HTML Report step runs on every Generate run in the main window (generate.md dispatches only its
+    fragments and assembler to the `rw` worker), so a run pays for the report contract and the main-window
+    route must count it. generate.md must also not load any of those files before that step."""
+    routes = json.loads(MANIFEST.read_text(encoding="utf-8"))["routes"]
+    assert "generate: report" not in routes, "a separate report route would hide files every run loads"
+    main = routes["generate (always-on)"]
+    assert GCP_REPORT_FILES <= set(main["files"]), sorted(GCP_REPORT_FILES - set(main["files"]))
+    for route, spec in routes.items():
+        if route.startswith("generate") and route != "generate (always-on)":
+            assert not GCP_REPORT_FILES & set(spec["files"]), f"{route} lists report files the worker never loads"
+    text = (GCP / "references/phases/generate/generate.md").read_text(encoding="utf-8")
+    assert re.search(r"^### HTML Report \(MAIN WINDOW", text, re.M), "the report step no longer says it runs in the main window"
+    fm = text[4:text.index("\n---\n", 4)]
+    assert "generate-artifacts-report.md" not in fm, "the report became a dispatched unit: count it on the worker's route"
+    before_report = text[: text.index("### HTML Report")]
+    # The Tier-basis check cites the report's "How to read cost tiers" section; that is a pointer, not a load.
+    cited = "How to read cost tiers"
+    for line in before_report.splitlines():
+        for path in GCP_REPORT_FILES:
+            if path.rsplit("/", 1)[-1] in line and cited not in line:
+                raise AssertionError(f"generate.md loads {path} before its HTML Report step: {line[:120]}")
+
+
+# The routes SKILL.md § Context Budget quotes: the five always-on infra routes and Generate's worker
+# window on an infra run. The conditional Generate routes (billing, startup programs, AI handoff) are
+# measured but not quoted there.
 GCP_QUOTED_ROUTES = {
     "discover (Terraform + app code, no live capture)": "Discover",
     "clarify (infra route)": "Clarify",
     "design (infra route)": "Design",
     "estimate (infra route)": "Estimate",
-    "generate (infra route, full run_mode)": "Generate",
+    "generate (always-on)": "Generate",
+    "generate: rw worker (infra run)": "Generate worker",
 }
 def test_skill_md_ratios_match_the_tool() -> None:
     f = plb.Findings(); plb.check_manifest(MANIFEST, PLUGIN_ROOT, f)
@@ -230,8 +267,9 @@ def test_renamed_orchestrator_is_a_hard_failure(tmp_path: Path) -> None:
 
 def test_gcp_lists_the_conditional_generate_routes_apart_from_the_infra_route() -> None:
     routes = _manifest("gcp-to-aws")["routes"]
-    infra = set(routes["generate (infra route, full run_mode)"]["files"])
+    infra = set(routes["generate (always-on)"]["files"])
     conditional = {
+        "generate: rw worker (infra run)": "references/phases/generate/generate-artifacts-scripts.md",
         "generate: billing-only plan": "references/phases/generate/generate-billing.md",
         "generate: billing skeleton artifacts": "references/phases/generate/generate-artifacts-billing.md",
         "generate: startup programs": "references/phases/generate/generate-startup-programs.md",
@@ -240,6 +278,53 @@ def test_gcp_lists_the_conditional_generate_routes_apart_from_the_infra_route() 
     for route, file in conditional.items():
         assert file in routes[route]["files"], route
         assert file not in infra, f"{file} loads only on a condition and must not inflate the infra route"
+
+
+def test_gcp_generate_routes_count_each_file_in_the_window_that_loads_it() -> None:
+    """generate.md dispatches its fragments and assembler to one `rw` worker, which reads generate.md
+    itself (generic-phase-worker-rw step 1). The main-window route lists no dispatched unit, and the
+    worker route lists generate.md, every fragment an infra run triggers, and the assembler, and nothing
+    only the main window loads."""
+    import yaml
+    routes = _manifest("gcp-to-aws")["routes"]
+    gen = "references/phases/generate/generate.md"
+    text = (GCP / gen).read_text(encoding="utf-8")
+    fm = yaml.safe_load(text[4:text.index("\n---\n", 4)])
+    assert fm["_exec"] == {"_agent": "rw"}
+    units = {"references/" + f["_file"] for f in fm["_fragments"]} | {"references/" + fm["_assemble"]["_file"]}
+    main = set(routes["generate (always-on)"]["files"])
+    assert not units & main, sorted(units & main)
+    infra_units = {"references/" + f["_file"] for f in fm["_fragments"]
+                   if "estimation-infra.json" in f["_trigger"].get("_when", "")} | {"references/" + fm["_assemble"]["_file"]}
+    worker = set(routes["generate: rw worker (infra run)"]["files"])
+    assert gen in worker and infra_units <= worker, sorted(infra_units - worker)
+    assert worker - {gen} <= units | {"references/shared/migration-complexity.md"}, sorted(worker - units)
+
+
+def test_gcp_generate_worker_skips_the_main_window_loads() -> None:
+    """The worker reads generate.md in full, so the two unconditional Load lines above the dispatch
+    (telemetry PROTOCOL.md and INTERPRETER.md) must be marked main-window-only and skipped by the worker,
+    or the worker route would understate the worker window."""
+    text = (GCP / "references/phases/generate/generate.md").read_text(encoding="utf-8")
+    for heading in ("Telemetry boundary", "Execution model"):
+        assert re.search(rf"^## {heading} \(MAIN WINDOW\)$", text, re.M), heading
+    dispatch = text[text.index("### Dispatch (worker)"):text.index("### Stage 2 dirty-state")]
+    assert "The worker skips the Telemetry boundary and Execution model sections" in dispatch
+
+
+def test_skill_md_quotes_the_two_turn_and_inline_generate_totals() -> None:
+    """An infra run pays the main window and the worker window; an inline host pays both in one window,
+    reading generate.md once."""
+    f = plb.Findings(); plb.check_manifest(MANIFEST, PLUGIN_ROOT, f)
+    by_route = {e["route"]: e for e in f.report}
+    main = by_route["generate (always-on)"]["loaded_lines"]
+    worker = by_route["generate: rw worker (infra run)"]["loaded_lines"]
+    gen = plb.line_count(GCP / "references/phases/generate/generate.md")
+    budget = by_route["generate (always-on)"]["budget_lines"]
+    text = (GCP / "SKILL.md").read_text(encoding="utf-8")
+    assert f"{main + worker:,} lines across two turns" in text, main + worker
+    inline = main + worker - gen
+    assert f"generate.md once: {inline:,} lines ({round(inline / budget, 2)}x)" in text, inline
 
 
 def _fragments(orchestrator: Path) -> list[tuple[str, str, str]]:
@@ -251,7 +336,7 @@ def _fragments(orchestrator: Path) -> list[tuple[str, str, str]]:
 INFRA_TRIGGER_HINTS = ("infra track", "resource-inventory.json exists")
 
 
-@pytest.mark.parametrize("skill", ("azure-to-aws", "heroku-to-aws", "render-to-aws", "agent-advisor"))
+@pytest.mark.parametrize("skill", ("azure-to-aws", "heroku-to-aws", "render-to-aws", "agent-advisor", "gcp-to-aws"))
 def test_dsl_fragments_sit_on_the_right_route(skill: str) -> None:
     """An `_always` fragment is on its phase's always-on route. A fragment behind any other trigger
     is NOT on that route (the tool does not evaluate `_when`, so listing it would inflate every run)
@@ -265,7 +350,8 @@ def test_dsl_fragments_sit_on_the_right_route(skill: str) -> None:
         if not frags:
             continue
         orch_rel = str(orch.relative_to(skill_dir))
-        main = [r for r, s in routes.items() if s["orchestrator"] == orch_rel and orch_rel in s["files"]]
+        # A dispatched worker's route also lists the phase file it reads; it is named `<phase>: …`.
+        main = [r for r, s in routes.items() if s["orchestrator"] == orch_rel and orch_rel in s["files"] and ": " not in r]
         assert len(main) == 1, f"{skill}: {orch_rel} needs exactly one always-on/infra route, found {main}"
         main_files = set(routes[main[0]]["files"])
         for fid, trig, f in frags:

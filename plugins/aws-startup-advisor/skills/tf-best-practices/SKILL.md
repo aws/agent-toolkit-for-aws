@@ -49,10 +49,11 @@ the `.tf` it generated, `terraform fmt` auto-apply, the retry/skip/abort prompt,
 Phase Completion gate, and every `.phase-status.json` write. See the consuming skill's
 generate phase for how the verdict feeds those decisions.
 
-> **Consumers:** `gcp-to-aws` (prose Generate) and `heroku-to-aws` (DSL Generate). The
+> **Consumers:** `gcp-to-aws` (DSL Generate) and `heroku-to-aws` (DSL Generate). The
 > contract is source-agnostic; each caller wires the two touchpoints in its own Generate
-> idiom — gcp-to-aws as prose steps, heroku-to-aws as a fragment step plus a fail-closed
-> `_postconditions` assert enforced by the interpreter.
+> idiom — gcp-to-aws as a main-window § Terraform validation step in `generate.md` that runs
+> the protocol after its `rw` worker returns, heroku-to-aws as a fragment step plus a
+> fail-closed `_postconditions` assert enforced by the interpreter.
 
 ## Part 1 — Authoring posture (load before writing `terraform/`)
 

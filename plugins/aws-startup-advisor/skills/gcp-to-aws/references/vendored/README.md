@@ -53,3 +53,4 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `report/report-appendix-skeleton.md`    | `skills/shared/report/report-appendix-skeleton.md`    |
 | `report/report-integration-validation.md` | `skills/shared/report/report-integration-validation.md` |
 | `design/graviton-core.md`             | `skills/shared/design/graviton-core.md`             |
+| `dsl/INTERPRETER.md`                    | `skills/shared/dsl/INTERPRETER.md`                    |
