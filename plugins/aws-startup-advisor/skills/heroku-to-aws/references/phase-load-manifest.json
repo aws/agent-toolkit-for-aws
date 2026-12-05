@@ -112,7 +112,8 @@
     "workshop: refresh fragment": {
       "orchestrator": "references/phases/workshop/workshop.md",
       "files": [
-        "references/phases/workshop/workshop-refresh.md"
+        "references/phases/workshop/workshop-refresh.md",
+        "references/vendored/workshop/workshop-invariants.md"
       ]
     },
     "workshop: compare fragment": {

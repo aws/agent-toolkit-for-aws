@@ -88,7 +88,9 @@
       "orchestrator": "references/phases/migration-plan/migration-plan.md",
       "files": [
         "references/phases/migration-plan/migration-plan.md",
-        "references/phases/migration-plan/migration-plan-assemble.md"
+        "references/phases/migration-plan/migration-plan-assemble.md",
+        "references/diagram/build-diagram.md",
+        "references/report-help-banner.md"
       ]
     },
     "migration-plan: migration-plan-gcp-constraints fragment": {
