@@ -413,7 +413,7 @@ The parent `discover.md` owns the phase status update — do not touch
 | All buckets zero for the workspaces the user named (new org, no usage yet) | Write the profile with zeros (`partial_window: true`); warn that Estimate will fall back to token-volume tiers |
 | Resumed run, manifest `result` is `complete` | Start at Step 3; consent and capture already happened |
 | Resumed run, `result` is `key_invalid_mid_run` or `all_usage_failed` | Consent was given: start at Step 1 intake, then Step 2. The next capture replaces these files |
-| Resumed run, manifest has no `result` key (written before this skill used the capture script) | If `anthropic-usage-profile.json` exists, keep it and do not recapture; otherwise start at Step 1 intake |
+| Resumed run, manifest has no `result` key (written before this skill used the capture script) | First run `rm -f "$MIGRATION_DIR/.anthropic-admin-env"` (the earlier version could keep the key for a retry). Then, if `anthropic-usage-profile.json` exists, keep it and do not recapture; otherwise go to Step 0 (the earlier consent did not name every request this script sends), never straight to Step 1 intake |
 
 **Key principle:** partial results are better than no results. Record what failed;
 never fabricate what wasn't captured.

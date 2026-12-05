@@ -431,7 +431,7 @@ The parent `discover.md` owns the phase status update — do not touch
 | `analytics.json` `failed` or `skipped` | Continue; every model's `cost_provenance` is `unknown` |
 | Resumed run, manifest `result` is `complete` | Route per `discover.md` § Re-entry by capture manifest: re-offer Step 0 when the usage profile exists; start at Step 3 when it does not |
 | Resumed run, `result` is `key_invalid_mid_run` or `all_usage_failed` | Consent was given: start at Step 1 intake, then Step 1.5 and Step 2. The next capture replaces these files |
-| Resumed run, manifest has no `result` key (written before this skill used the capture script) | If `openrouter-usage-profile.json` exists, keep it and do not recapture; otherwise start at Step 1 intake |
+| Resumed run, manifest has no `result` key (written before this skill used the capture script) | First run `rm -f "$MIGRATION_DIR/.openrouter-key-env"` (the earlier version could keep the key for a retry). Then, if `openrouter-usage-profile.json` exists, keep it and do not recapture; otherwise go to Step 0 (the earlier consent did not name every request this script sends), never straight to Step 1 intake |
 
 ## Scope Boundary
 

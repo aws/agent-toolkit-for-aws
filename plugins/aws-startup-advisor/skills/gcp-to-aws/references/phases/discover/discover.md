@@ -190,8 +190,11 @@ and route by `result` instead of re-asking consent:
 - `key_invalid_mid_run` or `all_usage_failed` → consent was given; start at the
   sub-file's Step 1 intake. The script already deleted the key file.
 - No `result` key (a manifest written by an earlier version of this skill) →
-  if the source's usage profile exists, keep it and make no new request;
-  otherwise start at the sub-file's Step 1 intake.
+  first run `rm -f` on that provider's key file in `$MIGRATION_DIR` (`.openai-admin-env`, `.anthropic-admin-env` or `.openrouter-key-env`),
+  which the earlier version could keep for a retry. Then, if the source's usage
+  profile exists, keep it and make no new request; otherwise offer the
+  sub-file's Step 0 consent gate, not Step 1 intake, because the earlier
+  consent did not name every request the capture script sends.
 
 **1e. OpenAI usage discovery (Admin API):**
 Runs AFTER 1a–1d complete, so its merge sees any `ai-workload-profile.json`.

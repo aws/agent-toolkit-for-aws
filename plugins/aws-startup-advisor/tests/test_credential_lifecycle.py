@@ -99,3 +99,33 @@ def test_step4_success_path_deletes_the_key_and_the_adapter_runs_rm_anyway(monke
     step4 = _adapter(skill, provider).split("## Step 4:", 1)[1].split("\n---\n", 1)[0]
     assert "**Clean up (default, not optional):** the capture script already deleted" in step4
     assert f'run `rm -f "$MIGRATION_DIR/{name}"` anyway' in step4
+
+
+# A manifest an earlier version wrote has no `result`. That version could keep the key for a retry, and its consent
+# text did not name every request the capture script sends, so resume deletes the key first and, with no usage
+# profile, goes back to Step 0 instead of Step 1 intake.
+KEY_FILES = {"openai": ".openai-admin-env", "anthropic": ".anthropic-admin-env", "openrouter": ".openrouter-key-env"}
+HOST_LEGACY_BULLETS = {"gcp-to-aws": "- No `result` key (a manifest written by an earlier version of this skill)",
+                       "azure-to-aws": "- **No `result` key** (a manifest written by an earlier version of this skill)"}
+
+
+@pytest.mark.parametrize(("skill", "provider"), CASES)
+def test_legacy_manifest_row_deletes_the_key_then_keeps_the_profile_or_offers_step_0(skill, provider) -> None:
+    row = next(line for line in _adapter(skill, provider).splitlines() if "manifest has no `result` key" in line)
+    rm, keep, step0 = (f'rm -f "$MIGRATION_DIR/{KEY_FILES[provider]}"', "keep it and do not recapture", "otherwise go to Step 0")
+    assert rm in row and keep in row and step0 in row, row
+    assert row.index(rm) < row.index(keep) < row.index(step0), row
+    assert "never straight to Step 1 intake" in row and "otherwise start at Step 1 intake" not in row, row
+
+
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+def test_host_legacy_manifest_rule_deletes_the_key_then_keeps_the_profile_or_offers_step_0(skill) -> None:
+    text = (PLUGIN_ROOT / "skills" / skill / "references" / "phases" / "discover" / "discover.md").read_text(encoding="utf-8")
+    start = text.index(HOST_LEGACY_BULLETS[skill])
+    # The legacy bullet is the last one in its rule; the next section starts at **1e. (gcp) or ### (azure).
+    end = min(i for i in (text.find("**1e.", start), text.find("### ", start)) if i != -1)
+    bullet = " ".join(text[start:end].split())
+    assert "first run `rm -f` on that provider's key file in `$MIGRATION_DIR`" in bullet, bullet
+    assert all(f"`{key}`" in bullet for key in KEY_FILES.values()), bullet
+    assert "keep it and make no new request" in bullet and "offer the sub-file's Step 0 consent gate, not Step 1 intake" in bullet
+    assert bullet.index("rm -f") < bullet.index("keep it") < bullet.index("Step 0 consent gate"), bullet
