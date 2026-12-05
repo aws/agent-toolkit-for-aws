@@ -1,3 +1,14 @@
+---
+_fragment: artifacts-infra
+_of_phase: generate
+_contributes:
+  - terraform/README.md
+  - terraform/main.tf
+  - terraform/variables.tf
+  - terraform/outputs.tf
+  - terraform/baseline.tf
+  - { file: "terraform/[domain].tf", _when: "the domain has resources in aws-design.json" }
+---
 # Generate Phase: Infrastructure Artifact Generation
 
 > Loaded by generate.md when generation-infra.json and aws-design.json exist.
@@ -450,7 +461,7 @@ output "migration_summary" {
 
 Verify these quality rules before reporting completion:
 
-**Security posture (owned by the `tf-best-practices` skill; the Step 6 policy gate re-verifies the statically-checkable subset):**
+**Security posture (owned by the `tf-best-practices` skill; the main-window policy gate (`generate.md` § Terraform validation) re-verifies the statically-checkable subset):**
 
 - [ ] Generated Terraform satisfies the authoring posture the `tf-best-practices` skill returned at Step 3.0, for the `compliance` context passed. (The skill defines the rules; do not re-enumerate them here.)
 
@@ -484,46 +495,15 @@ Verify these quality rules before reporting completion:
 - [ ] `baseline.tf` does NOT mention "Trusted Advisor" anywhere (Trusted Advisor is docs-action only and out of scope).
 - [ ] Security Hub subscribes to FSBP (always when the compliance-conditional section is emitted) and PCI DSS (only when `compliance` contains `pci`). No other standards subscriptions.
 
-## Step 6: Validate generated Terraform (fmt / init / validate / policy)
+## Step 6: Validation is the orchestrator's job (main window) — not this fragment
 
-After the Step 5 self-check, validate `$MIGRATION_DIR/terraform` and write
-`$MIGRATION_DIR/validation-report.json`.
-
-**Invoke the `tf-best-practices` skill for the post-writing validation context** — tell it the
-`terraform/` directory has been written and pass `$MIGRATION_DIR/terraform` as the target dir.
-Treat it as a **black box**: follow the validation protocol and policy verdict it returns (exit
-codes, `violations[]` shape). Do **not** reach into its internal files — it evolves
-independently.
-
-> The authoring posture was already applied at **Step 3.0**, so the generated Terraform should
-> pass by construction; this step re-verifies the statically checkable subset and produces the
-> machine-readable verdict.
-
-This phase is the **caller** in that protocol. `tf-best-practices` is a read-only verdict
-producer — it reports whether the Terraform passes. This phase owns everything the skill does
-NOT: pass `$MIGRATION_DIR/terraform` as the target dir, run the fmt/init/validate stages, apply
-the fix-and-retry edits to the reported `violations[]` sites (budget 3), run the retry/skip/abort
-prompt, and write `validation-report.json`.
-
-Caller responsibilities specific to this phase (not owned by the skill):
-
-- Record the skill's policy verdict into `validation-report.json` as `policy_status`
-  (+ `policy_violations` on failure). The verdict is recorded independently of the fmt/init/
-  validate outcome, so a policy failure is never masked by `passed_degraded_offline`.
-- An unresolved `POLICY_FAIL` that the user does not `skip`/`abort` sets top-level
-  `status: "policy_failed"` and blocks Phase Completion (see below).
-
-After writing the report, run its deterministic record validator:
-
-```bash
-python3 "$PLUGIN_ROOT/skills/tf-best-practices/scripts/validate-terraform-report.py" \
-  "$MIGRATION_DIR/validation-report.json"
-```
-
-A nonzero result blocks completion. Correct the report to reflect the actual
-commands and outcomes, and fix/recheck any failed Terraform stage; never invent
-a successful check to satisfy the report schema. A skipped or failed Terraform
-validation is not a successful infrastructure validation.
+This fragment runs in the file-only `rw` worker, which cannot invoke skills or run
+`terraform`/`python`. So it emits `terraform/` **only**: it does NOT invoke the
+`tf-best-practices` post-writing validation, does NOT run fmt/init/validate, and does NOT
+write `validation-report.json`. The main window (`generate.md`) owns Terraform validation,
+the policy gate, the fix-and-retry loop, the retry/skip/abort prompt and the
+`$MIGRATION_DIR/validation-report.json` write after the worker returns. See `generate.md`
+§ Terraform validation.
 
 ## Phase Completion
 
@@ -535,9 +515,6 @@ Before reporting completion, enforce artifact output gate:
 - At minimum: `terraform/main.tf`, `terraform/variables.tf`, and `terraform/outputs.tf` exist.
 - At least one domain file exists among: `vpc.tf`, `security.tf`, `storage.tf`, `database.tf`, `compute.tf`, `monitoring.tf`.
 - `terraform/baseline.tf` MUST exist (baseline is always emitted).
-- `validation-report.json` MUST exist with `policy_status: "POLICY_OK"` (per Step 6). A
-  `POLICY_FAIL` that was not resolved blocks completion unless the user explicitly chose
-  `skip`/`abort` in the Step 6 retry loop.
 
 If this gate fails: STOP and output: "generate-artifacts-infra did not produce required Terraform artifacts; do not complete Generate Stage 2."
 
@@ -548,9 +525,7 @@ Generated terraform artifacts:
 - terraform/variables.tf
 - terraform/outputs.tf
 - terraform/[domain].tf (for each domain with resources)
-- validation-report.json (status: <validation_status>)
 
 Total: [N] Terraform files
-Validation: <validation_status> (attempts=<N>, errors_fixed=<N>)
 TODO markers: [N] items requiring manual configuration
 ```

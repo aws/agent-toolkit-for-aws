@@ -104,6 +104,7 @@ def test_skill_md_points_at_the_lint() -> None:
 NESTED_UNCONDITIONAL = {
     "references/phases/discover/discover-iac.md": ["references/shared/schema-discover-iac.md"],
     "references/phases/estimate/estimate-infra.md": ["references/shared/schema-estimate-infra.md"],
+    "references/phases/generate/generate-infra.md": ["references/shared/migration-complexity.md"],
     "references/phases/generate/generate-artifacts-report.md": [
         "references/shared/validate-artifacts.md",
         "references/shared/report-decision-core.md",
@@ -165,13 +166,14 @@ def test_generate_report_contract_loads_on_the_report_route_only() -> None:
 
 
 # The five always-on infra routes SKILL.md § Context Budget quotes. The conditional Generate routes
-# (billing, startup programs, AI handoff, HTML report) are measured but not quoted there.
+# (the dispatched fragments, billing, startup programs, AI handoff, HTML report) are measured but not
+# quoted there.
 GCP_QUOTED_ROUTES = {
     "discover (Terraform + app code, no live capture)": "Discover",
     "clarify (infra route)": "Clarify",
     "design (infra route)": "Design",
     "estimate (infra route)": "Estimate",
-    "generate (infra route, full run_mode)": "Generate",
+    "generate (always-on)": "Generate",
 }
 def test_skill_md_ratios_match_the_tool() -> None:
     f = plb.Findings(); plb.check_manifest(MANIFEST, PLUGIN_ROOT, f)
@@ -255,8 +257,11 @@ def test_renamed_orchestrator_is_a_hard_failure(tmp_path: Path) -> None:
 
 def test_gcp_lists_the_conditional_generate_routes_apart_from_the_infra_route() -> None:
     routes = _manifest("gcp-to-aws")["routes"]
-    infra = set(routes["generate (infra route, full run_mode)"]["files"])
+    infra = set(routes["generate (always-on)"]["files"])
     conditional = {
+        "generate: infra plan fragment": "references/phases/generate/generate-infra.md",
+        "generate: infra artifacts fragment": "references/phases/generate/generate-artifacts-infra.md",
+        "generate: migration scripts fragment": "references/phases/generate/generate-artifacts-scripts.md",
         "generate: billing-only plan": "references/phases/generate/generate-billing.md",
         "generate: billing skeleton artifacts": "references/phases/generate/generate-artifacts-billing.md",
         "generate: startup programs": "references/phases/generate/generate-startup-programs.md",
@@ -277,7 +282,7 @@ def _fragments(orchestrator: Path) -> list[tuple[str, str, str]]:
 INFRA_TRIGGER_HINTS = ("infra track", "resource-inventory.json exists")
 
 
-@pytest.mark.parametrize("skill", ("azure-to-aws", "heroku-to-aws", "render-to-aws", "agent-advisor"))
+@pytest.mark.parametrize("skill", ("azure-to-aws", "heroku-to-aws", "render-to-aws", "agent-advisor", "gcp-to-aws"))
 def test_dsl_fragments_sit_on_the_right_route(skill: str) -> None:
     """An `_always` fragment is on its phase's always-on route. A fragment behind any other trigger
     is NOT on that route (the tool does not evaluate `_when`, so listing it would inflate every run)

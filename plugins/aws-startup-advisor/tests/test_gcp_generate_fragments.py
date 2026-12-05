@@ -1,0 +1,108 @@
+"""gcp-to-aws Generate dispatches its file-writing work to an `rw` worker as DSL fragments.
+
+The worker has no shell, so every command (validators, terraform, the report, the
+web-handoff writer) must sit in a named main-window step of generate.md, and the consent
+guard, dirty-state tracking and completion gates must stay there too.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import yaml
+
+PLUGIN_ROOT = Path(__file__).resolve().parent.parent
+SKILL = PLUGIN_ROOT / "skills/gcp-to-aws"
+REFS = SKILL / "references"
+GENERATE = REFS / "phases/generate/generate.md"
+
+FRAGMENTS = [
+    ("plan-infra", "phases/generate/generate-infra.md"),
+    ("plan-billing", "phases/generate/generate-billing.md"),
+    ("artifacts-infra", "phases/generate/generate-artifacts-infra.md"),
+    ("artifacts-scripts", "phases/generate/generate-artifacts-scripts.md"),
+    ("startup-programs", "phases/generate/generate-startup-programs.md"),
+    ("artifacts-billing", "phases/generate/generate-artifacts-billing.md"),
+]
+ASSEMBLER = "phases/generate/generate-artifacts-docs.md"
+
+# Text that tells the reader to run a command. A dispatched unit must contain none of it.
+COMMAND_MARKERS = (
+    "python3 ",
+    "run `scripts/",
+    "post-writing validation context",
+    "validate-terraform-report.py",
+    "validate-migration-report.py",
+    "validate-migration-artifacts.py",
+    "emit-plan-json.py",
+    "validate-startup-program-artifacts.py",
+    'integration-validation.py" write',
+)
+
+# Every command the phase runs, each of which must first appear under a main-window step.
+MAIN_WINDOW_COMMANDS = (
+    "shared/validate-artifacts.md",
+    "`tf-best-practices` skill for the post-writing validation context",
+    "validate-terraform-report.py",
+    "$PLUGIN_ROOT/scripts/validate-migration-report.py",
+    'integration-validation.py" write',
+    "validate-migration-artifacts.py",
+    "emit-plan-json.py",
+    "validate-startup-program-artifacts.py",
+)
+
+
+def _split(path: Path) -> tuple[dict, str]:
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("---\n"), path
+    end = text.index("\n---\n", 4)
+    return yaml.safe_load(text[4:end]), text[end + 5:]
+
+
+def test_generate_dispatches_the_artifact_work_to_an_rw_worker() -> None:
+    fm, _ = _split(GENERATE)
+    assert fm["_exec"] == {"_agent": "rw"} and fm["_interactive"] is False
+    assert [(f["_id"], f["_file"]) for f in fm["_fragments"]] == FRAGMENTS
+    assert fm["_assemble"]["_file"] == ASSEMBLER
+    for _, rel in [*FRAGMENTS, ("assembler", ASSEMBLER)]:
+        assert (REFS / rel).is_file(), rel
+    files = [f["_file"] for f in fm["_fragments"]] + [fm["_assemble"]["_file"]]
+    assert not any("generate-artifacts-report.md" in f for f in files), "the HTML report runs in the main window"
+    for fid, rel in FRAGMENTS:
+        unit, _ = _split(REFS / rel)
+        assert unit["_fragment"] == fid and unit["_of_phase"] == "generate", rel
+    unit, _ = _split(REFS / ASSEMBLER)
+    assert unit["_of_phase"] == "generate" and unit["_produces"] == ["MIGRATION_GUIDE.md", "README.md"]
+
+
+def test_no_dispatched_unit_is_told_to_run_a_command() -> None:
+    for rel in [f for _, f in FRAGMENTS] + [ASSEMBLER]:
+        text = (REFS / rel).read_text(encoding="utf-8")
+        found = [m for m in COMMAND_MARKERS if m in text]
+        assert not found, f"{rel} runs in the rw worker but tells it to run {found}"
+
+
+def test_every_command_has_a_named_main_window_step() -> None:
+    _, body = _split(GENERATE)
+    for command in MAIN_WINDOW_COMMANDS:
+        at = body.index(command)
+        headings = re.findall(r"^(#{2,3} .+)$", body[:at], flags=re.M)
+        assert headings, command
+        heading = headings[-1]
+        assert "MAIN WINDOW" in heading or heading == "## Phase Completion", (command, heading)
+
+
+def test_consent_guard_dirty_state_and_completion_stay_in_generate_md() -> None:
+    fm, body = _split(GENERATE)
+    assert "**CONSENT GUARD" in body and '`run_mode: "decide_and_execute"`' in body
+    assert '"stage": "stage_1_planning"' in body and '"stage": "stage_2_artifacts"' in body
+    assert "HANDOFF_OK | phase=generate" in body and "GATE_FAIL | phase=generate" in body
+    pre = " ".join(p["_assert"] for p in fm["_preconditions"])
+    for anchor in ("Phase 2 (Clarify) not completed", "No estimation artifacts found",
+                   "_optimized_basis", "security_baseline_compliance"):
+        assert anchor in pre, anchor
+    assert all(p["_on_failure"] == "_halt_and_inform" for p in fm["_preconditions"] + fm["_postconditions"])
+    post = " ".join(p["_assert"] for p in fm["_postconditions"])
+    for anchor in ("generation-infra.json", "generation-billing.json", "validate-terraform-report.py",
+                   "ARTIFACTS_OK", "terraform/skeleton.tf", "integration-validation.json", "MIGRATION_GUIDE.md"):
+        assert anchor in post, anchor

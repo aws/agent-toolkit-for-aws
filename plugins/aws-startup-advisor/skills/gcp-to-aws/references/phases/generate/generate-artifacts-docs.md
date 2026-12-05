@@ -1,3 +1,17 @@
+---
+_assemble: artifacts-docs
+_of_phase: generate
+_reads:
+  - plan-infra (fragment contribution, when estimation-infra.json exists)
+  - plan-billing (fragment contribution, when estimation-billing.json exists)
+  - artifacts-infra (fragment contribution, when estimation-infra.json and aws-design.json exist)
+  - artifacts-scripts (fragment contribution, when estimation-infra.json and aws-design.json exist)
+  - startup-programs (fragment contribution, when preferences.json has a startup-program or AI-spend answer)
+  - artifacts-billing (fragment contribution, when estimation-billing.json and aws-design-billing.json exist)
+_produces:
+  - MIGRATION_GUIDE.md
+  - README.md
+---
 # Generate Phase: Documentation Generation
 
 > Loaded by generate.md LAST, after all other artifact generation sub-files complete.
