@@ -14,7 +14,7 @@ the user to choose when the match is ambiguous.
   repairs, so this example is intentionally invalid). **Can also be a
   free-text friendly name** (e.g., `anthropic claude haiku`, `Nova Micro`) when
   the caller is collecting a user-typed model request rather than reading a
-  plan (see `llm-to-bedrock/SKILL.md` AC2/AC3.5) — Step 3's ranking handles
+  plan (see `llm-to-bedrock/references/access-only.md` AC2/AC3.5) — Step 3's ranking handles
   both shapes, see the note there.
 - `region`: the AWS region from your context (e.g., `us-east-1`)
 
