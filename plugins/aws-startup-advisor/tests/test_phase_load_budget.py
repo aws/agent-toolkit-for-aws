@@ -150,24 +150,32 @@ GCP_REPORT_FILES = {
 }
 
 
-def test_generate_report_contract_loads_on_the_report_route_only() -> None:
-    """generate.md loads generate-artifacts-report.md only in its HTML Report step, so the report
-    contract is measured on `generate: report` and on no other Generate route."""
+def test_generate_report_contract_is_counted_on_the_main_window_route_and_loads_only_at_the_report_step() -> None:
+    """The HTML Report step runs on every Generate run in the main window (generate.md dispatches only its
+    fragments and assembler to the `rw` worker), so a run pays for the report contract and the main-window
+    route must count it. generate.md must also not load any of those files before that step."""
     routes = json.loads(MANIFEST.read_text(encoding="utf-8"))["routes"]
-    report = routes["generate: report"]
-    assert report["orchestrator"] == "references/phases/generate/generate.md"
-    assert set(report["files"]) == GCP_REPORT_FILES
+    assert "generate: report" not in routes, "a separate report route would hide files every run loads"
+    main = routes["generate (always-on)"]
+    assert GCP_REPORT_FILES <= set(main["files"]), sorted(GCP_REPORT_FILES - set(main["files"]))
     for route, spec in routes.items():
-        if route.startswith("generate") and route != "generate: report":
-            assert not GCP_REPORT_FILES & set(spec["files"]), f"{route} lists report-only files"
+        if route.startswith("generate") and route != "generate (always-on)":
+            assert not GCP_REPORT_FILES & set(spec["files"]), f"{route} lists report files the worker never loads"
     text = (GCP / "references/phases/generate/generate.md").read_text(encoding="utf-8")
-    assert text.index("### HTML Report") < text.index("generate-artifacts-report.md"), (
-        "generate.md names generate-artifacts-report.md before its HTML Report step")
+    assert re.search(r"^### HTML Report \(MAIN WINDOW", text, re.M), "the report step no longer says it runs in the main window"
+    fm = text[4:text.index("\n---\n", 4)]
+    assert "generate-artifacts-report.md" not in fm, "the report became a dispatched unit: count it on the worker's route"
+    before_report = text[: text.index("### HTML Report")]
+    # The Tier-basis check cites the report's "How to read cost tiers" section; that is a pointer, not a load.
+    cited = "How to read cost tiers"
+    for line in before_report.splitlines():
+        for path in GCP_REPORT_FILES:
+            if path.rsplit("/", 1)[-1] in line and cited not in line:
+                raise AssertionError(f"generate.md loads {path} before its HTML Report step: {line[:120]}")
 
 
 # The five always-on infra routes SKILL.md § Context Budget quotes. The conditional Generate routes
-# (the dispatched fragments, billing, startup programs, AI handoff, HTML report) are measured but not
-# quoted there.
+# (the dispatched fragments, billing, startup programs, AI handoff) are measured but not quoted there.
 GCP_QUOTED_ROUTES = {
     "discover (Terraform + app code, no live capture)": "Discover",
     "clarify (infra route)": "Clarify",
@@ -266,7 +274,6 @@ def test_gcp_lists_the_conditional_generate_routes_apart_from_the_infra_route() 
         "generate: billing skeleton artifacts": "references/phases/generate/generate-artifacts-billing.md",
         "generate: startup programs": "references/phases/generate/generate-startup-programs.md",
         "generate: AI handoff": "references/shared/ai-handoff.md",
-        "generate: report": "references/phases/generate/generate-artifacts-report.md",
     }
     for route, file in conditional.items():
         assert file in routes[route]["files"], route

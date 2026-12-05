@@ -1,5 +1,5 @@
 {
-  "_what_this_is": "Per-phase list of the instruction files a run of the named route loads unconditionally, read by tools/phase-load-budget.py (mise lint:phase-load-budget). Paths are relative to this skill's directory. `orchestrator` is the phase file that owns the route. One rule on every route: list the files the phase orchestrator loads on that route without a condition, AND the files those files themselves load unconditionally (a schema a fragment always reads, the vendored canonical a shared file loads first). Leave out any load that happens only on a branch (a Decision-gate choice, a detected resource type, a track that may be absent). The budget in SKILL.md \u00a7 Context Budget is about what every run of the phase pays. When a phase file is renamed or gains an unconditional load, update the route here in the same change; a listed path that does not exist fails the lint, and tests/test_phase_load_budget.py checks that every nested unconditional load named in a listed file is itself listed. Clarify's conditional compute and database fragments are measured on their own `clarify: \u2026` routes, apart from the infra route. Generate dispatches its artifact work to one rw worker as DSL fragments (generate.md frontmatter). Its always-on route is the main window (generate.md, the vendored DSL interpreter, telemetry, handoff gates) plus the docs assembler, generate-artifacts-docs.md. Each fragment is conditional (a billing-only run skips the infra fragments), so each is measured on its own route: the infra plan fragment, the infra artifacts fragment, the migration scripts fragment, the billing-only plan, the billing skeleton and startup programs. The worker runs every fragment whose trigger holds in one window, so on an infra run it reads the sum of its fragment routes; the route split measures each file's load and does not shrink the worker's window. The conditional Generate routes, the AI handoff route and the HTML report step (`generate: report`, whose report contract loads only when generate.md reaches that step) are listed separately from the always-on route and are not part of its total; the AI handoff route counts this skill's ai-handoff.md only, and the assessment files it hands off to are measured on bedrock-migration-assessment's own routes.",
+  "_what_this_is": "Per-phase list of the instruction files a run of the named route loads unconditionally, read by tools/phase-load-budget.py (mise lint:phase-load-budget). Paths are relative to this skill's directory. `orchestrator` is the phase file that owns the route. One rule on every route: list the files the phase orchestrator loads on that route without a condition, AND the files those files themselves load unconditionally (a schema a fragment always reads, the vendored canonical a shared file loads first). Leave out any load that happens only on a branch (a Decision-gate choice, a detected resource type, a track that may be absent). The budget in SKILL.md \u00a7 Context Budget is about what every run of the phase pays. When a phase file is renamed or gains an unconditional load, update the route here in the same change; a listed path that does not exist fails the lint, and tests/test_phase_load_budget.py checks that every nested unconditional load named in a listed file is itself listed. Clarify's conditional compute and database fragments are measured on their own `clarify: \u2026` routes, apart from the infra route. Generate dispatches its artifact work to one rw worker as DSL fragments (generate.md frontmatter). Its always-on route is the main window (generate.md, the vendored DSL interpreter, telemetry, handoff gates, and the HTML Report step's report files, because that step runs in the main window on every run) plus the docs assembler, generate-artifacts-docs.md. Each fragment is conditional (a billing-only run skips the infra fragments), so each is measured on its own route: the infra plan fragment, the infra artifacts fragment, the migration scripts fragment, the billing-only plan, the billing skeleton and startup programs. The worker runs every fragment whose trigger holds in one window, so on an infra run it reads the sum of its fragment routes; the route split measures each file's load and does not shrink the worker's window. The conditional Generate routes and the AI handoff route are listed separately from the always-on route and are not part of its total; the AI handoff route counts this skill's ai-handoff.md only, and the assessment files it hands off to are measured on bedrock-migration-assessment's own routes.",
   "budget_lines": 800,
   "budget_source": "SKILL.md \u00a7 Context Budget: 'Each phase should load no more than ~800 lines of instructions (excluding user artifacts like JSON profiles and MCP tool results).'",
   "routes": {
@@ -65,7 +65,13 @@
         "references/vendored/dsl/INTERPRETER.md",
         "references/vendored/telemetry/PROTOCOL.md",
         "references/shared/handoff-gates.md",
-        "references/phases/generate/generate-artifacts-docs.md"
+        "references/phases/generate/generate-artifacts-docs.md",
+        "references/phases/generate/generate-artifacts-report.md",
+        "references/shared/validate-artifacts.md",
+        "references/shared/report-decision-core.md",
+        "references/vendored/report/report-decision-core.md",
+        "references/vendored/report/report-appendix-skeleton.md",
+        "references/shared/validate-migration-report.md"
       ]
     },
     "generate: infra plan fragment": {
@@ -110,17 +116,6 @@
       "orchestrator": "references/phases/generate/generate.md",
       "files": [
         "references/shared/ai-handoff.md"
-      ]
-    },
-    "generate: report": {
-      "orchestrator": "references/phases/generate/generate.md",
-      "files": [
-        "references/phases/generate/generate-artifacts-report.md",
-        "references/shared/validate-artifacts.md",
-        "references/shared/report-decision-core.md",
-        "references/vendored/report/report-decision-core.md",
-        "references/vendored/report/report-appendix-skeleton.md",
-        "references/shared/validate-migration-report.md"
       ]
     }
   }

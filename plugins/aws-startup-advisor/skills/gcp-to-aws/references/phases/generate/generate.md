@@ -46,7 +46,7 @@ _produces:
   - { file: terraform/skeleton.tf, _when: "generation-billing.json and aws-design-billing.json exist" }
   - { file: STARTUP_PROGRAMS.md, _when: "preferences.json has startup_constraints.startup_program_status or ai_constraints.ai_monthly_spend" }
   - { file: integration-validation.json, _when: "aws-design.json and ai-workload-profile.json exist and ai-handoff.json does not have status `deferred`" }
-  - { file: migration-report.html, _when: "shared/validate-artifacts.md passes and the report validator returns REPORT_OK" }
+  - { file: migration-report.html, _when: "the HTML Report step's artifact validation passes and the report validator returns REPORT_OK" }
   - MIGRATION_GUIDE.md
   - README.md
 _advances_to: complete
@@ -259,7 +259,7 @@ AFTER generate-artifacts-docs.md completes:
 
 Produces: `migration-report.html`
 
-**Report rules load at this step.** `generate-artifacts-report.md` and the report contract it loads are measured on the `generate: report` route of `references/phase-load-manifest.json`, not on the always-on route.
+**Report rules load at this step.** `generate-artifacts-report.md` and the report contract it loads are read here and not earlier. `references/phase-load-manifest.json` still counts them on the always-on route: this step runs in the main window on every Generate run, so a run pays for them.
 
 **Validation gate:** Report generation runs `shared/validate-artifacts.md` first. If validation emits `GATE_FAIL`: log the failure to the user, **do not write** `migration-report.html`, and continue to Phase Completion (report is optional output; validation failure is not a silent skip). Do **NOT** patch artifacts to pass validation.
 
