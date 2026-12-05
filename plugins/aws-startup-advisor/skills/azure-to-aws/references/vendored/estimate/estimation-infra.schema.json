@@ -46,7 +46,7 @@
         },
         "services_by_source": {
           "type": "object",
-          "description": "Buckets services by how their rate was obtained. Pricing is cache-only, so there is no live bucket: 'cached' came from the pricing cache, 'fallback' from a stale cache entry, 'estimated' from a rate the cost engine itself states verbatim.",
+          "description": "Buckets services by how their rate was obtained. Every priced row is a pricing-cache row, so there is no live bucket (a row whose Region rate was measured for a signed-in user stays 'cached' and is counted in region_factor.measured_rows): 'cached' came from the pricing cache, 'fallback' from a stale cache entry, 'estimated' from a rate the cost engine itself states verbatim.",
           "properties": {
             "cached": {
               "type": "array",
@@ -80,9 +80,9 @@
             "applied": { "type": "boolean" },
             "factors": { "type": "object", "additionalProperties": {"type": "number", "minimum": 0.5, "maximum": 3} },
             "line_factors": { "type": "object", "description": "Measured per-line factors applied to the keys named in region_multipliers.lines, keyed by line id.", "additionalProperties": {"type": "number", "minimum": 0.5, "maximum": 3} },
-            "measured_rows": { "type": "integer", "minimum": 0, "description": "Rows priced from aws-infra-pricing-regions.json for target_region (Step 0c rule 1)." },
+            "measured_rows": { "type": "integer", "minimum": 0, "description": "Rows priced from the run's region-rates.json, measured for target_region when the user signed in to AWS (Step 0c rule 1)." },
             "rows_at_basis": { "type": "integer", "minimum": 0, "description": "Rows priced at the us-east-1 rate because no rule reached them (Step 0c rule 4)." },
-            "measured_on": { "type": "string", "description": "_meta.measured_on of aws-infra-pricing-regions.json; present when measured_rows is above zero." }
+            "measured_on": { "type": "string", "description": "measured_on of the run's region-rates.json; present when measured_rows is above zero." }
           }
         }
       }

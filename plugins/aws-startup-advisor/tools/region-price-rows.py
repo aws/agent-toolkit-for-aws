@@ -1,26 +1,38 @@
 #!/usr/bin/env python3
-"""region-price-rows.py: measure the pricing file's rate rows in a target Region.
+"""region-price-rows.py: the query catalog for measured Region rates, and the lookup script built from it.
 
-WHY: `skills/shared/pricing/aws-infra-pricing.json` holds us-east-1 rates. Step 0c of
-`pricing-mode.md` used to scale them with a family factor measured on a few hourly rates. A factor
-is wrong for rows it never measured and cannot say whether a row is offered in the Region at all.
-This tool measures the rows themselves on the AWS Price List API and writes them to
-`skills/shared/pricing/regions/<region>.json`, one small file per Region, keyed by the same path the pricing file uses
-(`fargate.per_vcpu_hour`, `rds_postgresql.instances.db.t4g.medium`). A row present for a Region is
-used as is; a row absent for it falls back to the factor.
+WHY: `skills/shared/pricing/aws-infra-pricing.json` holds us-east-1 rates. For another Region, Step 0c of
+`pricing-mode.md` scales them with `region_multipliers` (a family factor from a small basket of hourly
+rates, or a line factor). A factor is a basket mean, so it is off for rows the basket never measured and
+cannot say whether a Region offers a row at all. A user who signs in to the AWS MCP Server can have the
+rows themselves measured on the AWS Price List API, in their target Region, during Estimate.
 
-THE CHECK THAT KEEPS THE MAPPING HONEST: every row is also measured in the basis Region, us-east-1,
-and `tests/test_region_price_rows.py` requires the measured value to equal the pricing file's
-value. A query that selects the wrong SKU shows up as a mismatch there, so a row is only published
-for a Region when its query reproduces the committed us-east-1 rate.
+This file is the single source of the queries that do that:
 
-It calls `aws pricing get-products` (credentials needed; the Pricing API is served from
-us-east-1). CI never runs it: the committed file is its output.
+- `SINGLES` and `TABLES` map a pricing-file path (`fargate.per_vcpu_hour`,
+  `rds_postgresql.instances.db.t4g.medium`) to the Price List query that selects its SKU.
+- `--write-lookup` renders `skills/shared/pricing/region-rates-lookup.py` from them. That file is what a
+  skill passes to the AWS MCP Server tool `aws___run_script`; it is generated, so edit this tool and
+  regenerate. `--check-lookup` fails when the committed file is not what this tool renders
+  (`tests/test_region_price_rows.py` runs the same comparison).
+- `--regions` measures rows from a maintainer's shell with `aws pricing get-products` (credentials needed;
+  the Pricing API is served from us-east-1) and prints JSON. Nothing is written. It is how the
+  `region_multipliers._evidence` rows for a new Region are read, and how a query is checked by hand.
+
+THE CHECK THAT KEEPS THE MAPPING HONEST: the lookup script carries the pricing file's us-east-1 rate for
+every row and measures us-east-1 next to the target Region. A row is returned only when its query
+reproduces that us-east-1 rate, so a query that selects the wrong SKU, or a script that was altered on the
+way to the tool, yields an unresolved row and never a wrong rate.
+
+LIMITS OF `aws___run_script` THE LOOKUP IS BUILT AROUND (measured 2026-12-05): a script may make at most
+100 API calls, one call may return at most about 6.2 MB, and a page holds at most 1,000 products. So a
+table is fetched with one request for both Regions, except EC2, whose page is too large and is fetched
+per instance type. `planned_requests()` counts the requests; the test keeps the count under the limit.
 
 Usage:
-    python3 tools/region-price-rows.py --regions us-east-1 ap-southeast-1   # print JSON, write nothing
-    python3 tools/region-price-rows.py --all --write                         # every Region in the factor table
-    python3 tools/region-price-rows.py --regions eu-south-2 --write          # add or refresh one Region
+    python3 tools/region-price-rows.py --write-lookup                       # regenerate the lookup script
+    python3 tools/region-price-rows.py --check-lookup                       # exit 1 when it is out of date
+    python3 tools/region-price-rows.py --regions us-east-1 ap-southeast-1   # measure from a shell, print JSON
 Stdlib only.
 """
 from __future__ import annotations
@@ -37,10 +49,14 @@ from typing import Any
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 PRICING = PLUGIN_ROOT / "skills" / "shared" / "pricing" / "aws-infra-pricing.json"
-OUT_DIR = PLUGIN_ROOT / "skills" / "shared" / "pricing" / "regions"
+LOOKUP = PLUGIN_ROOT / "skills" / "shared" / "pricing" / "region-rates-lookup.py"
 BASIS = "us-east-1"
 HOURS = 730
+TOLERANCE = 0.0015  # a measured us-east-1 rate within 0.15% of the pricing file's reproduces it
+MAX_API_CALLS = 100  # aws___run_script refuses the 101st call of a script
 PFX = r"^(?:[A-Z0-9]+-)?"  # the Region prefix on a usagetype: USE1-, APS1-, none for us-east-1 on some SKUs
+PLACEHOLDER = "SET_TARGET_REGION"
+
 
 def S(service: str, usage: str, *, desc: str | None = None, begin: str = "0", scale: float = 1.0, **filters: str) -> dict:
     return {"service": service, "usage": usage, "desc": desc, "begin": begin, "scale": scale, "filters": filters}
@@ -82,12 +98,13 @@ SINGLES: dict[str, dict] = {
 
 EC2_FILTERS = {"productFamily": "Compute Instance", "operatingSystem": "Linux", "tenancy": "Shared",
                "capacitystatus": "Used", "preInstalledSw": "NA"}
-# table path -> (service, filters, usage template with {x}, scale)
+# table path -> query for its rows. `usage` is matched after the Region prefix; `{x}` is the row name,
+# regex-escaped. A row is picked by its `instanceType` attribute: RDS shortens sizes in usagetype (db.m6g.xl,
+# db.r6g.2xl), so `usage` there only picks the SKU kind. `per_row_request` adds the instance type to the request
+# as well: one EC2 page for a whole table is larger than a script call may return.
 TABLES: dict[str, dict] = {
-    # `usage` is matched after the Region prefix. `{x}` is the row name, regex-escaped. RDS shortens sizes in
-    # usagetype (db.m6g.xl, db.r6g.2xl), so the row is chosen by the instanceType filter and `usage` only picks the SKU kind.
-    "ec2.instances": {"service": "AmazonEC2", "filters": EC2_FILTERS, "usage": r"BoxUsage:{x}", "scale": 1.0},
-    "eks.node_rates_monthly": {"service": "AmazonEC2", "filters": EC2_FILTERS, "usage": r"BoxUsage:{x}", "scale": HOURS},
+    "ec2.instances": {"service": "AmazonEC2", "filters": EC2_FILTERS, "usage": r"BoxUsage:{x}", "scale": 1.0, "per_row_request": True},
+    "eks.node_rates_monthly": {"service": "AmazonEC2", "filters": EC2_FILTERS, "usage": r"BoxUsage:{x}", "scale": HOURS, "per_row_request": True},
     "rds_postgresql.instances": {
         "service": "AmazonRDS", "filters": {"databaseEngine": "PostgreSQL", "deploymentOption": "Multi-AZ"},
         "usage": r"Multi-AZUsage:[^:]+", "scale": 1.0,
@@ -125,10 +142,233 @@ NOT_MEASURED = {
     "fast_path_services (except s3)": "SES, EventBridge, Amazon MQ, OpenSearch, CloudFront are not mapped yet",
 }
 
-# Regions a region map outside this tree can send a user to (the GCP map, which lands with its own PR). Listed so this PR's data
-# does not go stale the day that map merges; target_regions() reads every map that is present as well.
+# Regions a region map outside this tree can send a user to (the GCP map, which lands with its own PR). Listed so the
+# factor table does not go stale the day that map merges; target_regions() reads every map that is present as well.
 EXTRA_REGIONS = ("ap-southeast-7",)
 
+
+# --------------------------------------------------------------------------- the rows
+def _node(pricing: dict, path: str) -> Any:
+    node = pricing
+    for part in path.split("."):
+        node = node[part]
+    return node
+
+
+def table_rows(pricing: dict, table: str) -> dict[str, float]:
+    return {k: v for k, v in _node(pricing, table).items() if not k.startswith("_")}
+
+
+def pricing_paths(pricing: dict) -> list[str]:
+    """Every measurable row as a dotted path into the pricing file (a table row's name may itself contain dots)."""
+    paths = list(SINGLES)
+    for table in TABLES:
+        paths += [f"{table}.{name}" for name in table_rows(pricing, table)]
+    return paths
+
+
+def _row_names(spec: dict, name: str) -> tuple[str | None, str]:
+    """(instanceType attribute to match or None, the name as it appears in usagetype)."""
+    instance = None if spec.get("no_inst_filter") else name.removeprefix(spec.get("inst_strip", ""))
+    return instance, name.removeprefix(spec.get("strip", ""))
+
+
+def planned_requests(pricing: dict) -> set[tuple]:
+    """The distinct (service, filters) requests the lookup script makes. Each is at least one API call; a request
+    whose answer exceeds 1,000 products takes one more per further page."""
+    requests = {(q["service"], tuple(sorted(q["filters"].items()))) for q in SINGLES.values()}
+    for table, spec in TABLES.items():
+        for name in table_rows(pricing, table):
+            filters = dict(spec["filters"])
+            if spec.get("per_row_request"):
+                filters["instanceType"] = _row_names(spec, name)[0]
+            requests.add((spec["service"], tuple(sorted(filters.items()))))
+    return requests
+
+
+def target_regions(pricing: dict) -> list[str]:
+    """Regions the skills can send a user to: the factor table plus every AWS Region a region map names."""
+    found = set(pricing["region_multipliers"]["factors"]) | set(EXTRA_REGIONS)
+    for path in sorted((PLUGIN_ROOT / "skills").glob("*/knowledge/design/*-region-map.json")):
+        found |= set(re.findall(r'"((?:us|eu|ap|sa|ca|me|af|il|mx)-[a-z]+-\d)"', path.read_text()))
+    return sorted(found)
+
+
+# --------------------------------------------------------------------------- the lookup script
+# Everything below the two data lines of the generated file. It runs inside aws___run_script: `call_boto3`,
+# `asyncio`, `datetime`, `json` and `re` are provided there, imports are restricted, and the last expression is the
+# script's return value. tests/test_region_price_rows.py executes it against a fake `call_boto3`.
+RUNTIME = r'''
+PFX = r"^(?:[A-Z0-9]+-)?"  # the Region prefix on a usagetype: USE1-, APS1-, none for us-east-1 on some SKUs
+# (no nested quantifier in this pattern: the tool's code validation rejects those)
+if not re.match(r"^[a-z]{2}-[a-z]+-\d$", TARGET_REGION) or TARGET_REGION == BASIS_REGION:
+    raise ValueError("set TARGET_REGION to the design's target Region (not us-east-1) before running; got " + repr(TARGET_REGION))
+_calls = asyncio.Semaphore(4)
+_cache = {}
+
+
+async def _page(params):
+    """One GetProducts page, retried with backoff (throttling is the usual failure)."""
+    last = None
+    for attempt in range(5):
+        try:
+            async with _calls:
+                return await call_boto3(service_name="pricing", operation_name="GetProducts", region_name="us-east-1", params=params)
+        except Exception as error:
+            last = error
+            if "Maximum number of tool calls" in str(error):
+                break
+            await asyncio.sleep(min(20, 2 * 2 ** attempt))
+    raise last
+
+
+async def _products(service, filters):
+    """Products of one service for both Regions, split by regionCode. Follows NextToken: a page holds at most 1,000."""
+    request = [{"Type": "ANY_OF", "Field": "regionCode", "Value": BASIS_REGION + "," + TARGET_REGION}]
+    request += [{"Type": "TERM_MATCH", "Field": f, "Value": v} for f, v in sorted(filters.items())]
+    by_region = {BASIS_REGION: [], TARGET_REGION: []}
+    token = None
+    for _ in range(20):
+        params = {"ServiceCode": service, "Filters": request}
+        if token:
+            params["NextToken"] = token
+        response = await _page(params)
+        for item in response.get("PriceList", []):
+            product = json.loads(item) if isinstance(item, str) else item
+            region = product["product"]["attributes"].get("regionCode")
+            if region in by_region:
+                by_region[region].append(product)
+        token = response.get("NextToken")
+        if not token:
+            return by_region
+    raise RuntimeError("more than 20 pages for " + service)
+
+
+def products_for(service, filters):
+    """One request per (service, filters), shared by every row that needs it."""
+    key = (service, tuple(sorted(filters.items())))
+    if key not in _cache:
+        _cache[key] = asyncio.ensure_future(_products(service, filters))
+    return _cache[key]
+
+
+def select(products, usage, desc, begin, scale, instance=None):
+    """('ok', value) when exactly one distinct price is selected, else ('none' | 'ambiguous', None)."""
+    usage_rx = re.compile(PFX + "(?:" + usage + ")$")
+    desc_rx = re.compile(desc) if desc else None
+    prices = set()
+    for product in products:
+        attrs = product["product"]["attributes"]
+        if not usage_rx.search(attrs.get("usagetype", "")):
+            continue
+        if desc_rx and not desc_rx.search(attrs.get("groupDescription", "")):
+            continue
+        if instance and attrs.get("instanceType") != instance:
+            continue
+        for term in product["terms"].get("OnDemand", {}).values():
+            for dim in term["priceDimensions"].values():
+                if dim.get("beginRange") == begin:
+                    prices.add(float(dim["pricePerUnit"]["USD"]))
+    if not prices:
+        return "none", None
+    if len(prices) > 1:
+        return "ambiguous", None
+    return "ok", float("%.10g" % (prices.pop() * scale))
+
+
+async def measure(path, basis, service, filters, usage, desc, begin, scale, instance=None):
+    """(path, rate, None) for a row measured in the target Region whose query also reproduces `basis`, else (path, None, why)."""
+    try:
+        products = await products_for(service, filters)
+    except Exception as error:
+        return path, None, "lookup_failed: " + (type(error).__name__ + " " + str(error))[:160]
+    b_status, b_value = select(products[BASIS_REGION], usage, desc, begin, scale, instance)
+    if b_status != "ok" or abs(b_value - basis) > max(1e-9, TOLERANCE * abs(basis)):
+        return path, None, "self_check_failed: the query returned %s in %s and the pricing file has %s" % (b_value, BASIS_REGION, basis)
+    t_status, t_value = select(products[TARGET_REGION], usage, desc, begin, scale, instance)
+    if t_status != "ok":
+        return path, None, "no_price_row" if t_status == "none" else "ambiguous"
+    return path, t_value, None
+
+
+jobs = []
+for path, q in SINGLES.items():
+    jobs.append(measure(path, q["basis"], q["service"], q.get("filters", {}), q["usage"], q.get("desc"), q.get("begin", "0"), q.get("scale", 1.0)))
+for table, spec in TABLES.items():
+    # One request per table, not per row: a script may make at most 100 API calls. `per_row_request` (EC2) is the
+    # exception, because one EC2 page for a whole table is larger than a call may return.
+    for name, basis in spec["rows"].items():
+        instance = None if spec.get("no_inst_filter") else (name[len(spec["inst_strip"]):] if spec.get("inst_strip") and name.startswith(spec["inst_strip"]) else name)
+        usage_name = name[len(spec["strip"]):] if spec.get("strip") and name.startswith(spec["strip"]) else name
+        filters = dict(spec.get("filters", {}))
+        if spec.get("per_row_request"):
+            filters["instanceType"] = instance
+        jobs.append(measure(table + "." + name, basis, spec["service"], filters, spec["usage"].replace("{x}", re.escape(usage_name)),
+                            None, "0", spec.get("scale", 1.0), instance))
+measured = await asyncio.gather(*jobs)
+
+rates, unresolved = {}, {}
+for path, rate, why in measured:
+    if why:
+        unresolved[path] = why
+    else:
+        rates[path] = rate
+result = {
+    "status": "measured",
+    "region": TARGET_REGION,
+    "basis_region": BASIS_REGION,
+    "measured_on": datetime.date.today().isoformat(),
+    "source": "AWS Price List API (GetProducts) through the AWS MCP Server",
+    "rows_total": len(measured),
+    "rates": dict(sorted(rates.items())),
+    "unresolved": dict(sorted(unresolved.items())),
+}
+result
+'''
+
+HEADER = '''# region-rates-lookup.py: measure the pricing file's rows in one target Region, on the AWS Price List API.
+#
+# GENERATED by tools/region-price-rows.py --write-lookup. Do not edit this file: change the tool and regenerate.
+#
+# HOW TO RUN IT: pass this whole file as the `code` argument of the AWS MCP Server tool `aws___run_script`,
+# unchanged except for the TARGET_REGION line below. The user must be signed in to AWS (see region-rates.md).
+# It only reads public prices (pricing:GetProducts); it reads nothing from the account and changes nothing.
+#
+# WHAT IT RETURNS: {"status": "measured", "region", "basis_region", "measured_on", "source", "rows_total",
+# "rates": {path: rate}, "unresolved": {path: why}}. `rates` is keyed by the pricing file's own dotted paths. A row is in `rates` only when its query also reproduced the pricing file's
+# us-east-1 rate (carried below as `basis`), so a wrong query or an altered script gives an unresolved row.
+# `unresolved` reasons: "no_price_row" (the Region has no Price List row for it: often an instance class the Region
+# does not offer), "ambiguous", "self_check_failed: ...", "lookup_failed: ...".
+TARGET_REGION = "@@PLACEHOLDER@@"
+BASIS_REGION = "us-east-1"
+TOLERANCE = @@TOLERANCE@@
+SINGLES = json.loads(r"""@@SINGLES@@""")
+TABLES = json.loads(r"""@@TABLES@@""")
+'''
+
+
+def _compact(spec: dict, defaults: dict) -> dict:
+    return {k: v for k, v in spec.items() if defaults.get(k, object()) != v}
+
+
+def render_lookup(pricing: dict) -> str:
+    """The lookup script: the catalog above plus each row's us-east-1 rate from the pricing file, then RUNTIME."""
+    single_defaults = {"desc": None, "begin": "0", "scale": 1.0, "filters": {}}
+    singles = {path: {"basis": _node(pricing, path), **_compact(q, single_defaults)} for path, q in SINGLES.items()}
+    table_defaults = {"scale": 1.0, "filters": {}}
+    tables = {table: {**_compact(spec, table_defaults), "rows": table_rows(pricing, table)} for table, spec in TABLES.items()}
+    for blob in (singles, tables):
+        text = json.dumps(blob)
+        assert '"""' not in text and not text.endswith('"'), "the data would end the raw string it is embedded in"
+    header = HEADER
+    for token, value in (("@@PLACEHOLDER@@", PLACEHOLDER), ("@@TOLERANCE@@", str(TOLERANCE)),
+                         ("@@SINGLES@@", json.dumps(singles)), ("@@TABLES@@", json.dumps(tables))):
+        assert header.count(token) == 1, token
+        header = header.replace(token, value)
+    return header + RUNTIME
+
+
+# --------------------------------------------------------------------------- measuring from a shell
 _cache: dict[tuple, list[dict]] = {}
 
 
@@ -155,8 +395,9 @@ def _dims(product: dict) -> list[dict]:
     return [d for term in product["terms"].get("OnDemand", {}).values() for d in term["priceDimensions"].values()]
 
 
-def select(products: list[dict], usage: str, desc: str | None, begin: str, scale: float) -> tuple[str, float | None]:
-    """('ok', value) when exactly one distinct price is selected, else ('none'|'ambiguous', None)."""
+def select(products: list[dict], usage: str, desc: str | None, begin: str, scale: float, instance: str | None = None) -> tuple[str, float | None]:
+    """('ok', value) when exactly one distinct price is selected, else ('none'|'ambiguous', None). The lookup script
+    carries the same function; the test runs both on the same products."""
     usage_rx = re.compile(PFX + "(?:" + usage + ")$")
     desc_rx = re.compile(desc) if desc else None
     prices: set[float] = set()
@@ -165,6 +406,8 @@ def select(products: list[dict], usage: str, desc: str | None, begin: str, scale
         if not usage_rx.search(attrs.get("usagetype", "")):
             continue
         if desc_rx and not desc_rx.search(attrs.get("groupDescription", "")):
+            continue
+        if instance and attrs.get("instanceType") != instance:
             continue
         for dim in _dims(product):
             if dim.get("beginRange") == begin:
@@ -183,135 +426,58 @@ def measure_single(path: str, region: str) -> tuple[str, float | None]:
 
 def measure_table_row(table: str, name: str, region: str) -> tuple[str, float | None]:
     spec = TABLES[table]
+    instance, usage_name = _row_names(spec, name)
     filters = dict(spec["filters"])
-    if not spec.get("no_inst_filter"):
-        filters["instanceType"] = name.removeprefix(spec.get("inst_strip", ""))
-    usage_name = name.removeprefix(spec.get("strip", ""))
-    return select(get_products(spec["service"], region, filters), spec["usage"].replace("{x}", re.escape(usage_name)), None, "0", spec["scale"])
-
-
-def pricing_paths(pricing: dict) -> list[tuple[str, ...]]:
-    """Every measurable row as a tuple path into the pricing file (row names may contain dots)."""
-    paths: list[tuple[str, ...]] = [tuple(p.split(".")) for p in SINGLES]
-    for table in TABLES:
-        node = pricing
-        for part in table.split("."):
-            node = node[part]
-        paths += [tuple(table.split(".")) + (k,) for k in node if not k.startswith("_")]
-    return paths
-
-
-def _put(tree: dict, path: tuple[str, ...], value: float) -> None:
-    for part in path[:-1]:
-        tree = tree.setdefault(part, {})
-    tree[path[-1]] = value
-
-
-def _sorted(tree: Any) -> Any:
-    return {k: _sorted(v) for k, v in sorted(tree.items())} if isinstance(tree, dict) else tree
+    if instance:
+        filters["instanceType"] = instance  # from a shell there is no call limit, so every row narrows its own request
+    return select(get_products(spec["service"], region, filters), spec["usage"].replace("{x}", re.escape(usage_name)), None, "0", spec["scale"], instance)
 
 
 def measure_region(region: str, pricing: dict) -> dict[str, Any]:
-    """{'rates': nested like the pricing file, 'unresolved': {'a.b.c': why}}."""
-    rates: dict[str, Any] = {}
+    """{'rates': {path: rate}, 'unresolved': {path: 'none' | 'ambiguous'}}."""
+    rates: dict[str, float] = {}
     unresolved: dict[str, str] = {}
-    tables = {tuple(t.split(".")): t for t in TABLES}
 
-    def one(path: tuple[str, ...]):
-        table = tables.get(path[:-1])
-        if table:
-            return path, measure_table_row(table, path[-1], region)
-        return path, measure_single(".".join(path), region)
+    def one(path: str):
+        for table in TABLES:
+            if path.startswith(table + "."):
+                return path, measure_table_row(table, path[len(table) + 1:], region)
+        return path, measure_single(path, region)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         for path, (status, value) in pool.map(one, pricing_paths(pricing)):
             if status == "ok":
-                _put(rates, path, value)
+                rates[path] = value
             else:
-                unresolved[".".join(path)] = status
-    return {"rates": _sorted(rates), "unresolved": dict(sorted(unresolved.items()))}
-
-
-def target_regions(pricing: dict) -> list[str]:
-    """Regions the skills can send a user to: the factor table plus every AWS Region a region map names."""
-    found = set(pricing["region_multipliers"]["factors"]) | set(EXTRA_REGIONS)
-    for path in sorted((PLUGIN_ROOT / "skills").glob("*/knowledge/design/*-region-map.json")):
-        found |= set(re.findall(r'"((?:us|eu|ap|sa|ca|me|af|il|mx)-[a-z]+-\d)"', path.read_text()))
-    return sorted(found)
-
-
-def write_region(region: str, measured: dict[str, Any], measured_on: str) -> None:
-    """One file per Region (about 6 KB), so an agent reads only the Region it needs and never a truncated whole."""
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    doc = {
-        "_comment": (
-            f"Measured {region} rates for the rows of aws-infra-pricing.json (On Demand; Linux, PostgreSQL and Valkey as the pricing "
-            "file's rows define them), from tools/region-price-rows.py. `rates` mirrors the pricing file, so a row is looked up by the "
-            "same path and used as is. A row in `unresolved` was not measured here (often an instance class the Region does not offer) "
-            "and falls back to region_multipliers. The us-east-1 file is the proof the queries are right: it equals the pricing file."
-        ),
-        "region": region,
-        "basis_region": BASIS,
-        "measured_on": measured_on,
-        "source": "AWS Price List API via aws pricing get-products",
-        "rates": measured["rates"],
-        "unresolved": measured["unresolved"],
-    }
-    (OUT_DIR / f"{region}.json").write_text(json.dumps(doc, indent=1) + "\n")
-
-
-def write_index(measured_on: str) -> None:
-    regions = sorted(p.stem for p in OUT_DIR.glob("*.json") if p.stem != "index")
-    oldest = min(json.loads((OUT_DIR / f"{r}.json").read_text())["measured_on"] for r in regions)
-    index = {
-        "_comment": "Index of the per-Region files next to it. Not vendored: tools and tests read it, the skills read a Region file directly. "
-                    "`as_of` is the oldest Region file's measured_on; tools/pricing-staleness.py reads it with `max_age_days`.",
-        "basis_region": BASIS,
-        "hours_per_month": HOURS,
-        "as_of": oldest,
-        "max_age_days": 30,
-        "measured_on": measured_on,
-        "regions": regions,
-        "not_measured": NOT_MEASURED,
-    }
-    (OUT_DIR / "index.json").write_text(json.dumps(index, indent=1) + "\n")
+                unresolved[path] = status
+    return {"rates": dict(sorted(rates.items())), "unresolved": dict(sorted(unresolved.items()))}
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--regions", nargs="*", default=[])
-    ap.add_argument("--all", action="store_true", help="the factor table plus every Region a region map names")
-    ap.add_argument("--write", action="store_true", help="write regions/<region>.json as each Region finishes, then the index")
-    ap.add_argument("--skip-existing", action="store_true", help="with --write, do not re-measure a Region whose file exists")
-    ap.add_argument("--measured-on", default=time.strftime("%Y-%m-%d"))
+    ap.add_argument("--write-lookup", action="store_true", help="regenerate skills/shared/pricing/region-rates-lookup.py")
+    ap.add_argument("--check-lookup", action="store_true", help="exit 1 when that file is not what this tool renders")
+    ap.add_argument("--regions", nargs="*", default=[], help="measure these Regions from a shell and print JSON")
     args = ap.parse_args()
-    pricing = json.loads(PRICING.read_text())
-    regions = list(args.regions)
-    if args.all:
-        regions += [r for r in target_regions(pricing) if r not in regions]
-    if not regions:
-        ap.error("give --regions or --all")
+    pricing = json.loads(PRICING.read_text(encoding="utf-8"))
+    if args.write_lookup or args.check_lookup:
+        text = render_lookup(pricing)
+        if args.write_lookup:
+            LOOKUP.write_text(text, encoding="utf-8")
+            print(f"wrote {LOOKUP.relative_to(PLUGIN_ROOT)} ({len(text):,} characters, {len(planned_requests(pricing))} requests)")
+            return 0
+        if not LOOKUP.is_file() or LOOKUP.read_text(encoding="utf-8") != text:
+            print(f"{LOOKUP.relative_to(PLUGIN_ROOT)} is out of date: run tools/region-price-rows.py --write-lookup, then tools/sync-vendored.py", file=sys.stderr)
+            return 1
+        return 0
+    if not args.regions:
+        ap.error("give --write-lookup, --check-lookup or --regions")
     result: dict[str, Any] = {}
-    for region in regions:
-        if args.skip_existing and (OUT_DIR / f"{region}.json").exists():
-            continue
+    for region in args.regions:
         result[region] = measure_region(region, pricing)
-        print(f"{region}: {sum(1 for _ in _leaves(result[region]['rates']))} rows, {len(result[region]['unresolved'])} unresolved", file=sys.stderr, flush=True)
-        if args.write:
-            write_region(region, result[region], args.measured_on)
-    if args.write:
-        write_index(args.measured_on)
-    else:
-        json.dump(result, sys.stdout, indent=1)
+        print(f"{region}: {len(result[region]['rates'])} rows, {len(result[region]['unresolved'])} unresolved", file=sys.stderr, flush=True)
+    json.dump(result, sys.stdout, indent=1)
     return 0
-
-
-def _leaves(tree: Any):
-    for value in tree.values():
-        if isinstance(value, dict):
-            yield from _leaves(value)
-        else:
-            yield value
 
 
 if __name__ == "__main__":

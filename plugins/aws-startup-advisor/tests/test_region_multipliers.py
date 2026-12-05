@@ -44,10 +44,19 @@ def test_factors_are_the_basket_means_of_the_recorded_evidence() -> None:
     base = m["_evidence"]["us-east-1"]
     fam_keys = {"compute": ["fargate_vcpu", "ec2_t3_medium"], "database": ["rds_pg_t4g_medium_multiaz"],
                 "cache": ["elasticache_t4g_small_valkey"], "networking": ["nat_hour", "alb_hour"]}
+    # A Region with no t4g cache nodes records cache.t3.small instead, measured against the us-east-1 cache.t3.small rate.
+    substitute = {"elasticache_t4g_small_valkey": "elasticache_t3_small_valkey"}
+    substituted = []
     for region, ev in m["_evidence"].items():
         for fam, keys in fam_keys.items():
-            ratios = [ev[k] / base[k] for k in keys]
+            used = [k if k in ev else substitute[k] for k in keys]
+            substituted += [region for k in keys if k not in ev]
+            ratios = [ev[k] / base[k] for k in used]
             assert round(sum(ratios) / len(ratios), 2) == m["factors"][region][fam], (region, fam)
+        assert not ({"elasticache_t4g_small_valkey", "elasticache_t3_small_valkey"} <= set(ev)) or region == "us-east-1", region
+    assert substituted == ["me-central-1", "me-south-1"], substituted
+    pricing = json.loads(PRICING.read_text(encoding="utf-8"))
+    assert base["elasticache_t3_small_valkey"] == pricing["elasticache"]["nodes"]["cache.t3.small"]
 
 
 def _section_names(text: str) -> set[str]:

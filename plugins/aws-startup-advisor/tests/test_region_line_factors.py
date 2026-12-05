@@ -213,8 +213,8 @@ def test_update_refuses_a_partial_run_that_would_rewrite_line_factors_for_only_s
     short = {**full, regions[1]: {k: v for k, v in full[regions[1]].items() if k != next(iter(tool.LINES))}}
     assert any("lacks" in p for p in tool.incomplete(short, regions))
     # the other direction: a Region outside the factor table, or a line the catalog does not define, is refused too
-    extra = {**full, "eu-south-1": {line: {} for line in tool.LINES}}
-    assert any("outside region_multipliers.factors" in p and "eu-south-1" in p for p in tool.incomplete(extra, regions))
+    extra = {**full, "cn-north-1": {line: {} for line in tool.LINES}}
+    assert any("outside region_multipliers.factors" in p and "cn-north-1" in p for p in tool.incomplete(extra, regions))
     stray = {**full, tool.BASIS: {**full[tool.BASIS], "made_up_line": {}}}
     assert any("lines the catalog does not define" in p and "made_up_line" in p for p in tool.incomplete(stray, regions))
-    assert tool.incomplete({**full, "eu-south-1": full[regions[0]]}, regions) != []
+    assert tool.incomplete({**full, "cn-north-1": full[regions[0]]}, regions) != []

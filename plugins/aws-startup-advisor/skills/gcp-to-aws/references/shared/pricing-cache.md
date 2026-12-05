@@ -18,7 +18,7 @@ Bedrock Models section)
 **Currency:** USD
 **Accuracy:** ±5-10% for infrastructure and source-provider services (sourced from public pricing pages and the AWS Price List API)
 
-> Prices may vary by region and change over time. Use for estimation only; there is no live pricing lookup — for the latest rates, check the applicable public provider pricing page. Rates default to **us-east-1** unless noted.
+> Prices may vary by region and change over time. Use for estimation only; the one live lookup is the optional measured Region rates at Estimate (`estimate.md` Step 0c) — for the latest rates otherwise, check the applicable public provider pricing page. Rates default to **us-east-1** unless noted.
 > **Staleness warning:** If today's date is more than 30 days after the **Last updated** date above, treat cached rates as potentially stale. Infrastructure prices (Fargate, RDS, S3, etc.) change rarely and remain reliable longer. When staleness is detected, keep `pricing_source.status: "cached"` (the schema enum is `cached | cached_fallback | unavailable` — there is no `cached_stale` status) and record the staleness in the dedicated `pricing_source.fallback_staleness` object. Surface the same warning to the user in the estimate output.
 >
 > **Lifecycle is not a cached price field.** The `Status` column below is a dated snapshot, not permission to skip the lifecycle check. Before selecting any model, call `GetFoundationModel` or `ListFoundationModels` and read `modelLifecycle.status`. For a model launched on or after 2026-09-07, also read its model card: its Legacy period may be 45 days rather than 6 months, and it will never appear in the Legacy/EOL table. See `vendored/ai/ai-model-lifecycle.md`.
@@ -27,12 +27,12 @@ Bedrock Models section)
 
 ## Target-Region factors
 
-**Every rate in this file is us-east-1.** When `preferences.json` → `design_constraints.target_region` is another Region, price a row from its measured Region rate when `references/shared/pricing-regions.md` has one (read that file only then), and otherwise multiply the line by its family factor before summing, except the lines in the **Line factors** table, which take their own measured factor. The factors are the `region_multipliers.factors` table of the canonical `skills/shared/pricing/aws-infra-pricing.json` (derived 2026-12-01 from the AWS Price List API on a fixed basket: compute = Fargate vCPU-hour and EC2 t3.medium; database = RDS PostgreSQL db.t4g.medium Multi-AZ; cache = ElastiCache Valkey cache.t4g.small; networking = NAT Gateway hour and ALB hour; basket means rounded to 0.01). A test keeps this table equal to that file.
+**Every rate in this file is us-east-1.** When `preferences.json` → `design_constraints.target_region` is another Region, price a row from its measured Region rate when the run has one (`$MIGRATION_DIR/region-rates.json`, written when the user signs in to AWS; `references/shared/pricing-regions.md` maps this file's rows to it, read that file only then), and otherwise multiply the line by its family factor before summing, except the lines in the **Line factors** table, which take their own measured factor. The factors are the `region_multipliers.factors` table of the canonical `skills/shared/pricing/aws-infra-pricing.json` (derived 2026-12-01 from the AWS Price List API on a fixed basket: compute = Fargate vCPU-hour and EC2 t3.medium; database = RDS PostgreSQL db.t4g.medium Multi-AZ; cache = ElastiCache Valkey cache.t4g.small, or cache.t3.small where the Region has no t4g nodes; networking = NAT Gateway hour and ALB hour; basket means rounded to 0.01). A test keeps this table equal to that file.
 
 - **Compute** family: Fargate, EC2, EKS node rates, Lambda, Elastic Beanstalk (the platform fee is $0; the profile totals are the underlying EC2 and load-balancer rows). **Database**: RDS PostgreSQL, RDS MySQL (same database factor; the basket measured RDS PostgreSQL), Aurora, RDS Proxy, DMS. **Cache**: ElastiCache (node and serverless). **Networking**: NAT Gateway, ALB, NLB, Route 53, Cloud Map.
 - **Line factors** (`region_multipliers.line_factors`, measured on the line with `tools/region-line-rates.py`): Aurora storage and I/O, RDS storage, EBS gp3 storage, NAT Gateway per GB processed, and S3 Standard storage take the factor in the second table below instead of their family factor, because storage, I/O and per-GB rates do not move with the instance-hour basket (in `ap-southeast-1`, Aurora storage is ×1.10 against a database factor of 1.57). Aurora MySQL storage and I/O and RDS MySQL storage have no measurement row of their own and use the Aurora PostgreSQL and RDS PostgreSQL line factors; spot-checked equal for RDS MySQL gp3 storage in `ap-southeast-1` and `sa-east-1`, and for Aurora MySQL storage and I/O in `sa-east-1`, not measured in the other Regions. Hourly rates (instance, NAT hour, ALB hour) keep their family factor. This cache has no EBS rate; where a design prices EBS (the root or data volume of an EC2-backed target), apply the EBS gp3 column to the us-east-1 per-GB rate the design uses.
 - **Unmultiplied** (priced at us-east-1 with the mismatch stated): S3 requests (PUT and GET), Standard-IA, Glacier and the retrieval rows (only S3 Standard storage has a line factor, and `estimate-infra.md` prices the request estimate from the same cache), CloudWatch, CloudWatch Container Insights, Secrets Manager, SQS, SNS, ECR, EFS, Step Functions, EventBridge Scheduler, SSM Parameter Store, Cognito, WAF, and every Security Baseline row below — their regional spread is small or the service is global. DynamoDB, VPC, X-Ray, Redshift Serverless, Athena, SageMaker, MSK, Lambda durable functions, SES, EventBridge, Amazon MQ, OpenSearch and CloudFront stay at us-east-1 too; say that their regional spread was not measured.
-- A row no rule reaches (the Region has no measured file, is not in the table, and the row is not in the Line factors table) is priced at us-east-1, the band widened and the mismatch stated next to every total. `region_factor.applied` is false only when no row of the estimate was priced by a measured rate or a factor.
+- A row no rule reaches (the run has no measured rate for it, the Region is not in the table, and the row is not in the Line factors table) is priced at us-east-1, the band widened and the mismatch stated next to every total. `region_factor.applied` is false only when no row of the estimate was priced by a measured rate or a factor.
 - Applying any factor other than 1.00 widens `accuracy_confidence` one step: the factors carry the file's ±5–10% band plus a few points.
 
 | Region | Compute | Database | Cache | Networking |
@@ -50,6 +50,25 @@ Bedrock Models section)
 | `ap-northeast-1` | 1.28 | 1.57 | 1.53 | 1.23 |
 | `ca-central-1` | 1.11 | 1.09 | 1.09 | 1.11 |
 | `sa-east-1` | 1.67 | 2.13 | 1.91 | 1.79 |
+| `us-west-1` | 1.17 | 1.33 | 1.31 | 1.09 |
+| `mx-central-1` | 1.05 | 1.05 | 1.05 | 1.05 |
+| `eu-west-3` | 1.17 | 1.12 | 1.12 | 1.14 |
+| `eu-south-1` | 1.18 | 1.12 | 1.12 | 1.14 |
+| `eu-south-2` | 1.12 | 1.09 | 1.06 | 1.09 |
+| `eu-central-2` | 1.31 | 1.27 | 1.24 | 1.30 |
+| `il-central-1` | 1.22 | 1.12 | 1.12 | 1.15 |
+| `me-central-1` | 1.25 | 1.18 | 1.16 | 1.21 |
+| `me-south-1` | 1.25 | 1.18 | 1.41 | 1.20 |
+| `af-south-1` | 1.33 | 1.27 | 1.28 | 1.30 |
+| `ap-east-1` | 1.39 | 1.72 | 1.62 | 1.34 |
+| `ap-east-2` | 1.15 | 1.41 | 1.38 | 1.11 |
+| `ap-northeast-2` | 1.20 | 1.57 | 1.47 | 1.16 |
+| `ap-northeast-3` | 1.28 | 1.57 | 1.53 | 1.23 |
+| `ap-south-2` | 1.06 | 1.29 | 1.28 | 1.15 |
+| `ap-southeast-3` | 1.26 | 1.57 | 1.50 | 1.22 |
+| `ap-southeast-5` | 1.13 | 1.42 | 1.34 | 1.06 |
+| `ap-southeast-6` | 1.33 | 1.65 | 1.57 | 1.28 |
+| `ap-southeast-7` | 1.13 | 1.42 | 1.34 | 1.06 |
 
 **Line factors** (second table; see the **Line factors** bullet above):
 
@@ -68,6 +87,25 @@ Bedrock Models section)
 | `ap-northeast-1` | 1.20 | 1.20 | 1.20 | 1.20 | 1.38 | 1.09 |
 | `ca-central-1` | 1.10 | 1.10 | 1.10 | 1.10 | 1.11 | 1.09 |
 | `sa-east-1` | 1.90 | 1.40 | 1.90 | 1.90 | 2.07 | 1.76 |
+| `us-west-1` | 1.10 | 1.10 | 1.20 | 1.20 | 1.07 | 1.13 |
+| `mx-central-1` | 1.05 | 1.05 | 1.05 | 1.05 | 1.05 | 1.05 |
+| `eu-west-3` | 1.10 | 1.10 | 1.16 | 1.16 | 1.11 | 1.04 |
+| `eu-south-1` | 1.16 | 1.15 | 1.16 | 1.16 | 1.11 | 1.04 |
+| `eu-south-2` | 1.10 | 1.10 | 1.10 | 1.10 | 1.07 | 1.00 |
+| `eu-central-2` | 1.31 | 1.21 | 1.31 | 1.43 | 1.27 | 1.17 |
+| `il-central-1` | 1.40 | 1.35 | 1.33 | 1.32 | 1.12 | 1.09 |
+| `me-central-1` | 1.21 | 1.21 | 1.21 | 1.21 | 1.17 | 1.09 |
+| `me-south-1` | 1.21 | 1.21 | 1.21 | 1.21 | 1.17 | 1.09 |
+| `af-south-1` | 1.31 | 1.30 | 1.31 | 1.31 | 1.27 | 1.19 |
+| `ap-east-1` | 1.20 | 1.20 | 1.30 | 1.32 | 1.44 | 1.09 |
+| `ap-east-2` | 1.20 | 1.20 | 1.08 | 1.08 | 1.24 | 0.98 |
+| `ap-northeast-2` | 1.20 | 1.20 | 1.14 | 1.14 | 1.31 | 1.09 |
+| `ap-northeast-3` | 1.20 | 1.20 | 1.20 | 1.20 | 1.38 | 1.09 |
+| `ap-south-2` | 1.10 | 1.10 | 1.14 | 1.14 | 1.24 | 1.09 |
+| `ap-southeast-3` | 1.10 | 1.10 | 1.20 | 1.20 | 1.31 | 1.09 |
+| `ap-southeast-5` | 0.99 | 0.99 | 1.08 | 1.08 | 1.11 | 0.98 |
+| `ap-southeast-6` | 1.19 | 1.18 | 1.26 | 1.26 | 1.38 | 1.14 |
+| `ap-southeast-7` | 0.99 | 0.99 | 1.08 | 1.08 | 1.11 | 0.98 |
 
 ## Compute
 
