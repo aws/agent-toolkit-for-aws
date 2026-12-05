@@ -53,11 +53,11 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 
 - Clarify 1,596 lines (2.0x)
 
-- Design 864 lines (1.08x)
+- Design 870 lines (1.09x)
 
 - Estimate 3,047 lines (3.81x)
 
-- Generate 5,206 lines (6.51x)
+- Generate 5,207 lines (6.51x)
 
 When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
 
