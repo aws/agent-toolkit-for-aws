@@ -76,7 +76,7 @@ def test_every_region_map_target_has_factors_or_is_under_the_non_commercial_rule
     targets = tool.map_targets()
     assert {"us-gov-east-1", "us-gov-west-1"} <= targets, "the Azure map sends Azure Government to GovCloud"
     factors = set(pricing["region_multipliers"]["factors"])
-    unhandled = sorted(r for r in targets if r not in factors and not r.startswith(tool.NON_COMMERCIAL_PREFIXES))
+    unhandled = sorted(r for r in targets if r not in factors and tool.is_commercial(r))
     assert unhandled == [], unhandled
     assert not [r for r in factors if not tool.is_commercial(r)]
     # every textual Region code in a map is one the structural read found
@@ -90,7 +90,37 @@ def test_every_region_map_target_has_factors_or_is_under_the_non_commercial_rule
         with pytest.raises(ValueError, match="set TARGET_REGION"):
             _run(code=LOOKUP.read_text(encoding="utf-8").replace(f'TARGET_REGION = "{tool.PLACEHOLDER}"', f'TARGET_REGION = "{code}"'))
     when = _flat(PROCEDURE.read_text(encoding="utf-8").split("## When to run it", 1)[1].split("## Step 1", 1)[0])
-    assert "is not in the commercial AWS partition (its code starts with `us-gov-` or `cn-`): do nothing, and write no file" in when
+    assert "or is not a commercial AWS Region: do nothing, and write no file" in when
+    assert "A commercial Region code has exactly three parts and does not start with `cn-`" in when
+
+
+NOT_COMMERCIAL = ("us-gov-west-1", "us-gov-east-1", "us-iso-east-1", "us-isob-east-1", "eu-isoe-west-1", "cn-north-1", "cn-northwest-1")
+
+
+def test_commercial_region_has_one_definition_on_every_surface() -> None:
+    """The offer, the completion checks, the lookup and the contract must agree on which Regions they cover. If one
+    called a typed us-iso-east-1 commercial, the check would require a file the contract and the lookup reject."""
+    script_pattern = re.search(r're\.match\(r"(\^[^"]+)", TARGET_REGION\)', LOOKUP.read_text(encoding="utf-8")).group(1)
+    assert script_pattern == tool.COMMERCIAL_REGION
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))["properties"]["region"]
+    for code in NOT_COMMERCIAL:
+        assert not tool.is_commercial(code), code
+        with pytest.raises(ValueError, match="set TARGET_REGION"):
+            _run(code=LOOKUP.read_text(encoding="utf-8").replace(f'TARGET_REGION = "{tool.PLACEHOLDER}"', f'TARGET_REGION = "{code}"'))
+        assert not re.match(schema["pattern"], code) or re.match(schema["not"]["anyOf"][1]["pattern"], code), code
+    for code in pricing["region_multipliers"]["factors"]:
+        assert tool.is_commercial(code) and re.match(schema["pattern"], code), code
+    # the prose surfaces state the same definition and name the partitions it leaves out
+    when = _flat(PROCEDURE.read_text(encoding="utf-8").split("## When to run it", 1)[1].split("## Step 1", 1)[0])
+    for code in ("us-gov-west-1", "us-iso-east-1", "us-isob-east-1", "eu-isoe-west-1", "cn-north-1"):
+        assert f"`{code}`" in when, code
+    definition = "a three-part code such as eu-south-2 that does not start with cn-; us-gov-west-1 and us-iso-east-1 are not commercial"
+    for skill in ("azure-to-aws", "heroku-to-aws", "render-to-aws", "gcp-to-aws"):
+        text = _text(f"{skill}/references/phases/estimate/estimate.md").replace("`", "")
+        assert definition in text, skill
+    for path in sorted(SKILLS.rglob("*.md")):
+        if "node_modules" not in path.parts:
+            assert "does not start with us-gov- or cn-" not in path.read_text(encoding="utf-8", errors="ignore").replace("`", ""), path
 
 
 # --------------------------------------------------------------------------- the generated script
@@ -494,6 +524,7 @@ BAD = {
     "measured with no rates": lambda d: {**d, "rates": {}, "unresolved": {p: "no_price_row" for p in list(d["rates"]) + list(d["unresolved"])}},
     "a GovCloud region": lambda d: {"status": "declined", "region": "us-gov-west-1", "basis_region": "us-east-1", "asked_on": "2026-12-05"},
     "a China region": lambda d: {"status": "declined", "region": "cn-north-1", "basis_region": "us-east-1", "asked_on": "2026-12-05"},
+    "an isolated-partition region": lambda d: {"status": "declined", "region": "us-iso-east-1", "basis_region": "us-east-1", "asked_on": "2026-12-05"},
     "extra key": lambda d: {**d, "invented": 1},
     "no date": lambda d: {k: v for k, v in d.items() if k != "measured_on"},
     "unknown status": lambda d: {**d, "status": "skipped"},
@@ -565,7 +596,7 @@ def test_the_procedure_runs_the_shipped_script_unchanged_and_accepts_only_a_comp
 
 def test_the_procedure_does_not_ask_again_for_a_region_it_already_has_an_answer_for() -> None:
     when = _flat(PROCEDURE.read_text(encoding="utf-8").split("## When to run it", 1)[1].split("## Step 1", 1)[0])
-    assert "The target Region is us-east-1, or is not in the commercial AWS partition" in when
+    assert "The target Region is us-east-1, or is not a commercial AWS Region" in when
     assert "what-if workshop reprice: do not offer" in when
     assert "`measured_on` is at most 30 days old" in when and "its `status` is `declined`: it is current. Do not ask again" in when
     assert "`status` `unavailable`" in when, "an unavailable answer is offered again: the user may have signed in since"
@@ -616,7 +647,8 @@ def test_estimate_cannot_complete_for_another_region_without_a_recorded_answer_t
     # outer run only: region-rates.md makes no offer in a what-if workshop, so a Region what-if must not need the file
     assert "this is the outer Estimate run (not a what-if workshop reprice)" in line
     # commercial Regions only: a GovCloud target has no offer, no factors and no file
-    assert "the design's target Region is a commercial AWS Region other than us-east-1 (its code does not start with us-gov- or cn-)" in line
+    assert ("the design's target Region is a commercial AWS Region other than us-east-1 (a three-part code such as eu-south-2 that does not start "
+            "with cn-; us-gov-west-1 and us-iso-east-1 are not commercial)") in line
     assert "its status is one of {measured, declined, unavailable}" in line
     assert "it never asks the user, calls a tool, or writes the file" in line, "a gate reads; the procedure does the work"
     assert post[post.index(line) + len(line):].lstrip().startswith("_on_failure: _halt_and_inform")
@@ -626,7 +658,8 @@ def test_gcp_estimate_gate_checks_the_recorded_answer_and_names_the_recovery() -
     text = _text("gcp-to-aws/references/phases/estimate/estimate.md")
     gate = text[text.index("## Completion Handoff Gate"):text.index("### Inner workshop reprice")]
     assert ("- Outer Estimate only (an inner workshop reprice skips this check), when `design_constraints.target_region` is a commercial AWS Region "
-            "other than us-east-1 (its code does not start with `us-gov-` or `cn-`): `$MIGRATION_DIR/region-rates.json` exists, its `region` is that Region, "
+            "other than us-east-1 (a three-part code such as `eu-south-2` that does not start with `cn-`; `us-gov-west-1` and `us-iso-east-1` are not "
+            "commercial): `$MIGRATION_DIR/region-rates.json` exists, its `region` is that Region, "
             "and its `status` ∈ `{measured, declined, unavailable}`") in gate
     step = text[text.index("### Step 0c: Region rates"):text.index("### Pricing Hierarchy")]
     assert "(outer Estimate; an inner workshop reprice makes no offer)" in step

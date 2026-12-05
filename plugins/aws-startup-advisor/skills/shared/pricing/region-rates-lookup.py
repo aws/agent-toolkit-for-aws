@@ -22,7 +22,8 @@ TABLES = json.loads(r"""{"ec2.instances": {"service": "AmazonEC2", "filters": {"
 
 PFX = r"^(?:[A-Z0-9]+-)?"  # the Region prefix on a usagetype: USE1-, APS1-, none for us-east-1 on some SKUs
 # (no nested quantifier in this pattern: the tool's code validation rejects those)
-# Commercial Regions only: a GovCloud code (us-gov-west-1) does not fit the pattern, and China Regions are refused by name.
+# Commercial Regions only: a three-part code that does not start with "cn-". A GovCloud or isolated-partition code
+# (us-gov-west-1, us-iso-east-1) has more parts and does not fit the pattern.
 if not re.match(r"^[a-z]{2}-[a-z]+-\d$", TARGET_REGION) or TARGET_REGION == BASIS_REGION or TARGET_REGION.startswith("cn-"):
     raise ValueError("set TARGET_REGION to the design's target Region (a commercial Region, not us-east-1) before running; got " + repr(TARGET_REGION))
 _calls = asyncio.Semaphore(4)

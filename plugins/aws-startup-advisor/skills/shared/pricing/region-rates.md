@@ -16,10 +16,12 @@ sign-in help, the lookup and the record of the answer.
 Read the target Region from the key the skill's Estimate phase names. Then take the first line
 that matches:
 
-1. The target Region is us-east-1, or is not in the commercial AWS partition (its code starts
-   with `us-gov-` or `cn-`): do nothing, and write no file. The Price List lookup and the Region
-   factors cover commercial Regions only; such a target is priced at us-east-1 rates with the
-   mismatch stated, as before.
+1. The target Region is us-east-1, or is not a commercial AWS Region: do nothing, and write no
+   file. A commercial Region code has exactly three parts and does not start with `cn-`
+   (`eu-south-2`, `ap-southeast-1`). `us-gov-west-1`, `us-iso-east-1`, `us-isob-east-1`,
+   `eu-isoe-west-1` and `cn-north-1` are not commercial. The Price List lookup and the Region
+   factors cover commercial Regions only; any other target is priced at us-east-1 rates with
+   the mismatch stated, as before.
 2. This is a what-if workshop reprice: do not offer. Use `$MIGRATION_DIR/region-rates.json` only
    when it is current for the scenario's Region (line 3); otherwise price with the factors.
 3. `$MIGRATION_DIR/region-rates.json` exists, its `region` equals the target Region, and either

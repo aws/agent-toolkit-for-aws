@@ -142,10 +142,13 @@ NOT_MEASURED = {
     "fast_path_services (except s3)": "SES, EventBridge, Amazon MQ, OpenSearch, CloudFront are not mapped yet",
 }
 
-# Partitions the Price List lookup and the factor table do not cover. A region map can send a user there (Azure
-# Government maps to us-gov-east-1 and us-gov-west-1): region-rates.md makes no offer for such a Region, Estimate's
-# completion checks do not ask for region-rates.json, and Step 0c prices it at us-east-1 rates with the mismatch stated.
-NON_COMMERCIAL_PREFIXES = ("us-gov-", "cn-")
+# A commercial Region, defined once: a three-part code that does not start with "cn-". It is the lookup script's own
+# Region check and the contract's `region` pattern. Everything else (us-gov-west-1, us-iso-east-1, us-isob-east-1,
+# eu-isoe-west-1, cn-north-1) is outside what the Price List lookup and the factor table cover. A region map can send
+# a user there (Azure Government maps to us-gov-east-1 and us-gov-west-1), and a user can type one at Clarify:
+# region-rates.md makes no offer for such a Region, Estimate's completion checks do not ask for region-rates.json, and
+# Step 0c prices it at us-east-1 rates with the mismatch stated.
+COMMERCIAL_REGION = r"^[a-z]{2}-[a-z]+-\d$"
 _REGION_CODE = re.compile(r"^[a-z]{2}(?:-gov|-iso[a-z]?)?-[a-z]+-\d$")
 
 
@@ -189,7 +192,7 @@ def planned_requests(pricing: dict) -> set[tuple]:
 
 
 def is_commercial(region: str) -> bool:
-    return not region.startswith(NON_COMMERCIAL_PREFIXES)
+    return bool(re.match(COMMERCIAL_REGION, region)) and not region.startswith("cn-")
 
 
 def map_targets() -> set[str]:
@@ -224,7 +227,8 @@ def target_regions(pricing: dict | None = None) -> list[str]:
 RUNTIME = r'''
 PFX = r"^(?:[A-Z0-9]+-)?"  # the Region prefix on a usagetype: USE1-, APS1-, none for us-east-1 on some SKUs
 # (no nested quantifier in this pattern: the tool's code validation rejects those)
-# Commercial Regions only: a GovCloud code (us-gov-west-1) does not fit the pattern, and China Regions are refused by name.
+# Commercial Regions only: a three-part code that does not start with "cn-". A GovCloud or isolated-partition code
+# (us-gov-west-1, us-iso-east-1) has more parts and does not fit the pattern.
 if not re.match(r"^[a-z]{2}-[a-z]+-\d$", TARGET_REGION) or TARGET_REGION == BASIS_REGION or TARGET_REGION.startswith("cn-"):
     raise ValueError("set TARGET_REGION to the design's target Region (a commercial Region, not us-east-1) before running; got " + repr(TARGET_REGION))
 _calls = asyncio.Semaphore(4)

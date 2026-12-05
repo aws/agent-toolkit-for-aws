@@ -30,7 +30,7 @@
           }
         ]
       },
-      "description": "A commercial AWS Region other than us-east-1. The offer is not made for us-gov-* or cn-* targets, so no file is written for them."
+      "description": "A commercial AWS Region other than us-east-1: a three-part code that does not start with cn-. The offer is not made for any other target (us-gov-*, us-iso*-*, eu-isoe-*, cn-*), so no file is written for one."
     },
     "basis_region": {
       "const": "us-east-1"
