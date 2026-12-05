@@ -186,7 +186,7 @@ AFTER generate-artifacts-docs.md completes:
 
 Produces: `migration-report.html`
 
-**Report rules load at this step.** `generate-artifacts-report.md` and the report contract it loads are measured on the `generate: report` route of `references/phase-load-manifest.json`, not on the infra route.
+**Report rules load at this step.** `generate-artifacts-report.md` and the report contract it loads are read here and not earlier. `references/phase-load-manifest.json` still counts them on the infra route: every infra Generate run reaches this step in the main window, so a run pays for them.
 
 **Validation gate:** Report generation runs `shared/validate-artifacts.md` first. If validation emits `GATE_FAIL`: log the failure to the user, **do not write** `migration-report.html`, and continue to Phase Completion (report is optional output; validation failure is not a silent skip). Do **NOT** patch artifacts to pass validation.
 
