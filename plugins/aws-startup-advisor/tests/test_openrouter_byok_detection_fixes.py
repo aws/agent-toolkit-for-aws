@@ -30,16 +30,27 @@ only the `"unknown"` branch carried forward — a regression, since a `"mixed"`
 row's exclusion also discards real, independent OpenRouter-funded spend that
 has no other home in the baseline.
 
-These are documentation-contract checks (string/shape assertions against the
-markdown), matching the existing `test_cost_completeness.py` /
-`test_credential_lifecycle.py` pattern — this plugin's skill files are agent
-instructions, not executable code, so there is no runtime harness to
-exercise instead.
+Most are documentation-contract checks (string/shape assertions against the
+markdown). The gcp-to-aws and azure-to-aws sub-files now run the vendored
+capture script `references/vendored/usage/openrouter_capture.py`, so the checks
+that pinned its join, rollup, window, and workspace mechanics run each host's
+copy against fake HTTP instead (see `usage_capture_fakes.py`). The script
+captures every row in one run and deletes the key on every exit, so the
+Analytics-only retry path those findings guarded no longer exists.
 """
 from __future__ import annotations
 
+import json
 import re
+import sys
+import time
+from datetime import datetime, timezone
 from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import usage_capture_fakes as fakes  # noqa: E402
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 
@@ -90,66 +101,52 @@ AZURE_DISCOVER_MD = (
 USAGE_PROFILE_MD = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "references" / "usage-profile.md"  # Step 1.5, moved out of SKILL.md
 
 
+def _step3(text: str) -> str:
+    # Each host names its own base directory in the script path; the rest must match word for word.
+    text = text.replace("<AZURE_BASE>", "<GCP_BASE>")
+    return text[text.index("## Step 3:"):text.index("## Step 4:")]
+
+
+def _fixture_profile(tmp_path: Path, skill: str) -> dict:
+    return {r["model"]: r for r in fakes.summarize(tmp_path, skill, "openrouter")["usage_by_model"]}
+
+
 # ---------------------------------------------------------------------------
 # Finding 1 — join key is model_permaslug, not model
 # ---------------------------------------------------------------------------
 
 
-def test_cost_provenance_join_key_is_model_permaslug_not_model() -> None:
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+def test_cost_provenance_join_key_is_model_permaslug_not_model(tmp_path, skill) -> None:
+    # /activity's openai/gpt-4.1 rows carry model_permaslug openai/gpt-4.1-2025-04-14, the key Analytics answers under.
+    rows = _fixture_profile(tmp_path, skill)
+    assert rows["openai/gpt-4.1"]["cost_provenance"] == "no_byok", "the join did not match on model_permaslug"
+    assert not any("model_permaslug" in r for r in rows.values()), "model_permaslug leaked into usage_by_model[]"
     for f in OPENROUTER_DISCOVER_FILES:
-        text = f.read_text(encoding="utf-8")
-        marker = "**`cost_provenance` — now derived from `/analytics/query`"
-        assert marker in text, f"{f}: cost_provenance block marker missing"
-        section_start = text.index(marker)
-        # Scope to the classification block only (up to the write-profile step).
-        section_end = text.index("Write `$MIGRATION_DIR/openrouter-usage-profile.json`")
-        section = text[section_start:section_end]
-
-        assert "join key is `/activity`'s `model_permaslug` field" in section, (
-            f"{f}: Step 3 classification no longer documents joining on "
-            f"/activity's model_permaslug field"
-        )
-        assert "not its `model`\n  field" in section or "not its `model` field" in section, (
-            f"{f}: must explicitly rule out joining on /activity's model field"
-        )
-        assert "model_permaslug" in section
-        # Must still roll the result back up to the short public model id used
-        # by usage_by_model[] — do not let model_permaslug leak into the output.
-        assert "usage_by_model[].model` stays in whatever short form it already uses" in section, (
-            f"{f}: must document rolling the permaslug-keyed classification "
-            f"back up onto the existing short model id"
-        )
-        assert "never leaks into the output" in section
+        section = _normalize(_step3(f.read_text(encoding="utf-8")))
+        assert "the `model_permaslug` is a join key only" in section
+        assert "read per permaslug and rolled up to the model id" in section
 
 
-def test_cost_provenance_handles_multiple_permaslugs_per_short_model() -> None:
-    for f in OPENROUTER_DISCOVER_FILES:
-        text = f.read_text(encoding="utf-8")
-        marker = "**`cost_provenance` — now derived from `/analytics/query`"
-        section_start = text.index(marker)
-        section_end = text.index("Write `$MIGRATION_DIR/openrouter-usage-profile.json`")
-        section = text[section_start:section_end]
-        assert "multiple `model_permaslug` values" in section, (
-            f"{f}: must document the differing-slug case (same short model id, "
-            f"multiple permaslugs observed in the same window)"
-        )
-        assert "do not just take the last-seen permaslug" in _normalize(section).lower(), (
-            f"{f}: must rule out naively taking only the last-seen permaslug's "
-            f"classification when a short model id has multiple permaslug rows"
-        )
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+def test_cost_provenance_handles_multiple_permaslugs_per_short_model(tmp_path, skill) -> None:
+    # anthropic/claude-sonnet-5 has two permaslugs in the window; their tokens are summed into one short-id row.
+    activity = json.loads((fakes.FIXTURES / "bma-openrouter-usage" / "capture" / "activity.json").read_text())["data"]
+    mine = [r for r in activity if r["model"] == "anthropic/claude-sonnet-5"]
+    assert len({r["model_permaslug"] for r in mine}) > 1
+    row = _fixture_profile(tmp_path, skill)["anthropic/claude-sonnet-5"]
+    assert row["prompt_tokens"] == sum(r["prompt_tokens"] for r in mine)
+    assert row["cost_provenance"] == "uncertain", "the last-seen permaslug's label won instead of the rollup"
 
 
 def test_openrouter_discover_copies_remain_mirrored_for_join_fix() -> None:
     gcp_text = OPENROUTER_DISCOVER_FILES[0].read_text(encoding="utf-8")
     azure_text = OPENROUTER_DISCOVER_FILES[1].read_text(encoding="utf-8")
-    marker = "**`cost_provenance` — now derived from `/analytics/query`"
-    assert marker in gcp_text and marker in azure_text
-    gcp_block = gcp_text[gcp_text.index(marker):gcp_text.index(marker) + 3200]
-    azure_block = azure_text[azure_text.index(marker):azure_text.index(marker) + 3200]
-    assert gcp_block == azure_block, (
-        "the Finding-1 join-key fix text has drifted between the gcp-to-aws "
-        "and azure-to-aws discover-openrouter-api.md copies"
+    assert _step3(gcp_text) == _step3(azure_text), (
+        "the Step 3 summarize text has drifted between the gcp-to-aws and azure-to-aws discover-openrouter-api.md copies"
     )
+    vendored = [PLUGIN_ROOT / "skills" / s / "references" / "vendored" / "usage" / "openrouter_capture.py" for s in fakes.HOSTS]
+    assert vendored[0].read_bytes() == vendored[1].read_bytes(), "the hosts' vendored capture scripts differ"
 
 
 def test_cost_provenance_join_fixture_openai_gpt41_classifies_mixed() -> None:
@@ -257,22 +254,37 @@ def test_no_blanket_get_only_claim_without_analytics_exemption_anywhere() -> Non
 
 
 def test_gcp_discover_checks_analytics_entry_before_routing_activity_ok_to_step3() -> None:
+    # The capture script records one `result`; only `complete` routes to Step 3. A failed Analytics row is part of a
+    # complete capture (see test_failed_classification_row_completes_with_unknown_provenance), so there is no
+    # Analytics-only retry to route to.
     text = GCP_DISCOVER_MD.read_text(encoding="utf-8")
-    idx = text.index("**1f. OpenRouter usage discovery")
-    next_idx = text.index("**1g.")
-    section = text[idx:next_idx]
+    section = text[text.index("**1f. OpenRouter usage discovery"):text.index("**1g.")]
+    assert "follow **Resuming a usage source** above" in section
+    resume = text[text.index("**Resuming a usage source.**"):text.index("**1e.")]
+    assert "`complete` → execute from the sub-file's Step 3" in resume
+    assert "`key_invalid_mid_run` or `all_usage_failed` → consent was given; start at the\n  sub-file's Step 1 intake" in resume
 
-    assert "/activity: ok` does NOT mean route straight to Step 3" in section, (
-        "GCP discover.md 1f no longer documents that /activity: ok alone is "
-        "insufficient to route to Step 3"
-    )
-    assert "/analytics/query` entry" in section
-    assert '"failed"' in section
-    assert "Step 2 retry path for the Analytics row only" in section, (
-        "GCP discover.md 1f must invoke discover-openrouter-api.md's Step 2 "
-        "Analytics-only retry path on a pending Analytics retry, not just "
-        "describe the gap"
-    )
+
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+def test_failed_classification_row_completes_with_unknown_provenance(monkeypatch, tmp_path, skill) -> None:
+    fx = fakes.answers("openrouter")
+
+    def answer(path, pairs, body):
+        if body is not None and set(body["metrics"]) <= {"byok_usage", "openrouter_usage"}:
+            return 500
+        return fx(path, pairs, body)
+    module = fakes.load(skill, "openrouter")
+    monkeypatch.setattr(module, "opener", fakes.FakeAPI(module.BASE_URL, answer))
+    monkeypatch.setattr(module, "sleep", lambda s: None)
+    key, out = fakes.key_file(tmp_path, "openrouter"), tmp_path / "cap"
+    assert module.main(["capture", "--key-file", str(key), "--out-dir", str(out)]) == 0 and not key.exists()
+    manifest = json.loads((out / "manifest.json").read_text())
+    assert manifest["result"] == "complete"
+    assert {c["file"]: c["status"] for c in manifest["captures"]}["analytics.json"] == "failed"
+    profile = fakes.summarize(tmp_path, skill, "openrouter", out)
+    assert profile["metadata"]["cost_provenance"] == "unknown"
+    assert {r["cost_provenance"] for r in profile["usage_by_model"]} == {"unknown"}
+    assert any("cost_provenance is unknown for all models" in w for w in profile["metadata"]["capture_warnings"])
 
 
 # ---------------------------------------------------------------------------
@@ -283,32 +295,34 @@ def test_gcp_discover_checks_analytics_entry_before_routing_activity_ok_to_step3
 
 def test_azure_discover_reentry_checks_manifest_not_just_profile_existence() -> None:
     text = AZURE_DISCOVER_MD.read_text(encoding="utf-8")
-    idx = text.index("### OpenRouter usage-API consent + capture")
-    next_idx = text.index("### Anthropic usage-API consent + capture")
-    section = text[idx:next_idx]
-
-    assert "openrouter-capture/manifest.json` FIRST" in section, (
-        "Azure discover.md's OpenRouter re-entry check no longer checks the "
-        "manifest first"
+    section = text[text.index("### OpenRouter usage-API consent + capture"):text.index("### Anthropic usage-API consent + capture")]
+    assert "route by\n   `$MIGRATION_DIR/openrouter-capture/manifest.json`" in section, (
+        "Azure discover.md's OpenRouter re-entry check no longer checks the manifest first"
     )
-    assert "No manifest" in section
-    assert '`/analytics/query` entry `"failed"`' in section, (
-        "Azure discover.md must distinguish a pending Analytics-only retry "
-        "state from a fully-completed prior attempt"
-    )
-    assert "do NOT re-offer consent" in section
-    assert "resume `discover-openrouter-api.md` from its Step 2 Analytics-only retry path" in _normalize(section)
+    rule = _normalize(text[text.index("**Re-entry by capture manifest"):text.index("### OpenAI usage-API consent + capture")])
+    assert "Check that manifest FIRST, before offering consent" in rule
+    assert "**No manifest**" in rule
+    assert "capture finished but its Step 3 never ran: resume the sub-file at Step 3" in rule
+    assert "Do NOT re-offer consent" in rule
 
 
 def test_azure_discover_reentry_still_reoffers_consent_for_fully_completed_run() -> None:
     text = AZURE_DISCOVER_MD.read_text(encoding="utf-8")
-    idx = text.index("### OpenRouter usage-API consent + capture")
-    next_idx = text.index("### Anthropic usage-API consent + capture")
-    section = text[idx:next_idx]
-    assert "a prior attempt fully\n     completed" in section or "a prior attempt fully completed" in section, (
+    rule = _normalize(text[text.index("**Re-entry by capture manifest"):text.index("### OpenAI usage-API consent + capture")])
+    assert "a prior attempt fully completed" in rule and "re-offer the sub-file's Step 0 consent gate for THIS attempt" in rule, (
         "Azure discover.md must still re-offer Step 0 consent when a prior "
         "attempt already fully completed (not just when a retry is pending)"
     )
+
+
+def test_no_azure_adapter_routes_a_complete_manifest_straight_to_step_3() -> None:
+    # discover.md re-offers Step 0 when the usage profile exists; an adapter row must defer to it, not skip consent.
+    for provider in ("openai", "anthropic", "openrouter"):
+        text = (AZURE_DISCOVER_MD.parent / f"discover-{provider}-api.md").read_text(encoding="utf-8")
+        rows = [line for line in text.splitlines() if line.startswith("| Resumed run, manifest `result` is `complete`")]
+        assert len(rows) == 1, provider
+        assert "Start at Step 3; consent and capture already happened" not in rows[0], provider
+        assert "Route per `discover.md` § Re-entry by capture manifest: re-offer Step 0 when the usage profile exists" in rows[0], provider
 
 
 # ---------------------------------------------------------------------------
@@ -316,51 +330,26 @@ def test_azure_discover_reentry_still_reoffers_consent_for_fully_completed_run()
 # ---------------------------------------------------------------------------
 
 
-def test_both_openrouter_discover_copies_reuse_original_capture_window_on_retry() -> None:
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+def test_both_openrouter_discover_copies_reuse_original_capture_window_on_retry(monkeypatch, tmp_path, skill) -> None:
+    # Analytics and /activity are captured in the same run, and every analytics query uses the window recorded in the
+    # manifest, so the Analytics window can never drift from /activity's.
+    code, api, manifest, _, _ = fakes.capture(monkeypatch, tmp_path, skill, "openrouter")
+    windows = {(r["body"]["time_range"]["start"], r["body"]["time_range"]["end"]) for r in api.requests if r["body"]}
+    assert code == 0 and windows == {(manifest["window_start_utc"], manifest["window_end_utc"])}
     for f in OPENROUTER_DISCOVER_FILES:
-        text = f.read_text(encoding="utf-8")
-        row4_idx = text.index("Row 4 `/analytics/query` sends this exact JSON body")
-        table_notes_end = text.index("```json", row4_idx)
-        row4_section = text[row4_idx:table_notes_end]
-
-        assert "On the FIRST attempt (no retry" in row4_section, (
-            f"{f}: Step 2c row 4 no longer distinguishes a first attempt from "
-            f"a retry when building time_range"
-        )
-        assert "On a retry of this row alone" in _normalize(row4_section), (
-            f"{f}: Step 2c row 4 must document reusing the original window on "
-            f"a retry"
-        )
-        # PR #436 round 4 Finding 4 supersedes the prior round's "reuse captured_at"
-        # design: captured_at is a capture TIMESTAMP, not necessarily UTC-midnight
-        # aligned, so the retry path now reuses the manifest's recorded
-        # window_end_utc/window_start_utc instead.
-        assert "manifest's recorded `window_end_utc`" in _normalize(row4_section), (
-            f"{f}: retry path must reuse the manifest's recorded window_end_utc, not "
-            f"rebuild start/end from the current now or captured_at"
-        )
-
-    # Step 2d's Analytics-retry bullet must also reference reusing the recorded window.
-    for f in OPENROUTER_DISCOVER_FILES:
-        text = f.read_text(encoding="utf-8")
-        idx = text.index('`/analytics/query` entry\'s `status` is `failed` → retry ONLY that row')
-        bullet = text[idx:idx + 300]
-        assert "reusing the manifest's recorded `window_start_utc`/`window_end_utc`" in bullet, (
-            f"{f}: Step 2d's /analytics/query retry bullet must document "
-            f"reusing the recorded UTC window bounds, not a fresh now-based timestamp"
-        )
+        assert "Every query uses the same window\nas `/activity`" in f.read_text(encoding="utf-8")
 
 
 def test_openrouter_discover_copies_remain_mirrored_for_retry_window_fix() -> None:
     gcp_text = OPENROUTER_DISCOVER_FILES[0].read_text(encoding="utf-8")
     azure_text = OPENROUTER_DISCOVER_FILES[1].read_text(encoding="utf-8")
-    marker = "Row 4 `/analytics/query` sends this exact JSON body"
+    marker = "Rows 5 to 7 request only the metrics row 4 lists"
     assert marker in gcp_text and marker in azure_text
-    gcp_block = gcp_text[gcp_text.index(marker):gcp_text.index(marker) + 2200]
-    azure_block = azure_text[azure_text.index(marker):azure_text.index(marker) + 2200]
+    gcp_block = gcp_text[gcp_text.index(marker):gcp_text.index("## Step 3:")]
+    azure_block = azure_text[azure_text.index(marker):azure_text.index("## Step 3:")]
     assert gcp_block == azure_block, (
-        "the Finding-3c retry-window fix text has drifted between the "
-        "gcp-to-aws and azure-to-aws discover-openrouter-api.md copies"
+        "the analytics window text has drifted between the gcp-to-aws and azure-to-aws discover-openrouter-api.md copies"
     )
 
 
@@ -552,32 +541,30 @@ def test_rollup_byok_passthrough_plus_unknown_also_resolves_uncertain() -> None:
 
 def test_both_copies_document_uncertain_classification_for_both_combinations() -> None:
     for f in OPENROUTER_DISCOVER_FILES:
-        text = f.read_text(encoding="utf-8")
-        marker = "a mix including `\"unknown\"`\n  alongside a classified value"
-        assert marker in text, f"{f}: Finding-1 uncertain rollup text missing"
-        idx = text.index(marker)
-        section = text[idx:idx + 1200]
-        assert '"uncertain"' in section
-        assert "Still sum every contributing permaslug's tokens/dollars" in section
-        assert "capture_warnings" in section
+        section = _normalize(_step3(f.read_text(encoding="utf-8")))
+        assert "a classified permaslug next to an `unknown` one is `uncertain`, with a warning" in section
+        assert "every `uncertain` model" in section
+
+
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+def test_uncertain_rollup_keeps_every_permaslugs_tokens_and_warns(tmp_path, skill) -> None:
+    profile = fakes.summarize(tmp_path, skill, "openrouter")
+    row = next(r for r in profile["usage_by_model"] if r["model"] == "anthropic/claude-sonnet-5")
+    assert row["cost_provenance"] == "uncertain" and profile["metadata"]["cost_provenance"] == "mixed"
+    assert any("anthropic/claude-sonnet-5: cost_provenance uncertain" in w for w in profile["metadata"]["capture_warnings"])
 
 
 def test_both_copies_update_cost_provenance_enum_to_include_uncertain() -> None:
     for f in OPENROUTER_DISCOVER_FILES:
-        text = f.read_text(encoding="utf-8")
-        assert '"byok_passthrough" | "mixed" | "no_byok" |\n"uncertain" | "unknown"' in text
+        text = _normalize(f.read_text(encoding="utf-8"))
+        assert '"byok_passthrough" | "mixed" | "no_byok" | "uncertain" | "unknown"' in text
 
 
 def test_openrouter_discover_copies_remain_mirrored_for_uncertain_fix() -> None:
     gcp_text = OPENROUTER_DISCOVER_FILES[0].read_text(encoding="utf-8")
     azure_text = OPENROUTER_DISCOVER_FILES[1].read_text(encoding="utf-8")
-    marker = "a mix including `\"unknown\"`\n  alongside a classified value"
-    assert marker in gcp_text and marker in azure_text
-    gcp_block = gcp_text[gcp_text.index(marker):gcp_text.index(marker) + 1500]
-    azure_block = azure_text[azure_text.index(marker):azure_text.index(marker) + 1500]
-    assert gcp_block == azure_block, (
-        "the Finding-1 uncertain-rollup fix text has drifted between the "
-        "gcp-to-aws and azure-to-aws discover-openrouter-api.md copies"
+    assert _step3(gcp_text) == _step3(azure_text), (
+        "the uncertain-rollup text has drifted between the gcp-to-aws and azure-to-aws discover-openrouter-api.md copies"
     )
 
 
@@ -650,24 +637,27 @@ def test_uncertain_row_excluded_from_baseline_sum_not_double_counted() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_step4_cleanup_gated_on_both_rows_terminal() -> None:
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+def test_step4_cleanup_gated_on_both_rows_terminal(monkeypatch, tmp_path, skill) -> None:
+    # Intentional change: the key is no longer kept for an Analytics retry. The script deletes it on every exit,
+    # including a failed /activity, and Step 4 runs rm -f anyway.
+    code, _, manifest, key, _ = fakes.capture(monkeypatch, tmp_path, skill, "openrouter", {"/activity": 500})
+    assert code == 4 and manifest["result"] == "all_usage_failed" and not key.exists()
     for f in OPENROUTER_DISCOVER_FILES:
         text = f.read_text(encoding="utf-8")
-        idx = text.index("## Step 4: Merge into the AI Workload Profile")
-        cleanup_idx = text.index("Clean up (default, not optional", idx)
-        cleanup_section = _normalize(text[cleanup_idx:cleanup_idx + 900])
-        assert "gated on BOTH rows being terminal" in cleanup_section
-        assert "/activity` entry is `ok` or `skipped`" in cleanup_section
-        assert "/analytics/query` entry is `ok` or `skipped`" in cleanup_section
-        assert "do **NOT** delete the key file here" in cleanup_section
+        step4 = text[text.index("## Step 4: Merge into the AI Workload Profile"):]
+        cleanup = _normalize(step4[step4.index("Clean up (default, not optional"):][:400])
+        assert "the capture script already deleted `$MIGRATION_DIR/.openrouter-key-env`" in cleanup
+        assert "gated on BOTH rows" not in text and "keeping the key file" not in text
 
 
 def test_step4_cleanup_pending_retry_does_not_proceed_with_merge() -> None:
+    # No retry is pending after a capture, so Step 4 always runs; a failed /activity never reaches it.
     for f in OPENROUTER_DISCOVER_FILES:
         text = f.read_text(encoding="utf-8")
-        idx = text.index("Clean up (default, not optional")
-        section = text[idx:idx + 900]
-        assert "keeping the key file until that resolves" in section
+        row = next(line for line in text.splitlines() if line.startswith("| `ALL_USAGE_FAILED`"))
+        assert "exit with no usage profile" in row
+        assert "unless `result` is `complete`" in _normalize(_step3(text))
 
 
 # ---------------------------------------------------------------------------
@@ -675,21 +665,19 @@ def test_step4_cleanup_pending_retry_does_not_proceed_with_merge() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_both_copies_derive_utc_midnight_window_not_raw_now() -> None:
-    for f in OPENROUTER_DISCOVER_FILES:
-        text = f.read_text(encoding="utf-8")
-        idx = text.index("Compute `window_end` = today's UTC midnight")
-        section = text[idx:idx + 500]
-        assert "window_start` = `window_end` minus 30" in section
-        assert "last completed one" in section or "not-yet-completed UTC day" in section
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+def test_both_copies_derive_utc_midnight_window_not_raw_now(monkeypatch, tmp_path, skill) -> None:
+    noon = int(datetime(2026, 3, 15, 12, 0, tzinfo=timezone.utc).timestamp())
+    monkeypatch.setattr(time, "time", lambda: noon)
+    code, _, manifest, _, _ = fakes.capture(monkeypatch, tmp_path, skill, "openrouter")
+    assert code == 0
+    assert (manifest["window_start_utc"], manifest["window_end_utc"]) == ("2026-02-13T00:00:00Z", "2026-03-15T00:00:00Z")
 
 
 def test_both_copies_record_window_bounds_in_manifest_and_reuse_on_retry() -> None:
     for f in OPENROUTER_DISCOVER_FILES:
-        text = f.read_text(encoding="utf-8")
-        assert '"window_start_utc"' in text and '"window_end_utc"' in text
-        retry_idx = text.index("reusing the manifest's recorded `window_start_utc`")
-        assert retry_idx > 0
+        text = _normalize(f.read_text(encoding="utf-8"))
+        assert "`window_start_utc`/`window_end_utc` (the last 30 completed UTC days)" in text
 
 
 def test_noon_capture_boundary_fixture_matches_activity_api_30_completed_days() -> None:
@@ -750,13 +738,11 @@ def test_delayed_retry_reuses_original_window_not_a_fresh_midnight() -> None:
 def test_openrouter_discover_copies_remain_mirrored_for_utc_window_fix() -> None:
     gcp_text = OPENROUTER_DISCOVER_FILES[0].read_text(encoding="utf-8")
     azure_text = OPENROUTER_DISCOVER_FILES[1].read_text(encoding="utf-8")
-    marker = "Compute `window_end` = today's UTC midnight"
-    assert marker in gcp_text and marker in azure_text
-    gcp_block = gcp_text[gcp_text.index(marker):gcp_text.index(marker) + 400]
-    azure_block = azure_text[azure_text.index(marker):azure_text.index(marker) + 400]
-    assert gcp_block == azure_block, (
-        "the Finding-4 UTC-window fix text has drifted between the gcp-to-aws "
-        "and azure-to-aws discover-openrouter-api.md copies"
+    marker = "**2b. Capture.**"
+    gcp_block = gcp_text[gcp_text.index(marker):gcp_text.index("**2c.")]
+    azure_block = azure_text[azure_text.index(marker):azure_text.index("**2c.")]
+    assert gcp_block == azure_block.replace("<AZURE_BASE>", "<GCP_BASE>"), (
+        "the capture window text has drifted between the gcp-to-aws and azure-to-aws discover-openrouter-api.md copies"
     )
 
 
@@ -770,63 +756,37 @@ def test_openrouter_discover_copies_remain_mirrored_for_utc_window_fix() -> None
 # ---------------------------------------------------------------------------
 
 
-def test_both_copies_persist_workspace_scope_in_manifest_schema() -> None:
-    """Finding 2: workspace_scope must be a required manifest field, written at
-    Step 2d, distinct from the final profile's metadata.workspace_scope."""
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+def test_both_copies_persist_workspace_scope_in_manifest_schema(monkeypatch, tmp_path, skill) -> None:
+    """workspace_scope is written on every manifest, null when unscoped, and every row uses the recorded scope."""
+    code, _, manifest, _, _ = fakes.capture(monkeypatch, tmp_path, skill, "openrouter")
+    assert code == 0 and "workspace_scope" in manifest and manifest["workspace_scope"] is None
+    scoped = tmp_path / "scoped"
+    scoped.mkdir()
+    code, api, manifest, _, _ = fakes.capture(monkeypatch, scoped, skill, "openrouter", scope=["--workspace-id", "ws-1", "--workspace-name", "Production"])
+    assert code == 0 and manifest["workspace_scope"] == {"workspace_id": "ws-1", "workspace_name": "Production"}
+    assert ("workspace_id", "ws-1") in next(r["query"] for r in api.requests if r["path"] == "/activity")
+    assert all({"field": "workspace", "operator": "eq", "value": "ws-1"} in r["body"]["filters"] for r in api.requests if r["body"])
     for f in OPENROUTER_DISCOVER_FILES:
-        text = f.read_text(encoding="utf-8")
-        step2d_idx = text.index("**2d. Run the script, then delete it.**")
-        step3_idx = text.index("## Step 3: Parse Captures")
-        section = text[step2d_idx:step3_idx]
-        assert '"workspace_scope": null' in section, (
-            f"{f}: Step 2d's manifest schema must include workspace_scope"
-        )
-        assert "written on EVERY manifest write in this step" in section
-        assert "deliberate" in section
+        assert "The capture manifest records the pick as `workspace_scope`" in f.read_text(encoding="utf-8")
 
 
-def test_both_copies_resume_reads_workspace_scope_before_reasking() -> None:
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+def test_both_copies_resume_reads_workspace_scope_before_reasking(monkeypatch, tmp_path, skill) -> None:
+    # A capture replaces every file of an earlier attempt, so a new scope can never mix with data captured under
+    # another one; the resume rows restart at intake and Step 1.5 rather than reuse a partial capture.
+    out = tmp_path / "cap"
+    out.mkdir()
+    (out / "analytics.json").write_text('{"data": [{"model_permaslug": "stale", "response": {}}]}')
+    code, _, _, _, _ = fakes.capture(monkeypatch, tmp_path, skill, "openrouter", {"/activity": 500})
+    assert code == 4 and not (out / "analytics.json").exists(), "a file from an earlier attempt survived the next capture"
     for f in OPENROUTER_DISCOVER_FILES:
-        text = f.read_text(encoding="utf-8")
-        assert "read `$WORKSPACE_ID` from the EXISTING manifest's `workspace_scope` field FIRST" in text
-        assert "Step 1.5 is NEVER" in text
+        row = next(line for line in f.read_text(encoding="utf-8").splitlines() if "`key_invalid_mid_run` or `all_usage_failed`" in line)
+        assert "start at Step 1 intake, then Step 1.5 and Step 2" in row
 
 
-def test_workspace_a_interrupted_retry_fixture_does_not_pick_up_workspace_b() -> None:
-    """Fixture: two workspaces A and B. A capture scoped to A is interrupted after
-    the manifest's first write (activity: ok, analytics: failed) with
-    workspace_scope recorded. A resumed Analytics-only retry must reuse workspace
-    A's scope, not silently query account-wide (which would mix in workspace B)."""
-    manifest_after_interruption = {
-        "captured_at": "2026-02-01T00:00:00Z",
-        "window_start_utc": "2026-01-02T00:00:00Z",
-        "window_end_utc": "2026-02-01T00:00:00Z",
-        "workspace_scope": {"workspace_id": "ws-A-uuid", "workspace_name": "Workspace A"},
-        "captures": [
-            {"endpoint": "/credits", "status": "ok"},
-            {"endpoint": "/activity", "status": "ok"},
-            {"endpoint": "/key", "status": "ok"},
-            {"endpoint": "/analytics/query", "status": "failed"},
-        ],
-    }
-
-    def resolve_workspace_id_for_retry(manifest: dict) -> str | None:
-        scope = manifest.get("workspace_scope")
-        if scope is None:
-            return None
-        return scope["workspace_id"]
-
-    resolved = resolve_workspace_id_for_retry(manifest_after_interruption)
-    assert resolved == "ws-A-uuid", (
-        "a resumed Analytics-only retry must restore workspace A's scope from the "
-        "manifest, not default to unset/account-wide (which would silently include "
-        "workspace B's or every workspace's data)"
-    )
-    # Sanity: a manifest with no workspace_scope key at all (pre-fix) must not be
-    # misread as "account-wide" via a KeyError-swallowing default — it is a
-    # distinct, acknowledged gap, not equivalent to an explicit null.
-    pre_fix_manifest = {k: v for k, v in manifest_after_interruption.items() if k != "workspace_scope"}
-    assert "workspace_scope" not in pre_fix_manifest
+# The Analytics-only retry this section used to pin is gone: a capture replaces every file of an earlier attempt.
+# test_both_copies_persist_workspace_scope_in_manifest_schema asserts every analytics query carries the workspace filter.
 
 
 # ---------------------------------------------------------------------------
@@ -835,29 +795,22 @@ def test_workspace_a_interrupted_retry_fixture_does_not_pick_up_workspace_b() ->
 
 
 def test_gcp_discover_routes_pre_analytics_manifest_to_unknown_provenance() -> None:
+    # A manifest written before the capture script (no `result`) is never upgraded with a new request.
     text = GCP_DISCOVER_MD.read_text(encoding="utf-8")
-    idx = text.index("**1f. OpenRouter usage discovery")
-    next_idx = text.index("**1g.")
-    section = _normalize(text[idx:next_idx])
-    assert "NO `/analytics/query` entry at all" in section
-    assert "PERMANENTLY `cost_provenance: \"unknown\"`" in section
-    assert "do NOT attempt to upgrade it to Analytics-backed data" in section
-    assert "make NO new request of any kind" in section
-    assert "execute from its Step 3 directly" in section
-    assert "does not re-ask Step 0 consent" in section
+    resume = _normalize(text[text.index("**Resuming a usage source.**"):text.index("**1e.")])
+    assert "No `result` key (a manifest written by an earlier version of this skill)" in resume
+    assert "if the source's usage profile exists, keep it and make no new request" in resume
 
 
 def test_azure_discover_routes_pre_analytics_manifest_to_unknown_provenance() -> None:
     text = AZURE_DISCOVER_MD.read_text(encoding="utf-8")
-    idx = text.index("### OpenRouter usage-API consent + capture")
-    next_idx = text.index("### Anthropic usage-API consent + capture")
-    section = _normalize(text[idx:next_idx])
-    assert "NO `/analytics/query` entry present at all" in section
-    assert "PERMANENTLY `cost_provenance: \"unknown\"`" in section
-    assert "do NOT attempt a" in section and "live upgrade" in section
-    assert "make NO new request" in section
-    assert "resume it directly at Step 3" in section
-    assert "re-offer Step 0 consent (no new request" in section
+    rule = _normalize(text[text.index("**Re-entry by capture manifest"):text.index("### OpenAI usage-API consent + capture")])
+    assert "**No `result` key** (a manifest written by an earlier version of this skill)" in rule
+    # Azure never upgrades it without consent: it re-offers Step 0 and, on decline, removes the manifest and profile.
+    legacy = rule[rule.index("**No `result` key**"):]
+    assert "offer the sub-file's Step 0 consent gate, not Step 1 intake" in legacy
+    assert "If the source's usage profile exists, do NOT silently trust it for THIS attempt" in legacy
+    assert "on decline delete/rename the existing manifest and usage profile before continuing" in legacy
 
 
 def test_three_entry_pre_analytics_manifest_routes_through_both_callers() -> None:

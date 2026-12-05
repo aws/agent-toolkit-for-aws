@@ -44,11 +44,11 @@ _preconditions:
 _postconditions:
   - _assert: "at least one discovery artifact was produced: azure-resource-inventory.json (when an IaC source, live `az` capture, or prepared RDfA report produced resources) OR ai-workload-profile.json (when application code or an IaC/live/RDfA Cognitive Services / ML signal qualified). This is the completion anchor — an RDfA-only run and an app-code-only run both satisfy Discover. Usage profiles remain supplements, not anchors."
     _on_failure: _halt_and_inform
-  - _assert: "if the 'OpenAI usage-API consent + capture' step ran (ai-workload-profile.json matched the ai_source condition, or the user mentioned OpenAI usage with no billing signal present), either $MIGRATION_DIR/openai-usage-profile.json exists, or the action was skipped/declined and no stale profile from a prior attempt is left on disk"
+  - _assert: "if the 'OpenAI usage-API consent + capture' step ran (ai-workload-profile.json matched the ai_source condition, or the user mentioned OpenAI usage with no billing signal present), either $MIGRATION_DIR/openai-usage-profile.json exists, or the action was skipped/declined, or $MIGRATION_DIR/openai-capture/manifest.json records result 'key_invalid_mid_run' or 'all_usage_failed' — and no stale profile from a prior attempt is left on disk. A manifest whose result is 'complete' requires the profile"
     _on_failure: _halt_and_inform
-  - _assert: "same contract as the OpenAI assert above, substituting the OpenRouter step and openrouter-usage-profile.json"
+  - _assert: "same contract as the OpenAI assert above, substituting the OpenRouter step, openrouter-capture/manifest.json, and openrouter-usage-profile.json"
     _on_failure: _halt_and_inform
-  - _assert: "same contract as the OpenAI assert above, substituting the Anthropic step and anthropic-usage-profile.json; additionally, a $MIGRATION_DIR/anthropic-capture/manifest.json whose captures[] rows are ALL 'failed' (and whose retry_pending is not true) is itself a valid 'failed capture, no profile' terminal outcome, not a precondition for requiring anthropic-usage-profile.json — the manifest's mere existence never substitutes for at least one captures[].status == 'ok' row"
+  - _assert: "same contract as the OpenAI assert above, substituting the Anthropic step, anthropic-capture/manifest.json, and anthropic-usage-profile.json"
     _on_failure: _halt_and_inform
   - _assert: "WHEN an IaC source (.tf/.bicep/ARM) was found OR live `az` capture OR a prepared RDfA report produced at least one resource: azure-resource-inventory.json and azure-resource-clusters.json exist, validate as JSON, and the inventory has at least one resources[] entry with metadata carrying discovery_timestamp, discovery_sources, and subscriptions_discovered. WHEN the run is app-code-only (no infrastructure-producing source): the inventory and clusters artifacts are ABSENT (not written empty — see discover-assemble.md) and this is vacuously satisfied"
     _on_failure: _halt_and_inform
@@ -298,6 +298,27 @@ only maps prepared JSON.
    and `accept` copies each usage profile into `$MIGRATION_DIR`. A resumed run whose
    `openai-capture/`, `openrouter-capture/`, or `anthropic-capture/` manifest already exists
    still follows that sub-file's resume rule below.
+   **Re-entry by capture manifest (the three usage sources below).** Each usage sub-file runs
+   its vendored capture script, which writes `$MIGRATION_DIR/<provider>-capture/manifest.json`
+   (`openai-capture/`, `openrouter-capture/`, `anthropic-capture/`) with a `result`. Check that
+   manifest FIRST, before offering consent, and route by `result`:
+   - **No manifest** → fresh run; offer the sub-file's Step 0 consent gate. If the source's usage
+     profile exists from a prior attempt in THIS run directory, do NOT silently trust it: on
+     decline, delete/rename it before continuing.
+   - **`result: "complete"` and the usage profile exists** → a prior attempt fully completed;
+     same rule as live `az`: re-offer the sub-file's Step 0 consent gate for THIS attempt, and on
+     decline delete/rename the existing manifest and usage profile before continuing.
+   - **`result: "complete"` and no usage profile** → capture finished but its Step 3 never ran:
+     resume the sub-file at Step 3 (summarize the existing captures). Do NOT re-offer consent;
+     no new request is made.
+   - **`result: "key_invalid_mid_run"` or `"all_usage_failed"`** → consent was given; resume the
+     sub-file at Step 1 intake. The script already deleted the key file. No usage profile is
+     required.
+   - **No `result` key** (a manifest written by an earlier version of this skill) → first run
+     `rm -f` on that provider's key file in `$MIGRATION_DIR` (`.openai-admin-env`, `.anthropic-admin-env` or `.openrouter-key-env`), which the earlier
+     version could keep for a retry. Then offer the sub-file's Step 0 consent gate, not Step 1 intake, because the
+     earlier consent did not name every request the capture script sends. If the source's usage profile exists, do NOT
+     silently trust it for THIS attempt: same rule as `complete` with a profile, on decline delete/rename the existing manifest and usage profile before continuing.
 
    ### OpenAI usage-API consent + capture
 
@@ -313,10 +334,8 @@ only maps prepared JSON.
    fragment ever sees (the SAME reasoning the live-`az` offer step above already states for
    itself).
 
-   **Re-entry check (do this FIRST, before offering consent), same rule as live `az`:** if
-   `$MIGRATION_DIR/openai-usage-profile.json` already exists from a prior attempt in THIS run
-   directory, do NOT silently trust it — re-offer `discover-openai-api.md`'s Step 0 consent gate
-   for THIS attempt; on decline, delete/rename the existing profile file before continuing.
+   **Re-entry check (do this FIRST, before offering consent):** route by
+   `$MIGRATION_DIR/openai-capture/manifest.json` per **Re-entry by capture manifest** above.
 
    The file's own Step 0 consent gate is the single consent point for this source — do not
    pre-ask here; loading the file only presents the gate. If `discover-openai-api.md`'s Step 0
@@ -338,45 +357,8 @@ only maps prepared JSON.
    fragment ever sees (the SAME reasoning the live-`az` offer step above already states for
    itself).
 
-   **Re-entry check (do this FIRST, before offering consent), same rule as live `az`:** check
-   `$MIGRATION_DIR/openrouter-capture/manifest.json` FIRST — do NOT key this check off bare
-   `openrouter-usage-profile.json` existence alone (a run that stopped mid-retry, e.g.
-   `/activity: ok` with `/analytics/query: failed`, has no profile written yet since Step 3
-   never ran, so a profile-existence-only check would wrongly treat it as a fresh run and
-   re-offer Step 0 consent, discarding the already-good `/activity` capture and re-prompting
-   for a key the user already provided):
-
-   - **No manifest** → fresh run; offer `discover-openrouter-api.md`'s Step 0 consent gate as
-     today.
-   - **Manifest exists, `/activity` entry `"ok"`, NO `/analytics/query` entry present at all**
-     (an old three-entry manifest from before the Analytics row existed: `/credits`, `/activity:
-     ok`, `/key`) → PERMANENTLY `cost_provenance: "unknown"` for this manifest — do NOT attempt a
-     live upgrade to Analytics-backed data, and make NO new request. The consent that produced this
-     old manifest predates the `/analytics/query` POST's existence in Step 0's disclosure, so it
-     cannot have covered that call, and by this point the capture's key file is already deleted and
-     the manifest has no `window_start_utc`/`window_end_utc` to supply a retry's `time_range`
-     anyway. Route into `discover-openrouter-api.md`'s EXISTING unknown-provenance handling: resume
-     it directly at Step 3 (parse the already-captured `activity.json`; never re-capture), treating
-     the absent `/analytics/query` entry exactly as Step 3's own rollup rule treats a
-     `failed`/`skipped` Analytics row — `cost_provenance: "unknown"` for every model, with the
-     matching `capture_warnings` entry. Do NOT re-offer Step 0 consent (no new request, nothing new
-     to consent to) and do NOT enter Step 2 for this manifest.
-   - **Manifest exists, `/activity` entry `"ok"`, `/analytics/query` entry `"failed"`** when that entry's `file` is `analytics.json` (or `file` is absent) → a
-     pending Analytics-only retry — do NOT re-offer consent; resume
-     `discover-openrouter-api.md` from its Step 2 Analytics-only retry path (reusing the
-     already-good `/activity.json`). The classification entry is the `captures[]` item
-     whose `file` is `analytics.json`, or the only `/analytics/query` item when `file`
-     is absent. A failed `analytics-volume.json` or `analytics-hourly.json` is not this
-     case. Proceed to Step 3 once classification reaches a terminal state.
-   - **Manifest exists, `/activity` entry `"ok"`, `/analytics/query` entry `"ok"` or
-     `"skipped"`, and `openrouter-usage-profile.json` exists** → a prior attempt fully
-     completed; keep today's behavior for this case — re-offer `discover-openrouter-api.md`'s
-     Step 0 consent gate for THIS attempt, and on decline, delete/rename the existing profile
-     file before continuing (reusing a fully-completed prior attempt silently for a NEW
-     attempt is still wrong, per the existing re-entry philosophy).
-   - **Manifest exists, `/activity` entry `"failed"` or `"skipped"`** → route into
-     `discover-openrouter-api.md`'s own documented resume rules for that row (retry, or
-     exit-cleanly-no-reask respectively) — do not re-offer Step 0 either.
+   **Re-entry check (do this FIRST, before offering consent):** route by
+   `$MIGRATION_DIR/openrouter-capture/manifest.json` per **Re-entry by capture manifest** above.
 
    The file's own Step 0 consent gate is the single consent point for this source — do not
    pre-ask here; loading the file only presents the gate. If `discover-openrouter-api.md`'s
@@ -399,18 +381,8 @@ only maps prepared JSON.
    fragment ever sees (the SAME reasoning the live-`az` offer step above already states for
    itself).
 
-   **Re-entry check (do this FIRST, before offering consent), same rule as live `az`:** if
-   `$MIGRATION_DIR/anthropic-capture/manifest.json` already exists from a prior attempt in THIS
-   run directory, check its `captures[]` rows first — do NOT silently trust bare manifest
-   existence. At least one `status: "ok"` row means capture already happened cleanly; still
-   re-offer `discover-anthropic-api.md`'s Step 0 consent gate for THIS attempt (same rule as
-   live `az`), and on decline, delete/rename the existing manifest and
-   `anthropic-usage-profile.json` before continuing. A manifest whose `captures[]` rows are ALL
-   `"failed"` (and whose `retry_pending` is not `true`) means the prior attempt never reached a
-   terminal successful state — this is a valid "failed capture, no profile" outcome, not a
-   resumable one; treat it like a Step 0 consent decline (exit cleanly, no re-ask) unless
-   `retry_pending` is `true` (the `KEY_INVALID_MID_RUN` carve-out), in which case re-run from
-   Step 2.
+   **Re-entry check (do this FIRST, before offering consent):** route by
+   `$MIGRATION_DIR/anthropic-capture/manifest.json` per **Re-entry by capture manifest** above.
 
    The file's own Step 0 consent gate is the single consent point for this source — do not
    pre-ask here; loading the file only presents the gate. If `discover-anthropic-api.md`'s

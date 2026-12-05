@@ -180,6 +180,22 @@ consent prompt per provider, and `accept` copies each usage profile into `$MIGRA
 A resumed run whose `openai-capture/`, `openrouter-capture/`, or `anthropic-capture/`
 manifest already exists still follows that sub-file's resume rule below.
 
+**Resuming a usage source.** Each usage sub-file runs its vendored capture
+script, which writes `$MIGRATION_DIR/<provider>-capture/manifest.json` with a
+`result`. When that manifest already exists (a resumed run), load the sub-file
+and route by `result` instead of re-asking consent:
+
+- `complete` → execute from the sub-file's Step 3 (summarize the existing
+  captures; consent and capture already happened).
+- `key_invalid_mid_run` or `all_usage_failed` → consent was given; start at the
+  sub-file's Step 1 intake. The script already deleted the key file.
+- No `result` key (a manifest written by an earlier version of this skill) →
+  first run `rm -f` on that provider's key file in `$MIGRATION_DIR` (`.openai-admin-env`, `.anthropic-admin-env` or `.openrouter-key-env`),
+  which the earlier version could keep for a retry. Then, if the source's usage
+  profile exists, keep it and make no new request; otherwise offer the
+  sub-file's Step 0 consent gate, not Step 1 intake, because the earlier
+  consent did not name every request the capture script sends.
+
 **1e. OpenAI usage discovery (Admin API):**
 Runs AFTER 1a–1d complete, so its merge sees any `ai-workload-profile.json`.
 Load `references/phases/discover/discover-openai-api.md` when EITHER condition
@@ -193,9 +209,8 @@ The sub-file's Step 0 consent gate is the single consent point for this source
 — do not pre-ask here (loading the file only presents the gate; declining `[B]`
 exits cleanly and must not be re-asked this run). If
 `$MIGRATION_DIR/openai-capture/manifest.json` already exists (a resumed run),
-execute from its Step 3 (parse the existing captures; consent and capture
-already happened). This source supplements billing files — both may run in the
-same run.
+follow **Resuming a usage source** above. This source supplements billing
+files — both may run in the same run.
 
 **1f. OpenRouter usage discovery (provisioning-key API):**
 
@@ -210,45 +225,8 @@ condition holds; otherwise skip silently:
 The sub-file's Step 0 consent gate is the single consent point for this source
 — do not pre-ask here; declining `[B]` exits cleanly and must not be re-asked
 this run. If `$MIGRATION_DIR/openrouter-capture/manifest.json` already exists (a
-resumed run), check its `/activity` entry's `status` first — a deliberate
-`skipped` means the user already abandoned this source for this run — exit
-cleanly with no output and no re-ask, exactly like a Step 0 consent decline
-(there is no `activity.json` to parse; do NOT execute Step 3 on a `skipped`
-status); a `failed` status means the prior attempt did NOT complete (see
-`discover-openrouter-api.md` Step 2d's retry rule) — resume from Step 2's
-retry path, not Step 3, since there is no `activity.json` to parse yet.
-**`/activity: ok` does NOT mean route straight to Step 3** — before doing
-that, also check the SAME manifest's classification entry (its resume
-handling is independent of `/activity`'s, per `discover-openrouter-api.md`
-Step 2d). The classification entry is the `captures[]` item whose `file` is
-`analytics.json`, or the only `/analytics/query` item when `file` is absent
-on an older manifest. `analytics-volume.json` and `analytics-hourly.json` do
-not satisfy this check. If the classification entry's `status` is `"failed"`, there is a
-pending Analytics-only retry — load `discover-openrouter-api.md` and resume
-from its Step 2 retry path for the Analytics row only (reusing the
-already-good `/activity.json`, per that file's own rule), then proceed to
-Step 3 once Analytics reaches a terminal state (`ok` or `skipped`). **A manifest with an `/activity` entry but NO `/analytics/query` entry at all** (an old
-manifest captured before this skill added the Analytics row — three entries:
-`/credits`, `/activity: ok`, `/key`) is PERMANENTLY `cost_provenance: "unknown"` —
-do NOT attempt to upgrade it to Analytics-backed data, and make NO new request of any
-kind (no retry, no `/analytics/query` call, no key re-intake). The consent that produced
-this old manifest predates the `/analytics/query` POST's existence in Step 0's disclosure
-text, so it cannot have covered that call — attempting it now without re-asking would be a
-live request the user never actually consented to, and by this point the capture's key file
-has already been deleted (this manifest's `/activity: ok` with no Analytics row at all can
-only exist from a run whose Step 4 cleanup already ran under a pre-Analytics version of this
-skill) and the manifest has no `window_start_utc`/`window_end_utc` to supply a retry's
-`time_range` either way. Route this case into `discover-openrouter-api.md`'s EXISTING
-unknown-provenance handling instead: load `discover-openrouter-api.md` and execute from its
-Step 3 directly (parse the existing, already-captured `activity.json` — never re-captured),
-treating the ABSENT `/analytics/query` entry exactly as Step 3's own rollup rule already
-treats a `failed`/`skipped` Analytics row — `cost_provenance: "unknown"` for every model, with
-the matching `metadata.capture_warnings` entry Step 3 already appends for that case. This does
-not re-ask Step 0 consent (no new request means nothing new to consent to), and it does not
-proceed through Step 2 at all for this manifest. Only when
-the classification entry is already `"ok"` or `"skipped"` does `/activity:
-ok` mean execute straight from Step 3 (parse the existing captures) as
-before. The merge SUMS OpenRouter spend with a genuinely
+resumed run), follow **Resuming a usage source** above. The merge SUMS
+OpenRouter spend with a genuinely
 separate provider's spend (e.g. a Vertex billing CSV, or OpenAI-direct usage that
 did NOT flow through OpenRouter) into `source: "mixed"`. What it must NOT do is add
 a second line for traffic already inside the OpenRouter usage figure — OpenRouter
@@ -270,15 +248,7 @@ The sub-file's Step 0 consent gate is the single consent point for this
 source — do not pre-ask here (loading the file only presents the gate;
 declining `[B]` exits cleanly and must not be re-asked this run). If
 `$MIGRATION_DIR/anthropic-capture/manifest.json` already exists (a resumed
-run), check its `captures[]` rows first — at least one `status: "ok"` row
-means capture already happened cleanly, so execute from Step 3 (parse the
-existing captures) as before; a manifest whose `captures[]` rows are ALL
-`"failed"` (and whose `retry_pending` is not `true`) means the prior attempt
-never reached a terminal successful state — this is a valid "failed capture,
-no profile" outcome, not a resumable one, so do NOT execute Step 3 (there is
-no capture file for it to parse); re-run from Step 2 only if `retry_pending`
-is `true` (the `KEY_INVALID_MID_RUN` carve-out), otherwise treat it like a
-Step 0 consent decline — exit cleanly with no output and no re-ask. This
+run), follow **Resuming a usage source** above. This
 source supplements billing files — both may run in the same run.
 
 ## Step 2: Check Outputs
@@ -302,9 +272,7 @@ After all loaded sub-discoveries complete, check what artifacts were produced in
      - If execution continued to Steps 5–8 (confidence **≥** 70%) -> **require** `ai-workload-profile.json`.
    - If `discover-live.md` ran AND capture happened (`$MIGRATION_DIR/live-capture/manifest.json` exists) -> require `gcp-resource-inventory.json` and `gcp-resource-clusters.json`, with `live_metadata` present in the inventory. When `vertex-publisher-tokens.json` has at least one point, also require `ai-workload-profile.json` with `metadata.profile_source` of `"live_monitoring"` or `"merged"` and `metadata.sources_analyzed.live_monitoring` = `true`. (If the user declined consent or gcloud was unavailable, the sub-file exited cleanly — no artifact required.)
    - If full `discover-billing.md` ran OR lightweight billing extraction ran -> require `billing-profile.json`
-   - If `discover-openai-api.md` ran AND capture happened (`$MIGRATION_DIR/openai-capture/manifest.json` exists) -> require `openai-usage-profile.json`; when `ai-workload-profile.json` also exists, require `metadata.sources_analyzed.openai_usage_api` = `true` in it. (If the user declined consent or had no Admin key, the sub-file exited cleanly — no artifact required.)
-   - If `discover-openrouter-api.md` ran AND capture happened (`$MIGRATION_DIR/openrouter-capture/manifest.json` exists) -> check the manifest's `/activity` entry: `status: "ok"` requires `openrouter-usage-profile.json` (and, when `ai-workload-profile.json` also exists, requires `metadata.sources_analyzed.openrouter_usage_api` = `true` in it); `status: "skipped"` requires NO artifact — the user deliberately abandoned this source with no per-model signal to build a profile from, which is a valid terminal outcome, not a failure; `status: "failed"` means the run did not reach a terminal state for this source and must not have completed Discover at all (the sub-file's own resume rule routes back to its retry path before Discover can finish). (If the user declined consent or had no provisioning key at Step 0/1, the sub-file exited cleanly before ever writing a manifest — no artifact required.)
-   - If `discover-anthropic-api.md` ran AND capture happened (`$MIGRATION_DIR/anthropic-capture/manifest.json` exists with at least one `captures[].status == "ok"` row) -> require `anthropic-usage-profile.json`; when `ai-workload-profile.json` also exists, require `metadata.sources_analyzed.anthropic_usage_api` = `true` in it. (If the user declined consent or had no Admin key, the sub-file exited cleanly — no artifact required. If every `captures[]` row is `"failed"` with `retry_pending` not `true`, this is a valid "failed capture, no profile" terminal outcome, not a failure — no artifact required.)
+   - For each usage sub-file that ran (`discover-openai-api.md`, `discover-openrouter-api.md`, `discover-anthropic-api.md`), read its capture manifest (`$MIGRATION_DIR/openai-capture/manifest.json`, `openrouter-capture/manifest.json`, `anthropic-capture/manifest.json`). `result: "complete"` -> require that source's usage profile (`openai-usage-profile.json`, `openrouter-usage-profile.json`, `anthropic-usage-profile.json`); when `ai-workload-profile.json` also exists, require `metadata.sources_analyzed.<openai|openrouter|anthropic>_usage_api` = `true` in it. `result: "key_invalid_mid_run"` or `"all_usage_failed"` -> no artifact required; the capture ended without usage and the script deleted the key. A manifest with no `result` key (written by an earlier version of this skill) -> no new artifact required; keep its usage profile when one exists. (If the user declined consent or had no key, the sub-file exited cleanly before writing a manifest — no artifact required.)
    - If any triggered route is missing its required artifact(s): STOP and output: "Discover route [name] did not produce required artifacts. Resolve the sub-discovery failure before completing Phase 1."
 
 ## Step 3: Migration Preview

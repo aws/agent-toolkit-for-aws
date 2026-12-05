@@ -59,3 +59,6 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `report/report-appendix-skeleton.md`    | `skills/shared/report/report-appendix-skeleton.md`    |
 | `report/report-integration-validation.md` | `skills/shared/report/report-integration-validation.md` |
 | `design/graviton-core.md`             | `skills/shared/design/graviton-core.md`             |
+| `usage/openai_capture.py`            | `skills/shared/usage/openai_capture.py`            |
+| `usage/anthropic_capture.py`         | `skills/shared/usage/anthropic_capture.py`         |
+| `usage/openrouter_capture.py`        | `skills/shared/usage/openrouter_capture.py`        |
