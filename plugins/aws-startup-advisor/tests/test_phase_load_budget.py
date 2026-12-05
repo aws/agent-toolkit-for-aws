@@ -199,7 +199,16 @@ NESTED_UNCONDITIONAL: dict[str, dict[str, list[str]]] = {
         "references/phases/workshop/workshop-assemble.md": ["references/vendored/workshop/workshop-invariants.md"],
         "references/phases/workshop/workshop-refresh.md": ["references/vendored/workshop/workshop-invariants.md"],
     },
+    "llm-to-bedrock": {
+        "SKILL.md": ["../knowledge-base-for-startups/references/offers.md"],
+        "references/access-only.md": ["references/execute-prep.md"],
+        "references/assess.md": ["../bedrock-migration-assessment/SKILL.md"],
+    },
 }
+
+
+def test_nested_map_covers_every_migration_skill() -> None:
+    assert set(NESTED_UNCONDITIONAL) == set(MIGRATION_SKILLS)
 
 
 @pytest.mark.parametrize("skill", sorted(NESTED_UNCONDITIONAL))
@@ -368,6 +377,8 @@ def _load_sentences(skill_dir: Path, rel: str) -> list[tuple[str, str]]:
                     continue
                 if verb.group(1).lower() == "render" and not re.match(r"\s*(it\b|\(|$)", gap):
                     continue  # "Render" the platform, not "render it"
+                if re.match(r"loads this file\b", sentence[verb.start():], re.I):
+                    continue  # "`SKILL.md` loads this file after X (`x.md`)" says when this file loads, not a load of x.md
                 if re.match(r"read by\b", sentence[verb.start():], re.I):
                     continue
                 if _HEAD_COND.search(head) or _NEGATION.search(head) or _NEGATION.search(gap) or _TAIL_COND.match(tail):
