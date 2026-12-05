@@ -440,6 +440,45 @@ def test_every_unconditional_body_load_is_in_the_map(skill: str) -> None:
     assert not missing, "\n".join(dict.fromkeys(missing))
 
 
+# A route file whose tail the discovery scan cannot see (an unclosed fence, comment or {{IF}}), keyed to the text that
+# opens the blind tail. Everything before the anchor must stay visible. Fix the file, not this list.
+BLIND_TAIL = {
+    ("heroku-to-aws", "references/phases/generate/generate-docs.md"): (
+        "````\n### Template Variable Resolution\n\n| Variable | Source |",  # the L1731 copy; L1486 has prose next
+        "Fences mis-paired at L435/L1660, so the ```` at L1731 never closes and L1731-1813 read as code; handoff "
+        "PR 4b restructures this file.",
+    ),
+}
+
+
+@pytest.mark.parametrize("skill", sorted(NESTED_UNCONDITIONAL))
+def test_discovery_sees_the_end_of_every_route_file(skill: str) -> None:
+    """A plain load appended to any route file is seen outside a branch, so an unbalanced fence, comment or {{IF}}
+    cannot silently blind test_every_unconditional_body_load_is_in_the_map to the rest of a file. A BLIND_TAIL file
+    must stay visible up to its anchor."""
+    probe = "Load `__probe__.md` and follow it."
+    on_route = {rel for spec in _manifest(skill)["routes"].values() for rel in spec["files"]}
+    blind, stale = set(), set()
+    for rel in sorted(on_route):
+        path = SKILLS / skill / rel
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        seen = (probe, False) in _body_units(text + f"\n\n# Probe\n\n{probe}\n")
+        if (skill, rel) in BLIND_TAIL:
+            cut = text.rfind(BLIND_TAIL[(skill, rel)][0])
+            if seen or cut < 0:
+                stale.add(rel)
+            elif (probe, False) not in _body_units(text[:cut] + f"\n\n# Probe\n\n{probe}\n\n" + text[cut:]):
+                blind.add(rel)
+        elif not seen:
+            blind.add(rel)
+    gone = sorted(rel for (s, rel) in BLIND_TAIL if s == skill and rel not in on_route)
+    assert not blind, f"{skill}: the discovery test cannot see the end of {sorted(blind)}"
+    assert not stale, f"{skill}: BLIND_TAIL lists {sorted(stale)}, which is now readable or lost its anchor; drop the entry"
+    assert not gone, f"{skill}: BLIND_TAIL lists {gone}, which is on no route; drop the entry"
+
+
 def test_conditional_loads_allowlist_is_live() -> None:
     """Every allowlisted parent and child exists, the parent still names the child, and every entry has a reason."""
     for (skill, parent), entry in CONDITIONAL_LOADS.items():
