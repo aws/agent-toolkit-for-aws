@@ -44,3 +44,6 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `ai/source-provider-pricing.md`    | `skills/shared/ai/source-provider-pricing.md`    |
 | `ai/token-volume-tiers.json`       | `skills/shared/ai/token-volume-tiers.json`       |
 | `state/phase-status.schema.json`   | `skills/shared/state/phase-status.schema.json`   |
+| `usage/openai_capture.py`          | `skills/shared/usage/openai_capture.py`          |
+| `usage/anthropic_capture.py`       | `skills/shared/usage/anthropic_capture.py`       |
+| `usage/openrouter_capture.py`      | `skills/shared/usage/openrouter_capture.py`      |

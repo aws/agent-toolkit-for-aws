@@ -14,13 +14,21 @@ PR #425 Cursor review findings 1 and 2 (reproduced in
   disclose that the Step 2b probe call reads an org-wide, per-workspace
   total before workspace selection happens.
 
-These are documentation-contract checks (string/regex assertions against the
-markdown contract), matching this suite's existing pattern.
+Most are documentation-contract checks (string/regex assertions against the
+markdown contract). The hosts now run the vendored capture scripts, so the
+checks that pinned request mechanics (limits, the single compound cost_report
+call, the bracket group_by[] probe) run those scripts against fake HTTP instead.
 """
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import usage_capture_fakes as fakes  # noqa: E402
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 
@@ -84,12 +92,16 @@ def test_azure_openai_costs_row_keeps_limit_180() -> None:
     )
 
 
-def test_azure_openai_has_copy_paste_trap_callout() -> None:
-    text = AZURE_OPENAI_FILE.read_text(encoding="utf-8")
-    assert "copy-paste trap" in text, (
-        "expected a callout warning against copying the Costs row's limit=180 "
-        "onto a usage row, mirroring discover-anthropic-api.md's existing callout"
-    )
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+def test_openai_capture_sends_each_endpoints_own_limit(monkeypatch, tmp_path, skill) -> None:
+    """The copy-paste trap (limit=180 on a usage row) cannot happen: the vendored script sets each row's limit."""
+    code, api, _, _, _ = fakes.capture(monkeypatch, tmp_path, skill, "openai")
+    assert code == 0
+    sent = {(r["path"], dict(r["query"])["bucket_width"], dict(r["query"])["limit"]) for r in api.requests}
+    assert (fakes.OPENAI_COSTS, "1d", "180") in sent
+    for path, width, limit in sent:
+        if path != fakes.OPENAI_COSTS:
+            assert limit == USAGE_LIMIT_BY_BUCKET[width], (path, width, limit)
 
 
 def test_anthropic_cost_report_carries_workspace_id_per_row() -> None:
@@ -99,9 +111,13 @@ def test_anthropic_cost_report_carries_workspace_id_per_row() -> None:
             f"{f}: Step 3's costs_by_description[] schema no longer carries "
             f"workspace_id per row — see finding 1"
         )
-        assert '"workspace_id": "wrkspc_abc"' in text, (
-            f"{f}: the costs_by_description[] example row is missing workspace_id"
-        )
+
+
+
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+def test_anthropic_summarize_keeps_workspace_id_on_every_cost_row(tmp_path, skill) -> None:
+    rows = fakes.summarize(tmp_path, skill, "anthropic")["costs_by_description"]
+    assert rows and all("workspace_id" in r for r in rows), "costs_by_description[] rows lost workspace_id"
 
 
 def test_anthropic_cost_report_uses_single_call_with_compound_group_by() -> None:
@@ -119,7 +135,7 @@ def test_anthropic_cost_report_uses_single_call_with_compound_group_by() -> None
         # workspace_ids[], so scope the "must not contain" check to the
         # cost_report table row specifically, not the whole Step 2 section.
         table_row_match = re.search(
-            r"\|\s*2\s*\|\s*`/v1/organizations/cost_report`.*?\|\s*$",
+            r"\|\s*1\s*\|\s*`GET /v1/organizations/cost_report`.*?\|\s*$",
             step2,
             re.MULTILINE,
         )
@@ -128,6 +144,15 @@ def test_anthropic_cost_report_uses_single_call_with_compound_group_by() -> None
             f"{f}: the cost_report table row still requests workspace_ids[]=, "
             f"but that endpoint has no such parameter — see finding A"
         )
+
+
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+def test_anthropic_capture_reads_cost_report_once_grouped_by_workspace_and_description(monkeypatch, tmp_path, skill) -> None:
+    code, api, _, _, _ = fakes.capture(monkeypatch, tmp_path, skill, "anthropic")
+    cost = [r for r in api.requests if r["path"] == fakes.ANTHROPIC_COST]
+    assert code == 0 and len(cost) == 1, "cost_report must be one call, not one per workspace"
+    assert [v for k, v in cost[0]["query"] if k == "group_by[]"] == ["workspace_id", "description"]
+    assert not any(k == "workspace_ids[]" for k, _ in cost[0]["query"]), "cost_report has no workspace_ids[] parameter"
 
 
 def test_anthropic_probe_uses_bracket_group_by() -> None:
@@ -142,9 +167,16 @@ def test_anthropic_probe_uses_bracket_group_by() -> None:
             f"{f}: Step 2b probe still uses the bare scalar `group_by=workspace_id`"
             f" — must be `group_by[]=workspace_id`"
         )
-        assert "group_by[]=workspace_id&limit=31" in step2, (
-            f"{f}: Step 2b probe is missing the bracket-array `group_by[]=workspace_id` form"
-        )
+
+
+
+@pytest.mark.parametrize("skill", fakes.HOSTS)
+def test_anthropic_probe_sends_bracket_group_by(monkeypatch, tmp_path, skill) -> None:
+    code, api, _ = fakes.probe(monkeypatch, tmp_path, skill, "anthropic")
+    assert code == 0 and [r["path"] for r in api.requests] == [fakes.ANTHROPIC_COST]
+    query = api.requests[0]["query"]
+    assert ("group_by[]", "workspace_id") in query and ("limit", "31") in query
+    assert not any(k == "group_by" for k, _ in query), "the scalar group_by form returns HTTP 400"
 
 
 def test_anthropic_usage_messages_row_uses_bracket_group_by() -> None:
