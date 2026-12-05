@@ -246,18 +246,10 @@ def test_an_unsupported_provider_is_a_capability_gap_and_claude_is_still_designe
     assert "mistral" in (steps["bma_dir"] / "migration-report.html").read_text(encoding="utf-8").lower()
 
 
-class KnownGapDropped(AssertionError):
-    """integration-validation.py failed the run only because it counts the capability-gap model as dropped."""
-
-
-@pytest.mark.xfail(strict=True, raises=KnownGapDropped,
-                   reason="integration-validation.py reports a capability-gap source as ai_source_dropped; fix tracked outside this PR")
 def test_a_combined_run_with_a_capability_gap_still_passes_integration(tmp_path: Path) -> None:
     profile = h.build_profile({"direct": [RUNS["heroku-anthropic"]["direct"][0], MISTRAL], "openrouter": []})
     steps = h.combined_run(tmp_path, "heroku-to-aws", profile, integrate=False)
     code, out = h.run_script(h.INTEGRATION, "write", steps["host_dir"], "--host", "heroku-to-aws")
-    if [(f["reason"], f["detail"]) for f in out.get("failures", [])] == [("ai_source_dropped", "mistral/mistral_api/mistral-large-3")]:
-        raise KnownGapDropped(out["failures"][0]["fix"])
     assert code == 0 and out["verdict"] == "passed", out
 
 
