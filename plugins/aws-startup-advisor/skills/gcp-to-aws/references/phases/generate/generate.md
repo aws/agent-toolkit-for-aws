@@ -41,12 +41,12 @@ _produces:
   - { file: generation-billing.json, _when: "estimation-billing.json exists" }
   - { file: terraform/, _when: "generation-infra.json and aws-design.json exist" }
   - { file: scripts/, _when: "generation-infra.json and aws-design.json exist" }
-  - { file: validation-report.json, _when: "generation-infra.json and aws-design.json exist" }
-  - { file: artifact-validation-status.json, _when: "generation-infra.json and aws-design.json exist" }
+  - { file: validation-report.json, _when: "generation-infra.json and aws-design.json exist; the main window writes it after the worker returns, so the worker's self-check skips it" }
+  - { file: artifact-validation-status.json, _when: "generation-infra.json and aws-design.json exist; the main window writes it after the worker returns, so the worker's self-check skips it" }
   - { file: terraform/skeleton.tf, _when: "generation-billing.json and aws-design-billing.json exist" }
   - { file: STARTUP_PROGRAMS.md, _when: "preferences.json has startup_constraints.startup_program_status or ai_constraints.ai_monthly_spend" }
-  - { file: integration-validation.json, _when: "aws-design.json and ai-workload-profile.json exist and ai-handoff.json does not have status `deferred`" }
-  - { file: migration-report.html, _when: "the HTML Report step's artifact validation passes and the report validator returns REPORT_OK" }
+  - { file: integration-validation.json, _when: "aws-design.json and ai-workload-profile.json exist and ai-handoff.json does not have status `deferred`; the main window writes it after the worker returns, so the worker's self-check skips it" }
+  - { file: migration-report.html, _when: "the HTML Report step's artifact validation passes and the report validator returns REPORT_OK; the main window writes it after the worker returns, so the worker's self-check skips it" }
   - MIGRATION_GUIDE.md
   - README.md
 _advances_to: complete
@@ -166,7 +166,7 @@ Produces: `generation-ai.json`, `ai-migration/`
 ### Dispatch (worker)
 
 Dispatch the worker per § Execution model. It runs the fragments `plan-infra`, `plan-billing`, `artifacts-infra`, `artifacts-scripts`, `startup-programs` and `artifacts-billing`, each when its `_trigger` holds, and then the docs assembler, `generate-artifacts-docs.md`. The worker writes files only: it runs no command, prompts no one and does not touch `.phase-status.json`. The worker skips the Telemetry boundary and Execution model sections: it loads only its fragments, the files they load, and the docs assembler.
-Each fragment's and the assembler's own `Completion Handoff Gate` / `Phase Completion` artifact gate is fragment work: the worker runs it, and a failure ends the worker with `WORKER_BLOCKED` (these are not the phase `_postconditions` it skips).
+Each fragment's and the assembler's own `Completion Handoff Gate` / `Phase Completion` artifact gate is fragment work: the worker runs it, and a failure ends the worker with `WORKER_BLOCKED` (these are not the phase `_postconditions` it skips). Four `_produces` outputs are main-window outputs, written after the worker returns: `validation-report.json` (§ Terraform validation), `artifact-validation-status.json` (§ Final infrastructure artifact checks), `integration-validation.json` (§ Integration Check) and `migration-report.html` (§ HTML Report). The worker's `_produces` self-check and every fragment and assembler gate do not require them, and their absence is not a `WORKER_BLOCKED` reason; the phase `_postconditions` still require them once those steps have run.
 When it returns `WORKER_BLOCKED`, do NOT advance: go to Phase Completion, emit `GATE_FAIL | phase=generate | field=<the reason the worker named> | reason=missing`, and STOP even if every `_postconditions` existence check passes.
 
 ### Stage 2 dirty-state (MAIN WINDOW, after the worker returns)

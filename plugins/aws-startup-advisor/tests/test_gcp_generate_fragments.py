@@ -117,3 +117,40 @@ def test_fragment_gates_and_worker_blocked_fail_closed() -> None:
     assert "`Completion Handoff Gate` / `Phase Completion` artifact gate is fragment work" in dispatch
     blocked = next(s for s in dispatch.split("\n") if s.startswith("When it returns `WORKER_BLOCKED`"))
     assert "do NOT advance" in blocked and "GATE_FAIL | phase=generate" in blocked and "STOP" in blocked
+
+
+# Outputs the main window writes after the worker returns. The worker must never be asked to find them.
+MAIN_WINDOW_OUTPUTS = {
+    "validation-report.json": "§ Terraform validation",
+    "artifact-validation-status.json": "§ Final infrastructure artifact checks",
+    "integration-validation.json": "§ Integration Check",
+    "migration-report.html": "§ HTML Report",
+}
+SKIP_NOTE = "the main window writes it after the worker returns, so the worker's self-check skips it"
+
+
+def test_main_window_outputs_are_not_worker_obligations() -> None:
+    fm, body = _split(GENERATE)
+    entries = {e["file"] if isinstance(e, dict) else e: e for e in fm["_produces"]}
+    for name in MAIN_WINDOW_OUTPUTS:
+        assert isinstance(entries[name], dict) and SKIP_NOTE in entries[name]["_when"], name
+    others = [e for f, e in entries.items() if f not in MAIN_WINDOW_OUTPUTS]
+    assert not any(isinstance(e, dict) and SKIP_NOTE in e["_when"] for e in others), "a worker output lost its self-check"
+    dispatch = body.split("### Dispatch (worker)", 1)[1].split("\n### ", 1)[0]
+    for name, step in MAIN_WINDOW_OUTPUTS.items():
+        assert f"`{name}` ({step})" in dispatch, name
+    assert "self-check and every fragment and assembler gate do not require them" in dispatch
+    assert "their absence is not a `WORKER_BLOCKED` reason" in dispatch
+
+
+def test_docs_assembler_exempts_main_window_outputs_from_its_path_gates() -> None:
+    _, body = _split(REFS / ASSEMBLER)
+    self_check = next(s for s in body.split("\n") if s.startswith("1. **All file references are valid**"))
+    gate = next(s for s in body.split("\n") if s.startswith("- Referenced artifact paths in docs exist"))
+    catalog = next(s for s in body.split("\n") if s.startswith("- **Artifact catalog**"))
+    for line in (self_check, gate):
+        assert "exempt" in line, line
+    for line in (self_check, gate, catalog):
+        assert "named as written after this guide" in line, line
+        for name in MAIN_WINDOW_OUTPUTS:
+            assert f"`{name}`" in line, (name, line)
