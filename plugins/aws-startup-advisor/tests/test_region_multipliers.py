@@ -94,17 +94,18 @@ def test_schema_carries_region_factor_and_render_mirrors_it() -> None:
 
 def test_pricing_mode_step_0c_and_gcp_rule_tell_the_estimator_to_apply_factors() -> None:
     pm = PRICING_MODE.read_text(encoding="utf-8")
-    assert "## Step 0c: Apply the target-Region factor" in pm
+    assert "## Step 0c: Price in the target Region" in pm
     assert "region_multipliers.factors[<target_region>]" in pm and "pricing_source.region_factor" in pm
-    assert "only when a recorded factor is other than 1.00" in pm and "applied = false" in pm
+    flat = " ".join(pm.split())
+    assert "`rows_at_basis` is above zero" in flat and "replaces no measured row" in flat and "applied = false" in flat
     gcp = (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8")
-    assert "**Target-Region factor.**" in gcp and "pricing_source.region_factor" in gcp
+    assert "**Target-Region pricing.**" in gcp and "pricing_source.region_factor" in gcp and "pricing-regions.md" in gcp
     render = (SKILLS / "render-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8")
-    assert "widens confidence when an applied factor is other than 1.00 or the Region is not listed" in render
+    assert "widens confidence when a row is left at the us-east-1 rate or an applied factor other than 1.00 replaces no measured row" in render
     defaults = json.loads(
         (SKILLS / "render-to-aws" / "knowledge" / "estimate" / "estimate-defaults.json").read_text(encoding="utf-8")
     )
-    assert defaults["region_mismatch"]["widen_accuracy"] == "when_factor_other_than_1.00_or_region_unlisted"
+    assert defaults["region_mismatch"]["widen_accuracy"] == "when_row_at_basis_or_unmeasured_factor_other_than_1.00"
     for skill in ("azure-to-aws", "heroku-to-aws", "render-to-aws"):
         vendored = SKILLS / skill / "references" / "vendored" / "estimate" / "pricing-mode.md"
         assert vendored.read_bytes() == PRICING_MODE.read_bytes(), skill

@@ -69,7 +69,7 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
       "target_region": "eu-central-1",
       "basis_region": "us-east-1",
       "factors": { "compute": 1.15, "database": 1.16, "cache": 1.12, "networking": 1.18 },
-      "line_factors": { "aurora_postgresql_storage": 1.19, "nat_gateway_per_gb": 1.16 },
+      "line_factors": { "aurora_postgresql_storage": 1.19, "nat_gateway_per_gb": 1.16 }, "measured_rows": 14, "rows_at_basis": 0, "measured_on": "2026-12-03",
       "applied": true
     }
   },

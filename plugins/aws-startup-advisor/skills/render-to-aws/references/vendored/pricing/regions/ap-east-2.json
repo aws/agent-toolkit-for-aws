@@ -1,0 +1,224 @@
+{
+ "_comment": "Measured ap-east-2 rates for the rows of aws-infra-pricing.json (On Demand; Linux, PostgreSQL and Valkey as the pricing file's rows define them), from tools/region-price-rows.py. `rates` mirrors the pricing file, so a row is looked up by the same path and used as is. A row in `unresolved` was not measured here (often an instance class the Region does not offer) and falls back to region_multipliers. The us-east-1 file is the proof the queries are right: it equals the pricing file.",
+ "region": "ap-east-2",
+ "basis_region": "us-east-1",
+ "measured_on": "2026-12-03",
+ "source": "AWS Price List API via aws pricing get-products",
+ "rates": {
+  "alb": {
+   "monthly_fixed": 15.987,
+   "per_lcu_hour": 0.008
+  },
+  "aurora_postgresql": {
+   "instances": {
+    "db.r6g.16xlarge": 9.024,
+    "db.r6g.2xlarge": 1.128,
+    "db.r6g.4xlarge": 2.256,
+    "db.r6g.8xlarge": 4.512,
+    "db.r6g.large": 0.282,
+    "db.r6g.xlarge": 0.564,
+    "db.t4g.large": 0.203,
+    "db.t4g.medium": 0.102
+   }
+  },
+  "cloudwatch": {
+   "custom_metric_month": 0.3,
+   "log_ingestion_per_gb": 0.5,
+   "log_storage_per_gb_month": 0.03,
+   "standard_alarm_month": 0.1,
+   "xray_per_million_traces": 5.0
+  },
+  "dms": {
+   "instances": {
+    "dms.t3.large": 0.201,
+    "dms.t3.medium": 0.1,
+    "dms.t3.micro": 0.025,
+    "dms.t3.small": 0.05
+   }
+  },
+  "ec2": {
+   "instances": {
+    "c6i.2xlarge": 0.3852,
+    "c6i.4xlarge": 0.7704,
+    "c6i.large": 0.0963,
+    "c6i.xlarge": 0.1926,
+    "c7g.2xlarge": 0.3274,
+    "c7g.large": 0.0819,
+    "c7g.xlarge": 0.1637,
+    "m6g.16xlarge": 2.8512,
+    "m6g.2xlarge": 0.3564,
+    "m6g.4xlarge": 0.7128,
+    "m6g.8xlarge": 1.4256,
+    "m6g.large": 0.0891,
+    "m6g.xlarge": 0.1782,
+    "m6i.2xlarge": 0.4464,
+    "m6i.4xlarge": 0.8928,
+    "m6i.8xlarge": 1.7856,
+    "m6i.large": 0.1116,
+    "m6i.xlarge": 0.2232,
+    "m7g.2xlarge": 0.3794,
+    "m7g.4xlarge": 0.7589,
+    "m7g.large": 0.0949,
+    "m7g.xlarge": 0.1897,
+    "r6g.4xlarge": 0.8755,
+    "r6g.xlarge": 0.2189,
+    "r6i.2xlarge": 0.5472,
+    "r6i.4xlarge": 1.0944,
+    "r6i.8xlarge": 2.1888,
+    "r6i.large": 0.1368,
+    "r6i.xlarge": 0.2736,
+    "t3.large": 0.0979,
+    "t3.medium": 0.049,
+    "t3.micro": 0.0122,
+    "t3.small": 0.0245,
+    "t3.xlarge": 0.1958,
+    "t4g.large": 0.0778,
+    "t4g.medium": 0.0389,
+    "t4g.micro": 0.0097,
+    "t4g.small": 0.0194
+   }
+  },
+  "ecr": {
+   "storage_per_gb_month": 0.1
+  },
+  "efs": {
+   "infrequent_access_legacy_throughput_per_gb_month": 0.0245,
+   "infrequent_access_per_gb_month": 0.018,
+   "provisioned_throughput_per_mibps_month": 6.84,
+   "standard_per_gb_month": 0.324
+  },
+  "eks": {
+   "control_plane_monthly": 73.0,
+   "node_rates_monthly": {
+    "c6i.2xlarge": 281.196,
+    "c6i.4xlarge": 562.392,
+    "c6i.large": 70.299,
+    "c6i.xlarge": 140.598,
+    "c7g.2xlarge": 239.002,
+    "c7g.large": 59.787,
+    "c7g.xlarge": 119.501,
+    "m6i.16xlarge": 2606.976,
+    "m6i.2xlarge": 325.872,
+    "m6i.4xlarge": 651.744,
+    "m6i.8xlarge": 1303.488,
+    "m6i.large": 81.468,
+    "m6i.xlarge": 162.936,
+    "m7g.2xlarge": 276.962,
+    "m7g.4xlarge": 553.997,
+    "m7g.large": 69.277,
+    "m7g.xlarge": 138.481,
+    "r6i.2xlarge": 399.456,
+    "r6i.4xlarge": 798.912,
+    "r6i.8xlarge": 1597.824,
+    "r6i.large": 99.864,
+    "r6i.xlarge": 199.728,
+    "t3.large": 71.467,
+    "t3.medium": 35.77,
+    "t3.xlarge": 142.934
+   }
+  },
+  "elasticache": {
+   "nodes": {
+    "cache.m6g.12xlarge": 3.2998,
+    "cache.m6g.16xlarge": 4.3999,
+    "cache.m6g.2xlarge": 0.5501,
+    "cache.m6g.4xlarge": 1.1002,
+    "cache.m6g.8xlarge": 2.2003,
+    "cache.m6g.large": 0.1375,
+    "cache.m6g.xlarge": 0.275,
+    "cache.t3.medium": 0.0742,
+    "cache.t3.micro": 0.0187,
+    "cache.t3.small": 0.0374,
+    "cache.t4g.medium": 0.0705,
+    "cache.t4g.micro": 0.018,
+    "cache.t4g.small": 0.0352
+   }
+  },
+  "fargate": {
+   "per_gb_mem_hour": 0.004977,
+   "per_gb_mem_hour_arm64": 0.003978,
+   "per_vcpu_hour": 0.045504,
+   "per_vcpu_hour_arm64": 0.036405
+  },
+  "lambda": {
+   "per_gb_second_arm64_first_6b": 1.2e-05,
+   "per_gb_second_arm64_over_6b": 1.08e-05,
+   "per_gb_second_x86_first_6b": 1.5e-05,
+   "per_gb_second_x86_over_6b": 1.35e-05,
+   "per_request": 1.8e-07
+  },
+  "msk": {
+   "brokers": {
+    "kafka.t3.small": 0.05297352
+   }
+  },
+  "nat_gateway": {
+   "monthly_fixed": 40.734
+  },
+  "nlb": {
+   "monthly_fixed": 15.987,
+   "per_lcu_hour": 0.006
+  },
+  "rds_postgresql": {
+   "instances": {
+    "db.m6g.16xlarge": 12.736,
+    "db.m6g.2xlarge": 1.592,
+    "db.m6g.4xlarge": 3.184,
+    "db.m6g.8xlarge": 6.368,
+    "db.m6g.large": 0.398,
+    "db.m6g.xlarge": 0.796,
+    "db.m6i.2xlarge": 1.776,
+    "db.m6i.4xlarge": 3.552,
+    "db.m6i.8xlarge": 7.104,
+    "db.m6i.large": 0.444,
+    "db.m6i.xlarge": 0.888,
+    "db.r6g.16xlarge": 15.552,
+    "db.r6g.2xlarge": 1.944,
+    "db.r6g.4xlarge": 3.888,
+    "db.r6g.8xlarge": 7.776,
+    "db.r6g.large": 0.486,
+    "db.r6g.xlarge": 0.972,
+    "db.r6i.2xlarge": 2.16,
+    "db.r6i.4xlarge": 4.32,
+    "db.r6i.8xlarge": 8.64,
+    "db.r6i.large": 0.54,
+    "db.r6i.xlarge": 1.08,
+    "db.t3.large": 0.404,
+    "db.t3.medium": 0.202,
+    "db.t3.small": 0.101,
+    "db.t3.xlarge": 0.808,
+    "db.t4g.2xlarge": 1.456,
+    "db.t4g.large": 0.364,
+    "db.t4g.medium": 0.182,
+    "db.t4g.micro": 0.046,
+    "db.t4g.small": 0.091,
+    "db.t4g.xlarge": 0.728
+   }
+  },
+  "sns": {
+   "http_delivery_per_million": 0.54,
+   "per_million_publishes": 0.45,
+   "sqs_delivery_per_million": 0.0
+  }
+ },
+ "unresolved": {
+  "aurora_postgresql.instances.db.x2g.16xlarge": "none",
+  "dms.instances.dms.c5.large": "none",
+  "dms.instances.dms.r5.large": "none",
+  "ec2.instances.m5.2xlarge": "none",
+  "ec2.instances.m5.4xlarge": "none",
+  "ec2.instances.m5.8xlarge": "none",
+  "ec2.instances.m5.large": "none",
+  "ec2.instances.m5.xlarge": "none",
+  "ec2.instances.r5.xlarge": "none",
+  "msk.brokers.kafka.m5.12xlarge": "none",
+  "msk.brokers.kafka.m5.2xlarge": "none",
+  "msk.brokers.kafka.m5.4xlarge": "none",
+  "msk.brokers.kafka.m5.8xlarge": "none",
+  "msk.brokers.kafka.m5.large": "none",
+  "msk.brokers.kafka.m5.xlarge": "none",
+  "rds_postgresql.instances.db.x2g.16xlarge": "none",
+  "sqs.fifo_per_million_requests": "none",
+  "sqs.standard_per_million_requests": "none"
+ }
+}
