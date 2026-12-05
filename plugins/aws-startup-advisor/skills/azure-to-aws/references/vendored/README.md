@@ -59,3 +59,6 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `design/graviton-core.md`             | `skills/shared/design/graviton-core.md`             |
 | `region/region-availability.md`       | `skills/shared/region/region-availability.md`       |
 | `region/region-availability-catalog.json`| `skills/shared/region/region-availability-catalog.json`|
+| `usage/openai_capture.py`            | `skills/shared/usage/openai_capture.py`            |
+| `usage/anthropic_capture.py`         | `skills/shared/usage/anthropic_capture.py`         |
+| `usage/openrouter_capture.py`        | `skills/shared/usage/openrouter_capture.py`        |

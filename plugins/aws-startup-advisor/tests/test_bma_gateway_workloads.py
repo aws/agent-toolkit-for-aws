@@ -460,7 +460,8 @@ def test_a_workload_design_left_as_a_capability_gap_needs_no_route(version: str,
     handoff = _json(run_dir / "ai-handoff.json")
     handoff["assessment_profile_digest"] = "sha256:" + _sha(run_dir / "ai-workload-profile.neutral.json")
     _dump(run_dir / "ai-handoff.json", handoff)
-    assert _data_flow(run_dir) == (1, [("ai_source_dropped", "mistral/mistral_api/mistral-large-3")])
+    # Mistral is not in the capability catalog: Design leaves it undesigned, so it needs no route and is not a dropped source.
+    assert _data_flow(run_dir) == (0, [])
 
 
 def test_a_gateway_path_dropped_from_the_design_fails_when_its_model_has_a_direct_route(run_dir: Path) -> None:
