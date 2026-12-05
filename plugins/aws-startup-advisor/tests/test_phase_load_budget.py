@@ -172,7 +172,10 @@ NESTED_UNCONDITIONAL: dict[str, dict[str, list[str]]] = {
         ],
         "references/phases/generate/generate-report.md": ["references/report-shell.md", "references/report-help-banner.md"],
         "references/phases/poc/poc-report.md": ["references/report-shell.md", "references/report-help-banner.md"],
-        "references/phases/migration-plan/migration-plan.md": ["references/diagram/build-diagram.md"],
+        "references/phases/migration-plan/migration-plan.md": [
+            "references/diagram/build-diagram.md",
+            "references/report-help-banner.md",
+        ],
     },
     "azure-to-aws": {
         "references/phases/estimate/estimate.md": ["references/vendored/estimate/pricing-mode.md"],
