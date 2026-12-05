@@ -58,8 +58,10 @@ def test_agentcore_card_states_v2_compute_and_x86():
 
 def test_compute_tier_question_uses_v2_cutoff():
     text = _read(REFS / "phases" / "clarify" / "clarify-technical.md")
-    assert "light (≤8 vCPU/32 GB)" in text
+    assert "light (≤6 vCPU/10 GB)" in text
+    assert "medium (up to 8 vCPU/32 GB)" in text
     assert "heavy non-GPU (>8 vCPU)" in text
+    assert "up to 30 minutes / more than 30" in text
 
 
 def test_claude_managed_agents_described_as_running_in_aws():

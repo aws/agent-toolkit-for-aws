@@ -33,7 +33,7 @@ LEGAL_VALUES = {
     "existing_cluster": ["eks", "ecs", "none", "unknown"],
     "multi_cloud": ["yes", "no", "unknown"],
     "idle_resume": ["process_level", "filesystem", "none", "unknown"],
-    "compute_tier": ["light", "heavy_non_gpu", "gpu", "unknown"],
+    "compute_tier": ["light", "medium", "heavy_non_gpu", "gpu", "unknown"],
     "launch_concurrency": ["high", "moderate", "low", "unknown"],
     "instance_type_requirement": ["yes", "no", "unknown"],
     "expected_scale": ["prototype", "growing", "high", "unknown"],

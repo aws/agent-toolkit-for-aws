@@ -22,8 +22,10 @@ clarify.md Step 3 (do not invent new keys/values).
   cross_session / session_only / none.
 - **ops_preference**: "How hands-on do you want to be with infrastructure? just push code /
   some control / full control." → minimal / moderate / full_control.
-- **compute_tier**: "Does a task do heavy number-crunching (video, large data, ML), or mostly
-  call an AI model and wait?" → heavy_non_gpu / light; ask about GPU only if heavy.
+- **compute_tier**: "Does a task mostly call an AI model and wait, need a fairly big machine
+  for each task (more than a typical laptop, but not a cluster), or do heavy number-crunching
+  (video, large data, ML)?" → light / medium / heavy_non_gpu; ask about GPU only if heavy.
+  Pick light only for small API-calling agents; if the user is unsure about size, use unknown.
 - **instance_type_requirement**: "Has your team been told the agent must run on a specific
   kind of server (a particular machine size, a GPU, or ARM chips)? Most teams answer no."
   → yes / no; default unknown if unsure.

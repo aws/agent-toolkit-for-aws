@@ -1246,10 +1246,10 @@ def test_twenty_minute_run_keeps_lambda_eligible():
                    for d in result["deferred_verification_requirements"])
 
 
-def test_light_compute_stays_on_agentcore_microvms():
-    # light now covers up to 8 vCPU / 32 GB (AgentCore Runtime V2), so a 6 vCPU session that
-    # answers light keeps the microVMs compute type.
-    answers = {"compute_tier": "light", "session_duration": "30min_to_8hr",
+def test_medium_compute_stays_on_agentcore_microvms():
+    # medium covers more than 6 vCPU / 10 GB up to 8 vCPU / 32 GB (AgentCore Runtime V2), so a
+    # 7 vCPU session keeps the microVMs compute type instead of moving to Instances.
+    answers = {"compute_tier": "medium", "session_duration": "30min_to_8hr",
                "session_state": "hitl", "memory_needs": "cross_session"}
     result = scoring.score({"answers": answers}, profiles=_real_profiles())
     assert result["verdict"] == "agentcore"
@@ -1266,6 +1266,7 @@ def test_heavy_non_gpu_routes_agentcore_to_instances_after_v2_cutoff():
     # heavy_non_gpu now means > 8 vCPU, above the microVMs V2 cap, so an AgentCore win uses Instances.
     assert scoring._agentcore_needs_instances({"compute_tier": "heavy_non_gpu"})
     assert not scoring._agentcore_needs_instances({"compute_tier": "light"})
+    assert not scoring._agentcore_needs_instances({"compute_tier": "medium"})
 
 
 def test_legacy_15min_to_8hr_note_asks_to_reconfirm():
@@ -1280,3 +1281,31 @@ def test_seed_schema_still_accepts_legacy_session_duration():
     enum = schema["definitions"]["unitDims"]["properties"]["session_duration"]["enum"]
     for value in ("under_30min", "30min_to_8hr", "under_15min", "15min_to_8hr"):
         assert value in enum
+
+
+_SHORT_STATELESS_BURSTY = {
+    "session_duration": "under_30min", "traffic_pattern": "bursty", "session_state": "stateless",
+    "memory_needs": "none", "isolation": "not_needed", "ops_preference": "minimal",
+    "idle_resume": "none",
+}
+
+
+def test_medium_compute_never_yields_lambda():
+    # 7 vCPU / 24 GB does not fit Lambda's 10,240 MB ceiling, however Lambda-shaped the rest is.
+    result = scoring.score({"answers": {**_SHORT_STATELESS_BURSTY, "compute_tier": "medium"}},
+                           profiles=_real_profiles())
+    assert "lambda" in result["eliminated"]
+    assert result["verdict"] != "lambda"
+    assert "lambda" not in result.get("co_recommend", [])
+
+
+def test_light_compute_within_lambda_ceiling_keeps_lambda():
+    result = scoring.score({"answers": {**_SHORT_STATELESS_BURSTY, "compute_tier": "light"}},
+                           profiles=_real_profiles())
+    assert "lambda" not in result["eliminated"]
+    assert result["verdict"] == "lambda"
+
+
+def test_every_runtime_scores_medium_compute():
+    for profile in _real_profiles():
+        assert "medium" in profile["affinities"]["compute_tier"], profile["id"]

@@ -10,13 +10,12 @@ Seconds-long, stateless, event-driven agent tasks (single tool call, classificat
 
 ## Hard limits
 
-- Execution timeout: 30 minutes for on-demand Event Functions, synchronous, asynchronous and
-  event source mapping invocations alike (raised from 15 minutes in 2026-11,
+- Execution timeout: 30 minutes for on-demand Event Functions (synchronous, asynchronous and
+  event source mapping invocations alike) in commercial Regions (raised from 15 minutes in 2026-11,
   [announcement](https://aws.amazon.com/about-aws/whats-new/2026/11/aws-lambda-30-minute-ondemand-event-functions/)).
   Anything longer per invocation eliminates plain Lambda.
-- Compute: up to 10 GB memory and 6 vCPU per function. The `light` compute tier reaches
-  8 vCPU / 32 GB (the AgentCore microVMs V2 cap), so a light session above 6 vCPU or 10 GB
-  does not fit Lambda even though it scores as light.
+- Compute: up to 10,240 MB of memory (about 6 vCPU) per function. `compute_tier: medium`
+  (more than 6 vCPU or 10 GB, up to 8 vCPU / 32 GB) eliminates Lambda.
 
 ## Six dimensions
 
@@ -41,8 +40,9 @@ Lambda; mention LMI as a variant in the recommendation only when one of these ho
 - Steady, hot traffic where per-invocation pricing adds up: LMI bills EC2 capacity (Savings
   Plans and Reserved Instances apply) and runs several requests per execution environment.
 - Asynchronous or event-source-mapping jobs that need more than 30 minutes: LMI allows up to
-  90 minutes for those, while synchronous calls stay at 30 minutes
-  ([announcement](https://aws.amazon.com/about-aws/whats-new/2026/09/aws-lambda-90-minute-function/)).
+  90 minutes for those ([announcement](https://aws.amazon.com/about-aws/whats-new/2026/09/aws-lambda-90-minute-function/)),
+  while synchronous calls get 30 minutes
+  ([announcement](https://aws.amazon.com/about-aws/whats-new/2026/11/aws-lambda-30-minute-ondemand-event-functions/)).
 - GPU inference on a Lambda programming model.
 
 LMI can scale execution environments to zero when idle (`MinExecutionEnvironments = 0`,

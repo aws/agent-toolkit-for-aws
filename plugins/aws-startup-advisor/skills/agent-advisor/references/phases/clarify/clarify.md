@@ -235,7 +235,7 @@ Collect answers for these keys. Legal values are fixed (Plan 1 Data Model):
 - `isolation`: required | nice_to_have | not_needed | unknown
 - `memory_needs`: cross_session | session_only | none | unknown
 - `ops_preference`: minimal | moderate | full_control | unknown
-- `compute_tier`: light | heavy_non_gpu | gpu | unknown
+- `compute_tier`: light | medium | heavy_non_gpu | gpu | unknown
 - `instance_type_requirement`: yes | no | unknown — does the agent need a PARTICULAR EC2
   instance type (specific family/size, a GPU model, ARM)? Distinct from `compute_tier`
   (how much compute) — this asks whether the user must CHOOSE the hardware. `yes` hard-

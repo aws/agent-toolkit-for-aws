@@ -9,8 +9,9 @@ _contributes:
 
 Use direct technical terms. Map each answer onto the keys in clarify.md Step 3.
 
-- **session_duration**: "How long do agent tasks typically run? seconds / minutes / hours
-  (≤8h) / >8h or continuous." (>8h no longer rules AgentCore out — it routes to the
+- **session_duration**: "How long does one agent task run? up to 30 minutes / more than 30
+  minutes, up to 8 hours / more than 8 hours or continuous." → under_30min / 30min_to_8hr /
+  over_8hr. (>8h no longer rules AgentCore out — it routes to the
   Instances compute type, sessions up to 14 days. Truly always-on services are still
   steered elsewhere by `traffic_pattern`.)
 - **instance_type_requirement**: "Do you have a requirement to choose a particular EC2
@@ -21,7 +22,7 @@ Use direct technical terms. Map each answer onto the keys in clarify.md Step 3.
 - **memory_needs**: "Memory across conversations? cross-session / session-only / none."
 - **ops_preference**: "Ops you want to own? minimal (push code, get URL) / serverless with OS
   control / containers / Kubernetes full control."
-- **compute_tier**: "Per-session compute? light (≤8 vCPU/32 GB) / heavy non-GPU (>8 vCPU) / GPU."
+- **compute_tier**: "Per-session compute? light (≤6 vCPU/10 GB) / medium (up to 8 vCPU/32 GB) / heavy non-GPU (>8 vCPU) / GPU."
 - **idle_resume**: "On idle-then-resume, do running processes need to continue exactly
   (process_level), is filesystem persistence enough (filesystem), or not needed (none)?"
 - **launch_concurrency**: "Peak new-session launch rate? high (>5/sec) / moderate / low."

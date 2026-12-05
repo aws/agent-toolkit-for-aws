@@ -98,7 +98,7 @@
         "isolation": { "enum": ["required", "nice_to_have", "not_needed", "unknown"] },
         "memory_needs": { "enum": ["cross_session", "session_only", "none", "unknown"] },
         "ops_preference": { "enum": ["minimal", "moderate", "full_control", "unknown"] },
-        "compute_tier": { "enum": ["light", "heavy_non_gpu", "gpu", "unknown"] },
+        "compute_tier": { "enum": ["light", "medium", "heavy_non_gpu", "gpu", "unknown"] },
         "idle_resume": { "enum": ["process_level", "filesystem", "none", "unknown"] },
         "launch_concurrency": { "enum": ["high", "moderate", "low", "unknown"] },
         "instance_type_requirement": { "enum": ["yes", "no", "unknown"] },
