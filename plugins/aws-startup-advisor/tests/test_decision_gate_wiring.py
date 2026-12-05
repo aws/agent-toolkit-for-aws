@@ -59,8 +59,13 @@ def test_migration_credit_notice_is_vendored_and_qualified() -> None:
     assert APPROVED_CREDIT_COPY in text
     assert all(unsupported not in text for unsupported in SUPERSEDED_CREDIT_COPY)
     assert "plan.json" in text and "migrate/credits" in text
-    assert "from a supported platform" in text
-    assert "except that a mixed infrastructure and AI Azure assessment does not yet" in text
+    # Some runs (AI-only, mixed infrastructure plus AI on Azure) write no plan.json, so the
+    # notice promises the file only when the run reports producing it, without naming platforms.
+    assert "If this assessment produces a `plan.json` file" in text
+    assert "Azure" not in text
+    # Same product name as the closing What's next block.
+    assert "Startups Migrate" not in text
+    assert "[AWS Startup Advisor](" in text
     # Name no platform the writer does not import (Render is gated off).
     assert "Render" not in text
     assert "upload below" not in text.lower()
@@ -455,3 +460,19 @@ def test_agent_advisor_uses_one_host_identifier_for_the_provider_state_and_the_a
     track_text = (plan_dir / "migration-plan-ai-track.md").read_text(encoding="utf-8")
     assert '"initiated_by": "AGENT_ADVISOR"' in advisor_text
     assert "host identifier `AGENT_ADVISOR`" in track_text
+
+
+def test_migration_credit_amount_lives_only_in_the_upfront_notice() -> None:
+    # The dollar amount has one source. The closing handoff says "the AWS migration credits you qualify for"
+    # because the site decides the amount; a second copy of "$1,500" would drift.
+    skills = PLUGIN_ROOT / "skills"
+    allowed = {UPFRONT_NOTICE} | {
+        p for p in skills.glob("*-to-aws/references/vendored/migration/upfront-credits.md")
+    }
+    assert len(allowed) == 5, f"expected the notice plus 4 vendored copies, found {len(allowed)}"
+    offenders = [
+        str(f.relative_to(PLUGIN_ROOT))
+        for f in skills.rglob("*.md")
+        if f not in allowed and "$1,500 in AWS" in f.read_text(encoding="utf-8")
+    ]
+    assert not offenders, f"AWS credit amount restated outside upfront-credits.md: {offenders}"
