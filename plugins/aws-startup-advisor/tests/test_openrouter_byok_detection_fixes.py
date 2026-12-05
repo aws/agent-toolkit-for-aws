@@ -87,7 +87,7 @@ AZURE_DISCOVER_MD = (
     / "discover.md"
 )
 
-SKILL_MD = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "SKILL.md"
+USAGE_PROFILE_MD = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "references" / "usage-profile.md"  # Step 1.5, moved out of SKILL.md
 
 
 # ---------------------------------------------------------------------------
@@ -370,9 +370,9 @@ def test_openrouter_discover_copies_remain_mirrored_for_retry_window_fix() -> No
 
 
 def test_skill_md_mixed_exclusion_carries_undercount_disclosure() -> None:
-    text = SKILL_MD.read_text(encoding="utf-8")
+    text = USAGE_PROFILE_MD.read_text(encoding="utf-8")
     step15_idx = text.index("## Step 1.5")
-    phase_a_idx = text.index("## Phase A")
+    phase_a_idx = len(text)  # Step 1.5 is the last section of usage-profile.md
     step15_section = text[step15_idx:phase_a_idx]
 
     mixed_idx = step15_section.index('row\'s `cost_provenance` is `"mixed"` →')
@@ -399,9 +399,9 @@ def test_skill_md_mixed_exclusion_carries_undercount_disclosure() -> None:
 
 
 def test_skill_md_byok_passthrough_bullet_has_no_mixed_language() -> None:
-    text = SKILL_MD.read_text(encoding="utf-8")
+    text = USAGE_PROFILE_MD.read_text(encoding="utf-8")
     step15_idx = text.index("## Step 1.5")
-    phase_a_idx = text.index("## Phase A")
+    phase_a_idx = len(text)  # Step 1.5 is the last section of usage-profile.md
     step15_section = text[step15_idx:phase_a_idx]
 
     byok_only_idx = step15_section.index('row\'s `cost_provenance` is `"byok_passthrough"` →')
@@ -431,9 +431,9 @@ def test_skill_md_byok_passthrough_discloses_nonzero_router_fee() -> None:
     """Finding 4: a byok_passthrough row's own OpenRouter router/credit fee
     (its monthly_cost_usd, i.e. /activity's `usage` field) must be disclosed via
     capture_warnings when excluded, not silently dropped."""
-    text = SKILL_MD.read_text(encoding="utf-8")
+    text = USAGE_PROFILE_MD.read_text(encoding="utf-8")
     step15_idx = text.index("## Step 1.5")
-    phase_a_idx = text.index("## Phase A")
+    phase_a_idx = len(text)  # Step 1.5 is the last section of usage-profile.md
     step15_section = text[step15_idx:phase_a_idx]
 
     byok_idx = step15_section.index('row\'s `cost_provenance` is `"byok_passthrough"` →')
@@ -589,9 +589,9 @@ def test_openrouter_discover_copies_remain_mirrored_for_uncertain_fix() -> None:
 def test_skill_md_step15_handles_uncertain_cost_provenance() -> None:
     """Finding 1 (round 5): Step 1.5 must have an explicit `uncertain` bullet that
     reuses the `unknown` branch's exclusion policy, not fall through unmatched."""
-    text = SKILL_MD.read_text(encoding="utf-8")
+    text = USAGE_PROFILE_MD.read_text(encoding="utf-8")
     step15_idx = text.index("## Step 1.5")
-    phase_a_idx = text.index("## Phase A")
+    phase_a_idx = len(text)  # Step 1.5 is the last section of usage-profile.md
     step15_section = text[step15_idx:phase_a_idx]
 
     unknown_idx = step15_section.index('row\'s `cost_provenance` is `"unknown"` →')
