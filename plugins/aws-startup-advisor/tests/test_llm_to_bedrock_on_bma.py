@@ -27,6 +27,13 @@ SKILLS = PLUGIN_ROOT / "skills"
 L2B = SKILLS / "llm-to-bedrock"
 BMA = SKILLS / "bedrock-migration-assessment"
 SKILL_MD = L2B / "SKILL.md"
+# SKILL.md is the router; each mode's procedure lives in one file under references/.
+USAGE_PROFILE_MD = L2B / "references" / "usage-profile.md"
+ASSESS_MD = L2B / "references" / "assess.md"
+EXECUTE_PREP_MD = L2B / "references" / "execute-prep.md"
+EXECUTE_MD = L2B / "references" / "execute.md"
+ACCESS_ONLY_MD = L2B / "references" / "access-only.md"
+MODE_FILES = (USAGE_PROFILE_MD, ASSESS_MD, EXECUTE_PREP_MD, EXECUTE_MD, ACCESS_ONLY_MD)
 ANALYZER = PLUGIN_ROOT / "agents" / "llm2bedrock-code-analyzer.md"
 REPORT_GENERATOR = PLUGIN_ROOT / "agents" / "llm2bedrock-report-generator.md"
 FIXTURES = PLUGIN_ROOT / "fixtures"
@@ -34,11 +41,18 @@ RUN_ID = "5b0c3d1e-7a2f-4c6b-9e81-2d4f6a8b0c13"
 
 TEXT = SKILL_MD.read_text(encoding="utf-8")
 FLAT = " ".join(TEXT.split())
+USAGE = USAGE_PROFILE_MD.read_text(encoding="utf-8")
+ASSESS = ASSESS_MD.read_text(encoding="utf-8")
+PREP = EXECUTE_PREP_MD.read_text(encoding="utf-8")
+EXECUTE = EXECUTE_MD.read_text(encoding="utf-8")
+# Every instruction file this skill owns: the router plus the mode files.
+ALL = "\n".join([TEXT, *(p.read_text(encoding="utf-8") for p in MODE_FILES)])
 
 
-def _section(text: str, start: str, end: str) -> str:
+def _section(text: str, start: str, end: str | None = None) -> str:
+    """From `start` to `end`, or to the end of the file when the section is the file's last."""
     i = text.index(start)
-    return text[i:text.index(end, i)]
+    return text[i:] if end is None else text[i:text.index(end, i)]
 
 
 def _flat(text: str) -> str:
@@ -70,7 +84,7 @@ def test_step_0b_checks_for_bedrock_migration_assessment_and_stops_without_it() 
 
 
 def test_no_assess_sibling_variables_remain() -> None:
-    files = [SKILL_MD, ANALYZER, REPORT_GENERATOR, *sorted((L2B / "references" / "helpers").rglob("*.md"))]
+    files = [SKILL_MD, *MODE_FILES, ANALYZER, REPORT_GENERATOR, *sorted((L2B / "references" / "helpers").rglob("*.md"))]
     files += sorted((PLUGIN_ROOT / "agents").glob("llm2bedrock-*.md"))
     for path in files:
         text = path.read_text(encoding="utf-8")
@@ -88,7 +102,7 @@ ALLOWED_INFRA_SKILL_MENTIONS = {
 
 
 def test_gcp_and_azure_are_never_named_as_the_assess_path() -> None:
-    files = [SKILL_MD, *sorted((L2B / "references" / "helpers").rglob("*.md")),
+    files = [SKILL_MD, *MODE_FILES, *sorted((L2B / "references" / "helpers").rglob("*.md")),
              *sorted((PLUGIN_ROOT / "agents").glob("llm2bedrock-*.md"))]
     for path in files:
         for sentence in _sentences(path.read_text(encoding="utf-8")):
@@ -97,8 +111,15 @@ def test_gcp_and_azure_are_never_named_as_the_assess_path() -> None:
                     f"{path.relative_to(PLUGIN_ROOT)} names an infrastructure skill: {sentence[:200]}")
 
 
+def test_agents_do_not_point_at_skill_md_for_procedures_that_moved() -> None:
+    for path in sorted((PLUGIN_ROOT / "agents").glob("llm2bedrock-*.md")):
+        text = _flat(path.read_text(encoding="utf-8"))
+        for stale in ("`SKILL.md`'s Step 1.5", "`SKILL.md` Step 1.5", "`SKILL.md`'s dispatch"):
+            assert stale not in text, f"{path.relative_to(PLUGIN_ROOT)} still says {stale}"
+
+
 def test_phase_a_executes_bedrock_migration_assessment_files() -> None:
-    a1 = _flat(_section(TEXT, "### A1 — Run Discover, Clarify, Design, and Estimate", "### A2"))
+    a1 = _flat(_section(ASSESS, "### A1 — Run Discover, Clarify, Design, and Estimate", "### A2"))
     assert "**Load `$BMA_BASE/SKILL.md`**" in a1 and '"Step 0: Resume or start"' in a1
     for rel in ("references/phases/discover/discover.md", "references/phases/clarify/clarify-ai-only.md",
                 "references/phases/design/design-ai.md", "references/phases/estimate/estimate-ai.md"):
@@ -108,8 +129,8 @@ def test_phase_a_executes_bedrock_migration_assessment_files() -> None:
 
 
 def test_guide_and_endpoint_pointers_name_the_assessment_skills_copies() -> None:
-    assert "`$BMA_BASE/references/vendored/ai/bedrock-endpoint-policy.md`" in TEXT
-    assert "`$BMA_BASE/references/vendored/ai/openai-on-bedrock.md`" in TEXT
+    assert "`$BMA_BASE/references/vendored/ai/bedrock-endpoint-policy.md`" in EXECUTE
+    assert "`$BMA_BASE/references/vendored/ai/openai-on-bedrock.md`" in EXECUTE
     assert (BMA / "references/vendored/ai/bedrock-endpoint-policy.md").is_file()
     assert (BMA / "references/vendored/ai/openai-on-bedrock.md").is_file()
     resolver = (L2B / "references/helpers/resolve-bedrock-model-id/resolve-bedrock-model-id.md").read_text(encoding="utf-8")
@@ -119,7 +140,7 @@ def test_guide_and_endpoint_pointers_name_the_assessment_skills_copies() -> None
 # --------------------------------------------------------------------------- (b) readiness handshake only
 
 READINESS = 'python3 "$BMA_BASE/scripts/readiness.py" "$MIGRATION_DIR" --through estimate'
-# The heading itself, at the start of a line: Step 1.5 quotes the heading text in prose.
+# The heading itself, at the start of a line: A3 and usage-profile.md quote the heading text in prose.
 A3_HEADING = "\n### A3 — Locate Assess output"
 
 
@@ -140,10 +161,13 @@ def _readiness_reasons() -> set[str]:
 
 
 def test_a2_runs_readiness_through_estimate_and_stops_on_any_non_ready_answer() -> None:
-    a2 = _flat(_section(TEXT, "### A2 — Confirm Assess is complete (readiness handshake)", "### A3"))
+    a2 = _flat(_section(ASSESS, "### A2 — Confirm Assess is complete (readiness handshake)", "### A3"))
     assert READINESS in a2
     assert '"Readiness for other skills"' in a2
     assert '**Exit 0, `"ready": true`** → continue to A3.' in a2
+    # a usage profile Phase A's own Discover captured still gets its baseline computed before A3
+    assert ("load `references/usage-profile.md` and follow its \"Standalone invocation\" adjustment before A3"
+            in a2)
     assert "`artifacts.<file>.sha256`" in a2
     assert '**Exit 1, `"ready": false`**' in a2 and "→ **stop.**" in a2
     assert "tell them to resume the run with bedrock-migration-assessment" in a2
@@ -157,17 +181,17 @@ def test_a2_runs_readiness_through_estimate_and_stops_on_any_non_ready_answer() 
 
 
 def test_readiness_answer_and_hashes_are_recorded_in_this_skills_own_run() -> None:
-    a3 = _flat(_section(TEXT, A3_HEADING, "## Phase B — Execute Prep"))
+    a3 = _flat(_section(ASSESS, A3_HEADING))
     assert "Write A2's readiness JSON, exactly as printed, to `$BEDROCK_RUN_DIR/assessment-readiness.json`" in a3
     assert "`migration_id`, `run_id`, and each artifact's `path` and `sha256`" in a3
-    b1 = _flat(_section(TEXT, "### B1 — Read Assess outputs", "### B2"))
+    b1 = _flat(_section(PREP, "### B1 — Read Assess outputs", "### B2"))
     assert b1.index("Run A2's readiness re-check first") < b1.index("Read `$MIGRATION_DIR/aws-design-ai.json`")
 
 
 def test_the_assessment_runs_state_file_is_never_read_or_written_by_this_skill() -> None:
     for gone in ("State Validation", "phases.workshop", "Workshop guard", "$MIGRATION_DIR/.phase-status.json",
                  "HANDOFF_OK", "GATE_FAIL"):
-        assert gone not in TEXT, gone
+        assert gone not in ALL, gone
     # Outside A3 (which creates $BEDROCK_RUN_DIR/.phase-status.json), every sentence naming a
     # state file is one of these: a prohibition, this skill's own file, or
     # bedrock-migration-assessment's own updates while its phase files run.
@@ -178,9 +202,9 @@ def test_the_assessment_runs_state_file_is_never_read_or_written_by_this_skill()
         "including each step's own `.phase-status.json` updates.",
         "(read-merge-write on `$BEDROCK_RUN_DIR/.phase-status.json`):",
     )
-    a3 = _section(TEXT, A3_HEADING, "## Phase B — Execute Prep")
+    a3 = _section(ASSESS, A3_HEADING)
     seen = set()
-    for sentence in _sentences(TEXT.replace(a3, "")):
+    for sentence in _sentences(ALL.replace(a3, "")):
         if ".phase-status.json" in sentence:
             hits = [ok for ok in allowed if ok in sentence]
             assert hits, sentence[:200]
@@ -189,18 +213,18 @@ def test_the_assessment_runs_state_file_is_never_read_or_written_by_this_skill()
 
 
 def test_nothing_is_written_into_the_assessment_run() -> None:
-    phase_a = _flat(_section(TEXT, "## Phase A — Assess", "### A1"))
+    phase_a = _flat(_section(ASSESS, "## Phase A — Assess", "### A1"))
     assert ("So this skill never writes anything into `$MIGRATION_DIR` itself: no `owning_skill`, no `initiated_by`, "
             "no other field and no other file.") in phase_a
-    assert '"initiated_by"' not in TEXT
-    assert TEXT.count('"owning_skill"') == 1
-    a3 = _section(TEXT, A3_HEADING, "## Phase B — Execute Prep")
+    assert '"initiated_by"' not in ALL
+    assert ALL.count('"owning_skill"') == 1
+    a3 = _section(ASSESS, A3_HEADING)
     assert a3.index("Set `$BEDROCK_RUN_DIR`") < a3.index('"owning_skill": "LLM_TO_BEDROCK"')
     assert '"migration_id": ".bedrock-<id>"' in a3 and ".bedrock-bma-0910-1100" in a3
 
 
 def test_step_1_5_identifies_prior_runs_with_readiness_not_their_state_file() -> None:
-    step = _section(TEXT, "## Step 1.5", "## Phase A")
+    step = _section(USAGE, "## Step 1.5")
     assert '"*/.migration/bma-*/${p}-usage-profile.json"' in step
     assert 'python3 "$BMA_BASE/scripts/readiness.py" "<candidate run dir>" --through design' in step
     assert "Never read a candidate's `.phase-status.json` yourself." in _flat(step)
@@ -210,7 +234,7 @@ def test_step_1_5_identifies_prior_runs_with_readiness_not_their_state_file() ->
 # --------------------------------------------------------------------------- (c) end to end on a BMA run
 
 # Every field llm-to-bedrock says it reads from a bedrock-migration-assessment run, by file.
-# SKILL.md Phase B (B1, B4, C0, C5) and the analyzer (§6) read the design rows and the profile;
+# Phase B (references/execute-prep.md: B1, B4), Phase C (references/execute.md: C0, C5) and the analyzer (§6) read the design rows and the profile;
 # the report generator (§6.4) reads the rows and the Mantle requirements in preferences.json.
 DESIGN_ROW_FIELDS = ("source_model_id", "aws_model_id", "migration_path", "required_client_api")
 DESIGN_RUNTIME_ROW_FIELDS = ("endpoint_assumption",)
@@ -221,7 +245,7 @@ CAPABILITY_FLAGS = ("streaming", "function_calling", "embeddings", "vision")
 MANTLE_REQUIREMENT_FIELDS = ("selector", "source")
 
 READ_BY = {
-    SKILL_MD: ["`source_model_id`", "`aws_model_id`", "`migration_path`", "`required_client_api`",
+    EXECUTE_PREP_MD: ["`source_model_id`", "`aws_model_id`", "`migration_path`", "`required_client_api`",
                "`endpoint_assumption`", "`mantle_selector`", "`mantle_requirement`", "`ai_sources[].provider`",
                "`ai_sources[].source_service`", "`design_constraints.target_region.value`"],
     ANALYZER: ['"source_model_id"', '"aws_model_id"', '"migration_path"', '"required_client_api"',
@@ -242,7 +266,7 @@ def test_the_documented_reads_are_the_fields_this_test_checks() -> None:
     assert '"source_model":' not in analyzer and '"use_case":' not in analyzer, "the analyzer's example row is the BMA shape"
     assert "There is no `summary.ai_source`" in analyzer
     assert "`direct_sdk`, `framework`, `rest_api`, or `mixed`" in analyzer
-    assert "`summary.ai_source` → source provider" not in TEXT
+    assert "`summary.ai_source` → source provider" not in ALL
 
 
 def test_the_fields_are_declared_by_the_assessment_contracts() -> None:
@@ -277,7 +301,7 @@ def _run(tmp_path: Path, fixture: str) -> Path:
 
 
 def _readiness(run: Path, through: str = "estimate") -> tuple[int, dict]:
-    # Exactly as SKILL.md runs it: the sibling skill's script, from $BMA_BASE.
+    # Exactly as references/assess.md runs it: the sibling skill's script, from $BMA_BASE.
     script = L2B / ".." / "bedrock-migration-assessment" / "scripts" / "readiness.py"
     out = subprocess.run([sys.executable, str(script), str(run), "--through", through],
                          cwd=run.parent.parent, capture_output=True, text=True, check=False)
@@ -381,7 +405,7 @@ def test_one_source_model_with_two_chat_rows_makes_b1_ask_not_pick_the_first(fix
     assert {(r["migration_path"], r["required_client_api"]) for r in chat} == {
         ("mantle_openai_responses", "responses"), ("runtime_openai_cris", "chat_completions")}
     assert chat[0]["migration_path"] == "mantle_openai_responses"
-    b1 = _flat(_section(TEXT, "### B1 — Read Assess outputs", "### B2"))
+    b1 = _flat(_section(PREP, "### B1 — Read Assess outputs", "### B2"))
     assert "the first chat row is the primary chat row" not in b1
     assert 'Never take "the first chat row".' in b1
     assert ("If every chat row has the same `migration_path` and `required_client_api`, use them all; "
@@ -391,7 +415,7 @@ def test_one_source_model_with_two_chat_rows_makes_b1_ask_not_pick_the_first(fix
                   "`endpoint_assumption`", "`mantle_requirement.workload_id`"):
         assert field in b1.split("Otherwise **stop and AskUserQuestion**", 1)[1][:600], field
     assert "`$BEDROCK_RUN_DIR/chat-row-choice.json`" in b1
-    c5 = _flat(_section(TEXT, "### C5 — Rewriter", "### C7"))
+    c5 = _flat(_section(EXECUTE, "### C5 — Rewriter", "### C7"))
     assert "the source model appears exactly once; never list a second target for it" in c5
     # Review on #694: the code analyzer (C1) reads the whole design, so it must apply the same
     # row-role and chosen-row rules, or iam_policy.py grants the unchosen target.
@@ -450,10 +474,10 @@ def test_chosen_chat_row_is_matched_by_id_path_and_api() -> None:
     b = _row("openai.gpt-5.5", "mantle_openai_chat", "chat_completions", "wl-b")
     assert _match_chosen_row([a, b, cris_chat], _line(a)) == [a, b]
 
-    block = _section(TEXT, "Build this exact line format", "Prior-phase results are passed as FILE PATHS")
+    block = _section(EXECUTE, "Build this exact line format", "Prior-phase results are passed as FILE PATHS")
     assert "\nChosen chat row: <the B1 choice from chat-row-choice.json" in block
     assert '"<source_model_id> -> <aws_model_id> on <migration_path> via <required_client_api>"' in block
-    b1 = _flat(_section(TEXT, "### B1 — Read Assess outputs", "### B2"))
+    b1 = _flat(_section(PREP, "### B1 — Read Assess outputs", "### B2"))
     assert "context block's `Chosen chat row:` line" in b1
     assert ("match the row by `aws_model_id`, `migration_path` and `required_client_api` together, "
             "never by one of them alone") in b1
@@ -463,7 +487,7 @@ def test_chosen_chat_row_is_matched_by_id_path_and_api() -> None:
     # Downstream text must not reintroduce "one row per source model" (review on #694).
     assert "one row per source model for chat" not in b1
     assert "one chat row identity (`aws_model_id`, `migration_path`, `required_client_api`) per source model" in b1
-    c5 = _flat(_section(TEXT, "### C5 — Rewriter", "### C7"))
+    c5 = _flat(_section(EXECUTE, "### C5 — Rewriter", "### C7"))
     assert "B1 keeps one chat row per source model" not in c5
     assert "B1 keeps one chat row identity per source model" in c5
     assert "Rows that differ only in `mantle_requirement` still each contribute their selector" in c5
@@ -485,7 +509,7 @@ def test_a_row_is_embedding_or_image_only_on_direct_invoke_with_a_matching_capab
     paths = re.search(r"PATH_CLIENT_APIS = \{(.*?)\n\}", source, re.S).group(1)
     # invoke is legal on two paths, so the API alone cannot mark a row as embedding/image.
     assert sorted(re.findall(r'"([a-z_-]+)": \{[^}]*"invoke"', paths)) == ["direct", "gpt-oss"]
-    b1 = _flat(_section(TEXT, "### B1 — Read Assess outputs", "### B2"))
+    b1 = _flat(_section(PREP, "### B1 — Read Assess outputs", "### B2"))
     assert ("A row is an embedding or image row only when `migration_path` is `direct` AND "
             "`required_client_api` is `invoke`") in b1
     assert "an embedding or image row lists `embedding` or `image_generation`" in b1

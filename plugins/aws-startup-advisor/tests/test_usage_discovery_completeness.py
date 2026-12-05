@@ -32,7 +32,7 @@ def _pair(skill: str, name: str) -> list[Path]:
 OPENAI = _pair("discover", "discover-openai-api.md")
 ANTHROPIC = _pair("discover", "discover-anthropic-api.md")
 OPENROUTER = _pair("discover", "discover-openrouter-api.md")
-SKILL = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "SKILL.md"
+SKILL = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "references" / "usage-profile.md"  # llm-to-bedrock Step 1.5, moved out of SKILL.md
 DAY_A, DAY_B = 1791590400, 1792454400  # 2026-10-10 and 2026-10-20, UTC midnight
 
 
@@ -225,6 +225,6 @@ def test_openrouter_analytics_rows_are_addressed_by_file(monkeypatch, tmp_path, 
 
 def test_skill_adds_byok_fee_when_the_field_is_present() -> None:
     text = SKILL.read_text(encoding="utf-8")
-    step = text[text.index("## Step 1.5") : text.index("## Phase A")]
+    step = text[text.index("## Step 1.5") :]
     assert "byok_fees_usd" in step
     assert "byok_request_count" in step

@@ -31,7 +31,9 @@ from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SKILLS = PLUGIN_ROOT / "skills"
-SKILL_MD = SKILLS / "llm-to-bedrock" / "SKILL.md"
+# Phase B and Phase C moved out of SKILL.md (now the router) into these two files.
+EXECUTE_PREP_MD = SKILLS / "llm-to-bedrock" / "references" / "execute-prep.md"
+EXECUTE_MD = SKILLS / "llm-to-bedrock" / "references" / "execute.md"
 SCRIPTS = SKILLS / "llm-to-bedrock" / "scripts"
 ANALYZER = PLUGIN_ROOT / "agents" / "llm2bedrock-code-analyzer.md"
 REPORT_GENERATOR = PLUGIN_ROOT / "agents" / "llm2bedrock-report-generator.md"
@@ -198,8 +200,9 @@ def test_vendored_openai_guides_match_canonical() -> None:
 # --- Finding 3: saved API reused only after the identity check ---
 
 def test_b4_checks_saved_identity_before_reusing_the_answer() -> None:
-    text = SKILL_MD.read_text()
-    b4 = " ".join(_section(text, "### B4 — Bedrock preflight", "## Phase C — Execute").split())
+    prep = EXECUTE_PREP_MD.read_text()
+    b4 = " ".join(prep[prep.index("### B4 — Bedrock preflight"):].split())  # last section of execute-prep.md
+    text = EXECUTE_MD.read_text()
     assert "check the saved answer's identity BEFORE reusing it" in b4
     assert "--resume-runtime-api $PHASE_DIR/run-context.json --design $MIGRATION_DIR/aws-design-ai.json" in b4
     assert "`reason: saved_identity_match`" in b4

@@ -278,11 +278,82 @@ def test_dsl_fragments_sit_on_the_right_route(skill: str) -> None:
                 assert own, f"{skill}: conditional fragment {fid} ({rel}) has no route of its own"
 
 
-def test_llm_to_bedrock_has_one_route_rooted_at_skill_md() -> None:
+LLM_MODE_FILES = {
+    "access-only": "references/access-only.md",
+    "usage profile (Step 1.5)": "references/usage-profile.md",
+    "assess": "references/assess.md",
+    "execute-prep": "references/execute-prep.md",
+    "execute": "references/execute.md",
+}
+
+
+def test_llm_to_bedrock_routes_are_the_router_plus_one_mode_file() -> None:
+    """Each route is SKILL.md (the router) plus the one mode file its Mode files table names, plus that
+    file's own unconditional loads. Access-only never carries Phase C, and execute never carries AC1-AC5."""
+    skill_dir = SKILLS / "llm-to-bedrock"
     routes = _manifest("llm-to-bedrock")["routes"]
-    assert len(routes) == 1
-    (spec,) = routes.values()
-    assert spec["orchestrator"] == "SKILL.md" and spec["files"][0] == "SKILL.md"
+    assert set(routes) == set(LLM_MODE_FILES)
+    router = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+    table = router[router.index("## Mode files"):router.index("## Failure handling")]
+    for route, mode_file in LLM_MODE_FILES.items():
+        spec = routes[route]
+        assert spec["orchestrator"] == "SKILL.md" and spec["files"][0] == "SKILL.md", route
+        assert "references/vendored/telemetry/PROTOCOL.md" in spec["files"], route
+        assert f"`{mode_file}`" in table, f"the router's Mode files table does not name {mode_file}"
+        others = set(LLM_MODE_FILES.values()) - {mode_file}
+        extra = others & set(spec["files"])
+        if route == "access-only":
+            assert extra == {"references/execute-prep.md"}, extra  # B2 and B4 only
+        else:
+            assert not extra, (route, extra)
+    assert "references/execute.md" not in routes["access-only"]["files"]
+    assert "references/access-only.md" not in routes["execute"]["files"]
+    assert routes["assess"]["files"][-1] == "../bedrock-migration-assessment/SKILL.md"
+    access_only = (skill_dir / "references/access-only.md").read_text(encoding="utf-8")
+    assert "load `references/execute-prep.md` before AC3" in access_only
+    # The one read of execute.md access-only makes is scoped to the Endpoint policy section, never Phase C.
+    flat = " ".join(access_only.split())
+    sentences = [s for s in re.split(r"(?<=[.])\s+(?=[A-Z*`(-])", flat) if "references/execute.md" in s]
+    assert sentences
+    for sentence in sentences:
+        assert "read only that section" in sentence and "do not load the rest of that file" in sentence, sentence
+    assert "**Load `$BMA_BASE/SKILL.md`**" in (skill_dir / "references/assess.md").read_text(encoding="utf-8")
+    # The files each route loads hold no step of the other mode.
+    for rel in ("references/execute-prep.md", "references/execute.md"):
+        text = (skill_dir / rel).read_text(encoding="utf-8")
+        assert "\n## Access-only mode" not in text and not re.search(r"\n### AC\d", text), rel
+    for rel in ("references/access-only.md", "references/execute-prep.md"):
+        text = (skill_dir / rel).read_text(encoding="utf-8")
+        assert "\n## Phase C" not in text and not re.search(r"\n### C\d", text), rel
+
+
+def test_llm_to_bedrock_access_only_resolves_its_own_paths() -> None:
+    """claude-apps-to-bedrock loads access-only.md without llm-to-bedrock's SKILL.md, so the file defines
+    the paths it uses in terms of <SKILL_BASE>."""
+    access_only = " ".join((SKILLS / "llm-to-bedrock/references/access-only.md").read_text(encoding="utf-8").split())
+    assert "`$SCRIPTS` = `<SKILL_BASE>/scripts`" in access_only
+    assert "`$HELPERS` = `<SKILL_BASE>/references/helpers`" in access_only
+    assert "every `references/...` path below resolves under `<SKILL_BASE>`" in access_only
+    claude_apps = (SKILLS / "claude-apps-to-bedrock/SKILL.md").read_text(encoding="utf-8")
+    assert "`<SKILL_BASE>/../llm-to-bedrock/references/access-only.md`" in claude_apps
+    assert "## Access-only mode" not in claude_apps
+
+
+def test_llm_to_bedrock_failure_handling_names_the_file_holding_c7() -> None:
+    """An abort before Phase C has not loaded execute.md, so the router names it wherever it cites C7."""
+    router = (SKILLS / "llm-to-bedrock/SKILL.md").read_text(encoding="utf-8")
+    failure = " ".join(router[router.index("## Failure handling"):router.index("## Contextual offers")].split())
+    assert "C7" in failure
+    for sentence in re.split(r"(?<=[.])\s+", failure):
+        if "C7" in sentence:
+            assert "`references/execute.md` § C7 (read only that section)" in sentence, sentence
+
+
+def test_llm_to_bedrock_router_holds_no_mode_procedure() -> None:
+    router = (SKILLS / "llm-to-bedrock" / "SKILL.md").read_text(encoding="utf-8")
+    for heading in ("## Step 1.5", "## Phase A", "## Phase B", "## Phase C", "## Access-only mode",
+                    "## Endpoint policy", "## Inline mode"):
+        assert f"\n{heading}" not in router, heading
 
 
 # Files a phase body loads on every run that the first manifests left off their always-on route. Each entry is
