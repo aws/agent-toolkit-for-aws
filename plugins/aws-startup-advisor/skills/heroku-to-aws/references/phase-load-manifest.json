@@ -136,6 +136,42 @@
         "references/phases/generate/generate-terraform-vpc-new.md"
       ]
     },
+    "generate: docs phase2 template": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-docs-phase2-template.md"
+      ]
+    },
+    "generate: docs prereq-cnb template": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-docs-prereq-cnb-template.md"
+      ]
+    },
+    "generate: docs dns-route53 template": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-docs-dns-route53-template.md"
+      ]
+    },
+    "generate: docs deploy-beanstalk template": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-docs-deploy-beanstalk-template.md"
+      ]
+    },
+    "generate: docs deploy-fargate template": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-docs-deploy-fargate-template.md"
+      ]
+    },
+    "generate: docs rollback-database template": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-docs-rollback-database-template.md"
+      ]
+    },
     "workshop (always-on)": {
       "orchestrator": "references/phases/workshop/workshop.md",
       "files": [

@@ -237,3 +237,168 @@ def test_conditional_terraform_file_is_off_the_always_on_route_and_has_its_own(n
         "orchestrator": "references/phases/generate/generate.md",
         "files": [rel],
     }
+
+
+# The MIGRATION_GUIDE.md sections that left generate-docs.md: flag, template, and the `_when` generate.md declares
+# for it (the flag's definition in generate-docs.md Step 0). The docs fragment reads a template only when its flag
+# is true, so a section's text must be in its template and not in generate-docs.md.
+GUIDE_TEMPLATES = {
+    "has_cnb_app": (
+        "generate-docs-prereq-cnb-template.md",
+        "any app's app_containerization_method resolves to 'cnb_heroku_builder', where an app resolves to "
+        "'dockerfile' when its heroku-resource-inventory.json stack is 'container' or its name is in "
+        "preferences.json operational.dockerfile_apps, or when preferences.json operational.containerization_status "
+        "is 'containerized', and otherwise to preferences.json operational.containerization_method (default "
+        "'dockerfile' when absent) (has_cnb_app)",
+    ),
+    "has_route53_dns": (
+        "generate-docs-dns-route53-template.md",
+        "preferences.json data.dns_strategy == 'route53' AND eligible_hostnames is non-empty, where "
+        "eligible_hostnames are the dns_hostnames[] entries with target_kind 'alb' or 'eb' (has_route53_dns)",
+    ),
+    "has_beanstalk": (
+        "generate-docs-deploy-beanstalk-template.md",
+        "aws-design.json has a service with aws_service == 'Elastic Beanstalk' (has_beanstalk)",
+    ),
+    "has_fargate": (
+        "generate-docs-deploy-fargate-template.md",
+        "aws-design.json has a service with aws_service == 'Fargate' or aws_service == 'ALB' (has_fargate)",
+    ),
+    "has_postgres": (
+        "generate-docs-rollback-database-template.md",
+        "aws-design.json has a service with aws_service containing 'RDS PostgreSQL' or 'Aurora PostgreSQL' "
+        "(has_postgres)",
+    ),
+}
+
+# Each moved heading and one rule from the same section, keyed by the template that now holds it.
+MOVED_GUIDE_PINS = {
+    "cnb-heading": (
+        "generate-docs-prereq-cnb-template.md",
+        "### Containerization Prerequisites: Cloud Native Buildpacks (no Dockerfile)",
+    ),
+    "cnb-same-buildpacks": (
+        "generate-docs-prereq-cnb-template.md",
+        "built by the **same buildpacks** through the `pack` CLI and the Heroku builder",
+    ),
+    "route53-heading": (
+        "generate-docs-dns-route53-template.md",
+        "### DNS preparation (Route 53) — before the first apply",
+    ),
+    "route53-pinned-ips-are-a-stopgap": (
+        "generate-docs-dns-route53-template.md",
+        "pinned addresses are a **bounded stopgap**, not a steady state",
+    ),
+    "beanstalk-deploy-heading": ("generate-docs-deploy-beanstalk-template.md", "### Deploy to Elastic Beanstalk"),
+    "beanstalk-one-bundle-per-process": (
+        "generate-docs-deploy-beanstalk-template.md",
+        "deploys one `Dockerrun.aws.json` bundle per process type",
+    ),
+    "beanstalk-config-heading": ("generate-docs-deploy-beanstalk-template.md", "### EB Config Var Migration"),
+    "beanstalk-environmentsecrets": (
+        "generate-docs-deploy-beanstalk-template.md",
+        "Reference secrets in EB via the `environmentsecrets` namespace configured in `beanstalk.tf`",
+    ),
+    "fargate-build-heading": ("generate-docs-deploy-fargate-template.md", "### Build and Push Container Image"),
+    "fargate-build-for-amd64": (
+        "generate-docs-deploy-fargate-template.md",
+        "# Build with Heroku buildpacks (no Dockerfile) for linux/amd64 — the generated Fargate tasks are",
+    ),
+    "fargate-deploy-heading": ("generate-docs-deploy-fargate-template.md", "### Deploy to Fargate"),
+    "fargate-deploy-by-design-shape": (
+        "generate-docs-deploy-fargate-template.md",
+        "How an image update reaches a service depends on the shape Design chose for it",
+    ),
+    "fargate-express-heading": (
+        "generate-docs-deploy-fargate-template.md",
+        "### ECS Express Mode (web dynos on Fargate)",
+    ),
+    "fargate-express-resource": (
+        "generate-docs-deploy-fargate-template.md",
+        "are emitted as `aws_ecs_express_gateway_service`",
+    ),
+    "database-heading": (
+        "generate-docs-rollback-database-template.md",
+        "### Where the primary database is, and how to fail it back",
+    ),
+    "database-never-drop-the-primary": (
+        "generate-docs-rollback-database-template.md",
+        'Never drop the AWS database as "the copy": after the handoff it is the live primary',
+    ),
+}
+
+
+@pytest.mark.parametrize("pin_id", sorted(MOVED_GUIDE_PINS))
+def test_moved_guide_text_is_in_its_own_template_and_not_in_the_docs_fragment(pin_id: str) -> None:
+    name, pin = MOVED_GUIDE_PINS[pin_id]
+    assert pin in _text(name)
+    assert pin not in _text("generate-docs.md")
+    for other, _ in GUIDE_TEMPLATES.values():
+        if other != name:
+            assert pin not in _text(other), f"{other} also holds the text of {name}"
+
+
+@pytest.mark.parametrize("flag", sorted(GUIDE_TEMPLATES))
+def test_docs_fragment_renders_each_guide_template_only_inside_its_flag(flag: str) -> None:
+    name = GUIDE_TEMPLATES[flag][0]
+    docs = _text("generate-docs.md")
+    lines = docs.splitlines()
+    pointer = [
+        f"[Render `phases/generate/{name}` here, resolving its",
+        "conditional blocks and placeholders, then remove this instruction from the rendered",
+        "guide.]",
+    ]
+    assert lines.count(pointer[0]) == 1
+    at = lines.index(pointer[0])
+    # The pointer is the whole body of the flag's block, so the template is never rendered outside it.
+    assert lines[at - 1 : at + 4] == [f"{{{{IF {flag}}}}}", *pointer, "{{ENDIF}}"]
+    # Step 1 tells the fragment to read the template, and the sentence starts with the condition.
+    rules = docs.split("**Critical rules:**", 1)[1].split("### Template: MIGRATION_GUIDE.md", 1)[0]
+    reads = [line for line in rules.splitlines() if f"`phases/generate/{name}`" in line]
+    assert len(reads) == 1
+    assert reads[0].startswith(f"- When `{flag}` is true, read `phases/generate/{name}` ")
+    assert docs.count(name) == 2, f"{name} must be named only in its Step 1 rule and its pointer"
+
+
+def _conditional_knowledge() -> dict[str, str]:
+    """`file` -> `_when` of every `_knowledge` entry in generate.md that has a `_when`."""
+    knowledge = _text("generate.md").split("_knowledge:", 1)[1].split("_fragments:", 1)[0]
+    return dict(re.findall(r'- \{ file: (\S+), _when: "(.+)" \}', knowledge))
+
+
+@pytest.mark.parametrize("flag", sorted(GUIDE_TEMPLATES))
+def test_guide_template_is_a_conditional_knowledge_entry(flag: str) -> None:
+    name, when = GUIDE_TEMPLATES[flag]
+    declared = _conditional_knowledge()[f"references/phases/generate/{name}"]
+    assert declared == when + "; rendered into MIGRATION_GUIDE.md by the docs fragment"
+    assert (GENERATE / name).is_file()
+
+
+# Every `_knowledge` file with a `_when`, and the manifest route that measures it. A file read only for some
+# designs must not count against every run, and must still be measured somewhere.
+CONDITIONAL_KNOWLEDGE_ROUTES = {
+    "generate-docs-phase2-template.md": "generate: docs phase2 template",
+    "generate-docs-prereq-cnb-template.md": "generate: docs prereq-cnb template",
+    "generate-docs-dns-route53-template.md": "generate: docs dns-route53 template",
+    "generate-docs-deploy-beanstalk-template.md": "generate: docs deploy-beanstalk template",
+    "generate-docs-deploy-fargate-template.md": "generate: docs deploy-fargate template",
+    "generate-docs-rollback-database-template.md": "generate: docs rollback-database template",
+    "generate-terraform-vpc-existing.md": "generate: terraform vpc-existing step file",
+    "generate-terraform-vpc-new.md": "generate: terraform vpc-new step file",
+}
+
+
+def test_every_conditional_knowledge_file_is_in_the_route_table() -> None:
+    declared = sorted(file for file in _conditional_knowledge() if file.endswith(".md"))
+    assert declared == sorted(f"references/phases/generate/{name}" for name in CONDITIONAL_KNOWLEDGE_ROUTES)
+
+
+@pytest.mark.parametrize("name", sorted(CONDITIONAL_KNOWLEDGE_ROUTES))
+def test_conditional_knowledge_file_is_off_the_always_on_route_and_has_its_own(name: str) -> None:
+    routes = json.loads(MANIFEST.read_text(encoding="utf-8"))["routes"]
+    rel = f"references/phases/generate/{name}"
+    assert rel not in routes["generate (always-on)"]["files"]
+    assert routes[CONDITIONAL_KNOWLEDGE_ROUTES[name]] == {
+        "orchestrator": "references/phases/generate/generate.md",
+        "files": [rel],
+    }

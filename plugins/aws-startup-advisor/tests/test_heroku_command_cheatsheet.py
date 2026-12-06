@@ -22,7 +22,16 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 GENERATE = PLUGIN_ROOT / "skills" / "heroku-to-aws" / "references" / "phases" / "generate"
 DOCS = "\n".join(
     (GENERATE / name).read_text(encoding="utf-8")
-    for name in ("generate-docs.md", "generate-docs-data.md", "generate-docs-phase2-template.md")
+    for name in (
+        "generate-docs.md",
+        "generate-docs-prereq-cnb-template.md",
+        "generate-docs-dns-route53-template.md",
+        "generate-docs-deploy-beanstalk-template.md",
+        "generate-docs-deploy-fargate-template.md",
+        "generate-docs-rollback-database-template.md",
+        "generate-docs-data.md",
+        "generate-docs-phase2-template.md",
+    )
 )
 TERRAFORM = "\n".join(
     (GENERATE / name).read_text(encoding="utf-8")
