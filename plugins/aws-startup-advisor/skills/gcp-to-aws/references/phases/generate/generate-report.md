@@ -39,6 +39,8 @@ Load and execute `shared/validate-artifacts.md`, including the command of check 
 
 ## Step B: Dispatch (worker)
 
+Before the dispatch or the inline run, the main window checks for a `migration-report.html` left by an earlier Generate attempt. If one exists, rename it to `migration-report.previous.html` (do not delete it), so a `migration-report.html` on disk after the worker returns was written by this dispatch.
+
 Dispatch a second `generic-phase-worker-rw` per `references/vendored/dsl/INTERPRETER.md` § How to dispatch, with this context block:
 
 ```
@@ -56,7 +58,7 @@ On a host with no sub-agent tool, run the `_assemble` unit inline here, then con
 When the worker returns, do not trust its status line: re-read `$MIGRATION_DIR` from disk.
 
 - `WORKER_BLOCKED`: show the user the reason the worker named, as a warning.
-- `migration-report.html` does not exist: tell the user the report was not written, return to generate.md and continue to Phase Completion. The report is optional output, so this does not fail Generate.
+- `migration-report.html` does not exist: tell the user the report was not written, do not run Steps C and D, return to generate.md and continue to Phase Completion. The report is optional output, so this does not fail Generate.
 - `migration-report.html` exists, whatever the worker reported: run Step C, which decides whether it is presented.
 
 ## Step C: Post-write validation (MAIN WINDOW, after the worker returns)

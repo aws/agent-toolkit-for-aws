@@ -212,6 +212,24 @@ def test_report_worker_file_is_not_told_to_run_a_command() -> None:
     found = [m for m in REPORT_COMMAND_MARKERS if m in text]
     assert not found, f"generate-artifacts-report.md runs in the rw report worker but tells it to run {found}"
     assert "## Step 5" not in text, "the open-in-browser step is a command; it belongs to generate-report.md Step D"
+    # The shared skeleton and decision core resolve the validator command through this parameter row.
+    row = next(s for s in text.split("\n") if s.startswith("| ⟨validator_invocation⟩"))
+    assert "The command block in generate-report.md Step C, run by the main window after this unit returns" in row, row
+    assert "Step 4" not in row, row
+
+
+def test_agent_advisor_does_not_put_the_report_file_back_in_its_main_window() -> None:
+    """agent-advisor runs generate.md in its own window after loading this fragment, so the fragment must not
+    name the report worker's file as a main-window load or say that file opens the browser."""
+    text = (PLUGIN_ROOT / "skills/agent-advisor/references/phases/migration-plan/migration-plan-gcp-constraints.md"
+            ).read_text(encoding="utf-8")
+    flat = " ".join(text.split())
+    assert "Always-load files in Generate" not in flat
+    assert "- `generate-artifacts-report.md`" not in flat
+    assert "The HTML report step (gcp-to-aws `generate.md` § HTML Report, through `generate-report.md`)" in flat
+    assert "It must NOT be skipped." in flat
+    assert ("The report worker reads `generate-artifacts-report.md`; the main window runs the validator and the "
+            "`open` / `xdg-open` step from `generate-report.md` Steps C and D.") in flat
 
 
 def test_every_report_command_has_a_named_main_window_step() -> None:
@@ -279,19 +297,24 @@ def test_report_dispatch_fails_closed() -> None:
     step_b = _section(unit, "## Step B: Dispatch (worker)")
     for anchor in (
         "Phase file: references/phases/generate/generate-report.md",
+        "If one exists, rename it to `migration-report.previous.html` (do not delete it), so a `migration-report.html` "
+        "on disk after the worker returns was written by this dispatch.",
         "The worker skips every step marked `(MAIN WINDOW)` and runs only the `_assemble` unit.",
         "It writes only `migration-report.html`: it runs no command, prompts no one and does not touch `.phase-status.json`.",
         "In the unit's Step 0 it skips check 16, which Step A ran.",
         "ends the worker with `WORKER_BLOCKED` naming the check, and the worker writes no report",
         "When the worker returns, do not trust its status line: re-read `$MIGRATION_DIR` from disk.",
         "- `WORKER_BLOCKED`: show the user the reason the worker named, as a warning.",
-        "- `migration-report.html` does not exist: tell the user the report was not written, return to generate.md "
-        "and continue to Phase Completion. The report is optional output, so this does not fail Generate.",
+        "- `migration-report.html` does not exist: tell the user the report was not written, do not run Steps C and D, "
+        "return to generate.md and continue to Phase Completion. The report is optional output, so this does not fail Generate.",
         "- `migration-report.html` exists, whatever the worker reported: run Step C, which decides whether it is presented.",
     ):
         assert anchor in step_b, anchor
 
     step_c = _section(unit, "## Step C: Post-write validation")
+    # An earlier attempt's report is moved aside before the worker (or the inline run) can write a new one.
+    assert step_b.index("migration-report.previous.html") < step_b.index("Dispatch a second `generic-phase-worker-rw`")
+    assert step_b.index("migration-report.previous.html") < step_b.index("On a host with no sub-agent tool")
     assert step_c.lstrip().startswith("(MAIN WINDOW, after the worker returns)")
     assert "Run this step only when `migration-report.html` exists." in step_c
     assert step_c.index("`integration-validation.py report`") < step_c.index("validate-migration-report.py")
