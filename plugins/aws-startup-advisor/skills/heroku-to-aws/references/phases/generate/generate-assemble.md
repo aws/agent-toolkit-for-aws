@@ -140,7 +140,7 @@ On skip, continue and omit the workbook line from the artifact list.
 Output to user:
 
 ```
-Phase 5 of 6 complete (Generate). Optional remaining: Feedback.
+Phase 5 of 6 complete (Generate).
 
 Artifacts produced:
 • terraform/ — [N] Terraform files for AWS infrastructure (includes baseline.tf, the account security baseline — MIGRATION_GUIDE.md Phase 1 covers its contact variables and how to opt out)
@@ -225,7 +225,7 @@ Share migration-report.html with stakeholders; use MIGRATION_GUIDE.md for cutove
 
 Note: this `plan.json` import handoff is separate from the base64url plan-share link gated off in `SKILL.md`/`feedback-collect.md`.
 
-After this output, SKILL.md handles the post-Generate share prompt and feedback finalization.
+After this output, SKILL.md handles the post-Generate feedback offer (one line, only while `phases.feedback` is `"pending"`).
 
 ---
 

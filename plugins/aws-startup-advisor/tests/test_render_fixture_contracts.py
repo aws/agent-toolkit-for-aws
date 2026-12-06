@@ -1155,16 +1155,16 @@ def test_workshop_canonical_and_all_four_consumers_are_byte_identical() -> None:
 def test_feedback_privacy_contract_is_allowlist_first_and_non_gating() -> None:
     collect = (SKILL_ROOT / "references/phases/feedback/feedback-collect.md").read_text(encoding="utf-8")
     assemble = (SKILL_ROOT / "references/phases/feedback/feedback-assemble.md").read_text(encoding="utf-8")
-    assert "Ask exactly five optional questions" in collect
-    assert collect.count("prefer_not_to_answer") == 5
-    assert "Construct the allowlisted object from counts; never copy then redact" in collect
-    for excluded in ("names and IDs", "paths", "domains/URLs", "repository data", "account/email data", "configuration or environment names/values", "source snippets"):
+    assert "Build the link from exactly four query parameters" in collect
+    assert "Add no other parameter" in collect
+    assert "do not persist free text" in collect
+    for excluded in ("names and IDs", "paths", "repository data", "account/email data", "configuration or environment names/values", "costs"):
         assert excluded in collect
     assert "set only `phases.feedback: \"completed\"`" in assemble
     assert "never changes the Done-versus-Generate decision" in assemble
     feedback_phase = (SKILL_ROOT / "references/phases/feedback/feedback.md").read_text(encoding="utf-8")
     assert "no `_advances_to` and no `_gates`" in feedback_phase
-    assert "There is no retry prompt and no second offer after Generate" in feedback_phase
+    assert "There is no retry prompt and no second offer." in feedback_phase
 
 
 def _load_script_module(path: Path, name: str):

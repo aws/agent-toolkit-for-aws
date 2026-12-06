@@ -94,7 +94,7 @@ def test_dispatch_and_opt_in_contracts() -> None:
 def test_feedback_uses_exact_trigger_map_and_no_backbone_keys() -> None:
     feedback = phase("feedback")
     assert feedback["_trigger"] == {
-        "_when": "the user opts in after the post-Estimate decision resolves"
+        "_when": "the user opts in to the one feedback offer made when the run ends"
     }
     assert "_advances_to" not in feedback
     assert "_gates" not in feedback
@@ -241,11 +241,13 @@ def test_feedback_accept_decline_failure_and_offer_once_contract() -> None:
     collect = (PHASE_ROOT / "feedback/feedback-collect.md").read_text(encoding="utf-8")
     assemble = (PHASE_ROOT / "feedback/feedback-assemble.md").read_text(encoding="utf-8")
     assert "Offer Feedback exactly once" in skill
-    assert "never offer it again after Generate" in skill
-    assert "create no feedback or trace file" in feedback
+    assert "Never offer it between the decision and Generate" in skill
+    assert "never offer it again, including after a later Generate or on warm start" in skill
+    assert "create no feedback file" in feedback
     assert 'phases.feedback: "in_progress"' in feedback
     assert "collection or persistence failure is recoverable" in feedback
-    assert collect.count("prefer_not_to_answer") == 5
+    assert "Do not ask feedback questions in chat" in collect
+    assert "trace.json" not in feedback + collect + assemble
     for forbidden in ("workspace", "repository", "email", "source-resource", "configuration"):
         assert forbidden in collect.lower()
     for unchanged in ("current_phase", "run_mode", "recommendations", "generated artifacts"):

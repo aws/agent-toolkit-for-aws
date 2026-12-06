@@ -215,7 +215,7 @@ commit." Suggest at most one.
      enhancement, never a gate: on any skip or error the decision is still
      complete — continue without it and do not surface the script output to the
      user.
-  4. Run the post-gate feedback checkpoint per `SKILL.md`. Step 3 has already
+  4. Make the one-line feedback offer per `SKILL.md`. Step 3 has already
      run, so you know its `PLAN_OK`/`PLAN_SKIP` status — author the close **once**
      with that knowledge, never as a two-pass edit of an already-shown message:
      - If step 3 printed `PLAN_SKIP` (no `plan.json`), close with:
@@ -311,8 +311,8 @@ commit." Suggest at most one.
   active scenario carries into either) — do not advance to Generate directly.
 - **C** → Mark `phases.workshop` → `"completed"` (declined). Set
   `run_mode: "decide_and_execute"` and `current_phase` → `"generate"`. Then
-  run the post-gate feedback checkpoint per `SKILL.md` and continue to
-  Generate.
+  continue to Generate. Do not offer feedback here: on this path `SKILL.md`
+  places the offer in the Generate completion message.
 
 For AI-only / billing-only runs (no infra inventory), present the gate without
 option B and set `phases.workshop` → `"completed"`. Prefix the presented gate
