@@ -1,6 +1,103 @@
+---
+_phase: generate
+_title: "Generate Migration Artifacts"
+_requires_phase: estimate
+_input:
+  - preferences.json
+  - { file: estimation-infra.json, _when: "estimation-infra.json exists" }
+  - { file: estimation-ai.json, _when: "estimation-ai.json exists" }
+  - { file: estimation-billing.json, _when: "estimation-billing.json exists" }
+  - { file: aws-design.json, _when: "aws-design.json exists" }
+  - { file: aws-design-billing.json, _when: "aws-design-billing.json exists" }
+  - { file: aws-design-ai.json, _when: "aws-design-ai.json exists" }
+  - { file: ai-workload-profile.json, _when: "ai-workload-profile.json exists" }
+  - { file: ai-handoff.json, _when: "ai-handoff.json exists" }
+  - { file: generation-ai.json, _when: "the main-window AI step copied it before dispatch" }
+_fragments:
+  - _id: plan-infra
+    _trigger: { _when: "estimation-infra.json exists" }
+    _file: phases/generate/generate-infra.md
+  - _id: plan-billing
+    _trigger: { _when: "estimation-billing.json exists" }
+    _file: phases/generate/generate-billing.md
+  - _id: artifacts-infra
+    _trigger: { _when: "estimation-infra.json and aws-design.json exist (plan-infra above writes generation-infra.json first)" }
+    _file: phases/generate/generate-artifacts-infra.md
+  - _id: artifacts-scripts
+    _trigger: { _when: "estimation-infra.json and aws-design.json exist (runs after artifacts-infra)" }
+    _file: phases/generate/generate-artifacts-scripts.md
+  - _id: startup-programs
+    _trigger: { _when: "preferences.json has startup_constraints.startup_program_status or ai_constraints.ai_monthly_spend" }
+    _file: phases/generate/generate-startup-programs.md
+  - _id: artifacts-billing
+    _trigger: { _when: "estimation-billing.json and aws-design-billing.json exist (plan-billing above writes generation-billing.json first)" }
+    _file: phases/generate/generate-artifacts-billing.md
+_assemble:
+  _file: phases/generate/generate-artifacts-docs.md
+_produces:
+  - { file: generation-infra.json, _when: "estimation-infra.json exists" }
+  - { file: generation-ai.json, _when: "ai-workload-profile.json exists and ai-handoff.json has a status other than `deferred`" }
+  - { file: ai-migration/, _when: "ai-workload-profile.json exists and ai-handoff.json has a status other than `deferred`" }
+  - { file: generation-billing.json, _when: "estimation-billing.json exists" }
+  - { file: terraform/, _when: "generation-infra.json and aws-design.json exist" }
+  - { file: scripts/, _when: "generation-infra.json and aws-design.json exist" }
+  - { file: validation-report.json, _when: "generation-infra.json and aws-design.json exist; the main window writes it after the worker returns, so the worker's self-check skips it" }
+  - { file: artifact-validation-status.json, _when: "generation-infra.json and aws-design.json exist; the main window writes it after the worker returns, so the worker's self-check skips it" }
+  - { file: terraform/skeleton.tf, _when: "generation-billing.json and aws-design-billing.json exist" }
+  - { file: STARTUP_PROGRAMS.md, _when: "preferences.json has startup_constraints.startup_program_status or ai_constraints.ai_monthly_spend" }
+  - { file: integration-validation.json, _when: "aws-design.json and ai-workload-profile.json exist and ai-handoff.json does not have status `deferred`; the main window writes it after the worker returns, so the worker's self-check skips it" }
+  - { file: migration-report.html, _when: "the HTML Report step's artifact validation passes and the report validator returns REPORT_OK; the main window writes it after the worker returns, so the worker's self-check skips it" }
+  - MIGRATION_GUIDE.md
+  - README.md
+_advances_to: complete
+_interactive: false
+_exec:
+  _agent: rw
+_preconditions:
+  - _assert: "Read `$MIGRATION_DIR/.phase-status.json`. If missing, invalid, or `phases.clarify` is not exactly `\"completed\"`: **STOP**. Output: \"Phase 2 (Clarify) not completed or phase state is missing/invalid. Complete Clarify before Generate.\""
+    _on_failure: _halt_and_inform
+  - _assert: "Read `$MIGRATION_DIR/preferences.json`. If missing: **STOP**. Output: \"Phase 2 (Clarify) not completed. Run Phase 2 first.\""
+    _on_failure: _halt_and_inform
+  - _assert: "When `$MIGRATION_DIR/region-availability.json` exists, check that it is current: its `target_region` equals `preferences.json` `design_constraints.target_region.value` and its `services[].aws_service` values are exactly the distinct `aws_service` strings of `aws-design.json` `services[]`. If it is not current it describes another design: ignore it, tell the user the Region check is out of date for this design and that re-running Design refreshes it, and continue. If it is current and its `region_verdict` is `blocked`: **STOP**. Output: \"Design found services that are not available in `<target_region>`: `<blocked_services>`. Choose another Region (re-run Design) or remove them from the design.\" A verdict of `unverified` does not stop Generate. A missing file means Design ran before the check existed: say the Region was not checked and continue."
+    _on_failure: _halt_and_inform
+  - _assert: "Check which estimation artifacts exist in `$MIGRATION_DIR/`: `estimation-infra.json` (infrastructure estimation), `estimation-ai.json` (AI workload estimation), `estimation-billing.json` (billing-only estimation). If **none** of these estimation artifacts exist: **STOP**. Output: \"No estimation artifacts found. Run Phase 4 (Estimate) first.\""
+    _on_failure: _halt_and_inform
+  - _assert: "**Tier-basis check.** When `estimation-infra.json` exists, confirm `projected_costs._premium_basis` and `projected_costs._optimized_basis` are both present. If either is absent the file predates the current Premium / Optimized definitions: tell the user its Premium and Optimized figures were produced under the earlier tier definitions and offer to re-run Phase 4 (Estimate) first (user-confirmed per `shared/handoff-gates.md`; set `phases.estimate` and `phases.generate` back to `\"pending\"` only if they accept). If they decline, continue, and the report's reading guide states the earlier-definitions notice (`report-decision-core.md`, How to read cost tiers) instead of the new derivations."
+    _on_failure: _halt_and_inform
+  - _assert: "**Compliance-estimate staleness guard.** When `estimation-infra.json` exists, read `preferences.json` → `design_constraints.compliance.value` (absent / `none` / `unknown` → treat as no gating framework declared) and check whether it contains any of `soc2`, `pci`, `hipaa`, `fedramp` — the same gating set `generate-artifacts-infra.md` uses to decide whether `baseline.tf` emits the Config + Security Hub compliance controls. If it does, `estimation-infra.json` → `projected_costs.breakdown` MUST already contain a `security_baseline_compliance` entry (added whenever Estimate ran with the compliance answer correctly read). If that entry is **missing** — a run whose Estimate saw an empty/absent compliance value even though Clarify recorded a gating framework, most likely because Estimate ran before the `design_constraints.compliance.value` reader fix — the budget and report totals downstream would **understate**: Generate would still correctly emit the compliance controls in `baseline.tf` (it reads the same field, already correct), but their cost would be silently absent from `aws_budgets_budget.limit_amount` and every report cost table. **STOP.** Emit `GATE_FAIL | phase=generate | field=estimation-infra.json.projected_costs.breakdown.security_baseline_compliance | reason=stale_downstream`. Tell the user: \"Your declared compliance requirement ([frameworks]) will add AWS Config and Security Hub controls to the generated Terraform, but the cost estimate on file was computed before that requirement was applied — it's missing that line item, so your budget and report totals would understate the real cost. Re-run Phase 4 (Estimate) to refresh it, then come back to Generate.\" **Do NOT** patch `estimation-infra.json` to add the missing entry, and do NOT proceed to Stage 1 — per `shared/handoff-gates.md`'s re-entry protocol, this is a user-confirmed re-run, not a silent repair. If the user confirms, set `phases.estimate` (and `phases.generate`, if not already `\"pending\"`) back to `\"pending\"` before re-running Estimate."
+    _on_failure: _halt_and_inform
+_postconditions:
+  # Stage 1 route gates (fail closed)
+  - _assert: "If `estimation-infra.json` exists -> require `generation-infra.json`"
+    _on_failure: _halt_and_inform
+  - _assert: "If `ai-workload-profile.json` exists and `ai-handoff.json` exists and is not `deferred` -> require `generation-ai.json`, and `ai-handoff.json` with `through` `generate`"
+    _on_failure: _halt_and_inform
+  - _assert: "If `estimation-infra.json` exists -> `generation-infra.json` passes `generate-infra.md` § Output Validation Checklist"
+    _on_failure: _halt_and_inform
+  - _assert: "If `estimation-billing.json` exists -> require `generation-billing.json`"
+    _on_failure: _halt_and_inform
+  - _assert: "If `estimation-billing.json` exists -> `generation-billing.json` passes `generate-billing.md` § Output Validation Checklist"
+    _on_failure: _halt_and_inform
+  # Stage 2 route gates (fail closed)
+  - _assert: "If infra artifact route is active (`generation-infra.json` AND `aws-design.json`) -> require `terraform/`, `scripts/`, and `validation-report.json`. Run `python3 \"$PLUGIN_ROOT/skills/tf-best-practices/scripts/validate-terraform-report.py\" \"$MIGRATION_DIR/validation-report.json\"` and require exit 0. This verifies the complete v2 record, including its permitted completion status and `POLICY_OK`; a partial report with only those two fields is insufficient. A skipped or aborted policy failure does not authorize infrastructure completion."
+    _on_failure: _halt_and_inform
+  - _assert: "If infra artifact route is active -> `generate-artifacts-infra.md` § Phase Completion's artifact output gate holds, including `terraform/baseline.tf`"
+    _on_failure: _halt_and_inform
+  - _assert: "For that same infra route, require `artifact-validation-status.json` to be valid JSON with `artifact_status` exactly `ARTIFACTS_OK`. Missing, failed, or unexecuted checks block completion."
+    _on_failure: _halt_and_inform
+  - _assert: "If AI route is active (`generation-ai.json` AND `aws-design-ai.json`) -> require every `ai-migration/` file `ai-handoff.json` lists under `artifacts`, each matching its SHA-256"
+    _on_failure: _halt_and_inform
+  - _assert: "If billing artifact route is active (`generation-billing.json` AND `aws-design-billing.json`) -> require `terraform/skeleton.tf`"
+    _on_failure: _halt_and_inform
+  - _assert: "If `aws-design.json` and `ai-workload-profile.json` exist and `ai-handoff.json` does not have `status` `deferred` (a combined run; a missing `ai-handoff.json` counts, and fails the AI track) -> require `integration-validation.json` with verdict `passed`, written by § Integration Check. Otherwise require that `integration-validation.json` does not exist."
+    _on_failure: _halt_and_inform
+  # Documentation gate (always)
+  - _assert: "Require `MIGRATION_GUIDE.md` and `README.md`"
+    _on_failure: _halt_and_inform
+---
 # Phase 5: Generate Migration Artifacts (Orchestrator)
 
-## Telemetry boundary
+## Telemetry boundary (MAIN WINDOW)
 
 Load `references/vendored/telemetry/PROTOCOL.md` from the GCP skill root, including
 when this phase is executed inline by another skill. In `cli` mode, reconcile
@@ -27,46 +124,20 @@ The Generate phase has **2 mandatory stages** that run sequentially:
 
 Both stages must complete for the phase to succeed.
 
-## Prerequisites
+## Execution model (MAIN WINDOW)
 
-1. Read `$MIGRATION_DIR/.phase-status.json`. If missing, invalid, or `phases.clarify` is not exactly `"completed"`: **STOP**. Output: "Phase 2 (Clarify) not completed or phase state is missing/invalid. Complete Clarify before Generate."
-2. Read `$MIGRATION_DIR/preferences.json`. If missing: **STOP**. Output: "Phase 2 (Clarify) not completed. Run Phase 2 first."
-2a. When `$MIGRATION_DIR/region-availability.json` exists, check that it is current: its `target_region` equals `preferences.json` `design_constraints.target_region.value` and its `services[].aws_service` values are exactly the distinct `aws_service` strings of `aws-design.json` `services[]`. If it is not current it describes another design: ignore it, tell the user the Region check is out of date for this design and that re-running Design refreshes it, and continue. If it is current and its `region_verdict` is `blocked`: **STOP**. Output: "Design found services that are not available in `<target_region>`: `<blocked_services>`. Choose another Region (re-run Design) or remove them from the design." A verdict of `unverified` does not stop Generate. A missing file means Design ran before the check existed: say the Region was not checked and continue.
+Load `references/vendored/dsl/INTERPRETER.md` and run this file's frontmatter per its § `_exec` (How to dispatch, with the context block `Skill: gcp-to-aws` and `Phase file: references/phases/generate/generate.md`) and its § Gate protocol.
+The worker runs the `_fragments` in list order, each whose `_trigger` holds, and then the `_assemble` file. The Stage 1 plan fragments come first in that list. **MUST proceed only after Stage 1 completes.**
+Every step below marked `(MAIN WINDOW)` stays in this window: the `rw` worker has no shell, cannot prompt the user and cannot write `.phase-status.json`.
+On a host with no sub-agent tool, run the same order inline.
 
-Check which estimation artifacts exist in `$MIGRATION_DIR/`:
+## Step: Run the phase
 
-- `estimation-infra.json` (infrastructure estimation)
-- `estimation-ai.json` (AI workload estimation)
-- `estimation-billing.json` (billing-only estimation)
+### Entry gate (MAIN WINDOW)
 
-If **none** of these estimation artifacts exist: **STOP**. Output: "No estimation artifacts found. Run Phase 4 (Estimate) first."
+Apply the CONSENT GUARD above, then evaluate `_preconditions` (frontmatter) in order. Each one that fails STOPs the phase before dispatch, with the output its text names.
 
-**Tier-basis check.** When `estimation-infra.json` exists, confirm `projected_costs._premium_basis` and `projected_costs._optimized_basis` are both present. If either is absent the file predates the current Premium / Optimized definitions: tell the user its Premium and Optimized figures were produced under the earlier tier definitions and offer to re-run Phase 4 (Estimate) first (user-confirmed per `shared/handoff-gates.md`; set `phases.estimate` and `phases.generate` back to `"pending"` only if they accept). If they decline, continue, and the report's reading guide states the earlier-definitions notice (`report-decision-core.md`, How to read cost tiers) instead of the new derivations.
-
-**Compliance-estimate staleness guard.** When `estimation-infra.json` exists, read
-`preferences.json` → `design_constraints.compliance.value` (absent / `none` / `unknown` →
-treat as no gating framework declared) and check whether it contains any of `soc2`, `pci`,
-`hipaa`, `fedramp` — the same gating set `generate-artifacts-infra.md` uses to decide whether
-`baseline.tf` emits the Config + Security Hub compliance controls. If it does,
-`estimation-infra.json` → `projected_costs.breakdown` MUST already contain a
-`security_baseline_compliance` entry (added whenever Estimate ran with the compliance answer
-correctly read). If that entry is **missing** — a run whose Estimate saw an empty/absent
-compliance value even though Clarify recorded a gating framework, most likely because
-Estimate ran before the `design_constraints.compliance.value` reader fix — the budget and
-report totals downstream would **understate**: Generate would still correctly emit the
-compliance controls in `baseline.tf` (it reads the same field, already correct), but their
-cost would be silently absent from `aws_budgets_budget.limit_amount` and every report cost
-table. **STOP.** Emit `GATE_FAIL | phase=generate | field=estimation-infra.json.projected_costs.breakdown.security_baseline_compliance | reason=stale_downstream`.
-Tell the user: "Your declared compliance requirement ([frameworks]) will add AWS Config and
-Security Hub controls to the generated Terraform, but the cost estimate on file was computed
-before that requirement was applied — it's missing that line item, so your budget and report
-totals would understate the real cost. Re-run Phase 4 (Estimate) to refresh it, then come
-back to Generate." **Do NOT** patch `estimation-infra.json` to add the missing entry, and do
-NOT proceed to Stage 1 — per `shared/handoff-gates.md`'s re-entry protocol, this is a
-user-confirmed re-run, not a silent repair. If the user confirms, set `phases.estimate` (and
-`phases.generate`, if not already `"pending"`) back to `"pending"` before re-running Estimate.
-
-## Stage 1: Migration Planning
+### Stage 1 dirty-state (MAIN WINDOW)
 
 **Dirty-state tracking**: Before producing any Stage 1 outputs, set `dirty_state` in `.phase-status.json`:
 
@@ -82,17 +153,9 @@ user-confirmed re-run, not a silent repair. If the user confirms, set `phases.es
 
 Trim `missing_outputs` to only the artifacts expected for the active routes. Update `partial_outputs` and `missing_outputs` after each sub-file completes.
 
-Route based on which estimation artifacts exist. Multiple paths can run independently.
+The main window writes this block before the AI step, because the `rw` worker cannot write `.phase-status.json`. It updates both lists after the AI step, and again from the files on disk when the worker returns.
 
-### Infrastructure Migration Plan
-
-IF `estimation-infra.json` exists:
-
-> Load `generate-infra.md`
-
-Produces: `generation-infra.json`
-
-### AI Migration Plan and Artifacts
+### AI Migration Plan and Artifacts (MAIN WINDOW, before dispatch)
 
 IF `ai-workload-profile.json` exists AND `ai-handoff.json` does not exist: load `references/shared/ai-handoff.md` and follow its § Runs without a handoff record, then continue below.
 
@@ -102,17 +165,13 @@ IF `ai-workload-profile.json` exists AND `ai-handoff.json` has a `status` other 
 
 Produces: `generation-ai.json`, `ai-migration/`
 
-### Billing-Only Migration Plan
+### Dispatch (worker)
 
-IF `estimation-billing.json` exists:
+Dispatch the worker per § Execution model. It runs the fragments `plan-infra`, `plan-billing`, `artifacts-infra`, `artifacts-scripts`, `startup-programs` and `artifacts-billing`, each when its `_trigger` holds, and then the docs assembler, `generate-artifacts-docs.md`. The worker writes files only: it runs no command, prompts no one and does not touch `.phase-status.json`. The worker skips the Telemetry boundary and Execution model sections: it loads only its fragments, the files they load, and the docs assembler.
+Each fragment's and the assembler's own `Completion Handoff Gate` / `Phase Completion` artifact gate is fragment work: the worker runs it, and a failure ends the worker with `WORKER_BLOCKED` (these are not the phase `_postconditions` it skips). Four `_produces` outputs are main-window outputs, written after the worker returns: `validation-report.json` (§ Terraform validation), `artifact-validation-status.json` (§ Final infrastructure artifact checks), `integration-validation.json` (§ Integration Check) and `migration-report.html` (§ HTML Report). The worker's `_produces` self-check and every fragment and assembler gate do not require them, and their absence is not a `WORKER_BLOCKED` reason; the phase `_postconditions` still require them once those steps have run.
+When it returns `WORKER_BLOCKED`, do NOT advance: go to Phase Completion, emit `GATE_FAIL | phase=generate | field=<the reason the worker named> | reason=missing`, and STOP even if every `_postconditions` existence check passes.
 
-> Load `generate-billing.md`
-
-Produces: `generation-billing.json`
-
-## Stage 2: Artifact Generation
-
-**MUST proceed only after Stage 1 completes.** Route based on generation plans + design artifacts.
+### Stage 2 dirty-state (MAIN WINDOW, after the worker returns)
 
 **Dirty-state tracking**: Before producing any Stage 2 outputs, update `dirty_state` in `.phase-status.json`:
 
@@ -128,44 +187,59 @@ Produces: `generation-billing.json`
 
 Carry forward `partial_outputs` from Stage 1. Trim `missing_outputs` to only the artifacts expected for the active routes plus mandatory docs. Update after each sub-file completes.
 
-### Infrastructure Artifacts
+The main window writes this block once the worker returns, with `partial_outputs` and `missing_outputs` taken from the files on disk, and updates both lists after each step below that writes an output.
 
-IF `generation-infra.json` AND `aws-design.json` exist:
+### Terraform validation (MAIN WINDOW, after the worker returns)
 
-> Load `generate-artifacts-infra.md`
+When the infrastructure artifact route is active (`generation-infra.json` AND `aws-design.json`):
 
-Produces: `terraform/` directory
+After the worker returns, validate `$MIGRATION_DIR/terraform` and write
+`$MIGRATION_DIR/validation-report.json`.
 
-After generate-artifacts-infra.md completes (terraform files generated),
-load `generate-artifacts-scripts.md` to generate migration scripts.
+**Invoke the `tf-best-practices` skill for the post-writing validation context** — tell it the
+`terraform/` directory has been written and pass `$MIGRATION_DIR/terraform` as the target dir.
+Treat it as a **black box**: follow the validation protocol and policy verdict it returns (exit
+codes, `violations[]` shape). Do **not** reach into its internal files — it evolves
+independently.
 
-Produces: `scripts/` directory
+> The authoring posture was already applied at `generate-artifacts-infra.md` **Step 3.0**, so the generated Terraform should
+> pass by construction; this step re-verifies the statically checkable subset and produces the
+> machine-readable verdict.
 
-### Startup Programs
+This phase is the **caller** in that protocol. `tf-best-practices` is a read-only verdict
+producer — it reports whether the Terraform passes. This phase owns everything the skill does
+NOT: pass `$MIGRATION_DIR/terraform` as the target dir, run the fmt/init/validate stages, apply
+the fix-and-retry edits to the reported `violations[]` sites (budget 3), run the retry/skip/abort
+prompt, and write `validation-report.json`.
 
-IF `preferences.json` has `startup_constraints.startup_program_status` or `ai_constraints.ai_monthly_spend`:
+Caller responsibilities specific to this phase (not owned by the skill):
 
-> Load `generate-startup-programs.md`
+- Record the skill's policy verdict into `validation-report.json` as `policy_status`
+  (+ `policy_violations` on failure). The verdict is recorded independently of the fmt/init/
+  validate outcome, so a policy failure is never masked by `passed_degraded_offline`.
+- An unresolved `POLICY_FAIL` that the user does not `skip`/`abort` sets top-level
+  `status: "policy_failed"` and blocks Phase Completion (see below).
 
-Produces: `STARTUP_PROGRAMS.md`
+After writing the report, run its deterministic record validator:
 
-### Billing Skeleton Artifacts
+```bash
+python3 "$PLUGIN_ROOT/skills/tf-best-practices/scripts/validate-terraform-report.py" \
+  "$MIGRATION_DIR/validation-report.json"
+```
 
-IF `generation-billing.json` AND `aws-design-billing.json` exist:
+A nonzero result blocks completion. Correct the report to reflect the actual
+commands and outcomes, and fix/recheck any failed Terraform stage; never invent
+a successful check to satisfy the report schema. A skipped or failed Terraform
+validation is not a successful infrastructure validation.
 
-> Load `generate-artifacts-billing.md`
+Report the result in these lines:
 
-Produces: `terraform/skeleton.tf` (with TODO markers)
+```
+- validation-report.json (status: <validation_status>)
+Validation: <validation_status> (attempts=<N>, errors_fixed=<N>)
+```
 
-### Documentation (ALWAYS runs after artifact generation)
-
-AFTER all above artifact generation sub-files complete:
-
-> Load `generate-artifacts-docs.md`
-
-Produces: `MIGRATION_GUIDE.md`, `README.md`
-
-### Integration Check (ALWAYS runs, after documentation and before the HTML report)
+### Integration Check (MAIN WINDOW, after documentation and before the HTML report)
 
 AFTER generate-artifacts-docs.md completes, run:
 
@@ -179,7 +253,7 @@ It prints JSON whose `mode` says whether this is a combined run (`combined`: an 
 - `1` (verdict `failed`): show the user each `failures[]` entry's `file` and `fix`, continue to the HTML report so it shows the failed check, and let Phase Completion fail. Do **NOT** edit the AI copies or the file to pass; each `fix` names the step to run again.
 - any other code: show `error` and `message`; the check did not run, so Phase Completion fails on a combined run.
 
-### HTML Report (ALWAYS runs last, after documentation)
+### HTML Report (MAIN WINDOW, after the Terraform validation step)
 
 AFTER generate-artifacts-docs.md completes:
 
@@ -187,15 +261,15 @@ AFTER generate-artifacts-docs.md completes:
 
 Produces: `migration-report.html`
 
-**Report rules load at this step.** `generate-artifacts-report.md` and the report contract it loads are read here and not earlier. `references/phase-load-manifest.json` still counts them on the infra route: every infra Generate run reaches this step in the main window, so a run pays for them.
+**Report rules load at this step.** `generate-artifacts-report.md` and the report contract it loads are read here and not earlier. `references/phase-load-manifest.json` still counts them on the always-on route: this step runs in the main window on every Generate run, so a run pays for them.
 
 **Validation gate:** Report generation runs `shared/validate-artifacts.md` first. If validation emits `GATE_FAIL`: log the failure to the user, **do not write** `migration-report.html`, and continue to Phase Completion (report is optional output; validation failure is not a silent skip). Do **NOT** patch artifacts to pass validation.
 
 After writing `migration-report.html`, run `python3 "$PLUGIN_ROOT/scripts/integration-validation.py" report "$MIGRATION_DIR"`, which inserts, replaces or removes the integration check section (`references/vendored/report/report-integration-validation.md`; never write that section by hand). Then run `shared/validate-migration-report.md` (automated script). `REPORT_OK` means the decision-core content checks passed, not that the section IDs alone were present — the HTML must still have been rendered from `references/shared/report-decision-core.md`. Branch on the shell exit code per that doc's table — `0` (`REPORT_OK`), `1` (`REPORT_FAIL`: remove or rename incomplete HTML and warn the user — do not present a stub report as complete), or anything else (validator did not run, e.g. `python3` missing — tell the user validation was skipped, do not treat it as pass or fail).
 
-**Where the report checks run.** This phase declares no `_exec` worker, so every step runs in the main window. This HTML Report step runs both report checks: artifact validation (`shared/validate-artifacts.md`, `generate-artifacts-report.md` Step 0, before any HTML is written) and the report validator (`$PLUGIN_ROOT/scripts/validate-migration-report.py`, per `shared/validate-migration-report.md`, after `migration-report.html` is written).
+**Where the report checks run.** This HTML Report step is not dispatched to the worker, for three reasons. The report reads `validation-report.json`, which the main window writes after the worker returns. It runs three commands: the startup-program check (`validate-artifacts.md` check 16), the report validator, and the open-in-browser step. Keeping it here leaves the report's text and inputs unchanged. This step runs both report checks: artifact validation (`shared/validate-artifacts.md`, `generate-artifacts-report.md` Step 0, before any HTML is written) and the report validator (`$PLUGIN_ROOT/scripts/validate-migration-report.py`, per `shared/validate-migration-report.md`, after `migration-report.html` is written).
 
-### Final infrastructure artifact checks
+### Final infrastructure artifact checks (MAIN WINDOW)
 
 When the infrastructure artifact route is active, run the shared read-only
 checker after all Terraform, script, and documentation producers finish:
@@ -216,25 +290,17 @@ check. On exit `1` or `2`, surface the findings/error and stop with `GATE_FAIL`;
 a missing checker or unsupported shape is not a pass. The checker output is
 already the report; do not rewrite it as a success summary.
 
+### Startup-program check (MAIN WINDOW)
+
+When `STARTUP_PROGRAMS.md` exists: after writing, run `scripts/validate-startup-program-artifacts.py` with `--migration-dir $MIGRATION_DIR` (see `validate-artifacts.md` check 16)
+
 ## Phase Completion
 
 Load `shared/handoff-gates.md`. **Re-read from disk** before checking.
 
-Verify both stages are complete:
+Verify both stages are complete: evaluate `_postconditions` (frontmatter).
 
-1. **Stage 1 route gates (fail closed)**:
-   - If `estimation-infra.json` exists -> require `generation-infra.json`
-   - If `ai-workload-profile.json` exists and `ai-handoff.json` exists and is not `deferred` -> require `generation-ai.json`, and `ai-handoff.json` with `through` `generate`
-   - If `estimation-billing.json` exists -> require `generation-billing.json`
-2. **Stage 2 route gates (fail closed)**:
-   - If infra artifact route is active (`generation-infra.json` AND `aws-design.json`) -> require `terraform/`, `scripts/`, and `validation-report.json`. Run `python3 "$PLUGIN_ROOT/skills/tf-best-practices/scripts/validate-terraform-report.py" "$MIGRATION_DIR/validation-report.json"` and require exit 0. This verifies the complete v2 record, including its permitted completion status and `POLICY_OK`; a partial report with only those two fields is insufficient. A skipped or aborted policy failure does not authorize infrastructure completion.
-   - For that same infra route, require `artifact-validation-status.json` to be valid JSON with `artifact_status` exactly `ARTIFACTS_OK`. Missing, failed, or unexecuted checks block completion.
-   - If AI route is active (`generation-ai.json` AND `aws-design-ai.json`) -> require every `ai-migration/` file `ai-handoff.json` lists under `artifacts`, each matching its SHA-256
-   - If billing artifact route is active (`generation-billing.json` AND `aws-design-billing.json`) -> require `terraform/skeleton.tf`
-   - If `aws-design.json` and `ai-workload-profile.json` exist and `ai-handoff.json` does not have `status` `deferred` (a combined run; a missing `ai-handoff.json` counts, and fails the AI track) -> require `integration-validation.json` with verdict `passed`, written by the Integration Check step above. Otherwise require that `integration-validation.json` does not exist.
-3. **Documentation gate (always)**:
-   - Require `MIGRATION_GUIDE.md` and `README.md`
-4. If any active route is missing expected outputs: Emit `GATE_FAIL | phase=generate | field=<artifact> | reason=missing`. **Do NOT modify artifacts.** STOP — do not mark phase complete.
+If any active route is missing expected outputs: Emit `GATE_FAIL | phase=generate | field=<artifact> | reason=missing`. **Do NOT modify artifacts.** STOP — do not mark phase complete.
 
 **On PASS:** Emit `HANDOFF_OK | phase=generate | artifacts=<key files verified>`.
 
@@ -274,7 +340,7 @@ After the structured block, include:
 
 1. **Plans generated** — List all `generation-*.json` files produced
 2. **Artifacts generated** — List all directories and files created (terraform/, scripts/, ai-migration/, MIGRATION_GUIDE.md, README.md). Include `migration-report.html` only if it exists.
-3. **Validation status** — If `$MIGRATION_DIR/validation-report.json` exists, report its actual `status` and `policy_status`. For `passed_degraded_offline`, describe the recorded `terraform init` network failure and the skipped validation. For `skipped_user_continue`, describe the actual failed or unavailable check and the user's choice. A broken CLI shim is not a registry outage. State that Terraform validation remains unverified until the skipped checks run successfully. The policy gate must report `POLICY_OK` before infrastructure Generate completes (see `generate-artifacts-infra.md` Step 6).
+3. **Validation status** — If `$MIGRATION_DIR/validation-report.json` exists, report its actual `status` and `policy_status`. For `passed_degraded_offline`, describe the recorded `terraform init` network failure and the skipped validation. For `skipped_user_continue`, describe the actual failed or unavailable check and the user's choice. A broken CLI shim is not a registry outage. State that Terraform validation remains unverified until the skipped checks run successfully. The policy gate must report `POLICY_OK` before infrastructure Generate completes (see § Terraform validation above).
 4. **Key timelines** — Highlight migration timeline from the generation plans
 5. **Key risks** — Highlight top risks from the generation plans
 6. **TODO markers** — Note any TODO markers in generated artifacts that require manual attention
