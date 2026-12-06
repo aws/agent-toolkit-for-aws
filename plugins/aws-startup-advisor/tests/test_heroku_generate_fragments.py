@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
+
+import pytest
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 GENERATE = PLUGIN_ROOT / "skills/heroku-to-aws/references/phases/generate"
+MANIFEST = PLUGIN_ROOT / "skills/heroku-to-aws/references/phase-load-manifest.json"
 
 
 def _text(name: str) -> str:
@@ -45,7 +50,7 @@ def test_branch_only_sections_are_out_of_always_loaded_files() -> None:
 
 
 def test_dns_non_emission_duties_stay_always_loaded() -> None:
-    terraform = _text("generate-terraform.md")
+    terraform = _text("generate-terraform-finish.md")
     dns = _text("generate-terraform-dns.md")
     # The dns fragment is skipped for external DNS, EKS, and all-unroutable
     # designs, so the duties that apply in those cases must live in the
@@ -81,3 +86,649 @@ def test_conditional_fragments_declare_their_outputs() -> None:
     assert "scripts/migrate-postgres.sh" in data
     assert "scripts/migrate-redis.sh" in data
     assert ".generate/" not in data
+
+
+# The Terraform steps that left generate-terraform.md: each heading and one rule per section, keyed by the file
+# that now holds it. A step is loaded only when its file is, so a pin must be in that file and not in the core.
+MOVED_TERRAFORM_PINS = {
+    "fargate-step6-heading": ("generate-terraform-fargate.md", "## Step 6: Generate `compute.tf`"),
+    "fargate-ecs-mode-normalize": ("generate-terraform-fargate.md", "**Normalize `aws_config.ecs_mode` first.**"),
+    "fargate-express-heading": ("generate-terraform-fargate.md", "### Express Mode web services"),
+    "fargate-express-never-cnb": ("generate-terraform-fargate.md", "**Express Mode never receives a CNB app.**"),
+    "fargate-alb-heading": (
+        "generate-terraform-fargate.md",
+        "### Application Load Balancer (standard-mode web process types only)",
+    ),
+    "database-step7-heading": ("generate-terraform-database.md", "## Step 7: Generate `database.tf`"),
+    "database-rds-windows": ("generate-terraform-database.md", "### Resolve RDS windows before writing resources"),
+    "database-rds-proxy": ("generate-terraform-database.md", "### RDS Proxy (when `aws_config.rds_proxy == true`)"),
+    "database-secrets-manager": ("generate-terraform-database.md", "Credentials stored in Secrets Manager (not inline)"),
+    "cache-step8-heading": ("generate-terraform-cache.md", "## Step 8: Generate `cache.tf`"),
+    "cache-memcached-warning": ("generate-terraform-cache.md", "`ElastiCache Memcached` stays a no-Terraform warning"),
+    "messaging-step9-heading": ("generate-terraform-messaging.md", "## Step 9: Generate `messaging.tf`"),
+    "messaging-replication-factor": (
+        "generate-terraform-messaging.md",
+        "`replication_factor` and partition counts preserved from source plan topology",
+    ),
+    "finish-step10-heading": ("generate-terraform-finish.md", "## Step 10: Handle Unmapped Resources and Warnings"),
+    "finish-dns-duties-heading": ("generate-terraform-finish.md", "### DNS non-emission duties (always loaded)"),
+    "finish-stale-dns-tf": ("generate-terraform-finish.md", "A previous `dns.tf` is not left in place"),
+    "finish-step11-heading": (
+        "generate-terraform-finish.md",
+        "## Step 11: Generate `.gitignore` and `terraform.tfvars.example`",
+    ),
+    "finish-step11-writers-quiesced-always-present": (
+        "generate-terraform-finish.md",
+        "# Always present, including when dns.tf is not generated: the failback edit",
+    ),
+    "finish-step12-heading": ("generate-terraform-finish.md", "## Step 12: Validate Generated Configuration"),
+    "finish-defer-policy-check": (
+        "generate-terraform-finish.md",
+        "**Defer the authoritative Terraform policy check to the assembler.**",
+    ),
+    "vpc-existing-path-a-heading": ("generate-terraform-vpc-existing.md", "### Path A: Existing VPC"),
+    "vpc-existing-no-new-vpc": ("generate-terraform-vpc-existing.md", "Do NOT create new VPC resources."),
+    "vpc-new-path-b-heading": ("generate-terraform-vpc-new.md", "### Path B: New VPC"),
+    # The core's VPC rules also say "S3 gateway endpoint", so the pin is the comment on the resource itself.
+    "vpc-new-s3-gateway-endpoint": ("generate-terraform-vpc-new.md", "# S3 gateway endpoint — free;"),
+}
+
+
+@pytest.mark.parametrize("pin_id", sorted(MOVED_TERRAFORM_PINS))
+def test_moved_terraform_text_is_in_its_own_file_and_not_in_the_core(pin_id: str) -> None:
+    name, pin = MOVED_TERRAFORM_PINS[pin_id]
+    assert pin in _text(name)
+    assert pin not in _text("generate-terraform.md")
+
+
+def _fragments() -> list[tuple[str, str, str]]:
+    """(`_id`, `_trigger`, `_file`) of every entry in generate.md's `_fragments`, in file order."""
+    phase = _text("generate.md")
+    front = phase[4 : phase.index("\n---", 4)]
+    return re.findall(r"_id: (\S+)\n\s+_trigger: (.+)\n\s+_file: (\S+)", front)
+
+
+def test_fragment_order_keeps_the_terraform_steps_in_step_order() -> None:
+    # Steps 6 to 9 run between the core (Steps 0 to 5.5) and the finish fragment (Steps 10 to 12), as they did
+    # when all of them were one file. The report is not in the list: the report worker writes it (see the report
+    # worker tests at the end of this file).
+    assert [fragment_id for fragment_id, _, _ in _fragments()] == [
+        "terraform",
+        "terraform-fargate",
+        "terraform-database",
+        "terraform-cache",
+        "terraform-messaging",
+        "terraform-finish",
+        "terraform-beanstalk",
+        "terraform-dns",
+        "docs-data",
+        "docs",
+        "eks-generate",
+    ]
+
+
+TERRAFORM_STEP_FRAGMENTS = {
+    "terraform-fargate": (
+        "{ _when: \"aws-design.json has a service with aws_service containing 'Fargate' OR aws_service == 'ALB'\" }",
+        "phases/generate/generate-terraform-fargate.md",
+    ),
+    "terraform-database": (
+        "{ _when: \"aws-design.json has a service with aws_service containing 'RDS' or 'Aurora'\" }",
+        "phases/generate/generate-terraform-database.md",
+    ),
+    "terraform-cache": (
+        "{ _when: \"aws-design.json has a service with aws_service containing 'ElastiCache'\" }",
+        "phases/generate/generate-terraform-cache.md",
+    ),
+    "terraform-messaging": (
+        "{ _when: \"aws-design.json has a service with aws_service containing 'MSK'\" }",
+        "phases/generate/generate-terraform-messaging.md",
+    ),
+    # Steps 10 to 12 hold the warnings manifest and the DNS non-emission duties, so they run on every design.
+    "terraform-finish": ("{ _always: true }", "phases/generate/generate-terraform-finish.md"),
+}
+
+
+@pytest.mark.parametrize("fragment_id", sorted(TERRAFORM_STEP_FRAGMENTS))
+def test_terraform_step_fragment_has_its_trigger(fragment_id: str) -> None:
+    declared = {fid: (trigger, file) for fid, trigger, file in _fragments()}
+    assert declared[fragment_id] == TERRAFORM_STEP_FRAGMENTS[fragment_id]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "generate-terraform-fargate.md",
+        "generate-terraform-database.md",
+        "generate-terraform-cache.md",
+        "generate-terraform-messaging.md",
+        "generate-terraform-finish.md",
+    ],
+)
+def test_terraform_core_points_at_each_step_fragment(name: str) -> None:
+    pointer = _text("generate-terraform.md").split("## Steps 6 to 12: in separate fragment files", 1)[1]
+    assert f"`{name}`" in pointer
+
+
+@pytest.mark.parametrize(
+    ("mode", "name", "path"),
+    [
+        ("existing_vpc", "generate-terraform-vpc-existing.md", "Path A"),
+        ("new_vpc", "generate-terraform-vpc-new.md", "Path B"),
+    ],
+    ids=["existing_vpc", "new_vpc"],
+)
+def test_step_4_loads_each_vpc_path_only_behind_its_mode(mode: str, name: str, path: str) -> None:
+    core = _text("generate-terraform.md")
+    step_4 = core.split("## Step 4: Generate `vpc.tf`", 1)[1].split("## Step 5:", 1)[0]
+    # The whole line, so the sentence starts with the condition and the load cannot read as always-on.
+    assert f'When `vpc_design.mode == "{mode}"`, load `{name}` and follow its {path}.' in step_4.splitlines()
+    assert core.count(name) == 1, f"{name} must be named only in its conditional sentence"
+
+
+CONDITIONAL_TERRAFORM_ROUTES = {
+    "generate-terraform-fargate.md": "generate: terraform-fargate fragment",
+    "generate-terraform-database.md": "generate: terraform-database fragment",
+    "generate-terraform-cache.md": "generate: terraform-cache fragment",
+    "generate-terraform-messaging.md": "generate: terraform-messaging fragment",
+    "generate-terraform-vpc-existing.md": "generate: terraform vpc-existing step file",
+    "generate-terraform-vpc-new.md": "generate: terraform vpc-new step file",
+}
+
+
+@pytest.mark.parametrize("name", sorted(CONDITIONAL_TERRAFORM_ROUTES))
+def test_conditional_terraform_file_is_off_the_always_on_route_and_has_its_own(name: str) -> None:
+    routes = json.loads(MANIFEST.read_text(encoding="utf-8"))["routes"]
+    rel = f"references/phases/generate/{name}"
+    assert rel not in routes["generate (always-on)"]["files"]
+    assert routes[CONDITIONAL_TERRAFORM_ROUTES[name]] == {
+        "orchestrator": "references/phases/generate/generate.md",
+        "files": [rel],
+    }
+
+
+# The MIGRATION_GUIDE.md sections that left generate-docs.md: flag, template, and the `_when` generate.md declares
+# for it (the flag's definition in generate-docs.md Step 0). The docs fragment reads a template only when its flag
+# is true, so a section's text must be in its template and not in generate-docs.md.
+GUIDE_TEMPLATES = {
+    "has_cnb_app": (
+        "generate-docs-prereq-cnb-template.md",
+        "any app's app_containerization_method resolves to 'cnb_heroku_builder', where an app resolves to "
+        "'dockerfile' when its heroku-resource-inventory.json stack is 'container' or its name is in "
+        "preferences.json operational.dockerfile_apps, or when preferences.json operational.containerization_status "
+        "is 'containerized', and otherwise to preferences.json operational.containerization_method (default "
+        "'dockerfile' when absent) (has_cnb_app)",
+    ),
+    "has_route53_dns": (
+        "generate-docs-dns-route53-template.md",
+        "preferences.json data.dns_strategy == 'route53' AND eligible_hostnames is non-empty, where "
+        "eligible_hostnames are the dns_hostnames[] entries with target_kind 'alb' or 'eb' (has_route53_dns)",
+    ),
+    "has_beanstalk": (
+        "generate-docs-deploy-beanstalk-template.md",
+        "aws-design.json has a service with aws_service == 'Elastic Beanstalk' (has_beanstalk)",
+    ),
+    "has_fargate": (
+        "generate-docs-deploy-fargate-template.md",
+        "aws-design.json has a service with aws_service == 'Fargate' or aws_service == 'ALB' (has_fargate)",
+    ),
+    "has_postgres": (
+        "generate-docs-rollback-database-template.md",
+        "aws-design.json has a service with aws_service containing 'RDS PostgreSQL' or 'Aurora PostgreSQL' "
+        "(has_postgres)",
+    ),
+}
+
+# Each moved heading and one rule from the same section, keyed by the template that now holds it.
+MOVED_GUIDE_PINS = {
+    "cnb-heading": (
+        "generate-docs-prereq-cnb-template.md",
+        "### Containerization Prerequisites: Cloud Native Buildpacks (no Dockerfile)",
+    ),
+    "cnb-same-buildpacks": (
+        "generate-docs-prereq-cnb-template.md",
+        "built by the **same buildpacks** through the `pack` CLI and the Heroku builder",
+    ),
+    "route53-heading": (
+        "generate-docs-dns-route53-template.md",
+        "### DNS preparation (Route 53) — before the first apply",
+    ),
+    "route53-pinned-ips-are-a-stopgap": (
+        "generate-docs-dns-route53-template.md",
+        "pinned addresses are a **bounded stopgap**, not a steady state",
+    ),
+    "beanstalk-deploy-heading": ("generate-docs-deploy-beanstalk-template.md", "### Deploy to Elastic Beanstalk"),
+    "beanstalk-one-bundle-per-process": (
+        "generate-docs-deploy-beanstalk-template.md",
+        "deploys one `Dockerrun.aws.json` bundle per process type",
+    ),
+    "beanstalk-config-heading": ("generate-docs-deploy-beanstalk-template.md", "### EB Config Var Migration"),
+    "beanstalk-environmentsecrets": (
+        "generate-docs-deploy-beanstalk-template.md",
+        "Reference secrets in EB via the `environmentsecrets` namespace configured in `beanstalk.tf`",
+    ),
+    "fargate-build-heading": ("generate-docs-deploy-fargate-template.md", "### Build and Push Container Image"),
+    "fargate-build-for-amd64": (
+        "generate-docs-deploy-fargate-template.md",
+        "# Build with Heroku buildpacks (no Dockerfile) for linux/amd64 — the generated Fargate tasks are",
+    ),
+    "fargate-deploy-heading": ("generate-docs-deploy-fargate-template.md", "### Deploy to Fargate"),
+    "fargate-deploy-by-design-shape": (
+        "generate-docs-deploy-fargate-template.md",
+        "How an image update reaches a service depends on the shape Design chose for it",
+    ),
+    "fargate-express-heading": (
+        "generate-docs-deploy-fargate-template.md",
+        "### ECS Express Mode (web dynos on Fargate)",
+    ),
+    "fargate-express-resource": (
+        "generate-docs-deploy-fargate-template.md",
+        "are emitted as `aws_ecs_express_gateway_service`",
+    ),
+    "database-heading": (
+        "generate-docs-rollback-database-template.md",
+        "### Where the primary database is, and how to fail it back",
+    ),
+    "database-never-drop-the-primary": (
+        "generate-docs-rollback-database-template.md",
+        'Never drop the AWS database as "the copy": after the handoff it is the live primary',
+    ),
+}
+
+
+@pytest.mark.parametrize("pin_id", sorted(MOVED_GUIDE_PINS))
+def test_moved_guide_text_is_in_its_own_template_and_not_in_the_docs_fragment(pin_id: str) -> None:
+    name, pin = MOVED_GUIDE_PINS[pin_id]
+    assert pin in _text(name)
+    assert pin not in _text("generate-docs.md")
+    for other, _ in GUIDE_TEMPLATES.values():
+        if other != name:
+            assert pin not in _text(other), f"{other} also holds the text of {name}"
+
+
+@pytest.mark.parametrize("flag", sorted(GUIDE_TEMPLATES))
+def test_docs_fragment_renders_each_guide_template_only_inside_its_flag(flag: str) -> None:
+    name = GUIDE_TEMPLATES[flag][0]
+    docs = _text("generate-docs.md")
+    lines = docs.splitlines()
+    pointer = [
+        f"[Render `phases/generate/{name}` here, resolving its",
+        "conditional blocks and placeholders, then remove this instruction from the rendered",
+        "guide.]",
+    ]
+    assert lines.count(pointer[0]) == 1
+    at = lines.index(pointer[0])
+    # The pointer is the whole body of the flag's block, so the template is never rendered outside it.
+    assert lines[at - 1 : at + 4] == [f"{{{{IF {flag}}}}}", *pointer, "{{ENDIF}}"]
+    # Step 1 tells the fragment to read the template, and the sentence starts with the condition.
+    rules = docs.split("**Critical rules:**", 1)[1].split("### Template: MIGRATION_GUIDE.md", 1)[0]
+    reads = [line for line in rules.splitlines() if f"`phases/generate/{name}`" in line]
+    assert len(reads) == 1
+    assert reads[0].startswith(f"- When `{flag}` is true, read `phases/generate/{name}` ")
+    assert docs.count(name) == 2, f"{name} must be named only in its Step 1 rule and its pointer"
+
+
+def _conditional_knowledge() -> dict[str, str]:
+    """`file` -> `_when` of every `_knowledge` entry in generate.md that has a `_when`."""
+    knowledge = _text("generate.md").split("_knowledge:", 1)[1].split("_fragments:", 1)[0]
+    return dict(re.findall(r'- \{ file: (\S+), _when: "(.+)" \}', knowledge))
+
+
+@pytest.mark.parametrize("flag", sorted(GUIDE_TEMPLATES))
+def test_guide_template_is_a_conditional_knowledge_entry(flag: str) -> None:
+    name, when = GUIDE_TEMPLATES[flag]
+    declared = _conditional_knowledge()[f"references/phases/generate/{name}"]
+    assert declared == when + "; rendered into MIGRATION_GUIDE.md by the docs fragment"
+    assert (GENERATE / name).is_file()
+
+
+# Every `_knowledge` file with a `_when`, and the manifest route that measures it. A file read only for some
+# designs must not count against every run, and must still be measured somewhere.
+CONDITIONAL_KNOWLEDGE_ROUTES = {
+    "generate-docs-phase2-template.md": "generate: docs phase2 template",
+    "generate-docs-prereq-cnb-template.md": "generate: docs prereq-cnb template",
+    "generate-docs-dns-route53-template.md": "generate: docs dns-route53 template",
+    "generate-docs-deploy-beanstalk-template.md": "generate: docs deploy-beanstalk template",
+    "generate-docs-deploy-fargate-template.md": "generate: docs deploy-fargate template",
+    "generate-docs-rollback-database-template.md": "generate: docs rollback-database template",
+    "generate-terraform-vpc-existing.md": "generate: terraform vpc-existing step file",
+    "generate-terraform-vpc-new.md": "generate: terraform vpc-new step file",
+}
+
+
+def test_every_conditional_knowledge_file_is_in_the_route_table() -> None:
+    declared = sorted(file for file in _conditional_knowledge() if file.endswith(".md"))
+    assert declared == sorted(f"references/phases/generate/{name}" for name in CONDITIONAL_KNOWLEDGE_ROUTES)
+
+
+@pytest.mark.parametrize("name", sorted(CONDITIONAL_KNOWLEDGE_ROUTES))
+def test_conditional_knowledge_file_is_off_the_always_on_route_and_has_its_own(name: str) -> None:
+    routes = json.loads(MANIFEST.read_text(encoding="utf-8"))["routes"]
+    rel = f"references/phases/generate/{name}"
+    assert rel not in routes["generate (always-on)"]["files"]
+    assert routes[CONDITIONAL_KNOWLEDGE_ROUTES[name]] == {
+        "orchestrator": "references/phases/generate/generate.md",
+        "files": [rel],
+    }
+
+
+# A `_when` trigger is prose the worker evaluates. A fragment that is skipped by mistake leaves no file, and
+# "generated or listed in generation-warnings.json" would accept the warning Step 10 writes for it. So every
+# conditional fragment that owns a terraform/*.tf file has that file in a `_postconditions` existence assert.
+CONDITIONAL_TERRAFORM_OUTPUTS = {
+    "terraform-fargate": "terraform/compute.tf",
+    "terraform-database": "terraform/database.tf",
+    "terraform-cache": "terraform/cache.tf",
+    "terraform-messaging": "terraform/messaging.tf",
+    "terraform-beanstalk": "terraform/beanstalk.tf",
+    "terraform-dns": "terraform/dns.tf",
+    "eks-generate": "terraform/eks.tf",
+}
+STEP_FILE_GATE = (
+    "  - _assert: \"if aws-design.json has a service whose aws_service is 'Fargate' or 'ALB', terraform/compute.tf "
+    "exists; if one contains 'RDS PostgreSQL' or 'Aurora PostgreSQL', terraform/database.tf exists; if one is "
+    "'ElastiCache Valkey' or 'ElastiCache Redis', terraform/cache.tf exists; if one is 'Amazon MSK', "
+    "terraform/messaging.tf exists. A generation-warnings.json entry does not stand in for any of these files.\"\n"
+    "    _on_failure: _halt_and_inform\n"
+)
+ASSEMBLER_STEP_FILE_CHECKS = (
+    '- If any service has `aws_service: "Fargate"` or `aws_service: "ALB"` → `terraform/compute.tf` must exist',
+    '- If any service has an `aws_service` containing `"RDS PostgreSQL"` or `"Aurora PostgreSQL"` → '
+    "`terraform/database.tf` must exist",
+    '- If any service has `aws_service: "ElastiCache Valkey"` or `aws_service: "ElastiCache Redis"` → '
+    "`terraform/cache.tf` must exist",
+    '- If any service has `aws_service: "Amazon MSK"` → `terraform/messaging.tf` must exist',
+    "- A `generation-warnings.json` entry does not stand in for `compute.tf`, `database.tf`, `cache.tf` or "
+    "`messaging.tf`",
+)
+
+
+def _postcondition_asserts() -> list[str]:
+    phase = _text("generate.md")
+    front = phase[4 : phase.index("\n---", 4)]
+    block = front.split("\n_postconditions:\n", 1)[1].split("\n_forbids_files:", 1)[0]
+    return re.findall(r'(?m)^  - _assert: "(.*)"$', block)
+
+
+def test_every_conditional_terraform_fragment_is_in_the_output_table() -> None:
+    conditional = {
+        fid
+        for fid, trigger, _file in _fragments()
+        if "_when" in trigger and (fid.startswith("terraform") or fid == "eks-generate")
+    }
+    assert conditional == set(CONDITIONAL_TERRAFORM_OUTPUTS)
+
+
+@pytest.mark.parametrize("fragment_id", sorted(CONDITIONAL_TERRAFORM_OUTPUTS))
+def test_conditional_terraform_fragment_output_has_an_existence_gate(fragment_id: str) -> None:
+    output = CONDITIONAL_TERRAFORM_OUTPUTS[fragment_id]
+    assert any(f"{output} exists" in assertion for assertion in _postcondition_asserts())
+
+
+def test_step_file_gate_is_a_halting_postcondition_that_a_warning_cannot_satisfy() -> None:
+    assert STEP_FILE_GATE in _text("generate.md")
+
+
+@pytest.mark.parametrize("check", ASSEMBLER_STEP_FILE_CHECKS)
+def test_assembler_cross_checks_each_step_file(check: str) -> None:
+    checks = _text("generate-assemble.md").split("**Cross-reference checks:**", 1)[1].split("\n**", 1)[0]
+    assert check in checks.splitlines()
+
+
+# The report is written in a second worker window. generate.md keeps the dispatch in the main window, the phase
+# file that worker gets is generate-report-worker.md, and every check stays in generate.md's Finish Generate section.
+REPORT_WORKER_HEADING = "## Report worker (main window, after the Generate worker returns)"
+FINISH_HEADING = "## Finish Generate in the main window"
+AI_TRACK_HEADING = "## Step: AI track"
+REPORT_WORKER_BRIEF = "generate-report-worker.md"
+
+
+def _frontmatter(name: str = "generate.md") -> str:
+    text = _text(name)
+    return text[4 : text.index("\n---", 4)]
+
+
+def _prose(text: str) -> str:
+    """`text` with blockquote markers dropped and every whitespace run collapsed, so a wrapped sentence matches."""
+    return " ".join(re.sub(r"(?m)^\s*>\s?", "", text).split())
+
+
+def _report_worker_section() -> str:
+    return _text("generate.md").split(REPORT_WORKER_HEADING, 1)[1].split(FINISH_HEADING, 1)[0]
+
+
+def _finish_generate_section() -> str:
+    return _text("generate.md").split(FINISH_HEADING, 1)[1].split(AI_TRACK_HEADING, 1)[0]
+
+
+def test_report_is_not_a_fragment_of_the_generate_worker() -> None:
+    front = _frontmatter()
+    assert "_id: report" not in front
+    assert all("generate-report" not in file for _, _, file in _fragments())
+    # Terraform still needs the scoped shell for the policy checker, so the Generate worker's tier does not change.
+    assert "\n_exec:\n  _agent: rwx\n" in front
+
+
+def test_generate_worker_self_check_skips_the_report_and_the_gate_still_requires_it() -> None:
+    lines = _frontmatter().splitlines()
+    assert (
+        '  - { file: migration-report.html, _when: "every run; the report worker writes it after this worker returns '
+        "(§ Report worker), so this worker's self-check skips it\" }"
+    ) in lines
+    assert "  - migration-report.html" not in lines
+    gate = _frontmatter().split("_postconditions:\n", 1)[1].splitlines()[0]
+    assert gate.startswith("  - _check_file_exists: [") and " migration-report.html," in gate
+
+
+def test_report_worker_is_dispatched_right_before_finish_generate_with_its_phase_file() -> None:
+    phase = _text("generate.md")
+    assert phase.count(REPORT_WORKER_HEADING) == 1
+    # The last h2 before Finish Generate, so the report exists when the checks run.
+    assert phase[: phase.index(FINISH_HEADING)].rsplit("\n## ", 1)[1].startswith("Report worker (main window")
+    section = _report_worker_section()
+    blocks = re.findall(r"^```\n(.*?)^```$", section, flags=re.S | re.M)
+    assert len(blocks) == 1
+    assert blocks[0].splitlines() == [
+        "Skill: heroku-to-aws",
+        "Skill root: <absolute path to the skill directory>",
+        "Phase: generate",
+        f"Phase file: references/phases/generate/{REPORT_WORKER_BRIEF}",
+        "Migration dir: <the absolute $MIGRATION_DIR>",
+        "Input artifacts (Read these): <comma-joined paths of this phase's _input artifacts already on disk>",
+    ]
+    assert (GENERATE / REPORT_WORKER_BRIEF).is_file()
+    assert (PLUGIN_ROOT / "agents/generic-phase-worker-rw.md").is_file()
+
+
+REPORT_WORKER_RULES = {
+    "dispatch-only-after-worker-done": (
+        "Only when the Generate worker returned `WORKER_DONE`, dispatch `aws-startup-advisor:generic-phase-worker-rw` "
+        "per `INTERPRETER.md` § How to dispatch, with this context block:"
+    ),
+    # The main window fills the block from what it holds; it never opens the report rules to list their inputs.
+    "other-report-inputs-come-from-the-migration-dir": (
+        "The other files that `generate-report.md` § Inputs names (`MIGRATION_GUIDE.md`, `scenarios/`, the AI "
+        "artifacts) are in the migration directory, and the report worker takes them from there."
+    ),
+    "main-window-does-not-open-the-report-rules": (
+        "The main window does not open `generate-report.md` to fill this block."
+    ),
+    "blocked-or-missing-report-is-not-stamped": (
+        "- When either worker returns `WORKER_BLOCKED`, or `migration-report.html` is absent afterwards, Generate "
+        'does not advance (`INTERPRETER.md` § How to dispatch: "Do NOT advance"). A `migration-report.html` or '
+        "`report-validation-status.json` left by an earlier Generate run does not count: write "
+        '`report-validation-status.json` as `{"report_status": "not_run"}`. Still run "Finish Generate" steps 0 and '
+        "1, so `integration-validation.json` and `artifact-validation-status.json` are from this run, and skip steps "
+        "2 and 3. Then run the gate, which fails closed on the `not_run` stamp."
+    ),
+    # A lost report is recovered by the report worker alone: a Generate re-run re-authors terraform/ and the guide.
+    "recovery-redispatches-only-the-report-worker": (
+        "- Recovery when only the report worker failed (the Generate worker returned `WORKER_DONE`): dispatch the "
+        'report worker again with the same context block, then run "Finish Generate" steps 0 to 3 and the gate. Do '
+        "not re-run the Generate worker for a missing report: it re-authors `terraform/` and `MIGRATION_GUIDE.md`."
+    ),
+    "inline-on-a-host-without-sub-agents": (
+        "- When the host has no sub-agent tool, run `generate-report-worker.md` inline at this step (it loads "
+        '`generate-report.md`), after the Generate work and before "Finish Generate".'
+    ),
+    "generate-worker-skips-the-section": "The Generate worker skips this section: a worker never dispatches.",
+    "report-worker-runs-no-command": "The report worker writes `migration-report.html` and runs no command.",
+}
+
+
+@pytest.mark.parametrize("rule_id", sorted(REPORT_WORKER_RULES))
+def test_report_worker_section_states_rule(rule_id: str) -> None:
+    assert REPORT_WORKER_RULES[rule_id] in _prose(_report_worker_section())
+
+
+FINISH_GENERATE_SCRIPTS = (
+    "integration-validation.py",
+    "validate-migration-artifacts.py",
+    "validate-migration-report.py",
+    "validate-heroku-migration-report.py",
+)
+
+
+@pytest.mark.parametrize("script", FINISH_GENERATE_SCRIPTS)
+def test_finish_generate_still_runs_every_check_in_the_main_window(script: str) -> None:
+    commands = [line.strip() for line in _finish_generate_section().splitlines() if line.strip().startswith("python3 ")]
+    assert any(f'/{script}"' in command for command in commands)
+    # The dispatch section hands the report worker no command.
+    assert script not in _report_worker_section()
+    assert "python3" not in _report_worker_section()
+
+
+def test_report_worker_brief_loads_the_report_rules_and_no_other_file() -> None:
+    brief = _text(REPORT_WORKER_BRIEF)
+    assert not brief.startswith("---"), "the brief has no frontmatter: no fragments, assembler or gates"
+    assert "Load `generate-report.md` and follow every step." in brief.splitlines()
+    assert set(re.findall(r"`([^`\s]+\.md)`", brief)) == {"generate-report.md", "generate.md"}
+    assert "no fragments to trigger, no assembler to run and no gates to evaluate" in _prose(brief)
+
+
+FORBIDDEN_FILES = ("heroku-resource-inventory.json", "preferences.json", "aws-design.json", "estimation-infra.json")
+
+
+def test_forbidden_files_are_the_ones_generate_declares() -> None:
+    declared = _frontmatter().split("_forbids_files:\n", 1)[1].splitlines()
+    assert declared == [f"  - {name}" for name in FORBIDDEN_FILES]
+
+
+@pytest.mark.parametrize("name", FORBIDDEN_FILES)
+def test_report_worker_brief_names_each_forbidden_file(name: str) -> None:
+    scope = _prose(_text(REPORT_WORKER_BRIEF).split("## Scope\n", 1)[1].split("\n## ", 1)[0])
+    assert "`generate.md`'s Scope Boundary and `_forbids_files` still apply in this window:" in scope
+    assert f"`{name}`" in scope.split("- Do not write ", 1)[1].split(" - ", 1)[0]
+
+
+def test_report_worker_brief_writes_only_the_report() -> None:
+    assert "- The only file this worker writes is `migration-report.html`." in _text(REPORT_WORKER_BRIEF).splitlines()
+
+
+REPORT_WORKER_BRIEF_RULES = {
+    "policy-verdict-is-already-on-disk": (
+        "`validation-report.json` is already on disk when this worker runs: the Generate worker's assembler wrote it."
+    ),
+    "policy-verdict-is-listed-in-the-pack": (
+        "List it among the pack files in Appendix E, as `generate-report.md` § Parameters says."
+    ),
+    "policy-verdict-is-not-read": (
+        "Do not read it: the report states no Terraform status, and the completion gate checks the verdict."
+    ),
+    "no-command": "This worker runs no command.",
+    "validators-run-in-the-main-window": (
+        "The integration check and both report validators run in the main window after this worker returns."
+    ),
+    "self-check-is-the-report-step-3-list": "The self-check is the in-fragment list in `generate-report.md` Step 3.",
+    "worker-done-line": "- `WORKER_DONE | phase=generate | artifacts=migration-report.html`",
+    "worker-blocked-line": "- `WORKER_BLOCKED | phase=generate | reason=<short reason>`",
+}
+
+
+@pytest.mark.parametrize("rule_id", sorted(REPORT_WORKER_BRIEF_RULES))
+def test_report_worker_brief_states_rule(rule_id: str) -> None:
+    assert REPORT_WORKER_BRIEF_RULES[rule_id] in _prose(_text(REPORT_WORKER_BRIEF))
+
+
+@pytest.mark.parametrize(
+    "banned",
+    ("python3", "$PLUGIN_ROOT/", "<SKILL_BASE>", *FINISH_GENERATE_SCRIPTS),
+    ids=("python3", "plugin-root", "skill-base", *FINISH_GENERATE_SCRIPTS),
+)
+def test_report_worker_brief_names_no_command(banned: str) -> None:
+    assert banned not in _text(REPORT_WORKER_BRIEF)
+
+
+def test_report_rules_still_leave_validation_to_the_main_window() -> None:
+    report = _text("generate-report.md")
+    assert "**Blocking validation runs in the MAIN window, not here.**" in report
+
+
+WRITTEN_AFTER = "Written after this report by the completion step: "
+
+
+def test_the_report_lists_the_policy_verdict_as_a_pack_file_not_a_later_output() -> None:
+    """validation-report.json exists when the report worker runs, so the report must not call it a later output."""
+    report = _text("generate-report.md")
+    assert "`generation-warnings.json`, and `validation-report.json` when present" in report
+    assert WRITTEN_AFTER + "`heroku-estate.xlsx`, `plan.json` (when their writers succeed)" in report
+    assert "runs before `validation-report.json` exists" not in report
+    assert "`validation-report.json` exists when the report is written" in report
+    for chunk in report.split(WRITTEN_AFTER)[1:]:
+        assert "validation-report.json" not in chunk.split('"', 1)[0]
+
+
+@pytest.mark.parametrize("fixture", ["heroku-generate", "heroku-ai-combined"])
+def test_the_fixture_reports_list_the_policy_verdict_as_a_pack_file(fixture: str) -> None:
+    html = (PLUGIN_ROOT / "fixtures" / fixture / "after-generate" / "migration-report.html").read_text(encoding="utf-8")
+    later = html.split(WRITTEN_AFTER, 1)[1].split("</p>", 1)[0]
+    assert "validation-report.json" not in later and "heroku-estate.xlsx" in later and "plan.json" in later
+    assert "<li><code>validation-report.json</code>" in html.split(WRITTEN_AFTER, 1)[0]
+
+
+REPORT_ROUTE = "generate: report worker window (every run)"
+REPORT_ROUTE_FILES = [
+    f"references/phases/generate/{REPORT_WORKER_BRIEF}",
+    "references/phases/generate/generate-report.md",
+    "references/vendored/report/report-appendix-skeleton.md",
+]
+
+
+def test_report_files_are_measured_in_the_report_window_and_not_in_the_generate_worker_window() -> None:
+    routes = json.loads(MANIFEST.read_text(encoding="utf-8"))["routes"]
+    for rel in REPORT_ROUTE_FILES:
+        assert rel not in routes["generate (always-on)"]["files"]
+    assert routes[REPORT_ROUTE] == {
+        "orchestrator": "references/phases/generate/generate.md",
+        "files": REPORT_ROUTE_FILES,
+    }
+
+
+def test_assembler_does_not_wait_for_the_report() -> None:
+    assemble = _text("generate-assemble.md")
+    reads = _frontmatter("generate-assemble.md").split("_reads:\n", 1)[1].split("_produces:", 1)[0]
+    assert "report" not in reads
+    intro = assemble.split("# Generate — Validate and Assemble", 1)[1].split("## Step 3:", 1)[0]
+    assert "generate-report.md" not in intro
+    assert (
+        "`migration-report.html` is written after this assembler returns, by the report worker (`generate.md` § "
+        "Report worker), and is not required here."
+    ) in _prose(intro)
+
+
+# The always-on route is not a whole window: Design guarantees one of the two VPC modes, so every run also loads
+# one VPC step file. The manifest says so next to the route, with the two line counts.
+VPC_STEP_FILES = {"generate-terraform-vpc-existing.md": 34, "generate-terraform-vpc-new.md": 137}
+
+
+def test_manifest_says_the_always_on_route_leaves_out_the_one_vpc_file_every_run_loads() -> None:
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    assert (
+        "The always-on Generate route is the part of the `rwx` worker window that every design loads: generate.md, "
+        "the `_always` fragments and the assembler. Every run also loads exactly one of the two VPC step files (34 or "
+        "137 lines); they have their own routes because the tool does not evaluate `_when`."
+    ) in manifest["_what_this_is"]
+    assert "is the `rwx` worker window:" not in manifest["_what_this_is"]
+    for name, lines in VPC_STEP_FILES.items():
+        assert len(_text(name).splitlines()) == lines
+        assert f"references/phases/generate/{name}" not in manifest["routes"]["generate (always-on)"]["files"]

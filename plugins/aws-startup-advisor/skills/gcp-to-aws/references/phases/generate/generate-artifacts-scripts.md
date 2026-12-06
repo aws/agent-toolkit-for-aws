@@ -1,3 +1,13 @@
+---
+_fragment: artifacts-scripts
+_of_phase: generate
+_contributes:
+  - scripts/01-validate-prerequisites.sh
+  - { file: scripts/02-migrate-data.sh, _when: "has_data_migration" }
+  - { file: scripts/03-migrate-containers.sh, _when: "has_containers" }
+  - { file: scripts/04-migrate-secrets.sh, _when: "has_secrets" }
+  - scripts/05-validate-migration.sh
+---
 # Generate Phase: Migration Script Generation
 
 > Loaded by generate.md after generate-artifacts-infra.md completes (terraform files generated).

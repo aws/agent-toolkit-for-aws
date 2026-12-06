@@ -9,10 +9,32 @@ _input:
   - heroku-resource-inventory.json
 _knowledge:
   - { file: references/phases/generate/generate-docs-phase2-template.md, _when: "aws-design.json has a service with aws_service containing 'RDS PostgreSQL' or 'Aurora PostgreSQL', OR aws_service == 'ElastiCache Valkey' OR aws_service == 'ElastiCache Redis' OR aws_service == 'Amazon MSK' (has_data_store); rendered into MIGRATION_GUIDE.md by the docs fragment" }
+  - { file: references/phases/generate/generate-docs-prereq-cnb-template.md, _when: "any app's app_containerization_method resolves to 'cnb_heroku_builder', where an app resolves to 'dockerfile' when its heroku-resource-inventory.json stack is 'container' or its name is in preferences.json operational.dockerfile_apps, or when preferences.json operational.containerization_status is 'containerized', and otherwise to preferences.json operational.containerization_method (default 'dockerfile' when absent) (has_cnb_app); rendered into MIGRATION_GUIDE.md by the docs fragment" }
+  - { file: references/phases/generate/generate-docs-dns-route53-template.md, _when: "preferences.json data.dns_strategy == 'route53' AND eligible_hostnames is non-empty, where eligible_hostnames are the dns_hostnames[] entries with target_kind 'alb' or 'eb' (has_route53_dns); rendered into MIGRATION_GUIDE.md by the docs fragment" }
+  - { file: references/phases/generate/generate-docs-deploy-beanstalk-template.md, _when: "aws-design.json has a service with aws_service == 'Elastic Beanstalk' (has_beanstalk); rendered into MIGRATION_GUIDE.md by the docs fragment" }
+  - { file: references/phases/generate/generate-docs-deploy-fargate-template.md, _when: "aws-design.json has a service with aws_service == 'Fargate' or aws_service == 'ALB' (has_fargate); rendered into MIGRATION_GUIDE.md by the docs fragment" }
+  - { file: references/phases/generate/generate-docs-rollback-database-template.md, _when: "aws-design.json has a service with aws_service containing 'RDS PostgreSQL' or 'Aurora PostgreSQL' (has_postgres); rendered into MIGRATION_GUIDE.md by the docs fragment" }
+  - { file: references/phases/generate/generate-terraform-vpc-existing.md, _when: "aws-design.json vpc_design.mode == 'existing_vpc'; loaded at generate-terraform.md Step 4" }
+  - { file: references/phases/generate/generate-terraform-vpc-new.md, _when: "aws-design.json vpc_design.mode == 'new_vpc'; loaded at generate-terraform.md Step 4" }
 _fragments:
   - _id: terraform
     _trigger: { _always: true }
     _file: phases/generate/generate-terraform.md
+  - _id: terraform-fargate
+    _trigger: { _when: "aws-design.json has a service with aws_service containing 'Fargate' OR aws_service == 'ALB'" }
+    _file: phases/generate/generate-terraform-fargate.md
+  - _id: terraform-database
+    _trigger: { _when: "aws-design.json has a service with aws_service containing 'RDS' or 'Aurora'" }
+    _file: phases/generate/generate-terraform-database.md
+  - _id: terraform-cache
+    _trigger: { _when: "aws-design.json has a service with aws_service containing 'ElastiCache'" }
+    _file: phases/generate/generate-terraform-cache.md
+  - _id: terraform-messaging
+    _trigger: { _when: "aws-design.json has a service with aws_service containing 'MSK'" }
+    _file: phases/generate/generate-terraform-messaging.md
+  - _id: terraform-finish
+    _trigger: { _always: true }
+    _file: phases/generate/generate-terraform-finish.md
   - _id: terraform-beanstalk
     _trigger: { _when: "aws-design.json has a service with aws_service == 'Elastic Beanstalk'" }
     _file: phases/generate/generate-terraform-beanstalk.md
@@ -25,9 +47,6 @@ _fragments:
   - _id: docs
     _trigger: { _always: true }
     _file: phases/generate/generate-docs.md
-  - _id: report
-    _trigger: { _always: true }
-    _file: phases/generate/generate-report.md
   - _id: eks-generate
     _trigger: { _when: "aws-design.json has an eks_cluster entry OR a service with aws_service == 'EKS'" }
     _file: phases/generate/generate-eks.md
@@ -43,7 +62,7 @@ _produces:
   - terraform/terraform.tfvars.example
   - MIGRATION_GUIDE.md
   - README.md
-  - migration-report.html
+  - { file: migration-report.html, _when: "every run; the report worker writes it after this worker returns (§ Report worker), so this worker's self-check skips it" }
   - generation-warnings.json
   - validation-report.json
 _advances_to: complete
@@ -100,6 +119,8 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "if Elastic Beanstalk is in the design, terraform/beanstalk.tf exists; if preferences.design_constraints.eb_deploy_method.value is github_actions or absent, .github/workflows/deploy-eb.yml exists (one EB app) or one .github/workflows/deploy-eb-<slug>.yml exists per EB app (two or more), AND .github/workflows/promote.yml exists; if codepipeline, terraform/pipeline.tf exists; if manual, no automated deploy artifact is required"
     _on_failure: _halt_and_inform
+  - _assert: "if aws-design.json has a service whose aws_service is 'Fargate' or 'ALB', terraform/compute.tf exists; if one contains 'RDS PostgreSQL' or 'Aurora PostgreSQL', terraform/database.tf exists; if one is 'ElastiCache Valkey' or 'ElastiCache Redis', terraform/cache.tf exists; if one is 'Amazon MSK', terraform/messaging.tf exists. A generation-warnings.json entry does not stand in for any of these files."
+    _on_failure: _halt_and_inform
   - _assert: "for every Elastic Beanstalk web service, terraform/variables.tf declares required per-app eb_application_port_<app>_web and eb_health_check_path_<app>_web string variables with no defaults and basic validation, and terraform/beanstalk.tf passes them unchanged to that app's PORT and HealthCheckPath settings; non-web Elastic Beanstalk services do not require these web-only variables"
     _on_failure: _halt_and_inform
   - _assert: "every designed service is accounted for (generated or listed in generation-warnings.json)"
@@ -144,10 +165,12 @@ is intentionally incomplete until the customer supplies that app's required
 application port and health check path. Non-web Elastic Beanstalk services do not
 require those web-only inputs. This is the multi-artifact phase.
 
-Composed of the terraform + docs + report fragments + an EKS-generate fragment + one
+Composed of the terraform + docs fragments + an EKS-generate fragment + one
 cross-artifact validator assembler (declared in the frontmatter
 `_fragments`/`_assemble`); the interpreter runs each fragment whose `_trigger` is
-true, then the assembler. The `eks-generate` fragment is an ALTERNATIVE compute
+true, then the assembler. The report is not one of these fragments: a second worker,
+the report worker, writes `migration-report.html` after the Generate worker returns
+(§ Report worker). The `eks-generate` fragment is an ALTERNATIVE compute
 path — it fires only when the design has an `eks_cluster` (its `_when` trigger),
 emitting `eks.tf` + `kubernetes/` manifests. Templates are output skeletons
 (`templates/generate/...`); the fragments are the routing algorithm. Read each unit
@@ -173,11 +196,52 @@ applying its `fix_hint`s is part of _producing_ the artifacts: the assembler doe
 Terraform-producing fragments (Generate is dispatched at `_exec._agent: rwx`, which grants exactly
 the scoped shell the checker needs — nothing else). Running the integration check and the report
 validator over `migration-report.html` is a separate, main-window exception: the dispatched
-worker's shell is scoped to the policy checker only (it cannot run either script), so those checks
-are part of _finishing_ the artifacts and happen in the "Finish Generate" step below, after the
-worker returns. Design/estimate decisions stay final.
+Generate worker's shell is scoped to the policy checker only and the report worker (§ Report
+worker) has no shell (neither can run either script), so those checks
+are part of _finishing_ the artifacts and happen in the "Finish Generate" step below, after both
+workers return. Design/estimate decisions stay final.
 
 ---
+
+## Report worker (main window, after the Generate worker returns)
+
+`migration-report.html` is written in a second worker window, so the report rules do not
+share a window with the Terraform and docs rules. The Generate worker skips this section: a
+worker never dispatches.
+
+Only when the Generate worker returned `WORKER_DONE`, dispatch
+`aws-startup-advisor:generic-phase-worker-rw` per `INTERPRETER.md` § How to dispatch, with
+this context block:
+
+```
+Skill: heroku-to-aws
+Skill root: <absolute path to the skill directory>
+Phase: generate
+Phase file: references/phases/generate/generate-report-worker.md
+Migration dir: <the absolute $MIGRATION_DIR>
+Input artifacts (Read these): <comma-joined paths of this phase's _input artifacts already on disk>
+```
+
+The other files that `generate-report.md` § Inputs names (`MIGRATION_GUIDE.md`, `scenarios/`, the
+AI artifacts) are in the migration directory, and the report worker takes them from there. The
+main window does not open `generate-report.md` to fill this block.
+
+The report worker writes `migration-report.html` and runs no command. Every check stays in
+"Finish Generate" below.
+
+- When either worker returns `WORKER_BLOCKED`, or `migration-report.html` is absent afterwards,
+  Generate does not advance (`INTERPRETER.md` § How to dispatch: "Do NOT advance"). A
+  `migration-report.html` or `report-validation-status.json` left by an earlier Generate run does
+  not count: write `report-validation-status.json` as `{"report_status": "not_run"}`. Still run
+  "Finish Generate" steps 0 and 1, so `integration-validation.json` and
+  `artifact-validation-status.json` are from this run, and skip steps 2 and 3. Then run the gate,
+  which fails closed on the `not_run` stamp.
+- Recovery when only the report worker failed (the Generate worker returned `WORKER_DONE`):
+  dispatch the report worker again with the same context block, then run "Finish Generate"
+  steps 0 to 3 and the gate. Do not re-run the Generate worker for a missing report: it
+  re-authors `terraform/` and `MIGRATION_GUIDE.md`.
+- When the host has no sub-agent tool, run `generate-report-worker.md` inline at this step (it
+  loads `generate-report.md`), after the Generate work and before "Finish Generate".
 
 ## Finish Generate in the main window — BEFORE the gate
 

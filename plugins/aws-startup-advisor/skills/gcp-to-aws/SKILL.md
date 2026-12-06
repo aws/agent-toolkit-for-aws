@@ -55,11 +55,13 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 
 - Design 870 lines (1.09x)
 
-- Estimate 3,133 lines (3.92x)
+- Estimate 3,176 lines (3.97x)
 
-- Generate 5,470 lines (6.84x)
+- Generate 3,533 lines (4.42x)
 
-When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
+- Generate worker 3,072 lines (3.84x)
+
+Generate runs in two windows. Its first figure is the main window, including the HTML report step that runs there on every run. The second is the one `rw` worker an infra run dispatches, which reads generate.md, the three infra fragments, migration-complexity.md and the docs assembler (`generate: rw worker (infra run)`). An infra run pays both: 6,605 lines across two turns. On a host with no sub-agent tool the worker's fragments run inline, so one window loads both routes, generate.md once: 6,181 lines (7.73x). When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
 
 **AI workloads:** this skill does not load AI design references. When Discover writes
 `ai-workload-profile.json`, the bedrock-migration-assessment skill runs the AI Clarify, Design,
@@ -268,7 +270,8 @@ Replace `MMDD-HHMM` with the actual migration ID, generate the `last_updated` IS
 
 - Provides `aws___search_documentation`, `aws___read_documentation`, `aws___list_regions`, `aws___get_regional_availability`, `aws___retrieve_skill` tools
 - Used during Design for regional availability checks and documentation lookups.
-- Primary pricing sources: `references/shared/pricing-cache.md` (cached 2026 infrastructure and source-provider rates, ±5-10%) and `references/vendored/ai/bedrock-pricing-cache.md` (provider-neutral Bedrock rates, ±15-25%). Pricing is cache-only — no live pricing MCP.
+- With the user signed in to AWS (optional, offered once at Estimate when the target Region is not us-east-1), also uses `aws___run_script` and `aws___get_tasks` to read that Region's current prices from the AWS Price List (`references/vendored/pricing/region-rates.md`). It needs `pricing:GetProducts`, reads public prices only, and the estimate continues on the Region factors when the user declines or is not signed in.
+- Primary pricing sources: `references/shared/pricing-cache.md` (cached 2026 infrastructure and source-provider rates, ±5-10%) and `references/vendored/ai/bedrock-pricing-cache.md` (provider-neutral Bedrock rates, ±15-25%). Rates come from these caches; the measured Region rates above are the only live price lookup.
 
 ---
 
@@ -357,6 +360,7 @@ gcp-to-aws/
 └── references/vendored/                        # byte-synced copies of skills/shared/ — DO NOT EDIT
     ├── workshop/workshop-invariants.md         # cross-skill what-if workshop contract
     ├── design/graviton-core.md                 # canonical Graviton savings model, compatibility tiers + escape path, Terraform emission
+    ├── dsl/INTERPRETER.md                      # DSL frontmatter contract read by generate.md
     └── ai/                                     # plugin-neutral, source-cloud-agnostic AI content
         ├── bedrock-pricing-cache.md            # Canonical provider-neutral Bedrock model + service rates
         ├── ai-model-lifecycle.md               # Bedrock Active/Legacy/EOL registry + 90-day exclusion rule
@@ -478,7 +482,7 @@ User can invoke the skill again to resume from `current_phase` (or deterministic
 - Billing data import from GCP
 - User requirement clarification (assumption-sheet wizard by default: confirm detected/assumed values, answer only essential questions; full adaptive question flow available on request)
 - Multi-path Design (infrastructure, AI workloads, billing-only fallback)
-- AWS cost estimation (cache-only, from the bundled pricing cache)
+- AWS cost estimation (from the bundled pricing cache, with optional measured Region rates for a user who signs in to AWS)
 - Migration artifact generation (Terraform, scripts, AI adapters, documentation)
 - Optional feedback collection with anonymized telemetry
 

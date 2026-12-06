@@ -7,7 +7,7 @@ Managed batch job execution, scale-to-zero between runs, no always-on compute.
 ## Best for
 
 Scheduled or event-triggered batch work (`batch` workload class, W2): long-running jobs
-(> 15 min), large fan-out over a work list, latency-tolerant processing that idles between
+(> 30 min), large fan-out over a work list, latency-tolerant processing that idles between
 runs.
 
 ## Hard limits

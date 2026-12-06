@@ -9,7 +9,7 @@ primitive, not an agent platform.
 ## Best for
 
 Long interactive sessions with idle periods (suspend preserves memory + processes),
-heavy non-GPU compute (>2 vCPU), multi-port / gRPC / per-session URL workloads,
+heavy non-GPU compute (>8 vCPU, above the AgentCore microVMs V2 cap), multi-port / gRPC / per-session URL workloads,
 sub-second cold starts.
 
 Against Nitro Sandboxes (ECS Managed Instances tasks, EKS pods, or EC2 with Firecracker):
@@ -46,4 +46,4 @@ launch cap is the decisive weakness for high-volume platforms.
 
 ## Serving & security notes
 
-Entry: ARM64 handler packaging + lifecycle hooks (/ready, /launch, /resume, /suspend, /terminate); event-source wiring as needed. IAM: execution role with `bedrock:InvokeModel` (model-bearing units only — a model-less unit omits it) + service-specific permissions. Networking: per-MicroVM URL over TLS; public service endpoints OR private connectivity via AWS PrivateLink VPC Endpoints (for MicroVM control-plane API calls and per-MicroVM HTTP endpoint connections), available in all regions where Lambda MicroVMs is available.
+Entry: ARM64 handler packaging by default (x86 images are supported, except in Hong Kong, Malaysia, Thailand and Spain; [announcement](https://aws.amazon.com/about-aws/whats-new/2026/11/aws-lambda-microvms-x86-architecture/)) + lifecycle hooks (/ready, /launch, /resume, /suspend, /terminate); event-source wiring as needed. IAM: execution role with `bedrock:InvokeModel` (model-bearing units only — a model-less unit omits it) + service-specific permissions. Networking: per-MicroVM URL over TLS; public service endpoints OR private connectivity via AWS PrivateLink VPC Endpoints (for MicroVM control-plane API calls and per-MicroVM HTTP endpoint connections), available in all regions where Lambda MicroVMs is available.
