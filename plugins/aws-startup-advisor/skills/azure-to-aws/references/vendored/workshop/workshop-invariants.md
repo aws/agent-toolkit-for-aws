@@ -75,12 +75,12 @@ reprice:
 
 ## 5. Region honesty
 
-The sheet always shows the pricing basis. Region repricing applies the
-family and line factors of `region_multipliers` in the pricing file (`pricing-mode.md`
-Step 0c) when the Region is listed — the sheet says "us-east-1 rates × the
-<region> factor" — and every affected estimate carries a `region_note`. A Region
-the table does not list stays on the us-east-1 cache basis with a qualitative
-note only (no live pricing access). Never present cache-based numbers as
+The sheet always shows the pricing basis. Region repricing follows
+`pricing-mode.md` Step 0c: a measured Region rate where the run's `region-rates.json` has one for that Region, else the
+`region_multipliers` line or family factor — the sheet says "us-east-1 rates × the
+<region> factor" for those rows — and every affected estimate carries a `region_note`. A row no
+rule reaches stays on the us-east-1 cache basis with a qualitative
+note only (the workshop makes no price lookup). Never present cache-based numbers as
 regional without that basis sentence.
 
 ## 6. Shareable calculator link

@@ -26,6 +26,8 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `estimate/cost-export-inputs.md`        | `skills/shared/estimate/cost-export-inputs.md`        |
 | `estimate/commitment-discount-ranges.json` | `skills/shared/estimate/commitment-discount-ranges.json` |
 | `migration/upfront-credits.md`          | `skills/shared/migration/upfront-credits.md`          |
+| `pricing/region-rates-lookup.py` | `skills/shared/pricing/region-rates-lookup.py` |
+| `pricing/region-rates.md` | `skills/shared/pricing/region-rates.md` |
 | `ai/ai-anthropic-to-bedrock.md`         | `skills/shared/ai/ai-anthropic-to-bedrock.md`         |
 | `ai/ai-capability-catalog.json`         | `skills/shared/ai/ai-capability-catalog.json`         |
 | `ai/ai-migration-guardrails.md`         | `skills/shared/ai/ai-migration-guardrails.md`         |
@@ -53,6 +55,9 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `report/report-appendix-skeleton.md`    | `skills/shared/report/report-appendix-skeleton.md`    |
 | `report/report-integration-validation.md` | `skills/shared/report/report-integration-validation.md` |
 | `design/graviton-core.md`             | `skills/shared/design/graviton-core.md`             |
+| `dsl/INTERPRETER.md`                    | `skills/shared/dsl/INTERPRETER.md`                    |
+| `region/region-availability.md`       | `skills/shared/region/region-availability.md`       |
+| `region/region-availability-catalog.json`| `skills/shared/region/region-availability-catalog.json`|
 | `usage/openai_capture.py`            | `skills/shared/usage/openai_capture.py`            |
 | `usage/anthropic_capture.py`         | `skills/shared/usage/anthropic_capture.py`         |
 | `usage/openrouter_capture.py`        | `skills/shared/usage/openrouter_capture.py`        |

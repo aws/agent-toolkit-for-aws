@@ -2,12 +2,19 @@
 
 Surface these as awareness with tradeoffs when the user is committed to a single provider.
 
-## Claude Managed Agents (Claude-committed)
+## Claude Managed Agents for Amazon Bedrock (Claude-committed)
 
-- Tradeoffs: not in AWS compliance boundary (Anthropic is data processor); no governance
-  stack (no Policy/Registry/Identity); organizational lock-in (cannot export).
-- If the customer needs HIPAA/SOC/FedRAMP, governance, multi-agent A2A, code export, or
-  multi-model → AgentCore wins regardless.
+- Now in preview on Amazon Bedrock in 14 AWS Regions; built and tuned by Anthropic, run as a
+  managed service on Bedrock ([AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/12/claude-managed-agents-amazon-bedrock-preview/)).
+- Runs inside the customer's AWS environment: agent data is encrypted at rest, tools and code
+  run in the customer's account, access is controlled with IAM, and activity is traced with
+  CloudTrail and CloudWatch. Same terms as Anthropic models on Bedrock ([AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/12/claude-managed-agents-amazon-bedrock-preview/)).
+- No additional charge; the customer pays for the Claude models and AWS resources used.
+- Tradeoffs: preview status (no GA commitments, features and Regions can change); built for
+  Claude, and the agent loop is managed by Anthropic rather than code the team owns, so check
+  model choice and portability needs before relying on it.
+- If the customer needs a GA runtime, multi-model, code export, AgentCore governance
+  (Policy, Registry, Gateway), or multi-agent A2A → AgentCore wins.
 
 ## Bedrock Managed Agents (OpenAI-committed)
 

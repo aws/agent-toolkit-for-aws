@@ -1,0 +1,67 @@
+{
+  "schema_version": "1.0",
+  "target_region": "ap-southeast-1",
+  "checked_on": "2026-12-03",
+  "source": "aws_mcp_get_regional_availability",
+  "region_verdict": "unverified",
+  "blocked_services": [],
+  "unverified_services": [
+    "Aurora PostgreSQL"
+  ],
+  "failed_calls": [
+    {
+      "granularity": "product",
+      "names": [
+        "Amazon Aurora"
+      ]
+    }
+  ],
+  "services": [
+    {
+      "aws_service": "ALB",
+      "catalog_key": "alb",
+      "status": "available",
+      "reason": "product_available",
+      "product_available": 1,
+      "product_negative": 0,
+      "weak_available": 1,
+      "signals": [
+        {
+          "granularity": "product",
+          "name": "Elastic Load Balancing (ELB)",
+          "raw_status": "isAvailableIn"
+        },
+        {
+          "granularity": "cfn",
+          "name": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+          "raw_status": "isAvailableIn"
+        }
+      ]
+    },
+    {
+      "aws_service": "Aurora PostgreSQL",
+      "catalog_key": "aurora",
+      "status": "unverified",
+      "reason": "mcp_unavailable",
+      "product_available": 0,
+      "product_negative": 0,
+      "weak_available": 1,
+      "signals": [
+        {
+          "granularity": "cfn",
+          "name": "AWS::RDS::DBCluster",
+          "raw_status": "isAvailableIn"
+        }
+      ]
+    },
+    {
+      "aws_service": "IAM Role/Policy",
+      "status": "not_applicable",
+      "reason": "regionless",
+      "product_available": 0,
+      "product_negative": 0,
+      "weak_available": 0,
+      "signals": []
+    }
+  ]
+}

@@ -48,7 +48,7 @@
         },
         "services_by_source": {
           "type": "object",
-          "description": "Buckets services by how their rate was obtained. Pricing is cache-only, so there is no live bucket: 'cached' came from the pricing cache, 'fallback' from a stale cache entry, 'estimated' from a rate the cost engine itself states verbatim.",
+          "description": "Buckets services by how their rate was obtained. Every priced row is a pricing-cache row, so there is no live bucket (a row whose Region rate was measured for a signed-in user stays 'cached' and is counted in region_factor.measured_rows): 'cached' came from the pricing cache, 'fallback' from a stale cache entry, 'estimated' from a rate the cost engine itself states verbatim.",
           "properties": {
             "cached": {
               "type": "array",
@@ -110,9 +110,23 @@
                 "minimum": 0.5,
                 "maximum": 3
               }
+            },
+            "measured_rows": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Rows priced from the run's region-rates.json, measured for target_region when the user signed in to AWS (Step 0c rule 1)."
+            },
+            "rows_at_basis": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Rows priced at the us-east-1 rate because no rule reached them (Step 0c rule 4)."
+            },
+            "measured_on": {
+              "type": "string",
+              "description": "measured_on of the run's region-rates.json; present when measured_rows is above zero."
             }
           },
-          "description": "Set whenever target_region differs from the pricing file's _meta.region (pricing-mode.md Step 0c). applied=true means region_multipliers.factors were multiplied in, and region_multipliers.line_factors for the lines named in region_multipliers.lines; false means the Region is not in the table and totals are us-east-1 figures with the mismatch stated."
+          "description": "Set whenever target_region differs from the pricing file's _meta.region (pricing-mode.md Step 0c). applied=true means at least one row used a measured Region rate (measured_rows), a region_multipliers factor or a line factor; false means no rule reached any row and totals are us-east-1 figures with the mismatch stated. rows_at_basis counts the priced rows left at us-east-1 rates."
         }
       }
     },

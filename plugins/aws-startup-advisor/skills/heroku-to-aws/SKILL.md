@@ -40,7 +40,7 @@ requires it; unavailable or declined telemetry never blocks this skill.
 - **Flat resource model**: Heroku resources are organized per-app without dependency graphs or clustering. No topological sorting, typed edges, or cluster formation logic. Resources are processed as a flat list in input order. The one derived grouping, `shared_data_stores.cohorts` (apps attached to the same Postgres/Redis/Kafka add-on), is a reporting label written beside the flat list — it carries no ordering or edges and never changes how resources are processed.
 - **Deterministic mappings**: Core services use fixed lookup tables (Dyno Type Table, Postgres Plan Table, Redis Plan Table, Kafka Plan Table). Common add-ons use the Fast-Path Table. Unknown add-ons hit the specialist gate.
 - **DMS has Heroku constraints**: AWS DMS cannot perform continuous replication (CDC) with Heroku Postgres because Heroku does not grant the REPLICATION role. DMS is for one-time bulk migration with a cutover window only. The skill must surface this constraint when DMS is selected.
-- **What-if after Estimate**: After costs are computed, SAs can enter an optional what-if workshop sidebar (`references/phases/workshop/workshop.md`) to change region, HA, compute target, or CPU architecture (x86 vs Graviton), refresh Design + Estimate, and compare up to 5 priced scenarios — without re-running Discover. Rates are the us-east-1 cache × the family and line factors when the Region is listed (`pricing-mode.md` Step 0c); an unlisted Region stays on us-east-1 rates with the mismatch stated. Workshop arch defaults to **x86_64** here (EB tables historically x86-first).
+- **What-if after Estimate**: After costs are computed, SAs can enter an optional what-if workshop sidebar (`references/phases/workshop/workshop.md`) to change region, HA, compute target, or CPU architecture (x86 vs Graviton), refresh Design + Estimate, and compare up to 5 priced scenarios — without re-running Discover. Rates follow `pricing-mode.md` Step 0c: the Region's measured rate where the run's `region-rates.json` has one for that Region (measured for a user who signed in to AWS), else the family and line factors, else the us-east-1 rate with the mismatch stated. Workshop arch defaults to **x86_64** here (EB tables historically x86-first).
 
 ---
 
@@ -183,6 +183,7 @@ The `.migration/` directory is protected by a `.gitignore` created at init.
 - Provides `aws___search_documentation`, `aws___read_documentation`, `aws___list_regions`,
   `aws___get_regional_availability`, `aws___retrieve_skill` tools
 - Used for volatile-fact lookups (regional availability, service limits).
+- With the user signed in to AWS (optional, offered once at Estimate when the target Region is not us-east-1), also uses `aws___run_script` and `aws___get_tasks` to read that Region's current prices from the AWS Price List (`references/vendored/pricing/region-rates.md`). It needs `pricing:GetProducts`, reads public prices only, and the estimate continues on the Region factors when the user declines or is not signed in.
 - Primary pricing source: `references/vendored/pricing/aws-infra-pricing.json` (cached AWS
   infrastructure rates, ±5-10% for infrastructure).
 

@@ -245,7 +245,7 @@ consistent with design.json's legacy mirror; gcp's existing consumption is uncha
 | `deployment_model == "framework_on_runtime"` (langgraph/crewai/custom)             | same                                        | `"retarget"`                                                                   |
 | winning runtime NOT agentcore (ecs/eks/lambda/lambda_microvms/batch/fargate)       | same                                        | `"retarget"` + compute note                                                    |
 | `.answers.memory_needs`                                                            | `ai_constraints.agentic.memory_requirement` | `cross_session`→`"cross_session"`, `session_only`→`"session"`, `none`→`"none"` |
-| `.answers.session_duration`                                                        | `ai_constraints.agentic.task_duration`      | `under_15min`→`"medium"`, `15min_to_8hr`→`"long"`, `over_8hr`→`"very_long"`    |
+| `.answers.session_duration`                                                        | `ai_constraints.agentic.task_duration`      | `under_30min`→`"medium"`, `30min_to_8hr`→`"long"`, `over_8hr`→`"very_long"` (legacy `under_15min`→`"medium"`, `15min_to_8hr`→`"long"`)    |
 | `.answers.region` — only when a **specific** region was named                      | `design_constraints.target_region`          | pass through; bare single/multi/global → do not inject                         |
 | `ai_constraints.agentic.incremental_migration`                                     | —                                           | never injected                                                                 |
 
