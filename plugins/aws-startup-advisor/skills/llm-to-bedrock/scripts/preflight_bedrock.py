@@ -99,6 +99,74 @@ def is_embedding_model(model_id: str) -> bool:
     return "embed" in model_id.lower()
 
 
+def _base_model_id(model_id: str) -> str:
+    """Pure: the foundation-model id, without a Geo/Global inference-profile prefix."""
+    head, _, rest = model_id.partition(".")
+    return rest if head in model_catalog.profile_prefixes() and rest else model_id
+
+
+def is_image_model(model_id: str) -> bool:
+    """Pure: image-generation ids. Every Stability AI model on Bedrock outputs an image, and
+    Stable Image Core / Ultra are the image targets bedrock-migration-assessment Design writes.
+    The name only admits the row to the image check; probe_image_model then asks Bedrock for
+    the model's output modality, so a mis-named id still fails."""
+    return _base_model_id(model_id).lower().startswith("stability.")
+
+
+def create_bedrock_control_client(region: str):
+    import boto3
+    return boto3.client("bedrock", region_name=region)
+
+
+def probe_image_model(model_id: str, region: str) -> dict:
+    """Check an image row without generating an image, which Bedrock bills per image.
+
+    GetFoundationModel shows whether the Region serves the id, that it outputs an image, and
+    its lifecycle status. It does not show model access or the bedrock:InvokeModel permission,
+    so a pass says so (reason image_unprobed).
+    """
+    from botocore.exceptions import BotoCoreError, ClientError
+    base = _base_model_id(model_id)
+    try:
+        details = create_bedrock_control_client(region).get_foundation_model(modelIdentifier=base).get("modelDetails") or {}
+    except ClientError as e:
+        err = e.response.get("Error", {})
+        code, message = err.get("Code", "Unknown"), err.get("Message", str(e))
+        if code in ("ValidationException", "ResourceNotFoundException"):
+            return {"ok": False, "reason": "image_model_unavailable",
+                    "detail": f"Bedrock does not offer {base} in {region} — {message.rstrip('.')}. Its model card lists "
+                              f"the Regions that serve it."}
+        if code == "AccessDeniedException":
+            return {"ok": False, "reason": "authz",
+                    "detail": f"IAM denies bedrock:GetFoundationModel — {message}. Preflight reads the image "
+                              f"model's Region and lifecycle with it instead of generating an image. Grant "
+                              f"bedrock:GetFoundationModel to this principal."}
+        if code in ("UnrecognizedClientException", "InvalidSignatureException", "ExpiredTokenException", "ExpiredToken"):
+            return classify_invoke_error(code, message)
+        # Anything else, a throttled lookup included, says nothing about the model: do not pass it.
+        return {"ok": False, "reason": "unknown", "detail": f"GetFoundationModel for {base} failed — {code}: {message}"}
+    except BotoCoreError as e:
+        return {"ok": False, "reason": "credentials", "detail": f"{type(e).__name__}: {e}"}
+    modalities = [str(m).upper() for m in details.get("outputModalities") or []]
+    if "IMAGE" not in modalities:
+        return {"ok": False, "reason": "unknown_runtime_api",
+                "detail": f"{base} was given the invoke API of an image row, but Bedrock lists its output as "
+                          f"{', '.join(modalities) or 'unknown'} in {region}. invoke is for embedding and image "
+                          f"rows only; resolve the row's API in the saved plan first."}
+    status = str((details.get("modelLifecycle") or {}).get("status") or "unknown")
+    verdict = {"ok": True, "reason": "image_unprobed",
+               "detail": f"Bedrock lists {base} in {region} as an image model (lifecycle {status}). Preflight "
+                         f"does not generate an image, which is billed per image, so model access and the "
+                         f"bedrock:InvokeModel permission are not verified; confirm them in the Bedrock "
+                         f"console before cutover."}
+    if status.upper() != "ACTIVE":
+        end = (details.get("modelLifecycle") or {}).get("endOfLifeTime")
+        verdict["lifecycle_warning"] = (
+            f"Bedrock reports {base} as {status}" + (f", end of life {str(end)[:10]}" if end else "")
+            + ". Choose an active image model before building on this one.")
+    return verdict
+
+
 def is_mantle_model(model_id: str) -> bool:
     """Pure: ids that must be probed via the mantle Responses API rather than
     Converse/InvokeModel. Matches the BARE proprietary GPT ids (`openai.gpt-5*`,
@@ -515,7 +583,7 @@ def parse_targets(specs: list[str]) -> tuple[list[tuple[str, str]], dict | None]
 
     Fails CLOSED: a spec without `=API`, or with an API outside RUNTIME_APIS, returns a
     structured verdict and no pairs, so the caller probes nothing on a guessed endpoint.
-    `invoke` is accepted only for embedding ids (the chat lanes never use raw Invoke)."""
+    `invoke` is accepted only for embedding and image ids (the chat lanes never use raw Invoke)."""
     pairs: list[tuple[str, str]] = []
     bad: list[tuple[str, str]] = []
     for spec in specs:
@@ -529,7 +597,7 @@ def parse_targets(specs: list[str]) -> tuple[list[tuple[str, str]], dict | None]
                 continue
             api = api.strip()
             model_id = model_id.strip()
-            if api not in RUNTIME_APIS or (api == "invoke" and not is_embedding_model(model_id)):
+            if api not in RUNTIME_APIS or (api == "invoke" and not (is_embedding_model(model_id) or is_image_model(model_id))):
                 bad.append((model_id, api))
                 continue
             pairs.append((model_id, api))
@@ -540,7 +608,7 @@ def parse_targets(specs: list[str]) -> tuple[list[tuple[str, str]], dict | None]
             "detail": (
                 "Every --target must be <aws_model_id>=<required_client_api> with the API from "
                 "that row (converse | responses | chat_completions | messages; invoke only for an "
-                "embedding id). Unknown or missing: "
+                "embedding or image id). Unknown or missing: "
                 + ", ".join(f"{m}={a}" for m, a in bad)
                 + ". Preflight fails closed rather than probing a guessed endpoint; resolve the "
                   "row's API in the saved plan first."),
@@ -617,6 +685,9 @@ def probe_target(client, model_id: str, api: str, region: str, quotas: list,
     # (probe_model), whatever API their row or the plan carries.
     if is_embedding_model(model_id):
         verdict = probe_model(client, model_id)
+    elif api == "invoke" and is_image_model(model_id):
+        # An image row is checked on the control plane; a real probe would be a billed image.
+        verdict = probe_image_model(model_id, region)
     elif api == "messages":
         verdict = probe_runtime_messages_model(model_id, region)
     elif api in ("responses", "chat_completions") and ".openai.gpt-" in model_id \
