@@ -198,6 +198,7 @@ NESTED_UNCONDITIONAL: dict[str, dict[str, list[str]]] = {
             "references/vendored/estimate/pricing-mode.md",
             "references/vendored/estimate/ri-sp-eligibility.md",
         ],
+        "references/phases/generate/generate-report-worker.md": ["references/phases/generate/generate-report.md"],
         "references/phases/generate/generate-report.md": ["references/vendored/report/report-appendix-skeleton.md"],
         "references/phases/workshop/workshop-assemble.md": ["references/vendored/workshop/workshop-invariants.md"],
         "references/phases/workshop/workshop-refresh.md": ["references/vendored/workshop/workshop-invariants.md"],
@@ -447,8 +448,8 @@ def test_every_unconditional_body_load_is_in_the_map(skill: str) -> None:
 # opens the blind tail. Everything before the anchor must stay visible. Fix the file, not this list.
 BLIND_TAIL = {
     ("heroku-to-aws", "references/phases/generate/generate-docs.md"): (
-        "````\n### Template Variable Resolution\n\n| Variable | Source |",  # the L1731 copy; L1486 has prose next
-        "Fences mis-paired at L435/L1660, so the ```` at L1731 never closes and L1731-1813 read as code; handoff "
+        "````\n### Template Variable Resolution\n\n| Variable | Source |",  # the L1056 copy; L811 has prose next
+        "Fences mis-paired at L312/L985, so the ```` at L1056 never closes and L1056-1138 read as code; handoff "
         "PR 4b restructures this file.",
     ),
 }

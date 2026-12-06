@@ -24,7 +24,19 @@ from pathlib import Path
 PLUGIN = Path(__file__).resolve().parent.parent
 GENERATE = PLUGIN / "skills/heroku-to-aws/references/phases/generate"
 TERRAFORM = (GENERATE / "generate-terraform-beanstalk.md").read_text(encoding="utf-8")
-DOCS = (GENERATE / "generate-docs.md").read_text(encoding="utf-8")
+# The guide template and the per-target sections its Step 1 renders into MIGRATION_GUIDE.md ("### Manual EB CLI
+# Deploy" is in the Elastic Beanstalk one).
+DOCS = "\n".join(
+    (GENERATE / name).read_text(encoding="utf-8")
+    for name in (
+        "generate-docs.md",
+        "generate-docs-prereq-cnb-template.md",
+        "generate-docs-dns-route53-template.md",
+        "generate-docs-deploy-beanstalk-template.md",
+        "generate-docs-deploy-fargate-template.md",
+        "generate-docs-rollback-database-template.md",
+    )
+)
 EB_ENV_MAX = 40
 IAM_ROLE_MAX = 64
 
