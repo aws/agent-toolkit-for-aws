@@ -12,7 +12,6 @@ _reads:
   - terraform-dns (fragment contribution, when Route 53 cutover is eligible)
   - docs-data (database migration scripts, when a data store is in the design)
   - docs (fragment contribution)
-  - report (fragment contribution)
   - eks-generate (fragment contribution, when EKS in design)
 _produces:
   - generation-warnings.json
@@ -28,13 +27,14 @@ _produces:
 > `generate-terraform-messaging.md` when MSK is present, `generate-terraform-finish.md`,
 > `generate-terraform-beanstalk.md` when EB is present, `generate-terraform-dns.md` when
 > Route 53 cutover is eligible, `generate-docs-data.md` when a data store is present,
-> `generate-docs.md`, `generate-report.md`, and `generate-eks.md` when EKS is in
+> `generate-docs.md`, and `generate-eks.md` when EKS is in
 > the design) have written their artifacts. It runs the cross-artifact validation
 > (every-service-generated-or-warned, reference integrity, no `{{VAR}}` leak) and
 > emits the handoff signal, then updates `.phase-status.json` in Step 4. The
 > report validator itself runs later, in the main-window "Finish Generate" step
 > (this assembler is dispatched and has no shell). It owns the phase's final
-> artifact-level contract.
+> artifact-level contract. `migration-report.html` is written after this assembler
+> returns, by the report worker (`generate.md` § Report worker), and is not required here.
 
 ---
 

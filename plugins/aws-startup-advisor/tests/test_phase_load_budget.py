@@ -198,6 +198,7 @@ NESTED_UNCONDITIONAL: dict[str, dict[str, list[str]]] = {
             "references/vendored/estimate/pricing-mode.md",
             "references/vendored/estimate/ri-sp-eligibility.md",
         ],
+        "references/phases/generate/generate-report-worker.md": ["references/phases/generate/generate-report.md"],
         "references/phases/generate/generate-report.md": ["references/vendored/report/report-appendix-skeleton.md"],
         "references/phases/workshop/workshop-assemble.md": ["references/vendored/workshop/workshop-invariants.md"],
         "references/phases/workshop/workshop-refresh.md": ["references/vendored/workshop/workshop-invariants.md"],

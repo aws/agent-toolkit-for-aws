@@ -47,9 +47,6 @@ _fragments:
   - _id: docs
     _trigger: { _always: true }
     _file: phases/generate/generate-docs.md
-  - _id: report
-    _trigger: { _always: true }
-    _file: phases/generate/generate-report.md
   - _id: eks-generate
     _trigger: { _when: "aws-design.json has an eks_cluster entry OR a service with aws_service == 'EKS'" }
     _file: phases/generate/generate-eks.md
@@ -65,7 +62,7 @@ _produces:
   - terraform/terraform.tfvars.example
   - MIGRATION_GUIDE.md
   - README.md
-  - migration-report.html
+  - { file: migration-report.html, _when: "every run; the report worker writes it after this worker returns (§ Report worker), so this worker's self-check skips it" }
   - generation-warnings.json
   - validation-report.json
 _advances_to: complete
@@ -164,10 +161,12 @@ is intentionally incomplete until the customer supplies that app's required
 application port and health check path. Non-web Elastic Beanstalk services do not
 require those web-only inputs. This is the multi-artifact phase.
 
-Composed of the terraform + docs + report fragments + an EKS-generate fragment + one
+Composed of the terraform + docs fragments + an EKS-generate fragment + one
 cross-artifact validator assembler (declared in the frontmatter
 `_fragments`/`_assemble`); the interpreter runs each fragment whose `_trigger` is
-true, then the assembler. The `eks-generate` fragment is an ALTERNATIVE compute
+true, then the assembler. The report is not one of these fragments: a second worker,
+the report worker, writes `migration-report.html` after the Generate worker returns
+(§ Report worker). The `eks-generate` fragment is an ALTERNATIVE compute
 path — it fires only when the design has an `eks_cluster` (its `_when` trigger),
 emitting `eks.tf` + `kubernetes/` manifests. Templates are output skeletons
 (`templates/generate/...`); the fragments are the routing algorithm. Read each unit
@@ -193,11 +192,40 @@ applying its `fix_hint`s is part of _producing_ the artifacts: the assembler doe
 Terraform-producing fragments (Generate is dispatched at `_exec._agent: rwx`, which grants exactly
 the scoped shell the checker needs — nothing else). Running the integration check and the report
 validator over `migration-report.html` is a separate, main-window exception: the dispatched
-worker's shell is scoped to the policy checker only (it cannot run either script), so those checks
-are part of _finishing_ the artifacts and happen in the "Finish Generate" step below, after the
-worker returns. Design/estimate decisions stay final.
+Generate worker's shell is scoped to the policy checker only and the report worker (§ Report
+worker) has no shell (neither can run either script), so those checks
+are part of _finishing_ the artifacts and happen in the "Finish Generate" step below, after both
+workers return. Design/estimate decisions stay final.
 
 ---
+
+## Report worker (main window, after the Generate worker returns)
+
+`migration-report.html` is written in a second worker window, so the report rules do not
+share a window with the Terraform and docs rules. The Generate worker skips this section: a
+worker never dispatches.
+
+Only when the Generate worker returned `WORKER_DONE`, dispatch
+`aws-startup-advisor:generic-phase-worker-rw` per `INTERPRETER.md` § How to dispatch, with
+this context block:
+
+```
+Skill: heroku-to-aws
+Skill root: <absolute path to the skill directory>
+Phase: generate
+Phase file: references/phases/generate/generate-report-worker.md
+Migration dir: <the absolute $MIGRATION_DIR>
+Input artifacts (Read these): <the generate-report.md § Inputs artifacts that are on disk>
+```
+
+The report worker writes `migration-report.html` and runs no command. Every check stays in
+"Finish Generate" below.
+
+- When either worker returns `WORKER_BLOCKED`, or `migration-report.html` is absent afterwards,
+  do not write `report_status: "REPORT_OK"`. Continue to the gate, which fails closed on the
+  missing artifact.
+- When the host has no sub-agent tool, run `generate-report.md` inline at this step, after the
+  Generate work and before "Finish Generate".
 
 ## Finish Generate in the main window — BEFORE the gate
 
