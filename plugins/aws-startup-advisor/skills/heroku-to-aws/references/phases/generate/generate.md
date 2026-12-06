@@ -117,6 +117,8 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "if Elastic Beanstalk is in the design, terraform/beanstalk.tf exists; if preferences.design_constraints.eb_deploy_method.value is github_actions or absent, .github/workflows/deploy-eb.yml exists (one EB app) or one .github/workflows/deploy-eb-<slug>.yml exists per EB app (two or more), AND .github/workflows/promote.yml exists; if codepipeline, terraform/pipeline.tf exists; if manual, no automated deploy artifact is required"
     _on_failure: _halt_and_inform
+  - _assert: "if aws-design.json has a service whose aws_service is 'Fargate' or 'ALB', terraform/compute.tf exists; if one contains 'RDS PostgreSQL' or 'Aurora PostgreSQL', terraform/database.tf exists; if one is 'ElastiCache Valkey' or 'ElastiCache Redis', terraform/cache.tf exists; if one is 'Amazon MSK', terraform/messaging.tf exists. A generation-warnings.json entry does not stand in for any of these files."
+    _on_failure: _halt_and_inform
   - _assert: "for every Elastic Beanstalk web service, terraform/variables.tf declares required per-app eb_application_port_<app>_web and eb_health_check_path_<app>_web string variables with no defaults and basic validation, and terraform/beanstalk.tf passes them unchanged to that app's PORT and HealthCheckPath settings; non-web Elastic Beanstalk services do not require these web-only variables"
     _on_failure: _halt_and_inform
   - _assert: "every designed service is accounted for (generated or listed in generation-warnings.json)"
@@ -232,6 +234,10 @@ The report worker writes `migration-report.html` and runs no command. Every chec
   "Finish Generate" steps 0 and 1, so `integration-validation.json` and
   `artifact-validation-status.json` are from this run, and skip steps 2 and 3. Then run the gate,
   which fails closed on the `not_run` stamp.
+- Recovery when only the report worker failed (the Generate worker returned `WORKER_DONE`):
+  dispatch the report worker again with the same context block, then run "Finish Generate"
+  steps 0 to 3 and the gate. Do not re-run the Generate worker for a missing report: it
+  re-authors `terraform/` and `MIGRATION_GUIDE.md`.
 - When the host has no sub-agent tool, run `generate-report-worker.md` inline at this step (it
   loads `generate-report.md`), after the Generate work and before "Finish Generate".
 

@@ -412,6 +412,69 @@ def test_conditional_knowledge_file_is_off_the_always_on_route_and_has_its_own(n
     }
 
 
+# A `_when` trigger is prose the worker evaluates. A fragment that is skipped by mistake leaves no file, and
+# "generated or listed in generation-warnings.json" would accept the warning Step 10 writes for it. So every
+# conditional fragment that owns a terraform/*.tf file has that file in a `_postconditions` existence assert.
+CONDITIONAL_TERRAFORM_OUTPUTS = {
+    "terraform-fargate": "terraform/compute.tf",
+    "terraform-database": "terraform/database.tf",
+    "terraform-cache": "terraform/cache.tf",
+    "terraform-messaging": "terraform/messaging.tf",
+    "terraform-beanstalk": "terraform/beanstalk.tf",
+    "terraform-dns": "terraform/dns.tf",
+    "eks-generate": "terraform/eks.tf",
+}
+STEP_FILE_GATE = (
+    "  - _assert: \"if aws-design.json has a service whose aws_service is 'Fargate' or 'ALB', terraform/compute.tf "
+    "exists; if one contains 'RDS PostgreSQL' or 'Aurora PostgreSQL', terraform/database.tf exists; if one is "
+    "'ElastiCache Valkey' or 'ElastiCache Redis', terraform/cache.tf exists; if one is 'Amazon MSK', "
+    "terraform/messaging.tf exists. A generation-warnings.json entry does not stand in for any of these files.\"\n"
+    "    _on_failure: _halt_and_inform\n"
+)
+ASSEMBLER_STEP_FILE_CHECKS = (
+    '- If any service has `aws_service: "Fargate"` or `aws_service: "ALB"` → `terraform/compute.tf` must exist',
+    '- If any service has an `aws_service` containing `"RDS PostgreSQL"` or `"Aurora PostgreSQL"` → '
+    "`terraform/database.tf` must exist",
+    '- If any service has `aws_service: "ElastiCache Valkey"` or `aws_service: "ElastiCache Redis"` → '
+    "`terraform/cache.tf` must exist",
+    '- If any service has `aws_service: "Amazon MSK"` → `terraform/messaging.tf` must exist',
+    "- A `generation-warnings.json` entry does not stand in for `compute.tf`, `database.tf`, `cache.tf` or "
+    "`messaging.tf`",
+)
+
+
+def _postcondition_asserts() -> list[str]:
+    phase = _text("generate.md")
+    front = phase[4 : phase.index("\n---", 4)]
+    block = front.split("\n_postconditions:\n", 1)[1].split("\n_forbids_files:", 1)[0]
+    return re.findall(r'(?m)^  - _assert: "(.*)"$', block)
+
+
+def test_every_conditional_terraform_fragment_is_in_the_output_table() -> None:
+    conditional = {
+        fid
+        for fid, trigger, _file in _fragments()
+        if "_when" in trigger and (fid.startswith("terraform") or fid == "eks-generate")
+    }
+    assert conditional == set(CONDITIONAL_TERRAFORM_OUTPUTS)
+
+
+@pytest.mark.parametrize("fragment_id", sorted(CONDITIONAL_TERRAFORM_OUTPUTS))
+def test_conditional_terraform_fragment_output_has_an_existence_gate(fragment_id: str) -> None:
+    output = CONDITIONAL_TERRAFORM_OUTPUTS[fragment_id]
+    assert any(f"{output} exists" in assertion for assertion in _postcondition_asserts())
+
+
+def test_step_file_gate_is_a_halting_postcondition_that_a_warning_cannot_satisfy() -> None:
+    assert STEP_FILE_GATE in _text("generate.md")
+
+
+@pytest.mark.parametrize("check", ASSEMBLER_STEP_FILE_CHECKS)
+def test_assembler_cross_checks_each_step_file(check: str) -> None:
+    checks = _text("generate-assemble.md").split("**Cross-reference checks:**", 1)[1].split("\n**", 1)[0]
+    assert check in checks.splitlines()
+
+
 # The report is written in a second worker window. generate.md keeps the dispatch in the main window, the phase
 # file that worker gets is generate-report-worker.md, and every check stays in generate.md's Finish Generate section.
 REPORT_WORKER_HEADING = "## Report worker (main window, after the Generate worker returns)"
@@ -497,6 +560,12 @@ REPORT_WORKER_RULES = {
         '`report-validation-status.json` as `{"report_status": "not_run"}`. Still run "Finish Generate" steps 0 and '
         "1, so `integration-validation.json` and `artifact-validation-status.json` are from this run, and skip steps "
         "2 and 3. Then run the gate, which fails closed on the `not_run` stamp."
+    ),
+    # A lost report is recovered by the report worker alone: a Generate re-run re-authors terraform/ and the guide.
+    "recovery-redispatches-only-the-report-worker": (
+        "- Recovery when only the report worker failed (the Generate worker returned `WORKER_DONE`): dispatch the "
+        'report worker again with the same context block, then run "Finish Generate" steps 0 to 3 and the gate. Do '
+        "not re-run the Generate worker for a missing report: it re-authors `terraform/` and `MIGRATION_GUIDE.md`."
     ),
     "inline-on-a-host-without-sub-agents": (
         "- When the host has no sub-agent tool, run `generate-report-worker.md` inline at this step (it loads "
@@ -624,3 +693,21 @@ def test_assembler_does_not_wait_for_the_report() -> None:
         "`migration-report.html` is written after this assembler returns, by the report worker (`generate.md` § "
         "Report worker), and is not required here."
     ) in _prose(intro)
+
+
+# The always-on route is not a whole window: Design guarantees one of the two VPC modes, so every run also loads
+# one VPC step file. The manifest says so next to the route, with the two line counts.
+VPC_STEP_FILES = {"generate-terraform-vpc-existing.md": 34, "generate-terraform-vpc-new.md": 137}
+
+
+def test_manifest_says_the_always_on_route_leaves_out_the_one_vpc_file_every_run_loads() -> None:
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    assert (
+        "The always-on Generate route is the part of the `rwx` worker window that every design loads: generate.md, "
+        "the `_always` fragments and the assembler. Every run also loads exactly one of the two VPC step files (34 or "
+        "137 lines); they have their own routes because the tool does not evaluate `_when`."
+    ) in manifest["_what_this_is"]
+    assert "is the `rwx` worker window:" not in manifest["_what_this_is"]
+    for name, lines in VPC_STEP_FILES.items():
+        assert len(_text(name).splitlines()) == lines
+        assert f"references/phases/generate/{name}" not in manifest["routes"]["generate (always-on)"]["files"]
