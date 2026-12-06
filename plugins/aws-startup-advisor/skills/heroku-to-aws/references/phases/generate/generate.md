@@ -215,17 +215,25 @@ Skill root: <absolute path to the skill directory>
 Phase: generate
 Phase file: references/phases/generate/generate-report-worker.md
 Migration dir: <the absolute $MIGRATION_DIR>
-Input artifacts (Read these): <the generate-report.md § Inputs artifacts that are on disk>
+Input artifacts (Read these): <comma-joined paths of this phase's _input artifacts already on disk>
 ```
+
+The other files that `generate-report.md` § Inputs names (`MIGRATION_GUIDE.md`, `scenarios/`, the
+AI artifacts) are in the migration directory, and the report worker takes them from there. The
+main window does not open `generate-report.md` to fill this block.
 
 The report worker writes `migration-report.html` and runs no command. Every check stays in
 "Finish Generate" below.
 
 - When either worker returns `WORKER_BLOCKED`, or `migration-report.html` is absent afterwards,
-  do not write `report_status: "REPORT_OK"`. Continue to the gate, which fails closed on the
-  missing artifact.
-- When the host has no sub-agent tool, run `generate-report.md` inline at this step, after the
-  Generate work and before "Finish Generate".
+  Generate does not advance (`INTERPRETER.md` § How to dispatch: "Do NOT advance"). A
+  `migration-report.html` or `report-validation-status.json` left by an earlier Generate run does
+  not count: write `report-validation-status.json` as `{"report_status": "not_run"}`. Still run
+  "Finish Generate" steps 0 and 1, so `integration-validation.json` and
+  `artifact-validation-status.json` are from this run, and skip steps 2 and 3. Then run the gate,
+  which fails closed on the `not_run` stamp.
+- When the host has no sub-agent tool, run `generate-report-worker.md` inline at this step (it
+  loads `generate-report.md`), after the Generate work and before "Finish Generate".
 
 ## Finish Generate in the main window — BEFORE the gate
 

@@ -113,6 +113,14 @@ MOVED_TERRAFORM_PINS = {
     "finish-step10-heading": ("generate-terraform-finish.md", "## Step 10: Handle Unmapped Resources and Warnings"),
     "finish-dns-duties-heading": ("generate-terraform-finish.md", "### DNS non-emission duties (always loaded)"),
     "finish-stale-dns-tf": ("generate-terraform-finish.md", "A previous `dns.tf` is not left in place"),
+    "finish-step11-heading": (
+        "generate-terraform-finish.md",
+        "## Step 11: Generate `.gitignore` and `terraform.tfvars.example`",
+    ),
+    "finish-step11-writers-quiesced-always-present": (
+        "generate-terraform-finish.md",
+        "# Always present, including when dns.tf is not generated: the failback edit",
+    ),
     "finish-step12-heading": ("generate-terraform-finish.md", "## Step 12: Validate Generated Configuration"),
     "finish-defer-policy-check": (
         "generate-terraform-finish.md",
@@ -463,7 +471,7 @@ def test_report_worker_is_dispatched_right_before_finish_generate_with_its_phase
         "Phase: generate",
         f"Phase file: references/phases/generate/{REPORT_WORKER_BRIEF}",
         "Migration dir: <the absolute $MIGRATION_DIR>",
-        "Input artifacts (Read these): <the generate-report.md § Inputs artifacts that are on disk>",
+        "Input artifacts (Read these): <comma-joined paths of this phase's _input artifacts already on disk>",
     ]
     assert (GENERATE / REPORT_WORKER_BRIEF).is_file()
     assert (PLUGIN_ROOT / "agents/generic-phase-worker-rw.md").is_file()
@@ -474,13 +482,25 @@ REPORT_WORKER_RULES = {
         "Only when the Generate worker returned `WORKER_DONE`, dispatch `aws-startup-advisor:generic-phase-worker-rw` "
         "per `INTERPRETER.md` § How to dispatch, with this context block:"
     ),
+    # The main window fills the block from what it holds; it never opens the report rules to list their inputs.
+    "other-report-inputs-come-from-the-migration-dir": (
+        "The other files that `generate-report.md` § Inputs names (`MIGRATION_GUIDE.md`, `scenarios/`, the AI "
+        "artifacts) are in the migration directory, and the report worker takes them from there."
+    ),
+    "main-window-does-not-open-the-report-rules": (
+        "The main window does not open `generate-report.md` to fill this block."
+    ),
     "blocked-or-missing-report-is-not-stamped": (
-        "- When either worker returns `WORKER_BLOCKED`, or `migration-report.html` is absent afterwards, do not write "
-        '`report_status: "REPORT_OK"`. Continue to the gate, which fails closed on the missing artifact.'
+        "- When either worker returns `WORKER_BLOCKED`, or `migration-report.html` is absent afterwards, Generate "
+        'does not advance (`INTERPRETER.md` § How to dispatch: "Do NOT advance"). A `migration-report.html` or '
+        "`report-validation-status.json` left by an earlier Generate run does not count: write "
+        '`report-validation-status.json` as `{"report_status": "not_run"}`. Still run "Finish Generate" steps 0 and '
+        "1, so `integration-validation.json` and `artifact-validation-status.json` are from this run, and skip steps "
+        "2 and 3. Then run the gate, which fails closed on the `not_run` stamp."
     ),
     "inline-on-a-host-without-sub-agents": (
-        "- When the host has no sub-agent tool, run `generate-report.md` inline at this step, after the Generate work "
-        'and before "Finish Generate".'
+        "- When the host has no sub-agent tool, run `generate-report-worker.md` inline at this step (it loads "
+        '`generate-report.md`), after the Generate work and before "Finish Generate".'
     ),
     "generate-worker-skips-the-section": "The Generate worker skips this section: a worker never dispatches.",
     "report-worker-runs-no-command": "The report worker writes `migration-report.html` and runs no command.",
