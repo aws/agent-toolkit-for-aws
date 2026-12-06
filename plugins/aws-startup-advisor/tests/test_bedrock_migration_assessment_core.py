@@ -328,7 +328,7 @@ def test_run_fixture_uses_only_catalog_keys_with_matching_question_ids() -> None
             if row["chosen_by"] == "default":
                 assert row["source"] == f"default:{row['question_id']}", key
             if row["chosen_by"] == "extracted":
-                assert row["source"].startswith("measured-usage:" if row.get("question_id") in ("Q3", "Q7") else "ai-profile:"), key
+                assert row["source"].startswith("migration-preview.json:measured_usage" if row.get("question_id") in ("Q3", "Q7") else "ai-profile:"), key
 
 
 # --------------------------------------------------------------------------- gateway rows pair each model with its observed family
@@ -380,7 +380,7 @@ def test_questions_are_skipped_only_through_the_validator_summary_or_measured_us
     assert "non-null `ai_vision_detected`" in BMA_QUESTIONS["Q6"]
     for qid, key in (("Q3", "ai_monthly_spend"), ("Q7", "ai_token_volume")):
         assert f"`measured_usage.answers.{key}` and it is not `null`" in BMA_QUESTIONS[qid]
-        assert "never work the" in BMA_QUESTIONS[qid] and 'source: "measured-usage:' in BMA_QUESTIONS[qid]
+        assert "never work the" in BMA_QUESTIONS[qid] and 'source: "migration-preview.json:measured_usage' in BMA_QUESTIONS[qid]
 
 
 def test_clarify_never_reads_project_files_or_usage_profiles() -> None:
@@ -392,11 +392,11 @@ def test_clarify_never_reads_project_files_or_usage_profiles() -> None:
 def test_extracted_answers_must_cite_the_profile() -> None:
     schema = BMA_PREFERENCES_SCHEMA.read_text(encoding="utf-8")
     assert 'Required when `chosen_by` is `"extracted"` (prefix `ai-profile:`)' in schema
-    assert 'Q3 and Q7 answered by measured usage are `"extracted"` with the prefix `measured-usage:`' in schema
+    assert 'Q3 and Q7 answered by measured usage are `"extracted"` with the artifact-file prefix `migration-preview.json:measured_usage`' in schema
     for section in ("design_constraints", "ai_constraints", "startup_constraints"):
         for key, row in _load(RUN_FIXTURE / "preferences.json").get(section, {}).items():
             if row["chosen_by"] == "extracted":
-                assert row["source"].startswith("measured-usage:" if row.get("question_id") in ("Q3", "Q7") else "ai-profile:"), key
+                assert row["source"].startswith("migration-preview.json:measured_usage" if row.get("question_id") in ("Q3", "Q7") else "ai-profile:"), key
 
 
 # --------------------------------------------------------------------------- the assumption sheet obeys the Q5 gate

@@ -170,8 +170,8 @@ def test_a_model_measured_by_two_readers_blocks_both_answers() -> None:
 
 # --------------------------------------------------------------------------- Clarify reads the answer, never computes it
 def test_clarify_skips_q3_and_q7_only_on_the_computed_answer() -> None:
-    for start, end, key, source in (("## Q3 ", "## Q4 ", "ai_monthly_spend", "measured-usage:monthly_cost_usd"),
-                                    ("## Q7 ", "## Q8 ", "ai_token_volume", "measured-usage:total_tokens")):
+    for start, end, key, source in (("## Q3 ", "## Q4 ", "ai_monthly_spend", "migration-preview.json:measured_usage.monthly_cost_usd"),
+                                    ("## Q7 ", "## Q8 ", "ai_token_volume", "migration-preview.json:measured_usage.total_tokens")):
         body = CLARIFY[CLARIFY.index(start):CLARIFY.index(end)]
         skip = next(line for line in body.splitlines() if line.startswith("_Skip when:_"))
         assert f"`measured_usage.answers.{key}` and it is not `null`" in skip
@@ -197,7 +197,7 @@ def test_the_report_does_not_call_a_measured_answer_found_in_code() -> None:
     report = _module("bma_report_ai_measured_answers", "report-ai.py")
     row = {"chosen_by": "extracted", "prompt": "Detected", "design_consequence": "x"}
     prefs = {"ai_constraints": {
-        "ai_token_volume": dict(row, value="medium", question_id="Q7", source="measured-usage:total_tokens"),
+        "ai_token_volume": dict(row, value="medium", question_id="Q7", source="migration-preview.json:measured_usage.total_tokens"),
         "ai_model_baseline": dict(row, value="gpt-4o", question_id="Q5", source="ai-profile:ai_sources[].models")}}
     html = report.render_config({"data": {"preferences.json": prefs}})
     volume, model = (next(r for r in html.split("<tr") if value in r) for value in (">medium<", ">gpt-4o<"))

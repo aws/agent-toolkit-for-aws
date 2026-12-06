@@ -15,7 +15,7 @@ Every key in `design_constraints`, `ai_constraints`, and `startup_constraints` (
 | `prompt`             | string | yes      | Question shown to the user, or a short detection label when skipped                                                                                                      |
 | `design_consequence` | string | yes      | One sentence: how this choice shaped the AWS design, estimate, or plan                                                                                                   |
 | `question_id`        | string | no       | AI-only catalog ID (`Q1`–`Q11`, `Q1.5`, `Q10.5`) when mapped; omit for derived values                                                                                    |
-| `source`             | string | no       | Raw provenance signal. Required when `chosen_by` is `"extracted"` (prefix `ai-profile:`) or `"default"` (`"default:<Qid>"`). Q3 and Q7 answered by measured usage are `"extracted"` with the prefix `measured-usage:` instead. Omit for `"user"` and `"derived"`, except a host answer in combined mode, which keeps `host:<host_skill>` whatever its `chosen_by` (see below). |
+| `source`             | string | no       | Raw provenance signal. Required when `chosen_by` is `"extracted"` (prefix `ai-profile:`) or `"default"` (`"default:<Qid>"`). Q3 and Q7 answered by measured usage are `"extracted"` with the artifact-file prefix `migration-preview.json:measured_usage` instead. Omit for `"user"` and `"derived"`, except a host answer in combined mode, which keeps `host:<host_skill>` whatever its `chosen_by` (see below). |
 
 **Do not write null values.** Omit keys that produce no constraint.
 
