@@ -154,6 +154,7 @@ Report: "OpenAI usage: $X over the last N days across M models (projects: …)."
 | User declines or skips at any step, or `python3` is missing | `rm -f` the key file, then exit with no output                                    |
 | `KEY_FORMAT_BAD` or `KEY_REJECTED`                | Offer intake again once, or skip                                                            |
 | `KEY_INVALID_MID_RUN`                             | Offer Step 1 intake again and re-run Step 2b, or skip                                       |
+| Capture stops: at least one `--project` is required | The script deleted the key file; pick the projects again, then Step 1 intake and Step 2b, or skip |
 | One row `failed`                                  | Continue; Step 3 lists it in `capture_warnings` and ignores the file                        |
 | Costs row `failed`                                | Continue; `cost_status: "cost_unavailable"`, spend `null`, token usage kept                 |
 | `ALL_USAGE_FAILED`                                | Exit with no usage profile; say which permission is likely missing                          |

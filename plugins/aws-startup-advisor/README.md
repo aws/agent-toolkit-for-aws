@@ -47,7 +47,7 @@ Sign in with IAM Identity Center, an AWS CLI profile, or access keys; a read-onl
 npx skills add aws/agent-toolkit-for-aws/plugins/aws-startup-advisor/skills --skill '*'
 ```
 
-Install all 19 skills together rather than a subset. The skills call each other at run time, and a partial install stops at the first missing piece:
+Install all 20 skills together rather than a subset. The skills call each other at run time, and a partial install stops at the first missing piece:
 
 | If you install | You also need | Otherwise |
 | --- | --- | --- |
@@ -89,6 +89,7 @@ All four run the same six phases (discover, clarify, design, estimate, generate,
 | --- | --- | --- |
 | [`bedrock-migration-assessment`](skills/bedrock-migration-assessment/SKILL.md) | Finds your OpenAI, Anthropic, Gemini, and OpenRouter calls, designs a Bedrock target per workload, and prices it; never edits code | "Which Bedrock model is closest to what we use today?" |
 | [`llm-to-bedrock`](skills/llm-to-bedrock/SKILL.md) | Rewrites the call sites to Bedrock, evaluates quality, and delivers a git branch; needs `bedrock-migration-assessment` alongside it | "Migrate our OpenAI calls to Bedrock" |
+| [`bedrock-model-access-for-startups`](skills/bedrock-model-access-for-startups/SKILL.md) | Requests Amazon Bedrock model access for your AWS account from the coding agent; submits only after you say yes, then reports the request's status | "Request Bedrock model access for our account" |
 | [`claude-apps-to-bedrock`](skills/claude-apps-to-bedrock/SKILL.md) | Moves Claude Desktop and Claude Code from Anthropic direct to Claude on Bedrock, for one user or a managed fleet | "Point our team's Claude Code at Bedrock" |
 | [`self-hosted-llm-batch-inference`](skills/self-hosted-llm-batch-inference/SKILL.md) | Recurring offline inference for a self-hosted 1B to 8B model on one Spot GPU with AWS Batch and vLLM | "Run nightly batch inference over our corpus on Spot GPUs" |
 

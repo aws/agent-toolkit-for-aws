@@ -135,6 +135,72 @@
       "HierarchicalNamespace": false
     }
   ],
+  "VMDisk": [
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/disks/vm-web-01_OsDisk_1",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-app",
+      "Name": "vm-web-01_OsDisk_1",
+      "Location": "eastus",
+      "State": "Attached",
+      "AssociatedResource": "vm-web-01",
+      "SKU": "Premium_LRS",
+      "Tier": "Premium",
+      "Size": 128,
+      "OSType": "Windows",
+      "DiskIOPS": 5000,
+      "DiskMBps": 200,
+      "CreatedTime": "2025-01-15 12:30"
+    },
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/disks/vm-web-01_DataDisk_0",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-app",
+      "Name": "vm-web-01_DataDisk_0",
+      "Location": "eastus",
+      "State": "Attached",
+      "AssociatedResource": "vm-web-01",
+      "SKU": "Premium_LRS",
+      "Tier": "Premium",
+      "Size": 256,
+      "OSType": null,
+      "DiskIOPS": 5000,
+      "DiskMBps": 200,
+      "CreatedTime": "2025-01-15 12:31"
+    },
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-data/providers/Microsoft.Compute/disks/orphan-disk",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-data",
+      "Name": "orphan-disk",
+      "Location": "eastus",
+      "State": "Unattached",
+      "AssociatedResource": null,
+      "SKU": "StandardSSD_LRS",
+      "Tier": "StandardSSD",
+      "Size": 128,
+      "OSType": null,
+      "DiskIOPS": 500,
+      "DiskMBps": 60,
+      "CreatedTime": "2025-02-01 09:00"
+    },
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-data/providers/Microsoft.Compute/disks/old-vm_OsDisk_1",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-data",
+      "Name": "old-vm_OsDisk_1",
+      "Location": "eastus",
+      "State": "Unattached",
+      "AssociatedResource": null,
+      "SKU": "Premium_LRS",
+      "Tier": "Premium",
+      "Size": 64,
+      "OSType": "Linux",
+      "DiskIOPS": 240,
+      "DiskMBps": 50,
+      "CreatedTime": "2024-11-03 08:15"
+    }
+  ],
   "RedisCache": [
     {
       "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-data/providers/Microsoft.Cache/Redis/redis-basic",

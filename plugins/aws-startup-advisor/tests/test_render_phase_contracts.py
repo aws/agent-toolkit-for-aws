@@ -324,7 +324,7 @@ def test_render_is_registered_without_mcp_or_plan_handoff_drift() -> None:
     codex = json.loads((PLUGIN_ROOT / ".codex-plugin/plugin.json").read_text())
     assert "Migrate my Render services to AWS" in codex["interface"]["defaultPrompt"]
     readme = (PLUGIN_ROOT / "README.md").read_text(encoding="utf-8")
-    assert "Install all 19 skills together" in readme
+    assert "Install all 20 skills together" in readme
     assert "`render-to-aws`" in readme
     skills_doc = (PLUGIN_ROOT / "docs" / "skills.md").read_text(encoding="utf-8")
     assert "| 7 | `render-to-aws` |" in skills_doc

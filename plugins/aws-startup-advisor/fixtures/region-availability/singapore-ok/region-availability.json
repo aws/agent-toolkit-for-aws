@@ -1,0 +1,88 @@
+{
+  "schema_version": "1.0",
+  "target_region": "ap-southeast-1",
+  "checked_on": "2026-12-03",
+  "source": "aws_mcp_get_regional_availability",
+  "region_verdict": "ok",
+  "blocked_services": [],
+  "unverified_services": [],
+  "services": [
+    {
+      "aws_service": "Elastic Beanstalk",
+      "catalog_key": "elastic_beanstalk",
+      "status": "available",
+      "reason": "product_available",
+      "product_available": 1,
+      "product_negative": 0,
+      "weak_available": 1,
+      "signals": [
+        {
+          "granularity": "product",
+          "name": "AWS Elastic Beanstalk",
+          "raw_status": "isAvailableIn"
+        },
+        {
+          "granularity": "cfn",
+          "name": "AWS::ElasticBeanstalk::Environment",
+          "raw_status": "isAvailableIn"
+        }
+      ]
+    },
+    {
+      "aws_service": "RDS PostgreSQL",
+      "catalog_key": "rds_postgresql",
+      "status": "available",
+      "reason": "product_available",
+      "product_available": 1,
+      "product_negative": 0,
+      "weak_available": 1,
+      "signals": [
+        {
+          "granularity": "product",
+          "name": "Amazon RDS",
+          "raw_status": "isAvailableIn"
+        },
+        {
+          "granularity": "cfn",
+          "name": "AWS::RDS::DBInstance",
+          "raw_status": "isAvailableIn"
+        }
+      ]
+    },
+    {
+      "aws_service": "ElastiCache Valkey",
+      "catalog_key": "elasticache",
+      "status": "available",
+      "reason": "product_available",
+      "product_available": 1,
+      "product_negative": 0,
+      "weak_available": 2,
+      "signals": [
+        {
+          "granularity": "product",
+          "name": "Amazon ElastiCache",
+          "raw_status": "isAvailableIn"
+        },
+        {
+          "granularity": "cfn",
+          "name": "AWS::ElastiCache::ReplicationGroup",
+          "raw_status": "isAvailableIn"
+        },
+        {
+          "granularity": "cfn",
+          "name": "AWS::ElastiCache::ServerlessCache",
+          "raw_status": "isAvailableIn"
+        }
+      ]
+    },
+    {
+      "aws_service": "Route 53",
+      "status": "not_applicable",
+      "reason": "regionless",
+      "product_available": 0,
+      "product_negative": 0,
+      "weak_available": 0,
+      "signals": []
+    }
+  ]
+}

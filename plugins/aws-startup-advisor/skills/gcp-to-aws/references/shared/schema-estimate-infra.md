@@ -69,6 +69,7 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
       "target_region": "eu-central-1",
       "basis_region": "us-east-1",
       "factors": { "compute": 1.15, "database": 1.16, "cache": 1.12, "networking": 1.18 },
+      "line_factors": { "aurora_postgresql_storage": 1.19, "nat_gateway_per_gb": 1.16 }, "measured_rows": 14, "rows_at_basis": 0, "measured_on": "2026-12-03",
       "applied": true
     }
   },
@@ -609,7 +610,7 @@ Present in `estimation-infra.json` only when `preferences.json` → `design_cons
 ## Output Validation Checklist
 
 - `design_source` is `"infrastructure"`
-- `pricing_source.status` is `"cached"`, `"cached_fallback"`, or `"unavailable"` (pricing is cache-only — there is no `"live"` status because no live pricing tool is configured, and there is no `"cached_stale"` status either: a stale cache is `status: "cached"` with `fallback_staleness.is_stale: true`)
+- `pricing_source.status` is `"cached"`, `"cached_fallback"`, or `"unavailable"` (there is no `"live"` status: every priced row is a cache row, and a row whose Region rate was measured for a signed-in user stays `"cached"` and is counted in `region_factor.measured_rows`; there is no `"cached_stale"` status either: a stale cache is `status: "cached"` with `fallback_staleness.is_stale: true`)
 - `pricing_source.fallback_staleness.is_stale` is `true` when the cache is older than its staleness threshold, with a non-null `staleness_warning`; `false` otherwise
 - `accuracy_confidence` matches the pricing mode (±5-10% for cached, ±15-25% for fallback)
 - `current_costs.source` is `"billing_data"` if `billing-profile.json` was used, `"inventory_estimate"`, `"preferences"`, `"user_provided"` (asked during estimate), or `"unavailable"` (user declined) otherwise

@@ -208,17 +208,17 @@ def test_runtime_openai_cris_without_api_fails_closed():
     """A runtime_openai_cris plan with no recorded API must never resolve to Converse."""
     with pytest.raises(ValueError, match="never the implicit default"):
         preflight_bedrock.normalize_api_path("runtime_openai_cris", ["us.openai.gpt-6-astra"], None)
-    # The same rule holds for the snippet SKILL.md tells the orchestrator to run.
-    skill = (PLUGIN / "skills/llm-to-bedrock/SKILL.md").read_text()
+    # The same rule holds for the snippet Phase C (references/execute.md) tells the orchestrator to run.
+    skill = (PLUGIN / "skills/llm-to-bedrock/references/execute.md").read_text()
     block = skill.split("### The context block", 1)[1]
     code = re.search(r"```python\n(.*?)\n```", block, re.S).group(1)
     code = code.replace("<absolute path to $SCRIPTS>", str(Path(__file__).parent))
     ns = {"plan_migration_path": "runtime_openai_cris",
           "validated_target_model_ids": ["us.openai.gpt-6-astra"], "plan_runtime_api": None}
     with pytest.raises(ValueError, match="never the implicit default"):
-        exec(compile(code, "SKILL.md context block", "exec"), ns)  # nosec B102 - committed snippet
+        exec(compile(code, "execute.md context block", "exec"), ns)  # nosec B102 - committed snippet
     ns["plan_runtime_api"] = "responses"
-    exec(compile(code, "SKILL.md context block", "exec"), ns)  # nosec B102 - committed snippet
+    exec(compile(code, "execute.md context block", "exec"), ns)  # nosec B102 - committed snippet
     assert ns["resolved_api_path"] == "runtime_openai_responses"
     assert "retains the Converse default otherwise" not in skill
 
@@ -356,7 +356,7 @@ def test_runtime_openai_client_uses_real_sdk_wire_contract(surface, endpoint, mo
 
 
 def test_dispatch_and_rewriter_preserve_runtime_openai_strategy():
-    skill = (PLUGIN / "skills/llm-to-bedrock/SKILL.md").read_text()
+    skill = (PLUGIN / "skills/llm-to-bedrock/references/execute.md").read_text()
     rewriter = (PLUGIN / "agents/llm2bedrock-code-rewriter.md").read_text()
     assert "validated_target_model_ids, plan_runtime_api" in skill
     assert 'set `rewrite_strategy = "runtime_openai"`' in skill
@@ -396,7 +396,7 @@ def test_api_handoff_paths_and_real_evaluator_classifier_are_consistent():
     assert "## Same-vendor GPT endpoint and API deltas" in reference
     # llm-to-bedrock's Assess is bedrock-migration-assessment: its design checker and its
     # vendored OpenAI guide and endpoint policy must know the Mantle Chat path this skill executes.
-    for rel in ["skills/llm-to-bedrock/SKILL.md", "skills/bedrock-migration-assessment/scripts/design-ai.py",
+    for rel in ["skills/llm-to-bedrock/references/execute.md", "skills/bedrock-migration-assessment/scripts/design-ai.py",
                 "skills/bedrock-migration-assessment/references/vendored/ai/ai-openai-to-bedrock.md",
                 "skills/bedrock-migration-assessment/references/vendored/ai/bedrock-endpoint-policy.md"]:
         assert "mantle_openai_chat" in (PLUGIN / rel).read_text(), rel
@@ -429,7 +429,7 @@ def test_mixed_or_empty_legacy_targets_require_resolution():
 
 
 def test_c3_and_c5_use_shared_normalization_instructions():
-    skill = (PLUGIN / "skills/llm-to-bedrock/SKILL.md").read_text()
+    skill = (PLUGIN / "skills/llm-to-bedrock/references/execute.md").read_text()
     before_dispatch = skill.split("### C0", 1)[0]
     gate = skill.split("**Gate (a.5)", 1)[1].split("**Gate (b)", 1)[0]
     assert "normalize_api_path" in before_dispatch

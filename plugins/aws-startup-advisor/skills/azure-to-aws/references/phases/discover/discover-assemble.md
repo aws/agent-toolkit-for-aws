@@ -41,7 +41,7 @@ the validation checklist.
    `confidence`.
 4. Apply source precedence when two sources describe the same `azure_id`, highest
    first: **live `az`** (current existence and configuration — it is _now_), then
-   **RDfA** (utilization, reservations, consumption; loses to live on state because
+   **RDfA** (utilization only: this skill parses no RDfA reservation or consumption rows, `discover-rdfa.md` § Step 4; loses to live on state because
    an archive may be days old, wins on measurement because live has no rollup), then
    **IaC** (authoritative for provenance, module structure, and declared-but-
    undeployed resources; authoritative for nothing about state), then **billing**

@@ -58,7 +58,7 @@ fresh decision without being touched or archived.
 - **Not retroactive.** When the status is not `has_credits`, say that credits apply only to charges after approval, so the founder applies before `terraform apply`. In full mode, also add one item to the decision-summary "Next steps" list: "Apply for AWS Activate credits before `terraform apply`" (omit for `has_credits`).
 - The RI/Savings Plan caveat under Appendix B.1 (`appendix-optimization`: "Activate credits don't cover RI/Savings Plan upfront costs") is unchanged and separate from this callout.
 - `DECISION.md` carries the same callout as one Markdown paragraph (💡 lead, same wording rules, Markdown apply link) directly under the cost line.
-- The Decision gate's "See your AWS credits" web handoff (upload `plan.json` to AWS Startups Migrate) is a different program and stays as is; this callout does not replace it.
+- The Decision gate's "See your AWS credits" web handoff (upload `plan.json` to AWS Startup Advisor) is a different program and stays as is; this callout does not replace it.
 
 ## Decision CTA and `DECISION.md`
 

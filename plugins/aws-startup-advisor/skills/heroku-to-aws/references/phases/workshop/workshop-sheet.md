@@ -35,9 +35,9 @@ fields here.
 
 **Region / pricing honesty (always show under the table):**
 
-> Region repricing applies the pricing file's `region_multipliers` family factors
-> when the Region is listed (us-east-1 rates × factor, see the `region_note` on the
-> estimate); a Region without a factor stays on us-east-1 rates with a qualitative
+> Region repricing follows `pricing-mode.md` Step 0c: a measured Region rate where the file
+> has one, else the `region_multipliers` line or family factor (us-east-1 rates × factor, see the
+> `region_note` on the estimate); a row neither reaches stays on us-east-1 rates with a qualitative
 > note. Arch, HA, and compute knobs reprice from cache/design tables.
 
 Actions (exactly one):

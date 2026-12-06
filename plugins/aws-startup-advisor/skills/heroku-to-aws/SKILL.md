@@ -40,7 +40,7 @@ requires it; unavailable or declined telemetry never blocks this skill.
 - **Flat resource model**: Heroku resources are organized per-app without dependency graphs or clustering. No topological sorting, typed edges, or cluster formation logic. Resources are processed as a flat list in input order. The one derived grouping, `shared_data_stores.cohorts` (apps attached to the same Postgres/Redis/Kafka add-on), is a reporting label written beside the flat list — it carries no ordering or edges and never changes how resources are processed.
 - **Deterministic mappings**: Core services use fixed lookup tables (Dyno Type Table, Postgres Plan Table, Redis Plan Table, Kafka Plan Table). Common add-ons use the Fast-Path Table. Unknown add-ons hit the specialist gate.
 - **DMS has Heroku constraints**: AWS DMS cannot perform continuous replication (CDC) with Heroku Postgres because Heroku does not grant the REPLICATION role. DMS is for one-time bulk migration with a cutover window only. The skill must surface this constraint when DMS is selected.
-- **What-if after Estimate**: After costs are computed, SAs can enter an optional what-if workshop sidebar (`references/phases/workshop/workshop.md`) to change region, HA, compute target, or CPU architecture (x86 vs Graviton), refresh Design + Estimate, and compare up to 5 priced scenarios — without re-running Discover. Rates are the us-east-1 cache × the family factor when the Region is listed (`pricing-mode.md` Step 0c); an unlisted Region stays on us-east-1 rates with the mismatch stated. Workshop arch defaults to **x86_64** here (EB tables historically x86-first).
+- **What-if after Estimate**: After costs are computed, SAs can enter an optional what-if workshop sidebar (`references/phases/workshop/workshop.md`) to change region, HA, compute target, or CPU architecture (x86 vs Graviton), refresh Design + Estimate, and compare up to 5 priced scenarios — without re-running Discover. Rates follow `pricing-mode.md` Step 0c: the Region's measured rate where the run's `region-rates.json` has one for that Region (measured for a user who signed in to AWS), else the family and line factors, else the us-east-1 rate with the mismatch stated. Workshop arch defaults to **x86_64** here (EB tables historically x86-first).
 
 ---
 
@@ -72,6 +72,7 @@ its prose as before.
 Each phase loads reference files on demand. To keep per-turn context manageable and prevent instruction-following degradation:
 
 - **Budget:** Each phase should load no more than ~800 lines of instructions (excluding user artifacts like JSON profiles and MCP tool results).
+  `references/phase-load-manifest.json` lists the instruction files each phase route loads unconditionally, and `mise run lint:phase-load-budget` measures them against the ~800-line budget on every CI run (warn-only).
 - **Conditional loading:** Reference files with trigger conditions MUST NOT be loaded unless the condition is met. Do not speculatively load files.
 - **No duplication:** Mapping tables, pricing data, and shared warnings exist in one canonical file. Other files reference them; they do not copy them inline.
 - **Progressive depth:** Phase orchestrators (`design.md`, `generate.md`) contain short routing logic that points to detailed sub-files. Load the sub-file only when its path is selected.
@@ -182,6 +183,7 @@ The `.migration/` directory is protected by a `.gitignore` created at init.
 - Provides `aws___search_documentation`, `aws___read_documentation`, `aws___list_regions`,
   `aws___get_regional_availability`, `aws___retrieve_skill` tools
 - Used for volatile-fact lookups (regional availability, service limits).
+- With the user signed in to AWS (optional, offered once at Estimate when the target Region is not us-east-1), also uses `aws___run_script` and `aws___get_tasks` to read that Region's current prices from the AWS Price List (`references/vendored/pricing/region-rates.md`). It needs `pricing:GetProducts`, reads public prices only, and the estimate continues on the Region factors when the user declines or is not signed in.
 - Primary pricing source: `references/vendored/pricing/aws-infra-pricing.json` (cached AWS
   infrastructure rates, ±5-10% for infrastructure).
 
@@ -215,10 +217,28 @@ heroku-to-aws/
 │   │   │   └── workshop-assemble.md            # Resolve sidebar → return to Generate
 │   │   ├── generate/
 │   │   │   ├── generate.md                     # Phase 5: Generate orchestrator
-│   │   │   ├── generate-terraform.md           # Terraform configurations
+│   │   │   ├── generate-terraform.md           # Terraform configurations (Steps 0 to 5.5, every run)
+│   │   │   ├── generate-terraform-vpc-existing.md # Step 4 vpc.tf when the design uses an existing VPC
+│   │   │   ├── generate-terraform-vpc-new.md   # Step 4 vpc.tf when the design creates a VPC
+│   │   │   ├── generate-terraform-fargate.md   # compute.tf when design has Fargate or an ALB
+│   │   │   ├── generate-terraform-database.md  # database.tf when design has RDS or Aurora
+│   │   │   ├── generate-terraform-cache.md     # cache.tf when design has ElastiCache
+│   │   │   ├── generate-terraform-messaging.md # messaging.tf when design has MSK
+│   │   │   ├── generate-terraform-finish.md    # Warnings, .gitignore, tfvars example (Steps 10 to 12, every run)
+│   │   │   ├── generate-terraform-beanstalk.md # Elastic Beanstalk Terraform when design has Elastic Beanstalk
+│   │   │   ├── generate-terraform-dns.md       # dns.tf when the Route 53 cutover applies
+│   │   │   ├── generate-docs-data.md           # Data migration scripts when design has a data store
 │   │   │   ├── generate-docs.md                # MIGRATION_GUIDE.md + README.md
-│   │   │   ├── generate-report.md              # migration-report.html (stakeholder + scenarios)
-│   │   │   └── generate-eks.md                 # EKS manifests when design has EKS
+│   │   │   ├── generate-docs-prereq-cnb-template.md # Guide section: Cloud Native Buildpacks prerequisites
+│   │   │   ├── generate-docs-dns-route53-template.md # Guide section: Route 53 cutover
+│   │   │   ├── generate-docs-phase2-template.md # Guide section: Phase 2 data migration
+│   │   │   ├── generate-docs-deploy-beanstalk-template.md # Guide section: Elastic Beanstalk deploy
+│   │   │   ├── generate-docs-deploy-fargate-template.md # Guide section: Fargate deploy
+│   │   │   ├── generate-docs-rollback-database-template.md # Guide section: database failback
+│   │   │   ├── generate-eks.md                 # EKS manifests when design has EKS
+│   │   │   ├── generate-assemble.md            # Cross-artifact validation, validation-report.json
+│   │   │   ├── generate-report-worker.md       # Phase file for the report worker
+│   │   │   └── generate-report.md              # migration-report.html (stakeholder + scenarios)
 │   │   └── feedback/
 │   │       └── feedback.md                     # Phase 6: Feedback collection (reuses shared)
 │   │
