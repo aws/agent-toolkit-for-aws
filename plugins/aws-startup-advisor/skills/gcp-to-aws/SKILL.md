@@ -59,9 +59,9 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 
 - Generate 3,531 lines (4.41x)
 
-- Generate worker 3,070 lines (3.84x)
+- Generate worker 2,525 lines (3.16x)
 
-Generate runs in two windows. Its first figure is the main window, including the HTML report step that runs there on every run. The second is the one `rw` worker an infra run dispatches, which reads generate.md, the three infra fragments, migration-complexity.md and the docs assembler (`generate: rw worker (infra run)`). An infra run pays both: 6,601 lines across two turns. On a host with no sub-agent tool the worker's fragments run inline, so one window loads both routes, generate.md once: 6,179 lines (7.72x). When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
+Generate runs in two windows. Its first figure is the main window, including the HTML report step that runs there on every run. The second is the one `rw` worker an infra run dispatches, which reads generate.md, the three infra fragments, migration-complexity.md and the docs assembler (`generate: rw worker (infra run)`). The scripts fragment loads the script 02, 03 and 04 templates only when it detects data, container or secrets resources, so they are measured on their own routes (381, 118 and 61 lines) and add to the worker window when present. An infra run pays both windows: 6,056 lines across two turns. On a host with no sub-agent tool the worker's fragments run inline, so one window loads both routes, generate.md once: 5,634 lines (7.04x). When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
 
 **AI workloads:** this skill does not load AI design references. When Discover writes
 `ai-workload-profile.json`, the bedrock-migration-assessment skill runs the AI Clarify, Design,
@@ -313,7 +313,10 @@ gcp-to-aws/
 │   │   │   ├── generate-infra.md               # Infrastructure migration plan
 │   │   │   ├── generate-billing.md             # Billing-only migration plan
 │   │   │   ├── generate-artifacts-infra.md     # Terraform configurations
-│   │   │   ├── generate-artifacts-scripts.md  # Migration scripts
+│   │   │   ├── generate-artifacts-scripts.md   # Migration scripts: category detection, rules, scripts 01 and 05
+│   │   │   ├── generate-artifacts-scripts-data.md        # Script 02, loaded only when has_data_migration
+│   │   │   ├── generate-artifacts-scripts-containers.md  # Script 03, loaded only when has_containers
+│   │   │   ├── generate-artifacts-scripts-secrets.md     # Script 04, loaded only when has_secrets
 │   │   │   ├── generate-artifacts-billing.md   # Skeleton Terraform
 │   │   │   └── generate-artifacts-docs.md      # MIGRATION_GUIDE.md + README.md
 │   │   └── feedback/

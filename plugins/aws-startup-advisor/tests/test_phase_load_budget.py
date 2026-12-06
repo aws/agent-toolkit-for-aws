@@ -665,6 +665,13 @@ def test_renamed_orchestrator_is_a_hard_failure(tmp_path: Path) -> None:
     assert len(f.hard) == 1 and "renamed.md" in f.hard[0]
 
 
+GCP_SCRIPT_ROUTES = {
+    "generate: data migration script": "references/phases/generate/generate-artifacts-scripts-data.md",
+    "generate: container migration script": "references/phases/generate/generate-artifacts-scripts-containers.md",
+    "generate: secrets migration script": "references/phases/generate/generate-artifacts-scripts-secrets.md",
+}
+
+
 def test_gcp_lists_the_conditional_generate_routes_apart_from_the_infra_route() -> None:
     routes = _manifest("gcp-to-aws")["routes"]
     infra = set(routes["generate (always-on)"]["files"])
@@ -674,10 +681,17 @@ def test_gcp_lists_the_conditional_generate_routes_apart_from_the_infra_route() 
         "generate: billing skeleton artifacts": "references/phases/generate/generate-artifacts-billing.md",
         "generate: startup programs": "references/phases/generate/generate-startup-programs.md",
         "generate: AI handoff": "references/shared/ai-handoff.md",
+        **GCP_SCRIPT_ROUTES,
     }
     for route, file in conditional.items():
         assert file in routes[route]["files"], route
         assert file not in infra, f"{file} loads only on a condition and must not inflate the infra route"
+    # The scripts fragment loads each 02/03/04 template only when its Step 1 flag is true, so none of them may
+    # sit on a window route every infra run pays.
+    worker = set(routes["generate: rw worker (infra run)"]["files"])
+    for route, file in GCP_SCRIPT_ROUTES.items():
+        assert routes[route] == {"orchestrator": "references/phases/generate/generate-artifacts-scripts.md", "files": [file]}, route
+        assert file not in worker, f"{file} loads only when its category is detected; the worker route must not list it"
 
 
 def test_gcp_generate_routes_count_each_file_in_the_window_that_loads_it() -> None:

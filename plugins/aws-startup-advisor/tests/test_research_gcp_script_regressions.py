@@ -12,7 +12,8 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ROOT / "skills/gcp-to-aws/references/phases/generate/generate-artifacts-scripts.md"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gcp_scripts_source as SCRIPTS  # noqa: E402  (the core file with scripts 02-04 read back in place)
 DOCS = ROOT / "skills/gcp-to-aws/references/phases/generate/generate-artifacts-docs.md"
 BLOCKS = re.findall(r"```bash\n(.*?)```", SCRIPTS.read_text(), re.DOTALL)
 
