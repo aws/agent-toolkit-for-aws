@@ -11,6 +11,9 @@ from pathlib import Path
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from deep_payloads import DEEP_JSON, PRINT_DEEP_JSON  # noqa: E402
+
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SKILLS = PLUGIN_ROOT / "skills"
 FIXTURES = PLUGIN_ROOT / "fixtures"
@@ -19,7 +22,6 @@ SCRIPT = SKILLS / "heroku-to-aws" / "scripts" / "bma-handoff.py"
 RUN_ID = "3e1f2a4b-6c7d-4e8f-9a0b-1c2d3e4f5a6b"
 MEASURED = FIXTURES / "bma-estimate-measured"
 BMA_FILES = ("ai-workload-profile.json", "preferences.json", "aws-design-ai.json", "estimation-ai.json", "openai-usage-profile.json")
-DEEP_JSON = b"[" * 200000  # nested deep enough that json.loads raises RecursionError
 GEMINI_API = {"schema_version": "1.0", "gateways": [], "ai_sources": [{
     "provider": "google", "source_service": "gemini_api", "model_families": ["gemini"], "model_evidence": "observed",
     "models": ["gemini-2.5-flash"], "model_observations": [{"normalized_model": "gemini-2.5-flash", "raw_model": "gemini-2.5-flash",
@@ -149,7 +151,7 @@ def test_probe_reports_a_missing_sibling_as_absent(tree: Path) -> None:
     lambda b: (b / "SKILL.md").write_text((b / "SKILL.md").read_text().replace("name: bedrock-migration-assessment", "name: other", 1)),
     _break_validator,
     lambda b: (b / "scripts" / "validate-ai-profile.py").write_text('import sys; sys.stdout.buffer.write(b"\\xff\\xfe{}")\n'),
-    lambda b: (b / "scripts" / "validate-ai-profile.py").write_text('print("[" * 200000)\n'),
+    lambda b: (b / "scripts" / "validate-ai-profile.py").write_text(PRINT_DEEP_JSON),
 ], ids=["no-readiness", "renamed-skill", "validator-accepts-anything", "validator-prints-invalid-bytes", "validator-prints-deep-json"])
 def test_probe_reports_a_changed_sibling_as_tampered(tamper, tree: Path) -> None:
     tamper(tree / "bedrock-migration-assessment")
@@ -248,7 +250,8 @@ def test_a_deferral_for_a_missing_sibling_clears_once_it_is_installed(tree: Path
     assert not (run / "ai-handoff.json").exists()
 
 
-@pytest.mark.parametrize("record", [b"[]", b'"converted"', b"{not json", b"\xff\xfe{}", DEEP_JSON])
+@pytest.mark.parametrize("record", [b"[]", b'"converted"', b"{not json", b"\xff\xfe{}", DEEP_JSON],
+                         ids=["list", "string", "not-json", "not-utf8", "too-deep"])
 @pytest.mark.parametrize(("args", "want"), [((), "delegate"), (("--infra-only",), "defer")])
 def test_rerouting_replaces_a_handoff_record_that_is_not_an_object(record, args, want, tree: Path, tmp_path: Path) -> None:
     run = _heroku_run(tmp_path)
@@ -657,7 +660,7 @@ def test_accept_stops_on_a_run_that_is_not_ready(tree: Path, tmp_path: Path) -> 
     assert not (heroku / "aws-design-ai.json").exists()
 
 
-@pytest.mark.parametrize("output", ['import sys; sys.stdout.buffer.write(b"\\xff\\xfe{}")\n', 'print("ready")\n', 'print("[" * 200000)\n'],
+@pytest.mark.parametrize("output", ['import sys; sys.stdout.buffer.write(b"\\xff\\xfe{}")\n', 'print("ready")\n', PRINT_DEEP_JSON],
                          ids=["not-utf8", "not-json", "too-deep"])
 def test_accept_fails_closed_when_readiness_prints_garbage(output, tree: Path, tmp_path: Path) -> None:
     heroku = _heroku_run(tmp_path)

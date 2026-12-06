@@ -17,6 +17,9 @@
     "region-rates.json": {
       "json_schema": "scripts/contracts/region-rates.schema.json"
     },
+    "region-availability.json": {
+      "json_schema": "scripts/contracts/region-availability.schema.json"
+    },
     "ai-workload-profile.json": {
       "json_schema": "scripts/contracts/ai-workload-profile.schema.json"
     },

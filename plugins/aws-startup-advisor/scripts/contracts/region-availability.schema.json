@@ -1,0 +1,178 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "region-availability.schema.json",
+  "title": "region-availability.json",
+  "description": "Evidence that the services in aws-design.json exist in the design's target Region, one row per designed service. Written at the end of Design by every migration skill (references/vendored/region/region-availability.md). It exists because the availability lookup answers at three granularities that disagree: a CloudFormation resource type is `isAvailableIn` in nearly every Region (it records that the resource type exists, not that the feature does), a product name is the only signal that says no, and many services have no product row at all (`Not Found`). A verdict that said `available` on the weak signal alone would be false assurance, so each row carries its raw signals, counts derived from them, and a status the counts must support. The validator subset in validate-artifacts.py has no `contains` or `if`, so the rule is stated as arithmetic on the counts and tests/test_region_availability.py recomputes the counts from `signals`.",
+  "type": "object",
+  "required": ["schema_version", "target_region", "checked_on", "source", "region_verdict", "services"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "target_region": { "type": "string", "pattern": "^[a-z]{2}(-[a-z]+)+-[0-9]+$" },
+    "checked_on": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "source": { "type": "string", "enum": ["aws_mcp_get_regional_availability", "unavailable"] },
+    "region_verdict": { "type": "string", "enum": ["ok", "unverified", "blocked"] },
+    "blocked_services": { "type": "array", "items": { "type": "string" } },
+    "unverified_services": { "type": "array", "items": { "type": "string" } },
+    "failed_calls": {
+      "type": "array",
+      "description": "Lookup batches that failed while others answered. A service whose product (or, with no product name, cfn) names are in a failed batch is unverified with reason mcp_unavailable unless a product answer that did return is negative. Empty or absent when no call failed, and when source is unavailable. tools/region_availability.py checks it against the services.",
+      "items": {
+        "type": "object",
+        "required": ["granularity", "names"],
+        "additionalProperties": false,
+        "properties": {
+          "granularity": { "type": "string", "enum": ["product", "cfn"] },
+          "names": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "minLength": 1 } }
+        }
+      }
+    },
+    "services": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/service" } }
+  },
+  "oneOf": [
+    {
+      "description": "ok: every service is available or not applicable; nothing blocked or unverified.",
+      "properties": {
+        "region_verdict": { "const": "ok" },
+        "blocked_services": { "maxItems": 0 },
+        "unverified_services": { "maxItems": 0 },
+        "services": { "items": { "properties": { "status": { "enum": ["available", "not_applicable"] } } } }
+      }
+    },
+    {
+      "description": "unverified: no service is blocked, and at least one could not be verified.",
+      "required": ["unverified_services"],
+      "properties": {
+        "region_verdict": { "const": "unverified" },
+        "blocked_services": { "maxItems": 0 },
+        "unverified_services": { "minItems": 1 },
+        "services": { "items": { "properties": { "status": { "enum": ["available", "not_applicable", "unverified"] } } } }
+      }
+    },
+    {
+      "description": "blocked: at least one service is blocked in this Region.",
+      "required": ["blocked_services"],
+      "properties": {
+        "region_verdict": { "const": "blocked" },
+        "blocked_services": { "minItems": 1 }
+      }
+    }
+  ],
+  "definitions": {
+    "signal": {
+      "type": "object",
+      "required": ["granularity", "name", "raw_status"],
+      "additionalProperties": false,
+      "properties": {
+        "granularity": { "type": "string", "enum": ["product", "cfn"] },
+        "name": { "type": "string", "minLength": 1 },
+        "raw_status": {
+          "type": "string",
+          "description": "The status string exactly as get_regional_availability returned it.",
+          "enum": ["isAvailableIn", "isNotAvailableIn", "isPlannedIn", "isBeingPlannedIn", "isNotExpandingIn", "Not Found"]
+        },
+        "launch_date": { "type": "string" }
+      }
+    },
+    "service": {
+      "type": "object",
+      "required": ["aws_service", "status", "reason", "product_available", "product_negative", "weak_available", "signals"],
+      "additionalProperties": false,
+      "properties": {
+        "aws_service": { "type": "string", "minLength": 1 },
+        "catalog_key": { "type": "string" },
+        "status": { "type": "string", "enum": ["available", "blocked", "unverified", "not_applicable"] },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "product_available",
+            "product_negative",
+            "conflicting_signals",
+            "only_weak_signals",
+            "no_answer",
+            "no_catalog_row",
+            "mcp_unavailable",
+            "regionless"
+          ]
+        },
+        "product_available": { "type": "integer", "minimum": 0, "description": "product signals whose raw_status is isAvailableIn" },
+        "product_negative": { "type": "integer", "minimum": 0, "description": "product signals whose raw_status is isNotAvailableIn, isPlannedIn, isBeingPlannedIn or isNotExpandingIn" },
+        "weak_available": { "type": "integer", "minimum": 0, "description": "cfn signals whose raw_status is isAvailableIn: the resource type exists, which says nothing about the feature" },
+        "signals": { "type": "array", "items": { "$ref": "#/definitions/signal" } }
+      },
+      "oneOf": [
+        {
+          "description": "available: a product signal says available and none says otherwise.",
+          "properties": {
+            "status": { "const": "available" },
+            "reason": { "const": "product_available" },
+            "product_available": { "minimum": 1 },
+            "product_negative": { "maximum": 0 }
+          }
+        },
+        {
+          "description": "blocked: a product signal is negative and no product signal says available.",
+          "properties": {
+            "status": { "const": "blocked" },
+            "reason": { "const": "product_negative" },
+            "product_available": { "maximum": 0 },
+            "product_negative": { "minimum": 1 }
+          }
+        },
+        {
+          "description": "unverified because product signals disagree: a human resolves it, the gate neither blocks nor passes it.",
+          "properties": {
+            "status": { "const": "unverified" },
+            "reason": { "const": "conflicting_signals" },
+            "product_available": { "minimum": 1 },
+            "product_negative": { "minimum": 1 }
+          }
+        },
+        {
+          "description": "unverified because only cfn signals answered: the resource type exists, the feature is not confirmed.",
+          "properties": {
+            "status": { "const": "unverified" },
+            "reason": { "const": "only_weak_signals" },
+            "product_available": { "maximum": 0 },
+            "product_negative": { "maximum": 0 },
+            "weak_available": { "minimum": 1 }
+          }
+        },
+        {
+          "description": "unverified because nothing answered (Not Found at every granularity).",
+          "properties": {
+            "status": { "const": "unverified" },
+            "reason": { "const": "no_answer" },
+            "product_available": { "maximum": 0 },
+            "product_negative": { "maximum": 0 },
+            "weak_available": { "maximum": 0 }
+          }
+        },
+        {
+          "description": "unverified because the service has no row in the catalog, so nothing was looked up.",
+          "properties": {
+            "status": { "const": "unverified" },
+            "reason": { "const": "no_catalog_row" },
+            "signals": { "maxItems": 0 }
+          }
+        },
+        {
+          "description": "unverified because the availability lookup failed for this service: the whole tool was unavailable, or a batch carrying its product name failed. answers that did return stay recorded, and none of them is negative (a negative one would make it blocked or conflicting).",
+          "properties": {
+            "status": { "const": "unverified" },
+            "reason": { "const": "mcp_unavailable" },
+            "product_negative": { "maximum": 0 }
+          }
+        },
+        {
+          "description": "not applicable: a regionless or global service.",
+          "properties": {
+            "status": { "const": "not_applicable" },
+            "reason": { "const": "regionless" },
+            "signals": { "maxItems": 0 }
+          }
+        }
+      ]
+    }
+  }
+}

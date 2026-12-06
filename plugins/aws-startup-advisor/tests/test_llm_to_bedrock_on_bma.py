@@ -137,6 +137,40 @@ def test_guide_and_endpoint_pointers_name_the_assessment_skills_copies() -> None
     assert resolver.count("`skills/bedrock-migration-assessment/references/vendored/ai/openai-on-bedrock.md`") == 3
 
 
+
+def _resolver_step(heading: str) -> str:
+    """The text of one `### Step` section of the resolver helper."""
+    resolver = (L2B / "references/helpers/resolve-bedrock-model-id/resolve-bedrock-model-id.md").read_text(encoding="utf-8")
+    start = resolver.index(f"\n### {heading}")
+    end = resolver.find("\n## ", start + 1)
+    following = resolver.find("\n### ", start + 1)
+    ends = [e for e in (end, following) if e != -1]
+    return " ".join(resolver[start:min(ends) if ends else len(resolver)].split())
+
+
+def test_the_resolver_returns_an_on_demand_foundation_model_the_design_writes() -> None:
+    """Design's embedding target has no inference profile; a profile-only resolver blocks C1 on it (#389)."""
+    step = _resolver_step("Step 2.5:")
+    assert "aws bedrock get-foundation-model" in step and "--model-identifier <plan_model_id>" in step
+    assert "`modelId` equals `plan_model_id` exactly AND `inferenceTypesSupported` contains `ON_DEMAND` → return `plan_model_id` unchanged" in step
+    # A foundation-model ID that needs a profile is never returned bare, and a failed lookup never passes.
+    assert "does not contain `ON_DEMAND`" in step and "Do not return the bare ID" in step
+    assert "`ResourceNotFoundException` or `ValidationException` → the Region does not offer that ID. Continue to Step 3." in step
+    assert "Continue to Step 3 so the user is offered its inference profiles." in step
+    assert "Any other CLI failure" in step and "return `blocked` with `reason: model_unresolvable`" in step
+    # It names the row kind and the exact ID the analyzer's own example carries.
+    assert "`migration_path: direct`" in step and "`amazon.titan-embed-text-v2:0`" in step
+    analyzer = (PLUGIN_ROOT / "agents/llm2bedrock-code-analyzer.md").read_text(encoding="utf-8")
+    assert '"aws_model_id": "amazon.titan-embed-text-v2:0"' in analyzer
+    # The return rule no longer limits a direct return to Step 0 and Step 2.
+    returns = _resolver_step("Step 5:")
+    assert "or an exact profile match in Step 2 returns an ID directly" not in returns
+    assert "an exact on-demand foundation-model match in Step 2.5 returns an ID directly" in returns
+    # Step 2.5 comes after the exact-profile match and before token ranking.
+    resolver = (L2B / "references/helpers/resolve-bedrock-model-id/resolve-bedrock-model-id.md").read_text(encoding="utf-8")
+    order = [resolver.index(f"\n### {name}") for name in ("Step 2:", "Step 2.5:", "Step 3:")]
+    assert order == sorted(order)
+
 # --------------------------------------------------------------------------- (b) readiness handshake only
 
 READINESS = 'python3 "$BMA_BASE/scripts/readiness.py" "$MIGRATION_DIR" --through estimate'
