@@ -11,11 +11,11 @@ Ask it things like:
 - "Which runtime should this agent use?"
 - "Our API started returning 502s after the last deploy."
 
-Recommendations are framed in run-rate and credit burn, migrations show a cost estimate before anything is generated, and skills that touch your AWS account ask first.
+Recommendations are framed in run-rate and credit burn, migrations show a cost estimate before anything is generated, and a skill asks for your approval before it makes any change to your AWS account.
 
 ## Install
 
-Three ways in, same skills. Pick the one that matches your tool; the [getting-started guide](https://docs.aws.amazon.com/startupadvisor/latest/userguide/getting-started.html) has the full steps for each.
+Three ways to install, and they do not include the same things: a plugin install carries the skills, the plugin's scripts and the `aws-mcp` server; a skills-only install carries the skills alone; the IDE extension adds alerts and prompts and does not bundle the skills. Pick the one that matches your tool; the [getting-started guide](https://docs.aws.amazon.com/startupadvisor/latest/userguide/getting-started.html) has the full steps for each.
 
 **Claude Code** (plugin: skills plus the `aws-mcp` server). Anthropic's official marketplace is already in Claude Code and auto-updates:
 
@@ -57,7 +57,7 @@ Install all 19 skills together rather than a subset. The skills call each other 
 | `agent-advisor`, for its migration-plan step | `gcp-to-aws` | Migration plan reports `not_applicable`; runtime advice and POCs still work |
 | `monetize-for-startups` | `aws-app-monetization` (owned by the AWS App Monetization team, shipped in `aws-core`; not copied into this plugin) | The skill uses an installed copy first, otherwise the AWS MCP Server catalog with the `aws-mcp` server connected; without either, it stops at the hand-off and tells you |
 
-A skills-only install (`npx skills add`) carries the `skills/` tree but not the top-level `scripts/` or the `aws-mcp` server, so the four migration skills cannot complete a report from it; use the Claude Code, Codex or Devin plugin install when you need one. The IDE extension does not help here: its skills button runs the same skills-only install. Standalone installs are a snapshot: run `npx skills update` to pick up new versions. To add the hand-off target for `monetize-for-startups` on a skills-only host: `npx skills add aws/agent-toolkit-for-aws/skills --skill aws-app-monetization`. Prerequisites and AWS credentials are in [Setup](docs/setup.md).
+A skills-only install (`npx skills add`) carries the `skills/` tree but not the top-level `scripts/` or the `aws-mcp` server, so the four migration skills cannot complete a report from it. The Claude Code, Codex and Devin plugin installs include both and support complete migration reports. The IDE extension's skills button runs the skills-only install, so choose one of those three plugin installs when you need a report. Standalone installs are a snapshot: run `npx skills update` to pick up new versions. To add the hand-off target for `monetize-for-startups` on a skills-only host: `npx skills add aws/agent-toolkit-for-aws/skills --skill aws-app-monetization`. Prerequisites and AWS credentials are in [Setup](docs/setup.md).
 
 ## Skills
 
@@ -113,7 +113,7 @@ The reference skills answer from bundled content and cannot look up account-spec
 
 ## MCP server
 
-The plugin declares one MCP server, `aws-mcp` ([AWS MCP Server](https://docs.aws.amazon.com/aws-mcp/latest/userguide/what-is-mcp-server.html)), for current AWS documentation, regional availability, and authenticated AWS API calls. The skills run without it, with pricing from a bundled cache and documentation lookups skipped. Launch configuration and credentials are in [Setup](docs/setup.md).
+The plugin declares one MCP server, `aws-mcp` ([AWS MCP Server](https://docs.aws.amazon.com/aws-mcp/latest/userguide/what-is-mcp-server.html)), for current AWS documentation, regional availability, and authenticated AWS API calls. Some skills have reduced functionality without it: pricing comes from a bundled cache, the documentation and regional-availability lookups that go through the server are skipped, and `monetize-for-startups` needs either the server or an installed `aws-app-monetization` skill to complete its hand-off. Launch configuration and credentials are in [Setup](docs/setup.md).
 
 ## Documentation
 
