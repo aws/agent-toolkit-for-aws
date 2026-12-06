@@ -8,8 +8,8 @@ Rules are evaluated IN ORDER — first match wins. Cite the rule id in
 | #      | When (first match wins)                                                           | Verdict                                                    |
 | ------ | --------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | **W1** | `system.existing_cluster` is `eks` or `ecs` AND the unit is `service` or `batch`  | `eks` or `ecs` — reuse the team's platform                 |
-| **W2** | `batch` with runs > 15 min or GPU/large memory                                    | `batch` — AWS Batch (Fargate compute env; EC2 only if GPU) |
-| **W3** | `batch` with short runs (≤ 15 min), scheduled or event-triggered                  | `lambda` — scheduled Lambda (EventBridge Scheduler)        |
+| **W2** | `batch` with runs > 30 min or GPU/large memory                                    | `batch` — AWS Batch (Fargate compute env; EC2 only if GPU) |
+| **W3** | `batch` with short runs (≤ 30 min), scheduled or event-triggered                  | `lambda` — scheduled Lambda (EventBridge Scheduler)        |
 | **W4** | `light_io` (webhooks, thin APIs, event handlers) with spiky/scale-to-zero traffic | `lambda` — Lambda                                          |
 | **W5** | `light_io` with sustained high traffic                                            | `fargate` — Fargate behind ALB                             |
 | **W6** | `service` (long-running server, WebSocket, stateful daemon)                       | `fargate` — Fargate (ECS)                                  |
@@ -20,7 +20,7 @@ Hard constraints (checked before the table):
   (session-scoped billing and lifecycle; even the Instances compute type frames work
   as sessions with a 14-day ceiling); a batch job on AgentCore pays session premiums
   for nothing that AWS Batch does not do cheaper.
-- Anything needing > 15 min per invocation is never plain Lambda (W2 guards this).
+- Anything needing > 30 min per invocation is never plain Lambda (W2 guards this).
 
 These verdicts feed the same consolidation question as scored units (SKILL.md
 § Routing & gates): an ECS/EKS superset can absorb W2–W6 workloads when the user

@@ -13,7 +13,7 @@
 
 | GCP Service     | AWS               | Blocker                                                                                                                                                                                                                                                                                        |
 | --------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cloud Run       | Lambda            | Execution time >15 min → use Fargate                                                                                                                                                                                                                                                           |
+| Cloud Run       | Lambda            | Execution time >30 min → use Fargate                                                                                                                                                                                                                                                           |
 | Cloud Run       | Fargate           | GPU workload or >16 vCPU or >120 GB memory → use EC2                                                                                                                                                                                                                                           |
 | Cloud Functions | Lambda            | Python version not supported (e.g., Python 2.7) → use custom runtime on Fargate                                                                                                                                                                                                                |
 | GKE             | EKS               | Custom CRI incompatible → manual workaround or ECS                                                                                                                                                                                                                                             |
@@ -25,7 +25,7 @@
 ### Cloud Run
 
 - **Always-on** or **cold-start sensitive** → Fargate (not Lambda)
-- **Stateless microservice** + **<15 min execution** → Lambda
+- **Stateless microservice** + **<30 min execution** → Lambda
 - **HTTP-only** + **container-native** → Fargate preferred (better dev/prod parity); emit it as **ECS Express Mode** (`aws_config.ecs_mode: "express"`) unless an eliminator in § ECS Fargate Mode applies
 - **Cloud Run job, Pub/Sub- or Eventarc-triggered service with no public ingress** → Fargate standard service, no load balancer (`compute_shape: "worker"`)
 
@@ -33,7 +33,7 @@ Note: Cloud Run maps to Fargate via deterministic fast-path ("Always"). The `com
 
 ### Cloud Functions
 
-- **Event-driven** + **<15 min** + **Python/Node/Go** → Lambda
+- **Event-driven** + **<30 min** + **Python/Node/Go** → Lambda
 - **Always-on or long** → run as Container on Fargate or ECS
 
 ### Compute Engine (VMs)
@@ -157,9 +157,9 @@ Apply in order; first match wins:
 
 ### Example 2b: Cloud Functions (long-running, timeout exceeds Lambda limit)
 
-- GCP: `google_cloudfunctions_function` (runtime=python39, timeout=1200s)
+- GCP: `google_cloudfunctions_function` (runtime=python39, timeout=2400s)
 - Fast-path: `google_cloudfunctions_function` → Lambda (Always)
-- However, Eliminator fires: timeout 1200s > Lambda max 900s → **cannot use Lambda**
+- However, Eliminator fires: timeout 2400s > Lambda max 1800s (30 minutes) → **cannot use Lambda**
 - Eliminator overrides fast-path → falls through to rubric
 - Criterion 2 (Operational Model): Fargate (managed + can handle longer execution)
 - → **AWS: Fargate (0.5 CPU, 1 GB memory) with EventBridge trigger**

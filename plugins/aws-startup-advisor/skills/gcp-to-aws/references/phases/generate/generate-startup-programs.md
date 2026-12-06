@@ -1,3 +1,9 @@
+---
+_fragment: startup-programs
+_of_phase: generate
+_contributes:
+  - STARTUP_PROGRAMS.md
+---
 # Generate: STARTUP_PROGRAMS.md
 
 Loaded by `generate.md` Stage 2. Moved here from the former AI migration plan file when the AI track moved to bedrock-migration-assessment.
@@ -78,4 +84,3 @@ An adjacent cohort program for agentic AI startups, distinct from the AWS Activa
 - If `startup_program_status.value == "eligible_portfolio"`: may recommend Portfolio specifically; still mention Founders for self-funded teams
 - Do NOT include any credit amounts not sourced from official AWS pages (aws.amazon.com)
 - Do NOT reference MAP, IW Migrate, or ISV Workload Migration Program — these are enterprise/partner programs, not startup self-service paths
-- After writing, run `scripts/validate-startup-program-artifacts.py` with `--migration-dir $MIGRATION_DIR` (see `validate-artifacts.md` check 16)

@@ -211,7 +211,8 @@ It is part of the shared schema; see the Generate note above for its semantics.
 
 - Provides `aws___search_documentation`, `aws___read_documentation`, `aws___list_regions`, `aws___get_regional_availability`, `aws___retrieve_skill` tools
 - Used during Design for regional availability checks and documentation lookups.
-- Primary pricing source: `references/vendored/pricing/aws-infra-pricing.json` (cached AWS infrastructure rates, ±5-10% for infrastructure). Pricing is cache-only — no live pricing MCP; a service absent from the pricing file is marked `estimated` or `unavailable`.
+- With the user signed in to AWS (optional, offered once at Estimate when the target Region is not us-east-1), also uses `aws___run_script` and `aws___get_tasks` to read that Region's current prices from the AWS Price List (`references/vendored/pricing/region-rates.md`). It needs `pricing:GetProducts`, reads public prices only, and the estimate continues on the Region factors when the user declines or is not signed in.
+- Primary pricing source: `references/vendored/pricing/aws-infra-pricing.json` (cached AWS infrastructure rates, ±5-10% for infrastructure). Rates come from this cache; the measured Region rates above are the only live price lookup, and they cover only rows the file has. A service absent from the pricing file is marked `estimated` or `unavailable`.
 
 ---
 

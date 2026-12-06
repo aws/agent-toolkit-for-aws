@@ -2,7 +2,7 @@
 
 **Standalone flow** — Used when ONLY `ai-workload-profile.json` exists (no infrastructure or billing artifacts). Infrastructure stays where it runs today; only AI/LLM calls move to AWS Bedrock.
 
-**Input contract.** The only profile this flow reads is the provider-neutral `ai-workload-profile.json` (`schema_version`, `ai_sources[]`, `gateways[]`), already accepted by `scripts/validate-ai-profile.py`. Use that script's JSON summary for every detected value below. A 1.1 profile also carries `integration`; from it the summary reports `ai_framework_detected` and `ai_vision_detected`. Both are `null` for a 1.0 profile or when the evidence is not definitive, and then Q1 and Q6 are asked, not extracted. `ai_vision_detected` is only `"vision"` or `"audio"`: finding no image or audio input does not prove the app sends only text, so Q6 is then asked. Do not scan application code or IaC, and do not read usage-profile files or any other run file except `migration-preview.json`, for the fast-path check in Step 1.5 and the measured values Q3 and Q7 show: only the validator summary can supply an extracted answer. Q7 also reads this skill's `references/vendored/ai/token-volume-tiers.json` for its band bounds.
+**Input contract.** The only profile this flow reads is the provider-neutral `ai-workload-profile.json` (`schema_version`, `ai_sources[]`, `gateways[]`), already accepted by `scripts/validate-ai-profile.py`. Use that script's JSON summary for every detected value below. A 1.1 or 1.2 profile also carries `integration`; from it the summary reports `ai_framework_detected` and `ai_vision_detected`. Both are `null` for a 1.0 profile or when the evidence is not definitive, and then Q1 and Q6 are asked, not extracted. `ai_vision_detected` is only `"vision"` or `"audio"`: finding no image or audio input does not prove the app sends only text, so Q6 is then asked. The one change this flow makes to the profile is a model the user corrects (§ Model corrections). Do not scan application code or IaC, and do not read usage-profile files or any other run file except `migration-preview.json`, for the fast-path check in Step 1.5 and the measured values Q3 and Q7 show: only the validator summary can supply an extracted answer. Q7 also reads this skill's `references/vendored/ai/token-volume-tiers.json` for its band bounds.
 
 Produces the same `preferences.json` output but with `design_constraints` limited to region and compliance, `startup_constraints` populated, and `ai_constraints` fully populated. Questions are presented in **two progressive batches** with an intermediate save — partial answers persist across sessions.
 
@@ -53,8 +53,8 @@ Check `$MIGRATION_DIR/` for existing state:
 > **AI-Only Migration Detected**
 > This release migrates AI calls only. Infrastructure stays where it runs.
 >
-> **AI sources:** [one line per `ai_sources[]` entry: `provider` via `source_service`, plus "through [gateway product]" for each name in `via_gateways` when every model of the source lists it, else "partly through [gateway product]"]
-> **Models detected:** [each source's `models[].model`, with `raw_model` when it differs and "through [gateway product]" for each name in that model's `via_gateways`; "not observed" when `model_evidence` is `not_observed`]
+> **AI sources:** [one line per `ai_sources[]` entry: `provider` via `source_service`, plus "through [gateway product]" for each name in `via_gateways` when every model of the source lists it and the source's `direct` is not `true`, else "partly through [gateway product]"]
+> **Models detected:** [each source's `models[].model`, with `raw_model` when it differs and "through [gateway product]" for each name in that model's `via_gateways`, written "directly and through [gateway product]" when the model's `direct` is `true`; "not observed" when `model_evidence` is `not_observed`]
 > **Gateway/router:** [each `gateways[].product` with "upstreams unresolved" when `upstream_evidence` is `unresolved`, or "None (direct SDK)"]
 
 ---
@@ -94,6 +94,22 @@ Reply "looks good" to continue to the remaining questions, correct any line
 ```
 
 Questions resolved on this sheet are **not** re-asked in the batches below; record them with `chosen_by: "extracted"` and skip their entries in Batch 1/2. Rows the user corrects become `chosen_by: "user"`. The sheet never assumes a value: every question without a detected row stays in the batches, and only "use defaults for the rest" applies defaults.
+
+### Model corrections
+
+Confirming the detected models changes nothing. When the user says a detected model is really a different model, on this sheet ("model: gemini-3.8-flash") or in Q5 ("we use X, not Y"), the profile has to change: Design, Estimate, and Generate read their models from `ai-workload-profile.json`, never from the Q5 answer. When more than one source observes the model the user names and the reply does not say which, ask. For each replaced model, use the first line that matches:
+
+1. **Combined run** (`host-answers.json` exists, or `.phase-status.json` has `initiated_by`): do not run the script. The host skill fingerprints the profile it supplied. Tell the user that this run stays designed for the detected model, and that a model can be corrected only in a run this skill starts on its own. Record nothing: no report in a combined run would show a caveat.
+2. **Otherwise**, normalize the user's model as `discover-app-code.md` Step 4 does and run:
+
+   ```bash
+   python3 <SKILL_BASE>/scripts/correct-model.py $MIGRATION_DIR --provider <provider> --source-service <source_service> --from <detected model> --to <the user's model>
+   ```
+
+   - `"ok": true`: the script replaced the model in the source, its workloads, gateway upstreams, Mantle signals, and agents, and added `user_confirmed` evidence. Run `scripts/validate-ai-profile.py` on the profile again and use that summary from here on, then run Discover Step 2d again so `migration-preview.json` names the corrected model. Tell the user which model was replaced, and that usage measured under the old name is no longer matched to it.
+   - A non-zero exit changed nothing. Quote `detail` and ask again. `model_already_observed` means the user's model is already in that source: two observed models cannot be merged here.
+
+Adding a model the scan did not find, or removing one, is not a correction: tell the user to supply a corrected profile to Discover. Record Q5 with `chosen_by: "user"` and the profile's models after every correction.
 
 Show the **Models** row under "Detected" only when the validator summary reports `models_extractable: true`, and list every observed model. If it is `false`, leave the row out of the sheet and ask Q5 in Batch 1 with the detected models as the suggested answer; a user who confirms them records `chosen_by: "user"`. Show **Framework** only when `ai_framework_detected` is not `null`, and **Input types** only when `ai_vision_detected` is not `null`.
 
@@ -259,7 +275,7 @@ For sources without a Bedrock equivalent, present a same-vendor upgrade and a cr
 
 Override examples: GPT-4 + Q2=cost → Haiku; Flash + Q10=extended thinking → Sonnet; GPT-4o + Q10=speech → Nova 2 Sonic; GPT-5.5 + Q2=cost → GPT-5.5, with Sonnet 5 named as the cost alternative.
 
-Interpret → `ai_model_baseline`. Default: auto-detect, fallback Q2 priority-based.
+Interpret → `ai_model_baseline`. Default: auto-detect, fallback Q2 priority-based. An answer that replaces a detected model follows § Model corrections first; `ai_model_baseline` then lists the profile's models, and no later phase reads it for a model name.
 
 ### Batch 1 → Save Draft and Present Batch 2
 

@@ -6,7 +6,7 @@
   "service_card": "ecs.md",
   "hard_constraints": [],
   "affinities": {
-    "session_duration": { "under_15min": 1, "15min_to_8hr": 3, "over_8hr": 4, "unknown": 2 },
+    "session_duration": { "under_30min": 1, "30min_to_8hr": 3, "over_8hr": 4, "unknown": 2 },
     "traffic_pattern": { "bursty": 1, "steady": 5, "idle": 0, "unknown": 2 },
     "platform_fit": { "ecs": 4, "eks": 1, "lambda": 0, "none": 2, "unknown": 2 },
     "session_state": { "stateless": 3, "stateful": 3, "hitl": 1, "unknown": 2 },
@@ -18,7 +18,7 @@
     "existing_cluster": { "eks": 1, "ecs": 5, "none": 2, "unknown": 2 },
     "multi_cloud": { "yes": 2, "no": 2, "unknown": 2 },
     "idle_resume": { "process_level": 1, "filesystem": 1, "none": 2, "unknown": 2 },
-    "compute_tier": { "light": 1, "heavy_non_gpu": 4, "gpu": 5, "unknown": 2 },
+    "compute_tier": { "light": 1, "medium": 2, "heavy_non_gpu": 4, "gpu": 5, "unknown": 2 },
     "launch_concurrency": { "high": 3, "moderate": 2, "low": 2, "unknown": 2 },
     "instance_type_requirement": { "yes": 4, "no": 2, "unknown": 2 },
     "expected_scale": { "prototype": 1, "growing": 2, "high": 4, "unknown": 2 }

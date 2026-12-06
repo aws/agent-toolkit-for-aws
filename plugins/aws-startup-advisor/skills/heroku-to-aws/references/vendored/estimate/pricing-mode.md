@@ -34,32 +34,54 @@ Before any calculation, surface the status:
 - Service not in cache: "Some services not in pricing cache. Those services
   will show `pricing_source: unavailable` in the estimate."
 
-## Step 0c: Apply the target-Region factor
+## Step 0c: Price in the target Region
 
 Every rate in the pricing file is `_meta.region` (us-east-1). Read the design's
 `target_region` (`preferences.json` → `global.target_region`; in render-to-aws the key is
-`global.aws_region`). When it differs:
+`global.aws_region`). When it differs, load `references/vendored/pricing/region-rates.md` first
+and follow it: it offers measured prices for that Region to a user who signs in to AWS, records
+the answer in `$MIGRATION_DIR/region-rates.json`, and never blocks the estimate. It is the only
+live price lookup in Estimate, and it measures only rows this pricing file already has. Then
+price each row by the first rule that has an answer for it:
 
-1. Look up `region_multipliers.factors[<target_region>]`. When the Region is listed,
-   multiply each priced line by the factor of its family — `compute`, `database`,
-   `cache` or `networking` per `region_multipliers.families` — before summing.
-   A pricing key named in `region_multipliers.lines` (RDS and Aurora storage, Aurora I/O,
-   EBS gp3, NAT per GB, S3 Standard storage) takes `region_multipliers.line_factors[<target_region>][<line>]`
-   instead of its family factor: those ratios are measured on the line, not borrowed from
-   an instance-hour basket. Services in `region_multipliers.unmultiplied` keep the
-   us-east-1 rate.
-2. Record it on the artifact: `pricing_source.region_factor = { "target_region",
-   "basis_region": "us-east-1", "factors": {family: factor}, "line_factors": {line: factor},
-   "applied": true }`. `line_factors` lists only the lines the design priced, and is
-   omitted when it priced none.
-   Widen `accuracy_confidence` by one step only when a recorded factor is other than 1.00
-   (us-east-2 and us-west-2 are 1.00, so the band stays); the family factors are basket
-   means, see the file's `_comment`. Say next to every total: "Priced at us-east-1
-   rates × the <region> factors (compute ×1.15, database ×1.16, …; NAT per GB ×1.16, …)".
-3. When the Region is **not** listed: price at us-east-1, set
-   `pricing_source.region_factor.applied = false` with the Region named, widen the band,
-   and state the mismatch next to every total. Never present us-east-1 figures as
-   another Region's estimate without that sentence.
+1. **Measured row.** `$MIGRATION_DIR/region-rates.json`, only when its `status` is `measured` and
+   its `region` is the target Region → `rates` is keyed by the pricing file's own paths
+   (`fargate.per_vcpu_hour`, `rds_postgresql.instances.db.t4g.medium`). A row found there is
+   that Region's measured rate: use it as is, with no factor. A row listed under the file's
+   `unresolved` was not measured (the Region may not offer that instance class, or its lookup
+   failed): do not treat it as measured, take the next rule, and say so if the design prices it.
+   With no such file, or one whose `status` is `declined` or `unavailable`, no row is measured.
+2. **Line factor.** A pricing key named in `region_multipliers.lines` (RDS and Aurora storage,
+   Aurora I/O, EBS gp3, NAT per GB, S3 Standard storage) takes
+   `region_multipliers.line_factors[<target_region>][<line>]`. Those ratios are measured on the
+   line, not borrowed from an instance-hour basket.
+3. **Family factor.** When the Region is in `region_multipliers.factors` (look up
+   `region_multipliers.factors[<target_region>]`), multiply the row by the
+   factor of its family (`compute`, `database`, `cache` or `networking` per
+   `region_multipliers.families`).
+4. **Basis rate.** A row none of the rules above reaches is priced at the us-east-1 rate: a
+   Region in none of the tables, and a service in `region_multipliers.unmultiplied` (which has
+   no factor to apply). These rows are the ones `rows_at_basis` counts.
+
+Record it on the artifact: `pricing_source.region_factor = { "target_region",
+"basis_region": "us-east-1", "applied", "measured_rows", "rows_at_basis", "measured_on",
+"factors": {family: factor}, "line_factors": {line: factor} }`. `applied` is true when any
+row used a measured rate or a factor, and `applied = false` when no rule reached any row.
+`measured_rows` counts rows priced by rule 1, `rows_at_basis` counts rows priced by rule 4, and
+`measured_on` is `region-rates.json`'s `measured_on`, omitted when no row was measured. `factors`
+and `line_factors` list only what the design priced, and are omitted when empty.
+
+Widen `accuracy_confidence` by one step when a row is left at the us-east-1 rate because the Region
+is in none of the tables, or when a recorded factor other than 1.00 replaces no measured row
+(us-east-2 and us-west-2 are 1.00, so the band stays); the family factors are basket means, see the
+file's `_comment`. A row of a service in `region_multipliers.unmultiplied` does not widen the band:
+those services have a small regional spread and were always priced at the us-east-1 rate, so a
+us-east-2 design with CloudWatch keeps the base band. Say next to every
+total how the Region was priced: "Priced at <region> rates measured on <measured_on> for N rows, and at
+us-east-1 rates × the <region> factors (compute ×1.15, database ×1.16, …) for the rest", or, with
+no measured row, "Priced at us-east-1 rates × the <region> factors (…)". When
+`rows_at_basis` is above zero, add that M rows are still at us-east-1 rates. Never present
+us-east-1 figures as another Region's estimate without that sentence.
 
 Same Region as the file: no factor, no note.
 
