@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -140,6 +141,40 @@ TIERS_PATH = Path(__file__).resolve().parent.parent / "references" / "vendored" 
 SPEND_BANDS = ((500, "<$500"), (2000, "$500-$2K"), (10000, "$2K-$10K"), (None, ">$10K"))
 DIRECT_READERS = {"openai_usage_api": ("openai", "openai_api"), "anthropic_usage_api": ("anthropic", "anthropic_api")}
 MONTH_DAYS = (28, 31)
+FILE_WARNING = re.compile(r"^(\S+\.json) (ok|failed|skipped)\b")
+# Capture files that carry spend or its provenance and no token counts; key.json is not read by any reader.
+SPEND_ONLY_FILES = {"cost-report.json", "costs.json", "credits.json", "analytics.json", "analytics-meta.json"}
+UNREAD_FILES = {"key.json"}
+
+
+def _spend_band(cost: float) -> str:
+    """The Q3 option a monthly cost falls in. The last option is "> $10K", so exactly 10,000 belongs to "$2K-$10K"."""
+    top = SPEND_BANDS[-2][0]
+    return next(band for limit, band in SPEND_BANDS if limit is None or cost < limit or cost == limit == top)
+
+
+def _warning_blocks(warning: str) -> str | None:
+    """What one usage reader warning leaves unknown: "both" answers, "spend" only, or None for a note that is not a gap.
+
+    A warning this function does not recognize blocks both answers.
+    """
+    file = FILE_WARNING.match(warning)
+    if file:
+        name, status = file.groups()
+        if status == "ok" or "hourly" in name or "minute" in name or name in UNREAD_FILES:
+            return None  # a note on a file that was read, a peak-detail file, or a file no reader uses
+        return "spend" if name in SPEND_ONLY_FILES else "both"
+    if warning.startswith("cost_report does not include "):
+        return None  # uncosted_service_tiers already blocks the spend answer with its own reason
+    if "of BYOK inference was billed by your own provider keys" in warning:
+        return None  # measured() adds that inference to the total
+    if "not measured (metric not offered or not reported)" in warning:
+        return None  # an optional analytics metric, not token or cost usage
+    if "cost_provenance" in warning:
+        return "spend"
+    return "both"
+
+
 def _unmeasured_paths(summary: dict, readers: set[str]) -> list[str]:
     """Every way the application reaches a model that no usage profile measured."""
     direct = {DIRECT_READERS[r] for r in readers if r in DIRECT_READERS}
@@ -147,8 +182,10 @@ def _unmeasured_paths(summary: dict, readers: set[str]) -> list[str]:
     for source in summary["ai_sources"]:
         name = f"{source['provider']}/{source['source_service']}"
         gateways = source["via_gateways"]
-        # "direct" is known only for a 1.2 profile with workloads; without it a direct call cannot be ruled out.
-        if (source.get("direct") is not False or not gateways) and (source["provider"], source["source_service"]) not in direct:
+        # A direct call is ruled out only when every model of the source has a workload path and none is direct. A model
+        # with no workload (or any model of a 1.0 or 1.1 profile) has direct None, so the direct reader stays required.
+        only_gateways = bool(gateways) and bool(source["models"]) and all(m.get("direct") is False for m in source["models"])
+        if not only_gateways and (source["provider"], source["source_service"]) not in direct:
             out.append(f"{name} usage was not measured")
         out += [f"{name} usage through {g} was not measured" for g in gateways if g != "openrouter" or "openrouter_usage_api" not in readers]
     return out
@@ -160,14 +197,16 @@ def measured_answers(summary: dict, usage: dict) -> dict:
     both += [f"{s['source']} covers {s['window_days']} days, not a month" for s in usage["sources"] if not MONTH_DAYS[0] <= s["window_days"] <= MONTH_DAYS[1]]
     both += [f"{s['source']} has only {s['active_days']} days of activity" for s in usage["sources"] if s["partial_window"]]
     both += [f"{d['model']} is measured by two sources and one was left out" for d in usage["overlap_excluded"]]
-    both += [w for w in usage["capture_warnings"] if not any(part in w.split(": ", 1)[-1].split(" ", 1)[0] for part in ("hourly", "minute"))]
+    noted = [(f"{s['source']}: {w}", _warning_blocks(w)) for s in usage["sources"] for w in s["capture_warnings"]]
+    both += [w for w, blocks in noted if blocks == "both"]
     spend = list(both)
+    spend += [w for w, blocks in noted if blocks == "spend"]
     spend += [f"{s['source']} spend is not available" for s in usage["sources"] if s["cost_status"] == "cost_unavailable"]
     spend += [f"{s['source']} spend excludes {', '.join(s['uncosted_service_tiers'])} tier spend" for s in usage["sources"] if s["uncosted_service_tiers"]]
     cost = usage["monthly_cost_usd"]
     tiers = json.loads(TIERS_PATH.read_text(encoding="utf-8"))["tiers"]
     volume = next(t["value"] for t in tiers if t["min_tokens"] <= usage["total_tokens"] and (t["max_tokens"] is None or usage["total_tokens"] < t["max_tokens"]))
-    return {"ai_monthly_spend": None if spend or cost is None else next(band for limit, band in SPEND_BANDS if limit is None or cost < limit),
+    return {"ai_monthly_spend": None if spend or cost is None else _spend_band(cost),
             "ai_token_volume": None if both else volume,
             "spend_not_answered_because": spend, "volume_not_answered_because": both}
 def preview(profile: dict, usage: list[dict] | None = None) -> dict:
