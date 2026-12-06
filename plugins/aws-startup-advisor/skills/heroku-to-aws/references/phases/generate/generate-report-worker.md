@@ -25,9 +25,9 @@ directory.
 ## `validation-report.json`
 
 `validation-report.json` is already on disk when this worker runs: the Generate
-worker's assembler wrote it. Do not read it, and do not list it among the pack files.
-`generate-report.md` § Parameters keeps it on the "Written after this report by the
-completion step" line and states no Terraform status.
+worker's assembler wrote it. List it among the pack files in Appendix E, as
+`generate-report.md` § Parameters says. Do not read it: the report states no
+Terraform status, and the completion gate checks the verdict.
 
 ## No commands
 

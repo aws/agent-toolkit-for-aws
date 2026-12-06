@@ -629,10 +629,11 @@ REPORT_WORKER_BRIEF_RULES = {
     "policy-verdict-is-already-on-disk": (
         "`validation-report.json` is already on disk when this worker runs: the Generate worker's assembler wrote it."
     ),
-    "policy-verdict-is-not-read-or-listed": "Do not read it, and do not list it among the pack files.",
-    "policy-verdict-stays-on-the-written-after-line": (
-        '`generate-report.md` § Parameters keeps it on the "Written after this report by the completion step" line '
-        "and states no Terraform status."
+    "policy-verdict-is-listed-in-the-pack": (
+        "List it among the pack files in Appendix E, as `generate-report.md` § Parameters says."
+    ),
+    "policy-verdict-is-not-read": (
+        "Do not read it: the report states no Terraform status, and the completion gate checks the verdict."
     ),
     "no-command": "This worker runs no command.",
     "validators-run-in-the-main-window": (
@@ -661,8 +662,28 @@ def test_report_worker_brief_names_no_command(banned: str) -> None:
 def test_report_rules_still_leave_validation_to_the_main_window() -> None:
     report = _text("generate-report.md")
     assert "**Blocking validation runs in the MAIN window, not here.**" in report
-    # The line the brief relies on for validation-report.json.
-    assert "Written after this report by the completion step: `validation-report.json`" in report
+
+
+WRITTEN_AFTER = "Written after this report by the completion step: "
+
+
+def test_the_report_lists_the_policy_verdict_as_a_pack_file_not_a_later_output() -> None:
+    """validation-report.json exists when the report worker runs, so the report must not call it a later output."""
+    report = _text("generate-report.md")
+    assert "`generation-warnings.json`, and `validation-report.json` when present" in report
+    assert WRITTEN_AFTER + "`heroku-estate.xlsx`, `plan.json` (when their writers succeed)" in report
+    assert "runs before `validation-report.json` exists" not in report
+    assert "`validation-report.json` exists when the report is written" in report
+    for chunk in report.split(WRITTEN_AFTER)[1:]:
+        assert "validation-report.json" not in chunk.split('"', 1)[0]
+
+
+@pytest.mark.parametrize("fixture", ["heroku-generate", "heroku-ai-combined"])
+def test_the_fixture_reports_list_the_policy_verdict_as_a_pack_file(fixture: str) -> None:
+    html = (PLUGIN_ROOT / "fixtures" / fixture / "after-generate" / "migration-report.html").read_text(encoding="utf-8")
+    later = html.split(WRITTEN_AFTER, 1)[1].split("</p>", 1)[0]
+    assert "validation-report.json" not in later and "heroku-estate.xlsx" in later and "plan.json" in later
+    assert "<li><code>validation-report.json</code>" in html.split(WRITTEN_AFTER, 1)[0]
 
 
 REPORT_ROUTE = "generate: report worker window (every run)"
