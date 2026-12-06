@@ -57,9 +57,11 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 
 - Estimate 3,133 lines (3.92x)
 
-- Generate 5,470 lines (6.84x)
+- Generate 3,533 lines (4.42x)
 
-When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
+- Generate worker 3,072 lines (3.84x)
+
+Generate runs in two windows. Its first figure is the main window, including the HTML report step that runs there on every run. The second is the one `rw` worker an infra run dispatches, which reads generate.md, the three infra fragments, migration-complexity.md and the docs assembler (`generate: rw worker (infra run)`). An infra run pays both: 6,605 lines across two turns. On a host with no sub-agent tool the worker's fragments run inline, so one window loads both routes, generate.md once: 6,181 lines (7.73x). When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
 
 **AI workloads:** this skill does not load AI design references. When Discover writes
 `ai-workload-profile.json`, the bedrock-migration-assessment skill runs the AI Clarify, Design,
@@ -357,6 +359,7 @@ gcp-to-aws/
 └── references/vendored/                        # byte-synced copies of skills/shared/ — DO NOT EDIT
     ├── workshop/workshop-invariants.md         # cross-skill what-if workshop contract
     ├── design/graviton-core.md                 # canonical Graviton savings model, compatibility tiers + escape path, Terraform emission
+    ├── dsl/INTERPRETER.md                      # DSL frontmatter contract read by generate.md
     └── ai/                                     # plugin-neutral, source-cloud-agnostic AI content
         ├── bedrock-pricing-cache.md            # Canonical provider-neutral Bedrock model + service rates
         ├── ai-model-lifecycle.md               # Bedrock Active/Legacy/EOL registry + 90-day exclusion rule
