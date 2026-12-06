@@ -1,6 +1,6 @@
 # Validate Migration Report (Post-Write)
 
-> **Read-only validation.** Run immediately after writing `migration-report.html` in `generate-artifacts-report.md` Step 4. Do NOT modify JSON artifacts.
+> **Read-only validation.** Run in the main window after `migration-report.html` is written (`generate-report.md` Step C). Do NOT modify JSON artifacts.
 
 **Decision mode:** the same script validates `decision-report.html` (written at the post-Estimate Decision gate, choice A — see `report-decision-core.md`) with `--mode decision`: required sections become the exec set + `decision-cta`, and any `appendix-*` section fails (no Generate artifacts exist at decision time). All other checks (TOC integrity, readability, verdict, baseline rules) apply unchanged. Full mode's contract and `REPORT_OK` output format are unaffected.
 

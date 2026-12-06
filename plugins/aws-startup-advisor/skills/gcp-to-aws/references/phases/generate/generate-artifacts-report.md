@@ -1,6 +1,12 @@
+---
+_assemble: artifacts-report
+_of_phase: generate
+_produces:
+  - migration-report.html
+---
 # Generate Phase: HTML Migration Report
 
-> Loaded by generate.md AFTER generate-artifacts-docs.md completes.
+> The `_assemble` unit of generate-report.md. The report worker that file dispatches runs it AFTER generate-artifacts-docs.md completes and the main window has validated the artifacts. It writes `migration-report.html` and runs no command.
 
 **Execute ALL steps in order. Do not skip or optimize.**
 
@@ -17,6 +23,7 @@ Generate a single self-contained HTML report (`migration-report.html`) combining
 ## Step 0: Validate Artifacts (Read Only)
 
 Load and execute `shared/validate-artifacts.md` **before** building report content.
+The report worker skips check 16: it is a command, and the main window ran it before the dispatch (generate-report.md Step A).
 
 - Run all **required** checks (field presence only — do not rewrite artifact prose).
 - On any `GATE_FAIL`: output failure lines to the user, **do NOT write** `migration-report.html`, **do NOT patch artifacts**, return to parent `generate.md`.
@@ -647,13 +654,7 @@ After generating the HTML file, verify:
 
 17. **Appendix self-check**: skeleton § Post-write appendix self-check (appendix depth, security baseline surfaced, conditional sections, `appendix-config` provenance columns, glossary last, Cost Optimization placement).
 
-**Run automated validator (mandatory when HTML was written):**
-
-Load `shared/validate-migration-report.md`. Resolve script from plugin root: `$PLUGIN_ROOT/scripts/validate-migration-report.py`.
-
-The validator is **stdlib Python only**. Do **not** ask the user to install Vale,
-Pa11y, axe, Lighthouse, Chromium, or any other prose/accessibility tooling. Do
-**not** skip validation because those tools are missing — they are never required.
+The automated validator, the `REPORT_FAIL` rename and the open-in-browser step run in the main window after this unit returns (generate-report.md Steps C and D).
 
 `REPORT_OK` is not a substitute for this file or for
 `references/shared/report-decision-core.md`. Load the decision core and render
@@ -665,33 +666,6 @@ callout, the architecture section when the design has clusters, the
 assumptions panel after risks, a risk table, and the what-if column set
 (Region, HA, Compute, Arch) when two or more scenarios exist. A report written
 only to satisfy an older structural gate will fail.
-
-```bash
-python3 "$PLUGIN_ROOT/scripts/validate-migration-report.py" \
-  "$MIGRATION_DIR/migration-report.html" \
-  --estimation-infra "$MIGRATION_DIR/estimation-infra.json" \
-  --estimation-ai "$MIGRATION_DIR/estimation-ai.json" \
-  --aws-design "$MIGRATION_DIR/aws-design.json" \
-  --migration-dir "$MIGRATION_DIR"
-```
-
-Pass `--estimation-infra` / `--estimation-ai` / `--aws-design` only when those files exist in `$MIGRATION_DIR`. Use `--no-readability` only for non-customer test fixtures — not for normal Generate runs.
-
-- On `REPORT_OK`: proceed to Step 5.
-- On `REPORT_FAIL`: **rename** to `migration-report.incomplete.html` (default; do not delete), emit all failure lines to the user, and report to parent: "Report generation incomplete — re-run report step or expand appendix per fixtures/migration-report-reference.html". Do **not** claim a complete report was delivered or present a stub/numbered/jargon report as complete.
-
-## Step 5: Open Report in Browser
-
-After writing the HTML file, open it in the user's default browser so they can view it immediately.
-
-Run: `open "$MIGRATION_DIR/migration-report.html"` (macOS) or `xdg-open "$MIGRATION_DIR/migration-report.html"` (Linux).
-
-If the open command fails, fall back to presenting the full file path to the user:
-
-```
-Migration report ready — open in your browser:
-file://$MIGRATION_DIR/migration-report.html
-```
 
 ## Completion
 
