@@ -55,7 +55,7 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 
 - Design 864 lines (1.08x)
 
-- Estimate 3,110 lines (3.89x)
+- Estimate 3,133 lines (3.92x)
 
 - Generate 5,469 lines (6.84x)
 
