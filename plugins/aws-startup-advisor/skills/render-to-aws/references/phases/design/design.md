@@ -26,6 +26,7 @@ _assemble:
   _file: phases/design/design-assemble.md
 _produces:
   - aws-design.json
+  - { file: region-availability.json, _when: "aws-design.json has at least one mappings[] entry with disposition mapped" }
 _advances_to: estimate
 _re_entry_guard:
   _stale_if_completed: estimate
@@ -45,6 +46,8 @@ _postconditions:
   - _check_file_exists: aws-design.json
     _on_failure: _halt_and_inform
   - _validate_json: aws-design.json
+    _on_failure: _halt_and_inform
+  - _assert: "WHEN aws-design.json has at least one mappings[] entry with disposition mapped: region-availability.json exists, validates against the region-availability contract, is current (its target_region equals preferences.json `global.aws_region` and its services[].aws_service values are exactly the distinct `aws_service` strings of the mapped mappings[] entries), and its region_verdict is ok, unverified or blocked with every service row derived from its raw signals and failed_calls (references/vendored/region/region-availability.md). A blocked verdict does not fail Design: it is reported to the user with the offer to change Region or drop the service, and Generate stops on it. WHEN aws-design.json has no mapped mappings[] entry: no region-availability.json exists (a file left by an earlier Design run is deleted, not kept)."
     _on_failure: _halt_and_inform
   - _assert: "the design validates against schema-render-aws-design.json and its input fingerprints match the raw input bytes"
     _on_failure: _halt_and_inform

@@ -53,15 +53,15 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 
 - Clarify 1,738 lines (2.17x)
 
-- Design 864 lines (1.08x)
+- Design 870 lines (1.09x)
 
-- Estimate 3,110 lines (3.89x)
+- Estimate 3,133 lines (3.92x)
 
-- Generate 3,531 lines (4.41x)
+- Generate 3,533 lines (4.42x)
 
-- Generate worker 3,070 lines (3.84x)
+- Generate worker 3,072 lines (3.84x)
 
-Generate runs in two windows. Its first figure is the main window, including the HTML report step that runs there on every run. The second is the one `rw` worker an infra run dispatches, which reads generate.md, the three infra fragments, migration-complexity.md and the docs assembler (`generate: rw worker (infra run)`). An infra run pays both: 6,601 lines across two turns. On a host with no sub-agent tool the worker's fragments run inline, so one window loads both routes, generate.md once: 6,179 lines (7.72x). When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
+Generate runs in two windows. Its first figure is the main window, including the HTML report step that runs there on every run. The second is the one `rw` worker an infra run dispatches, which reads generate.md, the three infra fragments, migration-complexity.md and the docs assembler (`generate: rw worker (infra run)`). An infra run pays both: 6,605 lines across two turns. On a host with no sub-agent tool the worker's fragments run inline, so one window loads both routes, generate.md once: 6,181 lines (7.73x). When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
 
 **AI workloads:** this skill does not load AI design references. When Discover writes
 `ai-workload-profile.json`, the bedrock-migration-assessment skill runs the AI Clarify, Design,

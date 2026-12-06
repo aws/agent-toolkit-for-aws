@@ -101,6 +101,11 @@ def test_consent_guard_dirty_state_and_completion_stay_in_generate_md() -> None:
     for anchor in ("Phase 2 (Clarify) not completed", "No estimation artifacts found",
                    "_optimized_basis", "security_baseline_compliance"):
         assert anchor in pre, anchor
+    # The Region availability gate is an entry gate too: it stops before dispatch, in the main window.
+    (region_gate,) = [p["_assert"] for p in fm["_preconditions"] if "region-availability.json" in p["_assert"]]
+    assert "`region_verdict` is `blocked`: **STOP**" in region_gate and "does not stop Generate" in region_gate
+    assert "ignore it" in region_gate and "A missing file means Design ran before the check existed" in region_gate
+    assert "region-availability.json" not in body
     assert all(p["_on_failure"] == "_halt_and_inform" for p in fm["_preconditions"] + fm["_postconditions"])
     post = " ".join(p["_assert"] for p in fm["_postconditions"])
     for anchor in ("generation-infra.json", "generation-billing.json", "validate-terraform-report.py",

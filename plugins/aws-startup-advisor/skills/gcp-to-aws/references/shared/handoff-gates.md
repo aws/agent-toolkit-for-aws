@@ -131,7 +131,7 @@ Detailed checklists live in each phase file. Minimum gates:
 | ------------ | ----------------------------------------------------------------------------------------------------------------- |
 | **discover** | At least one discovery artifact; `migration-preview.json` when any artifact exists; route output gates (existing) |
 | **clarify**  | `preferences.json` valid; Cloud SQL in inventory → `design_constraints.availability.value` set; AI profile → `ai-handoff.json` accepted through `clarify` or `deferred` (`ai-handoff.md`) |
-| **design**   | Active route artifacts present (existing gates); AI route → `accept --through design` succeeded                   |
+| **design**   | Active route artifacts present (existing gates); IaC route with non-empty `services[]` → valid, current `region-availability.json` (`design.md` Phase Completion); AI route → `accept --through design` succeeded |
 | **estimate** | Active route artifacts present; infra route → `recommendation.path` + non-empty `migrate_if` / `stay_if`; AI route → `accept --through estimate` succeeded |
 | **generate** | Load `shared/validate-artifacts.md` before report; report pre-write sanity (see `generate-artifacts-report.md`); compliance-estimate staleness guard (see `generate.md` Prerequisites); AI route → `accept --through generate` succeeded |
 
