@@ -5,25 +5,33 @@ _reads:
   - collect (fragment contribution)
 _produces:
   - feedback.json
-  - trace.json
 ---
 
 # Feedback — Assemble
 
-> **Assembler unit.** The single creator of both sidebar artifacts. See `feedback.md`
+> **Assembler unit.** The single creator of the sidebar artifact. See `feedback.md`
 > for how it is composed into the sidebar.
 
-**Does nothing yet.** `feedback-collect.md` defines no question set and no trace builder,
-so there is no contribution to assemble: write neither `feedback.json` nor `trace.json`,
-and do not build either by hand. The sidebar's `_warn_and_skip` postconditions let the
-migration continue without them.
+Writes `$MIGRATION_DIR/feedback.json` from the URL the collect fragment showed:
 
-Once the fragment collects something, this unit is meant to finalize `feedback.json` and
-`trace.json`, then re-check the anonymization boundary against the produced trace rather
-than trusting the fragment that wrote it. A leak found there fails the sidebar's
-postcondition; because the action is `_warn_and_skip`, the migration continues without
-the trace rather than shipping it.
+```json
+{
+  "timestamp": "<ISO 8601>",
+  "skill": "azure-to-aws",
+  "survey_url": "<the URL shown to the user>",
+  "phases_completed_at_feedback": ["<completed phases>"]
+}
+```
 
-## Status — skeleton (build step 1)
+Before writing, re-check the link boundary against the URL itself rather than trusting
+the fragment that built it: the query string holds exactly `ide`, `version`, `skill`,
+and `phase`, and each value matches `[a-zA-Z0-9._~-]+`. If it does not, write no file.
+The sidebar's `_warn_and_skip` postconditions then let the migration continue without
+it.
 
-Wiring only; the re-check implementation lands alongside the fixtures work.
+The file records that the link was shown. It never holds the user's answers, which
+exist only in the form.
+
+## Status — implemented
+
+Writes `feedback.json` after the link-boundary re-check.

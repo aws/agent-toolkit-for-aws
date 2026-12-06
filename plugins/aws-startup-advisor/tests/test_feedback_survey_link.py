@@ -19,6 +19,7 @@ RETIRED_SURVEY_ID = "MY0ZY7UA"
 
 # The file in each skill that builds the link the user sees.
 LINK_FILES = {
+    "azure-to-aws": "references/phases/feedback/feedback-collect.md",
     "gcp-to-aws": "references/phases/feedback/feedback.md",
     "heroku-to-aws": "references/phases/feedback/feedback-collect.md",
     "render-to-aws": "references/phases/feedback/feedback-collect.md",
@@ -76,7 +77,7 @@ def test_gcp_feedback_trace_builder_is_gone() -> None:
     assert "feedback-trace.md" not in _read("gcp-to-aws", "SKILL.md")
 
 
-@pytest.mark.parametrize("skill", ["gcp-to-aws", "heroku-to-aws", "render-to-aws"])
+@pytest.mark.parametrize("skill", sorted(LINK_FILES))
 def test_the_offer_is_three_questions_and_never_mentions_usage_data(skill: str) -> None:
     entry = _read(skill, "SKILL.md")
     assert "three optional questions" in entry

@@ -1,8 +1,10 @@
 """Contract: azure-to-aws status prose matches what is on disk and what a run does.
 
 The feedback fragment used to tell the agent to ask five questions and build a trace that no file
-defines, while SKILL.md offered the sidebar to every user. The design and discover status blocks
-listed files and sources that had since landed. These tests keep prose and disk in step.
+defines, while SKILL.md offered the sidebar to every user. The sidebar now gives the user a link to
+a three-question browser form, so every surface must describe that and nothing more. The design and
+discover status blocks listed files and sources that had since landed. These tests keep prose and
+disk in step.
 """
 from __future__ import annotations
 
@@ -17,55 +19,65 @@ def _flat(path: Path) -> str:
     return " ".join(path.read_text(encoding="utf-8").split())
 
 
-def test_feedback_collect_does_not_claim_questions_it_does_not_define() -> None:
+def test_feedback_collect_presents_the_survey_link_and_nothing_else() -> None:
     text = _flat(REFS / "phases/feedback/feedback-collect.md")
+    # the never-built design must not come back as an instruction
     assert "Asks the five optional questions" not in text
-    assert "defines no question set and no trace builder" in text
-    assert "ask nothing" in text and "write neither `feedback.json` nor `trace.json`" in text
-    assert "Do not improvise questions" in text
+    assert "Do not ask feedback questions in chat" in text
+    assert "do not build, display, or ask the user to paste a usage trace" in text
+    assert "Build the link from exactly four query parameters" in text
+    assert "Add no other parameter" in text
+    assert "This fragment writes no file" in text
+    # Azure-specific identifiers stay out of the link
+    for excluded in ("ARM resource IDs", "subscription or tenant IDs", "file paths", "dollar figures"):
+        assert excluded in text
+    assert "trace.json" not in text
 
 
-def test_the_skill_does_not_offer_a_feedback_sidebar_that_collects_nothing() -> None:
+def test_the_skill_offers_feedback_once_at_the_end_of_the_run() -> None:
     skill = _flat(SKILL / "SKILL.md")
+    # the old offer promised five questions and usage data
     assert "Would you like to share quick feedback?" not in skill
-    assert "do not offer feedback yet" in skill
-    assert 'Set `phases.feedback` to `"completed"` and continue' in skill
-    # the header already says the sidebar is wiring only; the placement rule must agree with it
-    assert "feedback sidebar (wiring only)" in skill.replace("> ", "")
-    # the offer returns when the collect fragment carries its questions
+    assert "5 optional questions" not in skill
+    assert "do not offer feedback yet" not in skill
+    assert "Feedback is offered **once per run**, in the message that ends the run" in skill
+    assert "Would you answer three optional questions about this assessment?" in skill
+    assert '**Option C** (generate, `run_mode: "decide_and_execute"`): no feedback offer.' in skill
+    assert "Do not ask again, in this session or on resume." in skill
+    # the header's "Still missing" list must no longer name the sidebar
+    assert "feedback sidebar (wiring only)" not in skill.replace("> ", "")
+    # the offer exists only while the collect fragment really presents a link
     collect = (REFS / "phases/feedback/feedback-collect.md").read_text(encoding="utf-8")
-    if "defines no question set" not in collect:
-        raise AssertionError("feedback-collect.md now defines questions: restore the offer in SKILL.md Sidebar Placement")
+    if "https://pulse.amazon/survey/" not in collect:
+        raise AssertionError("feedback-collect.md no longer presents a survey link: remove the offer from "
+                             "SKILL.md Sidebar Placement")
 
 
-def test_no_other_surface_describes_a_working_feedback_step() -> None:
-    """While the collect fragment is wiring only, nothing a user or the agent reads may promise feedback."""
-    collect = (REFS / "phases/feedback/feedback-collect.md").read_text(encoding="utf-8")
-    if "defines no question set" not in collect:
-        raise AssertionError("feedback-collect.md now defines questions: restore Feedback in the description, the "
-                             "Estimate progress line, feedback.md Orientation and the assembler")
-    # the sidebar file a user reaches by asking for feedback
+def test_every_surface_describes_the_feedback_step_that_exists() -> None:
+    """The sidebar presents a link and writes feedback.json; no surface may promise more or less."""
+    # the sidebar file a user reaches by answering yes
     sidebar = _flat(REFS / "phases/feedback/feedback.md")
     orientation = sidebar.split("## Orientation", 1)[1].split("## Status", 1)[0]
-    assert orientation.startswith(" **Not available yet.**")
-    assert "says so, asks nothing, and writes no file" in orientation
+    assert "**Not available yet.**" not in orientation
+    assert "Gives the user a link to a three-question feedback form" in orientation
+    assert "asks nothing in chat and builds no usage trace" in orientation
     assert "Five optional questions plus an anonymized trace." not in sidebar
-    assert "With nothing collected it writes nothing." in sidebar
-    # the assembler is a no-op, and says what it will do only as a later intent
+    assert "trace.json" not in sidebar
+    assert "With nothing collected it writes nothing." not in sidebar
+    # the assembler writes one file, after re-checking the link
     assembler = _flat(REFS / "phases/feedback/feedback-assemble.md")
     body = assembler.split("# Feedback — Assemble", 1)[1]
-    assert "**Does nothing yet.**" in body
-    assert "write neither `feedback.json` nor `trace.json`" in body
-    assert "Finalizes `feedback.json` and `trace.json`" not in assembler
-    assert "is meant to finalize `feedback.json` and `trace.json`" in body
+    assert "**Does nothing yet.**" not in body
+    assert "Writes `$MIGRATION_DIR/feedback.json`" in body
+    assert "the query string holds exactly `ide`, `version`, `skill`, and `phase`" in body
+    assert "trace.json" not in assembler
     # the decision pack every user sees, and the skill description
     progress = next(line for line in (REFS / "phases/estimate/estimate-assemble.md").read_text(encoding="utf-8").splitlines()
                     if line.startswith("Phase 4 of 7 complete (Estimate)."))
-    assert progress == "Phase 4 of 7 complete (Estimate). Remaining: Generate (+ optional Workshop)."
+    assert progress == "Phase 4 of 7 complete (Estimate). Remaining: Generate (+ optional Workshop, Feedback)."
     description = next(line for line in (SKILL / "SKILL.md").read_text(encoding="utf-8").splitlines()
                        if line.startswith("description:"))
-    assert "Feedback" not in description and "feedback" not in description
-    assert "Runs Discover, Clarify, Design, Estimate, optional repricing, and Generate;" in description
+    assert "Runs Discover, Clarify, Design, Estimate, optional repricing, Generate, and Feedback;" in description
 
 
 def test_design_status_names_every_rubric_file_on_disk() -> None:

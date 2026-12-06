@@ -13,7 +13,6 @@ _assemble:
   _file: phases/feedback/feedback-assemble.md
 _produces:
   - feedback.json
-  - trace.json
 _interactive: true
 _preconditions:
   - _check_phase_completed: discover
@@ -23,7 +22,7 @@ _postconditions:
     _on_failure: _warn_and_skip
   - _validate_json: feedback.json
     _on_failure: _warn_and_skip
-  - _assert: "trace.json contains no resource names, ARM resource IDs, subscription IDs, tenant IDs, file paths, or exact dollar figures"
+  - _assert: "feedback.json survey_url carries only the ide, version, skill and phase parameters — no resource names, ARM resource IDs, subscription IDs, tenant IDs, file paths, or dollar figures"
     _on_failure: _warn_and_skip
 ---
 
@@ -31,9 +30,9 @@ _postconditions:
 
 ## Orientation
 
-**Not available yet.** The sidebar is meant to ask five optional questions and build an
-anonymized trace, but `feedback-collect.md` defines neither, so a run that loads this file
-(a user who asks to give feedback) says so, asks nothing, and writes no file. This is a
+Gives the user a link to a three-question feedback form in their browser. It asks
+nothing in chat and builds no usage trace: the link carries four values (editor, plugin
+version, skill, last completed phase) and nothing else. This is a
 **sidebar**: off-backbone, entered only by its `_trigger`, and it returns control rather
 than advancing. It declares no `_gates` — feedback blocks nothing.
 
@@ -48,14 +47,13 @@ Placement.
 > **Plan-share links are GATED OFF.** The share landing page is not yet live (404).
 > Do not offer, generate, or present a share link here.
 
-## Status — skeleton (build step 1)
+## Status — implemented
 
-Wiring only: one fragment and an assembler. The question set and the trace builder
-land alongside the fixtures work.
+One fragment that presents the survey link and an assembler that writes
+`feedback.json`.
 
 ## Step: Run the sidebar
 
-1. Run `feedback-collect.md`. Today it tells the user the feedback step is not available
-   and collects nothing.
-2. Run `feedback-assemble.md`. With nothing collected it writes nothing.
+1. Run `feedback-collect.md`. It builds the survey link and shows it to the user.
+2. Run `feedback-assemble.md`. It re-checks the link and writes `feedback.json`.
 3. Return control. Do not advance `current_phase`.
