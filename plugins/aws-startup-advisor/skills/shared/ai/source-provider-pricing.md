@@ -76,6 +76,7 @@ resulting rates).
 | GPT-4.1 Mini  | 0.40         | 1.60         | 1M      | fast — OpenAI shutdown 2027-01-14 → `gpt-6-luna` |
 | GPT-4.1 Nano  | 0.10         | 0.40         | 1M      | **shut down 2026-10-23** on OpenAI → `gpt-5.6-luna` (historical row; see the shutdown note below) |
 | GPT-4o        | 2.50         | 10.00        | 128K    | flagship — OpenAI shutdown 2027-01-14 → `gpt-6-luna` |
+| GPT-4o Mini   | 0.15         | 0.60         | 128K    | fast — OpenAI shutdown 2027-01-14 → `gpt-6-luna` |
 | o3            | 2.00         | 8.00         | 200K    | reasoning — OpenAI shutdown 2026-12-11 → `gpt-5.6-sol` |
 | o4-mini       | 1.10         | 4.40         | 200K    | **shut down 2026-10-23** on OpenAI → `gpt-5.6-terra` (historical row; see the shutdown note below) |
 
@@ -86,6 +87,28 @@ resulting rates).
 > **GPT-6.1 Terra:** confirm availability, token limits, and pricing with the source provider.
 > Use measured/stated source spend or `pricing-fallback.md` when verified source rates are unavailable.
 > See `references/vendored/ai/openai-on-bedrock.md` for Bedrock availability and prices.
+
+### OpenAI embeddings
+
+Price per 1M input tokens; embeddings have no output tokens. Source: [OpenAI API pricing](https://developers.openai.com/api/docs/pricing), read 2026-12-05. Write one of these as `<rate> per 1M tokens`.
+
+| Model                  | Input $/1M | Output $/1M |
+| ---------------------- | ---------- | ----------- |
+| text-embedding-3-small | 0.02       | —           |
+| text-embedding-3-large | 0.13       | —           |
+| text-embedding-ada-002 | 0.10       | —           |
+
+### Google Imagen (Vertex AI)
+
+Price per generated image, not per token. Source: [Vertex AI pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing), Imagen table, read 2026-12-05. Write one of these as `<rate> per image`. The Gemini Developer API rate for Imagen was not read: for a `gemini_api` source, say that the figure is the Vertex AI list rate.
+
+| Model          | Price per image |
+| -------------- | --------------- |
+| Imagen 4 Ultra | 0.06            |
+| Imagen 4       | 0.04            |
+| Imagen 4 Fast  | 0.02            |
+| Imagen 3       | 0.04            |
+| Imagen 3 Fast  | 0.02            |
 
 ### Anthropic (Standard Tier, 1P API)
 
