@@ -41,7 +41,8 @@ table in migration-plan.md).
 
 ## Feedback sidebar handling
 
-gcp-to-aws's `discover.md` and `estimate.md` each offer a feedback prompt after their
-`HANDOFF_OK`. Because this execution runs inside agent-advisor's session, automatically
-choose "skip feedback" (option B) at both sidebars and continue to the next phase. Do
+gcp-to-aws offers feedback once, as one line in the message that ends its run: the
+close in `estimate.md` when the user is done for now, or the completion message in
+`generate.md`. Because this execution runs inside agent-advisor's session, do not make
+that offer in either place, and continue to the next phase. Do
 NOT load `$GCP_BASE/references/phases/feedback/feedback.md`.

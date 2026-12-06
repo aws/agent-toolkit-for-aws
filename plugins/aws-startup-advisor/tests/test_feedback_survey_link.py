@@ -104,3 +104,24 @@ def test_heroku_offers_feedback_once_at_the_end_of_the_run() -> None:
     assert "[A] Yes, share feedback" not in entry
     estimate = _read("heroku-to-aws", "references/phases/estimate/estimate-assemble.md")
     assert "no feedback offer here; it comes after Generate" in estimate
+
+
+def test_gcp_state_machine_does_not_close_feedback_before_the_generate_offer() -> None:
+    entry = _read("gcp-to-aws", "SKILL.md")
+    row = next(line for line in entry.splitlines()
+               if '`phases.generate == "completed"` AND `phases.feedback == "pending"`' in line)
+    assert "On resume only" in row
+    assert "the Generate completion message already carried the feedback offer" in row
+    generate = _read("gcp-to-aws", "references/phases/generate/generate.md")
+    assert generate.count("the last line of the completion message, after the web-handoff block") == 2
+
+
+def test_agent_advisor_does_not_make_the_gcp_feedback_offer() -> None:
+    """agent-advisor runs gcp-to-aws's estimate.md and generate.md inside its own session."""
+    constraints = _read("agent-advisor", "references/phases/migration-plan/migration-plan-gcp-constraints.md")
+    flat = " ".join(constraints.split())
+    assert "do not make that offer in either place" in flat
+    assert "the close in `estimate.md`" in flat and "the completion message in `generate.md`" in flat
+    # the old text described two prompts that no longer exist
+    assert "at both sidebars" not in flat
+    assert "`discover.md` and `estimate.md` each offer a feedback prompt" not in flat
