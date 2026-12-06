@@ -101,7 +101,7 @@ Target Bedrock model(s): <comma-joined $TARGET_MODELS, with any resolved overrid
 Target API path: <resolved_api_path from normalize_api_path above>
 Target API surface: <chat_completions for *_openai_chat, responses for *_openai_responses, messages for runtime_messages, otherwise converse — mantle_messages never reaches a dispatch (B1 lane gate)>
 Migration plan dir: <$MIGRATION_DIR>
-Resolved target model id: <override for the primary chat model — omit if none>
+Resolved target model id: <override for the primary chat model; with no override, the primary chat row's `aws_model_id` when the plan has an image row, so no agent picks the image id as the chat model — omit otherwise>
 Chosen chat row: <the B1 choice from chat-row-choice.json, as "<source_model_id> -> <aws_model_id> on <migration_path> via <required_client_api>" (the design's own aws_model_id, before overrides) — omit when B1 kept every chat row>
 Scripts directory (pinned uv toolchain): <$SCRIPTS>
 Report date suffix: <saved suffix from run-context — C5/C6 dispatches only>
