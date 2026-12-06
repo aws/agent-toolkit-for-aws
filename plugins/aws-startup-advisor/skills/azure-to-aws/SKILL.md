@@ -1,6 +1,6 @@
 ---
 name: azure-to-aws
-description: "Migrate Microsoft Azure workloads to AWS. Triggers on: Azure to AWS, move off Azure, AKS to EKS, App Service or Azure VMs to AWS compute, Azure SQL/Database to RDS, Cosmos DB to DynamoDB, Azure OpenAI to Bedrock, Azure cost estimates, or what-if workshops. Discovery uses read-only `az`, Terraform (optional), a Resource Discovery for Azure (RDfA) report, and application code, with optional consent-gated OpenAI, OpenRouter, and Anthropic usage APIs. Runs Discover, Clarify, Design, Estimate, optional repricing, Generate, and Feedback; Clarify gates later phases and Generate is opt-in. Azure billing-export discovery is not implemented. Billing exports, Bicep, and ARM are not implemented; Bicep/ARM-only workspaces halt; use user-stated spend as the infrastructure baseline when needed. Do not use for GCP or Heroku migrations, reverse migrations, general AWS architecture, or Azure-to-Azure refactoring."
+description: "Migrate Microsoft Azure workloads to AWS. Triggers on: Azure to AWS, move off Azure, AKS to EKS, App Service or Azure VMs to AWS compute, Azure SQL/Database to RDS, Cosmos DB to DynamoDB, Azure OpenAI to Bedrock, Azure cost estimates, or what-if workshops. Discovery uses read-only `az`, Terraform (optional), a Resource Discovery for Azure (RDfA) report, and application code, with optional consent-gated OpenAI, OpenRouter, and Anthropic usage APIs. Runs Discover, Clarify, Design, Estimate, optional repricing, and Generate; Clarify gates later phases and Generate is opt-in. Azure billing-export discovery is not implemented. Billing exports, Bicep, and ARM are not implemented; Bicep/ARM-only workspaces halt; use user-stated spend as the infrastructure baseline when needed. Do not use for GCP or Heroku migrations, reverse migrations, general AWS architecture, or Azure-to-Azure refactoring."
 ---
 
 # Azure-to-AWS Migration Skill
@@ -234,19 +234,12 @@ phase contract. Both are `_kind: sidebar` — off-backbone, trigger-entered, nev
   now / enter the what-if workshop / generate artifacts — and writes `run_mode`.
   Outer Estimate keeps `current_phase: estimate` until `workshop` is resolved
   (entered then exited via `workshop-assemble.md`, or declined). Then, if
-  `phases.feedback` is `"pending"`, offer feedback:
-
-  ```
-  Would you like to share quick feedback? (5 optional questions +
-  anonymized usage data — never resource names, file paths, or
-  subscription IDs)
-
-  [A] Yes, share feedback
-  [B] No thanks, continue
-  ```
-
-  - **A** → Load `references/phases/feedback/feedback.md`, execute it, set `phases.feedback` to `"completed"`.
-  - **B** → Set `phases.feedback` to `"completed"`.
+  `phases.feedback` is `"pending"`, **do not offer feedback yet**: the feedback sidebar is
+  wiring only (`feedback-collect.md` defines no questions and no trace builder), so there
+  is nothing to collect. Set `phases.feedback` to `"completed"` and continue. Offer it
+  (the five-question prompt, with `[A] Yes, share feedback` loading
+  `references/phases/feedback/feedback.md` and `[B] No thanks, continue`) only once
+  `feedback-collect.md` carries its question set.
 
 - **Workshop resume (mandatory):** If `current_phase == "estimate"` AND
   `phases.estimate == "completed"` AND `phases.workshop` is `"pending"` or
