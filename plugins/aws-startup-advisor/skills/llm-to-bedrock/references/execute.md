@@ -103,6 +103,7 @@ Target API surface: <chat_completions for *_openai_chat, responses for *_openai_
 Migration plan dir: <$MIGRATION_DIR>
 Resolved target model id: <override for the primary chat model; with no override, the primary chat row's `aws_model_id` when the plan has an image row and a chat row, so no agent picks the image id as the chat model — omit otherwise>
 Chosen chat row: <the B1 choice from chat-row-choice.json, as "<source_model_id> -> <aws_model_id> on <migration_path> via <required_client_api>" (the design's own aws_model_id, before overrides) — omit when B1 kept every chat row>
+Image rows the user will fix: <comma-joined `aws_model_id` of the plan's image rows. Phase C runs with an image row only after the user chose Continue at B4, so the line is present whenever the plan has one — omit when the plan has no image row>
 Scripts directory (pinned uv toolchain): <$SCRIPTS>
 Report date suffix: <saved suffix from run-context — C5/C6 dispatches only>
 Usage baseline path: <$BEDROCK_RUN_DIR/usage-baseline.json — C5/C6 dispatches only, omit line if the file is absent>

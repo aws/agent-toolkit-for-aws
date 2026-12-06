@@ -49,7 +49,9 @@ def test_no_b4_line_lets_a_lifecycle_warning_pass_without_the_users_choice() -> 
 def test_b4_tells_the_user_the_image_call_is_not_migrated_and_asks_before_phase_c() -> None:
     passing = _bullet("`reason: image_unprobed`")
     assert "before Phase C, tell the user what Phase C does with an image-generation call" in passing
-    assert "llm-to-bedrock does not analyze, rewrite or evaluate it, and does not keep it working either" in passing
+    assert "llm-to-bedrock does not migrate or evaluate it, and does not keep it working either" in passing
+    # the rewriter does edit the call where it removes the source SDK, so B4 must not say it is left unrewritten
+    assert "does not analyze, rewrite or evaluate it" not in PREP
     assert ('AskUserQuestion: "Continue, and I will fix the image call on the migration branch myself" / "Abort", '
             'and stop on "Abort"') in passing
     assert "When the plan's only rows are image rows, Phase C has nothing to migrate: say so and stop without asking." in passing
@@ -96,3 +98,53 @@ def test_phase_c_never_takes_the_image_id_as_the_chat_model() -> None:
     assert "an image id is never sent to Converse and is not evaluated" in rule
     assert "i.e. the first id without `embed` in its name;" not in rule
 
+
+IMAGE_LINE = "Image rows the user will fix:"
+
+
+def _flat(name: str) -> str:
+    return " ".join((PLUGIN_ROOT / "agents" / name).read_text(encoding="utf-8").split())
+
+
+def test_phase_c_context_names_the_image_rows_the_user_took_on() -> None:
+    (line,) = [line for line in EXECUTE.splitlines() if line.startswith(IMAGE_LINE)]
+    assert "comma-joined `aws_model_id` of the plan's image rows" in line
+    assert "omit when the plan has no image row" in line
+    passing = _bullet("`reason: image_unprobed`")
+    assert f'On "Continue", Phase C\'s context block carries the image rows on its `{IMAGE_LINE}` line' in passing
+
+
+def test_the_rewriter_marks_an_image_call_instead_of_migrating_or_silently_editing_it() -> None:
+    rewriter = _flat("llm2bedrock-code-rewriter.md")
+    assert f"**`{IMAGE_LINE}`** — optional context line" in rewriter
+    assert "**Image-generation calls are not migrated.**" in rewriter
+    assert "preflight did not verify access to the image model, and no agent evaluates image output" in rewriter
+    # one rule per lane: an explicit error where the SDK goes, an untouched call where it stays
+    assert "**Source SDK removed (the boto3 lanes):** replace the call with an explicit error" in rewriter
+    assert "so the rest of the file still loads" in rewriter
+    assert "**Source SDK kept (`mantle`, `runtime_openai`, `runtime_messages`):** leave the call as it is" in rewriter
+    assert "add `image_calls_left: <file>:<line>`" in rewriter
+    # the residual scan must not turn into a migration of the image call
+    section_22 = rewriter.split("# 22. Verify no source SDK residuals", 1)[1].split("# 23.", 1)[0]
+    assert "A reference left by an image-generation call is fixed the §10 way" in section_22
+    assert "never by migrating the call" in section_22
+    # B4 tells the user the same thing the rewriter does
+    passing = _bullet("`reason: image_unprobed`")
+    assert "the rewriter replaces the image call with an explicit not-migrated error" in passing
+    assert "the final report lists each such call" in passing
+
+
+def test_the_report_names_the_unmigrated_image_call_and_never_says_ready_to_merge() -> None:
+    report = _flat("llm2bedrock-report-generator.md")
+    assert f"**`{IMAGE_LINE}`** — optional context line" in report
+    risk = report.split("## Risk Assessment", 1)[1].split("## How to Apply", 1)[0]
+    assert "- Image generation not migrated:" in risk
+    assert "`image_calls_left:` note" in risk
+    assert "preflight did not verify access to the image model" in risk
+    assert "fails on this branch until it is moved to that model or given its own source client" in risk
+    mapping = report.split("## Status mapping", 1)[1].split("## Reported values", 1)[0]
+    assert "**Image row cap (every case)**" in mapping
+    assert f"when the context has `{IMAGE_LINE}`, the status is never `\"ready-to-merge\"`" in mapping
+    assert 'report `"needs-review"`' in mapping and '`"blocked"` is unchanged' in mapping
+    # the rewriter's note must not trip the report's rewriter-failure signal
+    assert "Do not word that entry as a failure: the user chose this at B4." in _flat("llm2bedrock-code-rewriter.md")
