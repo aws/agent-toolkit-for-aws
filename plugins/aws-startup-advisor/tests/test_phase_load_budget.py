@@ -784,6 +784,8 @@ def test_skill_md_quotes_the_three_turn_and_inline_generate_totals() -> None:
         assert f"{inline:,} lines" in text, (name, inline)
         assert "({}, {} and {} lines)".format(*scripts) in text, (name, scripts)
         assert f"up to {worker_max:,} lines with all three" in text, (name, worker_max)
+        # The inline window also holds the script templates when their flags are true.
+        assert f"or up to {inline + sum(scripts):,} with all three script templates" in text, (name, inline)
     text = (GCP / "SKILL.md").read_text(encoding="utf-8")
     assert f"each file once: {inline:,} lines ({round(inline / budget, 2)}x)" in text, inline
 

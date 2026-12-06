@@ -8,6 +8,7 @@ guard, dirty-state tracking and completion gates must stay in generate.md.
 """
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -218,6 +219,23 @@ def test_report_worker_file_is_not_told_to_run_a_command() -> None:
     assert "Step 4" not in row, row
 
 
+def test_no_file_on_the_report_worker_route_hands_the_worker_a_command() -> None:
+    """The vendored decision core resolves its validator command through this skill's layer file, which the
+    report worker loads. Both commands that layer names must be given to the main window."""
+    manifest = json.loads((REFS / "phase-load-manifest.json").read_text(encoding="utf-8"))
+    route = manifest["routes"]["generate: report worker"]["files"]
+    assert "references/shared/report-decision-core.md" in route, route
+    flat = " ".join(" ".join((SKILL / rel).read_text(encoding="utf-8").split()) for rel in route)
+    assert ("Full mode: the main window runs the same command against `$MIGRATION_DIR/migration-report.html` with "
+            "`--mode full` from `generate-report.md` Step C, after the report worker returns; the report worker "
+            "does not run it.") in flat
+    assert ("_Full mode only:_ the main window runs `scripts/validate-startup-program-artifacts.py --migration-dir "
+            "$MIGRATION_DIR` (`generate-report.md` Step A and generate.md § Startup-program check); the report "
+            "worker does not.") in flat
+    assert "after Generate, run `scripts/validate-startup-program-artifacts.py" not in flat
+    assert "### Startup-program check (MAIN WINDOW)" in GENERATE.read_text(encoding="utf-8")
+
+
 def test_agent_advisor_does_not_put_the_report_file_back_in_its_main_window() -> None:
     """agent-advisor runs generate.md in its own window after loading this fragment, so the fragment must not
     name the report worker's file as a main-window load or say that file opens the browser."""
@@ -318,6 +336,11 @@ def test_report_dispatch_fails_closed() -> None:
     assert step_c.lstrip().startswith("(MAIN WINDOW, after the worker returns)")
     assert "Run this step only when `migration-report.html` exists." in step_c
     assert step_c.index("`integration-validation.py report`") < step_c.index("validate-migration-report.py")
+    # A failed validation is retried through the worker, once; the main window never patches the HTML itself.
+    report_fail = next(s for s in step_c.split("\n") if s.startswith("- On `REPORT_FAIL`"))
+    assert ("Do **not** edit the HTML in this window: the rendering rules load only in the report worker. A retry is "
+            "Step B and Step C once more; if the second validation also fails, stop with the incomplete file and the "
+            "failure lines.") in report_fail, report_fail
 
     # No worker-side check needs the file only the main window loads, and generate.md still re-runs both checks.
     report = REPORT_FILE.read_text(encoding="utf-8")

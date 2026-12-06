@@ -85,7 +85,7 @@ python3 "$PLUGIN_ROOT/scripts/validate-migration-report.py" \
 Pass `--estimation-infra` / `--estimation-ai` / `--aws-design` only when those files exist in `$MIGRATION_DIR`. Use `--no-readability` only for non-customer test fixtures — not for normal Generate runs.
 
 - On `REPORT_OK`: proceed to Step D.
-- On `REPORT_FAIL`: **rename** to `migration-report.incomplete.html` (default; do not delete), emit all failure lines to the user, and report to parent: "Report generation incomplete — re-run report step or expand appendix per fixtures/migration-report-reference.html". Do **not** claim a complete report was delivered or present a stub/numbered/jargon report as complete.
+- On `REPORT_FAIL`: **rename** to `migration-report.incomplete.html` (default; do not delete), emit all failure lines to the user, and report to parent: "Report generation incomplete — re-run report step or expand appendix per fixtures/migration-report-reference.html". Do **not** claim a complete report was delivered or present a stub/numbered/jargon report as complete. Do **not** edit the HTML in this window: the rendering rules load only in the report worker. A retry is Step B and Step C once more; if the second validation also fails, stop with the incomplete file and the failure lines.
 
 ## Step D: Open Report in Browser (MAIN WINDOW)
 
