@@ -118,12 +118,16 @@ def create_bedrock_control_client(region: str):
     return boto3.client("bedrock", region_name=region)
 
 
-def probe_image_model(model_id: str, region: str) -> dict:
+def probe_image_model(model_id: str, region: str, lifecycle_accepted: bool = False) -> dict:
     """Check an image row without generating an image, which Bedrock bills per image.
 
     GetFoundationModel shows whether the Region serves the id, that it outputs an image, and
     its lifecycle status. It does not show model access or the bedrock:InvokeModel permission,
     so a pass says so (reason image_unprobed).
+
+    A model Bedrock does not report as ACTIVE fails the row (reason image_model_not_active): new
+    migrations target Active models, so the user decides. It passes, with lifecycle_warning, only
+    when the user accepted that model (lifecycle_accepted, from --accept-image-lifecycle).
     """
     from botocore.exceptions import BotoCoreError, ClientError
     base = _base_model_id(model_id)
@@ -161,9 +165,14 @@ def probe_image_model(model_id: str, region: str) -> dict:
                          f"console before cutover."}
     if status.upper() != "ACTIVE":
         end = (details.get("modelLifecycle") or {}).get("endOfLifeTime")
-        verdict["lifecycle_warning"] = (
-            f"Bedrock reports {base} as {status}" + (f", end of life {str(end)[:10]}" if end else "")
-            + ". Choose an active image model before building on this one.")
+        reported = f"Bedrock reports {base} as {status} in {region}" + (f", end of life {str(end)[:10]}" if end else "")
+        if not lifecycle_accepted:
+            return {"ok": False, "reason": "image_model_not_active", "lifecycle_status": status,
+                    "detail": f"{reported}. New migrations target Active models. Choose an Active image model in "
+                              f"bedrock-migration-assessment Design, or run preflight again with "
+                              f"--accept-image-lifecycle {base} to continue with this one."}
+        verdict["lifecycle_accepted"] = True
+        verdict["lifecycle_warning"] = f"{reported}. The user chose to continue with it; plan its replacement."
     return verdict
 
 
@@ -663,7 +672,7 @@ def fetch_bedrock_quotas(region: str) -> list:
 
 
 def probe_target(client, model_id: str, api: str, region: str, quotas: list,
-                 dataset_size: int) -> dict:
+                 dataset_size: int, accepted_image_lifecycle: frozenset = frozenset()) -> dict:
     """Probe ONE target on ITS OWN selected API and attach its quota notes."""
     if is_mantle_model(model_id):
         verdict = probe_mantle_model(model_id, region)
@@ -687,7 +696,8 @@ def probe_target(client, model_id: str, api: str, region: str, quotas: list,
         verdict = probe_model(client, model_id)
     elif api == "invoke" and is_image_model(model_id):
         # An image row is checked on the control plane; a real probe would be a billed image.
-        verdict = probe_image_model(model_id, region)
+        verdict = probe_image_model(model_id, region,
+                                    lifecycle_accepted=_base_model_id(model_id) in accepted_image_lifecycle)
     elif api == "messages":
         verdict = probe_runtime_messages_model(model_id, region)
     elif api in ("responses", "chat_completions") and ".openai.gpt-" in model_id \
@@ -729,6 +739,9 @@ def main(argv=None) -> int:
     ap.add_argument("--design", metavar="AWS_DESIGN_AI_JSON",
                     help="current aws-design-ai.json for --resume-runtime-api")
     ap.add_argument("--dataset-size", type=int, default=0)
+    ap.add_argument("--accept-image-lifecycle", action="append", default=[], metavar="AWS_MODEL_ID",
+                    help="an image row's id the user chose to keep although Bedrock does not report it as "
+                         "ACTIVE; repeat per row. Without it such a row fails with image_model_not_active")
     ap.add_argument("--runtime-api",
                     choices=["converse", "responses", "chat_completions", "messages"],
                     default="converse",
@@ -771,8 +784,9 @@ def main(argv=None) -> int:
     quotas = fetch_bedrock_quotas(args.region)
     results = []
     all_ok = True
+    accepted = frozenset(_base_model_id(m.strip()) for m in args.accept_image_lifecycle if m.strip())
     for model_id, api in targets:
-        verdict = probe_target(client, model_id, api, args.region, quotas, args.dataset_size)
+        verdict = probe_target(client, model_id, api, args.region, quotas, args.dataset_size, accepted)
         all_ok = all_ok and verdict["ok"]
         results.append(verdict)
 
