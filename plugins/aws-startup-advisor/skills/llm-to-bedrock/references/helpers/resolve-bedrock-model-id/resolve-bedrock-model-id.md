@@ -155,6 +155,40 @@ Parse the JSON. Each entry is an `[id, name, arn]` triple; ranking still uses th
 If `plan_model_id` exactly matches a listed ID or ARN, return that original value. No user prompt
 needed.
 
+### Step 2.5: Try an exact on-demand foundation model
+
+Some targets are invoked by their foundation-model ID and have no inference profile, so
+Step 1 never lists them: the embedding and image targets bedrock-migration-assessment
+Design writes on `migration_path: direct` (`amazon.titan-embed-text-v2:0`, the Stability
+image models) and the `openai.gpt-oss-*` models. Run this step only when Step 2 found no
+exact match and `plan_model_id` is an ID, not a free-text name:
+
+```bash
+aws bedrock get-foundation-model \
+  --region <region> \
+  <add --profile <profile> when your context has an `AWS profile` line> \
+  --model-identifier <plan_model_id> \
+  --query 'modelDetails.[modelId,inferenceTypesSupported]' \
+  --output json
+```
+
+- The returned `modelId` equals `plan_model_id` exactly AND `inferenceTypesSupported`
+  contains `ON_DEMAND` → return `plan_model_id` unchanged and stop this helper. B4 remains
+  the account-invocation check; catalog presence alone does not prove access.
+- `inferenceTypesSupported` does not contain `ON_DEMAND` (for example only
+  `INFERENCE_PROFILE`, as for the Claude and proprietary GPT foundation-model IDs) → the
+  bare ID cannot be invoked on `bedrock-runtime`. Continue to Step 3 so the user is offered
+  its inference profiles. Do not return the bare ID.
+- `ResourceNotFoundException` or `ValidationException` → the Region does not offer that ID.
+  Continue to Step 3.
+- Any other CLI failure, including a missing `bedrock:GetFoundationModel` permission →
+  return `blocked` with `reason: model_unresolvable` and the exact error and Region in
+  `detail`, rather than guessing.
+
+`inferenceTypesSupported` values verified live in `us-east-1` on 2026-12-05:
+`amazon.titan-embed-text-v2:0` and `openai.gpt-oss-120b-1:0` list `ON_DEMAND`;
+`anthropic.claude-sonnet-5` and `openai.gpt-5.6-terra` list only `INFERENCE_PROFILE`.
+
 ### Step 3: Token-based ranking when no exact match
 
 Tokenize both `plan_model_id` and each live ID by splitting on `.`, `-`, `_`,
@@ -201,8 +235,8 @@ not available in <region>. Closest matches found:
   - <candidate 1 id> (<candidate 1 name>)
   - <candidate 2 id> (<candidate 2 name>)
   - <candidate 3 id> (<candidate 3 name>)
-The user may also supply a different inference profile ID, or abort to fix the
-plan first.
+The user may also supply a different inference profile or on-demand model ID, or
+abort to fix the plan first.
 ```
 
 Include fewer candidates if fewer exist. If zero candidates have token overlap
@@ -212,7 +246,8 @@ Include fewer candidates if fewer exist. If zero candidates have token overlap
 
 ### Step 5: Return
 
-ONLY an exact catalog match in Step 0 or an exact profile match in Step 2 returns an ID directly. Token ranking (Step 3)
+ONLY an exact catalog match in Step 0, an exact profile match in Step 2, or an exact on-demand
+foundation-model match in Step 2.5 returns an ID directly. Token ranking (Step 3)
 exists solely to produce the candidate list inside Step 4's `blocked` detail —
 a token-ranked match is NEVER auto-applied, because silently substituting a
 different model than the plan named would make every downstream eval and
@@ -224,9 +259,10 @@ stops on abort.
 ## Notes
 
 - This skill is idempotent: calling it twice with the same already-validated
-  ID will hit Step 0 (documented bare-ID route) or Step 2 (inference profile) and return immediately.
+  ID will hit Step 0 (documented bare-ID route), Step 2 (inference profile) or Step 2.5
+  (on-demand foundation model) and return immediately.
 - Steps 1–5 assume the target is a `bedrock-runtime` model reachable through an
-  inference profile. Bare mantle ids (any proprietary GPT model — GPT-5.5/5.4, GPT-5.6, GPT-6 — when the plan
+  inference profile, or, in Step 2.5, an on-demand foundation model. Bare mantle ids (any proprietary GPT model — GPT-5.5/5.4, GPT-5.6, GPT-6 — when the plan
   targets the mantle endpoint), and London in-region Opus 5.5, are handled entirely in Step 0; GPT-5.6/GPT-6 and
   GPT-5.5/5.4 CRIS ids flow through Steps 1–5 like any other inference profile. See
   `skills/bedrock-migration-assessment/references/vendored/ai/openai-on-bedrock.md` for the authoritative
