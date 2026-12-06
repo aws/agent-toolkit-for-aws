@@ -21,9 +21,17 @@ PROFILE = "ai-workload-profile.json"
 MODEL_RE = re.compile(r"^(?!(?:both|unknown)$)[a-z0-9][a-z0-9._:/-]*$")
 FAMILY_RE = re.compile(r"^(?!(?:both|unknown)$)[a-z][a-z0-9_.-]*$")
 
-_spec = importlib.util.spec_from_file_location("bma_correction_validator", HERE / "validate-ai-profile.py")
-validator = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(validator)
+
+
+def _load(name: str, file: str) -> Any:
+    spec = importlib.util.spec_from_file_location(name, HERE / file)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+validator = _load("bma_correction_validator", "validate-ai-profile.py")
+readiness = _load("bma_correction_readiness", "readiness.py")
 
 
 class Refused(Exception):
@@ -37,9 +45,9 @@ def model_family(model: str) -> str:
     base = model.split(":")[1] if model.startswith("ft:") and model.count(":") >= 1 else model
     if base.startswith("gpt-"):
         return "gpt"
-    if re.match(r"^o[134](?:$|[-.])", base):
-        return "o_series"
-    for prefix, family in (("claude-", "claude"), ("gemini-", "gemini"), ("text-embedding-", "embedding")):
+    # Step 4 writes `o1*`, `o3*`, `o4*`: a plain prefix, as openai-usage.py applies it, so `o4mini` is o_series too.
+    for prefix, family in (("o1", "o_series"), ("o3", "o_series"), ("o4", "o_series"), ("claude-", "claude"),
+                           ("gemini-", "gemini"), ("text-embedding-", "embedding")):
         if base.startswith(prefix):
             return family
     word = re.split(r"[-._:/]", base)[0]
@@ -67,9 +75,10 @@ def _check_run(run_dir: Path) -> None:
     phases = status.get("phases") if isinstance(status, dict) else None
     if not isinstance(phases, dict) or not str(status.get("migration_id", "")).startswith("bma-") or "owning_skill" in status:
         raise Refused("not_this_skill", "the run directory was not created by bedrock-migration-assessment")
-    if status.get("initiated_by") is not None or (run_dir / "host-answers.json").exists():
-        raise Refused("combined_run", "a host skill started this run and fingerprints its profile; correct the model in the host "
-                                      "skill's Discover, then run the handoff again")
+    # The same test the rest of the skill uses, so a host-answers.json that is a link (even a dangling one) counts.
+    if readiness.is_combined(run_dir, status.get("initiated_by")):
+        raise Refused("combined_run", "a host skill started this run and fingerprints its profile, so the run stays designed for "
+                                      "the detected model; a model can be corrected only in a run this skill started on its own")
     if phases.get("discover") != "completed":
         raise Refused("discover_not_completed", "Discover must complete before a model can be corrected")
 

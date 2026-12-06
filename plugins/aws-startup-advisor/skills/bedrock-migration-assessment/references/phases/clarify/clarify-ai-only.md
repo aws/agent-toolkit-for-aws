@@ -99,7 +99,7 @@ Questions resolved on this sheet are **not** re-asked in the batches below; reco
 
 Confirming the detected models changes nothing. When the user says a detected model is really a different model, on this sheet ("model: gemini-3.8-flash") or in Q5 ("we use X, not Y"), the profile has to change: Design, Estimate, and Generate read their models from `ai-workload-profile.json`, never from the Q5 answer. When more than one source observes the model the user names and the reply does not say which, ask. For each replaced model, use the first line that matches:
 
-1. **Combined run** (`host-answers.json` exists, or `.phase-status.json` has `initiated_by`): do not run the script. The host skill fingerprints the profile it supplied. Tell the user that this run is designed for the detected model and that the fix is to correct it in [host_skill]'s Discover and run the handoff again, and append "The user said [detected model] is [their model]; a combined run cannot apply that" to `metadata.report_caveats[]`.
+1. **Combined run** (`host-answers.json` exists, or `.phase-status.json` has `initiated_by`): do not run the script. The host skill fingerprints the profile it supplied. Tell the user that this run stays designed for the detected model, and that a model can be corrected only in a run this skill starts on its own. Record nothing: no report in a combined run would show a caveat.
 2. **Otherwise**, normalize the user's model as `discover-app-code.md` Step 4 does and run:
 
    ```bash

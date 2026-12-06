@@ -27,6 +27,7 @@ def _load(name: str, file: str):
 
 correction = _load("bma_model_correction_under_test", "correct-model.py")
 validator = correction.validator
+usage = _load("bma_openai_usage_for_model_correction", "openai-usage.py")
 
 
 def _json(path: Path):
@@ -92,7 +93,9 @@ def test_replacing_any_scanned_model_leaves_a_valid_profile_that_names_only_the_
 
 def test_a_model_behind_a_gateway_moves_in_the_upstream_and_keeps_its_gateway_workload() -> None:
     before = _json(FIXTURES / "bma-scan-framework-gateway" / "ai-workload-profile.json")
-    after = correction.apply_correction(before, "anthropic", "anthropic_api", "claude-3.5-sonnet", "claude-sonnet-5")["profile"]
+    source = ("anthropic", "anthropic_api")
+    detected, corrected = "claude-3.5-sonnet", "claude-sonnet-5"
+    after = correction.apply_correction(before, *source, detected, corrected)["profile"]
     upstream = next(u for g in after["gateways"] for u in g["upstreams"] if u["provider"] == "anthropic")
     assert [f["models"] for f in upstream["model_families"]] == [["claude-sonnet-5"]]
     (workload,) = [w for w in after["workloads"] if w["provider"] == "anthropic"]
@@ -117,9 +120,21 @@ def test_a_replacement_in_another_family_updates_the_families_and_the_agents() -
     ("gpt-5.6-terra", "gpt"), ("o4-mini", "o_series"), ("claude-sonnet-5", "claude"), ("gemini-3.5-flash", "gemini"),
     ("text-embedding-3-small", "embedding"), ("ft:gpt-4o-mini-2024-07-18:acme:triage:a1b2", "gpt"),
     ("imagen-3.0-generate-001", "imagen"), ("mistral-large-3", "mistral"),
+    # Step 4's `o1*`, `o3*`, `o4*` is a plain prefix: no separator is needed after it.
+    ("o1", "o_series"), ("o3.5", "o_series"), ("o4mini", "o_series"), ("o3pro", "o_series"), ("o1pro", "o_series"),
+    ("ft:o4mini:acme:triage:a1b2", "o_series"),
 ])
 def test_the_family_follows_the_scan_rule(model: str, family: str) -> None:
     assert correction.model_family(model) == family
+    # The usage capture applies the same rule; a family Design does not plan would drop the corrected workload.
+    assert usage.model_family(model) == family
+
+
+def test_a_separator_less_o_series_correction_stays_in_the_family_design_plans() -> None:
+    before = _json(FIXTURES / "bma-scan-agents-openai" / "ai-workload-profile.json")
+    result = correction.apply_correction(before, "openai", "openai_api", "gpt-4.1", "o4mini")
+    assert result["model_family"] == "o_series"
+    validator.validate_profile(result["profile"])
 
 
 def test_the_script_rewrites_the_run_and_design_then_plans_the_corrected_model(tmp_path: Path) -> None:
@@ -146,6 +161,16 @@ def _combined_by_status(run: Path) -> None:
 
 def _combined_by_host_answers(run: Path) -> None:
     (run / "host-answers.json").write_text("{}", encoding="utf-8")
+
+
+def _combined_by_a_dangling_host_answers_link(run: Path) -> None:
+    (run / "host-answers.json").symlink_to(run / "no-such-file.json")
+
+
+def _combined_by_a_host_answers_link(run: Path) -> None:
+    real = run / "answers-elsewhere.json"
+    real.write_text("{}", encoding="utf-8")
+    (run / "host-answers.json").symlink_to(real)
 
 
 def _another_skills_run(run: Path) -> None:
@@ -186,6 +211,8 @@ GOOD = ("openai", "openai_api", "gpt-4o", "gpt-5.6-terra")
 @pytest.mark.parametrize("change, args, error", [
     (_combined_by_status, GOOD, "combined_run"),
     (_combined_by_host_answers, GOOD, "combined_run"),
+    (_combined_by_a_dangling_host_answers_link, GOOD, "combined_run"),
+    (_combined_by_a_host_answers_link, GOOD, "combined_run"),
     (_another_skills_run, GOOD, "not_this_skill"),
     (_status_is_a_list, GOOD, "not_this_skill"),
     (_discover_running, GOOD, "discover_not_completed"),
@@ -232,7 +259,12 @@ def test_clarify_applies_a_model_correction_to_the_profile_and_never_in_a_combin
     # The combined-run line comes first and forbids the script.
     assert rule.index("**Combined run**") < rule.index("**Otherwise**")
     combined = rule[rule.index("**Combined run**"):rule.index("**Otherwise**")]
-    assert "do not run the script" in combined and "`metadata.report_caveats[]`" in combined
+    assert "do not run the script" in combined
+    assert "this run stays designed for the detected model" in combined
+    assert "a model can be corrected only in a run this skill starts on its own" in combined
+    # Nothing the user cannot act on or see: no host Discover step changes a detected model, and no report in a
+    # combined run reads metadata.report_caveats.
+    assert "Discover" not in combined and "handoff again" not in combined and "report_caveats" not in combined
     # After a correction the summary and the preview are produced again; a refusal changes nothing.
     assert "Run `scripts/validate-ai-profile.py` on the profile again and use that summary from here on" in rule
     assert "run Discover Step 2d again so `migration-preview.json` names the corrected model" in rule
