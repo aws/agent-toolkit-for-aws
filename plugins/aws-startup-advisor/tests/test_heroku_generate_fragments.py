@@ -1013,8 +1013,26 @@ GUIDE_WORKER_BRIEF_RULES = {
     ),
     "readme-lists-what-is-on-disk": "- List in `README.md` the files that exist in the migration directory.",
     "names-come-from-the-rules-not-the-tf-files": (
-        "Do not parse the `.tf` files for names: `generate-design-flags.md` and `generate-docs.md` give the rule "
-        "for every name the guide prints."
+        "- Do not parse the `.tf` files for names, with the one exception below: `generate-design-flags.md` and "
+        "`generate-docs.md` give the rule for every name the guide prints except `<eb_app_slug>`."
+    ),
+    "eb-slug-is-not-computed-in-this-window": (
+        "- When the design has two or more Elastic Beanstalk apps, do not compute `<eb_app_slug>`. The rule those "
+        "two files cite as § EB name resolution is in a file this worker does not load, and the Generate worker "
+        "already resolved it."
+    ),
+    "eb-names-are-read-from-beanstalk-tf": (
+        "Read each app's names from `terraform/beanstalk.tf`: the `aws_elastic_beanstalk_application` whose "
+        "`description` is `Migrated from Heroku app: <heroku_app>` holds that app's application name in `name`, "
+        "and each `aws_elastic_beanstalk_environment` whose `application` refers to it holds one environment name "
+        "in `name`."
+    ),
+    "eb-names-are-printed-as-written": (
+        "Replace `${var.project_name}` with the `project_name` value in `terraform/terraform.tfvars` and print the "
+        "rest of each name as written, never recomputed."
+    ),
+    "one-eb-app-has-no-slug": (
+        "With one Elastic Beanstalk app the names have no slug, so the rules in the two files are complete."
     ),
     "no-command": "This worker runs no command.",
     "chmod-is-skipped-and-does-not-block": (
@@ -1035,6 +1053,46 @@ GUIDE_WORKER_BRIEF_RULES = {
 @pytest.mark.parametrize("rule_id", sorted(GUIDE_WORKER_BRIEF_RULES))
 def test_guide_worker_brief_states_rule(rule_id: str) -> None:
     assert GUIDE_WORKER_BRIEF_RULES[rule_id] in _prose(_text(GUIDE_WORKER_BRIEF))
+
+
+# What the brief's Elastic Beanstalk name rule relies on: the slug rule is only in the Terraform file, which the guide
+# window does not load, and beanstalk.tf carries the description, name and application lines the brief reads.
+def test_eb_slug_rule_is_only_in_the_terraform_file_and_beanstalk_tf_carries_what_the_brief_reads() -> None:
+    beanstalk = _text("generate-terraform-beanstalk.md")
+    assert "**`<eb_app_slug>`** (per-app mode only)." in beanstalk
+    for name in (*GUIDE_WINDOW_FILES, "generate-design-flags.md", *GUIDE_TEMPLATES.values()):
+        assert "**`<eb_app_slug>`**" not in _text(name), name
+    assert 'name        = "${var.project_name}<eb_app_suffix>"' in beanstalk
+    assert 'description = "Migrated from Heroku app: <heroku_app>"' in beanstalk
+    assert 'name                = "${var.project_name}<eb_app_suffix>-<process_type>"' in beanstalk
+    assert "application         = aws_elastic_beanstalk_application.<app_name>.name" in beanstalk
+
+
+# Guide duties that generate-terraform-beanstalk.md states for MIGRATION_GUIDE.md. The Generate worker holds that
+# file but writes no guide, so each duty is also a rendering rule of the Beanstalk deploy template, which the guide
+# worker reads on a Beanstalk design. The second string is the sentence in the Terraform file.
+BEANSTALK_GUIDE_DUTIES = {
+    "heroku-22-builder-deprecation-note": (
+        "- When a buildpack app's `cnb_builder_tag` is `22`, its builder is `heroku/builder:22`, which is deprecated "
+        "upstream: note it in `MIGRATION_GUIDE.md`.",
+        "`heroku/builder:22` (deprecated upstream — note it in `MIGRATION_GUIDE.md`)",
+    ),
+    "promote-path-for-codepipeline-and-manual": (
+        '- The `"codepipeline"` and `"manual"` deploy methods have no `.github/workflows/promote.yml`. The generated '
+        "`pipeline.tf` has `Source` and `Deploy` stages only; a CodePipeline promotion approval action is not "
+        "generated yet, so document the CLI promote path in `MIGRATION_GUIDE.md` for those methods.",
+        "action is not generated yet, so document the CLI promote path in `MIGRATION_GUIDE.md` for those methods.",
+    ),
+}
+
+
+@pytest.mark.parametrize("duty_id", sorted(BEANSTALK_GUIDE_DUTIES))
+def test_beanstalk_guide_duty_is_a_rendering_rule_of_the_template_the_guide_worker_reads(duty_id: str) -> None:
+    rule, terraform_sentence = BEANSTALK_GUIDE_DUTIES[duty_id]
+    template = _text(GUIDE_TEMPLATES["has_beanstalk"])
+    rules = template.split("## Rendering rules\n", 1)[1].split("````markdown", 1)[0]
+    assert rule in _prose(rules)
+    assert terraform_sentence in _prose(_text("generate-terraform-beanstalk.md"))
 
 
 # The two assembler cross-checks that read the guide worker's files. The assembler runs before those files exist,
