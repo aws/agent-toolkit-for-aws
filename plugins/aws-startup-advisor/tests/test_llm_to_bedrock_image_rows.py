@@ -48,17 +48,46 @@ def test_no_b4_line_lets_a_lifecycle_warning_pass_without_the_users_choice() -> 
 
 def test_b4_tells_the_user_the_image_call_is_not_migrated_and_asks_before_phase_c() -> None:
     passing = _bullet("`reason: image_unprobed`")
-    assert "before Phase C, tell the user that llm-to-bedrock does not analyze, rewrite or evaluate an image-generation call" in passing
-    assert "that call stays on the source provider" in passing
-    assert 'AskUserQuestion: "Continue with the other rows" / "Abort", and stop on "Abort"' in passing
+    assert "before Phase C, tell the user what Phase C does with an image-generation call" in passing
+    assert "llm-to-bedrock does not analyze, rewrite or evaluate it, and does not keep it working either" in passing
+    assert ('AskUserQuestion: "Continue, and I will fix the image call on the migration branch myself" / "Abort", '
+            'and stop on "Abort"') in passing
     assert "When the plan's only rows are image rows, Phase C has nothing to migrate: say so and stop without asking." in passing
     assert PREP.index("`reason: image_unprobed`") < PREP.index("- `ok == true` → proceed.")
+
+
+def test_b4_does_not_promise_the_image_call_keeps_working() -> None:
+    """Phase C does not exclude an image call: the rewriter removes the source SDK or repoints the shared client."""
+    passing = _bullet("`reason: image_unprobed`")
+    assert "stays on the source provider" not in PREP
+    assert "Continue with the other rows" not in PREP
+    assert ("The rewrite removes the source SDK from the dependencies, or points the client that call shares at Bedrock, "
+            "so an image call on that SDK breaks on the migration branch") in passing
+    assert "until the user migrates it to the image row's Bedrock model or restores a source client for it by hand" in passing
+    # the two rewriter rules that statement rests on: if either changes, B4's wording has to be revisited
+    rewriter = " ".join((PLUGIN_ROOT / "agents" / "llm2bedrock-code-rewriter.md").read_text(encoding="utf-8").split())
+    assert "# 22. Verify no source SDK residuals" in rewriter
+    assert "the source SDK package is being removed from the manifest" in rewriter
+    assert "The source SDK stays. Per client, change only three things" in rewriter
+
+
+def test_a_plan_with_image_and_embedding_rows_and_no_chat_row_takes_the_embeddings_branch() -> None:
+    flat = " ".join(EVALUATOR.split())
+    assert "If EVERY target model id contains `embed` or is an image model" in flat
+    assert "and at least one contains `embed`" in flat
+    assert "embedding and image models reject the Converse API" in flat
+    assert "Never probe an image id: each invocation generates a billed image" in flat
+    assert "If EVERY target model id contains `embed` (the ingestor" not in flat
+    (rule,) = [line for line in EVALUATOR.splitlines() if "pick the FIRST chat model" in line]
+    assert "When EVERY id is an embedding or image model (an app with no chat row)" in rule
+    (line,) = [line for line in EXECUTE.splitlines() if line.startswith("Resolved target model id:")]
+    assert "when the plan has an image row and a chat row" in line
 
 
 def test_phase_c_never_takes_the_image_id_as_the_chat_model() -> None:
     # the context block names the chat row whenever the plan has an image row
     (line,) = [line for line in EXECUTE.splitlines() if line.startswith("Resolved target model id:")]
-    assert "the primary chat row's `aws_model_id` when the plan has an image row" in line
+    assert "the primary chat row's `aws_model_id` when the plan has an image row and a chat row" in line
     assert "override for the primary chat model" in line and "omit otherwise" in line
     # and the evaluator's fallback skips image ids the way it skips embedding ids
     (rule,) = [line for line in EVALUATOR.splitlines() if "pick the FIRST chat model" in line]
