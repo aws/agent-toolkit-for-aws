@@ -19,7 +19,18 @@ DOCS = "\n".join(
     (
         PLUGIN_ROOT / "skills" / "heroku-to-aws" / "references" / "phases" / "generate" / name
     ).read_text(encoding="utf-8")
-    for name in ("generate-docs.md", "generate-docs-data.md", "generate-docs-phase2-template.md")
+    # The per-target guide sections follow generate-docs.md and precede generate-docs-data.md, so the Phase 6
+    # failback commands stay in the part of DOCS that the read-before-use check walks.
+    for name in (
+        "generate-docs.md",
+        "generate-docs-prereq-cnb-template.md",
+        "generate-docs-dns-route53-template.md",
+        "generate-docs-deploy-beanstalk-template.md",
+        "generate-docs-deploy-fargate-template.md",
+        "generate-docs-rollback-database-template.md",
+        "generate-docs-data.md",
+        "generate-docs-phase2-template.md",
+    )
 )
 
 MASK = "| sed -E 's#://[^@]*@#://<credentials>@#'"

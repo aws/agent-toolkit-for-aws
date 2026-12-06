@@ -289,6 +289,7 @@
   <li><code>scripts/migrate-postgres.sh</code> — dump and restore of the Heroku Postgres add-on into RDS</li>
   <li><code>.github/workflows/deploy-eb.yml</code> and <code>promote.yml</code> — the generated deploy and approval-gated promote workflows for the Beanstalk app</li>
   <li><code>generation-warnings.json</code> — unsupported or skipped resources (none on this run)</li>
+  <li><code>validation-report.json</code> — the Terraform policy verdict the completion gate checks</li>
   <li><code>generation-ai.json</code> — the AI migration plan from bedrock-migration-assessment, and the files it lists under <code>ai-migration/</code>:
     <ul class="compact">
     <li><code>ai-migration/README.md</code></li>
@@ -300,7 +301,7 @@
     </ul>
   </li>
 </ul>
-<p>Written after this report by the completion step: <code>validation-report.json</code>, <code>heroku-estate.xlsx</code>, <code>plan.json</code> (when their writers succeed).</p>
+<p>Written after this report by the completion step: <code>heroku-estate.xlsx</code>, <code>plan.json</code> (when their writers succeed).</p>
 <table>
   <caption>Data artifacts this report was rendered from</caption>
   <thead><tr><th scope="col">Artifact</th><th scope="col">Contents</th></tr></thead>
