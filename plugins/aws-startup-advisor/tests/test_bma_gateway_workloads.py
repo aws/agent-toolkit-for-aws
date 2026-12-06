@@ -13,6 +13,9 @@ from pathlib import Path
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from deep_payloads import DEEP_PYTHON  # noqa: E402
+
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 BMA = PLUGIN_ROOT / "skills" / "bedrock-migration-assessment"
 FIXTURES = PLUGIN_ROOT / "fixtures"
@@ -482,8 +485,8 @@ def test_a_1_1_profile_is_not_checked_per_path(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("body", [
     "WORKLOAD_IDS = (\n", "WORKLOAD_IDS = ('a', 5)\n", "WORKLOAD_IDS = open('x')\n", "ROUTE_ID = 'x'\n", b"\xff\xfe",
-    "WORKLOAD_IDS = " + "(" * 200_000 + "\n",
-])
+    "WORKLOAD_IDS = " + DEEP_PYTHON + "\n",
+], ids=["unclosed-tuple", "non-string-id", "call-expression", "no-workload-ids", "not-utf8", "too-deep"])
 def test_a_route_file_whose_workload_ids_cannot_be_read_is_a_named_failure(body, run_dir: Path) -> None:
     _set_ids(run_dir, "ai-migration/routes/via.py", (GOLDEN_ROUTED,))
     _route(run_dir, "ai-migration/routes/via.py", body)

@@ -119,9 +119,13 @@ If `aws_service` is **`Deferred — specialist engagement`**, **do not** validat
 
 For each mapped AWS service, verify:
 
-1. **Regional Availability**: Is the service available in the target region (e.g., `us-east-1`)?
-   - Use `aws___get_regional_availability` to check regional support
-   - If unavailable: add warning, suggest fallback region
+1. **Regional Availability**: run `references/vendored/region/region-availability.md` once the
+   design is final. It looks the services up by their exact catalog names, derives a status per
+   service from the raw answers, and writes `region-availability.json`. Do not call
+   `aws___get_regional_availability` here with names of your own: the tool rejects any spelling that
+   is not exactly the catalog's, and a cfn-only answer is not confirmation. A `blocked` verdict is
+   not "informational": tell the user and stop at the offer in that procedure's Step 5, because
+   Generate does not run on it.
 
 2. **Feature Parity**: Do required features exist in AWS service?
    - Match GCP features from `preferences.json` design_constraints
@@ -132,7 +136,8 @@ For each mapped AWS service, verify:
    - Check best practices and gotchas via `aws___search_documentation`
    - Add to warnings if applicable
 
-**If AWS MCP Server unavailable:**
+**If AWS MCP Server unavailable:** the regional-availability check still runs, and records
+every service as `unverified` with reason `mcp_unavailable` (never `ok`). For the other checks:
 
 - Set `validation_status: "skipped"` in output
 - Note in summary: "Architecture validation unavailable (non-critical)"
@@ -226,8 +231,9 @@ application replica requirement.
 Before returning control to `design.md`, require:
 
 - `aws-design.json` exists and passes the Output Validation Checklist above.
+- When `services[]` is non-empty: `region-availability.json` exists, validates against its contract, and is current (its `target_region` equals `preferences.json` `design_constraints.target_region.value` and its `services[].aws_service` values are exactly the distinct `aws_service` strings of `services[]`). When `services[]` is empty: no `region-availability.json` exists.
 
-If this gate fails: STOP and output: "design-infra did not produce a valid `aws-design.json`; do not complete Phase 3."
+If this gate fails: STOP and output: "design-infra did not produce a valid `aws-design.json` and `region-availability.json`; do not complete Phase 3."
 
 ## Present Summary
 
