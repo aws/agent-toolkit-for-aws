@@ -44,9 +44,9 @@ Under the table:
 
 - One line of knob deltas for the active scenario vs baseline
   (`preferences_subset` from the active manifest).
-- If any scenario has a non-null `region_note`, quote it once. A listed Region
-  is us-east-1 rates × the family and line factors; an unlisted Region stays on us-east-1
-  rates with the mismatch stated.
+- If any scenario has a non-null `region_note`, quote it once. A Region's totals use measured Region rates where the file has them and
+  us-east-1 rates × the family and line factors for the rest; rows no rule reaches stay on
+  us-east-1 rates with the mismatch stated.
 - `estimation_summary.calculator_url` is always `null` — no shareable calculator
   link is produced.
 - Remind: discovery inventory is frozen; Generate uses the **active** working-tree

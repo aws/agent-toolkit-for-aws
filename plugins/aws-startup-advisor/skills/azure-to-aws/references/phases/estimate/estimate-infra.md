@@ -337,7 +337,8 @@ and a stated reason — never a remembered default request count.
 `_absent_services` in the pricing file names the services a design can emit that
 have **no** rates there, and none in the `gcp-to-aws` cache either. Today those
 are **DocumentDB**, **FSx for Windows File Server**, and the **Windows licence
-adder**. Pricing is cache-only, so there is no lookup that can resolve them — for
+adder**. No lookup resolves a service the pricing file lacks (the optional Region
+rates lookup measures only rows the file has) — for
 each:
 
 1. Set that line's `pricing_source` to `"unavailable"` and its
