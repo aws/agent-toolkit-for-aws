@@ -4,8 +4,8 @@ _of_phase: feedback
 _reads:
   - collect (fragment contribution)
 _produces:
-  - feedback.json
-  - trace.json
+  - { file: feedback.json, _when: "feedback-collect.md defines a question set and the user answered it (never while that fragment is wiring only)" }
+  - { file: trace.json, _when: "feedback-collect.md defines a question set and the user answered it (never while that fragment is wiring only)" }
 ---
 
 # Feedback — Assemble
@@ -15,8 +15,8 @@ _produces:
 
 **Does nothing yet.** `feedback-collect.md` defines no question set and no trace builder,
 so there is no contribution to assemble: write neither `feedback.json` nor `trace.json`,
-and do not build either by hand. The sidebar's `_warn_and_skip` postconditions let the
-migration continue without them.
+and do not build either by hand. The sidebar's completion gate requires
+neither file while the fragment is wiring only, so the sidebar completes without them.
 
 Once the fragment collects something, this unit is meant to finalize `feedback.json` and
 `trace.json`, then re-check the anonymization boundary against the produced trace rather

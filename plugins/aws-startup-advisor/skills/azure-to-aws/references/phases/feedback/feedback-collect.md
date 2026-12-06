@@ -15,8 +15,8 @@ yet: this fragment defines no question set and no trace builder.** Until it does
 only to say so. Tell the user the feedback step is not available for `azure-to-aws` yet,
 ask nothing, and write neither `feedback.json` nor `trace.json`. Do not improvise
 questions and do not assemble a trace by hand: an improvised trace is the way an `azure_id`
-or subscription ID ends up in it. The sidebar's `_warn_and_skip` postconditions then let
-the migration continue without the artifacts.
+or subscription ID ends up in it. The sidebar's completion gate requires neither file
+while this fragment is wiring only, so the sidebar completes without the artifacts.
 
 **The anonymization rule is a hard boundary, not a best effort.** `trace.json` carries
 phase timings, counts, size bands, and which routes fired. It never carries resource

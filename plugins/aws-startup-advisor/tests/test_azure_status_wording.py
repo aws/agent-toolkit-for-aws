@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import yaml
+
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SKILL = PLUGIN_ROOT / "skills" / "azure-to-aws"
 REFS = SKILL / "references"
@@ -66,6 +68,44 @@ def test_no_other_surface_describes_a_working_feedback_step() -> None:
                        if line.startswith("description:"))
     assert "Feedback" not in description and "feedback" not in description
     assert "Runs Discover, Clarify, Design, Estimate, optional repricing, and Generate;" in description
+
+
+def _frontmatter(path: Path) -> dict:
+    return yaml.safe_load(path.read_text(encoding="utf-8").split("---\n")[1])
+
+
+def test_asking_for_feedback_ends_with_one_message_and_no_gate_failure() -> None:
+    """A user who asks for feedback enters the sidebar. While the collect fragment is wiring only it writes no file,
+    so the completion gate must not require one: a failed check emits GATE_FAIL and leaves the phase in_progress."""
+    collect = (REFS / "phases/feedback/feedback-collect.md").read_text(encoding="utf-8")
+    if "defines no question set" not in collect:
+        raise AssertionError("feedback-collect.md now defines questions: require feedback.json again in feedback.md "
+                             "(`_check_file_exists` and `_validate_json`) and make `_produces` unconditional")
+    front = _frontmatter(REFS / "phases/feedback/feedback.md")
+    # still a sidebar entered only on the user's opt-in, never on its own
+    assert front["_kind"] == "sidebar" and "_advances_to" not in front and "_gates" not in front
+    assert list(front["_trigger"]) == ["_when"] and "the user opts in" in front["_trigger"]["_when"]
+    # nothing is produced or required until the fragment has a question set
+    for owner in (front, _frontmatter(REFS / "phases/feedback/feedback-assemble.md")):
+        assert [entry["file"] for entry in owner["_produces"]] == ["feedback.json", "trace.json"]
+        for entry in owner["_produces"]:
+            assert "defines a question set and the user answered it" in entry["_when"], entry
+            assert "never while that fragment is wiring only" in entry["_when"], entry
+    post = front["_postconditions"]
+    assert not [check for check in post if "_check_file_exists" in check or "_validate_json" in check], post
+    assert all(check["_on_failure"] == "_warn_and_skip" for check in post)
+    required, trace = (check["_assert"] for check in post)
+    assert "this run wrote neither feedback.json nor trace.json, and that is the passing state: no file is required" in required
+    assert "Once it defines one and the user answered, feedback.json exists and is valid JSON" in required
+    assert trace.startswith("When trace.json exists, it contains no resource names, ARM resource IDs, subscription IDs")
+    # the prose says the same, and no file still promises that _warn_and_skip hides a missing artifact
+    orientation = _flat(REFS / "phases/feedback/feedback.md").split("## Orientation", 1)[1].split("## Status", 1)[0]
+    assert "The completion gate requires no file in that state, so the run ends with that one message" in orientation
+    assert 'no `GATE_FAIL`, no `.gate-failures.json` entry, and `phases.feedback` is set to `"completed"`' in orientation
+    for name in ("feedback-collect.md", "feedback-assemble.md"):
+        text = _flat(REFS / "phases/feedback" / name)
+        assert "completion gate requires neither file" in text, name
+        assert "`_warn_and_skip` postconditions" not in text, name
 
 
 def test_design_status_names_every_rubric_file_on_disk() -> None:
