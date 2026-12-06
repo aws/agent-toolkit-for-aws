@@ -42,6 +42,8 @@ published Blueprint schema.
 | `estimate/ri-sp-eligibility.md`         | `skills/shared/estimate/ri-sp-eligibility.md`         |
 | `estimate/commitment-discount-ranges.json` | `skills/shared/estimate/commitment-discount-ranges.json` |
 | `pricing/aws-infra-pricing.json`        | `skills/shared/pricing/aws-infra-pricing.json`        |
+| `pricing/region-rates-lookup.py` | `skills/shared/pricing/region-rates-lookup.py` |
+| `pricing/region-rates.md` | `skills/shared/pricing/region-rates.md` |
 | `workshop/workshop-invariants.md`       | `skills/shared/workshop/workshop-invariants.md`       |
 | `migration/upfront-credits.md`          | `skills/shared/migration/upfront-credits.md`          |
 | `report/report-decision-core.md`        | `skills/shared/report/report-decision-core.md`        |

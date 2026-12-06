@@ -341,8 +341,7 @@ from the artifacts — invent nothing:
    and which were extracted from your Heroku inventory.
 3. **Pricing provenance.** One line from `pricing_source.status`,
    `pricing_source.region_factor` and `accuracy_confidence`, matching the
-   Estimate chat summary. When `region_factor.applied` is true, say
-   "us-east-1 rates × the <region> factors (…)" with the recorded family and line factors.
+   Estimate chat summary. When `region_factor.applied` is true, say how the Region was priced: "<region> rates measured on <measured_on> for <measured_rows> rows" (omit when 0), then "us-east-1 rates × the <region> factors (…)" with the recorded family and line factors for the other rows, and "<rows_at_basis> rows still at us-east-1 rates" when above zero.
    When `applied` is false, say "us-east-1 rates; design targets <region>".
    When `region_factor` is absent, compare the design's target Region with
    us-east-1. If it differs, say "us-east-1 rates; design targets <region>".

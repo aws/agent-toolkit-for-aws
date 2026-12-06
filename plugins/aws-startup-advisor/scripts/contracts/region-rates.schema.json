@@ -1,0 +1,133 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:awslabs:startups:migration:region-rates",
+  "title": "region-rates.json",
+  "description": "The answer to the measured-Region-prices offer that skills/shared/pricing/region-rates.md makes at the start of Estimate when the target Region is not us-east-1. status 'measured' carries the rates that region-rates-lookup.py read from the AWS Price List API through the AWS MCP Server for a signed-in user; 'declined' and 'unavailable' record that the estimate uses the Region factors. Estimate reads `rates` only from a 'measured' file whose region is the target Region (pricing-mode.md Step 0c rule 1).",
+  "type": "object",
+  "required": [
+    "status",
+    "region",
+    "basis_region"
+  ],
+  "properties": {
+    "status": {
+      "enum": [
+        "measured",
+        "declined",
+        "unavailable"
+      ]
+    },
+    "region": {
+      "type": "string",
+      "pattern": "^[a-z]{2}-[a-z]+-[0-9]$",
+      "not": {
+        "anyOf": [
+          {
+            "const": "us-east-1"
+          },
+          {
+            "pattern": "^cn-"
+          }
+        ]
+      },
+      "description": "A commercial AWS Region other than us-east-1: a three-part code that does not start with cn-. The offer is not made for any other target (us-gov-*, us-iso*-*, eu-isoe-*, cn-*), so no file is written for one."
+    },
+    "basis_region": {
+      "const": "us-east-1"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "status": {
+          "const": "measured"
+        },
+        "region": {},
+        "basis_region": {},
+        "measured_on": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "source": {
+          "type": "string",
+          "pattern": "^AWS Price List API"
+        },
+        "rows_total": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Rows the lookup tried; equals the number of keys in rates plus unresolved."
+        },
+        "rates": {
+          "type": "object",
+          "description": "Measured rate per pricing-file path, in the unit the pricing file uses for that path. At least one row: a run that measured nothing is recorded as unavailable. A row is here only when its query also reproduced the pricing file's us-east-1 rate. Keys are pricing-file paths (tests/test_region_price_rows.py checks the fixture's keys against the catalog; this validator does not enforce key patterns).",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minProperties": 1
+        },
+        "unresolved": {
+          "type": "object",
+          "description": "Rows with no measured rate, and why. They take the line factor, the family factor or the us-east-1 rate. A failed request is never a reason here: a run with one is recorded as unavailable with reason lookup_failed.",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^(no_price_row|ambiguous|self_check_failed: .+)$"
+          }
+        }
+      },
+      "required": [
+        "measured_on",
+        "source",
+        "rows_total",
+        "rates",
+        "unresolved"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "declined"
+        },
+        "region": {},
+        "basis_region": {},
+        "asked_on": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        }
+      },
+      "required": [
+        "asked_on"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "status": {
+          "const": "unavailable"
+        },
+        "region": {},
+        "basis_region": {},
+        "asked_on": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "reason": {
+          "enum": [
+            "aws_mcp_not_connected",
+            "not_signed_in",
+            "lookup_failed"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "asked_on",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}
