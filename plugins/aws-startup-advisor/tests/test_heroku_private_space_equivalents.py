@@ -19,6 +19,8 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 HEROKU = PLUGIN_ROOT / "skills" / "heroku-to-aws" / "references" / "phases"
 DESIGN = HEROKU / "design" / "design-mapping.md"
 TERRAFORM = HEROKU / "generate" / "generate-terraform.md"
+TERRAFORM_FARGATE = HEROKU / "generate" / "generate-terraform-fargate.md"
+TERRAFORM_DATABASE = HEROKU / "generate" / "generate-terraform-database.md"
 BEANSTALK = HEROKU / "generate" / "generate-terraform-beanstalk.md"
 DOCS = HEROKU / "generate" / "generate-docs.md"
 ESTIMATE = HEROKU / "estimate" / "estimate-cost-engine.md"
@@ -77,7 +79,7 @@ def test_design_alb_entry_carries_waf_and_trusted_ip_ranges() -> None:
 
 
 def test_terraform_alb_template_associates_the_web_acl() -> None:
-    text = TERRAFORM.read_text(encoding="utf-8")
+    text = "\n".join(path.read_text(encoding="utf-8") for path in (TERRAFORM, TERRAFORM_FARGATE, TERRAFORM_DATABASE))
     compute = _section(text, "## Step 6: Generate `compute.tf`", "## Step 7:")
     hcl = "\n".join(re.findall(r"```hcl\n(.*?)```", compute, re.S))
     assoc = re.search(r'resource "aws_wafv2_web_acl_association" "<app_sanitized>_web" \{(.*?)\}', hcl, re.S)

@@ -3,11 +3,15 @@ _assemble: assemble-generation
 _of_phase: generate
 _reads:
   - terraform (fragment contribution)
+  - terraform-fargate (fragment contribution, when Fargate or an ALB is in the design)
+  - terraform-database (fragment contribution, when RDS or Aurora is in the design)
+  - terraform-cache (fragment contribution, when ElastiCache is in the design)
+  - terraform-messaging (fragment contribution, when MSK is in the design)
+  - terraform-finish (fragment contribution)
   - terraform-beanstalk (fragment contribution, when Elastic Beanstalk is in the design)
   - terraform-dns (fragment contribution, when Route 53 cutover is eligible)
   - docs-data (database migration scripts, when a data store is in the design)
   - docs (fragment contribution)
-  - report (fragment contribution)
   - eks-generate (fragment contribution, when EKS in design)
 _produces:
   - generation-warnings.json
@@ -17,15 +21,20 @@ _produces:
 # Generate — Validate and Assemble
 
 > **Assembler unit.** Runs after the generation fragments (`generate-terraform.md`,
+> `generate-terraform-fargate.md` when Fargate or an ALB is present,
+> `generate-terraform-database.md` when RDS or Aurora is present,
+> `generate-terraform-cache.md` when ElastiCache is present,
+> `generate-terraform-messaging.md` when MSK is present, `generate-terraform-finish.md`,
 > `generate-terraform-beanstalk.md` when EB is present, `generate-terraform-dns.md` when
 > Route 53 cutover is eligible, `generate-docs-data.md` when a data store is present,
-> `generate-docs.md`, `generate-report.md`, and `generate-eks.md` when EKS is in
+> `generate-docs.md`, and `generate-eks.md` when EKS is in
 > the design) have written their artifacts. It runs the cross-artifact validation
 > (every-service-generated-or-warned, reference integrity, no `{{VAR}}` leak) and
 > emits the handoff signal, then updates `.phase-status.json` in Step 4. The
 > report validator itself runs later, in the main-window "Finish Generate" step
 > (this assembler is dispatched and has no shell). It owns the phase's final
-> artifact-level contract.
+> artifact-level contract. `migration-report.html` is written after this assembler
+> returns, by the report worker (`generate.md` § Report worker), and is not required here.
 
 ---
 
@@ -41,6 +50,11 @@ assembler adds the cross-artifact checks that span multiple fragment outputs:
 - Every service in `aws-design.json.services[]` is either generated in Terraform OR listed in `generation-warnings.json`
 - If any service has `aws_service: "EKS"` → `terraform/eks.tf` must exist AND `kubernetes/` directory must contain at least one Deployment manifest
 - If any service has `aws_service: "Elastic Beanstalk"` → `terraform/beanstalk.tf` must exist, plus the selected EB deploy artifacts (`.github/workflows/deploy-eb.yml` for `github_actions` — one `deploy-eb-<eb_app_slug>.yml` per EB app when the design has two or more — and `.github/workflows/promote.yml`; `terraform/pipeline.tf` for `codepipeline`; none for `manual`)
+- If any service has `aws_service: "Fargate"` or `aws_service: "ALB"` → `terraform/compute.tf` must exist
+- If any service has an `aws_service` containing `"RDS PostgreSQL"` or `"Aurora PostgreSQL"` → `terraform/database.tf` must exist
+- If any service has `aws_service: "ElastiCache Valkey"` or `aws_service: "ElastiCache Redis"` → `terraform/cache.tf` must exist
+- If any service has `aws_service: "Amazon MSK"` → `terraform/messaging.tf` must exist
+- A `generation-warnings.json` entry does not stand in for `compute.tf`, `database.tf`, `cache.tf` or `messaging.tf`
 - `README.md` references all files that actually exist
 - `MIGRATION_GUIDE.md` data migration sections match design content (no empty sections)
 

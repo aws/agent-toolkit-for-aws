@@ -16,7 +16,7 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = PLUGIN_ROOT / "skills/tf-best-practices/scripts/rds_windows.py"
 TEMPLATE = (
     PLUGIN_ROOT
-    / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md"
+    / "skills/heroku-to-aws/references/phases/generate/generate-terraform-database.md"
 )
 SPEC = importlib.util.spec_from_file_location("rds_windows", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None

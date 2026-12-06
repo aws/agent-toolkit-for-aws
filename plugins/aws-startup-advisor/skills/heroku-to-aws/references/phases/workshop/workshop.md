@@ -84,7 +84,7 @@ _postconditions:
    **Do NOT delete anything Generate wrote.** An earlier version of this
    guard deleted a named subset of Generate's output files (`baseline.tf`,
    `variables.tf`, etc.) on the theory that only those exact filenames are
-   "purely generated." That is false: `generate-terraform.md` tells users to
+   "purely generated." That is false: `generate-terraform-finish.md` tells users to
    fill in `terraform.tfvars`, and per its Step 11 header/opt-out
    instructions users are told to hand-edit `baseline.tf` (replace
    placeholder contact emails) and `variables.tf` (comment out blocks to

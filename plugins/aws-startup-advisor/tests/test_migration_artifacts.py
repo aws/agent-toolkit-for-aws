@@ -97,6 +97,21 @@ def canonical_script() -> str:
     )
 
 
+def heroku_guide_docs() -> str:
+    """heroku-to-aws generate-docs.md followed by the per-target section templates its Step 1 renders into
+    MIGRATION_GUIDE.md, in guide order, as one text."""
+    generate = PLUGIN / "skills/heroku-to-aws/references/phases/generate"
+    names = (
+        "generate-docs.md",
+        "generate-docs-prereq-cnb-template.md",
+        "generate-docs-dns-route53-template.md",
+        "generate-docs-deploy-beanstalk-template.md",
+        "generate-docs-deploy-fargate-template.md",
+        "generate-docs-rollback-database-template.md",
+    )
+    return "\n".join((generate / name).read_text() for name in names)
+
+
 class MigrationArtifactsTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
@@ -791,7 +806,7 @@ module "network" {
         dockerfile_variant = text.split("### `.github/workflows/deploy-eb.yml`", 1)[1].split("```yaml\n", 1)[1].split("\n```", 1)[0]
         self.assertIn('VERSION_LABEL="${GITHUB_SHA}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"', dockerfile_variant)
         self.assertNotIn("linux/amd64` only and the generated workflows run `pack build` without `--platform`", text)
-        docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+        docs = heroku_guide_docs()
         publishing = [line for line in docs.splitlines() if line.lstrip().startswith(("pack build", "|| pack build")) and "--publish" in line]
         self.assertTrue(publishing)
         for line in publishing:
@@ -825,7 +840,11 @@ module "network" {
     def test_cnb_image_tag_bootstraps_before_the_image_exists(self) -> None:
         # The same root creates the ECR repository, so the first apply must succeed with no
         # published image: the tag defaults to "" and the service runs zero tasks until set.
-        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md").read_text()
+        generate = PLUGIN / "skills/heroku-to-aws/references/phases/generate"
+        text = "\n".join(
+            (generate / name).read_text()
+            for name in ("generate-terraform.md", "generate-terraform-fargate.md", "generate-terraform-database.md")
+        )
         variables = text[: text.index("## Step 3")]
         block = variables.split('variable "image_tag_<app_sanitized>"', 1)[1].split("\n}\n", 1)[0]
         self.assertIn('default     = ""', block)
@@ -897,7 +916,11 @@ module "network" {
         # ecr.tf must be emitted for all-Fargate CNB plans, so it lives in its own step
         # ahead of compute.tf rather than inside the EB-only Step 6.5; the Fargate task
         # composes the image from the repository resource (a variable cannot).
-        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md").read_text()
+        generate = PLUGIN / "skills/heroku-to-aws/references/phases/generate"
+        text = "\n".join(
+            (generate / name).read_text()
+            for name in ("generate-terraform.md", "generate-terraform-fargate.md", "generate-terraform-database.md")
+        )
         step_55 = text.index("## Step 5.5: Resolve the containerization method per app and generate `ecr.tf`")
         step_6 = text.index("## Step 6: Generate `compute.tf`")
         step_7 = text.index("## Step 7: Generate `database.tf`")
@@ -917,7 +940,7 @@ module "network" {
         self.assertIn('`ecr:GetAuthorizationToken` on `"Resource": "*"`', cnb_rules)
         self.assertIn("`ecr:BatchGetImage`", cnb_rules)
         self.assertNotIn("EB_TARGETS", text + beanstalk)
-        docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+        docs = heroku_guide_docs()
         self.assertIn('`ecr:GetAuthorizationToken` with `"Resource": "*"`', docs)
         self.assertIn("`ecr:BatchGetImage`", docs)
         design = (PLUGIN / "skills/heroku-to-aws/references/phases/design/design-mapping.md").read_text()
@@ -948,7 +971,7 @@ module "network" {
         self.assertIn("EB_APPLICATION_NAME: <eb_application_name>", cnb)
         self.assertNotIn("EB_APPLICATION_NAME: <project_name>", cnb)
         self.assertNotIn("EB_APPLICATION_NAME` is `var.project_name`", cnb)
-        docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+        docs = heroku_guide_docs()
         manual = docs.split("for PROCESS in {{EB_PROCESS_TYPES}}; do", 1)[1].split("\ndone\n", 1)[0]
         self.assertIn("create-application-version", manual)
         self.assertIn("--application-name {{EB_APPLICATION}}", manual)
@@ -1082,14 +1105,14 @@ module "network" {
         self.assertIn("STAGING_APP != PRODUCTION_APP", promote)
         self.assertIn("EB name resolution (above) gives every", promote)
         self.assertNotIn("no pair resolves", promote)
-        docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+        docs = heroku_guide_docs()
         self.assertIn("resolve to different generated EB application and environment names", docs)
         self.assertNotIn("so they do not, and `promote_pair` is false", docs)
 
     def test_fargate_promote_guide_pins_the_running_staging_task_digest(self) -> None:
         # A registry tag can move after staging started; the digest must come from
         # the task ECS is actually running, never from `describe-images imageTag=`.
-        docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+        docs = heroku_guide_docs()
         section = docs.split("### Deploy to Fargate", 1)[1].split("\n### ", 1)[0]
         recipe = section.split("```bash\n", 1)[1].split("\n```", 1)[0]
         self.assertIn("aws ecs list-tasks", recipe)
@@ -1105,7 +1128,7 @@ module "network" {
         self.assertNotIn("imageTag", promote_notes)
 
     def test_fargate_promote_requires_running_task_and_keeps_production_config(self) -> None:
-        docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+        docs = heroku_guide_docs()
         section = docs.split("### Deploy to Fargate", 1)[1].split("\n### ", 1)[0]
         blocks = [part.split("\n```", 1)[0] for part in section.split("```bash\n")[1:]]
         select, build = blocks[0], blocks[1]
@@ -1151,7 +1174,7 @@ module "network" {
             self.assertNotIn(read_only, registered)
 
     def test_promote_guide_documents_oidc_subject_and_reviewer_prerequisite(self) -> None:
-        docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+        docs = heroku_guide_docs()
         section = docs.split("### Promote to Production", 1)[1].split("{{IF eb_deploy_method", 1)[0]
         self.assertIn('"repo:<org>/<repo>:ref:refs/heads/main"', section)
         self.assertIn('"repo:<org>/<repo>:environment:production"', section)
