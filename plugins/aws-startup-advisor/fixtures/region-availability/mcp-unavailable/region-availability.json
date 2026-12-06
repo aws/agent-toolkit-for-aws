@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "target_region": "ap-southeast-1",
+  "checked_on": "2026-12-03",
+  "source": "unavailable",
+  "region_verdict": "unverified",
+  "blocked_services": [],
+  "unverified_services": [
+    "Elastic Beanstalk",
+    "RDS PostgreSQL"
+  ],
+  "services": [
+    {
+      "aws_service": "Elastic Beanstalk",
+      "catalog_key": "elastic_beanstalk",
+      "status": "unverified",
+      "reason": "mcp_unavailable",
+      "product_available": 0,
+      "product_negative": 0,
+      "weak_available": 0,
+      "signals": []
+    },
+    {
+      "aws_service": "RDS PostgreSQL",
+      "catalog_key": "rds_postgresql",
+      "status": "unverified",
+      "reason": "mcp_unavailable",
+      "product_available": 0,
+      "product_negative": 0,
+      "weak_available": 0,
+      "signals": []
+    },
+    {
+      "aws_service": "Route 53",
+      "status": "not_applicable",
+      "reason": "regionless",
+      "product_available": 0,
+      "product_negative": 0,
+      "weak_available": 0,
+      "signals": []
+    }
+  ]
+}
