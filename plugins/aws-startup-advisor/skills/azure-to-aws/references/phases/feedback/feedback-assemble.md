@@ -13,10 +13,16 @@ _produces:
 > **Assembler unit.** The single creator of both sidebar artifacts. See `feedback.md`
 > for how it is composed into the sidebar.
 
-Finalizes `feedback.json` and `trace.json`, then re-checks the anonymization boundary
-against the produced trace rather than trusting the fragment that wrote it. A leak
-found here fails the sidebar's postcondition; because the action is `_warn_and_skip`,
-the migration continues without the trace rather than shipping it.
+**Does nothing yet.** `feedback-collect.md` defines no question set and no trace builder,
+so there is no contribution to assemble: write neither `feedback.json` nor `trace.json`,
+and do not build either by hand. The sidebar's `_warn_and_skip` postconditions let the
+migration continue without them.
+
+Once the fragment collects something, this unit is meant to finalize `feedback.json` and
+`trace.json`, then re-check the anonymization boundary against the produced trace rather
+than trusting the fragment that wrote it. A leak found there fails the sidebar's
+postcondition; because the action is `_warn_and_skip`, the migration continues without
+the trace rather than shipping it.
 
 ## Status — skeleton (build step 1)
 
