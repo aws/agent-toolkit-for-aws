@@ -825,7 +825,11 @@ module "network" {
     def test_cnb_image_tag_bootstraps_before_the_image_exists(self) -> None:
         # The same root creates the ECR repository, so the first apply must succeed with no
         # published image: the tag defaults to "" and the service runs zero tasks until set.
-        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md").read_text()
+        generate = PLUGIN / "skills/heroku-to-aws/references/phases/generate"
+        text = "\n".join(
+            (generate / name).read_text()
+            for name in ("generate-terraform.md", "generate-terraform-fargate.md", "generate-terraform-database.md")
+        )
         variables = text[: text.index("## Step 3")]
         block = variables.split('variable "image_tag_<app_sanitized>"', 1)[1].split("\n}\n", 1)[0]
         self.assertIn('default     = ""', block)
@@ -897,7 +901,11 @@ module "network" {
         # ecr.tf must be emitted for all-Fargate CNB plans, so it lives in its own step
         # ahead of compute.tf rather than inside the EB-only Step 6.5; the Fargate task
         # composes the image from the repository resource (a variable cannot).
-        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md").read_text()
+        generate = PLUGIN / "skills/heroku-to-aws/references/phases/generate"
+        text = "\n".join(
+            (generate / name).read_text()
+            for name in ("generate-terraform.md", "generate-terraform-fargate.md", "generate-terraform-database.md")
+        )
         step_55 = text.index("## Step 5.5: Resolve the containerization method per app and generate `ecr.tf`")
         step_6 = text.index("## Step 6: Generate `compute.tf`")
         step_7 = text.index("## Step 7: Generate `database.tf`")

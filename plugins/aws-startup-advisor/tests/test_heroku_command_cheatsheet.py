@@ -28,6 +28,13 @@ TERRAFORM = "\n".join(
     (GENERATE / name).read_text(encoding="utf-8")
     for name in (
         "generate-terraform.md",
+        "generate-terraform-vpc-existing.md",
+        "generate-terraform-vpc-new.md",
+        "generate-terraform-fargate.md",
+        "generate-terraform-database.md",
+        "generate-terraform-cache.md",
+        "generate-terraform-messaging.md",
+        "generate-terraform-finish.md",
         "generate-terraform-beanstalk.md",
         "generate-terraform-dns.md",
     )

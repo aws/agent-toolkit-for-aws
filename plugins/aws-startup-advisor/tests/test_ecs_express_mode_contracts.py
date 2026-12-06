@@ -22,10 +22,22 @@ DESIGN_FILES = {
     "azure": SKILLS / "azure-to-aws" / "references" / "design-refs" / "compute.md",
     "heroku": SKILLS / "heroku-to-aws" / "references" / "phases" / "design" / "design-mapping.md",
 }
+class _JoinedFiles:
+    """Several Markdown files read as one text. heroku-to-aws keeps `security.tf` (Step 5) in generate-terraform.md
+    and `compute.tf` (Step 6: standard services, Express Mode, the ALB) in generate-terraform-fargate.md."""
+
+    def __init__(self, *paths: Path) -> None:
+        self.paths = paths
+
+    def read_text(self, encoding: str = "utf-8") -> str:
+        return "\n".join(path.read_text(encoding=encoding) for path in self.paths)
+
+
+_HEROKU_GENERATE = SKILLS / "heroku-to-aws" / "references" / "phases" / "generate"
 GENERATE_FILES = {
     "gcp": SKILLS / "gcp-to-aws" / "references" / "phases" / "generate" / "generate-artifacts-infra.md",
     "azure": SKILLS / "azure-to-aws" / "references" / "phases" / "generate" / "generate-artifacts-infra.md",
-    "heroku": SKILLS / "heroku-to-aws" / "references" / "phases" / "generate" / "generate-terraform.md",
+    "heroku": _JoinedFiles(_HEROKU_GENERATE / "generate-terraform.md", _HEROKU_GENERATE / "generate-terraform-fargate.md"),
 }
 ESTIMATE_FILES = {
     "gcp": SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md",

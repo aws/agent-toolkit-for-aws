@@ -69,6 +69,7 @@
       "files": [
         "references/phases/generate/generate.md",
         "references/phases/generate/generate-terraform.md",
+        "references/phases/generate/generate-terraform-finish.md",
         "references/phases/generate/generate-docs.md",
         "references/phases/generate/generate-report.md",
         "references/phases/generate/generate-assemble.md",
@@ -97,6 +98,42 @@
       "orchestrator": "references/phases/generate/generate.md",
       "files": [
         "references/phases/generate/generate-eks.md"
+      ]
+    },
+    "generate: terraform-fargate fragment": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-terraform-fargate.md"
+      ]
+    },
+    "generate: terraform-database fragment": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-terraform-database.md"
+      ]
+    },
+    "generate: terraform-cache fragment": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-terraform-cache.md"
+      ]
+    },
+    "generate: terraform-messaging fragment": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-terraform-messaging.md"
+      ]
+    },
+    "generate: terraform vpc-existing step file": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-terraform-vpc-existing.md"
+      ]
+    },
+    "generate: terraform vpc-new step file": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-terraform-vpc-new.md"
       ]
     },
     "workshop (always-on)": {

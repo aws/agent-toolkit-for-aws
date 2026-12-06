@@ -9,10 +9,27 @@ _input:
   - heroku-resource-inventory.json
 _knowledge:
   - { file: references/phases/generate/generate-docs-phase2-template.md, _when: "aws-design.json has a service with aws_service containing 'RDS PostgreSQL' or 'Aurora PostgreSQL', OR aws_service == 'ElastiCache Valkey' OR aws_service == 'ElastiCache Redis' OR aws_service == 'Amazon MSK' (has_data_store); rendered into MIGRATION_GUIDE.md by the docs fragment" }
+  - { file: references/phases/generate/generate-terraform-vpc-existing.md, _when: "aws-design.json vpc_design.mode == 'existing_vpc'; loaded at generate-terraform.md Step 4" }
+  - { file: references/phases/generate/generate-terraform-vpc-new.md, _when: "aws-design.json vpc_design.mode == 'new_vpc'; loaded at generate-terraform.md Step 4" }
 _fragments:
   - _id: terraform
     _trigger: { _always: true }
     _file: phases/generate/generate-terraform.md
+  - _id: terraform-fargate
+    _trigger: { _when: "aws-design.json has a service with aws_service containing 'Fargate' OR aws_service == 'ALB'" }
+    _file: phases/generate/generate-terraform-fargate.md
+  - _id: terraform-database
+    _trigger: { _when: "aws-design.json has a service with aws_service containing 'RDS' or 'Aurora'" }
+    _file: phases/generate/generate-terraform-database.md
+  - _id: terraform-cache
+    _trigger: { _when: "aws-design.json has a service with aws_service containing 'ElastiCache'" }
+    _file: phases/generate/generate-terraform-cache.md
+  - _id: terraform-messaging
+    _trigger: { _when: "aws-design.json has a service with aws_service containing 'MSK'" }
+    _file: phases/generate/generate-terraform-messaging.md
+  - _id: terraform-finish
+    _trigger: { _always: true }
+    _file: phases/generate/generate-terraform-finish.md
   - _id: terraform-beanstalk
     _trigger: { _when: "aws-design.json has a service with aws_service == 'Elastic Beanstalk'" }
     _file: phases/generate/generate-terraform-beanstalk.md

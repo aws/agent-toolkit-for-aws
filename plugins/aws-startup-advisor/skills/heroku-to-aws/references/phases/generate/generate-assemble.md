@@ -3,6 +3,11 @@ _assemble: assemble-generation
 _of_phase: generate
 _reads:
   - terraform (fragment contribution)
+  - terraform-fargate (fragment contribution, when Fargate or an ALB is in the design)
+  - terraform-database (fragment contribution, when RDS or Aurora is in the design)
+  - terraform-cache (fragment contribution, when ElastiCache is in the design)
+  - terraform-messaging (fragment contribution, when MSK is in the design)
+  - terraform-finish (fragment contribution)
   - terraform-beanstalk (fragment contribution, when Elastic Beanstalk is in the design)
   - terraform-dns (fragment contribution, when Route 53 cutover is eligible)
   - docs-data (database migration scripts, when a data store is in the design)
@@ -17,6 +22,10 @@ _produces:
 # Generate — Validate and Assemble
 
 > **Assembler unit.** Runs after the generation fragments (`generate-terraform.md`,
+> `generate-terraform-fargate.md` when Fargate or an ALB is present,
+> `generate-terraform-database.md` when RDS or Aurora is present,
+> `generate-terraform-cache.md` when ElastiCache is present,
+> `generate-terraform-messaging.md` when MSK is present, `generate-terraform-finish.md`,
 > `generate-terraform-beanstalk.md` when EB is present, `generate-terraform-dns.md` when
 > Route 53 cutover is eligible, `generate-docs-data.md` when a data store is present,
 > `generate-docs.md`, `generate-report.md`, and `generate-eks.md` when EKS is in
