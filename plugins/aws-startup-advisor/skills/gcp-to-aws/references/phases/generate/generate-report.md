@@ -1,0 +1,101 @@
+---
+_phase: generate
+_title: "Generate: HTML Migration Report"
+_input:
+  - preferences.json
+  - { file: aws-design.json, _when: "aws-design.json exists" }
+  - { file: aws-design-ai.json, _when: "aws-design-ai.json exists" }
+  - { file: aws-design-billing.json, _when: "aws-design-billing.json exists" }
+  - { file: estimation-infra.json, _when: "estimation-infra.json exists" }
+  - { file: estimation-ai.json, _when: "estimation-ai.json exists" }
+  - { file: estimation-billing.json, _when: "estimation-billing.json exists" }
+  - { file: generation-infra.json, _when: "generation-infra.json exists" }
+  - { file: generation-ai.json, _when: "generation-ai.json exists" }
+  - { file: generation-billing.json, _when: "generation-billing.json exists" }
+  - { file: migration-preview.json, _when: "migration-preview.json exists" }
+  - { file: ai-workload-profile.json, _when: "ai-workload-profile.json exists" }
+  - { file: validation-report.json, _when: "validation-report.json exists" }
+  - { file: scenarios/index.json, _when: "scenarios/index.json exists" }
+_assemble:
+  _file: phases/generate/generate-artifacts-report.md
+_produces:
+  - { file: migration-report.html, _when: "the `_assemble` unit's Step 0 returns VALIDATE_OK and its Pre-Write Sanity Check passes" }
+_interactive: false
+_exec:
+  _agent: rw
+---
+# Generate Phase: HTML Report Dispatch
+
+> Loaded by generate.md § HTML Report, after the Terraform validation step. This file is a dispatch unit, not a lifecycle phase: generate.md owns the entry gate, the completion gate and `.phase-status.json`.
+
+A second `rw` worker writes `migration-report.html` and nothing else. Every command of the report step runs in the main window, in the steps marked `(MAIN WINDOW)`. **Execute the steps in order.**
+
+## Step A: Artifact validation (MAIN WINDOW, before dispatch)
+
+Load and execute `shared/validate-artifacts.md`, including the command of check 16. Stop at its `VALIDATE_OK` line: its Pre-write sanity section and what follows belong to the worker.
+
+- On any `GATE_FAIL`: output the failure lines to the user, do **NOT** dispatch, do **NOT** write `migration-report.html`, do **NOT** patch artifacts, and return to generate.md, which continues to Phase Completion.
+- On `VALIDATE_OK`: go to Step B.
+
+## Step B: Dispatch (worker)
+
+Before the dispatch or the inline run, the main window checks for a `migration-report.html` left by an earlier Generate attempt. If one exists, rename it to `migration-report.previous.html` (do not delete it), so a `migration-report.html` on disk after the worker returns was written by this dispatch.
+
+Dispatch a second `generic-phase-worker-rw` per `references/vendored/dsl/INTERPRETER.md` § How to dispatch, with this context block:
+
+```
+Skill: gcp-to-aws
+Phase: generate
+Phase file: references/phases/generate/generate-report.md
+```
+
+Add the `Skill root`, `Migration dir` and `Input artifacts` lines as that section defines them, from this file's `_input`.
+
+The worker skips every step marked `(MAIN WINDOW)` and runs only the `_assemble` unit. It writes only `migration-report.html`: it runs no command, prompts no one and does not touch `.phase-status.json`. In the unit's Step 0 it skips check 16, which Step A ran. A `GATE_FAIL` in the unit's Step 0 or a failed Pre-Write Sanity Check ends the worker with `WORKER_BLOCKED` naming the check, and the worker writes no report.
+
+On a host with no sub-agent tool, run the `_assemble` unit inline here, then continue below.
+
+When the worker returns, do not trust its status line: re-read `$MIGRATION_DIR` from disk.
+
+- `WORKER_BLOCKED`: show the user the reason the worker named, as a warning.
+- `migration-report.html` does not exist: tell the user the report was not written, do not run Steps C and D, return to generate.md and continue to Phase Completion. The report is optional output, so this does not fail Generate.
+- `migration-report.html` exists, whatever the worker reported: run Step C, which decides whether it is presented.
+
+## Step C: Post-write validation (MAIN WINDOW, after the worker returns)
+
+Run this step only when `migration-report.html` exists. First run the `integration-validation.py report` command that generate.md § HTML Report gives, so the validator checks the report with its integration check section in place.
+
+**Run automated validator (mandatory when HTML was written):**
+
+Load `shared/validate-migration-report.md`. Resolve script from plugin root: `$PLUGIN_ROOT/scripts/validate-migration-report.py`.
+
+The validator is **stdlib Python only**. Do **not** ask the user to install Vale,
+Pa11y, axe, Lighthouse, Chromium, or any other prose/accessibility tooling. Do
+**not** skip validation because those tools are missing — they are never required.
+
+```bash
+python3 "$PLUGIN_ROOT/scripts/validate-migration-report.py" \
+  "$MIGRATION_DIR/migration-report.html" \
+  --estimation-infra "$MIGRATION_DIR/estimation-infra.json" \
+  --estimation-ai "$MIGRATION_DIR/estimation-ai.json" \
+  --aws-design "$MIGRATION_DIR/aws-design.json" \
+  --migration-dir "$MIGRATION_DIR"
+```
+
+Pass `--estimation-infra` / `--estimation-ai` / `--aws-design` only when those files exist in `$MIGRATION_DIR`. Use `--no-readability` only for non-customer test fixtures — not for normal Generate runs.
+
+- On `REPORT_OK`: proceed to Step D.
+- On `REPORT_FAIL`: **rename** to `migration-report.incomplete.html` (default; do not delete), emit all failure lines to the user, and report to parent: "Report generation incomplete — re-run report step or expand appendix per fixtures/migration-report-reference.html". Do **not** claim a complete report was delivered or present a stub/numbered/jargon report as complete. Do **not** edit the HTML in this window: the rendering rules load only in the report worker. A retry is Step B and Step C once more; if the second validation also fails, stop with the incomplete file and the failure lines.
+
+## Step D: Open Report in Browser (MAIN WINDOW)
+
+After writing the HTML file, open it in the user's default browser so they can view it immediately.
+
+Run: `open "$MIGRATION_DIR/migration-report.html"` (macOS) or `xdg-open "$MIGRATION_DIR/migration-report.html"` (Linux).
+
+If the open command fails, fall back to presenting the full file path to the user:
+
+```
+Migration report ready — open in your browser:
+file://$MIGRATION_DIR/migration-report.html
+```

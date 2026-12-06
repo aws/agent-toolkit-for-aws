@@ -57,9 +57,13 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 
 - Estimate 3,110 lines (3.89x)
 
-- Generate 5,469 lines (6.84x)
+- Generate 1,647 lines (2.06x)
 
-When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
+- Generate worker 2,525 lines (3.16x)
+
+- Generate report worker 2,128 lines (2.66x)
+
+Generate runs in three windows on an infra run. Its first figure is the main window: generate.md, the DSL interpreter, telemetry, handoff gates, and the report dispatch unit (generate-report.md) with the two validation files whose commands run there. The second is the `rw` worker that writes the plans, Terraform, scripts and docs: it reads generate.md, the three infra fragments, migration-complexity.md and the docs assembler (`generate: rw worker (infra run)`). The third is the `rw` worker that writes the HTML report: it reads the dispatch unit, the report file, validate-artifacts.md, both decision-core files and the appendix skeleton (`generate: report worker`). An infra run pays all three: 6,300 lines across three turns. The scripts fragment loads the script 02, 03 and 04 templates only when it detects data, container or secrets resources, so they are measured on their own routes (381, 118 and 61 lines) and add to the second window when present, up to 3,085 lines with all three. On a host with no sub-agent tool both workers' work runs inline, so one window loads all three routes, each file once: 5,709 lines (7.14x), or up to 6,269 with all three script templates. When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
 
 **AI workloads:** this skill does not load AI design references. When Discover writes
 `ai-workload-profile.json`, the bedrock-migration-assessment skill runs the AI Clarify, Design,
@@ -311,9 +315,14 @@ gcp-to-aws/
 │   │   │   ├── generate-infra.md               # Infrastructure migration plan
 │   │   │   ├── generate-billing.md             # Billing-only migration plan
 │   │   │   ├── generate-artifacts-infra.md     # Terraform configurations
-│   │   │   ├── generate-artifacts-scripts.md  # Migration scripts
+│   │   │   ├── generate-artifacts-scripts.md   # Migration scripts: category detection, rules, scripts 01 and 05
+│   │   │   ├── generate-artifacts-scripts-data.md        # Script 02, loaded only when has_data_migration
+│   │   │   ├── generate-artifacts-scripts-containers.md  # Script 03, loaded only when has_containers
+│   │   │   ├── generate-artifacts-scripts-secrets.md     # Script 04, loaded only when has_secrets
 │   │   │   ├── generate-artifacts-billing.md   # Skeleton Terraform
-│   │   │   └── generate-artifacts-docs.md      # MIGRATION_GUIDE.md + README.md
+│   │   │   ├── generate-artifacts-docs.md      # MIGRATION_GUIDE.md + README.md
+│   │   │   ├── generate-report.md              # HTML report dispatch unit: main-window checks around a second rw worker
+│   │   │   └── generate-artifacts-report.md    # migration-report.html rendering rules, read by the report worker
 │   │   └── feedback/
 │   │       ├── feedback.md                     # Phase 6: Feedback orchestrator
 │   │       └── feedback-trace.md               # Anonymized trace builder
@@ -357,6 +366,7 @@ gcp-to-aws/
 └── references/vendored/                        # byte-synced copies of skills/shared/ — DO NOT EDIT
     ├── workshop/workshop-invariants.md         # cross-skill what-if workshop contract
     ├── design/graviton-core.md                 # canonical Graviton savings model, compatibility tiers + escape path, Terraform emission
+    ├── dsl/INTERPRETER.md                      # DSL frontmatter contract read by generate.md
     └── ai/                                     # plugin-neutral, source-cloud-agnostic AI content
         ├── bedrock-pricing-cache.md            # Canonical provider-neutral Bedrock model + service rates
         ├── ai-model-lifecycle.md               # Bedrock Active/Legacy/EOL registry + 90-day exclusion rule
