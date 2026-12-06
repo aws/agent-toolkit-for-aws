@@ -38,6 +38,36 @@ def test_the_skill_does_not_offer_a_feedback_sidebar_that_collects_nothing() -> 
         raise AssertionError("feedback-collect.md now defines questions: restore the offer in SKILL.md Sidebar Placement")
 
 
+def test_no_other_surface_describes_a_working_feedback_step() -> None:
+    """While the collect fragment is wiring only, nothing a user or the agent reads may promise feedback."""
+    collect = (REFS / "phases/feedback/feedback-collect.md").read_text(encoding="utf-8")
+    if "defines no question set" not in collect:
+        raise AssertionError("feedback-collect.md now defines questions: restore Feedback in the description, the "
+                             "Estimate progress line, feedback.md Orientation and the assembler")
+    # the sidebar file a user reaches by asking for feedback
+    sidebar = _flat(REFS / "phases/feedback/feedback.md")
+    orientation = sidebar.split("## Orientation", 1)[1].split("## Status", 1)[0]
+    assert orientation.startswith(" **Not available yet.**")
+    assert "says so, asks nothing, and writes no file" in orientation
+    assert "Five optional questions plus an anonymized trace." not in sidebar
+    assert "With nothing collected it writes nothing." in sidebar
+    # the assembler is a no-op, and says what it will do only as a later intent
+    assembler = _flat(REFS / "phases/feedback/feedback-assemble.md")
+    body = assembler.split("# Feedback — Assemble", 1)[1]
+    assert "**Does nothing yet.**" in body
+    assert "write neither `feedback.json` nor `trace.json`" in body
+    assert "Finalizes `feedback.json` and `trace.json`" not in assembler
+    assert "is meant to finalize `feedback.json` and `trace.json`" in body
+    # the decision pack every user sees, and the skill description
+    progress = next(line for line in (REFS / "phases/estimate/estimate-assemble.md").read_text(encoding="utf-8").splitlines()
+                    if line.startswith("Phase 4 of 7 complete (Estimate)."))
+    assert progress == "Phase 4 of 7 complete (Estimate). Remaining: Generate (+ optional Workshop)."
+    description = next(line for line in (SKILL / "SKILL.md").read_text(encoding="utf-8").splitlines()
+                       if line.startswith("description:"))
+    assert "Feedback" not in description and "feedback" not in description
+    assert "Runs Discover, Clarify, Design, Estimate, optional repricing, and Generate;" in description
+
+
 def test_design_status_names_every_rubric_file_on_disk() -> None:
     status = _flat(REFS / "phases/design/design.md").split("## Status — build step 5", 1)[1]
     on_disk = {p.name for p in (REFS / "design-refs").glob("*.md") if p.name != "index.md"}
