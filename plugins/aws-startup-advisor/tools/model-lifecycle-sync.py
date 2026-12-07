@@ -15,7 +15,9 @@ What it checks
 Against the page (skipped with --offline):
 - A model the page lists as Legacy or past EOL in one of the checked Regions, that the
   registry does not track, and that the plugin names: its model ID appears in a file under
-  `skills/shared/ai/`, or its name has a row in a pricing-cache table with a Status column.
+  `skills/shared/ai/`, its name has a row in a pricing-cache table with a Status column, or
+  the registry recommends it as a replacement (its ID, or its name as the page writes it,
+  is in an Active Replacement cell or after `replacement:` in a Removed entry).
   Rate-card tables without a Status column are not searched by name.
 - A tracked model whose EOL date differs from every date the page gives it.
 - A registry table row for a model the page lists as past EOL.
@@ -25,7 +27,8 @@ Inside the plugin (no network):
 - A tracked model's row in a `bedrock-pricing-cache.md` table that has a Status column
   must carry the matching Status keyword (`legacy`, `excluded`, or `EOL`). A row is
   matched by model ID, or by its exact model name when it has no ID. `restricted` rows
-  are left alone.
+  are left alone. The cache must still have a Status table, and a row that carries a
+  tracked model's ID must sit in one; otherwise the run stops with exit 2.
 - Date findings: a row whose EOL date has passed must move to Removed, and Status must be
   `excluded` at 90 days or fewer to EOL and `legacy` above that.
 
@@ -34,7 +37,9 @@ Scope
 The page covers only models launched before 2026-09-07. Newer models are governed by
 their model cards and are not checked here. Lifecycle state can differ by Region; a page
 row counts only when it covers one of --regions (default: us-east-1, us-east-2,
-us-west-2). Rows for other Regions are listed in the report as not checked.
+us-west-2). When the plugin names a model, its rows for other Regions are listed in the
+report as not checked. Rows for other Regions of a model the plugin does not name are
+left out.
 
 Modes
 -----
@@ -48,7 +53,8 @@ Modes
 --today DATE   Use DATE (YYYY-MM-DD) instead of today's UTC date.
 
 Exit codes: 0 no findings, 1 findings, 2 the page could not be fetched or parsed, the
-registry could not be parsed, or the script itself failed. Exit 2 never means drift.
+registry or the pricing cache's Status tables could not be parsed, or the script itself
+failed. Exit 2 never means drift.
 
 Stdlib only.
 """
@@ -99,7 +105,7 @@ class PageError(Exception):
 
 
 class RegistryError(Exception):
-    """The registry file no longer has the expected table or list."""
+    """The registry file or the pricing cache no longer has the expected tables or list."""
 
 
 @dataclass
@@ -136,6 +142,8 @@ class Registry:
     as_of_text: str
     table: list[TableRow]
     removed: list[RemovedEntry]
+    # (tracked model name, the replacement text the registry gives for it)
+    replacements: list[tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -365,6 +373,7 @@ def parse_registry(text: str) -> Registry:
     if header is None:
         raise RegistryError("no Legacy/EOL table (Model | Model ID | EOL Date | Days to EOL | Status)")
     table: list[TableRow] = []
+    replacements: list[tuple[str, str]] = []
     i = header + 2
     while i < len(lines) and lines[i].startswith("|"):
         cells = _cells(lines[i])
@@ -376,6 +385,8 @@ def parse_registry(text: str) -> Registry:
         if eol is None or status not in ("legacy", "excluded") or not ids:
             raise RegistryError(f"line {i + 1}: cannot read the model ID, EOL date or Status of '{cells[0]}'")
         table.append(TableRow(i, cells[0], ids, eol, cells[3], status))
+        if len(cells) > 5:
+            replacements.append((cells[0], cells[5]))
         i += 1
     start = next((j for j in range(i, len(lines)) if lines[j].startswith("**Removed")), None)
     if start is None:
@@ -388,9 +399,11 @@ def parse_registry(text: str) -> Registry:
         if eol is None or not ids:
             raise RegistryError(f"cannot read the model ID or EOL date of the Removed entry '{bullet[:60]}'")
         removed.append(RemovedEntry(bullet.lstrip("- ").split(" (")[0], ids, eol))
+        if "replacement:" in bullet:
+            replacements.append((removed[-1].name, bullet.split("replacement:", 1)[1]))
     if not table or not removed:
         raise RegistryError(f"parsed {len(table)} table rows and {len(removed)} Removed entries; both must be non-empty")
-    return Registry(lines, heading_line, as_of, as_of_text, table, removed)
+    return Registry(lines, heading_line, as_of, as_of_text, table, removed, replacements)
 
 
 def expected_status(eol: date, today: date) -> str:
@@ -460,6 +473,48 @@ def status_rows(cache_text: str) -> list[tuple[str, tuple[str, ...], str]]:
     return out
 
 
+def check_cache_shape(registry: Registry, cache_text: str) -> None:
+    """Raise RegistryError when the cache's Status tables can no longer be read.
+
+    `status_rows` finds a table by a header cell that reads exactly `Status`. A renamed
+    header would make it skip the table, and a contradiction in that table would go
+    unreported. So: at least one Status table must exist, a header that mentions status
+    must read exactly `Status`, every row of a Status table must reach the Status column,
+    and a table row that carries a tracked model's ID must be in a Status table.
+    """
+    if not status_rows(cache_text):
+        raise RegistryError(f"{CACHE_REL} has no table with a Status column")
+    status_col: int | None = None
+    in_table = False
+    for number, line in enumerate(cache_text.split("\n"), start=1):
+        if not line.startswith("|"):
+            status_col = None
+            in_table = False
+            continue
+        cells = _cells(line)
+        if not in_table:
+            in_table = True
+            status_col = cells.index("Status") if "Status" in cells else None
+            renamed = [c for c in cells if "status" in c.lower() and c != "Status"]
+            if status_col is None and renamed:
+                raise RegistryError(
+                    f"{CACHE_REL} line {number}: the column '{renamed[0]}' is not named 'Status', so its rows cannot be checked"
+                )
+            continue
+        if set(cells[0]) <= set("-: "):
+            continue
+        if status_col is not None:
+            if len(cells) <= status_col:
+                raise RegistryError(f"{CACHE_REL} line {number}: the row for '{cells[0]}' has no Status cell")
+            continue
+        tracked = [i for i in _ids_in(line) if _table_row_for(i, registry) or _removed_for(i, registry)]
+        if tracked:
+            raise RegistryError(
+                f"{CACHE_REL} line {number}: the row for '{cells[0]}' carries the tracked model ID `{tracked[0]}` "
+                "in a table without a Status column"
+            )
+
+
 def check_pricing_cache(registry: Registry, cache_text: str, findings: Findings) -> None:
     """Every Status-table row for a tracked model must carry the registry's keyword."""
     names = {row.name.lower(): row.status for row in registry.table}
@@ -496,6 +551,20 @@ def _plugin_names(plugin_root: Path, row: PageRow, cache_text: str) -> bool:
         if any(model_id in text for model_id in row.ids):
             return True
     return False
+
+
+def _replacement_for(row: PageRow, registry: Registry) -> str | None:
+    """The tracked model whose replacement text names this page model, or None.
+
+    A model the registry recommends is named by the plugin even when no other file carries
+    it. The text matches by model ID, or by the model name as the page writes it, standing
+    alone: `Lyra 5` is not found inside `Lyra 5.5` or `Lyra 50`.
+    """
+    name = re.compile(r"(?<![\w.])" + re.escape(row.name) + r"(?!\w|\.\w)", re.IGNORECASE)
+    for owner, text in registry.replacements:
+        if any(model_id in _ids_in(text) for model_id in row.ids) or name.search(text):
+            return owner
+    return None
 
 
 def check_page(
@@ -556,17 +625,26 @@ def check_page(
             continue
         rows = [r for r in page if r.ids == row.ids]
         scoped = in_scope(rows)
-        named = _plugin_names(plugin_root, row, cache_text)
+        replaces = _replacement_for(row, registry)
+        named = replaces is not None or _plugin_names(plugin_root, row, cache_text)
         if not scoped:
             if named:
                 where = ", ".join(sorted({reg for r in rows for reg in r.regions}))
+                how = f"the registry's replacement for {replaces}" if replaces else "named in the plugin"
                 findings.notes.append(
                     f"{row.name} (`{row.ids[0]}`): Legacy only in {where} (EOL {rows[0].eol}); "
-                    "named in the plugin, not checked because none of those Regions is in --regions."
+                    f"{how}, not checked because none of those Regions is in --regions."
                 )
             continue
         if named:
             state = "past EOL" if all(r.reached for r in scoped) else "Legacy"
+            if replaces:
+                findings.hard.append(
+                    f"{row.name} (`{row.ids[0]}`): the page lists it as {state} (EOL {scoped[0].eol}), and the "
+                    f"registry recommends it as the replacement for {replaces} without a row of its own. Add it "
+                    "to the Legacy/EOL table or to Removed, and choose another replacement."
+                )
+                continue
             findings.hard.append(
                 f"{row.name} (`{row.ids[0]}`): the page lists it as {state} (EOL {scoped[0].eol}) and the "
                 "plugin names it, but the registry has no row for it. Add it to the Legacy/EOL table or "
@@ -670,6 +748,8 @@ def _main(argv: list[str] | None) -> int:
     try:
         registry = parse_registry(registry_path.read_text(encoding="utf-8"))
         cache_text = cache_path.read_text(encoding="utf-8")
+        if not args.write_dates:
+            check_cache_shape(registry, cache_text)
     except (OSError, RegistryError) as exc:
         print(f"model-lifecycle-sync: cannot read the registry: {exc}", file=sys.stderr)
         return 2

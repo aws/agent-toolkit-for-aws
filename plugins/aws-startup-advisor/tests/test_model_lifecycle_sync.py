@@ -8,6 +8,7 @@ rejects a retired real ID outside the model catalog, and real rows change Status
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -603,10 +604,144 @@ def test_write_dates_does_not_change_the_status_of_a_passed_row(tree, capsys):
     assert "| 2027-01-08 | -1          | legacy       |" in text
 
 
+# --- a model the registry recommends as a replacement ----------------------
+
+# Vega 4 is the registry's replacement for Vega 3 and appears in no other plugin file.
+VEGA_4 = _row("Acme", "Vega 4", "acme.vega-4", ALL, "November 23, 2026", "May 23, 2027")
+
+
+def test_replacement_only_model_that_turns_legacy_fails_the_run(tree, capsys):
+    code, io = _run(tree, capsys, "--check", page=_page_with(VEGA_4))
+    assert code == 1, io.out
+    assert "ERROR: Vega 4" in io.out and "replacement for Vega 3" in io.out
+    assert "note: Vega 4" not in io.out
+
+
+def test_replacement_only_model_legacy_in_other_regions_is_a_note(tree, capsys):
+    code, io = _run(tree, capsys, "--check", page=_page_with(VEGA_4.replace(ALL, "ap-northeast-2")))
+    assert code == 0, io.out
+    assert "note: Vega 4" in io.out and "Legacy only in ap-northeast-2" in io.out
+    assert "replacement for Vega 3" in io.out
+
+
+def test_replacement_named_only_by_id_fails_the_run(tree, capsys):
+    _edit(tree, "ai-model-lifecycle.md", "| Vega 4      |", "| the newer model (`acme.vega-4`) |")
+    code, io = _run(tree, capsys, "--check", page=_page_with(VEGA_4.replace("Vega 4", "Vega Four")))
+    assert code == 1, io.out
+    assert "ERROR: Vega Four" in io.out and "replacement for Vega 3" in io.out
+
+
+def test_replacement_in_a_removed_entry_fails_the_run(tree, capsys):
+    # Lyra 5 is the replacement for Lyra 4 (table) and Lyra 3 (Removed); leave only the Removed one.
+    _edit(tree, "ai-model-lifecycle.md", "| Lyra 5    |", "| Lyra 6    |")
+    lyra_5 = _row("Acme", "Lyra 5", "acme.lyra-5", ALL, "November 23, 2026", "May 23, 2027")
+    code, io = _run(tree, capsys, "--check", page=_page_with(lyra_5))
+    assert code == 1, io.out
+    assert "ERROR: Lyra 5" in io.out and "replacement for Lyra 3" in io.out
+
+
+@pytest.mark.parametrize("cell", ["Vega 4.5", "Vega 40", "Mega Vega 4x"])
+def test_replacement_name_must_stand_alone(tree, capsys, cell):
+    _edit(tree, "ai-model-lifecycle.md", "| Vega 4      |", f"| {cell} |")
+    code, io = _run(tree, capsys, "--check", page=_page_with(VEGA_4))
+    assert code == 0, io.out
+    assert "note: Vega 4" in io.out and "not named in the plugin" in io.out
+
+
+def test_replacement_name_is_found_beside_other_text(tree, capsys):
+    _edit(tree, "ai-model-lifecycle.md", "| Vega 4      |", "| Vega 5 / Vega 4 (verify the target Region). |")
+    code, io = _run(tree, capsys, "--check", page=_page_with(VEGA_4))
+    assert code == 1, io.out
+    assert "replacement for Vega 3" in io.out
+
+
+# --- the pricing cache's Status tables must stay readable --------------------
+
+CACHE_HEADER = "| Model             | Model ID                                  | Provider  | Input $/1M | Status                    |"
+
+
+@pytest.mark.parametrize("renamed", ["Lifecycle status", "State"])
+def test_renamed_status_header_is_exit_two_not_a_pass(tree, capsys, renamed):
+    # With the header renamed, a real contradiction in that table would go unreported.
+    _edit(tree, "bedrock-pricing-cache.md", "excluded (EOL Jan 8, 2027)", "active                    ")
+    code, io = _run(tree, capsys, "--offline")
+    assert code == 1 and "'Orion 1' has Status `active`" in io.out
+    _edit(tree, "bedrock-pricing-cache.md", CACHE_HEADER, CACHE_HEADER.replace("Status", renamed))
+    code, io = _run(tree, capsys, "--offline")
+    assert code == 2, io.out
+    assert "bedrock-pricing-cache.md" in io.err and "Status" in io.err
+    assert io.out == ""
+
+
+def test_renamed_status_header_of_a_table_without_ids_is_exit_two(tree, capsys):
+    path = tree / "skills" / "shared" / "ai" / "bedrock-pricing-cache.md"
+    path.write_text(
+        path.read_text(encoding="utf-8") + "\n### Speech\n\n| Model  | Price | Lifecycle status |\n| ------ | ----- | ------ |\n| Lyra 3 | 1.00  | active |\n",
+        encoding="utf-8",
+    )
+    code, io = _run(tree, capsys, "--offline")
+    assert code == 2, io.out
+    assert "Lifecycle status" in io.err
+
+
+def test_tracked_id_in_a_table_without_a_status_column_is_exit_two(tree, capsys):
+    # Another Status table still exists, so only the tracked ID shows that the main table was skipped.
+    path = tree / "skills" / "shared" / "ai" / "bedrock-pricing-cache.md"
+    path.write_text(
+        path.read_text(encoding="utf-8") + "\n### Speech\n\n| Model  | Price | Status |\n| ------ | ----- | ------ |\n| Sonus 1 | 1.00  | active |\n",
+        encoding="utf-8",
+    )
+    _edit(tree, "bedrock-pricing-cache.md", CACHE_HEADER, CACHE_HEADER.replace("Status", "State"))
+    code, io = _run(tree, capsys, "--offline")
+    assert code == 2, io.out
+    assert "tracked model ID `acme.orion-1-v1:0`" in io.err and "without a Status column" in io.err
+
+
+def test_status_table_row_without_a_status_cell_is_exit_two(tree, capsys):
+    _edit(tree, "bedrock-pricing-cache.md", "| Acme      | 15.00      | excluded (EOL Jan 8, 2027) |", "| Acme      | 15.00      |")
+    code, io = _run(tree, capsys, "--offline")
+    assert code == 2, io.out
+    assert "'Orion 1' has no Status cell" in io.err
+
+
+def test_cache_without_any_status_table_is_exit_two(tree, capsys):
+    path = tree / "skills" / "shared" / "ai" / "bedrock-pricing-cache.md"
+    path.write_text("# Bedrock pricing\n\n| Model    | Input $/1M |\n| -------- | ---------- |\n| Corvus 2 | 0.40       |\n", encoding="utf-8")
+    code, io = _run(tree, capsys, "--offline")
+    assert code == 2, io.out
+    assert "no table with a Status column" in io.err
+
+
+def test_write_dates_does_not_need_the_pricing_cache_tables(tree, capsys):
+    _edit(tree, "bedrock-pricing-cache.md", CACHE_HEADER, CACHE_HEADER.replace("Status", "State"))
+    code, io = _run(tree, capsys, "--write-dates")
+    assert code == 0, io.err
+
+
+# --- docs/development.md ----------------------------------------------------
+
+
+def test_refresh_commands_in_the_development_guide_run_from_the_repository_root():
+    repo = PLUGIN.parents[1]
+    guide = (PLUGIN / "docs" / "development.md").read_text(encoding="utf-8")
+    paragraph = next(ln for ln in guide.split("\n") if "model-lifecycle-sync.py" in ln)
+    scripts = re.findall(r"`python3 (\S+\.py)", paragraph)
+    assert len(scripts) == 3, scripts
+    for script in scripts:
+        assert (repo / script).is_file(), f"`python3 {script}` does not run from the repository root"
+    files = re.findall(r"`([\w./-]+\.md)`", paragraph)
+    assert len(files) == 2, files
+    for name in files:
+        assert (repo / name).is_file(), f"{name} is not a path from the repository root"
+
+
 # --- the real plugin files parse ------------------------------------------
 
 
 def test_real_registry_and_cache_parse():
     registry = mls.parse_registry((PLUGIN / mls.REGISTRY_REL).read_text(encoding="utf-8"))
     assert registry.table and registry.removed
-    assert mls.status_rows((PLUGIN / mls.CACHE_REL).read_text(encoding="utf-8"))
+    cache_text = (PLUGIN / mls.CACHE_REL).read_text(encoding="utf-8")
+    assert mls.status_rows(cache_text)
+    mls.check_cache_shape(registry, cache_text)
+    assert registry.replacements, "the Active Replacement column was not read"
