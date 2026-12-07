@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import yaml
+
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SKILL = PLUGIN_ROOT / "skills" / "azure-to-aws"
 REFS = SKILL / "references"
@@ -78,6 +80,29 @@ def test_every_surface_describes_the_feedback_step_that_exists() -> None:
     description = next(line for line in (SKILL / "SKILL.md").read_text(encoding="utf-8").splitlines()
                        if line.startswith("description:"))
     assert "Runs Discover, Clarify, Design, Estimate, optional repricing, Generate, and Feedback;" in description
+
+
+def _frontmatter(path: Path) -> dict:
+    return yaml.safe_load(path.read_text(encoding="utf-8").split("---\n")[1])
+
+
+def test_the_feedback_sidebar_frontmatter_matches_the_link_step() -> None:
+    """The sidebar is entered only on the user's yes, and its one artifact is the record that the link was shown.
+    While the fragment was wiring only (#886) the gate required no file; it presents a link now, so the file is required."""
+    collect = (REFS / "phases/feedback/feedback-collect.md").read_text(encoding="utf-8")
+    assert "https://pulse.amazon/survey/" in collect and "defines no question set" not in collect
+    front = _frontmatter(REFS / "phases/feedback/feedback.md")
+    assert front["_kind"] == "sidebar" and "_advances_to" not in front and "_gates" not in front
+    assert list(front["_trigger"]) == ["_when"] and "the user opts in" in front["_trigger"]["_when"]
+    assert front["_produces"] == ["feedback.json"]
+    assert _frontmatter(REFS / "phases/feedback/feedback-assemble.md")["_produces"] == ["feedback.json"]
+    assert "trace.json" not in str(_frontmatter(REFS / "phases/feedback/feedback-collect.md"))
+    post = front["_postconditions"]
+    assert {"_check_file_exists": "feedback.json", "_on_failure": "_warn_and_skip"} in post
+    assert {"_validate_json": "feedback.json", "_on_failure": "_warn_and_skip"} in post
+    (boundary,) = [check["_assert"] for check in post if "_assert" in check]
+    assert "survey_url carries only the ide, version, skill and phase parameters" in boundary
+    assert "trace.json" not in str(front)
 
 
 def test_design_status_names_every_rubric_file_on_disk() -> None:
