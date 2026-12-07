@@ -4,7 +4,7 @@ Writes `$MIGRATION_DIR/migration-report.html`, a single self-contained HTML repo
 
 The report is not a phase and does not gate anything. If a step below fails, the phase that called it stays `completed`: tell the user the report was not written, quote the `error` and `detail` (from `check`, each `errors[]` entry), and carry on. `readiness.py` never lists the report, so no other skill reads or copies it.
 
-Never in a combined run (`initiated_by` in `.phase-status.json`, or `host-answers.json` in the run directory): there the host skill writes the report. `plan`, `write` and `check` each refuse such a run with `combined_run` and write nothing. `host-section` (below) writes only the AI appendix block, into the host's report.
+Never in a combined run (`initiated_by` in `.phase-status.json`, or `host-answers.json` in the run directory): there the host skill writes the report. `plan`, `write` and `check` each refuse such a run with `combined_run` and write nothing. `host-section` (below) writes no report of its own: it puts the AI blocks (the appendix tables, the AI migration risks group and the AI glossary terms) into the host's report.
 
 ## Step 1: Plan
 
@@ -52,6 +52,7 @@ The same command writes two more blocks, each as the last thing in a section the
 | AI glossary | `appendix-glossary` | An "AI terms used in this report" table with the standalone glossary's definitions, for each term that appears in the report's visible text (the other two blocks included, this block excluded) and that no row of the host's own glossary defines. With no such term the block is empty | Its body, and the rest of the report |
 
 A report without one of these sections gets no block of that kind (`no_section` in the output) and no error. The glossary block records the SHA-256 of the report without that block, so any later change to the report puts it out of date: run the command again after every change, before the validator. The validator fails a block that is missing from a section the report has, repeated, outside or not last in its section, edited, or out of date.
+The host's validator also reads the blocks' text with its readability and executive-vocabulary checks. When one of those failure lines is caused by words inside a block, the words come from `aws-design-ai.json` or `generation-ai.json`. Do not edit the block: the next run puts the words back. Reword the sentence in the assessment run (redo the phase that wrote that file), run the host's handoff accept step again, then run this command again.
 
 With `--decision` the command writes only the AI migration risks block, into `decision-report.html`. The host's main window runs it at its Decision gate, after it writes that report and before it validates it. Generate has not run then, so the list holds the design's risks.
 

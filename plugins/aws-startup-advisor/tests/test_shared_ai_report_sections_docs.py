@@ -129,5 +129,16 @@ def test_the_assessment_doc_describes_the_three_blocks_and_the_decision_flag() -
     doc = (SKILLS / "bedrock-migration-assessment/references/phases/report/report-ai.md").read_text(encoding="utf-8").split("## Host reports: the AI blocks")[1]
     for needle in ("host-section <the host's $MIGRATION_DIR> [--decision]", "| AI migration risks | `exec-risks` |", "| AI glossary | `appendix-glossary` |",
                    "`no_section`", "run the command again after every change, before the validator", "into `decision-report.html`",
-                   "without the capability-catalog gaps", "only when `ai-handoff.json` records it"):
+                   "without the capability-catalog gaps", "only when `ai-handoff.json` records it",
+                   "The host's validator also reads the blocks' text with its readability and executive-vocabulary checks",
+                   "Do not edit the block: the next run puts the words back", "redo the phase that wrote that file", "run the host's handoff accept step again"):
         assert needle in doc, needle
+    whole = (SKILLS / "bedrock-migration-assessment/references/phases/report/report-ai.md").read_text(encoding="utf-8")
+    assert "writes only the AI appendix block" not in whole and "the AI migration risks group and the AI glossary terms) into the host's report" in whole
+@pytest.mark.parametrize("host, rel", sorted([(host, HOSTS[host][0]) for host in HOSTS] + list(DECISION_GATES.items())))
+def test_each_main_window_file_says_where_a_block_sentence_that_fails_a_text_check_is_fixed(host: str, rel: str) -> None:
+    """The block's words come from the assessment's files; editing the block fails its hash and a rerun restores the words."""
+    line = next(l for l in _text(host, rel).splitlines() if "When a readability or executive-vocabulary failure quotes words inside" in l)
+    assert "host-section" in line and "because the next run puts the words back" in line and "`aws-design-ai.json`" in line
+    assert "redo the phase that wrote that file with the sentence reworded" in line and "run the handoff's `accept` step again (`references/shared/ai-handoff.md`)" in line
+    assert ("`generation-ai.json`" in line) == (rel == HOSTS[host][0])

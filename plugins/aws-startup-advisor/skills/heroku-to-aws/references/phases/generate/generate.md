@@ -337,7 +337,7 @@ Then the `_postconditions` gate runs (read-only): the section-id `_assert` plus 
 `migration-report.html`, re-run the validator directly, and re-stamp `report-validation-status.json`
 on `REPORT_OK`; or a maintainer re-runs Generate for a clean rebuild. Do **not** rely on "just
 re-run Generate" as the fix path in prose: re-dispatch re-authors the report under the shell-less
-worker, so the pasted error list is what makes the next attempt actionable. An AI appendix, AI migration risks or AI glossary block failure is never fixed by hand-editing: run step 0's `host-section` command again.
+worker, so the pasted error list is what makes the next attempt actionable. An AI appendix, AI migration risks or AI glossary block failure is never fixed by hand-editing: run step 0's `host-section` command again. When a readability or executive-vocabulary failure quotes words inside one of these blocks, do not edit the block, because the next run puts the words back: the words come from `aws-design-ai.json` or `generation-ai.json`, so have bedrock-migration-assessment redo the phase that wrote that file with the sentence reworded, run the handoff's `accept` step again (`references/shared/ai-handoff.md`), then run step 0's command again.
 
 `report-validation-status.json` is a temp status sidecar (like the policy sidecar) — not a
 `_produces` artifact; it exists only to carry the validator result across the worker→gate boundary.
