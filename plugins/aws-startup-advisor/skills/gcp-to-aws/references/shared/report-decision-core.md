@@ -61,7 +61,7 @@ Default contract, no `--profile`. Decision mode:
 python3 "$PLUGIN_ROOT/scripts/validate-migration-report.py" "$MIGRATION_DIR/decision-report.html" --mode decision --migration-dir "$MIGRATION_DIR" [--estimation-infra …] [--estimation-ai …] [--aws-design …]
 ```
 
-Full mode: the same command against `$MIGRATION_DIR/migration-report.html` with `--mode full`, as documented in `shared/validate-migration-report.md` (exit-code table, fixture-bleed detection). Pass the estimation and design files when they exist so the cost-anchor, share, security-teaser, and Cost Optimization gates fire; `--migration-dir` is required on every real run. `REPORT_OK` from this one validator is the gate — this skill has no add-on validator for the report.
+Full mode: the main window runs the same command against `$MIGRATION_DIR/migration-report.html` with `--mode full` from `generate-report.md` Step C, after the report worker returns; the report worker does not run it. It is documented in `shared/validate-migration-report.md` (exit-code table, fixture-bleed detection). Pass the estimation and design files when they exist so the cost-anchor, share, security-teaser, and Cost Optimization gates fire; `--migration-dir` is required on every real run. `REPORT_OK` from this one validator is the gate — this skill has no add-on validator for the report.
 
 ## Service mapping table
 
@@ -79,7 +79,7 @@ Operational Changes rows (canonical § Operational Changes). Only render rows wh
 Declared add-ons on top of the canonical contract — rules that exist only because the source cloud is GCP.
 
 - **BigQuery next step (Decision summary, under the deferred-services callout):** when the deferred service is BigQuery, render the bq-assess `.callout-info` box directly under the canonical ⚠ specialist-engagement callout, per `references/shared/bq-assess-next-step.md` → Report callout. Never block or delay the report on it. In the Recommended AWS Architecture table, end BigQuery's specialist footnote with: "and see the BigQuery next step above." The `exec-tco` deferred-services exclusion names BigQuery as its example.
-- **Startup-program artifact check:** _Full mode only:_ after Generate, run `scripts/validate-startup-program-artifacts.py --migration-dir $MIGRATION_DIR`. (Decision mode: the Activate wording rules above still apply to the rendered content; the script runs when the Generate artifacts it checks exist.)
+- **Startup-program artifact check:** _Full mode only:_ the main window runs `scripts/validate-startup-program-artifacts.py --migration-dir $MIGRATION_DIR` (`generate-report.md` Step A and generate.md § Startup-program check); the report worker does not. (Decision mode: the Activate wording rules above still apply to the rendered content; the script runs when the Generate artifacts it checks exist.)
 - **AI-stale complexity (Timeline, full mode):** when infrastructure was classified Large solely because AI coexists, treat that as an invalid stale classification and re-run complexity sizing before rendering the timeline.
 - **What-if columns (What-if scenarios):** the comparison table's columns are the ones `references/phases/workshop/workshop-compare.md` defines; keep the two in step when either changes.
 - **Integration check (full mode, combined runs):** `migration-report.html` carries `<section id="integration-validation">` when the run has `integration-validation.json`. A script inserts it, not the renderer: see `references/vendored/report/report-integration-validation.md`. Do not render it by hand.

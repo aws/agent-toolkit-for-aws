@@ -2,7 +2,7 @@
 
 **Standalone flow** — Used when ONLY `ai-workload-profile.json` exists (no infrastructure or billing artifacts). Infrastructure stays where it runs today; only AI/LLM calls move to AWS Bedrock.
 
-**Input contract.** The only profile this flow reads is the provider-neutral `ai-workload-profile.json` (`schema_version`, `ai_sources[]`, `gateways[]`), already accepted by `scripts/validate-ai-profile.py`. Use that script's JSON summary for every detected value below. A 1.1 or 1.2 profile also carries `integration`; from it the summary reports `ai_framework_detected` and `ai_vision_detected`. Both are `null` for a 1.0 profile or when the evidence is not definitive, and then Q1 and Q6 are asked, not extracted. `ai_vision_detected` is only `"vision"` or `"audio"`: finding no image or audio input does not prove the app sends only text, so Q6 is then asked. The one change this flow makes to the profile is a model the user corrects (§ Model corrections). Do not scan application code or IaC, and do not read usage-profile files or any other run file except `migration-preview.json`, for the fast-path check in Step 1.5 and the measured values Q3 and Q7 show: only the validator summary can supply an extracted answer. Q7 also reads this skill's `references/vendored/ai/token-volume-tiers.json` for its band bounds.
+**Input contract.** The only profile this flow reads is the provider-neutral `ai-workload-profile.json` (`schema_version`, `ai_sources[]`, `gateways[]`), already accepted by `scripts/validate-ai-profile.py`. Use that script's JSON summary for every detected value below. A 1.1 or 1.2 profile also carries `integration`; from it the summary reports `ai_framework_detected` and `ai_vision_detected`. Both are `null` for a 1.0 profile or when the evidence is not definitive, and then Q1 and Q6 are asked, not extracted. `ai_vision_detected` is only `"vision"` or `"audio"`: finding no image or audio input does not prove the app sends only text, so Q6 is then asked. The one change this flow makes to the profile is a model the user corrects (§ Model corrections). Do not scan application code or IaC, and do not read usage-profile files or any other run file except `migration-preview.json`, for the fast-path check in Step 1.5 and the measured values Q3 and Q7 show: only the validator summary and that file's `measured_usage.answers` can supply an extracted answer. Q7 also reads this skill's `references/vendored/ai/token-volume-tiers.json` for its band bounds.
 
 Produces the same `preferences.json` output but with `design_constraints` limited to region and compliance, `startup_constraints` populated, and `ai_constraints` fully populated. Questions are presented in **two progressive batches** with an intermediate save — partial answers persist across sessions.
 
@@ -41,7 +41,7 @@ Check `$MIGRATION_DIR/` for existing state:
 > 1. Resume from where you left off — I'll pick up the remaining questions
 > 2. Start fresh and re-answer all questions
 
-- If 1: load the draft, skip Batch 1 in Step 2, present Batch 2 directly.
+- If 1: load the draft, skip Batch 1 in Step 2, present Batch 2 directly. Do not show the Step 1.75 sheet again: take the Q7 value and the confirmed and declined signals from the draft's `metadata.sheet_decisions`. A draft without `sheet_decisions` was saved before the sheet's decisions were kept: run Step 1.75 again before Batch 2.
 - If 2: delete `preferences-draft.json`, continue to Step 1.
 
 **Case 3 — No prior state**: Continue to Step 1.
@@ -65,11 +65,13 @@ Read `$MIGRATION_DIR/migration-preview.json`. Use the first line that matches:
 
 1. The file is missing, `eligible_for_clarify_fast_path` is not `true`, or the validator summary does not report `models_extractable: true`: continue to Step 1.75, then Step 2.
 2. Otherwise (the preview found nothing in `fast_path_blocked_by`): say "Your AI migration looks straightforward: one model to move to Bedrock. I need only a few answers." Run Step 1.75, then ask one batch instead of Step 2's two:
-   - Always: Q1.5, Q2, Q3, Q4, Q7, and Q11. Q1.5 and Q11 are never dropped, except when a host answered them (§ Combined mode), and Q7 is never skipped.
+   - Always: Q1.5, Q2, Q4, and Q11. Q1.5 and Q11 are never dropped, except when a host answered them (§ Combined mode).
+   - Q3 and Q7, each unless measured usage answers it (its _Skip when_ rule).
    - Q1 when `ai_framework_detected` is `null`, and Q6 when `ai_vision_detected` is `null`.
    - Q5 is extracted, because line 1 already required `models_extractable: true`.
    - Q10 when the Q2 answer is 4 (Specialized capability): ask it right after Q2 and record the answer with `chosen_by: "user"`, unless the user said "use defaults for the rest".
    - Q8 and Q9, and Q10 when the previous bullet did not ask it, take their documented defaults, recorded in `questions_defaulted` with `chosen_by: "default"`.
+   - Q10.5 is not asked on this path. Each signal the user confirmed on the Step 1.75 sheet is written to `ai_constraints.mantle_requirements` as Q10.5 describes; with no confirmed signal Q10.5 takes its default.
 
    "Use defaults for the rest" works here as in Step 2. Then go to Step 3.
 
@@ -77,7 +79,7 @@ Read `$MIGRATION_DIR/migration-preview.json`. Use the first line that matches:
 
 ## Step 1.75: Mini Assumption Sheet (before Batch 1)
 
-Before asking anything, present what the profile already answered as a compact confirm-or-edit sheet (sheet first, questions after the user responds). If the sheet has no rows, skip this step:
+Before asking anything, present what the profile and the measured usage already answered as a compact confirm-or-edit sheet (sheet first, questions after the user responds). If the sheet has no rows, skip this step:
 
 ```
 ### AI migration assumptions — confirm or correct
@@ -88,6 +90,9 @@ Before asking anything, present what the profile already answered as a compact c
 | Models | [every observed model, e.g. gpt-4o, claude-3-haiku] | ai-workload-profile.json |
 | Framework | [ai_framework_detected, e.g. framework (LangChain)] | ai-workload-profile.json `integration` |
 | Input types | [ai_vision_detected, e.g. vision] | ai-workload-profile.json `integration.capabilities_summary` |
+| Provider-run features | [each mantle_signals_detected entry as model, selector, detail] | ai-workload-profile.json `mantle_signals` |
+| Monthly AI spend | [the Q3 option for measured_usage.answers.ai_monthly_spend, and the measured total] | measured usage |
+| Monthly AI volume | [the Q7 option for measured_usage.answers.ai_token_volume, and the measured total] | measured usage |
 
 Reply "looks good" to continue to the remaining questions, correct any line
 ("model: gemini-3.8-flash"), or describe the issue in plain words.
@@ -111,7 +116,9 @@ Confirming the detected models changes nothing. When the user says a detected mo
 
 Adding a model the scan did not find, or removing one, is not a correction: tell the user to supply a corrected profile to Discover. Record Q5 with `chosen_by: "user"` and the profile's models after every correction.
 
-Show the **Models** row under "Detected" only when the validator summary reports `models_extractable: true`, and list every observed model. If it is `false`, leave the row out of the sheet and ask Q5 in Batch 1 with the detected models as the suggested answer; a user who confirms them records `chosen_by: "user"`. Show **Framework** only when `ai_framework_detected` is not `null`, and **Input types** only when `ai_vision_detected` is not `null`.
+Show the **Models** row under "Detected" only when the validator summary reports `models_extractable: true`, and list every observed model. If it is `false`, leave the row out of the sheet and ask Q5 in Batch 1 with the detected models as the suggested answer; a user who confirms them records `chosen_by: "user"`. Show **Framework** only when `ai_framework_detected` is not `null`, and **Input types** only when `ai_vision_detected` is not `null`. Show **Provider-run features** only when `mantle_signals_detected` is not empty (Q10.5), and **Monthly AI spend** and **Monthly AI volume** only when Q3's and Q7's _Skip when_ rules apply. The **Provider-run features** row confirms the detected signals for Q10.5, which is still asked for what no signal answered and is never recorded as `extracted`. A corrected spend or volume row records the Q3 or Q7 option the user names with `chosen_by: "user"`.
+
+**Sheet decisions on Batch 2 questions.** The Monthly AI volume row answers Q7 and the Provider-run features row answers part of Q10.5, and both are Batch 2 questions. Keep what the user decided on the sheet: the Q7 value (the measured tier with `chosen_by: "extracted"`, or the option the user corrected it to with `chosen_by: "user"`), and each detected signal as confirmed or declined. The Batch 1 draft saves them in `metadata.sheet_decisions`. They hold on every path: a later batch, a resume, the fast path, and "use defaults for the rest" never replace a corrected volume, bring back a declined signal, or drop a confirmed one.
 
 ---
 
@@ -217,11 +224,13 @@ Interpret → `ai_priority`: 1 → `"quality"`, 2 → `"speed"`, 3 → `"cost"`,
 
 ## Q3 — Monthly AI spend with your current AI providers?
 
+_Skip when:_ `migration-preview.json` has `measured_usage.answers.ai_monthly_spend` and it is not `null`. Record that value with `chosen_by: "extracted"` and `source: "migration-preview.json:measured_usage.monthly_cost_usd"`, show it on the Step 1.75 sheet, and do not present this question. `scripts/migration-preview.py` sets it only when the usage readers measured a full month of every AI source the profile lists and every cost is known; never work the value out yourself. Otherwise ask as below, and when `spend_not_answered_because` is not empty, say why the measured figure is incomplete in one sentence.
+
 **Measured spend.** When `migration-preview.json` has `measured_usage` and its `monthly_cost_usd` is not `null`, say before the options: "Measured: $[monthly_cost_usd] in total ([each source in `sources`: its provider, its monthly_cost_usd, over its active_days days])." Give each source its own period, never one period for the total. After a source whose `partial_window` is true, add "(only [active_days] days of activity, not scaled to a month)"; after a source whose `uncosted_service_tiers` is not empty, add "(excludes [uncosted_service_tiers] tier spend)". When `overlap_excluded` is not empty, add "(OpenRouter rows for [models] are left out so their BYOK traffic, which a direct provider's usage also counts, is not counted twice)", followed by each entry's `note` when it has one (a `mixed` row's note says its OpenRouter-funded usage is not in this total), and say the total leaves out $[spend_excludes_usd] when that is above zero. When an OpenRouter source has `byok_inference_included_usd` above zero, say that part of the total is billed by the user's own provider keys. Then mark the option that total falls in as "(measured)". When `monthly_cost_usd` is `null`, say which source's spend is not available and mark nothing. Either way the user answers, and the answer is recorded with `chosen_by: "user"`.
 
 > 1\) < $500 | 2\) $500–$2K | 3\) $2K–$10K | 4\) > $10K | 5\) Don't know
 
-Interpret → `ai_monthly_spend`. Default: 2 → `"$500-$2K"`.
+Interpret → `ai_monthly_spend`: 1 → `"<$500"`, 2 → `"$500-$2K"`, 3 → `"$2K-$10K"`, 4 → `">$10K"`. Default: 2 → `"$500-$2K"`.
 
 ## Q4 — Cross-cloud API call concerns
 
@@ -282,7 +291,7 @@ Interpret → `ai_model_baseline`. Default: auto-detect, fallback Q2 priority-ba
 After the user responds to Batch 1:
 
 1. Interpret all Batch 1 answers (apply interpret rules above; apply defaults for skipped questions).
-2. Write `$MIGRATION_DIR/preferences-draft.json` with Batch 1 answers:
+2. Write `$MIGRATION_DIR/preferences-draft.json` with Batch 1 answers and the Step 1.75 sheet's decisions on Batch 2 questions (`sheet_decisions`; leave out a key whose row the sheet did not show):
 
 ```json
 {
@@ -294,7 +303,8 @@ After the user responds to Batch 1:
     "timestamp": "<ISO timestamp>",
     "discovery_artifacts": ["ai-workload-profile.json"],
     "questions_asked": ["Q1", "Q2", ...],
-    "questions_defaulted": [...]
+    "questions_defaulted": [...],
+    "sheet_decisions": { "ai_token_volume": { "value": "medium", "chosen_by": "extracted" }, "mantle_signals": { "confirmed": [...], "declined": [...] } }
   },
   "design_constraints": { ... },
   "ai_constraints": { ... }
@@ -332,7 +342,7 @@ Interpret → `ai_vision`: 1 → `"text-only"`, 2 → `"vision"`, 3 → `"audio"
 
 ## Q7 — Monthly AI usage volume
 
-_Never skipped:_ do not fill this from a usage-profile file or from the assumption sheet. Ask it unless the user says "use defaults for the rest".
+_Skip when:_ `migration-preview.json` has `measured_usage.answers.ai_token_volume` and it is not `null`. Record that tier with `chosen_by: "extracted"` and `source: "migration-preview.json:measured_usage.total_tokens"`, show it on the Step 1.75 sheet, and do not present this question. `scripts/migration-preview.py` sets it only when the usage readers measured a full month of every AI source the profile lists; never work the tier out yourself and never fill it from a usage-profile file. Otherwise ask as below unless the user says "use defaults for the rest", and when `volume_not_answered_because` is not empty, say why the measured figure is incomplete in one sentence. A volume the user corrected on the Step 1.75 sheet (also when it comes from a resumed draft's `metadata.sheet_decisions`) wins over this rule: record the option the user named with `chosen_by: "user"`, and do not replace it with the measured tier.
 
 **Measured volume.** When `migration-preview.json` has `measured_usage`, say before the options: "Measured: [total_tokens] tokens in total ([each source in `sources`: its provider, its total_tokens, over its active_days days])." After a source whose `partial_window` is true, add "(only [active_days] days of activity, not scaled to a month)", add "(some usage could not be read: [capture_warnings])" when a warning names a file other than an hourly or minute file, and add the same `overlap_excluded` note as Q3. Then mark the option whose tier in `references/vendored/ai/token-volume-tiers.json` contains that total (`min_tokens` inclusive, `max_tokens` exclusive) as "(measured)". The user still answers, and the answer is recorded with `chosen_by: "user"`.
 
@@ -400,7 +410,7 @@ Interpret → `ai_critical_feature`: 1 → `"function_calling"`, 2 → `"ultra_l
 
 Amazon Bedrock serves most applications on `bedrock-runtime`; a few needs exist only on `bedrock-mantle`. Answer per workload, or "none" / "all".
 
-_Never skipped:_ ask it in Batch 2 unless the user says "use defaults for the rest". Prefill from the validator summary's `mantle_signals_detected` (selector, model, detail); confirm each with the user: show each detected signal as `[model] — [selector] — [detail]` and ask the user to confirm or correct before writing; a declined signal is dropped. When the summary reports no signals, ask the four sub-questions outright.
+_Never skipped:_ ask it in Batch 2 unless the user says "use defaults for the rest". A signal in the validator summary's `mantle_signals_detected` (selector, model, detail) is confirmed on the Step 1.75 sheet, shown as `[model] — [selector] — [detail]`, and not by a second question here: a signal the user left unchanged is written with `source: "detected"`, and one the user declined is dropped. A confirmed signal answers its own sub-question: `background_inference` answers a, `web_search` and `server_side_tools` answer b, and `projects` and `workspaces` answer c. Ask only the sub-questions no signal answered. Sub-question d is always asked, because code cannot show a single-Region requirement.
 
 > a. Does any workload rely on asynchronous/background inference — long-running requests you submit now and poll for later?
 >
@@ -419,7 +429,7 @@ _Never skipped:_ ask it in Batch 2 unless the user says "use defaults for the re
 | d = yes + Region                  | `in_region_processing` with `region` — applied by Design only when `bedrock-runtime` serves that model in that Region through a CRIS profile alone; otherwise `bedrock-runtime` in-Region                                  |
 | none                              | No selector; Design records `bedrock-runtime` and states the assumption                                                                                                                                                    |
 
-Interpret → `ai_constraints.mantle_requirements`: array of `{ workload_id, selector, source, evidence?, region? }` — `selector` ∈ `background_inference | server_side_tools | web_search | projects | workspaces | in_region_processing | none`, `source` ∈ `detected | user | none`. Default: `[{ "workload_id": "*", "selector": "none", "source": "none" }]` with `chosen_by: "default"` and the report caveat "Mantle-only requirements were not confirmed by the user; bedrock-runtime assumed".
+Interpret → `ai_constraints.mantle_requirements`: array of `{ workload_id, selector, source, evidence?, region? }` — `selector` ∈ `background_inference | server_side_tools | web_search | projects | workspaces | in_region_processing | none`, `source` ∈ `detected | user | none`. Default: `[{ "workload_id": "*", "selector": "none", "source": "none" }]` with `chosen_by: "default"` and the report caveat "Mantle-only requirements were not confirmed by the user; bedrock-runtime assumed". The default answers only the sub-questions no confirmed signal answered. When the user confirmed a signal on the Step 1.75 sheet, write its `source: "detected"` entry on every path, including the Step 1.5 fast path and "use defaults for the rest": write no `selector: "none"` entry, use `chosen_by: "user"`, and make the caveat "Mantle-only requirements other than the detected ones were not confirmed by the user".
 
 `workload_id` is the `workloads[].workload_id` the answer applies to, or `*` for every workload (always `*` when the profile has no `workloads[]`; the summary's signals are per model, so use `*` unless the user names a workload). `source: "detected"` = prefilled from a summary signal and confirmed by the user (copy the signal's `detail` into `evidence`); `source: "user"` = answered without a signal (an explicit "none" answer records `{ "workload_id": "*", "selector": "none", "source": "user" }`); `source: "none"` = defaulted. `region` is required when `selector` is `in_region_processing`. The constraint wrapper uses `chosen_by: "user"` when answered or confirmed, `chosen_by: "default"` + `source: "default:Q10.5"` when skipped (append the caveat to `metadata.report_caveats[]`) — never `extracted`. `mantle_only_model_or_api` is never written here; Design derives it from the model catalog. For a workload whose source has no Mantle path (Gemini / Vertex AI, or one Design maps to a cross-family `direct` / `converse` / `gpt-oss` target), tell the user up front that a "yes" does not change the endpoint: Design keeps `bedrock-runtime` and records the requirement as a capability gap in the design (`rationale` + `capability_gaps[]`) rather than an endpoint change.
 
@@ -453,7 +463,7 @@ After the user responds to Batch 2, interpret all Batch 2 answers and proceed to
 
 ## Step 3: Assemble and Write preferences.json
 
-Assemble all interpreted answers from both batches into the final file. If `preferences-draft.json` exists and was resumed in Step 0 Case 2, use it as the base — merge in Batch 2 answers, remove draft-specific metadata fields (`draft`, `batches_completed`, `batches_remaining`), and set `metadata.timestamp` to the current time.
+Assemble all interpreted answers from both batches into the final file. If `preferences-draft.json` exists and was resumed in Step 0 Case 2, use it as the base — merge in Batch 2 answers, remove draft-specific metadata fields (`draft`, `batches_completed`, `batches_remaining`, `sheet_decisions`), and set `metadata.timestamp` to the current time.
 
 Write `$MIGRATION_DIR/preferences.json`:
 

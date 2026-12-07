@@ -26,13 +26,13 @@ Each phase should load no more than ~800 lines of instructions. Load conditional
 files (`design-refs/`, sub-files) ONLY when their trigger condition is met — do not
 speculatively load all sub-files.
 
-**Always-load files in Generate (do not skip even when context is tight):**
+**Always-run parts of Generate (do not skip even when context is tight):**
 
 - `generate-artifacts-docs.md` — produces MIGRATION_GUIDE.md + README.md (mandatory)
-- `generate-artifacts-report.md` — produces migration-report.html and opens it in the
-  browser. This is the final step of Generate and must NOT be skipped. It runs
-  `open "$MIGRATION_DIR/migration-report.html"` (macOS) or
-  `xdg-open "$MIGRATION_DIR/migration-report.html"` (Linux) after writing the file.
+- The HTML report step (gcp-to-aws `generate.md` § HTML Report, through `generate-report.md`)
+  — produces migration-report.html and opens it in the browser. It must NOT be skipped. The
+  report worker reads `generate-artifacts-report.md`; the main window runs the validator and
+  the `open` / `xdg-open` step from `generate-report.md` Steps C and D.
 
 gcp-to-aws loads no AI design references of its own, and this phase does not run its AI
 handoff: the AI track runs in the bedrock-migration-assessment skill as host `AGENT_ADVISOR`
