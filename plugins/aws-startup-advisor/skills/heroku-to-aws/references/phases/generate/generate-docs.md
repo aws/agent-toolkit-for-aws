@@ -955,19 +955,22 @@ non-interactive plan fails and identifies any missing or invalid value.
 ### 3. Apply Terraform
 
 ```bash
-cd terraform/
+# Run from the migration directory; the subshell keeps step 4 there
+(
+  cd terraform/
 
-# Initialize providers and modules
-terraform init
+  # Initialize providers and modules
+  terraform init
 
-# Preview changes
-terraform plan -out=tfplan
+  # Preview changes
+  terraform plan -out=tfplan
 
-# Apply infrastructure
-terraform apply tfplan
+  # Apply infrastructure
+  terraform apply tfplan
 
-# Record outputs for data migration
-terraform output > ../terraform-outputs.txt
+  # Record outputs for data migration
+  terraform output > ../terraform-outputs.txt
+)
 ```
 
 ### 4. Migrate Data

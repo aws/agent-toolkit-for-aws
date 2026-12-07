@@ -1248,6 +1248,14 @@ def test_the_guide_and_readme_start_the_migration_scripts_through_bash(name: str
     assert _script_commands(_text(name)) == SCRIPT_COMMANDS[name]
 
 
+def test_the_readme_quick_start_applies_terraform_in_a_subshell_so_step_four_runs_from_the_migration_directory() -> None:
+    """A bare `cd terraform/` leaves a one-shell reader in terraform/, where `bash scripts/migrate-*.sh` does not exist."""
+    steps = _text("generate-docs.md").split("### 3. Apply Terraform", 1)[1].split("### 4. Migrate Data", 1)[0]
+    block = steps.split("```bash", 1)[1].split("```", 1)[0].splitlines()
+    assert "(" in block and ")" in block
+    assert block.index("(") < next(i for i, line in enumerate(block) if line.strip() == "cd terraform/") < block.index(")")
+    assert [line for line in block if line.startswith("cd ")] == []
+    assert "terraform output > ../terraform-outputs.txt" in steps
 def test_no_generate_file_starts_a_migration_script_directly_or_runs_chmod() -> None:
     for path in sorted(GENERATE.glob("*.md")):
         text = path.read_text(encoding="utf-8")
