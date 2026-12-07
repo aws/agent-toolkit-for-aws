@@ -67,6 +67,8 @@ HEADING_CLOSE = re.compile(r"</h2\s*>", re.I)
 HOST_SECTION_OPEN = re.compile(r"<section\b[^>]*\bid=([\"'])appendix-ai\1[^>]*>", re.I)
 HOST_LINK = re.compile(r"<a\b[^>]*\bhref=([\"'])#appendix-ai\1", re.I)
 HOST_NEXT_LINK = re.compile(r"<li\b[^>]*>\s*<a\b[^>]*\bhref=([\"'])#appendix-artifacts\1", re.I)
+# The contents list of a host report. The plugin's report validator looks for the appendix-ai entry here (_contents_matches).
+HOST_TOC = re.compile(r'<nav\b[^>]*\bclass=(["\'])(?:[^"\']*\s)?toc(?:\s[^"\']*)?\1[^>]*>.*?(?:</nav\s*>|\Z)', re.S | re.I)
 USAGE_FILES = ("openai-usage-profile.json", "anthropic-usage-profile.json", "openrouter-usage-profile.json")
 # The plugin's AI-only report section ids (scripts/validate-migration-report.py) plus exec-share and exec-optimization.
 SECTIONS = ("decision-summary", "exec-share", "exec-assumptions", "exec-optimization", "exec-risks",
@@ -640,6 +642,13 @@ def _live(pattern: re.Pattern, text: str, start: int = 0) -> list[re.Match]:
     return [m for m in pattern.finditer(text, start) if not any(a <= m.start() < b for a, b in inert)]
 
 
+def _contents(pattern: re.Pattern, text: str) -> list[re.Match]:
+    """The pattern's live matches inside the contents list: <nav class="toc"> when the report has one, else the whole report.
+    A link to the section from the body of the report is not a contents entry."""
+    spans = [m.span() for m in _live(HOST_TOC, text)]
+    return [m for m in _live(pattern, text) if not spans or any(a <= m.start() < b for a, b in spans)]
+
+
 def _place(text: str, block: str) -> tuple[str, bool]:
     """Put the block under the appendix-ai heading, creating the section when the report has none, and add the contents link
     before the appendix-artifacts entry when the contents list has none. The second value says whether the list links to the section."""
@@ -658,15 +667,15 @@ def _place(text: str, block: str) -> tuple[str, bool]:
         found = [m.start() for sid in ("appendix-artifacts", "appendix-config") for m in _live(_section_open(sid), text)[:1]]
         at = found[0] if found else next((i for i in (text.find("</main>"), text.find("</body>")) if i != -1), len(text))
         text = text[:at] + section + text[at:]
-    entry = _live(HOST_NEXT_LINK, text)
-    if entry and not _live(HOST_LINK, text):
+    entry = _contents(HOST_NEXT_LINK, text)
+    if entry and not _contents(HOST_LINK, text):
         item, at = f'<li><a href="#appendix-ai">{e(HOST_HEADING)}</a></li>', entry[0].start()
         line = text.rfind("\n", 0, at) + 1
         if text[line:at].strip(" \t"):
             text = text[:at] + item + text[at:]  # the entry shares its line with other markup
         else:
             text = text[:line] + text[line:at] + item + "\n" + text[line:]
-    return text, bool(_live(HOST_LINK, text))
+    return text, bool(_contents(HOST_LINK, text))
 
 
 def _append(text: str, sid: str, block: str) -> str | None:
