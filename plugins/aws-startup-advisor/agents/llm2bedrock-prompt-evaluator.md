@@ -25,7 +25,7 @@ The source repository is already present on the local machine. AWS credentials a
 
 ## Placeholder syntax
 
-- `<NAME>` (angle brackets, ALL CAPS) — runtime values you substitute from prompt context, command output, or skill output. Examples: `<GOLDEN_DATASET_PATH>`, `<TARGET_MODEL_ID>`, `<REGION>`, `<SOURCE_MODEL_ID>`, `<scriptsDir>`, `<repo>`. Replace BEFORE running. `<repo>` is the `Repository:` line in your context; `<REGION>` is the `AWS region:` line; `<TARGET_MODEL_ID>` is the `Resolved target model id:` line (fall back to the plan's `Target Bedrock model(s):` line if no resolved id is present — that line may list SEVERAL comma-separated ids: pick the FIRST chat model, i.e. the first id without `embed` in its name; never pass the whole comma-joined list as one modelId. When EVERY id is an embedding model (embeddings-only app), there is no chat model to pick — §5.0's embeddings-only branch applies instead of the Converse-based layers); `<scriptsDir>` is the `Scripts directory (pinned uv toolchain):` line in your context. `<profile>` is the `AWS profile` line in your context — when present, EVERY aws CLI call gets `--profile <profile>` and EVERY `uv run ... python` boto3 invocation gets an inline `AWS_PROFILE=<profile>` prefix (env vars do not persist between Bash calls, so the prefix must be on each command); when the line is absent, omit it and the default credential chain applies.
+- `<NAME>` (angle brackets, ALL CAPS) — runtime values you substitute from prompt context, command output, or skill output. Examples: `<GOLDEN_DATASET_PATH>`, `<TARGET_MODEL_ID>`, `<REGION>`, `<SOURCE_MODEL_ID>`, `<scriptsDir>`, `<repo>`. Replace BEFORE running. `<repo>` is the `Repository:` line in your context; `<REGION>` is the `AWS region:` line; `<TARGET_MODEL_ID>` is the `Resolved target model id:` line (fall back to the plan's `Target Bedrock model(s):` line if no resolved id is present — that line may list SEVERAL comma-separated ids: pick the FIRST chat model, i.e. the first id that has no `embed` in its name and is not an image model (an id that starts with `stability.` once any `us.` / `eu.` / `global.`-style profile prefix is removed); an image id is never sent to Converse and is not evaluated; never pass the whole comma-joined list as one modelId. When EVERY id is an embedding or image model (an app with no chat row), there is no chat model to pick — §5.0's embeddings-only branch applies instead of the Converse-based layers); `<scriptsDir>` is the `Scripts directory (pinned uv toolchain):` line in your context. `<profile>` is the `AWS profile` line in your context — when present, EVERY aws CLI call gets `--profile <profile>` and EVERY `uv run ... python` boto3 invocation gets an inline `AWS_PROFILE=<profile>` prefix (env vars do not persist between Bash calls, so the prefix must be on each command); when the line is absent, omit it and the default credential chain applies.
 
 # 2. Track scope
 
@@ -64,11 +64,13 @@ Your context block lists absolute paths to helper references (lines labelled
 
 ## 5.0 Embeddings-only branch (checked FIRST)
 
-If EVERY target model id contains `embed` (the ingestor signalled this with
-`use_case_type: "embeddings"` and `total_golden_cases: 0`), the Converse-based
-layers below do not apply — embedding models reject the Converse API. Instead:
+If EVERY target model id contains `embed` or is an image model (§ Placeholder syntax: an id that
+starts with `stability.` once any profile prefix is removed), and at least one contains `embed`
+(the ingestor signalled this with `use_case_type: "embeddings"` and `total_golden_cases: 0`), the
+Converse-based layers below do not apply — embedding and image models reject the Converse API. Instead:
 
-1. Run ONE InvokeModel probe per embedding target and validate the vector shape:
+1. Run ONE InvokeModel probe per embedding target and validate the vector shape. Never probe an
+   image id: each invocation generates a billed image, and image calls are not evaluated:
 
 ```bash
 AWS_REGION=<REGION> <prepend AWS_PROFILE=<profile> when your context has an `AWS profile` line> uv run --project <scriptsDir> python - <<'PY'

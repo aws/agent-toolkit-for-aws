@@ -46,7 +46,7 @@ _produces:
   - { file: terraform/skeleton.tf, _when: "generation-billing.json and aws-design-billing.json exist" }
   - { file: STARTUP_PROGRAMS.md, _when: "preferences.json has startup_constraints.startup_program_status or ai_constraints.ai_monthly_spend" }
   - { file: integration-validation.json, _when: "aws-design.json and ai-workload-profile.json exist and ai-handoff.json does not have status `deferred`; the main window writes it after the worker returns, so the worker's self-check skips it" }
-  - { file: migration-report.html, _when: "the HTML Report step's artifact validation passes and the report validator returns REPORT_OK; the main window writes it after the worker returns, so the worker's self-check skips it" }
+  - { file: migration-report.html, _when: "the HTML Report step's artifact validation passes and the report validator returns REPORT_OK; the report worker writes it at § HTML Report after this worker returns, so this worker's self-check skips it" }
   - MIGRATION_GUIDE.md
   - README.md
 _advances_to: complete
@@ -168,7 +168,7 @@ Produces: `generation-ai.json`, `ai-migration/`
 ### Dispatch (worker)
 
 Dispatch the worker per § Execution model. It runs the fragments `plan-infra`, `plan-billing`, `artifacts-infra`, `artifacts-scripts`, `startup-programs` and `artifacts-billing`, each when its `_trigger` holds, and then the docs assembler, `generate-artifacts-docs.md`. The worker writes files only: it runs no command, prompts no one and does not touch `.phase-status.json`. The worker skips the Telemetry boundary and Execution model sections: it loads only its fragments, the files they load, and the docs assembler.
-Each fragment's and the assembler's own `Completion Handoff Gate` / `Phase Completion` artifact gate is fragment work: the worker runs it, and a failure ends the worker with `WORKER_BLOCKED` (these are not the phase `_postconditions` it skips). Four `_produces` outputs are main-window outputs, written after the worker returns: `validation-report.json` (§ Terraform validation), `artifact-validation-status.json` (§ Final infrastructure artifact checks), `integration-validation.json` (§ Integration Check) and `migration-report.html` (§ HTML Report). The worker's `_produces` self-check and every fragment and assembler gate do not require them, and their absence is not a `WORKER_BLOCKED` reason; the phase `_postconditions` still require them once those steps have run.
+Each fragment's and the assembler's own `Completion Handoff Gate` / `Phase Completion` artifact gate is fragment work: the worker runs it, and a failure ends the worker with `WORKER_BLOCKED` (these are not the phase `_postconditions` it skips). Four `_produces` outputs are written after this worker returns, three by the main window and `migration-report.html` by the report worker: `validation-report.json` (§ Terraform validation), `artifact-validation-status.json` (§ Final infrastructure artifact checks), `integration-validation.json` (§ Integration Check) and `migration-report.html` (§ HTML Report). The worker's `_produces` self-check and every fragment and assembler gate do not require them, and their absence is not a `WORKER_BLOCKED` reason; the phase `_postconditions` still require them once those steps have run.
 When it returns `WORKER_BLOCKED`, do NOT advance: go to Phase Completion, emit `GATE_FAIL | phase=generate | field=<the reason the worker named> | reason=missing`, and STOP even if every `_postconditions` existence check passes.
 
 ### Stage 2 dirty-state (MAIN WINDOW, after the worker returns)
@@ -257,17 +257,17 @@ It prints JSON whose `mode` says whether this is a combined run (`combined`: an 
 
 AFTER generate-artifacts-docs.md completes:
 
-> Load `generate-artifacts-report.md`
+> Load `generate-report.md` and run its steps in order.
 
 Produces: `migration-report.html`
 
-**Report rules load at this step.** `generate-artifacts-report.md` and the report contract it loads are read here and not earlier. `references/phase-load-manifest.json` still counts them on the always-on route: this step runs in the main window on every Generate run, so a run pays for them.
+**Report rules load at this step.** `generate-artifacts-report.md` and the report contract it loads are read only in the report worker's window, which `generate-report.md` Step B dispatches, and not earlier. `references/phase-load-manifest.json` counts them on `generate: report worker`. This window pays for `generate-report.md`, `shared/validate-artifacts.md` and `shared/validate-migration-report.md`, which the always-on route counts.
 
-**Validation gate:** Report generation runs `shared/validate-artifacts.md` first. If validation emits `GATE_FAIL`: log the failure to the user, **do not write** `migration-report.html`, and continue to Phase Completion (report is optional output; validation failure is not a silent skip). Do **NOT** patch artifacts to pass validation.
+**Validation gate:** Report generation runs `shared/validate-artifacts.md` first. If validation emits `GATE_FAIL`: log the failure to the user, **do not write** `migration-report.html`, and continue with § Final infrastructure artifact checks (report is optional output; validation failure is not a silent skip). Do **NOT** patch artifacts to pass validation.
 
 After writing `migration-report.html`, run `python3 "$PLUGIN_ROOT/scripts/integration-validation.py" report "$MIGRATION_DIR"`, which inserts, replaces or removes the integration check section (`references/vendored/report/report-integration-validation.md`; never write that section by hand). Then run `shared/validate-migration-report.md` (automated script). `REPORT_OK` means the decision-core content checks passed, not that the section IDs alone were present — the HTML must still have been rendered from `references/shared/report-decision-core.md`. Branch on the shell exit code per that doc's table — `0` (`REPORT_OK`), `1` (`REPORT_FAIL`: remove or rename incomplete HTML and warn the user — do not present a stub report as complete), or anything else (validator did not run, e.g. `python3` missing — tell the user validation was skipped, do not treat it as pass or fail).
 
-**Where the report checks run.** This HTML Report step is not dispatched to the worker, for three reasons. The report reads `validation-report.json`, which the main window writes after the worker returns. It runs three commands: the startup-program check (`validate-artifacts.md` check 16), the report validator, and the open-in-browser step. Keeping it here leaves the report's text and inputs unchanged. This step runs both report checks: artifact validation (`shared/validate-artifacts.md`, `generate-artifacts-report.md` Step 0, before any HTML is written) and the report validator (`$PLUGIN_ROOT/scripts/validate-migration-report.py`, per `shared/validate-migration-report.md`, after `migration-report.html` is written).
+**Where the report checks run.** A second `rw` worker writes the report and nothing else, and every command stays in this window. The report reads `validation-report.json`: the report worker is dispatched from this step, after § Terraform validation wrote that file. The step's three commands run here: the startup-program check (`validate-artifacts.md` check 16) before the dispatch, and the report validator and the open-in-browser step after the report worker returns. The report's rendering rules and inputs are unchanged. This step runs both report checks itself and does not rely on the report worker's status line: artifact validation (`shared/validate-artifacts.md`, `generate-report.md` Step A, before the dispatch and before any HTML is written) and the report validator (`$PLUGIN_ROOT/scripts/validate-migration-report.py`, per `shared/validate-migration-report.md`, `generate-report.md` Step C, after `migration-report.html` is written).
 
 ### Final infrastructure artifact checks (MAIN WINDOW)
 
@@ -348,8 +348,8 @@ After the structured block, include:
 
 Output to user:
 
-- If `migration-report.html` exists: "Phase 5 of 6 complete (Generate). All required phases of the GCP-to-AWS migration analysis are complete. Your migration report is ready at $MIGRATION_DIR/migration-report.html. Optional: Phase 6 (Feedback)."
-- If `migration-report.html` is missing: "Phase 5 of 6 complete (Generate). All required phases of the GCP-to-AWS migration analysis are complete. Markdown documentation is available at $MIGRATION_DIR/MIGRATION_GUIDE.md and $MIGRATION_DIR/README.md. (HTML report generation is optional and non-blocking.) Optional: Phase 6 (Feedback)."
+- If `migration-report.html` exists: "Phase 5 of 6 complete (Generate). All required phases of the GCP-to-AWS migration analysis are complete. Your migration report is ready at $MIGRATION_DIR/migration-report.html." If `phases.feedback` is `"pending"`, make the one-line feedback offer from `SKILL.md` (Feedback sidebar, After Generate) the last line of the completion message, after the web-handoff block below when that block is shown.
+- If `migration-report.html` is missing: "Phase 5 of 6 complete (Generate). All required phases of the GCP-to-AWS migration analysis are complete. Markdown documentation is available at $MIGRATION_DIR/MIGRATION_GUIDE.md and $MIGRATION_DIR/README.md. (HTML report generation is optional and non-blocking.)" If `phases.feedback` is `"pending"`, make the one-line feedback offer from `SKILL.md` (Feedback sidebar, After Generate) the last line of the completion message, after the web-handoff block below when that block is shown.
 
 **Web-handoff — only when the writer above printed `PLAN_OK`** (if it printed `PLAN_SKIP`, omit this whole block; there is no file to upload). Do three things, in order:
 

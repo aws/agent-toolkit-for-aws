@@ -8,8 +8,8 @@ description: "Migrate Microsoft Azure workloads to AWS. Triggers on: Azure to AW
 > **Build status.** Discover, Clarify, Design, Estimate, Generate, and the
 > what-if workshop are implemented. A `## Status` block records which build
 > step filled a file in. It is not a signal to skip the file or to treat its
-> body as a stub. Still missing: billing exports, Bicep, ARM templates; the
-> feedback sidebar (wiring only); and `patterns.md`, `licensing.md`, and
+> body as a stub. Still missing: billing exports, Bicep, ARM templates;
+> and `patterns.md`, `licensing.md`, and
 > `gpu-hpc.md`. RDfA archive parsing is implemented (`discover-rdfa.md`).
 > The live `az` capture path is implemented (`discover-live.md`). OpenAI,
 > OpenRouter, and Anthropic usage-API discovery (interactive, consent-gated,
@@ -228,26 +228,31 @@ phase contract. Both are `_kind: sidebar` — off-backbone, trigger-entered, nev
 > (`https://aws.amazon.com/startups/migrate/connect`) is not yet live (404). Do
 > NOT offer, generate, or present a share link at any sidebar.
 
-- **After Discover**: No prompt. Proceed directly to Clarify.
+- **After Discover**: No prompt. Proceed directly to Clarify. Feedback is offered
+  **once per run**, in the message that ends the run (below), and only while
+  `phases.feedback` is `"pending"`.
 
 - **After Estimate**: `estimate-assemble.md` presents the decision gate — done for
   now / enter the what-if workshop / generate artifacts — and writes `run_mode`.
   Outer Estimate keeps `current_phase: estimate` until `workshop` is resolved
-  (entered then exited via `workshop-assemble.md`, or declined). Then, if
-  `phases.feedback` is `"pending"`, offer feedback:
+  (entered then exited via `workshop-assemble.md`, or declined). The feedback
+  offer depends on how the gate resolves:
 
-  ```
-  Would you like to share quick feedback? (5 optional questions +
-  anonymized usage data — never resource names, file paths, or
-  subscription IDs)
+  - **Option A** (done for now, `run_mode: "decide"`): the run ends here. Fold
+    the offer into the Option A close as one line, not a separate prompt, and make it the last line of that message, after the web-handoff block when `estimate.md` shows it:
 
-  [A] Yes, share feedback
-  [B] No thanks, continue
-  ```
+    ```
+    Would you answer three optional questions about this assessment?
+    It is a short form in your browser. [Yes] [No]
+    ```
 
-  - **A** → Load `references/phases/feedback/feedback.md`, execute it, set `phases.feedback` to `"completed"`.
-  - **B** → Set `phases.feedback` to `"completed"`.
+    - **Yes** → Load `references/phases/feedback/feedback.md`, execute it, set `phases.feedback` to `"completed"`.
+    - **No**, or any reply that is not a yes → Set `phases.feedback` to `"completed"`. Do not ask again, in this session or on resume.
+  - **Option C** (generate, `run_mode: "decide_and_execute"`): no feedback
+    offer. Continue to Generate; the offer comes when Generate finishes.
 
+  Describe the offer only as three optional questions in a browser form. Do
+  not show or mention a usage trace: the form collects none.
 - **Workshop resume (mandatory):** If `current_phase == "estimate"` AND
   `phases.estimate == "completed"` AND `phases.workshop` is `"pending"` or
   `"in_progress"`, **do not recompute Estimate**. If `"pending"`, re-present the
@@ -262,7 +267,7 @@ phase contract. Both are `_kind: sidebar` — off-backbone, trigger-entered, nev
   region, HA, compute target, cost optimization, CPU architecture. **The
   architecture default is x86_64**, not Graviton — see Philosophy.
 
-- **After Generate**: No prompt. If `phases.feedback` is still `"pending"`, set it to `"completed"` and mark the migration complete.
+- **After Generate**: The run ends here. If `phases.feedback` is `"pending"`, add the same one-line offer to the end of the Generate completion message, with "this migration plan" in place of "this assessment", and handle Yes / No exactly as under Option A. If the user never answers, leave no second prompt: on resume set `phases.feedback` to `"completed"` and mark the migration complete.
 
 **Critical constraint**: Follow each phase reference file's workflow exactly. If unable to complete a step, stop and report the specific issue. Do not fabricate or infer data.
 

@@ -511,9 +511,145 @@ def test_parse_targets_is_pure_and_fails_closed():
     pairs, failure = p.parse_targets(["a.model=converse,b.embed-v1=invoke", "c.model=messages"])
     assert failure is None
     assert pairs == [("a.model", "converse"), ("b.embed-v1", "invoke"), ("c.model", "messages")]
+    pairs, failure = p.parse_targets(["stability.stable-image-core-v1:1=invoke"])
+    assert failure is None and pairs == [("stability.stable-image-core-v1:1", "invoke")]
     pairs, failure = p.parse_targets(["a.model=converse", "d.model=responses_v2"])
     assert pairs == [] and failure["reason"] == "unknown_runtime_api"
     assert failure["failing_models"] == ["d.model"]
+
+
+# --- Image rows: bedrock-migration-assessment Design writes them as direct / invoke (#389) ---
+
+class _FakeControlClient:
+    """Offline stand-in for boto3's bedrock control-plane client."""
+
+    def __init__(self, details=None, error=None):
+        self.details, self.error, self.calls = details, error, []
+
+    def get_foundation_model(self, **kwargs):
+        self.calls.append(kwargs["modelIdentifier"])
+        if self.error:
+            from botocore.exceptions import ClientError
+            raise ClientError({"Error": {"Code": self.error[0], "Message": self.error[1]}}, "GetFoundationModel")
+        return {"modelDetails": self.details}
+
+
+IMAGE_ID = "stability.stable-image-ultra-v1:1"
+IMAGE_DETAILS = {"outputModalities": ["IMAGE"], "modelLifecycle": {"status": "ACTIVE"}}
+
+
+def _image_run(monkeypatch, capsys, control, extra_targets=(), accept=()):
+    import json
+    monkeypatch.setattr(p, "create_bedrock_control_client", lambda region: control)
+    args = ["--region", "us-west-2", "--target", f"{IMAGE_ID}=invoke"]
+    for target in extra_targets:
+        args += ["--target", target]
+    for model_id in accept:
+        args += ["--accept-image-lifecycle", model_id]
+    rc = p.main(args)
+    return rc, json.loads(capsys.readouterr().out)
+
+
+def test_image_model_detection_is_by_vendor_and_ignores_a_profile_prefix():
+    assert p.is_image_model("stability.stable-image-core-v1:1")
+    assert p.is_image_model("us.stability.sd3-5-large-v1:0")
+    assert not p.is_image_model("amazon.titan-embed-text-v2:0")
+    assert not p.is_image_model("us.openai.gpt-5.6-sol")
+    assert not p.is_image_model("us.anthropic.claude-sonnet-5")
+
+
+def test_an_image_row_passes_on_the_control_plane_and_is_never_invoked(monkeypatch, offline_clients, capsys):
+    control = _FakeControlClient(IMAGE_DETAILS)
+    rc, out = _image_run(monkeypatch, capsys, control, ["global.anthropic.claude-sonnet-5=messages"])
+    assert rc == 0 and out["ok"] is True
+    image = out["models"][0]
+    assert (image["model_id"], image["selected_api"], image["reason"]) == (IMAGE_ID, "invoke", "image_unprobed")
+    assert "not verified" in image["detail"] and "lifecycle_warning" not in image
+    assert control.calls == [IMAGE_ID]
+    assert offline_clients() == [("messages", "global.anthropic.claude-sonnet-5")]  # no image was generated
+
+
+def _legacy_details(status="LEGACY"):
+    import datetime
+    return {"outputModalities": ["IMAGE"],
+            "modelLifecycle": {"status": status, "endOfLifeTime": datetime.datetime(2027, 5, 9, 8, 0)}}
+
+
+@pytest.mark.parametrize("status", ["LEGACY", "EOL", "unexpected"])
+def test_an_image_model_that_is_not_active_fails_until_the_user_accepts_it(status, monkeypatch, offline_clients, capsys):
+    rc, out = _image_run(monkeypatch, capsys, _FakeControlClient(_legacy_details(status)),
+                         extra_targets=("global.anthropic.claude-sonnet-5=messages",))
+    assert rc == 1 and out["ok"] is False
+    assert out["reason"] == "image_model_not_active" and out["failing_models"] == [IMAGE_ID]
+    row = out["models"][0]
+    assert row["ok"] is False and row["lifecycle_status"] == status and "lifecycle_warning" not in row
+    assert status in out["detail"] and "2027-05-09" in out["detail"] and "us-west-2" in out["detail"]
+    assert f"--accept-image-lifecycle {IMAGE_ID}" in out["detail"]
+
+
+def test_a_lifecycle_with_no_status_is_not_active(monkeypatch, offline_clients, capsys):
+    rc, out = _image_run(monkeypatch, capsys, _FakeControlClient({"outputModalities": ["IMAGE"]}))
+    assert rc == 1 and out["reason"] == "image_model_not_active"
+
+
+def test_an_accepted_legacy_image_model_passes_with_a_lifecycle_warning(monkeypatch, offline_clients, capsys):
+    rc, out = _image_run(monkeypatch, capsys, _FakeControlClient(_legacy_details()), accept=(IMAGE_ID,))
+    assert rc == 0 and out["ok"] is True
+    row = out["models"][0]
+    assert row["reason"] == "image_unprobed" and row["lifecycle_accepted"] is True
+    assert "LEGACY" in row["lifecycle_warning"] and "2027-05-09" in row["lifecycle_warning"]
+    assert offline_clients() == []  # accepting the lifecycle still generates no image
+
+
+def test_accepting_another_image_model_does_not_accept_this_one(monkeypatch, offline_clients, capsys):
+    rc, out = _image_run(monkeypatch, capsys, _FakeControlClient(_legacy_details()),
+                         accept=("stability.stable-image-core-v1:1",))
+    assert rc == 1 and out["reason"] == "image_model_not_active"
+
+
+def test_an_active_image_model_carries_no_lifecycle_fields(monkeypatch, offline_clients, capsys):
+    rc, out = _image_run(monkeypatch, capsys, _FakeControlClient(IMAGE_DETAILS), accept=(IMAGE_ID,))
+    assert rc == 0
+    assert "lifecycle_warning" not in out["models"][0] and "lifecycle_accepted" not in out["models"][0]
+
+
+@pytest.mark.parametrize("code", ["ValidationException", "ResourceNotFoundException"])
+def test_an_image_model_the_region_does_not_serve_fails_with_its_own_reason(code, monkeypatch, offline_clients, capsys):
+    control = _FakeControlClient(error=(code, "The provided model identifier is invalid."))
+    rc, out = _image_run(monkeypatch, capsys, control)
+    assert rc == 1 and out["ok"] is False
+    assert out["reason"] == "image_model_unavailable" and out["failing_models"] == [IMAGE_ID]
+    assert "us-west-2" in out["detail"] and offline_clients() == []
+
+
+@pytest.mark.parametrize("error, reason, needle", [
+    (("AccessDeniedException", "not authorized"), "authz", "bedrock:GetFoundationModel"),
+    (("ThrottlingException", "slow down"), "unknown", "ThrottlingException"),
+    (("ExpiredTokenException", "expired"), "credentials", "expired"),
+    (("InternalServerException", "boom"), "unknown", "InternalServerException"),
+])
+def test_an_image_lookup_that_cannot_answer_never_passes(error, reason, needle, monkeypatch, offline_clients, capsys):
+    rc, out = _image_run(monkeypatch, capsys, _FakeControlClient(error=error))
+    assert rc == 1 and out["reason"] == reason and needle in out["detail"]
+
+
+@pytest.mark.parametrize("details", [
+    {"outputModalities": ["TEXT"], "modelLifecycle": {"status": "ACTIVE"}},
+    {"outputModalities": [], "modelLifecycle": {"status": "ACTIVE"}},
+    {},
+])
+def test_a_stability_id_bedrock_does_not_list_as_an_image_model_fails_closed(details, monkeypatch, offline_clients, capsys):
+    rc, out = _image_run(monkeypatch, capsys, _FakeControlClient(details))
+    assert rc == 1 and out["reason"] == "unknown_runtime_api" and offline_clients() == []
+
+
+def test_an_image_id_on_a_chat_api_is_not_sent_to_the_image_check(monkeypatch, offline_clients, capsys):
+    import json
+    control = _FakeControlClient(IMAGE_DETAILS)
+    monkeypatch.setattr(p, "create_bedrock_control_client", lambda region: control)
+    p.main(["--region", "us-west-2", "--target", f"{IMAGE_ID}=converse"])
+    json.loads(capsys.readouterr().out)
+    assert control.calls == [] and offline_clients() == [("converse", IMAGE_ID)]
 
 
 def test_legacy_models_flag_still_applies_one_api_to_every_id(offline_clients, capsys):

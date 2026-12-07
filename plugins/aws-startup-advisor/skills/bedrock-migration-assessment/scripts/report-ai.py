@@ -384,7 +384,9 @@ def render_config(ctx: dict) -> str:
     for group in ("design_constraints", "ai_constraints"):
         for key, w in sorted((prefs.get(group) or {}).items()):
             if isinstance(w, dict) and "value" in w:
-                rows.append([e(w.get("prompt") or key), e(w["value"]), e(SOURCES.get(w.get("chosen_by"), w.get("chosen_by"))),
+                measured = w.get("chosen_by") == "extracted" and str(w.get("source", "")).startswith("migration-preview.json:measured_usage")
+                rows.append([e(w.get("prompt") or key), e(w["value"]),
+                             e("Measured usage" if measured else SOURCES.get(w.get("chosen_by"), w.get("chosen_by"))),
                              e(w.get("design_consequence"))])
     return _section("appendix-config", _table("Answers that shaped the design", ["Question", "Your choice", "Source", "Design consequence"], rows))
 
