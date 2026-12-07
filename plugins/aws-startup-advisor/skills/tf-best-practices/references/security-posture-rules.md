@@ -277,8 +277,8 @@ either string form (`"*"`) or single-element list form (`["*"]`). Scope to speci
 and resource ARNs. A list that also contains scoped entries (e.g. `["s3:GetObject", ...]`) is
 not a blanket wildcard and is allowed.
 
-Four narrow exceptions exist, all for actions that AWS defines no resource-level
-permissions for, so `Resource = "*"` is the only way to write them:
+Four narrow exceptions exist. Every exempted action except `OpenDataChannel` has no resource
+type in AWS, so `Resource = "*"` is the only way to write it:
 
 - an isolated `elasticbeanstalk:CreateStorageLocation` statement;
 - a session-channel statement whose `Action` list contains only the four `ssmmessages`

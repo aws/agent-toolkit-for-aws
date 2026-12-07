@@ -154,8 +154,8 @@ def _heroku_ecs_exec_policy_block() -> str:
 
 
 def test_heroku_ecs_exec_emitted_statement_passes() -> None:
-    # AWS defines no resource-level permissions for ssmmessages:*; the emitted
-    # statement lists only the four channel actions, so it is a required grant.
+    # Three of the four ssmmessages channel actions have no resource type in AWS; the
+    # emitted statement lists only those four actions, so it is exempted as one shape.
     block = _heroku_ecs_exec_policy_block()
     for action in (
         "ssmmessages:CreateControlChannel",

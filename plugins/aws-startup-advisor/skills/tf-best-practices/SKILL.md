@@ -226,7 +226,7 @@ for the caller, so a false positive would block a real migration).
 `aws_iam_user_policy`):
 
 - **`no_wildcard_iam`** — an `Allow` statement must not use `Action`/`Resource` `"*"`.
-  Four narrow exceptions, for actions AWS defines no resource-level permissions for:
+  Four narrow exceptions (every action but `OpenDataChannel` has no resource type in AWS):
   an isolated `elasticbeanstalk:CreateStorageLocation` statement, a session-channel
   statement listing only the four `ssmmessages` channel actions
   (`CreateControlChannel`, `CreateDataChannel`, `OpenControlChannel`, `OpenDataChannel`)

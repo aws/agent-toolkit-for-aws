@@ -26,8 +26,9 @@ in-block literal evidence, so a valid stack is never falsely blocked):
     IPv6-only or dual-stack VPC is exposed by ::/0 exactly as IPv4 is by
     0.0.0.0/0.
   - no_wildcard_iam: a literal IAM policy document with Effect "Allow" must not
-    use Action "*" or Resource "*", except four statement shapes whose actions
-    have no resource-level permissions in AWS: an isolated
+    use Action "*" or Resource "*", except four statement shapes. Their actions
+    have no resource type in AWS, apart from ssmmessages:OpenDataChannel, which
+    takes the session type and is exempted as part of its shape: an isolated
     elasticbeanstalk:CreateStorageLocation statement, a session-channel statement
     listing only the four ssmmessages channel actions (Create/Open
     Control/DataChannel; ECS Exec and Session Manager both need it), an isolated
