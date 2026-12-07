@@ -2,7 +2,9 @@
 """Validate migration-report.html completeness after Generate phase.
 
 Checks required section IDs, TOC anchor integrity, minimum appendix content,
-artifact-derived cost markers, and customer-facing readability rules. Exit 0
+artifact-derived cost markers, and customer-facing readability rules. With
+--migration-dir, a run whose AI track bedrock-migration-assessment ran must
+carry that skill's AI appendix block, unedited and current. Exit 0
 on PASS, 1 on FAIL.
 
 Usage:
@@ -1787,6 +1789,42 @@ def _validate_integration_section(html: str, migration_dir: Path | None) -> list
     return errors
 
 
+AI_BLOCK = re.compile(r'<div class="bma-ai-sections"([^>]*)>\n(.*?)\n</div>', re.DOTALL)
+AI_BLOCK_SOURCES = (("aws-design-ai.json", "data-aws-design-ai-sha256"), ("estimation-ai.json", "data-estimation-ai-sha256"))
+
+
+def _validate_ai_block(html: str, migration_dir: Path | None, mode: str) -> list[str]:
+    """When the run holds an AI track handed off to bedrock-migration-assessment, appendix-ai carries that skill's block, unedited and current."""
+    if migration_dir is None or mode not in ("full", "ai_only") or not (migration_dir / "ai-handoff.json").is_file():
+        return []
+    if not any((migration_dir / name).is_file() for name, _ in AI_BLOCK_SOURCES):
+        return []
+    rerun = "run bedrock-migration-assessment's report-ai.py host-section on this run directory again"
+    count = _section_id_counts(html).get("appendix-ai", 0)
+    if count != 1:
+        return [f'the run has an AI track but the report has {count} <section id="appendix-ai">; {rerun}']
+    blocks = list(AI_BLOCK.finditer(html))
+    if len(blocks) != 1:
+        return [f"the AI appendix must hold exactly one block written by bedrock-migration-assessment, found {len(blocks)}; {rerun}"]
+    block = blocks[0]
+    opened = re.search(r'<section\b[^>]*\bid=["\']appendix-ai["\'][^>]*>', html, re.IGNORECASE)
+    closed = html.find("</section>", opened.end()) if opened else -1
+    if not opened or not opened.end() <= block.start() < (closed if closed != -1 else len(html)):
+        return [f'the AI appendix block sits outside <section id="appendix-ai">; {rerun}']
+    attrs = dict(re.findall(r'\b(data-[a-z0-9-]+)="([^"]*)"', block.group(1)))
+    errors = []
+    if attrs.get("data-block-sha256") != hashlib.sha256(block.group(2).encode("utf-8")).hexdigest():
+        errors.append(f"the AI appendix block was edited after it was written; {rerun}")
+    for name, attr in AI_BLOCK_SOURCES:
+        try:
+            current = hashlib.sha256((migration_dir / name).read_bytes()).hexdigest()
+        except OSError:
+            current = None
+        if current is None or attrs.get(attr) != current:
+            errors.append(f"the AI appendix block was rendered from another {name}, or that file is missing or unreadable; {rerun}")
+    return errors
+
+
 def _validate_fixture_bleed(html: str, migration_dir: Path | None) -> list[str]:
     """Catch agents that copied the reference fixture verbatim into a real run.
 
@@ -2477,6 +2515,7 @@ def validate_report(
     # Catch verbatim copies of the reference fixture into a real run.
     errors.extend(_validate_fixture_bleed(html, migration_dir))
     errors.extend(_validate_integration_section(html, migration_dir))
+    errors.extend(_validate_ai_block(html, migration_dir, mode))
 
     # What-if workshop scenario table — required when ≥2 scenarios were snapshotted.
     if migration_dir is not None:

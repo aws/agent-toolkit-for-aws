@@ -1,0 +1,146 @@
+"""The shared report validator requires bedrock-migration-assessment's AI appendix block, unedited and current, when the run has an AI track."""
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import shutil
+import subprocess  # nosec B404 — test-only, list args, no shell, committed script path
+import sys
+from pathlib import Path
+
+import pytest
+
+PLUGIN_ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = PLUGIN_ROOT / "scripts" / "validate-migration-report.py"
+GOLDEN = PLUGIN_ROOT / "fixtures" / "heroku-ai-combined" / "after-generate"
+BODY = "<p>Model mapping</p>\n<table><caption>Workloads</caption></table>"
+FILES = {"aws-design-ai.json": b'{"design": 1}\n', "estimation-ai.json": b'{"estimate": 1}\n'}
+RERUN = "run bedrock-migration-assessment's report-ai.py host-section on this run directory again"
+
+
+def _load():
+    spec = importlib.util.spec_from_file_location("validate_migration_report", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(module)
+    return module
+
+
+VALIDATOR = _load()
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _block(body: str = BODY) -> str:
+    return (f'<div class="bma-ai-sections" data-block-sha256="{_sha(body.encode())}" data-aws-design-ai-sha256="{_sha(FILES["aws-design-ai.json"])}" '
+            f'data-estimation-ai-sha256="{_sha(FILES["estimation-ai.json"])}">\n{body}\n</div>')
+
+
+def _report(inner: str, after: str = "") -> str:
+    return f'<main>\n<section id="appendix-ai">\n<h2>Appendix D — AI Migration</h2>\n{inner}\n</section>\n{after}</main>\n'
+
+
+@pytest.fixture
+def run_dir(tmp_path: Path) -> Path:
+    for name, data in FILES.items():
+        (tmp_path / name).write_bytes(data)
+    (tmp_path / "ai-handoff.json").write_text(json.dumps({"status": "assessment_completed"}))
+    return tmp_path
+
+
+def _check(html: str, run_dir: Path | None, mode: str = "full") -> list[str]:
+    return VALIDATOR._validate_ai_block(html, run_dir, mode)
+
+
+@pytest.mark.parametrize("mode", ["full", "ai_only"])
+def test_a_correct_block_passes(run_dir: Path, mode: str) -> None:
+    assert _check(_report(_block() + "\n<p>A note the host wrote.</p>"), run_dir, mode) == []
+
+
+def _one(errors: list[str], cause: str) -> None:
+    assert len(errors) == 1 and cause in errors[0] and errors[0].endswith(RERUN), errors
+
+
+def test_a_missing_block_fails(run_dir: Path) -> None:
+    _one(_check(_report("<table><caption>AI models written by hand</caption></table>"), run_dir), "exactly one block written by bedrock-migration-assessment, found 0")
+
+
+def test_a_missing_section_fails(run_dir: Path) -> None:
+    _one(_check("<main>\n</main>\n", run_dir), 'the report has 0 <section id="appendix-ai">')
+
+
+def test_an_edited_body_fails(run_dir: Path) -> None:
+    _one(_check(_report(_block().replace("Model mapping", "Model mappings")), run_dir), "was edited after it was written")
+
+
+@pytest.mark.parametrize("name", sorted(FILES))
+def test_a_changed_source_file_fails(run_dir: Path, name: str) -> None:
+    (run_dir / name).write_bytes(FILES[name] + b" ")
+    _one(_check(_report(_block()), run_dir), f"rendered from another {name}")
+
+
+def test_a_deleted_source_file_fails(run_dir: Path) -> None:
+    (run_dir / "estimation-ai.json").unlink()
+    _one(_check(_report(_block()), run_dir), "estimation-ai.json, or that file is missing or unreadable")
+
+
+def test_two_blocks_fail(run_dir: Path) -> None:
+    _one(_check(_report(_block() + "\n" + _block()), run_dir), "found 2")
+
+
+def test_a_block_outside_the_section_fails(run_dir: Path) -> None:
+    _one(_check(_report("<p>Tables written by hand.</p>", after=_block() + "\n"), run_dir), 'sits outside <section id="appendix-ai">')
+
+
+def test_two_ai_sections_fail(run_dir: Path) -> None:
+    _one(_check(_report(_block()) + _report("<p>Again.</p>"), run_dir), 'the report has 2 <section id="appendix-ai">')
+
+
+@pytest.mark.parametrize("case", ["no_migration_dir", "no_handoff", "deferred_no_ai_files", "decision_mode"])
+def test_the_rule_does_not_apply_without_an_ai_track(run_dir: Path, case: str) -> None:
+    mode, directory = "full", run_dir
+    if case == "no_migration_dir":
+        directory = None
+    elif case == "no_handoff":
+        (run_dir / "ai-handoff.json").unlink()
+    elif case == "deferred_no_ai_files":
+        (run_dir / "ai-handoff.json").write_text(json.dumps({"status": "deferred", "reason": "bma_absent"}))
+        for name in FILES:
+            (run_dir / name).unlink()
+    else:
+        mode = "decision"
+    assert _check("<main>\n</main>\n", directory, mode) == []
+
+
+def test_wrong_typed_inputs_give_a_failure_line_or_nothing_never_an_exception(run_dir: Path) -> None:
+    (run_dir / "ai-handoff.json").write_bytes(b"\xff\x00 not json")
+    assert _check(_report(_block()), run_dir) == []
+    (run_dir / "aws-design-ai.json").unlink()
+    (run_dir / "aws-design-ai.json").mkdir()
+    _one(_check(_report(_block()), run_dir), "aws-design-ai.json, or that file is missing or unreadable")
+    (run_dir / "ai-handoff.json").unlink()
+    (run_dir / "ai-handoff.json").mkdir()
+    assert _check(_report(_block()), run_dir) == []
+    malformed = _report('<div class="bma-ai-sections" data-block-sha256=7>\n' + BODY + "\n</div>")
+    (run_dir / "ai-handoff.json").rmdir()
+    (run_dir / "ai-handoff.json").write_text("{}")
+    assert all(e.endswith(RERUN) for e in _check(malformed, run_dir)) and _check(malformed, run_dir)
+
+
+def _cli(run_dir: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, str(SCRIPT), str(run_dir / "migration-report.html"), "--profile", "heroku", "--mode", "full",
+                           "--estimation-infra", str(run_dir / "estimation-infra.json"), "--migration-dir", str(run_dir)],
+                          capture_output=True, text=True, check=False)  # nosec B603
+
+
+def test_the_command_line_fails_a_report_whose_block_is_out_of_date(tmp_path: Path) -> None:
+    run = tmp_path / "after-generate"
+    shutil.copytree(GOLDEN, run)
+    assert _cli(run).returncode == 0
+    with (run / "aws-design-ai.json").open("ab") as out:
+        out.write(b"\n")
+    result = _cli(run)
+    assert result.returncode == 1 and "rendered from another aws-design-ai.json" in result.stderr and "Traceback" not in result.stderr, result.stderr

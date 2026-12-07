@@ -1,6 +1,8 @@
 """Representative runtime coverage for #389: each pairwise run goes through the real host handoff, engine phases, integration check and report."""
 from __future__ import annotations
 
+import importlib.util
+import json
 import re
 import shutil
 import sys
@@ -232,6 +234,39 @@ def test_the_report_validator_fails_when_the_integration_section_is_removed(runs
     assert result.returncode == 1 and "integration-validation" in result.stderr
     assert h.ok(h.INTEGRATION, "report", host_dir)["report"] == "spliced"
     assert h.validate_report(host_dir, "azure-to-aws").returncode == 0
+
+
+AI_BLOCK = re.compile(r'<div class="bma-ai-sections"[^>]*>\n(.*?)\n</div>\n?', re.S)
+
+
+def _builder():
+    spec = importlib.util.spec_from_file_location("bma_report_ai_matrix", h.BMA / "report-ai.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("name", COMBINED)
+def test_each_combined_report_holds_the_ai_tables_the_assessment_builder_renders(runs, name: str) -> None:
+    steps = runs(name)
+    host_dir = steps["host_dir"]
+    assert steps["ai_section"]["state"] in ("inserted", "replaced"), steps["ai_section"]
+    (body,) = AI_BLOCK.findall((host_dir / "migration-report.html").read_text(encoding="utf-8"))
+    data = {file: json.loads((host_dir / file).read_text(encoding="utf-8")) for file in ("aws-design-ai.json", "estimation-ai.json")}
+    assert body == _builder().ai_body({"data": data})
+
+
+def test_the_report_validator_fails_when_the_ai_appendix_block_is_removed(runs, tmp_path: Path) -> None:
+    host_dir = tmp_path / "1204-0855"
+    shutil.copytree(runs("gcp-anthropic-and-openrouter")["host_dir"], host_dir)
+    report = host_dir / "migration-report.html"
+    text = report.read_text(encoding="utf-8")
+    report.write_text(AI_BLOCK.sub("", text), encoding="utf-8")
+    result = h.validate_report(host_dir, "gcp-to-aws")
+    assert result.returncode == 1 and "AI appendix must hold exactly one block" in result.stderr, result.stderr
+    assert h.ok(h.BMA / "report-ai.py", "host-section", host_dir)["state"] == "inserted"
+    assert report.read_text(encoding="utf-8") == text and h.validate_report(host_dir, "gcp-to-aws").returncode == 0
 
 
 MISTRAL = ["mistral", "mistral_api", "mistral", ["mistral-large-3"]]
