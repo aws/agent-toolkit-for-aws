@@ -108,15 +108,19 @@ def _number(value: Any) -> float | None:
 def peak_demand(design_rows: list[dict], usage: list[dict]) -> dict[tuple[str, str], dict]:
     """Per (target model, scope): the summed on-demand peaks of the source models that move to it.
 
-    A model that a direct provider profile and the OpenRouter profile both measured is BYOK traffic seen twice, so the
-    OpenRouter row is left out when the direct profile has a peak for it (the overlap rule Estimate applies to tokens).
+    A model that a direct provider profile and the OpenRouter profile both measured can be BYOK traffic seen twice. The
+    OpenRouter row is left out only when its traffic is all BYOK (`cost_provenance: byok_passthrough`) and the direct profile
+    has a peak for the model. A row that is `mixed`, `uncertain` or `unknown` can carry credit-funded traffic the direct
+    profile never saw, so its peak stays in the need (Estimate drops such a row, but it withholds its answer; a quota verdict
+    cannot).
     """
     overlap = estimate.preview._overlaps(usage) if usage else set()
     targets: dict[tuple[str, str], dict] = {}
     for row in design_rows:
         key = (row["aws_model_id"], scope_of(row))
         entry = targets.setdefault(key, {"source_models": [], "input_tpm": 0.0, "output_tpm": 0.0, "rpm": 0.0, "rpm_measured": False,
-                                         "measured_models": [], "unmeasured_models": [], "peak_sources": set(), "overlap_excluded": []})
+                                         "measured_models": [], "unmeasured_models": [], "peak_sources": set(), "overlap_excluded": [],
+                                         "overlap_counted": []})
         source = row["source_model_id"].lower()
         if source in entry["source_models"]:
             continue
@@ -132,10 +136,14 @@ def peak_demand(design_rows: list[dict], usage: list[dict]) -> dict[tuple[str, s
                 i, o = _number(peak.get(PER_MINUTE[0])), _number(peak.get(PER_MINUTE[1]))
                 if i is None and o is None:
                     continue
-                peaks.append((id(u) in overlap, u["model"], i, o, _number(peak.get(PER_MINUTE[2])), str(peak.get("peak_source", "unknown"))))
-        if any(not twice for twice, *_ in peaks):
-            entry["overlap_excluded"] += [name for twice, name, *_ in peaks if twice]
-            peaks = [p for p in peaks if not p[0]]
+                provenance = str(u.get("cost_provenance") or "unknown")
+                seen = None if id(u) not in overlap else "twice" if provenance == "byok_passthrough" else "maybe"
+                peaks.append((seen, {"model": u["model"], "cost_provenance": provenance}, i, o, _number(peak.get(PER_MINUTE[2])),
+                              str(peak.get("peak_source", "unknown"))))
+        if any(seen is None for seen, *_ in peaks):
+            entry["overlap_excluded"] += [row for seen, row, *_ in peaks if seen == "twice"]
+            entry["overlap_counted"] += [row for seen, row, *_ in peaks if seen == "maybe"]
+            peaks = [p for p in peaks if p[0] != "twice"]
         for _, _, i, o, r, peak_source in peaks:
             entry["input_tpm"] += i or 0.0
             entry["output_tpm"] += o or 0.0
@@ -236,8 +244,9 @@ def check(design: dict, usage: list[dict], quotas: list[dict] | None, headroom: 
                                   "quota_scope": "bedrock-mantle" if scope == "mantle" else SCOPES[scope][1],
                                   "source_models": demand["source_models"], "unmeasured_source_models": demand["unmeasured_models"],
                                   "peak_sources": sorted(demand["peak_sources"]), "lines": []}
-        if demand["overlap_excluded"]:
-            result["overlap_excluded"] = demand["overlap_excluded"]
+        for field in ("overlap_excluded", "overlap_counted"):
+            if demand[field]:
+                result[field] = demand[field]
         results.append(result)
         if not demand["measured_models"]:
             result.update(status="no_peak_measured", detail="No usage profile has a per-minute on-demand peak for these source models.")
@@ -285,8 +294,13 @@ def check(design: dict, usage: list[dict], quotas: list[dict] | None, headroom: 
         region_notes.append(f"The quotas were read in {', '.join(regions)}. The design's Region is not known to this check, so confirm they match "
                             "(pass --region).")
     if any(r.get("overlap_excluded") for r in results):
-        region_notes.append("A model measured by both a direct provider profile and the OpenRouter profile is counted once: the OpenRouter row is "
-                            "left out, because its BYOK traffic is in the direct profile too.")
+        region_notes.append("A model measured by both a direct provider profile and the OpenRouter profile is counted once when the OpenRouter "
+                            "row is all BYOK traffic (byok_passthrough): the row is left out, because that traffic is in the direct profile too.")
+    counted = sorted({row["cost_provenance"] for r in results for row in r.get("overlap_counted", [])})
+    if counted:
+        region_notes.append(f"An OpenRouter row for a model a direct provider profile also measured is added to the direct peak when its traffic "
+                            f"is not confirmed as all BYOK (here: {', '.join(counted)}), because its credit-funded traffic is not in the direct "
+                            "profile. This can overstate the need by the row's BYOK share.")
     return {"ok": True, "check": "quota", "headroom": headroom, "status": worst, "design_region": design_region,
             "quota_region": quota_region if quotas is not None else None, "targets": results,
             "notes": region_notes + ["Peaks of several source models are added together, which can overstate the need when they peak at different minutes.",

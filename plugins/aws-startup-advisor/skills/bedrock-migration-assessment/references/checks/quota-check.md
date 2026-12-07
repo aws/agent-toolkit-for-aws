@@ -62,7 +62,7 @@ The top-level `status` is the most serious one among the targets.
 - On `bedrock-mantle`, input and output have separate quotas, each compared on its own, and no rate applies.
 - Requests per minute are compared when both the peak and the quota exist.
 - The peaks of several source models that move to one target are added together.
-- A model that a direct provider profile and the OpenRouter profile both measured is counted once. The OpenRouter row is left out when the direct profile has a peak for it, because its BYOK traffic is in the direct profile too (the rule Estimate applies). `overlap_excluded` names the row.
+- A model that a direct provider profile and the OpenRouter profile both measured is counted once only when the OpenRouter row's `cost_provenance` is `byok_passthrough` and the direct profile has a peak for it: that row is all BYOK traffic, which the direct profile has too, so it is left out and `overlap_excluded` names the row and its provenance. A row that is `mixed`, `uncertain` or `unknown` can carry credit-funded traffic the direct profile never saw, so its peak is added to the direct peak and `overlap_counted` names the row and its provenance. Tell the user that this can overstate the need by the row's BYOK share.
 
 Say these limits with the result: a peak taken from hourly data is an average over the hour, so the busiest minute can be higher; added peaks can overstate the need; a measured input peak can include cached input, which Bedrock does not count against the quota; and Bedrock reserves `max_tokens` against the quota when a request starts, so a large `max_tokens` lowers real throughput below what these numbers suggest.
 

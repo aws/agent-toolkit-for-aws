@@ -278,11 +278,13 @@ def _openrouter(*rows: dict) -> dict:
 
 def test_byok_traffic_measured_by_a_direct_reader_and_openrouter_is_counted_once() -> None:
     quotas = _runtime("geo", "GPT-5.6 Terra", 150_000)  # one reader: 40,000 + 4,000 x 10 = 80,000, x 1.5 = 120,000
-    direct, routed = _usage(_row("gpt-4o", 40_000, 4_000)), _openrouter(_row("openai/gpt-4o", 40_000, 4_000))
+    direct = _usage(_row("gpt-4o", 40_000, 4_000))
+    routed = _openrouter(_row("openai/gpt-4o", 40_000, 4_000, cost_provenance="byok_passthrough"))
     result = _check(TERRA, [direct, routed], quotas)
     target = _one(result)
     assert target["lines"][0]["peak"] == 80_000 and target["status"] == "enough"
-    assert target["overlap_excluded"] == ["openai/gpt-4o"]
+    assert target["overlap_excluded"] == [{"model": "openai/gpt-4o", "cost_provenance": "byok_passthrough"}]
+    assert "overlap_counted" not in target
     assert any("counted once" in note for note in result["notes"])
     # the order of the profiles does not matter
     assert _one(_check(TERRA, [routed, direct], quotas))["lines"][0]["peak"] == 80_000
@@ -295,10 +297,34 @@ def test_openrouter_traffic_that_is_not_the_direct_readers_is_still_added() -> N
     separate = _one(_check(TERRA, [direct, _openrouter(_row("openai/gpt-4o", 40_000, 4_000, cost_provenance="no_byok"))], quotas))
     assert separate["lines"][0]["peak"] == 160_000 and separate["status"] == "increase_needed" and "overlap_excluded" not in separate
     # OpenRouter alone, and OpenRouter beside a direct row that has no peak: the only measured peak is kept
-    alone = _one(_check(TERRA, [_openrouter(_row("openai/gpt-4o", 40_000, 4_000))], quotas))
+    byok = _row("openai/gpt-4o", 40_000, 4_000, cost_provenance="byok_passthrough")
+    alone = _one(_check(TERRA, [_openrouter(byok)], quotas))
     assert alone["lines"][0]["peak"] == 80_000 and "overlap_excluded" not in alone
-    no_direct_peak = _one(_check(TERRA, [_usage(_row("gpt-4o", None, None)), _openrouter(_row("openai/gpt-4o", 40_000, 4_000))], quotas))
+    no_direct_peak = _one(_check(TERRA, [_usage(_row("gpt-4o", None, None)), _openrouter(byok)], quotas))
     assert no_direct_peak["lines"][0]["peak"] == 80_000 and no_direct_peak["status"] == "enough" and "overlap_excluded" not in no_direct_peak
+
+
+@pytest.mark.parametrize("provenance", ["mixed", "uncertain", "unknown", None])
+def test_an_overlapping_openrouter_row_that_is_not_all_byok_keeps_its_peak(provenance: str | None) -> None:
+    """Its credit-funded traffic is not in the direct profile, so leaving the row out would report `enough` on too small a quota."""
+    quotas = _runtime("geo", "GPT-5.6 Terra", 120_000)  # covers the direct need alone: 50,000 + 3,000 x 10 = 80,000, x 1.5 = 120,000
+    direct = _usage(_row("gpt-4o", 50_000, 3_000))
+    assert _one(_check(TERRA, [direct], quotas))["status"] == "enough"
+    extra = {} if provenance is None else {"cost_provenance": provenance}
+    routed = _openrouter(_row("openai/gpt-4o", 60_000, 4_000, **extra))  # 60,000 + 4,000 x 10 = 100,000
+    for profiles in ([direct, routed], [routed, direct]):
+        result = _check(TERRA, profiles, quotas)
+        target = _one(result)
+        assert target["lines"][0]["peak"] == 180_000 and target["lines"][0]["with_headroom"] == 270_000
+        assert target["status"] == "increase_needed" and result["status"] == "increase_needed"
+        assert target["overlap_counted"] == [{"model": "openai/gpt-4o", "cost_provenance": provenance or "unknown"}]
+        assert "overlap_excluded" not in target
+        (note,) = [n for n in result["notes"] if "not confirmed as all BYOK" in n]
+        assert f"(here: {provenance or 'unknown'})" in note and "can overstate the need" in note
+        assert not any("counted once" in n for n in result["notes"])
+    # the same row, all BYOK, is still counted once
+    all_byok = _one(_check(TERRA, [direct, _openrouter(_row("openai/gpt-4o", 60_000, 4_000, cost_provenance="byok_passthrough"))], quotas))
+    assert all_byok["lines"][0]["peak"] == 80_000 and all_byok["status"] == "enough" and "overlap_counted" not in all_byok
 
 
 # --------------------------------------------------------------------------- output-token rates
@@ -453,7 +479,11 @@ def test_guide_sends_each_increase_to_the_place_that_processes_it() -> None:
     assert "request-service-quota-increase" not in mantle
     assert "--region <Region> --out $MIGRATION_DIR/quota-check.json" in GUIDE and "`design_region`" in GUIDE and "`quota_region`" in GUIDE
     assert "The measured need on each line (`peak` and `with_headroom`)" in GUIDE
-    assert "`overlap_excluded` names the row" in GUIDE
+    assert "counted once only when the OpenRouter row's `cost_provenance` is `byok_passthrough`" in GUIDE
+    assert "`overlap_excluded` names the row and its provenance" in GUIDE
+    assert "A row that is `mixed`, `uncertain` or `unknown` can carry credit-funded traffic the direct profile never saw" in GUIDE
+    assert "its peak is added to the direct peak and `overlap_counted` names the row and its provenance" in GUIDE
+    assert "this can overstate the need by the row's BYOK share" in GUIDE
 
 
 def test_the_shared_readme_lists_the_rate_table() -> None:
