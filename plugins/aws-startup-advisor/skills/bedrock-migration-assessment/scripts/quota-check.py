@@ -27,7 +27,9 @@ def _load(name: str, file: str):
 
 estimate = _load("bma_quota_estimate", "estimate-ai.py")
 BURNDOWN_PATH = HERE.parent / "references" / "vendored" / "ai" / "bedrock-quota-burndown.json"
-PROFILE_PREFIX = re.compile(r"^(us|eu|apac|global|us-gov|jp|au)\.")
+# The inference-profile prefixes design-ai.py accepts (its CRIS_PREFIX); a test keeps the two patterns equal.
+PROFILE_PREFIX = re.compile(r"^(us|us-gov|eu|apac|jp|au|ca|in|global)\.")
+QUOTA_ARN_REGION = re.compile(r"^arn:[^:]+:servicequotas:([a-z0-9-]+):")
 VERSION_TAIL = re.compile(r"(-\d{8})?(-v\d+)?(:\d+)?$")
 VENDOR_WORDS = {"anthropic", "amazon", "openai", "cohere", "meta", "mistral", "ai", "stability", "ai21", "labs", "deepseek", "writer", "twelvelabs",
                 "luma", "google", "nvidia", "qwen", "minimax", "moonshot", "zai"}
@@ -104,17 +106,22 @@ def _number(value: Any) -> float | None:
 
 
 def peak_demand(design_rows: list[dict], usage: list[dict]) -> dict[tuple[str, str], dict]:
-    """Per (target model, scope): the summed on-demand peaks of the source models that move to it."""
+    """Per (target model, scope): the summed on-demand peaks of the source models that move to it.
+
+    A model that a direct provider profile and the OpenRouter profile both measured is BYOK traffic seen twice, so the
+    OpenRouter row is left out when the direct profile has a peak for it (the overlap rule Estimate applies to tokens).
+    """
+    overlap = estimate.preview._overlaps(usage) if usage else set()
     targets: dict[tuple[str, str], dict] = {}
     for row in design_rows:
         key = (row["aws_model_id"], scope_of(row))
         entry = targets.setdefault(key, {"source_models": [], "input_tpm": 0.0, "output_tpm": 0.0, "rpm": 0.0, "rpm_measured": False,
-                                         "measured_models": [], "unmeasured_models": [], "peak_sources": set()})
+                                         "measured_models": [], "unmeasured_models": [], "peak_sources": set(), "overlap_excluded": []})
         source = row["source_model_id"].lower()
         if source in entry["source_models"]:
             continue
         entry["source_models"].append(source)
-        found = False
+        peaks = []
         for profile in usage:
             for u in profile["usage_by_model"]:
                 peak = u.get("peak")
@@ -125,15 +132,18 @@ def peak_demand(design_rows: list[dict], usage: list[dict]) -> dict[tuple[str, s
                 i, o = _number(peak.get(PER_MINUTE[0])), _number(peak.get(PER_MINUTE[1]))
                 if i is None and o is None:
                     continue
-                found = True
-                entry["input_tpm"] += i or 0.0
-                entry["output_tpm"] += o or 0.0
-                r = _number(peak.get(PER_MINUTE[2]))
-                if r is not None:
-                    entry["rpm"] += r
-                    entry["rpm_measured"] = True
-                entry["peak_sources"].add(str(peak.get("peak_source", "unknown")))
-        entry["measured_models" if found else "unmeasured_models"].append(source)
+                peaks.append((id(u) in overlap, u["model"], i, o, _number(peak.get(PER_MINUTE[2])), str(peak.get("peak_source", "unknown"))))
+        if any(not twice for twice, *_ in peaks):
+            entry["overlap_excluded"] += [name for twice, name, *_ in peaks if twice]
+            peaks = [p for p in peaks if not p[0]]
+        for _, _, i, o, r, peak_source in peaks:
+            entry["input_tpm"] += i or 0.0
+            entry["output_tpm"] += o or 0.0
+            if r is not None:
+                entry["rpm"] += r
+                entry["rpm_measured"] = True
+            entry["peak_sources"].add(peak_source)
+        entry["measured_models" if peaks else "unmeasured_models"].append(source)
     return targets
 
 
@@ -165,67 +175,121 @@ def find_quotas(quotas: list[dict], aws_model_id: str, scope: str) -> dict:
     return out
 
 
-def _line(kind: str, need: float, quota: dict | None, headroom: float) -> dict:
-    wanted = math.ceil(need * headroom)
+def _need(kind: str, need: float, headroom: float, status: str) -> dict:
+    """The measured need on one dimension, with no quota beside it."""
+    return {"dimension": kind, "peak": round(need, 2), "with_headroom": math.ceil(need * headroom), "status": status}
+
+
+def _line(kind: str, need: float, quota: dict | None, headroom: float, mantle: dict | None = None) -> dict:
+    line = _need(kind, need, headroom, status="quota_not_found")
     if quota is None:
-        return {"dimension": kind, "peak": round(need, 2), "with_headroom": wanted, "status": "quota_not_found"}
+        return line
+    wanted = line["with_headroom"]
     status = "enough" if quota["value"] >= wanted else "increase_needed"
-    line = {"dimension": kind, "peak": round(need, 2), "with_headroom": wanted, "quota": quota["value"], "quota_name": quota["name"],
-            "quota_code": quota["code"], "adjustable": quota["adjustable"], "status": status}
-    if status == "increase_needed":
-        line["request"] = (f"Requesting {wanted:,} for \"{quota['name']}\" ({quota['code']}), now {quota['value']:,.0f}. Measured peak on the current "
-                           f"provider is {need:,.0f} per minute; {wanted:,} includes {headroom}x headroom for growth and bursts."
-                           if quota["adjustable"] else
-                           f"\"{quota['name']}\" ({quota['code']}) is {quota['value']:,.0f} and is not adjustable; the measured peak with headroom is "
+    line.update(quota=quota["value"], quota_name=quota["name"], quota_code=quota["code"], adjustable=quota["adjustable"], status=status)
+    if status != "increase_needed":
+        return line
+    measured = f"Measured peak on the current provider is {need:,.0f} per minute; {wanted:,} includes {headroom}x headroom for growth and bursts."
+    if mantle is not None:
+        # Service Quotas shows bedrock-mantle quotas but does not process increases for them: the request goes through AWS Support.
+        line["request_via"] = "aws_support_limit_increase_form"
+        line["request"] = (f"AWS Support limit increase request, service Amazon Bedrock. Endpoint: bedrock-mantle. Region: {mantle['region']}. "
+                           f"Model: {mantle['model']}. Quota: \"{quota['name']}\". Requested value: {wanted:,} (now {quota['value']:,.0f}). {measured}")
+    elif quota["adjustable"]:
+        line["request_via"] = "service_quotas"
+        line["request"] = f"Requesting {wanted:,} for \"{quota['name']}\" ({quota['code']}), now {quota['value']:,.0f}. {measured}"
+    else:
+        line["request"] = (f"\"{quota['name']}\" ({quota['code']}) is {quota['value']:,.0f} and is not adjustable; the measured peak with headroom is "
                            f"{wanted:,}. Use another inference profile or endpoint for this model, or contact AWS Support.")
     return line
 
 
-def check(design: dict, usage: list[dict], quotas: list[dict] | None, headroom: float, table: dict) -> dict:
+def _demand(scope: str, model: str, demand: dict, table: dict) -> tuple[list[tuple[str, float, str]], dict]:
+    """Each comparison as (dimension, need per minute, quota kind), and the output-token rate fields for bedrock-runtime."""
+    if scope == "mantle":
+        return [("input tokens per minute", demand["input_tpm"], "input_tpm"), ("output tokens per minute", demand["output_tpm"], "output_tpm")], {}
+    rate, basis = burndown(model, table)
+    info: dict[str, Any] = {"output_burndown": rate, "output_burndown_basis": basis}
+    if basis == "default":
+        info["output_burndown_note"] = "This model is not in the vendored rate table, so the default rate is used. Confirm it on the model card."
+    rates = [rate] if rate is not None else [table["other_models"], max(r["rate"] for r in table["claude_by_version"])]
+    wanted = [(f"tokens per minute (input + output x {r:g})", demand["input_tpm"] + demand["output_tpm"] * r, "tpm") for r in rates]
+    return wanted + ([("requests per minute", demand["rpm"], "rpm")] if demand["rpm_measured"] else []), info
+
+
+def listing_regions(quotas: list[dict]) -> list[str]:
+    """The Regions the quota rows were read in, from each row's QuotaArn; empty when the file carries no ARN."""
+    found = {m.group(1) for q in quotas if (m := QUOTA_ARN_REGION.match(str(q.get("QuotaArn", ""))))}
+    return sorted(found)
+
+
+def check(design: dict, usage: list[dict], quotas: list[dict] | None, headroom: float, table: dict, design_region: str | None = None) -> dict:
     rows = design["ai_architecture"]["bedrock_models"]
     results = []
+    regions = listing_regions(quotas) if quotas is not None else []
+    quota_region = regions[0] if len(regions) == 1 else None
+    # Bedrock quotas are per Region: a listing read in another Region than the design's says nothing about the design's quotas.
+    # A file that mixes Regions cannot be matched to one Region either.
+    other_region = len(regions) > 1 or (bool(regions) and design_region is not None and regions != [design_region])
     for (model, scope), demand in peak_demand(rows, usage).items():
         result: dict[str, Any] = {"aws_model_id": model, "endpoint": "bedrock-mantle" if scope == "mantle" else "bedrock-runtime",
                                   "quota_scope": "bedrock-mantle" if scope == "mantle" else SCOPES[scope][1],
                                   "source_models": demand["source_models"], "unmeasured_source_models": demand["unmeasured_models"],
                                   "peak_sources": sorted(demand["peak_sources"]), "lines": []}
+        if demand["overlap_excluded"]:
+            result["overlap_excluded"] = demand["overlap_excluded"]
         results.append(result)
         if not demand["measured_models"]:
             result.update(status="no_peak_measured", detail="No usage profile has a per-minute on-demand peak for these source models.")
             continue
+        wanted, rate_fields = _demand(scope, model, demand, table)
+        result.update(rate_fields)
         if quotas is None:
-            result.update(status="quota_not_read", detail="No quota file was supplied, so the account's quota is unknown.")
+            result["lines"] = [_need(kind, need, headroom, status="quota_not_read") for kind, need, _ in wanted]
+            result.update(status="quota_not_read", detail="No quota file was supplied, so the account's quota is unknown. The lines give the measured need.")
+            continue
+        if other_region:
+            result["lines"] = [_need(kind, need, headroom, status="quota_region_mismatch") for kind, need, _ in wanted]
+            result.update(status="quota_region_mismatch", detail=f"The quota file was read in {', '.join(regions)}, and the design uses {design_region or 'one Region'}. "
+                          "Bedrock quotas are per Region, so read the quotas in the design's Region. The lines give the measured need.")
             continue
         found = find_quotas(quotas, model, scope)
-        if scope == "mantle":
-            result["lines"] = [_line("input tokens per minute", demand["input_tpm"], found.get("input_tpm"), headroom),
-                               _line("output tokens per minute", demand["output_tpm"], found.get("output_tpm"), headroom)]
-        else:
-            rate, basis = burndown(model, table)
-            result.update(output_burndown=rate, output_burndown_basis=basis)
-            if basis == "default":
-                result["output_burndown_note"] = "This model is not in the vendored rate table, so the default rate is used. Confirm it on the model card."
-            rates = [rate] if rate is not None else [table["other_models"], max(r["rate"] for r in table["claude_by_version"])]
-            for r in rates:
-                line = _line(f"tokens per minute (input + output x {r:g})", demand["input_tpm"] + demand["output_tpm"] * r, found.get("tpm"), headroom)
-                result["lines"].append(line)
-            if demand["rpm_measured"] and "rpm" in found:
-                result["lines"].append(_line("requests per minute", demand["rpm"], found["rpm"], headroom))
+        mantle = {"model": model, "region": quota_region or design_region or "<the Region the quotas were read in>"} if scope == "mantle" else None
+        # A requests-per-minute peak is compared only when the account has that quota for this model and scope.
+        result["lines"] = [_line(kind, need, found.get(key), headroom, mantle) for kind, need, key in wanted if key != "rpm" or "rpm" in found]
         statuses = {line["status"] for line in result["lines"]}
+        token_statuses = {line["status"] for line in result["lines"] if line["dimension"].startswith("tokens per minute")}
+        other_statuses = {line["status"] for line in result["lines"] if not line["dimension"].startswith("tokens per minute")}
+        rate_unknown = scope != "mantle" and result["output_burndown"] is None
         if "quota_not_found" in statuses:
             result.update(status="quota_not_found", near_misses=found["near_misses"],
                           detail="No quota name matches this model and scope exactly. Look the quota up by hand; nothing here says the quota is enough.")
-        elif scope != "mantle" and result["output_burndown"] is None and len(statuses) > 1:
+        elif rate_unknown and len(token_statuses) > 1 and "increase_needed" not in other_statuses:
+            # Only the two token lines depend on the rate, so only their disagreement leaves the answer open.
             result.update(status="burndown_unknown", detail="This model's output-token rate is not published in the vendored table, and the answer "
                           "differs between the lowest and highest rate. Read the model card for the rate.")
         else:
             result["status"] = "increase_needed" if "increase_needed" in statuses else "enough"
+            if rate_unknown and len(token_statuses) > 1:
+                result["detail"] = ("Requests per minute need an increase. Whether tokens per minute do too depends on this model's output-token "
+                                    "rate, which the vendored table does not publish: read the model card for the rate.")
         if demand["unmeasured_models"] and result["status"] == "enough":
             result.update(status="partly_measured", detail="The measured source models fit, but others that move to this model have no measured peak.")
-    order = ("increase_needed", "quota_not_found", "burndown_unknown", "quota_not_read", "partly_measured", "no_peak_measured", "enough")
+    order = ("increase_needed", "quota_region_mismatch", "quota_not_found", "burndown_unknown", "quota_not_read", "partly_measured",
+             "no_peak_measured", "enough")
     worst = min((r["status"] for r in results), key=order.index) if results else "no_peak_measured"
-    return {"ok": True, "check": "quota", "headroom": headroom, "status": worst, "targets": results,
-            "notes": ["Peaks of several source models are added together, which can overstate the need when they peak at different minutes.",
+    region_notes = []
+    if quotas is not None and not regions:
+        region_notes.append("The quota file does not say which Region it was read in. Confirm it is the Region the design uses.")
+    elif quotas is not None and design_region is None and not other_region:
+        region_notes.append(f"The quotas were read in {', '.join(regions)}. The design's Region is not known to this check, so confirm they match "
+                            "(pass --region).")
+    if any(r.get("overlap_excluded") for r in results):
+        region_notes.append("A model measured by both a direct provider profile and the OpenRouter profile is counted once: the OpenRouter row is "
+                            "left out, because its BYOK traffic is in the direct profile too.")
+    return {"ok": True, "check": "quota", "headroom": headroom, "status": worst, "design_region": design_region,
+            "quota_region": quota_region if quotas is not None else None, "targets": results,
+            "notes": region_notes + ["Peaks of several source models are added together, which can overstate the need when they peak at different minutes.",
                       "A peak taken from hourly data is an hourly average per minute; the busiest minute can be higher.",
                       "max_tokens is reserved against the quota when a request starts, so a large max_tokens lowers real throughput.",
                       "A measured input peak can include cached input that Bedrock does not count against the quota, which overstates the need."]}
@@ -259,7 +323,16 @@ def _mapped(pairs: list[str]) -> dict:
     return {"ai_architecture": {"bedrock_models": rows}}
 
 
-def run(run_dir: Path, quotas_path: Path | None, headroom: float, pairs: list[str] | None = None) -> dict:
+def _design_region(run_dir: Path) -> str | None:
+    """The target Region Clarify recorded in the run's preferences.json, when there is one."""
+    try:
+        value = json.loads((run_dir / "preferences.json").read_text(encoding="utf-8"))["design_constraints"]["target_region"]["value"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return value if isinstance(value, str) and value else None
+
+
+def run(run_dir: Path, quotas_path: Path | None, headroom: float, pairs: list[str] | None = None, region: str | None = None) -> dict:
     try:
         design = _mapped(pairs) if pairs else estimate._read_json(run_dir / "aws-design-ai.json", "design")
         rows = design.get("ai_architecture", {}).get("bedrock_models") if isinstance(design, dict) else None
@@ -278,7 +351,7 @@ def run(run_dir: Path, quotas_path: Path | None, headroom: float, pairs: list[st
     if not headroom >= 1:
         raise QuotaInputError("headroom_invalid", "headroom must be 1 or more")
     table = json.loads(BURNDOWN_PATH.read_text(encoding="utf-8"))
-    return check(design, usage, _quotas(quotas_path) if quotas_path else None, headroom, table)
+    return check(design, usage, _quotas(quotas_path) if quotas_path else None, headroom, table, region or _design_region(run_dir))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -287,11 +360,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--quotas", type=Path, help="output of `aws service-quotas list-service-quotas --service-code bedrock --region <Region> --output json`")
     parser.add_argument("--map", action="append", default=[], metavar="SOURCE=TARGET",
                         help="use instead of aws-design-ai.json: a source model and the Bedrock model id it moves to; prefix the target with mantle: for bedrock-mantle")
+    parser.add_argument("--region", help="the Region the design uses; defaults to preferences.json design_constraints.target_region. A quota file "
+                        "read in another Region is not compared")
     parser.add_argument("--headroom", type=float, default=DEFAULT_HEADROOM, help=f"multiplier on the measured peak (default {DEFAULT_HEADROOM})")
     parser.add_argument("--out", type=Path, help="write the result here as well as printing it")
     args = parser.parse_args(argv)
     try:
-        result = run(args.run_dir, args.quotas, args.headroom, args.map)
+        result = run(args.run_dir, args.quotas, args.headroom, args.map, args.region)
     except QuotaInputError as exc:
         print(json.dumps({"ok": False, "error": exc.code, "detail": exc.detail}, indent=2))
         return 1

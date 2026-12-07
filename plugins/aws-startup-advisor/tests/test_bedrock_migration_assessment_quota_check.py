@@ -109,7 +109,23 @@ def test_source_models_that_share_a_target_are_added_and_batch_rows_left_out() -
 # --------------------------------------------------------------------------- never a guessed 'enough'
 def test_no_quota_file_reports_the_need_and_not_a_verdict() -> None:
     result = _check(TERRA, PEAK, None)
-    assert result["status"] == _one(result)["status"] == "quota_not_read" and _one(result)["lines"] == []
+    target = _one(result)
+    assert result["status"] == target["status"] == "quota_not_read" and result["quota_region"] is None
+    # the measured need is still there, as numbers: 100,000 + 20,000 x 10 tokens and 60 requests per minute, x 1.5
+    tokens, requests = target["lines"]
+    assert (tokens["dimension"], tokens["peak"], tokens["with_headroom"]) == ("tokens per minute (input + output x 10)", 300_000, 450_000)
+    assert (requests["dimension"], requests["peak"], requests["with_headroom"]) == ("requests per minute", 60, 90)
+    assert (target["output_burndown"], target["output_burndown_basis"]) == (10, "listed")
+    for line in target["lines"]:
+        assert line["status"] == "quota_not_read" and "quota" not in line and "request" not in line
+
+
+def test_no_quota_file_gives_both_rates_for_an_unknown_rate_and_both_dimensions_for_mantle() -> None:
+    unknown = _one(_check(_design(("gpt-4o", "us.anthropic.claude-sonnet-5-5")), PEAK, None))
+    assert [line["with_headroom"] for line in unknown["lines"]] == [180_000, 600_000, 90] and unknown["status"] == "quota_not_read"
+    mantle = _one(_check(_design(("gpt-4o", "openai.gpt-5.6-terra"), path="mantle_openai_responses"), PEAK, None))
+    assert [(line["dimension"], line["with_headroom"]) for line in mantle["lines"]] == [("input tokens per minute", 150_000),
+                                                                                       ("output tokens per minute", 30_000)]
 
 
 @pytest.mark.parametrize("name", ["GPT-5.6 Terra Preview", "GPT-5.6", "GPT-5.6 Luna", "GPT-6.1 Terra"])
@@ -167,6 +183,124 @@ def test_real_quota_name_shapes_match_their_model(model_id, quota_model) -> None
     assert found["tpm"]["value"] == 777 and found["tpm"]["name"].endswith(quota_model)
 
 
+@pytest.mark.parametrize("prefix", ["us", "us-gov", "eu", "apac", "jp", "au", "ca", "in", "global"])
+def test_every_inference_profile_prefix_design_writes_is_read_as_a_profile(prefix) -> None:
+    model = f"{prefix}.anthropic.claude-sonnet-4-5-20250929-v1:0"
+    scope = "global" if prefix == "global" else "geo"
+    assert QC.scope_of({"aws_model_id": model}) == scope
+    assert QC.model_tokens(model) == ["claude", "sonnet", "4", "5"]
+    assert QC.burndown(model, TABLE) == (5, "listed")
+    other = "geo" if scope == "global" else "global"
+    quotas = _runtime(other, "Anthropic Claude Sonnet 4.5 V1", 1) + _runtime("in_region", "Anthropic Claude Sonnet 4.5 V1", 1) \
+        + _runtime(scope, "Anthropic Claude Sonnet 4.5 V1", 10**9)
+    target = _one(_check(_design(("gpt-4o", model)), PEAK, quotas))
+    assert target["status"] == "enough" and target["quota_scope"] == QC.SCOPES[scope][1]
+    assert target["lines"][0]["quota"] == 10**9 and target["lines"][0]["dimension"] == "tokens per minute (input + output x 5)"
+
+
+def test_the_profile_prefixes_are_the_ones_design_accepts() -> None:
+    design_source = (BMA / "scripts" / "design-ai.py").read_text(encoding="utf-8")
+    (pattern,) = re.findall(r'^CRIS_PREFIX = re\.compile\(r"([^"]+)"\)', design_source, flags=re.M)
+    assert QC.PROFILE_PREFIX.pattern == pattern
+
+
+# --------------------------------------------------------------------------- the Region the quotas were read in
+def _read_in(region: str, quotas: list[dict]) -> list[dict]:
+    return [dict(q, QuotaArn=f"arn:aws:servicequotas:{region}:111122223333:bedrock/{q['QuotaCode']}") for q in quotas]
+
+
+def _check_in(design: dict, quotas: list[dict], design_region: str | None) -> dict:
+    return QC.check(design, PEAK, quotas, 1.5, TABLE, design_region)
+
+
+def test_quotas_read_in_another_region_are_never_reported_as_enough() -> None:
+    plenty = _read_in("us-west-2", _runtime("geo", "GPT-5.6 Terra", 10**9, 10**6))
+    result = _check_in(TERRA, plenty, "us-east-1")
+    target = _one(result)
+    assert result["status"] == target["status"] == "quota_region_mismatch"
+    assert (result["design_region"], result["quota_region"]) == ("us-east-1", "us-west-2")
+    assert "us-west-2" in target["detail"] and "us-east-1" in target["detail"]
+    # the need is reported, and no quota value from the other Region sits beside it
+    assert [(line["with_headroom"], line["status"]) for line in target["lines"]] == [(450_000, "quota_region_mismatch"), (90, "quota_region_mismatch")]
+    assert all("quota" not in line for line in target["lines"])
+
+
+def test_quotas_read_in_the_designs_region_are_compared_and_the_region_recorded() -> None:
+    result = _check_in(TERRA, _read_in("us-east-1", _runtime("geo", "GPT-5.6 Terra", 450_000)), "us-east-1")
+    assert result["status"] == "enough" and (result["design_region"], result["quota_region"]) == ("us-east-1", "us-east-1")
+    assert not [note for note in result["notes"] if "Region" in note]
+
+
+def test_a_file_that_mixes_regions_is_not_compared() -> None:
+    quotas = _read_in("us-west-2", _runtime("geo", "GPT-5.6 Terra", 10**9)) + _read_in("us-east-1", _runtime("geo", "GPT-5.6 Terra", 10**9))
+    for design_region in ("us-east-1", None):
+        result = _check_in(TERRA, quotas, design_region)
+        assert result["status"] == "quota_region_mismatch" and result["quota_region"] is None, design_region
+
+
+def test_an_unknown_region_on_either_side_is_said_and_not_assumed() -> None:
+    no_arn = _check_in(TERRA, _runtime("geo", "GPT-5.6 Terra", 450_000), "us-east-1")
+    assert no_arn["status"] == "enough" and no_arn["quota_region"] is None
+    assert "The quota file does not say which Region it was read in." in no_arn["notes"][0]
+    no_design_region = _check_in(TERRA, _read_in("eu-west-1", _runtime("geo", "GPT-5.6 Terra", 450_000)), None)
+    assert no_design_region["quota_region"] == "eu-west-1" and no_design_region["design_region"] is None
+    assert "The design's Region is not known to this check" in no_design_region["notes"][0]
+
+
+# --------------------------------------------------------------------------- where an increase request goes
+def test_a_mantle_increase_is_drafted_for_the_aws_support_form_with_its_five_fields() -> None:
+    design = _design(("gpt-4o", "openai.gpt-5.6-terra"), path="mantle_openai_responses")
+    for adjustable in (True, False):  # Service Quotas does not process mantle increases, so its Adjustable flag decides nothing
+        quotas = [dict(q, Adjustable=adjustable) for q in _read_in("us-east-1", _mantle("GPT-5.6 Terra", 149_999, 30_000))]
+        tin, tout = _one(_check_in(design, quotas, "us-east-1"))["lines"]
+        assert tin["status"] == "increase_needed" and tin["request_via"] == "aws_support_limit_increase_form"
+        for field in ("AWS Support limit increase request, service Amazon Bedrock.", "Endpoint: bedrock-mantle.", "Region: us-east-1.",
+                      "Model: openai.gpt-5.6-terra.", 'Quota: "[bedrock-mantle endpoint] Input tokens per minute for GPT-5.6 Terra".',
+                      "Requested value: 150,000 (now 149,999)."):
+            assert field in tin["request"], field
+        assert "Service Quotas" not in tin["request"] and "not adjustable" not in tin["request"]
+        assert tout["status"] == "enough" and "request_via" not in tout
+
+
+def test_a_runtime_increase_is_drafted_for_service_quotas() -> None:
+    line = _one(_check(TERRA, PEAK, _runtime("geo", "GPT-5.6 Terra", 449_999)))["lines"][0]
+    assert line["request_via"] == "service_quotas" and line["request"].startswith("Requesting 450,000 for ")
+    fixed = _one(_check(TERRA, PEAK, _runtime("geo", "GPT-5.6 Terra", 449_999, adjustable=False)))["lines"][0]
+    assert "request_via" not in fixed and "not adjustable" in fixed["request"]
+
+
+# --------------------------------------------------------------------------- a model measured by two readers
+def _openrouter(*rows: dict) -> dict:
+    profile = _usage(*rows)
+    profile["metadata"]["source"] = "openrouter_usage_api"
+    return profile
+
+
+def test_byok_traffic_measured_by_a_direct_reader_and_openrouter_is_counted_once() -> None:
+    quotas = _runtime("geo", "GPT-5.6 Terra", 150_000)  # one reader: 40,000 + 4,000 x 10 = 80,000, x 1.5 = 120,000
+    direct, routed = _usage(_row("gpt-4o", 40_000, 4_000)), _openrouter(_row("openai/gpt-4o", 40_000, 4_000))
+    result = _check(TERRA, [direct, routed], quotas)
+    target = _one(result)
+    assert target["lines"][0]["peak"] == 80_000 and target["status"] == "enough"
+    assert target["overlap_excluded"] == ["openai/gpt-4o"]
+    assert any("counted once" in note for note in result["notes"])
+    # the order of the profiles does not matter
+    assert _one(_check(TERRA, [routed, direct], quotas))["lines"][0]["peak"] == 80_000
+
+
+def test_openrouter_traffic_that_is_not_the_direct_readers_is_still_added() -> None:
+    quotas = _runtime("geo", "GPT-5.6 Terra", 150_000)
+    direct = _usage(_row("gpt-4o", 40_000, 4_000))
+    # confirmed not BYOK: separate traffic, so both peaks count (160,000, x 1.5 = 240,000)
+    separate = _one(_check(TERRA, [direct, _openrouter(_row("openai/gpt-4o", 40_000, 4_000, cost_provenance="no_byok"))], quotas))
+    assert separate["lines"][0]["peak"] == 160_000 and separate["status"] == "increase_needed" and "overlap_excluded" not in separate
+    # OpenRouter alone, and OpenRouter beside a direct row that has no peak: the only measured peak is kept
+    alone = _one(_check(TERRA, [_openrouter(_row("openai/gpt-4o", 40_000, 4_000))], quotas))
+    assert alone["lines"][0]["peak"] == 80_000 and "overlap_excluded" not in alone
+    no_direct_peak = _one(_check(TERRA, [_usage(_row("gpt-4o", None, None)), _openrouter(_row("openai/gpt-4o", 40_000, 4_000))], quotas))
+    assert no_direct_peak["lines"][0]["peak"] == 80_000 and no_direct_peak["status"] == "enough" and "overlap_excluded" not in no_direct_peak
+
+
 # --------------------------------------------------------------------------- output-token rates
 @pytest.mark.parametrize(("model_id", "rate", "basis"), [
     ("anthropic.claude-opus-4-8", 15, "listed"), ("us.anthropic.claude-opus-5-5", 10, "listed"), ("us.anthropic.claude-sonnet-5", 10, "listed"),
@@ -187,6 +321,26 @@ def test_an_unknown_rate_gives_a_verdict_only_when_the_lowest_and_highest_rate_a
     assert need == [180_000, 600_000]
     for quota, status in ((600_000, "enough"), (599_999, "burndown_unknown"), (180_000, "burndown_unknown"), (179_999, "increase_needed")):
         assert _one(_check(design, PEAK, _runtime("geo", "Anthropic Claude Sonnet 5.5", quota)))["status"] == status, quota
+
+
+UNKNOWN_RATE = _design(("gpt-4o", "us.anthropic.claude-sonnet-5-5"))  # tokens need 180,000 (x1) or 600,000 (x15); requests need 90
+
+
+@pytest.mark.parametrize(("tpm", "rpm", "status"), [
+    (179_999, 90, "increase_needed"),      # both token lines need more: the rates agree, whatever requests say
+    (179_999, None, "increase_needed"),
+    (600_000, 89, "increase_needed"),      # both token lines fit, requests do not
+    (600_000, 90, "enough"),
+    (600_000, None, "enough"),
+    (300_000, 90, "burndown_unknown"),     # the token lines disagree and nothing else needs an increase
+    (300_000, None, "burndown_unknown"),
+    (300_000, 89, "increase_needed"),      # the token lines disagree, but requests need an increase either way
+])
+def test_only_the_two_token_lines_decide_an_unknown_rate(tpm, rpm, status) -> None:
+    target = _one(_check(UNKNOWN_RATE, PEAK, _runtime("geo", "Anthropic Claude Sonnet 5.5", tpm, rpm)))
+    assert target["output_burndown"] is None and target["status"] == status, target["lines"]
+    if (tpm, rpm) == (300_000, 89):
+        assert "depends on this model's output-token rate" in target["detail"] and "model card" in target["detail"]
 
 
 def test_a_default_rate_is_flagged_for_confirmation() -> None:
@@ -231,6 +385,20 @@ def test_cli_writes_the_result_and_exits_zero(tmp_path) -> None:
     assert json.loads((tmp_path / "quota-check.json").read_text()) == out
 
 
+def test_cli_takes_the_designs_region_from_the_flag_or_the_runs_preferences(tmp_path) -> None:
+    quotas = _read_in("us-west-2", _runtime("geo", "GPT-5.6 Terra", 10**9))
+    code, out = _cli(tmp_path, "--region", "us-east-1", quotas=quotas)
+    assert code == 0 and out["status"] == "quota_region_mismatch" and out["design_region"] == "us-east-1"
+    code, out = _cli(tmp_path, "--region", "us-west-2", quotas=quotas)
+    assert code == 0 and out["status"] == "enough" and out["quota_region"] == "us-west-2"
+    (tmp_path / "preferences.json").write_text(json.dumps({"design_constraints": {"target_region": {"value": "eu-west-1"}}}))
+    code, out = _cli(tmp_path, quotas=quotas)
+    assert code == 0 and out["status"] == "quota_region_mismatch" and out["design_region"] == "eu-west-1"
+    (tmp_path / "preferences.json").write_text("{not json")
+    code, out = _cli(tmp_path, quotas=quotas)
+    assert code == 0 and out["design_region"] is None and out["status"] == "enough"
+
+
 def test_cli_map_replaces_the_design(tmp_path) -> None:
     code, out = _cli(tmp_path, "--map", "gpt-4o=mantle:openai.gpt-5.6-terra", design=None, quotas=_mantle("GPT-5.6 Terra", 150_000, 30_000))
     assert code == 0 and out["status"] == "enough" and out["targets"][0]["endpoint"] == "bedrock-mantle"
@@ -269,6 +437,29 @@ def test_guide_names_every_status_and_the_read_only_command() -> None:
                  "Ask the user before running this read-only command", "Never treat a quota that was not read as enough",
                  "It never submits an increase request", "Do not run this command for them unless they ask", "`bedrock-model-access-for-startups`"):
         assert rule in GUIDE, rule
+
+
+def test_guide_sends_each_increase_to_the_place_that_processes_it() -> None:
+    after = GUIDE[GUIDE.index("## After the check"):]
+    runtime, mantle = (next(line for line in after.splitlines() if line.startswith(f"- `increase_needed` on `{endpoint}`"))
+                       for endpoint in ("bedrock-runtime", "bedrock-mantle"))
+    assert ("aws service-quotas request-service-quota-increase --service-code bedrock --region <Region> --quota-code <quota_code> "
+            "--desired-value <with_headroom>") in runtime
+    assert "`request_via: service_quotas`" in runtime and "without `--region` the command goes to the user's default Region" in runtime
+    assert "`request_via: aws_support_limit_increase_form`" in mantle
+    assert "Service Quotas shows these quotas but does not process increases for them" in mantle
+    assert "the endpoint (`bedrock-mantle`), the Region, the model, the quota name and the requested value" in mantle
+    assert "https://docs.aws.amazon.com/bedrock/latest/userguide/quotas-mantle.html#quotas-mantle-increase" in mantle
+    assert "request-service-quota-increase" not in mantle
+    assert "--region <Region> --out $MIGRATION_DIR/quota-check.json" in GUIDE and "`design_region`" in GUIDE and "`quota_region`" in GUIDE
+    assert "The measured need on each line (`peak` and `with_headroom`)" in GUIDE
+    assert "`overlap_excluded` names the row" in GUIDE
+
+
+def test_the_shared_readme_lists_the_rate_table() -> None:
+    readme = (PLUGIN_ROOT / "skills/shared/ai/README.md").read_text(encoding="utf-8")
+    (row,) = [line for line in readme.splitlines() if line.startswith("| `bedrock-quota-burndown.json`")]
+    assert "must state the same rates as `bedrock-quotas.md`" in row and "`quota-check.py`" in row
 
 
 def test_the_skill_routes_to_the_check_and_the_access_skill_hands_off_to_it() -> None:

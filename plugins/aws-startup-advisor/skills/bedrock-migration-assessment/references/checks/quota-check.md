@@ -26,7 +26,7 @@ An account that was just approved for model access has the default quotas for th
 ## Run
 
 ```bash
-python3 <SKILL_BASE>/scripts/quota-check.py $MIGRATION_DIR --quotas $MIGRATION_DIR/bedrock-quotas.json --out $MIGRATION_DIR/quota-check.json
+python3 <SKILL_BASE>/scripts/quota-check.py $MIGRATION_DIR --quotas $MIGRATION_DIR/bedrock-quotas.json --region <Region> --out $MIGRATION_DIR/quota-check.json
 ```
 
 Without a design:
@@ -35,7 +35,7 @@ Without a design:
 python3 <SKILL_BASE>/scripts/quota-check.py <directory with the usage profiles> --map gpt-4o=us.openai.gpt-5.6-terra --quotas <quota file>
 ```
 
-Prefix a target with `mantle:` when the workload uses the `bedrock-mantle` endpoint. `--headroom` sets the multiplier on the measured peak (default 1.5).
+Prefix a target with `mantle:` when the workload uses the `bedrock-mantle` endpoint. `--headroom` sets the multiplier on the measured peak (default 1.5). `--region` is the Region the design uses; without it the check takes the target Region from the run's `preferences.json`. The result records it as `design_region`, next to `quota_region`, the Region the quota file was read in.
 
 On a non-zero exit, quote `detail` and stop. Do not work the numbers out yourself.
 
@@ -46,11 +46,12 @@ One entry per target model and quota scope (in-Region on-demand, cross-Region in
 | `status` | Meaning | What to tell the user |
 | --- | --- | --- |
 | `enough` | The quota covers the measured peak with headroom. | The peak, the quota, and the quota's name. |
-| `increase_needed` | A quota is below the measured peak with headroom. | Each line's `request` text, to paste into a Service Quotas increase request. A line that says the quota is not adjustable names the alternatives instead. |
+| `increase_needed` | A quota is below the measured peak with headroom. | Each line's `request` text. `request_via` says where it goes: `service_quotas` for a `bedrock-runtime` quota, `aws_support_limit_increase_form` for `bedrock-mantle`. A line that says the quota is not adjustable names the alternatives instead. |
+| `quota_region_mismatch` | The quota file was read in another Region than the design uses. Bedrock quotas are per Region. | Both Regions and the measured need, and ask for the listing from the design's Region. Do not say the quota is enough. |
 | `partly_measured` | The measured source models fit, but another source model that moves to the same target has no measured peak. | Which source models were not measured. Do not say the quota is enough. |
 | `quota_not_found` | No quota name matches this model and scope exactly. | That the quota must be looked up by hand, with `near_misses` as a starting point. Do not say the quota is enough. |
 | `burndown_unknown` | The model's output-token rate is not published in the vendored table, and the answer differs between the lowest and the highest rate. | Both lines, and that the model card gives the rate. |
-| `quota_not_read` | No quota file was supplied. | The measured need only. |
+| `quota_not_read` | No quota file was supplied. | The measured need on each line (`peak` and `with_headroom`), and that the account's quota is unknown. |
 | `no_peak_measured` | No usage profile has a per-minute peak for the source models. | That the check could not run for this model, and why. |
 
 The top-level `status` is the most serious one among the targets.
@@ -61,10 +62,13 @@ The top-level `status` is the most serious one among the targets.
 - On `bedrock-mantle`, input and output have separate quotas, each compared on its own, and no rate applies.
 - Requests per minute are compared when both the peak and the quota exist.
 - The peaks of several source models that move to one target are added together.
+- A model that a direct provider profile and the OpenRouter profile both measured is counted once. The OpenRouter row is left out when the direct profile has a peak for it, because its BYOK traffic is in the direct profile too (the rule Estimate applies). `overlap_excluded` names the row.
 
 Say these limits with the result: a peak taken from hourly data is an average over the hour, so the busiest minute can be higher; added peaks can overstate the need; a measured input peak can include cached input, which Bedrock does not count against the quota; and Bedrock reserves `max_tokens` against the quota when a request starts, so a large `max_tokens` lowers real throughput below what these numbers suggest.
 
 ## After the check
 
-- `increase_needed`: the user submits the request in the Service Quotas console, or with `aws service-quotas request-service-quota-increase --service-code bedrock --quota-code <quota_code> --desired-value <with_headroom>`. Tell them to do it before cutover, because approval is not immediate. Do not run this command for them unless they ask.
+- `increase_needed` on `bedrock-runtime` (`request_via: service_quotas`): the user submits the request in the Service Quotas console, or with `aws service-quotas request-service-quota-increase --service-code bedrock --region <Region> --quota-code <quota_code> --desired-value <with_headroom>`. Use the Region the quotas were read in (`quota_region`): quotas are per Region, and without `--region` the command goes to the user's default Region. Do not run this command for them unless they ask.
+- `increase_needed` on `bedrock-mantle` (`request_via: aws_support_limit_increase_form`): Service Quotas shows these quotas but does not process increases for them. The user opens the [AWS Support limit increase form](https://console.aws.amazon.com/support/home#/case/create?issueType=service-limit-increase), selects Amazon Bedrock, and gives the endpoint (`bedrock-mantle`), the Region, the model, the quota name and the requested value. The line's `request` text has all five. Input and output increases for one model can go in one case ([Quotas for the bedrock-mantle endpoint](https://docs.aws.amazon.com/bedrock/latest/userguide/quotas-mantle.html#quotas-mantle-increase), read 2026-12-07).
+- Either way, tell them to do it before cutover, because approval is not immediate.
 - A model the account cannot call at all is an access problem, not a quota problem: hand off to `bedrock-model-access-for-startups`.
