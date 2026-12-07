@@ -209,3 +209,81 @@ def test_migration_plan_routes_the_ai_track_through_the_advisor_wrapper():
     assert '`python3 "$ADVISOR_BASE/scripts/bma-handoff.py"`' in text
     assert "migration-plan-ai-track.md" in text
     assert (SKILL / "scripts" / "bma-handoff.py").is_file()
+
+
+# --- Step 2 asks a founder in plain words and records the same fields as before ---
+
+def _step2():
+    text = MODEL_RECOMMEND_MD.read_text()
+    return text[text.index("## Step 2"):text.index("## Step 3")]
+
+
+def _asking():
+    """The part of Step 2 that says what to ask and what to record."""
+    section = _step2()
+    return section[section.index("### How to ask"):section.index("OpenAI is handled by")]
+
+
+def _questions():
+    """The quoted sentences Step 2 tells the agent to say to the user."""
+    return re.findall(r'"([^"]+\?[^"]*)"', _asking())
+
+
+USER_JARGON = ("Bedrock", "Mantle", "mantle", "Converse", "CRIS", "Guardrails", "runtime", "inference profile",
+               "Messages API", "Responses API", "Chat Completions", "previous_response_id", "selector", "payload")
+
+
+def test_step2_questions_use_no_aws_or_api_jargon():
+    questions = _questions()
+    assert len(questions) >= 11, questions
+    for question in questions:
+        for term in USER_JARGON:
+            assert term not in question, f"{term!r} in the user-facing question {question!r}"
+        assert "`" not in question, f"a field or code name in the user-facing question {question!r}"
+
+
+@pytest.mark.parametrize("old", [
+    "a verified Mantle-only need?",
+    "allow Global CRIS, require a geography-scoped profile",
+    "require a shared multi-model Converse surface?",
+    "must the OpenAI SDK and API surface be preserved?",
+    "preserve the first-party Messages API?",
+    "require a provider-native Bedrock request body?",
+])
+def test_step2_no_longer_asks_in_internal_terms(old):
+    assert old not in _norm(MODEL_RECOMMEND_MD)
+
+
+@pytest.mark.parametrize("field", [
+    "api_continuity", "preserve_messages_api", "newest_anthropic_betas", "uses_n", "uses_hosted_state", "governance[]",
+    "guardrails", "invocation_logging", "cloudwatch", "multi_model_converse", "requires_native_payload", "mantle_selector",
+    "min_context_tokens", "expected_output_tokens", "thinking_enabled", "data_residency", "cris_geography",
+    "required", "preferred", "not_required", "global_allowed", "geo_required", "in_region_required",
+    "background_inference", "web_search", "server_side_tools", "projects", "workspaces", "mantle_only_model_or_api",
+])
+def test_step2_still_records_every_field_and_value(field):
+    assert f"`{field}`" in _asking() or f"`{field}:" in _asking(), field
+
+
+def test_step2_recorded_names_exist_in_the_input_schema():
+    schema = (SKILL / "scripts" / "schemas" / "model-recommendation-input.json").read_text()
+    for name in ("api_continuity", "preserve_messages_api", "newest_anthropic_betas", "uses_n", "uses_hosted_state", "governance",
+                 "multi_model_converse", "requires_native_payload", "mantle_selector", "min_context_tokens",
+                 "expected_output_tokens", "thinking_enabled", "data_residency", "cris_geography"):
+        assert f'"{name}"' in schema, name
+
+
+def test_step2_keeps_runtime_as_the_default_and_never_offers_an_endpoint_choice():
+    section = re.sub(r"\s+", " ", _step2())
+    assert "The answer never chooses an endpoint" in section
+    assert "keeps the workload on `bedrock-runtime` with its source API unless a recorded requirement says otherwise" in section
+    assert "do not name an AWS endpoint, API or feature the user has not named first" in section
+    assert "Preserving the Responses, Chat Completions or Messages API is not a selector" in section
+    assert "only when the user confirms the need" in section
+
+
+def test_step2_does_not_ask_what_the_code_shows():
+    section = re.sub(r"\s+", " ", _step2())
+    assert "Run the Step 3 scan of the source paths before asking. Do not ask about a fact the code shows." in section
+    assert "When the scan finds none of these, do not ask about them." in section
+    assert "always ask the location question unless a prior answer settled it" in section
