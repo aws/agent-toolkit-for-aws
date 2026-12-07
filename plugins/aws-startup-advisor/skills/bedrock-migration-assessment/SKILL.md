@@ -1,6 +1,6 @@
 ---
 name: bedrock-migration-assessment
-description: "Source-cloud-neutral assessment of AI/LLM usage for a migration to Amazon Bedrock. Use when the user wants to find which OpenAI (direct or Azure OpenAI), Anthropic, Google/Gemini, or OpenRouter calls their code makes, or already has a provider-neutral ai-workload-profile.json (schema 1.0, 1.1, or 1.2), and wants to choose and price Bedrock models for it. It scans the code or validates the profile, can measure OpenAI, Anthropic, and OpenRouter usage read-only with the user's consent and an admin or management key, shows a short preview, runs Clarify, designs a Bedrock target, endpoint, and client API per workload, estimates the monthly Bedrock cost against the current provider, and, on opt-in, generates a migration plan with Bedrock clients, a comparison harness, IAM, and a setup script. It needs no infrastructure skill and never edits the user's code. To rewrite SDK calls to Bedrock and get a branch, use llm-to-bedrock; for infrastructure migrations use gcp-to-aws, azure-to-aws, or heroku-to-aws."
+description: "Source-cloud-neutral assessment of AI/LLM usage for a migration to Amazon Bedrock. Use when the user wants to find which OpenAI (direct or Azure OpenAI), Anthropic, Google/Gemini, or OpenRouter calls their code makes, or already has an ai-workload-profile.json (schema 1.0 to 1.2), and wants to choose and price Bedrock models for it. It scans the code or validates the profile, can measure OpenAI, Anthropic, and OpenRouter usage read-only with the user's consent, runs Clarify, designs a Bedrock target, endpoint, and client API per workload, estimates monthly Bedrock cost against the current provider, and, on opt-in, generates a migration plan with Bedrock clients, a comparison harness, IAM, and a setup script. On its own it can also check whether the account's Bedrock quotas cover measured peak traffic and draft the increase request. It never edits the user's code. To rewrite SDK calls to Bedrock and get a branch, use llm-to-bedrock; for infrastructure migrations use gcp-to-aws, azure-to-aws, or heroku-to-aws."
 ---
 
 # Bedrock Migration Assessment
@@ -18,6 +18,8 @@ This release covers five phases:
 | Generate | Opt-in. Runs `references/phases/generate/generate-ai.md`: writes the migration plan and the artifacts each route needs, and checks them with `scripts/generate-ai.py` | `generation-ai.json`, `ai-migration/`          |
 
 A run this skill started on its own also gets `migration-report.html`, a draft HTML report that `scripts/report-ai.py` renders from the artifacts, after Estimate when the user does not generate, and after Generate (`references/phases/report/report-ai.md`). It is not a phase, never blocks one, and is never written in a combined run; there the host skill's report takes its AI appendix tables from the same script (`host-section`).
+
+It also has checks that measure one thing on the user's own account and run on their own, with or without the phases above: see § Checks.
 
 Generate writes files only: it never edits the user's code and never runs anything against AWS. Do not load phase files from any other skill.
 
@@ -112,3 +114,11 @@ In a combined run, do not ask. When `stop_after` is `generate`, set `run_mode` t
 ## Step 5: Generate
 
 Only with `run_mode` `"decide_and_execute"`. In a combined run, only when `stop_after` is `generate`; after it completes, follow § Combined mode. Set `phases.generate` to `"in_progress"` and `current_phase` to `"generate"` in one write, then load `references/phases/generate/generate-ai.md` and follow it. It writes `generation-ai.json` and `ai-migration/`, and passes `scripts/generate-ai.py check` before it completes. When it does, set `phases.generate` to `"completed"` and `current_phase` to `"complete"`, then, outside a combined run, load `references/phases/report/report-ai.md` and follow it.
+
+## Checks
+
+A check answers one question with measured data. Offer it where its guide says, and run it whenever the user asks for it, whether or not a run of this skill exists. A check never changes `.phase-status.json`.
+
+| Check | Question                                                                                      | Guide                              |
+| ----- | --------------------------------------------------------------------------------------------- | ---------------------------------- |
+| Quota | Does the account's Amazon Bedrock quota cover the measured peak traffic of each target model? | `references/checks/quota-check.md` |
