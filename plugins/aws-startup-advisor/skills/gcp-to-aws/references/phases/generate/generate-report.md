@@ -63,7 +63,7 @@ When the worker returns, do not trust its status line: re-read `$MIGRATION_DIR` 
 
 ## Step C: Post-write validation (MAIN WINDOW, after the worker returns)
 
-Run this step only when `migration-report.html` exists. First run the `integration-validation.py report` command that generate.md § HTML Report gives, so the validator checks the report with its integration check section in place.
+Run this step only when `migration-report.html` exists. First run the `integration-validation.py report` command that generate.md § HTML Report gives, so the validator checks the report with its integration check section in place. Then, when `ai-handoff.json` exists with a `status` other than `deferred`, run `python3 "<BMA_BASE>/scripts/report-ai.py" host-section "$MIGRATION_DIR"`: `<BMA_BASE>` is the `bma_base` path the handoff probe printed in this phase (`references/shared/ai-handoff.md` § Paths; run the probe again if this window does not have it). The script inserts bedrock-migration-assessment's model mapping, cost and workload tables into Appendix D; you do not edit the HTML. A non-zero exit means the block was not inserted: show `error` and `detail` and continue to the validator, which then fails the report.
 
 **Run automated validator (mandatory when HTML was written):**
 

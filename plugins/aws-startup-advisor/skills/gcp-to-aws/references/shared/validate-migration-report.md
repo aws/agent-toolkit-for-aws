@@ -120,7 +120,7 @@ Checks 10, 11, and 15 scan the `<body>` with `<style>` stripped, so CSS class na
 | `exec-optimization`     | `optimization_opportunities[]` is non-empty — **required** when that trigger holds (standalone section, not a table only in Appendix B) |
 | `what-if-scenarios`     | `scenarios/index.json` has ≥2 scenarios (baseline + workshop variant) — **required** when that trigger holds                            |
 | `appendix-optimization` | Same trigger as `exec-optimization` — full mode only; decision mode forbids appendices                                                  |
-| `appendix-ai`           | `estimation-ai.json` or `aws-design-ai.json` exists                                                                                     |
+| `appendix-ai`           | `estimation-ai.json` or `aws-design-ai.json` exists. With `--migration-dir`, when `ai-handoff.json` is there too, the section must hold exactly one block written by bedrock-migration-assessment's report script, unedited and rendered from those two files; a missing, edited or out-of-date block is `REPORT_FAIL`, fixed by running the `host-section` command of `generate-report.md` Step C again, never by editing the block |
 | `appendix-config`       | `preferences.json` exists — question/answer/consequence table from `prompt` and `design_consequence` fields                             |
 | `appendix-security`     | Full security capabilities table (rendered in the appendix)                                                                             |
 | `appendix-security-gap` | Infra track ran (rendered in the appendix)                                                                                              |

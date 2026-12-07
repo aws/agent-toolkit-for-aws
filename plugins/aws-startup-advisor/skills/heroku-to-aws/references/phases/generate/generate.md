@@ -268,7 +268,7 @@ returns and before `_postconditions`**.
    `file` and `fix`, finish steps 1 to 3, then emit `GATE_FAIL` naming
    `integration-validation.json`; do **NOT** edit the AI copies or the file to pass. Any other
    non-zero exit from either command: show `error` and `message`; the check did not run, so the
-   gate fails on a combined run.
+   gate fails on a combined run. Then, when `ai-handoff.json` exists with a `status` other than `deferred`, run `python3 "<BMA_BASE>/scripts/report-ai.py" host-section "$MIGRATION_DIR"`: `<BMA_BASE>` is the `bma_base` path the handoff probe printed in this phase (`references/shared/ai-handoff.md` § Paths; run the probe again if this window does not have it). The script inserts Appendix D (`appendix-ai`) with bedrock-migration-assessment's model mapping, cost and workload tables, and its contents link; you do not edit the HTML. A non-zero exit means the block was not inserted: show `error` and `detail` and go on to step 2, whose shared validator then fails the report.
 
 1. Run the read-only generated-artifact checker (**required, blocking**):
 
@@ -337,7 +337,7 @@ Then the `_postconditions` gate runs (read-only): the section-id `_assert` plus 
 `migration-report.html`, re-run the validator directly, and re-stamp `report-validation-status.json`
 on `REPORT_OK`; or a maintainer re-runs Generate for a clean rebuild. Do **not** rely on "just
 re-run Generate" as the fix path in prose: re-dispatch re-authors the report under the shell-less
-worker, so the pasted error list is what makes the next attempt actionable.
+worker, so the pasted error list is what makes the next attempt actionable. An AI appendix block failure is never fixed by hand-editing: run step 0's `host-section` command again.
 
 `report-validation-status.json` is a temp status sidecar (like the policy sidecar) — not a
 `_produces` artifact; it exists only to carry the validator result across the worker→gate boundary.
