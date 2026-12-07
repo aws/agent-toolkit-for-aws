@@ -5,6 +5,7 @@ import copy
 import importlib.util
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -149,6 +150,36 @@ def test_a_real_openrouter_month_whose_only_warnings_are_reader_notes_answers_vo
     assert settled["ai_monthly_spend"] == "<$500" and settled["spend_not_answered_because"] == []
 
 
+def test_a_real_openrouter_month_whose_analytics_metadata_failed_still_answers_volume(tmp_path) -> None:
+    """A failed analytics-meta.json makes the reader skip the three analytics files. Tokens come from activity.json."""
+    capture = tmp_path / "capture"
+    shutil.copytree(FIXTURES / "bma-openrouter-usage" / "capture", capture)
+    manifest = json.loads((capture / "manifest.json").read_text(encoding="utf-8"))
+    for entry in manifest["captures"]:
+        if entry["file"] == "analytics-meta.json":
+            entry.update(status="failed", note="HTTP 500")
+        elif entry["file"].startswith("analytics"):
+            entry.update(status="skipped", note="analytics metadata unavailable")
+    (capture / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    profile = _one_source("anthropic", "anthropic_api", "claude-sonnet-4-5", gateway="openrouter")
+    whole = _real_usage(tmp_path, "openrouter-usage.py", "bma-openrouter-usage")
+    reader = _module("bma_real_reader_openrouter_meta_failed", "openrouter-usage.py")
+    out = tmp_path / "meta-failed.json"
+    assert reader.main(["summarize", "--capture-dir", str(capture), "--out", str(out)]) == 0
+    usage = json.loads(out.read_text(encoding="utf-8"))
+    usage["metadata"].update(active_days=usage["metadata"]["window_days"], partial_window=False)
+    notes = usage["metadata"]["capture_warnings"]
+    assert "analytics-meta.json failed (HTTP 500)" in notes
+    assert "analytics-volume.json skipped (analytics metadata unavailable)" in notes
+    # the same tokens as the complete capture, so the volume is answered; only the spend answer is withheld
+    assert sum(PREVIEW._tokens(r) for r in usage["usage_by_model"]) == sum(PREVIEW._tokens(r) for r in whole["usage_by_model"])
+    answers = _answers([usage], profile)
+    assert answers["ai_token_volume"] == _answers([whole], profile)["ai_token_volume"] == "low"
+    assert answers["volume_not_answered_because"] == []
+    assert answers["ai_monthly_spend"] is None
+    assert any("analytics-volume.json skipped" in why for why in answers["spend_not_answered_because"])
+
+
 def test_a_real_openai_month_with_a_failed_usage_file_answers_neither(tmp_path) -> None:
     usage = _real_usage(tmp_path, "openai-usage.py", "bma-openai-usage")
     assert usage["metadata"]["capture_warnings"] == ["usage-audio-transcriptions.json failed (HTTP 403 Missing scope)"]
@@ -159,12 +190,13 @@ def test_a_real_openai_month_with_a_failed_usage_file_answers_neither(tmp_path) 
 
 @pytest.mark.parametrize(("warning", "blocks"), [
     ("usage-messages.json failed (HTTP 500)", "both"), ("usage-embeddings.json skipped (HTTP 403)", "both"),
-    ("activity.json failed (HTTP 500)", "both"), ("analytics-volume.json skipped (HTTP 403)", "both"),
+    ("activity.json failed (HTTP 500)", "both"),
     ("activity empty but credits.total_usage is $12 lifetime — spend exists outside the 30-day window; per-model attribution unavailable", "both"),
     ("something a later reader version writes", "both"),
     ("cost-report.json failed (HTTP 403)", "spend"), ("costs.json failed (401)", "spend"),
     ("analytics.json skipped — cost_provenance is unknown for all models", "spend"),
     ("analytics.json skipped (HTTP 403)", "spend"), ("analytics-meta.json failed (HTTP 500)", "spend"),
+    ("analytics-volume.json skipped (analytics metadata unavailable)", "spend"), ("analytics-volume.json failed (HTTP 500)", "spend"),
     ("gpt-4o: cost_provenance uncertain — at least one contributing permaslug has no Analytics signal", "spend"),
     ("usage-messages-hourly.json failed (HTTP 500)", None), ("usage-completions-minute.json skipped (no busiest on-demand day from the hourly capture)", None),
     ("analytics-hourly.json skipped (HTTP 403)", None), ("key.json skipped (HTTP 403)", None),

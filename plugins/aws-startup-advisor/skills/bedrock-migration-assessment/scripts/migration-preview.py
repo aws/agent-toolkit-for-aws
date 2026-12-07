@@ -142,8 +142,9 @@ SPEND_BANDS = ((500, "<$500"), (2000, "$500-$2K"), (10000, "$2K-$10K"), (None, "
 DIRECT_READERS = {"openai_usage_api": ("openai", "openai_api"), "anthropic_usage_api": ("anthropic", "anthropic_api")}
 MONTH_DAYS = (28, 31)
 FILE_WARNING = re.compile(r"^(\S+\.json) (ok|failed|skipped)\b")
-# Capture files that carry spend or its provenance and no token counts; key.json is not read by any reader.
-SPEND_ONLY_FILES = {"cost-report.json", "costs.json", "credits.json", "analytics.json", "analytics-meta.json"}
+# Capture files that carry spend or its provenance and no token counts; key.json is not read by any reader. OpenRouter
+# token totals and monthly cost come from activity.json alone: analytics-volume.json adds BYOK fees and request metrics.
+SPEND_ONLY_FILES = {"cost-report.json", "costs.json", "credits.json", "analytics.json", "analytics-meta.json", "analytics-volume.json"}
 UNREAD_FILES = {"key.json"}
 
 
