@@ -280,6 +280,64 @@ def test_wrong_typed_infrastructure_field_is_a_named_failure(infra, needle: str)
     assert errors[0].startswith("combined cost figures: estimation-infra.json") and needle in errors[0]
 
 
+@pytest.mark.parametrize("value", [10**400, 1e308, 1e15 + 1], ids=["integer too large for a float", "1e308", "just above the bound"])
+@pytest.mark.parametrize("side", ["ai", "infra"])
+def test_an_oversized_figure_is_a_named_failure_and_never_overflows(side: str, value) -> None:
+    ai = {"cost_comparison": {"projected_bedrock_monthly": value}} if side == "ai" else AI_POINT
+    infra = {"projected_costs": {"aws_monthly_balanced": value}} if side == "infra" else INFRA
+    errors = _check(_tco(_ai("$20"), _total("$230")), infra=infra, ai=ai)
+    assert len(errors) == 1, errors
+    assert errors[0].startswith(f"combined cost figures: estimation-{side}.json")
+    assert "is not a finite, non-negative dollar amount" in errors[0]
+
+
+def test_two_figures_at_the_bound_sum_without_overflowing() -> None:
+    bound = VALIDATOR._MAX_MONTHLY_DOLLARS
+    errors = _check(
+        _tco(_ai("$20"), _total("$230")),
+        infra={"projected_costs": {"aws_monthly_balanced": bound}},
+        ai={"cost_comparison": {"projected_bedrock_monthly": bound}},
+    )
+    assert len(errors) == 2, errors
+    assert "AI cost row mismatch" in errors[0] and "combined total mismatch" in errors[1]
+
+
+def test_two_overflowing_figures_are_two_named_failures() -> None:
+    errors = _check(
+        _tco(_ai("$20"), _total("$230")),
+        infra={"projected_costs": {"aws_monthly_balanced": 1e308}},
+        ai={"cost_comparison": {"projected_bedrock_monthly": 1e308}},
+    )
+    assert len(errors) == 2 and all("is not a finite, non-negative dollar amount" in e for e in errors), errors
+
+
+@pytest.mark.parametrize(
+    ("loaded", "expected"),
+    [
+        ({}, []),
+        ({"estimation-infra.json": INFRA, "estimation-ai.json": AI_POINT}, []),
+        ({"estimation-infra.json": {}}, []),
+        ({"estimation-ai.json": None}, ["estimation-ai.json top level is not a JSON object (found NoneType)"]),
+        ({"estimation-infra.json": [1]}, ["estimation-infra.json top level is not a JSON object (found list)"]),
+        ({"estimation-infra.json": {"projected_costs": "210"}}, ["estimation-infra.json projected_costs is not a JSON object (found str)"]),
+        ({"estimation-infra.json": {"projected_costs": None}}, ["estimation-infra.json projected_costs is not a JSON object (found NoneType)"]),
+        ({"estimation-infra.json": {"projected_costs": {"aws_monthly_balanced": 10**400}}},
+         ["estimation-infra.json projected_costs.aws_monthly_balanced is not a finite, non-negative dollar amount: an integer of 401 digits"]),
+        ({"estimation-ai.json": {"cost_comparison": {"projected_bedrock_monthly": 10**400}}},
+         ["estimation-ai.json cost_comparison.projected_bedrock_monthly is not a finite, non-negative dollar amount: an integer of 401 digits"]),
+        ({"estimation-ai.json": {"cost_comparison": "x"}}, []),
+        ({"estimation-infra.json": {"projected_costs": {"aws_monthly_balanced": True}}}, []),
+        ({"estimation-infra.json": 5, "estimation-ai.json": "x"},
+         ["estimation-infra.json top level is not a JSON object (found int)", "estimation-ai.json top level is not a JSON object (found str)"]),
+    ],
+)
+def test_estimate_shape_errors_name_the_file_and_the_field(loaded, expected) -> None:
+    errors = VALIDATOR._estimate_shape_errors(loaded)
+    assert len(errors) == len(expected), errors
+    for error, prefix in zip(errors, expected):
+        assert error.startswith(prefix), error
+
+
 # ---- end to end: the command, both modes, real fixtures ---------------------
 
 
@@ -393,6 +451,45 @@ def test_a_wrong_typed_ai_figure_fails_the_command_without_a_traceback(tmp_path:
     assert "Traceback" not in result.stderr
 
 
+@pytest.mark.parametrize(("mode", "build", "validate", "name"), MODES, ids=MODE_IDS)
+@pytest.mark.parametrize(
+    ("filename", "content", "reason"),
+    [
+        ("estimation-infra.json", {"projected_costs": "210"}, "estimation-infra.json projected_costs is not a JSON object"),
+        ("estimation-infra.json", {"projected_costs": None}, "estimation-infra.json projected_costs is not a JSON object"),
+        ("estimation-infra.json", [1], "estimation-infra.json top level is not a JSON object"),
+        ("estimation-ai.json", [1], "estimation-ai.json top level is not a JSON object"),
+        ("estimation-ai.json", None, "estimation-ai.json top level is not a JSON object"),
+        ("estimation-ai.json", 5, "estimation-ai.json top level is not a JSON object"),
+    ],
+    ids=["infra projected_costs string", "infra projected_costs null", "infra list", "ai list", "ai null file", "ai number"],
+)
+def test_a_wrong_shaped_estimate_file_fails_the_command_without_a_traceback(
+    tmp_path: Path, mode, build, validate, name, filename, content, reason
+) -> None:
+    run_dir = build(tmp_path)
+    (run_dir / filename).write_text(json.dumps(content), encoding="utf-8")
+    result = validate(run_dir)
+    assert result.returncode == 1 and "REPORT_FAIL" in result.stderr and reason in result.stderr, result.stdout + result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize(("mode", "build", "validate", "name"), MODES, ids=MODE_IDS)
+@pytest.mark.parametrize("side", ["ai", "infra"])
+def test_an_oversized_figure_fails_the_command_without_a_traceback(tmp_path: Path, mode, build, validate, name, side: str) -> None:
+    run_dir = build(tmp_path)
+    path = run_dir / f"estimation-{side}.json"
+    estimate = json.loads(path.read_text(encoding="utf-8"))
+    if side == "ai":
+        estimate["cost_comparison"]["projected_bedrock_monthly"] = 10**400
+    else:
+        estimate["projected_costs"]["aws_monthly_balanced"] = 10**400
+    path.write_text(json.dumps(estimate), encoding="utf-8")
+    result = validate(run_dir)
+    assert result.returncode == 1 and "is not a finite, non-negative dollar amount" in result.stderr, result.stdout + result.stderr
+    assert "Traceback" not in result.stderr
+
+
 def test_a_deferred_ai_track_report_is_not_checked(tmp_path: Path) -> None:
     """A deferred AI track leaves no estimation-ai.json, so the flag is not passed."""
     run_dir = _combined_full(tmp_path)
@@ -400,6 +497,7 @@ def test_a_deferred_ai_track_report_is_not_checked(tmp_path: Path) -> None:
     _edit(run_dir / "migration-report.html", f"<td {AI_ANCHOR}>Est. $20/mo</td>", f"<td {AI_ANCHOR}>Est. $28/mo</td>")
     result = _run(run_dir / "migration-report.html", "--profile", "heroku", "--mode", "full",
                   "--estimation-infra", run_dir / "estimation-infra.json", "--migration-dir", run_dir)
+    assert result.returncode == 0 and "REPORT_OK" in result.stdout, result.stdout + result.stderr
     assert "AI cost row" not in result.stderr and "combined total" not in result.stderr, result.stderr
 
 

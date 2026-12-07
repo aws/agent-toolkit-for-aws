@@ -1680,6 +1680,9 @@ _AI_COST_KEY = "ai_monthly_bedrock"
 _COMBINED_COST_KEY = "combined_aws_monthly"
 _AI_COST_PATH = ("cost_comparison", "projected_bedrock_monthly")
 _INFRA_BALANCED_PATH = ("projected_costs", "aws_monthly_balanced")
+# A monthly figure above this is not a plausible estimate. The bound also keeps
+# float(figure) and the sum of the two figures from overflowing.
+_MAX_MONTHLY_DOLLARS = 1e15
 
 
 def _single_dollar_figure(
@@ -1703,9 +1706,53 @@ def _single_dollar_figure(
         return None, None
     if isinstance(cur, bool) or not isinstance(cur, (int, float)):
         return None, f"{filename} {dotted} is not a numeric dollar amount: {cur!r}"
-    if cur != cur or cur in (float("inf"), float("-inf")) or cur < 0:
-        return None, f"{filename} {dotted} is not a finite, non-negative dollar amount: {cur!r}"
-    return float(cur), None
+    not_plausible = f"{filename} {dotted} is not a finite, non-negative dollar amount"
+    try:
+        value = float(cur)
+    except OverflowError:  # a JSON integer too large for a float
+        return None, f"{not_plausible}: an integer of {len(str(abs(cur)))} digits"
+    if value != value or not 0 <= value <= _MAX_MONTHLY_DOLLARS:
+        return None, f"{not_plausible}: {cur!r}"
+    return value, None
+
+
+def _estimate_shape_errors(loaded: dict[str, object]) -> list[str]:
+    """Named reasons for an estimate file whose shape the cost checks cannot read:
+    a top level that is not a JSON object (including a file that holds `null`),
+    an estimation-infra.json `projected_costs` that is present and not an object,
+    or a combined-check figure that is an integer too large for a float.
+    `loaded` maps a file name to its parsed content, for the files that were read.
+    main() calls this before validate_report so these fail the report with a
+    reason. Never raises."""
+    figure_paths = {
+        "estimation-infra.json": _INFRA_BALANCED_PATH,
+        "estimation-ai.json": _AI_COST_PATH,
+    }
+    errors: list[str] = []
+    for filename, doc in loaded.items():
+        if not isinstance(doc, dict):
+            errors.append(
+                f"{filename} top level is not a JSON object "
+                f"(found {type(doc).__name__}); cannot read its cost figures"
+            )
+        elif filename == "estimation-infra.json" and not isinstance(
+            doc.get("projected_costs", {}), dict
+        ):
+            errors.append(
+                f"{filename} projected_costs is not a JSON object "
+                f"(found {type(doc['projected_costs']).__name__}); cannot read "
+                "its cost figures"
+            )
+        elif filename in figure_paths:
+            parent, leaf = figure_paths[filename]
+            figure = doc.get(parent)
+            figure = figure.get(leaf) if isinstance(figure, dict) else None
+            if isinstance(figure, int) and abs(figure) > _MAX_MONTHLY_DOLLARS:
+                errors.append(
+                    f"{filename} {parent}.{leaf} is not a finite, non-negative "
+                    f"dollar amount: an integer of {len(str(abs(figure)))} digits"
+                )
+    return errors
 
 
 def _combined_total_forms(infra: float, ai: float) -> set[str]:
@@ -2720,6 +2767,22 @@ def main() -> int:
     aws_design = None
     if args.aws_design and args.aws_design.is_file():
         aws_design = json.loads(args.aws_design.read_text(encoding="utf-8"))
+
+    shape_errors = _estimate_shape_errors(
+        {
+            name: doc
+            for name, path, doc in (
+                ("estimation-infra.json", args.estimation_infra, estimation_infra),
+                ("estimation-ai.json", args.estimation_ai, estimation_ai),
+            )
+            if path and path.is_file()
+        }
+    )
+    if shape_errors:
+        print("REPORT_FAIL | migration-report.html", file=sys.stderr)
+        for err in shape_errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
 
     errors = validate_report(
         html,

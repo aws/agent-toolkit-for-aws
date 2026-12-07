@@ -340,7 +340,7 @@ _Decision mode:_ render the diagram from `aws-design.json` clusters only — **o
 - **Cost-figure anchors (machine-checkable, both modes).** Wrap the Balanced AWS
   monthly figure and the current ⟨source_cloud⟩ monthly figure inside `exec-costs`
   with a `data-cost-key` attribute, so the shared validator can confirm the
-  rendered dollars match the estimate. The four anchor keys are:
+  rendered dollars match the estimate. The four `exec-costs` anchor keys are:
   `aws_monthly_balanced` (value = `projected_costs.aws_monthly_balanced`),
   `aws_monthly_premium` (`projected_costs.aws_monthly_premium`),
   `aws_monthly_optimized` (`projected_costs.aws_monthly_optimized`), and
