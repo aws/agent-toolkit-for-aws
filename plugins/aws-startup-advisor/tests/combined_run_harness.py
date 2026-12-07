@@ -142,11 +142,27 @@ def clarify(bma: Path) -> dict:
     return prefs
 
 
+def scan_profile(fixture: str) -> dict:
+    """The profile Discover's code scan writes for a committed repository: fixtures/<fixture>/repo and its expected profile."""
+    return read(FIXTURES / fixture / "ai-workload-profile.json")
+
+
+def _client(row: dict, target: dict) -> tuple[str, str]:
+    """The target's path and client API, kept on the API the scan saw the source call when the path offers it."""
+    path, api, called = target["migration_path"], target["required_client_api"], row["source_api"]
+    if path == "runtime_openai_cris" and called in ("responses", "chat_completions"):
+        return path, called
+    if path == "runtime_messages" and called not in (None, "messages", "framework"):
+        return "converse", "converse"
+    return path, api
+
+
 def design(bma: Path, targets: dict | None = None) -> dict:
     """aws-design-ai.json from design-ai.py plan, choosing each row's target from the matrix's target table."""
     targets = targets or MATRIX["targets"]
     plan = ok(BMA / "design-ai.py", "plan", bma)
     profile = read(bma / "ai-workload-profile.json")
+    integration = profile.get("integration")
     blocks, rows, by_pair = [], [], {}
     for row in plan["rows"]:
         target = targets[row["model_id"]]
@@ -155,15 +171,16 @@ def design(bma: Path, targets: dict | None = None) -> dict:
                        "rationale": f"{target['aws_model_id']} on Bedrock" + (f", reached today through {', '.join(row['fronted_by'])}"
                                                                               if row["fronted_by"] else ", called directly today") + ".",
                        "confidence_warning": row["confidence_warning"]})
-        key = (row["model_id"], target["aws_model_id"])
+        path, api = _client(row, target)
+        key = (row["model_id"], target["aws_model_id"], path, api)
         if key not in by_pair:
             gateway_gaps = sorted({g["gateway"] for g in plan["capability_gaps"] if g["gateway"] and row["workload_id"] in g["workload_ids"]})
             by_pair[key] = {"source_model_id": row["model_id"], "aws_model_id": target["aws_model_id"], "capabilities_matched": ["text_generation"],
                             "capability_gaps": gateway_gaps, "honest_assessment": "strong_migrate",
                             "source_provider_price": target["source_provider_price"], "bedrock_price": target["bedrock_price"],
                             "price_comparison": "see the estimate", "migration_complexity": "medium" if target["model_change"] else "low",
-                            "model_change": target["model_change"], "migration_path": target["migration_path"], "quota_risk": "low",
-                            "required_client_api": target["required_client_api"], "_workloads": []}
+                            "model_change": target["model_change"], "migration_path": path, "quota_risk": "low",
+                            "required_client_api": api, "_workloads": []}
             rows.append(by_pair[key])
         by_pair[key]["_workloads"].append(row["workload_id"])
     for row in rows:
@@ -176,13 +193,17 @@ def design(bma: Path, targets: dict | None = None) -> dict:
                         "regional_validation": "checked"},
            "design_blocks": blocks,
            "ai_architecture": {"honest_assessment": "strong_migrate", "honest_assessment_reason": None, "tiered_strategy": None,
-                               "bedrock_models": rows, "capability_mapping": {},
-                               "code_migration": {"primary_pattern": "direct_sdk", "framework": "none", "files_to_modify": [],
+                               "bedrock_models": rows, "capability_mapping": {
+                                   cap: {"parity": "full", "notes": "Served by the chosen Bedrock target."}
+                                   for cap, used in (integration or {}).get("capabilities_summary", {}).items() if used},
+                               "code_migration": {"primary_pattern": integration["pattern"] if integration else "direct_sdk",
+                                                  "framework": ((integration or {}).get("frameworks") or ["none"])[0], "files_to_modify": [],
                                                   "dependency_changes": "Each SDK points at its Bedrock route."},
                                "infrastructure": [], "services_to_migrate": [
                                    {"source_service": s["source_service"], "aws_service": "Amazon Bedrock", "effort": "low", "notes": "Same call shape."}
                                    for s in profile["ai_sources"] if s["models"]]},
-           "regional_warnings": [], "multi_model_warnings": warnings, "agentic_design": None}
+           "regional_warnings": [], "multi_model_warnings": warnings,
+           "agentic_design": {"migration_approach": "undecided"} if plan["agentic"] else None}
     dump(bma / "aws-design-ai.json", doc)
     ok(BMA / "design-ai.py", "check", bma)
     _complete(bma, "design")
