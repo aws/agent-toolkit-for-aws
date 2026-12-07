@@ -1214,3 +1214,16 @@ def test_decision_names_a_missing_report_and_writes_nothing_without_an_ai_track_
 def test_decision_is_refused_for_every_other_command(tmp_path: Path, command: str) -> None:
     proc = subprocess.run([sys.executable, str(SCRIPT), command, str(tmp_path), "--decision"], capture_output=True, text=True)
     assert proc.returncode == 2 and "--decision applies to host-section only" in proc.stderr and not proc.stdout
+
+
+def test_decision_leaves_a_block_of_another_kind_exactly_where_it_is(tmp_path: Path) -> None:
+    """Removal is per kind: --decision replaces the risks group and never touches an appendix or glossary block it does not write."""
+    host = _full(tmp_path, generation=False)
+    foreign = ('<div class="bma-ai-sections" data-block-sha256="0">\n<p>Tables.</p>\n</div>\n'
+               '<div class="bma-ai-glossary" data-block-sha256="0">\n<p>Terms.</p>\n</div>\n')
+    report = DECISION_REPORT.replace("</main>", foreign + "</main>")
+    (host / "decision-report.html").write_text(report, encoding="utf-8")
+    for state in ("inserted", "unchanged"):
+        assert REPORT.host_section(host, decision=True)["state"] == state
+    text = (host / "decision-report.html").read_text(encoding="utf-8")
+    assert text.count(foreign) == 1 and KIND_BLOCKS["risks"].sub("", text).replace("\n\n</section>", "\n</section>") == report
