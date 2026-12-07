@@ -279,7 +279,7 @@ Prices per 1M input / output tokens.
 | Ministral 14B 3.0   | 0.20       | 0.20        |
 | Mistral Large 3     | 0.50       | 1.50        |
 
-> **Lifecycle note:** Devstral 2 123B is **Legacy** (EOL Mar 30, 2027) and tracked in `ai-model-lifecycle.md`. Do not select it for a new migration; prefer **Mistral Large 3** or **Claude Sonnet 5**.
+> **Lifecycle note:** Devstral 2 123B, Voxtral Mini 1.0 (`mistral.voxtral-mini-3b-2507`) and Voxtral Small 1.0 (`mistral.voxtral-small-24b-2507`) are **Legacy** (EOL Mar 30, 2027) and tracked in `ai-model-lifecycle.md`. Do not select them for a new migration. For Devstral 2 prefer **Mistral Large 3** or **Claude Sonnet 5**; the Voxtral models have no Active replacement in that registry.
 
 _Rates differ in **Asia Pacific (Mumbai)**, **São Paulo**, **Tokyo**, **Europe (Ireland/Milan/London)**, **Sydney**, **Jakarta**, **Frankfurt**, **Stockholm** (e.g. Mistral Large 3 Mumbai **$0.59 / $1.76**). **Devstral 2 123B** appears in Jakarta / Frankfurt / Stockholm at **$0.48 / $2.40** on the same page._
 
@@ -451,7 +451,7 @@ Per [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) (Meta). Pr
 
 #### Llama 3.1 — US East (Ohio), on-demand and batch
 
-> **Lifecycle note:** Llama 3.1 405B Instruct reached **EOL on Jul 7, 2026** and is no longer available for inference on Bedrock. Do not select for any migrations. Prefer **Nova Pro** or **Claude Sonnet 5** (Llama 4 Maverick is now Legacy — EOL Mar 30, 2027). Llama 3.1 Instruct 8B and 70B are **Legacy** (EOL Mar 30, 2027) and tracked in `ai-model-lifecycle.md`; do not select them for a new migration. See `vendored/ai/ai-model-lifecycle.md`.
+> **Lifecycle note:** Llama 3.1 405B Instruct reached **EOL on Jul 7, 2026** and is no longer available for inference on Bedrock. Do not select for any migrations. Prefer **Nova Pro** or **Claude Sonnet 5** (Llama 4 Maverick is now Legacy — EOL Mar 30, 2027). Llama 3.1 Instruct 8B and 70B are **Legacy** (EOL Mar 30, 2027); do not select them for a new migration. See `vendored/ai/ai-model-lifecycle.md`.
 
 | Model                                              | On-demand in | On-demand out | Batch in | Batch out |
 | -------------------------------------------------- | ------------ | ------------- | -------- | --------- |
