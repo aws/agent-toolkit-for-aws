@@ -21,6 +21,7 @@ API_GATEWAY_MD = SKILLS / "architect-for-startups" / "references" / "api-gateway
 START_BUILDING_MD = SKILLS / "start-building-for-startups" / "SKILL.md"
 OFFER_CONTEXT = PLUGIN_ROOT / "com.anthropic.claude-code" / "hooks" / "offer-context.txt"
 README_MD = PLUGIN_ROOT / "README.md"
+SKILLS_DOC = PLUGIN_ROOT / "docs" / "skills.md"
 
 # Cursor shows about the first 460 characters of a skill description (PR #400).
 DESCRIPTION_BUDGET = 460
@@ -268,19 +269,22 @@ def test_siblings_skip_payments_offers_beside_a_suggestion() -> None:
 
 
 def test_readme_lists_the_new_skill_and_how_to_get_app_monetization() -> None:
-    text = _read(README_MD)
-    assert "The twenty skills below are the catalog." in text
-    assert "Install all 20 skills together" in text
-    assert "| 19 | `monetize-for-startups` |" in text
-    assert "| `aws-app-monetization` |" not in text, "aws-app-monetization belongs to aws-core, not this plugin"
-    assert "npx skills add aws/agent-toolkit-for-aws/skills --skill aws-app-monetization" in text
-    assert "## Charging Your Users" in text
-    assert "/plugin marketplace update agent-toolkit-for-aws" in text
+    # The README is the front door (install, dependency table, one line per skill); the full
+    # catalog table and the per-skill sections live in docs/skills.md.
+    readme = _read(README_MD)
+    assert "Install all 20 skills together" in readme
+    assert "[`monetize-for-startups`](skills/monetize-for-startups/SKILL.md)" in readme
+    assert "npx skills add aws/agent-toolkit-for-aws/skills --skill aws-app-monetization" in readme
+    assert "/plugin marketplace update agent-toolkit-for-aws" in readme
+    skills_doc = _read(SKILLS_DOC)
+    assert "| 19 | `monetize-for-startups` |" in skills_doc
+    assert "| `aws-app-monetization` |" not in skills_doc, "aws-app-monetization belongs to aws-core, not this plugin"
+    assert "## Charging Your Users" in skills_doc
 
 
 def test_readme_hand_off_order_matches_the_skill() -> None:
     """The README kept the catalog-first order after section 5 moved to an installed copy first (policy 2B)."""
-    section = _flat(_section(_read(README_MD), "## Charging Your Users", "## AI Agent Runtimes"))
+    section = _flat(_section(_read(SKILLS_DOC), "## Charging Your Users", "## AI Agent Runtimes"))
     assert "uses aws-core's copy or another installed copy first, otherwise the AWS MCP Server catalog" in section
     assert "asks the founder to restart" in section
     assert "catalog when that's connected" not in section, "the README describes the old catalog-first order"
