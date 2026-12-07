@@ -1294,3 +1294,110 @@ def test_decision_leaves_a_block_of_another_kind_exactly_where_it_is(tmp_path: P
         assert REPORT.host_section(host, decision=True)["state"] == state
     text = (host / "decision-report.html").read_text(encoding="utf-8")
     assert text.count(foreign) == 1 and KIND_BLOCKS["risks"].sub("", text).replace("\n\n</section>", "\n</section>") == report
+
+
+# --------------------------------------------------------------------------- host-section: the added blocks in rendered markup only
+HIDDEN = [("<!-- ", " -->"), ("<template>", "</template>")]
+KINDS = {"risks": "bma-ai-risks", "glossary": "bma-ai-glossary"}
+FOUND_NONE = {"risks": "exactly one AI migration risks block written by bedrock-migration-assessment, found 0",
+              "glossary": "exactly one AI glossary block written by bedrock-migration-assessment, found 0"}
+
+
+def _settled(host: Path, mode: str = "full") -> None:
+    """The report as host-section left it passes the validator, and another run leaves it byte for byte the same."""
+    report = "decision-report.html" if mode == "decision" else "migration-report.html"
+    data = (host / report).read_bytes()
+    assert VALIDATOR._validate_ai_block(data.decode("utf-8"), host, mode) == []
+    assert REPORT.host_section(host, decision=mode == "decision")["state"] == "unchanged" and (host / report).read_bytes() == data
+
+
+@pytest.mark.parametrize("kind", ["risks", "glossary"])
+@pytest.mark.parametrize(("before", "after"), HIDDEN)
+def test_host_section_replaces_a_new_block_the_browser_does_not_render(tmp_path: Path, kind: str, before: str, after: str) -> None:
+    host = _full(tmp_path)
+    REPORT.host_section(host)
+    text = _html(host)
+    (found,) = KIND_BLOCKS[kind].finditer(text)
+    hidden = text.replace(found.group(0), before + found.group(0) + after)
+    (host / "migration-report.html").write_text(hidden, encoding="utf-8")
+    errors = VALIDATOR._validate_ai_block(hidden, host, "full")
+    assert any(FOUND_NONE[kind] in line for line in errors) and not any("found 1" in line or "found 2" in line for line in errors), errors
+    assert REPORT.host_section(host)["state"] == "replaced"
+    assert len(KIND_BLOCKS[kind].findall(_html(host))) == 1 and len(VALIDATOR._live_matches(VALIDATOR.AI_ADDED_BLOCK[KINDS[kind]], _html(host))) == 1
+    _settled(host)
+
+
+@pytest.mark.parametrize("kind", ["risks", "glossary"])
+@pytest.mark.parametrize(("before", "after"), HIDDEN)
+def test_a_hidden_old_copy_beside_a_new_block_is_not_a_second_block_and_a_rerun_removes_it(tmp_path: Path, kind: str, before: str, after: str) -> None:
+    host = _full(tmp_path)
+    REPORT.host_section(host)
+    text = _html(host)
+    (found,) = KIND_BLOCKS[kind].finditer(text)
+    beside = text.replace(found.group(0), before + found.group(0) + after + "\n" + found.group(0))
+    (host / "migration-report.html").write_text(beside, encoding="utf-8")
+    # The copy changed the report, so the glossary block is out of date; no line counts the copy as a second block.
+    errors = VALIDATOR._validate_ai_block(beside, host, "full")
+    assert len(errors) == 1 and "the AI glossary block was written for another version of this report" in errors[0], errors
+    assert REPORT.host_section(host)["state"] == "replaced" and len(KIND_BLOCKS[kind].findall(_html(host))) == 1
+    _settled(host)
+
+
+@pytest.mark.parametrize(("before", "after"), HIDDEN)
+def test_decision_replaces_a_risks_group_the_browser_does_not_render(tmp_path: Path, before: str, after: str) -> None:
+    host = _full(tmp_path, generation=False)
+    (host / "decision-report.html").write_text(DECISION_REPORT, encoding="utf-8")
+    REPORT.host_section(host, decision=True)
+    text = (host / "decision-report.html").read_text(encoding="utf-8")
+    (found,) = KIND_BLOCKS["risks"].finditer(text)
+    for changed, expected in ((before + found.group(0) + after, [FOUND_NONE["risks"]]), (before + found.group(0) + after + "\n" + found.group(0), [])):
+        (host / "decision-report.html").write_text(text.replace(found.group(0), changed), encoding="utf-8")
+        errors = VALIDATOR._validate_ai_block(text.replace(found.group(0), changed), host, "decision")
+        assert len(errors) == len(expected) and all(cause in line for cause, line in zip(expected, errors)), errors
+        assert REPORT.host_section(host, decision=True)["state"] == "replaced"
+        assert len(KIND_BLOCKS["risks"].findall((host / "decision-report.html").read_text(encoding="utf-8"))) == 1
+        _settled(host, "decision")
+
+
+@pytest.mark.parametrize("unrendered", ["<!-- </section> -->", "<template></section></template>"])
+def test_a_closing_tag_the_browser_does_not_render_does_not_end_the_section_a_new_block_goes_into(tmp_path: Path, unrendered: str) -> None:
+    old = "\n</section>"
+    report = FULL_REPORT.replace(RISK_TABLE + old, f"{RISK_TABLE}\n{unrendered}{old}").replace(HOST_GLOSSARY + old, f"{HOST_GLOSSARY}\n{unrendered}{old}")
+    host = _full(tmp_path, report)
+    out = REPORT.host_section(host)
+    assert [out["blocks"][k]["state"] for k in ("risks", "glossary")] == ["written", "written"]
+    text = _html(host)
+    for kind in ("risks", "glossary"):
+        (found,) = KIND_BLOCKS[kind].finditer(text)
+        assert text[:found.start()].endswith(unrendered + "\n") and text[found.end():].startswith("\n</section>")
+    _settled(host)
+    decision = DECISION_REPORT.replace(RISK_TABLE + old, f"{RISK_TABLE}\n{unrendered}{old}")
+    (host / "decision-report.html").write_text(decision, encoding="utf-8")
+    REPORT.host_section(host, decision=True)
+    (found,) = KIND_BLOCKS["risks"].finditer((host / "decision-report.html").read_text(encoding="utf-8"))
+    assert KIND_BLOCKS["risks"].sub("", (host / "decision-report.html").read_text(encoding="utf-8")).replace("\n\n</section>", "\n</section>") == decision
+    _settled(host, "decision")
+
+
+@pytest.mark.parametrize(("before", "after"), HIDDEN)
+def test_a_glossary_row_the_browser_does_not_render_does_not_define_a_term(tmp_path: Path, monkeypatch, before: str, after: str) -> None:
+    _quiet(monkeypatch)
+    row = "<tr><td>Converse API</td><td>The host's own meaning.</td></tr>"
+    report = FULL_REPORT.replace(HOST_NOTE, HOST_NOTE + "\n<p>Requests go through the Converse API.</p>")
+    shown = _full(tmp_path / "shown", report.replace("<tr><td>RDS</td>", row + "<tr><td>RDS</td>"))
+    assert REPORT.host_section(shown)["blocks"]["glossary"]["terms"] == []
+    hidden = _full(tmp_path / "hidden", report.replace("<tr><td>RDS</td>", before + row + after + "<tr><td>RDS</td>"))
+    assert REPORT.host_section(hidden)["blocks"]["glossary"]["terms"] == ["Converse"]
+    _settled(hidden)
+
+
+@pytest.mark.parametrize(("kind", "label"), [("risks", "AI migration risks"), ("glossary", "AI glossary")])
+def test_a_hidden_open_tag_with_no_closing_tag_is_refused_by_host_section_and_named_by_the_validator(tmp_path: Path, kind: str, label: str) -> None:
+    host = _full(tmp_path)
+    REPORT.host_section(host)
+    remains = _html(host).replace(HOST_NOTE, f'{HOST_NOTE}\n<!-- <div class="{KINDS[kind]}"> -->')
+    (host / "migration-report.html").write_text(remains, encoding="utf-8")
+    assert any(f"the {label} block has no closing tag inside its section" in line for line in VALIDATOR._validate_ai_block(remains, host, "full"))
+    before = _snapshot(host)
+    rc, out = _cli("host-section", str(host))
+    assert rc == 1 and out["error"] == "report_block_malformed" and _snapshot(host) == before, out

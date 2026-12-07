@@ -434,3 +434,63 @@ def test_wrong_typed_handoff_artifacts_give_a_failure_line_or_nothing_for_the_ne
         assert errors == []
     malformed = GOOD.replace('data-report-sha256="', 'data-report-sha256=7 data-x="').replace('data-generation-ai-sha256="none"', "data-generation-ai-sha256")
     assert _check(malformed, run_dir) and all(isinstance(e, str) for e in _check(malformed, run_dir))
+
+
+# --------------------------------------------------------------------------- the two added blocks are checked in rendered markup only
+HIDDEN = [("<!-- ", " -->"), ("<template>", "</template>"), ("<TEMPLATE hidden>\n", "\n</TEMPLATE >")]
+
+
+@pytest.mark.parametrize(("before", "after"), HIDDEN)
+def test_a_risks_block_the_browser_does_not_render_is_not_the_block(run_dir: Path, before: str, after: str) -> None:
+    hidden = before + _risks() + after
+    _named(_check(_with_terms(_doc(hidden)), run_dir), "exactly one AI migration risks block written by bedrock-migration-assessment, found 0")
+    # A hidden old copy beside the rendered block is not a second block.
+    assert _check(_with_terms(_doc(hidden + "\n" + _risks())), run_dir) == []
+
+
+@pytest.mark.parametrize(("before", "after"), HIDDEN)
+def test_a_risks_block_the_browser_does_not_render_is_not_the_block_of_a_decision_report(run_dir: Path, before: str, after: str) -> None:
+    hidden = before + _risks() + after
+    _named(_check(_decision(hidden + "\n"), run_dir, "decision"),
+           "exactly one AI migration risks block written by bedrock-migration-assessment, found 0", DECISION_RERUN)
+    assert _check(_decision(hidden + "\n" + _risks() + "\n"), run_dir, "decision") == []
+
+
+@pytest.mark.parametrize(("before", "after"), HIDDEN)
+def test_a_glossary_block_the_browser_does_not_render_is_not_the_block(run_dir: Path, before: str, after: str) -> None:
+    hidden = before + _terms() + after
+    _named(_check(_with_terms(_doc(), hidden), run_dir), "exactly one AI glossary block written by bedrock-migration-assessment, found 0")
+    # A hidden old copy beside the rendered block is not a second block or a repeated caption. It is part of the rest of the
+    # report, so the rendered block records it and a change to it puts the block out of date.
+    beside = _doc(host_terms=HOST_TERMS + "\n" + hidden)
+    assert "<caption>AI terms used in this report</caption>" in hidden and _check(_with_terms(beside), run_dir) == []
+    changed = _with_terms(beside).replace(before + '<div class="bma-ai-glossary" data-block-sha256="', before + '<div class="bma-ai-glossary" data-block-sha256="0')
+    _named(_check(changed, run_dir), "the AI glossary block was written for another version of this report")
+
+
+@pytest.mark.parametrize("unrendered", ["<!-- </section> -->", "<template></section></template>"])
+def test_a_closing_tag_the_browser_does_not_render_does_not_end_the_section_of_a_new_block(run_dir: Path, unrendered: str) -> None:
+    doc = _doc(unrendered + "\n" + _risks(), host_terms=HOST_TERMS + "\n" + unrendered)
+    assert _check(_with_terms(doc), run_dir) == []
+    assert _check(_decision(unrendered + "\n" + _risks() + "\n"), run_dir, "decision") == []
+    # The first rendered closing tag still ends each section.
+    after_risks = _doc(unrendered).replace('<section id="appendix-ai">', _risks() + '\n<section id="appendix-ai">')
+    _named(_check(_with_terms(after_risks), run_dir), 'the AI migration risks block sits outside <section id="exec-risks">')
+    _named(_check(_decision(unrendered + "\n").replace("</main>", _risks() + "\n</main>"), run_dir, "decision"),
+           'the AI migration risks block sits outside <section id="exec-risks">', DECISION_RERUN)
+    late = _doc(host_terms=HOST_TERMS + "\n" + unrendered)
+    _named(_check(late.replace("</main>", _terms(rest=late) + "\n</main>"), run_dir), 'the AI glossary block sits outside <section id="appendix-glossary">')
+
+
+@pytest.mark.parametrize(("before", "after"), HIDDEN)
+def test_a_glossary_table_the_browser_does_not_render_is_not_the_hosts_table_or_a_second_table(run_dir: Path, before: str, after: str) -> None:
+    _named(_check(_with_terms(_doc(host_terms=before + HOST_TERMS + after)), run_dir),
+           'the AI glossary block must come after the <table class="glossary-table"> the report writes itself')
+    copy = before + "<table><caption>AI terms used in this report</caption></table>" + after
+    assert _check(_with_terms(_doc(host_terms=HOST_TERMS + "\n" + copy)), run_dir) == []
+
+
+@pytest.mark.parametrize(("cls", "label"), [("bma-ai-risks", "AI migration risks"), ("bma-ai-glossary", "AI glossary")])
+def test_a_hidden_open_tag_with_no_closing_tag_is_named_because_report_ai_refuses_it(run_dir: Path, cls: str, label: str) -> None:
+    remains = GOOD.replace("<h2>Top risks</h2>", f'<h2>Top risks</h2>\n<!-- <div class="{cls}"> -->')
+    assert any(f"the {label} block has no closing tag inside its section" in e for e in _check(remains, run_dir))

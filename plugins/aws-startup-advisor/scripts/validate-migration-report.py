@@ -1799,8 +1799,9 @@ AI_SECTION_CLOSE = re.compile(r"</section\s*>", re.IGNORECASE)
 AI_TOC = re.compile(r'<nav\b[^>]*\bclass=(["\'])(?:[^"\']*\s)?toc(?:\s[^"\']*)?\1[^>]*>.*?(?:</nav\s*>|\Z)', re.DOTALL | re.IGNORECASE)
 AI_CAPTION = re.compile(r"<caption\b[^>]*>(.*?)</caption>", re.DOTALL | re.IGNORECASE)
 AI_BLOCK_SOURCES = (("aws-design-ai.json", "data-aws-design-ai-sha256"), ("estimation-ai.json", "data-estimation-ai-sha256"))
-# The blocks report-ai.py appends to a section the host writes: name, class, section id. Each is found and removed with its own
-# pattern, the one report-ai.py removes it with, so the hash of the rest of the report is taken over the same text.
+# The blocks report-ai.py appends to a section the host writes: name, class, section id. Each is matched with its own pattern, the
+# one report-ai.py removes it with, so the hash of the rest of the report is taken over the text report-ai.py hashed. Like the
+# appendix block, only a block the browser renders is the block (_live_matches), and its section ends at its first rendered </section>.
 AI_ADDED_BLOCKS = (("AI migration risks", "bma-ai-risks", "exec-risks"), ("AI glossary", "bma-ai-glossary", "appendix-glossary"))
 AI_ADDED_BLOCK = {
     cls: re.compile(rf'(?:^[ \t]*)?<div class="{cls}"([^>]*)>((?:(?!</?section\b|<div\b).)*?)</div>\n?', re.DOTALL | re.MULTILINE)
@@ -1842,8 +1843,10 @@ def _validate_ai_added_block(html: str, migration_dir: Path, handoff: object, la
         return []
     if count != 1:
         return [f'the {label} block needs one <section id="{sid}"> and the report has {count}; remove the extra section, then {rerun}']
-    blocks = list(AI_ADDED_BLOCK[cls].finditer(html))
-    if html.count(f'<div class="{cls}"') > len(blocks):
+    # Only a block the browser renders counts: one inside a comment or a <template> shows nothing. An open tag with no closing
+    # tag inside its section is refused wherever it is, because report-ai.py refuses to write beside it.
+    blocks = _live_matches(AI_ADDED_BLOCK[cls], html)
+    if html.count(f'<div class="{cls}"') > len(AI_ADDED_BLOCK[cls].findall(html)):
         return [f"the {label} block has no closing tag inside its section; remove the block's remains by hand or "
                 f"write the report again, then {rerun}"]
     if len(blocks) != 1:
@@ -1851,7 +1854,7 @@ def _validate_ai_added_block(html: str, migration_dir: Path, handoff: object, la
                 f"found {len(blocks)}; {rerun}"]
     block = blocks[0]
     opened = next(iter(_live_matches(re.compile(rf'<section\b[^>]*\bid=["\']{sid}["\'][^>]*>', re.IGNORECASE), html)), None)
-    closed = html.find("</section>", opened.end()) if opened else -1
+    closed = next((m.start() for m in _live_matches(AI_SECTION_CLOSE, html) if m.start() >= opened.end()), -1) if opened else -1
     end = closed if closed != -1 else len(html)
     if not opened or not opened.end() <= block.start() < end:
         return [f'the {label} block sits outside <section id="{sid}">; {rerun}']
@@ -1875,15 +1878,16 @@ def _validate_ai_added_block(html: str, migration_dir: Path, handoff: object, la
         elif attrs.get("data-generation-ai-sha256") != "none":
             errors.append(f"the {label} block was rendered from a generation-ai.json that ai-handoff.json does not record; {rerun}")
         return errors
-    rest = AI_ADDED_BLOCK[cls].sub("", html).replace("\r\n", "\n").replace("\r", "\n")
+    # The rest of the report is everything but the rendered block. report-ai.py leaves no other block of this kind behind.
+    rest = (html[:block.start()] + html[block.end():]).replace("\r\n", "\n").replace("\r", "\n")
     if attrs.get("data-report-sha256") != hashlib.sha256(rest.encode("utf-8")).hexdigest():
         errors.append(f"the {label} block was written for another version of this report; {rerun}")
-    before = html[opened.end():block.start()]
-    if not AI_GLOSSARY_TABLE.search(before):
+    if not any(opened.end() <= m.start() < block.start() for m in _live_matches(AI_GLOSSARY_TABLE, html)):
         errors.append(f'the {label} block must come after the <table class="glossary-table"> the report writes itself; '
                       f"write that table, then {rerun}")
     written = {_caption_text(c) for c in AI_CAPTION.findall(inner)}
-    for caption in sorted({_caption_text(c) for c in AI_CAPTION.findall(before)} & written):
+    beside = [m.group(1) for m in _live_matches(AI_CAPTION, html) if opened.end() <= m.start() < block.start()]
+    for caption in sorted({_caption_text(c) for c in beside} & written):
         errors.append(f'the glossary has a second table captioned "{caption}" beside the block that already holds it; '
                       "remove the table written by hand")
     return errors

@@ -703,7 +703,8 @@ def glossary_terms(text: str) -> list[tuple[str, str]]:
     seen = _visible(text)
     opens = _live(_section_open(KINDS["glossary"][1]), text)
     close = next((m.start() for m in _live(SECTION_CLOSE, text, opens[0].end())), len(text)) if opens else 0
-    defined = [_visible(cell) for cell in GLOSSARY_ROW.findall(text[opens[0].end():close])] if opens else []
+    # A row inside a comment or a <template> defines nothing for the reader, so it does not keep a term out of the block.
+    defined = [_visible(cell) for cell in GLOSSARY_ROW.findall(INERT.sub(" ", text[opens[0].end():close]))] if opens else []
     return [(term, meaning) for term, meaning in GLOSSARY
             if re.search(GLOSSARY_MATCH[term], seen, re.I) and not any(re.search(GLOSSARY_MATCH[term], cell, re.I) for cell in defined)]
 
