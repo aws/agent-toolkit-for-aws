@@ -194,7 +194,7 @@ commit." Suggest at most one.
      and render it in **decision** mode — write
      `$MIGRATION_DIR/decision-report.html` and `$MIGRATION_DIR/DECISION.md`
      per that file's decision-mode rules (no appendices, no Terraform, CTA
-     footer). Validate with
+     footer). When `ai-handoff.json` exists with a `status` other than `deferred`, then run `python3 "<BMA_BASE>/scripts/report-ai.py" host-section "$MIGRATION_DIR" --decision` in this window: `<BMA_BASE>` is the `bma_base` path the handoff probe printed in this phase (`references/shared/ai-handoff.md` § Paths; run the probe again if this window does not have it). The script adds bedrock-migration-assessment's unranked "AI migration risks" group at the end of `exec-risks`; you do not edit the HTML. A non-zero exit means the group was not added: show `error` and `detail` and go on to the validator, which then fails the decision report. After any later change to `exec-risks`, run the command again before the validator. Validate with
      `python3 "$PLUGIN_ROOT/scripts/validate-migration-report.py" "$MIGRATION_DIR/decision-report.html" --mode decision --migration-dir "$MIGRATION_DIR"`
      and pass `--estimation-infra` / `--estimation-ai` / `--aws-design` when
      those files exist so the Cost Optimization gate can fire

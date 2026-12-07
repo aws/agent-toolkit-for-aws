@@ -526,6 +526,8 @@ a `<dl>` or loose paragraphs. Define monthly run rate as recurring modeled
 cloud-service charges and explicitly distinguish it from total cost of
 ownership.
 
+When bedrock-migration-assessment ran the AI track (`ai-handoff.json` is in `$MIGRATION_DIR/`) and the skill's main window runs that skill's report script after the report is written, the script appends an "AI terms used in this report" table after yours, with the AI terms the report uses and your table does not define. Never write or edit that table. Your own table still needs its three rows, and the report validator requires the appended block and fails an edited or out-of-date one.
+
 ## Skill spec must supply
 
 The report spec (the phase file inside the skill's own references that loaded

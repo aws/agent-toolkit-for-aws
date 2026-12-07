@@ -17,7 +17,7 @@ This release covers five phases:
 | Estimate | Runs `references/phases/estimate/estimate-ai.md`: prices the design from measured usage or the Q7 band, compares it with the current provider, and checks the result with `scripts/estimate-ai.py` | `estimation-ai.json`                           |
 | Generate | Opt-in. Runs `references/phases/generate/generate-ai.md`: writes the migration plan and the artifacts each route needs, and checks them with `scripts/generate-ai.py` | `generation-ai.json`, `ai-migration/`          |
 
-A run this skill started on its own also gets `migration-report.html`, a draft HTML report that `scripts/report-ai.py` renders from the artifacts, after Estimate when the user does not generate, and after Generate (`references/phases/report/report-ai.md`). It is not a phase, never blocks one, and is never written in a combined run; there the host skill's report takes its AI appendix tables from the same script (`host-section`).
+A run this skill started on its own also gets `migration-report.html`, a draft HTML report that `scripts/report-ai.py` renders from the artifacts, after Estimate when the user does not generate, and after Generate (`references/phases/report/report-ai.md`). It is not a phase, never blocks one, and is never written in a combined run; there the host skill's report takes its AI appendix tables, its AI migration risks group and its AI glossary terms from the same script (`host-section`).
 
 Generate writes files only: it never edits the user's code and never runs anything against AWS. Do not load phase files from any other skill.
 

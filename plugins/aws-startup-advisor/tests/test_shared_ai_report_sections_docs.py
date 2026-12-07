@@ -1,4 +1,4 @@
-"""Each host runs the assessment's AI appendix builder in its main window, and no worker spec asks for the tables by hand."""
+"""Each host runs the assessment's AI report builder in its main window, and no worker spec asks for the tables, the AI risks group or the AI terms by hand."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -7,6 +7,9 @@ import pytest
 
 SKILLS = Path(__file__).resolve().parent.parent / "skills"
 COMMAND = 'python3 "<BMA_BASE>/scripts/report-ai.py" host-section "$MIGRATION_DIR"'
+DECISION_COMMAND = COMMAND + " --decision"
+# Per host that writes decision-report.html: the Decision gate file its main window follows. azure-to-aws writes no decision-report.html.
+DECISION_GATES = {"gcp-to-aws": "references/phases/estimate/estimate.md", "heroku-to-aws": "references/phases/estimate/estimate-assemble.md"}
 # Per host: the file its main window follows after the report worker returns, the heading of that main-window step, and the worker's report spec.
 HOSTS = {
     "gcp-to-aws": ("references/phases/generate/generate-report.md", "## Step C: Post-write validation (MAIN WINDOW",
@@ -25,13 +28,16 @@ def test_only_the_main_window_file_runs_the_builder(host: str) -> None:
     main, step, _ = HOSTS[host]
     mentions = {str(path.relative_to(SKILLS / host)): path.read_text(encoding="utf-8").count("host-section")
                 for path in sorted((SKILLS / host).rglob("*.md")) if "host-section" in path.read_text(encoding="utf-8")}
-    assert set(mentions) <= {main, "references/shared/validate-migration-report.md"} and main in mentions, mentions
+    allowed = {main, "references/shared/validate-migration-report.md"} | ({DECISION_GATES[host]} if host in DECISION_GATES else set())
+    assert set(mentions) <= allowed and main in mentions, mentions
     text = _text(host, main)
-    assert text.count(COMMAND) == 1
+    assert text.count(COMMAND) == 1 and DECISION_COMMAND not in text
     assert step in text and text.index(step) < text.index(COMMAND), "the command must sit in the main-window step"
     line = next(l for l in text.splitlines() if COMMAND in l)
     assert "`status` other than `deferred`" in line or "the assessment route" in line
     assert "you do not edit the HTML" in line and "A non-zero exit means the block was not inserted" in line and "fails the report" in line
+    assert 'The same command adds the unranked "AI migration risks" group at the end of `exec-risks`' in line and "`appendix-glossary`" in line
+    assert "After any later change to the report, run the command again before the validator" in line
 
 
 @pytest.mark.parametrize("host", sorted(HOSTS))
@@ -74,3 +80,54 @@ def test_render_to_aws_does_not_run_the_builder() -> None:
     hits = [str(path) for path in sorted((SKILLS / "render-to-aws").rglob("*.md"))
             if "report-ai.py" in path.read_text(encoding="utf-8") or "host-section" in path.read_text(encoding="utf-8")]
     assert hits == []
+
+
+@pytest.mark.parametrize("host", sorted(DECISION_GATES))
+def test_the_decision_gate_adds_the_ai_risks_group_in_the_main_window_before_it_validates(host: str) -> None:
+    text = _text(host, DECISION_GATES[host])
+    assert text.count(DECISION_COMMAND) == 1 and text.count("host-section") == 1
+    line = next(l for l in text.splitlines() if DECISION_COMMAND in l)
+    assert "`status` other than `deferred`" in line and "in this window" in line and "you do not edit the HTML" in line
+    assert "A non-zero exit means the group was not added" in line and "fails the decision report" in line
+    step = text.index("**Render the decision pack:**")
+    written = text.index("decision-report.html", step)
+    assert step < written < text.index(DECISION_COMMAND) < text.index("validate-migration-report.py", step)
+    assert "worker" not in line.lower()
+
+
+def test_azure_writes_no_decision_report_so_its_estimate_files_do_not_run_the_builder() -> None:
+    estimate = sorted((SKILLS / "azure-to-aws/references/phases/estimate").glob("*.md"))
+    assert estimate and all("host-section" not in path.read_text(encoding="utf-8") for path in estimate)
+    assert "The full HTML `decision-report.html` twin is deferred" in _text("azure-to-aws", "references/phases/estimate/estimate-assemble.md")
+
+
+@pytest.mark.parametrize("host", sorted(HOSTS))
+def test_no_other_file_runs_the_builder_and_the_vendored_rules_carry_no_command(host: str) -> None:
+    for path in sorted((SKILLS / host).rglob("*.md")):
+        rel, text = str(path.relative_to(SKILLS / host)), path.read_text(encoding="utf-8")
+        if rel in (HOSTS[host][0], DECISION_GATES.get(host), "references/shared/validate-migration-report.md"):
+            continue
+        assert "host-section" not in text and "report-ai.py" not in text, rel
+    for rel in ("references/vendored/report/report-decision-core.md", "references/vendored/report/report-appendix-skeleton.md"):
+        assert "--decision" not in _text(host, rel)
+
+
+def test_the_shared_rules_leave_the_ai_risks_group_and_the_ai_terms_to_the_builder() -> None:
+    risks = (SKILLS / "shared/report/report-decision-core.md").read_text(encoding="utf-8").split("## Top Risks (`exec-risks`)")[1].split("\n## ")[0]
+    assert 'adds an unranked "AI migration risks" group at the end of this section, in both report modes' in risks
+    assert "Never write or edit that group" in risks and "The table above and its rules are unchanged" in risks and "main window" in risks
+    assert "Table columns: Risk · **Impact** · **Likelihood** · Mitigation" in risks
+    terms = (SKILLS / "shared/report/report-appendix-skeleton.md").read_text(encoding="utf-8").split("### Appendix J — Glossary")[1].split("\n## ")[0]
+    assert 'appends an "AI terms used in this report" table after yours' in terms and "your table does not define" in terms
+    assert "Never write or edit that table" in terms and "Your own table still needs its three rows" in terms and "main window" in terms
+    assert "Include only terms that appear in the report" in terms
+    for text in (risks, terms):
+        assert "host-section" not in text and "report-ai.py" not in text
+
+
+def test_the_assessment_doc_describes_the_three_blocks_and_the_decision_flag() -> None:
+    doc = (SKILLS / "bedrock-migration-assessment/references/phases/report/report-ai.md").read_text(encoding="utf-8").split("## Host reports: the AI blocks")[1]
+    for needle in ("host-section <the host's $MIGRATION_DIR> [--decision]", "| AI migration risks | `exec-risks` |", "| AI glossary | `appendix-glossary` |",
+                   "`no_section`", "run the command again after every change, before the validator", "into `decision-report.html`",
+                   "without the capability-catalog gaps", "only when `ai-handoff.json` records it"):
+        assert needle in doc, needle
