@@ -17,13 +17,13 @@ using discovery data (table sizes, cardinality, join/filter patterns).
 |----------|----------|-------|
 | `PRIMARY INDEX (col)` (single) | `DISTKEY(col)` | TD PI drives data distribution; DISTKEY is the closest analog. Distribution only — **uniqueness is not enforced** in Redshift. |
 | `PRIMARY INDEX (a, b, …)` (multi) | Mechanical default = `DISTSTYLE EVEN` (per `conversion-rules.md`); this optimization pass may upgrade to `DISTKEY(col)` on one high-cardinality join col (or `DISTSTYLE AUTO`) | Redshift DISTKEY is single-column. Don't blindly pick the first PI column. |
-| `UNIQUE PRIMARY INDEX (col)` | `DISTKEY(col)` + enforce uniqueness upstream | Redshift does not enforce PK/unique constraints; declare them (informational) for the optimizer, but dedup in the load/ETL. |
+| `UNIQUE PRIMARY INDEX (col)` | `DISTKEY(col)` + enforce uniqueness upstream | Redshift does not enforce PK/unique constraints; declare them (informational) for the optimizer, but dedup in the load/ETL. **Silent divergence — always flag** (`conversion-rules.md`). |
 | `PARTITION BY RANGE_N(col …)` (PPI) | `SORTKEY(col)` | TD partitions for pruning; Redshift uses sort keys + zone maps for the same effect. Date/timestamp PPIs → date `SORTKEY`. |
 | Secondary Index (SI), Hash Index | *(none)* | No direct equivalent. Rely on SORTKEY + zone maps; for selective lookups consider a `SORTKEY` on the filter column. |
 | Join Index | Materialized View | Pre-computed/aggregated join → `CREATE MATERIALIZED VIEW`. |
-| `SET TABLE` | `CREATE TABLE` + dedup logic | Redshift allows duplicate rows; if SET (no-dupes) semantics matter, dedup on load (`ROW_NUMBER()`/staging). |
+| `SET TABLE` | `CREATE TABLE` + dedup logic | Redshift allows duplicate rows. **Silent divergence — always flag, even with a UNIQUE PI** (`conversion-rules.md`): the DDL converts cleanly while the target starts keeping rows the source rejected, and the target enforces neither guarantee. Dedup on load (`ROW_NUMBER()`/staging). |
 | `MULTISET TABLE` | `CREATE TABLE` | Direct — duplicates allowed in both. |
-| `COMPRESS` / `COMPRESS (vals)` | `ENCODE az64` / `ENCODE bytedict` | Column compression. Let `ENCODE AUTO` decide unless you have a reason; bytedict suits low-cardinality. |
+| `COMPRESS` / `COMPRESS (vals)` | A column `ENCODE` supported by the **target type** (rules and the docs pointer in `conversion-rules.md`), or table-level `ENCODE AUTO` | Column compression. An encoding the type doesn't support fails `CREATE TABLE` (for example, `az64` on `CHAR`/`VARCHAR`). Let table-level `ENCODE AUTO` decide unless you have a reason; bytedict suits low-cardinality. |
 | `NO PRIMARY INDEX` (NoPI) | `DISTSTYLE EVEN` | Even, round-robin distribution. |
 | `COLLECT STATISTICS` | `ANALYZE` | Run after load; Redshift also auto-analyzes. |
 

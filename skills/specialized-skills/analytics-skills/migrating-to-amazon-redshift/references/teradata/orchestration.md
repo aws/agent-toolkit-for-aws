@@ -14,10 +14,10 @@ Run in order; each phase's `result/` is the durable hand-off that feeds the next
 | # | Phase | Reads | Produces (`output/<phase>/result/`) |
 |---|-------|-------|-------------------------------------|
 | 1 | **Discovery** | `references/teradata/discovery-queries.md` | `discovery/result/inventory.json` |
-| 2 | **Conversion** (incl. code review) | `conversion-rules.md`, `data-type-mapping.md`, `architecture-mapping.md`, `stored-procedure-migration.md`, `bteq-to-rsql.md`, `common-errors.md` | `conversion/result/{ddl,sql,procedures,rsql}/`, `manual_review.json` |
+| 2 | **Conversion** (incl. code review) | `conversion-rules.md`, `data-type-mapping.md`, `architecture-mapping.md`, `stored-procedure-migration.md`, `bteq-to-rsql.md`, `common-errors.md`, `temporal-tables.md` | `conversion/result/{ddl,sql,procedures,rsql}/`, `manual_review.json` |
 | 3 | **Data migration** | `data-migration-patterns.md`, `inventory.json` | `data_migration/result/{extract,load,templates}/`, `migration_manifest.json` |
 | 4 | **Validation** | `validation-patterns.md`, `migration_manifest.json` | `validation/result/validation_report.json` |
-| 5 | **Performance** | `performance.md` | `performance/result/{perf_baseline,perf_compare}.json` |
+| 5 | **Performance** | `performance.md`, `sizing.md` | `performance/result/{perf_baseline,perf_compare,sizing_recommendation}.json` |
 | 6 | **Reporting** | `reporting.md` + every prior `result/` | `reporting/result/migration_report.md` |
 
 > Conversion folds in a **code-review gate**: low conversion confidence (scored per the rubric
@@ -97,7 +97,7 @@ Keep one row per phase. `result pointer` is the relative path the next phase rea
 
 ## Decision points (guidance for the AI)
 
-- **Full vs incremental load** — default to `full-load` (truncate-and-reload, idempotent). Use
+- **Full vs incremental load** — default to `full-load` (reload in one transaction, idempotent). Use
   incremental/CDC only when the table is too large to reload in the cutover window *and* a
   reliable high-water-mark column exists. See `data-migration-patterns.md`.
 - **Connected vs disconnected** — see Execution modes. Decide once at run start; it changes
