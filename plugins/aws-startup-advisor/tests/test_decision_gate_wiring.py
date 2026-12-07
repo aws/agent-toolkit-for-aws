@@ -66,7 +66,7 @@ def test_migration_credit_notice_is_vendored_and_qualified() -> None:
     # Same product name as the closing What's next block.
     assert "Startups Migrate" not in text
     assert "[AWS Startup Advisor](" in text
-    # Name no platform the writer does not import (Render is gated off).
+    # The notice names no platform, so one text serves every skill that renders it.
     assert "Render" not in text
     assert "upload below" not in text.lower()
     for provider in UPFRONT_DISCOVER_FILES:
@@ -95,9 +95,9 @@ def test_readme_uses_qualification_based_migration_credit_copy() -> None:
     # the superseded claim that Azure is held back until the importer supports it must be gone
     assert "until the downstream importer accepts Azure plans" not in text
     assert "GCP and Heroku currently write importable plans" not in text
-    # Render is wired but gated: it must not be listed as a writer, and the README says why.
-    assert "Render has the same fail-open handoff wiring" in text
-    assert "returns `PLAN_SKIP` (no file, migration unaffected) until the importer is confirmed to accept the `RENDER` platform" in text
+    # Render's writer is enabled: the page says so, and the superseded "gated" sentence must be gone.
+    assert "Render writes an importable plan too: its writer maps to the importer's `RENDER` platform for infrastructure runs" in text
+    assert "until the importer is confirmed to accept the `RENDER` platform" not in text
     assert "GCP, Heroku, and Render currently write importable plans" not in text
 
 
