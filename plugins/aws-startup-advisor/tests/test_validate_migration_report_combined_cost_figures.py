@@ -325,6 +325,14 @@ def test_two_overflowing_figures_are_two_named_failures() -> None:
          ["estimation-infra.json projected_costs.aws_monthly_balanced is not a finite, non-negative dollar amount: an integer of 401 digits"]),
         ({"estimation-ai.json": {"cost_comparison": {"projected_bedrock_monthly": 10**400}}},
          ["estimation-ai.json cost_comparison.projected_bedrock_monthly is not a finite, non-negative dollar amount: an integer of 401 digits"]),
+        ({"estimation-infra.json": {"projected_costs": {"aws_monthly_balanced": float("inf")}}},
+         ["estimation-infra.json projected_costs.aws_monthly_balanced is not a finite, non-negative dollar amount: inf"]),
+        ({"estimation-ai.json": {"cost_comparison": {"projected_bedrock_monthly": float("inf")}}},
+         ["estimation-ai.json cost_comparison.projected_bedrock_monthly is not a finite, non-negative dollar amount: inf"]),
+        ({"estimation-infra.json": {"projected_costs": {"aws_monthly_balanced": float("-inf")}}},
+         ["estimation-infra.json projected_costs.aws_monthly_balanced is not a finite, non-negative dollar amount: -inf"]),
+        ({"estimation-infra.json": {"projected_costs": {"aws_monthly_balanced": 1e15}}}, []),
+        ({"estimation-infra.json": {"projected_costs": {"aws_monthly_balanced": -5}}}, []),
         ({"estimation-ai.json": {"cost_comparison": "x"}}, []),
         ({"estimation-infra.json": {"projected_costs": {"aws_monthly_balanced": True}}}, []),
         ({"estimation-infra.json": 5, "estimation-ai.json": "x"},
@@ -476,14 +484,19 @@ def test_a_wrong_shaped_estimate_file_fails_the_command_without_a_traceback(
 
 @pytest.mark.parametrize(("mode", "build", "validate", "name"), MODES, ids=MODE_IDS)
 @pytest.mark.parametrize("side", ["ai", "infra"])
-def test_an_oversized_figure_fails_the_command_without_a_traceback(tmp_path: Path, mode, build, validate, name, side: str) -> None:
+@pytest.mark.parametrize("value", [10**400, float("inf"), float("-inf")], ids=["401-digit integer", "Infinity", "-Infinity"])
+def test_an_oversized_figure_fails_the_command_without_a_traceback(
+    tmp_path: Path, mode, build, validate, name, side: str, value
+) -> None:
+    """json.dumps writes float("inf") as Infinity, which the validator reads back as
+    inf, the same value a JSON 1e400 parses to."""
     run_dir = build(tmp_path)
     path = run_dir / f"estimation-{side}.json"
     estimate = json.loads(path.read_text(encoding="utf-8"))
     if side == "ai":
-        estimate["cost_comparison"]["projected_bedrock_monthly"] = 10**400
+        estimate["cost_comparison"]["projected_bedrock_monthly"] = value
     else:
-        estimate["projected_costs"]["aws_monthly_balanced"] = 10**400
+        estimate["projected_costs"]["aws_monthly_balanced"] = value
     path.write_text(json.dumps(estimate), encoding="utf-8")
     result = validate(run_dir)
     assert result.returncode == 1 and "is not a finite, non-negative dollar amount" in result.stderr, result.stdout + result.stderr
@@ -545,7 +558,7 @@ def test_the_core_states_the_same_rule_the_validator_applies() -> None:
         "do **not** write the anchor",
         'Always put `data-cost-key="combined_aws_monthly"` on it',
         '"Not comparable" with no dollar amount',
-        "Both anchors must sit inside `exec-tco`",
+        "A required anchor must sit inside `exec-tco`",
         "differ by at most $1",
     ):
         assert phrase in core, phrase

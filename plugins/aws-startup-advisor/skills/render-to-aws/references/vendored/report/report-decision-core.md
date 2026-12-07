@@ -277,7 +277,7 @@ shared validator holds the two AWS cells below to those files:
 
 Example: `<td data-cost-key="ai_monthly_bedrock">$540</td>` and
 `<td data-cost-key="combined_aws_monthly"><strong>$652</strong></td>`. The
-attributes are not reader-visible text. Both anchors must sit inside
+attributes are not reader-visible text. A required anchor must sit inside
 `exec-tco`; a missing one, or a figure that differs from the estimate files, is
 a validator FAIL. The total is the sum of the two estimate figures, rounded
 for display; the sum of the two figures as displayed is also accepted (the two

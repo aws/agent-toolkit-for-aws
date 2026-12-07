@@ -1720,7 +1720,8 @@ def _estimate_shape_errors(loaded: dict[str, object]) -> list[str]:
     """Named reasons for an estimate file whose shape the cost checks cannot read:
     a top level that is not a JSON object (including a file that holds `null`),
     an estimation-infra.json `projected_costs` that is present and not an object,
-    or a combined-check figure that is an integer too large for a float.
+    or a combined-check figure that is not finite or is above the bound
+    (`_MAX_MONTHLY_DOLLARS`), as an integer or a float.
     `loaded` maps a file name to its parsed content, for the files that were read.
     main() calls this before validate_report so these fail the report with a
     reason. Never raises."""
@@ -1747,10 +1748,19 @@ def _estimate_shape_errors(loaded: dict[str, object]) -> list[str]:
             parent, leaf = figure_paths[filename]
             figure = doc.get(parent)
             figure = figure.get(leaf) if isinstance(figure, dict) else None
-            if isinstance(figure, int) and abs(figure) > _MAX_MONTHLY_DOLLARS:
+            if (
+                isinstance(figure, (int, float))
+                and not isinstance(figure, bool)
+                and not abs(figure) <= _MAX_MONTHLY_DOLLARS
+            ):
+                shown = (
+                    f"an integer of {len(str(abs(figure)))} digits"
+                    if isinstance(figure, int)
+                    else repr(figure)
+                )
                 errors.append(
                     f"{filename} {parent}.{leaf} is not a finite, non-negative "
-                    f"dollar amount: an integer of {len(str(abs(figure)))} digits"
+                    f"dollar amount: {shown}"
                 )
     return errors
 
