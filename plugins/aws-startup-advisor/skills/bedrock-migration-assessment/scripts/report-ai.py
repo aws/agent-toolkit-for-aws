@@ -364,7 +364,9 @@ def risks_list(ctx: dict) -> str:
             risks.append(f"{pair} is a model change: compare outputs before you move traffic.")
         if row.get("quota_risk") == "high":
             risks.append(f"Quota risk is high for {e(row['aws_model_id'])}: request a quota increase before you move traffic.")
-    risks += [e(w) for w in (design.get("regional_warnings") or []) + (design.get("multi_model_warnings") or [])]
+    risks += [f"{e(w['service'])} in {e(w['target_region'])} (nearest available Region: {e(w['nearest_available'])}): {e(w['impact'])}"
+              for w in design.get("regional_warnings") or []]
+    risks += [e(w["message"]) for w in design.get("multi_model_warnings") or []]
     risks += [_gap_risk(g) for g in ctx.get("capability_gaps", [])]
     risks = list(dict.fromkeys(risks)) or ["No risk was recorded beyond the confidence of the estimate."]
     return _ul(risks)

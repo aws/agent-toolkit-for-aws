@@ -173,6 +173,27 @@ def test_an_edit_to_a_new_block_or_to_the_report_after_it_fails_the_gate_until_t
     assert shared.returncode == 0 and local.returncode == 0, shared.stderr + local.stderr
 
 
+def test_a_design_warning_reaches_top_risks_as_a_sentence_and_the_gate_still_passes(tmp_path: Path) -> None:
+    run_dir = _copy(tmp_path)
+    design = json.loads((run_dir / "aws-design-ai.json").read_text(encoding="utf-8"))
+    design["regional_warnings"] = [{"service": "Claude Sonnet 4.5", "target_region": "eu-central-1", "nearest_available": "eu-west-1",
+                                    "impact": "Requests leave eu-central-1 until the model is offered there."}]
+    design["multi_model_warnings"] = [{"type": "embeddings_reindex", "message": "Re-embed every document and rebuild the index before cutover."}]
+    (run_dir / "aws-design-ai.json").write_text(json.dumps(design, indent=2), encoding="utf-8")
+    handoff = json.loads((run_dir / "ai-handoff.json").read_text(encoding="utf-8"))
+    handoff["artifacts"]["aws-design-ai.json"] = hashlib.sha256((run_dir / "aws-design-ai.json").read_bytes()).hexdigest()
+    (run_dir / "ai-handoff.json").write_text(json.dumps(handoff), encoding="utf-8")
+    built = _run(str(BUILDER), "host-section", str(run_dir))
+    assert built.returncode == 0, built.stdout + built.stderr
+    html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
+    risks = html[html.index('<div class="bma-ai-risks"'):]
+    risks = risks[:risks.index("</div>")]
+    assert ("<li>Claude Sonnet 4.5 in eu-central-1 (nearest available Region: eu-west-1): Requests leave eu-central-1 until the model "
+            "is offered there.</li><li>Re-embed every document and rebuild the index before cutover.</li>") in risks
+    assert "{" not in risks and "&quot;" not in risks
+    shared, local = _gate(run_dir)
+    assert shared.returncode == 0 and "REPORT_OK" in shared.stdout, shared.stdout + shared.stderr
+    assert local.returncode == 0 and "REPORT_OK" in local.stdout, local.stdout + local.stderr
 def _decision_run(tmp_path: Path, host: str) -> tuple[Path, list[str]]:
     """A combined run at the Decision gate: the host's decision golden plus the AI design and estimate the handoff accepted."""
     run_dir = tmp_path / "after-decide-complete"

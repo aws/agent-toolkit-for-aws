@@ -916,7 +916,8 @@ def test_the_standalone_report_and_a_host_report_take_the_glossary_table_from_on
 
 
 def _risks_before_the_blocks(ctx: dict) -> str:
-    """render_risks as it stood before the risk list was shared, kept here so the standalone section cannot drift."""
+    """render_risks as it stood before the risk list was shared, kept here so the standalone section cannot drift.
+    One line differs from then: a design warning is written as a sentence, where it used to be printed as a JSON object."""
     e, design, gen = REPORT.e, ctx["data"]["aws-design-ai.json"], ctx["data"].get("generation-ai.json")
     risks = [e(r) for r in (gen["recommendation"].get("key_risks") or [])] if gen else []
     for row in design["ai_architecture"]["bedrock_models"]:
@@ -926,7 +927,9 @@ def _risks_before_the_blocks(ctx: dict) -> str:
             risks.append(f"{pair} is a model change: compare outputs before you move traffic.")
         if row.get("quota_risk") == "high":
             risks.append(f"Quota risk is high for {e(row['aws_model_id'])}: request a quota increase before you move traffic.")
-    risks += [e(w) for w in (design.get("regional_warnings") or []) + (design.get("multi_model_warnings") or [])]
+    risks += [f"{e(w['service'])} in {e(w['target_region'])} (nearest available Region: {e(w['nearest_available'])}): {e(w['impact'])}"
+              for w in design.get("regional_warnings") or []]
+    risks += [e(w["message"]) for w in design.get("multi_model_warnings") or []]
     risks += [REPORT._gap_risk(g) for g in ctx.get("capability_gaps", [])]
     risks = list(dict.fromkeys(risks)) or ["No risk was recorded beyond the confidence of the estimate."]
     return '<section id="exec-risks">\n<h2>Risks</h2>\n<ul>' + "".join(f"<li>{i}</li>" for i in risks) + "</ul>\n</section>"
@@ -1165,14 +1168,40 @@ def test_untrusted_risk_text_is_escaped_in_the_host_risks_group(tmp_path: Path) 
     def hostile(host: Path) -> None:
         _edit(host / "generation-ai.json", lambda d: d["recommendation"].update(key_risks=[HOSTILE]))
         _edit(host / "aws-design-ai.json", lambda d: (d["ai_architecture"]["bedrock_models"][0].update(capability_gaps=[HOSTILE]),
-                                                      d.update(regional_warnings=[HOSTILE + " again"])))
+                                                      d.update(multi_model_warnings=[{"type": "embeddings_reindex", "message": HOSTILE + " again"}],
+                                                               regional_warnings=[dict.fromkeys(REGIONAL_WARNING, HOSTILE)])))
     host = _full(tmp_path, change=hostile)
     REPORT.host_section(host)
     body = _kind(host, "risks")[1]
-    assert body.count(REPORT.e(HOSTILE)) == 3 and "<script" not in body and HOSTILE not in _html(host)
+    assert body.count(REPORT.e(HOSTILE)) == 7 and "<script" not in body and HOSTILE not in _html(host)
     assert VALIDATOR._validate_ai_block(_html(host), host, "full") == []
 
 
+REGIONAL_WARNING = {"service": "Claude Sonnet 4.5", "target_region": "eu-central-1", "nearest_available": "eu-west-1",
+                    "impact": "Requests leave eu-central-1 until the model is offered there."}
+MULTI_MODEL_WARNING = {"type": "embeddings_reindex", "message": "Re-embed every document and rebuild the index before cutover."}
+def _warn(path: Path) -> None:
+    _edit(path, lambda d: d.update(regional_warnings=[REGIONAL_WARNING], multi_model_warnings=[MULTI_MODEL_WARNING]))
+def test_design_warnings_are_sentences_in_both_report_kinds_and_never_json_objects(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-generate-mixed")
+    _warn(run / "aws-design-ai.json")
+    host = _full(tmp_path, change=lambda d: _warn(d / "aws-design-ai.json"))
+    lines = ("<li>Claude Sonnet 4.5 in eu-central-1 (nearest available Region: eu-west-1): "
+             "Requests leave eu-central-1 until the model is offered there.</li>"
+             "<li>Re-embed every document and rebuild the index before cutover.</li>")
+    standalone = _section_span(REPORT.render(REPORT.gather(run)), "exec-risks")
+    REPORT.host_section(host)
+    body = _kind(host, "risks")[1]
+    for text in (standalone, body):
+        assert lines in text and "{" not in text and "embeddings_reindex" not in text and "nearest_available" not in text, text
+    assert VALIDATOR._validate_ai_block(_html(host), host, "full") == []
+@pytest.mark.parametrize("key", ["regional_warnings", "multi_model_warnings"])
+def test_a_design_warning_the_risk_list_cannot_read_is_a_named_error(tmp_path: Path, key: str) -> None:
+    host = _full(tmp_path, change=lambda d: _edit(d / "aws-design-ai.json", lambda doc: doc.update({key: ["free text"]})))
+    before = _snapshot(host)
+    rc, out = _cli("host-section", str(host))
+    assert rc == 1 and out["error"] == "report_render_failed" and "exec-risks" in out["detail"], out
+    assert _snapshot(host) == before
 def test_decision_writes_only_the_risks_group_into_the_decision_report(tmp_path: Path) -> None:
     host = _full(tmp_path, generation=False)
     (host / "decision-report.html").write_text(DECISION_REPORT, encoding="utf-8")
