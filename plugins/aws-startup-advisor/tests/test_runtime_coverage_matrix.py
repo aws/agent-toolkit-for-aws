@@ -29,12 +29,14 @@ def runs(tmp_path_factory: pytest.TempPathFactory) -> dict:
     def get(name: str) -> dict:
         if name not in done:
             parent = tmp_path_factory.mktemp(name)
+            declined = ()
             if name in SCANS:
                 host, profile = SCANS[name]["host"], h.scan_profile(SCANS[name]["fixture"])
+                declined = tuple(SCANS[name].get("declined_signals", ()))
             else:
                 spec = RUNS[name]
                 host, profile = spec["host"], h.build_profile(spec) if spec["direct"] or spec["openrouter"] else None
-            done[name] = h.direct_run(parent, profile) if host is None else h.combined_run(parent, host, profile)
+            done[name] = h.direct_run(parent, profile, declined) if host is None else h.combined_run(parent, host, profile, declined=declined)
         return done[name]
     return get
 
@@ -93,9 +95,15 @@ def test_every_stand_in_target_is_an_active_pricing_cache_row(source: str) -> No
 SOURCE_PRICES = (h.SKILLS / "bedrock-migration-assessment" / "references" / "vendored" / "ai" / "source-provider-pricing.md").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("source", sorted(h.MATRIX["targets"]))
-def test_every_stand_in_source_price_is_the_published_source_rate(source: str) -> None:
+def _priced(source: str) -> list[tuple[str | None, dict]]:
+    """Each source service a target is priced for: its default, then every by_service override."""
     target = h.MATRIX["targets"][source]
+    return [(None, target), *((service, {**target, **override}) for service, override in target.get("by_service", {}).items())]
+def _price_cases() -> list[tuple[str, str | None]]:
+    return [(source, service) for source in sorted(h.MATRIX["targets"]) for service, _ in _priced(source)]
+@pytest.mark.parametrize(("source", "service"), _price_cases())
+def test_every_stand_in_source_price_is_the_published_source_rate(source: str, service: str | None) -> None:
+    target = dict(_priced(source))[service]
     table = [[c.strip() for c in line.split("|")[1:4]] for line in SOURCE_PRICES.splitlines() if line.startswith("|")]
     if target["source_pricing_row"] is None:
         assert source not in {cells[0].lower().replace(" ", "-") for cells in table}, "the list Design reads has a row for this model"
@@ -104,8 +112,24 @@ def test_every_stand_in_source_price_is_the_published_source_rate(source: str) -
         ((rate_in, rate_out),) = [cells[1:] for cells in table if cells[0] == target["source_pricing_row"]]
         published = "unverified" if "_unverified_" in (rate_in, rate_out) else f"{rate_in}/{rate_out} per 1M tokens"
     assert target["source_provider_price"] == published
-
-
+def _all_scanned_workloads() -> list[tuple[str, str, str]]:
+    return sorted({(w["workload_id"], w["source_service"], w["model"]) for spec in SCANS.values() for w in h.scan_profile(spec["fixture"])["workloads"]})
+def test_a_scanned_vertex_ai_gemini_2_5_workload_is_priced_at_the_named_replacement_never_the_retired_row() -> None:
+    """source-provider-pricing.md "Gemini 2.5 retirement": a Vertex AI workload on any 2.5 model is estimated against Google's replacement, never the 2.5 row."""
+    vertex = [(sid, model) for sid, service, model in _all_scanned_workloads() if service == "vertex_ai" and model.startswith("gemini-2.5")]
+    assert vertex, "no scan run exercises a Vertex AI 2.5 model"
+    retired = {cells[0] for line in SOURCE_PRICES.splitlines() if line.startswith("|") for cells in [[c.strip() for c in line.split("|")[1:]]]
+               if cells[0].startswith("Gemini 2.5") and "Vertex AI 2026-10-20" in line}
+    assert "Gemini 2.5 Pro" in retired and "Gemini 2.5 Flash" in retired
+    for _, model in vertex:
+        priced = dict(_priced(model))
+        price = priced.get("vertex_ai", priced[None])
+        assert price["source_pricing_row"] not in retired, model
+        assert price["source_provider_price"] == "0.75/3.75 per 1M tokens", model
+def test_the_vertex_ai_gemini_price_reaches_the_design_row_while_the_developer_api_row_keeps_its_own(runs) -> None:
+    rows = {(r["source_model_id"]): r for r in h.read(runs("ai-only-gemini-scan")["bma_dir"] / "aws-design-ai.json")["ai_architecture"]["bedrock_models"]}
+    assert rows["gemini-2.5-pro"]["source_provider_price"] == "0.75/3.75 per 1M tokens"
+    assert rows["gemini-2.5-flash"]["source_provider_price"] == "0.30/2.50 per 1M tokens"
 def test_ai_only_direct_anthropic_runs_in_the_engines_direct_mode(runs) -> None:
     steps = runs("ai-only-anthropic")
     assert steps["readiness"]["initiated_by"] is None and steps["readiness"]["through"] == "generate"
@@ -348,6 +372,38 @@ def test_one_scanned_model_called_through_two_apis_keeps_one_route_per_api(runs)
     assert sorted((r["source_model_id"], r["required_client_api"]) for r in routes) == [("gpt-4o", "chat_completions"), ("gpt-4o", "responses")]
 
 
+def test_a_scanned_provider_run_feature_flows_through_clarify_and_design_to_a_mantle_route_per_api(runs) -> None:
+    steps = runs("ai-only-openai-scan")
+    bma, signals = steps["bma_dir"], _scan("ai-only-openai-scan")["mantle_signals"]
+    q105 = h.read(bma / "preferences.json")["ai_constraints"]["mantle_requirements"]
+    kept = [s for s in signals if s["selector"] == "projects"]
+    assert q105["chosen_by"] == "user" and [(e["selector"], e["source"], e["evidence"]) for e in q105["value"]] == \
+        [(s["selector"], "detected", s["evidence"][0]["detail"]) for s in kept]
+    rows = h.read(bma / "aws-design-ai.json")["ai_architecture"]["bedrock_models"]
+    assert sorted((r["migration_path"], r["required_client_api"], r["mantle_selector"], r["mantle_requirement"]["source"]) for r in rows) == \
+        [("mantle_openai_chat", "chat_completions", "projects", "detected"), ("mantle_openai_responses", "responses", "projects", "detected")]
+    assert all("endpoint_assumption" not in r for r in rows)
+    assert sorted((r["route_id"].split("__")[1], r["required_client_api"]) for r in steps["generate_plan"]["routes"]) == \
+        [("mantle-openai-chat", "chat_completions"), ("mantle-openai-responses", "responses")]
+def test_every_declined_signal_is_one_the_scan_detected() -> None:
+    for spec in SCANS.values():
+        detected = {s["selector"] for s in h.scan_profile(spec["fixture"]).get("mantle_signals", [])}
+        assert set(spec.get("declined_signals", ())) <= detected
+def test_a_scanned_profile_without_provider_run_features_keeps_the_skipped_default(runs) -> None:
+    q105 = h.read(runs("ai-only-gemini-scan")["bma_dir"] / "preferences.json")["ai_constraints"]["mantle_requirements"]
+    assert q105["chosen_by"] == "default" and q105["value"] == [{"workload_id": "*", "selector": "none", "source": "none"}]
+@pytest.mark.parametrize("name", sorted(SCANS))
+def test_design_lists_the_files_the_scan_found_and_names_the_openrouter_path_only_for_a_gateway_call(name: str, runs) -> None:
+    steps, profile = runs(name), _scan(name)
+    root = _artifacts(steps)
+    migration = h.read(root / "aws-design-ai.json")["ai_architecture"]["code_migration"]
+    assert migration["files_to_modify"] == list(dict.fromkeys(c["file"] for w in profile["workloads"] for c in w["call_sites"]))
+    fronted = any(w.get("gateway") == "openrouter" for w in profile["workloads"])
+    assert ("openrouter_path" in migration) is fronted
+    if fronted:
+        assert migration["openrouter_path"] == "direct"
+    assert "disclosures" in steps["generate_plan"]
+    assert not [d for d in steps["generate_plan"]["disclosures"] if "openrouter_path" in d]
 def test_one_provider_scanned_through_two_source_services_keeps_both(runs) -> None:
     rows = runs("ai-only-gemini-scan")["design_plan"]["rows"]
     assert sorted((r["provider"], r["source_service"], r["model_id"]) for r in rows) == \
