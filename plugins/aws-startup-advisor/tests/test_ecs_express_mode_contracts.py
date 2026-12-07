@@ -22,10 +22,22 @@ DESIGN_FILES = {
     "azure": SKILLS / "azure-to-aws" / "references" / "design-refs" / "compute.md",
     "heroku": SKILLS / "heroku-to-aws" / "references" / "phases" / "design" / "design-mapping.md",
 }
+class _JoinedFiles:
+    """Several Markdown files read as one text. heroku-to-aws keeps `security.tf` (Step 5) in generate-terraform.md
+    and `compute.tf` (Step 6: standard services, Express Mode, the ALB) in generate-terraform-fargate.md."""
+
+    def __init__(self, *paths: Path) -> None:
+        self.paths = paths
+
+    def read_text(self, encoding: str = "utf-8") -> str:
+        return "\n".join(path.read_text(encoding=encoding) for path in self.paths)
+
+
+_HEROKU_GENERATE = SKILLS / "heroku-to-aws" / "references" / "phases" / "generate"
 GENERATE_FILES = {
     "gcp": SKILLS / "gcp-to-aws" / "references" / "phases" / "generate" / "generate-artifacts-infra.md",
     "azure": SKILLS / "azure-to-aws" / "references" / "phases" / "generate" / "generate-artifacts-infra.md",
-    "heroku": SKILLS / "heroku-to-aws" / "references" / "phases" / "generate" / "generate-terraform.md",
+    "heroku": _JoinedFiles(_HEROKU_GENERATE / "generate-terraform.md", _HEROKU_GENERATE / "generate-terraform-fargate.md"),
 }
 ESTIMATE_FILES = {
     "gcp": SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md",
@@ -140,7 +152,16 @@ def test_generate_pins_a_provider_that_has_the_express_resource() -> None:
         assert "6.23.0" in text, f"{skill}: must record the version that introduced the resource"
 
 
-HEROKU_GENERATE_DOCS = SKILLS / "heroku-to-aws" / "references" / "phases" / "generate" / "generate-docs.md"
+# The guide template and the per-target sections its Step 1 renders into MIGRATION_GUIDE.md (Express Mode is in
+# the Fargate one, the failback query in the database one).
+HEROKU_GENERATE_DOCS = _JoinedFiles(
+    _HEROKU_GENERATE / "generate-docs.md",
+    _HEROKU_GENERATE / "generate-docs-prereq-cnb-template.md",
+    _HEROKU_GENERATE / "generate-docs-dns-route53-template.md",
+    _HEROKU_GENERATE / "generate-docs-deploy-beanstalk-template.md",
+    _HEROKU_GENERATE / "generate-docs-deploy-fargate-template.md",
+    _HEROKU_GENERATE / "generate-docs-rollback-database-template.md",
+)
 GCP_FAST_PATH = SKILLS / "gcp-to-aws" / "references" / "design-refs" / "fast-path.md"
 GCP_DESIGN_INFRA = SKILLS / "gcp-to-aws" / "references" / "phases" / "design" / "design-infra.md"
 EXPRESS_INFRA_POLICY_ARN = "arn:aws:iam::aws:policy/service-role/AmazonECSInfrastructureRoleforExpressGatewayServices"

@@ -32,6 +32,10 @@ Read `shared/pricing-cache.md` for AWS infrastructure and source-provider rates.
 
 This prevents silent failures — the user sees the pricing constraint upfront, not after 5 minutes of estimation work.
 
+### Step 0c: Region rates (target Region other than us-east-1)
+
+When `preferences.json` → `design_constraints.target_region` is not us-east-1 and an infrastructure estimate will run (outer Estimate; an inner workshop reprice makes no offer), load `references/vendored/pricing/region-rates.md` and follow it before any sub-estimate file. It offers measured prices for that Region to a user who signs in to AWS, records the answer in `$MIGRATION_DIR/region-rates.json`, and never blocks the estimate. It is the only live price lookup in this phase. `estimate-infra.md` § **Target-Region pricing** then prices from that file when it holds measured rates, and from the Region factors otherwise.
+
 ### Pricing Hierarchy
 
 Each sub-estimate file uses this lookup order per service:
@@ -124,8 +128,9 @@ Load `shared/handoff-gates.md`. **Re-read from disk** each active estimate artif
 - `recommendation.path` ∈ `{migrate_optimized, migrate_phased, stay}`
 - `recommendation.path_label` is non-empty
 - `recommendation.migrate_if` and `recommendation.stay_if` are non-empty arrays
+- Outer Estimate only (an inner workshop reprice skips this check), when `design_constraints.target_region` is a commercial AWS Region other than us-east-1 (a three-part code such as `eu-south-2` that does not start with `cn-`; `us-gov-west-1` and `us-iso-east-1` are not commercial): `$MIGRATION_DIR/region-rates.json` exists, its `region` is that Region, and its `status` ∈ `{measured, declined, unavailable}` (Step 0c made the offer and recorded the answer). Read the file only; do not ask, look up or write here.
 
-**On any FAIL:** Emit `GATE_FAIL | phase=estimate | field=<path> | reason=missing`. **Do NOT modify artifacts to pass the gate.** **Do NOT update `.phase-status.json`.** Tell the user to re-run `estimate-infra.md` Part 7 (recommendation block).
+**On any FAIL:** Emit `GATE_FAIL | phase=estimate | field=<path> | reason=missing`. **Do NOT modify artifacts to pass the gate.** **Do NOT update `.phase-status.json`.** Tell the user to re-run `estimate-infra.md` Part 7 (recommendation block), or Step 0c of this file when the failing field is `region-rates.json`.
 
 **On PASS:** Emit `HANDOFF_OK | phase=estimate | artifacts=<comma-separated active estimate files>`.
 

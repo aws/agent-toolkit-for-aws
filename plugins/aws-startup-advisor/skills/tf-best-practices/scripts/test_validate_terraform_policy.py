@@ -270,7 +270,7 @@ def test_heroku_policy_check_runs_after_eks_fragment() -> None:
         / "generate"
     )
     phase = (phase_dir / "generate.md").read_text()
-    terraform_fragment = (phase_dir / "generate-terraform.md").read_text()
+    terraform_fragment = (phase_dir / "generate-terraform-finish.md").read_text()
     assembler = (phase_dir / "generate-assemble.md").read_text()
 
     assert phase.index("_id: eks-generate") < phase.index("_assemble:")

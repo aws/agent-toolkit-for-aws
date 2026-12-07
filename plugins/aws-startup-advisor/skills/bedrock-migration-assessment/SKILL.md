@@ -97,7 +97,7 @@ Load `references/phases/discover/discover.md` and follow it. It either validates
 
 ## Step 2: Clarify
 
-Set `phases.clarify` to `"in_progress"`. Set `phases.design`, `phases.estimate`, and `phases.generate` to `"pending"` in the same write when any is `"in_progress"` or `"completed"`: new answers make the saved design, estimate, and artifacts stale. Then load `references/phases/clarify/clarify-ai-only.md` and follow it. It writes `preferences.json` in the shape defined by `references/shared/schema-preferences.md`.
+Set `phases.clarify` to `"in_progress"`. Set `phases.design`, `phases.estimate`, and `phases.generate` to `"pending"` in the same write when any is `"in_progress"` or `"completed"`: new answers make the saved design, estimate, and artifacts stale. Then load `references/phases/clarify/clarify-ai-only.md` and follow it. It writes `preferences.json` in the shape defined by `references/shared/schema-preferences.md`. When the user corrects a detected model, it replaces that model in `ai-workload-profile.json` with `scripts/correct-model.py` (never in a combined run).
 
 Update `.phase-status.json` with read-merge-write: change only the phase being advanced, `current_phase`, and `last_updated`. Never change `run_id`. When Clarify completes, set `phases.clarify` to `"completed"` and `current_phase` to `"design"`.
 
