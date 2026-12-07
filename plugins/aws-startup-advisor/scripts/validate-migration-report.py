@@ -1789,9 +1789,20 @@ def _validate_integration_section(html: str, migration_dir: Path | None) -> list
     return errors
 
 
-AI_BLOCK = re.compile(r'<div class="bma-ai-sections"([^>]*)>\n(.*?)\n</div>', re.DOTALL)
+# The same bounds as report-ai.py: a block ends at the first </div> and never crosses a section boundary or another <div>.
+AI_BLOCK = re.compile(r'<div class="bma-ai-sections"([^>]*)>((?:(?!</?section\b|<div\b).)*?)</div>', re.DOTALL)
+AI_INERT = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style|template)\b[^>]*>.*?(?:</\1\s*>|\Z)", re.DOTALL | re.IGNORECASE)
+AI_SECTION_OPEN = re.compile(r'<section\b[^>]*\bid=["\']appendix-ai["\'][^>]*>', re.IGNORECASE)
+AI_LINK = re.compile(r'<a\b[^>]*\bhref=["\']#appendix-ai["\']', re.IGNORECASE)
+AI_NEXT_LINK = re.compile(r'<li\b[^>]*>\s*<a\b[^>]*\bhref=["\']#appendix-artifacts["\']', re.IGNORECASE)
 AI_CAPTION = re.compile(r"<caption\b[^>]*>(.*?)</caption>", re.DOTALL | re.IGNORECASE)
 AI_BLOCK_SOURCES = (("aws-design-ai.json", "data-aws-design-ai-sha256"), ("estimation-ai.json", "data-estimation-ai-sha256"))
+
+
+def _live_matches(pattern: re.Pattern, html: str) -> list[re.Match]:
+    """Matches outside comments and inert subtrees, so a raw search agrees with _section_id_counts."""
+    inert = [m.span() for m in AI_INERT.finditer(html)]
+    return [m for m in pattern.finditer(html) if not any(a <= m.start() < b for a, b in inert)]
 
 
 def _caption_text(inner: str) -> str:
@@ -1815,16 +1826,21 @@ def _validate_ai_block(html: str, migration_dir: Path | None, mode: str) -> list
     if count != 1:
         return [f'the run has an AI track but the report has {count} <section id="appendix-ai">; {rerun}']
     blocks = list(AI_BLOCK.finditer(html))
+    if not blocks and '<div class="bma-ai-sections"' in html:
+        return ["the AI appendix block has no closing tag inside its section; remove the block's remains by hand or "
+                f"write the report again, then {rerun}"]
     if len(blocks) != 1:
         return [f"the AI appendix must hold exactly one block written by bedrock-migration-assessment, found {len(blocks)}; {rerun}"]
     block = blocks[0]
-    opened = re.search(r'<section\b[^>]*\bid=["\']appendix-ai["\'][^>]*>', html, re.IGNORECASE)
+    inner = block.group(2)
+    body = inner[1:-1] if len(inner) >= 2 and inner[0] == inner[-1] == "\n" else None  # report-ai.py writes ">\n", the body, "\n</div>"
+    opened = next(iter(_live_matches(AI_SECTION_OPEN, html)), None)
     closed = html.find("</section>", opened.end()) if opened else -1
     if not opened or not opened.end() <= block.start() < (closed if closed != -1 else len(html)):
         return [f'the AI appendix block sits outside <section id="appendix-ai">; {rerun}']
     attrs = dict(re.findall(r'\b(data-[a-z0-9-]+)="([^"]*)"', block.group(1)))
     errors = []
-    if attrs.get("data-block-sha256") != hashlib.sha256(block.group(2).encode("utf-8")).hexdigest():
+    if body is None or attrs.get("data-block-sha256") != hashlib.sha256(body.encode("utf-8")).hexdigest():
         errors.append(f"the AI appendix block was edited after it was written; {rerun}")
     for name, attr in AI_BLOCK_SOURCES:
         try:
@@ -1835,10 +1851,12 @@ def _validate_ai_block(html: str, migration_dir: Path | None, mode: str) -> list
             errors.append(f"the AI appendix block was rendered from another {name}, or that file is missing or unreadable; {rerun}")
     end = closed if closed != -1 else len(html)
     beside = html[opened.end():block.start()] + html[min(block.end(), end):end]
-    written = {_caption_text(c) for c in AI_CAPTION.findall(block.group(2))}
+    written = {_caption_text(c) for c in AI_CAPTION.findall(inner)}
     for caption in sorted({_caption_text(c) for c in AI_CAPTION.findall(beside)} & written):
         errors.append(f'the AI appendix has a second table captioned "{caption}" beside the block that already holds it; '
                       "remove the table written by hand")
+    if _live_matches(AI_NEXT_LINK, html) and not _live_matches(AI_LINK, html):
+        errors.append(f"the contents list has no link to the AI appendix (#appendix-ai); {rerun}")
     return errors
 
 

@@ -122,7 +122,8 @@ def test_a_deferred_handoff_needs_no_block_even_with_ai_files_left_in_the_run(ru
     _one(_check("<main>\n</main>\n", run_dir), 'the report has 0 <section id="appendix-ai">')
 
 
-@pytest.mark.parametrize("handoff", [b"\xff\x00 not json", b"[]", b'"deferred"', b'{"status": ["deferred"]}', b"[" * 100000])
+@pytest.mark.parametrize("handoff", [b"\xff\x00 not json", b"[]", b'"deferred"', b'{"status": ["deferred"]}', b"[" * 100000],
+                         ids=["not_json", "a_list", "a_string", "status_a_list", "nested_too_deep"])
 def test_a_handoff_that_does_not_say_deferred_keeps_the_block_required(run_dir: Path, handoff: bytes) -> None:
     (run_dir / "ai-handoff.json").write_bytes(handoff)
     _one(_check(_report("<p>Tables written by hand.</p>"), run_dir), "found 0")
@@ -166,3 +167,33 @@ def test_the_command_line_fails_a_report_whose_block_is_out_of_date(tmp_path: Pa
         out.write(b"\n")
     result = _cli(run)
     assert result.returncode == 1 and "rendered from another aws-design-ai.json" in result.stderr and "Traceback" not in result.stderr, result.stderr
+
+
+@pytest.mark.parametrize("damaged", [
+    _block().replace("\n</div>", "\n  </div>"),
+    _block().replace(">\n<p>", ">\n  <p>"),
+    _block().replace(">\n<p>", "><p>"),
+], ids=["closing_tag_indented", "body_indented", "no_line_break_after_the_open_tag"])
+def test_a_reformatted_block_counts_as_edited(run_dir: Path, damaged: str) -> None:
+    assert damaged != _block()
+    _one(_check(_report(damaged), run_dir), "was edited after it was written")
+
+
+def test_a_block_with_no_closing_tag_is_named_and_does_not_reach_into_the_next_section(run_dir: Path) -> None:
+    later = '<section id="appendix-artifacts">\n<div class="files">\n<p>main.tf</p>\n</div>\n</section>\n'
+    _one(_check(_report(_block().replace("\n</div>", "")), run_dir), "no closing tag inside its section")
+    _one(_check(_report(_block().replace("\n</div>", ""), after=later), run_dir), "no closing tag inside its section")
+
+
+def test_a_commented_out_section_tag_is_not_the_section(run_dir: Path) -> None:
+    placeholder = '<!-- <section id="appendix-ai"> when AI artifacts exist -->\n'
+    assert _check(placeholder + '<section id="appendix-costs">\n</section>\n' + _report(_block()), run_dir) == []
+    _one(_check(placeholder + "<main>\n</main>\n", run_dir), 'the report has 0 <section id="appendix-ai">')
+
+
+def test_a_contents_list_without_a_link_to_the_ai_appendix_fails(run_dir: Path) -> None:
+    entry, link = '<li><a href="#appendix-artifacts">Appendix E</a></li>', '<li><a class="toc" href=\'#appendix-ai\'>Appendix D</a></li>'
+    _one(_check(f"<ul>{entry}</ul>\n" + _report(_block()), run_dir), "the contents list has no link to the AI appendix (#appendix-ai)")
+    _one(_check(f"<ul><!-- {link} -->{entry}</ul>\n" + _report(_block()), run_dir), "the contents list has no link to the AI appendix")
+    assert _check(f"<ul>{link}{entry}</ul>\n" + _report(_block()), run_dir) == []
+    assert _check(f"<!-- <ul>{entry}</ul> -->\n" + _report(_block()), run_dir) == []

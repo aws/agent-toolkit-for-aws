@@ -39,10 +39,17 @@ HANDOFF = "ai-handoff.json"
 HOST_HEADING = "Appendix D — AI Migration"
 BLOCK_CLASS = "bma-ai-sections"
 HOST_INPUTS = ("aws-design-ai.json", "estimation-ai.json")
-HOST_BLOCK = re.compile(r'<div class="bma-ai-sections"[^>]*>\n.*?\n</div>\n?', re.S)
+# An old block ends at the first </div> after its open tag. It never runs across a section boundary or another <div>,
+# so a block whose closing tag was moved or removed cannot take the host's own sections with it.
+HOST_BLOCK = re.compile(r'(?:^[ \t]*)?<div class="bma-ai-sections"[^>]*>(?:(?!</?section\b|<div\b).)*?</div>\n?', re.S | re.M)
+HOST_BLOCK_OPEN = '<div class="bma-ai-sections"'
+# Markup a browser never renders as tags: the plugin's report validator skips it when it counts sections.
+INERT = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style|template)\b[^>]*>.*?(?:</\1\s*>|\Z)", re.S | re.I)
+SECTION_CLOSE = re.compile(r"</section\s*>", re.I)
+HEADING_CLOSE = re.compile(r"</h2\s*>", re.I)
 HOST_SECTION_OPEN = re.compile(r"<section\b[^>]*\bid=([\"'])appendix-ai\1[^>]*>", re.I)
 HOST_LINK = re.compile(r"<a\b[^>]*\bhref=([\"'])#appendix-ai\1", re.I)
-HOST_NEXT_LINK = re.compile(r"^([ \t]*)<li\b[^>]*>\s*<a\b[^>]*\bhref=([\"'])#appendix-artifacts\2", re.I | re.M)
+HOST_NEXT_LINK = re.compile(r"<li\b[^>]*>\s*<a\b[^>]*\bhref=([\"'])#appendix-artifacts\1", re.I)
 USAGE_FILES = ("openai-usage-profile.json", "anthropic-usage-profile.json", "openrouter-usage-profile.json")
 # The plugin's AI-only report section ids (scripts/validate-migration-report.py) plus exec-share and exec-optimization.
 SECTIONS = ("decision-summary", "exec-share", "exec-assumptions", "exec-optimization", "exec-risks",
@@ -582,30 +589,39 @@ def _section_open(sid: str) -> re.Pattern:
     return re.compile(rf"<section\b[^>]*\bid=([\"']){sid}\1[^>]*>", re.I)
 
 
-def _place(text: str, block: str) -> tuple[str, bool]:
-    """Put the block under the appendix-ai heading, creating the section and its contents link when the report has none.
+def _live(pattern: re.Pattern, text: str, start: int = 0) -> list[re.Match]:
+    """The pattern's matches outside comments and script, style and template subtrees."""
+    inert = [m.span() for m in INERT.finditer(text)]
+    return [m for m in pattern.finditer(text, start) if not any(a <= m.start() < b for a, b in inert)]
 
-    The second value says whether the report's contents list links to the section."""
-    opens = list(HOST_SECTION_OPEN.finditer(text))
+
+def _place(text: str, block: str) -> tuple[str, bool]:
+    """Put the block under the appendix-ai heading, creating the section when the report has none, and add the contents link
+    before the appendix-artifacts entry when the contents list has none. The second value says whether the list links to the section."""
+    opens = _live(HOST_SECTION_OPEN, text)
     if len(opens) > 1:
         raise ReportError("report_section_duplicate", f'<section id="appendix-ai"> appears {len(opens)} times')
     if opens:
         at = opens[0].end()
-        close = text.find("</section>", at)
-        heading = text.find("</h2>", at, close if close != -1 else len(text))
-        if heading != -1:
-            at = heading + len("</h2>")
+        close = next((m.start() for m in _live(SECTION_CLOSE, text, at)), len(text))
+        at = next((m.end() for m in _live(HEADING_CLOSE, text, at) if m.end() <= close), at)
         if text[at:at + 1] == "\n":
             at += 1
-        return text[:at] + block + "\n" + text[at:], bool(HOST_LINK.search(text))
-    section = f'<section id="appendix-ai">\n<h2>{e(HOST_HEADING)}</h2>\n{block}\n</section>\n'
-    found = (_section_open("appendix-artifacts").search(text), _section_open("appendix-config").search(text))
-    at = next((m.start() for m in found if m), next((i for i in (text.find("</main>"), text.find("</body>")) if i != -1), len(text)))
-    text = text[:at] + section + text[at:]
-    link = HOST_NEXT_LINK.search(text)
-    if link and not HOST_LINK.search(text):
-        text = text[:link.start()] + f'{link.group(1)}<li><a href="#appendix-ai">{e(HOST_HEADING)}</a></li>\n' + text[link.start():]
-    return text, bool(HOST_LINK.search(text))
+        text = text[:at] + block + "\n" + text[at:]
+    else:
+        section = f'<section id="appendix-ai">\n<h2>{e(HOST_HEADING)}</h2>\n{block}\n</section>\n'
+        found = [m.start() for sid in ("appendix-artifacts", "appendix-config") for m in _live(_section_open(sid), text)[:1]]
+        at = found[0] if found else next((i for i in (text.find("</main>"), text.find("</body>")) if i != -1), len(text))
+        text = text[:at] + section + text[at:]
+    entry = _live(HOST_NEXT_LINK, text)
+    if entry and not _live(HOST_LINK, text):
+        item, at = f'<li><a href="#appendix-ai">{e(HOST_HEADING)}</a></li>', entry[0].start()
+        line = text.rfind("\n", 0, at) + 1
+        if text[line:at].strip(" \t"):
+            text = text[:at] + item + text[at:]  # the entry shares its line with other markup
+        else:
+            text = text[:line] + text[line:at] + item + "\n" + text[line:]
+    return text, bool(_live(HOST_LINK, text))
 
 
 def host_section(run_dir: Path) -> dict:
@@ -615,7 +631,7 @@ def host_section(run_dir: Path) -> dict:
         return none
     try:
         handoff = json.loads((run_dir / HANDOFF).read_bytes().decode("utf-8"))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         raise ReportError("handoff_unreadable", f"{HANDOFF}: {exc}")
     if not isinstance(handoff, dict):
         raise ReportError("handoff_unreadable", f"{HANDOFF} is not a JSON object")
@@ -639,6 +655,9 @@ def host_section(run_dir: Path) -> dict:
     except (OSError, UnicodeDecodeError) as exc:
         raise ReportError("report_unreadable", f"{REPORT}: {exc}")
     stripped, removed = HOST_BLOCK.subn("", text)
+    if HOST_BLOCK_OPEN in stripped:
+        raise ReportError("report_block_malformed", f"{REPORT} holds an AI appendix block with no closing tag inside its section; "
+                                                    "remove the block's remains by hand or write the report again")
     result, linked = _place(stripped, block)
     if result == text:
         state = "unchanged"

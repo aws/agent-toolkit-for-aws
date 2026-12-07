@@ -35,6 +35,7 @@ def _module(name: str, path: Path):
 
 
 REPORT = _module("bma_report_ai", SCRIPT)
+VALIDATOR = _module("plugin_report_validator", PLUGIN_VALIDATOR)
 
 
 def _run(tmp_path: Path, fixture: str, **status) -> Path:
@@ -557,6 +558,9 @@ HOST_NOTE = "<p>Re-index the vector store after cutover.</p>"
 WITH_SECTION = HOST_REPORT.replace('    <li><a href="#appendix-artifacts">', '    <li><a href="#appendix-ai">Appendix D</a></li>\n    <li><a href="#appendix-artifacts">') \
     .replace('<section id="appendix-artifacts">', f'<section id="appendix-ai">\n<h2>Appendix D — AI Migration</h2>\n{HOST_NOTE}\n</section>\n<section id="appendix-artifacts">')
 BLOCK = re.compile(r'<div class="bma-ai-sections"([^>]*)>\n(.*?)\n</div>', re.S)
+# A later section with its own <div>, so a block removal that runs past the block has something to take.
+WITH_FILES = WITH_SECTION.replace("<h2>Appendix E</h2>\n", '<h2>Appendix E</h2>\n<div class="files">\n<p>main.tf</p>\n</div>\n')
+PLACEHOLDER = '<!-- <section id="appendix-ai"> when AI artifacts exist -->\n'
 
 
 def _host(tmp_path: Path, fixture: str, report: str | None = HOST_REPORT, change=None, name: str = "1204-0855") -> Path:
@@ -711,6 +715,10 @@ def _break(host: Path, case: str) -> None:
         handoff.write_text("[]")
     elif case == "handoff_not_json":
         handoff.write_text("{not json")
+    elif case == "handoff_too_deep":
+        handoff.write_text("[" * 100000)
+    elif case == "block_without_a_closing_tag":
+        report.write_text(WITH_FILES.replace(HOST_NOTE, f'<div class="bma-ai-sections" data-block-sha256="0">\n<p>Old tables</p>\n{HOST_NOTE}'), encoding="utf-8")
     elif case == "report_section_duplicate":
         report.write_text(WITH_SECTION.replace("</main>", '<section id="appendix-ai">\n<h2>Again</h2>\n</section>\n</main>'), encoding="utf-8")
 
@@ -719,7 +727,8 @@ def _break(host: Path, case: str) -> None:
     ("report_not_found", "report_not_found"), ("report_target_invalid", "report_target_invalid"), ("report_unreadable", "report_unreadable"),
     ("artifact_missing", "artifact_missing"), ("artifact_unreadable", "artifact_unreadable"), ("artifact_changed", "artifact_changed"),
     ("artifacts_not_an_object", "artifact_changed"), ("handoff_a_list", "handoff_unreadable"), ("handoff_not_json", "handoff_unreadable"),
-    ("report_section_duplicate", "report_section_duplicate")])
+    ("handoff_too_deep", "handoff_unreadable"), ("report_section_duplicate", "report_section_duplicate"),
+    ("block_without_a_closing_tag", "report_block_malformed")])
 def test_every_host_section_refusal_is_named_and_leaves_the_run_directory_unchanged(tmp_path: Path, case: str, code: str) -> None:
     host = _host(tmp_path, "bma-generate-mixed")
     _break(host, case)
@@ -760,3 +769,78 @@ def test_untrusted_strings_are_escaped_in_the_host_block(tmp_path: Path) -> None
     assert REPORT.host_section(host)["state"] == "inserted"
     body = _block(host)[1]
     assert body.count(REPORT.e(HOSTILE)) == 2 and "<script" not in body and HOSTILE not in _html(host)
+
+
+def _indent_block(text: str) -> str:
+    (found,) = BLOCK.finditer(text)
+    return text.replace(found.group(0), "\n".join("  " + line for line in found.group(0).split("\n")))
+
+
+@pytest.mark.parametrize("damage", [
+    _indent_block,
+    lambda text: text.replace(f"\n</div>\n{HOST_NOTE}", f"\n  </div>\n{HOST_NOTE}"),
+], ids=["block_indented", "closing_tag_indented"])
+def test_replacing_a_reformatted_block_changes_nothing_outside_it(tmp_path: Path, damage) -> None:
+    host = _host(tmp_path, "bma-generate-mixed", WITH_FILES)
+    assert REPORT.host_section(host)["state"] == "inserted"
+    text = _html(host)
+    assert BLOCK.sub("", text).replace("</h2>\n\n<p>", "</h2>\n<p>") == WITH_FILES
+    assert damage(text) != text
+    (host / "migration-report.html").write_text(damage(text), encoding="utf-8")
+    assert any("was edited after it was written" in line for line in VALIDATOR._validate_ai_block(_html(host), host, "full"))
+    assert REPORT.host_section(host)["state"] == "replaced"
+    assert _html(host) == text and VALIDATOR._validate_ai_block(text, host, "full") == []
+
+
+def test_a_block_whose_closing_tag_was_removed_is_refused_and_the_later_sections_stay(tmp_path: Path) -> None:
+    host = _host(tmp_path, "bma-generate-mixed", WITH_FILES)
+    REPORT.host_section(host)
+    broken = _html(host).replace(f"\n</div>\n{HOST_NOTE}", f"\n{HOST_NOTE}")
+    (host / "migration-report.html").write_text(broken, encoding="utf-8")
+    assert "no closing tag inside its section" in VALIDATOR._validate_ai_block(broken, host, "full")[0]
+    before = _snapshot(host)
+    rc, out = _cli("host-section", str(host))
+    assert rc == 1 and out["error"] == "report_block_malformed", out
+    assert _snapshot(host) == before and '<div class="files">\n<p>main.tf</p>\n</div>' in _html(host)
+
+
+def test_host_section_skips_a_commented_out_section_tag_before_the_real_section(tmp_path: Path) -> None:
+    host = _host(tmp_path, "bma-generate-mixed", WITH_SECTION.replace('<section id="appendix-ai">', PLACEHOLDER + '<section id="appendix-ai">'))
+    assert REPORT.host_section(host)["state"] == "inserted"
+    text = _html(host)
+    assert f'{PLACEHOLDER}<section id="appendix-ai">\n<h2>Appendix D — AI Migration</h2>\n<div class="bma-ai-sections"' in text
+    assert VALIDATOR._validate_ai_block(text, host, "full") == [] and REPORT.host_section(host)["state"] == "unchanged"
+
+
+def test_host_section_creates_the_section_when_the_report_has_only_a_commented_out_tag(tmp_path: Path) -> None:
+    artifacts = '<section id="appendix-artifacts">\n<h2>Appendix E</h2>\n</section>'
+    host = _host(tmp_path, "bma-generate-mixed", HOST_REPORT.replace(artifacts, PLACEHOLDER + artifacts))
+    assert REPORT.host_section(host) | {"inputs": 0, "block_sha256": 0} == {
+        "ok": True, "state": "inserted", "report": "migration-report.html", "contents_link": True, "inputs": 0, "block_sha256": 0}
+    text = _html(host)
+    assert f'{PLACEHOLDER}<section id="appendix-ai">\n<h2>Appendix D — AI Migration</h2>\n<div class="bma-ai-sections"' in text
+    assert f"</div>\n</section>\n{artifacts}" in text and text.count('href="#appendix-ai"') == 1
+    assert VALIDATOR._validate_ai_block(text, host, "full") == [] and REPORT.host_section(host)["state"] == "unchanged"
+
+
+def test_host_section_links_the_section_when_the_contents_entries_share_a_line(tmp_path: Path) -> None:
+    one_line = HOST_REPORT.replace('</li>\n    <li><a href="#appendix-artifacts">', '</li><li><a href="#appendix-artifacts">')
+    assert one_line != HOST_REPORT
+    host = _host(tmp_path, "bma-generate-mixed", one_line)
+    assert REPORT.host_section(host)["contents_link"] is True
+    text = _html(host)
+    assert '</li><li><a href="#appendix-ai">Appendix D — AI Migration</a></li><li><a href="#appendix-artifacts">' in text
+    assert VALIDATOR._validate_ai_block(text, host, "full") == []
+
+
+def test_a_removed_contents_link_fails_the_validator_and_host_section_puts_it_back(tmp_path: Path) -> None:
+    host = _host(tmp_path, "bma-generate-mixed", WITH_SECTION)
+    REPORT.host_section(host)
+    text, link = _html(host), '    <li><a href="#appendix-ai">Appendix D</a></li>\n'
+    assert text.count(link) == 1
+    (host / "migration-report.html").write_text(text.replace(link, ""), encoding="utf-8")
+    errors = VALIDATOR._validate_ai_block(_html(host), host, "full")
+    assert len(errors) == 1 and "the contents list has no link to the AI appendix (#appendix-ai)" in errors[0], errors
+    assert REPORT.host_section(host)["contents_link"] is True
+    assert _html(host) == text.replace(link, '    <li><a href="#appendix-ai">Appendix D — AI Migration</a></li>\n')
+    assert VALIDATOR._validate_ai_block(_html(host), host, "full") == []

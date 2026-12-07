@@ -84,6 +84,8 @@ def test_dropping_an_ai_section_fails_the_gate(section_id, fails_shared, tmp_pat
     shared, local = _gate(run_dir)
     assert local.returncode == 1 and f'<section id="{section_id}">' in local.stderr, local.stderr
     assert (shared.returncode == 1) is fails_shared, shared.stdout + shared.stderr
+    if section_id == "appendix-ai":
+        assert 'the run has an AI track but the report has 0 <section id="appendix-ai">' in shared.stderr, shared.stderr
 
 
 def test_the_golden_ai_appendix_is_exactly_what_the_assessment_builder_writes(tmp_path: Path) -> None:
