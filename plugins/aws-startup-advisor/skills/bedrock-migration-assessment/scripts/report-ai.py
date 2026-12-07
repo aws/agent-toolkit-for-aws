@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Plan, write and check migration-report.html for a standalone bedrock-migration-assessment run, rendered only from checked artifacts.
 
-host-section writes the same AI appendix tables into a host skill's migration-report.html as one hashed block."""
+host-section writes the same AI appendix tables, an unranked AI migration risks group and the AI glossary terms the report uses into a
+host skill's migration-report.html, each as one hashed block in its own section. With --decision it writes the risks group into
+decision-report.html."""
 from __future__ import annotations
 
 import argparse
@@ -35,7 +37,9 @@ def _load(name: str, file: str):
 readiness = _load("bma_report_readiness", "readiness.py")
 
 REPORT = "migration-report.html"
+DECISION_REPORT = "decision-report.html"
 HANDOFF = "ai-handoff.json"
+GENERATION = "generation-ai.json"
 HOST_HEADING = "Appendix D — AI Migration"
 BLOCK_CLASS = "bma-ai-sections"
 HOST_INPUTS = ("aws-design-ai.json", "estimation-ai.json")
@@ -43,6 +47,19 @@ HOST_INPUTS = ("aws-design-ai.json", "estimation-ai.json")
 # so a block whose closing tag was moved or removed cannot take the host's own sections with it.
 HOST_BLOCK = re.compile(r'(?:^[ \t]*)?<div class="bma-ai-sections"[^>]*>(?:(?!</?section\b|<div\b).)*?</div>\n?', re.S | re.M)
 HOST_BLOCK_OPEN = '<div class="bma-ai-sections"'
+# Each kind of block a host report carries: its class, the section it sits in, and the name errors use. A kind is removed and
+# replaced with its own pattern, bounded like HOST_BLOCK, so one kind never takes another kind or the host's content with it.
+KINDS = {"appendix": (BLOCK_CLASS, "appendix-ai", "AI appendix"),
+         "risks": ("bma-ai-risks", "exec-risks", "AI migration risks"),
+         "glossary": ("bma-ai-glossary", "appendix-glossary", "AI glossary")}
+KIND_BLOCK = {"appendix": HOST_BLOCK, **{
+    kind: re.compile(rf'(?:^[ \t]*)?<div class="{KINDS[kind][0]}"[^>]*>(?:(?!</?section\b|<div\b).)*?</div>\n?', re.S | re.M)
+    for kind in ("risks", "glossary")}}
+RISKS_HEADING = "AI migration risks"
+RISKS_NOTE = ("These risks come from the AI assessment by bedrock-migration-assessment. They are listed in no order and are not rated "
+              "for impact or likelihood.")
+GLOSSARY_CAPTION = "AI terms used in this report"
+GLOSSARY_ROW = re.compile(r"<tr\b[^>]*>\s*<t[dh]\b[^>]*>(.*?)</t[dh]\s*>", re.S | re.I)
 # Markup a browser never renders as tags: the plugin's report validator skips it when it counts sections.
 INERT = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style|template)\b[^>]*>.*?(?:</\1\s*>|\Z)", re.S | re.I)
 SECTION_CLOSE = re.compile(r"</section\s*>", re.I)
@@ -74,6 +91,10 @@ GLOSSARY = (("Amazon Bedrock", "The AWS service that runs foundation models thro
             ("bedrock-mantle", "The Bedrock endpoint that serves the OpenAI and Anthropic APIs with provider-run tools."),
             ("Volume band", "The monthly token range you chose when usage was not measured; figures for it are a low and a high bound."),
             ("Price unavailable", "AWS has not published a rate for that model or Region, so no figure that depends on it is shown."))
+# How a glossary term is recognised in a host report's text. A host block defines a term only when the report uses it.
+GLOSSARY_MATCH = {"Amazon Bedrock": r"(?<![\w-])bedrock(?![\w-])", "Inference profile": r"inference profiles?",
+                  "Converse": r"(?<![\w-])converse(?![\w-])", "bedrock-mantle": r"bedrock-mantle",
+                  "Volume band": r"volume band|band you chose", "Price unavailable": r"price unavailable"}
 CSS = """body { background: #f6f8fa; color: #1f2328; font: 16px/1.5 system-ui, sans-serif; margin: 0; }
 .report { max-width: 960px; margin: 0 auto; padding: 24px; }
 section { background: #ffffff; border: 1px solid #d0d7de; border-radius: 8px; padding: 16px 20px; margin: 16px 0; }
@@ -332,7 +353,8 @@ def render_optimization(ctx: dict) -> str:
                                                                  "Available", "Description"], rows))
 
 
-def render_risks(ctx: dict) -> str:
+def risks_list(ctx: dict) -> str:
+    """The AI risk list. The standalone report and a host skill's report both take it from here."""
     design, gen = ctx["data"]["aws-design-ai.json"], ctx["data"].get("generation-ai.json")
     risks = [e(r) for r in (gen["recommendation"].get("key_risks") or [])] if gen else []
     for row in design["ai_architecture"]["bedrock_models"]:
@@ -345,7 +367,15 @@ def render_risks(ctx: dict) -> str:
     risks += [e(w) for w in (design.get("regional_warnings") or []) + (design.get("multi_model_warnings") or [])]
     risks += [_gap_risk(g) for g in ctx.get("capability_gaps", [])]
     risks = list(dict.fromkeys(risks)) or ["No risk was recorded beyond the confidence of the estimate."]
-    return _section("exec-risks", _ul(risks))
+    return _ul(risks)
+
+
+def render_risks(ctx: dict) -> str:
+    return _section("exec-risks", risks_list(ctx))
+
+
+def host_risks(ctx: dict) -> str:
+    return f"<h3>{e(RISKS_HEADING)}</h3>\n<p>{e(RISKS_NOTE)}</p>\n" + risks_list(ctx)
 
 
 def _gap_risk(gap: dict) -> str:
@@ -392,11 +422,19 @@ def render_ai(ctx: dict) -> str:
     return _section("appendix-ai", ai_body(ctx))
 
 
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def kind_block(kind: str, body: str, sources: list[tuple[str, str]]) -> str:
+    """A block a host report carries: the body, its SHA-256, and the SHA-256 of each source it was rendered from."""
+    attrs = "".join(f' data-{name}-sha256="{sha}"' for name, sha in sources)
+    return f'<div class="{KINDS[kind][0]}" data-block-sha256="{_sha(body.encode("utf-8"))}"{attrs}>\n{body}\n</div>'
+
+
 def host_block(design_raw: bytes, est_raw: bytes, body: str) -> str:
-    """The block a host report carries: the body, its SHA-256, and the SHA-256 of the two files it was rendered from."""
-    sha = [hashlib.sha256(raw).hexdigest() for raw in (body.encode("utf-8"), design_raw, est_raw)]
-    return (f'<div class="{BLOCK_CLASS}" data-block-sha256="{sha[0]}" data-aws-design-ai-sha256="{sha[1]}" '
-            f'data-estimation-ai-sha256="{sha[2]}">\n{body}\n</div>')
+    """The AI appendix block: the body, its SHA-256, and the SHA-256 of the two files it was rendered from."""
+    return kind_block("appendix", body, [("aws-design-ai", _sha(design_raw)), ("estimation-ai", _sha(est_raw))])
 
 
 def render_artifacts(ctx: dict) -> str:
@@ -431,10 +469,15 @@ def render_config(ctx: dict) -> str:
     return _section("appendix-config", _table("Answers that shaped the design", ["Question", "Your choice", "Source", "Design consequence"], rows))
 
 
+def glossary_table(caption: str, terms) -> str:
+    """The glossary table. The standalone report and a host skill's report both take it from here."""
+    rows = "".join(f"<tr><td>{e(t)}</td><td>{e(m)}</td></tr>" for t, m in terms)
+    return (f'<table class="glossary-table"><caption>{e(caption)}</caption>'
+            f'<thead><tr><th scope="col">Term</th><th scope="col">Meaning</th></tr></thead><tbody>{rows}</tbody></table>')
+
+
 def render_glossary(ctx: dict) -> str:
-    rows = "".join(f"<tr><td>{e(t)}</td><td>{e(m)}</td></tr>" for t, m in GLOSSARY)
-    return _section("appendix-glossary", '<table class="glossary-table"><caption>Terms used in this report</caption>'
-                    f'<thead><tr><th scope="col">Term</th><th scope="col">Meaning</th></tr></thead><tbody>{rows}</tbody></table>')
+    return _section("appendix-glossary", glossary_table("Terms used in this report", GLOSSARY))
 
 
 RENDERERS = {"decision-summary": render_decision, "exec-share": render_share, "exec-assumptions": render_assumptions,
@@ -479,21 +522,21 @@ def render(ctx: dict) -> str:
     return doc.replace('<meta name="bma-report-digest" content="">', f'<meta name="bma-report-digest" content="{digest(doc)}">', 1)
 
 
-def _target(run_dir: Path) -> Path:
-    path = run_dir / REPORT
+def _target(run_dir: Path, report: str = REPORT) -> Path:
+    path = run_dir / report
     if path.is_symlink() or (path.exists() and not path.is_file()):
-        raise ReportError("report_target_invalid", f"{REPORT} is a symlink or not a regular file; remove it and run write again")
+        raise ReportError("report_target_invalid", f"{report} is a symlink or not a regular file; remove it and run write again")
     return path
 
 
-def existing(run_dir: Path) -> dict | None:
-    path = _target(run_dir)
+def existing(run_dir: Path, report: str = REPORT) -> dict | None:
+    path = _target(run_dir, report)
     try:
         raw = path.read_bytes()
     except FileNotFoundError:
         return None
     except OSError as exc:
-        raise ReportError("report_unreadable", f"{REPORT}: {exc}")
+        raise ReportError("report_unreadable", f"{report}: {exc}")
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -514,10 +557,10 @@ def plan(run_dir: Path) -> dict:
             "current": prior["text"] == document}
 
 
-def _replace(run_dir: Path, data: bytes, unchanged_since: bytes | None = None) -> None:
+def _replace(run_dir: Path, data: bytes, unchanged_since: bytes | None = None, report: str = REPORT) -> None:
     """Write the report through a temporary file. With unchanged_since, refuse when the report no longer holds those bytes."""
     try:
-        fd, tmp = tempfile.mkstemp(dir=run_dir, prefix=f".{REPORT}.", suffix=".tmp")
+        fd, tmp = tempfile.mkstemp(dir=run_dir, prefix=f".{report}.", suffix=".tmp")
     except OSError as exc:
         raise ReportError("report_write_failed", f"cannot create a file in the run directory: {exc}")
     try:
@@ -525,13 +568,13 @@ def _replace(run_dir: Path, data: bytes, unchanged_since: bytes | None = None) -
             out.write(data)
             out.flush()
             os.fsync(out.fileno())
-        target = _target(run_dir)
+        target = _target(run_dir, report)
         if unchanged_since is not None and (not target.is_file() or target.read_bytes() != unchanged_since):
-            raise ReportError("report_hash_mismatch", f"{REPORT} changed while the block was being written; run the command again")
-        os.replace(tmp, run_dir / REPORT)
+            raise ReportError("report_hash_mismatch", f"{report} changed while the block was being written; run the command again")
+        os.replace(tmp, run_dir / report)
     except OSError as exc:
         Path(tmp).unlink(missing_ok=True)
-        raise ReportError("report_write_failed", f"{REPORT}: {exc}")
+        raise ReportError("report_write_failed", f"{report}: {exc}")
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -624,9 +667,47 @@ def _place(text: str, block: str) -> tuple[str, bool]:
     return text, bool(_live(HOST_LINK, text))
 
 
-def host_section(run_dir: Path) -> dict:
-    """Write the AI appendix block into a host skill's report, from the two files the handoff accepted."""
-    none = {"ok": True, "state": "no_ai_track", "report": REPORT}
+def _append(text: str, sid: str, block: str) -> str | None:
+    """Put the block at the end of the section, after everything the host wrote there. None when the report has no such section.
+    The block goes on its own line above the closing tag, so removing it and placing it again gives the same bytes."""
+    opens = _live(_section_open(sid), text)
+    if len(opens) > 1:
+        raise ReportError("report_section_duplicate", f'<section id="{sid}"> appears {len(opens)} times')
+    close = next((m.start() for m in _live(SECTION_CLOSE, text, opens[0].end())), None) if opens else None
+    if close is None:
+        return None
+    line = text.rfind("\n", 0, close) + 1
+    if not text[line:close].strip(" \t"):
+        return text[:line] + block + "\n" + text[line:]
+    return text[:close] + "\n" + block + "\n" + text[close:]  # the closing tag shares its line with other markup
+
+
+def _visible(fragment: str) -> str:
+    """The text a reader sees: no comments, scripts or styles, no tags, entities decoded, whitespace folded."""
+    return " ".join(html.unescape(re.sub(r"<[^>]*>", " ", INERT.sub(" ", fragment))).split())
+
+
+def glossary_terms(text: str) -> list[tuple[str, str]]:
+    """The glossary terms the report uses and the host's own glossary rows do not define. `text` holds no glossary block."""
+    seen = _visible(text)
+    opens = _live(_section_open(KINDS["glossary"][1]), text)
+    close = next((m.start() for m in _live(SECTION_CLOSE, text, opens[0].end())), len(text)) if opens else 0
+    defined = [_visible(cell) for cell in GLOSSARY_ROW.findall(text[opens[0].end():close])] if opens else []
+    return [(term, meaning) for term, meaning in GLOSSARY
+            if re.search(GLOSSARY_MATCH[term], seen, re.I) and not any(re.search(GLOSSARY_MATCH[term], cell, re.I) for cell in defined)]
+
+
+def report_sha(text: str) -> str:
+    """The SHA-256 the glossary block records for the rest of the report, with line endings folded as a text-mode read folds them."""
+    return _sha(text.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8"))
+
+
+def host_section(run_dir: Path, decision: bool = False) -> dict:
+    """Write the AI blocks into a host skill's report, from the files the handoff accepted: the appendix tables, the risks group
+    and the glossary terms into migration-report.html, or with `decision` the risks group into decision-report.html."""
+    report = DECISION_REPORT if decision else REPORT
+    kinds = ("risks",) if decision else ("appendix", "risks", "glossary")
+    none = {"ok": True, "state": "no_ai_track", "report": report}
     if not (run_dir / HANDOFF).is_file() or not any((run_dir / name).is_file() for name in HOST_INPUTS):
         return none
     try:
@@ -639,33 +720,68 @@ def host_section(run_dir: Path) -> dict:
         return none
     accepted = handoff.get("artifacts")
     data, raws, inputs = {}, [], {}
-    for name in HOST_INPUTS:
+    # generation-ai.json feeds the risks group only when the handoff recorded it, so a stray copy in the directory is never rendered.
+    for name in HOST_INPUTS + ((GENERATION,) if isinstance(accepted, dict) and GENERATION in accepted else ()):
         data[name], raw = _read(run_dir, name)
-        inputs[name] = hashlib.sha256(raw).hexdigest()
+        inputs[name] = _sha(raw)
         if not isinstance(accepted, dict) or accepted.get(name) != inputs[name]:
             raise ReportError("artifact_changed", f"{name} is not the copy {HANDOFF} recorded; run the handoff's accept step again")
         raws.append(raw)
-    block = host_block(raws[0], raws[1], _render_section("appendix-ai", {"data": data}, ai_body))
-    path = _target(run_dir)
+    blocks = {"risks": kind_block("risks", _render_section("exec-risks", {"data": data}, host_risks),
+                                  [("aws-design-ai", inputs[HOST_INPUTS[0]]), ("generation-ai", inputs.get(GENERATION, "none"))])}
+    if not decision:
+        blocks["appendix"] = host_block(raws[0], raws[1], _render_section("appendix-ai", {"data": data}, ai_body))
+    path = _target(run_dir, report)
     try:
         before = path.read_bytes()
         text = before.decode("utf-8")
     except FileNotFoundError:
-        raise ReportError("report_not_found", f"{REPORT} is not in the run directory; the host skill writes it first")
+        raise ReportError("report_not_found", f"{report} is not in the run directory; the host skill writes it first")
     except (OSError, UnicodeDecodeError) as exc:
-        raise ReportError("report_unreadable", f"{REPORT}: {exc}")
-    stripped, removed = HOST_BLOCK.subn("", text)
-    if HOST_BLOCK_OPEN in stripped:
-        raise ReportError("report_block_malformed", f"{REPORT} holds an AI appendix block with no closing tag inside its section; "
-                                                    "remove the block's remains by hand or write the report again")
-    result, linked = _place(stripped, block)
+        raise ReportError("report_unreadable", f"{report}: {exc}")
+    result, removed = text, 0
+    for kind in kinds:
+        result, count = KIND_BLOCK[kind].subn("", result)
+        removed += count
+        if f'<div class="{KINDS[kind][0]}"' in result:
+            raise ReportError("report_block_malformed", f"{report} holds an {KINDS[kind][2]} block with no closing tag inside its "
+                                                        "section; remove the block's remains by hand or write the report again")
+    linked = None
+    if not decision:
+        result, linked = _place(result, blocks["appendix"])
+    written = {}
+    placed = _append(result, KINDS["risks"][1], blocks["risks"])
+    if placed is not None:
+        result, written["risks"] = placed, {"state": "written", "block_sha256": _body_sha(blocks["risks"])}
+    else:
+        written["risks"] = {"state": "no_section"}
+    if not decision:
+        # The glossary goes last: its terms and its hash both come from the report as it stands with the other blocks in place.
+        terms = glossary_terms(result)
+        body = glossary_table(GLOSSARY_CAPTION, terms) if terms else ""
+        probe = _append(result, KINDS["glossary"][1], kind_block("glossary", body, [("report", "")]))
+        if probe is not None:
+            blocks["glossary"] = kind_block("glossary", body, [("report", report_sha(KIND_BLOCK["glossary"].sub("", probe)))])
+            result = _append(result, KINDS["glossary"][1], blocks["glossary"])
+            written["glossary"] = {"state": "written", "block_sha256": _body_sha(blocks["glossary"]), "terms": [t for t, _ in terms]}
+        else:
+            written["glossary"] = {"state": "no_section"}
     if result == text:
         state = "unchanged"
     else:
-        _replace(run_dir, result.encode("utf-8"), before)
+        _replace(run_dir, result.encode("utf-8"), before, report)
         state = "replaced" if removed else "inserted"
-    return {"ok": True, "state": state, "report": REPORT, "block_sha256": hashlib.sha256(block.split("\n", 1)[1].rsplit("\n", 1)[0].encode("utf-8")).hexdigest(),
-            "inputs": inputs, "contents_link": linked}
+    out = {"ok": True, "state": state, "report": report}
+    if not decision:
+        out["block_sha256"] = _body_sha(blocks["appendix"])
+    out["inputs"] = inputs
+    if not decision:
+        out["contents_link"] = linked
+    return {**out, "blocks": written}
+
+
+def _body_sha(block: str) -> str:
+    return _sha(block.split("\n", 1)[1].rsplit("\n", 1)[0].encode("utf-8"))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -674,14 +790,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("run_dir", type=Path, help="the $MIGRATION_DIR with a completed Estimate; for host-section, the host skill's "
                                                     "$MIGRATION_DIR, which holds its report and the AI files the handoff accepted")
     parser.add_argument("--expected-sha256", help="for write: the sha256 plan reported for the existing report")
+    parser.add_argument("--decision", action="store_true", help="for host-section: write the AI migration risks group into "
+                                                                "decision-report.html instead of the blocks in migration-report.html")
     args = parser.parse_args(argv)
+    if args.decision and args.command != "host-section":
+        parser.error("--decision applies to host-section only")
     try:
         if args.command == "plan":
             result = plan(args.run_dir)
         elif args.command == "write":
             result = write(args.run_dir, args.expected_sha256)
         elif args.command == "host-section":
-            result = host_section(args.run_dir)
+            result = host_section(args.run_dir, args.decision)
         else:
             result = check(args.run_dir)
     except ReportError as exc:

@@ -816,7 +816,8 @@ def test_host_section_creates_the_section_when_the_report_has_only_a_commented_o
     artifacts = '<section id="appendix-artifacts">\n<h2>Appendix E</h2>\n</section>'
     host = _host(tmp_path, "bma-generate-mixed", HOST_REPORT.replace(artifacts, PLACEHOLDER + artifacts))
     assert REPORT.host_section(host) | {"inputs": 0, "block_sha256": 0} == {
-        "ok": True, "state": "inserted", "report": "migration-report.html", "contents_link": True, "inputs": 0, "block_sha256": 0}
+        "ok": True, "state": "inserted", "report": "migration-report.html", "contents_link": True, "inputs": 0, "block_sha256": 0,
+        "blocks": {"risks": {"state": "no_section"}, "glossary": {"state": "no_section"}}}
     text = _html(host)
     assert f'{PLACEHOLDER}<section id="appendix-ai">\n<h2>Appendix D — AI Migration</h2>\n<div class="bma-ai-sections"' in text
     assert f"</div>\n</section>\n{artifacts}" in text and text.count('href="#appendix-ai"') == 1
@@ -844,3 +845,372 @@ def test_a_removed_contents_link_fails_the_validator_and_host_section_puts_it_ba
     assert REPORT.host_section(host)["contents_link"] is True
     assert _html(host) == text.replace(link, '    <li><a href="#appendix-ai">Appendix D — AI Migration</a></li>\n')
     assert VALIDATOR._validate_ai_block(_html(host), host, "full") == []
+
+
+# --------------------------------------------------------------------------- host-section: the AI risks group and the AI glossary terms
+
+RISK_TABLE = ('<table class="risk-table"><thead><tr><th>Risk</th><th>Impact</th><th>Likelihood</th><th>Mitigation</th></tr></thead>'
+              "<tbody><tr><td>Cutover window</td><td>High</td><td>Low</td><td>Rehearse the cutover.</td></tr></tbody></table>")
+HOST_GLOSSARY = ('<table class="glossary-table"><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody>'
+                 "<tr><td>Fargate</td><td>Runs containers.</td></tr><tr><td>NAT gateway</td><td>Outbound access.</td></tr>"
+                 "<tr><td>RDS</td><td>Managed databases.</td></tr></tbody></table>")
+RISKS_SECTION = f'<section id="exec-risks">\n<h2>Top risks</h2>\n{RISK_TABLE}\n</section>\n'
+GLOSSARY_SECTION = f'<section id="appendix-glossary">\n<h2>Appendix J</h2>\n{HOST_GLOSSARY}\n</section>\n'
+FULL_REPORT = WITH_FILES.replace('<section id="appendix-costs">', RISKS_SECTION + '<section id="appendix-costs">') \
+    .replace("</main>", GLOSSARY_SECTION + "</main>")
+DECISION_REPORT = f'<!DOCTYPE html>\n<html lang="en">\n<body>\n<main>\n{RISKS_SECTION}</main>\n</body>\n</html>\n'
+KIND_BLOCKS = {"appendix": BLOCK, "risks": re.compile(r'<div class="bma-ai-risks"([^>]*)>\n(.*?)\n</div>', re.S),
+               "glossary": re.compile(r'<div class="bma-ai-glossary"([^>]*)>\n(.*?)\n</div>', re.S)}
+QUIET = "<p>quiet-sentinel</p>"  # a block body that uses no glossary term
+
+
+def _full(tmp_path: Path, report: str = FULL_REPORT, generation: bool = True, change=None, fixture: str = "bma-generate-mixed") -> Path:
+    """A host run whose report has every section a block goes into, with generation-ai.json accepted by the handoff or not."""
+    def add(host: Path) -> None:
+        shutil.copy(FIXTURES / fixture / "generation-ai.json", host / "generation-ai.json")
+        if change:
+            change(host)
+    host = _host(tmp_path, fixture, report, change=add)
+    if generation:
+        _edit(host / "ai-handoff.json", lambda d: d["artifacts"].update(
+            {"generation-ai.json": hashlib.sha256((host / "generation-ai.json").read_bytes()).hexdigest()}))
+    return host
+
+
+def _kind(host: Path, kind: str, report: str = "migration-report.html") -> tuple[dict, str]:
+    (found,) = KIND_BLOCKS[kind].finditer((host / report).read_text(encoding="utf-8"))
+    return dict(re.findall(r'(data-[a-z0-9-]+)="([^"]*)"', found.group(1))), found.group(2)
+
+
+def _without_blocks(text: str) -> str:
+    for pattern in REPORT.KIND_BLOCK.values():
+        text = pattern.sub("", text)
+    return text
+
+
+def _quiet(monkeypatch) -> None:
+    monkeypatch.setattr(REPORT, "ai_body", lambda ctx: QUIET)
+    monkeypatch.setattr(REPORT, "risks_list", lambda ctx: QUIET)
+
+
+def test_the_standalone_report_and_a_host_report_take_the_risk_list_from_one_builder(tmp_path: Path, monkeypatch) -> None:
+    run, host = _run(tmp_path, "bma-generate-mixed"), _full(tmp_path)
+    monkeypatch.setattr(REPORT, "risks_list", lambda ctx: "<ul><li>one-risk-list-sentinel</li></ul>")
+    assert '<section id="exec-risks">\n<h2>Risks</h2>\n<ul><li>one-risk-list-sentinel</li></ul>\n</section>' in REPORT.render(REPORT.gather(run))
+    REPORT.host_section(host)
+    assert _kind(host, "risks")[1].endswith("</p>\n<ul><li>one-risk-list-sentinel</li></ul>")
+    (host / "decision-report.html").write_text(DECISION_REPORT, encoding="utf-8")
+    REPORT.host_section(host, decision=True)
+    assert _kind(host, "risks", "decision-report.html")[1] == _kind(host, "risks")[1]
+
+
+def test_the_standalone_report_and_a_host_report_take_the_glossary_table_from_one_builder(tmp_path: Path, monkeypatch) -> None:
+    run, host = _run(tmp_path, "bma-generate-mixed"), _full(tmp_path)
+    calls = []
+    monkeypatch.setattr(REPORT, "glossary_table", lambda caption, terms: calls.append((caption, list(terms))) or "<p>one-glossary-sentinel</p>")
+    assert '<section id="appendix-glossary">\n<h2>Glossary</h2>\n<p>one-glossary-sentinel</p>\n</section>' in REPORT.render(REPORT.gather(run))
+    out = REPORT.host_section(host)
+    assert _kind(host, "glossary")[1] == "<p>one-glossary-sentinel</p>"
+    assert calls == [("Terms used in this report", list(REPORT.GLOSSARY)),
+                     ("AI terms used in this report", [(t, m) for t, m in REPORT.GLOSSARY if t in out["blocks"]["glossary"]["terms"]])]
+
+
+def _risks_before_the_blocks(ctx: dict) -> str:
+    """render_risks as it stood before the risk list was shared, kept here so the standalone section cannot drift."""
+    e, design, gen = REPORT.e, ctx["data"]["aws-design-ai.json"], ctx["data"].get("generation-ai.json")
+    risks = [e(r) for r in (gen["recommendation"].get("key_risks") or [])] if gen else []
+    for row in design["ai_architecture"]["bedrock_models"]:
+        pair = f"{e(row['source_model_id'])} to {e(row['aws_model_id'])}"
+        risks += [f"{pair}: {e(gap)}" for gap in row.get("capability_gaps") or []]
+        if row.get("model_change"):
+            risks.append(f"{pair} is a model change: compare outputs before you move traffic.")
+        if row.get("quota_risk") == "high":
+            risks.append(f"Quota risk is high for {e(row['aws_model_id'])}: request a quota increase before you move traffic.")
+    risks += [e(w) for w in (design.get("regional_warnings") or []) + (design.get("multi_model_warnings") or [])]
+    risks += [REPORT._gap_risk(g) for g in ctx.get("capability_gaps", [])]
+    risks = list(dict.fromkeys(risks)) or ["No risk was recorded beyond the confidence of the estimate."]
+    return '<section id="exec-risks">\n<h2>Risks</h2>\n<ul>' + "".join(f"<li>{i}</li>" for i in risks) + "</ul>\n</section>"
+
+
+@pytest.mark.parametrize("fixture", ESTIMATE_FIXTURES + GENERATE_FIXTURES)
+def test_sharing_the_renderers_leaves_the_standalone_risks_and_glossary_as_they_were(tmp_path: Path, fixture: str) -> None:
+    ctx = REPORT.gather(_run(tmp_path, fixture))
+    document = REPORT.render(ctx)
+    rows = "".join(f"<tr><td>{REPORT.e(t)}</td><td>{REPORT.e(m)}</td></tr>" for t, m in REPORT.GLOSSARY)
+    assert len(REPORT.GLOSSARY) == 6 and document.count(
+        '<section id="appendix-glossary">\n<h2>Glossary</h2>\n<table class="glossary-table"><caption>Terms used in this report</caption>'
+        f'<thead><tr><th scope="col">Term</th><th scope="col">Meaning</th></tr></thead><tbody>{rows}</tbody></table>\n</section>') == 1
+    assert document.count(_risks_before_the_blocks(ctx)) == 1
+    assert "bma-ai-risks" not in document and "bma-ai-glossary" not in document and "AI migration risks" not in document
+
+
+def test_the_host_risks_group_is_the_standalone_list_without_the_catalog_gaps_under_an_unranked_heading(tmp_path: Path) -> None:
+    run, host = _run(tmp_path, "bma-generate-mixed"), _full(tmp_path)
+    ctx = REPORT.gather(run)
+    out = REPORT.host_section(host)
+    attrs, body = _kind(host, "risks")
+    assert body == ("<h3>AI migration risks</h3>\n<p>These risks come from the AI assessment by bedrock-migration-assessment. They are "
+                    "listed in no order and are not rated for impact or likelihood.</p>\n" + REPORT.risks_list({"data": ctx["data"]}))
+    assert "<table" not in body and "<div" not in body and "<section" not in body and " class=" not in body
+    assert attrs["data-block-sha256"] == out["blocks"]["risks"]["block_sha256"] == hashlib.sha256(body.encode("utf-8")).hexdigest()
+    assert attrs["data-aws-design-ai-sha256"] == out["inputs"]["aws-design-ai.json"]
+    assert attrs["data-generation-ai-sha256"] == out["inputs"]["generation-ai.json"]
+    assert list(attrs) == ["data-block-sha256", "data-aws-design-ai-sha256", "data-generation-ai-sha256"]
+
+
+@pytest.mark.parametrize(("new", "kept"), [
+    ("\n</section>", "\n</section>"), ("</section>", "\n</section>"), ("\n    </section>", "\n    </section>"),
+    ("\n<p>A note.</p> <!-- end --></section>", "\n<p>A note.</p> <!-- end -->\n</section>")],
+    ids=["own_line", "same_line", "indented", "after_other_markup"])
+def test_the_new_blocks_go_last_in_their_sections_and_a_rerun_changes_nothing(tmp_path: Path, new: str, kept: str) -> None:
+    """`kept` is the section's end once the block is taken out again: a closing tag that shared its line is left on its own line."""
+    old = "\n</section>"
+    report = FULL_REPORT.replace(RISK_TABLE + old, RISK_TABLE + new).replace(HOST_GLOSSARY + old, HOST_GLOSSARY + new)
+    assert report.count(new) >= 2
+    host = _full(tmp_path, report)
+    out = REPORT.host_section(host)
+    assert out["state"] == "inserted" and [out["blocks"][k]["state"] for k in ("risks", "glossary")] == ["written", "written"]
+    text = _html(host)
+    for kind, sid, last in (("risks", "exec-risks", RISK_TABLE), ("glossary", "appendix-glossary", HOST_GLOSSARY)):
+        section = text.split(f'<section id="{sid}">', 1)[1].split("</section>", 1)[0]
+        (found,) = KIND_BLOCKS[kind].finditer(section)
+        assert section.index(last) < found.start() and not section[found.end():].strip(), section
+        assert section[found.start() - 1] == "\n" and section[found.end()] == "\n"
+    assert _without_blocks(text) == report.replace(RISK_TABLE + new, RISK_TABLE + kept).replace(HOST_GLOSSARY + new, HOST_GLOSSARY + kept)
+    assert VALIDATOR._validate_ai_block(text, host, "full") == []
+    again = REPORT.host_section(host)
+    assert again == {**out, "state": "unchanged"} and _html(host) == text
+
+
+def test_host_section_is_reproducible_byte_for_byte_with_every_block(tmp_path: Path) -> None:
+    first, second = _full(tmp_path / "a"), _full(tmp_path / "b")
+    assert [_cli("host-section", str(first))[1]["state"] for _ in range(2)] == ["inserted", "unchanged"]
+    assert _cli("host-section", str(second))[1] == {**_cli("host-section", str(first))[1], "state": "inserted"}
+    assert (second / "migration-report.html").read_bytes() == (first / "migration-report.html").read_bytes()
+
+
+def test_a_glossary_term_is_written_only_when_the_report_uses_it_and_the_host_did_not_define_it(tmp_path: Path, monkeypatch) -> None:
+    _quiet(monkeypatch)
+    note = "<p>Requests go through an inference profile and the Converse API on Amazon&nbsp;Bedrock.</p>"
+    defined = "<tr><td><strong>Converse</strong> API</td><td>The host's own meaning.</td></tr>"
+    report = FULL_REPORT.replace(HOST_NOTE, HOST_NOTE + "\n" + note).replace("<tr><td>RDS</td>", defined + "<tr><td>RDS</td>")
+    host = _full(tmp_path, report)
+    out = REPORT.host_section(host)
+    # present: Amazon Bedrock and Inference profile; absent: bedrock-mantle, Volume band, Price unavailable; defined by the host: Converse
+    assert out["blocks"]["glossary"]["terms"] == ["Amazon Bedrock", "Inference profile"]
+    body = _kind(host, "glossary")[1]
+    assert body == REPORT.glossary_table("AI terms used in this report", [REPORT.GLOSSARY[0], REPORT.GLOSSARY[1]])
+    assert "<caption>AI terms used in this report</caption>" in body and body.count("<tr><td>") == 2
+    assert "Converse" not in body and "bedrock-mantle" not in body and "Volume band" not in body
+    assert _html(host).count(defined) == 1
+    again = REPORT.host_section(host)
+    assert again["state"] == "unchanged" and again["blocks"]["glossary"]["terms"] == ["Amazon Bedrock", "Inference profile"]
+
+
+def test_the_glossary_block_does_not_count_its_own_text_or_hidden_markup_as_use_of_a_term(tmp_path: Path, monkeypatch) -> None:
+    _quiet(monkeypatch)
+    hidden = '<!-- price unavailable --><script>var x = "volume band";</script><style>.bedrock-mantle { color: red; }</style>'
+    report = FULL_REPORT.replace(HOST_NOTE, HOST_NOTE + "\n<p>Two inference profiles.</p>" + hidden)
+    host = _full(tmp_path, report)
+    # The definition of "Inference profile" says "Bedrock"; that is the block's own text, so it does not bring in "Amazon Bedrock".
+    assert "Bedrock" in dict(REPORT.GLOSSARY)["Inference profile"]
+    for state in ("inserted", "unchanged"):
+        out = REPORT.host_section(host)
+        assert (out["state"], out["blocks"]["glossary"]["terms"]) == (state, ["Inference profile"])
+    assert "bedrock-migration-assessment" in _kind(host, "risks")[1]  # the skill's name is not a use of "Amazon Bedrock"
+
+
+def test_a_report_that_uses_no_ai_term_gets_an_empty_glossary_block_that_still_validates(tmp_path: Path, monkeypatch) -> None:
+    _quiet(monkeypatch)
+    host = _full(tmp_path)
+    out = REPORT.host_section(host)
+    assert out["blocks"]["glossary"] == {"state": "written", "block_sha256": hashlib.sha256(b"").hexdigest(), "terms": []}
+    attrs, body = _kind(host, "glossary")
+    assert body == "" and list(attrs) == ["data-block-sha256", "data-report-sha256"]
+    assert VALIDATOR._validate_ai_block(_html(host), host, "full") == []
+    assert REPORT.host_section(host)["state"] == "unchanged"
+
+
+def test_the_glossary_block_records_the_rest_of_the_report_and_any_later_edit_is_repaired_by_a_rerun(tmp_path: Path) -> None:
+    host = _full(tmp_path)
+    REPORT.host_section(host)
+    text = _html(host)
+    rest = REPORT.KIND_BLOCK["glossary"].sub("", text)
+    assert _kind(host, "glossary")[0]["data-report-sha256"] == hashlib.sha256(rest.encode("utf-8")).hexdigest()
+    edited = text.replace(HOST_NOTE, "<p>Re-index the vector store before cutover. Rates marked price unavailable are not summed.</p>")
+    (host / "migration-report.html").write_text(edited, encoding="utf-8")
+    errors = VALIDATOR._validate_ai_block(edited, host, "full")
+    assert len(errors) == 1 and "the AI glossary block was written for another version of this report" in errors[0], errors
+    out = REPORT.host_section(host)
+    assert out["state"] == "replaced" and "Price unavailable" in out["blocks"]["glossary"]["terms"]
+    assert VALIDATOR._validate_ai_block(_html(host), host, "full") == []
+    assert _without_blocks(_html(host)) == _without_blocks(edited)
+
+
+def _indent(kind: str):
+    def damage(text: str) -> str:
+        (found,) = KIND_BLOCKS[kind].finditer(text)
+        return text.replace(found.group(0), "\n".join("  " + line for line in found.group(0).split("\n")))
+    return damage
+
+
+def _indent_close(kind: str):
+    def damage(text: str) -> str:
+        (found,) = KIND_BLOCKS[kind].finditer(text)
+        return text.replace(found.group(0), found.group(0)[:-len("</div>")] + "    </div>")
+    return damage
+
+
+@pytest.mark.parametrize("kind", ["appendix", "risks", "glossary"])
+@pytest.mark.parametrize("damage", [_indent, _indent_close], ids=["block_indented", "closing_tag_indented"])
+def test_replacing_a_reformatted_block_of_one_kind_changes_nothing_outside_it(tmp_path: Path, kind: str, damage) -> None:
+    host = _full(tmp_path)
+    REPORT.host_section(host)
+    text = _html(host)
+    damaged = damage(kind)(text)
+    assert damaged != text
+    (host / "migration-report.html").write_text(damaged, encoding="utf-8")
+    assert REPORT.host_section(host)["state"] == "replaced"
+    assert _html(host) == text and VALIDATOR._validate_ai_block(text, host, "full") == []
+    for other in set(KIND_BLOCKS) - {kind}:
+        assert _kind(host, other) == tuple(_kind_of(text, other))
+
+
+def _kind_of(text: str, kind: str) -> tuple[dict, str]:
+    (found,) = KIND_BLOCKS[kind].finditer(text)
+    return dict(re.findall(r'(data-[a-z0-9-]+)="([^"]*)"', found.group(1))), found.group(2)
+
+
+@pytest.mark.parametrize(("kind", "label"), [("risks", "AI migration risks"), ("glossary", "AI glossary")])
+def test_a_new_block_whose_closing_tag_was_removed_is_refused_and_nothing_is_taken_with_it(tmp_path: Path, kind: str, label: str) -> None:
+    host = _full(tmp_path)
+    REPORT.host_section(host)
+    text = _html(host)
+    (found,) = KIND_BLOCKS[kind].finditer(text)
+    broken = text.replace(found.group(0), found.group(0)[:-len("\n</div>")])
+    (host / "migration-report.html").write_text(broken, encoding="utf-8")
+    assert any(f"the {label} block has no closing tag inside its section" in line for line in VALIDATOR._validate_ai_block(broken, host, "full"))
+    before = _snapshot(host)
+    rc, out = _cli("host-section", str(host))
+    assert rc == 1 and out["error"] == "report_block_malformed" and f"an {label} block" in out["detail"], out
+    assert _snapshot(host) == before and '<div class="files">\n<p>main.tf</p>\n</div>' in _html(host)
+
+
+def test_a_misplaced_or_repeated_block_is_removed_wherever_it_sits_and_written_once_in_its_section(tmp_path: Path) -> None:
+    host = _full(tmp_path)
+    REPORT.host_section(host)
+    text = _html(host)
+    (risks,), (terms,) = KIND_BLOCKS["risks"].finditer(text), KIND_BLOCKS["glossary"].finditer(text)
+    moved = text.replace(risks.group(0) + "\n", "").replace("<h2>Appendix B</h2>\n", "<h2>Appendix B</h2>\n" + risks.group(0) + "\n" + terms.group(0) + "\n")
+    (host / "migration-report.html").write_text(moved, encoding="utf-8")
+    assert len(VALIDATOR._validate_ai_block(moved, host, "full")) >= 2
+    assert REPORT.host_section(host)["state"] == "replaced" and _html(host) == text
+
+
+def test_a_report_without_the_risk_or_glossary_section_gets_only_the_appendix_block(tmp_path: Path) -> None:
+    host = _full(tmp_path, WITH_FILES)
+    out = REPORT.host_section(host)
+    assert out["state"] == "inserted" and out["blocks"] == {"risks": {"state": "no_section"}, "glossary": {"state": "no_section"}}
+    text = _html(host)
+    assert "bma-ai-risks" not in text and "bma-ai-glossary" not in text and len(BLOCK.findall(text)) == 1
+    assert REPORT.host_section(host)["state"] == "unchanged"
+
+
+@pytest.mark.parametrize("sid", ["exec-risks", "appendix-glossary"])
+def test_two_sections_for_a_new_block_are_refused(tmp_path: Path, sid: str) -> None:
+    host = _full(tmp_path, FULL_REPORT.replace("</main>", f'<section id="{sid}">\n<h2>Again</h2>\n</section>\n</main>'))
+    before = _snapshot(host)
+    rc, out = _cli("host-section", str(host))
+    assert rc == 1 and out["error"] == "report_section_duplicate" and sid in out["detail"], out
+    assert _snapshot(host) == before
+
+
+def test_the_risks_group_reads_generation_ai_only_when_the_handoff_recorded_it(tmp_path: Path) -> None:
+    key_risks = json.loads((FIXTURES / "bma-generate-mixed" / "generation-ai.json").read_text())["recommendation"]["key_risks"]
+    assert key_risks
+    recorded, stray = _full(tmp_path / "a"), _full(tmp_path / "b", generation=False)
+    out = REPORT.host_section(recorded)
+    assert "generation-ai.json" in out["inputs"] and REPORT.e(key_risks[0]) in _kind(recorded, "risks")[1]
+    out = REPORT.host_section(stray)
+    attrs, body = _kind(stray, "risks")
+    assert "generation-ai.json" not in out["inputs"] and attrs["data-generation-ai-sha256"] == "none" and REPORT.e(key_risks[0]) not in body
+    assert VALIDATOR._validate_ai_block(_html(stray), stray, "full") == []
+
+
+@pytest.mark.parametrize(("case", "code"), [("changed", "artifact_changed"), ("missing", "artifact_missing"), ("unreadable", "artifact_unreadable")])
+def test_a_recorded_generation_ai_that_changed_or_went_missing_is_refused(tmp_path: Path, case: str, code: str) -> None:
+    host = _full(tmp_path)
+    target = host / "generation-ai.json"
+    if case == "changed":
+        _edit(target, lambda d: d["recommendation"].update(key_risks=["Another risk"]))
+    elif case == "missing":
+        target.unlink()
+    else:
+        target.write_text("{not json")
+    before = _snapshot(host)
+    rc, out = _cli("host-section", str(host))
+    assert rc == 1 and out["error"] == code and "generation-ai.json" in out["detail"], out
+    assert _snapshot(host) == before
+
+
+def test_a_generation_ai_shape_the_risk_list_cannot_read_is_a_named_error(tmp_path: Path) -> None:
+    host = _full(tmp_path, change=lambda d: _edit(d / "generation-ai.json", lambda doc: doc.update(recommendation="none")))
+    before = _snapshot(host)
+    rc, out = _cli("host-section", str(host))
+    assert rc == 1 and out["error"] == "report_render_failed" and "exec-risks" in out["detail"], out
+    assert _snapshot(host) == before
+
+
+def test_untrusted_risk_text_is_escaped_in_the_host_risks_group(tmp_path: Path) -> None:
+    def hostile(host: Path) -> None:
+        _edit(host / "generation-ai.json", lambda d: d["recommendation"].update(key_risks=[HOSTILE]))
+        _edit(host / "aws-design-ai.json", lambda d: (d["ai_architecture"]["bedrock_models"][0].update(capability_gaps=[HOSTILE]),
+                                                      d.update(regional_warnings=[HOSTILE + " again"])))
+    host = _full(tmp_path, change=hostile)
+    REPORT.host_section(host)
+    body = _kind(host, "risks")[1]
+    assert body.count(REPORT.e(HOSTILE)) == 3 and "<script" not in body and HOSTILE not in _html(host)
+    assert VALIDATOR._validate_ai_block(_html(host), host, "full") == []
+
+
+def test_decision_writes_only_the_risks_group_into_the_decision_report(tmp_path: Path) -> None:
+    host = _full(tmp_path, generation=False)
+    (host / "decision-report.html").write_text(DECISION_REPORT, encoding="utf-8")
+    before = _snapshot(host)
+    rc, out = _cli("host-section", str(host), "--decision")
+    assert rc == 0 and out | {"inputs": 0} == {"ok": True, "state": "inserted", "report": "decision-report.html", "inputs": 0, "blocks": {
+        "risks": {"state": "written", "block_sha256": hashlib.sha256(_kind(host, "risks", "decision-report.html")[1].encode()).hexdigest()}}}
+    assert sorted(out["inputs"]) == ["aws-design-ai.json", "estimation-ai.json"]
+    after = _snapshot(host)
+    assert {name for name in after if after[name] != before.get(name)} == {"decision-report.html"}
+    text = (host / "decision-report.html").read_text(encoding="utf-8")
+    assert f'{RISK_TABLE}\n<div class="bma-ai-risks"' in text and "bma-ai-sections" not in text and "bma-ai-glossary" not in text
+    assert "appendix-ai" not in text and KIND_BLOCKS["risks"].sub("", text).replace("\n\n</section>", "\n</section>") == DECISION_REPORT
+    assert _kind(host, "risks", "decision-report.html")[0]["data-generation-ai-sha256"] == "none"
+    assert VALIDATOR._validate_ai_block(text, host, "decision") == []
+    assert _cli("host-section", str(host), "--decision")[1]["state"] == "unchanged"
+    assert (host / "decision-report.html").read_text(encoding="utf-8") == text
+
+
+@pytest.mark.parametrize("case", ["no_report", "no_handoff", "no_section"])
+def test_decision_names_a_missing_report_and_writes_nothing_without_an_ai_track_or_a_risk_section(tmp_path: Path, case: str) -> None:
+    host = _full(tmp_path)
+    if case != "no_report":
+        (host / "decision-report.html").write_text(DECISION_REPORT if case == "no_handoff" else "<main>\n</main>\n", encoding="utf-8")
+    if case == "no_handoff":
+        (host / "ai-handoff.json").unlink()
+    before = _snapshot(host)
+    rc, out = _cli("host-section", str(host), "--decision")
+    if case == "no_report":
+        assert rc == 1 and out["error"] == "report_not_found" and "decision-report.html" in out["detail"], out
+    elif case == "no_handoff":
+        assert (rc, out) == (0, {"ok": True, "state": "no_ai_track", "report": "decision-report.html"})
+    else:
+        assert rc == 0 and out["state"] == "unchanged" and out["blocks"] == {"risks": {"state": "no_section"}}, out
+    assert _snapshot(host) == before
+
+
+@pytest.mark.parametrize("command", ["plan", "write", "check"])
+def test_decision_is_refused_for_every_other_command(tmp_path: Path, command: str) -> None:
+    proc = subprocess.run([sys.executable, str(SCRIPT), command, str(tmp_path), "--decision"], capture_output=True, text=True)
+    assert proc.returncode == 2 and "--decision applies to host-section only" in proc.stderr and not proc.stdout
