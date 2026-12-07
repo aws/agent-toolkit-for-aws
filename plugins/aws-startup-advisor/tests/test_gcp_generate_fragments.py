@@ -329,7 +329,8 @@ def test_report_dispatch_fails_closed() -> None:
         "When the worker returns, do not trust its status line: re-read `$MIGRATION_DIR` from disk.",
         "- `WORKER_BLOCKED`: show the user the reason the worker named, as a warning.",
         "- `migration-report.html` does not exist: tell the user the report was not written, do not run Steps C and D, "
-        "return to generate.md and continue to Phase Completion. The report is optional output, so this does not fail Generate.",
+        "return to generate.md and continue with § Final infrastructure artifact checks. The report is optional output, so this "
+        "does not fail Generate.",
         "- `migration-report.html` exists, whatever the worker reported: run Step C, which decides whether it is presented.",
     ):
         assert anchor in step_b, anchor
@@ -344,8 +345,23 @@ def test_report_dispatch_fails_closed() -> None:
     # A failed validation is retried through the worker, once; the main window never patches the HTML itself.
     report_fail = next(s for s in step_c.split("\n") if s.startswith("- On `REPORT_FAIL`"))
     assert ("Do **not** edit the HTML in this window: the rendering rules load only in the report worker. A retry is "
-            "Step B and Step C once more; if the second validation also fails, stop with the incomplete file and the "
-            "failure lines.") in report_fail, report_fail
+            "Step B and Step C once more; if the second validation also fails, stop retrying, keep the incomplete file and "
+            "the failure lines, do not run Step D, and return to generate.md, which continues with § Final infrastructure "
+            "artifact checks.") in report_fail, report_fail
+
+    # Every early exit of the report step goes on to the two main-window steps that follow it, never straight to
+    # Phase Completion: only § Final infrastructure artifact checks writes artifact-validation-status.json.
+    next_step = "§ Final infrastructure artifact checks"
+    assert f"and return to generate.md, which continues with {next_step}." in gate_fail
+    assert unit.count(f"continue with {next_step}") + unit.count(f"continues with {next_step}") == 3
+    assert "Phase Completion" not in unit
+    _, generate_body = _split(GENERATE)
+    html_report = generate_body.split("### HTML Report", 1)[1].split("### Final infrastructure artifact checks", 1)[0]
+    assert f"and continue with {next_step} (report is optional output" in html_report
+    assert "Phase Completion" not in html_report
+    order = [generate_body.index(h) for h in ("### HTML Report", "### Final infrastructure artifact checks",
+                                              "### Startup-program check", "## Phase Completion")]
+    assert order == sorted(order)
 
     # No worker-side check needs the file only the main window loads, and generate.md still re-runs both checks.
     report = REPORT_FILE.read_text(encoding="utf-8")

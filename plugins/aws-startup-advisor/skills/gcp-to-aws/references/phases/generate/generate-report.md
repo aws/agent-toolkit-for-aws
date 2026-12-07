@@ -34,7 +34,7 @@ A second `rw` worker writes `migration-report.html` and nothing else. Every comm
 
 Load and execute `shared/validate-artifacts.md`, including the command of check 16. Stop at its `VALIDATE_OK` line: its Pre-write sanity section and what follows belong to the worker.
 
-- On any `GATE_FAIL`: output the failure lines to the user, do **NOT** dispatch, do **NOT** write `migration-report.html`, do **NOT** patch artifacts, and return to generate.md, which continues to Phase Completion.
+- On any `GATE_FAIL`: output the failure lines to the user, do **NOT** dispatch, do **NOT** write `migration-report.html`, do **NOT** patch artifacts, and return to generate.md, which continues with § Final infrastructure artifact checks.
 - On `VALIDATE_OK`: go to Step B.
 
 ## Step B: Dispatch (worker)
@@ -58,7 +58,7 @@ On a host with no sub-agent tool, run the `_assemble` unit inline here, then con
 When the worker returns, do not trust its status line: re-read `$MIGRATION_DIR` from disk.
 
 - `WORKER_BLOCKED`: show the user the reason the worker named, as a warning.
-- `migration-report.html` does not exist: tell the user the report was not written, do not run Steps C and D, return to generate.md and continue to Phase Completion. The report is optional output, so this does not fail Generate.
+- `migration-report.html` does not exist: tell the user the report was not written, do not run Steps C and D, return to generate.md and continue with § Final infrastructure artifact checks. The report is optional output, so this does not fail Generate.
 - `migration-report.html` exists, whatever the worker reported: run Step C, which decides whether it is presented.
 
 ## Step C: Post-write validation (MAIN WINDOW, after the worker returns)
@@ -85,7 +85,7 @@ python3 "$PLUGIN_ROOT/scripts/validate-migration-report.py" \
 Pass `--estimation-infra` / `--estimation-ai` / `--aws-design` only when those files exist in `$MIGRATION_DIR`. Use `--no-readability` only for non-customer test fixtures — not for normal Generate runs.
 
 - On `REPORT_OK`: proceed to Step D.
-- On `REPORT_FAIL`: **rename** to `migration-report.incomplete.html` (default; do not delete), emit all failure lines to the user, and report to parent: "Report generation incomplete — re-run report step or expand appendix per fixtures/migration-report-reference.html". Do **not** claim a complete report was delivered or present a stub/numbered/jargon report as complete. Do **not** edit the HTML in this window: the rendering rules load only in the report worker. A retry is Step B and Step C once more; if the second validation also fails, stop with the incomplete file and the failure lines.
+- On `REPORT_FAIL`: **rename** to `migration-report.incomplete.html` (default; do not delete), emit all failure lines to the user, and report to parent: "Report generation incomplete — re-run report step or expand appendix per fixtures/migration-report-reference.html". Do **not** claim a complete report was delivered or present a stub/numbered/jargon report as complete. Do **not** edit the HTML in this window: the rendering rules load only in the report worker. A retry is Step B and Step C once more; if the second validation also fails, stop retrying, keep the incomplete file and the failure lines, do not run Step D, and return to generate.md, which continues with § Final infrastructure artifact checks.
 
 ## Step D: Open Report in Browser (MAIN WINDOW)
 
