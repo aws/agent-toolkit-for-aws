@@ -175,7 +175,13 @@ same-family model with a fallback rationale; the selector is never dropped. An e
 `preferred_api_path` plus any selector (explicit or derived) is a `preferred_api_path_conflict`
 decision between the Mantle option and the preferred runtime option. A recommended `runtime_*`
 record never carries a selector.
-Fallbacks walk same-family candidates first, newest version first, so a GPT-6 Chat Completions
+A source model that is not on Bedrock (GPT-4o, GPT-4.1, GPT-4, GPT-3.5 Turbo, the o-series, GPT-5 / 5.1 / 5.2 and
+every `*-pro`, `*-mini` and `*-nano` variant) has no same-model entry, so its first candidate is the same
+vendor's model in the nearest tier: GPT-5.6 Terra for a flagship or o-series source, GPT-5.6 Luna for a `*-mini`,
+`*-nano` or GPT-3.5 source, and GPT-6 Astra then GPT-5.6 Sol for a `*-pro` source. This is the Option A tier
+mapping bedrock-migration-assessment Design uses, so a cheap source model is never moved to a flagship model and
+the two skills name the same target. Only the first entry of `model_ids[]` is read.
+Other fallbacks walk same-family candidates first, newest version first, so a GPT-6 Chat Completions
 source never falls to GPT-5.4 while Astra or GPT-5.5 is available in the region. Governance
 selects the exact same GPT model through `runtime_converse` only when the requested Global or
 geography-scoped CRIS profile is cataloged for that model and source region; an unsupported
@@ -315,7 +321,7 @@ fix the input; do not bypass the schema.
 Resolve `$SCRIPTS` using the same plugin-root fallback as Clarify, then run:
 
 ```bash
-uv run python "$SCRIPTS/model_recommendation.py" \
+uv run --with jsonschema python "$SCRIPTS/model_recommendation.py" \
   "$RUN_DIR/model-recommendation-input.json" \
   --output "$RUN_DIR/model-recommendation.json"
 ```
@@ -363,12 +369,13 @@ separate from recommendation acceptance because it uses AWS credentials and invo
 model. Run it only with explicit approval:
 
 ```bash
-uv run --with boto3 --with anthropic python "$SCRIPTS/verify_model_path.py" \
+uv run --with jsonschema --with boto3 --with anthropic python "$SCRIPTS/verify_model_path.py" \
   "$RUN_DIR/model-recommendation.json" \
   --output "$RUN_DIR/model-verification.json"
 ```
 
-**Each API path needs its own client library.** The line above covers `mantle_messages`,
+`jsonschema` is required on every path: the verifier validates the recommendation before it probes and
+stops without it. **Each API path needs its own client library.** The line above covers `mantle_messages`,
 `runtime_converse` and `runtime_invoke`. A workload on `runtime_messages` additionally needs
 `--with anthropic --with aws-bedrock-token-generator` (the bearer token for the
 `bedrock-runtime.{region}.amazonaws.com/anthropic` base URL). A workload on

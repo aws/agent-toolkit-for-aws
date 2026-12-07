@@ -183,6 +183,41 @@ def _same_model_catalog_key(source):
     return None
 
 
+# A source model that is not on Bedrock has no same-model target, so the first candidate is the
+# same vendor's model in the nearest tier, not the newest GPT. This is the Option A tier mapping
+# of the shared guide ai-openai-to-bedrock.md ("Tier 1 - Source model is not on Bedrock"), which
+# bedrock-migration-assessment Design reads; tests/test_agent_advisor_source_tier.py keeps the
+# two in step. First match wins, so the Pro rule precedes the mini rule and the o-series rule
+# precedes both general rules.
+_SOURCE_TIER_RULES = (
+    # Flagship reasoning: o1-pro, o3-pro, GPT-5 Pro, any *-pro.
+    (re.compile(r"(?<![a-z0-9])pro(?![a-z0-9])"), ("openai_gpt_6_astra", "openai_gpt_5_6_sol")),
+    # Mid / reasoning: o1, o3, o4-mini.
+    (re.compile(r"(?<![a-z0-9])o[134](?![a-z0-9])"), ("openai_gpt_5_6_terra",)),
+    # Fast / cheap: *-mini, *-nano, GPT-3.5 Turbo.
+    (re.compile(r"(?<![a-z0-9])(mini|nano)(?![a-z0-9])|gpt-?3\.?5"), ("openai_gpt_5_6_luna",)),
+    # Flagship general: GPT-4o, GPT-4.1, GPT-4, GPT-5 / 5.1 / 5.2.
+    (re.compile(r"gpt-?4|gpt-?5(\.[0-2])?(?![.0-9])"), ("openai_gpt_5_6_terra",)),
+)
+
+
+def _source_tier_keys(source):
+    """Catalog keys of the nearest-tier OpenAI targets for a source model that is not on Bedrock.
+
+    Empty for a source with a same-model catalog entry and for an opaque deployment name, so
+    neither changes its candidate order.
+    """
+    if _same_model_catalog_key(source):
+        return ()
+    sid = re.sub(r"[_ ]", "-", _primary_source_id(source).lower())
+    if detect_family(sid) == "unknown":
+        return ()
+    for pattern, keys in _SOURCE_TIER_RULES:
+        if pattern.search(sid):
+            return keys
+    return ()
+
+
 def _same_model_runtime_key(source):
     """Return the exact source model when it has a runtime_converse path."""
     return _same_model_catalog_key(source)
@@ -365,8 +400,9 @@ def _chat_responses_blocker(selector, requirements, detected):
 
 
 def _openai_candidate_order(catalog, source):
-    """[same model] + OpenAI-generation models, same family as the source's GPT major
-    first, then version descending, then catalog order. Sources with no parseable
+    """[same model] + OpenAI-generation models: for a source that is not on Bedrock the
+    nearest-tier target first (`_source_tier_keys`), then the same family as the source's GPT
+    major, then version descending, then catalog order. Sources with no parseable
     GPT major keep catalog order after the same model. Claude entries never enter an
     OpenAI-API path (they have no such path)."""
     same = _same_model_catalog_key(source)
@@ -393,6 +429,8 @@ def _openai_candidate_order(catalog, source):
             )
 
         openai_keys = sorted(openai_keys, key=rank)
+    tier = [key for key in _source_tier_keys(source) if key in openai_keys]
+    openai_keys = tier + [key for key in openai_keys if key not in tier]
     return ([same] if same else []) + openai_keys
 
 

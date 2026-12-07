@@ -1182,11 +1182,12 @@ def test_openai_candidate_order_prefers_same_family_then_newer():
             for k in order[1:] if OPENAI_CATALOG["models"][k]["family"] == family
         ]
         assert versions == sorted(versions, reverse=True)
-    # Sources without a parseable GPT major keep catalog order.
-    opaque = oai._openai_candidate_order(OPENAI_CATALOG, {"model_ids": ["o3-mini"]})
-    assert opaque == [
-        k for k, m in OPENAI_CATALOG["models"].items() if m.get("generation") != "bedrock_native"
-    ]
+    # An opaque deployment name has no GPT major and no tier, so it keeps catalog order.
+    catalog_order = [k for k, m in OPENAI_CATALOG["models"].items() if m.get("generation") != "bedrock_native"]
+    assert oai._openai_candidate_order(OPENAI_CATALOG, {"model_ids": ["prod-default"]}) == catalog_order
+    # An o-series source has no GPT major either; its nearest tier leads and the rest keep catalog order.
+    o_series = oai._openai_candidate_order(OPENAI_CATALOG, {"model_ids": ["o3-mini"]})
+    assert o_series == ["openai_gpt_5_6_terra"] + [k for k in catalog_order if k != "openai_gpt_5_6_terra"]
 
 
 def test_gpt56_sol_responses_in_us_west_2_stays_on_itself_or_falls_to_newest_terra():
@@ -1426,12 +1427,12 @@ def test_reasoning_headroom_is_a_starting_heuristic_not_a_guarantee():
 # --- 11.3 Parameter and API behavior --------------------------------------
 
 def test_sampling_is_target_derived_not_source_derived():
-    # G01: both targets are GPT-5.2+ on a Responses path (gpt-5.1 -> newest GPT-5
-    # in catalog, gpt-5.4 -> itself), so BOTH sources get the same target-derived
-    # finding.
+    # G01: both targets are GPT-5.2+ on a Responses path (gpt-5.1 is not on Bedrock and
+    # takes its nearest tier, GPT-5.6 Terra; gpt-5.4 -> itself), so BOTH sources get the
+    # same target-derived finding.
     early = _recommend(_workload(source={"model_ids": ["gpt-5.1"]}))
     later = _recommend(_workload(source={"model_ids": ["gpt-5.4"]}))
-    assert early["primary_model"] == "openai.gpt-5.6-sol"
+    assert early["primary_model"] == "openai.gpt-5.6-terra"
     assert later["primary_model"] == "openai.gpt-5.4"
     assert "sampling_params_accepted" in _codes(early["tuning"])
     assert "sampling_params_accepted" in _codes(later["tuning"])
@@ -2691,3 +2692,59 @@ def test_opus_5_5_sampling_removal_keeps_the_always_on_thinking_wording():
     assert "disable thinking" not in haiku_finding["remediation"]
     assert "required thinking mode" not in " ".join(str(v) for v in haiku_finding.values())
 
+
+# --- A source model that is not on Bedrock takes the nearest tier, not the newest GPT ---
+
+@pytest.mark.parametrize(("source_id", "expected"), [
+    ("gpt-4.1", "openai.gpt-5.6-terra"),
+    ("gpt-4o", "openai.gpt-5.6-terra"),
+    ("gpt-4", "openai.gpt-5.6-terra"),
+    ("gpt-4-turbo", "openai.gpt-5.6-terra"),
+    ("gpt-5.2", "openai.gpt-5.6-terra"),
+    ("o3", "openai.gpt-5.6-terra"),
+    ("o4-mini", "openai.gpt-5.6-terra"),
+    ("gpt-4.1-mini", "openai.gpt-5.6-luna"),
+    ("gpt-4o-mini", "openai.gpt-5.6-luna"),
+    ("gpt-4.1-nano", "openai.gpt-5.6-luna"),
+    ("gpt-3.5-turbo", "openai.gpt-5.6-luna"),
+    ("gpt-35-turbo", "openai.gpt-5.6-luna"),
+    ("gpt-5-mini", "openai.gpt-5.6-luna"),
+    ("gpt-4o-mini-2024-07-18", "openai.gpt-5.6-luna"),
+])
+def test_a_source_not_on_bedrock_lands_on_its_nearest_tier(source_id, expected):
+    rec = _recommend(_workload(source={"model_ids": [source_id]}))
+    assert rec["decision_status"] == "recommended"
+    assert rec["primary_model"] == expected
+    assert rec["api_path"] == "runtime_openai_responses"
+
+
+@pytest.mark.parametrize("priority", ["quality", "balanced", "speed", "cost"])
+def test_a_cheap_source_never_lands_on_a_flagship_model(priority):
+    rec = _recommend(_workload(source={"model_ids": ["gpt-4.1-mini"]}, requirements={"priority": priority}))
+    assert rec["primary_model"] == "openai.gpt-5.6-luna"
+
+
+def test_a_pro_source_takes_astra_first_then_sol():
+    assert oai._source_tier_keys({"model_ids": ["o3-pro"]}) == ("openai_gpt_6_astra", "openai_gpt_5_6_sol")
+    assert oai._source_tier_keys({"model_ids": ["gpt-5-pro"]}) == ("openai_gpt_6_astra", "openai_gpt_5_6_sol")
+    order = oai._openai_candidate_order(OPENAI_CATALOG, {"model_ids": ["gpt-5-pro"]})
+    assert order[:2] == ["openai_gpt_6_astra", "openai_gpt_5_6_sol"]
+
+
+@pytest.mark.parametrize("source_id", ["gpt-5.6-luna", "gpt-5.4", "gpt-6.1-sol", "gpt-6-astra", "prod-default", ""])
+def test_a_source_on_bedrock_or_an_opaque_name_gets_no_tier_rule(source_id):
+    assert oai._source_tier_keys({"model_ids": [source_id]}) == ()
+
+
+def test_the_tier_target_leads_and_every_other_candidate_stays_as_a_fallback():
+    order = oai._openai_candidate_order(OPENAI_CATALOG, {"model_ids": ["gpt-4.1-mini"]})
+    assert order[0] == "openai_gpt_5_6_luna"
+    assert sorted(order) == sorted(k for k, m in OPENAI_CATALOG["models"].items() if m.get("generation") != "bedrock_native")
+    assert len(order) == len(set(order))
+
+
+
+def test_a_source_that_gains_a_same_model_entry_stops_using_the_tier_rule(monkeypatch):
+    assert oai._source_tier_keys({"model_ids": ["gpt-4.1-mini"]}) == ("openai_gpt_5_6_luna",)
+    monkeypatch.setitem(oai._SOURCE_MODEL_KEYS, "gpt-4.1-mini", "openai_gpt_5_6_luna")
+    assert oai._source_tier_keys({"model_ids": ["gpt-4.1-mini"]}) == ()
