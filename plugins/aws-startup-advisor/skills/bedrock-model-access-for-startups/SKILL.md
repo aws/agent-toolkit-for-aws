@@ -1,6 +1,6 @@
 ---
 name: bedrock-model-access-for-startups
-description: "Startup-specific guidance and workflows for requesting Amazon Bedrock model access from your coding agent or IDE. Automated checks usually take about 15 minutes. Some requests need a quick identity verification. Approved startups get model access fast. Requires AWS sign-in. Use when the user wants to request, get or enable Bedrock model access, can't use Bedrock models yet, or asks about their request. Not for code that calls Bedrock (llm-to-bedrock) or quota increases (Bedrock Quota Manager)."
+description: "Startup-specific guidance and workflows for requesting Amazon Bedrock model access from your coding agent or IDE. Automated checks usually take about 15 minutes. Some requests need a quick identity verification. Approved startups get model access fast. Requires AWS sign-in. Use when the user wants to request, get or enable Bedrock model access, can't use Bedrock models yet, or asks about their request. Not for code that calls Bedrock (llm-to-bedrock) or quota increases (bedrock-migration-assessment)."
 metadata:
   version: "0.1.0"
 ---
@@ -449,5 +449,6 @@ what comes next. The use case answers are never part of usage data.
 ## Hand off to other skills
 
 - Changing code to call Bedrock, or checking which models are enabled: `llm-to-bedrock`.
-- Usage limit increases (tokens or requests per minute, or daily limits): the Bedrock Quota Manager prompt in
-  `prompt-library-for-startups`. An approval gives the default limits for the access level, not higher ones.
+- Usage limit increases (tokens or requests per minute): the quota check in `bedrock-migration-assessment`, which
+  compares measured peak traffic with the account's limits and drafts the increase request. An approval gives the
+  default limits for the access level, not higher ones.
