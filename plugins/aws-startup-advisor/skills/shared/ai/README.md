@@ -14,6 +14,7 @@ before opening a pull request.
 | `ai-migration-guardrails.md`         | Shared constraints for every agentic migration path            |
 | `bedrock-endpoint-policy.md`         | `bedrock-runtime` default / `bedrock-mantle` selector rule, `mantle_selector` enum, public endpoint matrix |
 | `bedrock-quotas.md`                  | TPM/RPM quota-risk assessment (works without an AWS account)   |
+| `bedrock-quota-burndown.json`        | The output-token burndown rates of `bedrock-quotas.md` as data, read by bedrock-migration-assessment's `quota-check.py`; it must state the same rates as `bedrock-quotas.md` (a test compares them), so edit both |
 | `ai-openai-to-bedrock.md`            | OpenAI-protocol (incl. Azure OpenAI) → Bedrock model selection |
 | `ai-anthropic-to-bedrock.md`         | Anthropic SDK → Bedrock Runtime Messages (default) / Converse alternative |
 | `ai-gemini-to-bedrock.md`            | Gemini (incl. Vertex AI) → Bedrock model selection             |

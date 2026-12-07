@@ -33,6 +33,7 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `ai/bedrock-endpoint-policy.md`    | `skills/shared/ai/bedrock-endpoint-policy.md`    |
 | `ai/bedrock-pricing.json`          | `skills/shared/ai/bedrock-pricing.json`          |
 | `ai/bedrock-pricing-cache.md`      | `skills/shared/ai/bedrock-pricing-cache.md`      |
+| `ai/bedrock-quota-burndown.json`   | `skills/shared/ai/bedrock-quota-burndown.json`   |
 | `ai/bedrock-quotas.md`             | `skills/shared/ai/bedrock-quotas.md`             |
 | `ai/iam_policy.py`                 | `skills/shared/ai/iam_policy.py`                 |
 | `ai/model_catalog.py`              | `skills/shared/ai/model_catalog.py`              |
