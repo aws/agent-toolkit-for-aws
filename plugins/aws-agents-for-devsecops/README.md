@@ -62,8 +62,8 @@ From the root directory of this repository:
 /plugin install aws-agents-for-devsecops
 /reload-plugins
 
-# Or from Claude's official marketplace:
-/plugin install aws-agents-for-devsecops@claude-plugins-official
+# Or from Anthropic's plugin directory: 
+/plugin install aws-agents-for-devsecops@anthropic-plugin-directory
 /reload-plugins
 ```
 

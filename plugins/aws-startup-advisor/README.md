@@ -20,10 +20,10 @@ Three ways to install, and they do not include the same things: a plugin install
 **Claude Code** (plugin: skills plus the `aws-mcp` server). Anthropic's official marketplace is already in Claude Code and auto-updates:
 
 ```
-/plugin install aws-startup-advisor@claude-plugins-official
+/plugin install aws-startup-advisor@anthropic-plugin-directory
 ```
 
-If you get `Plugin not found`, run `/plugin marketplace update claude-plugins-official` first. To get a release before it reaches the official marketplace, install from this repository's marketplace instead (one marketplace, not both), then enable auto-update for `agent-toolkit-for-aws` under **Marketplaces** in `/plugin` or run `/plugin marketplace update agent-toolkit-for-aws` from time to time:
+If you get `Plugin not found`, run `/plugin marketplace update anthropic-plugin-directory` first. To get a release before it reaches the official marketplace, install from this repository's marketplace instead (one marketplace, not both), then enable auto-update for `agent-toolkit-for-aws` under **Marketplaces** in `/plugin` or run `/plugin marketplace update agent-toolkit-for-aws` from time to time:
 
 ```
 /plugin marketplace add aws/agent-toolkit-for-aws
