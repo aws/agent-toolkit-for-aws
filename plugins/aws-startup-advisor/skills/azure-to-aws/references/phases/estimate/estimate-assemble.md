@@ -82,7 +82,7 @@ user choose what happens next.
 Present the pack, one line each, values read from the artifact:
 
 ```
-Phase 4 of 7 complete (Estimate). Remaining: Generate (+ optional Workshop).
+Phase 4 of 7 complete (Estimate). Remaining: Generate (+ optional Workshop, Feedback).
 
 ### Decision pack ready
 
@@ -370,8 +370,8 @@ Content (match gcp-to-aws's `DECISION.md` twin — same shape, Azure wording):
 > marker and stands alone as plain Markdown; the HTML report is a presentation upgrade, not
 > the handoff signal.
 
-After `DECISION.md` is written, run the post-gate feedback checkpoint per
-`SKILL.md`. **Do not emit a close/completion message here.** The single
+After `DECISION.md` is written, do not offer feedback here: the one-line offer
+is part of the close. **Do not emit a close/completion message here.** The single
 close for Option A — authored once, with the `PLAN_OK`/`PLAN_SKIP`
 knowledge needed to pick its wording — belongs to `estimate.md`'s own
 post-`HANDOFF_OK` "Run the phase" step 4, which runs after this step

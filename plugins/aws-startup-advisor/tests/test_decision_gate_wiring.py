@@ -29,7 +29,7 @@ HANDOFF_FILES = [
 
 UPFRONT_NOTICE = PLUGIN_ROOT / "skills" / "shared" / "migration" / "upfront-credits.md"
 LLM_ASSESS = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "references" / "assess.md"  # llm-to-bedrock Phase A, moved out of SKILL.md
-PLUGIN_README = PLUGIN_ROOT / "README.md"
+PLUGIN_README = PLUGIN_ROOT / "docs" / "skills.md"
 UPFRONT_DISCOVER_FILES = {
     "gcp": PLUGIN_ROOT / "skills" / "gcp-to-aws" / "references" / "phases" / "discover" / "discover.md",
     "heroku": PLUGIN_ROOT / "skills" / "heroku-to-aws" / "references" / "phases" / "discover" / "discover.md",

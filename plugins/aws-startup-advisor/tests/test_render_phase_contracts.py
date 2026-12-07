@@ -94,7 +94,7 @@ def test_dispatch_and_opt_in_contracts() -> None:
 def test_feedback_uses_exact_trigger_map_and_no_backbone_keys() -> None:
     feedback = phase("feedback")
     assert feedback["_trigger"] == {
-        "_when": "the user opts in after the post-Estimate decision resolves"
+        "_when": "the user opts in to the one feedback offer made when the run ends"
     }
     assert "_advances_to" not in feedback
     assert "_gates" not in feedback
@@ -241,11 +241,13 @@ def test_feedback_accept_decline_failure_and_offer_once_contract() -> None:
     collect = (PHASE_ROOT / "feedback/feedback-collect.md").read_text(encoding="utf-8")
     assemble = (PHASE_ROOT / "feedback/feedback-assemble.md").read_text(encoding="utf-8")
     assert "Offer Feedback exactly once" in skill
-    assert "never offer it again after Generate" in skill
-    assert "create no feedback or trace file" in feedback
+    assert "Never offer it between the decision and Generate" in skill
+    assert "never offer it again, including after a later Generate or on warm start" in skill
+    assert "create no feedback file" in feedback
     assert 'phases.feedback: "in_progress"' in feedback
     assert "collection or persistence failure is recoverable" in feedback
-    assert collect.count("prefer_not_to_answer") == 5
+    assert "Do not ask feedback questions in chat" in collect
+    assert "trace.json" not in feedback + collect + assemble
     for forbidden in ("workspace", "repository", "email", "source-resource", "configuration"):
         assert forbidden in collect.lower()
     for unchanged in ("current_phase", "run_mode", "recommendations", "generated artifacts"):
@@ -325,9 +327,12 @@ def test_render_is_registered_without_mcp_or_plan_handoff_drift() -> None:
     assert "Migrate my Render services to AWS" in codex["interface"]["defaultPrompt"]
     readme = (PLUGIN_ROOT / "README.md").read_text(encoding="utf-8")
     assert "Install all 20 skills together" in readme
-    assert "| 7 | `render-to-aws` |" in readme
-    assert "Render CLI 2.35.x (verified at 2.35.0" in readme
-    assert "neither configures nor invokes a Render MCP server" in readme
+    assert "`render-to-aws`" in readme
+    skills_doc = (PLUGIN_ROOT / "docs" / "skills.md").read_text(encoding="utf-8")
+    assert "| 7 | `render-to-aws` |" in skills_doc
+    setup_doc = (PLUGIN_ROOT / "docs" / "setup.md").read_text(encoding="utf-8")
+    assert "Render CLI 2.35.x (verified at 2.35.0" in setup_doc
+    assert "neither configures nor invokes a Render MCP server" in setup_doc
 
     mcp = json.loads((PLUGIN_ROOT / ".mcp.json").read_text())
     assert set(mcp["mcpServers"]) == {"aws-mcp"}
@@ -554,7 +559,7 @@ def test_no_uv_validation_report_shape_is_schema_valid() -> None:
 
 
 def test_readme_uv_prerequisite_wording() -> None:
-    readme = (PLUGIN_ROOT / "README.md").read_text()
+    readme = (PLUGIN_ROOT / "docs" / "setup.md").read_text()
     line = next(l for l in readme.splitlines() if "docs.astral.sh/uv" in l)
     assert "render-to-aws" in line
     assert "unfinished Render Discover" in line

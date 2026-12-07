@@ -243,7 +243,7 @@ heroku-to-aws/
 │   │   │   ├── generate-report-worker.md       # Phase file for the report worker
 │   │   │   └── generate-report.md              # migration-report.html (stakeholder + scenarios)
 │   │   └── feedback/
-│   │       └── feedback.md                     # Phase 6: Feedback collection (reuses shared)
+│   │       └── feedback.md                     # Phase 6: Feedback survey link
 │   │
 │   └── shared/                                 # heroku-to-aws's own shared references
 │           ├── README.md                       # what lives here + pointers to plugin-neutral shared data
@@ -306,7 +306,7 @@ contract). Both are `_kind: sidebar` — off-backbone, trigger-entered, never
 > handoff offered at the Estimate decision gate, which uploads a file to the live
 > import page — see `references/phases/estimate/estimate-assemble.md`.)
 
-- **After Discover**: No prompt. Proceed directly to Clarify.
+- **After Discover**: No prompt. Proceed directly to Clarify. Feedback is offered **once per run**, in the message that ends the run (below), and only while `phases.feedback` is `"pending"`.
 
 - **After Estimate**: First offer the what-if workshop sidebar per
   `estimate-assemble.md` (Enter workshop / Proceed to the decision). Outer
@@ -315,26 +315,27 @@ contract). Both are `_kind: sidebar` — off-backbone, trigger-entered, never
   workshop, follow `references/phases/workshop/workshop.md`. Once the
   workshop is resolved, present the **Decision gate** per
   `estimate-assemble.md` § "Post-Estimate: Decision Gate" — do **not** fall
-  through to Generate or to the feedback prompt below without it. The
-  feedback prompt below fires only after the Decision gate resolves (choice A
-  → decide-complete; choice C → proceeding to Generate); it is not a
-  substitute for the Decision gate.
+  through to Generate or to the feedback offer below without it. The
+  feedback offer depends on how the Decision gate resolves:
 
-  ```
-  Would you like to share quick feedback? (5 optional questions +
-  anonymized usage data — never resource names, file paths, or
-  account IDs)
+  - **Choice A** (`run_mode: "decide"`, decide-complete): the run ends here.
+    Fold the offer into the closing message as one line, not a separate
+    prompt, and make it the last line of that message, after the web-handoff block when `estimate-assemble.md` shows it:
 
-  [A] Yes, share feedback
-  [B] No thanks, continue
-  ```
+    ```
+    Would you answer three optional questions about this assessment?
+    It is a short form in your browser. [Yes] [No]
+    ```
 
-  - If user picks **A** → Load `references/phases/feedback/feedback.md`, execute it. Set `phases.feedback` to `"completed"`.
-  - If user picks **B** → Set `phases.feedback` to `"completed"`.
+    - **Yes** → Load `references/phases/feedback/feedback.md`, execute it. Set `phases.feedback` to `"completed"`.
+    - **No**, or any reply that is not a yes → Set `phases.feedback` to `"completed"`. Do not ask again, in this session or on resume.
 
-  After either choice: if the Decision gate set `run_mode: "decide_and_execute"`
-  (choice C), continue to Generate. If it set `run_mode: "decide"` (choice A),
-  end the turn in the decide-complete state — do not load Generate.
+    Then end the turn in the decide-complete state — do not load Generate.
+  - **Choice C** (`run_mode: "decide_and_execute"`): no feedback offer.
+    Continue to Generate; the offer comes when Generate finishes.
+
+  Describe the offer only as three optional questions in a browser form. Do
+  not show or mention a usage trace: the form collects none.
 
 - **Workshop resume (mandatory):** If `current_phase == "estimate"` AND
   `phases.estimate == "completed"` AND `phases.workshop` is `"pending"` or
@@ -386,7 +387,7 @@ contract). Both are `_kind: sidebar` — off-backbone, trigger-entered, never
   target, cost optimization, CPU architecture (x86 vs Graviton). There is no
   traffic-multiplier knob in v1.
 
-- **After Generate**: No prompt. If `phases.feedback` is still `"pending"`, set it to `"completed"` and mark the migration complete.
+- **After Generate**: The run ends here. If `phases.feedback` is `"pending"`, add the same one-line offer to the end of the Generate completion message, with "this migration plan" in place of "this assessment", and handle Yes / No exactly as under choice A. If the user never answers, leave no second prompt: on resume set `phases.feedback` to `"completed"` and mark the migration complete.
 
 **Critical constraint**: Follow each phase reference file's workflow exactly. If unable to complete a step, stop and report the specific issue. Do not fabricate or infer data.
 
