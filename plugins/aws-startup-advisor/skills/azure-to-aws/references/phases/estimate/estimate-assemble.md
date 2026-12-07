@@ -82,7 +82,7 @@ user choose what happens next.
 Present the pack, one line each, values read from the artifact:
 
 ```
-Phase 4 of 7 complete (Estimate). Remaining: Generate (+ optional Workshop, Feedback).
+Phase 4 of 7 complete (Estimate). Remaining: Generate (+ optional Workshop).
 
 ### Decision pack ready
 
