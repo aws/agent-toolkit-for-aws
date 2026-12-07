@@ -1028,8 +1028,9 @@ GUIDE_WORKER_BRIEF_RULES = {
         "in `name`."
     ),
     "eb-names-are-printed-as-written": (
-        "Replace `${var.project_name}` with the `project_name` value in `terraform/terraform.tfvars` and print the "
-        "rest of each name as written, never recomputed."
+        "Replace `${var.project_name}` with the `project_name` value in `terraform/terraform.tfvars.example`, the "
+        "file the Generate worker wrote (`terraform.tfvars` does not exist until the user copies it), and print "
+        "the rest of each name as written, never recomputed."
     ),
     "one-eb-app-has-no-slug": (
         "With one Elastic Beanstalk app the names have no slug, so the rules in the two files are complete."
@@ -1066,6 +1067,16 @@ def test_eb_slug_rule_is_only_in_the_terraform_file_and_beanstalk_tf_carries_wha
     assert 'description = "Migrated from Heroku app: <heroku_app>"' in beanstalk
     assert 'name                = "${var.project_name}<eb_app_suffix>-<process_type>"' in beanstalk
     assert "application         = aws_elastic_beanstalk_application.<app_name>.name" in beanstalk
+
+
+# The brief reads project_name from the file the Generate worker writes. terraform.tfvars is the user's copy, which
+# does not exist when the guide worker runs.
+def test_project_name_the_brief_reads_is_in_the_tfvars_example_the_generate_worker_writes() -> None:
+    finish = _text("generate-terraform-finish.md")
+    example = finish.split("### `$MIGRATION_DIR/terraform/terraform.tfvars.example`", 1)[1]
+    assert 'project_name = "<project_name>"' in example
+    assert "- terraform/terraform.tfvars.example" in _frontmatter()
+    assert "`terraform/terraform.tfvars`" not in _text(GUIDE_WORKER_BRIEF)
 
 
 # Guide duties that generate-terraform-beanstalk.md states for MIGRATION_GUIDE.md. The Generate worker holds that

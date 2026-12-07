@@ -50,9 +50,10 @@ The Generate worker returned before this worker was dispatched, so `terraform/`,
   is `Migrated from Heroku app: <heroku_app>` holds that app's application name in `name`,
   and each `aws_elastic_beanstalk_environment` whose `application` refers to it holds one
   environment name in `name`. Replace `${var.project_name}` with the `project_name` value
-  in `terraform/terraform.tfvars` and print the rest of each name as written, never
-  recomputed. With one Elastic Beanstalk app the names have no slug, so the rules in the
-  two files are complete.
+  in `terraform/terraform.tfvars.example`, the file the Generate worker wrote
+  (`terraform.tfvars` does not exist until the user copies it), and print the rest of each
+  name as written, never recomputed. With one Elastic Beanstalk app the names have no
+  slug, so the rules in the two files are complete.
 
 ## No commands
 
