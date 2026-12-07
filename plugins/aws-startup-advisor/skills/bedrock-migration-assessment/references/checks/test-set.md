@@ -21,7 +21,7 @@ Rules:
 - Cover every workload the check is about, and use its `workload_id`.
 - At most 30 cases for one workload. Fewer, well-chosen cases beat many similar ones.
 - Copy the system prompt, the tools and the response format from the code as they are. A check on a changed prompt says nothing about the application.
-- Set `max_output_tokens` to what the application sets. It is part of the cost ceiling.
+- Set `max_output_tokens` to what the application sets. It is part of the cost ceiling. A case without it is sent with a limit of 1,024 output tokens.
 
 ## Step 2: Choose a grader for each case
 
@@ -65,15 +65,15 @@ It records who approved, when, and a fingerprint of the cases. Changing a case a
 python3 <SKILL_BASE>/scripts/checks-core.py plan $MIGRATION_DIR/checks/test-set.json --model <Bedrock model id> [--model <another>] [--repeats 3] [--ceiling-usd 5]
 ```
 
-The plan lists the calls and the most they could cost. Tell the user both numbers and wait for a yes before a check runs.
+The plan lists the calls and the most they could cost. Tell the user both numbers and wait for a yes before a check runs. The cost counts one input token for every byte of the request, the full output limit of every call, and the model's long-context rate when a request can pass its threshold, so it is high for most text and never low.
 
 - Defaults: 3 repeats of every case, and a ceiling of 5 US dollars for the run. The user can change either.
 - `refused` lists each model that cannot be a candidate and why: it is legacy, excluded or restricted in this skill's lifecycle and pricing files, or the price file does not know it, so its spend cannot be capped.
 - `price_basis: "upper_estimate"` means the price file has no rate for that inference profile, and the plan used a higher figure to stay on the safe side. It is for the ceiling only. Do not quote it as a price.
-- `within_ceiling: false` means the run would stop early. Offer fewer repeats, fewer cases, fewer models, or a higher ceiling.
+- `within_ceiling: false` means the run would stop early, with every model measured on the same smaller set of cases and repeats. Offer fewer repeats, fewer cases, fewer models, or a higher ceiling.
 
-The calls run on the user's AWS account, and the user pays for them. A run stops before the call that could pass the ceiling and reports what it did not run. A call that fails still counts toward the ceiling at its highest possible cost.
+The calls run on the user's AWS account, and the user pays for them. A run takes one case and one repeat at a time and calls every model on it. It stops before the first such round that could pass the ceiling and reports what it did not run. A call that fails still counts toward the ceiling at its highest possible cost. So does an answer that comes back without token counts.
 
 ## What a check reports
 
-Each check writes a result file (`references/contracts/check-result.schema.json`) with what it measured and what it did not run. For a model's pass rate it gives a 95% interval. When two models' intervals overlap, the result says they cannot be told apart on this test set, and names no winner: more cases or more repeats are the way to separate them. A latency percentile is left out when there are too few samples for it.
+Each of these checks writes a result file (`references/contracts/check-result.schema.json`) with what it measured and what it did not run. For a model's pass rate it gives a 95% interval. A call that failed, for example one that was throttled or denied, is not a wrong answer: it is counted in `failed_calls` and left out of the pass rate, and a model with no answered scored case is `not_measured`. When two models' intervals overlap, or would overlap had the failed calls been answered, the result says they cannot be told apart on this test set, and names no winner: more cases or more repeats are the way to separate them. A latency percentile is left out when there are too few samples for it.
