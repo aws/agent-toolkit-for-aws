@@ -87,7 +87,7 @@ def test_monitoring_rule_requires_exactly_one_budget_per_root() -> None:
 def test_iam_rule_scopes_bedrock_and_isolates_the_bearer_token_exception() -> None:
     text = POSTURE.read_text(encoding="utf-8")
     iam = _section(text, "## IAM")
-    assert "Three narrow exceptions" in iam and "Two narrow exceptions" not in iam
+    assert "Four narrow exceptions" in iam and "Three narrow exceptions" not in iam
     assert "inference-profile/<id>" in iam and "::foundation-model/<model-id>" in iam
     assert "arn:${partition}:bedrock:::foundation-model/<model-id>" in iam, "global CRIS needs the Region-less FM ARN"
     assert 'aws:RequestedRegion = "unspecified"' in iam and "bedrock:InferenceProfileArn" in iam
