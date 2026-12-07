@@ -134,3 +134,91 @@ def test_the_merged_preferences_keep_every_heroku_answer() -> None:
     assert merged["ai_constraints"] == assessment["ai_constraints"]
     assert merged["startup_constraints"] == assessment["startup_constraints"]
     assert merged["metadata"]["ai_preferences_source"]["assessment_dir"] == "bma-1116-1900"
+
+
+# --------------------------------------------------------------------------- the AI migration risks group and the AI glossary terms
+
+DECISION_GATES = {"heroku": PLUGIN_ROOT / "fixtures" / "heroku-decision-gate" / "after-decide-complete",
+                  "gcp": PLUGIN_ROOT / "fixtures" / "gcp-decision-gate" / "after-decide-complete"}
+
+
+def test_the_golden_holds_one_block_of_each_kind_at_the_end_of_its_section() -> None:
+    html = (GOLDEN / "migration-report.html").read_text(encoding="utf-8")
+    assert [html.count(f'<div class="{cls}"') for cls in ("bma-ai-sections", "bma-ai-risks", "bma-ai-glossary")] == [1, 1, 1]
+    risks = html.split('<section id="exec-risks">', 1)[1].split("</section>", 1)[0]
+    assert risks.index("<table") < risks.index('<div class="bma-ai-risks"') and risks.rstrip().endswith("</div>")
+    assert "<h3>AI migration risks</h3>" in risks and "Impact" in risks.split('<div class="bma-ai-risks"')[0]
+    glossary = html.split('<section id="appendix-glossary">', 1)[1].split("</section>", 1)[0]
+    assert glossary.index('class="glossary-table"') < glossary.index('<div class="bma-ai-glossary"') and glossary.rstrip().endswith("</div>")
+    assert "<caption>AI terms used in this report</caption>" in glossary
+
+
+@pytest.mark.parametrize(("old", "new", "reason"), [
+    ("<h3>AI migration risks</h3>", "<h3>AI migration risk</h3>", "the AI migration risks block was edited after it was written"),
+    ("<caption>AI terms used in this report</caption>", "<caption>AI terms</caption>", "the AI glossary block was edited after it was written"),
+    ("<title>", "<title> ", "the AI glossary block was written for another version of this report"),
+], ids=["risks_edited", "glossary_edited", "report_edited_after_the_blocks"])
+def test_an_edit_to_a_new_block_or_to_the_report_after_it_fails_the_gate_until_the_builder_runs_again(tmp_path: Path, old, new, reason) -> None:
+    run_dir = _copy(tmp_path)
+    report = run_dir / "migration-report.html"
+    html = report.read_text(encoding="utf-8")
+    assert html.count(old) == 1
+    report.write_text(html.replace(old, new), encoding="utf-8")
+    shared, _ = _gate(run_dir)
+    assert shared.returncode == 1 and "REPORT_FAIL" in shared.stdout + shared.stderr and reason in shared.stderr, shared.stdout + shared.stderr
+    assert "Traceback" not in shared.stderr
+    result = _run(str(BUILDER), "host-section", str(run_dir))
+    assert result.returncode == 0 and json.loads(result.stdout)["state"] == "replaced", result.stdout
+    shared, local = _gate(run_dir)
+    assert shared.returncode == 0 and local.returncode == 0, shared.stderr + local.stderr
+
+
+def _decision_run(tmp_path: Path, host: str) -> tuple[Path, list[str]]:
+    """A combined run at the Decision gate: the host's decision golden plus the AI design and estimate the handoff accepted."""
+    run_dir = tmp_path / "after-decide-complete"
+    shutil.copytree(DECISION_GATES[host], run_dir)
+    record = json.loads((GOLDEN / "ai-handoff.json").read_text())
+    record["artifacts"].pop("generation-ai.json")  # Generate has not run at the Decision gate
+    record["through"] = "estimate"
+    (run_dir / "ai-handoff.json").write_text(json.dumps(record, indent=2) + "\n")
+    for name in ("aws-design-ai.json", "estimation-ai.json"):
+        shutil.copy(GOLDEN / name, run_dir / name)
+    gate = [str(SHARED), str(run_dir / "decision-report.html"), *(("--profile", "heroku") if host == "heroku" else ()), "--mode", "decision",
+            "--estimation-infra", str(run_dir / "estimation-infra.json"), "--migration-dir", str(run_dir)]
+    return run_dir, gate
+
+
+@pytest.mark.parametrize("host", sorted(DECISION_GATES))
+def test_a_combined_decision_report_gets_the_risks_group_and_the_gate_requires_it(tmp_path: Path, host: str) -> None:
+    run_dir, gate = _decision_run(tmp_path, host)
+    report = run_dir / "decision-report.html"
+    bare = report.read_text(encoding="utf-8")
+    missing = _run(*gate)
+    assert missing.returncode == 1 and "must hold exactly one AI migration risks block" in missing.stderr and \
+        "host-section on this run directory again with --decision" in missing.stderr and "Traceback" not in missing.stderr, missing.stderr
+    result = _run(str(BUILDER), "host-section", str(run_dir), "--decision")
+    out = json.loads(result.stdout)
+    assert result.returncode == 0 and out["state"] == "inserted" and out["report"] == "decision-report.html", result.stdout
+    assert out["blocks"]["risks"]["state"] == "written" and sorted(out["inputs"]) == ["aws-design-ai.json", "estimation-ai.json"]
+    html = report.read_text(encoding="utf-8")
+    assert html.count('<div class="bma-ai-risks"') == 1 and 'data-generation-ai-sha256="none"' in html
+    assert "bma-ai-sections" not in html and "bma-ai-glossary" not in html and 'id="appendix-ai"' not in html
+    start = html.index('<div class="bma-ai-risks"')
+    end = html.index("</div>\n", start) + len("</div>\n")
+    assert html[:start] + html[end:] == bare and html[end:].startswith("</section>")
+    passed = _run(*gate)
+    assert passed.returncode == 0 and "REPORT_OK" in passed.stdout, passed.stdout + passed.stderr
+    assert json.loads(_run(str(BUILDER), "host-section", str(run_dir), "--decision").stdout)["state"] == "unchanged"
+    assert report.read_text(encoding="utf-8") == html and not (run_dir / "migration-report.html").exists()
+    report.write_text(html.replace("<h3>AI migration risks</h3>", "<h3>AI risks</h3>"), encoding="utf-8")
+    edited = _run(*gate)
+    assert edited.returncode == 1 and "the AI migration risks block was edited after it was written" in edited.stderr, edited.stderr
+
+
+@pytest.mark.parametrize("host", sorted(DECISION_GATES))
+def test_an_infrastructure_only_decision_report_needs_no_block(tmp_path: Path, host: str) -> None:
+    run_dir, gate = _decision_run(tmp_path, host)
+    (run_dir / "ai-handoff.json").write_text(json.dumps({"status": "deferred", "reason": "user_chose_infra_only"}))
+    assert _run(*gate).returncode == 0
+    result = _run(str(BUILDER), "host-section", str(run_dir), "--decision")
+    assert json.loads(result.stdout) == {"ok": True, "state": "no_ai_track", "report": "decision-report.html"}

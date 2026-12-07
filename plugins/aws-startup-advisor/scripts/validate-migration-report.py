@@ -1797,6 +1797,13 @@ AI_LINK = re.compile(r'<a\b[^>]*\bhref=["\']#appendix-ai["\']', re.IGNORECASE)
 AI_NEXT_LINK = re.compile(r'<li\b[^>]*>\s*<a\b[^>]*\bhref=["\']#appendix-artifacts["\']', re.IGNORECASE)
 AI_CAPTION = re.compile(r"<caption\b[^>]*>(.*?)</caption>", re.DOTALL | re.IGNORECASE)
 AI_BLOCK_SOURCES = (("aws-design-ai.json", "data-aws-design-ai-sha256"), ("estimation-ai.json", "data-estimation-ai-sha256"))
+# The blocks report-ai.py appends to a section the host writes: name, class, section id. Each is found and removed with its own
+# pattern, the one report-ai.py removes it with, so the hash of the rest of the report is taken over the same text.
+AI_ADDED_BLOCKS = (("AI migration risks", "bma-ai-risks", "exec-risks"), ("AI glossary", "bma-ai-glossary", "appendix-glossary"))
+AI_ADDED_BLOCK = {
+    cls: re.compile(rf'(?:^[ \t]*)?<div class="{cls}"([^>]*)>((?:(?!</?section\b|<div\b).)*?)</div>\n?', re.DOTALL | re.MULTILINE)
+    for _, cls, _ in AI_ADDED_BLOCKS}
+AI_GLOSSARY_TABLE = re.compile(r'<table\b[^>]*class=["\'][^"\']*\bglossary-table\b', re.IGNORECASE)
 
 
 def _live_matches(pattern: re.Pattern, html: str) -> list[re.Match]:
@@ -1809,9 +1816,73 @@ def _caption_text(inner: str) -> str:
     return " ".join(re.sub(r"<[^>]+>", "", inner).split()).casefold()
 
 
+def _file_sha256(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _validate_ai_added_block(html: str, migration_dir: Path, handoff: object, label: str, cls: str, sid: str, rerun: str) -> list[str]:
+    """One block report-ai.py appends to a host section: present once, last in its section, unedited and current.
+    A report without the section is not checked here; the required-section check owns that."""
+    count = _section_id_counts(html).get(sid, 0)
+    if count == 0:
+        return []
+    if count != 1:
+        return [f'the {label} block needs one <section id="{sid}"> and the report has {count}; remove the extra section, then {rerun}']
+    blocks = list(AI_ADDED_BLOCK[cls].finditer(html))
+    if html.count(f'<div class="{cls}"') > len(blocks):
+        return [f"the {label} block has no closing tag inside its section; remove the block's remains by hand or "
+                f"write the report again, then {rerun}"]
+    if len(blocks) != 1:
+        return [f'<section id="{sid}"> must hold exactly one {label} block written by bedrock-migration-assessment, '
+                f"found {len(blocks)}; {rerun}"]
+    block = blocks[0]
+    opened = next(iter(_live_matches(re.compile(rf'<section\b[^>]*\bid=["\']{sid}["\'][^>]*>', re.IGNORECASE), html)), None)
+    closed = html.find("</section>", opened.end()) if opened else -1
+    end = closed if closed != -1 else len(html)
+    if not opened or not opened.end() <= block.start() < end:
+        return [f'the {label} block sits outside <section id="{sid}">; {rerun}']
+    if html[block.end():end].strip():
+        return [f'the {label} block is not the last thing in <section id="{sid}">; {rerun}']
+    inner = block.group(2)
+    body = inner[1:-1] if len(inner) >= 2 and inner[0] == inner[-1] == "\n" else None
+    attrs = dict(re.findall(r'\b(data-[a-z0-9-]+)="([^"]*)"', block.group(1)))
+    errors = []
+    if body is None or attrs.get("data-block-sha256") != hashlib.sha256(body.encode("utf-8")).hexdigest():
+        errors.append(f"the {label} block was edited after it was written; {rerun}")
+    if cls == "bma-ai-risks":
+        current = _file_sha256(migration_dir / "aws-design-ai.json")
+        if current is None or attrs.get("data-aws-design-ai-sha256") != current:
+            errors.append(f"the {label} block was rendered from another aws-design-ai.json, or that file is missing or unreadable; {rerun}")
+        accepted = handoff.get("artifacts") if isinstance(handoff, dict) else None
+        if isinstance(accepted, dict) and "generation-ai.json" in accepted:
+            current = _file_sha256(migration_dir / "generation-ai.json")
+            if current is None or attrs.get("data-generation-ai-sha256") != current:
+                errors.append(f"the {label} block was rendered from another generation-ai.json, or that file is missing or unreadable; {rerun}")
+        elif attrs.get("data-generation-ai-sha256") != "none":
+            errors.append(f"the {label} block was rendered from a generation-ai.json that ai-handoff.json does not record; {rerun}")
+        return errors
+    rest = AI_ADDED_BLOCK[cls].sub("", html).replace("\r\n", "\n").replace("\r", "\n")
+    if attrs.get("data-report-sha256") != hashlib.sha256(rest.encode("utf-8")).hexdigest():
+        errors.append(f"the {label} block was written for another version of this report; {rerun}")
+    before = html[opened.end():block.start()]
+    if not AI_GLOSSARY_TABLE.search(before):
+        errors.append(f'the {label} block must come after the <table class="glossary-table"> the report writes itself; '
+                      f"write that table, then {rerun}")
+    written = {_caption_text(c) for c in AI_CAPTION.findall(inner)}
+    for caption in sorted({_caption_text(c) for c in AI_CAPTION.findall(before)} & written):
+        errors.append(f'the glossary has a second table captioned "{caption}" beside the block that already holds it; '
+                      "remove the table written by hand")
+    return errors
+
+
 def _validate_ai_block(html: str, migration_dir: Path | None, mode: str) -> list[str]:
-    """When the run holds an AI track handed off to bedrock-migration-assessment, appendix-ai carries that skill's block, unedited and current."""
-    if migration_dir is None or mode not in ("full", "ai_only") or not (migration_dir / "ai-handoff.json").is_file():
+    """When the run holds an AI track handed off to bedrock-migration-assessment, the report carries that skill's blocks, unedited
+    and current: the appendix tables in appendix-ai, the risks group in exec-risks and the AI terms in appendix-glossary. A decision
+    report carries the risks group only."""
+    if migration_dir is None or mode not in ("full", "ai_only", "decision") or not (migration_dir / "ai-handoff.json").is_file():
         return []
     if not any((migration_dir / name).is_file() for name, _ in AI_BLOCK_SOURCES):
         return []
@@ -1822,6 +1893,16 @@ def _validate_ai_block(html: str, migration_dir: Path | None, mode: str) -> list
     if isinstance(handoff, dict) and handoff.get("status") == "deferred":
         return []  # report-ai.py host-section writes no block for a deferred track
     rerun = "run bedrock-migration-assessment's report-ai.py host-section on this run directory again"
+    if mode == "decision":
+        label, cls, sid = AI_ADDED_BLOCKS[0]
+        return _validate_ai_added_block(html, migration_dir, handoff, label, cls, sid, rerun + " with --decision")
+    errors = _validate_ai_appendix_block(html, migration_dir, rerun)
+    for label, cls, sid in AI_ADDED_BLOCKS:
+        errors.extend(_validate_ai_added_block(html, migration_dir, handoff, label, cls, sid, rerun))
+    return errors
+
+
+def _validate_ai_appendix_block(html: str, migration_dir: Path, rerun: str) -> list[str]:
     count = _section_id_counts(html).get("appendix-ai", 0)
     if count != 1:
         return [f'the run has an AI track but the report has {count} <section id="appendix-ai">; {rerun}']

@@ -1,4 +1,5 @@
-"""The shared report validator requires bedrock-migration-assessment's AI appendix block, unedited and current, when the run has an AI track."""
+"""The shared report validator requires bedrock-migration-assessment's AI blocks, unedited and current, when the run has an AI track:
+the appendix tables, the AI migration risks group and the AI glossary terms."""
 from __future__ import annotations
 
 import hashlib
@@ -197,3 +198,209 @@ def test_a_contents_list_without_a_link_to_the_ai_appendix_fails(run_dir: Path) 
     _one(_check(f"<ul><!-- {link} -->{entry}</ul>\n" + _report(_block()), run_dir), "the contents list has no link to the AI appendix")
     assert _check(f"<ul>{link}{entry}</ul>\n" + _report(_block()), run_dir) == []
     assert _check(f"<!-- <ul>{entry}</ul> -->\n" + _report(_block()), run_dir) == []
+
+
+# --------------------------------------------------------------------------- the AI migration risks group and the AI glossary terms
+
+RISKS_BODY = "<h3>AI migration risks</h3>\n<ul><li>Compare outputs before you move traffic.</li></ul>"
+TERMS_BODY = '<table class="glossary-table"><caption>AI terms used in this report</caption></table>'
+HOST_TERMS = '<table class="glossary-table"><caption>Terms</caption></table>'
+GENERATION = b'{"generation": 1}\n'
+DECISION_RERUN = RERUN + " with --decision"
+
+
+def _risks(body: str = RISKS_BODY, generation: str = "none") -> str:
+    return (f'<div class="bma-ai-risks" data-block-sha256="{_sha(body.encode())}" data-aws-design-ai-sha256="{_sha(FILES["aws-design-ai.json"])}" '
+            f'data-generation-ai-sha256="{generation}">\n{body}\n</div>')
+
+
+def _risk_section(inner: str) -> str:
+    return f'<section id="exec-risks">\n<h2>Top risks</h2>\n<table class="risk-table"></table>\n{inner}</section>\n'
+
+
+def _doc(risks: str | None = None, host_terms: str = HOST_TERMS) -> str:
+    """A full report with the appendix block and the risks group in place and no glossary block yet."""
+    risks = _risks() if risks is None else risks
+    return (f"<main>\n{_risk_section(risks + chr(10) if risks else '')}" + _report(_block())[len("<main>\n"):-len("</main>\n")]
+            + f'<section id="appendix-glossary">\n<h2>Glossary</h2>\n{host_terms}\n</section>\n</main>\n')
+
+
+def _terms(body: str = TERMS_BODY, rest: str | None = None) -> str:
+    return (f'<div class="bma-ai-glossary" data-block-sha256="{_sha(body.encode())}" '
+            f'data-report-sha256="{_sha((_doc() if rest is None else rest).encode())}">\n{body}\n</div>')
+
+
+def _with_terms(doc: str, block: str | None = None) -> str:
+    """The glossary block on its own line above the last closing section tag, where report-ai.py puts it."""
+    head, tail = doc.rsplit("</section>", 1)
+    return head + (_terms(rest=doc) if block is None else block) + "\n</section>" + tail
+
+
+GOOD = _with_terms(_doc())
+
+
+def _named(errors: list[str], cause: str, rerun: str = RERUN) -> None:
+    assert len(errors) == 1 and cause in errors[0] and errors[0].endswith(rerun), errors
+
+
+@pytest.mark.parametrize("mode", ["full", "ai_only"])
+def test_a_report_with_all_three_blocks_passes(run_dir: Path, mode: str) -> None:
+    assert _check(GOOD, run_dir, mode) == []
+    assert _check(_with_terms(_doc(), _terms("")), run_dir, mode) == []  # no term in use: an empty block still records the report
+
+
+def test_a_report_without_the_risk_or_glossary_section_is_not_checked_for_those_blocks(run_dir: Path) -> None:
+    assert _check(_report(_block()), run_dir) == []
+    assert _check(_report(_block()) + _risks() + "\n" + _terms(), run_dir) == []
+
+
+def test_a_missing_risks_block_fails(run_dir: Path) -> None:
+    _named(_check(_with_terms(_doc("")), run_dir),
+           '<section id="exec-risks"> must hold exactly one AI migration risks block written by bedrock-migration-assessment, found 0')
+
+
+def test_an_edited_risks_block_fails(run_dir: Path) -> None:
+    doc = _doc(_risks().replace("Compare outputs", "Compare answers"))
+    _named(_check(_with_terms(doc), run_dir), "the AI migration risks block was edited after it was written")
+
+
+def test_two_risks_blocks_fail(run_dir: Path) -> None:
+    _named(_check(_with_terms(_doc(_risks() + "\n" + _risks())), run_dir),
+           "exactly one AI migration risks block written by bedrock-migration-assessment, found 2")
+
+
+def test_a_risks_block_outside_its_section_or_followed_by_other_content_fails(run_dir: Path) -> None:
+    outside = _doc("").replace('<section id="appendix-ai">', _risks() + '\n<section id="appendix-ai">')
+    _named(_check(_with_terms(outside), run_dir), 'the AI migration risks block sits outside <section id="exec-risks">')
+    followed = _doc(_risks() + "\n<p>A risk the host added below.</p>")
+    _named(_check(_with_terms(followed), run_dir), 'the AI migration risks block is not the last thing in <section id="exec-risks">')
+
+
+def test_a_risks_block_rendered_from_another_design_fails(run_dir: Path) -> None:
+    (run_dir / "aws-design-ai.json").write_bytes(FILES["aws-design-ai.json"] + b" ")
+    errors = _check(GOOD, run_dir)
+    assert sorted(e.split(";")[0] for e in errors) == [
+        "the AI appendix block was rendered from another aws-design-ai.json, or that file is missing or unreadable",
+        "the AI migration risks block was rendered from another aws-design-ai.json, or that file is missing or unreadable"], errors
+    assert all(e.endswith(RERUN) for e in errors)
+
+
+def _record_generation(run_dir: Path) -> str:
+    (run_dir / "generation-ai.json").write_bytes(GENERATION)
+    (run_dir / "ai-handoff.json").write_text(json.dumps({"status": "assessment_completed", "artifacts": {"generation-ai.json": _sha(GENERATION)}}))
+    return _sha(GENERATION)
+
+
+def test_the_risks_block_follows_generation_ai_when_the_handoff_records_it(run_dir: Path) -> None:
+    sha = _record_generation(run_dir)
+    good = _with_terms(_doc(_risks(generation=sha)))
+    assert _check(good, run_dir) == []
+    _named(_check(GOOD, run_dir), "the AI migration risks block was rendered from another generation-ai.json, or that file is missing or unreadable")
+    (run_dir / "generation-ai.json").write_bytes(GENERATION + b" ")
+    _named(_check(good, run_dir), "the AI migration risks block was rendered from another generation-ai.json")
+    (run_dir / "generation-ai.json").unlink()
+    _named(_check(good, run_dir), "generation-ai.json, or that file is missing or unreadable")
+
+
+def test_a_risks_block_rendered_from_a_generation_ai_the_handoff_does_not_record_fails(run_dir: Path) -> None:
+    (run_dir / "generation-ai.json").write_bytes(GENERATION)
+    assert _check(GOOD, run_dir) == []  # a stray file the handoff did not accept is not read
+    stray = _with_terms(_doc(_risks(generation=_sha(GENERATION))))
+    _named(_check(stray, run_dir), "the AI migration risks block was rendered from a generation-ai.json that ai-handoff.json does not record")
+
+
+def test_a_missing_glossary_block_fails(run_dir: Path) -> None:
+    _named(_check(_doc(), run_dir),
+           '<section id="appendix-glossary"> must hold exactly one AI glossary block written by bedrock-migration-assessment, found 0')
+
+
+def test_an_edited_glossary_block_fails(run_dir: Path) -> None:
+    _named(_check(GOOD.replace("AI terms used in this report", "AI terms in this report"), run_dir), "the AI glossary block was edited after it was written")
+
+
+def test_two_glossary_blocks_fail(run_dir: Path) -> None:
+    _named(_check(_with_terms(_doc(), _terms() + "\n" + _terms()), run_dir),
+           "exactly one AI glossary block written by bedrock-migration-assessment, found 2")
+
+
+def test_a_glossary_block_outside_its_section_or_followed_by_other_content_fails(run_dir: Path) -> None:
+    doc = _doc()
+    _named(_check(doc.replace("</main>", _terms(rest=doc) + "\n</main>"), run_dir), 'the AI glossary block sits outside <section id="appendix-glossary">')
+    followed = _with_terms(doc).replace("</div>\n</section>\n</main>", "</div>\n<p>One more term.</p>\n</section>\n</main>")
+    _named(_check(followed, run_dir), 'the AI glossary block is not the last thing in <section id="appendix-glossary">')
+
+
+def test_a_change_anywhere_else_in_the_report_puts_the_glossary_block_out_of_date(run_dir: Path) -> None:
+    assert GOOD.count("<h2>Top risks</h2>") == 1
+    _named(_check(GOOD.replace("<h2>Top risks</h2>", "<h2>Top risk</h2>"), run_dir), "the AI glossary block was written for another version of this report")
+    indented = GOOD.replace('<div class="bma-ai-glossary"', '    <div class="bma-ai-glossary"')
+    assert indented != GOOD and _check(indented, run_dir) == []  # the block's own indentation is removed with it, as report-ai.py does
+
+
+def test_the_glossary_block_needs_the_hosts_own_table_before_it_and_no_table_with_its_caption(run_dir: Path) -> None:
+    bare = _doc(host_terms="<p>No table.</p>")
+    _named(_check(_with_terms(bare), run_dir), 'the AI glossary block must come after the <table class="glossary-table"> the report writes itself')
+    copied = _doc(host_terms=HOST_TERMS + '\n<table><caption><em>AI terms</em> used in this report</caption></table>')
+    assert _check(_with_terms(copied), run_dir) == [
+        'the glossary has a second table captioned "ai terms used in this report" beside the block that already holds it; remove the table written by hand']
+
+
+@pytest.mark.parametrize(("cls", "label"), [("bma-ai-risks", "AI migration risks"), ("bma-ai-glossary", "AI glossary")])
+def test_a_new_block_with_no_closing_tag_is_named(run_dir: Path, cls: str, label: str) -> None:
+    start = GOOD.index(f'<div class="{cls}"')
+    end = GOOD.index("\n</div>", start)
+    broken = GOOD[:end] + GOOD[end + len("\n</div>"):]
+    _named([e for e in _check(broken, run_dir) if label in e], f"the {label} block has no closing tag inside its section")
+    second = GOOD.replace("</main>", f'<div class="{cls}" data-block-sha256="0">\n<p>left over</p>\n</main>')
+    assert any(f"the {label} block has no closing tag inside its section" in e for e in _check(second, run_dir))
+
+
+@pytest.mark.parametrize("sid", ["exec-risks", "appendix-glossary"])
+def test_two_sections_for_a_new_block_fail(run_dir: Path, sid: str) -> None:
+    doubled = GOOD.replace("</main>", f'<section id="{sid}">\n</section>\n</main>')
+    assert any(f'needs one <section id="{sid}"> and the report has 2' in e for e in _check(doubled, run_dir))
+
+
+def _decision(inner: str) -> str:
+    return f"<main>\n{_risk_section(inner)}</main>\n"
+
+
+def test_a_decision_report_carries_the_risks_block_and_no_other(run_dir: Path) -> None:
+    assert _check(_decision(_risks() + "\n"), run_dir, "decision") == []
+    _named(_check(_decision(""), run_dir, "decision"),
+           "exactly one AI migration risks block written by bedrock-migration-assessment, found 0", DECISION_RERUN)
+    _named(_check(_decision(_risks().replace("Compare", "compare") + "\n"), run_dir, "decision"), "the AI migration risks block was edited", DECISION_RERUN)
+    (run_dir / "aws-design-ai.json").write_bytes(b"{}")
+    _named(_check(_decision(_risks() + "\n"), run_dir, "decision"), "rendered from another aws-design-ai.json", DECISION_RERUN)
+
+
+@pytest.mark.parametrize("case", ["no_migration_dir", "no_handoff", "deferred", "no_ai_files", "no_risk_section"])
+def test_a_decision_report_is_not_checked_without_an_ai_track_or_a_risk_section(run_dir: Path, case: str) -> None:
+    directory, html = run_dir, _decision("")
+    if case == "no_migration_dir":
+        directory = None
+    elif case == "no_handoff":
+        (run_dir / "ai-handoff.json").unlink()
+    elif case == "deferred":
+        (run_dir / "ai-handoff.json").write_text(json.dumps({"status": "deferred", "reason": "bma_absent"}))
+    elif case == "no_ai_files":
+        for name in FILES:
+            (run_dir / name).unlink()
+    else:
+        html = "<main>\n</main>\n"
+    assert _check(html, directory, "decision") == []
+
+
+@pytest.mark.parametrize("handoff", [b'{"artifacts": "generation-ai.json"}', b'{"artifacts": ["generation-ai.json"]}', b'{"artifacts": null}',
+                                     b"[]", b"\xff\x00 not json", b'{"artifacts": {"generation-ai.json": 7}}'],
+                         ids=["a_string", "a_list", "null", "handoff_a_list", "not_json", "hash_a_number"])
+def test_wrong_typed_handoff_artifacts_give_a_failure_line_or_nothing_for_the_new_blocks(run_dir: Path, handoff: bytes) -> None:
+    (run_dir / "ai-handoff.json").write_bytes(handoff)
+    (run_dir / "generation-ai.json").mkdir()
+    errors = _check(GOOD, run_dir) + _check(_decision(_risks() + "\n"), run_dir, "decision")
+    if b"7" in handoff:
+        assert len(errors) == 2 and all("generation-ai.json, or that file is missing or unreadable" in e for e in errors), errors
+    else:
+        assert errors == []
+    malformed = GOOD.replace('data-report-sha256="', 'data-report-sha256=7 data-x="').replace('data-generation-ai-sha256="none"', "data-generation-ai-sha256")
+    assert _check(malformed, run_dir) and all(isinstance(e, str) for e in _check(malformed, run_dir))
