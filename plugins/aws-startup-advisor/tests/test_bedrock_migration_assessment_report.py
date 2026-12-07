@@ -633,6 +633,48 @@ def test_host_section_keeps_what_the_host_wrote_in_the_section_and_replaces_an_o
     assert _html(host) == text and len(BLOCK.findall(text)) == 1
 
 
+@pytest.mark.parametrize(("old", "new"), [
+    ('<section id="appendix-artifacts">', '<section class="appendix" id="appendix-artifacts">'),
+    ('<section id="appendix-artifacts">', "<section id='appendix-artifacts' class=\"appendix\">"),
+    ('    <li><a href="#appendix-artifacts">', '    <li class="toc-item"><a class="toc-link" href="#appendix-artifacts">'),
+    ('    <li><a href="#appendix-artifacts">', "    <li>\n      <a href='#appendix-artifacts'>"),
+])
+def test_host_section_places_the_section_and_link_when_the_host_tags_carry_other_attributes(tmp_path: Path, old: str, new: str) -> None:
+    assert HOST_REPORT.count(old) == 1
+    host = _host(tmp_path, "bma-generate-mixed", HOST_REPORT.replace(old, new))
+    assert REPORT.host_section(host)["contents_link"] is True
+    text = _html(host)
+    assert text.index('id="appendix-costs"') < text.index('<section id="appendix-ai">') < text.index("<section", text.index('<section id="appendix-ai">') + 1)
+    assert text.index('<section id="appendix-ai">') < text.index("appendix-artifacts", text.index("</nav>"))
+    assert text.count('<li><a href="#appendix-ai">Appendix D — AI Migration</a></li>\n') == 1
+    assert text.index('href="#appendix-ai"') < text.index("#appendix-artifacts")
+
+
+def test_host_section_says_when_the_contents_list_has_no_link_to_the_section(tmp_path: Path) -> None:
+    bare = HOST_REPORT.replace('    <li><a href="#appendix-artifacts">Appendix E</a></li>\n', "")
+    host = _host(tmp_path, "bma-generate-mixed", bare)
+    assert [REPORT.host_section(host)[key] for key in ("state", "contents_link")] == ["inserted", False]
+    assert REPORT.host_section(host)["contents_link"] is False and 'href="#appendix-ai"' not in _html(host)
+    linked = _host(tmp_path / "linked", "bma-generate-mixed", WITH_SECTION)
+    assert REPORT.host_section(linked)["contents_link"] is True
+
+
+@pytest.mark.parametrize("fixture", ESTIMATE_FIXTURES + GENERATE_FIXTURES)
+def test_the_ai_appendix_gives_the_token_volume_and_a_period_only_after_a_figure(tmp_path: Path, fixture: str) -> None:
+    ctx = REPORT.gather(_run(tmp_path, fixture))
+    body = REPORT.ai_body(ctx)
+    assert REPORT._volume(ctx["data"]["estimation-ai.json"]) in body.split("<table>", 1)[0]
+    assert not re.search(r"(Price unavailable|Unknown) a month", body), body
+    summary = body.split("\n")[1]
+    assert summary.count(" a month") >= summary.count("$") - summary.count(" to $") >= 0
+
+
+def test_the_cost_line_names_a_missing_price_without_a_period(tmp_path: Path) -> None:
+    body = REPORT.ai_body(REPORT.gather(_run(tmp_path, "bma-generate-mixed")))
+    assert "Estimated Bedrock cost: Price unavailable, with <code>openai.gpt-5.5</code> as the main model." in body
+    assert REPORT._monthly("$20") == "$20 a month" and REPORT._monthly("from $3") == "from $3 a month" and REPORT._monthly("Unknown") == "Unknown"
+
+
 @pytest.mark.parametrize("case", ["no_handoff", "deferred", "no_ai_files"])
 def test_host_section_writes_nothing_without_an_ai_track(tmp_path: Path, case: str) -> None:
     host = _host(tmp_path, "bma-generate-mixed")

@@ -214,8 +214,8 @@ and steps 6–9 run in the MAIN window — the worker cannot invoke skills or ru
    `python3 "$PLUGIN_ROOT/scripts/integration-validation.py" report "$MIGRATION_DIR"`, which
    inserts, replaces or removes the integration check section of `migration-report.html`
    (`references/vendored/report/report-integration-validation.md`; the worker never writes it). On line 5 of § Step: AI track (the assessment route), on the infra and the AI-only path alike, then run `python3 "<BMA_BASE>/scripts/report-ai.py" host-section "$MIGRATION_DIR"`: `<BMA_BASE>` is the `bma_base` path the handoff probe printed in this phase (`references/shared/ai-handoff.md` § Paths; run the probe again if this window does not have it). The script inserts bedrock-migration-assessment's model mapping, cost and workload tables into `appendix-ai`; you do not edit the HTML. A non-zero exit means the block was not inserted: show `error` and `detail` and go on to the validator, which then fails the report. Then
-   re-run the report validator with the arguments of `generate-artifacts-report.md` Step 5, because
-   the report changed, and branch on its exit code as Step 5 does. `write` exit `1` (verdict `failed`): show each `failures[]` entry's `file`
+   run the report validator with the arguments of `generate-artifacts-report.md` Step 5 (a re-run off the assessment route, because
+   the report changed; the first and only run on it, where Step 5 leaves it to this step), and branch on its exit code as Step 5 does. `write` exit `1` (verdict `failed`): show each `failures[]` entry's `file`
    and `fix`, emit `GATE_FAIL | phase=generate | field=integration-validation.json | reason=integration_failed`,
    and stop; do **NOT** edit the AI copies or the file to pass. Any other non-zero exit from either
    command: show `error` and `message` and stop.

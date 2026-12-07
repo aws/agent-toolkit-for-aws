@@ -115,6 +115,28 @@ def test_the_rule_does_not_apply_without_an_ai_track(run_dir: Path, case: str) -
     assert _check("<main>\n</main>\n", directory, mode) == []
 
 
+def test_a_deferred_handoff_needs_no_block_even_with_ai_files_left_in_the_run(run_dir: Path) -> None:
+    (run_dir / "ai-handoff.json").write_text(json.dumps({"status": "deferred", "reason": "bma_absent"}))
+    assert _check("<main>\n</main>\n", run_dir) == []
+    (run_dir / "ai-handoff.json").write_text(json.dumps({"status": "assessment_completed"}))
+    _one(_check("<main>\n</main>\n", run_dir), 'the report has 0 <section id="appendix-ai">')
+
+
+@pytest.mark.parametrize("handoff", [b"\xff\x00 not json", b"[]", b'"deferred"', b'{"status": ["deferred"]}', b"[" * 100000])
+def test_a_handoff_that_does_not_say_deferred_keeps_the_block_required(run_dir: Path, handoff: bytes) -> None:
+    (run_dir / "ai-handoff.json").write_bytes(handoff)
+    _one(_check(_report("<p>Tables written by hand.</p>"), run_dir), "found 0")
+
+
+def test_a_hand_written_table_that_repeats_a_block_caption_fails(run_dir: Path) -> None:
+    by_hand = '<table class="t"><caption class="c"> <strong>workloads</strong>\n</caption></table>'
+    for report in (_report(_block() + "\n" + by_hand), _report(by_hand + "\n" + _block())):
+        errors = _check(report, run_dir)
+        assert errors == ['the AI appendix has a second table captioned "workloads" beside the block that already holds it; remove the table written by hand']
+    other = '<table><caption>Code changes</caption></table>'
+    assert _check(_report(_block() + "\n" + other, after=f'<section id="appendix-artifacts">{by_hand}</section>\n'), run_dir) == []
+
+
 def test_wrong_typed_inputs_give_a_failure_line_or_nothing_never_an_exception(run_dir: Path) -> None:
     (run_dir / "ai-handoff.json").write_bytes(b"\xff\x00 not json")
     assert _check(_report(_block()), run_dir) == []

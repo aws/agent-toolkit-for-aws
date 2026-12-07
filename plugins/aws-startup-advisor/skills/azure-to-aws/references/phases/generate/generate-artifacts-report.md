@@ -317,6 +317,8 @@ no infra track) and build the appendix block from
 `references/vendored/report/report-appendix-skeleton.md` before you write HTML. `REPORT_OK`
 is not a substitute for either file (skeleton § Validate the rendered report).
 
+**Assessment route (`ai-handoff.json` exists):** do not run the validator in this step. It requires the AI appendix block, which the main window inserts after this report is written (`generate.md` § Step: Run the phase, step 7); the validator runs there, once, after the insertion, with the arguments below. Run here, it would fail and rename a report that has nothing wrong with it.
+
 Run the plugin's report validator, which is source-cloud-agnostic and already
 present at plugin root — resolve it the same way the `tf-best-practices` policy
 checker is resolved:

@@ -41,6 +41,8 @@ BLOCK_CLASS = "bma-ai-sections"
 HOST_INPUTS = ("aws-design-ai.json", "estimation-ai.json")
 HOST_BLOCK = re.compile(r'<div class="bma-ai-sections"[^>]*>\n.*?\n</div>\n?', re.S)
 HOST_SECTION_OPEN = re.compile(r"<section\b[^>]*\bid=([\"'])appendix-ai\1[^>]*>", re.I)
+HOST_LINK = re.compile(r"<a\b[^>]*\bhref=([\"'])#appendix-ai\1", re.I)
+HOST_NEXT_LINK = re.compile(r"^([ \t]*)<li\b[^>]*>\s*<a\b[^>]*\bhref=([\"'])#appendix-artifacts\2", re.I | re.M)
 USAGE_FILES = ("openai-usage-profile.json", "anthropic-usage-profile.json", "openrouter-usage-profile.json")
 # The plugin's AI-only report section ids (scripts/validate-migration-report.py) plus exec-share and exec-optimization.
 SECTIONS = ("decision-summary", "exec-share", "exec-assumptions", "exec-optimization", "exec-risks",
@@ -283,16 +285,24 @@ def render_share(ctx: dict) -> str:
     return _section("exec-share", f'<div class="share-card"><p>{text}{_elsewhere(skipped) if skipped else ""}</p></div>')
 
 
-def render_assumptions(ctx: dict) -> str:
-    est, prefs = ctx["data"]["estimation-ai.json"], ctx["data"]["preferences.json"]
+def _volume(est: dict) -> str:
     tv = est["token_volume"]
     if tv.get("basis") == "measured":
-        volume = (f"Volume is measured: {tv.get('monthly_input_tokens', 0):,} input and {tv.get('monthly_output_tokens', 0):,} "
-                  "output tokens a month.")
-    else:
-        high = f"{tv['max_tokens']:,}" if _num(tv.get("max_tokens")) else "no upper bound"
-        volume = (f"Volume is the {e(tv.get('tier'))} band you chose: {tv.get('min_tokens', 0):,} to {high} tokens a month, "
-                  f"{round(tv.get('input_share', 0) * 100)}% of them input. Costs show both bounds.")
+        return (f"Volume is measured: {tv.get('monthly_input_tokens', 0):,} input and {tv.get('monthly_output_tokens', 0):,} "
+                "output tokens a month.")
+    high = f"{tv['max_tokens']:,}" if _num(tv.get("max_tokens")) else "no upper bound"
+    return (f"Volume is the {e(tv.get('tier'))} band you chose: {tv.get('min_tokens', 0):,} to {high} tokens a month, "
+            f"{round(tv.get('input_share', 0) * 100)}% of them input. Costs show both bounds.")
+
+
+def _monthly(cost: str) -> str:
+    """A cost with its period; the period is left off the words that stand in for a missing figure."""
+    return f"{cost} a month" if "$" in cost else cost
+
+
+def render_assumptions(ctx: dict) -> str:
+    est, prefs = ctx["data"]["estimation-ai.json"], ctx["data"]["preferences.json"]
+    volume = _volume(est)
     pricing = ("Bedrock prices come from the plugin's cached list prices." if est["pricing_source"] == "cached" else
                "At least one Bedrock price is not published, so totals that depend on it show Price unavailable.")
     items = [volume, pricing, f"Accuracy: {e(est['accuracy_confidence'])}."]
@@ -354,8 +364,8 @@ def ai_body(ctx: dict) -> str:
               for b in design["design_blocks"]]
     current, how = _current(est)
     body = [f"<p>bedrock-migration-assessment designed and priced these AI workloads. Design assessment: {e(arch.get('honest_assessment'))}.</p>",
-            f"<p>Current AI cost: {e(current)} a month ({e(how)}). Estimated Bedrock cost: {e(_projected(est))} a month, with "
-            f"<code>{e(est['recommended_model'].get('model'))}</code> as the main model.</p>",
+            f"<p>Current AI cost: {e(_monthly(current))} ({e(how)}). Estimated Bedrock cost: {e(_monthly(_projected(est)))}, with "
+            f"<code>{e(est['recommended_model'].get('model'))}</code> as the main model. {_volume(est)}</p>",
             _table("Model mapping", ["Source model", "Bedrock model", "Client API", "Endpoint path", "Source price", "Bedrock price",
                                      "Assessment"], mapping),
             _table("Estimated monthly cost by Bedrock model", ["Bedrock model", "Monthly cost", "Compared with now", "Quality",
@@ -363,7 +373,7 @@ def ai_body(ctx: dict) -> str:
             _table("Workloads", ["Workload", "Source model", "Target", "Rationale"], blocks)]
     emb = est.get("embeddings")
     if isinstance(emb, dict):
-        body.append(f"<p>Embeddings: <code>{e(emb.get('model'))}</code>, {e(money(emb.get('monthly_cost')))} a month. {e(emb.get('note'))}</p>")
+        body.append(f"<p>Embeddings: <code>{e(emb.get('model'))}</code>, {e(_monthly(money(emb.get('monthly_cost'))))}. {e(emb.get('note'))}</p>")
     skipped = est.get("services_not_estimated") or []
     if skipped:
         body.append("<p>Not estimated, because they are not priced per token:</p>"
@@ -568,8 +578,14 @@ def check(run_dir: Path) -> dict:
     return {"ok": False, "errors": errors}
 
 
-def _place(text: str, block: str) -> str:
-    """Put the block under the appendix-ai heading, creating the section and its contents link when the report has none."""
+def _section_open(sid: str) -> re.Pattern:
+    return re.compile(rf"<section\b[^>]*\bid=([\"']){sid}\1[^>]*>", re.I)
+
+
+def _place(text: str, block: str) -> tuple[str, bool]:
+    """Put the block under the appendix-ai heading, creating the section and its contents link when the report has none.
+
+    The second value says whether the report's contents list links to the section."""
     opens = list(HOST_SECTION_OPEN.finditer(text))
     if len(opens) > 1:
         raise ReportError("report_section_duplicate", f'<section id="appendix-ai"> appears {len(opens)} times')
@@ -581,15 +597,15 @@ def _place(text: str, block: str) -> str:
             at = heading + len("</h2>")
         if text[at:at + 1] == "\n":
             at += 1
-        return text[:at] + block + "\n" + text[at:]
+        return text[:at] + block + "\n" + text[at:], bool(HOST_LINK.search(text))
     section = f'<section id="appendix-ai">\n<h2>{e(HOST_HEADING)}</h2>\n{block}\n</section>\n'
-    at = next((i for i in (text.find(mark) for mark in ('<section id="appendix-artifacts"', '<section id="appendix-config"',
-                                                         "</main>", "</body>")) if i != -1), len(text))
+    found = (_section_open("appendix-artifacts").search(text), _section_open("appendix-config").search(text))
+    at = next((m.start() for m in found if m), next((i for i in (text.find("</main>"), text.find("</body>")) if i != -1), len(text)))
     text = text[:at] + section + text[at:]
-    link = re.search(r'^([ \t]*)<li><a href="#appendix-artifacts">', text, re.M)
-    if link and 'href="#appendix-ai"' not in text:
+    link = HOST_NEXT_LINK.search(text)
+    if link and not HOST_LINK.search(text):
         text = text[:link.start()] + f'{link.group(1)}<li><a href="#appendix-ai">{e(HOST_HEADING)}</a></li>\n' + text[link.start():]
-    return text
+    return text, bool(HOST_LINK.search(text))
 
 
 def host_section(run_dir: Path) -> dict:
@@ -623,14 +639,14 @@ def host_section(run_dir: Path) -> dict:
     except (OSError, UnicodeDecodeError) as exc:
         raise ReportError("report_unreadable", f"{REPORT}: {exc}")
     stripped, removed = HOST_BLOCK.subn("", text)
-    result = _place(stripped, block)
+    result, linked = _place(stripped, block)
     if result == text:
         state = "unchanged"
     else:
         _replace(run_dir, result.encode("utf-8"), before)
         state = "replaced" if removed else "inserted"
     return {"ok": True, "state": state, "report": REPORT, "block_sha256": hashlib.sha256(block.split("\n", 1)[1].rsplit("\n", 1)[0].encode("utf-8")).hexdigest(),
-            "inputs": inputs}
+            "inputs": inputs, "contents_link": linked}
 
 
 def main(argv: list[str] | None = None) -> int:

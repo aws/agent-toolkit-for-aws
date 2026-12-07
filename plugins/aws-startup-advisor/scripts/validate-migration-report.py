@@ -1790,7 +1790,12 @@ def _validate_integration_section(html: str, migration_dir: Path | None) -> list
 
 
 AI_BLOCK = re.compile(r'<div class="bma-ai-sections"([^>]*)>\n(.*?)\n</div>', re.DOTALL)
+AI_CAPTION = re.compile(r"<caption\b[^>]*>(.*?)</caption>", re.DOTALL | re.IGNORECASE)
 AI_BLOCK_SOURCES = (("aws-design-ai.json", "data-aws-design-ai-sha256"), ("estimation-ai.json", "data-estimation-ai-sha256"))
+
+
+def _caption_text(inner: str) -> str:
+    return " ".join(re.sub(r"<[^>]+>", "", inner).split()).casefold()
 
 
 def _validate_ai_block(html: str, migration_dir: Path | None, mode: str) -> list[str]:
@@ -1799,6 +1804,12 @@ def _validate_ai_block(html: str, migration_dir: Path | None, mode: str) -> list
         return []
     if not any((migration_dir / name).is_file() for name, _ in AI_BLOCK_SOURCES):
         return []
+    try:
+        handoff = json.loads((migration_dir / "ai-handoff.json").read_bytes())
+    except (OSError, ValueError, RecursionError):
+        handoff = None  # unreadable: report-ai.py refuses it too, so the block stays required
+    if isinstance(handoff, dict) and handoff.get("status") == "deferred":
+        return []  # report-ai.py host-section writes no block for a deferred track
     rerun = "run bedrock-migration-assessment's report-ai.py host-section on this run directory again"
     count = _section_id_counts(html).get("appendix-ai", 0)
     if count != 1:
@@ -1822,6 +1833,12 @@ def _validate_ai_block(html: str, migration_dir: Path | None, mode: str) -> list
             current = None
         if current is None or attrs.get(attr) != current:
             errors.append(f"the AI appendix block was rendered from another {name}, or that file is missing or unreadable; {rerun}")
+    end = closed if closed != -1 else len(html)
+    beside = html[opened.end():block.start()] + html[min(block.end(), end):end]
+    written = {_caption_text(c) for c in AI_CAPTION.findall(block.group(2))}
+    for caption in sorted({_caption_text(c) for c in AI_CAPTION.findall(beside)} & written):
+        errors.append(f'the AI appendix has a second table captioned "{caption}" beside the block that already holds it; '
+                      "remove the table written by hand")
     return errors
 
 
