@@ -394,7 +394,7 @@ def test_reader_controller_and_clarify_wiring() -> None:
     assert "Monthly AI spend with your current AI providers?" in q3 and "When `monthly_cost_usd` is `null`" in q3
     for q in (q3, q7):
         assert "not scaled to a month" in q and "(measured)" in q and 'recorded with `chosen_by: "user"`' in q
-    assert "do not fill this from a usage-profile file" in q7 and "total_tokens" in q7
+    assert "never fill it from a usage-profile file" in q7 and "total_tokens" in q7
     assert "for the fast-path check in Step 1.5 and the measured values Q3 and Q7 show" in CLARIFY
 
 
