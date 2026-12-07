@@ -127,7 +127,7 @@ def test_a_same_model_source_keeps_its_model_whatever_the_input_or_volume() -> N
 def test_a_source_always_gets_the_same_target() -> None:
     by_source: dict[str, set] = {}
     for row in RULE_ROWS:
-        by_source.setdefault(row["source"], set()).add(tuple(row["allowed"]))
+        by_source.setdefault((row["source"], tuple(sorted(row.get("capabilities", {})))), set()).add(tuple(row["allowed"]))
     assert all(len(targets) == 1 for targets in by_source.values()), by_source
 
 
@@ -162,8 +162,9 @@ def _blended(pair: tuple[str, str]) -> float:
     return (2 * float(pair[0]) + float(pair[1])) / 3
 
 
-def _gemini_candidates(guide_source: str) -> tuple[float, list[tuple[str, float]]]:
-    """The source's blended price and each Bedrock match the Gemini guide lists for it, with its blended price."""
+def _gemini_candidates(guide_source: str) -> tuple[float, list[tuple[str, float, bool]]]:
+    """The source's blended price and each Bedrock match the Gemini guide lists for it, with its blended price and
+    whether the guide limits it to a required feature (``with extended thinking when thinking mode is required``)."""
     text = (SHARED / "ai-gemini-to-bedrock.md").read_text(encoding="utf-8")
     section = text[text.index("## Gemini → Bedrock Model Mapping"):text.index("## Decision Paths by Priority")]
     rows = [r for t in _tables(section) for r in t if r.get("Gemini Model") == guide_source]
@@ -171,33 +172,70 @@ def _gemini_candidates(guide_source: str) -> tuple[float, list[tuple[str, float]
     source = _blended(PRICE.search(rows[0]["Price (in/out per 1M)"]).groups())
     found = []
     for r in rows:
-        matches = [re.split(r" \(| with | for | when ", m.strip())[0] for m in r["Best Bedrock Match"].split(";")]
+        matches = [m.strip() for m in r["Best Bedrock Match"].split(";")]
         prices = PRICE.findall(r["Bedrock Price"])
         assert len(prices) >= len(matches), (guide_source, r["Bedrock Price"])
-        found += [(name, _blended(price)) for name, price in zip(matches, prices)]
+        for match, price in zip(matches, prices):
+            name = re.split(r" \(| with | for | when ", match)[0]
+            found.append((name, _blended(price), "thinking" in match[len(name):].lower()))
     return source, found
-
-
+def _nearest_match(guide_source: str, thinking: bool) -> str:
+    """design-ai.md Step 2 item 2 line 3: a feature-limited match is taken when the feature is required and is left out
+    of the price comparison otherwise; the rest are compared by blended price, the cheaper one on a tie."""
+    source, candidates = _gemini_candidates(guide_source)
+    limited = [name for name, _, feature in candidates if feature]
+    if thinking and limited:
+        return limited[0]
+    return min((c for c in candidates if not c[2]), key=lambda c: (abs(c[1] - source), c[1]))[0]
 @pytest.mark.parametrize("row", [r for r in RULE_ROWS if r["selection_basis"] == "guide_nearest_price"], ids=lambda r: r["id"])
 def test_a_nearest_price_row_is_the_nearest_match_the_gemini_guide_lists(row) -> None:
     assert row["guide_file"] == "ai-gemini-to-bedrock.md"
     source, candidates = _gemini_candidates(row["guide_source"])
-    assert len({name for name, _ in candidates}) >= 2, "a single match would not exercise the rule"
-    nearest = min(candidates, key=lambda c: (abs(c[1] - source), c[1]))
-    assert nearest[0] == row["guide_target"], (row["id"], source, candidates)
+    assert len({name for name, _, _ in candidates}) >= 2, "a single match would not exercise the rule"
+    thinking = row.get("capabilities", {}).get("extended_thinking", False)
+    assert _nearest_match(row["guide_source"], thinking) == row["guide_target"], (row["id"], source, candidates)
     assert _names_match(row["allowed"][0], row["guide_target"]), row["id"]
-
-
 def test_the_nearest_price_rule_is_not_the_cheapest_or_the_first_listed() -> None:
-    picks = {r["guide_source"]: r["guide_target"] for r in RULE_ROWS if r["selection_basis"] == "guide_nearest_price"}
+    picks = {r["guide_source"]: r["guide_target"] for r in RULE_ROWS
+             if r["selection_basis"] == "guide_nearest_price" and not r.get("capabilities")}
     differs_from_cheapest = differs_from_first = False
     for guide_source, target in picks.items():
         _, candidates = _gemini_candidates(guide_source)
         differs_from_cheapest |= min(candidates, key=lambda c: c[1])[0] != target
         differs_from_first |= candidates[0][0] != target
     assert differs_from_cheapest and differs_from_first
-
-
+def test_a_match_limited_to_extended_thinking_is_taken_only_when_the_scan_records_it() -> None:
+    guide = "Gemini 2.5 Flash / 2.5 Flash Thinking"
+    source, candidates = _gemini_candidates(guide)
+    assert [(n, f) for n, _, f in candidates] == [("Nova Lite", False), ("Claude Sonnet 5", True)]
+    # Price alone never reaches the limited match, so only the recorded feature can choose it.
+    assert min(candidates, key=lambda c: (abs(c[1] - source), c[1]))[0] == "Nova Lite"
+    assert (_nearest_match(guide, False), _nearest_match(guide, True)) == ("Nova Lite", "Claude Sonnet 5")
+    rows = {r["id"]: r for r in RULE_ROWS if r.get("guide_source") == guide}
+    thinking = [r for r in rows.values() if r.get("capabilities", {}).get("extended_thinking")]
+    assert thinking and all(r["allowed"] == ["anthropic.claude-sonnet-5"] for r in thinking)
+    assert all(r["allowed"] == ["amazon.nova-lite-v1:0"] for r in rows.values() if r not in thinking)
+def test_design_and_discover_record_and_honor_extended_thinking() -> None:
+    item = _design_step2_item(2)
+    for phrase in ("`extended_thinking`", "is taken when that feature is `true`", "left out of the comparison when it is not"):
+        assert phrase in " ".join(DESIGN_DOC[DESIGN_DOC.index("## Step 2:"):].split()), phrase
+    discover = (BMA / "references/phases/discover/discover-app-code.md").read_text(encoding="utf-8")
+    assert "| `extended_thinking` |" in discover and '"extended_thinking": false' in discover
+    for name in ("thinking=", "thinking_config", "thinking_budget", "-thinking"):
+        assert name in discover, name
+    assert item  # item 2 exists
+@pytest.mark.parametrize("schema", [BMA / "references/contracts/ai-workload-profile.schema.json",
+                                    matrix.PLUGIN_ROOT / "scripts/contracts/ai-workload-profile.schema.json"])
+def test_the_profile_schema_accepts_an_optional_extended_thinking_flag(schema) -> None:
+    caps = json.loads(schema.read_text(encoding="utf-8"))["definitions"]["integration"]["properties"]["capabilities_summary"]
+    assert "extended_thinking" in caps["properties"] and "extended_thinking" not in caps["required"]
+def test_a_profile_with_extended_thinking_passes_the_validator_and_design_records_it() -> None:
+    row = next(r for r in ROWS if r.get("capabilities", {}).get("extended_thinking"))
+    profile = matrix.build_profile(SOURCES[row["source"]], row["capabilities"])
+    assert profile["integration"]["capabilities_summary"]["extended_thinking"] is True
+    DESIGN.validator.validate_profile(profile)
+    plain = matrix.build_profile(SOURCES[row["source"]])
+    assert "extended_thinking" not in plain["integration"]["capabilities_summary"] or not plain["integration"]["capabilities_summary"]["extended_thinking"]
 def test_the_gemini_guide_states_the_rule_the_matrix_recomputes() -> None:
     text = (SHARED / "ai-gemini-to-bedrock.md").read_text(encoding="utf-8")
     intro = " ".join(text[text.index("## Decision Paths by Priority"):text.index("### Quality-First")].split())
@@ -317,6 +355,39 @@ def test_vision_rows_exclude_nova_micro() -> None:
     assert rows and not [r["id"] for r in rows if "amazon.nova-micro-v1:0" in r["allowed"]]
 
 
+def _per_image_prices() -> dict[str, float]:
+    text = (VENDORED / "source-provider-pricing.md").read_text(encoding="utf-8")
+    section = text[text.index("### Google Imagen"):text.index("### Anthropic")]
+    return {r["Model"].lower(): float(r["Price per image"]) for t in _tables(section) for r in t if "Price per image" in r}
+def _bedrock_image_prices() -> dict[str, float]:
+    found = {}
+    for table in _tables((VENDORED / "bedrock-pricing-cache.md").read_text(encoding="utf-8")):
+        for row in table:
+            if row.get("Model ID", "").startswith("stability.stable-image"):
+                found[matrix.base_id(row["Model ID"])] = float(row["Price/image"].lstrip("$"))
+    return found
+CORE, ULTRA = "stability.stable-image-core-v1:1", "stability.stable-image-ultra-v1:1"
+def _image_target(source_price: float | None, prices: dict[str, float]) -> str:
+    """design-ai.md Step 2 item 1: Core or Ultra, whichever is nearer the source's per-image price; Core on a tie or when unknown."""
+    if source_price is None:
+        return CORE
+    return min((CORE, ULTRA), key=lambda t: (abs(prices[t] - source_price), t != CORE))
+def test_the_image_rule_is_stated_in_design_step_2_item_1() -> None:
+    item = " ".join(DESIGN_DOC[DESIGN_DOC.index("1. **By capability:**"):DESIGN_DOC.index("2. **Text models")].split())
+    for phrase in ("whichever is nearer the source's per-image price in `source-provider-pricing.md` (Core on a tie)",
+                   "and Core when that price is unknown"):
+        assert phrase in item, phrase
+@pytest.mark.parametrize(("price", "expected"), [(None, CORE), (0.02, CORE), (0.04, CORE), (0.06, CORE), (0.061, ULTRA), (0.08, ULTRA), (0.12, ULTRA)])
+def test_the_image_rule_picks_the_nearest_per_image_price_and_core_when_unknown(price, expected) -> None:
+    prices = _bedrock_image_prices()
+    assert prices == {CORE: 0.04, ULTRA: 0.08}
+    assert _image_target(price, prices) == expected
+@pytest.mark.parametrize("row", [r for r in ROWS if SOURCES[r["source"]]["capability"] == "image_generation"], ids=lambda r: r["id"])
+def test_an_image_row_expects_what_the_image_rule_picks_for_its_source(row) -> None:
+    model = SOURCES[row["source"]]["model"].lower()
+    # source-provider-pricing.md lists per-image prices for Imagen only; a source it does not list has no price.
+    price = next((p for name, p in _per_image_prices().items() if name == model), None)
+    assert row["allowed"] == [_image_target(price, _bedrock_image_prices())], (row["id"], price)
 def test_capability_rows_follow_design_step_2_item_1() -> None:
     item = DESIGN_DOC[DESIGN_DOC.index("1. **By capability:**"):DESIGN_DOC.index("2. **Text models")]
     names = {"amazon.titan-embed-text-v2:0": "Amazon Titan Text Embeddings V2", "service:transcribe": "Amazon Transcribe",
@@ -341,7 +412,7 @@ def test_target_matching_strips_only_the_cris_prefix(allowed, target, ok) -> Non
 
 @pytest.mark.parametrize("row", ROWS, ids=[r["id"] for r in ROWS])
 def test_each_row_builds_a_profile_and_preferences_that_plan_accepts(row) -> None:
-    profile, prefs = matrix.build_profile(SOURCES[row["source"]]), matrix.build_preferences(row)
+    profile, prefs = matrix.build_profile(SOURCES[row["source"]], row.get("capabilities")), matrix.build_preferences(row)
     DESIGN.validator.validate_profile(profile)
     plan = DESIGN.build_plan(profile, prefs)
     assert [(r["model_id"], r["capability"]) for r in plan["rows"]] == [(SOURCES[row["source"]]["model"],

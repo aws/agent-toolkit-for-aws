@@ -212,7 +212,7 @@
       "guide_file": "ai-gemini-to-bedrock.md",
       "guide_source": "Gemini 2.5 Flash / 2.5 Flash Thinking",
       "guide_target": "Nova Lite",
-      "basis": "design-ai.md Step 2 item 2 line 3; ai-gemini-to-bedrock.md Legacy/Specialized row, nearest blended price at 2:1"
+      "basis": "design-ai.md Step 2 item 2 line 3; ai-gemini-to-bedrock.md Legacy/Specialized row, nearest blended price at 2:1; the thinking-conditional match is left out because the scan records no extended_thinking"
     },
     {
       "id": "pair-05",
@@ -534,11 +534,10 @@
         "ai_vision": "text-only"
       },
       "allowed": [
-        "stability.stable-image-core-v1:1",
-        "stability.stable-image-ultra-v1:1"
+        "stability.stable-image-core-v1:1"
       ],
       "selection_basis": "capability",
-      "basis": "design-ai.md Step 2 item 1 (By capability)"
+      "basis": "design-ai.md Step 2 item 1 (By capability): nearest per-image price in source-provider-pricing.md, Core when the source has none (gpt-image-1 has none)"
     },
     {
       "id": "capability-whisper-1",
@@ -618,6 +617,26 @@
       "guide_source": "Gemini 3.8 Flash (GA)",
       "guide_target": "Nova Pro",
       "basis": "design-ai.md Step 2 item 2 line 3; ai-gemini-to-bedrock.md Gemini Flash/Lite Tier rows, nearest blended price at 2:1"
+    },
+    {
+      "id": "rule-04",
+      "group": "rule",
+      "source": "gemini-2.5-flash",
+      "preferences": {
+        "ai_token_volume": "medium",
+        "ai_vision": "text-only"
+      },
+      "capabilities": {
+        "extended_thinking": true
+      },
+      "allowed": [
+        "anthropic.claude-sonnet-5"
+      ],
+      "selection_basis": "guide_nearest_price",
+      "guide_file": "ai-gemini-to-bedrock.md",
+      "guide_source": "Gemini 2.5 Flash / 2.5 Flash Thinking",
+      "guide_target": "Claude Sonnet 5",
+      "basis": "design-ai.md Step 2 item 2 line 3; ai-gemini-to-bedrock.md Legacy/Specialized row: 'Claude Sonnet 5 with extended thinking when thinking mode is required' is taken when integration.capabilities_summary.extended_thinking is true"
     }
   ],
   "excluded_inputs": [
