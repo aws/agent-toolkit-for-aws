@@ -1029,8 +1029,8 @@ def test_guide_worker_brief_loads_its_files_in_order_each_behind_its_condition()
     steps = [" ".join(step.split()) for step in re.split(r"\n(?=\d+\. )", _brief_section("What to do")) if step[:1].isdigit()]
     assert steps[:3] == [
         "1. Load `generate-design-flags.md` and resolve every flag and derived list it defines.",
-        "2. When `has_data_store` is true, load `generate-docs-data.md` and follow every step, except the command in "
-        "its Step 4 (§ No commands).",
+        "2. When `has_data_store` is true, load `generate-docs-data.md` and follow every step (its Step 4 is a rule "
+        "for the commands the guide prints, not a command to run).",
         "3. Load `generate-docs.md` and follow every step.",
     ]
     assert steps[3].startswith(
@@ -1114,13 +1114,12 @@ GUIDE_WORKER_BRIEF_RULES = {
         "never recomputed."
     ),
     "one-eb-app-has-no-slug": "With one Elastic Beanstalk app the names have no slug.",
-    "no-command": "This worker runs no command.",
-    "chmod-is-skipped-and-does-not-block": (
-        "Skip the `chmod +x` in `generate-docs-data.md` Step 4 and do not block on it: each script's header tells "
-        "the user to run `chmod +x` before the script."
-    ),
-    "executable-bit-does-not-fail-the-self-check": (
-        'For the same reason, do not fail the "Scripts are executable" line of `generate-docs.md` Step 5.'
+    "no-command": "This worker runs no command, so the scripts it writes do not have the executable bit, and no later "
+                  "step of Generate sets it.",
+    "scripts-are-started-through-bash": (
+        "In `MIGRATION_GUIDE.md` and `README.md`, start each script as `bash scripts/<name>.sh` (with `--verify` where "
+        "a template has it), never as `./scripts/<name>.sh`: `generate-docs-data.md` Step 4 and `generate-docs.md` "
+        "Step 5."
     ),
     "self-check-is-the-guide-step-5-list": (
         "The self-check is the list in `generate-docs.md` Step 5, plus these two cross-checks:"
@@ -1224,10 +1223,56 @@ def test_guide_cross_check_is_in_the_brief_and_not_in_the_assembler(check: str) 
     assert check not in _text("generate-assemble.md")
 
 
-def test_the_script_header_the_chmod_rule_relies_on_is_in_both_scripts() -> None:
+def test_a_script_header_that_runs_the_script_directly_sets_the_executable_bit_first() -> None:
     data = _text("generate-docs-data.md")
     assert "#   2. Run: chmod +x migrate-postgres.sh && ./migrate-postgres.sh" in data
     assert "#   2. Run: chmod +x migrate-redis.sh && ./migrate-redis.sh" in data
+
+
+SCRIPT_COMMANDS = {
+    "generate-docs.md": ["bash scripts/migrate-postgres.sh", "bash scripts/migrate-redis.sh"],
+    "generate-docs-phase2-template.md": ["bash scripts/migrate-postgres.sh", "bash scripts/migrate-postgres.sh --verify",
+                                         "bash scripts/migrate-postgres.sh --verify", "bash scripts/migrate-redis.sh"],
+    "generate-docs-rollback-database-template.md": ["bash scripts/migrate-postgres.sh --verify"],
+}
+
+
+def _script_commands(text: str) -> list[str]:
+    """Every start of a migration script in a guide or README template, in order, as the user would type it."""
+    return [" ".join(m.split()) for m in re.findall(r"(?:bash |\./)scripts/migrate-[a-z]+\.sh(?: --verify)?", text)]
+
+
+@pytest.mark.parametrize("name", sorted(SCRIPT_COMMANDS))
+def test_the_guide_and_readme_start_the_migration_scripts_through_bash(name: str) -> None:
+    """No window of Generate sets the executable bit, so `./scripts/migrate-*.sh` would fail with Permission denied."""
+    assert _script_commands(_text(name)) == SCRIPT_COMMANDS[name]
+
+
+def test_no_generate_file_starts_a_migration_script_directly_or_runs_chmod() -> None:
+    for path in sorted(GENERATE.glob("*.md")):
+        text = path.read_text(encoding="utf-8")
+        assert "./scripts/migrate-" not in text, path.name
+        # the only chmod left is the one in each script's own header, which sets the bit before running the script directly
+        chmod_lines = [line for line in text.splitlines() if "chmod" in line]
+        if path.name == "generate-docs-data.md":
+            assert chmod_lines == ["#   2. Run: chmod +x migrate-postgres.sh && ./migrate-postgres.sh",
+                                   "#   2. Run: chmod +x migrate-redis.sh && ./migrate-redis.sh"]
+        else:
+            assert chmod_lines == [], path.name
+
+
+def test_the_bash_rule_is_stated_where_the_scripts_are_written_and_in_the_self_check() -> None:
+    step_4 = _prose(_text("generate-docs-data.md").split("## Step 4: Start the Scripts Through bash", 1)[1])
+    assert ("Do not rely on the executable bit: the file-write tool does not set it, and the window that writes these "
+            "scripts runs no command.") in step_4
+    assert ("Every command that `MIGRATION_GUIDE.md` and `README.md` print starts a script through `bash`, from the "
+            "migration directory, never as `./scripts/<name>.sh`") in step_4
+    docs = _prose(_text("generate-docs.md"))
+    assert ("- Every command in `MIGRATION_GUIDE.md` and `README.md` starts a script as `bash scripts/<name>.sh`, never "
+            "as `./scripts/<name>.sh` (the scripts are written without the executable bit)") in docs
+    assert "Scripts are executable" not in docs
+    # generate.md still gives the main window no chmod either, so the rule cannot depend on one
+    assert "chmod" not in _text("generate.md")
 
 
 @pytest.mark.parametrize(

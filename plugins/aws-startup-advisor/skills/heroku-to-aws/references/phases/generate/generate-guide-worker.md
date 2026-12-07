@@ -12,8 +12,8 @@
 Follow these steps in order:
 
 1. Load `generate-design-flags.md` and resolve every flag and derived list it defines.
-2. When `has_data_store` is true, load `generate-docs-data.md` and follow every step,
-   except the command in its Step 4 (§ No commands).
+2. When `has_data_store` is true, load `generate-docs-data.md` and follow every step
+   (its Step 4 is a rule for the commands the guide prints, not a command to run).
 3. Load `generate-docs.md` and follow every step.
 4. When `has_eks` is true, load `generate-docs-eks-template.md` and add its sections to
    `MIGRATION_GUIDE.md` where that file says.
@@ -66,10 +66,10 @@ The Generate worker returned before this worker was dispatched, so `terraform/`,
 
 ## No commands
 
-This worker runs no command. Skip the `chmod +x` in `generate-docs-data.md` Step 4 and do
-not block on it: each script's header tells the user to run `chmod +x` before the script.
-For the same reason, do not fail the "Scripts are executable" line of `generate-docs.md`
-Step 5.
+This worker runs no command, so the scripts it writes do not have the executable bit, and
+no later step of Generate sets it. In `MIGRATION_GUIDE.md` and `README.md`, start each script
+as `bash scripts/<name>.sh` (with `--verify` where a template has it), never as
+`./scripts/<name>.sh`: `generate-docs-data.md` Step 4 and `generate-docs.md` Step 5.
 
 Do the `--verify` check of `generate-docs.md` Step 5 by reading
 `scripts/migrate-postgres.sh`, not by running it: confirm that its `--verify` mode has no

@@ -976,7 +976,7 @@ terraform output > ../terraform-outputs.txt
 
 ```bash
 # Migrate PostgreSQL database
-./scripts/migrate-postgres.sh
+bash scripts/migrate-postgres.sh
 ```
 
 {{ENDIF}}
@@ -984,7 +984,7 @@ terraform output > ../terraform-outputs.txt
 
 ```bash
 # Migrate Redis data
-./scripts/migrate-redis.sh
+bash scripts/migrate-redis.sh
 ```
 
 {{ENDIF}}
@@ -1084,7 +1084,7 @@ Verify all generated files:
    - `scripts/migrate-postgres.sh` exists if `has_postgres`
    - `scripts/migrate-redis.sh` exists if `has_redis`
    - Scripts contain connection parameter placeholders (not real credentials)
-   - Scripts are executable (`chmod +x` applied)
+   - Every command in `MIGRATION_GUIDE.md` and `README.md` starts a script as `bash scripts/<name>.sh`, never as `./scripts/<name>.sh` (the scripts are written without the executable bit)
 
 ---
 
