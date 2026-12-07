@@ -75,6 +75,12 @@
       "files": [
         "references/phases/report/report-ai.md"
       ]
+    },
+    "check: quota": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/checks/quota-check.md"
+      ]
     }
   }
 }
