@@ -1,6 +1,6 @@
 # Amazon Bedrock Pricing Cache
 
-**Last updated:** 2026-11-09 (lifecycle Status re-verify 2026-11-09 against the legacy lifecycle page and model cards: Gemma 3 4B/12B/27B and MiniMax M2/M2.1 → legacy (EOL 2027-03-30); DeepSeek-V3.1 region note removed (eight Regions on its card); Nova 2 Pro → restricted — still a gated preview for Nova Forge customers with no Bedrock model card, so it is never a recommended or backup target; rates unchanged. Prior re-verify 2026-10-26: Stable Image Core N. Virginia source note, Titan Text Embeddings v2 lifecycle check, GPT-6 Luna card re-verify incl. the 272K short/long boundary, Sonnet 5.5 Geo note; added Claude Sonnet 5.5 / Haiku 5.5 Global+Geo rows and DeepSeek V3.2 quick-ref from Bedrock pricing US East (Ohio) + model cards; Haiku 5.5 ≤100K / >100K long-context tiers + cache; lifecycle Status refresh — Claude Sonnet 4 → past EOL; Opus 4.1 → excluded; Llama 4 Maverick/Scout, Llama 3.3 70B, DeepSeek-R1/V3.1, Claude Sonnet 4.5 → legacy; Marengo 3.0 replacement scoped to non-Seoul; other rates unchanged from the 2026-10-05 pricing re-verify)
+**Last updated:** 2026-12-07 (rate re-verify 2026-12-07 against the AWS Price List API, services `AmazonBedrock` and `AmazonBedrockFoundationModels`, us-east-1 and us-east-2, price-list publications 2026-12-03 / 2026-12-04, Stability AI read for us-west-2: Stable Image Ultra $0.08 → $0.14 and Stable Diffusion 3.5 Large $0.065 → $0.08 per image; GPT-5.6 Sol kept at its model-card rate, with the price-list difference recorded under OpenAI on Bedrock; every other rate the price list carries is unchanged. Not re-read: rows outside us-east-1 / us-east-2 on-demand (GovCloud, Sydney, the Oregon customization and provisioned-throughput tables, other-Region examples) and rows the price list does not carry (Claude Sonnet 4.5 long context, the ‡ batch rates). Lifecycle Status re-verify 2026-12-07 against the legacy lifecycle page: Claude Opus 4.5 → legacy (Legacy since 2026-11-23, EOL 2027-05-23); the Jamba 1.5 rows keep `excluded`, because their 2026-11-26 EOL date has passed but the page still lists them under a scheduled EOL date; model cards for models launched on or after 2026-09-07 were not re-read. Prior lifecycle Status re-verify 2026-11-09 against the legacy lifecycle page and model cards: Gemma 3 4B/12B/27B and MiniMax M2/M2.1 → legacy (EOL 2027-03-30); DeepSeek-V3.1 region note removed (eight Regions on its card); Nova 2 Pro → restricted — still a gated preview for Nova Forge customers with no Bedrock model card, so it is never a recommended or backup target; rates unchanged. Prior re-verify 2026-10-26: Stable Image Core N. Virginia source note, Titan Text Embeddings v2 lifecycle check, GPT-6 Luna card re-verify incl. the 272K short/long boundary, Sonnet 5.5 Geo note; added Claude Sonnet 5.5 / Haiku 5.5 Global+Geo rows and DeepSeek V3.2 quick-ref from Bedrock pricing US East (Ohio) + model cards; Haiku 5.5 ≤100K / >100K long-context tiers + cache; lifecycle Status refresh — Claude Sonnet 4 → past EOL; Opus 4.1 → excluded; Llama 4 Maverick/Scout, Llama 3.3 70B, DeepSeek-R1/V3.1, Claude Sonnet 4.5 → legacy; Marengo 3.0 replacement scoped to non-Seoul; other rates unchanged from the 2026-10-05 pricing re-verify)
 **Region:** us-east-1
 **Currency:** USD
 **Accuracy:** ±15-25% for AI/Bedrock models and services (sourced from public pricing pages)
@@ -101,7 +101,7 @@ See `vendored/ai/ai-model-lifecycle.md` for lifecycle details. **Do not recommen
 | Claude Sonnet 4.6 — Long Context | anthropic.claude-sonnet-4-6              | Anthropic | 3.00       | 15.00       | 200K+   | flagship  | active                                                       |
 | Claude Opus 4.6                  | anthropic.claude-opus-4-6-v1             | Anthropic | 5.00       | 25.00       | 200K    | premium   | active                                                       |
 | Claude Opus 4.6 — Long Context   | anthropic.claude-opus-4-6-v1             | Anthropic | 5.00       | 25.00       | 200K+   | premium   | active                                                       |
-| Claude Opus 4.5                  | —                                        | Anthropic | 5.00       | 25.00       | 200K    | premium   | active                                                       |
+| Claude Opus 4.5                  | —                                        | Anthropic | 5.00       | 25.00       | 200K    | premium   | legacy (EOL May 23, 2027)                                    |
 | Claude Sonnet 4.5                | anthropic.claude-sonnet-4-5-20250929-v1:0 | Anthropic | 3.00       | 15.00       | 200K    | flagship  | legacy (EOL Apr 8, 2027)                                     |
 | Claude Sonnet 4.5 — Long Context | anthropic.claude-sonnet-4-5-20250929-v1:0 | Anthropic | 6.00       | 22.50       | 200K+   | flagship  | legacy (EOL Apr 8, 2027)                                     |
 | Claude Haiku 4.5                 | anthropic.claude-haiku-4-5-20251001-v1:0 | Anthropic | 1.00       | 5.00        | 200K    | fast      | active                                                       |
@@ -178,11 +178,13 @@ Active image generation models on Bedrock. Priced **per image** (not per token).
 
 | Model                      | Model ID                          | Price/image | Resolution | Tier     | Status |
 | -------------------------- | --------------------------------- | ----------- | ---------- | -------- | ------ |
-| Stable Image Ultra         | stability.stable-image-ultra-v1:1 | $0.08       | up to 4MP  | premium  | active |
-| Stable Diffusion 3.5 Large | stability.sd3-5-large-v1:0        | $0.065      | up to 1MP  | flagship | active |
+| Stable Image Ultra         | stability.stable-image-ultra-v1:1 | $0.14       | up to 4MP  | premium  | active |
+| Stable Diffusion 3.5 Large | stability.sd3-5-large-v1:0        | $0.08       | up to 1MP  | flagship | active |
 | Stable Image Core          | stability.stable-image-core-v1:1  | $0.04       | up to 1MP  | fast     | active |
 
 **Stable Image Core source:** $0.04 per generated image, on-demand, from the AWS Stability AI price table on [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/), which lists Stable Image Core for **US East (N. Virginia)** (verified 2026-10-25); the [Stable Image Core 1.0 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-stability-ai-stable-image-core-1-0.html) reads Active, Model EOL date N/A (verified 2026-10-26). Gemini's image-generation price for comparison: Gemini 3.1 Flash Image (Nano Banana 2) output is $30 per 1M image tokens — $0.0336 per 1K (1024×1024) image standard, $15 per 1M ($0.0168 per 1K image) batch — per [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing) (verified 2026-10-26); token-to-image equivalence with a 1MP Stable Image Core render is _unverified_.
+
+**Stable Image Ultra and Stable Diffusion 3.5 Large source:** $0.14 and $0.08 per generated image, on-demand, from the AWS Price List API (service `AmazonBedrockFoundationModels`, `regionCode` us-west-2, price-list publication 2026-12-03, read 2026-12-07). Revisions of this table before 2026-12-07 carried $0.08 and $0.065.
 
 **Model ID source:** `stability.stable-image-core-v1:1` and `stability.stable-image-ultra-v1:1` are the `bedrock-runtime` Model IDs in the Programmatic Access tables of the [Stable Image Core 1.0](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-stability-ai-stable-image-core-1-0.html) and [Stable Image Ultra 1.0](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-stability-ai-stable-image-ultra-1-0.html) model cards (verified 2026-10-27); both are in-Region `us-west-2` only, no Geo/Global inference profile, Active, Model EOL date N/A. The earlier `v1:0` suffix is not listed on any Bedrock model card or lifecycle table — do not emit it.
 
@@ -340,7 +342,7 @@ including per-model Ultrafast availability by region.
 
 #### Proprietary GPT models — short context (272K), in-region
 
-Regions (mantle): us-east-1 / us-east-2 for all five; us-west-2 additionally carries Terra, Luna and GPT-5.4; AWS GovCloud us-gov-west-1 / us-gov-east-1 carry Terra and Luna, us-gov-west-1 also GPT-5.4 (at its own rate below). Rates reflect the July 30, 2026 reduction (Luna −80%, Terra −20%) and the Aug 21, 2026 Sol reduction (−20% input / −33% output, promotional through at least Nov 21, 2026).
+Regions (mantle): us-east-1 / us-east-2 for all five; us-west-2 additionally carries Terra, Luna and GPT-5.4; AWS GovCloud us-gov-west-1 / us-gov-east-1 carry Terra and Luna, us-gov-west-1 also GPT-5.4 (at its own rate below). Rates reflect the July 30, 2026 reduction (Luna −80%, Terra −20%) and the Aug 21, 2026 Sol reduction (−20% input / −33% output, promotional through at least Nov 21, 2026; the GPT-5.6 Sol model card still lists the reduced rate on 2026-12-07, see the source conflict below).
 
 | Model         | Input $/1M | Output $/1M | Cache write $/1M | Cache read $/1M |
 | ------------- | ---------- | ----------- | ---------------- | --------------- |
@@ -369,11 +371,15 @@ publish the In-Region inference option only. Global CRIS is published at OpenAI'
 GPT-5.6 only — see `openai-on-bedrock.md`). GovCloud (US-West) GPT-5.4 short-context is 3.375 / 20.25 (cache read
 0.3375) per the 2026-11-06 card; an earlier revision recorded 3.30 / 19.80.
 
-> **One source conflict.** These models are absent
-> from the AWS Price List API entirely: querying `AmazonBedrock` returns only `gpt-oss` and GPT OSS Safeguard, and
-> filtering on `GPT-5` or a `gpt-5` usage type returns zero rows (price-list publication 2026-08-04). An empty
-> price-list result is **not** evidence the model is unavailable. (An earlier revision also
-> flagged the AWS News Blog's Luna 0.20 / 1.20 as conflicting; it is the Global CRIS rate, not an error.)
+> **One source conflict (GPT-5.6 Sol).** The proprietary GPT models are now in the AWS Price List API (service
+> `AmazonBedrockFoundationModels`, us-east-1, price-list publication 2026-12-03, read 2026-12-07), and every
+> short- and long-context rate above matches it except GPT-5.6 Sol. The price list shows 5.50 / 33.00 In-Region
+> and 5.00 / 30.00 Global CRIS for GPT-5.6 Sol, the rate before the Aug 21, 2026 reduction; the
+> [GPT-5.6 Sol model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-56-sol.html),
+> read the same day, still shows 4.40 / 22.00 and 4.00 / 20.00. The two AWS sources disagree; this table keeps
+> the model-card rate. (Earlier revisions recorded these models as absent from the price list, publication
+> 2026-08-04, and flagged the AWS News Blog's Luna 0.20 / 1.20 as conflicting; it is the Global CRIS rate, not
+> an error.)
 
 **Prompt caching (GPT-5.6 only):** cached input read at a 90% discount, cache write at 1.25x uncached input, minimum
 1,024-token prefix, up to 4 breakpoints, ≥30-minute retention. Cached input is exempt from the input-TPM quota.
