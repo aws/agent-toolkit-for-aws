@@ -26,13 +26,14 @@ in-block literal evidence, so a valid stack is never falsely blocked):
     IPv6-only or dual-stack VPC is exposed by ::/0 exactly as IPv4 is by
     0.0.0.0/0.
   - no_wildcard_iam: a literal IAM policy document with Effect "Allow" must not
-    use Action "*" or Resource "*", except three statement shapes whose actions
+    use Action "*" or Resource "*", except four statement shapes whose actions
     have no resource-level permissions in AWS: an isolated
-    elasticbeanstalk:CreateStorageLocation statement, an ECS Exec statement
+    elasticbeanstalk:CreateStorageLocation statement, a session-channel statement
     listing only the four ssmmessages channel actions (Create/Open
-    Control/DataChannel), and an isolated bedrock-mantle:CallWithBearerToken or
-    bedrock:CallWithBearerToken statement (optional Sid, any key order, string
-    or single-element list Action). Any other action in the same statement disqualifies it
+    Control/DataChannel; ECS Exec and Session Manager both need it), an isolated
+    bedrock-mantle:CallWithBearerToken or bedrock:CallWithBearerToken statement,
+    and an isolated ecr:GetAuthorizationToken statement (optional Sid, any key
+    order, string or single-element list Action). Any other action in the same statement disqualifies it
     (fail-open on aws_iam_policy_document data sources, whose statements are not
     visible as literal JSON here).
   - rds_encryption_at_rest: aws_db_instance / aws_rds_cluster must set
@@ -779,6 +780,9 @@ _ISOLATED_RESOURCE_WILDCARD_ACTIONS = frozenset(
         "elasticbeanstalk:CreateStorageLocation",
         "bedrock-mantle:CallWithBearerToken",
         "bedrock:CallWithBearerToken",
+        # Registry login for an image pull or push. heroku-to-aws emits it on the
+        # Elastic Beanstalk instance role of a Cloud Native Buildpacks app.
+        "ecr:GetAuthorizationToken",
     }
 )
 _ECS_EXEC_SSMMESSAGES_ACTIONS = frozenset(

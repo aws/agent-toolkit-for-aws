@@ -325,7 +325,8 @@ resource "aws_iam_role_policy_attachment" "eb_web_tier_<app_name>" {
 # Do NOT attach the AmazonEC2ContainerRegistryReadOnly managed policy here: it allows image
 # reads on Resource "*", so every app's instance role could pull every repository in the
 # account. This inline policy scopes the pull actions to this app's repository;
-# ecr:GetAuthorizationToken is not resource-scoped and must stay on "*".
+# ecr:GetAuthorizationToken is not resource-scoped and must stay on "*", alone in its
+# statement: the Terraform policy check allows that one-action statement and nothing wider.
 resource "aws_iam_role_policy" "eb_ecr_pull_<app_name>" {
   name = "${var.project_name}-eb-ecr-pull"
   role = aws_iam_role.eb_instance_<app_name>.id
@@ -357,23 +358,34 @@ resource "aws_iam_role_policy" "eb_ecr_pull_<app_name>" {
 # ssm:GetParameter(s) on Resource "*", which would widen the parameter-read boundary that
 # eb_read_secrets_<app_name> keeps under parameter/<project>/*. This inline policy carries
 # only the actions the agent needs to register and open a session channel.
+# Keep the two statements separate. ssm:UpdateInstanceInformation (the agent's heartbeat)
+# is authorized against the EC2 instance ARN, so it is scoped to instances in this account
+# and Region. The four ssmmessages channel actions have no resource-level permissions and
+# must stay on "*", alone in their statement: the Terraform policy check allows Resource "*"
+# only for a statement that lists nothing but those four actions.
 resource "aws_iam_role_policy" "eb_ssm_<app_name>" {
   name = "${var.project_name}-eb-session-manager"
   role = aws_iam_role.eb_instance_<app_name>.id
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Action = [
-        "ssm:UpdateInstanceInformation",
-        "ssmmessages:CreateControlChannel",
-        "ssmmessages:CreateDataChannel",
-        "ssmmessages:OpenControlChannel",
-        "ssmmessages:OpenDataChannel"
-      ]
-      Resource = "*"
-    }]
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["ssm:UpdateInstanceInformation"]
+        Resource = "arn:aws:ec2:${var.aws_region}:${data.aws_caller_identity.current.account_id}:instance/*"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "ssmmessages:CreateControlChannel",
+          "ssmmessages:CreateDataChannel",
+          "ssmmessages:OpenControlChannel",
+          "ssmmessages:OpenDataChannel"
+        ]
+        Resource = "*"
+      }
+    ]
   })
 }
 

@@ -226,11 +226,12 @@ for the caller, so a false positive would block a real migration).
 `aws_iam_user_policy`):
 
 - **`no_wildcard_iam`** — an `Allow` statement must not use `Action`/`Resource` `"*"`.
-  Three narrow exceptions, for actions AWS defines no resource-level permissions for:
-  an isolated `elasticbeanstalk:CreateStorageLocation` statement, an ECS Exec
+  Four narrow exceptions, for actions AWS defines no resource-level permissions for:
+  an isolated `elasticbeanstalk:CreateStorageLocation` statement, a session-channel
   statement listing only the four `ssmmessages` channel actions
   (`CreateControlChannel`, `CreateDataChannel`, `OpenControlChannel`, `OpenDataChannel`)
-  as string literals, and an isolated `bedrock-mantle:CallWithBearerToken` or `bedrock:CallWithBearerToken` statement.
+  as string literals, an isolated `bedrock-mantle:CallWithBearerToken` or `bedrock:CallWithBearerToken` statement,
+  and an isolated `ecr:GetAuthorizationToken` statement.
   Any other action, or any non-literal member (`local.x`, `var.y`),
   in the same statement disqualifies it.
   `aws_iam_policy_document` data sources and assume-role trust policies fail open.

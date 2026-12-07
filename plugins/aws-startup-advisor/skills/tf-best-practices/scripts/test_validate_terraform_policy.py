@@ -956,7 +956,7 @@ def test_every_fixture_matches_its_good_bad_prefix() -> None:
     # Exact, not `>=`: a floor cannot detect fixtures being deleted down to it,
     # which is the removal this assertion exists to catch. Update deliberately
     # when adding or removing a fixture.
-    assert len(fixture_dirs) == 35, f"fixture count changed: {[d.name for d in fixture_dirs]}"
+    assert len(fixture_dirs) == 36, f"fixture count changed: {[d.name for d in fixture_dirs]}"
     for fixture in fixture_dirs:
         code, out = run_policy_validator(fixture)
         if fixture.name.startswith("bad-"):
@@ -1077,3 +1077,64 @@ resource "aws_iam_role_policy" "mantle" {{
         (Path(tmp) / "iam.tf").write_text(hcl)
         code, out = run_policy_validator(Path(tmp))
     assert code == 1 and "no_wildcard_iam" in out, out
+
+
+def test_heroku_eb_cnb_session_manager_policies_pass() -> None:
+    # ecr:GetAuthorizationToken has no resource type in the Service Authorization
+    # Reference, so its isolated Resource "*" statement is required. The Session
+    # Manager heartbeat (ssm:UpdateInstanceInformation) is scoped to instance ARNs
+    # and only the four ssmmessages channel actions stay on "*".
+    code, out = run_policy_validator(FIXTURES / "good-heroku-eb-cnb-session-manager")
+    assert code == 0, out
+    assert "POLICY_OK" in out
+
+
+def test_ecr_authorization_token_cannot_hide_other_actions() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        terraform_dir = Path(tmp)
+        (terraform_dir / "policy.tf").write_text(
+            '''
+resource "aws_iam_role_policy" "mixed" {
+  role = "example-role"
+  policy = jsonencode({
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["ecr:GetAuthorizationToken", "ecr:BatchGetImage"]
+      Resource = "*"
+    }]
+  })
+}
+'''
+        )
+        code, out = run_policy_validator(terraform_dir)
+    assert code == 1, out
+    assert "no_wildcard_iam" in out
+
+
+def test_session_manager_heartbeat_on_wildcard_resource_fails() -> None:
+    # ssm:UpdateInstanceInformation has the instance resource type, so it is not
+    # one of the exempted actions: joining it to the ssmmessages statement, or
+    # isolating it on Resource "*", must both fail.
+    for actions in (
+        '["ssm:UpdateInstanceInformation", "ssmmessages:CreateControlChannel"]',
+        '["ssm:UpdateInstanceInformation"]',
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            terraform_dir = Path(tmp)
+            (terraform_dir / "policy.tf").write_text(
+                f'''
+resource "aws_iam_role_policy" "session_manager" {{
+  role = "example-role"
+  policy = jsonencode({{
+    Statement = [{{
+      Effect   = "Allow"
+      Action   = {actions}
+      Resource = "*"
+    }}]
+  }})
+}}
+'''
+            )
+            code, out = run_policy_validator(terraform_dir)
+        assert code == 1, (actions, out)
+        assert "no_wildcard_iam" in out
