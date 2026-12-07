@@ -125,3 +125,48 @@ def test_agent_advisor_does_not_make_the_gcp_feedback_offer() -> None:
     # the old text described two prompts that no longer exist
     assert "at both sidebars" not in flat
     assert "`discover.md` and `estimate.md` each offer a feedback prompt" not in flat
+
+
+# --------------------------------------------------------------------------- review round: order of the close, and the gcp version source
+_SKILLS_ROOT = Path(__file__).resolve().parent.parent / "skills"
+_LAST_LINE = "as the last line of the message: after the web-handoff block below when that block is shown, otherwise after the close sentence"
+
+
+def _text(rel: str) -> str:
+    return (_SKILLS_ROOT / rel).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("close", "skill_md", "fold"), [
+    ("azure-to-aws/references/phases/estimate/estimate.md", "azure-to-aws/SKILL.md",
+     "make it the last line of that message, after the web-handoff block when `estimate.md` shows it"),
+    ("gcp-to-aws/references/phases/estimate/estimate.md", "gcp-to-aws/SKILL.md",
+     "Make it the last line of that message, after the web-handoff block when `estimate.md` shows it."),
+    ("heroku-to-aws/references/phases/estimate/estimate-assemble.md", "heroku-to-aws/SKILL.md",
+     "make it the last line of that message, after the web-handoff block when `estimate-assemble.md` shows it"),
+], ids=["azure", "gcp", "heroku"])
+def test_the_done_for_now_offer_comes_after_the_web_handoff_block(close: str, skill_md: str, fold: str) -> None:
+    """What's next ends by asking the user to reply, and any reply that is not a yes closes the offer, so the offer
+    must be the last thing in the message, not a line above the web-handoff block."""
+    text = _text(close)
+    (step,) = [line for line in text.splitlines() if "Make the one-line feedback offer per `SKILL.md`" in line
+               or "make the one-line feedback offer per `SKILL.md`" in line]
+    assert _LAST_LINE in step, step
+    assert "as the last line of the close." not in text
+    # the step that places the offer is written before the block it must follow
+    assert text.index(_LAST_LINE) < text.index("Web-handoff — only when") < text.index("**💬 What's next**")
+    assert fold in " ".join(_text(skill_md).split())
+    # Generate's completion message already had this order
+    assert _text("gcp-to-aws/references/phases/generate/generate.md").count(
+        "the last line of the completion message, after the web-handoff block") == 2
+
+
+def test_gcp_names_a_version_manifest_for_every_ide_value() -> None:
+    text = _text("gcp-to-aws/references/phases/feedback/feedback.md")
+    ide = text[text.index("### `ide`"):text.index("### `version`")]
+    version = text[text.index("### `version`"):text.index("### `skill`")]
+    values = set(re.findall(r"set `ide` to `([a-z-]+)`", ide, flags=re.I))
+    assert values == {"claude-code", "cursor", "kiro", "unknown"}
+    assert ("- **Claude Code, Kiro, and `unknown`**: Read `.claude-plugin/plugin.json` → `version` field "
+            "(relative to the plugin install root).") in version
+    assert "- **Cursor**: Read `.cursor-plugin/plugin.json` → `version` field (relative to the plugin install root)." in version
+    assert "- **Fallback**: If the manifest cannot be read, set `version` to `0.0.0`." in version

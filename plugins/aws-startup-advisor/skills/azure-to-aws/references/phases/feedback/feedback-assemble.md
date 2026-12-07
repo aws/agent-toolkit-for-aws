@@ -4,7 +4,7 @@ _of_phase: feedback
 _reads:
   - collect (fragment contribution)
 _produces:
-  - feedback.json
+  - { file: feedback.json, _when: "the assembler's link re-check passes" }
 ---
 
 # Feedback — Assemble
@@ -25,9 +25,11 @@ Writes `$MIGRATION_DIR/feedback.json` from the URL the collect fragment showed:
 
 Before writing, re-check the link boundary against the URL itself rather than trusting
 the fragment that built it: the query string holds exactly `ide`, `version`, `skill`,
-and `phase`, and each value matches `[a-zA-Z0-9._~-]+`. If it does not, write no file.
-The sidebar's `_warn_and_skip` postconditions then let the migration continue without
-it.
+and `phase`, and each value matches `[a-zA-Z0-9._~-]+`. If it does not, write no file,
+tell the user that no feedback was recorded, and ask for nothing: no re-run and no
+second offer. The sidebar's completion gate requires `feedback.json` only when the
+re-check passed, so this path passes it, and `SKILL.md` sets `phases.feedback` to
+`"completed"` either way.
 
 The file records that the link was shown. It never holds the user's answers, which
 exist only in the form.

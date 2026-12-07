@@ -317,7 +317,7 @@ contract). Both are `_kind: sidebar` — off-backbone, trigger-entered, never
 
   - **Choice A** (`run_mode: "decide"`, decide-complete): the run ends here.
     Fold the offer into the closing message as one line, not a separate
-    prompt:
+    prompt, and make it the last line of that message, after the web-handoff block when `estimate-assemble.md` shows it:
 
     ```
     Would you answer three optional questions about this assessment?

@@ -239,7 +239,7 @@ phase contract. Both are `_kind: sidebar` — off-backbone, trigger-entered, nev
   offer depends on how the gate resolves:
 
   - **Option A** (done for now, `run_mode: "decide"`): the run ends here. Fold
-    the offer into the Option A close as one line, not a separate prompt:
+    the offer into the Option A close as one line, not a separate prompt, and make it the last line of that message, after the web-handoff block when `estimate.md` shows it:
 
     ```
     Would you answer three optional questions about this assessment?

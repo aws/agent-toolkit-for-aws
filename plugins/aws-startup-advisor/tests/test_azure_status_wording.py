@@ -87,22 +87,38 @@ def _frontmatter(path: Path) -> dict:
 
 
 def test_the_feedback_sidebar_frontmatter_matches_the_link_step() -> None:
-    """The sidebar is entered only on the user's yes, and its one artifact is the record that the link was shown.
-    While the fragment was wiring only (#886) the gate required no file; it presents a link now, so the file is required."""
+    """The sidebar is entered only on the user's yes. Its one artifact records that the link was shown, and a failed
+    link re-check ends quietly: no file, no GATE_FAIL, no prompt to re-run, feedback resolved."""
     collect = (REFS / "phases/feedback/feedback-collect.md").read_text(encoding="utf-8")
     assert "https://pulse.amazon/survey/" in collect and "defines no question set" not in collect
     front = _frontmatter(REFS / "phases/feedback/feedback.md")
     assert front["_kind"] == "sidebar" and "_advances_to" not in front and "_gates" not in front
     assert list(front["_trigger"]) == ["_when"] and "the user opts in" in front["_trigger"]["_when"]
-    assert front["_produces"] == ["feedback.json"]
-    assert _frontmatter(REFS / "phases/feedback/feedback-assemble.md")["_produces"] == ["feedback.json"]
-    assert "trace.json" not in str(_frontmatter(REFS / "phases/feedback/feedback-collect.md"))
+    produces = {"file": "feedback.json", "_when": "the assembler's link re-check passes"}
+    assert front["_produces"] == [produces]
+    assert _frontmatter(REFS / "phases/feedback/feedback-assemble.md")["_produces"] == [produces]
+    assert "trace.json" not in str(front) and "trace.json" not in str(_frontmatter(REFS / "phases/feedback/feedback-collect.md"))
+    # INTERPRETER.md: a failed file check emits GATE_FAIL and asks for a re-run, whatever its _on_failure says. So the
+    # gate must pass on the path where the assembler wrote nothing.
     post = front["_postconditions"]
-    assert {"_check_file_exists": "feedback.json", "_on_failure": "_warn_and_skip"} in post
-    assert {"_validate_json": "feedback.json", "_on_failure": "_warn_and_skip"} in post
-    (boundary,) = [check["_assert"] for check in post if "_assert" in check]
-    assert "survey_url carries only the ide, version, skill and phase parameters" in boundary
-    assert "trace.json" not in str(front)
+    assert not [check for check in post if "_check_file_exists" in check or "_validate_json" in check], post
+    assert all(check["_on_failure"] == "_warn_and_skip" for check in post)
+    required, quiet, boundary = (check["_assert"] for check in post)
+    assert required.startswith("feedback.json exists and is valid JSON; or the assembler's link re-check failed")
+    assert "wrote no file and told the user that no feedback was recorded, which also passes" in required
+    assert "ends with phases.feedback completed and no prompt to re-run" in quiet
+    assert boundary.startswith("When feedback.json exists, its survey_url carries only the ide, version, skill and phase parameters")
+    assembler = _flat(REFS / "phases/feedback/feedback-assemble.md")
+    assert ("If it does not, write no file, tell the user that no feedback was recorded, and ask for nothing: no re-run and "
+            "no second offer.") in assembler
+    assert "requires `feedback.json` only when the re-check passed, so this path passes it" in assembler
+    assert '`SKILL.md` sets `phases.feedback` to `"completed"` either way' in assembler
+    # no azure feedback file may claim that _warn_and_skip hides a missing feedback.json
+    for name in ("feedback.md", "feedback-collect.md", "feedback-assemble.md"):
+        text = _flat(REFS / "phases/feedback" / name)
+        assert "`_warn_and_skip` postconditions" not in text and "let the migration continue without" not in text, name
+    skill = _flat(SKILL / "SKILL.md")
+    assert 'execute it, set `phases.feedback` to `"completed"`' in skill and "Do not ask again, in this session or on resume." in skill
 
 
 def test_design_status_names_every_rubric_file_on_disk() -> None:

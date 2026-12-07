@@ -431,7 +431,7 @@ When invoked, the agent **MUST follow this exact sequence**:
      and do not stack it with other prompts in one message. Outer Estimate
      keeps `current_phase: estimate` until the gate resolves (workshop exits
      return to the gate).
-     - **After gate A** (user said they're done), the run ends here. Fold the offer into the closing message as one line instead of a separate prompt: "…everything is saved and I'll pick up from here. Would you answer three optional questions about this assessment? It is a short form in your browser. [Yes] [No]"
+     - **After gate A** (user said they're done), the run ends here. Fold the offer into the closing message as one line instead of a separate prompt: "…everything is saved and I'll pick up from here. Would you answer three optional questions about this assessment? It is a short form in your browser. [Yes] [No]" Make it the last line of that message, after the web-handoff block when `estimate.md` shows it.
      - **After gate C** (continuing to Generate), no feedback offer. Go straight to Generate; the offer comes when Generate finishes.
    - **Warm start / explicit what-if**: If the user says "what if", "reprice",
      "workshop mode", or "compare scenarios" and infra Estimate artifacts exist,

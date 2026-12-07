@@ -188,7 +188,7 @@ or `PLAN_SKIP | reason=…`. This is an optional enhancement, never a gate: on a
 or error the decision is still complete — continue without it and do not surface the
 script output to the user.
 
-Then make the one-line feedback offer per `SKILL.md` § Sidebar Placement, as the last line of the close. You already know this
+Then make the one-line feedback offer per `SKILL.md` § Sidebar Placement, as the last line of the message: after the web-handoff block below when that block is shown, otherwise after the close sentence. You already know this
 step's `PLAN_OK`/`PLAN_SKIP` status — author the close **once** with that
 knowledge, never as a two-pass edit of an already-shown message:
 

@@ -12,17 +12,17 @@ _fragments:
 _assemble:
   _file: phases/feedback/feedback-assemble.md
 _produces:
-  - feedback.json
+  - { file: feedback.json, _when: "the assembler's link re-check passes" }
 _interactive: true
 _preconditions:
   - _check_phase_completed: discover
     _on_failure: _halt_and_inform
 _postconditions:
-  - _check_file_exists: feedback.json
+  - _assert: "feedback.json exists and is valid JSON; or the assembler's link re-check failed, it wrote no file and told the user that no feedback was recorded, which also passes"
     _on_failure: _warn_and_skip
-  - _validate_json: feedback.json
+  - _assert: "No file is required when the re-check failed: that path ends with phases.feedback completed and no prompt to re-run"
     _on_failure: _warn_and_skip
-  - _assert: "feedback.json survey_url carries only the ide, version, skill and phase parameters — no resource names, ARM resource IDs, subscription IDs, tenant IDs, file paths, or dollar figures"
+  - _assert: "When feedback.json exists, its survey_url carries only the ide, version, skill and phase parameters — no resource names, ARM resource IDs, subscription IDs, tenant IDs, file paths, or dollar figures"
     _on_failure: _warn_and_skip
 ---
 

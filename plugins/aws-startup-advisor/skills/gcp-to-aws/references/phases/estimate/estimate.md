@@ -215,7 +215,7 @@ commit." Suggest at most one.
      enhancement, never a gate: on any skip or error the decision is still
      complete — continue without it and do not surface the script output to the
      user.
-  4. Make the one-line feedback offer per `SKILL.md`. Step 3 has already
+  4. Make the one-line feedback offer per `SKILL.md`, as the last line of the message: after the web-handoff block below when that block is shown, otherwise after the close sentence (step 5). Step 3 has already
      run, so you know its `PLAN_OK`/`PLAN_SKIP` status — author the close **once**
      with that knowledge, never as a two-pass edit of an already-shown message:
      - If step 3 printed `PLAN_SKIP` (no `plan.json`), close with:

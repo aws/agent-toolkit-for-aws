@@ -25,7 +25,7 @@ Determine which IDE is running:
 
 Read the plugin version from the plugin manifest:
 
-- **Claude Code**: Read `.claude-plugin/plugin.json` → `version` field (relative to the plugin install root).
+- **Claude Code, Kiro, and `unknown`**: Read `.claude-plugin/plugin.json` → `version` field (relative to the plugin install root).
 - **Cursor**: Read `.cursor-plugin/plugin.json` → `version` field (relative to the plugin install root).
 - **Fallback**: If the manifest cannot be read, set `version` to `0.0.0`.
 
