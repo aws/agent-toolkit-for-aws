@@ -1,6 +1,6 @@
 # Amazon Bedrock Pricing Cache
 
-**Last updated:** 2026-12-07 (rate re-verify 2026-12-07 against the AWS Price List API, services `AmazonBedrock` and `AmazonBedrockFoundationModels`, us-east-1 and us-east-2, price-list publications 2026-12-03 / 2026-12-04, Stability AI read for us-west-2: Stable Image Ultra $0.08 → $0.14 and Stable Diffusion 3.5 Large $0.065 → $0.08 per image; GPT-5.6 Sol kept at its model-card rate, with the price-list difference recorded under OpenAI on Bedrock; every other rate the price list carries is unchanged. Not re-read: rows outside us-east-1 / us-east-2 on-demand (GovCloud, Sydney, the Oregon customization and provisioned-throughput tables, other-Region examples) and rows the price list does not carry (Claude Sonnet 4.5 long context, the ‡ batch rates). Lifecycle Status re-verify 2026-12-07 against the legacy lifecycle page: Claude Opus 4.5 → legacy (Legacy since 2026-11-23, EOL 2027-05-23); the Jamba 1.5 rows keep `excluded`, because their 2026-11-26 EOL date has passed but the page still lists them under a scheduled EOL date; model cards for models launched on or after 2026-09-07 were not re-read. Prior lifecycle Status re-verify 2026-11-09 against the legacy lifecycle page and model cards: Gemma 3 4B/12B/27B and MiniMax M2/M2.1 → legacy (EOL 2027-03-30); DeepSeek-V3.1 region note removed (eight Regions on its card); Nova 2 Pro → restricted — still a gated preview for Nova Forge customers with no Bedrock model card, so it is never a recommended or backup target; rates unchanged. Prior re-verify 2026-10-26: Stable Image Core N. Virginia source note, Titan Text Embeddings v2 lifecycle check, GPT-6 Luna card re-verify incl. the 272K short/long boundary, Sonnet 5.5 Geo note; added Claude Sonnet 5.5 / Haiku 5.5 Global+Geo rows and DeepSeek V3.2 quick-ref from Bedrock pricing US East (Ohio) + model cards; Haiku 5.5 ≤100K / >100K long-context tiers + cache; lifecycle Status refresh — Claude Sonnet 4 → past EOL; Opus 4.1 → excluded; Llama 4 Maverick/Scout, Llama 3.3 70B, DeepSeek-R1/V3.1, Claude Sonnet 4.5 → legacy; Marengo 3.0 replacement scoped to non-Seoul; other rates unchanged from the 2026-10-05 pricing re-verify)
+**Last updated:** 2026-12-07 (rate re-verify 2026-12-07 against the AWS Price List API, services `AmazonBedrock` and `AmazonBedrockFoundationModels`, us-east-1 and us-east-2, price-list publications 2026-12-03 / 2026-12-04, Stability AI read for us-west-2: Stable Image Ultra $0.08 → $0.14 and Stable Diffusion 3.5 Large $0.065 → $0.08 per image; GPT-5.6 Sol kept at its model-card rate, with the price-list difference recorded under OpenAI on Bedrock; every other rate the price list carries is unchanged. Not re-read: rows outside us-east-1 / us-east-2 on-demand (GovCloud, Sydney, the Oregon customization and provisioned-throughput tables, other-Region examples) and rows the price list does not carry (Claude Sonnet 4.5 long context, the ‡ batch rates). Lifecycle Status re-verify 2026-12-07 against the legacy lifecycle page: Claude Opus 4.5 → legacy (Legacy since 2026-11-23, EOL 2027-05-23); lifecycle notes added to the Llama 3, Llama 3.1 and Mistral rate tables for the Legacy models they price (EOL 2027-03-30); the Jamba 1.5 rows → `EOL (2026-11-26)`, because their EOL date has passed; the page still lists them under a scheduled EOL date, and `ai-model-lifecycle.md` treats the EOL date as authoritative and lists them under Removed; model cards for models launched on or after 2026-09-07 were not re-read. Prior lifecycle Status re-verify 2026-11-09 against the legacy lifecycle page and model cards: Gemma 3 4B/12B/27B and MiniMax M2/M2.1 → legacy (EOL 2027-03-30); DeepSeek-V3.1 region note removed (eight Regions on its card); Nova 2 Pro → restricted — still a gated preview for Nova Forge customers with no Bedrock model card, so it is never a recommended or backup target; rates unchanged. Prior re-verify 2026-10-26: Stable Image Core N. Virginia source note, Titan Text Embeddings v2 lifecycle check, GPT-6 Luna card re-verify incl. the 272K short/long boundary, Sonnet 5.5 Geo note; added Claude Sonnet 5.5 / Haiku 5.5 Global+Geo rows and DeepSeek V3.2 quick-ref from Bedrock pricing US East (Ohio) + model cards; Haiku 5.5 ≤100K / >100K long-context tiers + cache; lifecycle Status refresh — Claude Sonnet 4 → past EOL; Opus 4.1 → excluded; Llama 4 Maverick/Scout, Llama 3.3 70B, DeepSeek-R1/V3.1, Claude Sonnet 4.5 → legacy; Marengo 3.0 replacement scoped to non-Seoul; other rates unchanged from the 2026-10-05 pricing re-verify)
 **Region:** us-east-1
 **Currency:** USD
 **Accuracy:** ±15-25% for AI/Bedrock models and services (sourced from public pricing pages)
@@ -147,8 +147,8 @@ See `vendored/ai/ai-model-lifecycle.md` for lifecycle details. **Do not recommen
 | MiniMax M2                       | minimax.minimax-m2                       | MiniMax   | 0.30       | 1.20        | 1M      | mid       | legacy (EOL Mar 30, 2027)                                                       |
 | MiniMax M2.1                     | minimax.minimax-m2.1                     | MiniMax   | 0.30       | 1.20        | 196K    | mid       | legacy (EOL Mar 30, 2027)                                                       |
 | MiniMax M2.5                     | minimax.minimax-m2.5                     | MiniMax   | 0.30       | 1.20        | 196K    | mid       | active                                                       |
-| Jamba 1.5 Large                  | ai21.jamba-1-5-large-v1:0                | AI21 Labs | 2.00       | 8.00        | —       | mid       | excluded (EOL 2026-11-26)                                    |
-| Jamba 1.5 Mini                   | ai21.jamba-1-5-mini-v1:0                 | AI21 Labs | 0.20       | 0.40        | —       | efficient | excluded (EOL 2026-11-26)                                    |
+| Jamba 1.5 Large                  | ai21.jamba-1-5-large-v1:0                | AI21 Labs | 2.00       | 8.00        | —       | mid       | EOL (2026-11-26)                                             |
+| Jamba 1.5 Mini                   | ai21.jamba-1-5-mini-v1:0                 | AI21 Labs | 0.20       | 0.40        | —       | efficient | EOL (2026-11-26)                                             |
 
 ### Embeddings — Bedrock (per 1M input tokens, US East)
 
@@ -250,6 +250,8 @@ from the Bedrock pricing page first.
 | Jamba 1.5 Large  | 2.00       | 8.00        |
 | Jamba 1.5 Mini   | 0.20       | 0.40        |
 
+> **Lifecycle note:** Jamba 1.5 Large and Mini are **past EOL** (2026-11-26) and listed under Removed in `ai-model-lifecycle.md`. Do not list them in recommendation or comparison tables. Rates above are historical, retained so users who were on them can see what they paid.
+
 _Jurassic-2 Mid/Ultra and Jamba-Instruct are not offered on Amazon Bedrock and are not priced here; AWS's [AI21 Labs model cards](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards-ai21-labs.html) list only Jamba 1.5 Large and Mini (verified 2026-11-18). A source workload on any of those three models has no Bedrock price: map it to an Active model from the main table._
 
 ### Mistral AI
@@ -276,6 +278,8 @@ Prices per 1M input / output tokens.
 | Ministral 8B 3.0    | 0.15       | 0.15        |
 | Ministral 14B 3.0   | 0.20       | 0.20        |
 | Mistral Large 3     | 0.50       | 1.50        |
+
+> **Lifecycle note:** Devstral 2 123B, Voxtral Mini 1.0 (`mistral.voxtral-mini-3b-2507`) and Voxtral Small 1.0 (`mistral.voxtral-small-24b-2507`) are **Legacy** (EOL Mar 30, 2027) and tracked in `ai-model-lifecycle.md`. Do not select them for a new migration. For Devstral 2 prefer **Mistral Large 3** or **Claude Sonnet 5**; the Voxtral models have no Active replacement in that registry.
 
 _Rates differ in **Asia Pacific (Mumbai)**, **São Paulo**, **Tokyo**, **Europe (Ireland/Milan/London)**, **Sydney**, **Jakarta**, **Frankfurt**, **Stockholm** (e.g. Mistral Large 3 Mumbai **$0.59 / $1.76**). **Devstral 2 123B** appears in Jakarta / Frankfurt / Stockholm at **$0.48 / $2.40** on the same page._
 
@@ -447,7 +451,7 @@ Per [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) (Meta). Pr
 
 #### Llama 3.1 — US East (Ohio), on-demand and batch
 
-> **Lifecycle note:** Llama 3.1 405B Instruct reached **EOL on Jul 7, 2026** and is no longer available for inference on Bedrock. Do not select for any migrations. Prefer **Nova Pro** or **Claude Sonnet 5** (Llama 4 Maverick is now Legacy — EOL Mar 30, 2027). See `vendored/ai/ai-model-lifecycle.md`.
+> **Lifecycle note:** Llama 3.1 405B Instruct reached **EOL on Jul 7, 2026** and is no longer available for inference on Bedrock. Do not select for any migrations. Prefer **Nova Pro** or **Claude Sonnet 5** (Llama 4 Maverick is now Legacy — EOL Mar 30, 2027). Llama 3.1 Instruct 8B and 70B are **Legacy** (EOL Mar 30, 2027); do not select them for a new migration. See `vendored/ai/ai-model-lifecycle.md`.
 
 | Model                                              | On-demand in | On-demand out | Batch in | Batch out |
 | -------------------------------------------------- | ------------ | ------------- | -------- | --------- |
@@ -470,6 +474,8 @@ Per [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) (Meta). Pr
 | Llama 3.1 Instruct (70B) | $24.00    | $21.18      | $13.08      |
 
 #### Llama 3 — US East (N. Virginia), on-demand
+
+> **Lifecycle note:** Llama 3 Instruct 8B and 70B are **Legacy** (EOL Mar 30, 2027) and tracked in `ai-model-lifecycle.md`. Do not select them for a new migration; prefer **Nova Micro / Nova Lite** (8B) or **Nova Lite / Nova Pro** (70B).
 
 | Model                  | Input $/1M | Output $/1M |
 | ---------------------- | ---------- | ----------- |
