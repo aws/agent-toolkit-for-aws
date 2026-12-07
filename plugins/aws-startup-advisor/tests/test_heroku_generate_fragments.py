@@ -1276,6 +1276,15 @@ EKS_GUIDE_PINS = {
     "post-deployment-heading": "### Post-Deployment Enhancements (recommended but not generated)",
     "post-deployment-probes": "> - Add **liveness and readiness probes** to each Deployment.",
     "port-443-before-dns": "# must print 443 before MIGRATION_GUIDE.md Phase 5 changes any DNS record",
+    "pod-access-only-with-data-stores": (
+        "> Include this section ONLY when EKS services coexist with data stores (RDS, ElastiCache, MSK)."
+    ),
+    "post-deployment-placement": 'Include this note at the end of the "Deploy Workloads to EKS" section:',
+    "cnb-image-before-apply": (
+        "Do not `kubectl apply` a CNB Deployment while it still points at `:bootstrap`: the pod would sit in "
+        "`ImagePullBackOff`."
+    ),
+    "tls-before-dns-cutover": "5. Turn on TLS before any DNS cutover.",
 }
 
 
