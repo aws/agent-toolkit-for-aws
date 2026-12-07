@@ -91,22 +91,19 @@ In combined mode (`clarify-ai-only.md` § Combined mode), `metadata.questions_fr
 
 | Key                      | Section               | `question_id` | Default `prompt` (user-asked)                                 | `design_consequence` template                                                                     |
 | ------------------------ | --------------------- | ------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `target_region`          | `design_constraints`  | —             | Derived from compliance and cross-cloud answers               | Bedrock resources deploy in `[value]`; model availability is checked for this region              |
+| `target_region`          | `design_constraints`  | —             | Derived from the compliance answer                            | Bedrock resources deploy in `[value]`; model availability is checked for this region              |
 | `compliance`             | `design_constraints`  | Q1.5          | Do you have any compliance or regulatory requirements?        | `[value]` gates Bedrock models, regions, and logging. `["unknown"]` requires a report caveat      |
 | `ai_framework`           | `ai_constraints`      | Q1            | Which AI framework or orchestration layer are you using?      | `[value]` determines migration effort (gateway config vs SDK swap vs agent framework migration)   |
-| `ai_priority`            | `ai_constraints`      | Q2            | What matters most for your AI application?                    | `[value]` drives Bedrock model selection (quality vs cost vs latency)                             |
 | `ai_monthly_spend`       | `ai_constraints`      | Q3            | Monthly AI spend with your current AI providers?              | `[value]` band sets token volume and model tier assumptions                                       |
-| `cross_cloud`            | `ai_constraints`      | Q4            | Cross-cloud API call concerns                                 | `[value]` selects endpoint type (public, VPC endpoint, PrivateLink) and rollout approach          |
 | `ai_model_baseline`      | `ai_constraints`      | Q5            | Current model in use?                                         | `[value]` is the quality/latency baseline for Bedrock comparison                                  |
 | `ai_vision`              | `ai_constraints`      | Q6            | What input types must the model accept?                       | `[value]` requires vision- or audio-capable Bedrock models when not text-only                     |
 | `ai_token_volume`        | `ai_constraints`      | Q7            | Monthly AI usage volume                                       | `[value]` sets on-demand vs provisioned throughput and caching analysis                           |
-| `ai_latency`             | `ai_constraints`      | Q8            | Response speed importance                                     | `[value]` adds latency success criteria and model filtering                                       |
-| `ai_complexity`          | `ai_constraints`      | Q9            | AI task complexity                                            | `[value]` affects recommended model size and agentic path                                         |
-| `ai_critical_feature`    | `ai_constraints`      | Q10           | Specialized features needed                                   | `[value]` gates the model shortlist and capability validation                                     |
 | `mantle_requirements`    | `ai_constraints`      | Q10.5         | Mantle-only requirements (asynchronous inference, provider-run tools, Projects/Workspaces, single-Region processing) | `[value]` entries with a selector route that workload to `bedrock-mantle`; no entry keeps `bedrock-runtime` with an explicit assumption |
 | `startup_program_status` | `startup_constraints` | Q11           | Have you applied for AWS Activate credits?                    | `[value]` picks Generate's one-line Activate credits note                                         |
 
 ---
+
+`ai_priority`, `cross_cloud`, `ai_latency`, `ai_complexity` and `ai_critical_feature` are no longer written: Clarify's Q2, Q4, Q8, Q9 and Q10 were removed when Design began choosing models by rule. A file that still has them is valid, and no phase reads them. `ai_monthly_spend` is present only when spend was measured or the user stated it.
 
 ## Validation (Clarify Step 3 self-check)
 
