@@ -36,8 +36,10 @@ DEFAULT_REPEATS = 3
 MAX_REPEATS = 20
 DEFAULT_MAX_CASES_PER_WORKLOAD = 30
 DEFAULT_CEILING_USD = 5.0
-DEFAULT_MAX_OUTPUT_TOKENS = 1024
-CHARS_PER_TOKEN = 3  # deliberately low, so the planned input size is an upper estimate
+DEFAULT_MAX_OUTPUT_TOKENS = 1024  # sent to the client for a case that sets no limit, so the planned output size is a real limit
+# The planned input size is one token per UTF-8 byte: a token is never shorter than one byte, so this holds for any
+# language and any tokenizer. The allowance covers the tokens an API adds around each message.
+MESSAGE_OVERHEAD_TOKENS = 16
 Z95 = 1.959964
 
 
@@ -185,18 +187,39 @@ def price_of(model_id: str, pricing: dict | None = None) -> dict | None:
     `basis` is `listed` when the price file has a rate for this id's inference option. When it has rates for the model but not for
     this option, the highest listed rate times UNLISTED_MARGIN is used and `basis` is `upper_estimate`: good enough to cap spend,
     never a price to quote. None when the price file does not know the model at all.
+
+    `long_context` is present when the price file bills a prompt above `threshold_tokens` at higher rates. Its rates follow the
+    same rule: the listed rate for this inference option, else the highest listed long-context rate times UNLISTED_MARGIN.
     """
     pricing = json.loads((VENDORED / "bedrock-pricing.json").read_text(encoding="utf-8")) if pricing is None else pricing
     prefix = CRIS_PREFIX.match(model_id)
-    rates = {k: r for k, r in ((pricing["models"].get(base_id(model_id)) or {}).get("rates") or {}).items()
-             if isinstance(r, dict) and all(isinstance(r.get(x), (int, float)) and not isinstance(r.get(x), bool) for x in ("input", "output"))}
+    key = prefix.group(1) if prefix else "bare"
+    entry = pricing["models"].get(base_id(model_id)) or {}
+    rates = _usable_rates(entry.get("rates"))
     if not rates:
         return None
-    exact = rates.get(prefix.group(1) if prefix else "bare")
-    if exact:
-        return {"input": float(exact["input"]), "output": float(exact["output"]), "basis": "listed"}
+    price = _rate_for(rates, key)
+    price["basis"] = "listed" if key in rates else "upper_estimate"
+    long_context = entry.get("long_context") if isinstance(entry.get("long_context"), dict) else {}
+    threshold, long_rates = long_context.get("threshold_tokens"), _usable_rates(long_context.get("rates"))
+    if isinstance(threshold, int) and not isinstance(threshold, bool) and threshold > 0 and long_rates:
+        # Never below the short-context rate, whatever the file lists for this option.
+        long_price = _rate_for(long_rates, key)
+        price["long_context"] = {"threshold_tokens": threshold, "input": max(long_price["input"], price["input"]),
+                                 "output": max(long_price["output"], price["output"])}
+    return price
+
+
+def _usable_rates(rates: Any) -> dict[str, dict]:
+    return {k: r for k, r in (rates if isinstance(rates, dict) else {}).items()
+            if isinstance(r, dict) and all(isinstance(r.get(x), (int, float)) and not isinstance(r.get(x), bool) for x in ("input", "output"))}
+
+
+def _rate_for(rates: dict[str, dict], key: str) -> dict:
+    if key in rates:
+        return {"input": float(rates[key]["input"]), "output": float(rates[key]["output"])}
     return {"input": round(max(r["input"] for r in rates.values()) * UNLISTED_MARGIN, 6),
-            "output": round(max(r["output"] for r in rates.values()) * UNLISTED_MARGIN, 6), "basis": "upper_estimate"}
+            "output": round(max(r["output"] for r in rates.values()) * UNLISTED_MARGIN, 6)}
 
 
 def candidates(model_ids: list[str], excluded: dict[str, str] | None = None, pricing: dict | None = None) -> list[dict]:
@@ -218,15 +241,32 @@ def candidates(model_ids: list[str], excluded: dict[str, str] | None = None, pri
 
 # ----------------------------------------------------------------------------- plan
 def _input_tokens_upper(case: dict) -> int:
+    """The most input tokens this request can be: one per UTF-8 byte, plus an allowance for each message."""
     request = case["request"]
     text = request.get("system", "") + "".join(m["content"] for m in request["messages"])
-    text += json.dumps(request.get("tools", [])) + json.dumps(request.get("response_format", {}))
-    return math.ceil(len(text) / CHARS_PER_TOKEN)
+    text += json.dumps(request.get("tools", []), ensure_ascii=False) + json.dumps(request.get("response_format", {}), ensure_ascii=False)
+    return len(text.encode("utf-8")) + MESSAGE_OVERHEAD_TOKENS * (len(request["messages"]) + 1)
 
 
-def _call_cost_upper(case: dict, price: tuple[float, float]) -> float:
-    out_tokens = case["request"].get("max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
-    return (_input_tokens_upper(case) * price[0] + out_tokens * price[1]) / 1_000_000
+def _output_limit(case: dict) -> int:
+    return case["request"].get("max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
+
+
+def _request_for(case: dict) -> dict:
+    """The request a client receives: the case's request with the output limit the plan was costed on."""
+    return {**case["request"], "max_output_tokens": _output_limit(case)}
+
+
+def _cost(price: dict, tokens_in: int, tokens_out: int) -> float:
+    """USD for one call. A prompt above the model's long-context threshold is billed at the long-context rates."""
+    long_context = price.get("long_context")
+    rates = long_context if long_context and tokens_in > long_context["threshold_tokens"] else price
+    return (tokens_in * rates["input"] + tokens_out * rates["output"]) / 1_000_000
+
+
+def _call_cost_upper(case: dict, price: dict) -> float:
+    """The most one call of this case can cost at this price (`price_of`'s shape)."""
+    return _cost(price, _input_tokens_upper(case), _output_limit(case))
 
 
 def plan(test_set: dict, cands: list[dict], repeats: int = DEFAULT_REPEATS, ceiling_usd: float = DEFAULT_CEILING_USD) -> dict:
@@ -241,7 +281,7 @@ def plan(test_set: dict, cands: list[dict], repeats: int = DEFAULT_REPEATS, ceil
         raise CheckInputError("no_usable_candidate", "every candidate was refused: " + "; ".join(f"{c['model_id']}: {c['refused_because']}" for c in cands))
     per_model = []
     for c in usable:
-        price = (c["price_per_1m"]["input"], c["price_per_1m"]["output"])
+        price = c["price_per_1m"]
         per_model.append({"model_id": c["model_id"], "calls": summary["cases"] * repeats, "price_basis": c["price_per_1m"]["basis"],
                           "upper_cost_usd": round(sum(_call_cost_upper(case, price) for case in test_set["cases"]) * repeats, 4)})
     total = round(sum(m["upper_cost_usd"] for m in per_model), 4)
@@ -251,6 +291,24 @@ def plan(test_set: dict, cands: list[dict], repeats: int = DEFAULT_REPEATS, ceil
 
 
 # ----------------------------------------------------------------------------- grading
+def _json_equal(got: Any, want: Any) -> bool:
+    """Equality as JSON has it: true is not 1, null is only null, and 1 equals 1.0."""
+    if isinstance(got, bool) or isinstance(want, bool):
+        return isinstance(got, bool) and isinstance(want, bool) and got == want
+    if isinstance(got, (int, float)) and isinstance(want, (int, float)):
+        return got == want
+    if isinstance(got, dict) and isinstance(want, dict):
+        return got.keys() == want.keys() and all(_json_equal(got[k], want[k]) for k in want)
+    if isinstance(got, list) and isinstance(want, list):
+        return len(got) == len(want) and all(_json_equal(g, w) for g, w in zip(got, want))
+    return type(got) is type(want) and got == want
+
+
+def _has_fields(got: dict, want: dict) -> bool:
+    """Every wanted key is present with an equal value. A missing key is not null."""
+    return all(k in got and _json_equal(got[k], v) for k, v in want.items())
+
+
 def grade(case: dict, output: dict) -> bool | None:
     """True or False for a scored case, None for a case that is only shown side by side."""
     grader, text = case["grader"], output.get("text") or ""
@@ -266,55 +324,75 @@ def grade(case: dict, output: dict) -> bool | None:
     if kind == "tool_called":
         wanted = grader.get("arguments") or {}
         return any(isinstance(call, dict) and call.get("name") == grader["tool"] and isinstance(call.get("arguments"), dict)
-                   and all(call["arguments"].get(k) == v for k, v in wanted.items()) for call in output.get("tool_calls") or [])
+                   and _has_fields(call["arguments"], wanted) for call in output.get("tool_calls") or [])
     try:
         parsed = json.loads(text)
     except (json.JSONDecodeError, TypeError):
         return False
     if kind == "json_valid":
         return True
-    return isinstance(parsed, dict) and all(parsed.get(k) == v for k, v in grader["fields"].items())
+    return isinstance(parsed, dict) and _has_fields(parsed, grader["fields"])
 
 
 # ----------------------------------------------------------------------------- run
 def _count(value: Any) -> int:
-    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+    return value if _is_count(value) else 0
+
+
+def _is_count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def run(test_set: dict, cands: list[dict], client: Callable[[str, dict], dict], repeats: int = DEFAULT_REPEATS,
         ceiling_usd: float = DEFAULT_CEILING_USD) -> dict:
-    """Call each usable candidate on each case `repeats` times through `client`, stopping before a call that could pass the ceiling.
+    """Call each usable candidate on each case `repeats` times through `client`, stopping before a round that could pass the ceiling.
 
     `client(model_id, request)` returns {text, tool_calls, input_tokens, output_tokens, latency_ms} or raises CheckCallError.
-    A failed call is a sample with an error, never a pass and never a crash.
+    `request` is the case's request with `max_output_tokens` always set (DEFAULT_MAX_OUTPUT_TOKENS when the case sets none); the
+    client must send that limit to the model, because the plan is costed on it.
+
+    A round is one case, one repeat, every usable candidate. The run stops at the first round whose highest possible cost does
+    not fit under the ceiling, and lists that round and every later one in `not_run`. So every candidate is measured on the
+    same cases and repeats, and no candidate uses up the budget before another starts.
+
+    A failed call is a sample with an error: never a pass, never a wrong answer, never a crash. It is charged at the call's
+    highest possible cost, and so is an answer whose token counts are missing or invalid (`usage_missing`).
     """
     planned = plan(test_set, cands, repeats, ceiling_usd)
-    samples, not_run, spent = [], [], 0.0
-    for c in (c for c in cands if c["usable"]):
-        price = (c["price_per_1m"]["input"], c["price_per_1m"]["output"])
+    usable = [c for c in cands if c["usable"]]
+    samples, not_run, spent, stopped = [], [], 0.0, False
+    for repeat in range(1, repeats + 1):
         for case in test_set["cases"]:
-            for repeat in range(1, repeats + 1):
-                if spent + _call_cost_upper(case, price) > ceiling_usd:
+            stopped = stopped or spent + sum(_call_cost_upper(case, c["price_per_1m"]) for c in usable) > ceiling_usd
+            scored_case = case["grader"]["type"] != "none"
+            for c in usable:
+                if stopped:
                     not_run.append({"model_id": c["model_id"], "case_id": case["id"], "repeat": repeat, "reason": "spend ceiling reached"})
                     continue
+                price, upper = c["price_per_1m"], _call_cost_upper(case, c["price_per_1m"])
                 sample = {"model_id": c["model_id"], "case_id": case["id"], "repeat": repeat}
                 try:
-                    output = client(c["model_id"], case["request"])
+                    output = client(c["model_id"], _request_for(case))
                     if not isinstance(output, dict):
                         raise CheckCallError("bad_client_output", "the client did not return an object")
-                    tokens_in, tokens_out = _count(output.get("input_tokens")), _count(output.get("output_tokens"))
-                    cost = (tokens_in * price[0] + tokens_out * price[1]) / 1_000_000
+                    tokens_in, tokens_out = output.get("input_tokens"), output.get("output_tokens")
+                    usage_missing = not (_is_count(tokens_in) and _is_count(tokens_out))
+                    # Without usable counts the call cannot be priced, so it is charged the most it could cost.
+                    cost = upper if usage_missing else _cost(price, tokens_in, tokens_out)
                     latency = output.get("latency_ms")
-                    sample.update(passed=grade(case, output), text=output.get("text") or "", input_tokens=tokens_in, output_tokens=tokens_out,
-                                  cost_usd=round(cost, 6),
+                    sample.update(passed=grade(case, output), text=output.get("text") or "", input_tokens=_count(tokens_in),
+                                  output_tokens=_count(tokens_out), cost_usd=round(cost, 6),
                                   latency_ms=latency if isinstance(latency, (int, float)) and not isinstance(latency, bool) and latency >= 0 else None)
+                    if usage_missing:
+                        sample["usage_missing"] = True
                     spent += cost
                 except Exception as exc:  # noqa: BLE001 - whatever a client raises is a failed call, never a crash mid-run
                     kind, message = (exc.kind, exc.message) if isinstance(exc, CheckCallError) else ("client_error", f"{type(exc).__name__}: {exc}")
-                    sample.update(passed=False if case["grader"]["type"] != "none" else None, error={"kind": kind, "message": message})
-                    spent += _call_cost_upper(case, price)  # a failed call may still be billed; count the most it could cost
+                    # No answer came back, so there is nothing to grade: a throttled or denied call says nothing about quality.
+                    sample.update(passed=None, scored_case=scored_case, error={"kind": kind, "message": message}, cost_usd=round(upper, 6))
+                    spent += upper  # a failed call may still be billed; count the most it could cost
                 samples.append(sample)
-    return {"plan": planned, "samples": samples, "not_run": not_run, "spent_usd": round(spent, 6)}
+    return {"plan": planned, "model_ids": [c["model_id"] for c in usable], "samples": samples, "not_run": not_run, "spent_usd": round(spent, 6)}
 
 
 # ----------------------------------------------------------------------------- statistics
@@ -339,32 +417,54 @@ def percentile(values: list[float], p: float) -> float | None:
     return ordered[max(1, math.ceil(p * len(ordered))) - 1]
 
 
-def summarize(samples: list[dict], latency_percentile: float = 0.95) -> list[dict]:
-    """Per candidate: pass rate with its interval, latency, cost, failed calls. Then which candidates the data cannot tell apart."""
-    targets = []
-    for model_id in dict.fromkeys(s["model_id"] for s in samples):
+def _possible_range(passes: int, answered: int, failed: int) -> tuple[float, float] | None:
+    """The pass-rate interval, widened to what it could have been had the failed calls on scored cases been answered.
+
+    Every failed call could have been a wrong answer or a right one, so the range runs from the lower bound with all of them
+    wrong to the upper bound with all of them right. With no failed call it is the plain interval.
+    """
+    if answered + failed <= 0:
+        return None
+    lows = [wilson(passes, answered + failed)[0]] + ([wilson(passes, answered)[0]] if answered else [])
+    highs = [wilson(passes + failed, answered + failed)[1]] + ([wilson(passes, answered)[1]] if answered else [])
+    return min(lows), max(highs)
+
+
+def summarize(samples: list[dict], latency_percentile: float = 0.95, model_ids: list[str] | None = None) -> list[dict]:
+    """Per candidate: pass rate with its interval, latency, cost, failed calls. Then which candidates the data cannot tell apart.
+
+    A failed call is not an answer: it is counted in `failed_calls` and left out of the pass rate. `model_ids` (run()'s
+    `model_ids`) lists every candidate, so one with no sample still gets a target, as `not_measured`. A candidate with no
+    answered scored sample has no pass rate. Two candidates are told apart only when their intervals stay apart whatever
+    the failed calls on scored cases would have answered.
+    """
+    targets, ranges = [], {}
+    for model_id in dict.fromkeys(list(model_ids or []) + [s["model_id"] for s in samples]):
         mine = [s for s in samples if s["model_id"] == model_id]
-        scored = [s for s in mine if s["passed"] is not None]
+        answered = [s for s in mine if "error" not in s]
+        scored = [s for s in answered if s["passed"] is not None]
         passes = sum(s["passed"] is True for s in scored)
-        latencies = [s["latency_ms"] for s in mine if s.get("latency_ms") is not None and "error" not in s]
+        failed_scored = sum("error" in s and s.get("scored_case", s.get("passed") is not None) for s in mine)
+        latencies = [s["latency_ms"] for s in answered if s.get("latency_ms") is not None]
         interval = wilson(passes, len(scored))
         by_case = {}
         for s in scored:
             entry = by_case.setdefault(s["case_id"], [0, 0])
             entry[0] += s["passed"] is True
             entry[1] += 1
+        ranges[model_id] = _possible_range(passes, len(scored), failed_scored)
         targets.append({"model_id": model_id, "samples": len(mine), "scored_samples": len(scored), "passes": passes,
                         "pass_rate": round(passes / len(scored), 4) if scored else None, "pass_rate_interval_95": list(interval) if interval else None,
                         "unstable_cases": sorted(c for c, (p, n) in by_case.items() if 0 < p < n),
-                        "failed_calls": sum("error" in s for s in mine),
+                        "failed_calls": sum("error" in s for s in mine), "failed_scored_calls": failed_scored,
                         "latency_ms": {"samples": len(latencies), "p50": percentile(latencies, 0.5), "p90": percentile(latencies, 0.9),
                                        f"p{round(latency_percentile * 100):d}": percentile(latencies, latency_percentile)},
                         "cost_usd": round(sum(s.get("cost_usd", 0.0) for s in mine), 6), "status": "measured" if scored or latencies else "not_measured"})
     for target in targets:
-        mine = target["pass_rate_interval_95"]
+        mine = ranges[target["model_id"]]
         target["cannot_tell_apart_from"] = sorted(
-            other["model_id"] for other in targets if other is not target and mine and other["pass_rate_interval_95"]
-            and mine[0] <= other["pass_rate_interval_95"][1] and other["pass_rate_interval_95"][0] <= mine[1])
+            other["model_id"] for other in targets if other is not target and mine and ranges[other["model_id"]]
+            and mine[0] <= ranges[other["model_id"]][1] and ranges[other["model_id"]][0] <= mine[1])
     return targets
 
 

@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "check result",
-  "description": "The file every bedrock-migration-assessment check writes: what was measured, on what inputs, and what was not run. A status is the check's own word for its outcome; a check documents its statuses in its guide.",
+  "description": "The file each bedrock-migration-assessment model check (features, latency, quality) writes: what was measured, on what inputs, and what was not run. A status is the check's own word for its outcome; a check documents its statuses in its guide. The quota check does not write this format: quota-check.py prints its own.",
   "type": "object",
   "required": [
     "schema_version",
@@ -20,7 +20,6 @@
     },
     "check": {
       "enum": [
-        "quota",
         "features",
         "latency",
         "quality"
