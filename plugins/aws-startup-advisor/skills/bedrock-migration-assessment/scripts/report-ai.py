@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Plan, write and check migration-report.html for a standalone bedrock-migration-assessment run, rendered only from checked artifacts."""
+"""Plan, write and check migration-report.html for a standalone bedrock-migration-assessment run, rendered only from checked artifacts.
+
+host-section writes the same AI appendix tables into a host skill's migration-report.html as one hashed block."""
 from __future__ import annotations
 
 import argparse
@@ -33,6 +35,12 @@ def _load(name: str, file: str):
 readiness = _load("bma_report_readiness", "readiness.py")
 
 REPORT = "migration-report.html"
+HANDOFF = "ai-handoff.json"
+HOST_HEADING = "Appendix D — AI Migration"
+BLOCK_CLASS = "bma-ai-sections"
+HOST_INPUTS = ("aws-design-ai.json", "estimation-ai.json")
+HOST_BLOCK = re.compile(r'<div class="bma-ai-sections"[^>]*>\n.*?\n</div>\n?', re.S)
+HOST_SECTION_OPEN = re.compile(r"<section\b[^>]*\bid=([\"'])appendix-ai\1[^>]*>", re.I)
 USAGE_FILES = ("openai-usage-profile.json", "anthropic-usage-profile.json", "openrouter-usage-profile.json")
 # The plugin's AI-only report section ids (scripts/validate-migration-report.py) plus exec-share and exec-optimization.
 SECTIONS = ("decision-summary", "exec-share", "exec-assumptions", "exec-optimization", "exec-risks",
@@ -332,7 +340,8 @@ def _gap_risk(gap: dict) -> str:
     return f"Not designed: {e(what)}. {e(gap['detail'])}; keep it on its current provider or plan its move separately."
 
 
-def render_ai(ctx: dict) -> str:
+def ai_body(ctx: dict) -> str:
+    """The AI appendix content. The standalone report and a host skill's report both take it from here."""
     design, est = ctx["data"]["aws-design-ai.json"], ctx["data"]["estimation-ai.json"]
     arch = design["ai_architecture"]
     mapping = [[f"<code>{e(r['source_model_id'])}</code>", f"<code>{e(r['aws_model_id'])}</code>", e(r.get("required_client_api")),
@@ -343,7 +352,10 @@ def render_ai(ctx: dict) -> str:
     blocks = [[f"<code>{e(b['workload_id'])}</code>", f"<code>{e(b['model_id'])}</code>",
                e(b.get("target_bedrock_model") or b.get("target_aws_service") or "Not migrated"), e(b.get("rationale"))]
               for b in design["design_blocks"]]
-    body = [f"<p>Design assessment: {e(arch.get('honest_assessment'))}.</p>",
+    current, how = _current(est)
+    body = [f"<p>bedrock-migration-assessment designed and priced these AI workloads. Design assessment: {e(arch.get('honest_assessment'))}.</p>",
+            f"<p>Current AI cost: {e(current)} a month ({e(how)}). Estimated Bedrock cost: {e(_projected(est))} a month, with "
+            f"<code>{e(est['recommended_model'].get('model'))}</code> as the main model.</p>",
             _table("Model mapping", ["Source model", "Bedrock model", "Client API", "Endpoint path", "Source price", "Bedrock price",
                                      "Assessment"], mapping),
             _table("Estimated monthly cost by Bedrock model", ["Bedrock model", "Monthly cost", "Compared with now", "Quality",
@@ -356,7 +368,18 @@ def render_ai(ctx: dict) -> str:
     if skipped:
         body.append("<p>Not estimated, because they are not priced per token:</p>"
                     + _ul([f"<code>{e(s.get('workload_id'))}</code>: {e(AWS_SERVICES.get(s.get('target_aws_service'), s.get('target_aws_service')))}" for s in skipped]))
-    return _section("appendix-ai", "\n".join(body))
+    return "\n".join(body)
+
+
+def render_ai(ctx: dict) -> str:
+    return _section("appendix-ai", ai_body(ctx))
+
+
+def host_block(design_raw: bytes, est_raw: bytes, body: str) -> str:
+    """The block a host report carries: the body, its SHA-256, and the SHA-256 of the two files it was rendered from."""
+    sha = [hashlib.sha256(raw).hexdigest() for raw in (body.encode("utf-8"), design_raw, est_raw)]
+    return (f'<div class="{BLOCK_CLASS}" data-block-sha256="{sha[0]}" data-aws-design-ai-sha256="{sha[1]}" '
+            f'data-estimation-ai-sha256="{sha[2]}">\n{body}\n</div>')
 
 
 def render_artifacts(ctx: dict) -> str:
@@ -411,9 +434,9 @@ def digest(document: str) -> str:
     return hashlib.sha256(DIGEST_META.sub('<meta name="bma-report-digest" content="">', document, count=1).encode("utf-8")).hexdigest()
 
 
-def _render_section(sid: str, ctx: dict) -> str:
+def _render_section(sid: str, ctx: dict, renderer=None) -> str:
     try:
-        return RENDERERS[sid](ctx)
+        return (renderer or RENDERERS[sid])(ctx)
     except (AttributeError, KeyError, TypeError, ValueError, IndexError) as exc:
         raise ReportError("report_render_failed", f"{sid}: {SECTION_INPUTS[sid]} has a shape the report cannot read "
                                                   f"({type(exc).__name__}: {exc})")
@@ -474,6 +497,29 @@ def plan(run_dir: Path) -> dict:
             "current": prior["text"] == document}
 
 
+def _replace(run_dir: Path, data: bytes, unchanged_since: bytes | None = None) -> None:
+    """Write the report through a temporary file. With unchanged_since, refuse when the report no longer holds those bytes."""
+    try:
+        fd, tmp = tempfile.mkstemp(dir=run_dir, prefix=f".{REPORT}.", suffix=".tmp")
+    except OSError as exc:
+        raise ReportError("report_write_failed", f"cannot create a file in the run directory: {exc}")
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        target = _target(run_dir)
+        if unchanged_since is not None and (not target.is_file() or target.read_bytes() != unchanged_since):
+            raise ReportError("report_hash_mismatch", f"{REPORT} changed while the block was being written; run the command again")
+        os.replace(tmp, run_dir / REPORT)
+    except OSError as exc:
+        Path(tmp).unlink(missing_ok=True)
+        raise ReportError("report_write_failed", f"{REPORT}: {exc}")
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
 def write(run_dir: Path, expected: str | None) -> dict:
     ctx = gather(run_dir)
     document = render(ctx)
@@ -484,23 +530,7 @@ def write(run_dir: Path, expected: str | None) -> dict:
         raise ReportError("report_exists", f"{REPORT} exists; run plan and pass its sha256 as --expected-sha256 to replace it")
     if prior is not None and prior["sha256"] != expected.lower():
         raise ReportError("report_hash_mismatch", f"{REPORT} changed since plan read it (sha256 {prior['sha256']}); run plan again")
-    try:
-        fd, tmp = tempfile.mkstemp(dir=run_dir, prefix=f".{REPORT}.", suffix=".tmp")
-    except OSError as exc:
-        raise ReportError("report_write_failed", f"cannot create a file in the run directory: {exc}")
-    try:
-        with os.fdopen(fd, "wb") as out:
-            out.write(document.encode("utf-8"))
-            out.flush()
-            os.fsync(out.fileno())
-        _target(run_dir)
-        os.replace(tmp, run_dir / REPORT)
-    except OSError as exc:
-        Path(tmp).unlink(missing_ok=True)
-        raise ReportError("report_write_failed", f"{REPORT}: {exc}")
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    _replace(run_dir, document.encode("utf-8"))
     return {"ok": True, "written": REPORT, "sha256": hashlib.sha256(document.encode("utf-8")).hexdigest(),
             "replaced": prior is not None, "sections": sections_for(ctx)}
 
@@ -538,10 +568,76 @@ def check(run_dir: Path) -> dict:
     return {"ok": False, "errors": errors}
 
 
+def _place(text: str, block: str) -> str:
+    """Put the block under the appendix-ai heading, creating the section and its contents link when the report has none."""
+    opens = list(HOST_SECTION_OPEN.finditer(text))
+    if len(opens) > 1:
+        raise ReportError("report_section_duplicate", f'<section id="appendix-ai"> appears {len(opens)} times')
+    if opens:
+        at = opens[0].end()
+        close = text.find("</section>", at)
+        heading = text.find("</h2>", at, close if close != -1 else len(text))
+        if heading != -1:
+            at = heading + len("</h2>")
+        if text[at:at + 1] == "\n":
+            at += 1
+        return text[:at] + block + "\n" + text[at:]
+    section = f'<section id="appendix-ai">\n<h2>{e(HOST_HEADING)}</h2>\n{block}\n</section>\n'
+    at = next((i for i in (text.find(mark) for mark in ('<section id="appendix-artifacts"', '<section id="appendix-config"',
+                                                         "</main>", "</body>")) if i != -1), len(text))
+    text = text[:at] + section + text[at:]
+    link = re.search(r'^([ \t]*)<li><a href="#appendix-artifacts">', text, re.M)
+    if link and 'href="#appendix-ai"' not in text:
+        text = text[:link.start()] + f'{link.group(1)}<li><a href="#appendix-ai">{e(HOST_HEADING)}</a></li>\n' + text[link.start():]
+    return text
+
+
+def host_section(run_dir: Path) -> dict:
+    """Write the AI appendix block into a host skill's report, from the two files the handoff accepted."""
+    none = {"ok": True, "state": "no_ai_track", "report": REPORT}
+    if not (run_dir / HANDOFF).is_file() or not any((run_dir / name).is_file() for name in HOST_INPUTS):
+        return none
+    try:
+        handoff = json.loads((run_dir / HANDOFF).read_bytes().decode("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ReportError("handoff_unreadable", f"{HANDOFF}: {exc}")
+    if not isinstance(handoff, dict):
+        raise ReportError("handoff_unreadable", f"{HANDOFF} is not a JSON object")
+    if handoff.get("status") == "deferred":
+        return none
+    accepted = handoff.get("artifacts")
+    data, raws, inputs = {}, [], {}
+    for name in HOST_INPUTS:
+        data[name], raw = _read(run_dir, name)
+        inputs[name] = hashlib.sha256(raw).hexdigest()
+        if not isinstance(accepted, dict) or accepted.get(name) != inputs[name]:
+            raise ReportError("artifact_changed", f"{name} is not the copy {HANDOFF} recorded; run the handoff's accept step again")
+        raws.append(raw)
+    block = host_block(raws[0], raws[1], _render_section("appendix-ai", {"data": data}, ai_body))
+    path = _target(run_dir)
+    try:
+        before = path.read_bytes()
+        text = before.decode("utf-8")
+    except FileNotFoundError:
+        raise ReportError("report_not_found", f"{REPORT} is not in the run directory; the host skill writes it first")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ReportError("report_unreadable", f"{REPORT}: {exc}")
+    stripped, removed = HOST_BLOCK.subn("", text)
+    result = _place(stripped, block)
+    if result == text:
+        state = "unchanged"
+    else:
+        _replace(run_dir, result.encode("utf-8"), before)
+        state = "replaced" if removed else "inserted"
+    return {"ok": True, "state": state, "report": REPORT, "block_sha256": hashlib.sha256(block.split("\n", 1)[1].rsplit("\n", 1)[0].encode("utf-8")).hexdigest(),
+            "inputs": inputs}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("plan", "write", "check"))
-    parser.add_argument("run_dir", type=Path, help="the $MIGRATION_DIR with a completed Estimate")
+    parser.add_argument("command", choices=("plan", "write", "check", "host-section"))
+    parser.add_argument("run_dir", type=Path, help="the $MIGRATION_DIR with a completed Estimate; for host-section, the host skill's "
+                                                    "$MIGRATION_DIR, which holds its report and the AI files the handoff accepted")
     parser.add_argument("--expected-sha256", help="for write: the sha256 plan reported for the existing report")
     args = parser.parse_args(argv)
     try:
@@ -549,6 +645,8 @@ def main(argv: list[str] | None = None) -> int:
             result = plan(args.run_dir)
         elif args.command == "write":
             result = write(args.run_dir, args.expected_sha256)
+        elif args.command == "host-section":
+            result = host_section(args.run_dir)
         else:
             result = check(args.run_dir)
     except ReportError as exc:

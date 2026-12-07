@@ -547,3 +547,174 @@ def test_the_report_is_not_a_readiness_artifact(tmp_path: Path) -> None:
     REPORT.write(run, None)
     ready = REPORT.readiness.check(run, "generate")
     assert "migration-report.html" not in ready["artifacts"]
+
+
+# --------------------------------------------------------------------------- host-section: the AI appendix block in a host report
+HOST_REPORT = ('<!DOCTYPE html>\n<html lang="en">\n<body>\n<main>\n<nav class="toc"><ul>\n    <li><a href="#appendix-costs">Appendix B</a></li>\n'
+               '    <li><a href="#appendix-artifacts">Appendix E</a></li>\n</ul></nav>\n<section id="appendix-costs">\n<h2>Appendix B</h2>\n'
+               '</section>\n<section id="appendix-artifacts">\n<h2>Appendix E</h2>\n</section>\n</main>\n</body>\n</html>\n')
+HOST_NOTE = "<p>Re-index the vector store after cutover.</p>"
+WITH_SECTION = HOST_REPORT.replace('    <li><a href="#appendix-artifacts">', '    <li><a href="#appendix-ai">Appendix D</a></li>\n    <li><a href="#appendix-artifacts">') \
+    .replace('<section id="appendix-artifacts">', f'<section id="appendix-ai">\n<h2>Appendix D — AI Migration</h2>\n{HOST_NOTE}\n</section>\n<section id="appendix-artifacts">')
+BLOCK = re.compile(r'<div class="bma-ai-sections"([^>]*)>\n(.*?)\n</div>', re.S)
+
+
+def _host(tmp_path: Path, fixture: str, report: str | None = HOST_REPORT, change=None, name: str = "1204-0855") -> Path:
+    """A host skill's run directory: the two AI files, the handoff record of their SHA-256, and the host's report."""
+    host = tmp_path / name
+    host.mkdir(parents=True)
+    for file in REPORT.HOST_INPUTS:
+        shutil.copy(FIXTURES / fixture / file, host / file)
+    if change:
+        change(host)
+    (host / "ai-handoff.json").write_text(json.dumps({"status": "assessment_completed", "artifacts": {
+        file: hashlib.sha256((host / file).read_bytes()).hexdigest() for file in REPORT.HOST_INPUTS}}))
+    if report is not None:
+        (host / "migration-report.html").write_text(report, encoding="utf-8")
+    return host
+
+
+def _block(host: Path) -> tuple[dict, str]:
+    (found,) = BLOCK.finditer(_html(host))
+    return dict(re.findall(r'(data-[a-z0-9-]+)="([^"]*)"', found.group(1))), found.group(2)
+
+
+def test_the_standalone_report_and_a_host_report_take_the_ai_tables_from_one_builder(tmp_path: Path, monkeypatch) -> None:
+    run, host = _run(tmp_path, "bma-generate-mixed"), _host(tmp_path, "bma-generate-mixed")
+    monkeypatch.setattr(REPORT, "ai_body", lambda ctx: "<p>one-builder-sentinel</p>")
+    assert "<p>one-builder-sentinel</p>" in REPORT.render(REPORT.gather(run))
+    assert REPORT.host_section(host)["state"] == "inserted"
+    assert _block(host)[1] == "<p>one-builder-sentinel</p>"
+
+
+@pytest.mark.parametrize("fixture", ESTIMATE_FIXTURES + GENERATE_FIXTURES)
+def test_the_host_block_is_byte_identical_to_the_standalone_appendix(tmp_path: Path, fixture: str) -> None:
+    run, host = _run(tmp_path, fixture), _host(tmp_path, fixture)
+    REPORT.write(run, None)
+    out = REPORT.host_section(host)
+    standalone = _html(run).split('<section id="appendix-ai">\n<h2>Models and workloads</h2>\n', 1)[1].split("\n</section>", 1)[0]
+    attrs, body = _block(host)
+    assert body == standalone
+    assert attrs["data-block-sha256"] == out["block_sha256"] == hashlib.sha256(body.encode("utf-8")).hexdigest()
+    assert {attrs["data-aws-design-ai-sha256"], attrs["data-estimation-ai-sha256"]} == set(out["inputs"].values())
+    assert "</div>" not in body and "<section" not in body and "<style" not in body and " class=" not in body
+
+
+def test_host_section_is_reproducible_byte_for_byte(tmp_path: Path) -> None:
+    first, second = _host(tmp_path / "a", "bma-generate-mixed"), _host(tmp_path / "b", "bma-generate-mixed")
+    assert [_cli("host-section", str(first))[1]["state"] for _ in range(2)] == ["inserted", "unchanged"]
+    once = (first / "migration-report.html").read_bytes()
+    assert _cli("host-section", str(second)) == (0, {**_cli("host-section", str(first))[1], "state": "inserted"})
+    assert (second / "migration-report.html").read_bytes() == once == (first / "migration-report.html").read_bytes()
+
+
+def test_host_section_creates_the_section_and_its_contents_link_when_the_report_has_none(tmp_path: Path) -> None:
+    host = _host(tmp_path, "bma-generate-mixed")
+    REPORT.host_section(host)
+    text = _html(host)
+    assert text.count('<section id="appendix-ai">\n<h2>Appendix D — AI Migration</h2>\n<div class="bma-ai-sections"') == 1
+    assert text.index('<section id="appendix-costs">') < text.index('<section id="appendix-ai">') < text.index('<section id="appendix-artifacts">')
+    assert '    <li><a href="#appendix-ai">Appendix D — AI Migration</a></li>\n    <li><a href="#appendix-artifacts">' in text
+    assert text.count('href="#appendix-ai"') == 1
+    assert BLOCK.sub("", text).replace('<section id="appendix-ai">\n<h2>Appendix D — AI Migration</h2>\n\n</section>\n', "") \
+        .replace('    <li><a href="#appendix-ai">Appendix D — AI Migration</a></li>\n', "") == HOST_REPORT
+
+
+def test_host_section_keeps_what_the_host_wrote_in_the_section_and_replaces_an_old_block(tmp_path: Path) -> None:
+    host = _host(tmp_path, "bma-generate-mixed", WITH_SECTION)
+    assert REPORT.host_section(host)["state"] == "inserted"
+    text = _html(host)
+    assert f'<h2>Appendix D — AI Migration</h2>\n<div class="bma-ai-sections"' in text and f"</div>\n{HOST_NOTE}\n</section>" in text
+    assert text.count('href="#appendix-ai"') == 1 and text.count("<section id=\"appendix-ai\"") == 1
+    assert BLOCK.sub("", text).replace("</h2>\n\n", "</h2>\n") == WITH_SECTION
+    body = _block(host)[1]
+    (host / "migration-report.html").write_text(text.replace(body, body.replace("Model mapping", "Model map")), encoding="utf-8")
+    assert REPORT.host_section(host)["state"] == "replaced"
+    assert _html(host) == text and len(BLOCK.findall(text)) == 1
+
+
+@pytest.mark.parametrize("case", ["no_handoff", "deferred", "no_ai_files"])
+def test_host_section_writes_nothing_without_an_ai_track(tmp_path: Path, case: str) -> None:
+    host = _host(tmp_path, "bma-generate-mixed")
+    if case == "no_handoff":
+        (host / "ai-handoff.json").unlink()
+    elif case == "deferred":
+        (host / "ai-handoff.json").write_text(json.dumps({"status": "deferred", "reason": "bma_absent"}))
+    else:
+        for file in REPORT.HOST_INPUTS:
+            (host / file).unlink()
+    before = _snapshot(host)
+    assert _cli("host-section", str(host)) == (0, {"ok": True, "state": "no_ai_track", "report": "migration-report.html"})
+    assert _snapshot(host) == before
+
+
+def _break(host: Path, case: str) -> None:
+    report, handoff = host / "migration-report.html", host / "ai-handoff.json"
+    if case == "report_not_found":
+        report.unlink()
+    elif case == "report_target_invalid":
+        report.rename(host / "elsewhere.html")
+        report.symlink_to("elsewhere.html")
+    elif case == "report_unreadable":
+        report.write_bytes(b"\xff\xfe not utf-8")
+    elif case == "artifact_missing":
+        (host / "estimation-ai.json").unlink()
+    elif case == "artifact_unreadable":
+        (host / "estimation-ai.json").write_text("{not json")
+    elif case == "artifact_changed":
+        _edit(host / "estimation-ai.json", lambda d: d.update(timestamp="2030-01-01T00:00:00Z"))
+    elif case == "artifacts_not_an_object":
+        handoff.write_text(json.dumps({"status": "assessment_completed", "artifacts": "aws-design-ai.json"}))
+    elif case == "handoff_a_list":
+        handoff.write_text("[]")
+    elif case == "handoff_not_json":
+        handoff.write_text("{not json")
+    elif case == "report_section_duplicate":
+        report.write_text(WITH_SECTION.replace("</main>", '<section id="appendix-ai">\n<h2>Again</h2>\n</section>\n</main>'), encoding="utf-8")
+
+
+@pytest.mark.parametrize("case,code", [
+    ("report_not_found", "report_not_found"), ("report_target_invalid", "report_target_invalid"), ("report_unreadable", "report_unreadable"),
+    ("artifact_missing", "artifact_missing"), ("artifact_unreadable", "artifact_unreadable"), ("artifact_changed", "artifact_changed"),
+    ("artifacts_not_an_object", "artifact_changed"), ("handoff_a_list", "handoff_unreadable"), ("handoff_not_json", "handoff_unreadable"),
+    ("report_section_duplicate", "report_section_duplicate")])
+def test_every_host_section_refusal_is_named_and_leaves_the_run_directory_unchanged(tmp_path: Path, case: str, code: str) -> None:
+    host = _host(tmp_path, "bma-generate-mixed")
+    _break(host, case)
+    before = _snapshot(host)
+    rc, out = _cli("host-section", str(host))
+    assert rc == 1 and out["ok"] is False and out["error"] == code and out["detail"], out
+    assert _snapshot(host) == before
+
+
+def test_an_ai_file_shape_the_tables_cannot_read_is_a_named_error_in_host_section(tmp_path: Path) -> None:
+    host = _host(tmp_path, "bma-generate-mixed", change=lambda d: _edit(d / "aws-design-ai.json", lambda doc: doc.update(design_blocks="none")))
+    before = _snapshot(host)
+    rc, out = _cli("host-section", str(host))
+    assert rc == 1 and out["error"] == "report_render_failed" and "aws-design-ai.json" in out["detail"], out
+    assert _snapshot(host) == before
+
+
+def test_host_section_refuses_a_report_that_changes_while_the_block_is_written(tmp_path: Path, monkeypatch) -> None:
+    host = _host(tmp_path, "bma-generate-mixed")
+    place = REPORT._place
+
+    def racing(text: str, block: str) -> str:
+        (host / "migration-report.html").write_text(HOST_REPORT + "<!-- the host wrote again -->", encoding="utf-8")
+        return place(text, block)
+    monkeypatch.setattr(REPORT, "_place", racing)
+    with pytest.raises(REPORT.ReportError) as caught:
+        REPORT.host_section(host)
+    assert caught.value.code == "report_hash_mismatch"
+    assert _html(host) == HOST_REPORT + "<!-- the host wrote again -->" and sorted(p.name for p in host.iterdir()) == sorted(
+        ["ai-handoff.json", "migration-report.html", *REPORT.HOST_INPUTS])
+
+
+def test_untrusted_strings_are_escaped_in_the_host_block(tmp_path: Path) -> None:
+    def hostile(host: Path) -> None:
+        _edit(host / "aws-design-ai.json", lambda d: (d["ai_architecture"]["bedrock_models"][0].update(source_model_id=HOSTILE),
+                                                      d["design_blocks"][0].update(rationale=HOSTILE)))
+    host = _host(tmp_path, "bma-generate-mixed", change=hostile)
+    assert REPORT.host_section(host)["state"] == "inserted"
+    body = _block(host)[1]
+    assert body.count(REPORT.e(HOSTILE)) == 2 and "<script" not in body and HOSTILE not in _html(host)

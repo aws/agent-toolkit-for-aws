@@ -4,7 +4,7 @@ Writes `$MIGRATION_DIR/migration-report.html`, a single self-contained HTML repo
 
 The report is not a phase and does not gate anything. If a step below fails, the phase that called it stays `completed`: tell the user the report was not written, quote the `error` and `detail` (from `check`, each `errors[]` entry), and carry on. `readiness.py` never lists the report, so no other skill reads or copies it.
 
-Never in a combined run (`initiated_by` in `.phase-status.json`, or `host-answers.json` in the run directory): there the host skill writes the report. Each command refuses such a run with `combined_run` and writes nothing.
+Never in a combined run (`initiated_by` in `.phase-status.json`, or `host-answers.json` in the run directory): there the host skill writes the report. `plan`, `write` and `check` each refuse such a run with `combined_run` and write nothing. `host-section` (below) writes only the AI appendix block, into the host's report.
 
 ## Step 1: Plan
 
@@ -36,6 +36,21 @@ python3 <SKILL_BASE>/scripts/report-ai.py check $MIGRATION_DIR
 
 It renders the report again from the current artifacts and compares bytes. `"ok": true` means the file is exactly what this skill would write now. Then tell the user, in one line, where the report is and that it is a draft for review.
 
+## Host reports: the AI appendix block
+
+```bash
+python3 <SKILL_BASE>/scripts/report-ai.py host-section <the host's $MIGRATION_DIR>
+```
+
+The host skill's main window runs this after its report worker returns and before its report validators. The script renders the same model mapping, cost and workload tables as the standalone report's `appendix-ai` from the host directory's `aws-design-ai.json` and `estimation-ai.json`, and puts them into the host's `migration-report.html` as one block under the `appendix-ai` heading. It adds the section and its contents link when the report has none. The block records its own SHA-256 and that of both files, and the plugin's report validator fails a report whose block is missing, edited or rendered from other files. Never write or edit the block by hand.
+
+| `state`       | Meaning                                                                                              |
+| ------------- | ---------------------------------------------------------------------------------------------------- |
+| `inserted`    | The report had no block; it has one now                                                              |
+| `replaced`    | The report had a block that differs from what the files give now; it was replaced                    |
+| `unchanged`   | The report already holds exactly this block; nothing was written                                     |
+| `no_ai_track` | No `ai-handoff.json`, a `deferred` one, or neither AI file: there is no block to write, nothing was written |
+
 ## Errors
 
 | Code                                                    | Where             | What to do                                                                 |
@@ -54,3 +69,9 @@ It renders the report again from the current artifacts and compares bytes. `"ok"
 | `report_not_found`                                      | check             | Run Step 2                                                                 |
 | `report_section_missing`, `report_section_duplicate`, `report_toc_broken`, `report_edited` | check | The file was changed after it was written. Run Step 1; it reports `edited` |
 | `report_stale`                                          | check             | An input changed after the report was written. Run Steps 1 and 2 again     |
+| `handoff_unreadable`                                    | host-section      | `ai-handoff.json` cannot be read or is not a JSON object. Run the host's handoff step again, then the command again |
+| `artifact_missing`, `artifact_unreadable`, `artifact_changed` | host-section | One of the two AI files is absent, unreadable, or not the copy `ai-handoff.json` recorded. Run the host's handoff accept step again, then the command again |
+| `report_not_found`, `report_target_invalid`, `report_unreadable` | host-section | The host's report is absent or cannot be read as a regular UTF-8 file. The host writes its report first; then run the command again |
+| `report_section_duplicate`                              | host-section      | The host's report has more than one `appendix-ai` section. The host rewrites its report with one, then run the command again |
+| `report_render_failed`                                  | host-section      | An AI file has a shape the tables cannot read; nothing was written. Quote `detail` and redo the assessment phase that wrote that file |
+| `report_hash_mismatch`, `report_write_failed`           | host-section      | The report changed while the block was being written, or could not be written. The report is unchanged; run the command again |
