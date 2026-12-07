@@ -749,6 +749,59 @@ def test_design_flag_is_defined_in_the_flags_file_and_not_in_the_guide_file(pin_
     assert pin not in _text("generate-docs.md")
 
 
+# Every definition that moved from generate-docs.md Step 0, by name and in order, so a deleted table row or list item
+# fails here even when no other test reads that definition.
+DESIGN_FLAG_TABLE_FLAGS = [
+    "has_beanstalk",
+    "has_beanstalk_web",
+    "has_fargate",
+    "has_fargate_web",
+    "has_alb",
+    "has_express",
+    "has_blue_green",
+    "has_eks",
+    "has_postgres",
+    "has_redis",
+    "has_kafka",
+    "has_data_store",
+    "has_private_space",
+]
+DESIGN_FLAG_EXTRACTED_NAMES = [
+    "deferred_addons[]",
+    "all_services[]",
+    "target_region",
+    "heroku_apps[]",
+    "space_name",
+    "express_app_names",
+    "beanstalk_web_apps[]",
+    "eb_processes[]",
+    "fargate_processes[]",
+    "postgres_engine",
+    "migration_approach",
+    "migration_method",
+    "containerization_status",
+    "containerization_method",
+    "app_containerization_method",
+    "cnb_builder_tag",
+    "target_exit_date",
+    "dns_strategy",
+    "custom_domains[]",
+    "dns_hostnames[]",
+    "eligible_hostnames[]",
+]
+
+
+def test_flags_file_defines_every_flag_and_extracted_name_that_moved() -> None:
+    body = _text(FLAGS_FILE).split("\n---\n", 1)[1]
+    table, extracted = body.split("\nAlso extract:\n", 1)
+    assert table.strip().startswith(
+        "Scan `aws-design.json`.services[] to determine which compute and data store types exist in the design:"
+    )
+    assert re.findall(r"(?m)^\|.*\| `(\w+) = true`\s*\|$", table) == DESIGN_FLAG_TABLE_FLAGS
+    assert re.findall(r"(?m)^- `([^`]+)` — ", extracted) == DESIGN_FLAG_EXTRACTED_NAMES
+    assert [line for line in extracted.splitlines() if line and not line.startswith("- `")] == []
+
+
 def test_flags_file_has_no_frontmatter_and_names_no_other_file_to_load() -> None:
     flags = _text(FLAGS_FILE)
     assert not flags.startswith("---"), "the flags file is not a fragment: nothing triggers it"
@@ -1013,8 +1066,37 @@ GUIDE_WORKER_BRIEF_RULES = {
     ),
     "readme-lists-what-is-on-disk": "- List in `README.md` the files that exist in the migration directory.",
     "names-come-from-the-rules-not-the-tf-files": (
-        "- Do not parse the `.tf` files for names, with the one exception below: `generate-design-flags.md` and "
-        "`generate-docs.md` give the rule for every name the guide prints except `<eb_app_slug>`."
+        "- Do not parse the `.tf` files for names, with the two exceptions below: `generate-design-flags.md` and "
+        "`generate-docs.md` give the rule for every name the guide prints except `<eb_app_slug>` and the promote "
+        "pair."
+    ),
+    "project-name-and-environment-come-from-the-tfvars-example": (
+        "- Where `generate-docs.md` or a template takes `project_name` or `environment` from `terraform.tfvars` or "
+        "`var.*`, read the value from `terraform/terraform.tfvars.example`, the file the Generate worker wrote "
+        "(`terraform.tfvars` does not exist until the user copies it)."
+    ),
+    "promote-pair-is-not-resolved-from-the-pipeline-alone": (
+        "- Do not resolve `promote_pair` from the pipeline alone. `generate-docs.md` cites § `promote.yml` for the "
+        "rest of the rule; that section is in a file this worker does not load, and the Generate worker already "
+        "applied it."
+    ),
+    "promote-pair-is-read-from-promote-yml": (
+        "`promote_pair` is true only when `.github/workflows/promote.yml` exists, the app's generated application "
+        "name is that file's `PRODUCTION_APP` and the file has a `STAGING_APP` entry."
+    ),
+    "staging-names-are-read-from-promote-yml": (
+        "Then read the staging application name from `STAGING_APP` and one staging environment name from "
+        "`STAGING_ENVIRONMENT`."
+    ),
+    "promote-pair-is-false-otherwise": "In every other case `promote_pair` is false.",
+    "verify-check-is-done-by-reading-the-script": (
+        "Do the `--verify` check of `generate-docs.md` Step 5 by reading `scripts/migrate-postgres.sh`, not by "
+        "running it: confirm that its `--verify` mode has no `pg_dump` or `pg_restore` call."
+    ),
+    "stub-run-does-not-block": "Do not block on the stub run that line names.",
+    "unwritable-script-blocks": (
+        "A script this worker cannot write is a `WORKER_BLOCKED` reason: this worker does not edit "
+        "`generation-warnings.json`, so the failure has no other channel."
     ),
     "eb-slug-is-not-computed-in-this-window": (
         "- When the design has two or more Elastic Beanstalk apps, do not compute `<eb_app_slug>`. The rule those "
@@ -1028,13 +1110,10 @@ GUIDE_WORKER_BRIEF_RULES = {
         "in `name`."
     ),
     "eb-names-are-printed-as-written": (
-        "Replace `${var.project_name}` with the `project_name` value in `terraform/terraform.tfvars.example`, the "
-        "file the Generate worker wrote (`terraform.tfvars` does not exist until the user copies it), and print "
-        "the rest of each name as written, never recomputed."
+        "Replace `${var.project_name}` with that `project_name` value and print the rest of each name as written, "
+        "never recomputed."
     ),
-    "one-eb-app-has-no-slug": (
-        "With one Elastic Beanstalk app the names have no slug, so the rules in the two files are complete."
-    ),
+    "one-eb-app-has-no-slug": "With one Elastic Beanstalk app the names have no slug.",
     "no-command": "This worker runs no command.",
     "chmod-is-skipped-and-does-not-block": (
         "Skip the `chmod +x` in `generate-docs-data.md` Step 4 and do not block on it: each script's header tells "
@@ -1075,8 +1154,33 @@ def test_project_name_the_brief_reads_is_in_the_tfvars_example_the_generate_work
     finish = _text("generate-terraform-finish.md")
     example = finish.split("### `$MIGRATION_DIR/terraform/terraform.tfvars.example`", 1)[1]
     assert 'project_name = "<project_name>"' in example
+    assert 'environment  = "<environment>"' in example
     assert "- terraform/terraform.tfvars.example" in _frontmatter()
     assert "`terraform/terraform.tfvars`" not in _text(GUIDE_WORKER_BRIEF)
+
+
+# What the brief's promote pair rule relies on: the two conditions the guide file does not restate are only in the
+# Terraform file, and the promote.yml the Generate worker emits shows the outcome. The pair variant has STAGING_APP,
+# the fallback variant drops it, and the buildpack variant never has it.
+def test_promote_yml_carries_the_promote_pair_outcome_the_brief_reads() -> None:
+    beanstalk = _text("generate-terraform-beanstalk.md")
+    for name in (*GUIDE_WINDOW_FILES, "generate-design-flags.md", *GUIDE_TEMPLATES.values()):
+        assert "share the repository" not in _text(name), name
+        assert "is false for these apps even where a pair would resolve" not in _text(name), name
+    assert "the two apps share the repository" in _prose(beanstalk)
+    assert "- `{{IF promote_pair}}` is false for these apps even where a pair would resolve" in beanstalk
+    default, cnb = beanstalk.split("#### CNB promote variant", 1)
+    pair_yaml = default.split("**promote.yml rules:**", 1)[0]
+    assert "  STAGING_APP: <staging app's generated EB application name>\n" in pair_yaml
+    assert "  STAGING_ENVIRONMENT: <one generated EB environment of the staging app, web if present>\n" in pair_yaml
+    assert "  PRODUCTION_APP: <this app's generated EB application name>\n" in pair_yaml
+    assert (
+        "in the fallback variant drop the `STAGING_APP` and `STAGING_ENVIRONMENT` entries as well."
+        in _prose(default.split("**promote.yml rules:**", 1)[1])
+    )
+    cnb_yaml = cnb.split("```yaml\n", 1)[1].split("\n```", 1)[0]
+    assert "  PRODUCTION_APP: <this app's generated EB application name>\n" in cnb_yaml
+    assert "STAGING_APP" not in cnb_yaml
 
 
 # Guide duties that generate-terraform-beanstalk.md states for MIGRATION_GUIDE.md. The Generate worker holds that
