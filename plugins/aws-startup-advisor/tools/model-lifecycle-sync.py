@@ -1,0 +1,610 @@
+#!/usr/bin/env python3
+"""Compare the Bedrock lifecycle registry with the AWS legacy lifecycle page and with today's date.
+
+Why
+---
+`skills/shared/ai/ai-model-lifecycle.md` records which Bedrock models are Legacy or past
+end-of-life (EOL). It is edited by hand from the AWS "Model lifecycle (Legacy)" page.
+`model-staleness.py` only checks that the file's date is recent, so a model AWS moved to
+Legacy, or a row whose EOL date has passed, stays wrong until someone re-reads the page.
+This script reads the page and reports the differences. It never edits model facts: a
+person decides the replacement model and the wording.
+
+What it checks
+--------------
+Against the page (skipped with --offline):
+- A model the page lists as Legacy or past EOL in one of the checked Regions, that the
+  registry does not track, and that the plugin names: its model ID appears in a file under
+  `skills/shared/ai/`, or its name has a row in a pricing-cache table with a Status column.
+  Rate-card tables without a Status column are not searched by name.
+- A tracked model whose EOL date differs from every date the page gives it.
+- A registry table row for a model the page lists as past EOL.
+
+Inside the plugin (no network):
+- The Days to EOL cell must equal EOL date minus the table's "as of" date.
+- A tracked model's row in `bedrock-pricing-cache.md` must carry the matching Status
+  keyword (`legacy`, `excluded`, or `EOL`). `restricted` rows are left alone.
+- Date findings: a row whose EOL date has passed must move to Removed, and Status must be
+  `excluded` at 90 days or fewer to EOL and `legacy` above that.
+
+Scope
+-----
+The page covers only models launched before 2026-09-07. Newer models are governed by
+their model cards and are not checked here. Lifecycle state can differ by Region; a page
+row counts only when it covers one of --regions (default: us-east-1, us-east-2,
+us-west-2). Rows for other Regions are listed in the report as not checked.
+
+Modes
+-----
+--check        Fetch the page, run every check, exit 1 on any finding (default).
+--report       Same checks and exit codes, printed as Markdown (scheduled job).
+--offline      Skip the page. Date findings are warnings unless --strict.
+--write-dates  Recompute Days to EOL, Status and the table's "as of" date in the canonical
+               registry file from --today. Moves no rows and edits no prose. Run
+               `python3 tools/sync-vendored.py` afterwards.
+--page FILE    Read the page HTML from FILE instead of the network (tests, offline).
+--today DATE   Use DATE (YYYY-MM-DD) instead of today's UTC date.
+
+Exit codes: 0 no findings, 1 findings, 2 the page could not be fetched or parsed, or the
+registry could not be parsed.
+
+Stdlib only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
+from html.parser import HTMLParser
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parent.parent
+REGISTRY_REL = "skills/shared/ai/ai-model-lifecycle.md"
+CACHE_REL = "skills/shared/ai/bedrock-pricing-cache.md"
+SHARED_AI_REL = "skills/shared/ai"
+PAGE_URL = "https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle-legacy.html"
+USER_AGENT = "agent-toolkit-for-aws model-lifecycle-sync"
+DEFAULT_REGIONS = ("us-east-1", "us-east-2", "us-west-2")
+EXCLUSION_DAYS = 90
+
+SCHEDULED_MARKER = "Models with a scheduled EOL date"
+REACHED_MARKER = "Models that have reached EOL"
+HEADING_RE = re.compile(r"^## Legacy / EOL Models \(as of ([^)]+)\)\s*$")
+TABLE_HEADER_RE = re.compile(r"^\|\s*Model\s*\|\s*Model ID\s*\|\s*EOL Date\s*\|\s*Days to EOL\s*\|\s*Status\s*\|")
+REMOVED_RE = re.compile(r"^- .*?—\s*EOL (\d{4}-\d{2}-\d{2})")
+MODEL_ID_RE = re.compile(r"[a-z0-9]+\.[A-Za-z0-9][A-Za-z0-9.:*-]*")
+
+
+class PageError(Exception):
+    """The lifecycle page could not be fetched or no longer has the expected tables."""
+
+
+class RegistryError(Exception):
+    """The registry file no longer has the expected table or list."""
+
+
+@dataclass
+class PageRow:
+    name: str
+    ids: tuple[str, ...]
+    regions: tuple[str, ...]
+    eol: date
+    reached: bool  # True when the row is in the "reached EOL" table
+
+
+@dataclass
+class TableRow:
+    line_no: int  # 0-based index into the registry lines
+    name: str
+    ids: tuple[str, ...]
+    eol: date
+    days: str
+    status: str  # "legacy" or "excluded"
+
+
+@dataclass
+class RemovedEntry:
+    name: str
+    ids: tuple[str, ...]  # may contain fnmatch wildcards
+    eol: date
+
+
+@dataclass
+class Registry:
+    lines: list[str]
+    heading_line: int
+    as_of: date
+    as_of_text: str
+    table: list[TableRow]
+    removed: list[RemovedEntry]
+
+
+@dataclass
+class Findings:
+    hard: list[str] = field(default_factory=list)  # always fail
+    dated: list[str] = field(default_factory=list)  # depend on today's date
+    notes: list[str] = field(default_factory=list)  # never fail
+
+
+# ---------------------------------------------------------------------------
+# AWS page
+
+
+def parse_date(text: str) -> date | None:
+    cleaned = " ".join(text.replace("\xa0", " ").split())
+    for fmt in ("%B %d, %Y", "%b %d, %Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(cleaned, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+class _TableParser(HTMLParser):
+    """Collect every table as rows of (text, rowspan) cells."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.tables: list[list[list[tuple[str, int]]]] = []
+        self._rows: list[list[tuple[str, int]]] | None = None
+        self._row: list[tuple[str, int]] | None = None
+        self._cell: list[str] | None = None
+        self._span = 1
+        self._in_head_cell = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "table":
+            self._rows = []
+        elif tag == "tr" and self._rows is not None:
+            self._row = []
+        elif tag == "td" and self._row is not None:
+            span = dict(attrs).get("rowspan") or "1"
+            self._span = int(span) if span.isdigit() else 1
+            self._cell = []
+        elif tag == "th":
+            self._in_head_cell = True
+
+    def handle_endtag(self, tag):
+        if tag == "td" and self._cell is not None and self._row is not None:
+            self._row.append((" ".join("".join(self._cell).split()), self._span))
+            self._cell = None
+        elif tag == "th":
+            self._in_head_cell = False
+        elif tag == "tr" and self._row is not None and self._rows is not None:
+            if self._row:
+                self._rows.append(self._row)
+            self._row = None
+        elif tag == "table" and self._rows is not None:
+            self.tables.append(self._rows)
+            self._rows = None
+
+    def handle_data(self, data):
+        if self._cell is not None and not self._in_head_cell:
+            self._cell.append(data)
+
+
+def _expand_rowspans(rows: list[list[tuple[str, int]]], width: int) -> list[list[str]]:
+    """Return rows with every rowspan cell repeated into the rows it covers."""
+    carried: dict[int, tuple[str, int]] = {}
+    out: list[list[str]] = []
+    for row in rows:
+        cells = iter(row)
+        full: list[str] = []
+        for col in range(width):
+            if col in carried:
+                text, left = carried[col]
+                full.append(text)
+                if left > 1:
+                    carried[col] = (text, left - 1)
+                else:
+                    del carried[col]
+                continue
+            cell = next(cells, None)
+            if cell is None:
+                break
+            text, span = cell
+            full.append(text)
+            if span > 1:
+                carried[col] = (text, span - 1)
+        if len(full) == width:
+            out.append(full)
+    return out
+
+
+def _ids_in(text: str) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(MODEL_ID_RE.findall(text)))
+
+
+def parse_page(html_text: str) -> list[PageRow]:
+    """Parse both tables of the legacy lifecycle page. Raises PageError when the shape changed."""
+    parser = _TableParser()
+    parser.feed(html_text)
+    plain = re.sub(r"<[^>]+>", "", html_text)
+    if SCHEDULED_MARKER not in plain or REACHED_MARKER not in plain:
+        raise PageError(f"the page no longer has the '{SCHEDULED_MARKER}' and '{REACHED_MARKER}' sections")
+    if len(parser.tables) < 2:
+        raise PageError(f"expected two tables on the page, found {len(parser.tables)}")
+    out: list[PageRow] = []
+    counts = [0, 0]
+    # The scheduled table comes first on the page, the reached-EOL table second.
+    for index, raw_rows in enumerate(parser.tables[:2]):
+        for cells in _expand_rowspans(raw_rows, 7):
+            eol = parse_date(cells[5])
+            ids = _ids_in(cells[2])
+            if eol is None or not ids:
+                raise PageError(f"could not read the model ID or EOL date in the page row for '{cells[1]}'")
+            regions = tuple(r.strip() for r in cells[3].split(",") if r.strip())
+            out.append(PageRow(cells[1], ids, regions, eol, reached=index == 1))
+            counts[index] += 1
+    if not counts[0] or not counts[1]:
+        raise PageError(f"parsed {counts[0]} scheduled rows and {counts[1]} reached-EOL rows; both must be non-empty")
+    return out
+
+
+def fetch_page(page_file: Path | None) -> str:
+    if page_file is not None:
+        try:
+            return page_file.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise PageError(f"cannot read {page_file}: {exc}") from exc
+    last: Exception | None = None
+    for attempt in range(3):
+        try:
+            req = urllib.request.Request(PAGE_URL, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 (fixed https URL)
+                return resp.read().decode("utf-8", errors="replace")
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last = exc
+            time.sleep(2 * (attempt + 1))
+    raise PageError(f"cannot fetch {PAGE_URL}: {last}")
+
+
+# ---------------------------------------------------------------------------
+# Registry
+
+
+def _cells(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def parse_registry(text: str) -> Registry:
+    lines = text.split("\n")
+    heading_line = next((i for i, ln in enumerate(lines) if HEADING_RE.match(ln)), None)
+    if heading_line is None:
+        raise RegistryError("no '## Legacy / EOL Models (as of <date>)' heading")
+    as_of_text = HEADING_RE.match(lines[heading_line]).group(1)
+    as_of = parse_date(as_of_text)
+    if as_of is None:
+        raise RegistryError(f"cannot read the date in the heading '{lines[heading_line]}'")
+    header = next((i for i in range(heading_line, len(lines)) if TABLE_HEADER_RE.match(lines[i])), None)
+    if header is None:
+        raise RegistryError("no Legacy/EOL table (Model | Model ID | EOL Date | Days to EOL | Status)")
+    table: list[TableRow] = []
+    i = header + 2
+    while i < len(lines) and lines[i].startswith("|"):
+        cells = _cells(lines[i])
+        if len(cells) < 5:
+            raise RegistryError(f"line {i + 1}: expected at least 5 cells in a Legacy/EOL table row")
+        eol = parse_date(cells[2])
+        status = cells[4].replace("*", "").strip().lower()
+        ids = _ids_in(cells[1])
+        if eol is None or status not in ("legacy", "excluded") or not ids:
+            raise RegistryError(f"line {i + 1}: cannot read the model ID, EOL date or Status of '{cells[0]}'")
+        table.append(TableRow(i, cells[0], ids, eol, cells[3], status))
+        i += 1
+    removed: list[RemovedEntry] = []
+    start = next((j for j in range(i, len(lines)) if lines[j].startswith("**Removed")), None)
+    if start is None:
+        raise RegistryError("no '**Removed' list")
+    for line in lines[start + 1 :]:
+        if line.startswith("- "):
+            match = REMOVED_RE.match(line)
+            ids = _ids_in(line.split("—")[0])
+            if not match or not ids:
+                raise RegistryError(f"cannot read the model ID or EOL date of the Removed entry '{line[:60]}'")
+            removed.append(RemovedEntry(line[2:].split(" (")[0], ids, date.fromisoformat(match.group(1))))
+        elif line.strip() and removed:
+            break
+    if not table or not removed:
+        raise RegistryError(f"parsed {len(table)} table rows and {len(removed)} Removed entries; both must be non-empty")
+    return Registry(lines, heading_line, as_of, as_of_text, table, removed)
+
+
+def expected_status(eol: date, today: date) -> str:
+    return "excluded" if (eol - today).days <= EXCLUSION_DAYS else "legacy"
+
+
+def _removed_for(model_id: str, registry: Registry) -> RemovedEntry | None:
+    for entry in registry.removed:
+        if any(fnmatch.fnmatchcase(model_id, pattern) for pattern in entry.ids):
+            return entry
+    return None
+
+
+def _table_row_for(model_id: str, registry: Registry) -> TableRow | None:
+    return next((row for row in registry.table if model_id in row.ids), None)
+
+
+# ---------------------------------------------------------------------------
+# Checks
+
+
+def check_dates(registry: Registry, today: date, findings: Findings) -> None:
+    for row in registry.table:
+        want_days = (row.eol - registry.as_of).days
+        if row.days != str(want_days):
+            findings.hard.append(
+                f"{row.name}: Days to EOL reads {row.days}, but EOL {row.eol} minus the table's "
+                f"'as of' date {registry.as_of} is {want_days}."
+            )
+        days_left = (row.eol - today).days
+        if days_left <= 0:
+            findings.dated.append(
+                f"{row.name} (`{row.ids[0]}`): EOL {row.eol} has passed. Move the row to Removed and "
+                f"set its pricing-cache Status to `EOL ({row.eol})`."
+            )
+        elif row.status != expected_status(row.eol, today):
+            findings.dated.append(
+                f"{row.name} (`{row.ids[0]}`): Status reads `{row.status}`, but {days_left} days to EOL "
+                f"on {today} makes it `{expected_status(row.eol, today)}`."
+            )
+
+
+def status_rows(cache_text: str) -> list[tuple[str, tuple[str, ...], str]]:
+    """Return (model name, model IDs, Status cell) for every row of a table with a Status column."""
+    out: list[tuple[str, tuple[str, ...], str]] = []
+    status_col: int | None = None
+    id_col: int | None = None
+    for line in cache_text.split("\n"):
+        if not line.startswith("|"):
+            status_col = id_col = None
+            continue
+        cells = _cells(line)
+        if "Status" in cells and "Model ID" in cells:
+            status_col, id_col = cells.index("Status"), cells.index("Model ID")
+            continue
+        if status_col is None or id_col is None or len(cells) <= max(status_col, id_col):
+            continue
+        if set(cells[0]) <= set("-: "):
+            continue
+        out.append((cells[0], _ids_in(cells[id_col]), cells[status_col]))
+    return out
+
+
+def check_pricing_cache(registry: Registry, cache_text: str, findings: Findings) -> None:
+    """Every Status-table row for a tracked model must carry the registry's keyword."""
+    names = {row.name.lower(): row for row in registry.table}
+    for name, ids, status_cell in status_rows(cache_text):
+        status = status_cell.strip("`").lower()
+        if status.startswith("restricted"):
+            continue
+        want: str | None = None
+        for model_id in ids:
+            row = _table_row_for(model_id, registry)
+            if row:
+                want = row.status
+            elif _removed_for(model_id, registry):
+                want = "eol"
+        if want is None and name.lower() in names:
+            want = names[name.lower()].status
+        if want is not None and not status.startswith(want):
+            findings.hard.append(
+                f"{CACHE_REL}: '{name}' has Status `{status_cell}`, but the registry tracks it "
+                f"as `{'EOL' if want == 'eol' else want}`."
+            )
+
+
+def _plugin_names(plugin_root: Path, row: PageRow, cache_text: str) -> bool:
+    """True when a Status table has a row with this name, or a shared AI file other than the registry has its ID."""
+    if row.name.lower() in {name.lower() for name, _, _ in status_rows(cache_text)}:
+        return True
+    shared = plugin_root / SHARED_AI_REL
+    for path in sorted(shared.rglob("*")):
+        if not path.is_file() or path.suffix not in (".md", ".json") or path.name == Path(REGISTRY_REL).name:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if any(model_id in text for model_id in row.ids):
+            return True
+    return False
+
+
+def check_page(
+    registry: Registry,
+    page: list[PageRow],
+    regions: tuple[str, ...],
+    plugin_root: Path,
+    cache_text: str,
+    findings: Findings,
+) -> None:
+    by_id: dict[str, list[PageRow]] = {}
+    for row in page:
+        for model_id in row.ids:
+            by_id.setdefault(model_id, []).append(row)
+
+    def in_scope(rows: list[PageRow]) -> list[PageRow]:
+        return [r for r in rows if set(r.regions) & set(regions)]
+
+    # Tracked models: the date must match the page, and reached-EOL rows must be in Removed.
+    for row in registry.table:
+        page_rows = [r for model_id in row.ids for r in by_id.get(model_id, [])]
+        if not page_rows:
+            findings.notes.append(f"{row.name} (`{row.ids[0]}`) is in the registry table but not on the page.")
+            continue
+        scoped = in_scope(page_rows)
+        if not scoped:
+            findings.notes.append(
+                f"{row.name} (`{row.ids[0]}`): the page lists it only outside --regions; EOL date not compared."
+            )
+            continue
+        dates = sorted({r.eol for r in scoped})
+        if row.eol not in dates:
+            findings.hard.append(
+                f"{row.name} (`{row.ids[0]}`): the registry says EOL {row.eol}; the page says "
+                f"{', '.join(str(d) for d in dates)}."
+            )
+        if all(r.reached for r in scoped):
+            findings.hard.append(
+                f"{row.name} (`{row.ids[0]}`): the page lists it as past EOL ({dates[0]}); "
+                "move the row to Removed."
+            )
+    for entry in registry.removed:
+        page_rows = [r for pid, rows in by_id.items() for r in rows if _removed_for(pid, registry) is entry]
+        scoped = in_scope(page_rows)
+        if scoped and entry.eol not in {r.eol for r in scoped}:
+            findings.hard.append(
+                f"{entry.name}: Removed says EOL {entry.eol}; the page says "
+                f"{', '.join(str(d) for d in sorted({r.eol for r in scoped}))}."
+            )
+
+    # Page models the registry does not track.
+    seen: set[tuple[str, ...]] = set()
+    for row in page:
+        if row.ids in seen:
+            continue
+        seen.add(row.ids)
+        if any(_table_row_for(i, registry) or _removed_for(i, registry) for i in row.ids):
+            continue
+        rows = [r for r in page if r.ids == row.ids]
+        scoped = in_scope(rows)
+        named = _plugin_names(plugin_root, row, cache_text)
+        if not scoped:
+            if named:
+                where = ", ".join(sorted({reg for r in rows for reg in r.regions}))
+                findings.notes.append(
+                    f"{row.name} (`{row.ids[0]}`): Legacy only in {where} (EOL {rows[0].eol}); "
+                    "named in the plugin, not checked because none of those Regions is in --regions."
+                )
+            continue
+        if named:
+            state = "past EOL" if all(r.reached for r in scoped) else "Legacy"
+            findings.hard.append(
+                f"{row.name} (`{row.ids[0]}`): the page lists it as {state} (EOL {scoped[0].eol}) and the "
+                "plugin names it, but the registry has no row for it. Add it to the Legacy/EOL table or "
+                "to Removed, and set its pricing-cache Status."
+            )
+        else:
+            findings.notes.append(
+                f"{row.name} (`{row.ids[0]}`): on the page (EOL {scoped[0].eol}), not named in the plugin."
+            )
+
+
+# ---------------------------------------------------------------------------
+# --write-dates
+
+
+def _replace_cell(line: str, index: int, value: str) -> str:
+    """Replace one cell of a Markdown table row, keeping its padded width when the value fits."""
+    parts = line.split("|")
+    old = parts[index + 1]
+    parts[index + 1] = " " + value.ljust(max(len(old) - 2, len(value))) + " "
+    return "|".join(parts)
+
+
+def write_dates(registry: Registry, today: date) -> str:
+    lines = list(registry.lines)
+    stamp = f"{today.strftime('%B')} {today.day}, {today.year}"
+    lines[registry.heading_line] = lines[registry.heading_line].replace(f"(as of {registry.as_of_text})", f"(as of {stamp})")
+    for row in registry.table:
+        days_left = (row.eol - today).days
+        line = _replace_cell(lines[row.line_no], 3, str(days_left))
+        if days_left > 0:
+            status = expected_status(row.eol, today)
+            line = _replace_cell(line, 4, "**excluded**" if status == "excluded" else "legacy")
+        lines[row.line_no] = line
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Output
+
+
+def render(findings: Findings, strict_dates: bool, markdown: bool, today: date, source: str) -> str:
+    failing = findings.hard + (findings.dated if strict_dates else [])
+    warnings = [] if strict_dates else findings.dated
+    out: list[str] = []
+    if markdown:
+        out.append("## Bedrock model lifecycle drift")
+        out.append("")
+        out.append(f"Checked `{REGISTRY_REL}` on {today} against {source}.")
+        out.append("")
+        for title, items in (("Needs a registry change", failing), ("Date warnings", warnings), ("Not checked or not tracked", findings.notes)):
+            if items:
+                out.append(f"### {title}")
+                out.append("")
+                out.extend(f"- {item}" for item in items)
+                out.append("")
+        if not failing and not warnings:
+            out.append("The registry matches.")
+            out.append("")
+        return "\n".join(out)
+    for item in failing:
+        out.append(f"  ERROR: {item}")
+    for item in warnings:
+        out.append(f"  warning: {item}")
+    for item in findings.notes:
+        out.append(f"  note: {item}")
+    if failing:
+        out.append(f"model-lifecycle-sync: {len(failing)} finding(s) on {today} against {source}.")
+    else:
+        out.append(f"model-lifecycle-sync: no findings on {today} against {source}.")
+    return "\n".join(out)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="fetch the page and fail on any finding (default)")
+    mode.add_argument("--report", action="store_true", help="same checks, Markdown output")
+    mode.add_argument("--offline", action="store_true", help="skip the page; date findings warn unless --strict")
+    mode.add_argument("--write-dates", action="store_true", help="recompute Days to EOL, Status and the as-of date")
+    parser.add_argument("--strict", action="store_true", help="with --offline, fail on date findings")
+    parser.add_argument("--page", type=Path, help="read the page HTML from this file")
+    parser.add_argument("--today", type=date.fromisoformat, help="YYYY-MM-DD (default: today, UTC)")
+    parser.add_argument("--regions", default=",".join(DEFAULT_REGIONS), help="comma-separated Regions to check")
+    parser.add_argument("--plugin-root", type=Path, default=PLUGIN, help="plugin tree to check (tests)")
+    args = parser.parse_args(argv)
+
+    today = args.today or datetime.now(timezone.utc).date()
+    regions = tuple(r.strip() for r in args.regions.split(",") if r.strip())
+    registry_path = args.plugin_root / REGISTRY_REL
+    cache_path = args.plugin_root / CACHE_REL
+    try:
+        registry = parse_registry(registry_path.read_text(encoding="utf-8"))
+        cache_text = cache_path.read_text(encoding="utf-8")
+    except (OSError, RegistryError) as exc:
+        print(f"model-lifecycle-sync: cannot read the registry: {exc}", file=sys.stderr)
+        return 2
+
+    if args.write_dates:
+        registry_path.write_text(write_dates(registry, today), encoding="utf-8")
+        print(f"model-lifecycle-sync: rewrote Days to EOL, Status and the as-of date in {REGISTRY_REL} for {today}.")
+        print("Run `python3 tools/sync-vendored.py`, then `--offline --strict` to see rows that must move to Removed.")
+        return 0
+
+    findings = Findings()
+    check_dates(registry, today, findings)
+    check_pricing_cache(registry, cache_text, findings)
+    source = "its own dates (the AWS page was not read)"
+    if not args.offline:
+        try:
+            page = parse_page(fetch_page(args.page))
+        except PageError as exc:
+            print(f"model-lifecycle-sync: {exc}", file=sys.stderr)
+            return 2
+        check_page(registry, page, regions, args.plugin_root, cache_text, findings)
+        source = f"{PAGE_URL} (Regions {', '.join(regions)})"
+
+    strict_dates = args.strict or not args.offline
+    print(render(findings, strict_dates, args.report, today, source))
+    return 1 if findings.hard or (strict_dates and findings.dated) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
