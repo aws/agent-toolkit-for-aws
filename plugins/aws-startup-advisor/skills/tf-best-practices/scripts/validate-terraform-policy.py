@@ -766,9 +766,10 @@ def _iam_key_is_wildcard(body: str, key: str) -> bool:
     return False
 
 
-# ECS Exec channel actions. AWS defines no resource-level permissions for any
-# ssmmessages action, so the task-role statement that enables
-# `aws ecs execute-command` can only be written with Resource "*".
+# Session channel actions, needed by ECS Exec (`aws ecs execute-command`, task role)
+# and by Session Manager (`aws ssm start-session`, instance role). Three have no
+# resource type; OpenDataChannel takes the session type. The four are exempted
+# together as one statement shape on Resource "*".
 # Actions approved as an isolated single-action statement with Resource "*":
 # AWS defines no resource type for them in the Service Authorization Reference,
 # so "*" is the only writable shape. (Other no-resource-type actions exist —
@@ -895,7 +896,7 @@ def _remove_allowed_resource_wildcard_statements(body: str) -> str:
     single-element list, Resource "*" or ["*"]):
       - an isolated statement whose only action is one of
         _ISOLATED_RESOURCE_WILDCARD_ACTIONS;
-      - an ECS Exec statement whose Action list contains ONLY ssmmessages channel
+      - a session-channel statement whose Action list contains ONLY ssmmessages channel
         actions as string literals (any subset, any order, nothing else — a
         non-literal member such as `local.extra_action` disqualifies it).
     Any other key (Condition, Principal, NotAction) disqualifies the statement.

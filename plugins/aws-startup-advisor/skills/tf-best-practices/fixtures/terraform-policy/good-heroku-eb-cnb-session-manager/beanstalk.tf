@@ -1,7 +1,9 @@
 # Elastic Beanstalk instance-role policies heroku-to-aws emits for a Cloud Native
-# Buildpacks app: the ECR image pull and Session Manager access. Two actions here
-# cannot take a resource ARN (ecr:GetAuthorizationToken, the ssmmessages channel
-# actions), so each sits alone in a Resource "*" statement. Everything else is scoped.
+# Buildpacks app: the ECR image pull and Session Manager access. Two statements use
+# Resource "*", each in a shape the policy check exempts: ecr:GetAuthorizationToken
+# alone (it has no resource type), and the four ssmmessages channel actions together
+# (three have no resource type; OpenDataChannel takes the session type). Everything
+# else is scoped.
 
 data "aws_caller_identity" "current" {}
 

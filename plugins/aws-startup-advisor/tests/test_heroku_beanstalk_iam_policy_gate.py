@@ -1,10 +1,11 @@
 """Gate-versus-emitter contract: the IAM policies in heroku-to-aws's Elastic Beanstalk
-Terraform template must pass the Terraform policy check that Generate runs on them.
+Terraform template must pass the `no_wildcard_iam` rule of the Terraform policy check
+that Generate runs on them.
 
 An end-to-end run of the skill found the two disagreeing: the template told the agent to
 write `ecr:GetAuthorizationToken` and `ssm:UpdateInstanceInformation` on `Resource "*"`,
 and `no_wildcard_iam` rejected both, so Generate could not reach `POLICY_OK` for any
-buildpack app on Elastic Beanstalk. This test runs the real check over every HCL block
+buildpack app on Elastic Beanstalk. This test runs that rule over every HCL block
 in the template, so a policy added to the template later cannot reintroduce that.
 """
 

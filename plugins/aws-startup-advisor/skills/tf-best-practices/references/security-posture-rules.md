@@ -285,6 +285,9 @@ permissions for, so `Resource = "*"` is the only way to write them:
   channel actions (`CreateControlChannel`, `CreateDataChannel`, `OpenControlChannel`,
   `OpenDataChannel`) — the task-role grant behind `aws ecs execute-command`, and the
   instance-role grant behind `aws ssm start-session` on an Elastic Beanstalk instance.
+  Three of the four have no resource type; `OpenDataChannel` takes the `session` type
+  (`list_amazonmessagegatewayservice.html`, read 2026-12-07) and is exempted with the
+  other three as one statement shape.
   `ssm:UpdateInstanceInformation`, which the same Session Manager policy needs, is not
   part of this exception: it has the `instance` resource type (`list_awssystemsmanager.html`,
   read 2026-12-07), so write it in its own statement scoped to

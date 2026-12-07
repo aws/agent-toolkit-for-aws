@@ -360,9 +360,10 @@ resource "aws_iam_role_policy" "eb_ecr_pull_<app_name>" {
 # only the actions the agent needs to register and open a session channel.
 # Keep the two statements separate. ssm:UpdateInstanceInformation (the agent's heartbeat)
 # is authorized against the EC2 instance ARN, so it is scoped to instances in this account
-# and Region. The four ssmmessages channel actions have no resource-level permissions and
-# must stay on "*", alone in their statement: the Terraform policy check allows Resource "*"
-# only for a statement that lists nothing but those four actions.
+# and Region. Three of the four ssmmessages channel actions have no resource type;
+# OpenDataChannel takes the session type. All four stay together on "*", alone in their
+# statement, because that is the one statement shape the Terraform policy check exempts:
+# Resource "*" is allowed only when the statement lists nothing but those four actions.
 resource "aws_iam_role_policy" "eb_ssm_<app_name>" {
   name = "${var.project_name}-eb-session-manager"
   role = aws_iam_role.eb_instance_<app_name>.id
