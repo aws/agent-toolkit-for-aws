@@ -197,3 +197,35 @@ def test_a_contents_list_without_a_link_to_the_ai_appendix_fails(run_dir: Path) 
     _one(_check(f"<ul><!-- {link} -->{entry}</ul>\n" + _report(_block()), run_dir), "the contents list has no link to the AI appendix")
     assert _check(f"<ul>{link}{entry}</ul>\n" + _report(_block()), run_dir) == []
     assert _check(f"<!-- <ul>{entry}</ul> -->\n" + _report(_block()), run_dir) == []
+
+
+@pytest.mark.parametrize(("before", "after"), [("<!-- ", " -->"), ("<template>", "</template>"), ("<TEMPLATE hidden>\n", "\n</TEMPLATE >")])
+def test_a_block_the_browser_does_not_render_is_not_the_block(run_dir: Path, before: str, after: str) -> None:
+    hidden = before + _block() + after
+    _one(_check(_report(hidden), run_dir), "exactly one block written by bedrock-migration-assessment, found 0")
+    # A hidden old copy beside the rendered block is not a second block.
+    assert _check(_report(hidden + "\n" + _block()), run_dir) == []
+
+
+def test_a_commented_out_closing_tag_does_not_end_the_section(run_dir: Path) -> None:
+    assert _check(_report("<!-- </section> -->\n" + _block()), run_dir) == []
+    assert _check(_report("<template></section></template>\n" + _block()), run_dir) == []
+    # The first live closing tag still ends it.
+    _one(_check(_report("<!-- </section> -->", after=_block() + "\n"), run_dir), 'sits outside <section id="appendix-ai">')
+
+
+TOC = '<nav class="toc" aria-label="Contents"><ul>\n<li><a href="#appendix-ai">Appendix D</a></li>\n<li><a href="#appendix-artifacts">Appendix E</a></li>\n</ul></nav>\n'
+NO_ENTRY = TOC.replace('<li><a href="#appendix-ai">Appendix D</a></li>\n', "")
+
+
+def test_a_link_from_the_body_is_not_the_contents_entry(run_dir: Path) -> None:
+    body_link = '<p>See <a href="#appendix-ai">the AI appendix</a>.</p>\n'
+    assert _check(TOC + _report(_block()), run_dir) == []
+    _one(_check(NO_ENTRY + _report(_block()), run_dir), "the contents list has no link to the AI appendix (#appendix-ai)")
+    _one(_check(NO_ENTRY + body_link + _report(_block()), run_dir), "the contents list has no link to the AI appendix (#appendix-ai)")
+    _one(_check(NO_ENTRY + _report(_block() + "\n" + body_link), run_dir), "the contents list has no link to the AI appendix (#appendix-ai)")
+    # Other class names and quoting on the contents list do not hide it.
+    _one(_check(NO_ENTRY.replace('class="toc"', "class='report-nav toc'") + body_link + _report(_block()), run_dir), "the contents list has no link")
+    # An entry for another section outside the contents list does not make one required.
+    assert _check(TOC.replace('<li><a href="#appendix-artifacts">Appendix E</a></li>\n', "").replace('<li><a href="#appendix-ai">Appendix D</a></li>\n', "")
+                  + '<ul><li><a href="#appendix-artifacts">Files</a></li></ul>\n' + _report(_block()), run_dir) == []

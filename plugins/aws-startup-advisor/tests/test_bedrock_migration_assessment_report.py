@@ -833,6 +833,44 @@ def test_host_section_links_the_section_when_the_contents_entries_share_a_line(t
     assert VALIDATOR._validate_ai_block(text, host, "full") == []
 
 
+def test_a_body_link_is_not_the_contents_entry_and_host_section_adds_the_entry(tmp_path: Path) -> None:
+    body_link = '<p>See <a href="#appendix-ai">the AI appendix</a>.</p>\n'
+    host = _host(tmp_path, "bma-generate-mixed", WITH_SECTION)
+    REPORT.host_section(host)
+    text, link = _html(host), '    <li><a href="#appendix-ai">Appendix D</a></li>\n'
+    assert text.count(link) == 1
+    moved = text.replace(link, "").replace('<section id="appendix-costs">\n<h2>Appendix B</h2>\n', '<section id="appendix-costs">\n<h2>Appendix B</h2>\n' + body_link)
+    assert body_link in moved
+    (host / "migration-report.html").write_text(moved, encoding="utf-8")
+    errors = VALIDATOR._validate_ai_block(moved, host, "full")
+    assert len(errors) == 1 and "the contents list has no link to the AI appendix (#appendix-ai)" in errors[0], errors
+    assert [REPORT.host_section(host)[key] for key in ("state", "contents_link")] == ["replaced", True]
+    assert _html(host) == moved.replace('    <li><a href="#appendix-artifacts">', '    <li><a href="#appendix-ai">Appendix D — AI Migration</a></li>\n    <li><a href="#appendix-artifacts">')
+    assert VALIDATOR._validate_ai_block(_html(host), host, "full") == [] and REPORT.host_section(host)["state"] == "unchanged"
+
+
+def test_host_section_does_not_count_a_body_link_as_the_contents_link(tmp_path: Path) -> None:
+    # The contents list has no entry to put the link before, so none is added, and a body link does not stand in for it.
+    bare = HOST_REPORT.replace('    <li><a href="#appendix-artifacts">Appendix E</a></li>\n', "")
+    bare = bare.replace("<h2>Appendix B</h2>\n", '<h2>Appendix B</h2>\n<p>See <a href="#appendix-ai">the AI appendix</a>.</p>\n')
+    host = _host(tmp_path, "bma-generate-mixed", bare)
+    assert REPORT.host_section(host)["contents_link"] is False
+
+
+@pytest.mark.parametrize(("before", "after"), [("<!-- ", " -->"), ("<template>", "</template>")])
+def test_host_section_replaces_a_block_the_browser_does_not_render(tmp_path: Path, before: str, after: str) -> None:
+    host = _host(tmp_path, "bma-generate-mixed", WITH_SECTION)
+    REPORT.host_section(host)
+    text = _html(host)
+    (found,) = BLOCK.finditer(text)
+    hidden = text.replace(found.group(0), before + found.group(0) + after)
+    (host / "migration-report.html").write_text(hidden, encoding="utf-8")
+    errors = VALIDATOR._validate_ai_block(hidden, host, "full")
+    assert len(errors) == 1 and "found 0" in errors[0], errors
+    assert REPORT.host_section(host)["state"] == "replaced"
+    assert VALIDATOR._validate_ai_block(_html(host), host, "full") == [] and len(BLOCK.findall(_html(host))) == 1
+
+
 def test_a_removed_contents_link_fails_the_validator_and_host_section_puts_it_back(tmp_path: Path) -> None:
     host = _host(tmp_path, "bma-generate-mixed", WITH_SECTION)
     REPORT.host_section(host)
