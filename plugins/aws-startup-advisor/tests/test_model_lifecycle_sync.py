@@ -91,7 +91,7 @@ REACHED = [
     _row("Acme", "Lyra 3", "acme.lyra-3-v1:0", ALL, "April 14, 2026", "October 14, 2026"),
     _row("Acme", "Draco 2 90B Instruct", "acme.draco-2-90b-instruct-v1:0", ALL, "January 7, 2026", "July 7, 2026"),
 ]
-OPUS_45 = _row("Acme", "Orion 2", "acme.orion-2-v1:0", ALL, "November 23, 2026", "May 23, 2027")
+ORION_2 = _row("Acme", "Orion 2", "acme.orion-2-v1:0", ALL, "November 23, 2026", "May 23, 2027")
 
 
 def _page(scheduled=SCHEDULED, reached=REACHED) -> str:
@@ -175,7 +175,7 @@ def test_matching_registry_passes(tree, capsys):
 
 def test_new_legacy_model_with_a_status_row_is_reported(tree, capsys):
     (tree / "skills" / "shared" / "ai" / "bedrock-pricing-cache.md").write_text(CACHE, encoding="utf-8")
-    code, io = _run(tree, capsys, "--check", page=_page(scheduled=SCHEDULED + [OPUS_45]))
+    code, io = _run(tree, capsys, "--check", page=_page(scheduled=SCHEDULED + [ORION_2]))
     assert code == 1
     assert "Orion 2" in io.out and "registry has no row" in io.out
 
@@ -183,13 +183,13 @@ def test_new_legacy_model_with_a_status_row_is_reported(tree, capsys):
 def test_new_legacy_model_named_by_id_is_reported(tree, capsys):
     (tree / "skills" / "shared" / "ai" / "models").mkdir()
     (tree / "skills" / "shared" / "ai" / "models" / "catalog.json").write_text('{"id": "acme.orion-2-v1:0"}', encoding="utf-8")
-    code, io = _run(tree, capsys, "--check", page=_page(scheduled=SCHEDULED + [OPUS_45]))
+    code, io = _run(tree, capsys, "--check", page=_page(scheduled=SCHEDULED + [ORION_2]))
     assert code == 1
     assert "registry has no row" in io.out
 
 
 def test_legacy_model_the_plugin_does_not_name_is_only_a_note(tree, capsys):
-    code, io = _run(tree, capsys, "--check", page=_page(scheduled=SCHEDULED + [OPUS_45]))
+    code, io = _run(tree, capsys, "--check", page=_page(scheduled=SCHEDULED + [ORION_2]))
     assert code == 0, io.out
     assert "note: Orion 2" in io.out
 
@@ -228,12 +228,13 @@ def test_table_row_the_page_lists_as_reached_eol_is_reported(tree, capsys):
 
 def test_removed_wildcard_covers_the_page_id(tree, capsys):
     code, io = _run(tree, capsys, "--check", page=_page())
+    assert code == 0, io.out
     assert "Draco 2 90B" not in io.out
 
 
 def test_report_mode_prints_markdown_with_the_same_exit_code(tree, capsys):
     (tree / "skills" / "shared" / "ai" / "bedrock-pricing-cache.md").write_text(CACHE, encoding="utf-8")
-    code, io = _run(tree, capsys, "--report", page=_page(scheduled=SCHEDULED + [OPUS_45]))
+    code, io = _run(tree, capsys, "--report", page=_page(scheduled=SCHEDULED + [ORION_2]))
     assert code == 1
     assert io.out.startswith("## Bedrock model lifecycle drift")
     assert "### Needs a registry change" in io.out
@@ -331,6 +332,275 @@ def test_write_dates_leaves_a_passed_row_for_a_person_to_move(tree, capsys):
     out = capsys.readouterr().out
     assert code == 1
     assert "Orion 1" in out and "Move the row to Removed" in out
+
+
+# --- page shapes that must not pass silently -------------------------------
+
+
+def _page_with(extra_row: str) -> str:
+    return _page(scheduled=SCHEDULED + [extra_row])
+
+
+@pytest.mark.parametrize(
+    "bad_row",
+    [
+        # A cell that spans two columns.
+        '<tr><td>Acme</td><td colspan="2">Orion 2</td><td>us-east-1</td><td>November 23, 2026</td><td>May 23, 2027</td><td>—</td></tr>',
+        # Seven cells, one of which spans two columns.
+        ORION_2.replace("<td>Acme</td>", '<td colspan="2">Acme</td>'),
+        # One cell short.
+        "<tr><td>Acme</td><td>Orion 2</td><td>us-east-1</td><td>November 23, 2026</td><td>May 23, 2027</td><td>—</td></tr>",
+        # One cell too many.
+        ORION_2.replace("</tr>", "<td>extra</td></tr>"),
+    ],
+)
+def test_a_row_with_the_wrong_number_of_cells_is_an_error(tree, capsys, bad_row):
+    code, io = _run(tree, capsys, "--check", page=_page_with(bad_row))
+    assert code == 2
+    assert "model-lifecycle-sync:" in io.err
+
+
+def test_a_renamed_or_added_column_is_an_error(tree, capsys):
+    code, io = _run(tree, capsys, "--check", page=_page().replace("<th>EOL date</th>", "<th>Retirement date</th>"))
+    assert code == 2
+    assert "columns" in io.err
+    code, io = _run(tree, capsys, "--check", page=_page().replace("<th>Regions</th>", "<th>Regions</th><th>Notes</th>"))
+    assert code == 2
+
+
+def test_row_header_cells_are_read_as_cells(tree, capsys):
+    (tree / "skills" / "shared" / "ai" / "bedrock-pricing-cache.md").write_text(CACHE, encoding="utf-8")
+    as_th = ORION_2.replace("<td>Acme</td><td>Orion 2</td>", '<th scope="row">Acme</th><th scope="row">Orion 2</th>')
+    assert as_th != ORION_2
+    code, io = _run(tree, capsys, "--check", page=_page_with(as_th))
+    assert code == 1
+    assert "Orion 2" in io.out and "registry has no row" in io.out
+
+
+def test_tables_are_identified_by_their_title_not_their_order(tree, capsys):
+    swapped = (
+        "<html><body><p><b>Models that have reached EOL</b></p>"
+        f"<table>{HEAD}{''.join(REACHED)}</table>"
+        "<p><b>Models with a scheduled EOL date</b></p>"
+        f"<table>{HEAD}{''.join(SCHEDULED)}</table></body></html>"
+    )
+    code, io = _run(tree, capsys, "--check", page=swapped)
+    assert code == 0, io.out
+    assert "past EOL" not in io.out
+
+
+def test_a_table_without_its_title_is_an_error(tree, capsys):
+    extra = _page().replace("</body>", f"<table>{HEAD}{ORION_2}</table></body>")
+    code, io = _run(tree, capsys, "--check", page=extra)
+    assert code == 0, io.out  # an unrelated third table is ignored
+    twice = _page().replace("<p><b>Models that have reached EOL</b></p>", "")
+    code, io = _run(tree, capsys, "--check", page=twice)
+    assert code == 2
+
+
+def test_abbreviated_month_names_are_read(tree, capsys):
+    page = _page().replace("April 8, 2027", "Apr 8, 2027").replace("October 14, 2026", "Oct 14, 2026")
+    _edit(tree, "ai-model-lifecycle.md", "(as of December 7, 2026)", "(as of Dec 7, 2026)")
+    code, io = _run(tree, capsys, "--check", page=page)
+    assert code == 0, io.out
+
+
+# --- registry shapes --------------------------------------------------------
+
+
+def test_indented_and_wrapped_removed_bullets_stay_tracked(tree, capsys):
+    _edit(
+        tree,
+        "ai-model-lifecycle.md",
+        "- Draco 2 all sizes (`acme.draco-2-*-instruct-v1:0`) — EOL 2026-07-07\n",
+        "  - Draco 2 all sizes (`acme.draco-2-*-instruct-v1:0`)\n    — EOL 2026-07-07\n",
+    )
+    # The entry after the wrapped one must still be read: its pricing-cache row is checked.
+    registry = mls.parse_registry((tree / mls.REGISTRY_REL).read_text(encoding="utf-8"))
+    assert [e.name for e in registry.removed] == ["Lyra 3", "Draco 2 all sizes", "Lyra 1"]
+    _edit(tree, "bedrock-pricing-cache.md", "EOL (Jul 7, 2026)  ", "active             ")
+    code, io = _run(tree, capsys, "--offline")
+    assert code == 1
+    assert "'Draco 2 90B'" in io.out
+
+
+def test_removed_list_ends_at_the_blockquote(tree):
+    registry = mls.parse_registry(REGISTRY + "\n- not a model (`acme.other-1`) — EOL 2026-01-01\n")
+    assert len(registry.removed) == 3
+
+
+def test_version_suffix_names_a_second_id(tree):
+    text = REGISTRY.replace("(`acme.lyra-3-v1:0`)", "(`acme.lyra-3-v1:0` / `v1:1`)")
+    registry = mls.parse_registry(text)
+    assert registry.removed[0].ids == ("acme.lyra-3-v1:0", "acme.lyra-3-v1:1")
+
+
+def test_wildcard_in_a_table_id_matches(tree, capsys):
+    _edit(tree, "ai-model-lifecycle.md", "| `acme.lyra-4-v1:0` |", "| `acme.lyra-4-*`    |")
+    code, io = _run(tree, capsys, "--check", page=_page())
+    assert code == 0, io.out
+    assert "Lyra 4" not in io.out  # matched to its page rows, so no "not on the page" note
+    page = _page().replace("<td>April 8, 2027</td>", "<td>March 8, 2027</td>")
+    code, io = _run(tree, capsys, "--check", page=page)
+    assert code == 1
+    assert "Lyra 4" in io.out and "2027-03-08" in io.out
+
+
+def test_replacement_id_in_a_removed_bullet_is_not_tracked(tree):
+    text = REGISTRY.replace("(replacement: Lyra 5)", "(replacement: `acme.lyra-5`)")
+    assert mls.parse_registry(text).removed[0].ids == ("acme.lyra-3-v1:0",)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("- Lyra 1 (`acme.lyra-1-v1:0`) — EOL 2026-07-30", "- Lyra 1 (`acme.lyra-1-v1:0`) — EOL 2026-13-45"),
+        ("- Lyra 1 (`acme.lyra-1-v1:0`) — EOL 2026-07-30", "- Lyra 1 (`acme.lyra-1-v1:0`) retired last summer"),
+        ("- Lyra 1 (`acme.lyra-1-v1:0`) — EOL 2026-07-30", "- Lyra 1 — EOL 2026-07-30"),
+        ("| 122         | legacy       |", "| 122         | active       |"),
+        ("| 2027-04-08 | 122 ", "| next April | 122 "),
+    ],
+)
+def test_unreadable_registry_entry_is_exit_two_not_skipped(tree, capsys, old, new):
+    _edit(tree, "ai-model-lifecycle.md", old, new)
+    code, io = _run(tree, capsys, "--offline")
+    assert code == 2, io.out
+    assert "cannot read" in io.err
+
+
+def test_empty_legacy_table_is_exit_two(tree, capsys):
+    path = tree / "skills" / "shared" / "ai" / "ai-model-lifecycle.md"
+    kept = [ln for ln in path.read_text(encoding="utf-8").split("\n") if "| 20" not in ln]
+    path.write_text("\n".join(kept), encoding="utf-8")
+    code, io = _run(tree, capsys, "--offline")
+    assert code == 2
+    assert "0 table rows" in io.err
+
+
+def test_eol_today_counts_as_passed(tree, capsys):
+    code = mls.main(["--plugin-root", str(tree), "--today", "2027-01-08", "--offline", "--strict"])
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "Orion 1" in out and "has passed" in out
+
+
+# --- pricing-cache matching --------------------------------------------------
+
+
+def test_cache_row_without_an_id_is_matched_by_name(tree, capsys):
+    _edit(tree, "bedrock-pricing-cache.md", "| Lyra 4 | acme.lyra-4-v1:0 | Acme      | 3.00       | legacy (EOL Apr 8, 2027)  |", "| Lyra 4 | — | Acme      | 3.00       | active  |")
+    code, io = _run(tree, capsys, "--offline")
+    assert code == 1
+    assert "'Lyra 4' has Status `active`" in io.out
+
+
+def test_cache_row_for_a_removed_model_without_an_id_is_matched_by_name(tree, capsys):
+    _edit(tree, "bedrock-pricing-cache.md", "| Lyra 3   | acme.lyra-3-v1:0   | Acme      | 3.00       | EOL (Oct 14, 2026)        |", "| Lyra 3   | —   | Acme      | 3.00       | active        |")
+    code, io = _run(tree, capsys, "--offline")
+    assert code == 1
+    assert "'Lyra 3' has Status `active`" in io.out and "`EOL`" in io.out
+
+
+def test_status_table_without_a_model_id_column_is_read(tree, capsys):
+    path = tree / "skills" / "shared" / "ai" / "bedrock-pricing-cache.md"
+    path.write_text(
+        path.read_text(encoding="utf-8") + "\n### Speech\n\n| Model  | Price | Status |\n| ------ | ----- | ------ |\n| Lyra 3 | 1.00  | active |\n",
+        encoding="utf-8",
+    )
+    code, io = _run(tree, capsys, "--offline")
+    assert code == 1
+    assert "'Lyra 3' has Status `active`" in io.out
+
+
+def test_status_column_does_not_carry_into_the_next_table(tree, capsys):
+    # The rate card after the Status table has "active" nowhere; its third column must not be read as Status.
+    path = tree / "skills" / "shared" / "ai" / "bedrock-pricing-cache.md"
+    path.write_text(
+        path.read_text(encoding="utf-8") + "\n### More rates\n\n| Model  | Unit   | In   | Out  | Notes  |\n| ------ | ------ | ---- | ---- | ------ |\n| Lyra 3 | tokens | 1.00 | 2.00 | active |\n",
+        encoding="utf-8",
+    )
+    code, io = _run(tree, capsys, "--offline")
+    assert code == 0, io.out
+
+
+def test_an_id_only_in_the_registry_file_does_not_count_as_named(tree, capsys):
+    _edit(tree, "ai-model-lifecycle.md", "**Notes (as of Dec 7, 2026):** prose.", "**Notes (as of Dec 7, 2026):** the page also lists `acme.orion-2-v1:0`.")
+    code, io = _run(tree, capsys, "--check", page=_page_with(ORION_2))
+    assert code == 0, io.out
+    assert "note: Orion 2" in io.out
+
+
+# --- notes, report body, failures of the script itself ----------------------
+
+
+def test_tracked_model_listed_only_outside_the_regions_is_a_note(tree, capsys):
+    page = _page().replace(f"<td>{ALL}</td><td>July 8, 2026</td>", "<td>eu-west-1</td><td>July 8, 2026</td>")
+    code, io = _run(tree, capsys, "--check", page=page)
+    assert code == 0, io.out
+    assert "note: Orion 1" in io.out and "only outside --regions" in io.out
+
+
+def test_tracked_model_missing_from_the_page_is_a_note(tree, capsys):
+    code, io = _run(tree, capsys, "--check", page=_page(scheduled=SCHEDULED[1:]))
+    assert code == 0, io.out
+    assert "note: Orion 1" in io.out and "not on the page" in io.out
+
+
+def test_named_model_legacy_only_in_other_regions_is_a_note(tree, capsys):
+    (tree / "skills" / "shared" / "ai" / "bedrock-pricing-cache.md").write_text(CACHE, encoding="utf-8")
+    seoul = ORION_2.replace(ALL, "ap-northeast-2")
+    code, io = _run(tree, capsys, "--check", page=_page_with(seoul))
+    assert code == 0, io.out
+    assert "Orion 2" in io.out and "Legacy only in ap-northeast-2" in io.out
+
+
+def test_report_lists_notes_and_never_says_matches_beside_findings(tree, capsys):
+    (tree / "skills" / "shared" / "ai" / "bedrock-pricing-cache.md").write_text(CACHE, encoding="utf-8")
+    code, io = _run(tree, capsys, "--report", page=_page_with(ORION_2))
+    assert code == 1
+    assert "### Not checked or not tracked" in io.out and "- Corvus 2" in io.out
+    assert "The registry matches." not in io.out
+
+
+def test_report_says_matches_when_clean(tree, capsys):
+    code, io = _run(tree, capsys, "--report", page=_page())
+    assert code == 0
+    assert "The registry matches." in io.out
+    assert "### Needs a registry change" not in io.out
+
+
+def test_a_cut_off_download_is_exit_two(tree, capsys, monkeypatch):
+    import http.client
+
+    def cut_off(*_args, **_kwargs):
+        raise http.client.IncompleteRead(b"<html>")
+
+    monkeypatch.setattr(mls.urllib.request, "urlopen", cut_off)
+    monkeypatch.setattr(mls.time, "sleep", lambda _seconds: None)
+    code = mls.main(["--plugin-root", str(tree), "--today", TODAY, "--report"])
+    io = capsys.readouterr()
+    assert code == 2
+    assert io.out == ""
+    assert "cannot fetch" in io.err
+
+
+def test_an_unexpected_error_is_exit_two_with_no_report(tree, capsys, monkeypatch):
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(mls, "check_dates", boom)
+    code = mls.main(["--plugin-root", str(tree), "--today", TODAY, "--offline"])
+    io = capsys.readouterr()
+    assert code == 2
+    assert io.out == ""
+    assert "unexpected error: RuntimeError: boom" in io.err
+
+
+def test_write_dates_does_not_change_the_status_of_a_passed_row(tree, capsys):
+    _edit(tree, "ai-model-lifecycle.md", "| 32          | **excluded** |", "| 32          | legacy       |")
+    mls.main(["--plugin-root", str(tree), "--today", "2027-01-09", "--write-dates"])
+    text = (tree / "skills" / "shared" / "ai" / "ai-model-lifecycle.md").read_text(encoding="utf-8")
+    assert "| 2027-01-08 | -1          | legacy       |" in text
 
 
 # --- the real plugin files parse ------------------------------------------

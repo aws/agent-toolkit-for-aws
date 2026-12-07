@@ -22,8 +22,10 @@ Against the page (skipped with --offline):
 
 Inside the plugin (no network):
 - The Days to EOL cell must equal EOL date minus the table's "as of" date.
-- A tracked model's row in `bedrock-pricing-cache.md` must carry the matching Status
-  keyword (`legacy`, `excluded`, or `EOL`). `restricted` rows are left alone.
+- A tracked model's row in a `bedrock-pricing-cache.md` table that has a Status column
+  must carry the matching Status keyword (`legacy`, `excluded`, or `EOL`). A row is
+  matched by model ID, or by its exact model name when it has no ID. `restricted` rows
+  are left alone.
 - Date findings: a row whose EOL date has passed must move to Removed, and Status must be
   `excluded` at 90 days or fewer to EOL and `legacy` above that.
 
@@ -45,8 +47,8 @@ Modes
 --page FILE    Read the page HTML from FILE instead of the network (tests, offline).
 --today DATE   Use DATE (YYYY-MM-DD) instead of today's UTC date.
 
-Exit codes: 0 no findings, 1 findings, 2 the page could not be fetched or parsed, or the
-registry could not be parsed.
+Exit codes: 0 no findings, 1 findings, 2 the page could not be fetched or parsed, the
+registry could not be parsed, or the script itself failed. Exit 2 never means drift.
 
 Stdlib only.
 """
@@ -55,10 +57,10 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import http.client
 import re
 import sys
 import time
-import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
@@ -78,7 +80,17 @@ SCHEDULED_MARKER = "Models with a scheduled EOL date"
 REACHED_MARKER = "Models that have reached EOL"
 HEADING_RE = re.compile(r"^## Legacy / EOL Models \(as of ([^)]+)\)\s*$")
 TABLE_HEADER_RE = re.compile(r"^\|\s*Model\s*\|\s*Model ID\s*\|\s*EOL Date\s*\|\s*Days to EOL\s*\|\s*Status\s*\|")
-REMOVED_RE = re.compile(r"^- .*?—\s*EOL (\d{4}-\d{2}-\d{2})")
+REMOVED_EOL_RE = re.compile(r"[—–-]\s*EOL (\d{4}-\d{2}-\d{2})")
+BACKTICK_ID_RE = re.compile(r"`([a-z0-9]+\.[^`\s]+|v\d+:\d+)`")
+PAGE_HEADER = (
+    "model provider",
+    "model name",
+    "model id",
+    "regions",
+    "legacy date",
+    "eol date",
+    "public extended access start date",
+)
 MODEL_ID_RE = re.compile(r"[a-z0-9]+\.[A-Za-z0-9][A-Za-z0-9.:*-]*")
 
 
@@ -147,55 +159,79 @@ def parse_date(text: str) -> date | None:
     return None
 
 
+@dataclass
+class _PageTable:
+    marker: str | None  # "scheduled", "reached", or None when no section title precedes it
+    header: list[str] = field(default_factory=list)
+    rows: list[list[tuple[str, int]]] = field(default_factory=list)
+    colspan: bool = False
+
+
 class _TableParser(HTMLParser):
-    """Collect every table as rows of (text, rowspan) cells."""
+    """Collect every table: the section title before it, its header row, and its (text, rowspan) cells."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.tables: list[list[list[tuple[str, int]]]] = []
-        self._rows: list[list[tuple[str, int]]] | None = None
-        self._row: list[tuple[str, int]] | None = None
+        self.tables: list[_PageTable] = []
+        self._table: _PageTable | None = None
+        self._row: list[tuple[str, int, bool]] | None = None
         self._cell: list[str] | None = None
         self._span = 1
-        self._in_head_cell = False
+        self._is_th = False
+        self._tail = ""
+        self._marker: str | None = None
 
     def handle_starttag(self, tag, attrs):
         if tag == "table":
-            self._rows = []
-        elif tag == "tr" and self._rows is not None:
+            self._table = _PageTable(self._marker)
+            self._marker = None
+        elif tag == "tr" and self._table is not None:
             self._row = []
-        elif tag == "td" and self._row is not None:
-            span = dict(attrs).get("rowspan") or "1"
+        elif tag in ("td", "th") and self._row is not None and self._table is not None:
+            attributes = dict(attrs)
+            span = attributes.get("rowspan") or "1"
             self._span = int(span) if span.isdigit() else 1
+            if (attributes.get("colspan") or "1") != "1":
+                self._table.colspan = True
+            self._is_th = tag == "th"
             self._cell = []
-        elif tag == "th":
-            self._in_head_cell = True
 
     def handle_endtag(self, tag):
-        if tag == "td" and self._cell is not None and self._row is not None:
-            self._row.append((" ".join("".join(self._cell).split()), self._span))
+        if tag in ("td", "th") and self._cell is not None and self._row is not None:
+            self._row.append((" ".join("".join(self._cell).split()), self._span, self._is_th))
             self._cell = None
-        elif tag == "th":
-            self._in_head_cell = False
-        elif tag == "tr" and self._row is not None and self._rows is not None:
-            if self._row:
-                self._rows.append(self._row)
+        elif tag == "tr" and self._row is not None and self._table is not None:
+            if self._row and all(is_th for _, _, is_th in self._row) and not self._table.header:
+                self._table.header = [text.lower() for text, _, _ in self._row]
+            elif self._row:
+                self._table.rows.append([(text, span) for text, span, _ in self._row])
             self._row = None
-        elif tag == "table" and self._rows is not None:
-            self.tables.append(self._rows)
-            self._rows = None
+        elif tag == "table" and self._table is not None:
+            self.tables.append(self._table)
+            self._table = None
 
     def handle_data(self, data):
-        if self._cell is not None and not self._in_head_cell:
+        if self._cell is not None:
             self._cell.append(data)
+        elif self._table is None:
+            # Remember which section title was seen last, so a table is identified by its title, not its position.
+            self._tail = (self._tail + data)[-400:]
+            found = {m: self._tail.rfind(m) for m in (SCHEDULED_MARKER, REACHED_MARKER) if m in self._tail}
+            if found:
+                self._marker = "scheduled" if max(found, key=found.get) == SCHEDULED_MARKER else "reached"
+                self._tail = ""
 
 
 def _expand_rowspans(rows: list[list[tuple[str, int]]], width: int) -> list[list[str]]:
-    """Return rows with every rowspan cell repeated into the rows it covers."""
+    """Return rows with every rowspan cell repeated into the rows it covers.
+
+    Raises PageError when a row does not fill exactly `width` columns: a row that is silently
+    dropped would hide the model it describes.
+    """
     carried: dict[int, tuple[str, int]] = {}
     out: list[list[str]] = []
     for row in rows:
-        cells = iter(row)
+        cells = list(row)
         full: list[str] = []
         for col in range(width):
             if col in carried:
@@ -206,15 +242,18 @@ def _expand_rowspans(rows: list[list[tuple[str, int]]], width: int) -> list[list
                 else:
                     del carried[col]
                 continue
-            cell = next(cells, None)
-            if cell is None:
+            if not cells:
                 break
-            text, span = cell
+            text, span = cells.pop(0)
             full.append(text)
             if span > 1:
                 carried[col] = (text, span - 1)
-        if len(full) == width:
-            out.append(full)
+        if len(full) != width or cells:
+            shown = " | ".join(text for text, _ in row)[:80]
+            raise PageError(f"a page table row does not have {width} columns: '{shown}'")
+        out.append(full)
+    if carried:
+        raise PageError("a page table ends inside a rowspan")
     return out
 
 
@@ -226,25 +265,26 @@ def parse_page(html_text: str) -> list[PageRow]:
     """Parse both tables of the legacy lifecycle page. Raises PageError when the shape changed."""
     parser = _TableParser()
     parser.feed(html_text)
-    plain = re.sub(r"<[^>]+>", "", html_text)
-    if SCHEDULED_MARKER not in plain or REACHED_MARKER not in plain:
-        raise PageError(f"the page no longer has the '{SCHEDULED_MARKER}' and '{REACHED_MARKER}' sections")
-    if len(parser.tables) < 2:
-        raise PageError(f"expected two tables on the page, found {len(parser.tables)}")
     out: list[PageRow] = []
-    counts = [0, 0]
-    # The scheduled table comes first on the page, the reached-EOL table second.
-    for index, raw_rows in enumerate(parser.tables[:2]):
-        for cells in _expand_rowspans(raw_rows, 7):
+    for marker, title in (("scheduled", SCHEDULED_MARKER), ("reached", REACHED_MARKER)):
+        tables = [table for table in parser.tables if table.marker == marker]
+        if len(tables) != 1:
+            raise PageError(f"expected one table after '{title}', found {len(tables)}")
+        table = tables[0]
+        if tuple(table.header) != PAGE_HEADER:
+            raise PageError(f"the table after '{title}' has columns {table.header}, expected {list(PAGE_HEADER)}")
+        if table.colspan:
+            raise PageError(f"the table after '{title}' has a cell that spans columns")
+        rows = _expand_rowspans(table.rows, len(PAGE_HEADER))
+        if not rows:
+            raise PageError(f"the table after '{title}' has no rows")
+        for cells in rows:
             eol = parse_date(cells[5])
             ids = _ids_in(cells[2])
             if eol is None or not ids:
                 raise PageError(f"could not read the model ID or EOL date in the page row for '{cells[1]}'")
             regions = tuple(r.strip() for r in cells[3].split(",") if r.strip())
-            out.append(PageRow(cells[1], ids, regions, eol, reached=index == 1))
-            counts[index] += 1
-    if not counts[0] or not counts[1]:
-        raise PageError(f"parsed {counts[0]} scheduled rows and {counts[1]} reached-EOL rows; both must be non-empty")
+            out.append(PageRow(cells[1], ids, regions, eol, reached=marker == "reached"))
     return out
 
 
@@ -260,7 +300,8 @@ def fetch_page(page_file: Path | None) -> str:
             req = urllib.request.Request(PAGE_URL, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 (fixed https URL)
                 return resp.read().decode("utf-8", errors="replace")
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        # http.client.HTTPException covers a body cut off mid-read (IncompleteRead), which is not an OSError.
+        except (OSError, http.client.HTTPException) as exc:
             last = exc
             time.sleep(2 * (attempt + 1))
     raise PageError(f"cannot fetch {PAGE_URL}: {last}")
@@ -272,6 +313,43 @@ def fetch_page(page_file: Path | None) -> str:
 
 def _cells(line: str) -> list[str]:
     return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def _registry_ids(text: str) -> tuple[str, ...]:
+    """Backticked model IDs in registry text, with a bare `vN:M` rebuilt against the ID before it.
+
+    Mirrors scripts/model-id-lint.py, which reads the same cells: `provider.model-v1:0` / `v1:1`
+    names two IDs.
+    """
+    ids: list[str] = []
+    last_full: str | None = None
+    for token in BACKTICK_ID_RE.findall(text):
+        if "." not in token:
+            if last_full is None or "-v" not in last_full:
+                raise RegistryError(f"cannot tell which model the ID suffix `{token}` belongs to")
+            ids.append(last_full.rsplit("-v", 1)[0] + "-" + token)
+        else:
+            ids.append(token)
+            last_full = token
+    return tuple(dict.fromkeys(ids))
+
+
+def _removed_bullets(lines: list[str], start: int) -> list[str]:
+    """Bullets of the Removed list, each joined with its wrapped lines.
+
+    The list ends where scripts/model-id-lint.py ends it: at the next blockquote, heading or
+    bold line. An indented or wrapped bullet stays part of the list.
+    """
+    bullets: list[str] = []
+    for line in lines[start + 1 :]:
+        if line.startswith((">", "#")) or line.startswith("**"):
+            break
+        stripped = line.strip()
+        if stripped.startswith("-"):
+            bullets.append(stripped)
+        elif stripped and bullets:
+            bullets[-1] += " " + stripped
+    return bullets
 
 
 def parse_registry(text: str) -> Registry:
@@ -294,24 +372,22 @@ def parse_registry(text: str) -> Registry:
             raise RegistryError(f"line {i + 1}: expected at least 5 cells in a Legacy/EOL table row")
         eol = parse_date(cells[2])
         status = cells[4].replace("*", "").strip().lower()
-        ids = _ids_in(cells[1])
+        ids = _registry_ids(cells[1])
         if eol is None or status not in ("legacy", "excluded") or not ids:
             raise RegistryError(f"line {i + 1}: cannot read the model ID, EOL date or Status of '{cells[0]}'")
         table.append(TableRow(i, cells[0], ids, eol, cells[3], status))
         i += 1
-    removed: list[RemovedEntry] = []
     start = next((j for j in range(i, len(lines)) if lines[j].startswith("**Removed")), None)
     if start is None:
         raise RegistryError("no '**Removed' list")
-    for line in lines[start + 1 :]:
-        if line.startswith("- "):
-            match = REMOVED_RE.match(line)
-            ids = _ids_in(line.split("—")[0])
-            if not match or not ids:
-                raise RegistryError(f"cannot read the model ID or EOL date of the Removed entry '{line[:60]}'")
-            removed.append(RemovedEntry(line[2:].split(" (")[0], ids, date.fromisoformat(match.group(1))))
-        elif line.strip() and removed:
-            break
+    removed: list[RemovedEntry] = []
+    for bullet in _removed_bullets(lines, start):
+        match = REMOVED_EOL_RE.search(bullet)
+        ids = _registry_ids(bullet.split("replacement:", 1)[0])
+        eol = parse_date(match.group(1)) if match else None
+        if eol is None or not ids:
+            raise RegistryError(f"cannot read the model ID or EOL date of the Removed entry '{bullet[:60]}'")
+        removed.append(RemovedEntry(bullet.lstrip("- ").split(" (")[0], ids, eol))
     if not table or not removed:
         raise RegistryError(f"parsed {len(table)} table rows and {len(removed)} Removed entries; both must be non-empty")
     return Registry(lines, heading_line, as_of, as_of_text, table, removed)
@@ -329,7 +405,10 @@ def _removed_for(model_id: str, registry: Registry) -> RemovedEntry | None:
 
 
 def _table_row_for(model_id: str, registry: Registry) -> TableRow | None:
-    return next((row for row in registry.table if model_id in row.ids), None)
+    for row in registry.table:
+        if any(fnmatch.fnmatchcase(model_id, pattern) for pattern in row.ids):
+            return row
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -358,7 +437,10 @@ def check_dates(registry: Registry, today: date, findings: Findings) -> None:
 
 
 def status_rows(cache_text: str) -> list[tuple[str, tuple[str, ...], str]]:
-    """Return (model name, model IDs, Status cell) for every row of a table with a Status column."""
+    """Return (model name, model IDs, Status cell) for every row of a table with a Status column.
+
+    A table without a Model ID column is read too; its rows carry no IDs and match by name.
+    """
     out: list[tuple[str, tuple[str, ...], str]] = []
     status_col: int | None = None
     id_col: int | None = None
@@ -367,20 +449,21 @@ def status_rows(cache_text: str) -> list[tuple[str, tuple[str, ...], str]]:
             status_col = id_col = None
             continue
         cells = _cells(line)
-        if "Status" in cells and "Model ID" in cells:
-            status_col, id_col = cells.index("Status"), cells.index("Model ID")
+        if "Status" in cells:
+            status_col = cells.index("Status")
+            id_col = cells.index("Model ID") if "Model ID" in cells else None
             continue
-        if status_col is None or id_col is None or len(cells) <= max(status_col, id_col):
+        if status_col is None or len(cells) <= status_col or set(cells[0]) <= set("-: "):
             continue
-        if set(cells[0]) <= set("-: "):
-            continue
-        out.append((cells[0], _ids_in(cells[id_col]), cells[status_col]))
+        ids = _ids_in(cells[id_col]) if id_col is not None and len(cells) > id_col else ()
+        out.append((cells[0], ids, cells[status_col]))
     return out
 
 
 def check_pricing_cache(registry: Registry, cache_text: str, findings: Findings) -> None:
     """Every Status-table row for a tracked model must carry the registry's keyword."""
-    names = {row.name.lower(): row for row in registry.table}
+    names = {row.name.lower(): row.status for row in registry.table}
+    names.update({entry.name.lower(): "eol" for entry in registry.removed})
     for name, ids, status_cell in status_rows(cache_text):
         status = status_cell.strip("`").lower()
         if status.startswith("restricted"):
@@ -392,8 +475,8 @@ def check_pricing_cache(registry: Registry, cache_text: str, findings: Findings)
                 want = row.status
             elif _removed_for(model_id, registry):
                 want = "eol"
-        if want is None and name.lower() in names:
-            want = names[name.lower()].status
+        if want is None and not ids:
+            want = names.get(name.lower())
         if want is not None and not status.startswith(want):
             findings.hard.append(
                 f"{CACHE_REL}: '{name}' has Status `{status_cell}`, but the registry tracks it "
@@ -433,7 +516,7 @@ def check_page(
 
     # Tracked models: the date must match the page, and reached-EOL rows must be in Removed.
     for row in registry.table:
-        page_rows = [r for model_id in row.ids for r in by_id.get(model_id, [])]
+        page_rows = [r for pid, rows in by_id.items() for r in rows if _table_row_for(pid, registry) is row]
         if not page_rows:
             findings.notes.append(f"{row.name} (`{row.ids[0]}`) is in the registry table but not on the page.")
             continue
@@ -558,6 +641,15 @@ def render(findings: Findings, strict_dates: bool, markdown: bool, today: date, 
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the checks. Any failure of the script itself is exit 2, so a caller never reads it as drift."""
+    try:
+        return _main(argv)
+    except Exception as exc:  # noqa: BLE001 (fail closed: an empty report must not look like drift)
+        print(f"model-lifecycle-sync: unexpected error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+
+
+def _main(argv: list[str] | None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="fetch the page and fail on any finding (default)")

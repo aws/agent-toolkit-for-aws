@@ -32,10 +32,12 @@ jobs:
           python3 tools/model-lifecycle-sync.py --report > "$RUNNER_TEMP/report.md"
           status=$?
           set -e
-          # Exit 2 means the page could not be fetched or parsed, or the registry could not
-          # be parsed: the report is empty, so fail the job and leave the drift issue as it
-          # is rather than opening, editing or closing it.
-          if [ "$status" -eq 2 ]; then
+          # Exit 2 means the page could not be fetched or parsed, the registry could not be
+          # parsed, or the script failed: there is no report, so fail the job and leave the
+          # drift issue as it is rather than opening, editing or closing it.
+          # Exit 0 is no drift and exit 1 is drift. Anything else, or an empty report, means the
+          # run itself failed.
+          if [ "$status" -ne 0 ] && [ "$status" -ne 1 ] || [ ! -s "$RUNNER_TEMP/report.md" ]; then
             echo "::error::Could not read the AWS lifecycle page or the registry; drift issue left unchanged."
             exit 1
           fi
@@ -48,7 +50,8 @@ jobs:
           STATUS: ${{ steps.report.outputs.status }}
         run: |
           title="Bedrock model lifecycle drift report"
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          # Only an issue this job opened: the exact title, written by a bot account.
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title,author --jq '[.[] | select(.title == "Bedrock model lifecycle drift report" and .author.is_bot)][0].number // empty')
           if [ "$STATUS" = "0" ]; then
             if [ -n "$existing" ]; then
               gh issue close "$existing" --repo "$GITHUB_REPOSITORY" --comment "No drift as of this week's run."
