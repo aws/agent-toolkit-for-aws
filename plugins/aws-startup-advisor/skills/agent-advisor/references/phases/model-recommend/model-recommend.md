@@ -79,9 +79,9 @@ field name, and do not name an AWS endpoint, API or feature the user has not nam
 on `bedrock-runtime` with its source API unless a recorded requirement says otherwise.
 
 Run the Step 3 scan of the source paths before asking. Do not ask about a fact the code shows.
-State in one line what the scan found and let the user correct it. Ask a "from the code" row below
-only when a source path could not be read. Ask one batched clarification, and only for
-requirements not established by code or prior answers.
+State in one line what the scan found and let the user correct it. Ask a "From the code" row below
+only when a source path could not be read, in the row's quoted wording. Ask one batched
+clarification, and only for requirements not established by code or prior answers.
 
 ### Questions for every provider
 
@@ -128,8 +128,8 @@ never asked.
 | --- | --- |
 | "Do you want to keep your existing Claude code as it is and change only where it points?" (Yes / No / Not sure) | `preserve_messages_api`: `true` for Yes, `false` for No; absent for Not sure |
 | "Do you want usage and error figures for the model in AWS monitoring?" (Yes / No / Not sure) | Yes: add `cloudwatch` to `governance[]` |
-| From the code: does the app send Anthropic beta headers or use features Anthropic labels beta? | `newest_anthropic_betas: true` when found |
-| From the code: does the app turn on Claude's extended thinking? | `thinking_enabled`: `true` when found, `false` when every source path was read and it is not used |
+| From the code: does the app send Anthropic beta headers or use features Anthropic labels beta? If unread, ask "Does your app use Claude features that Anthropic still labels as beta?" (Yes / No / Not sure) | `newest_anthropic_betas: true` when found or on Yes |
+| From the code: does the app turn on Claude's extended thinking, or explicitly turn it off? If unread, ask "Does your app turn on Claude's extended thinking, where Claude reasons through a problem before it answers?" (Yes / No / Not sure) | `thinking_enabled`: `true` when found or on Yes. `false` only when the code explicitly turns thinking off or the user says it must stay off. Otherwise leave it absent: an app that never sets thinking does not need it off, and `false` makes the engine pick a model that can run with thinking off |
 | "Do you need to send requests to AWS in the model vendor's own raw request format, not through an SDK? Most apps do not." (Yes / No / Not sure) | Yes: `requires_native_payload: true` |
 
 ### OpenAI and Azure OpenAI sources
@@ -139,8 +139,8 @@ Never reuse the Anthropic `preserve_messages_api` switch.
 | Ask | Record |
 | --- | --- |
 | "Do you want to keep your existing OpenAI code as it is and change only where it points? Must keep / Prefer to keep / Happy to rewrite / Not sure" | `api_continuity`: `required`, `preferred`, `not_required` or `unknown` |
-| From the code: does the app ask for several answers to one request (`n`)? | `uses_n: true` when found |
-| From the code: does the app rely on the provider to keep conversation history for it (Assistants or Threads, `previous_response_id`)? | `uses_hosted_state: true` when found |
+| From the code: does the app ask for several answers to one request (`n`)? If unread, ask "Does your app ask for several different answers to the same request?" (Yes / No / Not sure) | `uses_n: true` when found or on Yes |
+| From the code: does the app rely on the provider to keep conversation history for it (Assistants or Threads, `previous_response_id`)? If unread, ask "Does your app rely on the model provider to remember earlier messages in a conversation, instead of sending them again each time?" (Yes / No / Not sure) | `uses_hosted_state: true` when found or on Yes |
 
 Built-in web or file search, uploaded files and vector stores are recorded by the Step 3 feature
 codes, not by a question.
