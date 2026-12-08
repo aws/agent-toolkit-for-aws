@@ -180,7 +180,15 @@
       "c7g.xlarge": 105.85,
       "c7g.2xlarge": 211.7
     },
-    "pod_cost": 0
+    "pod_cost": 0,
+    "auto_mode": {
+      "_comment": "EKS Auto Mode management fee for Beanstalk Cluster environments. AWS bills this PER INSTANCE that Auto Mode launches, separately from the EC2 price, per second with a one-minute minimum. AWS publishes NO percentage \u2014 the EKS pricing page states only that the charge is based on the duration and type of the EC2 instances Auto Mode launches and manages, and its Example 4 lists a fee that varies by instance type. management_fee_ratio below is DERIVED from that example's four instance types (each fee was 12% of the EC2 hourly price, e.g. $0.03672 on a $0.306/h c6a.2xlarge), not a published rate. State it as an assumption in the estimate, never as a quoted AWS figure, and re-verify before relying on it for a commitment.",
+      "management_fee_ratio": 0.12,
+      "management_fee_ratio_basis": "derived from 4 instance types in EKS pricing page Example 4; AWS publishes no percentage",
+      "default_node_instance_type": "m6i.large",
+      "_node_derivation": "A Beanstalk Cluster customer never chooses an instance type, so node count is derived: sum each environment's min_replica x its cpu/memory requests, subtract system_overhead_per_node from each node's capacity, then bin-pack onto default_node_instance_type. Name the assumed instance type in the estimate.",
+      "free_tier_eligible": false
+    }
   },
   "nat_gateway": {
     "monthly_fixed": 32.85,

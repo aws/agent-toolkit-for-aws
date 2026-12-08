@@ -130,6 +130,11 @@ These controls come from the AWS Startup Security Baseline (docs.aws.amazon.com/
 - [ ] Source bundle contains a Dockerfile at the repository root for Elastic Beanstalk Docker deployment (every app that already ships one, plus every buildpack app when the containerization method is `dockerfile`)
 {{ENDIF}}
       {{ENDIF}}
+      {{IF has_beanstalk_cluster}}
+- [ ] The Cluster web port variable (`EB_CLUSTER_WEB_PORT`, or `EB_CLUSTER_WEB_PORT_<SLUG>` with two or more Beanstalk apps) set only if a Cluster web app listens on a fixed port other than 8080 (the port is injected as `PORT`; an app that binds `$PORT` needs nothing)
+- [ ] The Cluster web health-check path variable (`EB_CLUSTER_HEALTHCHECK_PATH`, or the CLI's `HEALTHCHECK_PATH`) set if `/` redirects, needs auth, or does not return 200; the default is `/`
+- [ ] Images build on a host that can produce `linux/amd64` (CI's `ubuntu-latest`); one image per process type is pushed to the app's `ecr.tf` repository
+      {{ENDIF}}
       {{IF has_beanstalk_web}}
 - [ ] Application listen port identified for every Beanstalk web app's `eb_application_port_<app_sanitized>_web` input
 - [ ] HTTP health check path identified for every Beanstalk web app's `eb_health_check_path_<app_sanitized>_web` input
@@ -290,6 +295,17 @@ guide.]
 
 ## Phase 3: Application Deployment
 
+{{IF has_beanstalk_cluster}}
+[Write the Beanstalk Cluster deployment section here from `phases/generate/generate-terraform-beanstalk-cluster.md`:
+§ "Inputs this fragment owns", § "Beanstalk Cluster IAM roles", § "Subnet outputs", and either
+§ "The GitHub OIDC deploy role" with § "GitHub Actions Beanstalk Cluster Deploy" or
+§ "Beanstalk Cluster, manual CLI path", whichever `eb_deploy_method` selected. There is no
+separate template file for it. Cover, in order: the role prerequisite, the repository
+variables and secret (each beside the step that sets it), the images built per process type
+into the app's ECR repository, creating the application, versions and environments, that the
+first environment takes 15 to 20 minutes while the cluster is created, and that promoting a
+version is a manual redeploy.]
+{{ENDIF}}
 {{IF has_beanstalk}}
 [Render `phases/generate/generate-docs-deploy-beanstalk-template.md` here, resolving its
 conditional blocks and placeholders, then remove this instruction from the rendered
@@ -305,6 +321,10 @@ guide.]
 
 ### Health Checks
 
+{{IF has_beanstalk_cluster}}
+
+- [ ] Each Beanstalk Cluster web environment responds on its CNAME, read with `aws elasticbeanstalk describe-environments --query "Environments[].CNAME"` — Terraform does not output it
+{{ENDIF}}
 {{IF has_beanstalk}}
 
 - [ ] Application responds on EB environment URL: `http://{{EB_ENVIRONMENT_URL}}/`
@@ -377,7 +397,7 @@ Each hostname has its own target; a hostname is never pointed at another app's e
 <!-- markdownlint-disable MD055 MD056 -->
 
 {{FOR host IN dns_hostnames}}
-| `{{host.hostname}}` | `{{host.heroku_app}}` | {{IF host.target_kind == "alb"}}ALB DNS name{{ENDIF}}{{IF host.target_kind == "eb"}}Elastic Beanstalk environment CNAME{{ENDIF}}{{IF host.target_kind == "express"}}ECS Express Mode endpoint host (the hostname part of the `https://…` output){{ENDIF}}{{IF host.target_kind == "eks"}}Service `EXTERNAL-IP` hostname from `kubectl get svc -n {{host.heroku_app}} web` (exists only after Phase 3){{ENDIF}}{{IF host.target_kind == "none"}}none — `{{host.heroku_app}}` has no web process; this hostname is not routed{{ENDIF}} | {{IF host.output_name}}`{{host.output_name}}`{{ELSE}}—{{ENDIF}} |
+| `{{host.hostname}}` | `{{host.heroku_app}}` | {{IF host.target_kind == "alb"}}ALB DNS name{{ENDIF}}{{IF host.target_kind == "eb"}}Elastic Beanstalk environment CNAME{{ENDIF}}{{IF host.target_kind == "express"}}ECS Express Mode endpoint host (the hostname part of the `https://…` output){{ENDIF}}{{IF host.target_kind == "ebcluster"}}Beanstalk Cluster environment CNAME (manual, after Phase 3){{ENDIF}}{{IF host.target_kind == "eks"}}Service `EXTERNAL-IP` hostname from `kubectl get svc -n {{host.heroku_app}} web` (exists only after Phase 3){{ENDIF}}{{IF host.target_kind == "none"}}none — `{{host.heroku_app}}` has no web process; this hostname is not routed{{ENDIF}} | {{IF host.output_name}}`{{host.output_name}}`{{ELSE}}—{{ENDIF}} |
 {{ENDFOR}}
 
 <!-- markdownlint-enable MD055 MD056 -->
@@ -439,6 +459,7 @@ No `dns.tf` was generated ({{IF custom_domains is empty}}no custom domain was di
    {{IF host.target_kind == "alb"}}{{host.hostname}}  CNAME  <terraform output {{host.output_name}}>          (was: <heroku DNS target>){{ENDIF}}
    {{IF host.target_kind == "eb"}}{{host.hostname}}  CNAME  <terraform output {{host.output_name}}>          (was: <heroku DNS target>){{ENDIF}}
    {{IF host.target_kind == "express"}}{{host.hostname}}  CNAME  <host of terraform output {{host.output_name}}>   (was: <heroku DNS target>) — after the listener step below{{ENDIF}}
+   {{IF host.target_kind == "ebcluster"}}{{host.hostname}}  CNAME  <the environment CNAME from `aws elasticbeanstalk describe-environments --environment-names <the web environment> --query "Environments[0].CNAME"`, after Phase 3>. Request an ACM certificate for the hostname and pass its ARN to the web environment as `aws:elasticbeanstalk:eks:alb` `certificate-arn`, then add the CNAME at your DNS provider.{{ENDIF}}
    {{IF host.target_kind == "eks"}}{{host.hostname}}  CNAME  <EXTERNAL-IP hostname of Service web in namespace {{host.heroku_app}}>  (was: <heroku DNS target>){{ENDIF}}
    {{IF host.target_kind == "none"}}{{host.hostname}}  — not routed: {{host.heroku_app}} has no web process on AWS; decide what should answer for it before cutover{{ENDIF}}
    {{ENDFOR}}
@@ -652,6 +673,8 @@ so adding a key is a Terraform change, not a CLI call. The Elastic Beanstalk ins
 reads only `secret:{{PROJECT_NAME}}/*` and `parameter/{{PROJECT_NAME}}/*`, so new secrets
 and parameters go under that prefix.
 
+<!-- Standard only: the command rows below name beanstalk.tf, enhanced health and the
+     ALB ARN EB reports. Beanstalk Cluster has no cheatsheet rows yet. -->
 {{IF has_beanstalk}}
 
 Elastic Beanstalk runs one environment per process type:{{FOR proc IN eb_processes}} `{{proc.process_type}}` → `{{proc.environment_name}}`;{{ENDFOR}} app-wide actions (restart, config change, rollback) run once per environment, so they loop over `{{EB_ENVIRONMENT_NAMES}}`.
@@ -865,18 +888,21 @@ This directory contains all artifacts needed to migrate your Heroku application(
 | `terraform/baseline.tf` | Account-wide security baseline (contacts, CloudTrail, GuardDuty, budget alerts; Config + Security Hub when compliance declared). Opt-out steps in MIGRATION_GUIDE.md Phase 1 |
 | `terraform/variables.tf` | Input variables (region, VPC, naming, baseline contact emails) |
 | `terraform/outputs.tf` | Output values (endpoints, ARNs, DNS names) |
+{{IF has_beanstalk_cluster}}
+| `.github/workflows/deploy-eb-cluster.yml` (or one `deploy-eb-cluster-<eb_app_slug>.yml` per Cluster app when the design has two or more Beanstalk apps across both modes) | Creates each Beanstalk Cluster application and environment through the official GitHub Action. No Terraform is generated for a Cluster environment: no released AWS provider can express one |
+{{ENDIF}}
 {{IF has_beanstalk}}
 | `terraform/beanstalk.tf` | Elastic Beanstalk applications and environments |
 {{IF eb_deploy_method == "github_actions"}}
-| `.github/workflows/deploy-eb.yml` (or one `deploy-eb-<eb_app_slug>.yml` per EB app when the design has two or more) | GitHub Actions deploy workflow, one variant per app (buildpack image build via `pack` plus Dockerrun bundles for CNB apps; source bundle for apps with a Dockerfile) |
+| `.github/workflows/deploy-eb.yml` (or one `deploy-eb-<eb_app_slug>.yml` per app with Standard formations when the design has two or more Beanstalk apps across both modes) | GitHub Actions deploy workflow, one variant per app (buildpack image build via `pack` plus Dockerrun bundles for CNB apps; source bundle for apps with a Dockerfile) |
 | `.github/workflows/promote.yml` | Approval-gated promote of a running version to production (`heroku pipelines:promote` equivalent) |
 {{ENDIF}}
 {{IF eb_deploy_method == "codepipeline"}}
 | `terraform/pipeline.tf` | Optional CodePipeline source-to-EB deploy path |
 {{ENDIF}}
 {{ENDIF}}
-{{IF has_cnb_app}}
-| `terraform/ecr.tf` | One ECR repository per buildpack app for the pack-built images |
+{{IF has_cnb_app OR has_beanstalk_cluster}}
+| `terraform/ecr.tf` | One ECR repository per buildpack app, and per app with a Beanstalk Cluster service, for the images built in CI |
 {{ENDIF}}
 {{IF has_fargate}}
 | `terraform/ecs.tf` | ECS/Fargate task definitions and services |
@@ -994,7 +1020,7 @@ bash scripts/migrate-redis.sh
 
 ### 5. Deploy Application
 
-{{IF has_beanstalk}}
+{{IF has_beanstalk OR has_beanstalk_cluster}}
 Deploy through the selected Elastic Beanstalk deploy method from `MIGRATION_GUIDE.md` Phase 3. The default is the generated GitHub Actions workflow.
 {{ENDIF}}
 {{IF has_fargate}}
@@ -1031,7 +1057,8 @@ Follow the verification checklist in `MIGRATION_GUIDE.md` Phase 4, then perform 
 
 ### Conditional Section Rules
 
-- `has_beanstalk`: True if any service in design has `aws_service == "Elastic Beanstalk"`
+- `has_beanstalk`: True if any service in design has `aws_service == "Elastic Beanstalk"`. **Standard only** — it gates the Standard deploy template, whose every branch names `deploy-eb.yml`, `promote.yml` or `pipeline.tf`.
+- `has_beanstalk_cluster`: True if any service has `aws_service == "Beanstalk Cluster"`. A guide section that applies to both modes must test both flags; `has_beanstalk` alone does not cover a Cluster-only design
 - `eb_deploy_method`: `preferences.design_constraints.eb_deploy_method.value`; default to `"github_actions"` when absent and `has_beanstalk` is true
 - `containerization_method`: `preferences.operational.containerization_method`; default to `"dockerfile"` when absent. `app_containerization_method`, `has_cnb_app`, `has_dockerfile_app`: see Step 0 variables
 - `has_fargate`: True if any service in design has `aws_service == "Fargate"`

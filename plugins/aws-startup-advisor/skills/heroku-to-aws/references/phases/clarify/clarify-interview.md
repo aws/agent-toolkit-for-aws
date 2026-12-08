@@ -502,7 +502,13 @@ built.
 
 1. Build one recommendation row for each `resource_type == "formation"` using `{heroku_app}:{process_type}` as the formation key.
 2. Ignore `release` process types for persistent compute; they are deploy-time hooks.
-3. If `process_type != "web"` AND `quantity > 1`, recommend `ecs-fargate` for that formation with `chosen_by: "system_forced"` because EB SingleInstance cannot preserve horizontal worker capacity and EB Worker tier is SQS-daemon based, not a Heroku persistent-worker equivalent.
+3. If `process_type != "web"` AND `quantity > 1`, recommend `ecs-fargate` for that
+   formation with `chosen_by: "system_forced"`. Neither Beanstalk Standard shape preserves
+   the dyno count: a Standard non-web environment is single-instance, and its Worker tier
+   is not a drop-in replacement for a Heroku persistent worker. Beanstalk Cluster would
+   hold it as replicas, but Cluster is a user choice in this skill, not yet a computed
+   recommendation (see the Beanstalk Cluster facts below), so a scaled non-web formation is
+   not routed there automatically. A user who wants it picks option 2.
 4. For all other formations, recommend `elastic_beanstalk` by default because it preserves the Heroku-like managed platform model. Add reason text from available signals:
    - web dynos → "managed LoadBalanced EB environment preserves PaaS-style web delivery"
    - non-web `quantity == 1` → "SingleInstance WebServer environment preserves the persistent worker process model"
@@ -519,18 +525,25 @@ built.
    `chosen_by: "system_recommended"` and the reason: "every app already ships from a
    Dockerfile on Heroku's container stack, so the team already builds and owns its images;
    a managed container service is the closer match." Set `recommendation.value:
-   "ecs-fargate"`, `confidence: "high"`. The reason names no ECS shape: whether a web
-   dyno gets ECS Express Mode or a standard ECS service is decided later (see **Row
-   wording for Fargate web formations**), and `recommendation.reasons` is persisted and
-   quoted by the report, so it must not promise either. This follows AWS's rule for
-   choosing between Beanstalk and ECS: decide by the management model the team already
-   has, not by workload compatibility, since an ordinary web app runs on either. The user
-   can still pick option 2 to force EB. Do **not** fire this when the status is
+   "ecs-fargate"`, `confidence: "high"`. The reason names no ECS shape: whether a web dyno
+   gets ECS Express Mode or a standard ECS service is decided later (see **Row wording for
+   Fargate web formations**), and `recommendation.reasons` is persisted and quoted by the
+   report, so it must not promise either. This follows AWS's rule for choosing between
+   Beanstalk and ECS: decide by the management model the team already has, not by workload
+   compatibility, since an ordinary web app runs on either.
+
+   **Name Beanstalk Cluster when this fires.** It is the other managed container service
+   that fits a team owning its images — it takes a prebuilt image directly and keeps the
+   same Beanstalk applications, versions and environments. Add one sentence after the
+   recommendation: "Elastic Beanstalk Cluster would also take that image and keep you on
+   Beanstalk; it is option 2." Do not change the recommendation because of it. The user can still
+   pick option 3 to force Beanstalk Standard. Do **not** fire this when the status is
    `"buildpack_only"`, `"partial"`, or not yet resolved (Q12b itself is asked in Batch 3;
    only extraction or the sheet can resolve it before Q12c): a buildpack team has not
-   chosen to own images, and EB's source-deployment model is the closer match for them.
+   chosen to own images, and Standard's source-deployment model is the closer match for
+   them.
    When 4b fires, the computed plan is shaped exactly like 4a's (`compute_target.default`
-   is `"ecs-fargate"`, `system_forced` rows need no `overrides[]` entry, option 2 writes
+   is `"ecs-fargate"`, `system_forced` rows need no `overrides[]` entry, option 3 writes
    them back as overrides); the only difference is that 4b writes no `scale_note`.
 4a. **Scale check.** Count the non-release formation rows. If the count is **more than
    40**, replace the EB default from step 4 with `ecs-fargate` for every row that is not
@@ -539,8 +552,8 @@ built.
    {N} environments to deploy, patch and monitor separately; shared ECS clusters keep
    that to a handful of clusters with one service per process type." Set
    `recommendation.value: "ecs-fargate"`, `confidence: "high"`, and add
-   `recommendation.scale_note: "{N} formations"`. The user can still pick option 2 to
-   force EB. At or below the threshold, step 4 stands: EB's managed-environment model is
+   `recommendation.scale_note: "{N} formations"`. The user can still pick option 3 to
+   force Beanstalk Standard. At or below the threshold, step 4 stands: EB's managed-environment model is
    the better fit for a small estate. The boundary is exact: 40 non-release formations
    keep the EB default; 41 flip it to Fargate.
 
@@ -551,7 +564,7 @@ built.
    Rows that step 3 already marked `system_forced` (scaled non-web workers) need no
    `overrides[]` entry when the default is Fargate — they resolve to Fargate through the
    default; keep their reason text in `recommendation.reasons`. Only when the user picks
-   option 2 (EB override) are they written back as `system_forced` Fargate overrides,
+   option 3 (the Standard override) are they written back as `system_forced` Fargate overrides,
    because the default is EB again and they must not downgrade.
 
    The threshold is about operability, not cost: the Estimate prices either shape, but a
@@ -560,45 +573,52 @@ built.
    `critical`, append one sentence to the presentation regardless of the compute
    target: "Keeping the Heroku workflow depends on the deploy pipeline layer (the
    report's Developer workflow section), not on Beanstalk versus ECS."
-5. Derive the recommendation summary:
-   - If step 4a or 4b set the Fargate default → `recommendation.value: "ecs-fargate"`, `confidence: "high"` (reasons include the scale reason or the container-signal reason, or both when both fired; `system_forced` rows do not make this `"mixed"` — every row is Fargate). This rule wins over the two below.
+5. Derive the recommendation summary, taking the first line that matches:
+   - If step 4a or 4b set the Fargate default → `recommendation.value: "ecs-fargate"`, `confidence: "high"` (reasons include the scale reason or the container-signal reason, or both when both fired; `system_forced` rows do not make this `"mixed"` — every row is Fargate). This rule wins over the three below.
    - If all non-release rows recommend EB → `recommendation.value: "elastic_beanstalk"`, `confidence: "high"`
    - If any row is system-forced to Fargate while others remain EB → `recommendation.value: "mixed"`, `confidence: "high"`
-   - If the user explicitly chooses all-Fargate or EKS below → record that user choice as the default with no system recommendation override, except scaled non-web EB downgrades remain forbidden.
+   - If the user explicitly chooses all-Fargate, Cluster or EKS below → record that user choice as the default with no system recommendation override, except scaled non-web EB downgrades remain forbidden.
 
 **Present the targets in Heroku terms, then the computed recommendation, then the choices.** A Heroku
-user cannot choose between service names; the three targets differ in the management model, and
-that is what the explanation must make visible. Keep the comparison to the four rows below, keep
+user cannot choose between service names; the targets differ in the management model, and
+that is what the explanation must make visible. Keep the comparison to the five rows below, keep
 each cell to one line, and do not add a cost column: the Estimate phase prices whichever plan is
 chosen, and a number here would be a guess. Example wording:
 
-> Three ways to run your dynos on AWS. They differ in how much of the platform you take on:
+> Ways to run your dynos on AWS. They differ in how much of the platform you take on:
 >
-> | | Elastic Beanstalk | ECS Fargate | Amazon EKS |
-> | --- | --- | --- | --- |
-> | Closest to | Heroku as you use it today: push source, the platform builds and runs it | A Heroku app you already ship as a container image | Kubernetes you run yourself |
-> | You deploy | Source, a Dockerfile, or an image; a deploy pipeline is generated (Q12d) | A container image you build (we generate the Dockerfile or buildpack image build if you have none) | Images plus Kubernetes manifests |
-> | You operate | Nothing below the app: AWS patches the platform and the EC2 instances it runs | Nothing below the container: no instances, no cluster to size; web dynos get a generated load balancer, HTTPS, auto scaling and logs; a web dyno can use ECS Express Mode, which provisions them, when you keep your current DNS provider (Q10) and the app qualifies (dyno within 4 vCPU / 8 GiB, own Dockerfile, no Private Space) | The cluster: upgrades, nodes, add-ons |
-> | Scaling and billing | EC2 instances, billed while they run, including when idle | Per task vCPU and memory, billed while tasks run, scaled on traffic | Node groups or EKS Auto Mode, plus the cluster fee |
+> | | Beanstalk Cluster | Beanstalk Standard | ECS Fargate | Amazon EKS |
+> | --- | --- | --- | --- | --- |
+> | Closest to | Heroku today: push source, the platform runs it, with your environments sharing one cluster | The same, but each environment gets its own EC2 instances | A Heroku app you already ship as an image | Kubernetes you run yourself |
+> | You deploy | Source for Beanstalk to build, or an image you have | Source, a Dockerfile, or an image; pipeline generated (Q12d) | An image you build (we generate the build if you have none) | Images plus Kubernetes manifests |
+> | You operate | Nothing below the app, and no cluster: Beanstalk runs the Kubernetes cluster, its version and add-ons; Auto Mode sizes the nodes. You never pick a cluster, a version or a machine | Nothing below the app: AWS patches the OS and platform and provisions the load balancer, Auto Scaling, health and logs. You still pick the instance type and scaling bounds | Nothing below the container: no instances, no cluster to size; web dynos get a generated load balancer, HTTPS, auto scaling and logs; a web dyno can use ECS Express Mode, which provisions them, when you keep your current DNS provider (Q10) and the app qualifies (dyno within 4 vCPU / 8 GiB, own Dockerfile, no Private Space) | The cluster: upgrades, nodes, add-ons |
+> | A worker at 2+ dynos | Stays here, as replicas | Moves to Fargate: a Standard worker environment holds one instance, and the Worker tier needs an HTTP endpoint fed by SQS | Stays here, as tasks | Stays here, as replicas |
+> | Scaling and billing | Replicas bin-packed onto shared nodes, so environments need no instances of their own; the EKS control plane fee and Auto Mode compute are billed, and it is not Free Tier eligible | EC2 instances, billed while they run, idle included — but you can pause an environment to stop its instance charges, which suits a dev or staging copy | Per task vCPU and memory, billed while tasks run | Node groups or Auto Mode, plus the cluster fee |
+>
+> Beanstalk Cluster is usually the closer match to how Heroku ran your app:
+> environments share bin-packed compute instead of each getting its own instances, you
+> never choose a machine, and a worker runs at your dyno count as replicas.
 >
 > Based on your Heroku formations, I recommend:
 >
-> - `web` → Elastic Beanstalk: managed PaaS-style web environment
-> - `worker x3` → ECS Fargate: EB cannot horizontally scale persistent workers
+> - `web` → Beanstalk Standard: one load-balanced environment
+> - `worker x3` → ECS Fargate: a Standard worker environment holds one instance
+> - `clock` → Beanstalk Standard: one instance, no load balancer
 >
-> Elastic Beanstalk remains the default for EB-compatible dynos. Fargate is used where the Heroku formation requires horizontal non-web capacity.
+> Beanstalk remains the default. A formation moves to Fargate only where Standard cannot run it the way it runs on Heroku today; choose option 2 to run all of them on Beanstalk Cluster.
 >
 > Which compute target plan should we use?
 >
 > 1. Use this recommendation (default)
-> 2. Use Elastic Beanstalk for all EB-compatible formations; keep system-forced Fargate overrides for scaled non-web workers
-> 3. Use ECS Fargate for all dyno formations (web dynos get a standard ECS service behind a generated ALB with HTTPS, auto scaling and logs; they move to ECS Express Mode, with AWS provisioning those, if you keep your current DNS provider (Q10, default is Route 53), the dyno fits 4 vCPU / 8 GiB, the app ships its own Dockerfile, the app is not in a Private Space and releases are canary (Q12e); workers get standard ECS services)
-> 4. Use EKS — team has Kubernetes expertise and wants full K8s control
-> 5. EKS acceptable — team can operate K8s, prefers managed node groups to reduce burden
-> 6. Set per-formation targets manually
+> 2. Beanstalk Cluster — a PaaS that runs your application as containers on an Amazon EKS cluster it creates and operates for you. Faster deployments and autoscaling, better utilisation across several environments, and managed OpenTelemetry.
+> 3. Beanstalk Standard — a PaaS that runs your application on Amazon EC2 instances it manages for you. Most cost effective for smaller or fewer applications, and the mode to use when a process needs durable local disk
+> 4. Use ECS Fargate for all dyno formations (web dynos get a standard ECS service behind a generated ALB with HTTPS, auto scaling and logs; they move to ECS Express Mode, with AWS provisioning those, if you keep your current DNS provider (Q10, default is Route 53), the dyno fits 4 vCPU / 8 GiB, the app ships its own Dockerfile, the app is not in a Private Space and releases are canary (Q12e); workers get standard ECS services)
+> 5. Use EKS — team has Kubernetes expertise and wants full K8s control
+> 6. EKS acceptable — team can operate K8s, prefers managed node groups to reduce burden
+> 7. Set per-formation targets manually
 
 **Row wording for Fargate web formations.** Whenever a `web` row resolves to `ecs-fargate` in the
-computed plan (step 4a or step 4b), write it as "`web` → ECS Fargate: a standard ECS service behind
+computed plan (step 4a, or a user choice of option 4), write it as "`web` → ECS Fargate: a standard ECS service behind
 a generated load balancer with HTTPS, auto scaling and logs" and append the reason from the step
 that set it. Design decides the final `ecs_mode` per formation (`design-mapping.md` 2A), and it
 uses ECS Express Mode only when **all** of these hold: `dns_strategy` is `"external"` (a Route 53
@@ -617,14 +637,14 @@ eliminator is already known when Q12c is asked:
   `dyno-fargate-sizing.json` (`eco`, `basic`, `standard-*`, `performance-m`, `private-s`/`-m`,
   `shield-s`/`-m`; `performance-l` and larger map to 16 GiB or more and are out), (b) the app is
   not in a Private Space, and (c) the app runs the `container` stack or is already listed in
-  `operational.dockerfile_apps[]` — under step 4b every app qualifies; under step 4a with the
+  `operational.dockerfile_apps[]` — on an all-container estate every app qualifies; under step 4a with the
   default buildpack path (`containerization_method: "cnb_heroku_builder"`) every buildpack app
   resolves to CNB and does **not** qualify. When any of (a)–(c) fails, write the standard-service
   row as-is and name the condition in one clause ("`performance-l` is above the Express Mode task
   size", "Private Space apps stay behind a Terraform-owned ALB", "buildpack apps are built with
   Cloud Native Buildpacks, which Express Mode does not take").
 
-Worker rows never mention Express Mode. The option 3 text carries the same conditions in short form.
+Worker rows never mention Express Mode. The option 4 text carries the same conditions in short form.
 
 **Comparison facts, for follow-up questions.** Elastic Beanstalk accepts the same inputs Heroku
 does (source with a supported runtime, a Dockerfile, or a prebuilt image) and is the entry path
@@ -645,42 +665,41 @@ workload could run on either: almost every web app could. Do not recommend AWS A
   - neither step 4a nor step 4b fired (40 or fewer non-release formations, and the 4b trigger does not hold: `containerization_status` was not resolved to `"containerized"` before Q12c) → `design_constraints.compute_target: { "default": "elastic_beanstalk", "overrides": [<system_forced Fargate overrides>], "chosen_by": "system_recommended", "recommendation": { "value": "elastic_beanstalk|mixed", "confidence": "high|medium|low", "reasons": [<summary reasons>] } }`
   - step 4b fired and step 4a did not → `design_constraints.compute_target: { "default": "ecs-fargate", "overrides": [], "chosen_by": "system_recommended", "recommendation": { "value": "ecs-fargate", "confidence": "high", "reasons": [<container-signal reason from step 4b>, <system_forced worker reasons, if any>] } }` — no `scale_note`.
   - step 4a **fired** (41 or more, whether or not 4b also fired) → `design_constraints.compute_target: { "default": "ecs-fargate", "overrides": [], "chosen_by": "system_recommended", "recommendation": { "value": "ecs-fargate", "confidence": "high", "reasons": [<scale reason from step 4a>, <container-signal reason from step 4b when 4b also fired>, <system_forced worker reasons, if any>], "scale_note": "{N} formations" } }`. Never write `"default": "elastic_beanstalk"` for an accepted Fargate recommendation — Design resolves the target from `default`/`overrides[]`, so that would silently rebuild the per-formation EB estate the recommendation exists to avoid.
-- 2 → `design_constraints.compute_target: { "default": "elastic_beanstalk", "overrides": [<system_forced Fargate overrides for every non-web quantity > 1 formation>], "chosen_by": "user", "recommendation": <the computed recommendation from steps 3–5, unchanged — including "value": "ecs-fargate" and "scale_note" when step 4a fired> }`, and `recommendation.reasons` MUST include "user selected EB for all EB-compatible formations". This is the explicit EB override: it is the only path that keeps an EB default above the threshold, and the preserved `scale_note` lets the report say the recommendation was declined.
-- 3 → `design_constraints.compute_target: { "default": "ecs-fargate", "overrides": [], "chosen_by": "user", "recommendation": { "value": "ecs-fargate", "confidence": "high", "reasons": ["user selected direct managed containers for all dyno formations"] } }`
-- 4 → `design_constraints.compute_target: { "default": "eks-managed", "overrides": [], "chosen_by": "user", "recommendation": { "value": "eks-managed", "confidence": "high", "reasons": ["user selected Kubernetes control"] } }`
-- 5 → `design_constraints.compute_target: { "default": "eks-or-ecs", "overrides": [], "chosen_by": "user", "recommendation": { "value": "eks-or-ecs", "confidence": "medium", "reasons": ["user can operate Kubernetes but prefers managed node groups"] } }`
-- 6 → ask a short follow-up listing each formation and write `overrides[]` for user-selected deviations from the default. Do not allow EB for scaled non-web formations unless the user first changes the Heroku quantity to 1 or accepts a manual non-generated exception; generated artifacts must keep those formations on Fargate.
+- 2 → `design_constraints.compute_target: { "default": "elastic_beanstalk_cluster", "overrides": [], "chosen_by": "user", "recommendation": { "value": "elastic_beanstalk_cluster", "confidence": "high", "reasons": ["user selected Beanstalk Cluster for every formation"] } }`. Write **no** `system_forced` Fargate overrides for scaled non-web formations on this path: Cluster has no tier distinction and scales a non-web process by replica count, so the step 3 guard does not apply. Carry the computed recommendation's `scale_note` unchanged when step 4a fired. Then, for each `web` formation whose app runs in a Private Space whose `trusted_ip_ranges` are **restricted** (the normalization in `generate-terraform.md` § Trusted IP Ranges: drop `/0` entries; the list is unrestricted only when it contained `0.0.0.0/0`), add an `overrides[]` entry `{ "formation": "<app>:web", "value": "elastic_beanstalk", "reason": "Trusted IP ranges are enforced by the web ACL, which this plan does not attach to a Cluster ALB", "chosen_by": "system_forced" }` and say so in one sentence naming the app. Non-web formations stay on Cluster: they have no load balancer to restrict. Then, for each non-web formation that resolves to Cluster, whose `config.command` is null and whose app ships its own Dockerfile (container stack or `operational.dockerfile_apps`), ask once: "`<app>` `<process>` has no start command on record. A Cluster environment runs the image's default process, so what command starts it? Say _image default_ if the image picks the process itself (for example from `PROCESS_TYPE`)." Write the answer to `design_constraints.cluster_process_commands["<app>:<process>"]` (`image_default` for that reply); leave the key out when the user does not answer. A buildpack app needs no answer: its process is selected by name. When confirming this choice, say once, in one sentence: "This plan attaches no web ACL to Beanstalk Cluster web environments, and there is no generated command cheatsheet or promote workflow." Do not repeat it elsewhere in the question.
+- 3 → `design_constraints.compute_target: { "default": "elastic_beanstalk", "overrides": [<system_forced Fargate overrides for every non-web quantity > 1 formation>], "chosen_by": "user", "recommendation": <the computed recommendation from steps 3–5, unchanged — including its value and scale_note when step 4a fired> }`, and `recommendation.reasons` MUST include "user selected Beanstalk Standard for every formation it fits". This is the explicit Standard override and the **only** path that writes the step 3 overrides: a Standard default cannot hold a scaled non-web formation, so each one moves to Fargate here. It is also the only path that keeps a Standard default above the 40-formation threshold, and the preserved recommendation lets the report say which computed plan was declined.
+- 4 → `design_constraints.compute_target: { "default": "ecs-fargate", "overrides": [], "chosen_by": "user", "recommendation": { "value": "ecs-fargate", "confidence": "high", "reasons": ["user selected direct managed containers for all dyno formations"] } }`
+- 5 → `design_constraints.compute_target: { "default": "eks-managed", "overrides": [], "chosen_by": "user", "recommendation": { "value": "eks-managed", "confidence": "high", "reasons": ["user selected Kubernetes control"] } }`
+- 6 → `design_constraints.compute_target: { "default": "eks-or-ecs", "overrides": [], "chosen_by": "user", "recommendation": { "value": "eks-or-ecs", "confidence": "medium", "reasons": ["user can operate Kubernetes but prefers managed node groups"] } }`
+- 7 → ask a short follow-up listing each formation and write `overrides[]` for user-selected deviations from the default. Do not allow `elastic_beanstalk` (Standard) for scaled non-web formations unless the user first changes the Heroku quantity to 1 or accepts a manual non-generated exception; generated artifacts must keep those formations on Fargate or `elastic_beanstalk_cluster`, either of which preserves horizontal non-web capacity.
 
 **Default:** 1 — use the computed recommendation. "I don't know", a skipped question, "use defaults for the rest" and the fast path all map to 1 — the computed plan, including the Fargate default when step 4a or 4b fired (the 4b trigger holds on the fast path whenever extraction resolved `containerization_status` to `"containerized"`) — never to a blind EB-only default.
 
-**Design impact:** Design resolves each formation from `compute_target.default` plus matching `overrides[]`. EB-compatible web dynos map to LoadBalanced EB environments. EB-compatible persistent non-web dynos with `quantity == 1` map to SingleInstance WebServer environments. Persistent non-web dynos with `quantity > 1` map to Fargate to preserve horizontal worker count. `"ecs-fargate"` maps formations to Fargate services. `"eks-managed"` or `"eks-or-ecs"` maps formations to EKS Deployments. Non-formation resources (Postgres, Redis, Kafka, add-ons) are unaffected.
+**Design impact:** Design resolves each formation from `compute_target.default` plus matching `overrides[]`. `"elastic_beanstalk"` (Standard): EB-compatible web dynos map to LoadBalanced EB environments; persistent non-web dynos with `quantity == 1` map to SingleInstance WebServer environments; persistent non-web dynos with `quantity > 1` map to Fargate to preserve horizontal worker count. `"elastic_beanstalk_cluster"`: every non-release formation maps to one Cluster environment (`tier Name=Cluster,Type=EKS`) with `load-balancer-type` `ALB` for `web` and `None` for non-web, and `quantity` becomes the replica count it runs at, so no formation is forced off this target. `"ecs-fargate"` maps formations to Fargate services. `"eks-managed"` or `"eks-or-ecs"` maps formations to EKS Deployments. Non-formation resources (Postgres, Redis, Kafka, add-ons) are unaffected.
 
 **Fir intent precedence:** If Q11 (Fir intent = "self_managed_eks_ecs") and Q12c conflict, the compute target plan takes precedence for non-Fir formations. Fir workloads remain deferred in v1 regardless of this setting.
 
-**Beanstalk Cluster note (informational only):** Elastic Beanstalk also has a Cluster
-environment type (`--tier Name=Cluster,Type=EKS`, generally available) that runs
-containers on an Amazon EKS cluster Beanstalk creates and operates. This skill does not
-generate, price or deploy it, and it is not a `compute_target` value: every
-`elastic_beanstalk` formation is designed and priced as Beanstalk Standard (EC2). When the
-resolved plan resolves three or more non-release formations to `elastic_beanstalk`, add one
-sentence after the recommendation: "Elastic Beanstalk Cluster, which shares one
-Kubernetes cluster across environments, can lower per-app cost for a larger portfolio,
-but this estimate prices Standard (EC2) environments only; ask your AWS team before
-choosing it." The predicate is one count: take each non-release formation, resolve its
-target from `compute_target.default` plus matching `overrides[]` (whichever plan the user
-accepted or set, including manual per-formation targets), and count those that resolve to
-`elastic_beanstalk`. Show the sentence when the count is 3 or more, whatever the number
-of Heroku apps; formations resolved to Fargate or EKS do not count. Examples: one app with
-`web`, `worker` and `clock` all on EB counts 3 and shows it; three EB formations plus one
-user-selected Fargate formation counts 3 and shows it; two EB formations count 2 and do
-not; an all-Fargate or EKS plan counts 0 and does not. Do not change any answer, field or option because of this note. If the user asks
-about Cluster mode, tell them these points from the AWS documentation:
+**Beanstalk Cluster facts:** Cluster is `compute_target` value
+`elastic_beanstalk_cluster` (`tier Name=Cluster,Type=EKS`, generally available), offered as
+option 2 and designed and priced like any other target. Generate emits the deploy workflow or CLI steps, the data-store access rules and the custom-domain DNS and TLS steps. What it does not emit: a web ACL for a Cluster web environment, a command cheatsheet, and a promote workflow. Nothing recommends Cluster automatically yet; it stays a user choice until more Cluster deployments are observed. It is the Cluster column
+of the comparison table above, and this note is the detail behind that column — keep the two
+consistent when either changes. One environment per process type still applies: Cluster
+shares the cluster, not the environments, so the environment count is the same as Standard
+and only the instance footprint changes. Never say or imply that choosing Cluster reduces
+the number of environments.
+
+Use these points when the user asks about Cluster, when the plan resolves any formation to
+it, or when they are weighing it against Standard. They come from AWS's public
+documentation, the service's own configuration options, and the launch blog post; say which
+of the three a figure comes from:
 
 - Fit: stateless container replicas only. Local disk is lost on restart, so persistent
   non-web dynos need external storage first. Windows/.NET Framework on IIS and apps that
-  cannot be containerized stay on Standard. AWS also lists workloads under about
-  $500/month as a better fit for Standard, because a single app cannot offset the EKS
-  control plane fee and EKS Auto Mode premium.
+  cannot be containerized stay on Standard. A single application also cannot offset the
+  flat EKS control plane fee and the EKS Auto Mode premium through bin packing, because
+  there is nothing to pack it with, so a small single-app estate is a better fit for
+  Standard. The launch blog post — not the documentation — puts that crossover at about
+  $500/month of spend; attribute the figure to the blog post if you cite it, because no
+  AWS documentation states it.
 - Cost: no Beanstalk charge, but the EKS control plane, EKS Auto Mode compute, ECR and
   CloudWatch are billed, and it is not Free Tier eligible. Environments in the same
   account with the same subnet set share one cluster; a different subnet set creates and
@@ -688,30 +707,62 @@ about Cluster mode, tell them these points from the AWS documentation:
   common reason to use different subnet sets, so a prod plus staging setup can mean two
   clusters unless the user accepts one shared cluster. Private subnets need a NAT
   gateway or equivalent outbound route.
-- Isolation: a shared cluster is soft multi-tenancy (shared control plane, shared nodes
-  unless `node-pool` is set, no outbound traffic restriction). Environments for
+- Isolation: Beanstalk blocks network traffic between environments on a shared cluster by
+  default, with no option that turns it off, and three `ingress-*` options permit specific
+  environments or groups when they do need to talk. What a shared cluster does not
+  separate: the control plane, the nodes unless `node-pool` is set, and outbound traffic,
+  which no option restricts. That makes it soft multi-tenancy, so environments for
   different end customers, or under a compliance regime that needs infrastructure
   separation, belong on separate subnet sets.
 - Setup: one environment per Heroku process type, with `load-balancer-type=None` for
   workers and internal services. The subnets and the cluster, node and observability
-  roles cannot be changed after creation. The first environment takes 15 to 20 minutes
-  because the cluster is created, and the cluster is deleted up to 3 hours after the
-  last environment is terminated.
-- Images: Beanstalk builds source into an image with CodeBuild (Docker or Cloud Native
-  Buildpacks, with the builder named explicitly) or runs a prebuilt ECR image. The image
-  architecture (default `amd64`) must match the environment's `arch` option.
-- Not covered here: Terraform generation. AWS says Terraform through the AWS provider
-  can define Cluster environments; this skill has not verified the resource arguments.
+  roles cannot be changed after creation — Beanstalk rejects such an update rather than
+  moving the environment, so changing either means a new environment and a CNAME swap.
+  The first environment takes 15 to 20 minutes because the cluster is created, and the
+  cluster is deleted up to 3 hours after the last environment is terminated.
+- Cluster lifecycle, all service-managed: Beanstalk picks the Kubernetes version when it
+  creates the cluster and that version is fixed for the cluster's life, so an environment
+  joining an existing cluster runs the version that cluster already has. Beanstalk
+  installs and pins the add-ons the environment relies on and applies a new pinned
+  version during a later environment create or update — the customer does not plan or
+  apply it. Changing the cluster outside Beanstalk operations causes drift: Beanstalk
+  pauses maintenance, stops placing new environments on it, and updates to the
+  environments already on it fail until the change is reverted. Tell a customer who plans
+  to manage the cluster with `kubectl` or Terraform that this is the cost.
+- Images: an application version carries either source for Beanstalk to build or an image
+  that already exists — exactly one, never both. For a source build, supply a source
+  bundle in S3 and a build type of `docker` (a Dockerfile in the source) or `buildpack`
+  (Cloud Native Buildpacks, with the builder named explicitly, because Beanstalk does not
+  detect one). Source builds run on CodeBuild, so they work only in Regions where
+  CodeBuild is available; elsewhere supply a prebuilt image. A prebuilt image can live in
+  ECR or any registry that allows an unauthenticated pull; private images need ECR, which
+  the environment's node role authenticates to. The image architecture (default `amd64`)
+  must match the environment's `arch` option.
+- Not covered here: Terraform generation, because the AWS provider cannot express a
+  Cluster environment. `aws_elastic_beanstalk_environment` validates `tier` to
+  `WebServer` or `Worker` only and rejects the Cluster tier, and
+  `aws_elastic_beanstalk_application_version` has no way to name a container image or ask
+  Beanstalk to build one (checked against provider 6.74.0). Cluster environments are
+  created through the console, the AWS CLI, the API, or the official
+  `aws-actions/aws-elasticbeanstalk-deploy` GitHub Action, which creates the application
+  and environment when they do not exist (`create-environment-if-not-exists`, default
+  true), sets the Cluster tier, and takes either `image-uri` for a prebuilt image or
+  `build-configuration` carrying the `ImageConfiguration.Build` settings for a source
+  build; the Cluster path also needs `cluster-role`, `node-role` and
+  `observability-role`, and is mutually exclusive with `solution-stack-name` and
+  `platform-arn`. The Elastic Beanstalk team is working on Terraform support for Cluster
+  environments; until it ships in a released provider version, do not generate Terraform
+  for them.
 
 #### Q12d — Elastic Beanstalk Deployment Mechanism
 
-> _**Generate-time question.** Fires only when the resolved compute target plan includes Elastic Beanstalk: `design_constraints.compute_target.default` is `"elastic_beanstalk"`, the field is absent, or any per-formation override resolves to `"elastic_beanstalk"`. When it fires it is **not asked in Clarify** — the default below is written with `chosen_by: "default"` and `Q12d` is listed in `metadata.questions_deferred_to_generate`; it is asked for real at the Decision gate's **[C] Generate** (`estimate-assemble.md` § Confirm execution choices). Only Generate reads `eb_deploy_method`._
+> _**Generate-time question.** Fires when the resolved compute target plan includes either Beanstalk mode: `design_constraints.compute_target.default` is `"elastic_beanstalk"` or `"elastic_beanstalk_cluster"`, the field is absent, or any per-formation override resolves to either. **Offer option 2 only for Standard formations.** CodePipeline cannot deploy a Cluster environment: its deploy stage hands a source tree to a Beanstalk platform, which a Cluster environment does not have. A Cluster-only plan is therefore offered options 1 and 3 alone, and an answer of 2 is invalid — re-ask with that sentence. For a mixed plan the answer applies to the Standard formations. The Cluster formations take option 1 or 3 as answered, and **when the answer is 2 they take option 1**: one `eb_deploy_method` value cannot carry two answers, so CodePipeline for the Standard formations means the GitHub Actions workflow for the Cluster ones. Say so when asking. When it fires it is **not asked in Clarify** — the default below is written with `chosen_by: "default"` and `Q12d` is listed in `metadata.questions_deferred_to_generate`; it is asked for real at the Decision gate's **[C] Generate** (`estimate-assemble.md` § Confirm execution choices). Only Generate reads `eb_deploy_method`._
 >
 > How do you want to deploy code changes to Elastic Beanstalk?
 >
-> 1. GitHub Actions — deploy from your existing workflow using OIDC role assumption, no AWS-managed pipeline (default)
+> 1. GitHub Actions — deploy from a workflow in your own GitHub repository using OIDC role assumption, no AWS-managed pipeline (default). Needs your application code in a GitHub repository: a Heroku app pushed only to `git.heroku.com` has none, and that code has to live somewhere before this path works
 > 2. AWS CodePipeline — AWS-managed pipeline triggered on GitHub push; requires one-time GitHub connection authorization in the AWS console
-> 3. Manual CLI — no automated pipeline; deploy via the EB/AWS CLI as documented in `MIGRATION_GUIDE.md`
+> 3. Manual CLI — no automated pipeline, and no GitHub repository needed; deploy via the EB/AWS CLI as documented in `MIGRATION_GUIDE.md`
 
 **Interpret:**
 
@@ -1140,6 +1191,8 @@ are containerized for AWS.
 
 **Validate (CNB):** when Q12f (containerization method) stored `containerization_method: "cnb_heroku_builder"`, option 2 is **not offered**. Present option 1 with: "Your buildpack apps are built by `pack` and published to ECR; Elastic Beanstalk and Fargate pull them with their ECR permissions. An existing registry is not supported for that path — choose a Dockerfile in Q12e if you need one." An answer of 2 in that case is invalid — re-ask with that sentence and never store `external` alongside `cnb_heroku_builder`. Generate halts on the combination if a stale preferences file carries it (`generate-terraform.md` Step 5.5), so the contradiction is resolved here, before it is written.
 
+**Validate (Cluster):** when `design_constraints.compute_target` resolves any formation to `elastic_beanstalk_cluster`, option 2 is **not offered** either: the Cluster workflow and guide push one image per process type to ECR only. Present option 1 with: "Beanstalk Cluster images are built in CI and pushed to ECR; an existing registry is not supported for that path." Never store `external` alongside a Cluster formation.
+
 ---
 
 #### Q13 — Log Retention
@@ -1337,7 +1390,7 @@ writes the field and `sources.Q17` without a reprice or scenario rebase
 | Q12b — Containerization   | 2 (buildpack_only)                      | `containerization_status: "buildpack_only"` (no `dockerfile_apps`; the follow-up fires only on an explicit `partial` answer) |
 | Q12f — Containerization method | 1 (CNB, Heroku builder)            | `containerization_method: "cnb_heroku_builder"` (`"dockerfile"` without asking when Q12b is `containerized`) |
 
-| Q12c — Compute target     | 1 (use computed recommendation)         | `design_constraints.compute_target` follows the computed plan: `default: "elastic_beanstalk"` plus any `system_forced` Fargate overrides at 40 or fewer non-release formations when `containerization_status` was not resolved to `"containerized"` before Q12c (the step 4b trigger, by extraction on either path or on the sheet); `default: "ecs-fargate"` with `recommendation.scale_note` at 41 or more, or without the note when the 4b trigger holds |
+| Q12c — Compute target     | 1 (use computed recommendation)         | `design_constraints.compute_target` follows the computed plan: `default: "elastic_beanstalk"` plus any `system_forced` Fargate overrides at 40 or fewer non-release formations when `containerization_status` was not resolved to `"containerized"` before Q12c (the step 4b trigger, by extraction on either path or on the sheet); `default: "ecs-fargate"` with `recommendation.scale_note` at 41 or more, or without the note when the 4b trigger holds. `elastic_beanstalk_cluster` is never a computed default — only a user choice at option 2 |
 | Q12d — EB deploy method   | 1 (GitHub Actions)                      | `eb_deploy_method: "github_actions"` when resolved compute plan includes EB                                 |
 | Q12e — Release strategy   | 1 (canary)                              | `release_strategy: "canary"` when a web formation lands on Fargate with `dns_strategy: "external"`; N/A otherwise |
 | Q12 — Registry            | 1 (ECR)                                 | `container_registry: "ecr"`                                                                                 |
