@@ -371,16 +371,24 @@ def _image_target(source_price: float | None, prices: dict[str, float]) -> str:
     """design-ai.md Step 2 item 1: Core or Ultra, whichever is nearer the source's per-image price; Core on a tie or when unknown."""
     if source_price is None:
         return CORE
-    return min((CORE, ULTRA), key=lambda t: (abs(prices[t] - source_price), t != CORE))
+    return min((CORE, ULTRA), key=lambda t: (round(abs(prices[t] - source_price), 9), t != CORE))
 def test_the_image_rule_is_stated_in_design_step_2_item_1() -> None:
     item = " ".join(DESIGN_DOC[DESIGN_DOC.index("1. **By capability:**"):DESIGN_DOC.index("2. **Text models")].split())
     for phrase in ("whichever is nearer the source's per-image price in `source-provider-pricing.md` (Core on a tie)",
                    "and Core when that price is unknown"):
         assert phrase in item, phrase
-@pytest.mark.parametrize(("price", "expected"), [(None, CORE), (0.02, CORE), (0.04, CORE), (0.06, CORE), (0.061, ULTRA), (0.08, ULTRA), (0.12, ULTRA)])
+def _image_rule_cases() -> list[tuple]:
+    """Source prices on each side of the midpoint between the two prices the cache lists, so the cases follow a price refresh."""
+    core, ultra = _bedrock_image_prices()[CORE], _bedrock_image_prices()[ULTRA]
+    middle = (core + ultra) / 2
+    return [pytest.param(None, CORE, id="unknown"), pytest.param(core / 2, CORE, id="below-core"), pytest.param(core, CORE, id="core-price"),
+            pytest.param(middle - 0.001, CORE, id="just-below-the-middle"), pytest.param(middle, CORE, id="tie-goes-to-core"),
+            pytest.param(middle + 0.001, ULTRA, id="just-above-the-middle"), pytest.param(ultra, ULTRA, id="ultra-price"),
+            pytest.param(ultra * 2, ULTRA, id="above-ultra")]
+@pytest.mark.parametrize(("price", "expected"), _image_rule_cases())
 def test_the_image_rule_picks_the_nearest_per_image_price_and_core_when_unknown(price, expected) -> None:
     prices = _bedrock_image_prices()
-    assert prices == {CORE: 0.04, ULTRA: 0.08}
+    assert set(prices) == {CORE, ULTRA} and 0 < prices[CORE] < prices[ULTRA], prices  # the rule needs two different prices
     assert _image_target(price, prices) == expected
 @pytest.mark.parametrize("row", [r for r in ROWS if SOURCES[r["source"]]["capability"] == "image_generation"], ids=lambda r: r["id"])
 def test_an_image_row_expects_what_the_image_rule_picks_for_its_source(row) -> None:
