@@ -45,27 +45,72 @@ REGION = os.getenv("AWS_REGION", "us-west-2")
 _dp_client = boto3.client("bedrock-agentcore", region_name=REGION) if PAYMENT_MANAGER_ARN else None
 
 
-def _validate_url(url: str) -> str | None:
-    """Validate URL is HTTPS and not targeting private/internal networks."""
+def _is_public_ip(ip) -> bool:
+    """True only for globally routable unicast addresses, including the IPv4 inside mapped/6to4/Teredo IPv6."""
+    import ipaddress
+
+    if isinstance(ip, ipaddress.IPv6Address):
+        embedded = [a for a in (ip.ipv4_mapped, ip.sixtofour, ip.teredo and ip.teredo[1]) if a is not None]
+        if embedded and not all(_is_public_ip(a) for a in embedded):
+            return False
+        if ip.ipv4_mapped is not None:
+            return True
+    return ip.is_global and not (
+        ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast
+        or ip.is_reserved or ip.is_unspecified
+    )
+
+
+def _pin_url(url: str):
+    """Resolve and vet the URL's host ONCE; return ((pinned_url, host_header, sni_hostname), error).
+
+    Every request then connects to that vetted IP address, so a hostname that resolves
+    to a public address at check time and to an internal one later (DNS rebinding)
+    can't redirect the request. Every address the name resolves to must be public.
+    """
     from urllib.parse import urlparse
     import ipaddress
     import socket
 
     parsed = urlparse(url)
     if parsed.scheme != "https":
-        return "Only HTTPS URLs are supported for payment requests"
-
-    # Resolve hostname and block private/internal IP ranges
+        return None, "Only HTTPS URLs are supported for payment requests"
+    if not parsed.hostname or parsed.username is not None or parsed.password is not None:
+        return None, "The URL must have a hostname and no user information"
     try:
-        addrinfos = socket.getaddrinfo(parsed.hostname, parsed.port or 443)
-        for family, _, _, _, sockaddr in addrinfos:
-            ip = ipaddress.ip_address(sockaddr[0])
-            if ip.is_private or ip.is_loopback or ip.is_link_local:
-                return "Cannot fetch private/internal network addresses"
-    except socket.gaierror:
-        return "Cannot resolve hostname"
+        port = parsed.port or 443
+        hostname = parsed.hostname.encode("idna").decode("ascii")
+    except (ValueError, UnicodeError):
+        return None, "Invalid URL host or port"
+    try:
+        addresses = [ipaddress.ip_address(hostname)]
+    except ValueError:
+        try:
+            infos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
+        except (socket.gaierror, UnicodeError):
+            return None, "Cannot resolve hostname"
+        addresses = [ipaddress.ip_address(info[4][0].split("%", 1)[0]) for info in infos]
+    if not addresses or not all(_is_public_ip(ip) for ip in addresses):
+        return None, "Cannot fetch private/internal network addresses"
+    ip = addresses[0]
+    netloc = f"[{ip}]:{port}" if ip.version == 6 else f"{ip}:{port}"
+    path = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
+    host_header = hostname if port == 443 else f"{hostname}:{port}"
+    return (f"https://{netloc}{path}", host_header, hostname), None
 
-    return None
+
+def _send(target, method: str, headers: dict | None = None):
+    """Send one request to the pinned IP with the hostname in Host and TLS SNI (certificates are still
+    verified against the hostname). Never follows redirects; a FRESH client each call, so no cookies carry over."""
+    pinned_url, host_header, sni_hostname = target
+    with httpx.Client(verify=True, follow_redirects=False) as client:
+        return client.request(
+            method,
+            pinned_url,
+            headers={**(headers or {}), "Host": host_header},
+            extensions={"sni_hostname": sni_hostname},
+            timeout=30,
+        )
 
 
 def _x402_fetch_impl(url: str, method: str = "GET") -> str:
@@ -74,8 +119,8 @@ def _x402_fetch_impl(url: str, method: str = "GET") -> str:
     If the endpoint returns 402 Payment Required with an x402 challenge,
     automatically processes the payment and retries with proof.
     """
-    # Validate URL (HTTPS-only, no private IPs)
-    url_error = _validate_url(url)
+    # Validate URL (HTTPS-only, public IPs only) and pin the vetted IP for every request below
+    target, url_error = _pin_url(url)
     if url_error:
         return json.dumps({"error": url_error})
 
@@ -87,7 +132,7 @@ def _x402_fetch_impl(url: str, method: str = "GET") -> str:
     # (expiryTimeInMinutes). Keep sessions short-lived to bound spending.
 
     # First attempt
-    response = httpx.request(method, url, timeout=30)
+    response = _send(target, method)
 
     if response.status_code != 402:
         return json.dumps({
@@ -218,13 +263,8 @@ def _x402_fetch_impl(url: str, method: str = "GET") -> str:
         json.dumps(proof, separators=(',', ':')).encode()
     ).decode()
 
-    # --- Retry with payment proof (fresh client to avoid cookie contamination) ---
-    with httpx.Client(verify=True) as client:
-        retry_response = client.request(
-            method, url,
-            headers={payment_header_name: payment_header},
-            timeout=30
-        )
+    # --- Retry the same pinned IP with payment proof (fresh client to avoid cookie contamination) ---
+    retry_response = _send(target, method, {payment_header_name: payment_header})
 
     # payment_made reflects the actual retry status — a 2xx means the merchant
     # accepted the proof. Do NOT hardcode this True: ProcessPayment can succeed
