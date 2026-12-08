@@ -84,7 +84,8 @@
           "properties": {
             "text_generation": {"type": "boolean"}, "streaming": {"type": "boolean"}, "function_calling": {"type": "boolean"},
             "vision": {"type": "boolean"}, "embeddings": {"type": "boolean"}, "batch_processing": {"type": "boolean"},
-            "speech_to_text": {"type": "boolean"}, "text_to_speech": {"type": "boolean"}, "image_generation": {"type": "boolean"}
+            "speech_to_text": {"type": "boolean"}, "text_to_speech": {"type": "boolean"}, "image_generation": {"type": "boolean"},
+            "extended_thinking": {"description": "Optional. true when an AI call turns on a thinking mode; absent means false.", "type": "boolean"}
           }
         }
       }

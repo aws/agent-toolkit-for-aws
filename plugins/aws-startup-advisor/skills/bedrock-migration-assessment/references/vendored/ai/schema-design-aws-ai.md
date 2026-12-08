@@ -175,6 +175,9 @@ Traditional-AI capabilities (AWS AI service, not Bedrock): `document_extraction`
 - **`bedrock_models[]`** — per Bedrock target: `source_model_id`, `aws_model_id`,
   `capabilities_matched[]`, `capability_gaps[]`, `honest_assessment`, `source_provider_price`,
   `bedrock_price`, `price_comparison`, `migration_complexity`, `model_change` (bool),
+  `selection_basis` (`same_model | same_vendor_tier | guide_nearest_price | capability | user_named` — how
+  the target was chosen; REQUIRED on every row with `model_change: true`, where it marks a choice made by
+  rule and not tested on the workload, and `same_model` only when `model_change` is `false`),
   `migration_path` (see below), `quota_risk` (`low|medium|high`), `required_client_api`
   (`responses | chat_completions | converse | invoke | messages` — the client API surface the
   generated code must use; for `runtime_openai_cris` it is the API the source app already

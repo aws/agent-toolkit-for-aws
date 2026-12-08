@@ -90,7 +90,7 @@ def test_a_measured_month_is_placed_in_the_q7_tier_at_both_bounds(tier) -> None:
 
 
 def test_the_q3_bands_are_the_values_clarify_writes() -> None:
-    q3 = CLARIFY[CLARIFY.index("## Q3 "):CLARIFY.index("## Q4 ")]
+    q3 = CLARIFY[CLARIFY.index("## Q3 "):CLARIFY.index("## Q5 ")]
     interpret = next(line for line in q3.splitlines() if line.startswith("Interpret → `ai_monthly_spend`"))
     assert re.findall(r'→ `"([^"]+)"`', interpret.split(" Default:")[0]) == [band for _, band in PREVIEW.SPEND_BANDS]
 
@@ -304,21 +304,27 @@ def test_a_model_measured_by_two_readers_blocks_both_answers() -> None:
 
 # --------------------------------------------------------------------------- Clarify reads the answer, never computes it
 def test_clarify_skips_q3_and_q7_only_on_the_computed_answer() -> None:
-    for start, end, key, source in (("## Q3 ", "## Q4 ", "ai_monthly_spend", "migration-preview.json:measured_usage.monthly_cost_usd"),
-                                    ("## Q7 ", "## Q8 ", "ai_token_volume", "migration-preview.json:measured_usage.total_tokens")):
+    for start, end, key, source, lead in (
+            ("## Q3 ", "## Q5 ", "ai_monthly_spend", "migration-preview.json:measured_usage.monthly_cost_usd", "_Never asked._"),
+            ("## Q7 ", "## Q10.5 ", "ai_token_volume", "migration-preview.json:measured_usage.total_tokens", "_Skip when:_")):
         body = CLARIFY[CLARIFY.index(start):CLARIFY.index(end)]
-        skip = next(line for line in body.splitlines() if line.startswith("_Skip when:_"))
+        skip = next(line for line in body.splitlines() if line.startswith(lead))
         assert f"`measured_usage.answers.{key}` and it is not `null`" in skip
         assert f'`source: "{source}"`' in skip and '`chosen_by: "extracted"`' in skip
-        assert "`scripts/migration-preview.py` sets it only when" in skip and "Otherwise ask as below" in skip
-        assert 'recorded with `chosen_by: "user"`' in body  # the asked path is unchanged
+        assert "`scripts/migration-preview.py` sets it only when" in skip
+        if key == "ai_token_volume":
+            assert "Otherwise ask as below" in skip and 'recorded with `chosen_by: "user"`' in body  # the asked path is unchanged
+        else:
+            assert "Otherwise write no `ai_monthly_spend` key and list Q3 in none of the question lists" in skip
+            assert "tell the user the figure as information, with no question" in body and "No default:" in body
+            assert 'records the band below with `chosen_by: "user"`' in body and "Don't know" not in body
 
 
 def test_detected_mantle_signals_are_confirmed_on_the_sheet_and_not_asked_again() -> None:
     q = CLARIFY[CLARIFY.index("## Q10.5 "):CLARIFY.index("## Q11 ")]
     assert "confirm each with the user" not in q
     for rule in ("is confirmed on the Step 1.75 sheet", "not by a second question here", "one the user declined is dropped",
-                 "Ask only the sub-questions no signal answered",
+                 "Sub-questions a to c are not asked", "With no confirmed signal for a, b or c, record nothing for it",
                  "Sub-question d is always asked"):
         assert rule in q, rule
     sheet = CLARIFY[CLARIFY.index("## Step 1.75"):CLARIFY.index("## Step 2:")]
@@ -343,7 +349,7 @@ def test_sheet_decisions_on_batch_2_questions_survive_a_resume_after_batch_1() -
     assert "Do not show the Step 1.75 sheet again" in resume
     assert "take the Q7 value and the confirmed and declined signals from the draft's `metadata.sheet_decisions`" in resume
     assert "A draft without `sheet_decisions`" in resume and "run Step 1.75 again before Batch 2" in resume
-    q7 = next(line for line in _section_lines("## Q7 ", "## Q8 ") if line.startswith("_Skip when:_"))
+    q7 = next(line for line in _section_lines("## Q7 ", "## Q10.5 ") if line.startswith("_Skip when:_"))
     assert "A volume the user corrected on the Step 1.75 sheet" in q7 and "wins over this rule" in q7
     assert "do not replace it with the measured tier" in q7
     # the draft-only field does not reach preferences.json
