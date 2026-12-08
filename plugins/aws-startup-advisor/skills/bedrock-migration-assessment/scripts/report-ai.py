@@ -62,6 +62,10 @@ TITLES = {"decision-summary": "Recommendation", "exec-share": "Leadership brief"
 DIGEST_META = re.compile(r'<meta name="bma-report-digest" content="([0-9a-f]*)">')
 SECTION_OPEN = re.compile(r"<section\b[^>]*\bid=([\"'])([^\"']+)\1", re.I)
 TOC_HREF = re.compile(r'<nav class="toc"[^>]*>(.*?)</nav>', re.S)
+# Answers an older Clarify wrote that no phase reads now (design-ai.py REMOVED_PREFERENCES).
+REMOVED_PREFERENCES = ("ai_priority", "cross_cloud", "ai_latency", "ai_complexity", "ai_critical_feature")
+# design-ai.py SELECTION_BASES values that mean a rule picked the target.
+RULE_BASES = {"same_vendor_tier": "the same vendor's nearest tier", "guide_nearest_price": "the nearest-priced match"}
 SOURCES = {"user": "Your answer", "derived": "Derived from your answers", "default": "Default", "extracted": "Found in your code"}
 # The target_aws_service enum in references/contracts/aws-design-ai.schema.json.
 AWS_SERVICES = {"textract": "Amazon Textract", "rekognition": "Amazon Rekognition", "transcribe": "Amazon Transcribe",
@@ -341,7 +345,9 @@ def render_risks(ctx: dict) -> str:
         pair = f"{e(row['source_model_id'])} to {e(row['aws_model_id'])}"
         risks += [f"{pair}: {e(gap)}" for gap in row.get("capability_gaps") or []]
         if row.get("model_change"):
-            risks.append(f"{pair} is a model change: compare outputs before you move traffic.")
+            rule = RULE_BASES.get(row.get("selection_basis"))
+            risks.append(f"{pair} is a model change: compare outputs before you move traffic."
+                         + (f" The target was chosen by rule ({rule}) and was not tested on your workload." if rule else ""))
         if row.get("quota_risk") == "high":
             risks.append(f"Quota risk is high for {e(row['aws_model_id'])}: request a quota increase before you move traffic.")
     risks += [e(w) for w in (design.get("regional_warnings") or []) + (design.get("multi_model_warnings") or [])]
@@ -425,7 +431,7 @@ def render_config(ctx: dict) -> str:
     rows = []
     for group in ("design_constraints", "ai_constraints"):
         for key, w in sorted((prefs.get(group) or {}).items()):
-            if isinstance(w, dict) and "value" in w:
+            if isinstance(w, dict) and "value" in w and key not in REMOVED_PREFERENCES:
                 measured = w.get("chosen_by") == "extracted" and str(w.get("source", "")).startswith("migration-preview.json:measured_usage")
                 rows.append([e(w.get("prompt") or key), e(w["value"]),
                              e("Measured usage" if measured else SOURCES.get(w.get("chosen_by"), w.get("chosen_by"))),

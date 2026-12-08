@@ -164,6 +164,8 @@ def design(bma: Path, targets: dict | None = None) -> dict:
                             "price_comparison": "see the estimate", "migration_complexity": "medium" if target["model_change"] else "low",
                             "model_change": target["model_change"], "migration_path": target["migration_path"], "quota_risk": "low",
                             "required_client_api": target["required_client_api"], "_workloads": []}
+            # design-ai.py check requires a row that changes the model to say how its target was chosen.
+            by_pair[key]["selection_basis"] = target["selection_basis"] if target["model_change"] else "same_model"
             rows.append(by_pair[key])
         by_pair[key]["_workloads"].append(row["workload_id"])
     for row in rows:
