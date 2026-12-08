@@ -176,11 +176,15 @@ same-family model with a fallback rationale; the selector is never dropped. An e
 decision between the Mantle option and the preferred runtime option. A recommended `runtime_*`
 record never carries a selector.
 A source model that is not on Bedrock (GPT-4o, GPT-4.1, GPT-4, GPT-3.5 Turbo, the o-series, GPT-5 / 5.1 / 5.2 and
-every `*-pro`, `*-mini` and `*-nano` variant) has no same-model entry, so its first candidate is the same
-vendor's model in the nearest tier: GPT-5.6 Terra for a flagship or o-series source, GPT-5.6 Luna for a `*-mini`,
-`*-nano` or GPT-3.5 source, and GPT-6 Astra then GPT-5.6 Sol for a `*-pro` source. This is the Option A tier
-mapping bedrock-migration-assessment Design uses, so a cheap source model is never moved to a flagship model and
-the two skills name the same target. Only the first entry of `model_ids[]` is read.
+every `*-pro`, `*-mini` and `*-nano` variant, including GPT-5.4 Mini, GPT-5.4 Pro and GPT-5.5 Pro) has no same-model
+entry. The nearest-tier target leads the OpenAI-API candidate order: GPT-5.6 Terra for a flagship or o-series source,
+GPT-5.6 Luna for a `*-mini`, `*-nano` or GPT-3.5 source, and GPT-6 Astra then GPT-5.6 Sol for a `*-pro` source. A tier
+target the catalog does not list for the request region does not lead (a `*-pro` source in a region without GPT-6 Astra
+leads with GPT-5.6 Sol). This is the Option A tier mapping bedrock-migration-assessment Design uses, so the two skills
+name the same first target. It is only the first candidate: a capability, API, region or governance filter can still
+select a later one. A source that requires image input is recommended the first listed model with image-input evidence,
+which can be a flagship model, and a source that requires Guardrails through `runtime_converse` takes the Converse tier
+map below, whose targets are Claude models. Only the first entry of `model_ids[]` is read.
 Other fallbacks walk same-family candidates first, newest version first, so a GPT-6 Chat Completions
 source never falls to GPT-5.4 while Astra or GPT-5.5 is available in the region. Governance
 selects the exact same GPT model through `runtime_converse` only when the requested Global or

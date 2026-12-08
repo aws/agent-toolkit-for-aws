@@ -2710,6 +2710,13 @@ def test_opus_5_5_sampling_removal_keeps_the_always_on_thinking_wording():
     ("gpt-35-turbo", "openai.gpt-5.6-luna"),
     ("gpt-5-mini", "openai.gpt-5.6-luna"),
     ("gpt-4o-mini-2024-07-18", "openai.gpt-5.6-luna"),
+    # A variant of a model that is on Bedrock is not on Bedrock itself.
+    ("gpt-5.4-mini", "openai.gpt-5.6-luna"),
+    ("gpt-5.4-nano", "openai.gpt-5.6-luna"),
+    ("gpt-5.4-mini-2026-03-05", "openai.gpt-5.6-luna"),
+    ("gpt-5.4-pro", "openai.gpt-6-astra"),
+    ("gpt-5.5-pro", "openai.gpt-6-astra"),
+    ("GPT-5.4 Mini", "openai.gpt-5.6-luna"),
 ])
 def test_a_source_not_on_bedrock_lands_on_its_nearest_tier(source_id, expected):
     rec = _recommend(_workload(source={"model_ids": [source_id]}))
@@ -2719,9 +2726,61 @@ def test_a_source_not_on_bedrock_lands_on_its_nearest_tier(source_id, expected):
 
 
 @pytest.mark.parametrize("priority", ["quality", "balanced", "speed", "cost"])
-def test_a_cheap_source_never_lands_on_a_flagship_model(priority):
+def test_the_tier_target_leads_for_a_cheap_source_whatever_the_priority(priority):
     rec = _recommend(_workload(source={"model_ids": ["gpt-4.1-mini"]}, requirements={"priority": priority}))
     assert rec["primary_model"] == "openai.gpt-5.6-luna"
+
+
+def test_a_capability_filter_can_still_select_a_later_candidate_than_the_tier_target():
+    """The tier target is the first candidate, not a guarantee: the model-recommend guide says so, and this keeps it honest."""
+    def has_vision(key):
+        path = OPENAI_CATALOG["models"][key]["paths"]["runtime_openai_responses"]
+        return "image_input_vision" in (path.get("capabilities") or OPENAI_CATALOG["models"][key].get("capabilities") or {})
+    assert not has_vision("openai_gpt_5_6_luna") and has_vision("openai_gpt_6_1_sol")  # the premise: Luna has no vision evidence, Sol does
+    plain = _recommend(_workload(source={"model_ids": ["gpt-4.1-mini"]}))
+    vision = _recommend(_workload(source={"model_ids": ["gpt-4.1-mini"]}, detected_features=["image_input_vision"]))
+    assert (plain["primary_model"], vision["primary_model"]) == ("openai.gpt-5.6-luna", "openai.gpt-6.1-sol")
+
+
+@pytest.mark.parametrize(("source_id", "key"), [("gpt-5.4", "openai_gpt_5_4"), ("gpt-5.4-2026-03-05", "openai_gpt_5_4"), ("GPT-5.4", "openai_gpt_5_4"),
+                                                ("gpt-5.5", "openai_gpt_5_5"), ("gpt-5.5-2026-04-01", "openai_gpt_5_5"), ("gpt-5.4-minimal", "openai_gpt_5_4"),
+                                                ("gpt-5.4-mini", None), ("gpt-5.4-nano", None), ("gpt-5.4-pro", None), ("gpt-5.5-pro", None),
+                                                ("gpt-5.4_mini", None), ("gpt-5.4 pro", None), ("gpt-5.4-mini-2026-03-05", None), ("gpt-5.6-luna", "openai_gpt_5_6_luna")])
+def test_a_mini_nano_or_pro_variant_is_not_the_base_models_same_model_entry(source_id, key):
+    assert oai._same_model_catalog_key({"model_ids": [source_id]}) == key
+
+
+def _astra_regions():
+    paths = OPENAI_CATALOG["models"]["openai_gpt_6_astra"]["paths"]
+    return set().union(*(set(cfg["supported_regions"]) for cfg in paths.values() if cfg.get("available") and cfg.get("supported_regions") is not None))
+
+
+@pytest.mark.parametrize("api", ["responses", "chat_completions"])
+@pytest.mark.parametrize("source_id", ["o3-pro", "gpt-5-pro", "gpt-5.2-pro", "gpt-5.4-pro", "gpt-5.5-pro"])
+def test_a_pro_source_falls_back_to_sol_in_a_region_astra_is_not_listed_in(source_id, api):
+    outside = [r for r in ("ap-southeast-3", "ap-southeast-5", "me-central-1", "eu-south-1", "ap-east-1", "ca-west-1", "il-central-1", "us-gov-west-1")
+               if r not in _astra_regions()]
+    assert len(outside) >= 3, "the catalog now lists GPT-6 Astra almost everywhere; pick other regions"
+    for region in outside:
+        rec = _recommend(_workload(source={"model_ids": [source_id], "api_surface": api}), region=region)
+        assert (rec["decision_status"], rec["primary_model"]) == ("recommended", "openai.gpt-5.6-sol"), (region, rec["decision_status"])
+    inside = sorted(_astra_regions())[0]
+    rec = _recommend(_workload(source={"model_ids": [source_id], "api_surface": api}), region=inside)
+    assert rec["primary_model"] == "openai.gpt-6-astra", inside
+
+
+def test_the_region_only_decides_whether_the_tier_target_leads_and_never_drops_a_candidate():
+    pro = {"model_ids": ["o3-pro"]}
+    everything = sorted(k for k, m in OPENAI_CATALOG["models"].items() if m.get("generation") != "bedrock_native")
+    for region in (None, "unknown", "us-east-2", "ap-southeast-3", "us-gov-west-1"):
+        order = oai._openai_candidate_order(OPENAI_CATALOG, pro, region)
+        assert sorted(order) == everything and len(order) == len(set(order)), region
+    assert oai._openai_candidate_order(OPENAI_CATALOG, pro, "ap-southeast-3")[0] == "openai_gpt_5_6_sol"
+    for region in (None, "unknown", "us-east-2"):
+        assert oai._openai_candidate_order(OPENAI_CATALOG, pro, region)[:2] == ["openai_gpt_6_astra", "openai_gpt_5_6_sol"]
+    # Terra, Luna and Sol list no regions, so a source whose tier target is one of them is never held back.
+    for source_id, key in (("gpt-4o", "openai_gpt_5_6_terra"), ("gpt-4o-mini", "openai_gpt_5_6_luna")):
+        assert oai._openai_candidate_order(OPENAI_CATALOG, {"model_ids": [source_id]}, "ap-southeast-3")[0] == key
 
 
 def test_a_pro_source_takes_astra_first_then_sol():
@@ -2748,3 +2807,26 @@ def test_a_source_that_gains_a_same_model_entry_stops_using_the_tier_rule(monkey
     assert oai._source_tier_keys({"model_ids": ["gpt-4.1-mini"]}) == ("openai_gpt_5_6_luna",)
     monkeypatch.setitem(oai._SOURCE_MODEL_KEYS, "gpt-4.1-mini", "openai_gpt_5_6_luna")
     assert oai._source_tier_keys({"model_ids": ["gpt-4.1-mini"]}) == ()
+
+
+def test_a_path_that_is_not_available_never_makes_the_tier_target_serve_a_region():
+    import copy
+    catalog = copy.deepcopy(OPENAI_CATALOG)
+    paths = catalog["models"]["openai_gpt_6_astra"]["paths"]
+    for cfg in paths.values():
+        cfg["available"] = False
+        cfg["supported_regions"] = ["ap-southeast-3"]
+    assert oai._tier_target_serves(catalog, "openai_gpt_6_astra", "ap-southeast-3") is False
+    assert oai._tier_target_serves(catalog, "openai_gpt_6_astra", None) is True
+    assert oai._openai_candidate_order(catalog, {"model_ids": ["o3-pro"]}, "ap-southeast-3")[0] == "openai_gpt_5_6_sol"
+
+
+def test_the_decision_options_for_a_pro_source_follow_the_region():
+    def options(region):
+        w = _workload(source={"provider": "openai", "model_ids": ["gpt-5-pro"], "sdk": "openai", "api_surface": "responses", "source_paths": ["a.py"]},
+                      requirements={"priority": "balanced", "critical_features": [], "governance": ["invocation_logging"], "mantle_selector": "projects"})
+        rec = oai.recommend_openai_workload(w, region, OPENAI_CATALOG)
+        return {o["api_path"]: o.get("primary_model") or o.get("model") for o in rec["decision_options"]}
+    outside = next(r for r in ("eu-south-1", "ap-southeast-3") if r not in _astra_regions())
+    inside = sorted(_astra_regions())[0]
+    assert options(outside) != options(inside)

@@ -75,6 +75,11 @@ def test_the_documented_command_installs_jsonschema_for_each_script_that_imports
 
 def test_model_recommend_states_the_nearest_tier_rule() -> None:
     text = re.sub(r"\s+", " ", MODEL_RECOMMEND.read_text(encoding="utf-8"))
-    assert "its first candidate is the same vendor's model in the nearest tier" in text
-    assert "a cheap source model is never moved to a flagship model" in text
+    assert "The nearest-tier target leads the OpenAI-API candidate order" in text
+    assert "It is only the first candidate: a capability, API, region or governance filter can still select a later one." in text
+    assert "a `*-pro` source in a region without GPT-6 Astra leads with GPT-5.6 Sol" in text
+    assert "including GPT-5.4 Mini, GPT-5.4 Pro and GPT-5.5 Pro" in text
+    assert "takes the Converse tier map below, whose targets are Claude models" in text
     assert "Only the first entry of `model_ids[]` is read." in text
+    for overclaim in ("its first candidate is the same vendor's model in the nearest tier", "a cheap source model is never moved to a flagship model"):
+        assert overclaim not in text, overclaim
