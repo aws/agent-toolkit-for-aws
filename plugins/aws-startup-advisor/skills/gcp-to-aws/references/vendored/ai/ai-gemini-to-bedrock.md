@@ -124,13 +124,17 @@ Gemini 4 Argon (released Oct 13, 2026) is Google's flagship reasoning model; Gem
 | text-bison / chat-bison                                      | Legacy                                                                        | Nova Micro                        | $0.035 / $0.14                                                                              | Bedrock (better quality + cheaper)                                        |
 | text-embedding-004                                           | $0.025 / N/A                                                                  | Titan Embeddings V2               | $0.02 / N/A                                                                                 | Bedrock 20% cheaper                                                       |
 | Gemini Embedding 2 (multimodal — text/image/video/audio/PDF) | text $0.20/1M, image $0.45/1M ($0.00012/img), audio $6.50/1M, video $12.00/1M | Amazon Nova Multimodal Embeddings | text $0.135/1M, image $0.00006/unit (see `references/vendored/ai/bedrock-pricing-cache.md` § Multimodal embeddings) | Bedrock ~32% cheaper on text, ~50% cheaper on image                       |
-| imagen-*                                                     | Varies                                                                        | Stable Image Core                 | $0.04/img                                                                                   | Nova Canvas past EOL (2026-09-30); Ultra $0.08/img if quality-first |
+| imagen-*                                                     | Varies                                                                        | Stable Image Core                 | $0.04/img                                                                                   | Nova Canvas past EOL (2026-09-30); Ultra $0.14/img if quality-first |
 
 _Percentages are blended savings using a 2:1 input-to-output token ratio. Actual savings depend on your input/output ratio._
 
 ---
 
 ## Decision Paths by Priority
+
+No question asks for a priority. Among the rows the mapping tables above list for the source model, the default target is the
+Best Bedrock Match nearest the source in blended price (2:1 input to output; the cheaper one on a tie), limited to models
+that take the workload's inputs. The paths below name the other candidates worth testing and what each trades.
 
 ### Quality-First
 

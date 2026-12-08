@@ -70,42 +70,80 @@ Map existing answers into each row's `requirements`:
 - `model_features` plus agent tool use → `critical_features[]`
 - target region → top-level `region`; use `unknown` when no concrete region was given
 
-For Anthropic sources, ask one batched clarification only for requirements not established by
-code or prior answers:
+### How to ask
 
-- preserve the first-party Messages API?
-- require newest Anthropic beta features?
-- require Bedrock Guardrails, invocation logging, or CloudWatch integration?
-- require a shared multi-model Converse surface?
-- require a provider-native Bedrock request body?
-- minimum context window and expected output-token ceiling?
-- use thinking?
-- a verified Mantle-only need? — background inference, server-side / pre-configured tools
-  including Web Search, customer Projects or Workspaces, a model or API listed on
-  `bedrock-mantle` only, or strict in-Region processing where `bedrock-runtime` offers only a
-  CRIS profile: record `mantle_selector` with the exact value from
-  `references/vendored/ai/bedrock-endpoint-policy.md`; otherwise leave it absent — preserving
-  the Responses, Chat Completions or Messages API is not a selector
-- allow Global CRIS, require a geography-scoped profile, or require strict in-Region processing
-  (`data_residency: in_region_required`)?
+The user may be a founder with no AWS background. Ask in the plain wording below. Do not ask by
+field name, and do not name an AWS endpoint, API or feature the user has not named first
+(`bedrock-runtime`, `bedrock-mantle`, Converse, CRIS, Guardrails, Projects, Workspaces). Offer
+"Not sure" on every question. The answer never chooses an endpoint: the engine keeps the workload
+on `bedrock-runtime` with its source API unless a recorded requirement says otherwise.
 
-For OpenAI and Azure OpenAI sources, ask instead for the provider-neutral requirements (never
-reuse the Anthropic `preserve_messages_api` switch):
+Run the Step 3 scan of the source paths before asking. Do not ask about a fact the code shows.
+State in one line what the scan found and let the user correct it. Ask a "From the code" row below
+only when a source path could not be read, in the row's quoted wording. Ask one batched
+clarification, and only for requirements not established by code or prior answers.
 
-- `api_continuity`: `required | preferred | not_required | unknown` — must the OpenAI SDK and
-  API surface be preserved?
-- require Bedrock Guardrails, invocation logging, or a shared multi-model Converse surface?
-- does the code use `n` (multiple candidates), hosted state (Assistants/Threads,
-  `previous_response_id`), hosted web/file search, Files API, or vector stores?
-- a verified Mantle-only need? — background inference, server-side / pre-configured tools
-  including Web Search, customer Projects or Workspaces, a model or API listed on
-  `bedrock-mantle` only, or strict in-Region processing where `bedrock-runtime` offers only a
-  CRIS profile: record `mantle_selector` with the exact value from
-  `references/vendored/ai/bedrock-endpoint-policy.md`; otherwise leave it absent — preserving
-  the Responses, Chat Completions or Messages API is not a selector
-- minimum context window and expected output-token ceiling?
-- allow Global CRIS, require a geography-scoped profile, or require strict in-Region processing
-  (`data_residency: in_region_required`)? (any bedrock-runtime path)
+### Questions for every provider
+
+| Ask | Record |
+| --- | --- |
+| "Should AWS screen prompts and answers for harmful or off-limits content?" (Yes / No / Not sure) | Yes: add `guardrails` to `governance[]` |
+| "Do you need a record of every prompt and answer kept in your AWS account?" (Yes / No / Not sure) | Yes: add `invocation_logging` to `governance[]` |
+| "Do you expect to switch between models from different vendors without changing your code?" (Yes / No / Not sure) | Yes: `multi_model_converse: true` |
+| "Where may your data be processed? Anywhere in the world / Only within one area (United States, Canada, Europe, Japan or Australia) / Only in the single AWS Region you chose / Not sure" | `data_residency`: `global_allowed`, `geo_required` with `cris_geography` (`us`, `ca`, `eu`, `jp`, `au`), `in_region_required`, or `unknown` |
+| "Roughly how long is the longest input you send in one request, and the longest answer you expect back?" Take the answer length from a limit set in code (`max_tokens`, `max_output_tokens`) when there is one, and ask only for what is still missing. | `min_context_tokens` and `expected_output_tokens`, each only when the code or the user gives a number; otherwise leave it absent |
+
+For "No" or "Not sure" on a Yes/No row, record nothing for that row.
+
+The single-Region answer is the one requirement code cannot show, so always ask the location
+question unless a prior answer settled it. `data_residency: in_region_required` is what tells the
+engine about strict in-Region processing; do not also ask about it under another name.
+
+### Needs the code shows (confirm, do not quiz)
+
+Besides single-Region processing and a model offered on `bedrock-mantle` only, these four needs
+are what move a workload off `bedrock-runtime`. Each is visible in code; the detection patterns
+are in `references/vendored/ai/bedrock-endpoint-policy.md`. When the scan finds one, tell the user what was found
+and where, and ask whether the app must keep doing it after the move. Record `mantle_selector`
+with the exact value from `references/vendored/ai/bedrock-endpoint-policy.md` only when the user
+confirms the need; otherwise leave it absent. Preserving the Responses, Chat Completions or
+Messages API is not a selector.
+
+| The scan found | Ask | `mantle_selector` on Yes |
+| --- | --- | --- |
+| Requests started in the background and collected later | "Your code starts some requests in the background and collects the answer later. Must it keep doing that?" | `background_inference` |
+| Web search run by the model provider | "Your code lets the model search the web through the provider's built-in search. Must it keep doing that?" | `web_search` |
+| Other tools the model provider runs for the app | "Your code uses tools that the model provider runs for you, not tools your own code runs. Must it keep using them?" | `server_side_tools` |
+| A project or workspace id sent with requests | "Your code sends requests under a named project or workspace at the provider. Do you need the same separation on AWS?" | `projects` (OpenAI), `workspaces` (Anthropic) |
+
+Tools the app's own code runs (function tools, computer use, text editor, bash) are not tools the
+provider runs. When the scan finds none of these, do not ask about them. When a source path could not be read,
+ask all four as plain Yes / No / Not sure questions without the "your code" opening. A model or
+API listed on `bedrock-mantle` only (`mantle_only_model_or_api`) comes from the catalog and is
+never asked.
+
+### Anthropic sources
+
+| Ask | Record |
+| --- | --- |
+| "Do you want to keep your existing Claude code as it is and change only where it points?" (Yes / No / Not sure) | `preserve_messages_api`: `true` for Yes, `false` for No; absent for Not sure |
+| "Do you want usage and error figures for the model in AWS monitoring?" (Yes / No / Not sure) | Yes: add `cloudwatch` to `governance[]` |
+| From the code: does the app send Anthropic beta headers or use features Anthropic labels beta? If unread, ask "Does your app use Claude features that Anthropic still labels as beta?" (Yes / No / Not sure) | `newest_anthropic_betas: true` when found or on Yes |
+| From the code: does the app turn on Claude's extended thinking, or explicitly turn it off? If unread, ask "Does your app turn on Claude's extended thinking, where Claude reasons through a problem before it answers?" (Yes / No / Not sure) | `thinking_enabled`: `true` when found or on Yes. `false` only when the code explicitly turns thinking off or the user says it must stay off. Otherwise leave it absent: an app that never sets thinking does not need it off, and `false` makes the engine pick a model that can run with thinking off |
+| "Do you need to send requests to AWS in the model vendor's own raw request format, not through an SDK? Most apps do not." (Yes / No / Not sure) | Yes: `requires_native_payload: true` |
+
+### OpenAI and Azure OpenAI sources
+
+Never reuse the Anthropic `preserve_messages_api` switch.
+
+| Ask | Record |
+| --- | --- |
+| "Do you want to keep your existing OpenAI code as it is and change only where it points? Must keep / Prefer to keep / Happy to rewrite / Not sure" | `api_continuity`: `required`, `preferred`, `not_required` or `unknown` |
+| From the code: does the app ask for several answers to one request (`n`)? If unread, ask "Does your app ask for several different answers to the same request?" (Yes / No / Not sure) | `uses_n: true` when found or on Yes |
+| From the code: does the app rely on the provider to keep conversation history for it (Assistants or Threads, `previous_response_id`)? If unread, ask "Does your app rely on the model provider to remember earlier messages in a conversation, instead of sending them again each time?" (Yes / No / Not sure) | `uses_hosted_state: true` when found or on Yes |
+
+Built-in web or file search, uploaded files and vector stores are recorded by the Step 3 feature
+codes, not by a question.
 
 OpenAI is handled by a dedicated provider module (`openai-bedrock.json` catalog). The module
 defaults to the bedrock-runtime path that preserves the source API — `runtime_openai_responses`
