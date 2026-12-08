@@ -377,10 +377,10 @@ def test_the_image_rule_is_stated_in_design_step_2_item_1() -> None:
     for phrase in ("whichever is nearer the source's per-image price in `source-provider-pricing.md` (Core on a tie)",
                    "and Core when that price is unknown"):
         assert phrase in item, phrase
-@pytest.mark.parametrize(("price", "expected"), [(None, CORE), (0.02, CORE), (0.04, CORE), (0.06, CORE), (0.061, ULTRA), (0.08, ULTRA), (0.12, ULTRA)])
+@pytest.mark.parametrize(("price", "expected"), [(None, CORE), (0.02, CORE), (0.04, CORE), (0.06, CORE), (0.08, CORE), (0.09, CORE), (0.091, ULTRA), (0.12, ULTRA), (0.14, ULTRA)])
 def test_the_image_rule_picks_the_nearest_per_image_price_and_core_when_unknown(price, expected) -> None:
     prices = _bedrock_image_prices()
-    assert prices == {CORE: 0.04, ULTRA: 0.08}
+    assert prices == {CORE: 0.04, ULTRA: 0.14}  # the midpoint, where Core wins the tie, is $0.09
     assert _image_target(price, prices) == expected
 @pytest.mark.parametrize("row", [r for r in ROWS if SOURCES[r["source"]]["capability"] == "image_generation"], ids=lambda r: r["id"])
 def test_an_image_row_expects_what_the_image_rule_picks_for_its_source(row) -> None:
