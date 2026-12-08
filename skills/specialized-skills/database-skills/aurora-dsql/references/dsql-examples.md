@@ -23,6 +23,7 @@ Load the relevant file for the specific implementation pattern you need:
 
 ## References
 
+- **Foreign Keys:** [foreign-keys.md](./foreign-keys.md)
 - **Development Guide:** [development-guide.md](./development-guide.md)
 - **Language Guide:** [language.md](./language.md)
 - **Onboarding Guide:** [onboarding.md](./onboarding.md)

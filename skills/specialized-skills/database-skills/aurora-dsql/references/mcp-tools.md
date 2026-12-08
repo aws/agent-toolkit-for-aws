@@ -22,22 +22,59 @@ When connected, the AWS MCP Server provides:
 
 **AWS API tools** (require IAM credentials):
 
-- `aws___call_aws` — execute an authenticated AWS API call. Useful for `dsql:CreateCluster`,
-  `dsql:GetCluster`, `dsql:ListClusters`, etc., when the user wants the assistant to drive cluster
-  lifecycle operations directly. For asynchronous DSQL operations (`CreateCluster`,
-  `DeleteCluster`) poll readiness by re-invoking `aws___call_aws` with `dsql:GetCluster` — DSQL
-  returns the cluster status directly, not an MCP task ID.
-- `aws___run_script` — sandboxed Python with AWS API access. Useful for multi-step or parallel
-  workflows like "list every cluster in the region, check whose tags include `Environment=eval`,
-  then describe the matching ones." May return an MCP task ID for very long scripts.
+- `aws___run_script` — sandboxed Python with authenticated AWS API access through
+  `await call_boto3(...)`. Useful for `dsql:CreateCluster`, `dsql:GetCluster`, `dsql:ListClusters`,
+  etc., when the user wants the assistant to drive cluster lifecycle operations directly, and for
+  multi-step or parallel workflows like "list every cluster in the region, check whose tags include
+  `Environment=eval`, then describe the matching ones." For asynchronous DSQL operations
+  (`CreateCluster`, `DeleteCluster`) poll readiness with another `GetCluster` call — DSQL returns
+  the cluster status directly, not an MCP task ID. May return an MCP task ID for very long scripts.
 - `aws___get_presigned_url` — generate pre-signed Amazon S3 URLs for uploading/downloading files
   (e.g., DSQL bulk-loading source data).
 
 **MCP session tools** (no IAM):
 
-- `aws___get_tasks` — poll MCP-side task IDs returned by `aws___call_aws` or `aws___run_script`
+- `aws___get_tasks` — poll MCP-side task IDs returned by `aws___run_script`
   when the MCP wrapper queues a long-running invocation. **NOT** for polling AWS-API-side async
   operations like `dsql:CreateCluster` — those return their status field directly.
+
+### Cluster lifecycle without a shell
+
+In MCP-only environments (no shell access), cluster create, inspect and delete calls go through the AWS MCP Server's `aws___run_script` tool. The tool takes one argument, `code`: Python that calls `call_boto3` with the PascalCase operation name and the API's camelCase parameters, assigns `result`, and ends with `result` as its final expression:
+
+```python
+result = await call_boto3(service_name="dsql", operation_name="CreateCluster", region_name="<region>",
+    params={"tags": {"created_by": "<model-id>", "Environment": "eval", "Project": "dsql-skill-eval"}, "deletionProtectionEnabled": True})
+result
+```
+
+```python
+result = await call_boto3(service_name="dsql", operation_name="GetCluster", region_name="<region>",
+    params={"identifier": "<cluster-id>"})
+result
+```
+
+```python
+result = await call_boto3(service_name="dsql", operation_name="DeleteCluster", region_name="<region>",
+    params={"identifier": "<cluster-id>"})
+result
+```
+
+`CreateCluster` and `DeleteCluster` are asynchronous on the DSQL side — the API returns immediately with the cluster's current `status` (`CREATING` / `DELETING`). Poll readiness by re-running the `GetCluster` script until `status == "ACTIVE"` (create) or the call fails with `ResourceNotFoundException` (delete). `ClientError` is not defined in the sandbox, so catch `Exception` and check the message:
+
+```python
+try:
+    r = await call_boto3(service_name="dsql", operation_name="GetCluster", region_name="<region>",
+        params={"identifier": "<cluster-id>"})
+    result = {"status": r["status"]}
+except Exception as e:
+    result = {"deleted": "ResourceNotFoundException" in str(e), "error": str(e)}
+result
+```
+
+`aws___get_tasks` is for polling MCP-side long-running tool invocations — not the DSQL API.
+
+See [AWS CLI `aws dsql` reference](https://docs.aws.amazon.com/cli/latest/reference/dsql/) for full parameter details and call context.
 
 See [documentation-tools.md](documentation-tools.md) for per-tool detail and example calls.
 
