@@ -58,7 +58,7 @@ One entry per target model and API, with a status for each feature:
 | `needs_setting` | The plain request did not show the feature, and the same request with the setting named in `setting` did. | The setting, and that the application must send it. When `error` is present, it is what Bedrock said without the setting. |
 | `failed` | No request showed the feature. | `detail`, and `error` when Bedrock rejected the request. Quote the provider's message word for word: it often names the fix. |
 | `not_offered` | The model returned no reasoning and this check knows no setting that asks it for one. | That the application cannot show reasoning from this model. |
-| `not_tested` | The request was not sent or could not be judged. | The reason in `detail`. Never say the feature works. |
+| `not_tested` | The request was not sent or could not be judged, including a call that failed on the network, on credentials or with a Bedrock 5xx error before Bedrock gave a verdict on the request. | The reason in `detail`, and `error` when there is one. Never say the feature works or does not work, and offer to run the check again. |
 
 Target status, most serious first:
 

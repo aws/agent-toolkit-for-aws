@@ -3,7 +3,8 @@
 
 Imported only when a check runs for real. Needs boto3 and aws-bedrock-token-generator; credentials come from the standard
 AWS credential chain and are never printed, logged, or written anywhere. The short-term bearer token it mints for the
-OpenAI-compatible and Anthropic Messages endpoints stays in memory.
+OpenAI-compatible and Anthropic Messages endpoints stays in memory and is minted again for every request, so a long run
+never sends a token that outlived the credentials it was made from.
 """
 from __future__ import annotations
 
@@ -21,10 +22,13 @@ REGION = re.compile(r"^[a-z]{2}(-[a-z]+)+-[0-9]$")
 
 
 def kind_of(status: int | None, code: str = "") -> str:
+    """access, throttled, unavailable (the call never got a Bedrock verdict on the request), or request (Bedrock rejected the request)."""
     if status in (401, 403) or "AccessDenied" in code or "UnrecognizedClient" in code:
         return "access"
     if status == 429 or "Throttling" in code or "TooManyRequests" in code:
         return "throttled"
+    if status is None or status == 408 or status >= 500 or any(c in code for c in ("ServiceUnavailable", "InternalServer", "ModelTimeout")):
+        return "unavailable"
     return "request"
 
 
@@ -54,12 +58,6 @@ def make_transport(region: str, error_class: type):
     TransportError = error_class
     client = boto3.client("bedrock-runtime", region_name=region)
     base = f"https://bedrock-runtime.{region}.amazonaws.com"
-    token: list[str] = []
-
-    def bearer() -> str:
-        if not token:
-            token.append(provide_token(region=region))
-        return token[0]
 
     def transport(api: str, model_id: str, body: dict, stream: bool) -> dict:
         started = time.time()
@@ -74,12 +72,13 @@ def make_transport(region: str, error_class: type):
                 code = exc.response.get("Error", {}).get("Code", "")
                 raise TransportError(status, f"{code}: {exc.response.get('Error', {}).get('Message', '')}"[:ERROR_CHARS], kind_of(status, code))
             except BotoCoreError as exc:
-                raise TransportError(None, f"{type(exc).__name__}: {exc}"[:ERROR_CHARS])
+                raise TransportError(None, f"{type(exc).__name__}: {exc}"[:ERROR_CHARS], "unavailable")
+        token = provide_token(region=region)  # minted for this request only
         headers = {"Content-Type": "application/json"}
         if api == "messages":
-            headers.update({"x-api-key": bearer(), "anthropic-version": "2023-06-01"})
+            headers.update({"x-api-key": token, "anthropic-version": "2023-06-01"})
         else:
-            headers["Authorization"] = f"Bearer {bearer()}"
+            headers["Authorization"] = f"Bearer {token}"
         request = urllib.request.Request(base + PATHS[api], data=json.dumps(body).encode("utf-8"), headers=headers)
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:  # noqa: S310 - fixed https Bedrock endpoint
@@ -93,8 +92,8 @@ def make_transport(region: str, error_class: type):
                 text = (error.get("message") if isinstance(error, dict) else error) or text
             except (json.JSONDecodeError, AttributeError):
                 pass
-            raise TransportError(exc.code, str(text).replace(bearer(), "[token]")[:ERROR_CHARS], kind_of(exc.code))
+            raise TransportError(exc.code, str(text).replace(token, "[token]")[:ERROR_CHARS], kind_of(exc.code))
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-            raise TransportError(None, f"{type(exc).__name__}: {exc}".replace(bearer(), "[token]")[:ERROR_CHARS])
+            raise TransportError(None, f"{type(exc).__name__}: {exc}".replace(token, "[token]")[:ERROR_CHARS], "unavailable")
 
     return transport

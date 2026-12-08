@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import subprocess
 import sys
+import types
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -160,6 +163,8 @@ def test_judging_reads_each_api_shape(api) -> None:
     assert FC.judge(api, "tool_calling", _answer(api, tool={"text": "hello"}))[0] is True
     assert FC.judge(api, "tool_calling", _answer(api, "I would call it"))[0] is False
     assert FC.judge(api, "tool_calling", _answer(api, tool={"note": "wrong key"})) == (False, "The model called the tool with arguments that do not match its schema.")
+    assert FC.judge(api, "tool_calling", _answer(api, tool={"text": "hello", "unexpected": True})) == (
+        False, "The model called the tool with arguments that do not match its schema.")  # the schema forbids extra properties
     assert FC.judge(api, "structured_output", _answer(api, '{"city": "Oslo", "country": "Norway"}'))[0] is True
     for bad in ('{"city": "Oslo"}', '{"city": "Oslo", "country": 4}', "Oslo, Norway", '{"city": "a", "country": "b", "extra": "c"}'):
         assert FC.judge(api, "structured_output", _answer(api, bad))[0] is False, bad
@@ -195,8 +200,13 @@ def test_plan_counts_every_request_it_might_send_and_its_highest_cost() -> None:
     planned = FC.plan([_target(CLAUDE, "messages")], ["text", "tool_argument_streaming", "reasoning_text"], excluded={}, pricing=PRICING)
     probes = {p["feature"]: p for p in planned["targets"][0]["probes"]}
     assert (probes["text"]["max_calls"], probes["tool_argument_streaming"]["max_calls"], probes["reasoning_text"]["max_calls"]) == (1, 3 * FC.TIMING_REPEATS, 2)
-    call = (FC.INPUT_TOKENS_UPPER * 1.0 + FC.OUTPUT_TOKENS["tool_argument_streaming"] * 10.0) / 1_000_000
+    # Claude adds a tool-use system prompt to a request with tools, so a tool probe's input bound includes checks-core's allowance for it.
+    call = ((FC.INPUT_TOKENS_UPPER + FC.core.TOOL_USE_OVERHEAD_TOKENS) * 1.0 + FC.OUTPUT_TOKENS["tool_argument_streaming"] * 10.0) / 1_000_000
     assert probes["tool_argument_streaming"]["call_upper_cost_usd"] == round(call, 6) and probes["tool_argument_streaming"]["upper_cost_usd"] == round(call * 9, 6)
+    plain = (FC.INPUT_TOKENS_UPPER * 1.0 + FC.OUTPUT_TOKENS["text"] * 10.0) / 1_000_000
+    assert probes["text"]["call_upper_cost_usd"] == round(plain, 6)  # a probe without tools keeps the plain bound
+    tool = _plan("tool_calling", CLAUDE, "messages")["targets"][0]["probes"][0]
+    assert tool["call_upper_cost_usd"] == round(((FC.INPUT_TOKENS_UPPER + FC.core.TOOL_USE_OVERHEAD_TOKENS) * 1.0 + FC.OUTPUT_TOKENS["tool_calling"] * 10.0) / 1_000_000, 6)
     assert planned["max_calls"] == 12 and planned["upper_cost_usd"] == round(sum(p["upper_cost_usd"] for p in probes.values()), 4)
     assert planned["within_ceiling"] is True and FC.plan([_target()], ["reasoning_text"], 0.001, {}, PRICING)["within_ceiling"] is False
 
@@ -302,6 +312,8 @@ def test_no_access_stops_the_target_and_is_never_a_feature_result() -> None:
 
 
 @pytest.mark.parametrize(("raised", "detail"), [(FC.TransportError(429, "ThrottlingException", "throttled"), "the call was throttled; run the check again"),
+                                                (FC.TransportError(None, "ReadTimeoutError: timed out", "unavailable"),
+                                                 "the call did not reach a Bedrock verdict (a network, credentials or service error); run the check again"),
                                                 (RuntimeError("socket closed"), "the call could not be made")])
 def test_a_throttled_or_broken_call_is_not_tested_and_the_run_goes_on(raised, detail) -> None:
     planned = FC.plan([_target()], ["text", "image_input"], excluded={}, pricing=PRICING)
@@ -369,9 +381,109 @@ def test_server_sent_events_are_timed_and_noise_is_skipped() -> None:
 
 @pytest.mark.parametrize(("status", "code", "kind"), [(403, "", "access"), (401, "", "access"), (400, "AccessDeniedException", "access"),
                                                       (429, "", "throttled"), (400, "ThrottlingException", "throttled"), (400, "ValidationException", "request"),
-                                                      (None, "", "request"), (500, "", "request")])
-def test_transport_errors_are_sorted_into_access_throttled_and_request(status, code, kind) -> None:
+                                                      (422, "", "request"), (None, "", "unavailable"), (500, "", "unavailable"), (503, "ServiceUnavailableException", "unavailable"),
+                                                      (408, "ModelTimeoutException", "unavailable"), (400, "InternalServerException", "unavailable")])
+def test_transport_errors_are_sorted_into_access_throttled_unavailable_and_request(status, code, kind) -> None:
     assert TRANSPORT.kind_of(status, code) == kind
+
+
+class _ClientError(Exception):
+    def __init__(self, status: int | None, code: str, message: str = "") -> None:
+        super().__init__(message)
+        self.response = {"ResponseMetadata": {"HTTPStatusCode": status}, "Error": {"Code": code, "Message": message}}
+
+
+class _BotoCoreError(Exception):
+    pass
+
+
+def _live_transport(monkeypatch, client=None, urlopen=None):
+    """This module's real error mapping, with boto3, the token generator and urlopen stubbed. Returns (transport, tokens minted)."""
+    minted: list[str] = []
+
+    def provide_token(region: str) -> str:
+        minted.append(f"token-{len(minted) + 1}")
+        return minted[-1]
+    stubs = {"boto3": types.SimpleNamespace(client=lambda service, region_name: client),
+             "aws_bedrock_token_generator": types.SimpleNamespace(provide_token=provide_token),
+             "botocore": types.SimpleNamespace(), "botocore.exceptions": types.SimpleNamespace(ClientError=_ClientError, BotoCoreError=_BotoCoreError)}
+    for name, module in stubs.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    if urlopen is not None:
+        monkeypatch.setattr(TRANSPORT.urllib.request, "urlopen", urlopen)
+    return TRANSPORT.make_transport("us-east-1", FC.TransportError), minted
+
+
+def _http_error(status: int, body: str) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError("https://bedrock-runtime.us-east-1.amazonaws.com/x", status, "err", {}, io.BytesIO(body.encode()))
+
+
+@pytest.mark.parametrize(("raised", "status", "kind"), [
+    (_ClientError(503, "ServiceUnavailableException", "try later"), 503, "unavailable"),
+    (_ClientError(None, "", "no status"), None, "unavailable"),
+    (_ClientError(400, "ValidationException", "bad field"), 400, "request"),
+    (_ClientError(400, "ThrottlingException", "slow down"), 400, "throttled"),
+    (_ClientError(403, "AccessDeniedException", "no"), 403, "access"),
+    (_BotoCoreError("Unable to locate credentials"), None, "unavailable")],
+    ids=["converse-503", "converse-no-status", "converse-400", "converse-throttled", "converse-403", "credentials"])
+def test_the_live_converse_calls_map_their_errors_to_a_kind(monkeypatch, raised, status, kind) -> None:
+    def converse(**_):
+        raise raised
+    transport, _ = _live_transport(monkeypatch, client=types.SimpleNamespace(converse=converse))
+    with pytest.raises(FC.TransportError) as err:
+        transport("converse", "us.anthropic.model-c", {}, False)
+    assert (err.value.status, err.value.kind) == (status, kind) and err.value.message
+
+
+@pytest.mark.parametrize(("api", "raised", "status", "kind"), [
+    ("messages", TimeoutError("timed out"), None, "unavailable"),
+    ("responses", urllib.error.URLError("Name or service not known"), None, "unavailable"),
+    ("chat_completions", _http_error(503, '{"message": "ServiceUnavailableException"}'), 503, "unavailable"),
+    ("messages", _http_error(400, '{"error": {"message": "max_tokens: too large"}}'), 400, "request"),
+    ("messages", _http_error(401, '{"message": "expired"}'), 401, "access")],
+    ids=["read-timeout", "dns", "http-503", "http-400", "http-401"])
+def test_the_live_http_calls_map_their_errors_to_a_kind(monkeypatch, api, raised, status, kind) -> None:
+    def urlopen(request, timeout):
+        raise raised
+    transport, _ = _live_transport(monkeypatch, urlopen=urlopen)
+    with pytest.raises(FC.TransportError) as err:
+        transport(api, "us.anthropic.model-c", {}, False)
+    assert (err.value.status, err.value.kind) == (status, kind)
+
+
+def test_a_call_that_never_reached_a_verdict_is_not_tested_never_failed(monkeypatch) -> None:
+    def urlopen(request, timeout):
+        raise TimeoutError("read timed out")
+    transport, _ = _live_transport(monkeypatch, urlopen=urlopen)
+    planned = FC.plan([_target(CLAUDE, "messages")], ["text", "image_input"], excluded={}, pricing=PRICING)
+    result = FC.run(planned, transport)
+    features = result["targets"][0]["features"]
+    assert {f["status"] for f in features} == {"not_tested"} and all("TimeoutError" in f["error"] for f in features)
+    assert result["targets"][0]["status"] == "not_tested" and result["status"] == "not_tested"
+
+
+def test_the_live_transport_mints_a_new_token_for_every_request_and_keeps_it_out_of_errors(monkeypatch) -> None:
+    sent: list[str] = []
+
+    class _Reply(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    def urlopen(request, timeout):
+        sent.append(request.get_header("Authorization"))
+        if len(sent) == 3:
+            raise _http_error(400, '{"message": "bad bearer token-3"}')
+        return _Reply(b'{"ok": true}')
+    transport, minted = _live_transport(monkeypatch, urlopen=urlopen)
+    transport("chat_completions", "us.openai.model-g", {}, False)
+    transport("chat_completions", "us.openai.model-g", {}, False)
+    assert sent == ["Bearer token-1", "Bearer token-2"] and minted == ["token-1", "token-2"]
+    with pytest.raises(FC.TransportError) as err:
+        transport("chat_completions", "us.openai.model-g", {}, False)
+    assert "token-3" not in err.value.message and "[token]" in err.value.message
 
 
 @pytest.mark.parametrize("region", ["us-east-1.evil.example/x#", "evil.example", "", "us east 1", None, "us-east-1\n"])
@@ -424,6 +536,43 @@ def test_cli_run_without_its_dependencies_says_how_to_get_them(tmp_path: Path, m
     code = FC.main(["run", str(tmp_path), "--target", "us.anthropic.claude-sonnet-5=converse", "--feature", "text", "--region", "us-east-1"])
     out = json.loads(capsys.readouterr().out)
     assert code == 1 and out["error"] == "dependencies_missing" and "boto3" in out["detail"] and "aws-bedrock-token-generator" in out["detail"]
+
+
+def _run_main(monkeypatch, tmp_path: Path, *extra: str, transport=None) -> int:
+    real = FC._load
+
+    def load(name: str, file: str):
+        if file == "bedrock_transport.py":
+            return types.SimpleNamespace(make_transport=lambda region, error_class: transport)
+        return real(name, file)
+    monkeypatch.setattr(FC, "_load", load)
+    return FC.main(["run", str(tmp_path), "--target", "us.anthropic.claude-sonnet-5=converse", "--feature", "text", "--region", "us-east-1", *extra])
+
+
+def test_cli_run_creates_the_folder_for_out_and_writes_the_result(tmp_path: Path, monkeypatch, capsys) -> None:
+    out = tmp_path / "checks" / "features-result.json"
+    transport = _scripted(_answer("converse", "OK"))
+    assert _run_main(monkeypatch, tmp_path, "--out", str(out), transport=transport) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert len(transport.bodies) == 1 and json.loads(out.read_text(encoding="utf-8")) == printed
+
+
+def test_cli_run_refuses_an_unusable_out_before_any_paid_call(tmp_path: Path, monkeypatch, capsys) -> None:
+    (tmp_path / "afile").write_text("x")
+    transport = _scripted(_answer("converse", "OK"))
+    assert _run_main(monkeypatch, tmp_path, "--out", str(tmp_path / "afile" / "result.json"), transport=transport) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["ok"] is False and out["error"] == "out_unusable" and transport.bodies == []
+
+
+def test_cli_run_still_prints_the_result_when_the_file_cannot_be_written(tmp_path: Path, monkeypatch, capsys) -> None:
+    def refuse(self, *args, **kwargs):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(Path, "write_text", refuse)
+    transport = _scripted(_answer("converse", "OK"))
+    assert _run_main(monkeypatch, tmp_path, "--out", str(tmp_path / "result.json"), transport=transport) == 1
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["status"] == "all_verified" and "could not write the result" in captured.err and len(transport.bodies) == 1
 
 
 # --------------------------------------------------------------------------- the guide and the skill

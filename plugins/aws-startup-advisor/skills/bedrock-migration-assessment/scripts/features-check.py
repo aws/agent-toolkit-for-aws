@@ -47,6 +47,7 @@ TIMING_REPEATS = 3  # one timing is noisy: tool-argument streaming is judged on 
 STATUSES = ("verified", "needs_setting", "failed", "not_offered", "not_tested")
 ACTION_STATUSES = ("needs_setting", "failed", "not_offered")
 INPUT_TOKENS_UPPER = 400  # every probe's prompt, tool and schema are far smaller; the image adds a few hundred at most
+TOOL_FEATURES = ("tool_calling", "tool_argument_streaming")  # Claude adds a tool-use system prompt to a request with tools
 OUTPUT_TOKENS = {"text": 64, "streaming": 300, "tool_calling": 1000, "tool_argument_streaming": 2000, "structured_output": 400,
                  "image_input": 200, "reasoning_text": 3000}
 
@@ -67,7 +68,10 @@ PROMPTS = {
 
 
 class TransportError(Exception):
-    """A transport raises this for a failed call. status is the HTTP status when there is one; kind is access, throttled, or request."""
+    """A transport raises this for a failed call. status is the HTTP status when there is one.
+
+    kind is access, throttled, unavailable (a network, credentials or 5xx failure: no Bedrock verdict on the request), or request
+    (Bedrock rejected the request, so the feature failed)."""
 
     def __init__(self, status: int | None, message: str, kind: str = "request") -> None:
         super().__init__(message)
@@ -308,8 +312,8 @@ def judge(api: str, feature: str, response: dict) -> tuple[bool, str]:
         return (True, "The model answered.") if answer["text"].strip() else (False, "The answer had no text.")
     if feature == "tool_calling":
         named = [args for name, args in answer["tool_calls"] if name == TOOL["name"]]
-        if named and isinstance(named[0], dict) and isinstance(named[0].get("text"), str):
-            return True, "The model called the tool with well-formed arguments."
+        if named and isinstance(named[0], dict) and isinstance(named[0].get("text"), str) and set(named[0]) <= set(TOOL["parameters"]["properties"]):
+            return True, "The model called the tool with arguments that match its schema."
         return False, ("The model called the tool with arguments that do not match its schema." if named
                        else "The model answered without calling the tool.")
     if feature == "structured_output":
@@ -394,7 +398,8 @@ def plan(targets: list[dict], features: list[str], ceiling_usd: float = core.DEF
             if tries is None:
                 entry["not_tested"].append({"feature": feature, "reason": f"the {target['api']} API does not return this; it is not a fault of the model"})
                 continue
-            call = (INPUT_TOKENS_UPPER * price["input"] + OUTPUT_TOKENS[feature] * price["output"]) / 1_000_000
+            input_upper = INPUT_TOKENS_UPPER + (core.TOOL_USE_OVERHEAD_TOKENS if feature in TOOL_FEATURES else 0)
+            call = (input_upper * price["input"] + OUTPUT_TOKENS[feature] * price["output"]) / 1_000_000
             calls = len(tries) * repeats_of(feature)
             entry["probes"].append({"feature": feature, "max_calls": calls, "call_upper_cost_usd": round(call, 6), "upper_cost_usd": round(call * calls, 6)})
             entry["upper_cost_usd"] = round(entry["upper_cost_usd"] + call * calls, 6)
@@ -434,6 +439,8 @@ def _probe(target: dict, probe: dict, transport: Callable, budget: dict) -> dict
                     raise _Stop("the account cannot call this model, so no feature was tested", exc.message, access=True)
                 if exc.kind == "throttled":
                     raise _Stop("the call was throttled; run the check again", exc.message)
+                if exc.kind == "unavailable":
+                    raise _Stop("the call did not reach a Bedrock verdict (a network, credentials or service error); run the check again", exc.message)
                 detail, error = "Bedrock rejected the request.", exc.message
                 break  # the same request is rejected every time
             except Exception as exc:  # noqa: BLE001 - whatever a transport raises is a probe that could not run, never a crash mid-run
@@ -529,6 +536,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--region", help="the AWS Region to call (run only)")
     parser.add_argument("--out", type=Path, help="write the result here as well as printing it (run only)")
     args = parser.parse_args(argv)
+    write_error = None
     try:
         targets, features = _inputs(args)
         planned = plan(targets, features, args.ceiling_usd)
@@ -542,6 +550,11 @@ def main(argv: list[str] | None = None) -> int:
             if not planned["within_ceiling"]:
                 raise CheckInputError("over_ceiling", f"the planned calls could cost {planned['upper_cost_usd']} US dollars, above the "
                                       f"{planned['ceiling_usd']} ceiling; test fewer features or models, or raise --ceiling-usd")
+            if args.out:  # before the first paid call, so an unusable path costs nothing
+                try:
+                    args.out.parent.mkdir(parents=True, exist_ok=True)
+                except OSError as exc:
+                    raise CheckInputError("out_unusable", f"cannot create the folder for --out {args.out}: {exc}")
             try:
                 transport = _load("bma_features_transport", "bedrock_transport.py").make_transport(args.region, TransportError)
             except ImportError as exc:
@@ -549,11 +562,17 @@ def main(argv: list[str] | None = None) -> int:
                                       "--with 'aws-bedrock-token-generator>=1,<2' python3 <this script> run ...")
             out = run(planned, transport)
             if args.out:
-                args.out.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+                try:
+                    args.out.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+                except OSError as exc:  # the calls are paid for, so the result is still printed below
+                    write_error = f"could not write the result to {args.out}: {exc}"
     except CheckInputError as exc:
         print(json.dumps({"ok": False, "error": exc.code, "detail": exc.detail}, indent=2))
         return 1
     print(json.dumps(out, indent=2, default=lambda o: f"<{len(o)} bytes>" if isinstance(o, bytes) else str(o)))
+    if write_error:
+        print(write_error, file=sys.stderr)
+        return 1
     return 0
 
 
