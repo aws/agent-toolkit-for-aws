@@ -20,8 +20,10 @@ instructions tell the model to write.
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib.util
 import json
+import re
 import shutil
 import subprocess  # nosec B404 — test-only, list args, no shell, committed script paths
 import sys
@@ -403,6 +405,14 @@ def _edit(path: Path, old: str, new: str) -> None:
     path.write_text(text.replace(old, new), encoding="utf-8")
 
 
+def _rehash_ai_block(run_dir: Path, name: str) -> None:
+    """Point the AI appendix block at the estimation-ai.json now on disk, as running host-section again would."""
+    digest = hashlib.sha256((run_dir / "estimation-ai.json").read_bytes()).hexdigest()
+    path = run_dir / name
+    text = path.read_text(encoding="utf-8")
+    path.write_text(re.sub(r'data-estimation-ai-sha256="[0-9a-f]*"', f'data-estimation-ai-sha256="{digest}"', text), encoding="utf-8")
+
+
 MODES = [("full", _combined_full, _full, "migration-report.html"), ("decision", _combined_decision, _decision, "decision-report.html")]
 MODE_IDS = [m[0] for m in MODES]
 
@@ -439,6 +449,7 @@ def test_a_total_shown_against_a_range_estimate_fails_and_not_comparable_passes(
     estimate = json.loads((run_dir / "estimation-ai.json").read_text(encoding="utf-8"))
     estimate["cost_comparison"]["projected_bedrock_monthly"] = None
     (run_dir / "estimation-ai.json").write_text(json.dumps(estimate), encoding="utf-8")
+    _rehash_ai_block(run_dir, name)
     _edit(run_dir / name, f"<td {AI_ANCHOR}>Est. $20/mo</td>", "<td>Est. $15 to $40/mo</td>")
     result = validate(run_dir)
     assert result.returncode == 1 and "holds no single figure" in result.stderr, result.stdout + result.stderr
@@ -504,9 +515,10 @@ def test_an_oversized_figure_fails_the_command_without_a_traceback(
 
 
 def test_a_deferred_ai_track_report_is_not_checked(tmp_path: Path) -> None:
-    """A deferred AI track leaves no estimation-ai.json, so the flag is not passed."""
+    """A deferred AI track leaves no estimation-ai.json and no AI block, so the flag is not passed."""
     run_dir = _combined_full(tmp_path)
     (run_dir / "estimation-ai.json").unlink()
+    (run_dir / "ai-handoff.json").write_text(json.dumps({"status": "deferred"}), encoding="utf-8")
     _edit(run_dir / "migration-report.html", f"<td {AI_ANCHOR}>Est. $20/mo</td>", f"<td {AI_ANCHOR}>Est. $28/mo</td>")
     result = _run(run_dir / "migration-report.html", "--profile", "heroku", "--mode", "full",
                   "--estimation-infra", run_dir / "estimation-infra.json", "--migration-dir", run_dir)
