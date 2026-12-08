@@ -4,7 +4,7 @@
   "assessment_profile_digest": "sha256:6c3266b74e3615e6774288029931ec941b80a5fb66b54a190e98dc2755b0c870",
   "artifacts": {
     "preferences.json": "6110f5ed63f393028998d2ecc9f70c31e31a080f0f65a2e9eeb07361f932de12",
-    "aws-design-ai.json": "d0cbca89e4437d49af4e04cc9860a45c8ce3943277cec35a139ee281763266fc",
+    "aws-design-ai.json": "55774d69550c52fd1488b6f6f12412f4e9661ca9d18097ae4e839595f825a31e",
     "estimation-ai.json": "f60645c0ef26cf3750dc6cfddfba17b1a979d05cba3c75dde74326efd794b845",
     "generation-ai.json": "70c20b2f3132695e2b42638a5d6757a1b9bad02974a92600bf9b2bb66907b410",
     "ai-migration/README.md": "6a23806b0d44efa82088dbea342205a5f48dd7d2e6aaaec7523c7f6c8772ff0e",
