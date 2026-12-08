@@ -13,7 +13,6 @@ Produces the same `preferences.json` output but with `design_constraints` limite
 These rules apply only when `$MIGRATION_DIR/host-answers.json` exists (`SKILL.md` § Combined mode), on the Step 1.5 fast path as well as in Step 2. Everything else in this file is unchanged.
 
 - **Host answers.** For each wrapper in the file's `design_constraints`, copy it into `preferences.json` `design_constraints` as written. The host writes each one with `source: "host:<host_skill>"` and no `question_id`, because its question numbers are not this file's. A `compliance` wrapper replaces Q1.5: do not ask it, do not add the Q1.5 caveat, and record `"Q1.5"` in `metadata.questions_from_host` (create the array), not in the other three lists. A `target_region` wrapper replaces the derivation in Step 3. "Use defaults for the rest" never changes a host answer.
-- **Q4.** When `infrastructure_moves` is `true`, the infrastructure moves to AWS with the AI calls, so Q4 does not apply: do not ask it and do not write `cross_cloud`.
 - **Step 1.** When `infrastructure_moves` is `true`, replace the two lines under the heading with: "[host_skill] is moving your infrastructure. These questions cover the AI calls."
 - **Q11.** When the file has `startup_constraints` with a `startup_program_status` wrapper, the host already asked about credits: copy the wrapper into `preferences.json` `startup_constraints` as written, do not ask it, and record `"Q11"` in `metadata.questions_from_host`, not in the other three lists. Otherwise Q11 is still asked.
 - **Step 4.** When `stop_after` is `clarify`, follow `SKILL.md` § Combined mode after the status update instead of continuing to Design.
@@ -65,12 +64,10 @@ Read `$MIGRATION_DIR/migration-preview.json`. Use the first line that matches:
 
 1. The file is missing, `eligible_for_clarify_fast_path` is not `true`, or the validator summary does not report `models_extractable: true`: continue to Step 1.75, then Step 2.
 2. Otherwise (the preview found nothing in `fast_path_blocked_by`): say "Your AI migration looks straightforward: one model to move to Bedrock. I need only a few answers." Run Step 1.75, then ask one batch instead of Step 2's two:
-   - Always: Q1.5, Q2, Q4, and Q11. Q1.5 and Q11 are never dropped, except when a host answered them (§ Combined mode).
-   - Q3 and Q7, each unless measured usage answers it (its _Skip when_ rule).
+   - Always: Q1.5 and Q11. Neither is dropped, except when a host answered it (§ Combined mode).
+   - Q7, unless measured usage answers it (its _Skip when_ rule). Q3 is never asked.
    - Q1 when `ai_framework_detected` is `null`, and Q6 when `ai_vision_detected` is `null`.
    - Q5 is extracted, because line 1 already required `models_extractable: true`.
-   - Q10 when the Q2 answer is 4 (Specialized capability): ask it right after Q2 and record the answer with `chosen_by: "user"`, unless the user said "use defaults for the rest".
-   - Q8 and Q9, and Q10 when the previous bullet did not ask it, take their documented defaults, recorded in `questions_defaulted` with `chosen_by: "default"`.
    - Q10.5 is not asked on this path. Each signal the user confirmed on the Step 1.75 sheet is written to `ai_constraints.mantle_requirements` as Q10.5 describes; with no confirmed signal Q10.5 takes its default.
 
    "Use defaults for the rest" works here as in Step 2. Then go to Step 3.
@@ -124,7 +121,7 @@ Show the **Models** row under "Detected" only when the validator summary reports
 
 ## Step 2: Ask Questions in Progressive Batches (Q1–Q11, incl. Q1.5)
 
-Questions are presented in two batches with a save after the first. The user can skip individual questions (defaults applied), say **"use defaults for the rest"** to apply defaults for all remaining questions and proceed immediately, or answer normally.
+Design chooses each Bedrock model by rule, so this file asks only what the code and the measured usage cannot show. Q2, Q4, Q8, Q9 and Q10 were removed and their numbers are not reused. Questions are presented in two batches with a save after the first. When the two batches together have five questions or fewer left to ask, which is the usual case, present them as one batch under the Batch 1 intro, say "a few questions" in place of "two short sections of questions", and skip the draft save. The user can skip individual questions (defaults applied), say **"use defaults for the rest"** to apply defaults for all remaining questions and proceed immediately, or answer normally.
 
 ### Batch 1 — AI Strategy & Setup (Q1–Q5 + Q1.5)
 
@@ -204,87 +201,31 @@ Compliance gates Bedrock regions, models, and logging **even though your infrast
 | GDPR              | EU Bedrock regions (eu-west-1, eu-central-1); **geographic (`eu.`) inference profiles only — `global.` profiles route outside the EU boundary**; document cross-border transfer from your current EU provider                                     |
 | CCPA / CPRA       | Prompt/completion retention policy; deletion workflow for logged content; CloudTrail audit logging                                                                                                                              |
 
-Interpret → `design_constraints.compliance` array (same format as the full flow). An explicit user answer of 1 records `["none"]` with `chosen_by: "user"`. **Skip/default records `["unknown"]`** (never a silent "none" — full-flow Q2 semantics: behaves like "none" for service selection) with `chosen_by: "default"`, `source: "default:Q1.5"` — and append the caveat "Compliance requirements were not confirmed by the user" to `metadata.report_caveats[]` (create the array if absent) so downstream reports surface it. Cross-check with Q4: a GDPR answer constrains the target region jointly with cross-cloud latency.
+Interpret → `design_constraints.compliance` array (same format as the full flow). An explicit user answer of 1 records `["none"]` with `chosen_by: "user"`. **Skip/default records `["unknown"]`** (never a silent "none" — full-flow Q2 semantics: behaves like "none" for service selection) with `chosen_by: "default"`, `source: "default:Q1.5"` — and append the caveat "Compliance requirements were not confirmed by the user" to `metadata.report_caveats[]` (create the array if absent) so downstream reports surface it.
 
-## Q2 — What matters most for your AI application?
-
-> 1\) Best quality/reasoning | 2\) Fastest speed | 3\) Lowest cost | 4\) Specialized capability (→ Q10\) | 5\) Balanced | 6\) I don't know
-
-These impacts apply to a source with no same model on Bedrock; a source with one keeps it (Q5 override hierarchy).
-
-| Answer   | Model Impact                                        |
-| -------- | --------------------------------------------------- |
-| Quality  | Claude Sonnet 5 primary; Opus 5.5 for hardest tasks |
-| Speed    | Claude Haiku 5.5; also Nova Micro/Lite              |
-| Cost     | Claude Haiku 5.5 or Nova Micro                      |
-| Special  | Deferred to Q10                                     |
-| Balanced | Claude Sonnet 5                                     |
-
-Interpret → `ai_priority`: 1 → `"quality"`, 2 → `"speed"`, 3 → `"cost"`, 4 → `"balanced"` (Q10 decides), 5 → `"balanced"`, 6 → `"balanced"`. Default: 5 → `"balanced"`.
+When Q10.5 sub-question d is asked in the same batch, present the two together under one heading, "Limits on where and how your data is processed", and record each answer under its own question.
 
 ## Q3 — Monthly AI spend with your current AI providers?
 
-_Skip when:_ `migration-preview.json` has `measured_usage.answers.ai_monthly_spend` and it is not `null`. Record that value with `chosen_by: "extracted"` and `source: "migration-preview.json:measured_usage.monthly_cost_usd"`, show it on the Step 1.75 sheet, and do not present this question. `scripts/migration-preview.py` sets it only when the usage readers measured a full month of every AI source the profile lists and every cost is known; never work the value out yourself. Otherwise ask as below, and when `spend_not_answered_because` is not empty, say why the measured figure is incomplete in one sentence.
+_Never asked._ When `migration-preview.json` has `measured_usage.answers.ai_monthly_spend` and it is not `null`, record that value with `chosen_by: "extracted"` and `source: "migration-preview.json:measured_usage.monthly_cost_usd"`, and show it on the Step 1.75 sheet. `scripts/migration-preview.py` sets it only when the usage readers measured a full month of every AI source the profile lists and every cost is known; never work the value out yourself. Otherwise write no `ai_monthly_spend` key and list Q3 in none of the question lists: spend feeds only the AWS program suggestions under Q11, and an unmeasured figure is left out, never assumed.
 
-**Measured spend.** When `migration-preview.json` has `measured_usage` and its `monthly_cost_usd` is not `null`, say before the options: "Measured: $[monthly_cost_usd] in total ([each source in `sources`: its provider, its monthly_cost_usd, over its active_days days])." Give each source its own period, never one period for the total. After a source whose `partial_window` is true, add "(only [active_days] days of activity, not scaled to a month)"; after a source whose `uncosted_service_tiers` is not empty, add "(excludes [uncosted_service_tiers] tier spend)". When `overlap_excluded` is not empty, add "(OpenRouter rows for [models] are left out so their BYOK traffic, which a direct provider's usage also counts, is not counted twice)", followed by each entry's `note` when it has one (a `mixed` row's note says its OpenRouter-funded usage is not in this total), and say the total leaves out $[spend_excludes_usd] when that is above zero. When an OpenRouter source has `byok_inference_included_usd` above zero, say that part of the total is billed by the user's own provider keys. Then mark the option that total falls in as "(measured)". When `monthly_cost_usd` is `null`, say which source's spend is not available and mark nothing. Either way the user answers, and the answer is recorded with `chosen_by: "user"`.
+**Measured spend.** When `migration-preview.json` has `measured_usage`, its `monthly_cost_usd` is not `null`, and `spend_not_answered_because` is not empty, tell the user the figure as information, with no question: "Measured: $[monthly_cost_usd] in total ([each source in `sources`: its provider, its monthly_cost_usd, over its active_days days])." Give each source its own period, never one period for the total. After a source whose `partial_window` is true, add "(only [active_days] days of activity, not scaled to a month)"; after a source whose `uncosted_service_tiers` is not empty, add "(excludes [uncosted_service_tiers] tier spend)". When `overlap_excluded` is not empty, add "(OpenRouter rows for [models] are left out so their BYOK traffic, which a direct provider's usage also counts, is not counted twice)", followed by each entry's `note` when it has one (a `mixed` row's note says its OpenRouter-funded usage is not in this total), and say the total leaves out $[spend_excludes_usd] when that is above zero. When an OpenRouter source has `byok_inference_included_usd` above zero, say that part of the total is billed by the user's own provider keys. Then say why it is not recorded, in one sentence from `spend_not_answered_because`. When `monthly_cost_usd` is `null`, say which source's spend is not available.
 
-> 1\) < $500 | 2\) $500–$2K | 3\) $2K–$10K | 4\) > $10K | 5\) Don't know
+A user who corrects the spend row on the Step 1.75 sheet, or states a monthly spend unprompted, records the band below with `chosen_by: "user"`:
 
-Interpret → `ai_monthly_spend`: 1 → `"<$500"`, 2 → `"$500-$2K"`, 3 → `"$2K-$10K"`, 4 → `">$10K"`. Default: 2 → `"$500-$2K"`.
+> 1\) < $500 | 2\) $500–$2K | 3\) $2K–$10K | 4\) > $10K
 
-## Q4 — Cross-cloud API call concerns
-
-Unique to AI-only: infrastructure stays with its current provider while AI calls route to AWS.
-
-> 1\) Latency critical — AI in hot path | 2\) Latency acceptable — async/users can wait | 3\) Concerned about egress costs | 4\) Want to test first — parallel running
-
-| Answer           | Impact                                         |
-| ---------------- | ---------------------------------------------- |
-| Latency critical | VPC endpoint; closest region to current deployment |
-| Acceptable       | Standard endpoint; region by cost              |
-| Egress concerned | PrivateLink; egress cost analysis              |
-| Test first       | Phased migration; parallel running guidance    |
-
-Interpret → `cross_cloud`. Default: 2 → `"latency-acceptable"`.
+Interpret → `ai_monthly_spend`: 1 → `"<$500"`, 2 → `"$500-$2K"`, 3 → `"$2K-$10K"`, 4 → `">$10K"`. No default: the key is absent when spend was neither measured nor stated.
 
 ## Q5 — Current model in use?
 
-Establishes baseline Bedrock recommendation. Override hierarchy: Q10 special features > the same model on Bedrock > Q2 priority > Q7/Q8 volume/latency > Q5 baseline.
+Records which models the application calls. It does not choose the target: Design chooses each Bedrock model by rule (`references/phases/design/design-ai.md` Step 2), from the profile's models. The rule is the same model on Bedrock when it is there, otherwise the same vendor's nearest tier, otherwise the nearest-priced match the provider guide lists. No answer in this file changes that choice.
 
 _Skip when:_ the validator summary reports `models_extractable: true` — every source has `model_evidence: "observed"` and every observed model has at least one `confidence: "high"` evidence entry (user-confirmed evidence is always `high`) — auto-detect with `chosen_by: "extracted"`, `source: "ai-profile:ai_sources[].models"`, and do not present this question. The detected models are already shown in the Step 1 summary. Otherwise, present the question with the detected model(s) offered as the suggested answer. With 2+ detected models, record `ai_model_baseline` as an array (one entry per model).
 
 > 1\) Gemini Flash | 2\) Gemini Pro | 3\) GPT-3.5 Turbo | 4\) GPT-4/4 Turbo | 5\) GPT-4o | 6\) GPT-5.4/Mini/Nano | 7\) GPT-5.6 Sol/Terra/Luna | 8\) GPT-5/5.x (older) | 9\) GPT-5.5/Pro | 10\) GPT-6/6.1 (Astra/Sol/Luna) | 11\) o-series | 12\) Claude (Anthropic SDK) | 13\) Other/Multiple | 14\) Don't know
 
-| Source        | Baseline Recommendation        | Pricing Context                    |
-| ------------- | ------------------------------ | ---------------------------------- |
-| Gemini Flash | Claude Haiku 5.5 (US Geo: $0.11/$0.55 up to 100K prompt tokens; $0.55/$2.75 above 100K) | Compare the exact Flash model and target token counts; savings are tier-dependent |
-| Gemini Pro    | Claude Sonnet 5 ($2/$10)       | Comparable tier                    |
-| GPT-6/6.1 (Astra/Sol/Luna) | **Same model on Bedrock** | ~10% over OpenAI std (DR tier); Astra/6.1 Sol also support Ultrafast |
-| GPT-6.1 Terra              | **Same model on Bedrock** | Use the model-specific endpoint and context-tier prices in the [GPT-6.1 Terra model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-terra.html); compare against measured source spend or verified source rates. |
-| GPT-5.6 (any) | **Same model on Bedrock**      | ~10% over OpenAI std (DR tier)     |
-| GPT-5.5       | **Same model on Bedrock**      | In-Region (mantle) ~10% over OpenAI std; no Geo or Global price published |
-| GPT-5.4       | **Same model on Bedrock**      | In-Region (mantle) ~10% over OpenAI std; no Geo or Global price published |
-| GPT-3.5 Turbo | GPT-5.6 Luna; or Claude Haiku 5.5 | At equal billed volumes and 2:1 input/output, Haiku US Geo is 56.25% cheaper up to 100K prompt tokens; Luna is 54.29% cheaper above 100K while Luna remains within 272K. Recount target tokens; if request size is unknown, present both Haiku tiers. |
-| GPT-4/4 Turbo | GPT-5.6 Terra; or Sonnet 5     | Not on Bedrock — offer both        |
-| GPT-4o        | GPT-5.6 Terra; or Sonnet 5     | Not on Bedrock — offer both        |
-| GPT-5.4 Mini  | GPT-5.6 Luna; or Nova Lite     | Mini not on Bedrock — offer both   |
-| GPT-5.4 Nano  | GPT-5.6 Luna; or Nova Micro    | Nano not on Bedrock — offer both   |
-| GPT-5.x Pro   | GPT-5.6 Sol; or Claude Opus 5.5 | Pro not on Bedrock — offer both    |
-| GPT-5/5.1/5.2 | GPT-5.6 Terra; or Sonnet 5     | Not on Bedrock — offer both        |
-| o-series      | GPT-5.6 Sol/Terra; or Sonnet 5 | Not on Bedrock — offer both        |
-| Claude (any)  | Same model on Bedrock          | Client swap only — no model change |
-
-**Same-model rows first.** GPT-6 Astra / GPT-5.6 / 5.5 / 5.4 sources map to themselves.
-Design applies the model-specific API and region gate; Clarify records the baseline only.
-Astra Standard mantle supports `us-east-1` and `us-west-2`; runtime uses US Geo / Global CRIS. GPT-5.6, GPT-5.5
-and GPT-5.4 also have runtime CRIS (`us.` / `global.`). GPT-5.x in-region costs about 10% above OpenAI standard,
-while GPT-5.6 Global CRIS uses the standard rate. For Astra, compare its separately dated
-inference/context tier against the source price before claiming savings or parity.
-For sources without a Bedrock equivalent, present a same-vendor upgrade and a cross-family option.
-
-Override examples: GPT-4 + Q2=cost → Haiku; Flash + Q10=extended thinking → Sonnet; GPT-4o + Q10=speech → Nova 2 Sonic; GPT-5.5 + Q2=cost → GPT-5.5, with Sonnet 5 named as the cost alternative.
-
-Interpret → `ai_model_baseline`. Default: auto-detect, fallback Q2 priority-based. An answer that replaces a detected model follows § Model corrections first; `ai_model_baseline` then lists the profile's models, and no later phase reads it for a model name.
+Interpret → `ai_model_baseline`. Default: auto-detect. An answer that replaces a detected model follows § Model corrections first; `ai_model_baseline` then lists the profile's models, and no later phase reads it for a model name.
 
 ### Batch 1 → Save Draft and Present Batch 2
 
@@ -302,7 +243,7 @@ After the user responds to Batch 1:
     "migration_type": "ai-only",
     "timestamp": "<ISO timestamp>",
     "discovery_artifacts": ["ai-workload-profile.json"],
-    "questions_asked": ["Q1", "Q2", ...],
+    "questions_asked": ["Q1", "Q1.5", ...],
     "questions_defaulted": [...],
     "sheet_decisions": { "ai_token_volume": { "value": "medium", "chosen_by": "extracted" }, "mantle_signals": { "confirmed": [...], "declined": [...] } }
   },
@@ -316,7 +257,7 @@ After the user responds to Batch 1:
 ```
 Got it — your AI strategy preferences are saved.
 
-Last section — 7 questions about your technical requirements, then your answers are saved.
+Last section — [number still to ask] questions about your technical requirements, then your answers are saved.
 You can answer each, skip individual ones, or say "use defaults for the rest."
 
 --- Technical Requirements ---
@@ -359,58 +300,11 @@ Interpret → `ai_token_volume`: 1 → `"low"`, 2 → `"medium"`, 3 → `"high"`
 
 These options, bands, and values are defined once in `references/vendored/ai/token-volume-tiers.json`; keep this question identical to it.
 
-## Q8 — Response speed importance
-
-Present with concrete anchors: Critical = autocomplete/live chat; Important = chat assistant; Flexible = reports/batch.
-
-> 1\) Critical (< 500ms) | 2\) Important (< 2s) | 3\) Flexible (2–10s)
-
-| Answer    | Impact                                                       |
-| --------- | ------------------------------------------------------------ |
-| Critical  | Haiku/Nova Micro candidates; stream, verify model-specific quotas/capacity, and measure latency at the chosen effort level |
-| Important | Sonnet 5 with streaming; standard on-demand                  |
-| Flexible  | Any model; batch inference for cost savings                  |
-
-Interpret → `ai_latency`: 1 → `"critical"`, 2 → `"important"`, 3 → `"flexible"`. Default: 2 → `"important"`.
-
-## Q9 — AI task complexity
-
-Present with concrete examples: Simple = classify/extract/summarize; Moderate = analyze+JSON/few-shot; Complex = multi-turn reasoning/tool use/agentic.
-
-> 1\) Simple | 2\) Moderate | 3\) Complex
-
-| Answer   | Impact                                                                |
-| -------- | --------------------------------------------------------------------- |
-| Simple   | Haiku/Nova Micro sufficient; significant cost savings                 |
-| Moderate | Sonnet 5 recommended; Haiku may suffice with prompt engineering       |
-| Complex  | Sonnet 5 required; extended thinking considered (note: on Sonnet 5.5, turning off up-front thinking requires `thinking: {"type": "between_tools"}` instead of "disabled" at high effort or below); Opus 5.5 for hardest |
-
-Interpret → `ai_complexity`: 1 → `"simple"`, 2 → `"moderate"`, 3 → `"complex"`. Default: 2 → `"moderate"`.
-
-## Q10 — Specialized features needed
-
-> 1\) Function calling | 2\) Ultra-long context (> 300K) | 3\) Extended thinking | 4\) Prompt caching | 5\) RAG optimization | 6\) Agentic workflows | 7\) Real-time speed | 8\) Image generation | 9\) Conversational speech | 10\) None
-
-| Answer                               | Recommendation Impact                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Function calling / Tool use          | Claude Sonnet 5 — best-in-class tool use on Bedrock via structured JSON tool schemas; supports parallel tool calls and multi-turn tool use                                                                                                                                                                                                                                                                          |
-| Ultra-long context (> 300K tokens)   | Claude Opus 5.5 (1M context, 128K output; London in-region or a verified Geo/Global CRIS profile on runtime), or Claude Sonnet/Opus 4.6 long-context SKUs where available (standard on-demand for 4.6 matches base tier in US East N. Virginia per [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/)); or Nova 2 Lite (1M) for a very large native context window at low cost. Llama 4 Scout (10M) / Maverick (1M) are Legacy (EOL 2027-03-30) and Nova 2 Pro is a gated preview — neither is a target |
-| Extended thinking / Chain-of-thought | Claude Sonnet 5 with adaptive thinking; Claude Opus 5.5 for demanding reasoning (adaptive thinking always on; default medium effort; no manual budget_tokens). Use London runtime in-region or a verified runtime CRIS profile; select Opus 4.6 instead when Batch is required                                                                                                                                                                  |
-| Prompt caching                       | Claude Sonnet 5 with prompt caching enabled; cost savings analysis included. **Caveat:** caching only helps for long, repeated context (system prompts, documents). Per-model minimum token thresholds (~1K–4K tokens) and TTL apply — short prompts won't cache. Verify current minimums at docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html before recommending.                                  |
-| RAG optimization                     | Amazon Bedrock Knowledge Bases recommended alongside model; Titan Embeddings for vector store                                                                                                                                                                                                                                                                                                                       |
-| Agentic workflows                    | Claude Sonnet 5 with AgentCore (Harness); multi-agent orchestration guidance included                                                                                                                                                                                                                                                                                                                               |
-| Real-time speed (< 500ms)            | Claude Haiku 5.5 or Nova Micro candidates; tune effort, stream, and measure whether the latency target is met                                                                                                                                                                                                                                                                                                                                                |
-| Multimodal with image generation     | Claude Sonnet 5 (vision) + Stability AI for generation (Core cost-first / Ultra quality-first)                                                                                                                                                                                                                                                                                                                      |
-| Real-time conversational speech      | Amazon Nova 2 Sonic recommended for speech-to-speech; latency guidance included                                                                                                                                                                                                                                                                                                                                     |
-| None                                 | Default recommendation from Q2 priority stands                                                                                                                                                                                                                                                                                                                                                                     |
-
-Interpret → `ai_critical_feature`: 1 → `"function_calling"`, 2 → `"ultra_long_context"`, 3 → `"extended_thinking"`, 4 → `"prompt_caching"`, 5 → `"rag"`, 6 → `"agentic"`, 7 → `"realtime_speed"`, 8 → `"image_generation"`, 9 → `"speech"`, 10 → `"none"`. Default: 10 → `"none"` (no override).
-
 ## Q10.5 — Mantle-only requirements (asynchronous inference, provider-run tools, Projects/Workspaces, single-Region processing)
 
 Amazon Bedrock serves most applications on `bedrock-runtime`; a few needs exist only on `bedrock-mantle`. Answer per workload, or "none" / "all".
 
-_Never skipped:_ ask it in Batch 2 unless the user says "use defaults for the rest". A signal in the validator summary's `mantle_signals_detected` (selector, model, detail) is confirmed on the Step 1.75 sheet, shown as `[model] — [selector] — [detail]`, and not by a second question here: a signal the user left unchanged is written with `source: "detected"`, and one the user declined is dropped. A confirmed signal answers its own sub-question: `background_inference` answers a, `web_search` and `server_side_tools` answer b, and `projects` and `workspaces` answer c. Ask only the sub-questions no signal answered. Sub-question d is always asked, because code cannot show a single-Region requirement.
+_Never skipped:_ ask sub-question d in Batch 2 unless the user says "use defaults for the rest". Sub-questions a to c are not asked: they describe what the code does, and the scan is their only source. A signal in the validator summary's `mantle_signals_detected` (selector, model, detail) is confirmed on the Step 1.75 sheet, shown as `[model] — [selector] — [detail]`, and not by a second question here: a signal the user left unchanged is written with `source: "detected"`, and one the user declined is dropped. A confirmed signal answers its own sub-question: `background_inference` answers a, `web_search` and `server_side_tools` answer b, and `projects` and `workspaces` answer c. With no confirmed signal for a, b or c, record nothing for it: Design then writes its `bedrock-runtime` assumption on each row and names what to re-run Clarify for. A user who states one of these requirements unprompted is recorded with `source: "user"`. Sub-question d is always asked, because code cannot show a single-Region requirement.
 
 > a. Does any workload rely on asynchronous/background inference — long-running requests you submit now and poll for later?
 >
@@ -431,7 +325,7 @@ _Never skipped:_ ask it in Batch 2 unless the user says "use defaults for the re
 
 Interpret → `ai_constraints.mantle_requirements`: array of `{ workload_id, selector, source, evidence?, region? }` — `selector` ∈ `background_inference | server_side_tools | web_search | projects | workspaces | in_region_processing | none`, `source` ∈ `detected | user | none`. Default: `[{ "workload_id": "*", "selector": "none", "source": "none" }]` with `chosen_by: "default"` and the report caveat "Mantle-only requirements were not confirmed by the user; bedrock-runtime assumed". The default answers only the sub-questions no confirmed signal answered. When the user confirmed a signal on the Step 1.75 sheet, write its `source: "detected"` entry on every path, including the Step 1.5 fast path and "use defaults for the rest": write no `selector: "none"` entry, use `chosen_by: "user"`, and make the caveat "Mantle-only requirements other than the detected ones were not confirmed by the user".
 
-`workload_id` is the `workloads[].workload_id` the answer applies to, or `*` for every workload (always `*` when the profile has no `workloads[]`; the summary's signals are per model, so use `*` unless the user names a workload). `source: "detected"` = prefilled from a summary signal and confirmed by the user (copy the signal's `detail` into `evidence`); `source: "user"` = answered without a signal (an explicit "none" answer records `{ "workload_id": "*", "selector": "none", "source": "user" }`); `source: "none"` = defaulted. `region` is required when `selector` is `in_region_processing`. The constraint wrapper uses `chosen_by: "user"` when answered or confirmed, `chosen_by: "default"` + `source: "default:Q10.5"` when skipped (append the caveat to `metadata.report_caveats[]`) — never `extracted`. `mantle_only_model_or_api` is never written here; Design derives it from the model catalog. For a workload whose source has no Mantle path (Gemini / Vertex AI, or one Design maps to a cross-family `direct` / `converse` / `gpt-oss` target), tell the user up front that a "yes" does not change the endpoint: Design keeps `bedrock-runtime` and records the requirement as a capability gap in the design (`rationale` + `capability_gaps[]`) rather than an endpoint change.
+`workload_id` is the `workloads[].workload_id` the answer applies to, or `*` for every workload (always `*` when the profile has no `workloads[]`; the summary's signals are per model, so use `*` unless the user names a workload). `source: "detected"` = prefilled from a summary signal and confirmed by the user (copy the signal's `detail` into `evidence`); `source: "user"` = answered without a signal (a "no" to sub-question d with no confirmed signal records `{ "workload_id": "*", "selector": "none", "source": "user" }`); `source: "none"` = defaulted. `region` is required when `selector` is `in_region_processing`. The constraint wrapper uses `chosen_by: "user"` when answered or confirmed, `chosen_by: "default"` + `source: "default:Q10.5"` when skipped (append the caveat to `metadata.report_caveats[]`) — never `extracted`. `mantle_only_model_or_api` is never written here; Design derives it from the model catalog. For a workload whose source has no Mantle path (Gemini / Vertex AI, or one Design maps to a cross-family `direct` / `converse` / `gpt-oss` target), tell the user up front that a "yes" does not change the endpoint: Design keeps `bedrock-runtime` and records the requirement as a capability gap in the design (`rationale` + `capability_gaps[]`) rather than an endpoint change.
 
 ## Q11 — Have you applied for AWS Activate credits?
 
@@ -451,7 +345,7 @@ Interpret → `ai_constraints.mantle_requirements`: array of `{ workload_id, sel
 | No — VC/accelerator-backed | Flag **AWS Activate Portfolio** (up to $200,000): requires Activate Provider Org ID from your VC/accelerator          |
 | Don't know                 | Surface both tiers; recommend checking with investors/accelerator for Org ID                                          |
 
-Escalations (adapted to AI-only signals): if `ai_monthly_spend` is `">$10K"`, also flag **AWS Credits for AI Startups** ($200,000+, invite-only — contact your AWS Account Manager). If `ai_monthly_spend` is `"$2K-$10K"` or `">$10K"` AND the workload is agentic (Q1 includes 4/5/6 or Q10 = 6), also flag **AWS Generative AI Accelerator** (up to $1M credits, 8-week cohort): aws.amazon.com/startups/generative-ai/accelerator
+Escalations (adapted to AI-only signals): if `ai_monthly_spend` is `">$10K"`, also flag **AWS Credits for AI Startups** ($200,000+, invite-only — contact your AWS Account Manager). If `ai_monthly_spend` is `"$2K-$10K"` or `">$10K"` AND the workload is agentic (Q1 includes 4/5/6, or the profile has `agentic_profile`), also flag **AWS Generative AI Accelerator** (up to $1M credits, 8-week cohort): aws.amazon.com/startups/generative-ai/accelerator. When no monthly spend was recorded, flag neither.
 
 Interpret → `startup_program_status`: 1 → `"has_credits"`, 2 → `"eligible_founders"`, 3 → `"eligible_portfolio"`, 4 → `"unknown"`. Default: 4 → `"unknown"` — downstream artifacts must use neutral Activate copy (both tiers, no "your status: eligible_*").
 
@@ -476,22 +370,19 @@ Write `$MIGRATION_DIR/preferences.json`:
 | `questions_asked`          | `metadata.questions_asked`                   | Q IDs presented AND answered by the user. A presented question resolved via "use defaults for the rest" goes in `questions_defaulted` only — the three lists stay disjoint                                              |
 | `questions_defaulted`      | `metadata.questions_defaulted`               | Array of Q IDs where defaults used                                                                                                                                                                                                              |
 | `questions_extracted`      | `metadata.questions_extracted`               | Array of Q IDs skipped via auto-detect                                                                                                                                                                                                          |
-| `target_region`            | `design_constraints.target_region`           | Derived, precedence: Q1.5 compliance (fedramp → us-gov-west-1, gdpr → eu-west-1, hipaa → us-east-1) > Q4 cross-cloud pref > fallback us-east-1. `chosen_by: "derived"`; prompt names the rule applied |
+| `target_region`            | `design_constraints.target_region`           | Derived, precedence: Q1.5 compliance (fedramp → us-gov-west-1, gdpr → eu-west-1, hipaa → us-east-1) > fallback us-east-1. `chosen_by: "derived"`; prompt names the rule applied |
 | `compliance`               | `design_constraints.compliance`              | From Q1.5 — gates Bedrock regions/models                                                                                                                                                                                                        |
 | `startup_program_status`   | `startup_constraints.startup_program_status` | From Q11                                                                                                                                                                                                                                        |
 | `ai_framework`             | `ai_constraints.ai_framework`                | From Q1                                                                                                                                                                                                                                         |
-| `ai_priority`              | `ai_constraints.ai_priority`                 | From Q2                                                                                                                                                                                                                                         |
-| `ai_monthly_spend`         | `ai_constraints.ai_monthly_spend`            | From Q3                                                                                                                                                                                                                                         |
-| `cross_cloud`              | `ai_constraints.cross_cloud`                 | From Q4 (unique to AI-only)                                                                                                                                                                                                                     |
+| `ai_monthly_spend`         | `ai_constraints.ai_monthly_spend`            | From Q3, only when measured or stated; otherwise absent                                                                                                                                                                                                                                         |
 | `ai_model_baseline`        | `ai_constraints.ai_model_baseline`           | From Q5                                                                                                                                                                                                                                         |
 | `ai_vision`                | `ai_constraints.ai_vision`                   | From Q6                                                                                                                                                                                                                                         |
 | `ai_token_volume`          | `ai_constraints.ai_token_volume`             | From Q7                                                                                                                                                                                                                                         |
-| `ai_latency`               | `ai_constraints.ai_latency`                  | From Q8                                                                                                                                                                                                                                         |
-| `ai_complexity`            | `ai_constraints.ai_complexity`               | From Q9                                                                                                                                                                                                                                         |
-| `ai_critical_feature`      | `ai_constraints.ai_critical_feature`         | From Q10                                                                                                                                                                                                                                        |
 | `mantle_requirements`      | `ai_constraints.mantle_requirements`         | From Q10.5 — array of `{ workload_id, selector, source, evidence?, region? }`; Design derives `mantle_selector` from it                                                                                                                          |
 
-`ai_capabilities_required` is omitted: Q6 and Q10 already record the requirement.
+`ai_capabilities_required` is omitted: Q6 and the profile's `integration.capabilities_summary` already record the requirement.
+
+Do not write `ai_priority`, `cross_cloud`, `ai_latency`, `ai_complexity` or `ai_critical_feature`: their questions were removed. A `preferences.json` written before that still passes the check in Step 4, and Design ignores those keys.
 
 Each constraint carries the FULL field shape in `references/shared/schema-preferences.md` — `value`, `chosen_by` (`user`|`extracted`|`default`|`derived`), `prompt`, `design_consequence`, and `source`/`question_id` per that file's source-field rules. (The short `{ value, chosen_by }` form shown above is an abbreviation, not the schema.) No nulls. All rules in that file apply, with two AI-only bindings: `metadata.clarify_mode` is `"fast_path"` when Step 1.5 fired, `"full"` for the two-batch flow; and this flow's `questions_extracted` is the full flow's `questions_skipped_extracted` (downstream consumers accept both names).
 
@@ -507,19 +398,15 @@ Before phase completion, enforce output gate:
 python3 <SKILL_BASE>/scripts/design-ai.py preferences $MIGRATION_DIR
 ```
 
-It checks that `preferences.json` exists, that `metadata.migration_type` is `"ai-only"`, and that every field has the type and, for Q2 and Q6–Q10, a value this file's Interpret lines write: the same check Design and Estimate run. Do not complete Clarify until it prints `"ok": true`. On a non-zero exit, quote `detail` and use the first line that matches:
+It checks that `preferences.json` exists, that `metadata.migration_type` is `"ai-only"`, and that every field has the type and, for Q6 and Q7, a value this file's Interpret lines write: the same check Design and Estimate run. Do not complete Clarify until it prints `"ok": true`. On a non-zero exit, quote `detail` and use the first line that matches:
 
-1. `error` is `preferences_invalid` and `detail` names `ai_constraints.<key>` for a key in the table below: ask that question again, write its interpreted answer into `preferences.json` with the full field shape and `chosen_by: "user"`, move its Q id into `metadata.questions_asked` and out of the other two lists, and run the check again. When the new Q2 answer is 4 (Specialized capability), ask Q10 the same way.
+1. `error` is `preferences_invalid` and `detail` names `ai_constraints.<key>` for a key in the table below: ask that question again, write its interpreted answer into `preferences.json` with the full field shape and `chosen_by: "user"`, move its Q id into `metadata.questions_asked` and out of the other two lists, and run the check again.
 2. Otherwise: output "AI-only clarify output validation failed." and start fresh as in Step 0 Case 1 option 2: delete `preferences.json` and `preferences-draft.json`, then continue to Step 1.
 
 | Key in `detail`        | Question |
 | ---------------------- | -------- |
-| `ai_priority`          | Q2       |
 | `ai_vision`            | Q6       |
 | `ai_token_volume`      | Q7       |
-| `ai_latency`           | Q8       |
-| `ai_complexity`        | Q9       |
-| `ai_critical_feature`  | Q10      |
 
 Use read-merge-write (as described in `SKILL.md`) to update `.phase-status.json` in the same turn as the output message:
 

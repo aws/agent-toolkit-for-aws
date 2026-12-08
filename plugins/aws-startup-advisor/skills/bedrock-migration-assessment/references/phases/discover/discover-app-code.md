@@ -301,6 +301,7 @@ Write one `integration` object:
 | `speech_to_text`    | a `speech_to_text` call                                                                                                                        |
 | `text_to_speech`    | a `text_to_speech` call                                                                                                                        |
 | `image_generation`  | an `image_generation` call                                                                                                                     |
+| `extended_thinking` | a thinking mode turned on in an AI call: `thinking=` with `type` `enabled` or `adaptive` (anthropic), a `thinking_config` or `ThinkingConfig` with a nonzero `thinking_budget` or a `thinking_level` (genai), or a model whose observed name ends in `-thinking`. Write it as `false` when none is found |
 
 ---
 
@@ -431,7 +432,8 @@ Write the profile to the path the Discover controller names:
     "frameworks": [],
     "capabilities_summary": {
       "text_generation": true, "streaming": false, "function_calling": false, "vision": false, "embeddings": false,
-      "batch_processing": false, "speech_to_text": false, "text_to_speech": false, "image_generation": false
+      "batch_processing": false, "speech_to_text": false, "text_to_speech": false, "image_generation": false,
+      "extended_thinking": false
     }
   }
 }
