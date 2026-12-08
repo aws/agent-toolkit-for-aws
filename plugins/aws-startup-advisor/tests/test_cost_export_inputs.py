@@ -428,3 +428,13 @@ def test_other_nested_groups_are_still_ignored(tmp_path):
     estimate["projected_costs"]["breakdown"]["extras"] = {"secrets_manager": 0.45}
     save(run, "estimation-infra.json", estimate)
     assert len(plan(run, 1)["cost"]["awsServiceItems"]) == 2
+
+
+def test_status_line_names_rows_that_do_not_add_up_to_the_total(tmp_path):
+    run = seed(tmp_path / "run")
+    assert "rows_sum" not in cli(run, "--schema-version", "2")
+    estimate = read(run, "estimation-infra.json")
+    estimate["projected_costs"]["aws_monthly_balanced"] = 30.75
+    estimate["projected_costs"]["breakdown"]["extras"] = {"secrets_manager": 0.45}
+    save(run, "estimation-infra.json", estimate)
+    assert cli(run, "--schema-version", "2").endswith("| inputs=2/2 | rows_sum=30.3!=aws_monthly=30.75")

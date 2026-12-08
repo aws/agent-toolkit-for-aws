@@ -44,7 +44,10 @@ Status line (stdout, machine-readable):
   PLAN_OK   | path=<dir>/plan.json | platform=GCP | scope=INFRA_ONLY | schema=1 | inputs=0/3
             (schema = the version written; inputs = service rows carrying retained
             inputs / all service rows; "| fallback=requested-2" follows when a
-            version-2 request was written as version 1)
+            version-2 request was written as version 1;
+            "| rows_sum=<sum>!=aws_monthly=<total>" follows when the service rows
+            do not add up to the total, which leaves the import without a cost
+            estimate file)
   PLAN_SKIP | reason=<why>                 (fail-open; exit 0, no file written)
 Exit code is 0 for success AND for every fail-open skip; only a usage error is non-zero.
 Input capture prints a JSON snapshot or INPUT_SNAPSHOT_SKIP and does not write plan.json.
@@ -1029,6 +1032,13 @@ def main() -> int:
               f" | schema={plan['schemaVersion']} | inputs={with_inputs}/{len(rows)}")
     if plan["schemaVersion"] != args.schema_version:
         status += f" | fallback=requested-{args.schema_version}"
+    # The web import builds the cost estimate file only when the rows add up to
+    # awsMonthly exactly, so name a difference here, where the run can still see it.
+    total = plan["cost"].get("awsMonthly")
+    if rows and _is_usable_amount(total):
+        row_sum = sum((Decimal(str(row["monthlyCost"])) for row in rows), Decimal(0))
+        if row_sum != Decimal(str(total)):
+            status += f" | rows_sum={row_sum}!=aws_monthly={total}"
     print(status)
     return 0
 
