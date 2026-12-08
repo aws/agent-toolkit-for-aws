@@ -147,8 +147,9 @@ def test_skill_documents_clarify_readiness_and_combined_mode() -> None:
 
 def test_clarify_skips_only_the_questions_the_host_answered() -> None:
     combined = CLARIFY[CLARIFY.index("## Combined mode"):CLARIFY.index("## Step 0")]
-    for phrase in ("host-answers.json", "Q1.5", "Q4", "target_region", "compliance", "as written", "Q11"):
+    for phrase in ("host-answers.json", "Q1.5", "target_region", "compliance", "as written", "Q11"):
         assert phrase in combined, phrase
+    assert "Q4" not in combined and "cross_cloud" not in combined
     assert re.search(r"Q11[^.]*is still asked", combined)
 
 

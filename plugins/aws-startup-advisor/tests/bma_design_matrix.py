@@ -28,7 +28,7 @@ def matches(allowed: list[str], target: str) -> bool:
     return any(target == a or (a.endswith("*") and target.startswith(a[:-1])) for a in allowed)
 
 
-def build_profile(source: dict) -> dict:
+def build_profile(source: dict, capabilities: dict | None = None) -> dict:
     """A one-workload 1.1 profile cut from the source's fixture, with the model renamed when the source says so."""
     profile = json.loads((FIXTURES / source["fixture"] / "ai-workload-profile.json").read_text(encoding="utf-8"))
     workload = copy.deepcopy(next(w for w in profile["workloads"] if w["workload_id"] == source["workload_id"]))
@@ -43,6 +43,7 @@ def build_profile(source: dict) -> dict:
     src.update(models=[new], model_observations=[observation])
     summary = {k: False for k in profile["integration"]["capabilities_summary"]}
     summary[CAPABILITY_FLAGS[workload["capability"]]] = True
+    summary.update(capabilities or {})
     integration = dict(profile["integration"], capabilities_summary=summary)
     return {"schema_version": profile["schema_version"], "ai_sources": [src], "gateways": [], "integration": integration,
             "workloads": [workload], "mantle_signals": []}

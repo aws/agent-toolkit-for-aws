@@ -547,3 +547,24 @@ def test_the_report_is_not_a_readiness_artifact(tmp_path: Path) -> None:
     REPORT.write(run, None)
     ready = REPORT.readiness.check(run, "generate")
     assert "migration-report.html" not in ready["artifacts"]
+
+
+def test_the_report_does_not_list_answers_no_phase_reads_any_more() -> None:
+    row = {"chosen_by": "user", "design_consequence": "x"}
+    prefs = {"ai_constraints": {**{k: dict(row, value=f"old-{k}", prompt=k) for k in REPORT.REMOVED_PREFERENCES},
+                                "ai_vision": dict(row, value="vision", prompt="Input types")}}
+    html = REPORT.render_config({"data": {"preferences.json": prefs}})
+    assert ">vision<" in html and "old-" not in html
+    assert REPORT.REMOVED_PREFERENCES == ("ai_priority", "cross_cloud", "ai_latency", "ai_complexity", "ai_critical_feature")
+
+
+@pytest.mark.parametrize(("basis", "phrase"), [("same_vendor_tier", "the same vendor's nearest tier"), ("guide_nearest_price", "the nearest-priced match"),
+                                               ("user_named", None), ("capability", None), (None, None)])
+def test_the_report_says_when_a_changed_model_was_chosen_by_rule(basis, phrase) -> None:
+    row = {"source_model_id": "gpt-4o", "aws_model_id": "us.openai.gpt-5.6-terra", "model_change": True, "capability_gaps": [], "quota_risk": "low"}
+    if basis:
+        row["selection_basis"] = basis
+    html = REPORT.render_risks({"data": {"aws-design-ai.json": {"ai_architecture": {"bedrock_models": [row]}}, "generation-ai.json": None}})
+    assert "is a model change: compare outputs before you move traffic." in html
+    assert ("was not tested on your workload" in html) is bool(phrase)
+    assert phrase is None or phrase.replace("'", "&#x27;") in html or phrase in html
