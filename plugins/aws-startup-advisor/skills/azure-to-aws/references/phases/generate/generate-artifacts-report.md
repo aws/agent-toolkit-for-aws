@@ -143,6 +143,12 @@ hero metric does not satisfy this rule). **Both anchors are mandatory whenever t
 value exists and `exec-costs` is rendered — a missing required anchor is a validator FAIL,
 not a skip.** Only untagged illustrative figures remain unchecked.
 
+**Combined-run anchors (REQUIRED when `exec-tco` is rendered).** Anchor the AI / ML row's
+AWS figure with `data-cost-key="ai_monthly_bedrock"` and the Combined row's AWS cell with
+`data-cost-key="combined_aws_monthly"` as the decision core's "Combined-run cost anchors"
+rule says, including its null-figure case. The validator fails a missing anchor or a figure
+that differs from `estimation-ai.json` and `estimation-infra.json`.
+
 ## Step 3: Surface the rest
 
 - **Drift** between declared IaC and running state (when a live/RDfA source ran).
