@@ -278,7 +278,7 @@ def _question_sections(path: Path) -> dict[str, str]:
 
 
 BMA_QUESTIONS = _question_sections(BMA_CLARIFY)
-QUESTION_ORDER = ["Q1", "Q1.5", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "Q8", "Q9", "Q10", "Q10.5", "Q11"]
+QUESTION_ORDER = ["Q1", "Q1.5", "Q3", "Q5", "Q6", "Q7", "Q10.5", "Q11"]  # Q2, Q4, Q8, Q9 and Q10 were removed; numbers are not reused
 
 
 def test_question_set_in_order() -> None:
@@ -374,7 +374,8 @@ def test_gateway_rows_that_misplace_a_model_are_rejected(rows: list[dict]) -> No
 
 def test_questions_are_skipped_only_through_the_validator_summary_or_measured_usage() -> None:
     skippable = [qid for qid, body in BMA_QUESTIONS.items() if "_Skip when:_" in body]
-    assert skippable == ["Q1", "Q3", "Q5", "Q6", "Q7"]
+    assert skippable == ["Q1", "Q5", "Q6", "Q7"]
+    assert BMA_QUESTIONS["Q3"].split("\n\n")[1].startswith("_Never asked._")
     assert "models_extractable: true" in BMA_QUESTIONS["Q5"]
     assert "non-null `ai_framework_detected`" in BMA_QUESTIONS["Q1"]
     assert "non-null `ai_vision_detected`" in BMA_QUESTIONS["Q6"]

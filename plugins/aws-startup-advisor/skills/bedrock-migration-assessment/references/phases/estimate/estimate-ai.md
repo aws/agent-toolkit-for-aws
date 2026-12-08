@@ -54,7 +54,7 @@ Write `optimization_opportunities[]` only for levers that fit this workload. Eve
 | `type`                       | `potential_savings_percent`          | `commitment`                     | When                                                                                   |
 | ---------------------------- | ------------------------------------ | -------------------------------- | -------------------------------------------------------------------------------------- |
 | `prompt_caching`             | up to 90% on cached input tokens     | `none`                           | Repeated system prompts or long shared context, on a model and API that cache          |
-| `batch_api`                  | 50% of on-demand                     | `none`                           | `ai_latency` is `flexible` and the model's batch rate is confirmed in the pricing cache |
+| `batch_api`                  | 50% of on-demand                     | `none`                           | The model's batch rate is confirmed in the pricing cache. State it as a saving for work that can wait for its results |
 | `model_tiering`              | 60-87%                               | `none`                           | High volume with a premium model selected                                              |
 | `multi_model_routing`        | 60-87%                               | `none`                           | The design has a `tiered_strategy`                                                     |
 | `intelligent_prompt_routing` | up to 30%                            | `none`                           | `router_available` is true (a Claude or Llama target) and routing latency is acceptable |
@@ -68,7 +68,6 @@ Provisioned Throughput has no 1-year or 3-year term. These levers have no upfron
 | Condition                                                                                   | `recommendation.path` |
 | ------------------------------------------------------------------------------------------- | --------------------- |
 | Design's `honest_assessment` is `recommend_stay`                                             | `stay`                |
-| Bedrock costs more, `ai_priority` is `cost`, and no non-cost reason justifies the move       | `stay`                |
 | Some workloads favor the move and some do not                                                | `migrate_phased`      |
 | Otherwise (cheaper, same model, or more expensive with a justifying non-cost reason)        | `migrate_optimized`   |
 
