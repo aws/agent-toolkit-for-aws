@@ -81,6 +81,12 @@
       "files": [
         "references/checks/quota-check.md"
       ]
+    },
+    "check: test set": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/checks/test-set.md"
+      ]
     }
   }
 }
