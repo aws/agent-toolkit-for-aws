@@ -120,8 +120,8 @@
   <thead><tr><th scope="col">Category</th><th scope="col">Current monthly</th><th scope="col">Est. Monthly AWS</th><th scope="col">Source</th></tr></thead>
   <tbody>
     <tr><td>Infrastructure</td><td>Not established (no Heroku invoice)</td><td>Est. $210/mo</td><td>Balanced tier of the infrastructure estimate</td></tr>
-    <tr><td>AI / ML</td><td>Est. $18/mo (measured OpenAI usage)</td><td>Est. $20/mo</td><td>Amazon Bedrock estimate from the AI assessment</td></tr>
-    <tr><td><strong>Total</strong></td><td>Not established</td><td><strong>Est. $230/mo</strong></td><td>Infrastructure plus AI</td></tr>
+    <tr><td>AI / ML</td><td>Est. $18/mo (measured OpenAI usage)</td><td data-cost-key="ai_monthly_bedrock">Est. $20/mo</td><td>Amazon Bedrock estimate from the AI assessment</td></tr>
+    <tr><td><strong>Total</strong></td><td>Not established</td><td data-cost-key="combined_aws_monthly"><strong>Est. $230/mo</strong></td><td>Infrastructure plus AI</td></tr>
   </tbody>
 </table>
 <p>The AI figures come from bedrock-migration-assessment, which designed and priced the AI calls in this run. They are not part of the three infrastructure tiers below.</p>
