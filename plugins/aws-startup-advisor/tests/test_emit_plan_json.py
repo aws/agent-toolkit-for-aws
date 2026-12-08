@@ -317,7 +317,7 @@ def test_render_ai_estimate_fails_open_without_plan(tmp_path: Path) -> None:
         assert "RENDER + FULL is not an importable combination" in str(skip), str(skip)
     else:
         raise AssertionError("a Render run with an AI estimate must not produce a plan")
-    # And through the CLI, as shipped (gated), a stale plan.json is removed and nothing is written.
+    # And through the CLI, as shipped, a FULL Render run is skipped: a stale plan.json is removed and nothing is written.
     (run / "plan.json").write_text("{}")
     result = subprocess.run(
         [sys.executable, str(WRITER), "--migration-dir", str(run)], capture_output=True, text=True
