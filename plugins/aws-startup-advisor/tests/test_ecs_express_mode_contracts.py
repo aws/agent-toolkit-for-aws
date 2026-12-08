@@ -155,6 +155,7 @@ def test_generate_pins_a_provider_that_has_the_express_resource() -> None:
 # The guide template and the per-target sections its Step 1 renders into MIGRATION_GUIDE.md (Express Mode is in
 # the Fargate one, the failback query in the database one).
 HEROKU_GENERATE_DOCS = _JoinedFiles(
+    _HEROKU_GENERATE / "generate-design-flags.md",
     _HEROKU_GENERATE / "generate-docs.md",
     _HEROKU_GENERATE / "generate-docs-prereq-cnb-template.md",
     _HEROKU_GENERATE / "generate-docs-dns-route53-template.md",

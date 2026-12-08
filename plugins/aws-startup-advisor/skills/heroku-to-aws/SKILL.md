@@ -218,6 +218,7 @@ heroku-to-aws/
 │   │   ├── generate/
 │   │   │   ├── generate.md                     # Phase 5: Generate orchestrator
 │   │   │   ├── generate-terraform.md           # Terraform configurations (Steps 0 to 5.5, every run)
+│   │   │   ├── generate-design-flags.md        # Design flags and derived lists (Generate worker and guide worker)
 │   │   │   ├── generate-terraform-vpc-existing.md # Step 4 vpc.tf when the design uses an existing VPC
 │   │   │   ├── generate-terraform-vpc-new.md   # Step 4 vpc.tf when the design creates a VPC
 │   │   │   ├── generate-terraform-fargate.md   # compute.tf when design has Fargate or an ALB
@@ -227,15 +228,17 @@ heroku-to-aws/
 │   │   │   ├── generate-terraform-finish.md    # Warnings, .gitignore, tfvars example (Steps 10 to 12, every run)
 │   │   │   ├── generate-terraform-beanstalk.md # Elastic Beanstalk Terraform when design has Elastic Beanstalk
 │   │   │   ├── generate-terraform-dns.md       # dns.tf when the Route 53 cutover applies
-│   │   │   ├── generate-docs-data.md           # Data migration scripts when design has a data store
-│   │   │   ├── generate-docs.md                # MIGRATION_GUIDE.md + README.md
+│   │   │   ├── generate-guide-worker.md        # Phase file for the guide worker
+│   │   │   ├── generate-docs-data.md           # Data migration scripts when design has a data store (guide worker)
+│   │   │   ├── generate-docs.md                # MIGRATION_GUIDE.md + README.md (guide worker)
 │   │   │   ├── generate-docs-prereq-cnb-template.md # Guide section: Cloud Native Buildpacks prerequisites
 │   │   │   ├── generate-docs-dns-route53-template.md # Guide section: Route 53 cutover
 │   │   │   ├── generate-docs-phase2-template.md # Guide section: Phase 2 data migration
 │   │   │   ├── generate-docs-deploy-beanstalk-template.md # Guide section: Elastic Beanstalk deploy
 │   │   │   ├── generate-docs-deploy-fargate-template.md # Guide section: Fargate deploy
 │   │   │   ├── generate-docs-rollback-database-template.md # Guide section: database failback
-│   │   │   ├── generate-eks.md                 # EKS manifests when design has EKS
+│   │   │   ├── generate-docs-eks-template.md   # Guide sections: EKS cluster setup and deploy
+│   │   │   ├── generate-eks.md                 # EKS Terraform and manifests when design has EKS
 │   │   │   ├── generate-assemble.md            # Cross-artifact validation, validation-report.json
 │   │   │   ├── generate-report-worker.md       # Phase file for the report worker
 │   │   │   └── generate-report.md              # migration-report.html (stakeholder + scenarios)
