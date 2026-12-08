@@ -372,3 +372,59 @@ def test_azure_run_retains_inputs_and_tracks_its_inventory(tmp_path):
     stale = plan(run)
     assert stale["schemaVersion"] == 2
     assert all("estimateInput" not in row for row in stale["cost"]["awsServiceItems"])
+
+
+def add_supporting(run):
+    """Add the documented `supporting` group: a bare number and an object child."""
+    estimate = read(run, "estimation-infra.json")
+    costs = estimate["projected_costs"]
+    costs["aws_monthly_balanced"] = 31.25
+    costs["breakdown"]["supporting"] = {
+        "secrets_manager": 0.45,
+        "ecr": {"monthly": 0.5, "components": {"storage": 0.5}},
+        "note": "not a price",
+    }
+    for pointer, amount in [("/projected_costs/breakdown/supporting/secrets_manager", 0.45),
+                            ("/projected_costs/breakdown/supporting/ecr/monthly", 0.5)]:
+        estimate["export_inputs"]["rows"][pointer] = {
+            "monthlyCost": amount,
+            "estimateInput": {
+                "regionCode": "us-east-1", "upfrontCost": "0",
+                "pricingBasis": "Synthetic explicitly recorded on-demand price; no prepaid commitment.",
+                "configurationSummary": "Synthetic supporting service with an explicit monthly quantity.",
+            },
+        }
+    save(run, "estimation-infra.json", estimate)
+
+
+def test_supporting_services_are_rows_so_the_rows_add_up_to_the_total(tmp_path):
+    run = seed(tmp_path / "run")
+    add_supporting(run)
+    for version in (1, 2):
+        cost = plan(run, version)["cost"]
+        rows = cost["awsServiceItems"]
+        assert [(row["serviceName"], row["monthlyCost"]) for row in rows] == [
+            ("ECS Fargate", 10.1), ("ECS Fargate", 20.2), ("secrets_manager", 0.45), ("ecr", 0.5)]
+        assert round(sum(row["monthlyCost"] for row in rows), 2) == cost["awsMonthly"] == 31.25
+    rows = plan(run)["cost"]["awsServiceItems"]
+    assert [row["estimateInput"]["source"]["costPointer"] for row in rows[2:]] == [
+        "/projected_costs/breakdown/supporting/secrets_manager",
+        "/projected_costs/breakdown/supporting/ecr/monthly"]
+    assert cli(run, "--schema-version", "2").endswith("| schema=2 | inputs=4/4")
+
+
+def test_supporting_with_its_own_figure_stays_one_row(tmp_path):
+    run = seed(tmp_path / "run")
+    estimate = read(run, "estimation-infra.json")
+    estimate["projected_costs"]["breakdown"]["supporting"] = {"monthly": 0.95, "secrets_manager": 0.45}
+    save(run, "estimation-infra.json", estimate)
+    rows = plan(run, 1)["cost"]["awsServiceItems"]
+    assert [(row["serviceName"], row["monthlyCost"]) for row in rows][2:] == [("supporting", 0.95)]
+
+
+def test_other_nested_groups_are_still_ignored(tmp_path):
+    run = seed(tmp_path / "run")
+    estimate = read(run, "estimation-infra.json")
+    estimate["projected_costs"]["breakdown"]["extras"] = {"secrets_manager": 0.45}
+    save(run, "estimation-infra.json", estimate)
+    assert len(plan(run, 1)["cost"]["awsServiceItems"]) == 2

@@ -121,6 +121,8 @@ SKILL_TO_PLATFORM = {
 MAX_USD_AMOUNT = 100_000_000
 MAX_SERVICE_ITEMS = 100
 MAX_SERVICE_NAME_LEN = 128
+# Where a breakdown entry keeps its monthly figure, in reading order.
+AMOUNT_FIELDS = ("monthly", "mid", "right_sized_monthly")
 
 # Naming for the write temp files, shared by the writer and the orphan sweep below.
 _TEMP_PREFIX = ".plan-"
@@ -315,10 +317,10 @@ def _service_items(projected: object) -> list[dict]:
     return [item for _, _, item in _service_rows(projected)]
 
 
-def _service_rows(projected: object) -> list[tuple[str, str | None, dict]]:
-    """Select (source key, amount field, import item) from projected_costs.breakdown.
+def _service_rows(projected: object) -> list[tuple[tuple[str, ...], str | None, dict]]:
+    """Select (source key path, amount field, import item) from projected_costs.breakdown.
 
-    Keep the original key and amount field alongside the item so retained cost
+    Keep the original key path and amount field alongside the item so retained cost
     inputs can refer to the exact priced row, even when display names repeat.
     A bare-number row has no amount field. These selectors identify estimate rows,
     not design resources; a resource join needs evidence from the estimator.
@@ -329,7 +331,8 @@ def _service_rows(projected: object) -> list[tuple[str, str | None, dict]]:
     `right_sized_monthly` (Azure) plus an optional `service` (GCP/Heroku) or
     `aws_service` (Azure) display label; the key is the fallback display name. Nested
     `alternative`/`components`/sub-cost objects are ignored — only the entry's own
-    figure is read. The "total" rollup row, any entry marked `excluded_from_total` or
+    figure is read. The one exception is `supporting`: a group of priced services that
+    the total includes, read one row per child when it has no figure of its own. The "total" rollup row, any entry marked `excluded_from_total` or
     carrying an `exclusion_reason` (Azure's no-rate/no-quantity/partial-rate lines),
     any entry with no usable amount, and any name over the contract length are
     skipped; GCP runs may carry an empty breakdown.
@@ -344,54 +347,69 @@ def _service_rows(projected: object) -> list[tuple[str, str | None, dict]]:
     if not isinstance(breakdown, dict):
         return []
 
-    rows: list[tuple[str, str | None, dict]] = []
+    rows: list[tuple[tuple[str, ...], str | None, dict]] = []
     for key, entry in breakdown.items():
-        # Drop the aggregate row (any casing) so the total is never shown as a service.
-        if not isinstance(key, str) or key.strip().lower() == "total":
+        if not isinstance(key, str):
             continue
-
-        if _is_usable_amount(entry):
-            # Bare-number form: {"compute": 75}.
-            name, monthly = key, entry
-            amount_field = None
-        elif isinstance(entry, dict):
-            # Azure marks a row excluded with `excluded_from_total` and/or
-            # `exclusion_reason` (no_rate / no_quantity / partial_rate) — skip it
-            # before reading any figure, so a null `right_sized_monthly` (the
-            # no-rate/no-quantity rows) never reaches the amount check, and an
-            # excluded-but-priced floor (a Windows-licensing row carrying a real
-            # number) is dropped too.
-            if entry.get("excluded_from_total") is True or entry.get("exclusion_reason"):
-                continue
-            # Object form: the figure is under `monthly` (GCP), `mid`
-            # (observability/Heroku), or `right_sized_monthly` (Azure) — one key per
-            # row. Take the first PRESENT key and validate that one; don't substitute
-            # another when the primary figure is present but out of range, which would
-            # misreport a different number. `right_sized_monthly` is last so GCP/Heroku
-            # behavior is unaffected when `monthly`/`mid` are present.
-            amount_field = next((k for k in ("monthly", "mid", "right_sized_monthly") if k in entry), None)
-            raw = entry[amount_field] if amount_field is not None else None
-            if not _is_usable_amount(raw):
-                continue
-            monthly = raw
-            label = entry.get("service") or entry.get("aws_service")
-            name = label if isinstance(label, str) and label.strip() else key
+        # `supporting` groups priced services (Secrets Manager, CloudWatch, ECR) that are
+        # part of the total. Without a figure of its own, each child is a row.
+        if (key == "supporting" and isinstance(entry, dict)
+                and not any(k in entry for k in AMOUNT_FIELDS)):
+            entries = [((key, child), value) for child, value in entry.items() if isinstance(child, str)]
         else:
-            continue
-
-        name = name.strip()
-        # Skip a blank name, a rollup surfaced via the label (service:"Total"), and a
-        # name the strict import would reject for length.
-        if not name or name.lower() == "total" or _import_str_len(name) > MAX_SERVICE_NAME_LEN:
-            continue
-        rows.append(
-            (key, amount_field, {
-                "serviceName": name,
-                "monthlyCost": monthly,
-                "classification": "INFRASTRUCTURE",
-            })
-        )
+            entries = [((key,), entry)]
+        for path, value in entries:
+            row = _service_row(path[-1], value)
+            if row is not None:
+                rows.append((path, *row))
     return rows
+
+
+def _service_row(key: str, entry: object) -> tuple[str | None, dict] | None:
+    """Read one breakdown entry as (amount field, import item), or None to skip it."""
+    # Drop the aggregate row (any casing) so the total is never shown as a service.
+    if key.strip().lower() == "total":
+        return None
+
+    if _is_usable_amount(entry):
+        # Bare-number form: {"compute": 75}.
+        name, monthly = key, entry
+        amount_field = None
+    elif isinstance(entry, dict):
+        # Azure marks a row excluded with `excluded_from_total` and/or
+        # `exclusion_reason` (no_rate / no_quantity / partial_rate) — skip it
+        # before reading any figure, so a null `right_sized_monthly` (the
+        # no-rate/no-quantity rows) never reaches the amount check, and an
+        # excluded-but-priced floor (a Windows-licensing row carrying a real
+        # number) is dropped too.
+        if entry.get("excluded_from_total") is True or entry.get("exclusion_reason"):
+            return None
+        # Object form: the figure is under `monthly` (GCP), `mid`
+        # (observability/Heroku), or `right_sized_monthly` (Azure) — one key per
+        # row. Take the first PRESENT key and validate that one; don't substitute
+        # another when the primary figure is present but out of range, which would
+        # misreport a different number. `right_sized_monthly` is last so GCP/Heroku
+        # behavior is unaffected when `monthly`/`mid` are present.
+        amount_field = next((k for k in AMOUNT_FIELDS if k in entry), None)
+        raw = entry[amount_field] if amount_field is not None else None
+        if not _is_usable_amount(raw):
+            return None
+        monthly = raw
+        label = entry.get("service") or entry.get("aws_service")
+        name = label if isinstance(label, str) and label.strip() else key
+    else:
+        return None
+
+    name = name.strip()
+    # Skip a blank name, a rollup surfaced via the label (service:"Total"), and a
+    # name the strict import would reject for length.
+    if not name or name.lower() == "total" or _import_str_len(name) > MAX_SERVICE_NAME_LEN:
+        return None
+    return amount_field, {
+        "serviceName": name,
+        "monthlyCost": monthly,
+        "classification": "INFRASTRUCTURE",
+    }
 
 
 def _render_service_items(data: dict) -> list[dict]:
@@ -562,9 +580,9 @@ def _resolve_pointer(data: object, pointer: str):
 def _selected_cost_rows(data: dict, estimate_file: str) -> list[tuple[str, dict]]:
     if estimate_file == "estimation-infra.json":
         return [
-            ("/projected_costs/breakdown/" + _pointer_token(key)
+            ("/projected_costs/breakdown/" + "/".join(_pointer_token(key) for key in path)
              + ("/" + field if field is not None else ""), item)
-            for key, field, item in _service_rows(data.get("projected_costs"))
+            for path, field, item in _service_rows(data.get("projected_costs"))
         ]
     if estimate_file == "estimation-billing.json":
         return [(f"/aws_projection/services/{index}/aws_mid", item)
