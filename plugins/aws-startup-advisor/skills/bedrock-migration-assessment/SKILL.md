@@ -122,3 +122,5 @@ A check answers one question with measured data. Offer it where its guide says, 
 | Check | Question                                                                                      | Guide                              |
 | ----- | --------------------------------------------------------------------------------------------- | ---------------------------------- |
 | Quota | Does the account's Amazon Bedrock quota cover the measured peak traffic of each target model? | `references/checks/quota-check.md` |
+
+The features, latency and quality checks call Bedrock models on the user's own prompts and are not in this release. What they share is: `references/checks/test-set.md` says how to draft the test set they run and get the user's approval, and `scripts/checks-core.py` validates it, refuses any run without that approval, and caps the spend. Do not call a model for a check by any other route.
