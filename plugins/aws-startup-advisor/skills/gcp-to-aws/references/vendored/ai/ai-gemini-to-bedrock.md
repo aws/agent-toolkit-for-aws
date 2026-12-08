@@ -132,6 +132,10 @@ _Percentages are blended savings using a 2:1 input-to-output token ratio. Actual
 
 ## Decision Paths by Priority
 
+No question asks for a priority. Among the rows the mapping tables above list for the source model, the default target is the
+Best Bedrock Match nearest the source in blended price (2:1 input to output; the cheaper one on a tie), limited to models
+that take the workload's inputs. The paths below name the other candidates worth testing and what each trades.
+
 ### Quality-First
 
 Gemini 3.1 Pro Preview matches or beats Opus 4.6 on most reasoning benchmarks at less than half the cost. Be transparent:

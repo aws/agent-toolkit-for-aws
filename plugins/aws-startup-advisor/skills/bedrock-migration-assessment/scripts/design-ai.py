@@ -63,18 +63,16 @@ CRIS_PREFIX = re.compile(r"^(us|us-gov|eu|apac|jp|au|ca|in|global)\.")
 GDPR_FORBIDDEN_PREFIX = re.compile(r"^(us|us-gov|apac|jp|au|ca|in|global)\.")
 HIGH_VOLUMES = {"high", "very_high"}
 SPEECH_SERVICES = {"speech_to_text": "transcribe", "text_to_speech": "polly"}
-DEFAULTS = {"ai_priority": "balanced", "ai_latency": "important", "ai_complexity": "moderate", "ai_token_volume": "medium",
-            "ai_vision": "text-only", "ai_critical_feature": "none", "cross_cloud": "latency-acceptable"}
+DEFAULTS = {"ai_token_volume": "medium", "ai_vision": "text-only"}
+# Written by Clarify before Q2, Q4, Q8, Q9 and Q10 were removed. Accepted in an older preferences.json and never read.
+REMOVED_PREFERENCES = ("ai_priority", "cross_cloud", "ai_latency", "ai_complexity", "ai_critical_feature")
+# design-ai.md Step 2: how a row's target was chosen. Every value but same_model means the choice was not tested.
+SELECTION_BASES = ("same_model", "same_vendor_tier", "guide_nearest_price", "capability", "user_named")
 TIERS_PATH = SKILL_ROOT / "references" / "vendored" / "ai" / "token-volume-tiers.json"
-# The values clarify-ai-only.md Q2, Q6-Q10 write; Q7's come from token-volume-tiers.json.
+# The values clarify-ai-only.md Q6 and Q7 write; Q7's come from token-volume-tiers.json.
 PREFERENCE_VALUES = {
-    "ai_priority": ("quality", "speed", "cost", "balanced"),
-    "ai_latency": ("critical", "important", "flexible"),
-    "ai_complexity": ("simple", "moderate", "complex"),
     "ai_token_volume": tuple(t["value"] for t in json.loads(TIERS_PATH.read_text(encoding="utf-8"))["tiers"]),
     "ai_vision": ("text-only", "vision", "audio"),
-    "ai_critical_feature": ("function_calling", "ultra_long_context", "extended_thinking", "prompt_caching", "rag",
-                            "agentic", "realtime_speed", "image_generation", "speech", "none"),
 }
 ASSUMPTION_PREFIX = "No Mantle-only requirement was recorded for "
 ASSUMPTION = ("No Mantle-only requirement was recorded for {ids}; bedrock-runtime selected. If this workload needs "
@@ -337,6 +335,14 @@ def _row_shape_errors(rows: list) -> list[dict]:
             _err(errors, "row_bad_type", f"{label}.mantle_requirement must be an object")
         if "model_change" in row and not isinstance(row["model_change"], bool):
             _err(errors, "row_bad_model_change", f"{label}.model_change must be a boolean")
+        basis = row.get("selection_basis")
+        if "selection_basis" in row and not (isinstance(basis, str) and basis in SELECTION_BASES):
+            _err(errors, "row_bad_selection_basis", f"{label}.selection_basis {basis!r} must be one of {', '.join(SELECTION_BASES)}")
+        elif row.get("model_change") is True and "selection_basis" not in row:
+            _err(errors, "row_missing_selection_basis", f"{label}: a row that changes the model must say how the target was chosen "
+                 f"(selection_basis: {', '.join(b for b in SELECTION_BASES if b != 'same_model')})")
+        elif isinstance(row.get("model_change"), bool) and "selection_basis" in row and (basis == "same_model") == row["model_change"]:
+            _err(errors, "row_selection_basis_mismatch", f"{label}: selection_basis {basis!r} contradicts model_change {row['model_change']}")
     return errors
 
 

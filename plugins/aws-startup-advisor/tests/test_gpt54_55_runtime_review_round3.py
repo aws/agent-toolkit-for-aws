@@ -80,15 +80,21 @@ CLARIFY_AI_ONLY = [
 
 
 def test_clarify_ai_only_scopes_the_gpt54_55_premium_to_in_region() -> None:
+    """Clarify no longer carries a model table (Design chooses the model by rule), so it has no GPT-5.5 / GPT-5.4
+    price row to scope. If such a row comes back it must be scoped, and the guide Design reads keeps the scoping."""
     for path in CLARIFY_AI_ONLY:
         rows = [
             line for line in path.read_text().splitlines()
             if re.match(r"\| GPT-5\.5\s+\|", line) or re.match(r"\| GPT-5\.4\s+\|", line)
         ]
-        assert len(rows) == 2, f"{path}: expected two GPT-5.5 / GPT-5.4 rows, got {rows}"
         for line in rows:
             assert "In-Region (mantle)" in line, line
             assert "no Geo or Global price published" in line, line
+        assert "% over OpenAI" not in path.read_text() or len(rows) == 2, f"{path}: a premium is stated outside the two scoped rows"
+    for path in [CANONICAL_GUIDE, *VENDORED_GUIDES]:
+        flat = " ".join(path.read_text().split())
+        assert ("So the verified ~10% premium for GPT-5.5 / GPT-5.4 is scoped to the commercial In-Region (mantle) option.") in flat, path
+        assert "nothing on either card establishes a Geo or Global CRIS price" in flat, path
 
 
 def test_no_file_infers_a_cris_price_for_gpt54_55_from_in_region() -> None:
