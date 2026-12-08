@@ -130,6 +130,21 @@ def test_the_vertex_ai_gemini_price_reaches_the_design_row_while_the_developer_a
     rows = {(r["source_model_id"]): r for r in h.read(runs("ai-only-gemini-scan")["bma_dir"] / "aws-design-ai.json")["ai_architecture"]["bedrock_models"]}
     assert rows["gemini-2.5-pro"]["source_provider_price"] == "0.75/3.75 per 1M tokens"
     assert rows["gemini-2.5-flash"]["source_provider_price"] == "0.30/2.50 per 1M tokens"
+@pytest.mark.parametrize("vertex_first", [False, True])
+def test_one_model_scanned_through_two_services_with_different_source_prices_fails_the_stand_in(runs, tmp_path: Path, vertex_first: bool) -> None:
+    """Design allows one row per model and target, so the stand-in refuses to pick one service's price for gemini-2.5-pro, in either workload order."""
+    bma = tmp_path / "bma"
+    shutil.copytree(runs("ai-only-gemini-scan")["bma_dir"], bma)
+    profile = h.read(bma / "ai-workload-profile.json")
+    api_source, vertex_source = profile["ai_sources"]
+    api_source["models"], api_source["model_observations"] = ["gemini-2.5-pro"], [dict(vertex_source["model_observations"][0])]
+    api_work, vertex_work = profile["workloads"]
+    api_work.update(workload_id="gemini_api.gemini-2.5-pro.genai.models.generate_content.plain", model="gemini-2.5-pro")
+    profile["ai_sources"] = [vertex_source, api_source] if vertex_first else [api_source, vertex_source]
+    profile["workloads"] = [vertex_work, api_work] if vertex_first else [api_work, vertex_work]
+    h.dump(bma / "ai-workload-profile.json", profile)
+    with pytest.raises(h.StepFailed, match=r"gemini-2.5-pro is called through services with different source prices \(.*1\.25/10\.00.*0\.75/3\.75|0\.75/3\.75.*1\.25/10\.00"):
+        h.design(bma)
 def test_ai_only_direct_anthropic_runs_in_the_engines_direct_mode(runs) -> None:
     steps = runs("ai-only-anthropic")
     assert steps["readiness"]["initiated_by"] is None and steps["readiness"]["through"] == "generate"

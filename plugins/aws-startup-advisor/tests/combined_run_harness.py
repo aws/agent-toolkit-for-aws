@@ -217,11 +217,16 @@ def design(bma: Path, targets: dict | None = None) -> dict:
             path, api = lane["mantle_path"], row["source_api"]
             mantle = {"mantle_selector": lane["selector"], "mantle_requirement": lane["requirement"]}
         key = (row["model_id"], target["aws_model_id"], path, api, json.dumps(mantle, sort_keys=True))
+        price = {**target, **target.get("by_service", {}).get(row["source_service"], {})}["source_provider_price"]
+        if key in by_pair and by_pair[key]["source_provider_price"] != price:
+            # design-ai.py check allows one row per model, target, path and API, so a second service's price has no row to go in.
+            raise StepFailed(f"{row['model_id']} is called through services with different source prices ({by_pair[key]['source_provider_price']} and {price}): "
+                             "the stand-in has no one price to write for the row")
         if key not in by_pair:
             gateway_gaps = sorted({g["gateway"] for g in plan["capability_gaps"] if g["gateway"] and row["workload_id"] in g["workload_ids"]})
             by_pair[key] = {"source_model_id": row["model_id"], "aws_model_id": target["aws_model_id"], "capabilities_matched": ["text_generation"],
                             "capability_gaps": gateway_gaps, "honest_assessment": "strong_migrate",
-                            "source_provider_price": {**target, **target.get("by_service", {}).get(row["source_service"], {})}["source_provider_price"], "bedrock_price": target["bedrock_price"],
+                            "source_provider_price": price, "bedrock_price": target["bedrock_price"],
                             "price_comparison": "see the estimate", "migration_complexity": "medium" if target["model_change"] else "low",
                             "model_change": target["model_change"], "migration_path": path, "quota_risk": "low",
                             "required_client_api": api, **mantle, "_workloads": []}
