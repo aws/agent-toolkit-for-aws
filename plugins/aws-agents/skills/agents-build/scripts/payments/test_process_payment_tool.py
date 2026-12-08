@@ -1,0 +1,163 @@
+"""Offline tests for process_payment_tool.py's URL vetting and IP pinning (no network, no AWS).
+
+Run: python -m unittest test_process_payment_tool   (needs httpx; the AgentCore SDK is stubbed)
+"""
+import base64
+import json
+import os
+import socket
+import sys
+import types
+import unittest
+from unittest import mock
+
+import httpx
+
+# Stub the SDK so the tests run without it; the tests replace _manager where they need it.
+_sdk = types.ModuleType("bedrock_agentcore.payments")
+_sdk.PaymentManager = lambda **kwargs: None
+sys.modules.setdefault("bedrock_agentcore", types.ModuleType("bedrock_agentcore"))
+sys.modules.setdefault("bedrock_agentcore.payments", _sdk)
+os.environ.setdefault("PAYMENT_USER_ID", "user-1")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import process_payment_tool as tool  # noqa: E402
+
+PUBLIC_IP = "93.184.216.34"
+_REAL_CLIENT = httpx.Client  # tool.httpx is this module, so keep the real class before patching
+
+
+def _addrinfo(*ips):
+    return [
+        (socket.AF_INET6 if ":" in ip else socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (ip, 443))
+        for ip in ips
+    ]
+
+
+class _Recorder:
+    """Stands in for httpx.Client: records the client options and each request, answers from a handler."""
+
+    def __init__(self, handler):
+        self.handler, self.requests, self.client_kwargs = handler, [], []
+
+    def __call__(self, **kwargs):
+        self.client_kwargs.append(kwargs)
+        recorder = self
+
+        def record(request):
+            recorder.requests.append(request)
+            return recorder.handler(request)
+
+        return _REAL_CLIENT(transport=httpx.MockTransport(record), follow_redirects=kwargs.get("follow_redirects"))
+
+
+class PinningTest(unittest.TestCase):
+    def setUp(self):
+        tool._manager = None
+        tool.PAYMENT_INSTRUMENT_ID = "payment-instrument-test"
+
+    def _fetch(self, url, resolver, handler):
+        recorder = _Recorder(handler)
+        with mock.patch.object(tool.socket, "getaddrinfo", side_effect=resolver) as gai, \
+                mock.patch.object(tool.httpx, "Client", recorder):
+            result = json.loads(tool.x402_fetch(url))
+        return result, recorder, gai
+
+    def test_rebinding_after_check_still_uses_vetted_ip(self):
+        answers = iter([_addrinfo(PUBLIC_IP)])
+
+        def resolver(*args, **kwargs):  # public at check time, internal on any later lookup
+            return next(answers, _addrinfo("127.0.0.1"))
+
+        result, recorder, gai = self._fetch("https://merchant.example/data?q=1", resolver,
+                                            lambda r: httpx.Response(200, text="ok"))
+        self.assertEqual(result, {"status_code": 200, "body": "ok"})
+        self.assertEqual(gai.call_count, 1)
+        request = recorder.requests[0]
+        self.assertEqual(request.url.host, PUBLIC_IP)
+        self.assertEqual(request.url.path, "/data")
+        self.assertEqual(request.url.query, b"q=1")
+        self.assertEqual(request.headers["host"], "merchant.example")
+        self.assertEqual(request.extensions["sni_hostname"], "merchant.example")
+        self.assertEqual(recorder.client_kwargs, [{"verify": True, "follow_redirects": False}])
+
+    def test_paid_retry_uses_the_same_pinned_ip(self):
+        answers = iter([_addrinfo(PUBLIC_IP)])
+        tool._manager = mock.Mock(generate_payment_header=mock.Mock(return_value={"PAYMENT-SIGNATURE": "proof"}))
+        responses = iter([httpx.Response(402, json={"x402Version": 2, "accepts": []}), httpx.Response(200, text="paid")])
+        result, recorder, gai = self._fetch("https://merchant.example/paid",
+                                            lambda *a, **k: next(answers, _addrinfo("10.0.0.5")),
+                                            lambda r: next(responses))
+        self.assertEqual(result["status_code"], 200)
+        self.assertTrue(result["payment_made"])
+        self.assertEqual(gai.call_count, 1)
+        self.assertEqual([r.url.host for r in recorder.requests], [PUBLIC_IP, PUBLIC_IP])
+        self.assertEqual(recorder.requests[1].headers["payment-signature"], "proof")
+        self.assertTrue(all(r.headers["host"] == "merchant.example" for r in recorder.requests))
+        self.assertTrue(all(kw == {"verify": True, "follow_redirects": False} for kw in recorder.client_kwargs))
+
+    def test_aws_billing_retry_uses_the_same_pinned_ip(self):
+        tool.PAYMENT_INSTRUMENT_ID = tool.AWS_BILLING_INSTRUMENT_ID
+        tool._manager = mock.Mock(process_payment=mock.Mock(return_value={
+            "paymentOutput": {"awsBillingX402": {"version": "2", "paymentToken": "token"}}}))
+        entry = {"network": "aws:base", "extra": {"quoteToken": "q"}}
+        challenge = base64.b64encode(json.dumps({"x402Version": 2, "accepts": [entry]}).encode()).decode()
+        responses = iter([httpx.Response(402, headers={"payment-required": challenge}), httpx.Response(200, text="ok")])
+        result, recorder, gai = self._fetch("https://seller.example/item", lambda *a, **k: _addrinfo(PUBLIC_IP),
+                                            lambda r: next(responses))
+        self.assertEqual(result["status_code"], 200)
+        self.assertEqual(gai.call_count, 1)
+        self.assertEqual([r.url.host for r in recorder.requests], [PUBLIC_IP, PUBLIC_IP])
+        self.assertEqual(recorder.requests[1].extensions["sni_hostname"], "seller.example")
+
+    def test_redirects_are_not_followed(self):
+        result, recorder, _ = self._fetch(
+            "https://merchant.example/", lambda *a, **k: _addrinfo(PUBLIC_IP),
+            lambda r: httpx.Response(302, headers={"Location": "https://169.254.169.254/latest/meta-data/"}))
+        self.assertEqual(result["status_code"], 302)
+        self.assertEqual(len(recorder.requests), 1)
+
+    def test_non_default_port_and_ipv6_are_pinned(self):
+        result, recorder, _ = self._fetch("https://merchant.example:8443/x",
+                                          lambda *a, **k: _addrinfo("2606:4700:4700::1111"),
+                                          lambda r: httpx.Response(200, text="ok"))
+        self.assertEqual(result["status_code"], 200)
+        request = recorder.requests[0]
+        self.assertEqual(request.url.host, "2606:4700:4700::1111")
+        self.assertEqual(request.url.port, 8443)
+        self.assertEqual(request.headers["host"], "merchant.example:8443")
+        self.assertEqual(request.extensions["sni_hostname"], "merchant.example")
+
+    def test_rejected_addresses_never_reach_the_network(self):
+        blocked = [
+            "10.0.0.1", "172.16.0.1", "192.168.1.1",        # private
+            "127.0.0.1", "0.0.0.0", "100.64.0.1",           # loopback, unspecified, shared address space
+            "169.254.169.254", "224.0.0.1", "240.0.0.1",    # link-local (instance metadata), multicast, reserved
+            "::1", "::", "fe80::1", "fc00::1", "ff02::1",   # IPv6 loopback, unspecified, link-local, ULA, multicast
+            "::ffff:127.0.0.1", "::ffff:169.254.169.254",   # IPv4-mapped IPv6
+            "2002:7f00:1::1",                               # 6to4 wrapping 127.0.0.1
+        ]
+        for ip in blocked:
+            with self.subTest(ip=ip):
+                result, recorder, _ = self._fetch("https://merchant.example/", lambda *a, **k: _addrinfo(ip),
+                                                  lambda r: httpx.Response(200))
+                self.assertIn("error", result)
+                self.assertEqual(recorder.requests, [])
+
+    def test_any_internal_answer_rejects_the_host(self):
+        result, recorder, _ = self._fetch("https://merchant.example/", lambda *a, **k: _addrinfo(PUBLIC_IP, "10.1.2.3"),
+                                          lambda r: httpx.Response(200))
+        self.assertIn("error", result)
+        self.assertEqual(recorder.requests, [])
+
+    def test_ip_literals_and_bad_urls_are_rejected(self):
+        for url in ("https://127.0.0.1/", "https://[::ffff:10.0.0.1]/", "http://merchant.example/",
+                    "https://user:pass@merchant.example/", "https:///nohost", "https://merchant.example:99999/"):
+            with self.subTest(url=url):
+                result, recorder, gai = self._fetch(url, lambda *a, **k: _addrinfo(PUBLIC_IP),
+                                                    lambda r: httpx.Response(200))
+                self.assertIn("error", result)
+                self.assertEqual(recorder.requests, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
