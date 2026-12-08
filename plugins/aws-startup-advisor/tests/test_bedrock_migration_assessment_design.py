@@ -277,24 +277,19 @@ def test_plan_for_a_v10_profile_has_one_low_confidence_row_per_observed_model() 
 def test_plan_fills_documented_defaults_for_unanswered_keys() -> None:
     _, profile, prefs = _load(V10_FIXTURE)
     prefs = copy.deepcopy(prefs)
-    del prefs["ai_constraints"]["ai_latency"], prefs["design_constraints"]["compliance"]
+    del prefs["ai_constraints"]["ai_vision"], prefs["design_constraints"]["compliance"]
     constraints = DESIGN.build_plan(profile, prefs)["constraints"]
-    assert constraints["ai_latency"] == {"value": "important", "chosen_by": "absent"}
+    assert constraints["ai_vision"] == {"value": "text-only", "chosen_by": "absent"}
     assert constraints["compliance"] == {"value": ["unknown"], "chosen_by": "absent"}
 
 
 CLARIFY = (BMA / "references/phases/clarify/clarify-ai-only.md").read_text(encoding="utf-8")
-PINNED_QUESTIONS = {"ai_priority": "Q2", "ai_vision": "Q6", "ai_token_volume": "Q7", "ai_latency": "Q8",
-                    "ai_complexity": "Q9", "ai_critical_feature": "Q10"}
+PINNED_QUESTIONS = {"ai_vision": "Q6", "ai_token_volume": "Q7"}
 PINNED = {
-    "ai_priority": ("quality", "speed", "cost", "balanced"),
-    "ai_latency": ("critical", "important", "flexible"),
-    "ai_complexity": ("simple", "moderate", "complex"),
     "ai_token_volume": ("low", "medium", "high", "very_high"),
     "ai_vision": ("text-only", "vision", "audio"),
-    "ai_critical_feature": ("function_calling", "ultra_long_context", "extended_thinking", "prompt_caching", "rag",
-                            "agentic", "realtime_speed", "image_generation", "speech", "none"),
 }
+REMOVED = ("ai_priority", "cross_cloud", "ai_latency", "ai_complexity", "ai_critical_feature")
 
 
 def _interpret(key: str) -> tuple[dict[int, str], tuple[int, str]]:
@@ -329,9 +324,8 @@ def test_plan_accepts_and_copies_every_pinned_value(key, value) -> None:
 
 
 @pytest.mark.parametrize(("key", "value"), [
-    ("ai_priority", "fastest"), ("ai_priority", "Balanced"), ("ai_priority", ["balanced"]), ("ai_latency", "low"),
-    ("ai_complexity", "hard"), ("ai_token_volume", "huge"), ("ai_vision", "image"), ("ai_vision", ["vision"]),
-    ("ai_critical_feature", "long_context"), ("ai_critical_feature", ""), ("ai_critical_feature", None)])
+    ("ai_token_volume", "huge"), ("ai_token_volume", "Medium"), ("ai_token_volume", ["medium"]), ("ai_vision", "image"),
+    ("ai_vision", ["vision"]), ("ai_vision", ""), ("ai_vision", None)])
 def test_plan_rejects_an_off_list_value_and_names_the_allowed_ones(key, value) -> None:
     _, profile, prefs = _load(V10_FIXTURE)
     with pytest.raises(DESIGN.DesignInputError) as err:
@@ -342,8 +336,8 @@ def test_plan_rejects_an_off_list_value_and_names_the_allowed_ones(key, value) -
 
 def test_unpinned_keys_keep_their_free_form_values() -> None:
     _, profile, prefs = _load(V10_FIXTURE)
-    prefs = _with_value(_with_value(prefs, "cross_cloud", "egress-concerned"), "ai_framework", ["direct", "langchain"])
-    assert DESIGN.build_plan(profile, prefs)["constraints"]["cross_cloud"]["value"] == "egress-concerned"
+    prefs = _with_value(_with_value(prefs, "ai_monthly_spend", "any band"), "ai_framework", ["direct", "langchain"])
+    assert DESIGN.build_plan(profile, prefs)["ok"] is True
 
 
 @pytest.mark.parametrize("key", list(PINNED_QUESTIONS))
@@ -362,23 +356,40 @@ def test_clarify_interpret_line_maps_every_answer_option(key) -> None:
     assert sorted(pairs) == [i for i in range(1, count + 1) if i != dont_know] and pairs.get(n, value) == value
 
 
-def test_clarify_maps_specialized_and_dont_know_priority_to_balanced() -> None:
-    pairs, _ = _interpret("ai_priority")
-    assert (pairs[4], pairs[5], pairs[6]) == ("balanced", "balanced", "balanced")
-    line = next(l for l in CLARIFY.splitlines() if l.startswith("Interpret → `ai_priority`"))
-    assert "Q10 decides" in line
+def test_clarify_no_longer_asks_or_writes_the_removed_preferences() -> None:
+    headings = re.findall(r"^## (Q[0-9.]+) — ", CLARIFY, flags=re.M)
+    assert headings == ["Q1", "Q1.5", "Q3", "Q5", "Q6", "Q7", "Q10.5", "Q11"]
+    for key in REMOVED:
+        assert f"Interpret → `{key}`" not in CLARIFY and f"`ai_constraints.{key}`" not in CLARIFY, key
+    assert "Do not write `ai_priority`, `cross_cloud`, `ai_latency`, `ai_complexity` or `ai_critical_feature`" in CLARIFY
+    assert "Q2, Q4, Q8, Q9 and Q10 were removed and their numbers are not reused" in CLARIFY
 
 
-def test_design_keeps_an_eligible_same_model_for_every_priority() -> None:
-    item = DESIGN_DOC[DESIGN_DOC.index("   2. The same model on Bedrock"):DESIGN_DOC.index("   3. `ai_priority`")]
-    assert "No `ai_priority` moves it to another family" in item
-    assert all(f"`{p}`" in item for p in ("quality", "speed", "cost"))
+@pytest.mark.parametrize("key", REMOVED)
+@pytest.mark.parametrize("value", ["quality", "anything-at-all", 7, ["x"], None])
+def test_an_older_preferences_file_with_a_removed_key_is_accepted_and_the_key_is_not_read(key, value) -> None:
+    _, profile, prefs = _load(V10_FIXTURE)
+    plan = DESIGN.build_plan(profile, _with_value(prefs, key, value))
+    assert key not in plan["constraints"] and set(plan["constraints"]) == {"ai_token_volume", "ai_vision", "compliance", "target_region"}
+    assert DESIGN.REMOVED_PREFERENCES == REMOVED and not set(REMOVED) & (set(DESIGN.DEFAULTS) | set(DESIGN.PREFERENCE_VALUES))
 
 
-def test_clarify_q5_agrees_that_a_priority_never_moves_a_same_model_source() -> None:
+def test_design_chooses_the_text_model_by_rule_and_never_by_an_answer() -> None:
+    item = DESIGN_DOC[DESIGN_DOC.index("2. **Text models, by rule.**"):DESIGN_DOC.index("3. **Provider guide:**")]
+    lines = re.findall(r"^   (\d)\. `([a-z_]+)`: (.+)$", item, flags=re.M)
+    assert [(n, basis) for n, basis, _ in lines] == [("1", "same_model"), ("2", "same_vendor_tier"), ("3", "guide_nearest_price"), ("4", "user_named")]
+    assert {basis for _, basis, _ in lines} | {"capability"} == set(DESIGN.SELECTION_BASES)
+    assert "No Clarify answer chooses the model" in item and "the cheaper one on a tie" in lines[2][2]
+    assert "It never replaces line 1 unless the user says so" in lines[3][2]
+    for key in REMOVED:
+        assert key not in DESIGN_DOC, key
+
+
+def test_clarify_q5_records_models_and_leaves_the_choice_to_designs_rule() -> None:
     q5 = CLARIFY[CLARIFY.index("## Q5 — "):CLARIFY.index("### Batch 1 → Save Draft")]
-    assert "Q10 special features > the same model on Bedrock > Q2 priority" in q5
-    assert "GPT-5.5 + Q2=cost → GPT-5.5" in q5 and "GPT-5.5 + Q2=cost → Sonnet 5" not in q5
+    assert "It does not choose the target" in q5 and "No answer in this file changes that choice" in q5
+    assert "`references/phases/design/design-ai.md` Step 2" in q5
+    assert "offer both" not in q5 and "Override" not in q5 and not re.search(r"^\| ", q5, flags=re.M)
 
 
 def test_design_reads_guide_volume_sections_by_tier_name() -> None:
@@ -799,6 +810,8 @@ def _runtime_web_search(target: str, path: str, api: str):
         row.update(aws_model_id=target, migration_path=path, required_client_api=api,
                    capability_gaps=["web_search (detected, app/research.py:14) stays on bedrock-runtime"],
                    endpoint_assumption=DESIGN.ASSUMPTION.format(ids=W_RESP), model_change=path == "converse")
+        if path == "converse":
+            row["selection_basis"] = "user_named"
         row.pop("mantle_selector"); row.pop("mantle_requirement")
         d["design_blocks"][0]["target_bedrock_model"] = target
         d["metadata"]["bedrock_models_selected"][0] = target
@@ -815,6 +828,8 @@ def test_check_rejects_a_same_model_target_relabelled_converse_on_a_mantle_lane(
     def mutate(d, p, f):
         _runtime_web_search("us.openai.gpt-5.5x", "converse", "converse")(d, p, f)
         _row(d, "us.openai.gpt-5.5x")["model_change"] = change
+        if not change:
+            _row(d, "us.openai.gpt-5.5x").pop("selection_basis")
     assert _mutated(MANTLE_FIXTURE, mutate) == {"mantle_requirement_unhonored"}
 
 
@@ -883,12 +898,12 @@ def _old_run(tmp_path: Path, mutate) -> Path:
 
 
 @pytest.mark.parametrize(("mutate", "error", "named"), [
-    (lambda f: f["ai_constraints"]["ai_priority"].update(value="fastest"), "preferences_invalid", "ai_constraints.ai_priority"),
+    (lambda f: f["ai_constraints"]["ai_vision"].update(value="image"), "preferences_invalid", "ai_constraints.ai_vision"),
     (lambda f: f["ai_constraints"]["ai_token_volume"].update(value="huge"), "preferences_invalid", "ai_constraints.ai_token_volume"),
     (lambda f: f["ai_constraints"].update(ai_vision="image"), "preferences_invalid", "ai_constraints.ai_vision"),
     (lambda f: f["metadata"].update(migration_type="full"), "preferences_not_ai_only", "migration_type"),
     (lambda f: f.update(metadata=[]), "preferences_invalid", "metadata"),
-], ids=["old-priority", "old-volume", "bare-entry", "not-ai-only", "metadata"])
+], ids=["old-vision", "old-volume", "bare-entry", "not-ai-only", "metadata"])
 def test_clarify_preferences_check_rejects_what_plan_rejects_without_a_profile(mutate, error, named, tmp_path: Path, capsys) -> None:
     run = _old_run(tmp_path, mutate)
     assert not (run / "ai-workload-profile.json").exists()
@@ -901,15 +916,15 @@ def test_clarify_preferences_check_rejects_what_plan_rejects_without_a_profile(m
 
 def test_clarify_preferences_check_passes_a_file_once_the_named_question_is_answered_again(tmp_path: Path, capsys) -> None:
     run = _old_run(tmp_path, lambda f: f["ai_constraints"].update(
-        ai_priority={"value": "fastest", "chosen_by": "default"}, ai_latency={"value": "low", "chosen_by": "user"}))
+        ai_token_volume={"value": "huge", "chosen_by": "default"}, ai_vision={"value": "image", "chosen_by": "user"}))
     assert DESIGN.main(["preferences", str(run)]) == 1
-    assert "ai_constraints.ai_priority" in json.loads(capsys.readouterr().out)["detail"]
+    assert "ai_constraints.ai_token_volume" in json.loads(capsys.readouterr().out)["detail"]
     prefs = json.loads((run / "preferences.json").read_text())
-    prefs["ai_constraints"]["ai_priority"] = {"value": "speed", "chosen_by": "user"}
+    prefs["ai_constraints"]["ai_token_volume"] = {"value": "high", "chosen_by": "user"}
     (run / "preferences.json").write_text(json.dumps(prefs))
     assert DESIGN.main(["preferences", str(run)]) == 1
-    assert "ai_constraints.ai_latency" in json.loads(capsys.readouterr().out)["detail"]
-    prefs["ai_constraints"]["ai_latency"] = {"value": "critical", "chosen_by": "user"}
+    assert "ai_constraints.ai_vision" in json.loads(capsys.readouterr().out)["detail"]
+    prefs["ai_constraints"]["ai_vision"] = {"value": "vision", "chosen_by": "user"}
     (run / "preferences.json").write_text(json.dumps(prefs))
     assert DESIGN.main(["preferences", str(run)]) == 0 and json.loads(capsys.readouterr().out) == {"ok": True}
 
@@ -933,7 +948,7 @@ def test_clarify_step_4_runs_the_preferences_check_before_completing_and_names_e
         assert f"Interpret → `{key}`" in section, (key, qid)
     lines = re.findall(r"^\d\. (.+)$", step4, re.M)
     assert len(lines) == 2 and lines[1].startswith("Otherwise") and "continue to Step 1" in lines[1]
-    assert '4 → `"balanced"` (Q10 decides)' in CLARIFY and "When the new Q2 answer is 4 (Specialized capability), ask Q10" in lines[0]
+    assert "Q10" not in lines[0] and "Q2" not in lines[0]
 
 
 def test_design_and_estimate_send_an_invalid_value_back_to_a_clarify_path_that_can_finish() -> None:
@@ -967,8 +982,43 @@ def test_speech_rows_may_target_transcribe(service, ok) -> None:
     assert (codes == set()) is ok, codes
 
 
-def test_design_drops_two_option_choices_that_cannot_serve_the_critical_feature() -> None:
+def test_design_never_asks_the_user_to_pick_between_two_options() -> None:
     text = (BMA / "references" / "phases" / "design" / "design-ai.md").read_text(encoding="utf-8")
-    step2 = text[text.index("   1. A Q10 `ai_critical_feature`"):]
-    assert "For `rag`, Bedrock Knowledge Bases needs a Claude or Nova target via Converse" in step2.splitlines()[0]
-    assert "Present only options that serve the item 2.1 feature" in step2
+    item = text[text.index("4. **A choice made by rule is not a tested choice.**"):text.index("5. Treat a mapping as compatibility-guided")]
+    for rule in ("Do not ask the user to pick between options", "which line of item 2 chose the model", "was not tested on this workload",
+                 "comparing the candidates on the application's own prompts is how to decide", '`selection_basis: "capability"`'):
+        assert rule in item, rule
+    assert "ask the user once" not in text
+    rule2 = text[text.index("2. **Text models, by rule.**"):text.index("3. **Provider guide:**")]
+    assert "the target is a Claude or Nova model via Converse" in rule2 and "take the next model on that line that can" in rule2
+    guide = (PLUGIN_ROOT / "skills/shared/ai/ai-openai-to-bedrock.md").read_text(encoding="utf-8")
+    tier1 = guide[guide.index("### Tier 1 — "):guide.index("### Tier 2 — ")]
+    assert "Choose Option A, the nearest GPT tier on Bedrock,\nby rule, and do not ask." in tier1 and "let the user choose" not in guide
+    assert "ai_priority" not in guide
+
+
+@pytest.mark.parametrize(("change", "code"), [
+    (lambda r: r.pop("selection_basis"), "row_missing_selection_basis"),
+    (lambda r: r.update(selection_basis="best_guess"), "row_bad_selection_basis"),
+    (lambda r: r.update(selection_basis=None), "row_bad_selection_basis"),
+    (lambda r: r.update(selection_basis=["same_vendor_tier"]), "row_bad_selection_basis"),
+    (lambda r: r.update(selection_basis="same_model"), "row_selection_basis_mismatch"),
+], ids=["missing", "off-list", "null", "list", "same-model-on-a-changed-row"])
+def test_a_row_that_changes_the_model_must_say_how_it_was_chosen(change, code) -> None:
+    def mutate(d, p, f) -> None:
+        change(next(r for r in d["ai_architecture"]["bedrock_models"] if r["model_change"] is True))
+    assert code in _mutated(V10_FIXTURE, mutate)
+
+
+def test_a_same_model_row_may_omit_the_basis_but_not_claim_a_rule() -> None:
+    def keep(d, p, f) -> None:
+        for r in d["ai_architecture"]["bedrock_models"]:
+            if r["model_change"] is False:
+                r.pop("selection_basis", None)
+    assert _mutated(MANTLE_FIXTURE, keep) == set()
+
+    def claim(d, p, f) -> None:
+        next(r for r in d["ai_architecture"]["bedrock_models"] if r["model_change"] is False)["selection_basis"] = "same_vendor_tier"
+    assert "row_selection_basis_mismatch" in _mutated(MANTLE_FIXTURE, claim)
+
+

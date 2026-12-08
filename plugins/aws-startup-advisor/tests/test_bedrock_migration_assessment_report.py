@@ -955,14 +955,16 @@ def test_the_standalone_report_and_a_host_report_take_the_glossary_table_from_on
 
 def _risks_before_the_blocks(ctx: dict) -> str:
     """render_risks as it stood before the risk list was shared, kept here so the standalone section cannot drift.
-    One line differs from then: a design warning is written as a sentence, where it used to be printed as a JSON object."""
+    Two lines differ from then: a changed model chosen by rule says so (as upstream added), and a design warning is written as a sentence, where it used to be printed as a JSON object."""
     e, design, gen = REPORT.e, ctx["data"]["aws-design-ai.json"], ctx["data"].get("generation-ai.json")
     risks = [e(r) for r in (gen["recommendation"].get("key_risks") or [])] if gen else []
     for row in design["ai_architecture"]["bedrock_models"]:
         pair = f"{e(row['source_model_id'])} to {e(row['aws_model_id'])}"
         risks += [f"{pair}: {e(gap)}" for gap in row.get("capability_gaps") or []]
         if row.get("model_change"):
-            risks.append(f"{pair} is a model change: compare outputs before you move traffic.")
+            rule = REPORT.RULE_BASES.get(row.get("selection_basis"))
+            risks.append(f"{pair} is a model change: compare outputs before you move traffic."
+                         + (f" The target was chosen by rule ({rule}) and was not tested on your workload." if rule else ""))
         if row.get("quota_risk") == "high":
             risks.append(f"Quota risk is high for {e(row['aws_model_id'])}: request a quota increase before you move traffic.")
     risks += [f"{e(w['service'])} in {e(w['target_region'])} (nearest available Region: {e(w['nearest_available'])}): {e(w['impact'])}"
@@ -1401,3 +1403,24 @@ def test_a_hidden_open_tag_with_no_closing_tag_is_refused_by_host_section_and_na
     before = _snapshot(host)
     rc, out = _cli("host-section", str(host))
     assert rc == 1 and out["error"] == "report_block_malformed" and _snapshot(host) == before, out
+
+
+def test_the_report_does_not_list_answers_no_phase_reads_any_more() -> None:
+    row = {"chosen_by": "user", "design_consequence": "x"}
+    prefs = {"ai_constraints": {**{k: dict(row, value=f"old-{k}", prompt=k) for k in REPORT.REMOVED_PREFERENCES},
+                                "ai_vision": dict(row, value="vision", prompt="Input types")}}
+    html = REPORT.render_config({"data": {"preferences.json": prefs}})
+    assert ">vision<" in html and "old-" not in html
+    assert REPORT.REMOVED_PREFERENCES == ("ai_priority", "cross_cloud", "ai_latency", "ai_complexity", "ai_critical_feature")
+
+
+@pytest.mark.parametrize(("basis", "phrase"), [("same_vendor_tier", "the same vendor's nearest tier"), ("guide_nearest_price", "the nearest-priced match"),
+                                               ("user_named", None), ("capability", None), (None, None)])
+def test_the_report_says_when_a_changed_model_was_chosen_by_rule(basis, phrase) -> None:
+    row = {"source_model_id": "gpt-4o", "aws_model_id": "us.openai.gpt-5.6-terra", "model_change": True, "capability_gaps": [], "quota_risk": "low"}
+    if basis:
+        row["selection_basis"] = basis
+    html = REPORT.render_risks({"data": {"aws-design-ai.json": {"ai_architecture": {"bedrock_models": [row]}}, "generation-ai.json": None}})
+    assert "is a model change: compare outputs before you move traffic." in html
+    assert ("was not tested on your workload" in html) is bool(phrase)
+    assert phrase is None or phrase.replace("'", "&#x27;") in html or phrase in html

@@ -4,7 +4,9 @@ Two rates are written in more than one shared file, and a refresh that edits one
 leaves the other stale without any other check noticing:
 
 - The Stability AI per-image prices are in `bedrock-pricing-cache.md` (the pricing
-  source) and again in the image-generation table of `ai-model-lifecycle.md`.
+  source) and again in the image-generation table of `ai-model-lifecycle.md`. The
+  `imagen-*` row of the Pricing Comparison table in `ai-gemini-to-bedrock.md` states the
+  Stable Image Core and Stable Image Ultra prices a third time.
 - The Gemini 4 Argon source rate is in `source-provider-pricing.md` (the pricing source)
   and again in the Pricing Comparison table of `ai-gemini-to-bedrock.md`.
 
@@ -48,6 +50,20 @@ def test_stability_image_prices_match_between_cache_and_lifecycle_table() -> Non
         assert lifecycle_price == cache_price, (
             f"{model}: ai-model-lifecycle.md says {lifecycle_price}, bedrock-pricing-cache.md says {cache_price}"
         )
+
+
+def test_imagen_row_of_gemini_guide_states_the_cache_prices_for_core_and_ultra() -> None:
+    row = _row(GEMINI_GUIDE, "imagen-*")
+    core_price = _dollars(_row(CACHE, "Stable Image Core")[2])
+    ultra_price = _dollars(_row(CACHE, "Stable Image Ultra")[2])
+    assert row[2] == "Stable Image Core", f"imagen-* row no longer targets Stable Image Core: {row[2]!r}"
+    assert _dollars(row[3]) == core_price, (
+        f"imagen-* row: guide says Stable Image Core costs {_dollars(row[3])}, bedrock-pricing-cache.md says {core_price}"
+    )
+    ultra_in_guide = [float(v) for v in re.findall(r"Ultra \$(\d+(?:\.\d+)?)/img", row[4])]
+    assert ultra_in_guide == ultra_price, (
+        f"imagen-* row: guide says Stable Image Ultra costs {ultra_in_guide}, bedrock-pricing-cache.md says {ultra_price}"
+    )
 
 
 def test_gemini_4_argon_rate_matches_between_source_pricing_and_gemini_guide() -> None:
