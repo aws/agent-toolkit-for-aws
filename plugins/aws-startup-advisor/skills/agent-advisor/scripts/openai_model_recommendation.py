@@ -210,14 +210,19 @@ _SOURCE_TIER_RULES = (
 def _tier_target_serves(catalog, key, region):
     """Whether the catalog lists this model for the Region on at least one available path.
 
-    A model whose paths list no Regions is not restricted. An unknown Region restricts nothing.
-    Used only to decide whether the tier target leads the candidate order: a target that does
-    not serve the Region keeps its ordinary place, so no candidate is ever dropped.
+    A model whose paths list no Regions is not restricted. A Region that was not given restricts
+    nothing, but the Region `unknown` is served only by a path with no Region list, because the
+    candidate walk blocks every listed path for it. Used only to decide whether the tier target
+    leads the candidate order: a target that does not serve the Region keeps its ordinary place,
+    so no candidate is ever dropped.
     """
-    if not region or region == "unknown":
+    if not region:
         return True
     paths = [cfg for cfg in catalog["models"][key]["paths"].values() if cfg.get("available") is True]
-    return any(cfg.get("supported_regions") is None or region in cfg["supported_regions"] for cfg in paths)
+    return any(
+        cfg.get("supported_regions") is None or (region != "unknown" and region in cfg["supported_regions"])
+        for cfg in paths
+    )
 
 
 def _source_tier_keys(source):

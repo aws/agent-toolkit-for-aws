@@ -2769,6 +2769,15 @@ def test_a_pro_source_falls_back_to_sol_in_a_region_astra_is_not_listed_in(sourc
     assert rec["primary_model"] == "openai.gpt-6-astra", inside
 
 
+@pytest.mark.parametrize("api", ["responses", "chat_completions"])
+@pytest.mark.parametrize("source_id", ["o3-pro", "gpt-5-pro", "gpt-5.2-pro", "gpt-5.4-pro", "gpt-5.5-pro"])
+def test_a_pro_source_with_an_unknown_region_reaches_sol_not_a_decision(source_id, api):
+    # model-recommend.md tells the agent to pass `unknown` when no Region was given. Every path that lists Regions blocks that value,
+    # so Astra cannot lead there; Sol lists none, and the recommendation must not stop at a decision between Astra and Claude.
+    rec = _recommend(_workload(source={"model_ids": [source_id], "api_surface": api}), region="unknown")
+    assert (rec["decision_status"], rec["primary_model"]) == ("recommended", "openai.gpt-5.6-sol"), rec["decision_status"]
+
+
 def test_the_region_only_decides_whether_the_tier_target_leads_and_never_drops_a_candidate():
     pro = {"model_ids": ["o3-pro"]}
     everything = sorted(k for k, m in OPENAI_CATALOG["models"].items() if m.get("generation") != "bedrock_native")
@@ -2776,7 +2785,9 @@ def test_the_region_only_decides_whether_the_tier_target_leads_and_never_drops_a
         order = oai._openai_candidate_order(OPENAI_CATALOG, pro, region)
         assert sorted(order) == everything and len(order) == len(set(order)), region
     assert oai._openai_candidate_order(OPENAI_CATALOG, pro, "ap-southeast-3")[0] == "openai_gpt_5_6_sol"
-    for region in (None, "unknown", "us-east-2"):
+    # An unknown Region is blocked by every path that lists Regions, so Astra cannot lead there: Sol, which lists none, does.
+    assert oai._openai_candidate_order(OPENAI_CATALOG, pro, "unknown")[0] == "openai_gpt_5_6_sol"
+    for region in (None, "us-east-2"):
         assert oai._openai_candidate_order(OPENAI_CATALOG, pro, region)[:2] == ["openai_gpt_6_astra", "openai_gpt_5_6_sol"]
     # Terra, Luna and Sol list no regions, so a source whose tier target is one of them is never held back.
     for source_id, key in (("gpt-4o", "openai_gpt_5_6_terra"), ("gpt-4o-mini", "openai_gpt_5_6_luna")):
