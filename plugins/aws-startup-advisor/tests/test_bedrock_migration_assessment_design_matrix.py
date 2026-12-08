@@ -380,8 +380,11 @@ def test_the_image_rule_is_stated_in_design_step_2_item_1() -> None:
 @pytest.mark.parametrize(("price", "expected"), [(None, CORE), (0.02, CORE), (0.04, CORE), (0.06, CORE), (0.08, CORE), (0.09, CORE), (0.091, ULTRA), (0.12, ULTRA), (0.14, ULTRA)])
 def test_the_image_rule_picks_the_nearest_per_image_price_and_core_when_unknown(price, expected) -> None:
     prices = _bedrock_image_prices()
-    assert prices == {CORE: 0.04, ULTRA: 0.14}  # the midpoint, where Core wins the tie, is $0.09
+    assert prices == {CORE: 0.04, ULTRA: 0.14}  # $0.09 is the midpoint on paper, but not in binary floats: Core wins it by distance
     assert _image_target(price, prices) == expected
+def test_the_image_rule_picks_core_on_an_exact_tie() -> None:
+    # 1.0 is exactly halfway between 0.0 and 2.0 in binary floats, so only the tie-break decides, which the cache prices cannot pin.
+    assert _image_target(1.0, {CORE: 0.0, ULTRA: 2.0}) == CORE
 @pytest.mark.parametrize("row", [r for r in ROWS if SOURCES[r["source"]]["capability"] == "image_generation"], ids=lambda r: r["id"])
 def test_an_image_row_expects_what_the_image_rule_picks_for_its_source(row) -> None:
     model = SOURCES[row["source"]]["model"].lower()
