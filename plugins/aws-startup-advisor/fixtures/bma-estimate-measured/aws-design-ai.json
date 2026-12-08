@@ -76,6 +76,7 @@
         "price_comparison": "mixed: input cheaper, output higher",
         "migration_complexity": "medium",
         "model_change": true,
+        "selection_basis": "same_vendor_tier",
         "migration_path": "runtime_openai_cris",
         "quota_risk": "low",
         "required_client_api": "chat_completions",
