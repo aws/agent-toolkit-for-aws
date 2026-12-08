@@ -40,6 +40,9 @@ DEFAULT_MAX_OUTPUT_TOKENS = 1024  # sent to the client for a case that sets no l
 # The planned input size is one token per UTF-8 byte: a token is never shorter than one byte, so this holds for any
 # language and any tokenizer. The allowance covers the tokens an API adds around each message.
 MESSAGE_OVERHEAD_TOKENS = 16
+# A request with tools makes Claude models add a tool-use system prompt of 286 to 804 tokens; the plan takes the largest.
+# https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview#pricing
+TOOL_USE_OVERHEAD_TOKENS = 804
 Z95 = 1.959964
 
 
@@ -241,11 +244,11 @@ def candidates(model_ids: list[str], excluded: dict[str, str] | None = None, pri
 
 # ----------------------------------------------------------------------------- plan
 def _input_tokens_upper(case: dict) -> int:
-    """The most input tokens this request can be: one per UTF-8 byte, plus an allowance for each message."""
+    """The most input tokens this request can be: one per UTF-8 byte, plus an allowance for each message and, when it has tools, for the tool-use system prompt."""
     request = case["request"]
     text = request.get("system", "") + "".join(m["content"] for m in request["messages"])
     text += json.dumps(request.get("tools", []), ensure_ascii=False) + json.dumps(request.get("response_format", {}), ensure_ascii=False)
-    return len(text.encode("utf-8")) + MESSAGE_OVERHEAD_TOKENS * (len(request["messages"]) + 1)
+    return len(text.encode("utf-8")) + MESSAGE_OVERHEAD_TOKENS * (len(request["messages"]) + 1) + (TOOL_USE_OVERHEAD_TOKENS if request.get("tools") else 0)
 
 
 def _output_limit(case: dict) -> int:
@@ -269,6 +272,9 @@ def _call_cost_upper(case: dict, price: dict) -> float:
     return _cost(price, _input_tokens_upper(case), _output_limit(case))
 
 
+def _round_up(usd: float) -> float:
+    """USD to 4 decimals, rounded up, so a planned figure is never below the cost it stands for."""
+    return math.ceil(round(usd * 10_000, 6)) / 10_000
 def plan(test_set: dict, cands: list[dict], repeats: int = DEFAULT_REPEATS, ceiling_usd: float = DEFAULT_CEILING_USD) -> dict:
     """What a run would do and the most it could cost, before any call. Says so when the ceiling would stop it early."""
     summary = require_approved(test_set)
@@ -279,14 +285,16 @@ def plan(test_set: dict, cands: list[dict], repeats: int = DEFAULT_REPEATS, ceil
     usable = [c for c in cands if c["usable"]]
     if not usable:
         raise CheckInputError("no_usable_candidate", "every candidate was refused: " + "; ".join(f"{c['model_id']}: {c['refused_because']}" for c in cands))
-    per_model = []
+    per_model, exact = [], 0.0
     for c in usable:
         price = c["price_per_1m"]
+        cost = sum(_call_cost_upper(case, price) for case in test_set["cases"]) * repeats
+        exact += cost
         per_model.append({"model_id": c["model_id"], "calls": summary["cases"] * repeats, "price_basis": c["price_per_1m"]["basis"],
-                          "upper_cost_usd": round(sum(_call_cost_upper(case, price) for case in test_set["cases"]) * repeats, 4)})
-    total = round(sum(m["upper_cost_usd"] for m in per_model), 4)
+                          "upper_cost_usd": _round_up(cost)})
+    total = _round_up(exact)  # shown rounded up, so the figure is never below the cost; the ceiling is judged on the exact cost, as run() does
     return {"ok": True, "cases": summary["cases"], "cases_sha256": summary["cases_sha256"], "repeats": repeats, "ceiling_usd": ceiling_usd,
-            "calls": sum(m["calls"] for m in per_model), "upper_cost_usd": total, "within_ceiling": total <= ceiling_usd,
+            "calls": sum(m["calls"] for m in per_model), "upper_cost_usd": total, "within_ceiling": exact <= ceiling_usd,
             "candidates": per_model, "refused": [c for c in cands if not c["usable"]]}
 
 
