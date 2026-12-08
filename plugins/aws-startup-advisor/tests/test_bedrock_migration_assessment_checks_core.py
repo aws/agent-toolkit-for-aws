@@ -166,9 +166,9 @@ def test_plan_counts_calls_and_an_upper_cost_before_any_call() -> None:
     tokens_in = len("Reply with OK" + "[]" + "{}") + CORE.MESSAGE_OVERHEAD_TOKENS * 2  # one token per byte, plus the allowance
     upper_a = ((tokens_in * 1.0 + 100 * 4.0) + (tokens_in * 1.0 + 1000 * 4.0)) / 1_000_000 * 2
     assert planned["calls"] == 8 and [c["calls"] for c in planned["candidates"]] == [4, 4]
-    assert planned["candidates"][0]["upper_cost_usd"] == round(upper_a, 4)
-    assert planned["candidates"][1]["upper_cost_usd"] == round(upper_a * 10, 4)  # model-b costs ten times model-a
-    assert planned["upper_cost_usd"] == round(sum(c["upper_cost_usd"] for c in planned["candidates"]), 4) and planned["within_ceiling"] is True
+    assert planned["candidates"][0]["upper_cost_usd"] == CORE._round_up(upper_a)
+    assert planned["candidates"][1]["upper_cost_usd"] == CORE._round_up(upper_a * 10)  # model-b costs ten times model-a
+    assert planned["upper_cost_usd"] == CORE._round_up(upper_a * 11) and planned["within_ceiling"] is True
     assert CORE.plan(_set(*cases), _cands(A, B), 2, 0.01)["within_ceiling"] is False
 
 
@@ -339,10 +339,22 @@ def test_the_planned_input_size_is_one_token_per_utf8_byte_so_it_holds_for_any_l
     # The system prompt, every message, the tools and the response format all count, non-ASCII at its byte length.
     full = _case(system="s" * 10, messages=[{"role": "user", "content": "u" * 20}, {"role": "assistant", "content": "a" * 30}, {"role": "user", "content": "\u00e9"}],
                  tools=[{"name": "caf\u00e9"}], response_format={"type": "json"})
-    expected = 10 + 20 + 30 + 2 + len('[{"name": "caf\u00e9"}]'.encode("utf-8")) + len('{"type": "json"}') + CORE.MESSAGE_OVERHEAD_TOKENS * 4
+    expected = 10 + 20 + 30 + 2 + len('[{"name": "caf\u00e9"}]'.encode("utf-8")) + len('{"type": "json"}') + CORE.MESSAGE_OVERHEAD_TOKENS * 4 + CORE.TOOL_USE_OVERHEAD_TOKENS
     assert CORE._input_tokens_upper(full) == expected
 
 
+def test_a_request_with_tools_is_planned_with_the_tool_use_system_prompt() -> None:
+    bare, tooled = _case(), _case(tools=[{"name": "lookup"}])
+    assert CORE.TOOL_USE_OVERHEAD_TOKENS == 804  # the largest documented overhead; the smallest on a model this skill accepts is 286
+    assert CORE._input_tokens_upper(tooled) - CORE._input_tokens_upper(bare) == len('[{"name": "lookup"}]') - len("[]") + CORE.TOOL_USE_OVERHEAD_TOKENS
+    assert CORE._input_tokens_upper(_case(tools=[])) == CORE._input_tokens_upper(bare)
+def test_a_cost_just_above_the_ceiling_is_not_within_it_and_the_shown_figure_is_never_below_the_cost() -> None:
+    planned = CORE.plan(_set(), _cands(A), repeats=1, ceiling_usd=0.0004)  # the exact upper cost is 0.000447 USD
+    assert planned["upper_cost_usd"] == 0.0005 and planned["within_ceiling"] is False
+    assert CORE.plan(_set(), _cands(A), repeats=1, ceiling_usd=0.00045)["within_ceiling"] is True
+    ran = CORE.run(_set(), _cands(A), _client(), repeats=1, ceiling_usd=0.0004)
+    assert ran["samples"] == [] and len(ran["not_run"]) == 1  # run() and plan() agree: no call fits
+    assert CORE._round_up(0.0005) == 0.0005 and CORE._round_up(0.00050001) == 0.0006 and CORE._round_up(0.0) == 0.0
 def test_a_request_that_can_pass_the_long_context_threshold_is_planned_at_the_long_context_rate() -> None:
     assert CORE.price_of("vendor.long", LONG) == {"input": 0.1, "output": 0.5, "basis": "listed",
                                                   "long_context": {"threshold_tokens": 100_000, "input": 0.5, "output": 2.5}}
@@ -360,7 +372,7 @@ def test_a_request_that_can_pass_the_long_context_threshold_is_planned_at_the_lo
     assert CORE._call_cost_upper(long, price) == pytest.approx((CORE._input_tokens_upper(long) * 0.5 + 1000 * 2.5) / 1_000_000)
     cands = CORE.candidates(["vendor.long"], excluded={}, pricing=LONG)
     planned = CORE.plan(_set(long), cands, repeats=1, ceiling_usd=1.0)
-    assert planned["candidates"][0]["upper_cost_usd"] == round(CORE._call_cost_upper(long, price), 4)
+    assert planned["candidates"][0]["upper_cost_usd"] == CORE._round_up(CORE._call_cost_upper(long, price))
 
 
 def test_a_measured_prompt_above_the_threshold_is_charged_at_the_long_context_rate() -> None:
@@ -522,6 +534,9 @@ def test_summary_separates_scored_from_side_by_side_and_names_unstable_cases() -
     assert target["latency_ms"] == {"samples": 3, "p50": 20.0, "p90": None, "p95": None}
     only_shown = CORE.summarize([samples[3]])[0]
     assert only_shown["pass_rate"] is None and only_shown["pass_rate_interval_95"] is None and only_shown["status"] == "not_measured"
+    # An answered case with no grader still has a latency: no pass rate, but the latency check measured it.
+    timed = CORE.summarize([{**samples[3], "latency_ms": 40.0}])[0]
+    assert timed["scored_samples"] == 0 and timed["pass_rate"] is None and timed["latency_ms"]["samples"] == 1 and timed["status"] == "measured"
 
 
 # --------------------------------------------------------------------------- the result format
