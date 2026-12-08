@@ -45,7 +45,7 @@
                          "source_provider_price": "0.30/2.50 per 1M tokens", "bedrock_price": "0.06/0.24 per 1M tokens (US Geo)", "model_change": true, "selection_basis": "guide_nearest_price",
                          "by_service": {"vertex_ai": {"source_pricing_row": "Gemini 3.8 Flash", "source_provider_price": "0.75/3.75 per 1M tokens"}}},
     "gemini-2.5-pro": {"source_pricing_row": "Gemini 2.5 Pro", "aws_model_id": "us.amazon.nova-lite-v1:0", "migration_path": "converse", "required_client_api": "converse",
-                       "source_provider_price": "1.25/10.00 per 1M tokens", "bedrock_price": "0.06/0.24 per 1M tokens (US Geo)", "model_change": true, "selection_basis": "guide_nearest_price",
+                       "source_provider_price": "1.25/10.00 per 1M tokens", "bedrock_price": "0.06/0.24 per 1M tokens (US Geo)", "model_change": true, "selection_basis": "user_named",
                        "by_service": {"vertex_ai": {"source_pricing_row": "Gemini 3.8 Flash", "source_provider_price": "0.75/3.75 per 1M tokens"}}},
     "claude-sonnet-4-5": {"source_pricing_row": "Claude Sonnet 4.5", "aws_model_id": "us.anthropic.claude-sonnet-5", "migration_path": "runtime_messages", "required_client_api": "messages",
                           "source_provider_price": "3.00/15.00 per 1M tokens", "bedrock_price": "2.20/11.00 per 1M tokens (US Geo)", "model_change": true, "selection_basis": "same_vendor_tier"},

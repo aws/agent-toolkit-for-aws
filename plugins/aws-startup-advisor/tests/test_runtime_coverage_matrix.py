@@ -143,7 +143,7 @@ def test_one_model_scanned_through_two_services_with_different_source_prices_fai
     profile["ai_sources"] = [vertex_source, api_source] if vertex_first else [api_source, vertex_source]
     profile["workloads"] = [vertex_work, api_work] if vertex_first else [api_work, vertex_work]
     h.dump(bma / "ai-workload-profile.json", profile)
-    with pytest.raises(h.StepFailed, match=r"gemini-2.5-pro is called through services with different source prices \(.*1\.25/10\.00.*0\.75/3\.75|0\.75/3\.75.*1\.25/10\.00"):
+    with pytest.raises(h.StepFailed, match=r"gemini-2.5-pro is called through services with different source prices \((?:.*1\.25/10\.00.*0\.75/3\.75|.*0\.75/3\.75.*1\.25/10\.00)"):
         h.design(bma)
 def test_ai_only_direct_anthropic_runs_in_the_engines_direct_mode(runs) -> None:
     steps = runs("ai-only-anthropic")
