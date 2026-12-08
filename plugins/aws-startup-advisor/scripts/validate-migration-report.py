@@ -1661,6 +1661,213 @@ def _validate_cost_figures(
     return errors
 
 
+# ---- Combined-run cost figures in exec-tco (infrastructure + AI) ----
+# Written rule, shared with report-decision-core.md § exec-tco:
+#   A cell holds one dollar figure only when the estimate files hold one.
+#   - AI / ML AWS cell: when estimation-ai.json
+#     cost_comparison.projected_bedrock_monthly is a number, the cell carries
+#     data-cost-key="ai_monthly_bedrock" and renders that figure. When it is null
+#     (a volume-band range, or a price that is unavailable) the cell shows the
+#     range or "Not available" and carries NO anchor.
+#   - Combined AWS cell: always carries data-cost-key="combined_aws_monthly". It
+#     renders infrastructure Balanced + the AI figure when both are numbers, and
+#     "Not comparable" (no dollar amount) when either is not.
+# The anchors are required inside exec-tco. A copy anchored anywhere else (a hero
+# metric, the CFO paragraph) is held to the same figure but is not required.
+# The combined source-cloud cell is NOT checked: its AI addend can be a
+# user-stated band midpoint that no estimate file carries.
+_AI_COST_KEY = "ai_monthly_bedrock"
+_COMBINED_COST_KEY = "combined_aws_monthly"
+_AI_COST_PATH = ("cost_comparison", "projected_bedrock_monthly")
+_INFRA_BALANCED_PATH = ("projected_costs", "aws_monthly_balanced")
+# A monthly figure above this is not a plausible estimate. The bound also keeps
+# float(figure) and the sum of the two figures from overflowing.
+_MAX_MONTHLY_DOLLARS = 1e15
+
+
+def _single_dollar_figure(
+    doc: object, path: tuple[str, ...], filename: str, *, required: bool
+) -> tuple[float | None, str | None]:
+    """Read one dollar figure. Returns (value, None) for a number, (None, None)
+    when the file holds no single figure (null, or absent and not `required`),
+    and (None, reason) for a wrong type or a missing required field. Never raises."""
+    dotted = ".".join(path)
+    cur = doc
+    for i, key in enumerate(path):
+        if not isinstance(cur, dict):
+            where = ".".join(path[:i]) or "top level"
+            return None, f"{filename} {where} is not a JSON object; cannot read {dotted}"
+        if key not in cur:
+            if required:
+                return None, f"{filename} {dotted} is missing"
+            return None, None
+        cur = cur[key]
+    if cur is None:
+        return None, None
+    if isinstance(cur, bool) or not isinstance(cur, (int, float)):
+        return None, f"{filename} {dotted} is not a numeric dollar amount: {cur!r}"
+    not_plausible = f"{filename} {dotted} is not a finite, non-negative dollar amount"
+    try:
+        value = float(cur)
+    except OverflowError:  # a JSON integer too large for a float
+        return None, f"{not_plausible}: an integer of {len(str(abs(cur)))} digits"
+    if value != value or not 0 <= value <= _MAX_MONTHLY_DOLLARS:
+        return None, f"{not_plausible}: {cur!r}"
+    return value, None
+
+
+def _estimate_shape_errors(loaded: dict[str, object]) -> list[str]:
+    """Named reasons for an estimate file whose shape the cost checks cannot read:
+    a top level that is not a JSON object (including a file that holds `null`),
+    an estimation-infra.json `projected_costs` that is present and not an object,
+    or a combined-check figure that is not finite or is above the bound
+    (`_MAX_MONTHLY_DOLLARS`), as an integer or a float.
+    `loaded` maps a file name to its parsed content, for the files that were read.
+    main() calls this before validate_report so these fail the report with a
+    reason. Never raises."""
+    figure_paths = {
+        "estimation-infra.json": _INFRA_BALANCED_PATH,
+        "estimation-ai.json": _AI_COST_PATH,
+    }
+    errors: list[str] = []
+    for filename, doc in loaded.items():
+        if not isinstance(doc, dict):
+            errors.append(
+                f"{filename} top level is not a JSON object "
+                f"(found {type(doc).__name__}); cannot read its cost figures"
+            )
+        elif filename == "estimation-infra.json" and not isinstance(
+            doc.get("projected_costs", {}), dict
+        ):
+            errors.append(
+                f"{filename} projected_costs is not a JSON object "
+                f"(found {type(doc['projected_costs']).__name__}); cannot read "
+                "its cost figures"
+            )
+        elif filename in figure_paths:
+            parent, leaf = figure_paths[filename]
+            figure = doc.get(parent)
+            figure = figure.get(leaf) if isinstance(figure, dict) else None
+            if (
+                isinstance(figure, (int, float))
+                and not isinstance(figure, bool)
+                and not abs(figure) <= _MAX_MONTHLY_DOLLARS
+            ):
+                shown = (
+                    f"an integer of {len(str(abs(figure)))} digits"
+                    if isinstance(figure, int)
+                    else repr(figure)
+                )
+                errors.append(
+                    f"{filename} {parent}.{leaf} is not a finite, non-negative "
+                    f"dollar amount: {shown}"
+                )
+    return errors
+
+
+def _combined_total_forms(infra: float, ai: float) -> set[str]:
+    """The ONE place the combined-total tolerance is stated. A rendered total is
+    accepted when it equals either (a) the sum of the two estimate figures,
+    rounded for display, or (b) the sum of the two figures as each is displayed.
+    The two differ by at most $1 (112.4 + 50.4: (a) $163, (b) $162). Nothing else
+    is accepted. Display rounding is `_canonical_money`, as for every anchor."""
+    shown = float(_canonical_money(infra)) + float(_canonical_money(ai))
+    return {_canonical_money(infra + ai), _canonical_money(shown)}
+
+
+def _validate_combined_cost_figures(
+    html: str,
+    estimation_infra: object,
+    estimation_ai: object,
+    *,
+    require_anchors: bool = True,
+) -> list[str]:
+    """Hold the AI cost row and the combined AWS total of a combined report to
+    the two estimate files (rule in the comment block above). Applies only when
+    BOTH estimates were passed: infrastructure-only, AI-only and deferred-AI runs
+    have no estimation-ai.json or no estimation-infra.json and are skipped."""
+    if estimation_infra is None or estimation_ai is None:
+        return []
+    errors: list[str] = []
+    ai, ai_error = _single_dollar_figure(
+        estimation_ai, _AI_COST_PATH, "estimation-ai.json", required=True
+    )
+    infra, infra_error = _single_dollar_figure(
+        estimation_infra, _INFRA_BALANCED_PATH, "estimation-infra.json", required=False
+    )
+    for reason in (ai_error, infra_error):
+        if reason:
+            errors.append(f"combined cost figures: {reason}")
+    ai_path = "estimation-ai.json " + ".".join(_AI_COST_PATH)
+    infra_path = "estimation-infra.json " + ".".join(_INFRA_BALANCED_PATH)
+    summable = ai is not None and infra is not None
+
+    for key, text in _cost_anchor_matches(html):
+        if key == _AI_COST_KEY and not ai_error:
+            rendered = _normalize_money(text)
+            if ai is None:
+                if rendered is not None:
+                    errors.append(
+                        f'AI cost row: data-cost-key="{_AI_COST_KEY}" renders "${rendered}" '
+                        f"but {ai_path} is null (a range or an unavailable price); show the "
+                        'range or "Not available" without this anchor'
+                    )
+                continue
+            expected = _canonical_money(ai)
+            if rendered is None:
+                errors.append(
+                    f'AI cost row: data-cost-key="{_AI_COST_KEY}" element renders no dollar '
+                    f"amount (expected ${expected} from {ai_path})"
+                )
+            elif rendered != expected:
+                errors.append(
+                    f'AI cost row mismatch: data-cost-key="{_AI_COST_KEY}" renders '
+                    f'"${rendered}" but {ai_path} = ${expected}'
+                )
+        elif key == _COMBINED_COST_KEY and not (ai_error or infra_error):
+            rendered = _normalize_money(text)
+            if not summable:
+                if rendered is not None:
+                    missing = ai_path if ai is None else infra_path
+                    errors.append(
+                        f'combined total: data-cost-key="{_COMBINED_COST_KEY}" renders '
+                        f'"${rendered}" but {missing} holds no single figure, so there is '
+                        'no total to show; render "Not comparable" in that cell'
+                    )
+                continue
+            accepted = _combined_total_forms(infra, ai)
+            expected = _canonical_money(infra + ai)
+            if rendered is None:
+                errors.append(
+                    f'combined total: data-cost-key="{_COMBINED_COST_KEY}" element renders '
+                    f"no dollar amount (expected ${expected} = {infra_path} + {ai_path})"
+                )
+            elif rendered not in accepted:
+                errors.append(
+                    f'combined total mismatch: data-cost-key="{_COMBINED_COST_KEY}" renders '
+                    f'"${rendered}" but {infra_path} (${_canonical_money(infra)}) + '
+                    f"{ai_path} (${_canonical_money(ai)}) = ${expected}"
+                )
+
+    # Required inside exec-tco, gated like the exec-costs anchors: minimal unit
+    # fixtures run with --no-require-toc are not forced to anchor.
+    if require_anchors:
+        exec_tco_html = _section_html(html, "exec-tco")
+        if exec_tco_html is not None:
+            present = {k for k, _ in _cost_anchor_matches(exec_tco_html)}
+            required = [(_COMBINED_COST_KEY, "the Combined row's AWS cell")]
+            if ai is not None:
+                required.insert(0, (_AI_COST_KEY, "the AI / ML row's AWS figure"))
+            for key, what in required:
+                if key not in present:
+                    errors.append(
+                        f'missing data-cost-key="{key}" anchor inside '
+                        f'<section id="exec-tco">; cannot confirm {what} against the '
+                        f'estimate files (put data-cost-key="{key}" on that element)'
+                    )
+    return errors
+
+
 def _validate_verdict(html: str, estimation_infra: dict | None) -> list[str]:
     """When a recommendation block exists, the decision summary must state a
     one-sentence verdict in a visually distinct class="verdict" callout."""
@@ -2436,6 +2643,11 @@ def validate_report(
     errors.extend(
         _validate_cost_figures(html, estimation_infra, require_anchors=require_toc)
     )
+    errors.extend(
+        _validate_combined_cost_figures(
+            html, estimation_infra, estimation_ai, require_anchors=require_toc
+        )
+    )
     errors.extend(_validate_activate_link(html))
     if require_toc:
         errors.extend(_validate_share_section(html, estimation_infra, estimation_ai))
@@ -2565,6 +2777,22 @@ def main() -> int:
     aws_design = None
     if args.aws_design and args.aws_design.is_file():
         aws_design = json.loads(args.aws_design.read_text(encoding="utf-8"))
+
+    shape_errors = _estimate_shape_errors(
+        {
+            name: doc
+            for name, path, doc in (
+                ("estimation-infra.json", args.estimation_infra, estimation_infra),
+                ("estimation-ai.json", args.estimation_ai, estimation_ai),
+            )
+            if path and path.is_file()
+        }
+    )
+    if shape_errors:
+        print("REPORT_FAIL | migration-report.html", file=sys.stderr)
+        for err in shape_errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
 
     errors = validate_report(
         html,
