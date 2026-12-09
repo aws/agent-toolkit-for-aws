@@ -38,8 +38,8 @@ Before any calculation, surface the status:
 
 Every rate in the pricing file is `_meta.region` (us-east-1). Read the design's
 `target_region` (`preferences.json` → `global.target_region`; in render-to-aws the key is
-`global.aws_region`). Load `references/vendored/pricing/region-rates.md` first and follow it, for
-a commercial Region of any kind including us-east-1: it offers measured prices for that Region
+`global.aws_region`). When it is a commercial AWS Region, us-east-1 included, load
+`references/vendored/pricing/region-rates.md` first and follow it: it offers measured prices for that Region
 to a user who signs in to AWS (for us-east-1, a check of the cached rates against the current
 price list), records the answer in `$MIGRATION_DIR/region-rates.json`, and never blocks the
 estimate. It is the only
@@ -86,11 +86,12 @@ no measured row, "Priced at us-east-1 rates × the <region> factors (…)". When
 us-east-1 figures as another Region's estimate without that sentence.
 
 Same Region as the file (us-east-1): rules 2 to 4 do not apply, so there is no factor and no
-`pricing_source.region_factor`. Every row is priced at its cached rate, also when
-`region-rates.json` is `measured`: that file then only confirms the cached rates, and a row whose
-`unresolved` reason starts with `cache_drift` is still priced at its cached rate. Say next to the
-total how many cached rows were confirmed and name each drifted row with its live and cached
-price; when `region-rates.json` is absent or not measured, add nothing.
+`pricing_source.region_factor`. Every row is priced at its cached rate, except when
+`region-rates.json` is `measured`: rule 1 then prices a row found in `rates` at that rate. It
+equals the cached rate for a row that matched, and a row under `price_changes` is priced at its
+live rate. Say next to the total how many cached rows were checked, and name each row under
+`price_changes` with its live and cached price; when `region-rates.json` is absent or not
+measured, add nothing.
 
 ## Pricing hierarchy (per-service lookup order)
 

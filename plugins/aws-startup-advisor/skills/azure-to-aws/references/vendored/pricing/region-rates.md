@@ -51,8 +51,8 @@ For `us-east-1`, ask this instead, and read "adjusted us-east-1 prices" in the r
 as "the cached us-east-1 prices":
 
 > Your target Region is `us-east-1`. This estimate prices it from the pricing file's cached
-> us-east-1 rates. If you sign in to AWS, I can check them against the current AWS Price List
-> and name any that have changed. It takes about a minute, reads public prices only, and changes
+> us-east-1 rates. If you sign in to AWS, I can check them against the current AWS Price List,
+> use the current price for any that have changed, and name them. It takes about a minute, reads public prices only, and changes
 > nothing in your account.
 >
 > A) Sign in and check the prices against the current AWS Price List
@@ -128,10 +128,10 @@ Then tell the user in one line what happened, by status and reason:
 
 - `measured`, a Region other than us-east-1: "Measured N of 167 price rows in `<region>`. The
   other M are not on the `<region>` price list and use the Region factor."
-- `measured`, us-east-1: "Confirmed N of 167 cached price rows against the current us-east-1
-  price list. The other M keep their cached rate." Name each row whose `unresolved` reason starts
-  with `cache_drift` and give its live and cached price: the cached rate is still used, and the
-  user may want the pricing file refreshed.
+- `measured`, us-east-1: "Checked N of 167 cached price rows against the current us-east-1
+  price list. The other M keep their cached rate." Name each row under `price_changes` and give
+  its live and cached price: that row is priced at the live rate, and the user may want the
+  pricing file refreshed. With no `price_changes`, say that every checked rate matched.
 - `declined`: "Continuing with the adjusted us-east-1 prices."
 - `unavailable`, `not_signed_in`: "I could not confirm an AWS sign-in, so this estimate uses the
   adjusted us-east-1 prices. Sign in and ask for measured prices to try again."
@@ -144,8 +144,9 @@ Then tell the user in one line what happened, by status and reason:
 
 The skill's target-Region rule (`pricing-mode.md` Step 0c, rule 1; in gcp-to-aws,
 `estimate-infra.md` § Target-Region pricing): a row found in `rates` of a `measured` file for the
-target Region is priced at that rate, with no factor (in us-east-1 a confirmed row equals the
-cached rate, so the total is unchanged). Every other row takes the line factor, the
+target Region is priced at that rate, with no factor (in us-east-1 a row that matched equals the
+cached rate, and a row under `price_changes` is priced at its live rate, so the total moves
+only by those rows). Every other row takes the line factor, the
 family factor, or the us-east-1 rate, as before. The estimate records how many rows were
 measured (`pricing_source.region_factor.measured_rows`) and the measurement date.
 

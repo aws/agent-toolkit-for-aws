@@ -11,9 +11,9 @@
 # A row is in `rates` only when its query also reproduced the pricing file's
 # us-east-1 rate (carried below as `basis`), so a wrong query or an altered script gives an unresolved row.
 # `unresolved` reasons: "no_price_row" (the Region has no Price List row for it: often an instance class the Region
-# does not offer), "ambiguous", "self_check_failed: ...". For a us-east-1 target the target is the basis, so a row is in
-# `rates` when its live price is still the pricing file's, and "cache_drift: ..." names a row whose live price differs
-# (it is not used: the estimate keeps the pricing file's rate for it and says so).
+# does not offer), "ambiguous", "self_check_failed: ...". For a us-east-1 target the target is the basis, so every row
+# with exactly one live price is in `rates` at that live price, and a row whose live price differs from the pricing
+# file's is also listed under "price_changes": {path: {"live": price, "cached": price}}, present only when one moved.
 # When any request failed, or no row was measured, it returns {"status": "lookup_failed", "region", "basis_region",
 # "rows_total", "rows_measured", "rows_failed", "error"} instead: that is not a measurement, and no rate is returned.
 TARGET_REGION = "SET_TARGET_REGION"
@@ -112,8 +112,9 @@ async def measure(path, basis, service, filters, usage, desc, begin, scale, inst
     b_status, b_value = select(products[BASIS_REGION], usage, desc, begin, scale, instance)
     if b_status != "ok" or abs(b_value - basis) > max(1e-9, TOLERANCE * abs(basis)):
         if TARGET_REGION == BASIS_REGION and b_status == "ok":
-            # Not used: a live price that differs may be a Price List change or a query that selects the wrong SKU.
-            return path, None, "cache_drift: the live price is %s and the pricing file has %s" % (b_value, basis)
+            # The query found exactly one live price and it differs from the pricing file's: the live price is the rate.
+            price_changes[path] = {"live": b_value, "cached": basis}
+            return path, b_value, None
         return path, None, "self_check_failed: the query returned %s in %s and the pricing file has %s" % (b_value, BASIS_REGION, basis)
     t_status, t_value = select(products[TARGET_REGION], usage, desc, begin, scale, instance)
     if t_status != "ok":
@@ -121,6 +122,7 @@ async def measure(path, basis, service, filters, usage, desc, begin, scale, inst
     return path, t_value, None
 
 
+price_changes = {}
 jobs = []
 for path, q in SINGLES.items():
     jobs.append(measure(path, q["basis"], q["service"], q.get("filters", {}), q["usage"], q.get("desc"), q.get("begin", "0"), q.get("scale", 1.0)))
@@ -167,4 +169,6 @@ else:
         "rates": dict(sorted(rates.items())),
         "unresolved": dict(sorted(unresolved.items())),
     }
+    if price_changes:
+        result["price_changes"] = dict(sorted(price_changes.items()))
 result

@@ -386,13 +386,16 @@ def test_a_us_east_1_target_is_measured_against_itself_with_one_region_per_reque
     assert {f["Value"] for c in calls for f in c["Filters"] if f["Field"] == "regionCode"} == {"us-east-1"}
 
 
-def test_a_us_east_1_row_whose_live_price_differs_is_cache_drift_and_never_a_rate() -> None:
-    """A Price List change and a query that selects the wrong SKU look the same from here, so a differing row keeps the
-    pricing file's rate and is named, with both numbers, instead of being used."""
+def test_a_us_east_1_row_whose_live_price_differs_is_measured_at_the_live_price_and_named() -> None:
+    """The estimate uses the current price for a row that moved, and `price_changes` names the row with both numbers."""
     result, _ = _run("us-east-1", ratio=1.0, mutate=_reprice_fargate_vcpu)
-    reason = result["unresolved"]["fargate.per_vcpu_hour"]
-    assert reason.startswith("cache_drift: the live price is ") and "the pricing file has 0.04048" in reason
-    assert "fargate.per_vcpu_hour" not in result["rates"] and len(result["rates"]) == 166 and result["rows_total"] == 167
+    live = basis_of("fargate.per_vcpu_hour") * 1.02
+    assert result["rates"]["fargate.per_vcpu_hour"] == pytest.approx(live, rel=1e-6)
+    assert result["price_changes"] == {"fargate.per_vcpu_hour": {"live": pytest.approx(live, rel=1e-6), "cached": basis_of("fargate.per_vcpu_hour")}}
+    assert result["unresolved"] == {} and len(result["rates"]) == 167 and result["rows_total"] == 167
+    # no row moved: no price_changes key at all
+    unchanged, _ = _run("us-east-1", ratio=1.0)
+    assert "price_changes" not in unchanged
     # another Region's differing row is still a failed self-check, not drift
     other, _ = _run("eu-south-2", mutate=_reprice_fargate_vcpu)
     assert other["unresolved"]["fargate.per_vcpu_hour"].startswith("self_check_failed: ")
@@ -407,12 +410,13 @@ def test_a_us_east_1_row_with_no_live_price_row_is_a_failed_check_not_drift() ->
     assert result["unresolved"]["fargate.per_vcpu_hour"].startswith("self_check_failed: ")
 
 
-def test_a_us_east_1_run_where_every_price_moved_names_each_drifted_row_and_keeps_the_free_one() -> None:
+def test_a_us_east_1_run_where_every_price_moved_names_each_changed_row_and_not_the_free_one() -> None:
     result, _ = _run("us-east-1", ratio=1.05)
     free = {p for p in PATHS if basis_of(p) == 0}
-    assert free and set(result["rates"]) == free
-    assert all(why.startswith("cache_drift: ") for why in result["unresolved"].values())
-    assert len(result["unresolved"]) == len(PATHS) - len(free)
+    assert free and set(result["rates"]) == set(PATHS) and result["unresolved"] == {}
+    assert set(result["price_changes"]) == set(PATHS) - free
+    for path, change in result["price_changes"].items():
+        assert change["cached"] == basis_of(path) and result["rates"][path] == change["live"] != change["cached"], path
 
 
 def test_a_measured_us_east_1_answer_passes_the_contract_with_and_without_a_drift_row(tmp_path: Path) -> None:
@@ -573,7 +577,8 @@ def test_each_answer_the_procedure_can_record_passes_the_contract(name: str, tmp
 
 
 BAD = {
-    "a cache_drift reason with no numbers": lambda d: {**d, "unresolved": {**d["unresolved"], "sqs.fifo_per_million_requests": "cache_drift"}},
+    "a retired cache_drift reason": lambda d: {**d, "unresolved": {**d["unresolved"], "sqs.fifo_per_million_requests": "cache_drift: the live price is 1 and the pricing file has 2"}},
+    "a price change with no cached price": lambda d: {**d, "price_changes": {"alb.per_lcu_hour": {"live": 1}}},
     "negative rate": lambda d: {**d, "rates": {**d["rates"], "alb.per_lcu_hour": -1}},
     "unknown reason": lambda d: {**d, "unresolved": {**d["unresolved"], "sqs.fifo_per_million_requests": "whatever"}},
     "a failed request inside a measured answer": lambda d: {**d, "unresolved": {**d["unresolved"], "sqs.fifo_per_million_requests": "lookup_failed: RuntimeError AccessDenied"}},
@@ -658,18 +663,19 @@ def test_the_procedure_does_not_ask_again_for_a_region_it_already_has_an_answer_
     assert "`status` `unavailable`" in when, "an unavailable answer is offered again: the user may have signed in since"
 
 
-def test_us_east_1_gets_its_own_offer_and_keeps_its_cached_rates_when_a_row_drifted() -> None:
-    """A signed-in us-east-1 run confirms the cached rates against the current price list. A drifted row is named and
-    keeps the cached rate, so the total never silently changes under the user."""
+def test_us_east_1_gets_its_own_offer_and_prices_a_changed_row_at_its_live_rate() -> None:
+    """A signed-in us-east-1 run checks the cached rates against the current price list. A row that moved is priced at the
+    live rate and named with both prices, so the user sees every number that differs from the pricing file."""
     flat = _flat(PROCEDURE.read_text(encoding="utf-8"))
     assert "For `us-east-1`, ask this instead" in flat
     assert "> A) Sign in and check the prices against the current AWS Price List" in flat
-    assert "Confirmed N of 167 cached price rows against the current us-east-1 price list" in flat
-    assert "Name each row whose `unresolved` reason starts with `cache_drift`" in flat
-    assert "the cached rate is still used" in flat
+    assert "Checked N of 167 cached price rows against the current us-east-1 price list" in flat
+    assert "Name each row under `price_changes`" in flat
+    assert "priced at the live rate" in flat
     rules = _flat(_text("shared/estimate/pricing-mode.md"))
     assert "Same Region as the file (us-east-1): rules 2 to 4 do not apply" in rules
-    assert "a row whose `unresolved` reason starts with `cache_drift` is still priced at its cached rate" in rules
+    assert "rule 1 then prices a row found in `rates` at that rate" in rules
+    assert "a row under `price_changes` is priced at its live rate" in rules
     assert "there is no factor and no `pricing_source.region_factor`" in rules
 
 
@@ -682,7 +688,7 @@ def test_step_0c_runs_the_offer_first_and_orders_measured_rows_first() -> None:
     text = _text("shared/estimate/pricing-mode.md")
     step = text[text.index("## Step 0c"): text.index("## Pricing hierarchy")]
     flat = _flat(step)
-    assert "Load `references/vendored/pricing/region-rates.md` first and follow it, for a commercial Region of any kind including us-east-1" in flat
+    assert "When it is a commercial AWS Region, us-east-1 included, load `references/vendored/pricing/region-rates.md` first and follow it" in flat
     assert "It is the only live price lookup in Estimate, and it measures only rows this pricing file already has" in flat
     assert "`$MIGRATION_DIR/region-rates.json`, only when its `status` is `measured` and its `region` is the target Region" in flat
     assert "whose `status` is `declined` or `unavailable`, no row is measured" in flat
