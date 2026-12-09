@@ -22,7 +22,7 @@ It calls Amazon Bedrock on the user's own AWS account, and the user pays for tho
 python3 <SKILL_BASE>/scripts/quality-check.py plan $MIGRATION_DIR --baseline <model>=<api> [--candidate <model>=<api>] [--repeats 3] [--ceiling-usd 5]
 ```
 
-The plan makes no call. It lists the baseline and candidates, the calls each would get, and the most they could cost (`upper_cost_usd`). Tell the user both numbers and wait for a yes before Step 2. The ceiling is 5 US dollars unless the user changes it. On a non-zero exit, quote `detail` and stop.
+The plan makes no call. It lists the baseline and candidates, the calls each would get, and the most they could cost (`upper_cost_usd`). Tell the user both numbers and wait for a yes before Step 2. The ceiling is 5 US dollars unless the user changes it. `plan` and `run` stop with `no_usable_candidate`, before any call, when every candidate is refused (a refused model is listed under `refused` with its reason when at least one other candidate is usable). On a non-zero exit, quote `detail` and stop.
 
 ## Step 2: Run
 

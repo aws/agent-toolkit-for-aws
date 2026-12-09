@@ -56,6 +56,13 @@ def require_usable_baseline(cands: list[dict], baseline_model: str) -> None:
         raise CheckInputError("baseline_refused", f"the baseline {baseline_model} cannot be used: {baseline['refused_because']}")
 
 
+def require_a_usable_candidate(cands: list[dict], baseline_model: str) -> None:
+    """Refuse before any call when every candidate is refused: a run of the baseline alone compares nothing, and the result would not say why."""
+    others = [c for c in cands if c["model_id"] != baseline_model]
+    if not any(c["usable"] for c in others):
+        raise CheckInputError("no_usable_candidate", "every candidate was refused: " + "; ".join(f"{c['model_id']}: {c['refused_because']}" for c in others))
+
+
 def skipped_notes(skipped: list[dict]) -> list[str]:
     return [f"Not measured: {r['model_id']}{' on ' + r['api'] if r.get('api') else ''}: {r['reason']}." for r in skipped]
 
@@ -147,10 +154,11 @@ def main(argv: list[str] | None = None) -> int:
         test_set = core._read_json(args.test_set or args.run_dir / "checks" / "test-set.json", "test_set")
         cands = core.candidates(list(apis))
         require_usable_baseline(cands, baseline_model)
+        require_a_usable_candidate(cands, baseline_model)
         planned = core.plan(test_set, cands, args.repeats, args.ceiling_usd)
         client_mod.check_requests(test_set, {c["model_id"]: apis[c["model_id"]] for c in cands if c["usable"]})
         if args.command == "plan":
-            out = {**planned, "baseline_model": baseline_model, "candidates": [m for m in apis if m != baseline_model],
+            out = {**planned, "baseline_model": baseline_model, "candidate_models": [m for m in apis if m != baseline_model],
                    "skipped_rows": skipped}
         else:
             if not args.region:
