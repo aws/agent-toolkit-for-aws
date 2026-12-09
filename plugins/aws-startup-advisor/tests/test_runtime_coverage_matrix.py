@@ -5,6 +5,8 @@ committed repository. The scan itself is an agent following discover-app-code.md
 """
 from __future__ import annotations
 
+import importlib.util
+import json
 import re
 import shutil
 import sys
@@ -289,6 +291,57 @@ def test_the_report_validator_fails_when_the_integration_section_is_removed(runs
     assert result.returncode == 1 and "integration-validation" in result.stderr
     assert h.ok(h.INTEGRATION, "report", host_dir)["report"] == "spliced"
     assert h.validate_report(host_dir, "azure-to-aws").returncode == 0
+
+
+AI_BLOCK = re.compile(r'<div class="bma-ai-sections"[^>]*>\n(.*?)\n</div>\n?', re.S)
+
+
+def _builder():
+    spec = importlib.util.spec_from_file_location("bma_report_ai_matrix", h.BMA / "report-ai.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("name", COMBINED)
+def test_each_combined_report_holds_the_ai_tables_the_assessment_builder_renders(runs, name: str) -> None:
+    steps = runs(name)
+    host_dir = steps["host_dir"]
+    assert steps["ai_section"]["state"] in ("inserted", "replaced"), steps["ai_section"]
+    (body,) = AI_BLOCK.findall((host_dir / "migration-report.html").read_text(encoding="utf-8"))
+    data = {file: json.loads((host_dir / file).read_text(encoding="utf-8")) for file in ("aws-design-ai.json", "estimation-ai.json")}
+    assert body == _builder().ai_body({"data": data})
+
+
+@pytest.mark.parametrize("name", COMBINED)
+def test_each_combined_report_holds_the_ai_risks_group_and_the_ai_glossary_terms_and_passes_the_validator(runs, name: str) -> None:
+    steps = runs(name)
+    host_dir, builder = steps["host_dir"], _builder()
+    text = (host_dir / "migration-report.html").read_text(encoding="utf-8")
+    assert [steps["ai_section"]["blocks"][kind]["state"] for kind in ("risks", "glossary")] == ["written", "written"], steps["ai_section"]
+    assert [len(builder.KIND_BLOCK[kind].findall(text)) for kind in ("appendix", "risks", "glossary")] == [1, 1, 1]
+    data = {file: json.loads((host_dir / file).read_text(encoding="utf-8")) for file in ("aws-design-ai.json", "generation-ai.json")}
+    risks = text.split('<div class="bma-ai-risks"', 1)[1].split(">\n", 1)[1].split("\n</div>", 1)[0]
+    assert risks == builder.host_risks({"data": data})
+    terms = steps["ai_section"]["blocks"]["glossary"]["terms"]
+    assert "Amazon Bedrock" in terms and set(terms) <= {term for term, _ in builder.GLOSSARY}
+    glossary = text.split('<div class="bma-ai-glossary"', 1)[1].split(">\n", 1)[1].split("\n</div>", 1)[0]
+    assert glossary == builder.glossary_table("AI terms used in this report", [row for row in builder.GLOSSARY if row[0] in terms])
+    result = h.validate_report(host_dir, RUNS[name]["host"])
+    assert result.returncode == 0 and "REPORT_OK" in result.stdout, result.stdout + result.stderr
+
+
+def test_the_report_validator_fails_when_the_ai_appendix_block_is_removed(runs, tmp_path: Path) -> None:
+    host_dir = tmp_path / "1204-0855"
+    shutil.copytree(runs("gcp-anthropic-and-openrouter")["host_dir"], host_dir)
+    report = host_dir / "migration-report.html"
+    text = report.read_text(encoding="utf-8")
+    report.write_text(AI_BLOCK.sub("", text), encoding="utf-8")
+    result = h.validate_report(host_dir, "gcp-to-aws")
+    assert result.returncode == 1 and "AI appendix must hold exactly one block" in result.stderr, result.stderr
+    assert h.ok(h.BMA / "report-ai.py", "host-section", host_dir)["state"] == "replaced"  # the risks and glossary blocks were still there
+    assert report.read_text(encoding="utf-8") == text and h.validate_report(host_dir, "gcp-to-aws").returncode == 0
 
 
 MISTRAL = ["mistral", "mistral_api", "mistral", ["mistral-large-3"]]

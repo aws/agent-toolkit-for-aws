@@ -174,13 +174,72 @@ _SOURCE_MODEL_KEYS = {
 }
 
 
+# A `-mini`, `-nano` or `-pro` suffix names a different model from the base id (GPT-5.4 Mini is not GPT-5.4):
+# the variants are not on Bedrock and take the nearest-tier rule below. A date suffix such as
+# `gpt-5.4-2026-03-05` is still the base model.
+_VARIANT_SUFFIX = r"(?!-(?:mini|nano|pro)(?![a-z0-9]))"
+
+
 def _same_model_catalog_key(source):
     """Return the exact catalog key for a recognized source model identity."""
     sid = re.sub(r"[_ ]", "-", _primary_source_id(source).lower())
     for identity in sorted(_SOURCE_MODEL_KEYS, key=len, reverse=True):
-        if re.search(rf"(?<![a-z0-9]){re.escape(identity)}(?![a-z0-9])", sid):
+        if re.search(rf"(?<![a-z0-9]){re.escape(identity)}(?![a-z0-9]){_VARIANT_SUFFIX}", sid):
             return _SOURCE_MODEL_KEYS[identity]
     return None
+
+
+# A source model that is not on Bedrock has no same-model target, so the first candidate is the
+# same vendor's model in the nearest tier, not the newest GPT. This is the Option A tier mapping
+# of the shared guide ai-openai-to-bedrock.md ("Tier 1 - Source model is not on Bedrock"), which
+# bedrock-migration-assessment Design reads; tests/test_agent_advisor_source_tier.py keeps the
+# two in step. First match wins, so the Pro rule precedes the mini rule and the o-series rule
+# precedes both general rules.
+_SOURCE_TIER_RULES = (
+    # Flagship reasoning: o1-pro, o3-pro, GPT-5 Pro, any *-pro.
+    (re.compile(r"(?<![a-z0-9])pro(?![a-z0-9])"), ("openai_gpt_6_astra", "openai_gpt_5_6_sol")),
+    # Mid / reasoning: o1, o3, o4-mini.
+    (re.compile(r"(?<![a-z0-9])o[134](?![a-z0-9])"), ("openai_gpt_5_6_terra",)),
+    # Fast / cheap: *-mini, *-nano, GPT-3.5 Turbo.
+    (re.compile(r"(?<![a-z0-9])(mini|nano)(?![a-z0-9])|gpt-?3\.?5"), ("openai_gpt_5_6_luna",)),
+    # Flagship general: GPT-4o, GPT-4.1, GPT-4, GPT-5 / 5.1 / 5.2.
+    (re.compile(r"gpt-?4|gpt-?5(\.[0-2])?(?![.0-9])"), ("openai_gpt_5_6_terra",)),
+)
+
+
+def _tier_target_serves(catalog, key, region):
+    """Whether the catalog lists this model for the Region on at least one available path.
+
+    A model whose paths list no Regions is not restricted. A Region that was not given restricts
+    nothing, but the Region `unknown` is served only by a path with no Region list, because the
+    candidate walk blocks every listed path for it. Used only to decide whether the tier target
+    leads the candidate order: a target that does not serve the Region keeps its ordinary place,
+    so no candidate is ever dropped.
+    """
+    if not region:
+        return True
+    paths = [cfg for cfg in catalog["models"][key]["paths"].values() if cfg.get("available") is True]
+    return any(
+        cfg.get("supported_regions") is None or (region != "unknown" and region in cfg["supported_regions"])
+        for cfg in paths
+    )
+
+
+def _source_tier_keys(source):
+    """Catalog keys of the nearest-tier OpenAI targets for a source model that is not on Bedrock.
+
+    Empty for a source with a same-model catalog entry and for an opaque deployment name, so
+    neither changes its candidate order.
+    """
+    if _same_model_catalog_key(source):
+        return ()
+    sid = re.sub(r"[_ ]", "-", _primary_source_id(source).lower())
+    if detect_family(sid) == "unknown":
+        return ()
+    for pattern, keys in _SOURCE_TIER_RULES:
+        if pattern.search(sid):
+            return keys
+    return ()
 
 
 def _same_model_runtime_key(source):
@@ -364,9 +423,11 @@ def _chat_responses_blocker(selector, requirements, detected):
     return None
 
 
-def _openai_candidate_order(catalog, source):
-    """[same model] + OpenAI-generation models, same family as the source's GPT major
-    first, then version descending, then catalog order. Sources with no parseable
+def _openai_candidate_order(catalog, source, region=None):
+    """[same model] + OpenAI-generation models: for a source that is not on Bedrock the
+    nearest-tier target first (`_source_tier_keys`, only those the catalog lists for `region`,
+    so a `*-pro` source falls back to GPT-5.6 Sol where GPT-6 Astra is not offered), then the
+    same family as the source's GPT major, then version descending, then catalog order. Sources with no parseable
     GPT major keep catalog order after the same model. Claude entries never enter an
     OpenAI-API path (they have no such path)."""
     same = _same_model_catalog_key(source)
@@ -393,6 +454,8 @@ def _openai_candidate_order(catalog, source):
             )
 
         openai_keys = sorted(openai_keys, key=rank)
+    tier = [key for key in _source_tier_keys(source) if key in openai_keys and _tier_target_serves(catalog, key, region)]
+    openai_keys = tier + [key for key in openai_keys if key not in tier]
     return ([same] if same else []) + openai_keys
 
 
@@ -1204,7 +1267,7 @@ def _decision_options(catalog, workload, region, selector=None, openai_path=None
     else:
         openai_path = _runtime_openai_path(surface)
     candidate_order = (
-        ["openai_gpt_6_astra"] if astra else _openai_candidate_order(catalog, source)
+        ["openai_gpt_6_astra"] if astra else _openai_candidate_order(catalog, source, region)
     )
     # The OpenAI-API option is the side of the decision that may give Guardrails up,
     # so the walk shows the source-preserving model rather than skipping it.
@@ -1649,14 +1712,14 @@ def recommend_openai_workload(workload, region, catalog):
         candidate_order, rationale_head = _converse_selection()
     elif selector:
         path = _mantle_path(source, requirements)
-        candidate_order = _openai_candidate_order(catalog, source)
+        candidate_order = _openai_candidate_order(catalog, source, region)
         rationale_head = (
             f"Mantle {_api_label(path)} selected by mantle_selector {selector} "
             "(bedrock-endpoint-policy.md); the exact source model is evaluated first."
         )
     elif guardrails_on_api:
         path = openai_path_default
-        candidate_order = _openai_candidate_order(catalog, source)
+        candidate_order = _openai_candidate_order(catalog, source, region)
         same_name = catalog["models"][_same_model_catalog_key(source)]["display_name"]
         rationale_head = (
             f"Guardrails are listed on {_api_label(path)} for {same_name} (model card, read "
@@ -1666,7 +1729,7 @@ def recommend_openai_workload(workload, region, catalog):
         )
     else:
         path = _runtime_openai_path(surface)
-        candidate_order = _openai_candidate_order(catalog, source)
+        candidate_order = _openai_candidate_order(catalog, source, region)
         rationale_head = (
             f"OpenAI source stays on bedrock-runtime {_api_label(path)} with the exact "
             "source model evaluated before capability and numeric fallbacks "
@@ -1894,7 +1957,7 @@ def recommend_openai_workload(workload, region, catalog):
     if derivable and not runtime_required:
         selector = "in_region_processing"
         path = _mantle_path(source, requirements)
-        candidate_order = ["openai_gpt_6_astra"] if astra else _openai_candidate_order(catalog, source)
+        candidate_order = ["openai_gpt_6_astra"] if astra else _openai_candidate_order(catalog, source, region)
         catalog_hit, unsupported = _catalog_model_for_path(
             catalog, path, detected, requirements, candidate_order=candidate_order,
             region=region, selector=selector,

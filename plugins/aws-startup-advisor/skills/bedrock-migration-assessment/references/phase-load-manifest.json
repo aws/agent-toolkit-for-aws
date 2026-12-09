@@ -87,6 +87,12 @@
       "files": [
         "references/checks/test-set.md"
       ]
+    },
+    "check: features": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/checks/features-check.md"
+      ]
     }
   }
 }
