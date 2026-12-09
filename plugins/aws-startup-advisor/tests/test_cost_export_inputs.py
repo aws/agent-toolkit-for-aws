@@ -422,6 +422,16 @@ def test_supporting_with_its_own_figure_stays_one_row(tmp_path):
     assert [(row["serviceName"], row["monthlyCost"]) for row in rows][2:] == [("supporting", 0.95)]
 
 
+@pytest.mark.parametrize("mark", [{"excluded_from_total": True}, {"exclusion_reason": "no_rate"}])
+def test_excluded_supporting_group_has_no_rows(tmp_path, mark):
+    run = seed(tmp_path / "run")
+    estimate = read(run, "estimation-infra.json")
+    estimate["projected_costs"]["breakdown"]["supporting"] = {**mark, "secrets_manager": 0.45}
+    save(run, "estimation-infra.json", estimate)
+    assert len(plan(run, 1)["cost"]["awsServiceItems"]) == 2
+    assert "rows_sum" not in cli(run, "--schema-version", "2")
+
+
 def test_other_nested_groups_are_still_ignored(tmp_path):
     run = seed(tmp_path / "run")
     estimate = read(run, "estimation-infra.json")

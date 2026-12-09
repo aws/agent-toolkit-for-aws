@@ -358,6 +358,9 @@ def _service_rows(projected: object) -> list[tuple[tuple[str, ...], str | None, 
         # part of the total. Without a figure of its own, each child is a row.
         if (key == "supporting" and isinstance(entry, dict)
                 and not any(k in entry for k in AMOUNT_FIELDS)):
+            # A group excluded as a whole is outside the total, so none of its children is a row.
+            if entry.get("excluded_from_total") is True or entry.get("exclusion_reason"):
+                continue
             entries = [((key, child), value) for child, value in entry.items() if isinstance(child, str)]
         else:
             entries = [((key,), entry)]
