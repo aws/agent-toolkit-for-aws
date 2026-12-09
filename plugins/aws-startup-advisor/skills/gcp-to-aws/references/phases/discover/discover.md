@@ -331,7 +331,7 @@ Append the preview block from Step 3 to the output message below.
 
 Format: "Phase 1 of 6 complete (Discover). [artifact summaries joined by space] [preview block from discover-preview.md Step 6]"
 
-When `gcp-resource-inventory.json` exists, add this pricing tip once. It is a note, not a question; the offer itself is made at Estimate: "Pricing tip: if your target AWS Region ends up outside us-east-1, you can have measured prices for it instead of adjusted us-east-1 prices by signing in to AWS first. Run `aws login` in a terminal (`! aws login` in Claude Code), or `aws sso login --profile <name>` if your organization uses IAM Identity Center. I will ask again at Estimate, once the Region is final."
+When `gcp-resource-inventory.json` exists, add this pricing tip once (a note, not a question): "Pricing tip: if your target AWS Region ends up outside us-east-1, you can get more accurate prices for it by signing in to AWS first (`aws login`, or `aws sso login --profile <name>` for IAM Identity Center). I will ask again at Estimate."
 
 Then: "Remaining: Clarify → Design → Estimate → Generate (+ optional Feedback). Next required step: Phase 2 — Clarify. Load `references/phases/clarify/clarify.md` now. Do not load Design, Estimate, or Generate until Clarify completes and `.phase-status.json` marks `phases.clarify` as `completed`."
 

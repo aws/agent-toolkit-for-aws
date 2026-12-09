@@ -405,12 +405,10 @@ only maps prepared JSON.
 5. Output to user — build message from whichever artifacts exist:
    - If `azure-resource-inventory.json` exists: "Discovered X total resources across Y clusters."
    - If `ai-workload-profile.json` exists: "Detected AI workload: [summary]."
-   - If `azure-resource-inventory.json` exists, add this pricing tip once. It is a note, not a
-     question; the offer itself is made at Estimate: "Pricing tip: if your target AWS Region
-     ends up outside us-east-1, you can have measured prices for it instead of adjusted
-     us-east-1 prices by signing in to AWS first. Run `aws login` in a terminal (`! aws login`
-     in Claude Code), or `aws sso login --profile <name>` if your organization uses IAM
-     Identity Center. I will ask again at Estimate, once the Region is final."
+   - If `azure-resource-inventory.json` exists, add this pricing tip once (a note, not a
+     question): "Pricing tip: if your target AWS Region ends up outside us-east-1, you can get
+     more accurate prices for it by signing in to AWS first (`aws login`, or
+     `aws sso login --profile <name>` for IAM Identity Center). I will ask again at Estimate."
    - If `openai-usage-profile.json` exists: "Captured OpenAI usage via Admin API ($X/month across
      M models)." Plus, when `metadata.capture_warnings` is non-empty: "W usage endpoints failed —
      affected categories are unknown, not zero (see profile metadata)."
