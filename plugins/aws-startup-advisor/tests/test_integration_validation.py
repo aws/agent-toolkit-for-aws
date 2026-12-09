@@ -979,6 +979,7 @@ def test_a_combined_report_carries_the_access_gate_when_access_was_not_read(tmp_
     assert html.count('<section id="exec-access"') == 1 and 'data-access-read="false"' in html
     assert html.count('href="#exec-access"') == 1
     assert "Model access has not been verified for this run" in html and "data-source-sha256" not in html.split('id="exec-access"')[1].split("</section>")[0]
+    _ai_blocks(run_dir)
     shared, local = _validators(run_dir)
     assert shared.returncode == 0, shared.stdout + shared.stderr
     assert local.returncode == 0, local.stdout + local.stderr
@@ -1003,6 +1004,7 @@ def test_a_combined_report_carries_the_access_table_when_the_check_ran(tmp_path:
     first = html
     assert _run(SCRIPT, "report", run_dir).returncode == 0
     assert (run_dir / "migration-report.html").read_text(encoding="utf-8") == first
+    _ai_blocks(run_dir)
     shared, local = _validators(run_dir)
     assert shared.returncode == 0, shared.stdout + shared.stderr
     assert local.returncode == 0, local.stdout + local.stderr
@@ -1014,9 +1016,11 @@ def test_the_validator_catches_a_stale_access_section(tmp_path: Path) -> None:
     _write(run_dir)
     _run(SCRIPT, "report", run_dir)
     _access(run_dir, status="unknown")  # change the file after the report was spliced
+    _ai_blocks(run_dir)
     shared, _ = _validators(run_dir)
     assert shared.returncode == 1 and "access-readiness.json" in shared.stderr
     _run(SCRIPT, "report", run_dir)  # re-splice picks up the new file
+    _ai_blocks(run_dir)
     shared, _ = _validators(run_dir)
     assert shared.returncode == 0, shared.stderr
 
@@ -1044,5 +1048,6 @@ def test_a_malformed_access_readiness_renders_the_gate_not_a_crash(payload: str,
     assert result.returncode == 0 and "Traceback" not in result.stderr, result.stderr
     html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
     assert html.count('<section id="exec-access"') == 1 and 'data-access-read="false"' in html
+    _ai_blocks(run_dir)
     shared, _ = _validators(run_dir)
     assert shared.returncode == 0, shared.stderr
