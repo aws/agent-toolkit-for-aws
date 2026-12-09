@@ -20,6 +20,7 @@ instructions tell the model to write.
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -403,6 +404,19 @@ def _edit(path: Path, old: str, new: str) -> None:
     path.write_text(text.replace(old, new), encoding="utf-8")
 
 
+def _refresh_ai_blocks(run_dir: Path, name: str) -> None:
+    """Record the estimation-ai.json now on disk in the handoff and write the AI blocks again, as accept then host-section do. A decision report holds none."""
+    if name != "migration-report.html":
+        return
+    handoff_path = run_dir / "ai-handoff.json"
+    handoff = json.loads(handoff_path.read_text(encoding="utf-8"))
+    handoff["artifacts"]["estimation-ai.json"] = hashlib.sha256((run_dir / "estimation-ai.json").read_bytes()).hexdigest()
+    handoff_path.write_text(json.dumps(handoff, indent=2) + "\n", encoding="utf-8")
+    builder = PLUGIN_ROOT / "skills" / "bedrock-migration-assessment" / "scripts" / "report-ai.py"
+    result = subprocess.run([sys.executable, str(builder), "host-section", str(run_dir)], capture_output=True, text=True, check=False)  # nosec B603
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 MODES = [("full", _combined_full, _full, "migration-report.html"), ("decision", _combined_decision, _decision, "decision-report.html")]
 MODE_IDS = [m[0] for m in MODES]
 
@@ -440,9 +454,11 @@ def test_a_total_shown_against_a_range_estimate_fails_and_not_comparable_passes(
     estimate["cost_comparison"]["projected_bedrock_monthly"] = None
     (run_dir / "estimation-ai.json").write_text(json.dumps(estimate), encoding="utf-8")
     _edit(run_dir / name, f"<td {AI_ANCHOR}>Est. $20/mo</td>", "<td>Est. $15 to $40/mo</td>")
+    _refresh_ai_blocks(run_dir, name)
     result = validate(run_dir)
     assert result.returncode == 1 and "holds no single figure" in result.stderr, result.stdout + result.stderr
     _edit(run_dir / name, f"<td {TOTAL_ANCHOR}><strong>Est. $230/mo</strong></td>", f"<td {TOTAL_ANCHOR}>Not comparable</td>")
+    _refresh_ai_blocks(run_dir, name)
     result = validate(run_dir)
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -504,9 +520,10 @@ def test_an_oversized_figure_fails_the_command_without_a_traceback(
 
 
 def test_a_deferred_ai_track_report_is_not_checked(tmp_path: Path) -> None:
-    """A deferred AI track leaves no estimation-ai.json, so the flag is not passed."""
+    """A deferred AI track leaves no estimation-ai.json and no AI block, so the flag is not passed."""
     run_dir = _combined_full(tmp_path)
     (run_dir / "estimation-ai.json").unlink()
+    (run_dir / "ai-handoff.json").write_text(json.dumps({"status": "deferred"}), encoding="utf-8")
     _edit(run_dir / "migration-report.html", f"<td {AI_ANCHOR}>Est. $20/mo</td>", f"<td {AI_ANCHOR}>Est. $28/mo</td>")
     result = _run(run_dir / "migration-report.html", "--profile", "heroku", "--mode", "full",
                   "--estimation-infra", run_dir / "estimation-infra.json", "--migration-dir", run_dir)
