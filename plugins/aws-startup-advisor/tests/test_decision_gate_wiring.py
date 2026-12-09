@@ -476,3 +476,89 @@ def test_migration_credit_amount_lives_only_in_the_upfront_notice() -> None:
         if f not in allowed and "$1,500 in AWS" in f.read_text(encoding="utf-8")
     ]
     assert not offenders, f"AWS credit amount restated outside upfront-credits.md: {offenders}"
+
+
+SIGN_IN_NUDGE = PLUGIN_ROOT / "skills" / "shared" / "migration" / "aws-sign-in-nudge.md"
+SIGN_IN_NUDGE_REF = "references/vendored/migration/aws-sign-in-nudge.md"
+SIGN_IN_NUDGE_SKILLS = ("gcp", "azure", "heroku", "render")
+
+
+def _sign_in_nudge_copy(provider: str) -> Path:
+    return (
+        PLUGIN_ROOT / "skills" / f"{provider}-to-aws" / "references"
+        / "vendored" / "migration" / "aws-sign-in-nudge.md"
+    )
+
+
+def _discover_text(provider: str) -> str:
+    return (
+        PLUGIN_ROOT / "skills" / f"{provider}-to-aws" / "references" / "phases"
+        / "discover" / "discover.md"
+    ).read_text(encoding="utf-8")
+
+
+def test_aws_sign_in_nudge_checks_the_sign_in_before_it_shows_either_text() -> None:
+    text = SIGN_IN_NUDGE.read_text(encoding="utf-8")
+    check = text.index("aws___run_script")
+    assert "Authentication failed" in text
+    signed_in = text.index("## Signed-in line")
+    signed_out = text.index("## Signed-out text")
+    assert check < signed_in < signed_out
+    # any other result, including a missing tool, shows nothing
+    assert "show nothing" in text[check:signed_in]
+    offer = text[signed_out:text.index("## If the user says yes")]
+    assert "Want me to run `aws login` now?" in offer
+    assert "`aws sso login --profile <name>`" in offer
+    assert "create one" in offer
+    # the measured lookup covers 167 rows, so the nudge says "live", never "accurate"
+    assert "accurate" not in text.lower()
+    # the agent runs the login only after a yes, in the local shell, and never takes a secret
+    follow_up = text[text.index("## If the user says yes"):]
+    assert "Their yes is the confirmation" in follow_up
+    assert "not through\n   an MCP tool" in follow_up
+    assert "Never ask for an access key or a password" in follow_up
+
+
+def test_aws_sign_in_nudge_is_vendored_byte_identical_into_every_migration_skill() -> None:
+    canonical = SIGN_IN_NUDGE.read_bytes()
+    for provider in SIGN_IN_NUDGE_SKILLS:
+        assert _sign_in_nudge_copy(provider).read_bytes() == canonical, provider
+
+
+def test_aws_sign_in_nudge_text_lives_only_in_the_shared_file() -> None:
+    skills = PLUGIN_ROOT / "skills"
+    allowed = {SIGN_IN_NUDGE} | {_sign_in_nudge_copy(p) for p in SIGN_IN_NUDGE_SKILLS}
+    offenders = [
+        str(f.relative_to(PLUGIN_ROOT))
+        for f in skills.rglob("*.md")
+        if f not in allowed and "Sign in to AWS for live prices" in f.read_text(encoding="utf-8")
+    ]
+    assert not offenders, f"sign-in nudge restated outside aws-sign-in-nudge.md: {offenders}"
+
+
+def test_every_discover_follows_the_sign_in_nudge_from_its_completion_message() -> None:
+    for provider in SIGN_IN_NUDGE_SKILLS:
+        text = _discover_text(provider)
+        assert text.count(SIGN_IN_NUDGE_REF) == 1, provider
+        assert "Pricing tip:" not in text, provider
+        idx = text.index(SIGN_IN_NUDGE_REF)
+        window = text[max(0, idx - 300):idx + 400]
+        assert "never blocks Discover" in window, provider
+        if provider == "gcp":
+            assert text.index("Output to user") < idx < text.index('Then: "Remaining:')
+            # an AI-only run writes no gcp-resource-inventory.json, so it skips the nudge
+            assert "`gcp-resource-inventory.json` exists" in window
+            assert "AI-only run" in window
+        elif provider == "azure":
+            assert text.index("5. Output to user") < idx
+            assert "`azure-resource-inventory.json` exists" in window
+        elif provider == "heroku":
+            assert text.index("build the user-facing completion message") < idx
+            assert idx < text.index('Format: "Discover phase complete.')
+        else:
+            worker = text.index("### What the dispatched worker does")
+            completion = text.index("### Completion message (main window)")
+            assert worker < completion < idx
+            # the worker never sees the nudge: it is the main window's action
+            assert SIGN_IN_NUDGE_REF not in text[worker:completion]
+            assert "emits `HANDOFF_OK`" in text[completion:idx]
