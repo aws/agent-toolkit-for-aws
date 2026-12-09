@@ -1,6 +1,6 @@
 # The test set for the model checks
 
-The features, latency and quality checks call Bedrock models on the user's own prompts. This file says how to prepare those prompts as a test set and get it approved. `scripts/checks-core.py` enforces the rules here: it validates the test set, records the approval, counts the calls and their highest possible cost, and refuses to plan a run on a test set that was not approved.
+The latency and quality checks call Bedrock models on the user's own prompts. (The features check sends small fixed requests and needs no test set.) This file says how to prepare those prompts as a test set and get it approved. `scripts/checks-core.py` enforces the rules here: it validates the test set, records the approval, counts the calls and their highest possible cost, and refuses to plan a run on a test set that was not approved.
 
 No model is called until the user has approved the test set.
 

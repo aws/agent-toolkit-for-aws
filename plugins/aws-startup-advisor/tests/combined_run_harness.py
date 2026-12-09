@@ -128,18 +128,73 @@ def _complete(bma: Path, phase: str) -> None:
     dump(bma / ".phase-status.json", status)
 
 
-def clarify(bma: Path) -> dict:
-    """preferences.json from a full Clarify, carrying the host's answers when host-answers.json is present."""
+def clarify(bma: Path, declined: tuple[str, ...] = ()) -> dict:
+    """preferences.json from a full Clarify, carrying the host's answers when host-answers.json is present.
+
+    Every scanned mantle_signals entry is confirmed on the sheet (source detected) except the selectors in `declined`."""
     prefs = read(ENGINE_PREFS)
     host_path = bma / "host-answers.json"
     if host_path.is_file():
         host = read(host_path)
         prefs["design_constraints"].update(copy.deepcopy(host["design_constraints"]))
         prefs["startup_constraints"].update(copy.deepcopy(host.get("startup_constraints", {})))
+    signals = read(bma / "ai-workload-profile.json").get("mantle_signals", [])
+    if signals:
+        _confirm_signals(prefs, [s for s in signals if s["selector"] not in declined])
     dump(bma / "preferences.json", prefs)
     ok(BMA / "design-ai.py", "preferences", bma)
     _complete(bma, "clarify")
     return prefs
+
+
+def _confirm_signals(prefs: dict, signals: list[dict]) -> None:
+    """The user leaves every detected provider-run feature on the Step 1.75 sheet: Q10.5 writes one `detected` entry per signal (clarify-ai-only.md Q10.5)."""
+    entry = prefs["ai_constraints"]["mantle_requirements"]
+    entry.update(value=[{"workload_id": "*", "selector": s["selector"], "source": "detected", "evidence": s["evidence"][0]["detail"]} for s in signals],
+                 chosen_by="user")
+    entry.pop("source", None)
+    entry["prompt"] = entry["prompt"].replace(" (default applied)", "")
+    meta = prefs["metadata"]
+    meta["questions_defaulted"] = [q for q in meta["questions_defaulted"] if q != "Q10.5"]
+    meta["questions_asked"] = [*meta["questions_asked"], "Q10.5"] if "Q10.5" not in meta["questions_asked"] else meta["questions_asked"]
+    meta["report_caveats"] = ["Mantle-only requirements other than the detected ones were not confirmed by the user; bedrock-runtime assumed"]
+
+
+def scan_profile(fixture: str) -> dict:
+    """The profile Discover's code scan writes for a committed repository: fixtures/<fixture>/repo and its expected profile."""
+    return read(FIXTURES / fixture / "ai-workload-profile.json")
+
+
+def _client(row: dict, target: dict) -> tuple[str, str]:
+    """The target's path and client API, kept on the API the scan saw the source call when the path offers it."""
+    path, api, called = target["migration_path"], target["required_client_api"], row["source_api"]
+    if path == "runtime_openai_cris" and called in ("responses", "chat_completions"):
+        return path, called
+    if path == "runtime_messages" and called not in (None, "messages", "framework"):
+        return "converse", "converse"
+    return path, api
+
+
+SAME_PROTOCOL_PATHS = ("runtime_openai_cris", "runtime_messages")
+
+
+def _files_to_modify(profile: dict, plan_rows: list[dict]) -> list[str]:
+    """design-ai.md code_migration: the files of the rows' call_sites, [] for a profile with no workloads (schema 1.0)."""
+    sites = {w["workload_id"]: w.get("call_sites", []) for w in profile.get("workloads", [])}
+    return list(dict.fromkeys(c["file"] for r in plan_rows for c in sites.get(r["workload_id"], [])))
+
+
+def _openrouter_path(plan_rows: list[dict], rows: list[dict]) -> dict:
+    """design-ai.md code_migration: openrouter_path when a row is fronted by OpenRouter. Mantle, then same-model runtime, else direct."""
+    fronted = {(r["model_id"]) for r in plan_rows if "openrouter" in r["fronted_by"]}
+    paths = [(r["migration_path"], r["model_change"]) for r in rows if r["source_model_id"] in fronted]
+    if not paths:
+        return {}
+    if any(p.startswith("mantle_") for p, _ in paths):
+        return {"openrouter_path": "same_model_mantle"}
+    if any(p == "runtime_openai_cris" and not change for p, change in paths):
+        return {"openrouter_path": "same_model_runtime"}
+    return {"openrouter_path": "direct"}
 
 
 def design(bma: Path, targets: dict | None = None) -> dict:
@@ -147,6 +202,7 @@ def design(bma: Path, targets: dict | None = None) -> dict:
     targets = targets or MATRIX["targets"]
     plan = ok(BMA / "design-ai.py", "plan", bma)
     profile = read(bma / "ai-workload-profile.json")
+    integration = profile.get("integration")
     blocks, rows, by_pair = [], [], {}
     for row in plan["rows"]:
         target = targets[row["model_id"]]
@@ -155,21 +211,33 @@ def design(bma: Path, targets: dict | None = None) -> dict:
                        "rationale": f"{target['aws_model_id']} on Bedrock" + (f", reached today through {', '.join(row['fronted_by'])}"
                                                                               if row["fronted_by"] else ", called directly today") + ".",
                        "confidence_warning": row["confidence_warning"]})
-        key = (row["model_id"], target["aws_model_id"])
+        path, api = _client(row, target)
+        lane, mantle = row["mantle"], {}
+        if lane["lane"] == "mantle" and path in SAME_PROTOCOL_PATHS:  # the target keeps the source's protocol, so Design writes the Mantle path
+            path, api = lane["mantle_path"], row["source_api"]
+            mantle = {"mantle_selector": lane["selector"], "mantle_requirement": lane["requirement"]}
+        key = (row["model_id"], target["aws_model_id"], path, api, json.dumps(mantle, sort_keys=True))
+        price = {**target, **target.get("by_service", {}).get(row["source_service"], {})}["source_provider_price"]
+        if key in by_pair and by_pair[key]["source_provider_price"] != price:
+            # design-ai.py check allows one row per model, target, path and API, so a second service's price has no row to go in.
+            raise StepFailed(f"{row['model_id']} is called through services with different source prices ({by_pair[key]['source_provider_price']} and {price}): "
+                             "the stand-in has no one price to write for the row")
         if key not in by_pair:
             gateway_gaps = sorted({g["gateway"] for g in plan["capability_gaps"] if g["gateway"] and row["workload_id"] in g["workload_ids"]})
             by_pair[key] = {"source_model_id": row["model_id"], "aws_model_id": target["aws_model_id"], "capabilities_matched": ["text_generation"],
                             "capability_gaps": gateway_gaps, "honest_assessment": "strong_migrate",
-                            "source_provider_price": target["source_provider_price"], "bedrock_price": target["bedrock_price"],
+                            "source_provider_price": price, "bedrock_price": target["bedrock_price"],
                             "price_comparison": "see the estimate", "migration_complexity": "medium" if target["model_change"] else "low",
-                            "model_change": target["model_change"], "migration_path": target["migration_path"], "quota_risk": "low",
-                            "required_client_api": target["required_client_api"], "_workloads": []}
+                            "model_change": target["model_change"], "migration_path": path, "quota_risk": "low",
+                            "required_client_api": api, **mantle, "_workloads": []}
             # design-ai.py check requires a row that changes the model to say how its target was chosen.
             by_pair[key]["selection_basis"] = target["selection_basis"] if target["model_change"] else "same_model"
             rows.append(by_pair[key])
         by_pair[key]["_workloads"].append(row["workload_id"])
     for row in rows:
-        row["endpoint_assumption"] = ASSUMPTION.format(ids=", ".join(row.pop("_workloads")))
+        ids = row.pop("_workloads")
+        if "mantle_selector" not in row:
+            row["endpoint_assumption"] = ASSUMPTION.format(ids=", ".join(ids))
     selected = list(dict.fromkeys(b["target_bedrock_model"] for b in blocks))
     warnings = [{"type": "multi_model_tiered", "message": "More than three source models; route each to its own Bedrock target."}] \
         if len({b["model_id"] for b in blocks}) > 3 else []
@@ -178,13 +246,19 @@ def design(bma: Path, targets: dict | None = None) -> dict:
                         "regional_validation": "checked"},
            "design_blocks": blocks,
            "ai_architecture": {"honest_assessment": "strong_migrate", "honest_assessment_reason": None, "tiered_strategy": None,
-                               "bedrock_models": rows, "capability_mapping": {},
-                               "code_migration": {"primary_pattern": "direct_sdk", "framework": "none", "files_to_modify": [],
-                                                  "dependency_changes": "Each SDK points at its Bedrock route."},
+                               "bedrock_models": rows, "capability_mapping": {
+                                   cap: {"parity": "full", "notes": "Served by the chosen Bedrock target."}
+                                   for cap, used in (integration or {}).get("capabilities_summary", {}).items() if used},
+                               "code_migration": {"primary_pattern": integration["pattern"] if integration else "direct_sdk",
+                                                  "framework": ((integration or {}).get("frameworks") or ["none"])[0],
+                                                  "files_to_modify": _files_to_modify(profile, plan["rows"]),
+                                                  "dependency_changes": "Each SDK points at its Bedrock route.",
+                                                  **_openrouter_path(plan["rows"], rows)},
                                "infrastructure": [], "services_to_migrate": [
                                    {"source_service": s["source_service"], "aws_service": "Amazon Bedrock", "effort": "low", "notes": "Same call shape."}
                                    for s in profile["ai_sources"] if s["models"]]},
-           "regional_warnings": [], "multi_model_warnings": warnings, "agentic_design": None}
+           "regional_warnings": [], "multi_model_warnings": warnings,
+           "agentic_design": {"migration_approach": "undecided"} if plan["agentic"] else None}
     dump(bma / "aws-design-ai.json", doc)
     ok(BMA / "design-ai.py", "check", bma)
     _complete(bma, "design")
@@ -323,8 +397,8 @@ def handoff(host: str) -> Path:
     return SKILLS / host / "scripts" / "bma-handoff.py"
 
 
-def combined_run(parent: Path, host: str, profile: dict | None, integrate: bool = True) -> dict:
-    """probe, route, convert, host-answers, the engine phases, accept, the integration check and the host report, in that order."""
+def combined_run(parent: Path, host: str, profile: dict | None, integrate: bool = True, declined: tuple[str, ...] = ()) -> dict:
+    """probe, route, convert, host-answers, the engine phases, accept, the integration check, the host report and its AI appendix block, in that order."""
     script = handoff(host)
     host_dir, scan = host_run(parent, host, profile)
     steps: dict[str, Any] = {"host_dir": host_dir, "probe": ok(script, "probe")}
@@ -340,7 +414,7 @@ def combined_run(parent: Path, host: str, profile: dict | None, integrate: bool 
     steps["bma_dir"] = bma
     steps["host_answers"] = ok(script, "host-answers", host_dir, bma, "--stop-after", "generate")
     steps["catalog"] = ok(BMA / "capability_catalog.py")
-    clarify(bma)
+    clarify(bma, declined)
     steps["design_plan"] = design(bma)
     steps["figures"] = estimate(bma)
     steps["generate_plan"] = generate(bma)
@@ -351,6 +425,7 @@ def combined_run(parent: Path, host: str, profile: dict | None, integrate: bool 
         return steps
     steps["integration"] = ok(INTEGRATION, "write", host_dir, "--host", host)
     steps["report"] = ok(INTEGRATION, "report", host_dir)
+    steps["ai_section"] = ok(BMA / "report-ai.py", "host-section", host_dir)
     return steps
 
 
@@ -360,11 +435,11 @@ def validate_report(host_dir: Path, host: str) -> subprocess.CompletedProcess[st
                            str(host_dir)], capture_output=True, text=True, timeout=180, check=False)  # nosec B603
 
 
-def direct_run(parent: Path, profile: dict) -> dict:
+def direct_run(parent: Path, profile: dict, declined: tuple[str, ...] = ()) -> dict:
     """The engine on its own: Clarify through Generate, then its standalone report."""
     bma = engine_run(parent, (json.dumps(profile, indent=2) + "\n").encode("utf-8"), None)
     steps: dict[str, Any] = {"bma_dir": bma, "catalog": ok(BMA / "capability_catalog.py")}
-    clarify(bma)
+    clarify(bma, declined)
     steps["design_plan"] = design(bma)
     steps["figures"] = estimate(bma)
     steps["generate_plan"] = generate(bma)
