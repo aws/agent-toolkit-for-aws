@@ -65,7 +65,7 @@ Gather data from all available artifacts. Each section below notes which artifac
 | AI capabilities and integration                | `ai-workload-profile.json` → `models[]`, `integration`, `agentic_profile`                                                                               | —                                                    |
 | Deferred services                              | Design artifact `resources[].aws_service == "Deferred — specialist engagement"`                                                                         | —                                                    |
 | Observability cost callout                     | `estimation-infra.json` → `projected_costs.breakdown` (array: `service` contains "Observability"; object: key contains `observability` or `cloudwatch`) | —                                                    |
-| **Combined AWS monthly run rate (infra + AI)** | Sum `estimation-infra.json` Balanced + `estimation-ai.json` → `cost_comparison.projected_bedrock_monthly` (or `recommended_model.monthly_cost`)         | —                                                    |
+| **Combined AWS monthly run rate (infra + AI)** | Sum `estimation-infra.json` Balanced + `estimation-ai.json` → `cost_comparison.projected_bedrock_monthly` (when that is `null`, no single total)        | —                                                    |
 | **Security baseline component costs**          | `estimation-infra.json` → `projected_costs.breakdown.security_baseline.components` (GuardDuty, cloudtrail_s3, etc.)                                     | Static ranges in Appendix G when JSON absent         |
 | **Terraform validation status**                | `validation-report.json` → `status`, `provider_version`                                                                                                 | —                                                    |
 | **Pricing confidence / staleness**             | `estimation-infra.json` → `pricing_source`, `accuracy_confidence`                                                                                       | `estimation-ai.json` accuracy fields                 |
@@ -617,8 +617,12 @@ After generating the HTML file, verify:
    `estimation-infra.json` and `estimation-ai.json` exist, exactly one
    `exec-tco` section (legacy ID) with the summed AWS recurring service
    estimate. Never label it TCO. Sum the GCP side only when every source
-   baseline is comparable; otherwise show "Not comparable."
-4. **Data accuracy**: Cost figures in HTML match the estimation artifact values exactly — **manual / agent self-check**; the automated validator does not verify numerics (see `validate-migration-report.md` scope).
+   baseline is comparable; otherwise show "Not comparable." Anchor the AI / ML
+   row's AWS figure (`data-cost-key="ai_monthly_bedrock"`) and the Combined
+   row's AWS cell (`data-cost-key="combined_aws_monthly"`) as the decision
+   core's "Combined-run cost anchors" rule says; the validator fails a missing
+   anchor or a figure that differs from the two estimates.
+4. **Data accuracy**: Cost figures in HTML match the estimation artifact values exactly — **manual / agent self-check**; the automated validator verifies only the anchored figures (rule 15 and the `exec-tco` anchors in rule 3), no other numerics (see `validate-migration-report.md` scope).
 5. **Decision summary**: Migration Decision Summary present when estimation or preview artifacts exist; uses `recommendation.path_label` when block present, plus a one-sentence recommendation banner
 6. **Human expertise flags**: Warning callouts appear for all services with `human_expertise_required: true`
 7. **Valid HTML**: Opening and closing tags match, no broken table structures
