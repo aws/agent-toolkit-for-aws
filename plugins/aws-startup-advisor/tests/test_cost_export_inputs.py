@@ -413,6 +413,13 @@ def test_supporting_services_are_rows_so_the_rows_add_up_to_the_total(tmp_path):
     assert cli(run, "--schema-version", "2").endswith("| schema=2 | inputs=4/4")
 
 
+def test_retention_guidance_names_the_supporting_child_pointers():
+    # Estimate retains inputs by pointer; a supporting row without one has no CSV.
+    text = (PLUGIN / "skills/shared/estimate/cost-export-inputs.md").read_text(encoding="utf-8")
+    assert "`/projected_costs/breakdown/supporting/<child>`" in text
+    assert "`/projected_costs/breakdown/supporting/<child>/<field>`" in text
+
+
 def test_supporting_with_its_own_figure_stays_one_row(tmp_path):
     run = seed(tmp_path / "run")
     estimate = read(run, "estimation-infra.json")
