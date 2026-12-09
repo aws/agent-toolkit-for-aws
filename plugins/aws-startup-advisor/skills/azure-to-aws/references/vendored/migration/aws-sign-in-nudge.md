@@ -22,17 +22,18 @@ result
 
 ## Signed-in line
 
-> You're signed in to AWS, so if your target Region is outside us-east-1, I can use live prices
-> for it when I build your cost estimate.
+> You're signed in to AWS, so if your target Region is a commercial Region outside us-east-1, I
+> can use live prices for it when I build your cost estimate.
 
 ## Signed-out text
 
-> **Sign in to AWS for live prices.** If your target AWS Region is outside us-east-1, I can read
-> current AWS prices for it when I build your cost estimate, instead of using cached,
-> Region-adjusted rates. Want me to run `aws login` now? It opens your browser, and if you don't
-> have an AWS account yet, the same page lets you create one. If your organization uses IAM
-> Identity Center, tell me the profile name and I'll run `aws sso login --profile <name>`
-> instead. Or skip it: the plan still works with the adjusted prices.
+> **Sign in to AWS for live prices.** If your target AWS Region is a commercial Region outside
+> us-east-1 (not GovCloud or China), I can read current AWS prices for it when I build your cost
+> estimate, instead of using cached, Region-adjusted rates. Want me to run `aws login` now? It
+> needs AWS CLI 2.32.0 or later, opens your browser, and if you don't have an AWS account yet,
+> the same page lets you create one. If your organization uses IAM Identity Center, tell me the
+> profile name and I'll run `aws sso login --profile <name>` instead. Or skip it: the plan still
+> works with the adjusted prices.
 
 Do not wait for an answer: carry on into the next phase in the same turn.
 
