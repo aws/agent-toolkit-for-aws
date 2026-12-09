@@ -833,7 +833,7 @@ module "network" {
                 self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
         interview = (PLUGIN / "skills/heroku-to-aws/references/phases/clarify/clarify-interview.md").read_text()
         self.assertIn("operational.dockerfile_apps", interview)
-        for doc in ["generate/generate-terraform.md", "generate/generate-docs.md", "design/design-mapping.md", "clarify/clarify-assemble.md"]:
+        for doc in ["generate/generate-terraform.md", "generate/generate-design-flags.md", "design/design-mapping.md", "clarify/clarify-assemble.md"]:
             with self.subTest(doc=doc):
                 self.assertIn("dockerfile_apps", (PLUGIN / "skills/heroku-to-aws/references/phases" / doc).read_text())
 

@@ -9,6 +9,12 @@
 - Resolve every `{{...}}` placeholder and conditional block with `generate-docs.md`'s
   Template Variable Resolution and Conditional Section Rules.
 - Render the markdown below without the outer code fence.
+- When a buildpack app's `cnb_builder_tag` is `22`, its builder is `heroku/builder:22`,
+  which is deprecated upstream: note it in `MIGRATION_GUIDE.md`.
+- The `"codepipeline"` and `"manual"` deploy methods have no
+  `.github/workflows/promote.yml`. The generated `pipeline.tf` has `Source` and `Deploy`
+  stages only; a CodePipeline promotion approval action is not generated yet, so document
+  the CLI promote path in `MIGRATION_GUIDE.md` for those methods.
 
 ````markdown
 
