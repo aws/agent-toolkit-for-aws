@@ -207,8 +207,10 @@ If RED or YELLOW, use MCP tools to find implementation steps:
 
 **Assessment Checklist:**
 - [ ] GuardDuty enabled in primary region
-- [ ] GuardDuty enabled in all regions where resources exist
+- [ ] GuardDuty enabled in all enabled regions
+- [ ] AI Protection enabled (required if using Amazon Bedrock or Amazon SageMaker)
 - [ ] GuardDuty findings sent to SNS topic for alerting
+- [ ] AI Protection findings included in alerting (they default to Low severity)
 - [ ] High and medium severity findings have response procedures
 - [ ] GuardDuty findings reviewed at least weekly
 - [ ] S3 Protection enabled (if using S3)
@@ -223,6 +225,7 @@ If RED or YELLOW, use MCP tools to find implementation steps:
 **Risk Rating:**
 - 🔴 RED: GuardDuty not enabled
 - 🟡 YELLOW: GuardDuty enabled but no alerting OR findings not reviewed regularly
+- 🟡 YELLOW: GuardDuty enabled but AI Protection off while Amazon Bedrock or Amazon SageMaker is in use
 - 🟢 GREEN: GuardDuty fully configured with alerting and response procedures
 
 **Remediation Guidance:**

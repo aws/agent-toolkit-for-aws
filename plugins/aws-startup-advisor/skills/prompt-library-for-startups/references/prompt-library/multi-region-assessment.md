@@ -85,7 +85,7 @@ Conduct a comprehensive multi-region AWS security assessment using the Well-Arch
 For EACH ACTIVE region identified in Phase 1, perform complete analysis:
 
 ### Core Security Analysis (Per Region)
-1. **Security Services**: Check GuardDuty, Security Hub, Inspector, IAM Access Analyzer status and findings
+1. **Security Services**: Check GuardDuty (including whether AI Protection is on), Security Hub, Inspector, IAM Access Analyzer status and findings
 2. **Resource Inventory**: Catalog ALL resources by service (EC2, RDS, S3, Lambda, ECS, EKS, etc.)
 3. **Security Findings**: Retrieve and categorize by severity (Critical/High/Medium/Low)
 4. **Compliance**: Check against security standards, document violations
@@ -130,6 +130,7 @@ For EACH ACTIVE region identified in Phase 1, perform complete analysis:
 | Service | Status | Findings | Notes |
 |---------|--------|----------|-------|
 | GuardDuty | ✅/❌ | [#] | [details] |
+| GuardDuty AI Protection | ✅/❌ | [#] | [details] |
 | Security Hub | ✅/❌ | [#] | [details] |
 | Inspector | ✅/❌ | [#] | [details] |
 | Access Analyzer | ✅/❌ | [#] | [details] |
