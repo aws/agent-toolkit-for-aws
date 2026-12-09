@@ -546,6 +546,34 @@ def test_only_increase_needed_raises_a_row(tmp_path: Path, status: str) -> None:
     assert QC.raised_rows(tmp_path) == {"ok": True, "raise": [], "reason": "no_increase_needed", "design_region": "us-east-1"}
 
 
+def test_a_line_short_of_quota_raises_a_target_whose_other_line_was_not_found(tmp_path: Path) -> None:
+    """check() marks a whole target quota_not_found when one line's quota is missing, even if another line is measured short."""
+    _prefs(tmp_path, "us-east-1")
+    lines = lambda *st: [{"dimension": f"d{i}", "status": x} for i, x in enumerate(st)]  # noqa: E731
+    (tmp_path / "quota-check.json").write_text(json.dumps({"ok": True, "check": "quota", "design_region": "us-east-1", "targets": [
+        {"aws_model_id": "m-short", "endpoint": "bedrock-runtime", "status": "quota_not_found", "lines": lines("quota_not_found", "increase_needed")},
+        {"aws_model_id": "m-missing", "endpoint": "bedrock-runtime", "status": "quota_not_found", "lines": lines("quota_not_found", "enough")},
+        {"aws_model_id": "m-ok", "endpoint": "bedrock-runtime", "status": "enough", "lines": lines("enough", "enough")}]}))
+    assert QC.raised_rows(tmp_path)["raise"] == [{"aws_model_id": "m-short", "endpoint": "bedrock-runtime"}]
+
+
+def test_a_real_check_with_one_quota_missing_and_one_short_raises_the_row(tmp_path: Path, capsys) -> None:
+    """Round trip from check() itself: the target is quota_not_found, and --raised-rows still lists it."""
+    _prefs(tmp_path, "us-east-1")
+    (tmp_path / "aws-design-ai.json").write_text(json.dumps(TERRA))
+    (tmp_path / "openai-usage-profile.json").write_text(json.dumps(PEAK[0]))
+    quotas = tmp_path / "quotas.json"
+    # Only the requests-per-minute quota exists, and it is below demand; no tokens-per-minute quota matches.
+    quotas.write_text(json.dumps({"Quotas": [_quota(f"{PREFIX['geo']} requests per minute for GPT-5.6 Terra", 1)]}))
+    out = tmp_path / "quota-check.json"
+    assert QC.main([str(tmp_path), "--quotas", str(quotas), "--out", str(out)]) == 0
+    capsys.readouterr()
+    written = json.loads(out.read_text())
+    statuses = {line["status"] for line in written["targets"][0]["lines"]}
+    assert written["targets"][0]["status"] == "quota_not_found" and "increase_needed" in statuses
+    assert QC.raised_rows(tmp_path)["raise"] == [{"aws_model_id": written["targets"][0]["aws_model_id"], "endpoint": "bedrock-runtime"}]
+
+
 def test_a_missing_or_unreadable_result_raises_nothing(tmp_path: Path) -> None:
     assert QC.raised_rows(tmp_path) == {"ok": True, "raise": [], "reason": "no_quota_check"}
     (tmp_path / "quota-check.json").write_text("{not json")

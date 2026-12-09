@@ -51,9 +51,12 @@ def test_design_points_quota_risk_at_the_measured_quota_check() -> None:
     assert "can only raise `quota_risk`, never lower it" in design
     # The rule reads the file through the script, which checks the Region, and says how a later result reaches the design.
     assert "quota-check.py $MIGRATION_DIR --raised-rows" in design and "design_region_mismatch" in design
-    assert "Design runs again" in design
+    assert "runs Design again" in design
+    # In a host run the result goes into the host phase summary only: no host re-run route is promised.
+    assert "host phase summary only" in design and "`accept` again" not in design
     guide = _read(BMA / "references" / "checks" / "quota-check.md")
     assert "does not change the design that is already written" in guide and "--raised-rows" in guide
+    assert "host phase summary only" in guide and "`accept` again" not in guide
 
 
 def test_llm_to_bedrock_assess_points_at_the_checks() -> None:

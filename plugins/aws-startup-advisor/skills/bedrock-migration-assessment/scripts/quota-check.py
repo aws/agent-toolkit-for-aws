@@ -368,8 +368,20 @@ def run(run_dir: Path, quotas_path: Path | None, headroom: float, pairs: list[st
     return check(design, usage, _quotas(quotas_path) if quotas_path else None, headroom, table, region or _design_region(run_dir))
 
 
+def _measured_short(target: dict) -> bool:
+    """True when the target is increase_needed, or any one of its validated lines is.
+
+    A target whose other line's quota was not found carries status quota_not_found, yet a line that was found and is short is a
+    measured shortfall, so the target is raised on that line.
+    """
+    if target.get("status") == "increase_needed":
+        return True
+    lines = target.get("lines")
+    return isinstance(lines, list) and any(isinstance(l, dict) and l.get("status") == "increase_needed" for l in lines)
+
+
 def raised_rows(run_dir: Path, region: str | None = None) -> dict:
-    """The design rows a stored quota-check.json raises to quota_risk "high": the targets it measured as increase_needed.
+    """The design rows a stored quota-check.json raises to quota_risk "high": the targets with a measured shortfall (status increase_needed, or any validated line increase_needed).
 
     Design Step 4 applies this while it writes aws-design-ai.json, so a result is used only when it belongs to the design being
     written: its `design_region` must equal the run's target Region (`--region`, else preferences.json), otherwise nothing is
@@ -391,7 +403,7 @@ def raised_rows(run_dir: Path, region: str | None = None) -> dict:
     if current is None or result.get("design_region") != current:
         return {**base, "reason": "design_region_mismatch", "quota_check_region": result.get("design_region"), "design_region": current}
     rows = [{"aws_model_id": t["aws_model_id"], "endpoint": t["endpoint"]} for t in targets
-            if isinstance(t, dict) and t.get("status") == "increase_needed" and isinstance(t.get("aws_model_id"), str)
+            if isinstance(t, dict) and _measured_short(t) and isinstance(t.get("aws_model_id"), str)
             and t.get("endpoint") in ("bedrock-runtime", "bedrock-mantle")]
     return {**base, "raise": rows, "design_region": current, **({} if rows else {"reason": "no_increase_needed"})}
 
