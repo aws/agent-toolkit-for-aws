@@ -154,6 +154,7 @@ NESTED_UNCONDITIONAL: dict[str, dict[str, list[str]]] = {
         "references/phases/generate/generate-billing.md": ["references/shared/migration-complexity.md"],
     },
     "render-to-aws": {
+        "references/phases/discover/discover.md": ["references/vendored/migration/aws-sign-in-nudge.md"],
         "references/phases/discover/discover-assemble.md": ["references/shared/deterministic-identities.md"],
         "references/phases/workshop/workshop.md": ["references/vendored/workshop/workshop-invariants.md"],
         "references/phases/generate/generate-artifacts-report.md": [
@@ -198,6 +199,7 @@ NESTED_UNCONDITIONAL: dict[str, dict[str, list[str]]] = {
         "references/phases/workshop/workshop-refresh.md": ["references/vendored/workshop/workshop-invariants.md"],
     },
     "heroku-to-aws": {
+        "references/phases/discover/discover.md": ["references/vendored/migration/aws-sign-in-nudge.md"],
         "references/phases/estimate/estimate-assemble.md": ["references/vendored/estimate/cost-export-inputs.md"],
         "references/phases/estimate/estimate-cost-engine.md": [
             "references/vendored/estimate/cost-export-inputs.md",

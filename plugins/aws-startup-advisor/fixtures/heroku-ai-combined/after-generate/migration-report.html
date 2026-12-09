@@ -205,6 +205,11 @@
     <tr><td>The estimate rests on cached pricing and may move within the ±5–10% accuracy band.</td><td>Medium</td><td><span class="badge-like-low">Low</span></td><td>Re-run Estimate against live pricing before committing to a Savings Plan.</td></tr>
   </tbody>
 </table>
+<div class="bma-ai-risks" data-block-sha256="1a57dee0c67453abde7242ef7196cbe9667c0a4ad06224357140aa4c31e999c6" data-aws-design-ai-sha256="55774d69550c52fd1488b6f6f12412f4e9661ca9d18097ae4e839595f825a31e" data-generation-ai-sha256="70c20b2f3132695e2b42638a5d6757a1b9bad02974a92600bf9b2bb66907b410">
+<h3>AI migration risks</h3>
+<p>These risks come from the AI assessment by bedrock-migration-assessment. They are listed in no order and are not rated for impact or likelihood.</p>
+<ul><li>gpt-4o -&gt; GPT-5.6 Terra is a model change: compare answers before moving traffic</li><li>The 1.0 profile records no call sites, so the files to change must be found by hand</li><li>gpt-4o to us.openai.gpt-5.6-terra is a model change: compare outputs before you move traffic. The target was chosen by rule (the same vendor's nearest tier) and was not tested on your workload.</li></ul>
+</div>
 </section>
 <section id="exec-assumptions">
 <h2>What This Assessment Rests On</h2>
@@ -262,22 +267,13 @@
 </section>
 <section id="appendix-ai">
 <h2>Appendix D — AI Migration</h2>
-<p>bedrock-migration-assessment designed and priced the AI calls in this run's combined handoff; the values below are copied from its results.</p>
-<table>
-  <caption>AI models and their Amazon Bedrock targets</caption>
-  <thead><tr><th scope="col">Source model</th><th scope="col">Bedrock target</th><th scope="col">Migration path</th></tr></thead>
-  <tbody>
-    <tr><td>gpt-4o (OpenAI API)</td><td>us.openai.gpt-5.6-terra</td><td>runtime_openai_cris</td></tr>
-  </tbody>
-</table>
-<table>
-  <caption>AI cost estimate</caption>
-  <thead><tr><th scope="col">Item</th><th scope="col">Est. monthly</th></tr></thead>
-  <tbody>
-    <tr><td>Current AI spend (measured OpenAI usage)</td><td>Est. $18/mo</td></tr>
-    <tr><td>Projected Amazon Bedrock spend (us.openai.gpt-5.6-terra)</td><td>Est. $20/mo</td></tr>
-  </tbody>
-</table>
+<div class="bma-ai-sections" data-block-sha256="1ee479dd9475a8d14d6a749effcb73bcab977ce98321b5805f9e4b782af7858f" data-aws-design-ai-sha256="55774d69550c52fd1488b6f6f12412f4e9661ca9d18097ae4e839595f825a31e" data-estimation-ai-sha256="f60645c0ef26cf3750dc6cfddfba17b1a979d05cba3c75dde74326efd794b845">
+<p>bedrock-migration-assessment designed and priced these AI workloads. Design assessment: strong_migrate.</p>
+<p>Current AI cost: $18 a month (measured spend). Estimated Bedrock cost: $20 a month, with <code>us.openai.gpt-5.6-terra</code> as the main model. Volume is measured: 3,000,000 input and 1,000,000 output tokens a month.</p>
+<table><caption>Model mapping</caption><thead><tr><th scope="col">Source model</th><th scope="col">Bedrock model</th><th scope="col">Client API</th><th scope="col">Endpoint path</th><th scope="col">Source price</th><th scope="col">Bedrock price</th><th scope="col">Assessment</th></tr></thead><tbody><tr><td><code>gpt-4o</code></td><td><code>us.openai.gpt-5.6-terra</code></td><td>chat_completions</td><td>runtime_openai_cris</td><td>2.50/10.00 per 1M tokens</td><td>2.20/13.20 per 1M tokens (US Geo)</td><td>strong_migrate</td></tr></tbody></table>
+<table><caption>Estimated monthly cost by Bedrock model</caption><thead><tr><th scope="col">Bedrock model</th><th scope="col">Monthly cost</th><th scope="col">Compared with now</th><th scope="col">Quality</th><th scope="col">Missing capabilities</th></tr></thead><tbody><tr><td><code>us.openai.gpt-5.6-terra</code></td><td>$20</td><td>13.14% vs measured spend</td><td>newer GPT generation; needs evals</td><td>None</td></tr></tbody></table>
+<table><caption>Workloads</caption><thead><tr><th scope="col">Workload</th><th scope="col">Source model</th><th scope="col">Target</th><th scope="col">Rationale</th></tr></thead><tbody><tr><td><code>openai_api.gpt-4o</code></td><td><code>gpt-4o</code></td><td>us.openai.gpt-5.6-terra</td><td>GPT-4o is not on Bedrock. The user chose option A, the nearest GPT tier: GPT-5.6 Terra on bedrock-runtime, keeping Chat Completions. A generation change, so validate prompts and tool calls before cutover.</td></tr></tbody></table>
+</div>
 </section>
 <section id="appendix-artifacts">
 <h2>Appendix E — Generated Artifacts Catalog</h2>
@@ -395,6 +391,9 @@
     <tr><td>GuardDuty</td><td>The AWS threat-detection service the account baseline enables.</td></tr>
   </tbody>
 </table>
+<div class="bma-ai-glossary" data-block-sha256="77c9426f8330aed278f92fe286031f931beeef9d52122a111d87eba55bb2c2fa" data-report-sha256="3c92936a398831a09dde7730b1aabbc01f9058a8446589395ec9bf33cb104e45">
+<table class="glossary-table"><caption>AI terms used in this report</caption><thead><tr><th scope="col">Term</th><th scope="col">Meaning</th></tr></thead><tbody><tr><td>Amazon Bedrock</td><td>The AWS service that runs foundation models through one API, billed per token.</td></tr></tbody></table>
+</div>
 </section>
 </div>
 <footer>Generated by Heroku to AWS Migration Advisor — draft for review; verify figures before executive sign-off.</footer>
