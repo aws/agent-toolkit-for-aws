@@ -97,3 +97,7 @@ Record the outcome atomically in `$MIGRATION_DIR/live-capture/normalize-result.j
 ### What the dispatched worker does
 
 The dispatched `rw` worker never runs `uv`, Python, Render, or any shell command; it reads the manifest-listed JSON and the normalizer outputs, cross-checks them against the fragment and assembler contracts, and reports `WORKER_DONE` or `WORKER_BLOCKED`. It performs no network requests, Render commands, prompts, state writes, or handoff. Only the main window may run consented commands. The main window re-reads outputs, applies postconditions, and alone emits `HANDOFF_OK`. When that line is emitted and `$MIGRATION_DIR/ai-workload-profile.json` exists, follow the AI handoff in `SKILL.md` § Provider-neutral AI behavior before loading Clarify. If the profile is absent, load Clarify as usual.
+
+### Completion message (main window)
+
+After the main window emits `HANDOFF_OK`, follow `references/vendored/migration/aws-sign-in-nudge.md` and add what it says to show to the completion message. It is a note: it never blocks Discover, and the dispatched worker has no part in it.

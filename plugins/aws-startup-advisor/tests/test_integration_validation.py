@@ -719,6 +719,12 @@ def _validators(run_dir: Path) -> tuple[subprocess.CompletedProcess[str], subpro
     return shared, _run(HEROKU_VALIDATOR, report, "--mode", "full", "--migration-dir", run_dir)
 
 
+def _ai_blocks(run_dir: Path) -> None:
+    """The host's next main-window command after `report`: the AI glossary block records the rest of the report, so it is written again."""
+    result = _run(PLUGIN_ROOT / "skills" / "bedrock-migration-assessment" / "scripts" / "report-ai.py", "host-section", run_dir)
+    assert result.returncode == 0 and json.loads(result.stdout)["state"] == "replaced", result.stdout + result.stderr
+
+
 def test_report_splices_one_section_that_both_validators_accept(tmp_path: Path) -> None:
     run_dir = _combined(tmp_path)
     _write(run_dir)
@@ -732,6 +738,10 @@ def test_report_splices_one_section_that_both_validators_accept(tmp_path: Path) 
     first = html
     assert _run(SCRIPT, "report", run_dir).returncode == 0
     assert (run_dir / "migration-report.html").read_text(encoding="utf-8") == first
+    stale, _ = _validators(run_dir)
+    assert stale.returncode == 1 and "the AI glossary block was written for another version of this report" in stale.stderr, stale.stderr
+    _ai_blocks(run_dir)
+    assert _run(SCRIPT, "report", run_dir).returncode == 0
     shared, local = _validators(run_dir)
     assert shared.returncode == 0, shared.stdout + shared.stderr
     assert local.returncode == 0, local.stdout + local.stderr
@@ -748,6 +758,7 @@ def test_the_report_follows_a_failed_verdict_and_the_validator_catches_a_stale_s
     _run(SCRIPT, "report", run_dir)
     html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
     assert 'data-integration-verdict="failed"' in html and html.count('id="integration-validation"') == 1
+    _ai_blocks(run_dir)
     shared, _ = _validators(run_dir)
     assert shared.returncode == 0, shared.stderr
 

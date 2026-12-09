@@ -331,6 +331,8 @@ Append the preview block from Step 3 to the output message below.
 
 Format: "Phase 1 of 6 complete (Discover). [artifact summaries joined by space] [preview block from discover-preview.md Step 6]"
 
+When `gcp-resource-inventory.json` exists, follow `references/vendored/migration/aws-sign-in-nudge.md` and add what it says to show to this message. It is a note: it never blocks Discover. An AI-only run has no `gcp-resource-inventory.json`, so it skips this.
+
 Then: "Remaining: Clarify → Design → Estimate → Generate (+ optional Feedback). Next required step: Phase 2 — Clarify. Load `references/phases/clarify/clarify.md` now. Do not load Design, Estimate, or Generate until Clarify completes and `.phase-status.json` marks `phases.clarify` as `completed`."
 
 _Breadcrumbs are emitted only after outer-run `HANDOFF_OK` — never on `GATE_FAIL`, never from inner workshop reprices._

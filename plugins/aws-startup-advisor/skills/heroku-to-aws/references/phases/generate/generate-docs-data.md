@@ -406,11 +406,11 @@ Kafka migration does NOT generate a standalone script because MirrorMaker 2 conf
 
 ---
 
-## Step 4: Set Script Permissions
+## Step 4: Start the Scripts Through bash
 
-After writing scripts, ensure they are executable:
+Do not rely on the executable bit: the file-write tool does not set it, and the window that writes these scripts runs no command. Every command that `MIGRATION_GUIDE.md` and `README.md` print starts a script through `bash`, from the migration directory, never as `./scripts/<name>.sh`:
 
 ```bash
-chmod +x $MIGRATION_DIR/scripts/migrate-postgres.sh  # (if generated)
-chmod +x $MIGRATION_DIR/scripts/migrate-redis.sh     # (if generated)
+bash scripts/migrate-postgres.sh   # (if generated); `--verify` is passed the same way
+bash scripts/migrate-redis.sh      # (if generated)
 ```
