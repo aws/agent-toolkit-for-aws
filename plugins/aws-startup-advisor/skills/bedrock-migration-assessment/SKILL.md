@@ -17,7 +17,7 @@ This release covers five phases:
 | Estimate | Runs `references/phases/estimate/estimate-ai.md`: prices the design from measured usage or the Q7 band, compares it with the current provider, and checks the result with `scripts/estimate-ai.py` | `estimation-ai.json`                           |
 | Generate | Opt-in. Runs `references/phases/generate/generate-ai.md`: writes the migration plan and the artifacts each route needs, and checks them with `scripts/generate-ai.py` | `generation-ai.json`, `ai-migration/`          |
 
-A run this skill started on its own also gets `migration-report.html`, a draft HTML report that `scripts/report-ai.py` renders from the artifacts, after Estimate when the user does not generate, and after Generate (`references/phases/report/report-ai.md`). It is not a phase, never blocks one, and is never written in a combined run.
+A run this skill started on its own also gets `migration-report.html`, a draft HTML report that `scripts/report-ai.py` renders from the artifacts, after Estimate when the user does not generate, and after Generate (`references/phases/report/report-ai.md`). It is not a phase, never blocks one, and is never written in a combined run; there the host skill's report takes its AI appendix tables, its AI migration risks group and its AI glossary terms from the same script (`host-section`).
 
 It also has checks that measure one thing on the user's own account and run on their own, with or without the phases above: see § Checks.
 
@@ -119,8 +119,9 @@ Only with `run_mode` `"decide_and_execute"`. In a combined run, only when `stop_
 
 A check answers one question with measured data. Offer it where its guide says, and run it whenever the user asks for it, whether or not a run of this skill exists. A check never changes `.phase-status.json`.
 
-| Check | Question                                                                                      | Guide                              |
-| ----- | --------------------------------------------------------------------------------------------- | ---------------------------------- |
-| Quota | Does the account's Amazon Bedrock quota cover the measured peak traffic of each target model? | `references/checks/quota-check.md` |
+| Check    | Question                                                                                      | Guide                                 |
+| -------- | --------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Quota    | Does the account's Amazon Bedrock quota cover the measured peak traffic of each target model? | `references/checks/quota-check.md`    |
+| Features | Does each feature the application uses work on its Bedrock target, on the API it will call?   | `references/checks/features-check.md` |
 
-The features, latency and quality checks call Bedrock models on the user's own prompts and are not in this release. What they share is: `references/checks/test-set.md` says how to draft the test set they run and get the user's approval, and `scripts/checks-core.py` validates it, refuses any run without that approval, and caps the spend. Do not call a model for a check by any other route.
+The latency and quality checks call Bedrock models on the user's own prompts and are not in this release. What they share is: `references/checks/test-set.md` says how to draft the test set they run and get the user's approval, and `scripts/checks-core.py` validates it, refuses any run without that approval, and caps the spend. Do not call a model for those two checks by any other route.

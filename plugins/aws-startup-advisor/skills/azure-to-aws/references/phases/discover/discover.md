@@ -405,6 +405,9 @@ only maps prepared JSON.
 5. Output to user — build message from whichever artifacts exist:
    - If `azure-resource-inventory.json` exists: "Discovered X total resources across Y clusters."
    - If `ai-workload-profile.json` exists: "Detected AI workload: [summary]."
+   - If `azure-resource-inventory.json` exists, follow
+     `references/vendored/migration/aws-sign-in-nudge.md` and add what it says to show to this
+     message. It is a note: it never blocks Discover.
    - If `openai-usage-profile.json` exists: "Captured OpenAI usage via Admin API ($X/month across
      M models)." Plus, when `metadata.capture_warnings` is non-empty: "W usage endpoints failed —
      affected categories are unknown, not zero (see profile metadata)."
