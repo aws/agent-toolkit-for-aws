@@ -178,6 +178,7 @@ Then build the user-facing completion message from the inventory contents:
 - If Terraform secondary: "Supplemented with Terraform-sourced resources (N conflicts resolved)."
 - If Pipeline detected: "Detected N pipeline(s) (detect-only)."
 - If Cedar/Fir mixed: "Generation detection: N Cedar, M Fir, P unknown."
+- Always add this pricing tip once. It is a note, not a question; the offer itself is made at Estimate: "Pricing tip: if your target AWS Region ends up outside us-east-1, you can have measured prices for it instead of adjusted us-east-1 prices by signing in to AWS first. Run `aws login` in a terminal (`! aws login` in Claude Code), or `aws sso login --profile <name>` if your organization uses IAM Identity Center. I will ask again at Estimate, once the Region is final."
 
 Format: "Discover phase complete. [artifact summaries] When `ai-workload-profile.json` exists, say that AI calls were found and that their Bedrock design runs during Clarify, Design, Estimate, and Generate, after the infrastructure questions. The next required step is Phase 2 — Clarify. Load `references/phases/clarify/clarify.md` now. Do not load Design, Estimate, or Generate until Clarify completes and `.phase-status.json` marks `phases.clarify` as `completed`."
 
