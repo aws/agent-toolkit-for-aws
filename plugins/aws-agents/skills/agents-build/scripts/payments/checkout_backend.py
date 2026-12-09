@@ -33,7 +33,7 @@ automation-controlled browsers.
   AWS_REGION                          region (default us-east-1)
   CHECKOUT_STRIPE_PUBLISHABLE_KEY     pk_test_ key, if the Stripe credential provider has none
   CHECKOUT_PAYPAL_CLIENT_ID           sandbox REST app client ID, for the PayPal JavaScript SDK
-  CHECKOUT_AMAZON_PAY_REGION          NA (default) or EU, for the Amazon Pay script
+  CHECKOUT_AMAZON_PAY_REGION          NA or EU, for the Amazon Pay script (default: the credential provider's region)
 """
 import argparse
 import json
@@ -152,7 +152,10 @@ def cancel(payment_intent_id, user_id):
 
 
 def _assert_sandbox():
-    """Refuse to serve a LIVE provider. Reads the connector's payment credential provider (no secret values)."""
+    """Refuse to serve a LIVE provider. Reads the connector's payment credential provider (no secret values).
+
+    Returns the Amazon Pay merchant region (NA or EU) for an Amazon Pay connector, else None.
+    """
     manager_id = PAYMENT_MANAGER_ARN.rsplit("/", 1)[-1]
     control = boto3.client("bedrock-agentcore-control", region_name=REGION)
     connector = control.get_payment_connector(paymentManagerId=manager_id, paymentConnectorId=PAYMENT_CONNECTOR_ID)
@@ -169,6 +172,7 @@ def _assert_sandbox():
         environment = (paypal or amazonpay).get("environment")
         if environment != "SANDBOX":
             sys.exit(f"Refusing to serve: the credential provider environment is {environment}, not SANDBOX.")
+        return (amazonpay or {}).get("amazonPayRegion")
     elif stripe:
         # The restricted key is never returned, so check the mode of every publishable key in play.
         keys = [k for k in (stripe.get("publishableKey"), os.getenv("CHECKOUT_STRIPE_PUBLISHABLE_KEY")) if k]
@@ -182,14 +186,15 @@ def _assert_sandbox():
 def serve(port):
     if not _manager or not PAYMENT_CONNECTOR_ID or not os.getenv("PAYMENT_TEST_USER_ID"):
         sys.exit("Set PAYMENT_MANAGER_ARN, PAYMENT_CONNECTOR_ID, and PAYMENT_TEST_USER_ID before --serve.")
-    _assert_sandbox()
+    amazon_pay_region = _assert_sandbox()
     user_id = os.environ["PAYMENT_TEST_USER_ID"]
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     allowed_origins = {f"http://{host}" for host in allowed_hosts}
     page_config = {
         "stripePublishableKey": os.getenv("CHECKOUT_STRIPE_PUBLISHABLE_KEY"),
         "paypalClientId": os.getenv("CHECKOUT_PAYPAL_CLIENT_ID"),
-        "amazonPayRegion": os.getenv("CHECKOUT_AMAZON_PAY_REGION", "NA"),
+        # The credential provider's region picks the Amazon Pay script; CHECKOUT_AMAZON_PAY_REGION overrides it.
+        "amazonPayRegion": os.getenv("CHECKOUT_AMAZON_PAY_REGION") or amazon_pay_region or "NA",
     }
 
     class Handler(BaseHTTPRequestHandler):

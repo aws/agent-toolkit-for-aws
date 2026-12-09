@@ -866,7 +866,7 @@ For the generic `x402_fetch` tool (Step 5b), pass `permit2_allowance_limit="..."
 
 **AWS Billing: `AWS Billing payment was throttled` or `AWS Billing payment failed. Please try again.`:**
 
-- Retry with exponential backoff and the **same** `clientToken`, so the session budget is charged once.
+- Retry with exponential backoff. If you call `ProcessPayment` yourself, reuse the **same** `clientToken`, so the session budget is charged once. `x402_fetch` makes one attempt per call, with a new `clientToken` each time, so call it again only after a backoff.
 
 **AWS Billing: the paid retry still returns `402`:**
 

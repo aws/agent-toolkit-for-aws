@@ -68,11 +68,11 @@ def _pin_url(url: str):
     to a public address at check time and to an internal one later (DNS rebinding)
     can't redirect the request. Every address the name resolves to must be public.
     """
-    from urllib.parse import urlparse
+    from urllib.parse import urlsplit
     import ipaddress
     import socket
 
-    parsed = urlparse(url)
+    parsed = urlsplit(url)  # keeps ;params in .path
     if parsed.scheme != "https":
         return None, "Only HTTPS URLs are supported for payment requests"
     if not parsed.hostname or parsed.username is not None or parsed.password is not None:
@@ -95,7 +95,8 @@ def _pin_url(url: str):
     ip = addresses[0]
     netloc = f"[{ip}]:{port}" if ip.version == 6 else f"{ip}:{port}"
     path = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
-    host_header = hostname if port == 443 else f"{hostname}:{port}"
+    host = f"[{hostname}]" if ":" in hostname else hostname  # IPv6 literal needs brackets
+    host_header = host if port == 443 else f"{host}:{port}"
     return (f"https://{netloc}{path}", host_header, hostname), None
 
 

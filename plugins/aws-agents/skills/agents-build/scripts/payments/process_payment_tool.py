@@ -48,7 +48,7 @@ import os
 import socket
 import uuid
 from typing import NamedTuple
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 import httpx
 from bedrock_agentcore.payments import PaymentManager
@@ -99,7 +99,7 @@ def _pin_url(url):
     resolves to a public address now and to an internal one later (DNS rebinding)
     can't redirect the request. Every address the name resolves to must be public.
     """
-    parsed = urlparse(url)
+    parsed = urlsplit(url)  # urlsplit keeps ;params in .path; urlparse would drop them
     if parsed.scheme != "https":
         return None, "Only HTTPS URLs are supported for payment requests"
     if not parsed.hostname or parsed.username is not None or parsed.password is not None:
@@ -122,7 +122,8 @@ def _pin_url(url):
     ip = addresses[0]
     netloc = f"[{ip}]:{port}" if ip.version == 6 else f"{ip}:{port}"
     path = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
-    host_header = hostname if port == 443 else f"{hostname}:{port}"
+    host = f"[{hostname}]" if ":" in hostname else hostname  # an IPv6 literal needs brackets in Host
+    host_header = host if port == 443 else f"{host}:{port}"
     return _PinnedTarget(f"https://{netloc}{path}", host_header, hostname), None
 
 
@@ -173,13 +174,13 @@ def _payment_required(response):
     return response.json()
 
 
-def _pay_with_aws_billing(target, method, response, client_token):
-    """Pay an AWS Marketplace seller's x402 quote with AWS Billing, then replay the request.
+def _pay_with_aws_billing(response, client_token):
+    """Pay an AWS Marketplace seller's x402 quote with AWS Billing and build the paid-request header.
 
     Forwards the seller's `aws:base` accepts entry unchanged (any change to
     extra.quoteToken invalidates its signature), gets a payment token from
-    ProcessPayment, and retries with the x402 v2 PAYMENT-SIGNATURE header.
-    Returns the retry httpx.Response. Raises on a payment failure.
+    ProcessPayment, and wraps it in the x402 v2 PAYMENT-SIGNATURE header value.
+    Returns the PAYMENT-SIGNATURE header value. Raises on a payment failure; nothing is sent to the seller here.
     """
     payment_required = _payment_required(response)
     if str(payment_required.get("x402Version")) != "2":
@@ -212,17 +213,27 @@ def _pay_with_aws_billing(target, method, response, client_token):
         "accepted": accepted,
         "payload": {"paymentToken": payment_token},
     }
-    header_value = base64.b64encode(json.dumps(proof, separators=(",", ":")).encode()).decode()
-    # Retry the same pinned address within the token's 5-minute lifetime, with a FRESH client.
-    return _send(target, method, {"PAYMENT-SIGNATURE": header_value})
+    return base64.b64encode(json.dumps(proof, separators=(",", ":")).encode()).decode()
 
 
 def _aws_billing_fetch(target, method, response):
     """Settle a 402 with AWS Billing. One attempt: a fresh 402 carries a new quote, which needs a new payment."""
     try:
-        retry_response = _pay_with_aws_billing(target, method, response, str(uuid.uuid4()))
+        header_value = _pay_with_aws_billing(response, str(uuid.uuid4()))
     except Exception as e:  # noqa: BLE001 - surface any payment failure (incl. typed SDK errors) to the agent
         return json.dumps({"status_code": 402, "error": f"AWS Billing payment failed: {e}"})
+    # ProcessPayment succeeded, so the session budget is spent. A failure from here on is a delivery
+    # failure, not a payment failure: tell the agent not to pay again for this resource.
+    try:
+        # Retry the same pinned address within the token's 5-minute lifetime, with a FRESH client.
+        retry_response = _send(target, method, {"PAYMENT-SIGNATURE": header_value})
+    except httpx.HTTPError as e:
+        return json.dumps({
+            "error": f"Paid with AWS Billing, but the paid request failed ({type(e).__name__}). "
+                     "Do not pay again for this resource; ask the user before retrying.",
+            "payment_made": True,
+            "payment_method": "AWS_BILLING_X402",
+        })
     return json.dumps({
         "status_code": retry_response.status_code,
         "body": retry_response.text,

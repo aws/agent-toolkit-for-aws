@@ -109,6 +109,40 @@ class PinningTest(unittest.TestCase):
         self.assertEqual([r.url.host for r in recorder.requests], [PUBLIC_IP, PUBLIC_IP])
         self.assertEqual(recorder.requests[1].extensions["sni_hostname"], "seller.example")
 
+    def test_aws_billing_delivery_failure_after_payment_is_not_reported_as_unpaid(self):
+        tool.PAYMENT_INSTRUMENT_ID = tool.AWS_BILLING_INSTRUMENT_ID
+        tool._manager = mock.Mock(process_payment=mock.Mock(return_value={
+            "paymentOutput": {"awsBillingX402": {"version": "2", "paymentToken": "token"}}}))
+        entry = {"network": "aws:base", "extra": {"quoteToken": "q"}}
+        challenge = base64.b64encode(json.dumps({"x402Version": 2, "accepts": [entry]}).encode()).decode()
+        calls = iter([httpx.Response(402, headers={"payment-required": challenge})])
+
+        def handler(request):
+            response = next(calls, None)
+            if response is None:  # the paid replay times out after ProcessPayment succeeded
+                raise httpx.ReadTimeout("timed out", request=request)
+            return response
+
+        result, _, _ = self._fetch("https://seller.example/item", lambda *a, **k: _addrinfo(PUBLIC_IP), handler)
+        self.assertTrue(result["payment_made"])
+        self.assertNotIn("status_code", result)
+        self.assertIn("Do not pay again", result["error"])
+        self.assertEqual(tool._manager.process_payment.call_count, 1)
+
+    def test_path_parameters_are_kept(self):
+        result, recorder, _ = self._fetch("https://merchant.example/item;variant=blue?q=1",
+                                          lambda *a, **k: _addrinfo(PUBLIC_IP),
+                                          lambda r: httpx.Response(200, text="ok"))
+        self.assertEqual(result["status_code"], 200)
+        self.assertEqual(recorder.requests[0].url.raw_path, b"/item;variant=blue?q=1")
+
+    def test_ipv6_literal_host_header_is_bracketed(self):
+        result, recorder, _ = self._fetch("https://[2606:4700:4700::1111]:8443/x",
+                                          lambda *a, **k: self.fail("an IP literal must not be resolved"),
+                                          lambda r: httpx.Response(200, text="ok"))
+        self.assertEqual(result["status_code"], 200)
+        self.assertEqual(recorder.requests[0].headers["host"], "[2606:4700:4700::1111]:8443")
+
     def test_redirects_are_not_followed(self):
         result, recorder, _ = self._fetch(
             "https://merchant.example/", lambda *a, **k: _addrinfo(PUBLIC_IP),

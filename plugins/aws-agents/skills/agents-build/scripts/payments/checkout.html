@@ -66,9 +66,26 @@
         $("capture").hidden = false;
         $("capture").onclick = async () => {
           $("capture").hidden = true;
-          const captured = await api("/api/capture");
-          show(`Payment intent status: ${captured.status}\nCapture: ${captured.captureStatus || ""}`);
+          try {
+            const captured = await api("/api/capture");
+            show(`Payment intent status: ${captured.status}\nCapture: ${captured.captureStatus || ""}`);
+          } catch (err) {  // click handlers run after main(), so main().catch() doesn't see this
+            show(`Capture failed: ${err.message}`);
+            $("capture").hidden = false;
+          }
         };
+      }
+    }
+
+    // Stripe already confirmed the payment, so a failed authorize is retried, not paid again.
+    async function authorizeAndFinish() {
+      try {
+        await finish(await api("/api/authorize"));
+      } catch (err) {  // click handlers run after main(), so main().catch() doesn't see this
+        show(`Authorize failed: ${err.message}\nThe payment is confirmed with Stripe. Retry to read its result.`);
+        $("pay").textContent = "Retry authorization";
+        $("pay").onclick = async () => { $("pay").hidden = true; await authorizeAndFinish(); };
+        $("pay").hidden = false;
       }
     }
 
@@ -92,7 +109,7 @@
         });
         if (error) { show(`Stripe: ${error.message}`); return; }
         $("pay").hidden = true;
-        await finish(await api("/api/authorize"));
+        await authorizeAndFinish();
       };
       show("Pay with a Stripe test card, for example 4242 4242 4242 4242.");
     }

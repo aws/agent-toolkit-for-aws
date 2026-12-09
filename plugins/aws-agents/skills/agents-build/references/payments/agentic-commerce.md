@@ -274,7 +274,10 @@ Expect `CAPTURED` for `INSTANT`; `AUTHORIZED` for `FUTURE`, then `CAPTURED` afte
 
 ### Step 9: Apply production permissions — agent writes the policy files
 
-Write these two policies into the project (for example, `iam/agent-checkout-policy.json` and `iam/checkout-backend-policy.json`), with the developer's account ID in place of `111122223333`, and tell the developer to attach them: the first to the role the agent's **tool code** runs as (for example, a Lambda function behind AgentCore Gateway), the second to the **merchant backend**. Don't give the agent runtime role any payment permissions.
+Write these two policies into the project (for example, `iam/agent-checkout-policy.json` and `iam/checkout-backend-policy.json`), with the developer's account ID in place of `111122223333`, and tell the developer to attach them: the first to the role the agent's **tool code** runs as, the second to the **merchant backend**. Which role runs the tool code depends on where the tools run:
+
+- **In the agent's process**, as Step 6 wires them (for example, Strands tools on AgentCore Runtime): attach the first policy to the agent runtime role, and give that role no other payment permissions. Policy in AgentCore can't check these calls, because it checks only calls that go through AgentCore Gateway.
+- **Behind AgentCore Gateway** (for example, a Lambda function): attach the first policy to the tool's role, and give the agent runtime role no payment permissions and access to the gateway only.
 
 ```json
 {
@@ -474,4 +477,4 @@ For the full guidance, see [Secure agentic e-commerce payments](https://docs.aws
 - The backend confirms `BUYER_APPROVAL_CONFIRMED` with `GetPaymentIntent` before initiating, and checks `CAPTURED`/`AUTHORIZED` before fulfillment
 - The sandbox server binds to 127.0.0.1, the buyer approves in their own browser, and the agent never drives the widget
 - Uncaptured `FUTURE` test intents are cancelled after testing
-- Production permission policies are written for the agent tools and the backend, and the agent runtime role gets no payment permissions
+- Production permission policies are written for the agent tools and the backend; the agent tool policy goes on the role the tool code runs as (the agent runtime role for in-process tools), and no role the agent can reach gets the backend operations
