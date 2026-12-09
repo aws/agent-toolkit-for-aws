@@ -455,3 +455,138 @@ def test_status_line_names_rows_that_do_not_add_up_to_the_total(tmp_path):
     estimate["projected_costs"]["breakdown"]["extras"] = {"secrets_manager": 0.45}
     save(run, "estimation-infra.json", estimate)
     assert cli(run, "--schema-version", "2").endswith("| inputs=2/2 | rows_sum=30.3!=aws_monthly=30.75")
+
+
+def heroku_gate(preferences):
+    """Confirm execution choices: the defaults are confirmed, so no answer changes."""
+    preferences["metadata"]["timestamp"] = "synthetic-after"
+    preferences["metadata"]["questions_asked"] += preferences["metadata"]["questions_deferred_to_generate"]
+    preferences["metadata"]["questions_deferred_to_generate"] = []
+    preferences["sources"].update({"Q4": "user", "Q6c": "user", "Q12d": "user"})
+    preferences["design_constraints"]["eb_deploy_method"]["chosen_by"] = "user"
+
+
+def heroku_gate_other_answers(preferences):
+    """The same step, and a late credits answer, with every answer changed."""
+    heroku_gate(preferences)
+    preferences["global"]["maintenance_window"] = {"day": "sunday", "hour_utc": 4}
+    preferences["data"]["migration_method"] = "dms"
+    preferences["design_constraints"]["eb_deploy_method"]["value"] = "manual"
+    preferences["global"]["startup_program_status"] = "has_credits"
+    preferences["sources"]["Q17"] = "user"
+
+
+def heroku_late_credits_answer(preferences):
+    """Decision gate, late answer to the credits question: no reprice."""
+    preferences["global"]["startup_program_status"] = "eligible_founders"
+    preferences["sources"]["Q17"] = "user"
+    preferences["metadata"]["questions_defaulted"].remove("Q17")
+    preferences["metadata"]["questions_asked"].append("Q17")
+    preferences["metadata"]["timestamp"] = "synthetic-after"
+
+
+def heroku_gate_trims_defaults_applied(preferences):
+    """The same step by a model that also drops the answered questions from the defaults list."""
+    heroku_gate(preferences)
+    preferences["defaults_applied"] = ["Q1", "Q17"]
+
+
+def azure_gate(preferences):
+    """Step 3b: the deferred database cutover default is confirmed unchanged."""
+    preferences["metadata"]["deferred_to_generate"] = []
+    preferences["data"]["db_cutover"].update({"deferred_to_generate": False, "source": "user_confirmed_at_generate"})
+
+
+def azure_gate_other_answer(preferences):
+    """Step 3b with a stated database size and the other cutover method."""
+    azure_gate(preferences)
+    preferences["data"]["db_cutover"].update({"value": "dump_restore", "user_stated_size_gib": 80})
+
+
+def azure_gate_trims_defaulted_list(preferences):
+    """Step 3b on a file whose defaulted list still names the deferred row."""
+    azure_gate(preferences)
+    preferences["metadata"]["questions_defaulted"] = []
+
+
+def gcp_gate(preferences):
+    preferences["metadata"]["timestamp"] = "synthetic-after"
+    preferences["metadata"]["questions_asked"].append("Q7")
+
+
+HEROKU_SHAPE = {
+    "metadata": {"timestamp": "synthetic-before", "questions_asked": ["Q2"], "questions_defaulted": ["Q1", "Q17"],
+                 "questions_skipped_extracted": ["Q7"], "questions_deferred_to_generate": ["Q4", "Q6c", "Q12d"]},
+    "global": {"target_region": "us-east-1", "maintenance_window": "flexible", "startup_program_status": "unknown"},
+    "data": {"migration_method": "pg_dump_restore", "estimated_db_size_gb": 64},
+    "design_constraints": {"compute_target": {"default": "elastic_beanstalk", "chosen_by": "system_recommended"},
+                           "eb_deploy_method": {"value": "github_actions", "chosen_by": "default"}},
+    "sources": {"Q1": "default", "Q2": "user", "Q4": "default", "Q6c": "default", "Q12d": "default", "Q17": "default"},
+    "defaults_applied": ["Q1", "Q4", "Q6c", "Q12d", "Q17"],
+}
+HEROKU_COVERED = [
+    ("global", "target_region"), ("data", "estimated_db_size_gb"), ("design_constraints", "compute_target", "default"),
+    ("design_constraints", "compute_target", "chosen_by"), ("metadata", "questions_skipped_extracted"),
+    ("data", "defaults_applied"),
+]
+AZURE_SHAPE = {
+    "metadata": {"questions_defaulted": ["data.availability"], "deferred_to_generate": ["data.db_cutover"]},
+    "global": {"target_region": {"disposition": "DETECTED", "value": "us-east-1", "source": "synthetic"}},
+    "data": {"availability": {"disposition": "PROPOSED", "value": "single-az"},
+             "db_cutover": {"disposition": "PROPOSED", "value": "dms", "default": "dms", "deferred_to_generate": True,
+                            "largest_relational_db_gib": 128, "size_coverage": "complete"}},
+}
+AZURE_COVERED = [
+    ("data", "availability", "value"), ("global", "target_region", "value"), ("global", "target_region", "source"),
+    ("data", "availability", "deferred_to_generate"), ("data", "availability", "user_stated_size_gib"),
+    ("data", "db_cutover", "largest_relational_db_gib"), ("data", "db_cutover", "default"),
+]
+GCP_SHAPE = {
+    "metadata": {"timestamp": "synthetic-before", "questions_asked": ["Q2"], "questions_defaulted": ["Q7"]},
+    "design_constraints": {"target_region": {"value": "us-east-1", "chosen_by": "extracted"},
+                           "cutover_strategy": {"value": "flexible", "chosen_by": "default"}},
+}
+GCP_COVERED = [
+    ("design_constraints", "target_region", "value"), ("design_constraints", "cutover_strategy", "value"),
+    ("design_constraints", "cutover_strategy", "chosen_by"),
+]
+GATE_CASES = {
+    "heroku-defaults-confirmed": ("HEROKU_TO_AWS", HEROKU_SHAPE, heroku_gate, HEROKU_COVERED),
+    "heroku-other-answers": ("HEROKU_TO_AWS", HEROKU_SHAPE, heroku_gate_other_answers, HEROKU_COVERED),
+    "heroku-late-credits-answer": ("HEROKU_TO_AWS", HEROKU_SHAPE, heroku_late_credits_answer, HEROKU_COVERED),
+    "heroku-defaults-applied-trimmed": ("HEROKU_TO_AWS", HEROKU_SHAPE, heroku_gate_trims_defaults_applied, HEROKU_COVERED),
+    "azure-default-confirmed": ("AZURE_TO_AWS", AZURE_SHAPE, azure_gate, AZURE_COVERED),
+    "azure-other-answer": ("AZURE_TO_AWS", AZURE_SHAPE, azure_gate_other_answer, AZURE_COVERED),
+    "azure-defaulted-list-trimmed": ("AZURE_TO_AWS", AZURE_SHAPE, azure_gate_trims_defaulted_list, AZURE_COVERED),
+    "gcp-bookkeeping": ("GCP_TO_AWS", GCP_SHAPE, gcp_gate, GCP_COVERED),
+}
+
+
+@pytest.mark.parametrize("case", list(GATE_CASES))
+def test_gate_writes_after_pricing_keep_inputs_and_any_other_change_drops_them(tmp_path, case):
+    skill, preferences, gate, covered = GATE_CASES[case]
+    run = seed(tmp_path / "run")
+    save(run, ".phase-status.json", {"run_id": RUN_ID, "owning_skill": skill})
+    save(run, "preferences.json", preferences)
+    estimate = read(run, "estimation-infra.json")
+    estimate["export_inputs"]["snapshot"] = writer().capture_inputs(run, "estimation-infra.json")
+    save(run, "estimation-infra.json", estimate)
+    after_gate = copy.deepcopy(preferences)
+    gate(after_gate)
+    save(run, "preferences.json", after_gate)
+    assert cli(run, "--schema-version", "2").endswith("| schema=2 | inputs=2/2")
+    # Every other key stays covered: a priced answer, or the same key name at another path.
+    for *parents, key in covered:
+        changed = copy.deepcopy(after_gate)
+        holder = changed
+        for parent in parents:
+            holder = holder[parent]
+        holder[key] = "synthetic-change"
+        save(run, "preferences.json", changed)
+        assert cli(run, "--schema-version", "2").endswith("| schema=2 | inputs=0/2"), (*parents, key)
+
+
+def test_retention_guidance_names_every_excluded_preference_key():
+    text = (PLUGIN / "skills/shared/estimate/cost-export-inputs.md").read_text(encoding="utf-8")
+    for path in writer().PREFERENCE_EXCLUSIONS:
+        assert f"`{'.'.join(path)}`" in text

@@ -534,13 +534,44 @@ def _ai_route(data: dict) -> float:
     return aws
 
 
+# preferences.json key paths left out of the digest. A skill rewrites them after pricing,
+# and no priced amount or retained row field depends on them. Key paths only.
+PREFERENCE_EXCLUSIONS = (
+    # Workshop scenario state.
+    ("workshop", "active"),
+    ("workshop", "active_scenario_id"),
+    ("workshop", "last_sheet_at"),
+    # Who answered, the asked/defaulted/deferred question lists and the write time.
+    ("sources",),
+    ("defaults_applied",),
+    ("metadata", "timestamp"),
+    ("metadata", "questions_asked"),
+    ("metadata", "questions_defaulted"),
+    ("metadata", "questions_deferred_to_generate"),
+    ("metadata", "deferred_to_generate"),
+    ("data", "db_cutover", "deferred_to_generate"),
+    ("data", "db_cutover", "source"),
+    # Answers only the Generate phase reads, asked after pricing.
+    ("global", "maintenance_window"),
+    ("global", "startup_program_status"),
+    ("data", "migration_method"),
+    ("design_constraints", "eb_deploy_method"),
+    ("data", "db_cutover", "value"),
+    ("data", "db_cutover", "user_stated_size_gib"),
+)
+
+
 def _input_digest(data: object, *, preferences: bool = False) -> str:
-    """Hash parsed input; exclude only workshop bookkeeping, never pricing knobs."""
+    """Hash parsed input; exclude only the listed preferences paths, never pricing knobs."""
     data = copy.deepcopy(data)
-    if preferences and isinstance(data, dict) and isinstance(data.get("workshop"), dict):
-        for key in ("active", "active_scenario_id", "last_sheet_at"):
-            data["workshop"].pop(key, None)
-        if not data["workshop"]:
+    if preferences and isinstance(data, dict):
+        for *parents, key in PREFERENCE_EXCLUSIONS:
+            holder = data
+            for parent in parents:
+                holder = holder.get(parent) if isinstance(holder, dict) else None
+            if isinstance(holder, dict):
+                holder.pop(key, None)
+        if data.get("workshop") == {}:
             del data["workshop"]
     encoded = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
