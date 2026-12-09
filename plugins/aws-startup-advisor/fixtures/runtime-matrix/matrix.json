@@ -1,11 +1,17 @@
 {
-  "description": "Pairwise runtime matrix for issue #389 step 10. Each run names its host (or none for the engine's direct mode), its direct AI sources and its OpenRouter upstreams; tests/combined_run_harness.py builds the profile and drives the real scripts. targets is the fixed model choice the harness writes in place of the agent's Design step.",
+  "description": "Pairwise runtime matrix for issue #389 step 10. Each run names its host (or none for the engine's direct mode), its direct AI sources and its OpenRouter upstreams; tests/combined_run_harness.py builds the profile and drives the real scripts. scan_runs start instead from the profile Discover's code scan writes for a committed repository (fixtures/<fixture>/repo and its expected ai-workload-profile.json, schema 1.2). The harness's Clarify confirms every mantle_signals entry of that profile as a detected Q10.5 requirement, except the selectors a run lists in declined_signals (the engine's Design check cannot yet tell the chat row from the Responses row of one model when all four signals of bma-scan-openai-mantle-signals are confirmed). targets is the fixed model choice (by_service replaces the source price for a source service whose row is retired there: Vertex AI 2.5 models are priced at Google's named replacement, source-provider-pricing.md \"Gemini 2.5 retirement\") the harness writes in place of the agent's Design step.",
   "runs": {
     "ai-only-anthropic": {"host": null, "direct": [["anthropic", "anthropic_api", "claude", ["claude-sonnet-5"]]], "openrouter": []},
     "heroku-infra-only": {"host": "heroku-to-aws", "direct": [], "openrouter": []},
+    "gcp-infra-only": {"host": "gcp-to-aws", "direct": [], "openrouter": []},
+    "azure-infra-only": {"host": "azure-to-aws", "direct": [], "openrouter": []},
     "heroku-gemini": {"host": "heroku-to-aws", "direct": [["google", "gemini_api", "gemini", ["gemini-3.8-flash"]]], "openrouter": []},
     "heroku-openai": {"host": "heroku-to-aws", "direct": [["openai", "openai_api", "gpt", ["gpt-5.6-terra"]]], "openrouter": []},
     "heroku-anthropic": {"host": "heroku-to-aws", "direct": [["anthropic", "anthropic_api", "claude", ["claude-sonnet-5"]]], "openrouter": []},
+    "heroku-direct-three-providers": {"host": "heroku-to-aws", "direct": [
+      ["anthropic", "anthropic_api", "claude", ["claude-haiku-4-5", "claude-sonnet-5"]],
+      ["google", "gemini_api", "gemini", ["gemini-3.8-flash"]],
+      ["openai", "openai_api", "gpt", ["gpt-5.6-terra"]]], "openrouter": []},
     "heroku-openrouter-multi": {"host": "heroku-to-aws", "direct": [], "openrouter": [
       ["anthropic", "anthropic_api", "claude", ["claude-haiku-4-5", "claude-sonnet-5"]],
       ["google", "gemini_api", "gemini", ["gemini-3.8-flash"]],
@@ -14,6 +20,14 @@
                                      "openrouter": [["anthropic", "anthropic_api", "claude", ["claude-haiku-4-5"]]]},
     "azure-anthropic-and-openrouter-openai": {"host": "azure-to-aws", "direct": [["anthropic", "anthropic_api", "claude", ["claude-sonnet-5"]]],
                                               "openrouter": [["openai", "openai_api", "gpt", ["gpt-5.6-terra"]]]}
+  },
+  "scan_runs": {
+    "ai-only-openai-scan": {"host": null, "fixture": "bma-scan-openai-mantle-signals", "declined_signals": ["background_inference", "web_search", "server_side_tools"]},
+    "ai-only-gemini-scan": {"host": null, "fixture": "bma-scan-genai-two-runtimes"},
+    "heroku-two-direct-providers-scan": {"host": "heroku-to-aws", "fixture": "bma-scan-agents-langgraph"},
+    "gcp-anthropic-scan": {"host": "gcp-to-aws", "fixture": "bma-scan-anthropic-client-tools"},
+    "azure-anthropic-scan": {"host": "azure-to-aws", "fixture": "bma-scan-anthropic-client-tools"},
+    "gcp-openrouter-and-direct-scan": {"host": "gcp-to-aws", "fixture": "bma-scan-openrouter-gemini"}
   },
   "targets": {
     "claude-sonnet-5": {"source_pricing_row": "Claude Sonnet 5", "aws_model_id": "us.anthropic.claude-sonnet-5", "migration_path": "runtime_messages", "required_client_api": "messages",
@@ -24,6 +38,18 @@
     "gemini-3.8-flash": {"source_pricing_row": "Gemini 3.8 Flash", "aws_model_id": "us.amazon.nova-lite-v1:0", "migration_path": "converse", "required_client_api": "converse",
                          "source_provider_price": "0.75/3.75 per 1M tokens", "bedrock_price": "0.06/0.24 per 1M tokens (US Geo)", "model_change": true, "selection_basis": "user_named"},
     "gpt-5.6-terra": {"source_pricing_row": "GPT-5.6 Terra", "aws_model_id": "us.openai.gpt-5.6-terra", "migration_path": "runtime_openai_cris", "required_client_api": "chat_completions",
-                      "source_provider_price": "unverified", "bedrock_price": "2.20/13.20 per 1M tokens (US Geo)", "model_change": false}
+                      "source_provider_price": "unverified", "bedrock_price": "2.20/13.20 per 1M tokens (US Geo)", "model_change": false},
+    "gpt-4o": {"source_pricing_row": "GPT-4o", "aws_model_id": "us.openai.gpt-5.6-terra", "migration_path": "runtime_openai_cris", "required_client_api": "chat_completions",
+               "source_provider_price": "2.50/10.00 per 1M tokens", "bedrock_price": "2.20/13.20 per 1M tokens (US Geo)", "model_change": true, "selection_basis": "same_vendor_tier"},
+    "gemini-2.5-flash": {"source_pricing_row": "Gemini 2.5 Flash", "aws_model_id": "us.amazon.nova-lite-v1:0", "migration_path": "converse", "required_client_api": "converse",
+                         "source_provider_price": "0.30/2.50 per 1M tokens", "bedrock_price": "0.06/0.24 per 1M tokens (US Geo)", "model_change": true, "selection_basis": "guide_nearest_price",
+                         "by_service": {"vertex_ai": {"source_pricing_row": "Gemini 3.8 Flash", "source_provider_price": "0.75/3.75 per 1M tokens"}}},
+    "gemini-2.5-pro": {"source_pricing_row": "Gemini 2.5 Pro", "aws_model_id": "us.amazon.nova-lite-v1:0", "migration_path": "converse", "required_client_api": "converse",
+                       "source_provider_price": "1.25/10.00 per 1M tokens", "bedrock_price": "0.06/0.24 per 1M tokens (US Geo)", "model_change": true, "selection_basis": "user_named",
+                       "by_service": {"vertex_ai": {"source_pricing_row": "Gemini 3.8 Flash", "source_provider_price": "0.75/3.75 per 1M tokens"}}},
+    "claude-sonnet-4-5": {"source_pricing_row": "Claude Sonnet 4.5", "aws_model_id": "us.anthropic.claude-sonnet-5", "migration_path": "runtime_messages", "required_client_api": "messages",
+                          "source_provider_price": "3.00/15.00 per 1M tokens", "bedrock_price": "2.20/11.00 per 1M tokens (US Geo)", "model_change": true, "selection_basis": "same_vendor_tier"},
+    "claude-3.5-sonnet": {"source_pricing_row": null, "aws_model_id": "us.anthropic.claude-sonnet-5", "migration_path": "runtime_messages", "required_client_api": "messages",
+                          "source_provider_price": "unverified", "bedrock_price": "2.20/11.00 per 1M tokens (US Geo)", "model_change": true, "selection_basis": "same_vendor_tier"}
   }
 }

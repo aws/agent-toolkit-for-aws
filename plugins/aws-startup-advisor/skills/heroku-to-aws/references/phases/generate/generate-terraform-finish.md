@@ -90,7 +90,7 @@ design with no eligible hostname — so they live in this always-loaded fragment
 4. When they confirm it is the unmodified previous generation and this run should not own DNS, they remove `terraform/dns.tf`. The generator still does not delete it.
 5. Run the gate only after the file is absent. The absence check stays; a leftover file is still `GATE_FAIL`.
 
-**Unroutable hostnames are warned.** `generate-docs.md` Step 0 classifies every
+**Unroutable hostnames are warned.** `generate-design-flags.md` classifies every
 `dns_hostnames[]` entry. Entries whose app has no EB/Fargate web formation
 (`target_kind` `eks` or `none`) are left out of `dns.tf`; append each to
 `generation-warnings.json` using the schema above with
