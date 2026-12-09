@@ -153,8 +153,10 @@ cached rate, and a row under `price_changes` is priced at its live rate, so the 
 only by those rows). Every other row takes the line factor, the
 family factor, or the us-east-1 rate, as before. The estimate records how many rows were
 measured (`pricing_source.region_factor.measured_rows`) and the measurement date. For us-east-1
-there is no `region_factor`: it records `pricing_source.live_check = { measured_rows, measured_on,
-price_changes }` instead, with `price_changes` copied from this file (`{}` when none moved).
+there is no `region_factor`: it records `pricing_source.live_check = { checked_rows, measured_rows, measured_on,
+price_changes }` instead: `checked_rows` counts this file's `rates`, `measured_rows` the rows the
+estimate prices from them, and `price_changes` holds only this file's entries for those priced
+rows (`{}` when none moved).
 
 Estimate's completion check requires this file for any commercial target Region, us-east-1
 included, with any of the three statuses. It applies to the outer Estimate run only: a what-if

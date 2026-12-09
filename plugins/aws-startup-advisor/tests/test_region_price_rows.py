@@ -933,7 +933,7 @@ def test_gcp_to_aws_prices_a_measured_us_east_1_file_and_records_the_check() -> 
     estimate = _skill_text("gcp-to-aws", "references", "phases", "estimate", "estimate-infra.md")
     rule = estimate[estimate.index("**Target-Region pricing.**"):].split("\n", 1)[0]
     for needed in ("When the target is us-east-1 and", "has `status` `measured` for it", "a row under `price_changes` is priced at its live rate",
-                   "`pricing_source.live_check = { measured_rows, measured_on, price_changes }` (not `region_factor`)"):
+                   "`pricing_source.live_check = { checked_rows, measured_rows, measured_on, price_changes }` (not `region_factor`"):
         assert needed in rule, needed
     assert "us-east-1 included" in _skill_text("gcp-to-aws", "references", "shared", "pricing-regions.md").split("\n", 3)[2]
     assert "a row under its `price_changes` takes its live rate" in _skill_text("gcp-to-aws", "references", "shared", "pricing-cache.md")
@@ -945,8 +945,30 @@ def test_gcp_to_aws_prices_a_measured_us_east_1_file_and_records_the_check() -> 
 def test_both_estimation_infra_schemas_define_the_us_east_1_live_check(schema) -> None:
     pricing_source = json.loads(_skill_text(*schema))["properties"]["pricing_source"]["properties"]
     live = pricing_source["live_check"]
-    assert live["required"] == ["measured_rows", "measured_on", "price_changes"] and live["additionalProperties"] is False
+    assert live["required"] == ["checked_rows", "measured_rows", "measured_on", "price_changes"] and live["additionalProperties"] is False
     assert set(live["properties"]["price_changes"]["additionalProperties"]["required"]) == {"live", "cached"}
+    assert live["properties"]["checked_rows"]["minimum"] == 1 and live["properties"]["measured_rows"]["minimum"] == 0
+
+
+@pytest.mark.parametrize("schema", [("shared", "estimate", "estimation-infra.schema.json"),
+                                    ("heroku-to-aws", "references", "vendored", "estimate", "estimation-infra.schema.json"),
+                                    ("render-to-aws", "references", "shared", "schema-render-estimation-infra.json")])
+def test_live_check_validates_when_the_design_prices_no_row_and_rejects_a_missing_checked_count(schema) -> None:
+    jsonschema = pytest.importorskip("jsonschema")
+    live = json.loads(_skill_text(*schema))["properties"]["pricing_source"]["properties"]["live_check"]
+    good = {"checked_rows": 167, "measured_rows": 0, "measured_on": "2026-12-03", "price_changes": {}}
+    jsonschema.validate(good, live)
+    jsonschema.validate({**good, "measured_rows": 6, "price_changes": {"fargate.vcpu_hour": {"live": 0.05, "cached": 0.04048}}}, live)
+    for bad in ({k: v for k, v in good.items() if k != "checked_rows"}, {**good, "checked_rows": 0}, {**good, "measured_rows": -1}):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(bad, live)
+
+
+def test_live_check_reports_the_checked_count_and_lists_only_priced_changes() -> None:
+    mode = " ".join(_skill_text("shared", "estimate", "pricing-mode.md").split())
+    for needed in ("`checked_rows` is the number of rows in the file's `rates`", "`measured_rows` the number of those rows this estimate prices (0 when the design uses none)",
+                   "`price_changes` only the file's `price_changes` entries for rows this estimate prices"):
+        assert needed in mode, needed
 
 
 @pytest.mark.parametrize("doc", [("heroku-to-aws", "references", "phases", "generate", "generate-report.md"),
@@ -956,7 +978,8 @@ def test_both_estimation_infra_schemas_define_the_us_east_1_live_check(schema) -
                                  ("shared", "report", "report-decision-core.md")])
 def test_every_report_names_the_rows_a_us_east_1_check_changed(doc) -> None:
     text = _skill_text(*doc)
-    assert "`pricing_source.live_check`" in text and "cached rows checked against the AWS Price List" in text and "`price_changes`" in text
+    assert "`pricing_source.live_check`" in text and "`price_changes`" in text
+    assert "<checked_rows> cached rows checked against the AWS Price List" in text and "<measured_rows> cached rows" not in text
 
 
 def test_the_procedure_does_not_promise_a_wrong_rate_is_impossible_for_us_east_1() -> None:

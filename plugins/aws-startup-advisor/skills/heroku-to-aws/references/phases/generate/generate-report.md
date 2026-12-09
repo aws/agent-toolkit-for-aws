@@ -346,7 +346,7 @@ from the artifacts — invent nothing:
    When `region_factor` is absent, compare the design's target Region with
    us-east-1. If it differs, say "us-east-1 rates; design targets <region>".
    If it is us-east-1, say "Estimates based on cached AWS pricing (us-east-1),
-   accuracy ±5–10%."; when `pricing_source.live_check` is present (a us-east-1 target with measured rates), add "<measured_rows> cached rows checked against the AWS Price List on <measured_on>" and name each row under `price_changes` with its live and cached price (those rows are priced at the live price).
+   accuracy ±5–10%."; when `pricing_source.live_check` is present (a us-east-1 target with measured rates), add "<checked_rows> cached rows checked against the AWS Price List on <measured_on>" and name each row under `price_changes` with its live and cached price (those rows are priced at the live price).
 4. **Usage assumed behind metered lines.** When `estimation-infra.json` carries a
    non-empty `usage_assumptions[]` (the Part 2 NAT row writes the
    `nat_gateway` / `data_processed` entry; `estimate-assemble.md` preserves the

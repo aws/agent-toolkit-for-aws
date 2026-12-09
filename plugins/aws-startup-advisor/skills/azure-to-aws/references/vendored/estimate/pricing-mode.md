@@ -89,12 +89,14 @@ Same Region as the file (us-east-1): rules 2 to 4 do not apply, so there is no f
 `pricing_source.region_factor`. Every row is priced at its cached rate, except when
 `region-rates.json` is `measured`: rule 1 then prices a row found in `rates` at that rate. It
 equals the cached rate for a row that matched, and a row under `price_changes` is priced at its
-live rate. Record `pricing_source.live_check = { measured_rows, measured_on, price_changes }`
-(`measured_rows` is the count of rows priced from `rates`, `measured_on` the file's date,
-`price_changes` copied from the file, `{}` when none moved) so Generate and the report can state
-it. Say next to the total how many cached rows were checked, and name each row under
-`price_changes` with its live and cached price; when `region-rates.json` is absent or not
-measured, add nothing and write no `live_check`.
+live rate. Record `pricing_source.live_check = { checked_rows, measured_rows, measured_on, price_changes }`
+so Generate and the report can state it. `checked_rows` is the number of rows in the file's
+`rates` (the "Checked N of 167" count Step 4 told the user), `measured_rows` the number of those
+rows this estimate prices (0 when the design uses none), `measured_on` the file's date, and
+`price_changes` only the file's `price_changes` entries for rows this estimate prices (`{}` when
+none moved or none is priced). Say next to the total how many cached rows were checked
+(`checked_rows`), and name each row under `price_changes` with its live and cached price; when
+`region-rates.json` is absent or not measured, add nothing and write no `live_check`.
 
 ## Pricing hierarchy (per-service lookup order)
 
