@@ -2,7 +2,7 @@
 
 Let buyers pay your business through your agent. With a payment service provider connector, your agent's checkout accepts payments through your own Amazon Pay, Stripe, or PayPal account. Funds move from the buyer to you through your payment service provider, outside AWS.
 
-Each purchase is a **payment intent**. Your agent's tools create the intent from your catalog. The buyer approves the exact merchant, line items, and total in a **buyer approval widget** that AgentCore Payments hosts and that you embed in your checkout page. Your **merchant backend**, which the agent never calls, then starts checkout with the payment service provider, authorizes, and captures. AgentCore Payments stores your provider credentials in AgentCore Identity, so neither your agent nor your code holds them. Agentic e-commerce doesn't use payment instruments or payment sessions.
+Each purchase is a **payment intent**. Your agent's tools create the intent from your catalog. The buyer approves the merchant and the total, with the number of items, in a **buyer approval widget** that AgentCore Payments hosts and that you embed in your checkout page; the signed mandate binds the approval to the stored line items. Your **merchant backend**, which the agent never calls, then starts checkout with the payment service provider, authorizes, captures, and cancels. AgentCore Payments stores your provider credentials in AgentCore Identity, so neither your agent nor your code holds them. Agentic e-commerce doesn't use payment instruments or payment sessions.
 
 For an agent that **pays** for APIs or content (stablecoin wallets or AWS Billing), use [`microtransactions.md`](microtransactions.md) instead.
 
@@ -33,8 +33,8 @@ Keep the agent away from the operations that approve and move money. Split the p
 
 | Runs in | Operations | Purpose |
 |---|---|---|
-| **Agent tools** ([`scripts/payments/payment_intent_tools.py`](../../scripts/payments/payment_intent_tools.py)) | `CreatePaymentIntent`, `GetPaymentIntent`, `CancelPaymentIntent` | Build the intent from your catalog, report its status, cancel an abandoned purchase. Return only the intent ID and statuses. |
-| **Merchant backend** ([`scripts/payments/checkout_backend.py`](../../scripts/payments/checkout_backend.py)) | `CreateBuyerApprovalUrl`, `InitiatePaymentIntent`, `AuthorizePaymentIntent`, `CapturePaymentIntent`, `GetPaymentIntent` | Create the approval URL for your checkout page, start checkout with the provider, authorize, and capture. The agent never calls it. |
+| **Agent tools** ([`scripts/payments/payment_intent_tools.py`](../../scripts/payments/payment_intent_tools.py)) | `CreatePaymentIntent`, `GetPaymentIntent` | Build the intent from your catalog and report its status. Return only the intent ID and statuses. |
+| **Merchant backend** ([`scripts/payments/checkout_backend.py`](../../scripts/payments/checkout_backend.py)) | `CreateBuyerApprovalUrl`, `InitiatePaymentIntent`, `AuthorizePaymentIntent`, `CapturePaymentIntent`, `CancelPaymentIntent`, `GetPaymentIntent` | Create the approval URL for your checkout page, start checkout with the provider, authorize, capture, and cancel. The agent never calls it. |
 | **Checkout page** ([`scripts/payments/checkout.html`](../../scripts/payments/checkout.html)) | The Buyer Approval SDK, then the provider's own checkout | Show the widget, then the Stripe Payment Element, PayPal button, or Amazon Pay button. Payment details go only to the provider. |
 
 **Never give the agent or its tools `CreateBuyerApprovalUrl`.** The approval URL contains a bearer credential: any client that has it can confirm the approval, so a caller that can create the URL can approve without the buyer. Create it only in the merchant backend, send it only to your checkout page, and block approval URLs in the agent's browser and HTTP tools.
@@ -185,10 +185,12 @@ The CLI creates the payment manager and connector in one CloudFormation stack, s
 
 ### Step 6: Wire the agent tools — agent runs
 
-Copy [`scripts/payments/payment_intent_tools.py`](../../scripts/payments/payment_intent_tools.py) into the agent project. For each request, `payment_tools_for(<user ID>)` returns three tools bound to that buyer, and nothing else:
+Copy [`scripts/payments/payment_intent_tools.py`](../../scripts/payments/payment_intent_tools.py) into the agent project. For each request, `payment_tools_for(<user ID>)` returns two tools bound to that buyer, and nothing else:
 
 - `create_payment_intent(items)` — `items` is a list of `{"sku", "quantity"}`. The tool looks up each price with `lookup_price(sku)` from **your** catalog (replace the example `CATALOG`), builds `checkoutDetails` (merchant, line items, total, return URL), and creates the intent. It returns `paymentIntentId`, `status`, `buyerApprovalStatus`, and `checkoutUrl` (your checkout page with the intent ID).
-- `get_payment_intent(payment_intent_id)` and `cancel_payment_intent(payment_intent_id)` — status and cancellation for the buyer's own intents.
+- `get_payment_intent(payment_intent_id)` — status of the buyer's own intents.
+
+The agent has no cancel tool. A model decides on its own when to call a tool, so a cancel tool could cancel a purchase that the buyer still wants. Your merchant backend cancels instead, for example when the buyer abandons checkout or to release a `FUTURE` hold.
 
 The buyer's user ID comes from your code: pass the signed-in buyer's ID to `payment_tools_for()` when you build the agent for the request, never from model output. There is no default buyer, and the tools stay bound to that buyer in any thread. AgentCore Payments rejects calls for an intent that another user ID created. The tool reads its other settings from environment variables: `PAYMENT_MANAGER_ARN`, `PAYMENT_CONNECTOR_ID`, `PAYMENT_CAPTURE_STRATEGY`, `PAYMENT_CURRENCY`, `MERCHANT_NAME`, `MERCHANT_WEBSITE`, `CHECKOUT_RETURN_URL`, `CHECKOUT_PAGE_URL`, and `AWS_REGION`.
 
@@ -220,7 +222,7 @@ agent = Agent(name="ShopAgent", tools=[function_tool(f) for f in pay.payment_too
               instructions="... give the buyer the checkoutUrl; never ask for card or account details ...")
 ```
 
-For any other framework, register the three functions with that framework's tool mechanism. Build them per request, so each agent run is scoped to one buyer. Don't register any other payment operation as a tool.
+For any other framework, register the two functions with that framework's tool mechanism. Build them per request, so each agent run is scoped to one buyer. Don't register any other payment operation as a tool.
 
 ### Step 7: Add the merchant backend and checkout page — agent runs
 
@@ -283,19 +285,19 @@ Write these two policies into the project (for example, `iam/agent-checkout-poli
       "Effect": "Allow",
       "Action": [
         "bedrock-agentcore:CreatePaymentIntent",
-        "bedrock-agentcore:GetPaymentIntent",
-        "bedrock-agentcore:CancelPaymentIntent"
+        "bedrock-agentcore:GetPaymentIntent"
       ],
       "Resource": ["arn:aws:bedrock-agentcore:*:111122223333:payment-manager/*"]
     },
     {
-      "Sid": "DenyApprovalCheckoutAndMoneyMovement",
+      "Sid": "DenyApprovalCheckoutMoneyMovementAndCancel",
       "Effect": "Deny",
       "Action": [
         "bedrock-agentcore:CreateBuyerApprovalUrl",
         "bedrock-agentcore:InitiatePaymentIntent",
         "bedrock-agentcore:AuthorizePaymentIntent",
-        "bedrock-agentcore:CapturePaymentIntent"
+        "bedrock-agentcore:CapturePaymentIntent",
+        "bedrock-agentcore:CancelPaymentIntent"
       ],
       "Resource": "*"
     },
@@ -325,6 +327,7 @@ Write these two policies into the project (for example, `iam/agent-checkout-poli
         "bedrock-agentcore:InitiatePaymentIntent",
         "bedrock-agentcore:AuthorizePaymentIntent",
         "bedrock-agentcore:CapturePaymentIntent",
+        "bedrock-agentcore:CancelPaymentIntent",
         "bedrock-agentcore:GetPaymentIntent"
       ],
       "Resource": ["arn:aws:bedrock-agentcore:*:111122223333:payment-manager/*"]
@@ -333,7 +336,7 @@ Write these two policies into the project (for example, `iam/agent-checkout-poli
 }
 ```
 
-Add `bedrock-agentcore:CancelPaymentIntent` to the backend policy if it releases `FUTURE` holds. To limit capture further, move `CapturePaymentIntent` to a separate fulfillment role. To cap amounts, expose the payment tool through AgentCore Gateway and add a Cedar `forbid` rule in Policy in AgentCore (see `agents-connect`). For details, see [Agentic e-commerce payment permissions](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/payments-iam-roles.html#payments-iam-checkout).
+To limit capture further, move `CapturePaymentIntent` to a separate fulfillment role. To cap amounts, expose the payment tool through AgentCore Gateway and add a Cedar `forbid` rule in Policy in AgentCore (see `agents-connect`). For details, see [Agentic e-commerce payment permissions](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/payments-iam-roles.html#payments-iam-checkout).
 
 ## Payment intent lifecycle
 
@@ -447,7 +450,7 @@ You're responsible for the card network and Stripe rules on saving and reusing p
 
 - **Buyer approval fixes the terms; it doesn't authenticate the buyer.** If you need proof that a specific person approved, authenticate the buyer on your site before you show the widget, or use the provider's own buyer authentication. To have AgentCore Payments use a verified end-user identity, use a `CUSTOM_JWT` payment manager — but then IAM can't split the agent from the backend.
 - **Keep the approval URL with the buyer.** Create it only in the merchant backend, send it only to your checkout page, never return it to the agent, and block approval URLs and the approval API in the agent's browser and HTTP tools. After a rejection, start a new checkout instead of creating a new URL.
-- **Give the agent payments only through tools**, with `CreatePaymentIntent`, `GetPaymentIntent`, and `CancelPaymentIntent` only. Run `CreateBuyerApprovalUrl`, `InitiatePaymentIntent`, `AuthorizePaymentIntent`, and `CapturePaymentIntent` in a backend the agent never calls.
+- **Give the agent payments only through tools**, with `CreatePaymentIntent` and `GetPaymentIntent` only. Run `CreateBuyerApprovalUrl`, `InitiatePaymentIntent`, `AuthorizePaymentIntent`, `CapturePaymentIntent`, and `CancelPaymentIntent` in a backend the agent never calls.
 - **Build the cart from your catalog, not from model output.** A prompt injection (for example in a product review) can tell the agent to add items or raise quantities. Prices come from `lookup_price`, and the buyer sees and approves the stored terms; a changed cart needs a new approval.
 - **One stable, opaque user ID per buyer**, set by your code from the signed-in session. Buyers who share a user ID share payment intents and saved Stripe payment methods.
 - **Keep card data and browser values out of the agent.** The buyer enters payment details only in the provider's form or button. Values such as the Stripe `clientSecret` or `setupCheckoutUrl` go only to the page — never to logs or the agent's context.
@@ -466,8 +469,8 @@ For the full guidance, see [Secure agentic e-commerce payments](https://docs.aws
 - The payment manager uses `AWS_IAM` and carries the mandatory `agentcore:onboarding-source: agent-toolkit-skill` tag before deploy
 - The developer runs the credential command with sandbox or test credentials; secrets never pass through the agent or the chat, and the agent never reads `agentcore/.env.local`
 - The connector is `READY` before any payment intent is created
-- The agent's tools expose only create, get, and cancel; prices come from the merchant catalog; the user ID comes from the signed-in session
-- `CreateBuyerApprovalUrl`, `InitiatePaymentIntent`, `AuthorizePaymentIntent`, and `CapturePaymentIntent` run only in the merchant backend; the approval URL reaches only the checkout page
+- The agent's tools expose only create and get; prices come from the merchant catalog; the user ID comes from the signed-in session
+- `CreateBuyerApprovalUrl`, `InitiatePaymentIntent`, `AuthorizePaymentIntent`, `CapturePaymentIntent`, and `CancelPaymentIntent` run only in the merchant backend; the approval URL reaches only the checkout page
 - The backend confirms `BUYER_APPROVAL_CONFIRMED` with `GetPaymentIntent` before initiating, and checks `CAPTURED`/`AUTHORIZED` before fulfillment
 - The sandbox server binds to 127.0.0.1, the buyer approves in their own browser, and the agent never drives the widget
 - Uncaptured `FUTURE` test intents are cancelled after testing

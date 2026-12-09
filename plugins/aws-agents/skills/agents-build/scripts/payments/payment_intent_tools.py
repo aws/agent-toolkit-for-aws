@@ -1,20 +1,21 @@
 """Agent-side payment intent tools for AgentCore Payments agentic e-commerce (Amazon Pay, Stripe, PayPal).
 
 Copy this file into your agent project. For each request, call payment_tools_for(<signed-in buyer's
-ID>) and register the three functions it returns in whatever framework you use (Strands, LangGraph,
+ID>) and register the two functions it returns in whatever framework you use (Strands, LangGraph,
 OpenAI Agents SDK, etc.):
 
   create_payment_intent(items)          -> builds the cart from YOUR catalog, creates the intent
   get_payment_intent(payment_intent_id) -> reports status and buyer approval status
-  cancel_payment_intent(payment_intent_id)
 
 The tools return only the payment intent ID, its statuses, and the link to your
 own checkout page. They never return an approval URL, partnerIntentData (such as
 the Stripe clientSecret), or provider credentials, and they never call
-CreateBuyerApprovalUrl, InitiatePaymentIntent, AuthorizePaymentIntent, or
-CapturePaymentIntent. Those run in your merchant backend (checkout_backend.py),
-which the agent never calls. Run these tools with a role that allows only
-CreatePaymentIntent, GetPaymentIntent, and CancelPaymentIntent.
+CreateBuyerApprovalUrl, InitiatePaymentIntent, AuthorizePaymentIntent,
+CapturePaymentIntent, or CancelPaymentIntent. Those run in your merchant backend
+(checkout_backend.py), which the agent never calls. The agent has no cancel tool:
+a model decides on its own when to call a tool, so it could cancel a purchase
+that the buyer still wants. Run these tools with a role that allows only
+CreatePaymentIntent and GetPaymentIntent.
 
 Trusted inputs come from your code, not from the model:
   - prices: lookup_price(sku) reads YOUR catalog; the model picks only SKUs and quantities
@@ -80,8 +81,9 @@ def _create_payment_intent(user_id, items):
     """Create a payment intent for the buyer's cart and return its ID and checkout link.
 
     items: a list of {"sku": "<catalog SKU>", "quantity": <1-99>}. Prices come from the
-    merchant catalog, not from this argument. The buyer approves the merchant, line items,
-    and total in the approval widget on the checkout page before anything is charged.
+    merchant catalog, not from this argument. The buyer approves the merchant and the total,
+    with the number of items, in the approval widget on the checkout page before anything is
+    charged.
     """
     if not _manager or not PAYMENT_CONNECTOR_ID or not MERCHANT_NAME:
         return _error("Payments are not configured. Set PAYMENT_MANAGER_ARN, PAYMENT_CONNECTOR_ID, and MERCHANT_NAME.")
@@ -141,22 +143,11 @@ def _get_payment_intent(user_id, payment_intent_id):
     return json.dumps(_summary(intent))
 
 
-def _cancel_payment_intent(user_id, payment_intent_id):
-    """Cancel a payment intent that the buyer abandoned. Captured payments can't be cancelled."""
-    if not _manager:
-        return _error("Payments are not configured. Set PAYMENT_MANAGER_ARN.")
-    try:
-        intent = _manager.cancel_payment_intent(payment_intent_id=payment_intent_id, user_id=user_id)
-    except Exception as e:  # noqa: BLE001
-        return _error(f"Could not cancel the payment intent: {e}")
-    return json.dumps(_summary(intent))
-
-
 def payment_tools_for(user_id):
-    """Return the three payment intent tools, bound to one signed-in buyer. Create them per request.
+    """Return the two payment intent tools, bound to one signed-in buyer. Create them per request.
 
     user_id must come from your authenticated session, never from model output. AgentCore
-    Payments rejects get and cancel calls for an intent that another user ID created.
+    Payments rejects a get call for an intent that another user ID created.
     """
     if not isinstance(user_id, str) or not user_id.strip() or user_id != user_id.strip():
         raise ValueError("payment_tools_for() needs the signed-in buyer's user ID")
@@ -165,8 +156,9 @@ def payment_tools_for(user_id):
         """Create a payment intent for the buyer's cart and return its ID and checkout link.
 
         items: a list of {"sku": "<catalog SKU>", "quantity": <1-99>}. Prices come from the
-        merchant catalog, not from this argument. The buyer approves the merchant, line items,
-        and total in the approval widget on the checkout page before anything is charged.
+        merchant catalog, not from this argument. The buyer approves the merchant and the total,
+        with the number of items, in the approval widget on the checkout page before anything is
+        charged.
         """
         return _create_payment_intent(user_id, items)
 
@@ -174,8 +166,4 @@ def payment_tools_for(user_id):
         """Report the status and buyer approval status of one of this buyer's payment intents."""
         return _get_payment_intent(user_id, payment_intent_id)
 
-    def cancel_payment_intent(payment_intent_id: str) -> str:
-        """Cancel a payment intent that the buyer abandoned. Captured payments can't be cancelled."""
-        return _cancel_payment_intent(user_id, payment_intent_id)
-
-    return [create_payment_intent, get_payment_intent, cancel_payment_intent]
+    return [create_payment_intent, get_payment_intent]
