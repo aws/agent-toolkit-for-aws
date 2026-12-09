@@ -163,7 +163,8 @@ def test_cli_plan_names_the_baseline_and_the_default_candidates_from_the_design(
     _patch_pricing(monkeypatch)
     assert QC.main(["plan", str(tmp_path), "--baseline", f"{BASE}=converse"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["baseline_model"] == BASE and out["candidates"] == [CAND]
+    assert out["baseline_model"] == BASE and out["candidate_models"] == [CAND]
+    assert [(c["model_id"], c["calls"]) for c in out["candidates"]] == [(BASE, out["cases"] * out["repeats"]), (CAND, out["cases"] * out["repeats"])]  # per-model rows are kept
 
 
 def test_cli_run_calls_the_client_and_writes_the_result(tmp_path: Path, monkeypatch, capsys) -> None:
@@ -200,6 +201,22 @@ def test_cli_plan_and_run_refuse_a_baseline_that_cannot_be_priced_before_any_cal
     assert built == []
 
 
+def test_cli_plan_and_run_refuse_when_every_candidate_is_refused_before_any_call(tmp_path: Path, monkeypatch, capsys) -> None:
+    _write(tmp_path)
+    _patch_pricing(monkeypatch)
+    built = []
+    monkeypatch.setattr(QC.client_mod, "make_client", lambda *a, **k: built.append(1))
+    unpriced = "us.anthropic.claude-opus-5-5"
+    for command in ("plan", "run"):
+        assert QC.main([command, str(tmp_path), "--baseline", f"{BASE}=converse", "--candidate", f"{unpriced}=converse", "--region", "us-east-1"]) == 1
+        out = json.loads(capsys.readouterr().out)
+        assert out["error"] == "no_usable_candidate" and unpriced in out["detail"] and "no price" in out["detail"]
+    assert built == []
+    # one usable candidate beside a refused one still runs, and the refused one is named in the plan
+    assert QC.main(["plan", str(tmp_path), "--baseline", f"{BASE}=converse", "--candidate", f"{unpriced}=converse", "--candidate", f"{CAND}=converse"]) == 0
+    assert [r["model_id"] for r in json.loads(capsys.readouterr().out)["refused"]] == [unpriced]
+
+
 def test_cli_plan_skips_an_embedding_row_and_names_it(tmp_path: Path, monkeypatch, capsys) -> None:
     _write(tmp_path)
     design = json.loads((tmp_path / "aws-design-ai.json").read_text())
@@ -208,7 +225,7 @@ def test_cli_plan_skips_an_embedding_row_and_names_it(tmp_path: Path, monkeypatc
     _patch_pricing(monkeypatch)
     assert QC.main(["plan", str(tmp_path), "--baseline", f"{BASE}=converse"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["candidates"] == [CAND] and [(r["model_id"], r["api"]) for r in out["skipped_rows"]] == [("amazon.titan-embed-text-v2:0", "invoke")]
+    assert out["candidate_models"] == [CAND] and [(r["model_id"], r["api"]) for r in out["skipped_rows"]] == [("amazon.titan-embed-text-v2:0", "invoke")]
 
 
 def test_cli_a_bad_baseline_prints_the_json_error_instead_of_a_traceback(tmp_path: Path, capsys) -> None:
