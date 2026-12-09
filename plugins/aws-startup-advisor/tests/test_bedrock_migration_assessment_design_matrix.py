@@ -371,7 +371,7 @@ def _image_target(source_price: float | None, prices: dict[str, float]) -> str:
     """design-ai.md Step 2 item 1: Core or Ultra, whichever is nearer the source's per-image price; Core on a tie or when unknown."""
     if source_price is None:
         return CORE
-    return min((CORE, ULTRA), key=lambda t: (abs(prices[t] - source_price), t != CORE))
+    return min((CORE, ULTRA), key=lambda t: (round(abs(prices[t] - source_price), 9), t != CORE))  # rounded so a tie is not decided by float error
 def test_the_image_rule_is_stated_in_design_step_2_item_1() -> None:
     item = " ".join(DESIGN_DOC[DESIGN_DOC.index("1. **By capability:**"):DESIGN_DOC.index("2. **Text models")].split())
     for phrase in ("whichever is nearer the source's per-image price in `source-provider-pricing.md` (Core on a tie)",
