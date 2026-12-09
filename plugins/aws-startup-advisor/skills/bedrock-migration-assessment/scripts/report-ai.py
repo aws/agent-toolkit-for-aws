@@ -31,6 +31,7 @@ def _load(name: str, file: str):
 
 
 readiness = _load("bma_report_readiness", "readiness.py")
+access_report = _load("bma_report_access", "access_report.py")
 
 REPORT = "migration-report.html"
 USAGE_FILES = ("openai-usage-profile.json", "anthropic-usage-profile.json", "openrouter-usage-profile.json")
@@ -357,20 +358,10 @@ def _gap_risk(gap: dict) -> str:
     return f"Not designed: {e(what)}. {e(gap['detail'])}; keep it on its current provider or plan its move separately."
 
 
-# PROPOSED founder-facing copy (PR 3 of #933). This wording is a proposal pending the Startups-team /
-# brand sign-off noted in the PR; it has not been approved as final. The whole report is already a
-# "draft for review" (see the footer), and this section inherits that framing.
-ACCESS_STATUS_LABELS = {
-    "enabled": "Reachable now",
-    "requested_pending": "Access requested — pending",
-    "not_available_in_region": "Not served in this Region",
-    "model_not_found": "Not found in this Region",
-    "needs_explicit_enable": "Enable on the Bedrock console",
-    "needs_first_use_form": "Enable and submit the use-case form",
-    "needs_mantle": "Verify on the bedrock-mantle endpoint",
-    "needs_marketplace_perms": "Grant Marketplace permissions",
-    "unknown": "Not verified",
-}
+# The status vocabulary and founder-facing copy are the shared SSOT in access_report.py, so this
+# section and the combined-run report (scripts/integration-validation.py) stay in lockstep. That
+# wording is PROPOSED, pending the Startups-team / brand sign-off noted in #933.
+ACCESS_STATUS_LABELS = access_report.ACCESS_STATUS_LABELS
 
 
 def render_access(ctx: dict) -> str:
@@ -378,23 +369,14 @@ def render_access(ctx: dict) -> str:
     access-readiness.json it reports each model's reachability; without it, it is the gate itself,
     telling the reader to verify access before cutover and never implying a model is reachable."""
     access = ctx.get("access")
-    targets = [t for t in (access.get("targets") or []) if isinstance(t, dict)] if access else []
+    targets = access_report.target_rows(access) if access else []
     if not access or not targets:
-        return _section("exec-access",
-                        "<p>Model access has not been verified for this run. A model can be designed and priced "
-                        "and still be unreachable until it is enabled on your account — access is approved "
-                        "separately from quota, and neither implies the other. Before you move any traffic, run "
-                        "the bedrock-migration-assessment Access check for every recommended model and confirm "
-                        "each one is reachable. Until then, treat model access as unconfirmed.</p>")
+        return _section("exec-access", access_report.GATE_BODY)
     rows = [[f"<code>{e(t.get('source_model_id'))}</code>", f"<code>{e(t.get('aws_model_id'))}</code>",
-             e(ACCESS_STATUS_LABELS.get(t.get("status"), t.get("status"))), e(t.get("detail"))] for t in targets]
+             e(access_report.status_label(t.get("status"))), e(t.get("detail"))] for t in targets]
     region = access.get("availability_region") or access.get("design_region")
-    top = ACCESS_STATUS_LABELS.get(access.get("status"), access.get("status"))
-    intro = (f"<p>Checked against the access you captured{f' for {e(region)}' if region else ''}. "
-             f"Overall: {e(top)}. Only a Reachable-now status means a model can be called today; for anything "
-             "else, complete the step shown before you move traffic. This reflects the access at capture time, so "
-             "re-check close to cutover.</p>")
-    return _section("exec-access", intro + _table("Model access readiness",
+    top = access_report.status_label(access.get("status"))
+    return _section("exec-access", access_report.intro(region, top) + _table("Model access readiness",
                     ["Source model", "Bedrock model", "Access status", "What to do"], rows))
 
 

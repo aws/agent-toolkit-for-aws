@@ -457,8 +457,9 @@ def host_answers(heroku_dir: Path, bma_dir: Path, stop_after: str) -> dict:
     design, startup = _host_constraints(heroku_dir)
     if record["status"] == "converted":
         record.update(assessment_dir=bma_dir.name, status="in_progress")
+    held = _held_record(held_path)
     copied = "through" in record or "pending_artifacts" in record
-    if copied and not _host_matches(_held_record(held_path), design, startup):
+    if copied and not _host_matches(held, design, startup):
         for field in RECORDED_COPIES:
             _remove_copies(heroku_dir, record.pop(field, {}))
         _restore_preferences(heroku_dir)
@@ -466,8 +467,35 @@ def host_answers(heroku_dir: Path, bma_dir: Path, stop_after: str) -> dict:
         record.update(status="in_progress", artifacts={})
     stop_after = max(stop_after, record.get("through", "clarify"), key=PHASE_ORDER.index)  # a rerun keeps the accepted phase
     _write_json(record_path, record)
-    _write_json(held_path, _host_doc(design, startup, stop_after))
-    return {"ok": True, "assessment_dir": bma_dir.name, "stop_after": stop_after, "host_answers": sorted([*design, *startup])}
+    doc = _host_doc(design, startup, stop_after)
+    carried = _access_offer_of(held)  # a resumed handoff keeps whether the access request was already offered
+    if carried is not None:
+        doc["access_offer"] = carried
+    _write_json(held_path, doc)
+    return {"ok": True, "assessment_dir": bma_dir.name, "stop_after": stop_after,
+            "host_answers": sorted([*design, *startup]), "access_offer": carried}
+
+
+def _access_offer_of(held: Any) -> dict | None:
+    """The valid access_offer carried in a host-answers.json, or None. PROPOSED (PR 5 of #933)."""
+    value = held.get("access_offer") if isinstance(held, dict) else None
+    if isinstance(value, dict) and not set(value) - {"offered", "started"} and isinstance(value.get("offered"), bool) \
+            and isinstance(value.get("started", False), bool):
+        return {"offered": bool(value.get("offered")), "started": bool(value.get("started"))}
+    return None
+
+
+def access_offer(bma_dir: Path, started: bool) -> dict:
+    """Record on the open handoff that the host offered the early Bedrock model-access request this
+    run (and whether the user started it), so the assessment offers it once. PROPOSED (PR 5 of #933)."""
+    held_path = bma_dir / "host-answers.json"
+    held = _held_record(held_path)
+    if not isinstance(held, dict):
+        raise HandoffError("handoff_not_open", "no readable host-answers.json to record the access offer on; run host-answers first")
+    prev = _access_offer_of(held) or {}
+    held["access_offer"] = {"offered": True, "started": bool(started) or bool(prev.get("started"))}
+    _write_json(held_path, held)
+    return {"ok": True, "access_offer": held["access_offer"]}
 
 
 def accept(heroku_dir: Path, bma_dir: Path, through: str) -> dict:
@@ -593,6 +621,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("heroku_dir", type=Path)
     p.add_argument("bma_dir", type=Path)
     p.add_argument("--through", choices=tuple(THROUGH_FILES), required=True)
+    p = sub.add_parser("access-offer", help="record that the early Bedrock model-access request was offered this run")
+    p.add_argument("bma_dir", type=Path)
+    p.add_argument("--started", action="store_true", help="the user chose to start the request (routed to bedrock-model-access-for-startups)")
     args = parser.parse_args(argv)
     try:
         if args.command == "probe":
@@ -605,6 +636,8 @@ def main(argv: list[str] | None = None) -> int:
                 result = convert(args.heroku_dir)
             elif args.command == "host-answers":
                 result = host_answers(args.heroku_dir, args.bma_dir, args.stop_after)
+            elif args.command == "access-offer":
+                result = access_offer(args.bma_dir, args.started)
             else:
                 result = accept(args.heroku_dir, args.bma_dir, args.through)
             code = 0

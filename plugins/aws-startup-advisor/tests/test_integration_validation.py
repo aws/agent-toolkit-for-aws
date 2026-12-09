@@ -944,3 +944,94 @@ def test_the_script_copied_into_a_skill_reads_the_sibling_skills_catalog(tmp_pat
     _edit_profile(run_dir, lambda d: d["ai_sources"].append(dict(MISTRAL_SOURCE)))
     result = _run(script, "write", run_dir, "--host", "heroku-to-aws")
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+# --------------------------------------------------------------------------- Bedrock model-access section (PR 5 of #933)
+
+
+def _access(run_dir: Path, status: str = "needs_explicit_enable") -> None:
+    """Write an access-readiness.json the way bedrock-migration-assessment's Access check would."""
+    _dump(run_dir / "access-readiness.json", {
+        "ok": True, "check": "access", "status": status,
+        "design_region": "us-east-1", "availability_region": "us-east-1", "availability_read": True,
+        "targets": [{"source_model_id": "gpt-4o", "aws_model_id": "anthropic.claude-sonnet-4-5-20250929-v1:0",
+                     "foundation_model_id": "anthropic.claude-sonnet-4-5-20250929-v1:0", "endpoint": "bedrock-runtime",
+                     "status": status, "detail": "Enable it on the Bedrock console Model access page."}],
+    })
+
+
+def test_a_combined_report_carries_the_access_gate_when_access_was_not_read(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _write(run_dir)
+    assert _run(SCRIPT, "report", run_dir).returncode == 0
+    html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
+    assert html.count('<section id="exec-access"') == 1 and 'data-access-read="false"' in html
+    assert html.count('href="#exec-access"') == 1
+    assert "Model access has not been verified for this run" in html and "data-source-sha256" not in html.split('id="exec-access"')[1].split("</section>")[0]
+    shared, local = _validators(run_dir)
+    assert shared.returncode == 0, shared.stdout + shared.stderr
+    assert local.returncode == 0, local.stdout + local.stderr
+
+
+def test_a_combined_report_carries_the_access_table_when_the_check_ran(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _access(run_dir)
+    _write(run_dir)
+    assert _run(SCRIPT, "report", run_dir).returncode == 0
+    html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
+    section = html.split('id="exec-access"')[1].split("</section>")[0]
+    assert html.count('<section id="exec-access"') == 1 and 'data-access-read="true"' in html
+    assert f'data-source-sha256="{_sha(run_dir / "access-readiness.json")}"' in html
+    assert 'data-access-status="needs_explicit_enable"' in html
+    assert "anthropic.claude-sonnet-4-5-20250929-v1:0" in section and "Enable on the Bedrock console" in section
+    # Section order and TOC order both read integration-validation, then exec-access, then exec-assumptions.
+    assert (html.index('<section id="integration-validation"') < html.index('<section id="exec-access"')
+            < html.index('<section id="exec-assumptions"'))
+    toc = [m.group(1) for m in re.finditer(r'<li><a href="#([a-z-]+)">', html)]
+    assert toc.index("integration-validation") < toc.index("exec-access") < toc.index("exec-assumptions")
+    first = html
+    assert _run(SCRIPT, "report", run_dir).returncode == 0
+    assert (run_dir / "migration-report.html").read_text(encoding="utf-8") == first
+    shared, local = _validators(run_dir)
+    assert shared.returncode == 0, shared.stdout + shared.stderr
+    assert local.returncode == 0, local.stdout + local.stderr
+
+
+def test_the_validator_catches_a_stale_access_section(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _access(run_dir)
+    _write(run_dir)
+    _run(SCRIPT, "report", run_dir)
+    _access(run_dir, status="unknown")  # change the file after the report was spliced
+    shared, _ = _validators(run_dir)
+    assert shared.returncode == 1 and "access-readiness.json" in shared.stderr
+    _run(SCRIPT, "report", run_dir)  # re-splice picks up the new file
+    shared, _ = _validators(run_dir)
+    assert shared.returncode == 0, shared.stderr
+
+
+def test_a_combined_report_missing_the_access_section_fails(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _write(run_dir)
+    _run(SCRIPT, "report", run_dir)
+    html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
+    stripped = re.sub(r'<section id="exec-access"[^>]*>.*?</section>\n?', "", html, flags=re.S)
+    (run_dir / "migration-report.html").write_text(stripped, encoding="utf-8")
+    shared, _ = _validators(run_dir)
+    assert shared.returncode == 1 and "exec-access" in shared.stderr
+
+
+@pytest.mark.parametrize("payload", ["{ not json", json.dumps({"check": "quota", "ok": True}),
+                                     json.dumps({"check": "access", "ok": False}),
+                                     json.dumps({"check": "access", "ok": True, "targets": {}})],
+                         ids=["not-json", "wrong-check", "not-ok", "targets-not-list"])
+def test_a_malformed_access_readiness_renders_the_gate_not_a_crash(payload: str, tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    (run_dir / "access-readiness.json").write_text(payload, encoding="utf-8")
+    _write(run_dir)
+    result = _run(SCRIPT, "report", run_dir)
+    assert result.returncode == 0 and "Traceback" not in result.stderr, result.stderr
+    html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
+    assert html.count('<section id="exec-access"') == 1 and 'data-access-read="false"' in html
+    shared, _ = _validators(run_dir)
+    assert shared.returncode == 0, shared.stderr

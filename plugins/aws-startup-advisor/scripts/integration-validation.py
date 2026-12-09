@@ -17,6 +17,12 @@ from typing import Any
 OUT = "integration-validation.json"
 REPORT = "migration-report.html"
 SECTION_ID = "integration-validation"
+# The Bedrock model-access go-live gate, spliced into a combined report so the host report inherits
+# the assessment's access gate (PR 5 of #933). access-readiness.json is the Access check's optional
+# output; its vocabulary and founder-facing copy are the shared SSOT in bedrock-migration-assessment's
+# scripts/access_report.py, which report-ai.py renders too.
+ACCESS_SECTION_ID = "exec-access"
+ACCESS_READINESS = "access-readiness.json"
 # Per host: the infrastructure files its Generate gate requires, and where Clarify stores the target Region.
 HOSTS = {
     "gcp-to-aws": {"infra": ("aws-design.json", "estimation-infra.json", "generation-infra.json", "validation-report.json"),
@@ -669,6 +675,77 @@ LABELS = {"infrastructure": "Infrastructure track", "ai": "AI track", "networkin
           "validation_dependencies": "Validation dependencies"}
 SECTION_RE = re.compile(r'<section id="integration-validation"[^>]*>.*?</section>\n?', re.S)
 TOC_RE = re.compile(r'[ \t]*<li><a href="#integration-validation">[^<]*</a></li>\n?')
+ACCESS_SECTION_RE = re.compile(r'<section id="exec-access"[^>]*>.*?</section>\n?', re.S)
+ACCESS_TOC_RE = re.compile(r'[ \t]*<li><a href="#exec-access">[^<]*</a></li>\n?')
+
+
+def _load_access_report():
+    """Load bedrock-migration-assessment's scripts/access_report.py — the shared source of the
+    model-access vocabulary and copy. Returns the module, or None when the sibling skill cannot be
+    read (a combined run always has it installed; None simply leaves the section unspliced)."""
+    for engine in ENGINE_DIRS:
+        module_file = engine / "scripts" / "access_report.py"
+        if not module_file.is_file():
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location("integration_access_report", module_file)
+            module = importlib.util.module_from_spec(spec)
+            before = sys.dont_write_bytecode
+            sys.dont_write_bytecode = True  # leave no __pycache__ inside the other skill
+            try:
+                spec.loader.exec_module(module)
+            finally:
+                sys.dont_write_bytecode = before
+            return module
+        except (Exception, SystemExit):  # noqa: BLE001 - any failure to read the sibling means no section
+            return None
+    return None
+
+
+def _access_table(access_mod: Any, targets: list[dict]) -> str:
+    rows = []
+    for t in targets:
+        cells = [f"<code>{html.escape(str(t.get('source_model_id') or ''))}</code>",
+                 f"<code>{html.escape(str(t.get('aws_model_id') or ''))}</code>",
+                 html.escape(access_mod.status_label(t.get("status"))),
+                 html.escape(str(t.get("detail") or ""))]
+        rows.append("<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
+    head = "".join(f'<th scope="col">{html.escape(h)}</th>'
+                   for h in ("Source model", "Bedrock model", "Access status", "What to do"))
+    return ("<table>\n  <caption>Model access readiness</caption>\n"
+            f'  <thead><tr>{head}</tr></thead>\n  <tbody>\n' + "".join(f"    {r}\n" for r in rows) + "  </tbody>\n</table>\n")
+
+
+def _access_section(run_dir: Path, access_mod: Any) -> str | None:
+    """The Bedrock model-access go-live section for a combined report, or None when the shared copy
+    cannot be loaded. Renders the gate (access not read, or no targets) or the per-model table — the
+    same two states the assessment's own report renders — deciding which via access_report."""
+    if access_mod is None:
+        return None
+    state, data, digest = access_mod.section_state(run_dir / ACCESS_READINESS)
+    heading = html.escape(access_mod.SECTION_HEADING)
+    if state != "table":
+        return (f'<section id="{ACCESS_SECTION_ID}" data-access-read="false">\n'
+                f"<h2>{heading}</h2>\n{access_mod.GATE_BODY}\n</section>\n")
+    targets = access_mod.target_rows(data)
+    region = data.get("availability_region") or data.get("design_region")
+    top = access_mod.status_label(data.get("status"))
+    body = access_mod.intro(region, top) + _access_table(access_mod, targets)
+    status = html.escape(str(data.get("status") or ""))
+    return (f'<section id="{ACCESS_SECTION_ID}" data-access-read="true" data-access-status="{status}" '
+            f'data-source-sha256="{digest}">\n<h2>{heading}</h2>\n{body}</section>\n')
+
+
+def _insert_access_toc(text: str) -> str:
+    # Before the exec-assumptions TOC entry, which puts it just after the integration-validation
+    # entry, matching the section order the two _insert_section calls produce.
+    match = re.search(r'^([ \t]*)<li><a href="#exec-assumptions">', text, re.M)
+    if match is None:
+        match = re.search(r'^([ \t]*)<li><a href="#integration-validation">', text, re.M)
+    if match is None:
+        return text
+    line = f'{match.group(1)}<li><a href="#{ACCESS_SECTION_ID}">Bedrock model access</a></li>\n'
+    return text[:match.start()] + line + text[match.start():]
 
 
 def _section(doc: dict, digest: str) -> str:
@@ -734,10 +811,14 @@ def report(run_dir: Path) -> tuple[int, dict]:
         text = target.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         raise UsageError("report_unreadable", f"{REPORT} is not readable UTF-8") from None
-    stripped = TOC_RE.sub("", SECTION_RE.sub("", text))
+    stripped = ACCESS_TOC_RE.sub("", ACCESS_SECTION_RE.sub("", TOC_RE.sub("", SECTION_RE.sub("", text))))
     if has_file:
         doc, digest = _read_doc(source)
-        updated, state = _insert_toc(_insert_section(stripped, _section(doc, digest))), "spliced"
+        updated = _insert_toc(_insert_section(stripped, _section(doc, digest)))
+        access_section = _access_section(run_dir, _load_access_report())
+        if access_section is not None:
+            updated = _insert_access_toc(_insert_section(updated, access_section))
+        state = "spliced"
     else:
         updated, state = stripped, "removed" if stripped != text else "unchanged"
     if updated != text:
