@@ -355,9 +355,10 @@ def _service_rows(projected: object) -> list[tuple[tuple[str, ...], str | None, 
         if not isinstance(key, str):
             continue
         # `supporting` groups priced services (Secrets Manager, CloudWatch, ECR) that are
-        # part of the total. Without a figure of its own, each child is a row.
+        # part of the total. Without a usable figure of its own (absent, or present
+        # but null or out of range), each child is a row.
         if (key == "supporting" and isinstance(entry, dict)
-                and not any(k in entry for k in AMOUNT_FIELDS)):
+                and not any(_is_usable_amount(entry.get(k)) for k in AMOUNT_FIELDS)):
             # A group excluded as a whole is outside the total, so none of its children is a row.
             if entry.get("excluded_from_total") is True or entry.get("exclusion_reason"):
                 continue
