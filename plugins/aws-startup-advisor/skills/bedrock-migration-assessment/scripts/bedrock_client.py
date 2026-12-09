@@ -27,7 +27,7 @@ def _load(name: str, file: str):
     return module
 
 
-core = _load("bma_client_core", "checks-core.py")
+core = _load("bma_client_core", "checks-core.py")  # the latency and quality checks use this instance, so all share one set of exception classes
 CheckInputError = core.CheckInputError
 APIS = ("converse", "chat_completions", "responses", "messages")
 
@@ -53,16 +53,105 @@ def _dict(value: Any) -> dict:
 
 
 # ----------------------------------------------------------------------------- building the request
+def _tool_parts(tool: Any) -> tuple[str, str | None, dict] | None:
+    """(name, description, JSON Schema of the arguments) from a tool in any shape an application writes, or None.
+
+    Recognised: Converse `toolSpec`, OpenAI Chat Completions `{type: function, function: {...}}`, OpenAI Responses and the plain
+    `{name, description, parameters}`, and Anthropic Messages `{name, description, input_schema}`.
+    """
+    tool = _dict(tool)
+    if isinstance(tool.get("toolSpec"), dict):
+        spec = tool["toolSpec"]
+        name, description, schema = spec.get("name"), spec.get("description"), _dict(spec.get("inputSchema")).get("json")
+    elif isinstance(tool.get("function"), dict):
+        name, description, schema = tool["function"].get("name"), tool["function"].get("description"), tool["function"].get("parameters")
+    elif "input_schema" in tool:
+        name, description, schema = tool.get("name"), tool.get("description"), tool["input_schema"]
+    else:
+        name, description, schema = tool.get("name"), tool.get("description"), tool.get("parameters")
+    if not (isinstance(name, str) and name and isinstance(schema, dict)):
+        return None
+    return name, description if isinstance(description, str) else None, schema
+
+
+def _tool_for(api: str, name: str, description: str | None, schema: dict) -> dict:
+    described = {"description": description} if description else {}
+    if api == "converse":
+        return {"toolSpec": {"name": name, **described, "inputSchema": {"json": schema}}}
+    if api == "chat_completions":
+        return {"type": "function", "function": {"name": name, **described, "parameters": schema}}
+    if api == "responses":
+        return {"type": "function", "name": name, **described, "parameters": schema}
+    return {"name": name, **described, "input_schema": schema}
+
+
+def _format_parts(fmt: Any) -> tuple[str, dict | None, bool | None] | None:
+    """(name, JSON Schema or None for JSON mode, strict) from a response format in any shape an application writes, or None.
+
+    Recognised: OpenAI Chat Completions `json_schema`, OpenAI Responses and Anthropic `{type: json_schema, schema}`, Converse
+    `structure.jsonSchema` (its schema is a JSON string), and OpenAI's `{type: json_object}`, which has no schema.
+    """
+    fmt = _dict(fmt)
+    if fmt.get("type") == "json_object":
+        return "json_object", None, None
+    if fmt.get("type") != "json_schema":
+        return None
+    if isinstance(fmt.get("json_schema"), dict):
+        inner = fmt["json_schema"]
+        name, schema, strict = inner.get("name"), inner.get("schema"), inner.get("strict")
+    elif isinstance(fmt.get("structure"), dict):
+        inner = _dict(fmt["structure"].get("jsonSchema"))
+        name, schema, strict = inner.get("name"), _parse(inner.get("schema")), None
+    else:
+        name, schema, strict = fmt.get("name"), fmt.get("schema"), fmt.get("strict")
+    if not isinstance(schema, dict):
+        return None
+    return name if isinstance(name, str) and name else "response", schema, strict if isinstance(strict, bool) else None
+
+
+def _format_for(api: str, name: str, schema: dict, strict: bool | None) -> dict:
+    flag = {"strict": strict} if strict is not None else {}
+    if api == "converse":
+        return {"type": "json_schema", "structure": {"jsonSchema": {"schema": json.dumps(schema), "name": name}}}
+    if api == "chat_completions":
+        return {"type": "json_schema", "json_schema": {"name": name, **flag, "schema": schema}}
+    if api == "responses":
+        return {"type": "json_schema", "name": name, **flag, "schema": schema}
+    return {"type": "json_schema", "schema": schema}
+
+
+def _is_openai(model_id: str) -> bool:
+    return core.base_id(model_id).startswith("openai.")
+
+
 def build_body(api: str, model_id: str, request: dict) -> dict:
     """The request body for one case on its client API.
 
     `request` is a test-set case's request (checks-core._request_for): a `system` string, `messages` of plain text, an output
-    limit, and the application's own `tools` and `response_format` copied as they are. Those two are placed in the field each
-    API reads them from and are not rewritten, so a case that uses them must carry them in that API's own shape, the same shape
-    the application sends (the guide says which field each API reads, with the features check's bodies as the worked example).
+    limit, and the application's own `tools` and `response_format`. Those two are read in whichever of the four API shapes the
+    application writes them (`_tool_parts`, `_format_parts`) and written in the shape this API reads, so one test set runs on
+    every target. A tool or format that is in none of those shapes, or has no form on this API (OpenAI's `json_object` on
+    Converse or Messages), raises CheckInputError `request_shape_unsupported`. What a shape cannot carry is dropped: a tool's
+    `strict` flag and `tool_choice` are not sent.
     """
     system, messages, limit = request.get("system"), request["messages"], request["max_output_tokens"]
-    tools, response_format = request.get("tools"), request.get("response_format")
+    if api not in APIS:
+        raise CheckInputError("api_unknown", f"{api!r} is not one of {', '.join(APIS)}")
+    tools: list[dict] = []
+    for tool in _list(request.get("tools")):
+        parts = _tool_parts(tool)
+        if parts is None:
+            raise CheckInputError("request_shape_unsupported", "a tool is not in a shape this check can convert "
+                                  "(Converse toolSpec, OpenAI function, or Anthropic input_schema)")
+        tools.append(_tool_for(api, *parts))
+    fmt = request.get("response_format")
+    format_parts = _format_parts(fmt) if fmt else None
+    if fmt and format_parts is None:
+        raise CheckInputError("request_shape_unsupported", "the response format is not a JSON Schema format this check can convert")
+    if format_parts and format_parts[1] is None and api in ("converse", "messages"):
+        raise CheckInputError("request_shape_unsupported", f"a json_object response format has no form on the {api} API; use a JSON Schema")
+    rendered = ({"type": "json_object"} if format_parts and format_parts[1] is None else
+                _format_for(api, *format_parts) if format_parts else None)
     if api == "converse":
         body: dict[str, Any] = {"messages": [{"role": m["role"], "content": [{"text": m["content"]}]} for m in messages],
                                 "inferenceConfig": {"maxTokens": limit}}
@@ -70,35 +159,52 @@ def build_body(api: str, model_id: str, request: dict) -> dict:
             body["system"] = [{"text": system}]
         if tools:
             body["toolConfig"] = {"tools": tools}
-        if response_format:
-            body["outputConfig"] = {"textFormat": response_format}
+        if rendered:
+            body["outputConfig"] = {"textFormat": rendered}
+            if _is_openai(model_id):  # GPT on Converse needs this beside the schema, or the schema is not enforced
+                body["additionalModelRequestFields"] = {"text": {"format": {"strict": True}}}
         return body
     if api == "chat_completions":
         msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": m["role"], "content": m["content"]} for m in messages]
         body = {"model": model_id, "messages": msgs, "max_completion_tokens": limit}
         if tools:
             body["tools"] = tools
-        if response_format:
-            body["response_format"] = response_format
+        if rendered:
+            body["response_format"] = rendered
         return body
     if api == "responses":
         inp = ([{"role": "system", "content": system}] if system else []) + [{"role": m["role"], "content": m["content"]} for m in messages]
         body = {"model": model_id, "input": inp, "max_output_tokens": limit}
         if tools:
             body["tools"] = tools
-        if response_format:
-            body["text"] = {"format": response_format}
+        if rendered:
+            body["text"] = {"format": rendered}
         return body
-    if api == "messages":
-        body = {"model": model_id, "max_tokens": limit, "messages": [{"role": m["role"], "content": m["content"]} for m in messages]}
-        if system:
-            body["system"] = system
-        if tools:
-            body["tools"] = tools
-        if response_format:
-            body["output_config"] = {"format": response_format}
-        return body
-    raise CheckInputError("api_unknown", f"{api!r} is not one of {', '.join(APIS)}")
+    body = {"model": model_id, "max_tokens": limit, "messages": [{"role": m["role"], "content": m["content"]} for m in messages]}
+    if system:
+        body["system"] = system
+    if tools:
+        body["tools"] = tools
+    if rendered:
+        body["output_config"] = {"format": rendered}
+    return body
+
+
+def check_requests(test_set: dict, model_apis: dict[str, str]) -> None:
+    """Build every case for every target before any call, and refuse naming each case and model that has no valid request.
+
+    Run in `plan` and `run`, so a tool or format that cannot be sent to a target is found before the user is asked to pay.
+    """
+    problems = []
+    for case in test_set["cases"]:
+        request = {**case["request"], "max_output_tokens": case["request"].get("max_output_tokens", core.DEFAULT_MAX_OUTPUT_TOKENS)}
+        for model_id, api in model_apis.items():
+            try:
+                build_body(api, model_id, request)
+            except CheckInputError as exc:
+                problems.append(f"case {case['id']} on {model_id} ({api}): {exc.detail}")
+    if problems:
+        raise CheckInputError("request_shape_unsupported", "; ".join(problems[:5]) + (f"; and {len(problems) - 5} more" if len(problems) > 5 else ""))
 
 
 # ----------------------------------------------------------------------------- reading the answer
@@ -153,26 +259,41 @@ def read_answer(api: str, data: Any) -> dict:
 
 
 # ----------------------------------------------------------------------------- the design reader both checks share
-def model_apis_from_design(design: Any) -> dict[str, str]:
-    """{Bedrock model id -> the client API it is called on}, from aws-design-ai.json. Leaves out bedrock-mantle rows.
+def read_design(design: Any) -> tuple[dict[str, str], list[dict]]:
+    """({Bedrock model id -> the client API it is called on}, the rows left out and why), from aws-design-ai.json.
 
     The latency and quality checks call a model on exactly the API the design row records, because a model can answer on one
-    API and fail on another. A mantle row is skipped: this client does not reach the bedrock-mantle endpoint.
+    API and fail on another. A row is left out, and named in `skipped`, when it is a bedrock-mantle row (this client does not
+    reach that endpoint), an `invoke` row (an embedding or image model: not a text request), or a second row for a model the
+    run already measures on another API (one model is measured once, on the first row's API).
     """
     rows = _dict(_dict(design).get("ai_architecture")).get("bedrock_models") if isinstance(design, dict) else None
     if not isinstance(rows, list) or not all(isinstance(r, dict) and isinstance(r.get("aws_model_id"), str) for r in rows):
         raise CheckInputError("design_unreadable", "aws-design-ai.json has no ai_architecture.bedrock_models rows with model ids")
     out: dict[str, str] = {}
+    skipped: list[dict] = []
     for row in rows:
+        model, api = row["aws_model_id"], row.get("required_client_api")
         if str(row.get("migration_path", "")).startswith("mantle_"):
+            skipped.append({"model_id": model, "api": api, "reason": "a bedrock-mantle row: this client does not call that endpoint"})
             continue
-        api = row.get("required_client_api")
+        if api == "invoke":
+            skipped.append({"model_id": model, "api": api, "reason": "an embedding or image model on the invoke API: not a text request"})
+            continue
         if api not in APIS:
-            raise CheckInputError("api_unknown", f"{row['aws_model_id']} has client API {api!r}, not one of {', '.join(APIS)}")
-        out.setdefault(row["aws_model_id"], api)
+            raise CheckInputError("api_unknown", f"{model} has client API {api!r}, not one of {', '.join(APIS)}")
+        if model not in out:
+            out[model] = api
+        elif out[model] != api:
+            skipped.append({"model_id": model, "api": api, "reason": f"already measured on {out[model]}; a model is measured once"})
     if not out:
         raise CheckInputError("design_unreadable", "aws-design-ai.json has no runtime Bedrock model this client can call")
-    return out
+    return out, skipped
+
+
+def model_apis_from_design(design: Any) -> dict[str, str]:
+    """{Bedrock model id -> the client API it is called on}, from aws-design-ai.json. See read_design for the rows it leaves out."""
+    return read_design(design)[0]
 
 
 def parse_target(pair: str) -> tuple[str, str]:
@@ -184,15 +305,19 @@ def parse_target(pair: str) -> tuple[str, str]:
 
 
 # ----------------------------------------------------------------------------- the client
-def make_client(region: str, model_apis: dict[str, str], transport: Callable | None = None) -> Callable[[str, dict], dict]:
+def make_client(region: str, model_apis: dict[str, str], transport: Callable | None = None, single_attempt: bool = True) -> Callable[[str, dict], dict]:
     """`client(model_id, request)` for checks-core.run: build the body, time the call, read the answer, raise CheckCallError on failure.
 
     `model_apis` maps each model id this run may call to its client API. `transport` is injected in tests; in a real run it is
-    built from bedrock_transport.py, which needs boto3 and aws-bedrock-token-generator. The wall-clock latency is measured here,
-    around the one transport call, so it is the time to the whole answer.
+    built from bedrock_transport.py, which needs boto3 and aws-bedrock-token-generator. `single_attempt` (default on) makes
+    Converse calls without SDK retries, so a throttled attempt is a failed call; the quality check turns it off, because it
+    does not use the time and a retry only recovers an answer.
+
+    The latency is the transport's `elapsed_s` when it reports one: the request alone, with the token already minted. A
+    transport that reports none is timed here around the whole call.
     """
     if transport is None:
-        transport = _load("bma_client_transport", "bedrock_transport.py").make_transport(region, TransportError)
+        transport = _load("bma_client_transport", "bedrock_transport.py").make_transport(region, TransportError, single_attempt=single_attempt)
 
     def client(model_id: str, request: dict) -> dict:
         api = model_apis.get(model_id)
@@ -204,8 +329,9 @@ def make_client(region: str, model_apis: dict[str, str], transport: Callable | N
             raw = transport(api, model_id, body, False)
         except TransportError as exc:
             raise core.CheckCallError(exc.kind, exc.message)
-        latency_ms = round((time.perf_counter() - started) * 1000)
+        measured = _dict(raw).get("elapsed_s")
+        seconds = measured if isinstance(measured, (int, float)) and not isinstance(measured, bool) and measured >= 0 else time.perf_counter() - started
         answer = read_answer(api, _dict(raw).get("json"))
-        return {**answer, "latency_ms": latency_ms}
+        return {**answer, "latency_ms": round(seconds * 1000)}
 
     return client

@@ -127,7 +127,7 @@ def test_cli_plan_reads_the_design_and_the_test_set(tmp_path: Path, monkeypatch,
 
 def _run_main(monkeypatch, tmp_path: Path, *extra: str, client=None) -> int:
     _patch_pricing(monkeypatch)
-    monkeypatch.setattr(LC.client_mod, "make_client", lambda region, apis, transport=None: client)
+    monkeypatch.setattr(LC.client_mod, "make_client", lambda region, apis, transport=None, single_attempt=True: client)
     return LC.main(["run", str(tmp_path), "--region", "us-east-1", "--percentile", "0.5", *extra])
 
 
@@ -153,12 +153,92 @@ def test_cli_run_reports_missing_dependencies_with_the_uv_command(tmp_path: Path
     _write_design(tmp_path)
     _patch_pricing(monkeypatch)
 
-    def boom(region, apis, transport=None):
+    def boom(region, apis, transport=None, single_attempt=True):
         raise ImportError("No module named 'boto3'")
     monkeypatch.setattr(LC.client_mod, "make_client", boom)
     assert LC.main(["run", str(tmp_path), "--region", "us-east-1", "--percentile", "0.5"]) == 1
     out = json.loads(capsys.readouterr().out)
     assert out["error"] == "dependencies_missing" and "uv run" in out["detail"]
+
+
+def _write_text_set(tmp_path: Path, cases: int, **request) -> None:
+    ts = _set(*[{**_case(f"c{i}"), "request": {"messages": [{"role": "user", "content": "hi"}], **request}} for i in range(cases)])
+    (tmp_path / "checks" / "test-set.json").write_text(json.dumps(ts))
+
+
+def test_cli_plan_skips_an_embedding_row_names_it_and_still_plans_the_text_row(tmp_path: Path, monkeypatch, capsys) -> None:
+    _write_design(tmp_path)
+    design = json.loads((tmp_path / "aws-design-ai.json").read_text())
+    design["ai_architecture"]["bedrock_models"].append({"aws_model_id": "amazon.titan-embed-text-v2:0", "required_client_api": "invoke", "migration_path": "direct"})
+    (tmp_path / "aws-design-ai.json").write_text(json.dumps(design))
+    _patch_pricing(monkeypatch)
+    assert LC.main(["plan", str(tmp_path), "--percentile", "0.5"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert [c["model_id"] for c in out["candidates"]] == [A]
+    assert [(r["model_id"], r["api"]) for r in out["skipped_rows"]] == [("amazon.titan-embed-text-v2:0", "invoke")]
+    client = lambda model_id, request: {"text": "OK", "input_tokens": 3, "output_tokens": 2, "latency_ms": 120}
+    assert _run_main(monkeypatch, tmp_path, client=client) == 0
+    assert any("amazon.titan-embed-text-v2:0 on invoke" in n for n in json.loads(capsys.readouterr().out)["notes"])
+
+
+def test_cli_a_bad_target_prints_the_json_error_instead_of_a_traceback(tmp_path: Path, capsys) -> None:
+    for bad, code in ((f"{A}=invoke", "target_invalid"), (f"{A}", "target_invalid")):
+        assert LC.main(["plan", str(tmp_path), "--target", bad]) == 1
+        out = json.loads(capsys.readouterr().out)
+        assert out["error"] == code and out["detail"]
+
+
+def test_a_throttled_call_keeps_its_kind_in_the_run_result() -> None:
+    def transport(api, model_id, body, stream):
+        raise LC.client_mod.TransportError(429, "slow down", "throttled")
+    client = LC.client_mod.make_client("us-east-1", {A: "converse"}, transport=transport)
+    cands = CORE.candidates([A], excluded={}, pricing=PRICING)
+    result = CORE.run(_set(), cands, client, repeats=1)
+    assert [s["error"]["kind"] for s in result["samples"]] == ["throttled"]
+
+
+@pytest.mark.parametrize("bad", ["95", "0", "1", "-0.5"])
+def test_a_percentile_that_is_not_between_0_and_1_is_refused_in_plan_not_printed_as_p9500(bad, tmp_path: Path, monkeypatch, capsys) -> None:
+    _write_design(tmp_path)
+    _patch_pricing(monkeypatch)
+    assert LC.main(["plan", str(tmp_path), "--percentile", bad]) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["error"] == "percentile_invalid" and "p9500" not in json.dumps(out)
+
+
+def test_the_plan_says_when_the_calls_cannot_measure_the_percentile_and_run_refuses_before_any_call(tmp_path: Path, monkeypatch, capsys) -> None:
+    _write_design(tmp_path)
+    _write_text_set(tmp_path, 5)  # 5 cases x 3 repeats = 15 calls; p95 needs 20
+    _patch_pricing(monkeypatch)
+    assert LC.main(["plan", str(tmp_path)]) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert (plan["calls_per_model"], plan["calls_needed"], plan["percentile_reachable"], plan["repeats_needed"]) == (15, 20, False, 4)
+    built = []
+    monkeypatch.setattr(LC.client_mod, "make_client", lambda *a, **k: built.append(1))
+    assert LC.main(["run", str(tmp_path), "--region", "us-east-1"]) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["error"] == "too_few_calls_for_percentile" and "--repeats 4" in out["detail"] and "--percentile 0.5" in out["detail"] and built == []
+    assert LC.main(["plan", str(tmp_path), "--repeats", "4"]) == 0
+    assert json.loads(capsys.readouterr().out)["percentile_reachable"] is True
+
+
+def test_the_plan_refuses_a_case_whose_tool_cannot_be_sent_to_a_target_naming_the_case(tmp_path: Path, monkeypatch, capsys) -> None:
+    _write_design(tmp_path)
+    _write_text_set(tmp_path, 1, tools=[{"type": "web_search"}])
+    _patch_pricing(monkeypatch)
+    assert LC.main(["plan", str(tmp_path), "--percentile", "0.5"]) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["error"] == "request_shape_unsupported" and f"case c0 on {A} (converse)" in out["detail"]
+
+
+def test_the_client_is_built_with_single_attempt_converse_calls(tmp_path: Path, monkeypatch) -> None:
+    _write_design(tmp_path)
+    _patch_pricing(monkeypatch)
+    seen = []
+    monkeypatch.setattr(LC.client_mod, "make_client", lambda region, apis, transport=None, single_attempt=True: seen.append(single_attempt) or
+                        (lambda model_id, request: {"text": "OK", "input_tokens": 3, "output_tokens": 2, "latency_ms": 5}))
+    assert LC.main(["run", str(tmp_path), "--region", "us-east-1", "--percentile", "0.5"]) == 0
+    assert seen == [True]
 
 
 # --------------------------------------------------------------------------- the guide and the skill

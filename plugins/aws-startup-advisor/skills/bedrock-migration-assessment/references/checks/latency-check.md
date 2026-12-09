@@ -13,7 +13,7 @@ It calls Amazon Bedrock on the user's own AWS account, and the user pays for tho
 ## Inputs
 
 1. **A test set.** `$MIGRATION_DIR/checks/test-set.json`, drafted and approved as [the test set guide](test-set.md) says. The prompts are the application's own, so the times stand for the application's own traffic. Without a run directory, pass `--test-set <path>`.
-2. **Targets.** `$MIGRATION_DIR/aws-design-ai.json`: each row's `aws_model_id` and `required_client_api`. Each model is called on the API the design records, because speed can differ between APIs. Without a design, name each target with `--target <Bedrock model id>=<converse | chat_completions | responses | messages>` and use any directory as the run directory.
+2. **Targets.** `$MIGRATION_DIR/aws-design-ai.json`: each row's `aws_model_id` and `required_client_api`. Each model is called on the API the design records, because speed can differ between APIs. A row for an embedding or image model (the `invoke` API) or for a bedrock-mantle endpoint is not a text request this check can send, and a second row for a model already measured on another API is not measured again: the plan lists each such row under `skipped_rows` and the result names it in `notes`, so tell the user which were left out. Without a design, name each target with `--target <Bedrock model id>=<converse | chat_completions | responses | messages>` and use any directory as the run directory.
 3. **The Region** the design targets.
 4. **A budget (optional).** `--budget-ms 1500` sets one response-time budget for every target; `--budget-ms <model>=1500` sets it per model. Without a budget the check reports the times and sets no verdict.
 
@@ -23,7 +23,7 @@ It calls Amazon Bedrock on the user's own AWS account, and the user pays for tho
 python3 <SKILL_BASE>/scripts/latency-check.py plan $MIGRATION_DIR [--percentile 0.95] [--repeats 3] [--ceiling-usd 5]
 ```
 
-The plan makes no call. It lists the calls each model would get (`candidates`), the most they could cost (`upper_cost_usd`), and the percentile it will judge. Tell the user both numbers and wait for a yes before Step 2. The ceiling is 5 US dollars unless the user changes it. On a non-zero exit, quote `detail` and stop.
+The plan makes no call. It lists the calls each model would get (`candidates`), the most they could cost (`upper_cost_usd`), and the percentile it will judge. Tell the user both numbers and wait for a yes before Step 2. A percentile needs enough answered calls: when `percentile_reachable` is false, the cases times repeats are fewer than `calls_needed` (20 for p95), and `run` stops with `too_few_calls_for_percentile` before any call. Raise `--repeats` to `repeats_needed`, add cases, or judge a lower percentile such as `--percentile 0.5`. The ceiling is 5 US dollars unless the user changes it. On a non-zero exit, quote `detail` and stop.
 
 ## Step 2: Run
 
@@ -36,6 +36,8 @@ uv run --no-project --with 'boto3>=1.35,<2' --with 'aws-bedrock-token-generator>
 Pass the same `--target`, `--percentile`, `--repeats` and `--ceiling-usd` values as in the plan. Credentials come from the standard AWS credential chain. Never ask for, print or store access keys. `dependencies_missing` means the command was run without `uv`: run it as above.
 
 A run stops before the round that could pass the ceiling and lists what it did not send in `not_run`. A failed call is not timed: it is counted in `failed_calls`, never as a fast or slow answer.
+
+Each time covers the answering request only. The bearer token for the OpenAI-compatible and Messages endpoints is minted before the timer starts, and Converse calls make one attempt with no SDK retry or backoff, so a throttled attempt is a failed call and not a slow answer.
 
 ## What it reports
 
@@ -54,6 +56,7 @@ The top-level `status` is the most serious one among the targets.
 
 - The times are wall-clock milliseconds measured on the user's account on the day of the run, from the application's own prompts. They hold for that account, Region, model and day, and for prompts of that size.
 - A percentile needs enough answered calls to mean anything. `measured_ms` is null, and the status is `not_measured`, when there were too few; p50 and p90 need far fewer than p95.
+- The timer does not include signing in or retries. A throttled call is counted in `failed_calls` and is not retried, so a run against a throttled account measures fewer calls rather than slower ones.
 - Network time to the Region is part of the measurement, so a run from a far Region reads higher than the application will see from in-Region.
 - A failed, throttled or unavailable call is left out of the times and counted in `failed_calls`. A run with many failed calls has measured less than its sample count suggests.
 

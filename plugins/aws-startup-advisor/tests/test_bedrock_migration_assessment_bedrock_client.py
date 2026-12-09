@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -60,16 +62,79 @@ def test_the_body_places_the_system_prompt_where_each_api_reads_it() -> None:
     assert "system" not in CL.build_body("messages", GPT, _request())
 
 
-def test_tools_and_response_format_are_passed_through_into_the_field_each_api_reads() -> None:
-    tools, rf = [{"name": "t"}], {"type": "json_schema"}
-    assert CL.build_body("converse", GPT, _request(tools=tools))["toolConfig"] == {"tools": tools}
-    assert CL.build_body("chat_completions", GPT, _request(tools=tools))["tools"] == tools
-    assert CL.build_body("responses", GPT, _request(tools=tools))["tools"] == tools
-    assert CL.build_body("messages", GPT, _request(tools=tools))["tools"] == tools
-    assert CL.build_body("converse", GPT, _request(response_format=rf))["outputConfig"] == {"textFormat": rf}
-    assert CL.build_body("chat_completions", GPT, _request(response_format=rf))["response_format"] == rf
-    assert CL.build_body("responses", GPT, _request(response_format=rf))["text"] == {"format": rf}
-    assert CL.build_body("messages", GPT, _request(response_format=rf))["output_config"] == {"format": rf}
+SCHEMA = {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}
+# The same tool and the same format as an application writes them for each API.
+TOOL_SHAPES = {"converse": {"toolSpec": {"name": "save", "description": "Save", "inputSchema": {"json": SCHEMA}}},
+               "chat_completions": {"type": "function", "function": {"name": "save", "description": "Save", "parameters": SCHEMA}},
+               "responses": {"type": "function", "name": "save", "description": "Save", "parameters": SCHEMA},
+               "messages": {"name": "save", "description": "Save", "input_schema": SCHEMA}}
+FORMAT_SHAPES = {"converse": {"type": "json_schema", "structure": {"jsonSchema": {"schema": json.dumps(SCHEMA), "name": "place"}}},
+                 "chat_completions": {"type": "json_schema", "json_schema": {"name": "place", "strict": True, "schema": SCHEMA}},
+                 "responses": {"type": "json_schema", "name": "place", "strict": True, "schema": SCHEMA},
+                 "messages": {"type": "json_schema", "schema": SCHEMA}}
+
+
+def _tools_field(api: str, body: dict) -> list:
+    return body["toolConfig"]["tools"] if api == "converse" else body["tools"]
+
+
+def _format_field(api: str, body: dict) -> dict:
+    return {"converse": lambda b: b["outputConfig"]["textFormat"], "chat_completions": lambda b: b["response_format"],
+            "responses": lambda b: b["text"]["format"], "messages": lambda b: b["output_config"]["format"]}[api](body)
+
+
+@pytest.mark.parametrize("target", CL.APIS)
+@pytest.mark.parametrize("written_for", CL.APIS)
+def test_a_tool_and_a_response_format_written_for_any_api_are_rebuilt_in_the_target_apis_own_shape(written_for, target) -> None:
+    body = CL.build_body(target, CLAUDE, _request(tools=[TOOL_SHAPES[written_for]], response_format=FORMAT_SHAPES[written_for]))
+    assert _tools_field(target, body) == [TOOL_SHAPES[target]]
+    name = "response" if written_for == "messages" else "place"  # Anthropic's format has no name: a neutral one is supplied
+    strict = {"strict": True} if written_for in ("chat_completions", "responses") else {}  # only the OpenAI shapes carry the flag
+    expected = {"converse": {"type": "json_schema", "structure": {"jsonSchema": {"schema": json.dumps(SCHEMA), "name": name}}},
+                "chat_completions": {"type": "json_schema", "json_schema": {"name": name, **strict, "schema": SCHEMA}},
+                "responses": {"type": "json_schema", "name": name, **strict, "schema": SCHEMA},
+                "messages": {"type": "json_schema", "schema": SCHEMA}}[target]
+    assert _format_field(target, body) == expected
+
+
+def test_the_converse_body_for_a_tool_is_one_botocore_accepts() -> None:
+    body = CL.build_body("converse", CLAUDE, _request(tools=[TOOL_SHAPES["chat_completions"]]))
+    assert list(body["toolConfig"]["tools"][0]) == ["toolSpec"] and body["toolConfig"]["tools"][0]["toolSpec"]["inputSchema"] == {"json": SCHEMA}
+
+
+def test_a_gpt_target_on_converse_gets_the_strict_flag_beside_its_json_schema_and_a_claude_target_does_not() -> None:
+    gpt = CL.build_body("converse", GPT, _request(response_format=FORMAT_SHAPES["responses"]))
+    assert gpt["additionalModelRequestFields"] == {"text": {"format": {"strict": True}}}
+    assert "additionalModelRequestFields" not in CL.build_body("converse", CLAUDE, _request(response_format=FORMAT_SHAPES["responses"]))
+    assert "additionalModelRequestFields" not in CL.build_body("converse", GPT, _request())
+
+
+def test_json_object_mode_is_sent_where_it_exists_and_refused_where_it_does_not() -> None:
+    mode = {"type": "json_object"}
+    assert CL.build_body("chat_completions", GPT, _request(response_format=mode))["response_format"] == mode
+    assert CL.build_body("responses", GPT, _request(response_format=mode))["text"] == {"format": mode}
+    for api in ("converse", "messages"):
+        assert _code(CL.build_body, api, GPT, _request(response_format=mode)) == "request_shape_unsupported"
+
+
+def test_a_tool_or_format_in_no_known_shape_is_refused_not_sent_as_it_is() -> None:
+    assert _code(CL.build_body, "converse", GPT, _request(tools=[{"name": "t"}])) == "request_shape_unsupported"
+    assert _code(CL.build_body, "messages", GPT, _request(tools=[{"type": "web_search"}])) == "request_shape_unsupported"
+    assert _code(CL.build_body, "converse", GPT, _request(response_format={"type": "xml"})) == "request_shape_unsupported"
+
+
+def test_check_requests_names_each_case_and_model_that_has_no_valid_request_before_any_call() -> None:
+    def case(cid: str, **request) -> dict:
+        return {"id": cid, "workload_id": "w", "origin": "generated", "grader": {"type": "none"},
+                "request": {"messages": [{"role": "user", "content": "hi"}], **request}}
+    good = case("good", tools=[TOOL_SHAPES["chat_completions"]])
+    CL.check_requests({"cases": [good]}, {GPT: "converse", CLAUDE: "messages"})
+    with pytest.raises(CL.CheckInputError) as err:
+        CL.check_requests({"cases": [good, case("bad", tools=[{"name": "t"}]), case("json", response_format={"type": "json_object"})]},
+                          {GPT: "converse", CLAUDE: "chat_completions"})
+    assert err.value.code == "request_shape_unsupported"
+    assert "case bad on us.openai.model-g (converse)" in err.value.detail and "case json on us.openai.model-g (converse)" in err.value.detail
+    assert "case json on us.anthropic.model-c" not in err.value.detail
 
 
 def test_a_request_without_tools_or_a_format_sends_neither() -> None:
@@ -128,10 +193,27 @@ def test_the_design_reader_maps_each_model_to_its_api_and_skips_mantle_rows() ->
     assert CL.model_apis_from_design(design) == {GPT: "responses", CLAUDE: "messages"}
 
 
-def test_the_first_api_wins_when_a_model_appears_twice() -> None:
+def test_a_model_on_two_apis_is_measured_on_the_first_and_the_other_row_is_named() -> None:
     design = _design({"aws_model_id": GPT, "required_client_api": "responses", "source_model_id": "a"},
-                     {"aws_model_id": GPT, "required_client_api": "chat_completions", "source_model_id": "b"})
-    assert CL.model_apis_from_design(design) == {GPT: "responses"}
+                     {"aws_model_id": GPT, "required_client_api": "chat_completions", "source_model_id": "b"},
+                     {"aws_model_id": GPT, "required_client_api": "responses", "source_model_id": "c"})
+    apis, skipped = CL.read_design(design)
+    assert apis == {GPT: "responses"} == CL.model_apis_from_design(design)
+    assert skipped == [{"model_id": GPT, "api": "chat_completions", "reason": "already measured on responses; a model is measured once"}]
+
+
+def test_an_embedding_or_image_row_is_skipped_and_named_and_the_text_rows_are_still_read() -> None:
+    design = _design({"aws_model_id": CLAUDE, "required_client_api": "messages", "migration_path": "runtime_messages"},
+                     {"aws_model_id": "amazon.titan-embed-text-v2:0", "required_client_api": "invoke", "migration_path": "direct"},
+                     {"aws_model_id": "us.openai.on-mantle", "required_client_api": "chat_completions", "migration_path": "mantle_openai"})
+    apis, skipped = CL.read_design(design)
+    assert apis == {CLAUDE: "messages"}
+    assert [(r["model_id"], r["api"]) for r in skipped] == [("amazon.titan-embed-text-v2:0", "invoke"), ("us.openai.on-mantle", "chat_completions")]
+    assert all(r["reason"] for r in skipped)
+
+
+def test_a_design_with_only_embedding_rows_has_nothing_to_call() -> None:
+    assert _code(CL.model_apis_from_design, _design({"aws_model_id": "amazon.titan-embed-text-v2:0", "required_client_api": "invoke"})) == "design_unreadable"
 
 
 def test_the_design_reader_names_a_bad_design_a_bad_api_and_an_all_mantle_design() -> None:
@@ -171,3 +253,34 @@ def test_a_model_with_no_known_api_is_a_failed_call_not_a_crash() -> None:
     with pytest.raises(CL.core.CheckCallError) as err:
         client("us.unknown.model", _request())
     assert err.value.kind == "unknown_model"
+
+
+def test_the_latency_is_the_transports_own_elapsed_time_when_it_reports_one() -> None:
+    def transport(api, model_id, body, stream):
+        return {"json": _answer("converse", text="OK"), "elapsed_s": 0.05}
+    client = CL.make_client("us-east-1", {CLAUDE: "converse"}, transport=transport)
+    assert client(CLAUDE, _request())["latency_ms"] == 50
+
+
+def test_a_transport_with_no_elapsed_time_is_timed_around_the_call(monkeypatch) -> None:
+    ticks = iter([100.0, 100.25])
+    monkeypatch.setattr(CL.time, "perf_counter", lambda: next(ticks))
+    client = CL.make_client("us-east-1", {CLAUDE: "converse"}, transport=lambda *a: {"json": _answer("converse", text="OK")})
+    assert client(CLAUDE, _request())["latency_ms"] == 250
+
+
+def test_the_client_hands_the_transport_the_single_attempt_choice(monkeypatch) -> None:
+    seen = []
+    fake = types.SimpleNamespace(make_transport=lambda region, error_class, single_attempt=False: seen.append(single_attempt) or (lambda *a: {"json": {}}))
+    monkeypatch.setattr(CL, "_load", lambda name, file: fake)
+    CL.make_client("us-east-1", {CLAUDE: "converse"})
+    CL.make_client("us-east-1", {CLAUDE: "converse"}, single_attempt=False)
+    assert seen == [True, False]
+
+
+def test_the_two_checks_and_the_client_share_one_checks_core() -> None:
+    for name in ("latency-check.py", "quality-check.py"):
+        check = _module("bma_check_" + name.split("-")[0], name)
+        assert check.core is check.client_mod.core
+        assert check.CheckInputError is check.client_mod.CheckInputError
+        assert check.core.CheckCallError is check.client_mod.core.CheckCallError

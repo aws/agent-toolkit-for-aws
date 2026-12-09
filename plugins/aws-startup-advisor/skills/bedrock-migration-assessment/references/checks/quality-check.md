@@ -12,8 +12,8 @@ It calls Amazon Bedrock on the user's own AWS account, and the user pays for tho
 ## Inputs
 
 1. **A test set.** `$MIGRATION_DIR/checks/test-set.json`, drafted and approved as [the test set guide](test-set.md) says. Choose a mechanical grader for every case you can; a case graded `none` is shown side by side, not scored. Without a run directory, pass `--test-set <path>`.
-2. **The baseline.** `--baseline <Bedrock model id>=<converse | chat_completions | responses | messages>`: the model the rule picked, the one a candidate must match or beat.
-3. **The candidates.** `--candidate <model>=<api>`, repeated for each cheaper model to compare. Without any, the other models in `$MIGRATION_DIR/aws-design-ai.json` are the candidates.
+2. **The baseline.** `--baseline <Bedrock model id>=<converse | chat_completions | responses | messages>`: the model the rule picked, the one a candidate must match or beat. `plan` and `run` stop with `baseline_refused`, before any call, when it cannot be used (legacy, excluded, restricted, or not in the price file, so its spend cannot be capped). Name a priced baseline, or tell the user the model cannot be compared.
+3. **The candidates.** `--candidate <model>=<api>`, repeated for each cheaper model to compare. Without any, the other models in `$MIGRATION_DIR/aws-design-ai.json` are the candidates. A design row for an embedding or image model (the `invoke` API), for a bedrock-mantle endpoint, or a second row for a model already in the comparison is left out: the plan lists each under `skipped_rows` and the result names it in `notes`, so tell the user which were left out.
 4. **The Region** the design targets.
 
 ## Step 1: Plan, and get a yes
@@ -38,7 +38,7 @@ A run stops before the round that could pass the ceiling and lists what it did n
 
 ## What it reports
 
-The baseline's own pass rate, interval and cost are in `inputs`. One entry per candidate, with a status:
+The baseline's own pass rate, interval and cost are in `inputs`. One entry per candidate, with a status and its `cost_usd`, the token cost of its answered calls. `cheaper` and `cheaper_by_usd` are null, and `cost_comparable` is false, when either side had a failed call or an answer without token counts, because the two sums then cover different calls:
 
 | Status | Meaning | What to tell the user |
 | --- | --- | --- |
@@ -53,7 +53,7 @@ The top-level `status` is the most serious one among the candidates.
 
 - A candidate is told apart from the baseline only when their 95% intervals stay apart, widened for any failed calls on scored cases. `cannot_tell_apart` means these cases could not measure a difference, not that the two are proven equal.
 - The pass rate is only as good as the graders. A mechanical grader checks a specific thing (exact text, a JSON field, a tool call); it does not judge whether an answer is good overall. Free text is shown side by side, not scored.
-- Cost is the measured cost of this run on the same cases and repeats, so the two numbers are comparable. It is not a monthly bill: scale it by the real traffic.
+- Cost is the token cost of the answered calls in this run, on the same cases and repeats. A failed call, or an answer without token counts, is charged at its highest possible cost against the spend ceiling, but that charge is not what the model cost, so it is left out of `cost_usd`. It is not a monthly bill: scale it by the real traffic.
 - The result holds for the account, Region, models, prompts and day it was run.
 
 ## After the check

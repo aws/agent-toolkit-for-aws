@@ -109,6 +109,32 @@ def test_a_failed_call_is_not_a_pass_and_is_counted() -> None:
     assert _target(out)["failed_calls"] == 1 and _target(out)["scored_samples"] == 1
 
 
+def test_the_cost_leaves_out_the_ceiling_charge_of_a_failed_call_and_says_the_comparison_is_not_like_for_like() -> None:
+    ts = _scored(2)
+    samples = [_sample(BASE, "c0", 1, True, "OK", cost=0.01), _sample(BASE, "c1", 1, True, "OK", cost=0.01),
+               _sample(CAND, "c0", 1, True, "OK", cost=0.004), _sample(CAND, "c1", 1, None, cost=0.5, error=True)]  # 0.5 is the ceiling charge
+    target = _target(QC.compare(_result(samples), ts, BASE, []))
+    assert target["cost_usd"] == 0.004 and target["baseline_cost_usd"] == 0.02 and target["cost_comparable"] is False
+    assert target["cheaper"] is None and target["cheaper_by_usd"] is None
+
+
+def test_an_answer_without_token_counts_is_also_left_out_of_the_cost() -> None:
+    ts = _scored(2)
+    missing = {**_sample(CAND, "c1", 1, True, "OK", cost=0.9), "usage_missing": True}
+    samples = [_sample(BASE, "c0", 1, True, "OK", cost=0.01), _sample(BASE, "c1", 1, True, "OK", cost=0.01), _sample(CAND, "c0", 1, True, "OK", cost=0.004), missing]
+    target = _target(QC.compare(_result(samples), ts, BASE, []))
+    assert target["cost_usd"] == 0.004 and target["cost_comparable"] is False and target["cheaper"] is None
+
+
+def test_when_every_call_was_answered_the_cost_is_measured_and_the_comparison_stands() -> None:
+    ts = _scored(2)
+    samples = [_sample(m, f"c{i}", 1, True, "OK", cost=(0.01 if m == BASE else 0.004)) for m in (BASE, CAND) for i in range(2)]
+    out = QC.compare(_result(samples), ts, BASE, [])
+    target = _target(out)
+    assert (target["cost_usd"], target["cost_comparable"], target["cheaper"], target["cheaper_by_usd"]) == (0.008, True, True, 0.012)
+    assert out["inputs"]["baseline_cost_usd"] == 0.02
+
+
 def test_the_result_conforms_to_the_shared_check_format() -> None:
     ts = _scored(2)
     samples = [_sample(m, f"c{i}", 1, True, "OK") for m in (BASE, CAND) for i in range(2)]
@@ -144,7 +170,7 @@ def test_cli_run_calls_the_client_and_writes_the_result(tmp_path: Path, monkeypa
     _write(tmp_path)
     _patch_pricing(monkeypatch)
     client = lambda model_id, request: {"text": "OK", "input_tokens": 3, "output_tokens": 2, "latency_ms": 10}
-    monkeypatch.setattr(QC.client_mod, "make_client", lambda region, apis, transport=None: client)
+    monkeypatch.setattr(QC.client_mod, "make_client", lambda region, apis, transport=None, single_attempt=True: client)
     out_path = tmp_path / "checks" / "quality-result.json"
     assert QC.main(["run", str(tmp_path), "--baseline", f"{BASE}=converse", "--region", "us-east-1", "--out", str(out_path)]) == 0
     printed = json.loads(capsys.readouterr().out)
@@ -158,6 +184,46 @@ def test_cli_run_refuses_a_bad_region_before_calling(tmp_path: Path, monkeypatch
     monkeypatch.setattr(QC.client_mod, "make_client", lambda *a, **k: (lambda *x: called.append(1)))
     assert QC.main(["run", str(tmp_path), "--baseline", f"{BASE}=converse", "--region", "US_EAST"]) == 1
     assert json.loads(capsys.readouterr().out)["error"] == "region_invalid" and called == []
+
+
+def test_cli_plan_and_run_refuse_a_baseline_that_cannot_be_priced_before_any_call(tmp_path: Path, monkeypatch, capsys) -> None:
+    unpriced = "us.anthropic.claude-opus-5-5"
+    _write(tmp_path)
+    _patch_pricing(monkeypatch)
+    built = []
+    monkeypatch.setattr(QC.client_mod, "make_client", lambda *a, **k: built.append(1))
+    for command in ("plan", "run"):
+        args = [command, str(tmp_path), "--baseline", f"{unpriced}=converse", "--candidate", f"{CAND}=converse", "--region", "us-east-1"]
+        assert QC.main(args) == 1
+        out = json.loads(capsys.readouterr().out)
+        assert out["error"] == "baseline_refused" and unpriced in out["detail"] and "no price" in out["detail"]
+    assert built == []
+
+
+def test_cli_plan_skips_an_embedding_row_and_names_it(tmp_path: Path, monkeypatch, capsys) -> None:
+    _write(tmp_path)
+    design = json.loads((tmp_path / "aws-design-ai.json").read_text())
+    design["ai_architecture"]["bedrock_models"].append({"aws_model_id": "amazon.titan-embed-text-v2:0", "required_client_api": "invoke", "migration_path": "direct"})
+    (tmp_path / "aws-design-ai.json").write_text(json.dumps(design))
+    _patch_pricing(monkeypatch)
+    assert QC.main(["plan", str(tmp_path), "--baseline", f"{BASE}=converse"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["candidates"] == [CAND] and [(r["model_id"], r["api"]) for r in out["skipped_rows"]] == [("amazon.titan-embed-text-v2:0", "invoke")]
+
+
+def test_cli_a_bad_baseline_prints_the_json_error_instead_of_a_traceback(tmp_path: Path, capsys) -> None:
+    assert QC.main(["plan", str(tmp_path), "--baseline", f"{BASE}=invoke"]) == 1
+    assert json.loads(capsys.readouterr().out)["error"] == "target_invalid"
+
+
+def test_cli_the_client_is_built_so_the_sdk_may_retry_a_throttled_call(tmp_path: Path, monkeypatch) -> None:
+    _write(tmp_path)
+    _patch_pricing(monkeypatch)
+    seen = []
+    monkeypatch.setattr(QC.client_mod, "make_client", lambda region, apis, transport=None, single_attempt=True: seen.append(single_attempt) or
+                        (lambda model_id, request: {"text": "OK", "input_tokens": 3, "output_tokens": 2, "latency_ms": 10}))
+    assert QC.main(["run", str(tmp_path), "--baseline", f"{BASE}=converse", "--region", "us-east-1"]) == 0
+    assert seen == [False]
 
 
 def test_cli_a_run_with_no_candidate_and_no_design_is_refused(tmp_path: Path, monkeypatch, capsys) -> None:

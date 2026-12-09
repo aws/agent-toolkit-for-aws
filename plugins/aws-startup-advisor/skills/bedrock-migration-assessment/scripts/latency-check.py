@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -25,17 +26,31 @@ def _load(name: str, file: str):
     return module
 
 
-core = _load("bma_latency_core", "checks-core.py")
 client_mod = _load("bma_latency_client", "bedrock_client.py")
+core = client_mod.core  # one checks-core instance, so the client's CheckInputError and CheckCallError are the ones this check catches
 CheckInputError = core.CheckInputError
 REGION = re.compile(r"^[a-z]{2}(-[a-z]+)+-[0-9]$")  # it becomes part of the host name a request is sent to
 STATUSES = ("within_budget", "over_budget", "no_budget_set", "not_measured")
 
 
-def model_apis(args) -> dict[str, str]:
+def model_apis(args) -> tuple[dict[str, str], list[dict]]:
+    """{model -> API} and the design rows left out (an embedding or image row, a mantle row, a second row for one model)."""
     if args.target:
-        return dict(client_mod.parse_target(t) for t in args.target)
-    return client_mod.model_apis_from_design(core._read_json(args.run_dir / "aws-design-ai.json", "design"))
+        return dict(client_mod.parse_target(t) for t in args.target), []
+    return client_mod.read_design(core._read_json(args.run_dir / "aws-design-ai.json", "design"))
+
+
+def calls_needed(percentile: float) -> int:
+    """How many answered calls one model needs for this percentile to be measured (checks-core.percentile's rule)."""
+    return math.ceil(round(1 / (1 - percentile), 6))
+
+
+def sample_check(percentile: float, cases: int, repeats: int) -> dict:
+    """Whether `cases` x `repeats` calls per model can measure the percentile, and the repeats that would."""
+    needed = calls_needed(percentile)
+    repeats_needed = math.ceil(needed / cases)
+    return {"calls_per_model": cases * repeats, "calls_needed": needed, "percentile_reachable": cases * repeats >= needed,
+            **({"repeats_needed": repeats_needed} if cases * repeats < needed and repeats_needed <= core.MAX_REPEATS else {})}
 
 
 def budgets_from_args(values: list[str], model_ids: list[str]) -> dict[str, int]:
@@ -52,6 +67,10 @@ def budgets_from_args(values: list[str], model_ids: list[str]) -> dict[str, int]
             for m in model_ids:
                 out.setdefault(m, int(number))
     return out
+
+
+def skipped_notes(skipped: list[dict]) -> list[str]:
+    return [f"Not measured: {r['model_id']}{' on ' + r['api'] if r.get('api') else ''}: {r['reason']}." for r in skipped]
 
 
 def summarize(result: dict, percentile: float, budgets: dict[str, int], notes: list[str]) -> dict:
@@ -102,13 +121,17 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     write_error = None
     try:
-        apis = model_apis(args)
+        core.percentile([], args.percentile)  # the percentile is between 0 and 1, before it is named in a plan or a paid call
+        apis, skipped = model_apis(args)
         test_set = core._read_json(args.test_set or args.run_dir / "checks" / "test-set.json", "test_set")
         cands = core.candidates(list(apis))
         planned = core.plan(test_set, cands, args.repeats, args.ceiling_usd)
+        client_mod.check_requests(test_set, {c["model_id"]: apis[c["model_id"]] for c in cands if c["usable"]})
         budgets = budgets_from_args(args.budget_ms, list(apis))
+        samples = sample_check(args.percentile, planned["cases"], args.repeats)
         if args.command == "plan":
-            out = {**planned, "percentile": f"p{round(args.percentile * 100):d}", "budgets_ms": budgets}
+            out = {**planned, "percentile": f"p{round(args.percentile * 100):d}", "budgets_ms": budgets, **samples,
+                   "skipped_rows": skipped}
         else:
             if not args.region:
                 raise CheckInputError("region_missing", "run needs --region, the Region the design targets")
@@ -117,7 +140,11 @@ def main(argv: list[str] | None = None) -> int:
             if not planned["within_ceiling"]:
                 raise CheckInputError("over_ceiling", f"the planned calls could cost {planned['upper_cost_usd']} US dollars, above the "
                                       f"{planned['ceiling_usd']} ceiling; test fewer cases or models, lower --repeats, or raise --ceiling-usd")
-            core.percentile([], args.percentile)  # validates the percentile is between 0 and 1 before any paid call
+            if not samples["percentile_reachable"]:
+                hint = (f"; use --repeats {samples['repeats_needed']}" if "repeats_needed" in samples else "; add test cases")
+                raise CheckInputError("too_few_calls_for_percentile", f"{planned['cases']} cases at {args.repeats} repeats give "
+                                      f"{samples['calls_per_model']} calls per model, and p{round(args.percentile * 100):d} needs "
+                                      f"{samples['calls_needed']}{hint}, or judge a lower percentile with --percentile 0.5")
             if args.out:
                 try:
                     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -129,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise CheckInputError("dependencies_missing", f"{exc}. Run with: uv run --no-project --with 'boto3>=1.35,<2' "
                                       "--with 'aws-bedrock-token-generator>=1,<2' python3 <this script> run ...")
             result = core.run(test_set, cands, client, args.repeats, args.ceiling_usd)
-            out = summarize(result, args.percentile, budgets, [])
+            out = summarize(result, args.percentile, budgets, skipped_notes(skipped))
             if args.out:
                 try:
                     args.out.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
