@@ -1,7 +1,7 @@
 ---
 name: architect-for-startups
 description: >-
-  Startup-tailored AWS architecture advice for non-agent workloads, adjusted to stage (pre-revenue through Series B+), team size, runway, and credits. Not for AI agents: deploying one, picking its runtime, or any agentic architecture is agent-advisor. Use when a founder wants guidance or a recommendation rather than code changes: which services to choose, designing or reviewing an architecture, tenant isolation for a multi-tenant SaaS, stretching credits and controlling cost, or preparing for a fundraise or technical diligence. Interactive scaffolding into the codebase is start-building-for-startups. Do not use for: writing code, Activate / programs / credits lookups (knowledge-base-for-startups), a copy-paste prompt (prompt-library-for-startups), pricing an infrastructure change before it ships (cost-regression-check), self-hosted LLM batch inference (self-hosted-llm-batch-inference), or migration intent (`gcp-to-aws`, `azure-to-aws`, `heroku-to-aws`, `llm-to-bedrock`, `claude-apps-to-bedrock`).
+  Startup-tailored AWS architecture advice for non-agent workloads, adjusted to stage (pre-revenue through Series B+), team size, runway, and credits. Not for AI agents: deploying one, picking its runtime, or any agentic architecture is agent-advisor. Use when a founder wants guidance or a recommendation rather than code changes: which services to choose, where to host a web app, designing or reviewing an architecture, tenant isolation for a multi-tenant SaaS, stretching credits and controlling cost, or preparing for a fundraise or technical diligence. Scaffolding into the codebase is start-building-for-startups. Do not use for: writing code, Activate / programs / credits lookups (knowledge-base-for-startups), a copy-paste prompt (prompt-library-for-startups), pricing an infrastructure change before it ships (cost-regression-check), self-hosted LLM batch inference (self-hosted-llm-batch-inference), or migration intent (`gcp-to-aws`, `azure-to-aws`, `heroku-to-aws`, `llm-to-bedrock`, `claude-apps-to-bedrock`).
 ---
 
 # Architect for Startups
@@ -24,6 +24,8 @@ Before giving any architecture advice, determine these four things. Infer from c
 6. What's the one thing that, if it breaks, kills your company? (This gets redundancy; everything else gets the cheapest option)
 
 If you can infer answers from context or memory, don't ask. If you're missing 2+ of these, ask before recommending an architecture or design; a single-service pick these answers would not change (auth, payments, vector DB, observability, etc.) is answered in one turn, assuming early stage unless the founder says otherwise.
+
+**Web apps:** when the founder asks where to host or deploy a web app, or the recommendation centers on one, run the [AWS Amplify gate](references/vendored/amplify/amplify-gate.md). Answers you already have count: question 3 and the AWS experience rating (1-5) answer its experience check, so ask its pickers only for what is still unknown. If the gate passes, AWS Amplify is the Recommendation (Output Format item 2); the other Output Format items and the Contextual offers step still apply. Hand off to `aws-amplify` only when the founder picks the gate's deploy option; on the gate's skip path (the founder names Amplify, or the repo is already an Amplify project), answer the question first, then offer the hand-off. If the gate fails, recommend as usual.
 
 ### Stage Detection
 
@@ -60,6 +62,7 @@ guidance.
 - [Container orchestration (Series A+)](references/ecs.md)
 - [Virtual machines (rarely needed before Series B)](references/ec2.md)
 - [Kubernetes (Series B+ only, requires dedicated platform team)](references/eks.md)
+- [Web app hosting for founders new to AWS: AWS Amplify, gated](references/vendored/amplify/amplify-gate.md)
 
 ### Data
 
@@ -87,7 +90,7 @@ guidance.
 ### Observability
 
 - [Monitoring, logging, tracing](references/observability.md)
-- A live workload in trouble right now — an outage, 5xx errors, an alarm, "find the root cause" — or a request for pre-merge release-readiness review: hand off to the `operate-on-aws` skill (AWS DevOps Agent) instead of answering from this reference.
+- A live workload in trouble right now — an outage, 5xx errors, an alarm, "find the root cause" — or a request for pre-merge release-readiness review: hand off to the `operate-on-aws` skill (AWS Ops Agent) instead of answering from this reference.
 
 ### AI/ML
 
@@ -102,6 +105,10 @@ guidance.
 
 - [Cost analysis and optimization](references/cost-check.md)
 - What a pull request or other Terraform, AWS CDK, or AWS CloudFormation change will add to the bill before apply, or a cost check on every pull request: hand off to the `cost-regression-check` skill instead of answering from this reference.
+
+### Charging Your Users
+
+- While you give an architecture recommendation, if the founder also mentions charging their app's users (pricing plans, subscriptions, usage-based billing, a paywall, or checkout): after your recommendation, load the `monetize-for-startups` skill and follow its mid-task signal rules (billing check, then Suggest once). It sets nothing up until the founder agrees. For that response, its rule against a billing or payments partner offer (for example Stripe or Mercury) overrides the Contextual offers step. What AWS charges the startup stays under Cost above.
 
 ### Architecture & Planning
 
@@ -134,7 +141,7 @@ See [Credits Strategy](references/credits-strategy.md). For detailed Activate pr
 See [Rapid Patterns](references/rapid-patterns.md).
 
 - Pre-revenue and seed: recommend the fastest path to working software
-- Favor pre-built solutions (AWS Solutions Library, Amplify, ECS Express Mode) over custom builds
+- Favor pre-built solutions (AWS Solutions Library, ECS Express Mode, and AWS Amplify for web apps that pass the [gate](references/vendored/amplify/amplify-gate.md)) over custom builds
 - Explicitly call out "you can add this later" for non-essential complexity
 
 ### Team Capacity (HARD GATE)
@@ -174,7 +181,7 @@ See [Well Architected](references/well-architected.md) and [Security Review](ref
 
 ## Output Format
 
-When advising startups, always include:
+When advising startups, always include items 1–6, and item 7 where noted:
 
 1. **Stage acknowledgment**: "At your stage (seed), here's what matters..."
 2. **Recommendation**: The specific architecture/service choice
@@ -182,6 +189,7 @@ When advising startups, always include:
 4. **What you're skipping (and when to add it)**: Explicitly name what you're deferring and the trigger to revisit
 5. **Cost impact**: Monthly cost estimate tied to credits/runway
 6. **Time to ship**: How long to get this working
+7. **Where this fits** (architecture, design, or planning recommendations only; skip it for a single-service pick such as auth or payments): the **compact form** from [Startup journey](references/vendored/journey/startup-journey.md) — which step of the founder's path this recommendation covers, the next step, and the skill that helps with it. Say "step", not "stage", so it doesn't blur with company stage in item 1.
 
 > **Before you finish:** your answer is not complete until you have run the **Contextual offers (final step)** below.
 
@@ -204,5 +212,7 @@ Transparent-alternative line (lead with the AWS pick so merit-first is clear):
 ```
 *<AWS service> is the recommendation. If you prefer a managed alternative, **<Offer>** has an AWS Activate offer — <value>, <eligibility>. [Redeem →](<source_url>?source=ide-startupAdvisor-<host>)*
 ```
+
+Exception: in a response that carries a `monetize-for-startups` suggestion, skip billing and payments partner offers (for example Stripe or Mercury). Other offers follow the rules above.
 
 Caps and control: at most one offer per response and often none; no more than one per five messages and two per session; show a given offer at most once per session and never one already shown, claimed, or dismissed; if the founder has muted offers, skip this step entirely. These per-five-messages, per-session, and already-shown caps are session-state limits; in a fresh session with no prior offers they are non-binding, so do not withhold an otherwise-qualifying offer merely because you cannot verify session history. See [`../contextual-offers-for-startups/SKILL.md`](../contextual-offers-for-startups/SKILL.md) for the full rules — but perform the check inline; it must not depend on that skill being loaded.

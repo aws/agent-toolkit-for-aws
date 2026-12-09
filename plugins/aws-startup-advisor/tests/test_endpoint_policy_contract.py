@@ -24,17 +24,14 @@ POLICY_VENDORED = [
 ]
 
 ANTHROPIC_GUIDE = PLUGIN_ROOT / "skills" / "shared" / "ai" / "ai-anthropic-to-bedrock.md"
-LLM_TO_BEDROCK_SKILL = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "SKILL.md"
+LLM_TO_BEDROCK_SKILL = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "references" / "execute.md"  # the endpoint policy and Phase C, moved out of SKILL.md
 
 DESIGN_AI_FILES = [
-    PLUGIN_ROOT / "skills" / "gcp-to-aws" / "references" / "phases" / "design" / "design-ai.md",
-    PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "phases" / "design" / "design-ai.md",
+    PLUGIN_ROOT / "skills" / "bedrock-migration-assessment" / "references" / "phases" / "design" / "design-ai.md",
 ]
 
 SCHEMA_FILES = [
     PLUGIN_ROOT / "skills" / "shared" / "ai" / "schema-design-aws-ai.md",
-    PLUGIN_ROOT / "skills" / "gcp-to-aws" / "references" / "shared" / "schema-design-aws-ai.md",
-    PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "shared" / "schema-design-aws-ai.md",
 ]
 
 MANTLE_SELECTOR_ENUM = [
@@ -96,7 +93,7 @@ def test_design_ai_files_reference_the_policy() -> None:
 
 def test_llm_to_bedrock_skill_references_the_policy_and_defaults_to_runtime() -> None:
     text = LLM_TO_BEDROCK_SKILL.read_text(encoding="utf-8")
-    assert "bedrock-endpoint-policy.md" in text, "llm-to-bedrock SKILL.md does not point at the endpoint policy"
+    assert "bedrock-endpoint-policy.md" in text, "llm-to-bedrock references/execute.md does not point at the endpoint policy"
     assert "## Endpoint policy (bedrock-runtime default)" in text
     assert "API continuity alone never selects Mantle" in _norm(text)
     assert "retains the Converse default otherwise" not in text

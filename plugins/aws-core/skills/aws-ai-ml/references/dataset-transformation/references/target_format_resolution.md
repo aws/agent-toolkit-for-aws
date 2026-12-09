@@ -8,12 +8,14 @@ Do not rely on memorized schemas. Always resolve through one of the paths below.
 
 Resolve whether the transformation is for:
 
-- **Model training** — the dataset feeds a SageMaker fine-tuning job (SFT, DPO, RLVR, RLAIF).
+- **Model training** — the dataset feeds a SageMaker fine-tuning job (SFT, DPO, RLVR, RLAIF), as its training **or its validation** channel. A validation channel is a training input: the job reads it.
 - **Model evaluation** — the dataset feeds a SageMaker evaluation job.
 
-The purpose is usually clear from context (spec metadata, project use case, upstream skill handoff). If it is not, ask the user before proceeding:
+The purpose is usually clear from context (spec metadata, project use case, upstream skill handoff). A failed job's channel is not evidence of purpose: a dataset in the wrong channel is often why the job failed.
 
-> "Is this dataset for model training or model evaluation? This determines which target format I resolve."
+**Do not convert an evaluation set for training without asking.** Treat the source as an evaluation set when it is in a SageMaker evaluation format (`query`/`response`, `sagemaker_dataset_formats.md`) or its name marks it as one (`eval`, `test`, `dev`, `holdout`). Converting it means the model is later scored on rows it was validated on. Ask the user to choose: leave the validation channel empty; use a separate split; or convert anyway and report later scores on it as not held out. Recommend leaving the validation channel empty, and wait for the user's choice.
+
+If the purpose is not clear, ask the user whether the dataset is for training or evaluation.
 
 ⏸ Wait for user.
 

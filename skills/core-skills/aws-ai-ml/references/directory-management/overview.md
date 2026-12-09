@@ -20,6 +20,8 @@ Before any work begins, resolve the project name:
 
 4. **Create the directory.** Once the user confirms the name (or provides an alternative), create the `<project-name>/` directory and its subdirectories.
 
+**Eval dataset construction.** `../planning/references/eval-dataset-construction-plan.md` orders these steps differently, as its § *Task List* says, and its project directory holds the layout of § *Project Layout* in `../eval-dataset-construction/references/contracts.md`.
+
 ## Directory Structure
 
 When working with the agent, all generated files are organized under an project directory.
@@ -28,6 +30,7 @@ Create `<project-name>/` under the user's working directory, never under `/tmp` 
 
 ```
 <project-name>/
+├── AGENTS.md               # Points agents at specs/PLAN.md (written by planning)
 ├── specs/  
 │   ├── PLAN.md             # Your customization plan
 ├── corpus/                 # Source data being worked on (resolved local copy)
@@ -43,8 +46,13 @@ Create `<project-name>/` under the user's working directory, never under `/tmp` 
 │   ├── test.jsonl
 ├── scripts/                # Generated Python scripts
 │   ├── <project-name>_transform_fn.py
+│   ├── skill-support/       # Portable packaged commands, preserving skill-relative paths
+│   ├── run_log.py          # Adjacent writer for generated criteria/monitoring code
+│   ├── criteria_validation.py # Adjacent criteria response reader when imported
+│   └── alarm_validation.py # Adjacent alarm checks when imported
 ├── notebooks/              # Generated Jupyter notebooks
 │   ├── <project-name>.ipynb
+│   └── <support modules>   # Same adjacent modules when using notebook mode
 ├── manifests/              # Machine-readable outputs (JSON)
 └── run-log.jsonl           # One JSON line per run event, appended only by scripts/run_log.py
 ```
@@ -62,12 +70,13 @@ Create `<project-name>/` under the user's working directory, never under `/tmp` 
 
   The command prints the new entry's `id`. `--field key=value` parses the value as JSON when it can, otherwise keeps it as a string; `--fields-json '{...}'` passes several at once. `run_log.py list --project-dir <project-dir> [--id ID] [--kind K] [--step S] [--iteration N] [--status X] [--latest]` prints matching entries, oldest first, each with its `id`.
 - **Code templates and bundled scripts** import the writer (`from run_log import record_job, write_entry`) and call it when they launch a job and when they record its result; `write_entry()` and `record_job()` return the new entry's `id`. A template's placeholders for it:
-  - `[RUN_LOG_WRITER_DIR]` — the absolute path of this capability's `scripts/` directory in the installed skill, e.g. `/home/me/.kiro/skills/aws-ai-ml/references/directory-management/scripts`.
-  - `[PROJECT_DIR]` — the project directory, relative or absolute, e.g. `my-project`.
+  - `[RUN_LOG_WRITER_DIR]` — the absolute directory containing the writer used by the artifact. Criteria and monitoring code use the artifact directory, including every required adjacent helper, under [Portable Artifact Support](references/artifact-support.md), e.g. `/work/projects/claims/notebooks`. Other template families use their documented writer import path: the installed `<skill-root>/references/directory-management/scripts` directory, e.g. `/opt/skills/aws-ai-ml/references/directory-management/scripts`, or its unchanged sandbox copy.
+  - `[PROJECT_DIR]` — the project directory, e.g. `/work/projects/claims`; notebook artifacts use an absolute path so a different kernel working directory still resolves it.
   - `[RUN_LOG_STEP]` — the plan step's name in kebab-case, e.g. `fine-tune-model`; outside a plan, the task's name.
   - `[RUN_LOG_ITERATION]` — the iteration integer; `0` for setup and the baseline.
 - **Fields.** Every entry carries `kind`, `step` (the plan step's name in kebab-case), `iteration` (0 for setup and the baseline), `created_at` (set by the writer) and `status`. A `job` entry also carries `arn`, and its status is `launched`, `completed`, `failed` or `stopped`. `kind` is one of `parameters`, `job`, `artifact`, `analysis`, `decision`, `approval`, `score`, `incident`.
 - **Ids and paths.** The writer sets each entry's `id` from `kind`, `step`, `iteration` and `status` (`job-fine-tune-model-iter1-launched`) and adds a counter when the id is taken, so ids are unique within the file. An entry is referred to by its `id`. The writer appends each line under an exclusive file lock, so scripts running at the same time never interleave lines or reuse an `id`. Paths inside the project are stored relative to the project directory, whether `--project-dir` is relative or absolute.
+- **Binding a file.** `write --bind KEY=PATH`, repeatable, records `bindings.KEY` = `{path, sha256, bytes}` for a local file, computed by the writer; only the writer sets `bindings`. PATH is a shell path, relative to the working directory whatever form `--project-dir` takes; `path` is stored relative to the project directory when the file is inside it (the symlinks of its directories resolved), and absolute otherwise. `run_log.py verify --project-dir <project-dir> --entry <id>` re-hashes every file the entry binds and reports `match`, `mismatch` or `missing` per key; it resolves a stored relative `path` against the project directory and writes nothing. `list --get bindings.<key>.sha256` reads one binding and prints it as JSON, so a string comes back quoted. `write --help`, `verify --help` and the script's docstring give the KEY pattern, the refused forms and the exit codes.
 - **The file is append-only.** An entry is never rewritten, and the file is never rewritten, truncated or reordered. A status change, such as a job going from launched to completed, is a new line.
 - **An entry is the only copy of its fact.** When a script already writes the fact to a file under `manifests/`, the entry names that file and carries only what the file lacks (the step, the status, the job ARN). An entry that builds on another names that entry's `id` instead of copying its values.
 - **Approvals come from the user.** The agent records an approval (`--kind approval`) after the user gives it, or with `--status waived` when an autonomous run waives the gate. `write_entry()` refuses `kind="approval"`, so code never writes one.

@@ -17,6 +17,7 @@ import os
 import random as random_module
 import sys
 from collections import Counter
+from typing import Any
 
 from transform_helpers import input_exists, iter_text_lines
 
@@ -103,7 +104,7 @@ def _compute_class_distribution(records, stratify_field):
     dict[str, int]
         Mapping of class value to count.
     """
-    counter: Counter = Counter()
+    counter: Counter[Any] = Counter()
     for record in records:
         value = record.get(stratify_field, "__MISSING__")
         counter[str(value)] += 1
@@ -158,7 +159,7 @@ def _stratified_split(indices, labels, train_ratio, seed):
         fallback_occurred is True if stratification was not possible.
     """
     # Group indices by class
-    class_indices: dict = {}
+    class_indices: dict[Any, list[Any]] = {}
     for idx, label in zip(indices, labels):
         class_indices.setdefault(label, []).append(idx)
 
@@ -281,8 +282,9 @@ def split_dataset(
                 f"supplied together; missing: {missing}. "
                 "Use test_ratio=0.0 for a train/val-only split."
             )
+        assert train_ratio is not None and val_ratio is not None and test_ratio is not None
         ratios = (
-            [train_ratio, val_ratio] if test_ratio == 0 else [train_ratio, val_ratio, test_ratio]  # type: ignore[list-item]
+            [train_ratio, val_ratio] if test_ratio == 0 else [train_ratio, val_ratio, test_ratio]
         )
 
     if ratios is None:

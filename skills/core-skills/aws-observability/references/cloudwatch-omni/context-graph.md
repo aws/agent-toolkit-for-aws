@@ -112,7 +112,8 @@ back here.
   configured — the caller was denied `kms:Decrypt` / `kms:GenerateDataKey` on that key, or
   the key policy does not allow the encryption context. A key that is merely *disabled* is
   **not** this cause. Fix the grant, the IAM action, or the key policy; changing the request
-  does not help.
+  does not help. AccessDenied here is **never** an "intelligence not enabled" signal —
+  `GetContextGraph` reads topology, which is not behind the Omni Intelligence enablement gate.
 - **404 `UnknownOperationException` — a reachability gate.** The operation is not available
   to this account, so the server rejects it as if it did not exist. `GetContextGraph` is a
   public operation, so a server-side 404 is about this account's access to the service, not a
@@ -128,7 +129,13 @@ back here.
 The one-line reading: a **404 is a reachability gate** (the operation is not available to
 this account), a **403 is an authorization result** (it is available, you are not allowed),
 and a local error never reached the service at all. Do not report a 404 as a permissions
-problem.
+problem, or a 403 on `GetContextGraph` as "intelligence not enabled".
+
+The observation and anomaly operations (`ListObservations`, `ListAnomalies`) share this
+model with **one more 403 cause**: when Omni Intelligence is turned off for the account
+(`intelligenceEnabled` is `false`), they return an `AccessDeniedException` with an
+**empty message**, while `GetContextGraph` keeps working. That case and how to confirm it
+are in [intelligence.md](intelligence.md#when-a-call-fails).
 
 ---
 
@@ -235,7 +242,7 @@ so scope it at the Space rather than inventing a resource ARN.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `startTime` | timestamp (UTC) | yes | Inclusive start of the observation window |
+| `startTime` | timestamp (UTC) | yes | Inclusive start of the time range |
 | `endTime` | timestamp (UTC) | yes | Inclusive end; must not be before `startTime` (`ValidationException` otherwise) |
 | `nodeFilters` | `NodeFilters` | no | Which nodes to start from (see below). Omit to match every node |
 | `edgeFilters` | `EdgeFilters` | no | Which edges to return (see below) |
@@ -408,7 +415,7 @@ example):
       "nodeProperties": { "region": "us-east-1", "cloudProvider": "aws",
                           "sourceAccountId": "123456789012", "namespace": "ecommerce" } }
   ],
-  "nextToken": "<token-from-previous-page>"
+  "nextToken": "<token-for-next-page>"
 }
 ```
 
@@ -473,8 +480,8 @@ hypothesis — not the first degraded node you saw — and state the traversal p
 
 ### Hop-by-hop traversal
 
-1. **Locate the alarming node** — the service named by the alert, or the user's
-   symptom. Fetch it with
+1. **Locate the alarming node** — the service named by the alert, the Omni
+   Intelligence observation shown in the console, or the user's symptom. Fetch it with
    `nodeFilters.name` (or `nodeId`), `depth: 1`, and a 24-hour window (see
    [Choosing the time window](#choosing-the-time-window)).
 2. **Read the edges.** Any `edgeProperties.errorCode` or a non-2xx
@@ -501,8 +508,12 @@ answered from the graph alone. For a root-cause question, alternate between them
 spending the cheap call (graph) before the expensive one (telemetry scan).
 
 1. **Start from the symptom.** An alert firing ([alerts.md](alerts.md)) names a
-   query and a Space; a user names a service. Either gives you a service name, a Region, and
-   a time window. Then carry the affected nodes into the graph call.
+   query and a Space; a CloudWatch Omni Intelligence observation or anomaly names the affected
+   service(s), severity, and time; a user names a service. Any of these gives you a service
+   name, a Region, and a time window. Reading Omni's observations and anomalies is a separate
+   surface from the topology this file covers — `ListObservations` / `ListAnomalies`, not
+   `GetContextGraph` — so do not assume the graph call returns them; see
+   [intelligence.md](intelligence.md). Then carry the affected nodes into the graph call.
 
 2. **Fetch the neighborhood.** `get-context-graph` with `nodeFilters.name`,
    `depth: 1`, `includeMetadata: true`, and a 24-hour window ending at the end of the
@@ -572,7 +583,7 @@ spending the cheap call (graph) before the expensive one (telemetry scan).
 
 - **Empty `nodes` is usually scope, not absence.** In order of likelihood: the
   Region is wrong (a Space is per Region — the call went to a Region with a
-  different or no Space); the time window does not overlap any observation
+  different or no Space); the time window does not overlap when any node or edge was observed
   (`firstObservedAt`/`lastObservedAt` are minute-granular; widen the window before
   concluding); `nodeFilters.name` is an exact match and the stored name differs
   (drop `name`, filter on `namespace` or `nodeType`, and look at `alternateNames`);

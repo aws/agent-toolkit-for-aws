@@ -25,17 +25,14 @@ archive can be days old), wins on measurement (live has no utilization rollup).
 
 **Execute ALL steps in order. Do not skip or optimize.**
 
-## Status — net-new (build step: Discover, RDfA path)
+## Scope
 
-Fills the capability `discover.md`'s Status table reserves ("the `rdfa` fragment (RDfA
-archive parse). Live `az` has landed (`discover-live.md`)") and that `SKILL.md`'s "Still
-missing" line previously named. This fragment maps the 17 highest-value RDfA collectors
-(VMs, scale sets, App Service + plans, flexible and non-flexible Postgres/MySQL/MariaDB,
-SQL Database + SQL Server, Cosmos, Redis, Storage, ACR, AKS, container groups) per the §
-Step 2 table; the remaining collectors derive-or-flag per § Step 2's unmapped-collector
-rule rather than being dropped. Consumption-CSV parsing is explicitly deferred (§ Step 4)
-— this fragment contributes `measured_utilization` from the Metrics report, never a
-dollar figure.
+Maps the 18 highest-value RDfA collectors (VMs, managed disks, scale sets, App Service +
+plans, flexible and non-flexible Postgres/MySQL/MariaDB, SQL Database + SQL Server,
+Cosmos, Redis, Storage, ACR, AKS, container groups) per the § Step 2 table; the remaining
+collectors derive-or-flag per § Step 2's unmapped-collector rule rather than being
+dropped. Consumption-CSV parsing is explicitly deferred (§ Step 4) — this fragment
+contributes `measured_utilization` from the Metrics report, never a dollar figure.
 
 ## Step 0: Read the prepared source manifest
 
@@ -45,10 +42,11 @@ main-window pre-dispatch action. Read `$MIGRATION_DIR/rdfa-cache/manifest.json` 
 the prepared paths it names.
 
 The manifest records `source_path`, `source_type` (`zip` or `directory`), SHA-256
-`fingerprint`, `prepared_at`, and prepared inventory/metrics paths. `source_path` always
+`fingerprint`, `projection_version`, `prepared_at`, and prepared inventory/metrics paths. `source_path` always
 names the customer-supplied ZIP or external extracted directory; it never names
 `rdfa-cache` or a generated projection. On re-entry, reuse derived files only when all
-three identity fields exactly match the currently selected source. A newly confirmed
+three identity fields exactly match the currently selected source and `projection_version`
+equals the version `discover.md` step 4 names. A newly confirmed
 source wins, invalidates the old cache, and is prepared before this fragment dispatches.
 
 A missing manifest means this fragment's trigger is false. The optional-accuracy block
@@ -103,15 +101,26 @@ and contributes no evidence. Reject a top-level flat array rather than silently 
 the old synthetic fixture shape.
 
 Prepared metric rows retain only `ID`, `Service`, `Metric`, `MetricPercentile`,
-`MetricCount`, and `MetricError`. Current RDfA exports do not serialize query bounds, so
-they cannot prove a measured window. `MetricSeries`, aggregate/value fields, and inventory
-duplicates are omitted. Large inventory files are likewise projected in the executable
-pre-dispatch stage. This `rw` fragment reads only prepared files and never writes or runs
-`_extract_rdfa.py`.
+`MetricCount`, `MetricTimeGrain`, and `MetricError`. `MetricTimeGrain` is the sample
+interval RDfA serializes and `MetricCount` is the number of non-null samples. The
+main-window preparer in `discover.md` step 5 names the same list. `MetricSeries`,
+`MetricTotalCount`, aggregate/value fields, and inventory duplicates are omitted. Large inventory files are likewise projected in the
+executable pre-dispatch stage. This `rw` fragment reads only prepared files and never
+writes or runs `_extract_rdfa.py`.
 
-Every emitted metric carries `window_days: null` and provenance explaining that the
-producer omitted query bounds. `rdfa_metadata.lookback_days` remains display-only and
-must never be substituted for a row's unavailable window.
+For each row, derive `window_days = MetricCount × grain_hours / 24` when both fields
+are present and valid. `MetricCount` counts only non-null samples, so a row that reported
+for one day of a 31-day query covers one day, not 31. (`MetricTotalCount` counts every
+grid slot, null or not, and is never used for the window.) Parse RDfA's TimeSpan forms
+(`1:00:00` and `01:00:00`, `1.00:00:00`, `0.00:01:00`; RDfA emits `1:00:00` without a
+leading zero for VM `Percentage CPU`, VM `Available Memory Bytes`, and several SQL
+metrics) and the ISO-8601 forms used by older fixtures (`PT1H`, `PT15M`, `P1DT1H`). A
+positive result carries `window_provenance: "derived_from_sample_grid"`. If either field
+is absent, unparseable, or non-positive, keep `window_days: null` and
+`window_provenance: "unavailable_rdfa_query_bounds"`; never guess. This is the window the
+samples cover, not a claim that RDfA serialized query start/end bounds.
+`rdfa_metadata.lookback_days` remains display-only and must never replace the per-row
+derivation.
 
 ## Step 2: Map Inventory rows to inventory entries
 
@@ -125,6 +134,7 @@ emission. Map the module key to a canonical ARM type via this table:
 | RDfA Inventory JSON key (collector module name) | Canonical ARM type                                                                         | Shape note                                                                                                                                      |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `VirtualMachines`                                 | `Microsoft.Compute/virtualMachines`                                                        | one row per VM, one `azure_id` per row                                                                                                          |
+| `VMDisk`                                          | `Microsoft.Compute/disks`                                                                  | one row per managed disk; `OSType` distinguishes OS disks from data disks so root volumes are not counted twice                                  |
 | `VMSS`                                             | `Microsoft.Compute/virtualMachineScaleSets`                                                | one row per scale set                                                                                                                           |
 | `AppServices`                                      | `Microsoft.Web/sites`                                                                      | kind-qualify per `arm-type-canonicalization.md`'s trap row — the Inventory row's `AppType`/`KIND` field is the discriminator, same as live `az` |
 | `AppServicePlan`                                   | `Microsoft.Web/serverfarms`                                                                | one row per plan                                                                                                                                 |
@@ -203,19 +213,58 @@ same way `discover-live.md`'s own Step 3 rename table does for its capture rows 
 non-canonical key reads as absent to every downstream reader and breaks a drift
 comparison against an IaC-sourced duplicate of the same resource:
 
-- `VirtualMachines.ps1`'s `Size` → **`size`** (lowercase — `extract-terraform.md` line 264
-  states the canonical `Microsoft.Compute/virtualMachines` key is lowercase `size`; a
-  passthrough as `Size` would leave an RDfA-sourced VM on a different JSON key than a
-  Terraform-sourced one, breaking drift-matching, right-sizing lookups, and any
-  merge-by-field logic).
-- `HybridBenefit` → license-info parity with live `az`'s row-5 `Lic` handling.
+| Collector module(s) | Raw RDfA field → canonical `config` key |
+| --- | --- |
+| `VirtualMachines` | `Size` → `size`; `OSType` → `os_type`; `ImageReference` → `image_publisher`; `ImageOffer` → `image_offer`; `ImageSku` → `image_sku`; `CPU` → `vcpus`; `Memory` → `memory_gb`; `Set` → `vmss_id`; `AvailabilitySet` → `in_availability_set`; `HybridBenefit` → `license_type` (translated, see the VM license rule below); `CreatedTime` → `created_at`; `PowerState` → `power_state`; `Zones` → `zone_count` |
+| `VMDisk` | `SKU` → `storage_account_type`; `Tier` → `disk_tier`; `Size` → `disk_size_gb`; `DiskIOPS` → `disk_iops_read_write`; `DiskMBps` → `disk_mbps_read_write`; `OSType` → `os_type`; `AssociatedResource` → `attached_to`; `State` → `disk_state`; `CreatedTime` → `created_at` |
+| `AppServicePlan` | `Size` → `sku_name`; `CurrentInstances` → `worker_count`; `MaxInstances` → `max_worker_count`; `AutoscaleEnabled` → `autoscale_enabled`; `AppPlanOS` → `os_type`; `Spot` → `spot`; `ZoneRedundant` → `zone_balancing_enabled` |
+| `PostgreSQLflexible`, `MySQLflexible` | `SKU` + `Tier` → `sku_name` using the tier-prefix rule below; `StorageSizeGB` → `storage_mb` (×1024); `Version` → `version`; `HighAvailability` → `high_availability.mode`; `Zone` → `zone`; `BackupRetentionDays` → `backup_retention_days` |
+| `POSTGRE`, `MySQL`, `MariaDB` | `SKU` → `sku_name`; `StorageMB` → `storage_mb` (already MB, no ×1024); `PostgreVersion` / `MySQLVersion` / `MariaDBVersion` (whichever the module writes) → `version`, stripping the leading `=` that `MySQL.ps1` writes (`"=5.7"` becomes `5.7`); `BackupRetentionDays` → `backup_retention_days`. Single servers have no zone field: write no `zone` |
+| `SQLDB` | `Sku` → `sku_name`; `Tier` → `tier`; `Capacity` → `capacity` (vCores or DTUs according to `Type`, never storage); `Type` → `capacity_type`; `ComputeTier` → `compute_tier`; `StorageAccountType` → `storage_account_type`; `DataMaxSizeGB` → `max_size_gb`; `ZoneRedundant` → `zone_redundant`; `License` → `license_type`; `ElasticPoolID` → `elastic_pool_id` (the literal string `"None"` means no pool — leave the key absent) |
+| `RedisCache` | `Sku` → `sku_name` as written (`Basic`, `Standard`, `Premium`, or an enterprise name such as `Enterprise_E5`), `Family` → `family`, `Capacity` → `capacity`. Never fold family and capacity into `sku_name`: `discover-live.md` and `azurerm_redis_cache` keep `Basic` with `family` and `capacity` separate, so a joined `Basic_C1` would report drift on the same cache |
+| `StorageAcc` | `SKU` → split on the first `_` into `account_tier` + `account_replication_type`; `Kind` → `account_kind`; `AccessTier` → `access_tier`; `HierarchicalNamespace` → `is_hns_enabled` |
+
+Additional rules for those rows:
+
+- **Flexible Server SKU prefix.** `flexible-server-rds-sizing.json` keys are
+  `B_...`, `GP_...`, and `MO_...`. Map `Tier` `Burstable` → `B_`, `GeneralPurpose` →
+  `GP_`, and `MemoryOptimized` → `MO_`, then prepend it to `SKU` when the prefix is not
+  already present. For example `SKU: Standard_D2s_v3` + `Tier: GeneralPurpose` becomes
+  `sku_name: GP_Standard_D2s_v3`. Do not prepend a prefix twice.
+- **`HighAvailability` is a nested object.** Write
+  `config.high_availability = { "mode": "<HighAvailability value>" }`, matching the
+  IaC/live shape. A bare string breaks drift comparison.
+- **Storage `Tier` is not `AccessTier`.** `Tier` is the Standard/Premium performance
+  tier already represented in `SKU`; `AccessTier` is Hot/Cool/Archive and maps to
+  `access_tier`. Never use one for the other.
+- **Do not confuse SQLDB capacity with storage.** `Capacity` is vCores or DTUs (per
+  `Type`), while `DataMaxSizeGB` is the database's maximum size. The collector does not
+  emit `MaxSizeBytes`; map `DataMaxSizeGB` to `max_size_gb`, and never derive storage from
+  `Capacity`.
+- **VM `Set` is not an availability set.** The collector writes the VM's scale-set ID to
+  `Set` (`vmss_id`, or null), and writes a separate `AvailabilitySet` boolean string for
+  availability-set membership (`in_availability_set`). `HybridBenefit` is a display string
+  that `VirtualMachines.ps1` builds from the ARM `licenseType`, not a boolean and not the
+  value the other sources carry. Write the ARM value to `license_type`, so RDfA, live and
+  Terraform agree: `AHUB for Windows` → `Windows_Server`; `Windows Client Multi-Tenant` →
+  `Windows_Client`; `AHUB for Redhat` → `RHEL_BYOS`; `AHUB for SUSE` → `SLES_BYOS`;
+  `License Included` → `None`. Any other string is kept as written and is not guessed.
+- **VMDisk contains OS disks too, and orphaned ones.** `VMDisk.ps1` writes `OSType` from
+  `properties.osType` for every disk, attached or not, and the Azure CLI and PowerShell
+  detach a VM's OS disk by default when the VM is deleted. A disk is the VM's root volume
+  only when `OSType` is non-empty **and** it is attached (`AssociatedResource` is present
+  and `State` is not `Unattached`): stamp `disk_role: "os"`. Design folds it into the VM's
+  root volume, which the inline `os_disk` already represents, never a second standalone
+  EBS line item. Every other disk is `disk_role: "data"` and is its own EBS volume,
+  including an unattached disk that still carries `OSType` (keep `os_type` on the row).
+  `AssociatedResource` is the collector's VM name or obfuscated token, not a guaranteed
+  full ARM id; do not invent a join key. Any unattached disk, OS or data, remains in
+  inventory and raises the `unattached_disks` finding from `disk-ebs-sizing.json`.
 - `OSDisk` → `os_disk.storage_account_type` and `OSDiskSizeGB` →
   `os_disk.disk_size_gb`. Omit `os_disk.caching`: RDfA does not collect it. Treat
   `OSDisk` values `Custom VHD` and `None` as unknown/non-SKU rather than a storage tier.
   This nested shape is the canonical inline root-volume contract consumed by
   `disk-ebs-sizing.json`.
-- `PowerState` → `power_state`.
-- `Zones` → `zone_count`.
 
 `azure_type_provenance` is `"table"` when the module key matched the table above,
 `"derived_uncorroborated"` otherwise (see below). `source` is `"rdfa"` on every entry.
@@ -223,7 +272,7 @@ comparison against an IaC-sourced duplicate of the same resource:
 ### Unmapped collectors: derive-or-flag, never guess
 
 A collector module present in the Inventory JSON but absent from the table above (57
-collectors exist upstream; this fragment maps 17 on first cut) follows the same
+collectors exist upstream; this fragment maps 18 collectors) follows the same
 derive-or-warn path `discover-live.md` already uses for an unrecognized live `az` type:
 do not drop the resource — stamp `azure_type_provenance: "derived_uncorroborated"` and
 record the module name in `rdfa_metadata.unmapped_collectors[]` (an RDfA-local field, not
@@ -269,8 +318,7 @@ module name in `rdfa_metadata.unmapped_collectors[]` as before, now alongside th
 RDfA metrics arrive from Step 1 as the concatenation of each producer object's `Metrics`
 array. Join rows onto Step 2 inventory entries by `ID` (exact match — safe even on an obfuscated
 report, because `Extension/Metrics.ps1`'s obfuscation block looks up the same primary
-dictionary for both Inventory and Metrics rows, unlike Consumption's separate token
-cache — see § Step 4). For AKS/CONTAINER's grouped entries, the join is unaffected since
+dictionary for Inventory, Metrics and Consumption rows alike — see § Step 4). For AKS/CONTAINER's grouped entries, the join is unaffected since
 those two types never appear in the Metrics report's metric definitions at all —
 `measured_utilization` is simply absent there, the correct "no evidence" outcome.
 
@@ -296,16 +344,16 @@ Write, per qualifying `resources[]` entry, `config.measured_utilization`:
     "cpu_percent": {
       "p95": 42.3,                     // MetricPercentile, as-is
       "sample_count": 720,              // MetricCount — the non-null sample size the P95 was computed over
-      "window_days": null,              // current RDfA export omits query bounds
-      "window_provenance": "unavailable_rdfa_query_bounds",
+      "window_days": 30,                // MetricCount × MetricTimeGrain / 24 (720 × 1 h)
+      "window_provenance": "derived_from_sample_grid",
       "metric_error": false,            // MetricError, verbatim — REQUIRED, caller must check before trusting p95
       "source_metric": "Percentage CPU" // RDfA's own metric name, kept for traceability/debugging — not re-derived
     },
     "memory_available_bytes": {
       "p95": 1073741824,
       "sample_count": 720,
-      "window_days": null,
-      "window_provenance": "unavailable_rdfa_query_bounds",
+      "window_days": 30,
+      "window_provenance": "derived_from_sample_grid",
       "metric_error": false,
       "source_metric": "Available Memory Bytes"
     }
@@ -320,10 +368,14 @@ Write, per qualifying `resources[]` entry, `config.measured_utilization`:
   may enter the utilization rubric; `p95: 0` remains valid when samples are positive.
 - `sample_count` comes from `MetricCount` after null filtering, never
   `MetricTotalCount`.
-- **`window_days` is `null` for current RDfA exports**, with
-  `window_provenance: "unavailable_rdfa_query_bounds"`. Unknown fails
+- **`window_days` is derived per row from `MetricCount × MetricTimeGrain / 24`**
+  when both fields are valid, with `window_provenance: "derived_from_sample_grid"`.
+  A sparse row (24 hourly samples out of a 744-slot query) gets one day and stays
+  `inferred`.
+  Otherwise it is `null` with `window_provenance:
+  "unavailable_rdfa_query_bounds"`. Unknown fails
   `confidence_rules.min_window_days`; consumers fall back to `inferred` and explain that
-  query bounds were not serialized. Never infer a 31-day measured window from
+  the sample grid was absent or unusable. Never infer a 31-day measured window from
   `rdfa_metadata.lookback_days`, which is display-only.
 - `MetricSeries` is **never** parsed into this structure or written anywhere in the
   artifact.
@@ -333,42 +385,41 @@ Write, per qualifying `resources[]` entry, `config.measured_utilization`:
 RDfA's `Metric` field spelling is per-service. Map `(Service, Metric)` to one canonical
 signal name before writing `measured_utilization`:
 
-| RDfA `Service`                                                      | RDfA `Metric`                         | Canonical signal name                                                                                   | Serialized window |
+| RDfA `Service`                                                      | RDfA `Metric`                         | Canonical signal name                                                                                   | Window evidence |
 | ------------------------------------------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------| ------------------- |
-| Virtual Machines                                                     | `Percentage CPU`                       | `cpu_percent`                                                                                             | unavailable    |
-| Virtual Machines                                                     | `Available Memory Bytes`               | `memory_available_bytes`                                                                                   | unavailable    |
-| Virtual Machines Scale Sets                                          | `Percentage CPU`                       | `cpu_percent`                                                                                              | unavailable    |
-| Virtual Machines Scale Sets                                          | `Available Memory Bytes`               | `memory_available_bytes`                                                                                   | unavailable    |
-| Managed Disk                                                         | `Composite Disk Read Operations/sec`   | `disk_read_iops`                                                                                            | unavailable    |
-| Managed Disk                                                         | `Composite Disk Write Operations/sec`  | `disk_write_iops`                                                                                           | unavailable    |
-| Managed Disk                                                         | `Composite Disk Read Bytes/sec`        | `disk_read_bytes_per_sec`                                                                                   | unavailable    |
-| Managed Disk                                                         | `Composite Disk Write Bytes/sec`       | `disk_write_bytes_per_sec`                                                                                  | unavailable    |
-| SQL Database                                                         | `cpu_percent`                           | `cpu_percent`                                                                                               | unavailable    |
-| SQL Database                                                         | `cpu_used`                              | `cpu_vcore_used`                                                                                            | unavailable    |
-| SQL Database                                                         | `cpu_limit`                             | `cpu_vcore_limit`                                                                                           | unavailable   |
-| SQL Database                                                         | `dtu_used`                              | `dtu_used`                                                                                                   | unavailable    |
-| SQL Database                                                         | `dtu_limit`                             | `dtu_limit`                                                                                                  | unavailable   |
-| SQL Database                                                         | `storage`                               | `storage_bytes`                                                                                              | unavailable   |
-| SQL Database                                                         | `storage_percent`                       | `storage_percent`                                                                                            | unavailable   |
-| SQL Database                                                         | `allocated_data_storage`                | `allocated_storage_bytes`                                                                                   | unavailable   |
-| SQL Database                                                         | `physical_data_read_percent`            | `physical_data_read_percent` (passthrough)                                                                  | unavailable    |
-| SQL Database                                                         | `log_write_percent`                     | `log_write_percent` (passthrough)                                                                            | unavailable    |
-| SQL Database (serverless only)                                       | `app_cpu_billed`                        | `cpu_billed_seconds` (not a utilization %, carried for completeness; never fed to the P95 rubric bands)      | unavailable   |
-| Functions                                                            | `FunctionExecutionCount`                | `invocation_count`                                                                                            | unavailable    |
-| Functions                                                            | `FunctionExecutionUnits`                | `invocation_gb_seconds`                                                                                       | unavailable    |
-| MariaDB / MySQL / MySQL Flexible / PostgreSQL / PostgreSQL Flexible   | `cpu_percent`                           | `cpu_percent`                                                                                                 | unavailable    |
-| MariaDB / MySQL / MySQL Flexible / PostgreSQL / PostgreSQL Flexible   | `memory_percent`                        | `memory_percent`                                                                                               | unavailable    |
-| MariaDB / MySQL / MySQL Flexible / PostgreSQL / PostgreSQL Flexible   | `storage_percent`                       | `storage_percent`                                                                                              | unavailable   |
-| CosmosDB                                                             | `TotalRequests`                         | `request_count`                                                                                                | unavailable   |
-| CosmosDB                                                             | `TotalRequestUnits`                     | `request_units_consumed`                                                                                       | unavailable   |
-| CosmosDB                                                             | `DataUsage`                             | `data_usage_bytes`                                                                                             | unavailable   |
-| CosmosDB                                                             | `ProvisionedThroughput`                 | `provisioned_throughput_ru`                                                                                     | unavailable   |
-| ContainerRegistry                                                    | `StorageUsed`                           | `storage_used_bytes`                                                                                           | unavailable   |
+| Virtual Machines                                                     | `Percentage CPU`                       | `cpu_percent`                                                                                             | sample grid    |
+| Virtual Machines                                                     | `Available Memory Bytes`               | `memory_available_bytes`                                                                                   | sample grid    |
+| Virtual Machines Scale Sets                                          | `Percentage CPU`                       | `cpu_percent`                                                                                              | sample grid    |
+| Virtual Machines Scale Sets                                          | `Available Memory Bytes`               | `memory_available_bytes`                                                                                   | sample grid    |
+| Managed Disk                                                         | `Composite Disk Read Operations/sec`   | `disk_read_iops`                                                                                            | sample grid    |
+| Managed Disk                                                         | `Composite Disk Write Operations/sec`  | `disk_write_iops`                                                                                           | sample grid    |
+| Managed Disk                                                         | `Composite Disk Read Bytes/sec`        | `disk_read_bytes_per_sec`                                                                                   | sample grid    |
+| Managed Disk                                                         | `Composite Disk Write Bytes/sec`       | `disk_write_bytes_per_sec`                                                                                  | sample grid    |
+| SQL Database                                                         | `cpu_percent`                           | `cpu_percent`                                                                                               | sample grid    |
+| SQL Database                                                         | `cpu_used`                              | `cpu_vcore_used`                                                                                            | sample grid    |
+| SQL Database                                                         | `cpu_limit`                             | `cpu_vcore_limit`                                                                                           | sample grid   |
+| SQL Database                                                         | `dtu_used`                              | `dtu_used`                                                                                                   | sample grid    |
+| SQL Database                                                         | `dtu_limit`                             | `dtu_limit`                                                                                                  | sample grid   |
+| SQL Database                                                         | `storage`                               | `storage_bytes`                                                                                              | sample grid   |
+| SQL Database                                                         | `storage_percent`                       | `storage_percent`                                                                                            | sample grid   |
+| SQL Database                                                         | `allocated_data_storage`                | `allocated_storage_bytes`                                                                                   | sample grid   |
+| SQL Database                                                         | `physical_data_read_percent`            | `physical_data_read_percent` (passthrough)                                                                  | sample grid    |
+| SQL Database                                                         | `log_write_percent`                     | `log_write_percent` (passthrough)                                                                            | sample grid    |
+| SQL Database (serverless only)                                       | `app_cpu_billed`                        | `cpu_billed_seconds` (not a utilization %, carried for completeness; never fed to the P95 rubric bands)      | sample grid   |
+| Functions                                                            | `FunctionExecutionCount`                | `invocation_count`                                                                                            | sample grid    |
+| Functions                                                            | `FunctionExecutionUnits`                | `invocation_gb_seconds`                                                                                       | sample grid    |
+| MariaDB / MySQL / MySQL Flexible / PostgreSQL / PostgreSQL Flexible   | `cpu_percent`                           | `cpu_percent`                                                                                                 | sample grid    |
+| MariaDB / MySQL / MySQL Flexible / PostgreSQL / PostgreSQL Flexible   | `memory_percent`                        | `memory_percent`                                                                                               | sample grid    |
+| MariaDB / MySQL / MySQL Flexible / PostgreSQL / PostgreSQL Flexible   | `storage_percent`                       | `storage_percent`                                                                                              | sample grid   |
+| CosmosDB                                                             | `TotalRequests`                         | `request_count`                                                                                                | sample grid   |
+| CosmosDB                                                             | `TotalRequestUnits`                     | `request_units_consumed`                                                                                       | sample grid   |
+| CosmosDB                                                             | `DataUsage`                             | `data_usage_bytes`                                                                                             | sample grid   |
+| CosmosDB                                                             | `ProvisionedThroughput`                 | `provisioned_throughput_ru`                                                                                     | sample grid   |
+| ContainerRegistry                                                    | `StorageUsed`                           | `storage_used_bytes`                                                                                           | sample grid   |
 
-The `Serialized window` column is intentionally `unavailable`: current RDfA metric rows
-contain no query bounds. The tool may use different internal lookbacks, but this artifact
-cannot claim which window produced a row, so every row remains ineligible for measured
-confidence until a future producer serializes that evidence.
+Every row uses the same sample-grid evidence: `MetricCount × MetricTimeGrain`.
+The tool may use different internal lookbacks per metric, so derive each row separately
+rather than stamping the report-level 31-day setting onto every measurement.
 
 The **only** canonical names the `measured` rubric bands in `rightsizing-thresholds.json`
 currently consume are `cpu_percent` and `memory_percent`/`memory_available_bytes`. Every
@@ -383,17 +434,16 @@ row here before its metrics can be trusted, matching
 
 This fragment does **not** implement consumption-CSV parsing. Two independent reasons:
 
-1. **No join path to the inventory, by RDfA's own design.** On an obfuscated report (the
-   only shape RDfA's own docs expect to be shared externally), `Consumption_*.csv`'s
-   `ResourceId` is tokenized through a **separate, per-run cache** from the
-   Inventory/Metrics obfuscation dictionary. Only the ARM path *structure*
-   (`/subscriptions/<tok>/resourcegroups/<tok>/providers/<rp>/<type>/<tok>`) survives,
-   which can categorize a row by resource TYPE but can never attach a quantity to one
-   specific `azure_id` the way `measured_utilization` does.
+1. **No consumer is implemented yet.** Current RDfA no longer has the old obfuscated
+   join blocker: consumption rows use the same `$ResourceIdDictionary` as
+   Inventory/Metrics, so their ARM-shaped `ResourceId` can join exactly to an inventory
+   `azure_id`. The remaining gap is ours: this fragment does not yet map
+   `ReservationId`/`ReservationOrderId`, `Quantity` + `Unit`, or the
+   `InstanceData.additionalInfo` fields into the inventory/reservation contract.
 2. **No dollar signal exists in the source at all.** RDfA's `Get-UsageAggregates` call
    returns usage quantity (`Quantity` + `Unit`), never billed cost — there is no price or
-   spend column. So even a successful parse could only ever produce a usage-quantity
-   confidence signal, never a baseline dollar figure.
+   spend column. Even a successful parse could only produce reservation and
+   usage-quantity evidence, never a baseline dollar figure.
 
 Metrics obfuscation is unaffected by this deferral — it looks up the SAME primary
 dictionary first for every metric row's `ID`, falling back to per-run caches only when an
@@ -407,7 +457,7 @@ the CSV:
 "consumption_csv": {
   "found": true,
   "parsed": false,
-  "reason": "Deferred: RDfA consumption uses a separate obfuscation token cache from inventory/metrics, so an obfuscated report's consumption rows cannot be ID-joined to the inventory this fragment writes; only ARM path structure survives. Even unobfuscated, the CSV carries usage quantities, never dollar cost (Get-UsageAggregates has no price column). See discover-rdfa.md § Consumption CSV (deferred)."
+  "reason": "Deferred: this skill does not yet map consumption rows to inventory/reservation fields. Current RDfA uses the same ResourceIdDictionary for consumption and inventory/metrics, so the old obfuscated-join blocker no longer applies. The CSV carries usage quantities, never dollar cost, so it cannot produce a baseline dollar figure. See discover-rdfa.md § Consumption CSV (deferred)."
 }
 ```
 
@@ -439,8 +489,8 @@ Write `rdfa_metadata` to `azure-resource-inventory.json`'s top level, parallel t
   "report_path": "<manifest.source_path: the selected customer ZIP or external directory>",
   "source_type": "zip",               // zip | directory
   "source_fingerprint": "<SHA-256 from the preparation manifest>",
-  "obfuscated": true,                 // detected by scanning for prod_/nonprod_ token shapes in ID fields
-  "lookback_days": 31,                // display-only report setting; current metric rows carry window_days: null
+  "obfuscated": true,                 // scan ID fields for prod_/nonprod_ tokens; an obfuscated_<guid> token also counts; current builds mark a resource in an AKS-managed (mc_) group with an aks_ hint on its name segment in inventory, metrics and consumption alike (sub_/rg_/rg_mc_ are older masked-id shapes the detector still accepts)
+  "lookback_days": 31,                // display-only report setting; per-row windows come from MetricCount × MetricTimeGrain
   "subscriptions": ["<name or token>"],
   "collectors_found": ["VirtualMachines", "PostgreSQLflexible", "AppServices"],
   "unmapped_collectors": [],           // module keys present but not in the § Step 2 table, each entry carrying its derived azure_type alongside the module name
@@ -476,10 +526,9 @@ has anything to read.
 ─── Resource Discovery for Azure (RDfA) — optional accuracy upgrade ───
 
 I can get a much more accurate picture of your actual Azure usage — real
-CPU/memory utilization (not just declared SKU size) and reserved-vs-pay-as-you-go
-status — if you run Resource Discovery for Azure (RDfA; the tool's own README
-calls itself "RDA"), AWS's own open-source inventory tool, and hand me the
-resulting report.
+CPU/memory utilization (not just declared SKU size) — if you run Resource
+Discovery for Azure (RDfA; the tool's own README calls itself "RDA"), AWS's own
+open-source inventory tool, and hand me the resulting report.
 
 This is a SEPARATE tool you run yourself; I cannot run it for you (it needs its
 own Azure PowerShell session on your machine). It is a ONE-TIME, single-sitting
@@ -487,8 +536,10 @@ run: it reaches back over the 31 days of utilization history Azure Monitor
 already retains, it does not wait 31 days or run continuously.
 
   1. Clone https://github.com/awslabs/resource-discovery-for-azure
-  2. Ensure your Azure account has: Reader, Billing Reader, Monitoring Reader,
-     and Cost Management Reader roles
+  2. Ensure your Azure account has: Reader, Billing Reader, and Monitoring Reader
+     roles. Consumption data also needs Microsoft.Commerce/UsageAggregates/read
+     on each subscription (included in Reader and Billing Reader; Cost
+     Management Reader alone is not enough)
   3. Run ./Run-AllSubscriptions.ps1 (or ./ResourceInventory.ps1 for one
      subscription) — add -Obfuscate first if you want to mask resource names/IDs
      before sharing the report with anyone, including me
@@ -498,11 +549,13 @@ This is entirely optional — I can continue with Terraform / live `az` discover
 alone, with inferred (not measured) sizing.
 ```
 
-The roles named are the exact four RDfA's own `README.md` § "Required Azure Roles"
-lists: Reader, Billing Reader, Monitoring Reader, Cost Management Reader. `-Obfuscate` is
-the customer's own choice, not something this fragment requests or depends on — the
-fragment parses an obfuscated report exactly as it parses an unobfuscated one (§ Step 3's
-join is unaffected; § Step 4 explicitly accounts for the obfuscated-consumption
-limitation). "ONE-TIME... reaches back over the already-retained trailing 31-day
-history, NOT a 31-day wait" is stated explicitly because a reader skimming "31 days"
-could otherwise assume this blocks the whole migration for a month.
+The three roles match RDfA's own `README.md` § "Required Azure Roles": Reader, Billing
+Reader, Monitoring Reader. Consumption data additionally needs
+`Microsoft.Commerce/UsageAggregates/read` on every subscription in the run; Reader and
+Billing Reader include it, while Cost Management Reader does not and is not sufficient
+on its own. `-Obfuscate` is the customer's own choice, not something this fragment
+requests or depends on — the fragment parses an obfuscated report exactly as it parses
+an unobfuscated one (§ Step 3's join is unaffected; § Step 4 records the remaining
+consumption-parser gap). "ONE-TIME... reaches back over the already-retained trailing
+31-day history, NOT a 31-day wait" is stated explicitly because a reader skimming
+"31 days" could otherwise assume this blocks the whole migration for a month.

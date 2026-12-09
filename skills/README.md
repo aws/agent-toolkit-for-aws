@@ -45,6 +45,7 @@ Core skills cover:
 - Application integration (messaging, streaming)
 - Cost management (Billing and Cost Management)
 - Full-stack application development (AWS CDK Blocks)
+- Website and web app hosting, with a backend, sign-in and data (AWS Amplify)
 - Local development and testing against AWS service APIs (AWS Emulator)
 - Generative AI (Bedrock)
 - Databases (service selection and routing)
@@ -63,6 +64,7 @@ knowledge.
 Specialized skills are organized by AWS service category:
 
 - **[Analytics](specialized-skills/analytics-skills/)**
+- **[Billing & Cost Management](specialized-skills/aws-billing-and-cost-management-skills/)**
 - **[Business Research](specialized-skills/business-research-skills/)**
 - **[Customer Communications](specialized-skills/customer-communications-skills/)**
 - **[Database](specialized-skills/database-skills/)**
@@ -76,4 +78,4 @@ Specialized skills are organized by AWS service category:
 - **[Security & Identity](specialized-skills/security-and-identity-skills/)**
 - **[Serverless](specialized-skills/serverless-skills/)**
 - **[Storage](specialized-skills/storage-skills/)**
-- **[Web & Mobile development](specialized-skills/aws-amplify/)**
+- **[Web & Mobile development](specialized-skills/web-and-mobile-development/)**

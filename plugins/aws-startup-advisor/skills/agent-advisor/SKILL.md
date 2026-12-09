@@ -83,7 +83,7 @@ this file (`INTERPRETER.md` § Skill bindings, § Backbone vs sidebar).
 
 - `build_scratch` → skip Discover; Clarify → Confirm → Design → Estimate → Generate → **Gate 2 → POC (any winning runtime)**. No migration plan (nothing existing to migrate).
 - `build_deploy` → Discover (if code) → Clarify → Confirm → Design → Estimate → Generate → **Gate 1 → Migration Plan (if existing non-AWS AI workload detected and user confirms)** → **Gate 2 → POC (any winning runtime)**.
-- `migrate` → Discover (if code) → Clarify → Confirm → Design → Estimate (target-state run cost; migration TCO comparison stays with the Migration Plan engine) → Generate → **Gate 1 → Migration Plan (in-skill, reusing the sibling `gcp-to-aws` skill)** → **Gate 2 → POC (any winning runtime, when the plan was produced)**. Declining Gate 1 keeps the classic handoff: pointer to `/aws-startup-advisor:llm-to-bedrock` with `handoff-summary.md`.
+- `migrate` → Discover (if code) → Clarify → Confirm → Design → Estimate (target-state run cost; migration TCO comparison stays with the Migration Plan engine) → Generate → **Gate 1 → Migration Plan (in-skill: `gcp-to-aws` phases for GCP infrastructure, the sibling `bedrock-migration-assessment` skill for the AI track; an AI-only plan without `gcp-to-aws` when the repo has no Google Cloud infrastructure)** → **Gate 2 → POC (any winning runtime, when the plan was produced)**. Declining Gate 1 keeps the classic handoff: pointer to `/aws-startup-advisor:llm-to-bedrock` with `handoff-summary.md`.
 - `add_capabilities` → load `references/phases/add-capabilities/add-capabilities.md` and follow it (no runtime
   scoring; writes `capabilities-recommendation.md`). This is a self-contained branch — it does
   NOT pass through Clarify / Confirm / Design / Estimate / Generate, so the phase gate
@@ -171,7 +171,10 @@ Stage 3 reads gcp-to-aws artifacts ONLY via this recorded path, never by re-glob
 | `references/phases/design/design.md`                 | Assemble recommendation; Migrate handoff branch                                                                |
 | `references/phases/estimate/estimate.md`             | Coarse cost magnitude                                                                                          |
 | `references/phases/generate/generate.md`             | Layered recommendation doc + scaffolding                                                                       |
-| `references/phases/migration-plan/migration-plan.md` | Stage 2: full migration plan via the sibling gcp-to-aws engine                                                 |
+| `references/phases/migration-plan/migration-plan.md` | Stage 2: full migration plan via the sibling gcp-to-aws engine (infrastructure)                                |
+| `references/phases/migration-plan/migration-plan-ai-track.md` | Stage 2 AI track: bedrock-migration-assessment in combined mode, host `AGENT_ADVISOR`                |
+| `references/phases/migration-plan/migration-plan-ai-only.md` | Stage 2 AI-only plan when gcp-to-aws is not installed and the repo has no Google Cloud infrastructure |
+| `scripts/bma-handoff.py`                             | Thin wrapper that runs gcp-to-aws's `bma-handoff.py` as host `AGENT_ADVISOR`; its `scope` and `ai-only` commands run `scripts/bma_ai_only.py` without gcp-to-aws |
 | `references/decision-refs/temporal.md`               | Temporal rules: Tier 1/2 tables, adapter, runbooks, commercials (consumed by discover/clarify/design/generate) |
 | `references/decision-refs/poc-shapes.md`             | Per-runtime POC deploy shapes (ECS/EKS/Lambda/MicroVMs/Temporal)                                               |
 | `references/decision-refs/*.md`                      | Runtime service cards, model defaults, freshness                                                               |
@@ -183,6 +186,8 @@ Stage 3 reads gcp-to-aws artifacts ONLY via this recorded path, never by re-glob
 | `scripts/test_workload_classes.py`                   | Content lock for workload-classes.md (verdicts table)                                                          |
 | `scripts/test_unit_grouping.py`                      | Unit grouping + pattern matching (workload-class assignment)                                                   |
 | `scripts/test_collapse_invariant.py`                 | Collapse-invariant ordering enforcement (A→B implies [B] ⊆ [A] outputs)                                        |
+
+`references/phase-load-manifest.json` lists the instruction files each phase route loads unconditionally, and `mise run lint:phase-load-budget` measures them against the plugin's ~800-line per-phase budget on every CI run (warn-only).
 
 ## Maturity and readiness contract
 

@@ -8,12 +8,8 @@ _of_phase: workshop
 > **Fragment unit.** See `workshop.md` for how it is composed into the sidebar.
 
 Patches the changed preferences, re-runs Design and Estimate against them, and
-snapshots the result under `scenarios/`. Discover is never re-run — the inventory is
-unchanged, and re-discovering would make the comparison meaningless as well as slow.
-
-Regional dollar deltas are not available — pricing is cache-only. Rates stay
-cached-file-based and the scenario is labelled accordingly rather than presented as
-precise.
+snapshots the result under `scenarios/`. Discovery is frozen and numbers stay on the
+cache basis per `references/vendored/workshop/workshop-invariants.md` § 1 and § 5.
 
 ## Inner runs (artifact-only) — mandatory
 
@@ -28,7 +24,7 @@ reprice (both skip state transitions); `phases.design`/`phases.estimate` stay
 
 When `scenarios/` or `scenarios/index.json` is absent:
 
-1. `inventory_fingerprint` = SHA-256 hex of `azure-resource-inventory.json` bytes.
+1. `inventory_fingerprint` per `references/vendored/workshop/workshop-invariants.md` § 1, over `azure-resource-inventory.json`.
 2. Create `scenarios/`.
 3. Copy working-tree artifacts:
    - `scenarios/scenario-001.preferences.json`
@@ -49,13 +45,11 @@ When `scenarios/` or `scenarios/index.json` is absent:
 
 ### 1. Inventory guard
 
-If fingerprint ≠ `index.inventory_fingerprint`, **STOP**:
-
-> Inventory changed since baseline. Re-run Discover before workshop reprice.
+Recompute the fingerprint and apply `references/vendored/workshop/workshop-invariants.md` § 1 (abort on mismatch).
 
 ### 2. Stale Generate guard
 
-If generate completed, require re-entry confirm and reset generate to `pending`.
+Apply the Estimate re-entry guard in `references/vendored/workshop/workshop-invariants.md` § 2.
 
 ### 3. Patch preferences
 
@@ -76,10 +70,9 @@ behind this number" block re-lists the explicit choice as an assumption when the
 sidebar hands back. A corrected row disappears from that block; untouched defaults
 stay in it.
 
-**Forced-architecture guard:** If the sheet attempted to set
-`cpu_architecture` to `graviton` on a row whose `forced_by` is set, reject the
-patch for that field and keep the forced value — see `workshop-sheet.md` §
-Step 3.4.
+**Forced-row guard:** If the sheet attempted to change `cpu_architecture` or
+`compute_target` on a row whose `forced_by` is set, reject the patch for that
+field and keep the forced value — see `workshop-sheet.md` § Step 3.4.
 
 ### 4–5. Inner Design then Estimate
 
@@ -91,22 +84,20 @@ Inner workshop reprice. Chat note after Estimate:
 ### 6. Snapshot
 
 1. Next id `scenario-00N`.
-2. If length would exceed 5, **warn and name** oldest non-baseline before delete.
+2. Apply the scenario-store cap and eviction rules in `references/vendored/workshop/workshop-invariants.md` § 4.
 3. Copy prefs / design / estimation into `scenarios/{id}.*`, for every contributing
    track and with `export_inputs` unchanged. This copy runs **after**
    Step 3's provenance update, so the snapshot's `preferences.json` already carries
    `source: "user_corrected"` and the trimmed `questions_defaulted[]` — the order is
    load-bearing, not incidental.
-4. `preferences_subset`: differing knob paths vs baseline.
+4. `preferences_subset` per `references/vendored/workshop/workshop-invariants.md` § 4.
 5. Label: summarize the subset (e.g. "single-az, Elastic Beanstalk, aggressive
    cost optimization"). If a forced-architecture rejection occurred during
    Step 3, append `(architecture forced by <resource>)` to the label so the
    compare view surfaces it without a separate column.
-6. When the inner estimate wrote `recommendation.outcome` (one of `go`,
-   `conditional_go`, `defer_for_evidence`, `stay` — asserted in `estimate.md`'s
-   postconditions), copy it into the manifest as
-   `estimation_summary.recommendation_outcome`; omit/null otherwise — this
-   feeds the compare view's Outcome column and flip callout.
+6. `estimation_summary.recommendation_outcome` per `references/vendored/workshop/workshop-invariants.md` § 4 (copied
+   from `recommendation.outcome`, one of `go`, `conditional_go`, `defer_for_evidence`,
+   `stay` — asserted in `estimate.md`'s postconditions).
 7. Update index + `workshop.active_scenario_id`.
 
 Three manifest fields are **never written by the sidebar**: `stale` (bool, default

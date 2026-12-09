@@ -24,7 +24,6 @@ CONFIRM_MD = SKILL / "references" / "phases" / "confirm" / "confirm.md"
 DESIGN_MD = SKILL / "references" / "phases" / "design" / "design.md"
 POC_MD = SKILL / "references" / "phases" / "poc" / "poc.md"
 SKILL_MD = SKILL / "SKILL.md"
-GCP_DESIGN_AI_MD = PLUGIN_SKILLS / "gcp-to-aws" / "references" / "phases" / "design" / "design-ai.md"
 
 POLICY_REF = "bedrock-endpoint-policy.md"
 NEW_PATHS = ("runtime_openai_responses", "runtime_openai_chat", "runtime_messages")
@@ -69,7 +68,7 @@ def test_model_selection_lists_the_runtime_paths_and_the_selector_rule():
     assert "API continuity plus runtime-only governance" not in text
 
 
-@pytest.mark.parametrize("path", [MIGRATION_PLAN_MD, HANDOFF_MD, GCP_DESIGN_AI_MD])
+@pytest.mark.parametrize("path", [MIGRATION_PLAN_MD, HANDOFF_MD])
 def test_handoff_translation_names_every_new_path_and_the_selector(path):
     text = _norm(path)
     for needle in (*NEW_PATHS, "mantle_selector", "runtime_openai_cris", "required_client_api"):
@@ -186,10 +185,6 @@ def test_injection_round_trip_preserves_accepted_selector():
                    "web_search") is False
 
 
-def test_gcp_design_ai_todo_is_resolved():
-    assert "TODO(PR 3" not in GCP_DESIGN_AI_MD.read_text()
-
-
 def test_poc_constructs_runtime_messages_and_runtime_openai_clients():
     text = _norm(POC_MD)
     for needle in NEW_PATHS:
@@ -207,3 +202,151 @@ def test_skill_md_files_table_lists_the_vendored_policy():
     text = SKILL_MD.read_text()
     files_section = text.split("## Files", 1)[1]
     assert "`references/vendored/ai/bedrock-endpoint-policy.md`" in files_section
+
+
+def test_migration_plan_routes_the_ai_track_through_the_advisor_wrapper():
+    text = _norm(MIGRATION_PLAN_MD)
+    assert '`python3 "$ADVISOR_BASE/scripts/bma-handoff.py"`' in text
+    assert "migration-plan-ai-track.md" in text
+    assert (SKILL / "scripts" / "bma-handoff.py").is_file()
+
+
+# --- Step 2 asks a founder in plain words and records the same fields as before ---
+
+def _step2():
+    text = MODEL_RECOMMEND_MD.read_text()
+    return text[text.index("## Step 2"):text.index("## Step 3")]
+
+
+def _asking():
+    """The part of Step 2 that says what to ask and what to record."""
+    section = _step2()
+    return section[section.index("### How to ask"):section.index("OpenAI is handled by")]
+
+
+def _questions():
+    """The quoted sentences Step 2 tells the agent to say to the user."""
+    return re.findall(r'"([^"]+\?[^"]*)"', _asking())
+
+
+USER_JARGON = ("Bedrock", "Mantle", "mantle", "Converse", "CRIS", "Guardrails", "runtime", "inference profile",
+               "Messages API", "Responses API", "Chat Completions", "previous_response_id", "selector", "payload")
+
+
+def _from_the_code_rows():
+    """(Ask cell, Record cell) of each Step 2 row that the scan answers."""
+    rows = [line.strip().strip("|").split(" | ") for line in _asking().splitlines() if line.startswith("| From the code:")]
+    return [(cells[0].strip(), cells[1].strip()) for cells in rows]
+
+
+def test_every_from_the_code_row_has_a_plain_fallback_question():
+    rows = _from_the_code_rows()
+    assert len(rows) == 4, rows
+    asked = _questions()
+    for ask, _record in rows:
+        quoted = re.findall(r'"([^"]+)"', ask)
+        assert len(quoted) == 1, f"expected one quoted fallback question in {ask!r}"
+        assert quoted[0].endswith("?") and quoted[0] in asked, quoted[0]
+        assert ask.endswith("(Yes / No / Not sure)"), ask
+        assert "If unread, ask" in ask, ask
+    section = re.sub(r"\s+", " ", _step2())
+    assert "only when a source path could not be read, in the row's quoted wording" in section
+
+
+def test_step2_questions_use_no_aws_or_api_jargon():
+    questions = _questions()
+    # 13 questions asked of every user plus the four fallbacks for unread source paths.
+    assert len(questions) >= 17, questions
+    for question in questions:
+        for term in USER_JARGON:
+            assert term not in question, f"{term!r} in the user-facing question {question!r}"
+        assert "`" not in question, f"a field or code name in the user-facing question {question!r}"
+
+
+@pytest.mark.parametrize("old", [
+    "a verified Mantle-only need?",
+    "allow Global CRIS, require a geography-scoped profile",
+    "require a shared multi-model Converse surface?",
+    "must the OpenAI SDK and API surface be preserved?",
+    "preserve the first-party Messages API?",
+    "require a provider-native Bedrock request body?",
+])
+def test_step2_no_longer_asks_in_internal_terms(old):
+    assert old not in _norm(MODEL_RECOMMEND_MD)
+
+
+@pytest.mark.parametrize("field", [
+    "api_continuity", "preserve_messages_api", "newest_anthropic_betas", "uses_n", "uses_hosted_state", "governance[]",
+    "guardrails", "invocation_logging", "cloudwatch", "multi_model_converse", "requires_native_payload", "mantle_selector",
+    "min_context_tokens", "expected_output_tokens", "thinking_enabled", "data_residency", "cris_geography",
+    "required", "preferred", "not_required", "global_allowed", "geo_required", "in_region_required",
+    "background_inference", "web_search", "server_side_tools", "projects", "workspaces", "mantle_only_model_or_api",
+])
+def test_step2_still_records_every_field_and_value(field):
+    assert f"`{field}`" in _asking() or f"`{field}:" in _asking(), field
+
+
+def test_step2_recorded_names_exist_in_the_input_schema():
+    schema = (SKILL / "scripts" / "schemas" / "model-recommendation-input.json").read_text()
+    for name in ("api_continuity", "preserve_messages_api", "newest_anthropic_betas", "uses_n", "uses_hosted_state", "governance",
+                 "multi_model_converse", "requires_native_payload", "mantle_selector", "min_context_tokens",
+                 "expected_output_tokens", "thinking_enabled", "data_residency", "cris_geography"):
+        assert f'"{name}"' in schema, name
+
+
+def test_step2_keeps_runtime_as_the_default_and_never_offers_an_endpoint_choice():
+    section = re.sub(r"\s+", " ", _step2())
+    assert "The answer never chooses an endpoint" in section
+    assert "keeps the workload on `bedrock-runtime` with its source API unless a recorded requirement says otherwise" in section
+    assert "do not name an AWS endpoint, API or feature the user has not named first" in section
+    assert "Preserving the Responses, Chat Completions or Messages API is not a selector" in section
+    assert "only when the user confirms the need" in section
+
+
+def test_step2_records_thinking_as_false_only_when_it_must_stay_off():
+    record = next(record for ask, record in _from_the_code_rows() if "extended thinking" in ask)
+    assert record.startswith("`thinking_enabled`: `true` when found or on Yes.")
+    assert "`false` only when the code explicitly turns thinking off or the user says it must stay off." in record
+    assert "Otherwise leave it absent" in record
+    # The rule this replaced recorded `false` for every app that simply does not use thinking.
+    assert "every source path was read and it is not used" not in _norm(MODEL_RECOMMEND_MD)
+    assert record.count("`false`") == 2 and "`false` when" not in record
+
+
+def _claude_recommendation(priority, **requirements):
+    import model_recommendation as mr
+
+    data = {
+        "schema_version": 2, "region": "us-east-1", "primary_unit": "w",
+        "workloads": [{
+            "workload_id": "w",
+            "source": {"provider": "anthropic", "model_ids": ["claude-3-7-sonnet-latest"], "sdk": "anthropic",
+                       "api_surface": "messages", "source_paths": ["src/app.py"]},
+            "requirements": {"data_residency": "global_allowed", "priority": priority, **requirements},
+            "detected_features": [],
+        }],
+    }
+    return mr.recommend(data)["workloads"]["w"]
+
+
+def test_absent_thinking_keeps_the_default_model_and_false_changes_it():
+    # Why Step 2 leaves the field absent for an app that never sets thinking: the engine reads
+    # `false` as "thinking must be off" and moves the workload off the adaptive-thinking models.
+    absent = _claude_recommendation("balanced")
+    assert absent["primary_model"] == "anthropic.claude-sonnet-5-5"
+    assert "adaptive_thinking_required" in {finding["code"] for finding in absent["tuning"]}
+    assert "adaptive_thinking_required" not in {finding["code"] for finding in absent["blocks"]}
+    assert _claude_recommendation("balanced", thinking_enabled=False)["primary_model"] == "anthropic.claude-sonnet-5"
+
+    quality = _claude_recommendation("quality")
+    assert quality["primary_model"] == "anthropic.claude-opus-5-5"
+    assert "adaptive_thinking_required" in {finding["code"] for finding in quality["tuning"]}
+    off = _claude_recommendation("quality", thinking_enabled=False)
+    assert "adaptive_thinking_required" in {finding["code"] for finding in off["blocks"]}
+
+
+def test_step2_does_not_ask_what_the_code_shows():
+    section = re.sub(r"\s+", " ", _step2())
+    assert "Run the Step 3 scan of the source paths before asking. Do not ask about a fact the code shows." in section
+    assert "When the scan finds none of these, do not ask about them." in section
+    assert "always ask the location question unless a prior answer settled it" in section

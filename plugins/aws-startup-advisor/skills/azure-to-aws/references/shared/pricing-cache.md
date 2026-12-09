@@ -1,6 +1,6 @@
 # Source-Provider AI Pricing Cache
 
-**Last updated:** 2026-10-10 (added the GPT-6 family — GPT-6 Astra, GPT-6 Sol, GPT-6 Luna, GPT-6.1 Sol — sourced
+**Last updated:** 2026-11-29 (Source-provider rows (OpenAI / Azure OpenAI, Anthropic, embeddings) re-checked 2026-11-29 against the shared skills/shared/ai/source-provider-pricing.md and the vendored openai-on-bedrock.md — every row matches; no rate changed). Prior refresh 2026-10-10: added the GPT-6 family — GPT-6 Astra, GPT-6 Sol, GPT-6 Luna, GPT-6.1 Sol — sourced
 from each model's own AWS Bedrock model card and OpenAI's own API pricing page, fetched 2026-10-10; see
 `references/vendored/ai/openai-on-bedrock.md` for full citations. Prior refresh, 2026-10-05: re-verified via the AWS Pricing MCP
 server, aws.amazon.com/bedrock/pricing, and the Bedrock model cards' Geo/Global inference ID tables — Claude
@@ -21,8 +21,8 @@ Anthropic models that require a cross-Region inference profile — see the Geo v
 > `references/vendored/pricing/aws-infra-pricing.json` (the file the `pricing-coverage`
 > gate enforces).
 >
-> Prices vary by region and change over time; use for estimation only. There is no live pricing
-> lookup — on a cache miss apply `pricing-fallback.md` (`estimated` or `unavailable`).
+> Prices vary by region and change over time; use for estimation only. No live lookup resolves
+> a cache miss — apply `pricing-fallback.md` (`estimated` or `unavailable`).
 > **Staleness warning:** if today is more than 30 days after **Last updated**, treat source-provider
 > prices as potentially stale; set `pricing_source: "cached_stale"` in `estimation-ai.json` and
 > note it.
@@ -32,7 +32,7 @@ Anthropic models that require a cross-Region inference profile — see the Geo v
 ## Source Provider Pricing (for Migration Comparison)
 
 Use alongside the Bedrock rates to compute migration ROI. This is the **source-side baseline** —
-what the customer pays today on their current provider. Per `estimate-ai.md`, the authoritative
+what the customer pays today on their current provider. As in bedrock-migration-assessment's AI estimate, the authoritative
 "today" figure is MEASURED/STATED spend (from discovery or clarify); these list rates are the
 fallback when no measured spend exists, and the source side of the per-model "vs source" column.
 

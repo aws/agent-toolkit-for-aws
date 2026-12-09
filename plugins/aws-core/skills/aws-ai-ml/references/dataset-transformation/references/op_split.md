@@ -7,7 +7,7 @@
   - [Edge Cases and Fallbacks](#edge-cases-and-fallbacks)
   - [Output Statistics (JSON)](#output-statistics-json)
   - [Manifest Recording](#manifest-recording)
-- [Shared Cluster Splitter](#shared-cluster-splitter)
+- [Shared Seed Splitter](#shared-seed-splitter)
 - [Notebook Mode](#notebook-mode)
   - [Step cell template](#step-cell-template)
   - [Special handling: multi-file output in the finalize cell](#special-handling-multi-file-output-in-the-finalize-cell)
@@ -139,31 +139,16 @@ Because split produces multiple outputs, record the step directory rather than
 a single file. `parameters` contains strategy, ratios, seed, and a map of split
 names to record counts. The output count is the sum of all split counts.
 
-## Shared Cluster Splitter
+## Shared Seed Splitter
 
-`scripts/cluster_split.py` is a **local** dev/val/test splitter owned by this reference and used by other skills: `auto-labeling` runs it in `references/full-loop.md` → "Step 1 - Split", and the iterative Synthetic Data Generation plan (`planning/references/iterative-sdg-training-plan.md`) uses it for the benchmark split. Invoke it by skill-root path: `<skill-root>/references/dataset-transformation/scripts/cluster_split.py`. It does **not** change this reference's `Split` routing above.
+`scripts/cluster_split.py` is a **local** dev/val/test splitter owned by this reference and used by other skills: `auto-labeling` runs it in `references/full-loop.md` → "Step 1 - Split". Invoke it by skill-root path: `<skill-root>/references/dataset-transformation/scripts/cluster_split.py`. It does **not** change this reference's `Split` routing above.
 
-- **What it does:** embeds each row's text fields with `sentence-transformers/all-MiniLM-L6-v2`, KMeans-clusters the embeddings, then stratifies on `(cluster_id, <gt-field>)` so every partition sees the full spread of both semantic neighborhoods and labels. Numeric gold with more than 5 distinct values (`NUMERIC_GOLD_BINS`) is stratified by quantile bin instead of raw value when it is a score: `--gold-kind score`, or under the default `--gold-kind auto` fractional gold or integer gold in a field named with `score` or `rating` (`gt_score`). Integer gold in any other field (`gt_label`, `category`, `intent`, `class_id`) stays exact class strata, and with `auto` the script warns when the field name gave no hint; pass `--gold-kind class` or `--gold-kind score` to say which it is. Seeded, so it is reproducible. `test` is reserved for final measurement.
-- **Key flags:** `--labeled <jsonl>` and `--out-dir <dir>` (required); `--gt-field` (default `gt_label` — rarely matches real data, always pass it); `--strategy cluster|label` (default `cluster`); `--gold-kind auto|class|score` (default `auto`; `class` keeps every gold value as its own stratum, `score` bins numeric gold); `--text-fields` (default `text,premise,hypothesis,dialogue,content`); `--dev-frac` / `--val-frac` (defaults `0.5` / `0.25`, `test` gets the rest); `--seed` (default `42`).
-- **Dependencies, network access, and fallbacks:** the `cluster` strategy needs
-  `sentence-transformers` + `scikit-learn`, which are optional and are not
-  supplied by the SageMaker SDK; install only the pinned versions in
-  `dependencies.md`. Before running it, tell the user that first
-  use may download `sentence-transformers/all-MiniLM-L6-v2` from
-  `huggingface.co` and confirm that outbound model download is acceptable. If
-  the runtime requires an approved internal model source, use that instead of
-  direct external download. If outbound access is unavailable or undesired,
-  use `--strategy label`; this avoids the download but gives up
-  semantic-cluster leakage protection.
-  Without the optional packages the script falls back to label-only
-  stratification, warns on stderr, and records `fallback_reason`; with fewer
-  than 6 rows it uses label-only stratification directly. Label-only
-  stratification fails loudly if `--gt-field` is absent from every row. When
-  the gt field is free text (near-unique per row), it switches to a random split
-  that honors the fractions and records `strategy: "random"`.
-- **Output:** `dev.jsonl`, `val.jsonl`, `test.jsonl`, and `manifest.json` under `--out-dir`. The manifest records the output paths, fractions, and seed, plus an `info` block with the `strategy` actually used, `n_buckets`, and `fallback_reason` when it fell back. Check `info.strategy` and `info.n_buckets > 1` before trusting the split.
-- **Lane selection:** this script is for the local lane. For an API-lane cluster split, use the `Split` operator with `Method=cluster` (see `api-operator-configs.md`). Never run this script through CodeGen/BYOC — the sandbox cannot load its ML dependencies.
-- **Routing & fallback caveat:** routing follows the contract in `routing-and-guardrails.md` (same `LOCAL_CAP` / `API_CEILING` as every split and op) — apply the `API_CEILING` gate first; below it, source location determines the lane default and `LOCAL_CAP` informs the local recommendation. A **local** file at/under `LOCAL_CAP` is recommended for this local script when the user confirms local; an **S3/Hub** source or any user-confirmed API route uses the `Split` operator `Method=cluster` there. Above `API_CEILING`, refuse a whole-file local run and recommend sharding or sampling; a whole-file managed API run may proceed only as clearly labeled best effort after explicit confirmation. The one cluster-specific difference: API-lane `Method=cluster` does **not** reproduce this script's cluster→stratified fallback, so read the API job's report/manifest for the strategy that actually ran rather than assuming the fallback fired.
+- **What it does:** stratifies on `<gt-field>` so every partition sees every label. Numeric gold with more than 5 distinct values (`NUMERIC_GOLD_BINS`) is stratified by quantile bin instead of raw value when it is a score: `--gold-kind score`, or under the default `--gold-kind auto` fractional gold or integer gold in a field named with `score` or `rating` (`gt_score`). Integer gold in any other field (`gt_label`, `category`, `intent`, `class_id`) stays exact class strata, and with `auto` the script warns when the field name gave no hint; pass `--gold-kind class` or `--gold-kind score` to say which it is. Seeded, so it is reproducible. `test` is reserved for final measurement.
+- **Key flags:** `--labeled <jsonl>` and `--out-dir <dir>` (required); `--gt-field` (default `gt_label`, which rarely matches real data: always pass it); `--strategy label|cluster|random` (default `label`; `cluster` is an alias of `label`, `random` reads neither gold nor text); `--gold-kind auto|class|score` (default `auto`; `class` keeps every gold value as its own stratum, `score` bins numeric gold); `--dev-frac` / `--val-frac` (defaults `0.5` / `0.25`, `test` gets the rest); `--seed` (default `42`).
+- **Guards:** stdlib only. It fails loudly if `--gt-field` is absent from every row. When the gt field is free text (near-unique per row), it switches to a random split that honors the fractions and records `strategy: "random"`.
+- **Output:** `dev.jsonl`, `val.jsonl`, `test.jsonl`, and `manifest.json` under `--out-dir`. The manifest records the output paths, fractions, and seed, plus an `info` block with the `strategy` actually used and `n_buckets`. Check `info.strategy` and `info.n_buckets > 1` before trusting the split.
+- **Local vs cloud:** this script is the local path. For a cloud split, use the `Split` operator with `Method=stratified` (see `api-operator-configs.md`); this script's own label stratification is the one this mirrors, not `Method=cluster`.
+- **Routing:** routing follows the contract in `routing-and-guardrails.md` (same `LOCAL_CAP` as every split and op), **source location first, then size**: a **local** file at/under `LOCAL_CAP` uses this local script; an **S3/Hub** source (or a local file the user sends to the API) uses the `Split` operator `Method=stratified` on the API.
 
 ## Notebook Mode
 

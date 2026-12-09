@@ -23,12 +23,16 @@ def _load(name: str, file: str):
 design_ai = _load("bma_readiness_design", "design-ai.py")
 estimate_ai = _load("bma_readiness_estimate", "estimate-ai.py")
 validator = design_ai.validator
+catalog_reader = design_ai.catalog_reader
 
 STATUS_SCHEMA = HERE.parent / "references" / "vendored" / "state" / "phase-status.schema.json"
 # Phases in run order, each with the artifacts that phase leaves behind.
 PHASES = (("discover", ("ai-workload-profile.json",)), ("clarify", ("preferences.json",)),
           ("design", ("aws-design-ai.json",)), ("estimate", ("estimation-ai.json",)), ("generate", ("generation-ai.json",)))
-THROUGH = tuple(name for name, _ in PHASES if name in ("design", "estimate", "generate"))
+THROUGH = tuple(name for name, _ in PHASES)
+HOST_FIELDS = ("target_region", "compliance")
+HOST_STARTUP_FIELDS = ("startup_program_status",)  # a host that asked about credits passes its answer (clarify-ai-only.md § Combined mode)
+HOST_STOPS = ("clarify", "design", "estimate", "generate")
 
 
 class NotReady(Exception):
@@ -46,7 +50,7 @@ def _json(path: Path, missing: str, unreadable: str, read: dict[str, bytes] | No
         return json.loads(raw.decode("utf-8"))
     except FileNotFoundError:
         raise NotReady(missing, f"{path.name} is not in the run directory")
-    except (json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError, RecursionError) as exc:
         raise NotReady(unreadable, f"{path.name}: {exc}")
 
 
@@ -67,8 +71,72 @@ def _status(run_dir: Path) -> dict:
     return status
 
 
+def _wrappers_ok(given: Any, fields: tuple[str, ...]) -> bool:
+    return isinstance(given, dict) and not set(given) - set(fields) and all(isinstance(v, dict) and "value" in v for v in given.values())
+
+
+def _host_shape_ok(host: Any) -> bool:
+    return isinstance(host, dict) and isinstance(host.get("host_skill"), str) and _wrappers_ok(host.get("design_constraints"), HOST_FIELDS) \
+        and host.get("stop_after") in HOST_STOPS and isinstance(host.get("infrastructure_moves"), bool) \
+        and _wrappers_ok(host.get("startup_constraints", {}), HOST_STARTUP_FIELDS)
+
+
+HOST_SHAPE = (f"host-answers.json must name host_skill, stop_after, infrastructure_moves, only {', '.join(HOST_FIELDS)} wrappers "
+              f"in design_constraints and only a {', '.join(HOST_STARTUP_FIELDS)} wrapper in startup_constraints")
+
+
+def _host_answers(run_dir: Path, prefs: dict) -> None:
+    path = run_dir / "host-answers.json"
+    if not path.exists():
+        return
+    host = _json(path, "host_answers_invalid", "host_answers_invalid")
+    if not _host_shape_ok(host):
+        raise NotReady("host_answers_invalid", HOST_SHAPE)
+    for section in ("design_constraints", "startup_constraints"):
+        kept = prefs.get(section) or {}
+        for field, answer in host.get(section, {}).items():
+            if not isinstance(kept.get(field), dict) or kept[field].get("value") != answer["value"]:
+                raise NotReady("host_answers_mismatch", f"preferences.json {section}.{field} differs from the host's answer")
+
+
+def is_combined(run_dir: Path, initiated_by: str | None) -> bool:
+    host = run_dir / "host-answers.json"
+    return initiated_by is not None or host.exists() or host.is_symlink()
+
+
+def refuse_combined(run_dir: Path, migration_id: str, initiated_by: str | None) -> None:
+    if not is_combined(run_dir, initiated_by):
+        return
+    host = run_dir / "host-answers.json"
+    if not host.exists() and not host.is_symlink():
+        answers = None
+    elif host.is_symlink() or not host.is_file():
+        raise NotReady("host_answers_invalid", "host-answers.json must be a regular file in the run directory")
+    elif not _host_shape_ok(answers := _json(host, "host_answers_invalid", "host_answers_invalid")):
+        raise NotReady("host_answers_invalid", HOST_SHAPE)
+    if answers is None or answers["stop_after"] != "generate":
+        raise NotReady("combined_run", f"run {migration_id!r} is a host skill's run (initiated_by {initiated_by!r} or host-answers.json) "
+                       "and the host did not ask for Generate; Generate runs only in a run this skill started on its own, "
+                       "or when host-answers.json has stop_after generate")
+
+
+def _check_host(status: dict) -> None:
+    try:
+        catalog = catalog_reader.load()
+    except catalog_reader.CatalogInvalid as exc:
+        raise NotReady("catalog_invalid", exc.detail)
+    initiated_by = status.get("initiated_by")
+    if initiated_by is not None and catalog_reader.host(catalog, initiated_by) is None:
+        raise NotReady("host_not_supported", f"run {status['migration_id']!r} was started by {initiated_by!r}, which is not a host "
+                       "skill this release of bedrock-migration-assessment supports; update the plugin, or start the run with that "
+                       "host skill's supported release")
+
+
 def check(run_dir: Path, through: str) -> dict:
     status = _status(run_dir)
+    _check_host(status)
+    if through == "generate":
+        refuse_combined(run_dir, status["migration_id"], status.get("initiated_by"))
     read: dict[str, bytes] = {}
     needed = PHASES[: [name for name, _ in PHASES].index(through) + 1]
     for name, _ in needed:
@@ -80,13 +148,20 @@ def check(run_dir: Path, through: str) -> dict:
         validator.validate_profile(profile)
     except validator.ProfileRejected as exc:
         raise NotReady("profile_invalid", f"{exc.code}: {exc.detail}")
+    if through == "discover":
+        return _ready(status, run_dir, needed, read, through)
     prefs = _json(run_dir / "preferences.json", "artifact_missing", "artifact_unreadable", read)
     try:
         if not isinstance(prefs, dict):
             raise design_ai.DesignInputError("preferences_invalid", "preferences.json must be a JSON object")
         design_ai.build_plan(profile, prefs)
     except design_ai.DesignInputError as exc:
+        if exc.code == "catalog_invalid":
+            raise NotReady("catalog_invalid", exc.detail)
         raise NotReady("preferences_invalid", f"{exc.code}: {exc.detail}")
+    _host_answers(run_dir, prefs)
+    if through == "clarify":
+        return _ready(status, run_dir, needed, read, through)
     design = _json(run_dir / "aws-design-ai.json", "artifact_missing", "artifact_unreadable", read)
     result = design_ai.check_design(design, profile, prefs)
     if not result["ok"]:
@@ -111,9 +186,14 @@ def check(run_dir: Path, through: str) -> dict:
             raise NotReady("generate_invalid", "; ".join(e["code"] for e in result["errors"][:5]))
         for rel in ["generation-ai.json"] + result["files"]:
             read[rel] = (run_dir / rel).read_bytes()
+    return _ready(status, run_dir, needed, read, through)
+
+
+def _ready(status: dict, run_dir: Path, needed: tuple, read: dict[str, bytes], through: str) -> dict:
     artifacts = {f: {"path": str(run_dir / f), "sha256": hashlib.sha256(read[f]).hexdigest()}
                  for f in [f for _, files in needed for f in files] + sorted(k for k in read if "/" in k)}
-    return {"ready": True, "through": through, "migration_id": status["migration_id"], "run_id": status.get("run_id"), "artifacts": artifacts}
+    return {"ready": True, "through": through, "migration_id": status["migration_id"], "run_id": status.get("run_id"),
+            "initiated_by": status.get("initiated_by"), "artifacts": artifacts}
 
 
 def main(argv: list[str] | None = None) -> int:

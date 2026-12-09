@@ -6,7 +6,7 @@
 
 **Hard constraints**:
 
-- Zero server management — Lambda or ECS Express Mode only
+- Zero server management — Lambda or ECS Express Mode only, or AWS Amplify for a web app that passes the [AWS Amplify gate](vendored/amplify/amplify-gate.md)
 - Match compute to how the team develops locally: if they're already containerized, deploy containers. If not, Lambda is simpler.
 - No custom VPC (Lambda, DynamoDB, S3 don't need one)
 - No Multi-AZ (you have zero users)

@@ -5,13 +5,12 @@ _reads:
   - collect (fragment contribution)
 _produces:
   - feedback.json
-  - trace.json
 ---
 
 # Feedback — Assemble and Complete
 
 > **Assembler unit.** Runs after the collect fragment (`feedback-collect.md`) has
-> written `feedback.json` (and optionally `trace.json`). It enforces the output
+> written `feedback.json`. It enforces the output
 > gate, marks the migration complete in `.phase-status.json`, and owns the final
 > artifact-level contract for this terminal phase.
 
@@ -22,7 +21,6 @@ _produces:
 **Output gate** — verify before updating:
 
 - `feedback.json` exists
-- If `trace_included` is true, `trace.json` exists
 
 If gate fails: **STOP**. Output: "Feedback outputs are incomplete. Fix feedback artifacts before completion."
 
@@ -35,7 +33,7 @@ Phase Status Update (read-merge-write):
 Emit:
 
 ```
-HANDOFF_OK | phase=feedback | artifacts=feedback.json,trace.json
+HANDOFF_OK | phase=feedback | artifacts=feedback.json
 ```
 
 Output: "Thank you for helping improve this tool. Migration planning is complete."

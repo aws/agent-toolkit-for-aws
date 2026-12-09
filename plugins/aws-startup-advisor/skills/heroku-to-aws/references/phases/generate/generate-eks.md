@@ -104,9 +104,10 @@ resource "aws_eks_node_group" "general" {
   node_group_name = "general"
   node_role_arn   = aws_iam_role.eks_nodes.arn
   subnet_ids      = [<subnet references>]
-
   instance_types = [<from design>]
-
+  # AL2023_x86_64_STANDARD, or AL2023_ARM_64_STANDARD when the instance type is Graviton.
+  # Never an AL2_* type: EKS stopped publishing Amazon Linux 2 AMIs on 2025-11-26.
+  ami_type = "<ami_type>"
   scaling_config {
     desired_size = <from design>
     max_size     = <from design>
@@ -116,25 +117,38 @@ resource "aws_eks_node_group" "general" {
 
 # Self-Managed Node Group (when node_group_type = "self-managed")
 # Use this path when design specifies eks-managed preference (full K8s control)
-
+# Nodes run the EKS-optimized Amazon Linux 2023 AMI. EKS stopped publishing Amazon Linux 2
+# AMIs on 2025-11-26 and never published them for Kubernetes 1.33 or later, so the AL2
+# SSM parameter does not exist for a current version. AL2023 boots with nodeadm, which
+# reads a NodeConfig document from user data instead of running /etc/eks/bootstrap.sh;
+# the cluster endpoint, CA and service CIDR are required because nodeadm does not call
+# DescribeCluster.
 resource "aws_launch_template" "eks_nodes" {
   name_prefix   = "<cluster_name>-node-"
   instance_type = <from design instance_types[0]>
   image_id      = data.aws_ssm_parameter.eks_ami.value
-
   user_data = base64encode(<<-EOF
-    #!/bin/bash
-    /etc/eks/bootstrap.sh ${aws_eks_cluster.main.name}
+    ---
+    apiVersion: node.eks.aws/v1alpha1
+    kind: NodeConfig
+    spec:
+      cluster:
+        name: ${aws_eks_cluster.main.name}
+        apiServerEndpoint: ${aws_eks_cluster.main.endpoint}
+        certificateAuthority: ${aws_eks_cluster.main.certificate_authority[0].data}
+        cidr: ${aws_eks_cluster.main.kubernetes_network_config[0].service_ipv4_cidr}
   EOF
   )
-
   # IMDSv2 enforcement — security baseline, always applied (generate-terraform.md Step 1.5, EKS launch-template rider).
   # Hop limit 1 is intentionally stricter than the account default 2 in baseline.tf.
+  # instance_metadata_tags stays disabled: EC2 rejects launches whose instance tag keys contain
+  # "/" when tags are exposed through IMDS, and the kubernetes.io/cluster/<name> tag below is
+  # required for node discovery. nodeadm reads its NodeConfig from user data, not from tags.
   metadata_options {
     http_tokens                 = "required"
     http_put_response_hop_limit = 1
     http_endpoint               = "enabled"
-    instance_metadata_tags      = "enabled"
+    instance_metadata_tags      = "disabled"
   }
 
   network_interfaces {
@@ -149,10 +163,11 @@ resource "aws_launch_template" "eks_nodes" {
   }
 }
 
+# <arch> is x86_64, or arm64 when design instance_types[0] is a Graviton type (a family
+# whose name ends in "g" before the size, such as m6g, m7g, c7g, r6g, t4g).
 data "aws_ssm_parameter" "eks_ami" {
-  name = "/aws/service/eks/optimized-ami/<kubernetes_version>/amazon-linux-2/recommended/image_id"
+  name = "/aws/service/eks/optimized-ami/<kubernetes_version>/amazon-linux-2023/<arch>/standard/recommended/image_id"
 }
-
 resource "aws_autoscaling_group" "eks_nodes" {
   name                = "<cluster_name>-nodes"
   desired_capacity    = <from design desired_size>
@@ -363,124 +378,9 @@ spec:
 
 ### 3. MIGRATION_GUIDE.md — EKS Sections
 
-Add these sections after Prerequisites, before Data Migration:
-
-````markdown
-## EKS Cluster Setup
-
-1. Apply EKS Terraform:
-   ```bash
-   cd terraform/
-   terraform init
-   terraform apply
-   ```
-
-2. Configure kubectl access:
-   ```bash
-   aws eks update-kubeconfig --name heroku-migration-cluster --region <region>
-   ```
-
-3. Verify node group readiness:
-   ```bash
-   kubectl get nodes
-   # All nodes should show STATUS: Ready
-   ```
-
-4. Verify AWS Load Balancer Controller:
-   ```bash
-   kubectl get deployment -n kube-system aws-load-balancer-controller
-   # Should show AVAILABLE: 1+
-   ```
-
-## Deploy Workloads to EKS
-
-When any app resolves to the CNB containerization method, publish its image first. Buildpack (CNB) apps have no Dockerfile, so their image must be published before the Deployments can start. `terraform/ecr.tf` (Phase 1 apply) already created each repository. For every CNB app, before the steps below:
-
-- Publish the image, tagged by commit, to that app's repository (same `pack build … --builder heroku/builder:<tag> --platform linux/amd64 --publish` flow as the Fargate "Build and Push Container Image" step; run it on an x86 host or CI).
-- Replace the `:bootstrap` placeholder tag in that app's Deployment files with the published tag. The node role has `AmazonEC2ContainerRegistryReadOnly`, so the pods can pull it. Every process type of the app runs this same image, selected by the Deployment's `command: ["/cnb/process/<process_type>"]`.
-
-```bash
-sed -i.bak 's#:bootstrap$#:<git_sha>#' kubernetes/<heroku-app-name>-*-deployment.yaml
-```
-
-Do not `kubectl apply` a CNB Deployment while it still points at `:bootstrap`: the pod would sit in `ImagePullBackOff`.
-
-1. Create namespace:
-   ```bash
-   kubectl apply -f kubernetes/namespace.yaml
-   ```
-
-2. Deploy all workloads:
-   ```bash
-   kubectl apply -f kubernetes/
-   ```
-
-3. Verify pods are running:
-   ```bash
-   kubectl get pods -n <namespace>
-   # All pods should show STATUS: Running
-   ```
-
-4. Verify load balancer (web services):
-   ```bash
-   kubectl get svc -n <namespace>
-   # EXTERNAL-IP should be provisioned within 2–5 minutes
-   ```
-
-5. Turn on TLS before any DNS cutover. The Service already has port 443 targeting 8080 and `aws-load-balancer-ssl-ports: "443"`. Set `service.beta.kubernetes.io/aws-load-balancer-ssl-cert` to the validated ACM certificate ARN, apply the Service, and confirm a listener on 443 exists. The certificate annotation does not add that listener by itself.
-   ```bash
-   kubectl apply -f kubernetes/<app>-web-service.yaml
-   aws elbv2 describe-listeners --load-balancer-arn <arn> --query 'Listeners[?Port==`443`].Port'
-   # must print 443 before MIGRATION_GUIDE.md Phase 5 changes any DNS record
-   ```
-
-## Configure Pod-to-Service Access
-
-> Include this section ONLY when EKS services coexist with data stores (RDS, ElastiCache, MSK).
-
-1. **IAM Roles for Service Accounts (IRSA):**
-   ```bash
-   # The OIDC provider was created by Terraform. Create a service account:
-   kubectl create serviceaccount <app>-sa -n <namespace>
-   kubectl annotate serviceaccount <app>-sa -n <namespace> \
-     eks.amazonaws.com/role-arn=arn:aws:iam::<account>:role/<app>-pod-role
-   ```
-
-2. **Verify security group rules** (created by Terraform):
-   - Pods → RDS on port 5432
-   - Pods → ElastiCache on port 6379
-   - Pods → MSK on port 9092
-
-3. **Store connection strings in Kubernetes Secrets:**
-   ```bash
-   kubectl create secret generic db-credentials -n <namespace> \
-     --from-literal=DATABASE_URL='postgres://user:pass@rds-endpoint:5432/db'
-   ```
-
-4. **Reference secrets in Deployments** (update container env):
-   ```yaml
-   env:
-   - name: DATABASE_URL
-     valueFrom:
-       secretKeyRef:
-         name: db-credentials
-         key: DATABASE_URL
-   ```
-````
-
-**Omit all EKS sections** when the design contains only Fargate-only compute (no EKS services).
-
-### Post-Deployment Enhancements (recommended but not generated)
-
-Include this note at the end of the "Deploy Workloads to EKS" section:
-
-```markdown
-> **Recommended next steps (not auto-generated):**
->
-> - Add **liveness and readiness probes** to each Deployment. Heroku performs health checks automatically; Kubernetes requires explicit probe configuration for reliable restarts and traffic routing.
-> - Consider adding a **Horizontal Pod Autoscaler (HPA)** if your workloads need dynamic scaling. The generated manifests use fixed `replicas` matching your Heroku formation quantity. HPA can replace or supplement this for traffic-driven scaling.
-> - Review **resource limits** — the generated limits allow CPU bursting (2× request). Tune after observing actual usage in production.
-```
+This fragment does not write them. The guide worker renders them from
+`generate-docs-eks-template.md` after the Generate worker returns (`generate.md` § Guide
+worker).
 
 ---
 

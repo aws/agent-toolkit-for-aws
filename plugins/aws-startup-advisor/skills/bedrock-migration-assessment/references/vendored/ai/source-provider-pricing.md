@@ -12,12 +12,12 @@ Prices per 1M tokens. Source: [ai.google.dev/gemini-api/docs/pricing](https://ai
 
 | Model                 | Input $/1M | Output $/1M | Context | Tier                                                                                                       |
 | --------------------- | ---------- | ----------- | ------- | ---------------------------------------------------------------------------------------------------------- |
-| Gemini 4 Argon (Global endpoint / Developer API) | 2.00 | 10.00 | 1M | flagship reasoning (rate through 2026-11-30; **4.00 / 20.00 from 2026-12-01**; no free tier; thinking tokens billed) — Developer API pricing and Vertex AI **Global** endpoint, read 2026-11-09 / 2026-11-10 |
-| Gemini 4 Argon (Vertex AI non-global / regional endpoint) | 2.20 | 11.00 | 1M | flagship reasoning (rate through 2026-11-30; **4.40 / 22.00 from 2026-12-01**) — [Vertex AI pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing) non-global rows, read 2026-11-10. A Vertex AI workload pinned to a Region (data residency, regional endpoint) is billed here, 10% above Global; serving endpoint unknown → present both as labeled alternatives |
+| Gemini 4 Argon (Global endpoint / Developer API) | 4.00 | 20.00 | 1M | flagship reasoning (rate since 2026-12-01; 2.00 / 10.00 through 2026-11-30; no free tier; thinking tokens billed) — Developer API pricing and Vertex AI **Global** endpoint, read 2026-12-07. Deprecated on the Developer API: from 2026-12-15 requests to `gemini-4-argon` route to Gemini 4 Carbon and bill at Carbon's rate, also 4.00 / 20.00 ([Gemini API deprecations](https://aistudio.google.com/docs/deprecations), read 2026-12-07) |
+| Gemini 4 Argon (Vertex AI non-global / regional endpoint) | 4.40 | 22.00 | 1M | flagship reasoning (rate since 2026-12-01; 2.20 / 11.00 through 2026-11-30) — [Vertex AI pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing) non-global rows, read 2026-12-07. A Vertex AI workload pinned to a Region (data residency, regional endpoint) is billed here, 10% above Global; serving endpoint unknown → present both as labeled alternatives |
 | Gemini 3.8 Flash      | 0.75       | 3.75        | 1M      | flagship Flash (rate through 2026-12-31; 1.50 / 7.50 from 2027-01-01)                                      |
 | Gemini 3.6 Flash      | 0.75       | 3.75        | 1M      | previous-generation Flash on the Developer API (rate through 2026-12-31; 1.50 / 7.50 from 2027-01-01); **retired on Vertex AI 2026-11-19** → 3.8 Flash |
 | Gemini 3.7 Flash      | _unverified_ | _unverified_ | 1M    | Developer API routes `gemini-3.7-flash` to 3.8 Flash (bill at the 3.8 Flash row); Vertex AI retires it 2027-01-28 — no standalone list rate published |
-| Gemini 3.5 Flash      | 1.50       | 9.00        | 1M      | **Vertex AI list rate only** (GA until at least 2027-05-19). On the Developer API `gemini-3.5-flash` is removed from AI Studio and routed to 3.6 Flash — bill at the 3.6 Flash row. Serving API unknown → present both as labeled alternatives (Q19b) |
+| Gemini 3.5 Flash      | 1.50       | 9.00        | 1M      | **Vertex AI list rate only** (GA until at least 2027-05-19). On the Developer API `gemini-3.5-flash` is removed from AI Studio and routed to 3.6 Flash — bill at the 3.6 Flash row. Serving API unknown → present both as labeled alternatives |
 | Gemini 3.1 Pro        | 2.00       | 12.00       | 1M      | flagship                                                                                                   |
 | Gemini 3.5 Flash-Lite | 0.30       | 2.50        | 1M      | fast                                                                                                       |
 | Gemini 3.1 Flash-Lite | 0.25       | 1.50        | 1M      | budget                                                                                                     |
@@ -29,7 +29,7 @@ Prices per 1M tokens. Source: [ai.google.dev/gemini-api/docs/pricing](https://ai
 
 > **Gemini 3.1 Pro breakpoint pricing:** $4.00/$18.00 per 1M for prompts >200k tokens (vs $2.00/$12.00 for ≤200k). Table above uses ≤200k rates.
 > **Gemini 3.8 Flash** (GA Sep 2, 2026) is the current Flash model and Google's upgrade for 3.5 / 3.6 / 3.7 Flash and the retired 2.5 Pro / 2.5 Flash. **Gemini 3.5 Flash** is still GA on Vertex AI at $1.50/$9.00 (5x the retired 2.5 Flash), but it has been removed from AI Studio and Developer API requests route to 3.6 Flash at $0.75/$3.75 — price a Developer API customer at the routed rate, a Vertex AI customer at the list price (read 2026-11-09).
-> **Gemini 2.5 retirement — which row is the source baseline depends on the serving API and the date.** The 2.5 rows are not current models (never a target or a current-recommendation row), but they are still the price some customers pay today. A measured bill (`current_costs.monthly_ai_spend`, billing CSV, usage profile) always outranks these list prices; when only token volume is known, pick the baseline from Clarify's `ai_constraints.ai_source_serving_api` first; only when it is absent, read `ai-workload-profile.json → models[]` and treat a row as Vertex AI only when its `service` is `vertex_ai_generative` **and** its `detected_via` includes `terraform` or `monitoring` (`vertex_ai_generative` alone is the Gemini category Discover assigns to every Gemini SDK, not a Vertex AI serving signal — a code-only row is `unknown`: compute both figures and label them): **Vertex AI** workloads on any 2.5 model are past the Oct 20, 2026 retirement — estimate against Google's named replacement (3.8 Flash with its 2027-01-01 step, or 3.5 Flash-Lite), never the 2.5 row. **Gemini Developer API** `gemini-2.5-flash-lite` is not deprecated and has no shutdown date — its 0.10 / 0.40 row is the correct baseline, with no forced cutoff (3.5 Flash-Lite's 0.30 / 2.50 would overstate a 150M / 75M workload from $45 to $232.50). **Gemini Developer API** `gemini-2.5-pro` and `gemini-2.5-flash` are billed at their own rows until Dec 1, 2026 (2.5 Pro at 150M / 75M is $937.50, not 3.8 Flash's $393.75); on or after Dec 1, 2026 Google auto-routes them and bills Gemini 3.8 Flash (0.75 / 3.75 through 2026-12-31; 1.50 / 7.50 from 2027-01-01) and Gemini 3.5 Flash-Lite (0.30 / 2.50) respectively — use the routed row from that date. Sources: [Gemini Developer API pricing](https://aistudio.google.com/docs/pricing), [Vertex AI model versions](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions), and [Gemini API deprecations](https://aistudio.google.com/docs/deprecations), all read 2026-11-08.
+> **Gemini 2.5 retirement — which row is the source baseline depends on the serving API and the date.** The 2.5 rows are not current models (never a target or a current-recommendation row), but they are still the price some customers pay today. A measured bill (`current_costs.monthly_ai_spend`, billing CSV, usage profile) always outranks these list prices; when only token volume is known, pick the baseline from the source's `source_service` in bedrock-migration-assessment's `ai-workload-profile.json` (`vertex_ai` or `gemini_api`; a `gemini_api` source whose evidence `detail` says the service could not be confirmed is `unknown`: compute both figures and label them); in a gcp-to-aws `ai-workload-profile.json → models[]`, treat a row as Vertex AI only when its `service` is `vertex_ai_generative` **and** its `detected_via` includes `terraform` or `monitoring` (`vertex_ai_generative` alone is the Gemini category Discover assigns to every Gemini SDK, not a Vertex AI serving signal — a code-only row is `unknown`: compute both figures and label them): **Vertex AI** workloads on any 2.5 model are past the Oct 20, 2026 retirement — estimate against Google's named replacement (3.8 Flash with its 2027-01-01 step, or 3.5 Flash-Lite), never the 2.5 row. **Gemini Developer API** `gemini-2.5-flash-lite` is not deprecated and has no shutdown date — its 0.10 / 0.40 row is the correct baseline, with no forced cutoff (3.5 Flash-Lite's 0.30 / 2.50 would overstate a 150M / 75M workload from $45 to $232.50). **Gemini Developer API** `gemini-2.5-pro` and `gemini-2.5-flash` are billed at their own rows until Dec 1, 2026 (2.5 Pro at 150M / 75M is $937.50, not 3.8 Flash's $393.75); on or after Dec 1, 2026 Google auto-routes them and bills Gemini 3.8 Flash (0.75 / 3.75 through 2026-12-31; 1.50 / 7.50 from 2027-01-01) and Gemini 3.5 Flash-Lite (0.30 / 2.50) respectively — use the routed row from that date. Sources: [Gemini Developer API pricing](https://aistudio.google.com/docs/pricing), [Vertex AI model versions](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions), and [Gemini API deprecations](https://aistudio.google.com/docs/deprecations), all read 2026-11-08.
 > **Gemini 2.0 retirement:** the 2.0 Flash and 2.0 Flash Lite rows stay as historical figures so a user already on them can see what they paid. Both shut down on Vertex AI and the Gemini Developer API on Jun 1, 2026 (same two sources, read 2026-11-08); Google names Gemini 3.5 Flash-Lite as the Vertex upgrade and Gemini 3.6 Flash / 3.1 Flash-Lite on the Developer API, with no auto-routing. A workload that still names a 2.0 id is past a hard cutoff on both APIs — map it from the legacy rows and estimate against the replacement's rate (a measured bill, if one exists, still wins). Never use a 2.0 row as the live comparison baseline for a new estimate.
 
 ### OpenAI (Standard Tier)
@@ -76,6 +76,7 @@ resulting rates).
 | GPT-4.1 Mini  | 0.40         | 1.60         | 1M      | fast — OpenAI shutdown 2027-01-14 → `gpt-6-luna` |
 | GPT-4.1 Nano  | 0.10         | 0.40         | 1M      | **shut down 2026-10-23** on OpenAI → `gpt-5.6-luna` (historical row; see the shutdown note below) |
 | GPT-4o        | 2.50         | 10.00        | 128K    | flagship — OpenAI shutdown 2027-01-14 → `gpt-6-luna` |
+| GPT-4o Mini   | 0.15         | 0.60         | 128K    | fast — OpenAI shutdown 2027-01-14 → `gpt-6-luna` |
 | o3            | 2.00         | 8.00         | 200K    | reasoning — OpenAI shutdown 2026-12-11 → `gpt-5.6-sol` |
 | o4-mini       | 1.10         | 4.40         | 200K    | **shut down 2026-10-23** on OpenAI → `gpt-5.6-terra` (historical row; see the shutdown note below) |
 
@@ -86,6 +87,28 @@ resulting rates).
 > **GPT-6.1 Terra:** confirm availability, token limits, and pricing with the source provider.
 > Use measured/stated source spend or `pricing-fallback.md` when verified source rates are unavailable.
 > See `references/vendored/ai/openai-on-bedrock.md` for Bedrock availability and prices.
+
+### OpenAI embeddings
+
+Price per 1M input tokens; embeddings have no output tokens. Source: [OpenAI API pricing](https://developers.openai.com/api/docs/pricing), read 2026-12-05. Write one of these as `<rate> per 1M tokens`.
+
+| Model                  | Input $/1M | Output $/1M |
+| ---------------------- | ---------- | ----------- |
+| text-embedding-3-small | 0.02       | —           |
+| text-embedding-3-large | 0.13       | —           |
+| text-embedding-ada-002 | 0.10       | —           |
+
+### Google Imagen (Vertex AI)
+
+Price per generated image, not per token. Source: [Vertex AI pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing), Imagen table, read 2026-12-05. Write one of these as `<rate> per image`. The Gemini Developer API rate for Imagen was not read: for a `gemini_api` source, say that the figure is the Vertex AI list rate.
+
+| Model          | Price per image |
+| -------------- | --------------- |
+| Imagen 4 Ultra | 0.06            |
+| Imagen 4       | 0.04            |
+| Imagen 4 Fast  | 0.02            |
+| Imagen 3       | 0.04            |
+| Imagen 3 Fast  | 0.02            |
 
 ### Anthropic (Standard Tier, 1P API)
 

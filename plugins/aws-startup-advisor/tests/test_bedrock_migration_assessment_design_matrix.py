@@ -1,9 +1,9 @@
-"""The Design model-choice matrix: coverage of every Clarify value, targets that still exist, and inputs plan accepts."""
+"""The Design model-choice matrix: the target the rule picks for each source, recomputed from the guides, and inputs plan accepts."""
 from __future__ import annotations
 
 import copy
 import importlib.util
-import itertools
+import json
 import re
 import sys
 from pathlib import Path
@@ -30,8 +30,8 @@ DESIGN = _module("bma_design_ai_matrix", "design-ai.py")
 MATRIX = matrix.load()
 ROWS = MATRIX["rows"]
 SOURCES = MATRIX["sources"]
-PAIRWISE_DIMS = ("source", "ai_priority", "ai_latency", "ai_complexity", "ai_token_volume", "ai_vision")
-DECIDED_BY = {"capability", "critical_feature", "same_model", "priority", "two_options"}
+RULE_ROWS = [r for r in ROWS if r["group"] == "rule"]
+SHARED = matrix.PLUGIN_ROOT / "skills" / "shared" / "ai"
 
 
 def _tables(text: str) -> list[list[dict[str, str]]]:
@@ -69,24 +69,15 @@ def _capability_table() -> dict[str, dict[str, str]]:
     return {re.search(r"`([^`]+)`", r["Model ID"]).group(1): r for r in table}
 
 
-def _pref(row: dict, key: str) -> str:
-    return row["source"] if key == "source" else row["preferences"][key]
-
-
-def _pairwise_rows() -> list[dict]:
-    return [r for r in ROWS if r["group"] == "pairwise"]
-
-
-def _excluded(pair: dict[str, str]) -> bool:
-    return any(all(pair.get(k) == v for k, v in rule["when"].items()) for rule in MATRIX["excluded_pairs"])
-
-
 # --------------------------------------------------------------------------- shape
 
-def test_rows_have_unique_ids_and_known_sources_and_deciders() -> None:
+def test_rows_have_unique_ids_known_sources_and_a_selection_basis() -> None:
     assert len({r["id"] for r in ROWS}) == len(ROWS)
     for row in ROWS:
-        assert row["source"] in SOURCES and row["decided_by"] in DECIDED_BY and row["allowed"] and row["basis"], row["id"]
+        assert row["source"] in SOURCES and row["selection_basis"] in DESIGN.SELECTION_BASES and row["allowed"] and row["basis"], row["id"]
+        assert (row["group"] == "capability") == (row["selection_basis"] == "capability"), row["id"]
+    assert {r["selection_basis"] for r in ROWS} == set(DESIGN.SELECTION_BASES) - {"user_named"}
+    assert not [k for r in ROWS for k in r["preferences"] if k in DESIGN.REMOVED_PREFERENCES]
 
 
 @pytest.mark.parametrize("row", ROWS, ids=[r["id"] for r in ROWS])
@@ -99,9 +90,9 @@ def test_row_preferences_use_only_pinned_values(row) -> None:
 def test_fixtures_readme_counts_match_the_matrix() -> None:
     readme = (matrix.FIXTURES / "README.md").read_text(encoding="utf-8")
     entry = next(line for line in readme.splitlines() if line.startswith("- `bma-design-model-matrix/`"))
-    counts = {g: sum(r["group"] == g for r in ROWS) for g in ("pairwise", "critical_feature", "capability")}
-    assert f"The {counts['pairwise']} `pairwise` rows" in entry and f"{counts['critical_feature']} rows cover each" in entry
-    assert f"{counts['capability']} cover the non-text" in entry
+    counts = {g: sum(r["group"] == g for r in ROWS) for g in ("rule", "capability")}
+    assert f"The {counts['rule']} `rule` rows" in entry and f"{counts['capability']} `capability` rows" in entry
+    assert "ai_priority" not in entry and "pairwise" not in entry
 
 
 # --------------------------------------------------------------------------- coverage
@@ -111,57 +102,146 @@ def test_every_pinned_value_appears_in_a_row(key) -> None:
     assert {r["preferences"][key] for r in ROWS} == set(DESIGN.PREFERENCE_VALUES[key])
 
 
-def test_every_pair_of_pairwise_values_is_covered_unless_excluded() -> None:
-    domains = {"source": sorted({r["source"] for r in _pairwise_rows()}),
-               **{k: DESIGN.PREFERENCE_VALUES[k] for k in PAIRWISE_DIMS[1:]}}
-    assert set(domains["source"]) == {k for k, s in SOURCES.items() if s["capability"] == "text_generation"}
-    seen = {(a, _pref(r, a), b, _pref(r, b)) for r in _pairwise_rows() for a, b in itertools.combinations(PAIRWISE_DIMS, 2)}
-    missing = [(a, x, b, y) for a, b in itertools.combinations(PAIRWISE_DIMS, 2) for x in domains[a] for y in domains[b]
-               if (a, x, b, y) not in seen and not _excluded({a: x, b: y})]
-    assert not missing, missing[:10]
-
-
-def test_excluded_pairs_never_appear_and_each_gives_a_reason() -> None:
-    for rule in MATRIX["excluded_pairs"]:
-        assert rule["reason"] and not [r["id"] for r in ROWS if all(_pref(r, k) == v for k, v in rule["when"].items())]
-
-
-def test_pairwise_rows_have_no_critical_feature() -> None:
-    assert {r["preferences"]["ai_critical_feature"] for r in _pairwise_rows()} == {"none"}
-
-
-def test_each_critical_feature_has_a_row_with_a_conflicting_priority() -> None:
-    rows = [r for r in ROWS if r["group"] == "critical_feature" and r["decided_by"] != "same_model"]
-    features = [r["preferences"]["ai_critical_feature"] for r in rows]
-    assert sorted(features) == sorted(set(DESIGN.PREFERENCE_VALUES["ai_critical_feature"]) - {"none"})
-    assert all(r["preferences"]["ai_priority"] != "balanced" for r in rows)
-
-
-def test_a_feature_the_same_model_serves_keeps_the_same_model() -> None:
-    rows = [r for r in ROWS if r["group"] == "critical_feature" and r["decided_by"] == "same_model"]
-    assert rows and all(r["allowed"] == [SOURCES[r["source"]]["same_model"]] for r in rows)
-
-
 def test_every_non_text_capability_has_a_row() -> None:
-    caps = {SOURCES[r["source"]]["capability"] for r in ROWS if r["decided_by"] == "capability"}
+    caps = {SOURCES[r["source"]]["capability"] for r in ROWS if r["selection_basis"] == "capability"}
     assert caps == {"embedding", "image_generation", "speech_to_text", "text_to_speech"}
 
 
 # --------------------------------------------------------------------------- the expected targets
 
-def test_a_same_model_source_keeps_its_model_for_every_priority() -> None:
-    for row in ROWS:
+def test_a_rule_row_expects_exactly_one_target() -> None:
+    for row in RULE_ROWS:
+        assert len(row["allowed"]) == 1 and not row["allowed"][0].endswith("*"), row["id"]
+
+
+def test_a_same_model_source_keeps_its_model_whatever_the_input_or_volume() -> None:
+    for row in RULE_ROWS:
         same = SOURCES[row["source"]]["same_model"]
-        if same and row["preferences"]["ai_critical_feature"] == "none":
-            assert row["decided_by"] == "same_model" and row["allowed"] == [same], row["id"]
-    priorities = {(r["source"], r["preferences"]["ai_priority"]) for r in _pairwise_rows() if SOURCES[r["source"]]["same_model"]}
-    assert {p for _, p in priorities} == set(DESIGN.PREFERENCE_VALUES["ai_priority"])
+        assert (row["selection_basis"] == "same_model") == bool(same), row["id"]
+        if same:
+            assert row["allowed"] == [same], row["id"]
+    seen = {(r["preferences"]["ai_vision"], r["preferences"]["ai_token_volume"]) for r in RULE_ROWS if r["selection_basis"] == "same_model"}
+    assert {v for v, _ in seen} == set(DESIGN.PREFERENCE_VALUES["ai_vision"]) and {t for _, t in seen} == set(DESIGN.PREFERENCE_VALUES["ai_token_volume"])
 
 
-def test_a_source_with_no_bedrock_equivalent_never_expects_one_model_only_from_a_priority() -> None:
-    for row in _pairwise_rows():
-        if not SOURCES[row["source"]]["same_model"]:
-            assert row["decided_by"] in ("priority", "two_options") and len(row["allowed"]) >= 2, row["id"]
+def test_a_source_always_gets_the_same_target() -> None:
+    by_source: dict[str, set] = {}
+    for row in RULE_ROWS:
+        by_source.setdefault((row["source"], tuple(sorted(row.get("capabilities", {})))), set()).add(tuple(row["allowed"]))
+    assert all(len(targets) == 1 for targets in by_source.values()), by_source
+
+
+def _display_names() -> dict[str, str]:
+    return {k: v["display_name"] for k, v in json.loads((SHARED / "bedrock-pricing.json").read_text(encoding="utf-8"))["models"].items()}
+
+
+def _names_match(model_id: str, guide_name: str) -> bool:
+    display = _display_names().get(model_id, "")
+    return bool(display) and all(word in display.split() for word in guide_name.split())
+
+
+def _option_a_rows() -> list[dict[str, str]]:
+    text = (SHARED / "ai-openai-to-bedrock.md").read_text(encoding="utf-8")
+    section = text[text.index("Option A tier mapping:"):text.index("Option A is subject to the same region gate")]
+    return _tables(section)[0]
+
+
+@pytest.mark.parametrize("row", [r for r in RULE_ROWS if r["selection_basis"] == "same_vendor_tier"], ids=lambda r: r["id"])
+def test_a_same_vendor_row_is_the_option_a_tier_the_openai_guide_lists(row) -> None:
+    assert row["guide_file"] == "ai-openai-to-bedrock.md"
+    hits = [r for r in _option_a_rows() if row["guide_source"] in r["Source tier"]]
+    assert len(hits) == 1, (row["id"], row["guide_source"])
+    assert hits[0]["Bedrock GPT target"].split(";")[0].strip() == row["guide_target"], row["id"]
+    assert _names_match(row["allowed"][0], row["guide_target"]), row["id"]
+
+
+PRICE = re.compile(r"\$(\d+(?:\.\d+)?) / \$(\d+(?:\.\d+)?)")
+
+
+def _blended(pair: tuple[str, str]) -> float:
+    return (2 * float(pair[0]) + float(pair[1])) / 3
+
+
+def _gemini_candidates(guide_source: str) -> tuple[float, list[tuple[str, float, bool]]]:
+    """The source's blended price and each Bedrock match the Gemini guide lists for it, with its blended price and
+    whether the guide limits it to a required feature (``with extended thinking when thinking mode is required``)."""
+    text = (SHARED / "ai-gemini-to-bedrock.md").read_text(encoding="utf-8")
+    section = text[text.index("## Gemini → Bedrock Model Mapping"):text.index("## Decision Paths by Priority")]
+    rows = [r for t in _tables(section) for r in t if r.get("Gemini Model") == guide_source]
+    assert rows, guide_source
+    source = _blended(PRICE.search(rows[0]["Price (in/out per 1M)"]).groups())
+    found = []
+    for r in rows:
+        matches = [m.strip() for m in r["Best Bedrock Match"].split(";")]
+        prices = PRICE.findall(r["Bedrock Price"])
+        assert len(prices) >= len(matches), (guide_source, r["Bedrock Price"])
+        for match, price in zip(matches, prices):
+            name = re.split(r" \(| with | for | when ", match)[0]
+            found.append((name, _blended(price), "thinking" in match[len(name):].lower()))
+    return source, found
+def _nearest_match(guide_source: str, thinking: bool) -> str:
+    """design-ai.md Step 2 item 2 line 3: a feature-limited match is taken when the feature is required and is left out
+    of the price comparison otherwise; the rest are compared by blended price, the cheaper one on a tie."""
+    source, candidates = _gemini_candidates(guide_source)
+    limited = [name for name, _, feature in candidates if feature]
+    if thinking and limited:
+        return limited[0]
+    return min((c for c in candidates if not c[2]), key=lambda c: (abs(c[1] - source), c[1]))[0]
+@pytest.mark.parametrize("row", [r for r in RULE_ROWS if r["selection_basis"] == "guide_nearest_price"], ids=lambda r: r["id"])
+def test_a_nearest_price_row_is_the_nearest_match_the_gemini_guide_lists(row) -> None:
+    assert row["guide_file"] == "ai-gemini-to-bedrock.md"
+    source, candidates = _gemini_candidates(row["guide_source"])
+    assert len({name for name, _, _ in candidates}) >= 2, "a single match would not exercise the rule"
+    thinking = row.get("capabilities", {}).get("extended_thinking", False)
+    assert _nearest_match(row["guide_source"], thinking) == row["guide_target"], (row["id"], source, candidates)
+    assert _names_match(row["allowed"][0], row["guide_target"]), row["id"]
+def test_the_nearest_price_rule_is_not_the_cheapest_or_the_first_listed() -> None:
+    picks = {r["guide_source"]: r["guide_target"] for r in RULE_ROWS
+             if r["selection_basis"] == "guide_nearest_price" and not r.get("capabilities")}
+    differs_from_cheapest = differs_from_first = False
+    for guide_source, target in picks.items():
+        _, candidates = _gemini_candidates(guide_source)
+        differs_from_cheapest |= min(candidates, key=lambda c: c[1])[0] != target
+        differs_from_first |= candidates[0][0] != target
+    assert differs_from_cheapest and differs_from_first
+def test_a_match_limited_to_extended_thinking_is_taken_only_when_the_scan_records_it() -> None:
+    guide = "Gemini 2.5 Flash / 2.5 Flash Thinking"
+    source, candidates = _gemini_candidates(guide)
+    assert [(n, f) for n, _, f in candidates] == [("Nova Lite", False), ("Claude Sonnet 5", True)]
+    # Price alone never reaches the limited match, so only the recorded feature can choose it.
+    assert min(candidates, key=lambda c: (abs(c[1] - source), c[1]))[0] == "Nova Lite"
+    assert (_nearest_match(guide, False), _nearest_match(guide, True)) == ("Nova Lite", "Claude Sonnet 5")
+    rows = {r["id"]: r for r in RULE_ROWS if r.get("guide_source") == guide}
+    thinking = [r for r in rows.values() if r.get("capabilities", {}).get("extended_thinking")]
+    assert thinking and all(r["allowed"] == ["anthropic.claude-sonnet-5"] for r in thinking)
+    assert all(r["allowed"] == ["amazon.nova-lite-v1:0"] for r in rows.values() if r not in thinking)
+def test_design_and_discover_record_and_honor_extended_thinking() -> None:
+    item = _design_step2_item(2)
+    for phrase in ("`extended_thinking`", "is taken when that feature is `true`", "left out of the comparison when it is not"):
+        assert phrase in " ".join(DESIGN_DOC[DESIGN_DOC.index("## Step 2:"):].split()), phrase
+    discover = (BMA / "references/phases/discover/discover-app-code.md").read_text(encoding="utf-8")
+    assert "| `extended_thinking` |" in discover and '"extended_thinking": false' in discover
+    for name in ("thinking=", "thinking_config", "thinking_budget", "-thinking"):
+        assert name in discover, name
+    assert item  # item 2 exists
+@pytest.mark.parametrize("schema", [BMA / "references/contracts/ai-workload-profile.schema.json",
+                                    matrix.PLUGIN_ROOT / "scripts/contracts/ai-workload-profile.schema.json"])
+def test_the_profile_schema_accepts_an_optional_extended_thinking_flag(schema) -> None:
+    caps = json.loads(schema.read_text(encoding="utf-8"))["definitions"]["integration"]["properties"]["capabilities_summary"]
+    assert "extended_thinking" in caps["properties"] and "extended_thinking" not in caps["required"]
+def test_a_profile_with_extended_thinking_passes_the_validator_and_design_records_it() -> None:
+    row = next(r for r in ROWS if r.get("capabilities", {}).get("extended_thinking"))
+    profile = matrix.build_profile(SOURCES[row["source"]], row["capabilities"])
+    assert profile["integration"]["capabilities_summary"]["extended_thinking"] is True
+    DESIGN.validator.validate_profile(profile)
+    plain = matrix.build_profile(SOURCES[row["source"]])
+    assert "extended_thinking" not in plain["integration"]["capabilities_summary"] or not plain["integration"]["capabilities_summary"]["extended_thinking"]
+def test_the_gemini_guide_states_the_rule_the_matrix_recomputes() -> None:
+    text = (SHARED / "ai-gemini-to-bedrock.md").read_text(encoding="utf-8")
+    intro = " ".join(text[text.index("## Decision Paths by Priority"):text.index("### Quality-First")].split())
+    for rule in ("No question asks for a priority", "nearest the source in blended price (2:1 input to output; the cheaper one on a tie)",
+                 "limited to models that take the workload's inputs"):
+        assert rule in intro, rule
 
 
 @pytest.mark.parametrize("target", sorted({a for r in ROWS for a in r["allowed"] if not a.startswith("service:")}))
@@ -275,119 +355,45 @@ def test_vision_rows_exclude_nova_micro() -> None:
     assert rows and not [r["id"] for r in rows if "amazon.nova-micro-v1:0" in r["allowed"]]
 
 
-def _size(cell: str) -> float:
-    found = re.match(r"≤?\s*(\d+(?:\.\d+)?)\s*([KM])", cell.strip())
-    return float(found.group(1)) * (1e6 if found.group(2) == "M" else 1e3) if found else 0.0
-
-
-def _pricing_tables() -> list[list[dict[str, str]]]:
-    return _tables((VENDORED / "bedrock-pricing-cache.md").read_text(encoding="utf-8"))
-
-
-def _context_windows() -> dict[str, float]:
-    windows = {model_id: _size(row["Context window"]) for model_id, row in _capability_table().items()}
-    for row in (r for t in _pricing_tables() for r in t if "Context" in r and r.get("Model ID", "—") not in ("—", "")):
-        tier = re.search(r"(\d+(?:\.\d+)?[KM])[ -]tier", row.get("Status", ""))
-        model_id = matrix.base_id(row["Model ID"])
-        windows[model_id] = max(windows.get(model_id, 0.0), _size(row["Context"]), _size(tier.group(1)) if tier else 0.0)
-    return windows
-
-
-def _cache_read_models() -> set[str]:
-    tables, ids, found = _pricing_tables(), {}, set()
-    for row in (r for t in tables for r in t if r.get("Model ID", "—") not in ("—", "") and "Model" in r):
-        ids.setdefault(row["Model"].removeprefix("Amazon "), set()).add(matrix.base_id(row["Model ID"]))
-    for row in (r for t in tables for r in t):
-        for header, cell in row.items():
-            if "cache read" in header.lower():
-                rate = cell
-            elif "cache-read" in header:
-                parts, values = re.search(r"\((.*)\)", header).group(1).split("·"), cell.split("·")
-                rate = values[[p.strip() for p in parts].index("cache-read")] if len(values) == len(parts) else ""
-            else:
-                continue
-            number = re.match(r"\s*(\d*\.?\d+)", rate)
-            if number and float(number.group(1)) > 0:
-                found |= ids.get(row.get("Model", "").removeprefix("Amazon "), set())
-    text = (VENDORED / "bedrock-pricing-cache.md").read_text(encoding="utf-8")
-    for section in re.split(r"^### ", text, flags=re.M):
-        discount = re.search(r"\*\*Cache read \([^)]+\):\*\*.*?(\d+)% below\*\* the on-demand input price", section)
-        if not discount or not 0 < int(discount.group(1)) < 100:
-            continue
-        priced = set()
-        for row in (r for t in _tables(section) for r in t):
-            price = next((c for h, c in row.items() if h in ("Input $/1M", "Text in", "On-demand in")), "")
-            if re.match(r"\s*\d*\.?\d+", price) and float(price) > 0:
-                priced |= ids.get(row.get("Model", "").removeprefix("Amazon "), set())
-        assert priced, f"no priced model id for {discount.group(0)}"
-        found |= priced
+def _per_image_prices() -> dict[str, float]:
+    text = (VENDORED / "source-provider-pricing.md").read_text(encoding="utf-8")
+    section = text[text.index("### Google Imagen"):text.index("### Anthropic")]
+    return {r["Model"].lower(): float(r["Price per image"]) for t in _tables(section) for r in t if "Price per image" in r}
+def _bedrock_image_prices() -> dict[str, float]:
+    found = {}
+    for table in _tables((VENDORED / "bedrock-pricing-cache.md").read_text(encoding="utf-8")):
+        for row in table:
+            if row.get("Model ID", "").startswith("stability.stable-image"):
+                found[matrix.base_id(row["Model ID"])] = float(row["Price/image"].lstrip("$"))
     return found
-
-
-ULTRA_LONG_CONTEXT = 300_000  # Clarify Q10 "Ultra-long context (> 300K tokens)"
-KB_SENTENCE = re.compile(r"Choose (.+?) via Converse when the workload needs Knowledge Bases")
-FAMILY_PREFIXES = {"Claude": "anthropic.claude-", "Nova": "amazon.nova-"}
-
-
-def _knowledge_base_line() -> tuple[int, list[str]]:
-    lines = (VENDORED / "ai-openai-to-bedrock.md").read_text(encoding="utf-8").splitlines()
-    number, found = next((i + 1, KB_SENTENCE.search(line)) for i, line in enumerate(lines) if KB_SENTENCE.search(line))
-    return number, [name.strip() for name in found.group(1).split("/")]
-
-
-def _knowledge_base_models() -> set[str]:
-    prefixes = tuple(FAMILY_PREFIXES[name] for name in _knowledge_base_line()[1])
-    return {m for m in _cache_statuses()[0] if m.startswith(prefixes)}
-
-
-def _rag_violations(rows: list[dict]) -> list[tuple]:
-    served = _knowledge_base_models()
-    return [(r["id"], a) for r in rows if r["preferences"]["ai_critical_feature"] == "rag" for a in r["allowed"] if a not in served]
-
-
-FEATURE_SERVERS = {
-    "prompt_caching": _cache_read_models,
-    "ultra_long_context": lambda: {m for m, w in _context_windows().items() if w > ULTRA_LONG_CONTEXT},
-    "image_generation": lambda: {m for m, r in _capability_table().items() if r["Image input"] == "yes"},
-    "rag": _knowledge_base_models,
-}
-FEATURE_ROWS = [r for r in ROWS if r["group"] == "critical_feature" and r["decided_by"] == "critical_feature"
-                and r["preferences"]["ai_critical_feature"] in FEATURE_SERVERS]
-
-
-@pytest.mark.parametrize("row", FEATURE_ROWS, ids=[r["id"] for r in FEATURE_ROWS])
-def test_a_feature_row_allows_every_candidate_of_its_source_and_priority_that_serves_the_feature(row) -> None:
-    priority = row["preferences"]["ai_priority"]
-    pool = {a for r in _pairwise_rows() if r["source"] == row["source"] and r["preferences"]["ai_priority"] == priority
-            for a in r["allowed"]}
-    serving = pool & FEATURE_SERVERS[row["preferences"]["ai_critical_feature"]]()
-    assert serving, row["id"]
-    assert not sorted(serving - set(row["allowed"])), (row["id"], sorted(serving - set(row["allowed"])))
-
-
-def test_rag_rows_allow_only_the_families_the_openai_guide_names_for_knowledge_bases() -> None:
-    number, families = _knowledge_base_line()
-    assert set(families) == {"Claude", "Nova"} and not [m for m in _knowledge_base_models() if m.startswith("openai.")]
-    rows = [r for r in ROWS if r["preferences"]["ai_critical_feature"] == "rag"]
-    assert rows and not _rag_violations(rows)
-    for row in rows:
-        assert row["decided_by"] == "critical_feature" and f"(line {number})" in row["basis"], row["id"]
-        assert "schema-design-aws-ai.md" in row["basis"] and "model_change true" in row["basis"], row["id"]
-
-
-@pytest.mark.parametrize("target", ["openai.gpt-5.6-terra", "openai.gpt-5.5", "deepseek.v3-v1:0"])
-def test_a_rag_row_allowing_a_model_outside_claude_and_nova_fails(target) -> None:
-    row = copy.deepcopy(next(r for r in ROWS if r["id"] == "feature-rag"))
-    row["allowed"].append(target)
-    assert _rag_violations([row]) == [("feature-rag", target)]
-
-
+CORE, ULTRA = "stability.stable-image-core-v1:1", "stability.stable-image-ultra-v1:1"
+def _image_target(source_price: float | None, prices: dict[str, float]) -> str:
+    """design-ai.md Step 2 item 1: Core or Ultra, whichever is nearer the source's per-image price; Core on a tie or when unknown."""
+    if source_price is None:
+        return CORE
+    return min((CORE, ULTRA), key=lambda t: (abs(prices[t] - source_price), t != CORE))
+def test_the_image_rule_is_stated_in_design_step_2_item_1() -> None:
+    item = " ".join(DESIGN_DOC[DESIGN_DOC.index("1. **By capability:**"):DESIGN_DOC.index("2. **Text models")].split())
+    for phrase in ("whichever is nearer the source's per-image price in `source-provider-pricing.md` (Core on a tie)",
+                   "and Core when that price is unknown"):
+        assert phrase in item, phrase
+@pytest.mark.parametrize(("price", "expected"), [(None, CORE), (0.02, CORE), (0.04, CORE), (0.06, CORE), (0.08, CORE), (0.09, CORE), (0.091, ULTRA), (0.12, ULTRA), (0.14, ULTRA)])
+def test_the_image_rule_picks_the_nearest_per_image_price_and_core_when_unknown(price, expected) -> None:
+    prices = _bedrock_image_prices()
+    assert prices == {CORE: 0.04, ULTRA: 0.14}  # the midpoint, where Core wins the tie, is $0.09
+    assert _image_target(price, prices) == expected
+@pytest.mark.parametrize("row", [r for r in ROWS if SOURCES[r["source"]]["capability"] == "image_generation"], ids=lambda r: r["id"])
+def test_an_image_row_expects_what_the_image_rule_picks_for_its_source(row) -> None:
+    model = SOURCES[row["source"]]["model"].lower()
+    # source-provider-pricing.md lists per-image prices for Imagen only; a source it does not list has no price.
+    price = next((p for name, p in _per_image_prices().items() if name == model), None)
+    assert row["allowed"] == [_image_target(price, _bedrock_image_prices())], (row["id"], price)
 def test_capability_rows_follow_design_step_2_item_1() -> None:
     item = DESIGN_DOC[DESIGN_DOC.index("1. **By capability:**"):DESIGN_DOC.index("2. **Text models")]
     names = {"amazon.titan-embed-text-v2:0": "Amazon Titan Text Embeddings V2", "service:transcribe": "Amazon Transcribe",
              "service:polly": "Amazon Polly", "stability.stable-image-core-v1:1": "Stable Image Core",
              "stability.stable-image-ultra-v1:1": "Ultra"}
-    for row in (r for r in ROWS if r["decided_by"] == "capability"):
+    for row in (r for r in ROWS if r["selection_basis"] == "capability"):
         assert all(names[a] in item for a in row["allowed"]), row["id"]
 
 
@@ -406,7 +412,7 @@ def test_target_matching_strips_only_the_cris_prefix(allowed, target, ok) -> Non
 
 @pytest.mark.parametrize("row", ROWS, ids=[r["id"] for r in ROWS])
 def test_each_row_builds_a_profile_and_preferences_that_plan_accepts(row) -> None:
-    profile, prefs = matrix.build_profile(SOURCES[row["source"]]), matrix.build_preferences(row)
+    profile, prefs = matrix.build_profile(SOURCES[row["source"]], row.get("capabilities")), matrix.build_preferences(row)
     DESIGN.validator.validate_profile(profile)
     plan = DESIGN.build_plan(profile, prefs)
     assert [(r["model_id"], r["capability"]) for r in plan["rows"]] == [(SOURCES[row["source"]]["model"],

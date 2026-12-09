@@ -1,3 +1,14 @@
+---
+_fragment: artifacts-infra
+_of_phase: generate
+_contributes:
+  - terraform/README.md
+  - terraform/main.tf
+  - terraform/variables.tf
+  - terraform/outputs.tf
+  - terraform/baseline.tf
+  - { file: "terraform/[domain].tf", _when: "the domain has resources in aws-design.json" }
+---
 # Generate Phase: Infrastructure Artifact Generation
 
 > Loaded by generate.md when generation-infra.json and aws-design.json exist.
@@ -62,7 +73,7 @@ Build a generation manifest: read all resources from `aws-design.json` clusters,
 
 **Requirements:**
 
-- **File header comment block (first lines in `main.tf`, before `terraform {`):** Explain that (1) this directory implements the **single** architecture in `aws-design.json`; (2) the migration report’s **Premium / Balanced / Optimized** figures are **three pricing scenarios** from `estimation-infra.json` for that same map — **not** three separate generated stacks; (3) **this Terraform is aligned with the Balanced cost scenario** (default sizing/HA posture used for the middle estimate); (4) **Premium** = higher HA / higher $ model; **Optimized** = cost-optimization assumptions — users must **edit IaC or add modules** to realize those postures. Point readers to `terraform/README.md` and the `migration_summary` output.
+- **File header comment block (first lines in `main.tf`, before `terraform {`):** Explain that (1) this directory implements the **single** architecture in `aws-design.json`; (2) the migration report’s **Premium / Balanced / Optimized** figures are **three pricing scenarios** from `estimation-infra.json` for that same map — **not** three separate generated stacks; (3) **this Terraform is aligned with the Balanced cost scenario** (default sizing/HA posture used for the middle estimate); (4) **Premium** = Balanced plus the Multi-AZ / HA uplift; **Optimized** = Balanced with a commitment discount on RI/SP-eligible lines — users must **edit IaC** (Multi-AZ) or **buy the commitment** to realize those postures. Point readers to `terraform/README.md` and the `migration_summary` output.
 - `terraform` block: `required_version >= 1.5.0`, `hashicorp/aws ~> 5.80` (**`~> 6.71` when any Fargate entry is `ecs_mode: "express"`** — see § Fargate services: Express Mode vs standard), active S3 backend (see Step 1a below — do NOT comment it out)
 - `provider "aws"` block: `region = var.aws_region`, `default_tags` with Project, Environment, ManagedBy, MigrationId
 - Data sources: `aws_caller_identity`, `aws_region`, `aws_availability_zones`
@@ -145,7 +156,7 @@ Add a **Bootstrap** section to `terraform/README.md` explaining the two-step ini
 1. **What this directory is** — Implements one deployable baseline from `aws-design.json` (and `generation-infra.json` / `preferences.json` as applicable).
 2. **Cost tiers in the migration report** — Premium, Balanced, and Optimized are **monthly cost scenarios** in `estimation-infra.json` for the **same** service mapping; order is high → mid → low estimate.
 3. **Which scenario this Terraform matches** — **Balanced** (primary comparison to GCP; default migration posture in the advisor model). Premium and Optimized are **not** auto-generated as alternate roots.
-4. **If you need Premium or Optimized in production** — Manually adjust instance classes, Multi-AZ, Spot mix, Reserved Instances / Savings Plans, storage classes, etc., then re-estimate.
+4. **If you need Premium or Optimized in production** — Enable Multi-AZ on the uplifted lines for Premium, or purchase the named Savings Plan for Optimized, then re-estimate.
 5. **Artifacts** — Reference `estimation-infra.json`, `migration-report.html` / `MIGRATION_GUIDE.md` for full tier tables.
 
 Keep it under one screen of text.
@@ -154,7 +165,7 @@ Keep it under one screen of text.
 
 Always emitted. The baseline applies account-wide security controls that should be in place on any new AWS account. Users who do not want the baseline can delete `terraform/baseline.tf` before `terraform apply`.
 
-0. **Normalize compliance.** Read `preferences.json` → `design_constraints.compliance.value` — the canonical location Clarify writes (full-flow Q2 / AI-only Q1.5), the same shape `design-ai.md`, `design-billing.md`, and `migration-complexity.md` already read. It is an array of framework strings, or absent. Normalize to an array: absent, `["none"]`, or `["unknown"]` → `[]` (an absent or unconfirmed answer is not a framework — `unknown` is a defaulted, never-user-confirmed value that behaves like `none` for control selection); otherwise lowercase the entries, dropping any `none`/`unknown`. Every reference to `compliance` below means this normalized array. (Do NOT read a top-level `preferences.json.compliance` key — Clarify never writes one, so that read always yields empty and silently skips the controls the user asked for.)
+0. **Normalize compliance.** Read `preferences.json` → `design_constraints.compliance.value` — the canonical location Clarify writes (full-flow Q2 / AI-only Q1.5), the same shape `design-billing.md` and `migration-complexity.md` already read. It is an array of framework strings, or absent. Normalize to an array: absent, `["none"]`, or `["unknown"]` → `[]` (an absent or unconfirmed answer is not a framework — `unknown` is a defaulted, never-user-confirmed value that behaves like `none` for control selection); otherwise lowercase the entries, dropping any `none`/`unknown`. Every reference to `compliance` below means this normalized array. (Do NOT read a top-level `preferences.json.compliance` key — Clarify never writes one, so that read always yields empty and silently skips the controls the user asked for.)
 1. **Compute retention.** From the normalized `compliance` array, compute `cloudtrail_retention_days` by taking `max()` across the per-framework values below. Use 90 when the array is empty **or when no entry maps to a value** (e.g. a lone non-gating framework not listed here) — the 90-day floor is the fallback for any array that yields no mapping, not only `[]`:
    - empty `[]` → 90
    - `soc2` → 365
@@ -450,7 +461,7 @@ output "migration_summary" {
 
 Verify these quality rules before reporting completion:
 
-**Security posture (owned by the `tf-best-practices` skill; the Step 6 policy gate re-verifies the statically-checkable subset):**
+**Security posture (owned by the `tf-best-practices` skill; the main-window policy gate (`generate.md` § Terraform validation) re-verifies the statically-checkable subset):**
 
 - [ ] Generated Terraform satisfies the authoring posture the `tf-best-practices` skill returned at Step 3.0, for the `compliance` context passed. (The skill defines the rules; do not re-enumerate them here.)
 
@@ -484,46 +495,15 @@ Verify these quality rules before reporting completion:
 - [ ] `baseline.tf` does NOT mention "Trusted Advisor" anywhere (Trusted Advisor is docs-action only and out of scope).
 - [ ] Security Hub subscribes to FSBP (always when the compliance-conditional section is emitted) and PCI DSS (only when `compliance` contains `pci`). No other standards subscriptions.
 
-## Step 6: Validate generated Terraform (fmt / init / validate / policy)
+## Step 6: Validation is the orchestrator's job (main window) — not this fragment
 
-After the Step 5 self-check, validate `$MIGRATION_DIR/terraform` and write
-`$MIGRATION_DIR/validation-report.json`.
-
-**Invoke the `tf-best-practices` skill for the post-writing validation context** — tell it the
-`terraform/` directory has been written and pass `$MIGRATION_DIR/terraform` as the target dir.
-Treat it as a **black box**: follow the validation protocol and policy verdict it returns (exit
-codes, `violations[]` shape). Do **not** reach into its internal files — it evolves
-independently.
-
-> The authoring posture was already applied at **Step 3.0**, so the generated Terraform should
-> pass by construction; this step re-verifies the statically checkable subset and produces the
-> machine-readable verdict.
-
-This phase is the **caller** in that protocol. `tf-best-practices` is a read-only verdict
-producer — it reports whether the Terraform passes. This phase owns everything the skill does
-NOT: pass `$MIGRATION_DIR/terraform` as the target dir, run the fmt/init/validate stages, apply
-the fix-and-retry edits to the reported `violations[]` sites (budget 3), run the retry/skip/abort
-prompt, and write `validation-report.json`.
-
-Caller responsibilities specific to this phase (not owned by the skill):
-
-- Record the skill's policy verdict into `validation-report.json` as `policy_status`
-  (+ `policy_violations` on failure). The verdict is recorded independently of the fmt/init/
-  validate outcome, so a policy failure is never masked by `passed_degraded_offline`.
-- An unresolved `POLICY_FAIL` that the user does not `skip`/`abort` sets top-level
-  `status: "policy_failed"` and blocks Phase Completion (see below).
-
-After writing the report, run its deterministic record validator:
-
-```bash
-python3 "$PLUGIN_ROOT/skills/tf-best-practices/scripts/validate-terraform-report.py" \
-  "$MIGRATION_DIR/validation-report.json"
-```
-
-A nonzero result blocks completion. Correct the report to reflect the actual
-commands and outcomes, and fix/recheck any failed Terraform stage; never invent
-a successful check to satisfy the report schema. A skipped or failed Terraform
-validation is not a successful infrastructure validation.
+This fragment runs in the file-only `rw` worker, which cannot invoke skills or run
+`terraform`/`python`. So it emits `terraform/` **only**: it does NOT invoke the
+`tf-best-practices` post-writing validation, does NOT run fmt/init/validate, and does NOT
+write `validation-report.json`. The main window (`generate.md`) owns Terraform validation,
+the policy gate, the fix-and-retry loop, the retry/skip/abort prompt and the
+`$MIGRATION_DIR/validation-report.json` write after the worker returns. See `generate.md`
+§ Terraform validation.
 
 ## Phase Completion
 
@@ -535,9 +515,6 @@ Before reporting completion, enforce artifact output gate:
 - At minimum: `terraform/main.tf`, `terraform/variables.tf`, and `terraform/outputs.tf` exist.
 - At least one domain file exists among: `vpc.tf`, `security.tf`, `storage.tf`, `database.tf`, `compute.tf`, `monitoring.tf`.
 - `terraform/baseline.tf` MUST exist (baseline is always emitted).
-- `validation-report.json` MUST exist with `policy_status: "POLICY_OK"` (per Step 6). A
-  `POLICY_FAIL` that was not resolved blocks completion unless the user explicitly chose
-  `skip`/`abort` in the Step 6 retry loop.
 
 If this gate fails: STOP and output: "generate-artifacts-infra did not produce required Terraform artifacts; do not complete Generate Stage 2."
 
@@ -548,9 +525,7 @@ Generated terraform artifacts:
 - terraform/variables.tf
 - terraform/outputs.tf
 - terraform/[domain].tf (for each domain with resources)
-- validation-report.json (status: <validation_status>)
 
 Total: [N] Terraform files
-Validation: <validation_status> (attempts=<N>, errors_fixed=<N>)
 TODO markers: [N] items requiring manual configuration
 ```

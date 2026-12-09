@@ -298,13 +298,11 @@ def test_model_removed_from_both_source_and_gateway_upstream_fails_traceability(
         _assert_model_traceability(design)
 
 
-# --------------------------------------------------------------------------- manifest shadowing (Azure)
+# --------------------------------------------------------------------------- Azure's retired scalar envelope
 
 
 def _azure_scalar_design() -> dict:
-    """A document matching Azure's OLD single-scalar metadata.ai_source shape — the shape
-    Azure's design-ai.md actually emits today (schema-design-aws-ai.md, restored from #415's
-    head). Everything else matches the canonical top-level shape so only `metadata` differs."""
+    """Azure's old single-scalar metadata.ai_source envelope, which its deleted design-ai.md wrote; only `metadata` differs."""
     design = _base_design()
     design["metadata"] = {
         "ai_source": "azure_openai",
@@ -312,40 +310,6 @@ def _azure_scalar_design() -> dict:
         "regional_validation": design["metadata"]["regional_validation"],
     }
     return design
-
-
-def test_azure_scalar_ai_source_validates_under_the_restored_azure_shape_contract() -> None:
-    """Validated AS skill=azure-to-aws, the scalar document follows the restored Shape
-    contract at skills/azure-to-aws/references/shared/schema-design-aws-ai.md and is
-    accepted — Azure's own manifest entry shadows the shared target-only schema."""
-    manifest = VALIDATOR.load_manifest(MANIFEST_PATH)
-    findings: list = []
-    contracts = VALIDATOR.build_contracts(manifest, "azure-to-aws", findings)
-    matched = [c for c in contracts if c.artifact_glob == "aws-design-ai.json"]
-    assert len(matched) == 1
-    assert matched[0].shape is not None, (
-        "azure-to-aws must shadow the shared aws-design-ai.json schema with its own Shape "
-        "contract, or Azure's actual scalar emission is validated against the target-only "
-        "schema and rejected"
-    )
-    design = _azure_scalar_design()
-    design_findings: list = []
-    VALIDATOR.validate_shape(matched[0].shape.root, design, "", "design", matched[0].shape.label, design_findings)
-    assert design_findings == []
-
-
-def test_azure_shape_accepts_architecture_quota_fields() -> None:
-    """Design writes quota_risk on ai_architecture. The shape must admit it and the basis."""
-    manifest = VALIDATOR.load_manifest(MANIFEST_PATH)
-    findings: list = []
-    contracts = VALIDATOR.build_contracts(manifest, "azure-to-aws", findings)
-    matched = [c for c in contracts if c.artifact_glob == "aws-design-ai.json"]
-    design = _azure_scalar_design()
-    design["ai_architecture"]["quota_risk"] = "high"
-    design["ai_architecture"]["quota_risk_basis"] = "observed_on_demand_peak"
-    design_findings: list = []
-    VALIDATOR.validate_shape(matched[0].shape.root, design, "", "design", matched[0].shape.label, design_findings)
-    assert design_findings == []
 
 
 def test_azure_scalar_ai_source_fails_the_target_only_schema_with_no_skill() -> None:
@@ -408,24 +372,24 @@ def _gcp_scalar_design() -> dict:
     }
 
 
-def test_gcp_scalar_ai_source_validates_under_the_gcp_shape_contract() -> None:
-    """Validated AS skill=gcp-to-aws, the scalar document follows the GCP Shape contract at
-    skills/gcp-to-aws/references/shared/schema-design-aws-ai.md and is accepted — GCP's own
-    manifest entry shadows the shared target-only schema, mirroring Azure's entry."""
+@pytest.mark.parametrize("skill", ["gcp-to-aws", "azure-to-aws"])
+def test_copies_of_the_assessment_design_validate_under_the_shared_schema(skill: str) -> None:
+    """gcp-to-aws and azure-to-aws copy aws-design-ai.json from bedrock-migration-assessment, so
+    neither has a shadow Shape contract: the shared target schema applies, accepts the assessment's
+    design, and rejects each skill's old scalar envelope."""
     manifest = VALIDATOR.load_manifest(MANIFEST_PATH)
     findings: list = []
-    contracts = VALIDATOR.build_contracts(manifest, "gcp-to-aws", findings)
+    contracts = VALIDATOR.build_contracts(manifest, skill, findings)
     matched = [c for c in contracts if c.artifact_glob == "aws-design-ai.json"]
-    assert len(matched) == 1
-    assert matched[0].shape is not None, (
-        "gcp-to-aws must shadow the shared aws-design-ai.json schema with its own Shape "
-        "contract, or GCP's actual scalar emission is validated against the target-only "
-        "schema and rejected"
-    )
-    design = _gcp_scalar_design()
-    design_findings: list = []
-    VALIDATOR.validate_shape(matched[0].shape.root, design, "", "design", matched[0].shape.label, design_findings)
-    assert design_findings == []
+    assert len(matched) == 1 and matched[0].shape is None and matched[0].json_schema is not None
+    copied = json.loads((PLUGIN_ROOT / "fixtures" / "bma-generate-mixed" / "aws-design-ai.json").read_text())
+    scalar = _gcp_scalar_design() if skill == "gcp-to-aws" else _azure_scalar_design()
+    for design, ok in ((copied, True), (scalar, False)):
+        design_findings: list = []
+        VALIDATOR.validate_json_schema(
+            matched[0].json_schema, design, "", "design", matched[0].json_schema_path, design_findings
+        )
+        assert (design_findings == []) is ok, design_findings[:3]
 
 
 def test_gcp_scalar_ai_source_fails_the_target_only_schema_with_no_skill() -> None:

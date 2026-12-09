@@ -36,18 +36,28 @@ OPENAI = _module("bma_openai_usage_for_anthropic_tests", "openai-usage.py")
 PREVIEW = _module("bma_migration_preview_for_anthropic_tests", "migration-preview.py")
 
 
+EMPTY = {"data": [], "has_more": False, "next_page": None}
 class FakeAPI:
-    """Stands in for urlopen: records every request and answers from a script of responses per (path, bucket_width)."""
-
+    """Stands in for urlopen: records every request and answers from a script of responses per (path, bucket_width).
+    Like the live API it rejects more than 5 group_by[] dimensions. The unfiltered read consumes the
+    (path, bucket_width) script; a `speeds[]=fast` read gets the (path, bucket_width, "fast") script, else no rows."""
     def __init__(self, answers: dict):
         self.answers, self.requests = answers, []
-
     def __call__(self, request, timeout=None):
         self.requests.append(request)
         path, _, query = request.full_url.removeprefix(USAGE.BASE_URL).partition("?")
-        width = dict(urllib.parse.parse_qsl(query)).get("bucket_width")
-        answer = self.answers.get((path, width), self.answers.get(path, {"data": [], "has_more": False, "next_page": None}))
-        answer = answer.pop(0) if isinstance(answer, list) else answer
+        pairs = urllib.parse.parse_qsl(query)
+        if sum(1 for k, _ in pairs if k == "group_by[]") > 5:
+            body = json.dumps({"type": "error", "error": {"type": "invalid_request_error",
+                                                          "message": "Cannot specify more than 5 `group_by[]` dimensions."}}).encode()
+            raise urllib.error.HTTPError(request.full_url, 400, "err", {}, io.BytesIO(body))
+        width = dict(pairs).get("bucket_width")
+        speeds = [v for k, v in pairs if k == "speeds[]"]
+        if speeds == ["fast"]:
+            answer = self.answers.get((path, width, "fast"), EMPTY)
+        else:
+            answer = self.answers.get((path, width), self.answers.get(path, EMPTY))
+        answer = (answer.pop(0) if answer else EMPTY) if isinstance(answer, list) else answer
         if isinstance(answer, int):
             body = json.dumps({"error": {"message": f"invalid x-api-key {KEY}"}}).encode()
             raise urllib.error.HTTPError(request.full_url, answer, "err", {}, io.BytesIO(body))
@@ -73,8 +83,8 @@ def key_file(tmp_path: Path) -> Path:
 
 def _capture(monkeypatch, tmp_path, key_file, answers, workspaces=("wrkspc_app",)):
     api = FakeAPI(answers)
-    monkeypatch.setattr(USAGE, "opener", api)
-    monkeypatch.setattr(USAGE, "sleep", lambda s: None)
+    monkeypatch.setattr(USAGE.capture, "opener", api)
+    monkeypatch.setattr(USAGE.capture, "sleep", lambda s: None)
     args = ["capture", "--key-file", str(key_file), "--out-dir", str(tmp_path / "cap")] + [a for w in workspaces for a in ("--workspace", w)]
     code = USAGE.main(args)
     return code, api, json.loads((tmp_path / "cap" / "manifest.json").read_text())
@@ -139,7 +149,7 @@ def test_a_forbidden_row_fails_alone_and_a_failed_usage_row_ends_the_capture(mon
 
 @pytest.mark.parametrize(("answer", "code", "line"), [(401, 2, "KEY_REJECTED"), (403, 2, "KEY_REJECTED"), (404, 8, "ORG_NOT_SUPPORTED")])
 def test_probe_deletes_the_key_when_it_cannot_read_usage(monkeypatch, tmp_path, key_file, capsys, answer, code, line) -> None:
-    monkeypatch.setattr(USAGE, "opener", FakeAPI({USAGE.COST_PATH: answer}))
+    monkeypatch.setattr(USAGE.capture, "opener", FakeAPI({USAGE.COST_PATH: answer}))
     assert USAGE.main(["probe", "--key-file", str(key_file)]) == code and not key_file.exists()
     assert capsys.readouterr().out.strip() == line
 
@@ -147,7 +157,7 @@ def test_probe_deletes_the_key_when_it_cannot_read_usage(monkeypatch, tmp_path, 
 def test_probe_lists_each_workspace_in_dollars_and_writes_nothing(monkeypatch, tmp_path, key_file, capsys) -> None:
     api = FakeAPI({USAGE.COST_PATH: _page([{"amount": "1250.4", "workspace_id": None}, {"amount": "300", "workspace_id": "wrkspc_app"},
                                            {"amount": "50", "workspace_id": None}])})
-    monkeypatch.setattr(USAGE, "opener", api)
+    monkeypatch.setattr(USAGE.capture, "opener", api)
     before = sorted(tmp_path.iterdir())
     assert USAGE.main(["probe", "--key-file", str(key_file)]) == 0
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
@@ -206,7 +216,7 @@ def _network_down(request, timeout=None):
 
 @pytest.mark.parametrize("command", ["probe", "capture"])
 def test_a_network_error_still_deletes_the_key_file(monkeypatch, tmp_path, key_file, capsys, command) -> None:
-    monkeypatch.setattr(USAGE, "opener", _network_down)
+    monkeypatch.setattr(USAGE.capture, "opener", _network_down)
     argv = [command, "--key-file", str(key_file)] + (["--out-dir", str(tmp_path / "cap"), "--workspace", "wrkspc_app"] if command == "capture" else [])
     with pytest.raises(urllib.error.URLError):
         USAGE.main(argv)
@@ -214,10 +224,11 @@ def test_a_network_error_still_deletes_the_key_file(monkeypatch, tmp_path, key_f
     assert not key_file.exists() and KEY not in out.out + out.err
 
 
-def test_a_missing_workspace_keeps_the_key_for_a_corrected_capture(tmp_path, key_file) -> None:
-    with pytest.raises(SystemExit):
+def test_a_missing_workspace_deletes_the_key_before_any_request(tmp_path, key_file) -> None:
+    # Every early exit deletes the key file; the agent asks for the key again at Step 1 intake.
+    with pytest.raises(SystemExit, match="at least one --workspace is required"):
         USAGE.main(["capture", "--key-file", str(key_file), "--out-dir", str(tmp_path / "cap")])
-    assert key_file.exists()
+    assert not key_file.exists()
 
 
 def _copy(tmp_path, mutate) -> Path:
@@ -330,8 +341,8 @@ def test_preview_keeps_each_source_period_for_a_full_and_a_partial_window(tmp_pa
     measured = PREVIEW.preview(json.loads((FIXTURES / "bma-scan-workloads-mixed/ai-workload-profile.json").read_text()), [full, short])["measured_usage"]
     assert "active_days" not in measured and "partial_window" not in measured
     assert [(s["active_days"], s["partial_window"]) for s in measured["sources"]] == [(30, False), (12, True)]
-    q3 = CLARIFY[CLARIFY.index("## Q3 "):CLARIFY.index("## Q4 ")]
-    q7 = CLARIFY[CLARIFY.index("## Q7 "):CLARIFY.index("## Q8 ")]
+    q3 = CLARIFY[CLARIFY.index("## Q3 "):CLARIFY.index("## Q5 ")]
+    q7 = CLARIFY[CLARIFY.index("## Q7 "):CLARIFY.index("## Q10.5 ")]
     for q in (q3, q7):
         assert "over its active_days days" in q and "After a source whose `partial_window` is true" in q
     assert "Give each source its own period, never one period for the total" in q3
@@ -378,10 +389,72 @@ def test_reader_controller_and_clarify_wiring() -> None:
     for rule in ("`references/phases/discover/discover-anthropic-api.md`", "`anthropic-capture/`", "declining one does not skip the next",
                  "[--usage $MIGRATION_DIR/anthropic-usage-profile.json]", "Pass one `--usage` for each usage profile Step 2c wrote", "**Measured volume**"):
         assert rule in CONTROLLER, rule
-    q3 = CLARIFY[CLARIFY.index("## Q3 "):CLARIFY.index("## Q4 ")]
-    q7 = CLARIFY[CLARIFY.index("## Q7 "):CLARIFY.index("## Q8 ")]
+    q3 = CLARIFY[CLARIFY.index("## Q3 "):CLARIFY.index("## Q5 ")]
+    q7 = CLARIFY[CLARIFY.index("## Q7 "):CLARIFY.index("## Q10.5 ")]
     assert "Monthly AI spend with your current AI providers?" in q3 and "When `monthly_cost_usd` is `null`" in q3
     for q in (q3, q7):
-        assert "not scaled to a month" in q and "(measured)" in q and 'recorded with `chosen_by: "user"`' in q
-    assert "do not fill this from a usage-profile file" in q7 and "total_tokens" in q7
+        assert "not scaled to a month" in q
+    assert "(measured)" in q7 and 'recorded with `chosen_by: "user"`' in q7
+    assert "(measured)" not in q3 and "as information, with no question" in q3
+    assert "never fill it from a usage-profile file" in q7 and "total_tokens" in q7
     assert "for the fast-path check in Step 1.5 and the measured values Q3 and Q7 show" in CLARIFY
+
+
+
+def test_usage_reads_stay_within_the_live_group_by_limit_and_split_speed_from_the_total(monkeypatch, tmp_path, key_file) -> None:
+    """The live usage endpoint answers HTTP 400 to more than 5 group_by[] dimensions (seen 2026-12-04). Each usage
+    row is read unfiltered (the total) and with speeds[]=fast; standard is total minus fast, so totals still match
+    the unfiltered read."""
+    usage = USAGE.USAGE_PATH
+    opus_total = _row("wrkspc_app", model="claude-opus-5-5", unc=7, out=3)
+    opus_fast = _row("wrkspc_app", model="claude-opus-5-5", unc=5, out=2)
+    code, api, manifest = _capture(monkeypatch, tmp_path, key_file, {
+        (usage, "1d"): _page([_row("wrkspc_app"), opus_total]),
+        (usage, "1d", "fast"): _page([opus_fast]),
+        (usage, "1h"): _page([_row("wrkspc_app")]),
+    })
+    assert code == 0 and manifest["result"] == "complete"
+    usage_requests = [r for r in api.requests if usage in r.full_url]
+    assert usage_requests and all(sum(1 for k, _ in _query(r) if k == "group_by[]") <= USAGE.MAX_GROUP_BY for r in usage_requests)
+    assert not any(("group_by[]", "speed") in _query(r) for r in usage_requests)
+    daily = [r for r in usage_requests if ("bucket_width", "1d") in _query(r)]
+    assert sorted(tuple(v for k, v in _query(r) if k == "speeds[]") for r in daily) == [(), ("fast",)]
+    kept = json.loads((tmp_path / "cap" / "usage-messages.json").read_text())
+    assert len(kept) == 1, "the fast read merges into the total's bucket"
+    rows = sorted((r["model"], r["speed"], r["uncached_input_tokens"], r["output_tokens"]) for r in kept[0]["results"])
+    assert rows == [("claude-opus-5-5", "fast", 5, 2), ("claude-opus-5-5", "standard", 2, 1), ("claude-sonnet-5", "standard", 10, 1)]
+    totals = {}
+    for r in kept[0]["results"]:
+        totals[r["model"]] = totals.get(r["model"], 0) + r["uncached_input_tokens"] + r["output_tokens"]
+    assert totals == {"claude-opus-5-5": 10, "claude-sonnet-5": 11}, "per-model totals equal the unfiltered read"
+
+
+def test_a_fully_fast_row_writes_no_empty_standard_row() -> None:
+    fast = {"model": "m", "service_tier": "standard", "context_window": "0-200k", "inference_geo": "us", "workspace_id": "w",
+            "uncached_input_tokens": 4, "output_tokens": 1, "cache_creation": {"ephemeral_5m_input_tokens": 0}}
+    calls = []
+    def fake_get(key, path, query):
+        calls.append(query.get("speeds"))
+        return [{"starting_at": "a", "ending_at": "b", "results": [dict(fast)]}]
+    original = USAGE.capture.get
+    USAGE.capture.get = fake_get
+    try:
+        out = USAGE._usage_by_speed(KEY, USAGE.USAGE_PATH, {"bucket_width": "1d"})
+    finally:
+        USAGE.capture.get = original
+    assert calls == [None, ["fast"]]
+    assert [(r["speed"], r["uncached_input_tokens"]) for r in out[0]["results"]] == [("fast", 4)]
+
+
+def test_get_refuses_more_group_by_dimensions_than_the_api_accepts() -> None:
+    with pytest.raises(ValueError, match="at most 5"):
+        USAGE.get(KEY, USAGE.USAGE_PATH, {"group_by": USAGE.USAGE_GROUPS + ["speed"]})
+
+
+def test_fake_api_enforces_the_live_limit(monkeypatch, tmp_path, key_file) -> None:
+    """Negative control: the six-dimension request main sent before this fix fails against the fake, as it did live."""
+    api = FakeAPI({})
+    monkeypatch.setattr(USAGE.capture, "opener", api)
+    monkeypatch.setattr(USAGE.capture, "MAX_GROUP_BY", 6)
+    with pytest.raises(RuntimeError, match="more than 5"):
+        USAGE.get(KEY, USAGE.USAGE_PATH, {"group_by": ["model", "service_tier", "context_window", "inference_geo", "speed", "workspace_id"]})

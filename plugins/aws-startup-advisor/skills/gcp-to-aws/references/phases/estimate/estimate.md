@@ -32,6 +32,10 @@ Read `shared/pricing-cache.md` for AWS infrastructure and source-provider rates.
 
 This prevents silent failures — the user sees the pricing constraint upfront, not after 5 minutes of estimation work.
 
+### Step 0c: Region rates (target Region other than us-east-1)
+
+When `preferences.json` → `design_constraints.target_region` is not us-east-1 and an infrastructure estimate will run (outer Estimate; an inner workshop reprice makes no offer), load `references/vendored/pricing/region-rates.md` and follow it before any sub-estimate file. It offers measured prices for that Region to a user who signs in to AWS, records the answer in `$MIGRATION_DIR/region-rates.json`, and never blocks the estimate. It is the only live price lookup in this phase. `estimate-infra.md` § **Target-Region pricing** then prices from that file when it holds measured rates, and from the Region factors otherwise.
+
 ### Pricing Hierarchy
 
 Each sub-estimate file uses this lookup order per service:
@@ -85,16 +89,18 @@ Produces: `estimation-billing.json`
 
 ### AI Estimate
 
-IF `aws-design-ai.json` exists:
+IF `ai-workload-profile.json` exists AND `ai-handoff.json` does not exist: load `references/shared/ai-handoff.md` and follow its § Runs without a handoff record, then continue below.
 
-> Load `estimate-ai.md`
+IF `ai-workload-profile.json` exists AND `ai-handoff.json` has a `status` other than `deferred`:
+
+> Load `references/shared/ai-handoff.md` and run its Step 4 with `<phase>` `estimate`. bedrock-migration-assessment prices the AI design, and `accept` copies its `estimation-ai.json` here.
 
 Produces: `estimation-ai.json`
 
 ### Mutual Exclusion
 
 - **estimate-infra** and **estimate-billing** never both run (billing-only is the fallback when no IaC exists).
-- **estimate-ai** runs independently of either estimate-infra or estimate-billing (no shared state). Run it after the infra/billing estimate completes.
+- The AI route runs independently of either estimate-infra or estimate-billing (no shared state). Run it after the infra/billing estimate completes.
 
 ## Phase Completion
 
@@ -103,7 +109,7 @@ Before marking Estimate complete, enforce route output gates (fail closed):
 1. Determine which estimate routes ran:
    - Infra route: `aws-design.json` exists
    - Billing-only route: `aws-design-billing.json` exists AND `aws-design.json` does NOT exist
-   - AI route: `aws-design-ai.json` exists
+   - AI route: `ai-workload-profile.json` exists and `ai-handoff.json` exists and is not `deferred`
 2. Require at least one route to be active. If none active: STOP.
 3. For each active route, require its expected artifact:
    - Infra route -> `estimation-infra.json`
@@ -122,8 +128,9 @@ Load `shared/handoff-gates.md`. **Re-read from disk** each active estimate artif
 - `recommendation.path` ∈ `{migrate_optimized, migrate_phased, stay}`
 - `recommendation.path_label` is non-empty
 - `recommendation.migrate_if` and `recommendation.stay_if` are non-empty arrays
+- Outer Estimate only (an inner workshop reprice skips this check), when `design_constraints.target_region` is a commercial AWS Region other than us-east-1 (a three-part code such as `eu-south-2` that does not start with `cn-`; `us-gov-west-1` and `us-iso-east-1` are not commercial): `$MIGRATION_DIR/region-rates.json` exists, its `region` is that Region, and its `status` ∈ `{measured, declined, unavailable}` (Step 0c made the offer and recorded the answer). Read the file only; do not ask, look up or write here.
 
-**On any FAIL:** Emit `GATE_FAIL | phase=estimate | field=<path> | reason=missing`. **Do NOT modify artifacts to pass the gate.** **Do NOT update `.phase-status.json`.** Tell the user to re-run `estimate-infra.md` Part 7 (recommendation block).
+**On any FAIL:** Emit `GATE_FAIL | phase=estimate | field=<path> | reason=missing`. **Do NOT modify artifacts to pass the gate.** **Do NOT update `.phase-status.json`.** Tell the user to re-run `estimate-infra.md` Part 7 (recommendation block), or Step 0c of this file when the failing field is `region-rates.json`.
 
 **On PASS:** Emit `HANDOFF_OK | phase=estimate | artifacts=<comma-separated active estimate files>`.
 
@@ -208,7 +215,7 @@ commit." Suggest at most one.
      enhancement, never a gate: on any skip or error the decision is still
      complete — continue without it and do not surface the script output to the
      user.
-  4. Run the post-gate feedback checkpoint per `SKILL.md`. Step 3 has already
+  4. Make the one-line feedback offer per `SKILL.md`, as the last line of the message: after the web-handoff block below when that block is shown, otherwise after the close sentence (step 5). Step 3 has already
      run, so you know its `PLAN_OK`/`PLAN_SKIP` status — author the close **once**
      with that knowledge, never as a two-pass edit of an already-shown message:
      - If step 3 printed `PLAN_SKIP` (no `plan.json`), close with:
@@ -304,55 +311,17 @@ commit." Suggest at most one.
   active scenario carries into either) — do not advance to Generate directly.
 - **C** → Mark `phases.workshop` → `"completed"` (declined). Set
   `run_mode: "decide_and_execute"` and `current_phase` → `"generate"`. Then
-  run the post-gate feedback checkpoint per `SKILL.md` and continue to
-  Generate.
+  continue to Generate. Do not offer feedback here: on this path `SKILL.md`
+  places the offer in the Generate completion message.
 
 For AI-only / billing-only runs (no infra inventory), present the gate without
 option B and set `phases.workshop` → `"completed"`. Prefix the presented gate
 with the same breadcrumb line: "Phase 4 of 6 complete (Estimate). Remaining:
 Generate (+ optional Feedback)." For an AI-only run, also replace option C's
-label with the artifact route Generate will actually emit. Resolve that route
-in this order — the OpenRouter subroute wins over `migration_path`, because
-`generate-artifacts-ai.md` Step 3B does — and then show only the matching label:
-
-1. **OpenRouter subroute**, when `aws-design-ai.json` →
-   `code_migration.openrouter_path` is set, or `ai-workload-profile.json` has a
-   `base_url` containing `openrouter.ai`:
-   - `"same_model_runtime"` → `[C] Generate the Bedrock runtime (CRIS) migration script and A/B test harness`
-     (Step 3B skips gateway config and runs Step 1M's CRIS variant; no provider adapter).
-   - `"same_model_mantle"` → `[C] Generate the Mantle migration script and A/B test harness`
-     (Step 3B skips gateway config and runs Step 1M; no provider adapter).
-   - `"direct"` → `[C] Generate the Bedrock setup script, provider adapter, and A/B test harness`
-     (Step 3B skips gateway config and emits the adapter).
-   - `"litellm"`, `"keep_openrouter"`, or absent → `[C] Generate the gateway config, Bedrock setup script, and A/B test harness`
-     (absent defaults to litellm). Do not promise a provider adapter on these three.
-2. **Otherwise** read `ai_architecture.code_migration.migration_path`. Design
-   records `"runtime_openai_cris"` by default, `"mantle_openai_responses"` /
-   `"mantle_openai_chat"` (not `"mantle"`) only with a `mantle_selector`, and
-   `"converse"`; accept every Mantle spelling:
-   - `"runtime_openai_cris"` → the Bedrock runtime (CRIS) label above.
-   - `"mantle"`, `"mantle_openai_responses"` or `"mantle_openai_chat"` → the Mantle label above.
-   - `"converse"`, `"direct"`, `"runtime_messages"`, `"mantle_messages"`, or `"gpt-oss"` → the adapter label above.
-     `"converse"` is an explicit Converse rewrite, not a Mantle script and not gateway config;
-     the two Messages paths keep the Anthropic SDK inside the adapter.
-   - `"llm_router"`, `"api_gateway"`, `"voice_platform"`, or `"framework"` → the
-     gateway label above. This bullet does not apply when step 1 already matched
-     an OpenRouter subroute.
-   - **absent/missing `migration_path`** → consult the confirmed framework in
-     `preferences.json` → `ai_constraints.ai_framework.value` (an ARRAY) BEFORE
-     defaulting: if that array includes any of `"llm_router"`, `"api_gateway"`,
-     `"voice_platform"`, or `"framework"`, show the gateway label above; otherwise
-     show the adapter label. This mirrors `generate-artifacts-ai.md` Step 0's
-     framework-based dispatch (a gateway framework routes to Step 3B gateway
-     config, not the adapter), so the menu label matches the artifact Generate
-     emits when `migration_path` was never recorded.
-
-Whichever label is shown, add a line to the presented gate stating that this
-does not deploy any servers and does not rewrite the existing application
-code — but it DOES write `ai-migration/bedrock_monitoring.tf` (budget,
-anomaly detection, inference profiles — Step 3F, emitted on every path): say
-so explicitly rather than claiming "no infrastructure," since that file is
-real Terraform the user will see land in Generate's output. A billing-only
+label with what bedrock-migration-assessment's Generate writes:
+`[C] Generate the AI migration artifacts: Bedrock client files, a comparison harness, an IAM policy, and a dry-run setup script`,
+and add a line to the presented gate stating that this deploys nothing and does not change the
+existing application code. A billing-only
 run keeps option C's existing label (`[C] Generate Terraform and migration
 scripts`); that route writes `terraform/skeleton.tf`.
 

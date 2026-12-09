@@ -229,13 +229,13 @@ them early rather than mid-flow. Then collect the remaining keys in subsequent b
 
 Collect answers for these keys. Legal values are fixed (Plan 1 Data Model):
 
-- `session_duration`: under_15min | 15min_to_8hr | over_8hr | unknown
+- `session_duration`: under_30min | 30min_to_8hr | over_8hr | unknown
 - `traffic_pattern`: bursty | steady | idle | unknown
 - `session_state`: stateless | stateful | hitl | unknown
 - `isolation`: required | nice_to_have | not_needed | unknown
 - `memory_needs`: cross_session | session_only | none | unknown
 - `ops_preference`: minimal | moderate | full_control | unknown
-- `compute_tier`: light | heavy_non_gpu | gpu | unknown
+- `compute_tier`: light | medium | heavy_non_gpu | gpu | unknown
 - `instance_type_requirement`: yes | no | unknown — does the agent need a PARTICULAR EC2
   instance type (specific family/size, a GPU model, ARM)? Distinct from `compute_tier`
   (how much compute) — this asks whether the user must CHOOSE the hardware. `yes` hard-
@@ -320,7 +320,7 @@ filter; scoring never has to open context-signals.json (which is absent on skipp
 The **legacy mirror** (`entry_point` and `answers` at the top level) carries the same
 values design.json and estimate.json write — the same pattern those phases use. `entry_point`
 passes through unchanged. `answers` holds the PRIMARY unit's dimensions with system dims merged
-in (exactly what downstream gcp-to-aws consumes). Single-unit runs therefore produce exactly
+in (exactly what the downstream migration plan consumes). Single-unit runs therefore produce exactly
 today's file PLUS the `primary_unit` and `units` keys. Each unit's entry in `units` is
 COMPLETE (inheritance already applied — a reader never chases the primary to resolve a value).
 

@@ -59,8 +59,8 @@ def key_file(tmp_path: Path) -> Path:
 
 def _capture(monkeypatch, tmp_path, key_file, answers):
     api = FakeAPI(answers)
-    monkeypatch.setattr(USAGE, "opener", api)
-    monkeypatch.setattr(USAGE, "sleep", lambda s: None)
+    monkeypatch.setattr(USAGE.capture, "opener", api)
+    monkeypatch.setattr(USAGE.capture, "sleep", lambda s: None)
     code = USAGE.main(["capture", "--key-file", str(key_file), "--out-dir", str(tmp_path / "cap"), "--project", "proj_app"])
     return code, api, json.loads((tmp_path / "cap" / "manifest.json").read_text())
 
@@ -83,7 +83,7 @@ def test_capture_is_get_only_scoped_and_never_leaks_the_key(monkeypatch, tmp_pat
     assert KEY not in everything and KEY not in "".join(r.full_url for r in api.requests)
 
 
-def test_capture_stops_on_a_revoked_key_and_requires_a_project(monkeypatch, tmp_path, key_file) -> None:
+def test_capture_stops_on_a_revoked_key_and_a_missing_project_deletes_the_key(monkeypatch, tmp_path, key_file) -> None:
     (tmp_path / "cap").mkdir()
     (tmp_path / "cap" / "usage-embeddings.json").write_text('[{"start_time": 0, "results": [{"model": "stale", "input_tokens": 123456}]}]')
     code, api, manifest = _capture(monkeypatch, tmp_path, key_file, {"/v1/organization/usage/completions": 401})
@@ -91,9 +91,11 @@ def test_capture_stops_on_a_revoked_key_and_requires_a_project(monkeypatch, tmp_
     assert manifest["result"] == "key_invalid_mid_run" and not key_file.exists() and not (tmp_path / "cap" / "usage-embeddings.json").exists()
     assert USAGE.main(["summarize", "--capture-dir", str(tmp_path / "cap"), "--out", str(tmp_path / "u.json")]) == 7
     key_file.write_text(f"OPENAI_ADMIN_KEY={KEY}\n")
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match="at least one --project is required"):
         USAGE.main(["capture", "--key-file", str(key_file), "--out-dir", str(tmp_path / "c2")])
-    monkeypatch.setattr(USAGE, "opener", FakeAPI({"/v1/organization/costs": 401}))
+    assert not key_file.exists()  # every early exit deletes the key; the agent asks for it again at Step 1 intake
+    key_file.write_text(f"OPENAI_ADMIN_KEY={KEY}\n")
+    monkeypatch.setattr(USAGE.capture, "opener", FakeAPI({"/v1/organization/costs": 401}))
     assert USAGE.main(["probe", "--key-file", str(key_file)]) == 2 and not key_file.exists()
     (tmp_path / "bad").write_text("OPENAI_ADMIN_KEY=sk-proj-x\n")
     with pytest.raises(SystemExit, match="KEY_FORMAT_BAD"):
@@ -105,7 +107,7 @@ def test_capture_stops_on_a_revoked_key_and_requires_a_project(monkeypatch, tmp_
 def test_a_network_error_still_deletes_the_key_file(monkeypatch, tmp_path, key_file, capsys, command) -> None:
     def network_down(request, timeout=None):
         raise urllib.error.URLError("temporary failure in name resolution")
-    monkeypatch.setattr(USAGE, "opener", network_down)
+    monkeypatch.setattr(USAGE.capture, "opener", network_down)
     argv = [command, "--key-file", str(key_file)] + (["--out-dir", str(tmp_path / "cap"), "--project", "proj_app"] if command == "capture" else [])
     with pytest.raises(urllib.error.URLError):
         USAGE.main(argv)
@@ -211,7 +213,7 @@ def test_merge_keeps_the_verbatim_model_string(tmp_path) -> None:
     assert raws[ft.lower()] == ft and raws["gpt-4o"] == "gpt-4o"
     assert sum(o["normalized_model"] == ft.lower() for o in openai["model_observations"]) == 1
     summary = next(s for s in PREVIEW.validator.validate_profile(merged)["ai_sources"] if s["source_service"] == "openai_api")
-    assert {"model": ft.lower(), "raw_model": ft, "high_confidence": True} in summary["models"]
+    assert {"model": ft.lower(), "raw_model": ft, "high_confidence": True, "via_gateways": [], "direct": None} in summary["models"]
 
 def _caps(**on) -> dict:
     keys = ("text_generation", "streaming", "function_calling", "vision", "embeddings", "batch_processing", "speech_to_text", "text_to_speech", "image_generation")
@@ -244,8 +246,8 @@ def test_discover_and_clarify_wiring() -> None:
     assert CONTROLLER.index("## Step 2c: Usage APIs") < CONTROLLER.index("## Step 2d: Preview") < CONTROLLER.index("## Step 3")
     assert "Step 2d wrote `migration-preview.json`" in CONTROLLER and "The preview names no Bedrock models or prices" in CONTROLLER
     fast = CLARIFY[CLARIFY.index("## Step 1.5"):CLARIFY.index("## Step 1.75")]
-    for rule in ("Always: Q1.5, Q2, Q3, Q4, Q7, and Q11", "Q7 is never skipped", "does not report `models_extractable: true`",
-                 "Q10 when the Q2 answer is 4 (Specialized capability)",
+    for rule in ("Always: Q1.5 and Q11", "Q7, unless measured usage answers it (its _Skip when_ rule). Q3 is never asked.",
+                 "does not report `models_extractable: true`",
                  "Q1 when `ai_framework_detected` is `null`, and Q6 when `ai_vision_detected` is `null`"):
         assert rule in fast, rule
     assert "does not produce yet" not in CLARIFY and "except `migration-preview.json`, for the fast-path check in Step 1.5" in CLARIFY
@@ -256,8 +258,10 @@ def test_discover_and_clarify_wiring() -> None:
         assert rule in step0, rule
     assert "Treat as skipped: exit with no usage profile" not in READER
     assert "start at Step 1 intake, then Step 2. The next capture replaces these files." in READER
-    bedrock = (BMA.parent / "llm-to-bedrock/SKILL.md").read_text(encoding="utf-8")
-    assert "bedrock-migration-assessment's OpenAI usage profile" in bedrock
+    bedrock = " ".join((BMA.parent / "llm-to-bedrock/references/usage-profile.md").read_text(encoding="utf-8").split())
+    # llm-to-bedrock reads only this skill's usage profiles, and every one of them writes cost_status.
+    assert "written by every bedrock-migration-assessment usage profile" in bedrock
+    assert "Every bedrock-migration-assessment usage profile writes this field, the OpenRouter one included" in bedrock
     assert "subtract it from the baseline row's `input_tokens` and copy it to" in bedrock
     assert "`cache_write_unsplit`" in bedrock
     assert "\"Not available (the cost request failed)\"" in CONTROLLER

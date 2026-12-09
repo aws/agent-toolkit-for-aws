@@ -1,0 +1,54 @@
+{
+  "_what_this_is": "Per-route list of the instruction files a run of the named route loads unconditionally, read by tools/phase-load-budget.py (mise lint:phase-load-budget). Paths are relative to this skill's directory. SKILL.md is the router: it loads on every trigger, with the telemetry PROTOCOL.md it loads before starting and the contextual-offers index ../knowledge-base-for-startups/references/offers.md its final step reads, and its Mode files table names the one file each step loads. Every route's orchestrator is SKILL.md, and each route is the router plus that one mode file plus what the mode file always loads: access-only.md loads execute-prep.md for B2 and B4, and assess.md loads ../bedrock-migration-assessment/SKILL.md in A1. The assessment skill's phase files (discover, clarify, design, estimate) are left out: A1 skips them for a finished assessment, and that skill's own manifest measures them one phase at a time. A full migration runs assess, execute-prep and execute in turn in one session, so its whole-session load is the sum of those routes less the repeated router. Loads behind a step (the helpers under references/helpers/) are not listed. The access-only route leaves out one conditional read: when the user names a Mantle ID or a Mantle-only need, AC2 reads only the 23-line Endpoint policy section at the top of references/execute.md, never Phase C below it. A listed path that does not exist fails the lint.",
+  "budget_lines": 800,
+  "budget_source": "This skill's SKILL.md declares no budget of its own; 800 is the plugin's per-phase figure from gcp-to-aws, azure-to-aws and heroku-to-aws SKILL.md \u00a7 Context Budget ('Each phase should load no more than ~800 lines of instructions').",
+  "routes": {
+    "access-only": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/vendored/telemetry/PROTOCOL.md",
+        "../knowledge-base-for-startups/references/offers.md",
+        "references/access-only.md",
+        "references/execute-prep.md"
+      ]
+    },
+    "usage profile (Step 1.5)": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/vendored/telemetry/PROTOCOL.md",
+        "../knowledge-base-for-startups/references/offers.md",
+        "references/usage-profile.md"
+      ]
+    },
+    "assess": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/vendored/telemetry/PROTOCOL.md",
+        "../knowledge-base-for-startups/references/offers.md",
+        "references/assess.md",
+        "../bedrock-migration-assessment/SKILL.md"
+      ]
+    },
+    "execute-prep": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/vendored/telemetry/PROTOCOL.md",
+        "../knowledge-base-for-startups/references/offers.md",
+        "references/execute-prep.md"
+      ]
+    },
+    "execute": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/vendored/telemetry/PROTOCOL.md",
+        "../knowledge-base-for-startups/references/offers.md",
+        "references/execute.md"
+      ]
+    }
+  }
+}

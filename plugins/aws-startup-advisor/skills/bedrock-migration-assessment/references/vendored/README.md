@@ -22,6 +22,7 @@ if this skill needs one, add the copy **and** a row in the table below.
 
 | Vendored path                      | Canonical source                                 |
 | ---------------------------------- | ------------------------------------------------ |
+| `ai/ai-capability-catalog.json`    | `skills/shared/ai/ai-capability-catalog.json`    |
 | `ai/ai-anthropic-to-bedrock.md`    | `skills/shared/ai/ai-anthropic-to-bedrock.md`    |
 | `ai/ai-gemini-to-bedrock.md`       | `skills/shared/ai/ai-gemini-to-bedrock.md`       |
 | `ai/ai-migration-guardrails.md`    | `skills/shared/ai/ai-migration-guardrails.md`    |
@@ -32,6 +33,7 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `ai/bedrock-endpoint-policy.md`    | `skills/shared/ai/bedrock-endpoint-policy.md`    |
 | `ai/bedrock-pricing.json`          | `skills/shared/ai/bedrock-pricing.json`          |
 | `ai/bedrock-pricing-cache.md`      | `skills/shared/ai/bedrock-pricing-cache.md`      |
+| `ai/bedrock-quota-burndown.json`   | `skills/shared/ai/bedrock-quota-burndown.json`   |
 | `ai/bedrock-quotas.md`             | `skills/shared/ai/bedrock-quotas.md`             |
 | `ai/iam_policy.py`                 | `skills/shared/ai/iam_policy.py`                 |
 | `ai/model_catalog.py`              | `skills/shared/ai/model_catalog.py`              |
@@ -43,3 +45,6 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `ai/source-provider-pricing.md`    | `skills/shared/ai/source-provider-pricing.md`    |
 | `ai/token-volume-tiers.json`       | `skills/shared/ai/token-volume-tiers.json`       |
 | `state/phase-status.schema.json`   | `skills/shared/state/phase-status.schema.json`   |
+| `usage/openai_capture.py`          | `skills/shared/usage/openai_capture.py`          |
+| `usage/anthropic_capture.py`       | `skills/shared/usage/anthropic_capture.py`       |
+| `usage/openrouter_capture.py`      | `skills/shared/usage/openrouter_capture.py`      |

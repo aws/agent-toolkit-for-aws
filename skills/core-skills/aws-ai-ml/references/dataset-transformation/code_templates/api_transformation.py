@@ -16,6 +16,10 @@ RUN_NUM = [RUN_NUMBER]
 API_INPUTS = [API_INPUTS]
 OUTPUT_S3_PATH = "[OUTPUT_S3_URI]"       # s3:// prefix where the transform output lands
 OPERATOR = "[OPERATOR]"                  # e.g. "FuzzyDedup" — from operator-name-mapping.md
+# Execution role: the ROLE_ARN resolved and validated in the sdk-getting-started
+# preflight. Pass it to DataSet.create and DataPreparer; left out, the SDK falls
+# back to the caller's own role, which SageMaker may not be able to assume.
+ROLE_ARN = "[ROLE_ARN]"
 
 # OPERATOR_CONFIG: the operator's Config fields ONLY, as a resolved dict
 # literal. Copy the exact keys from api-operator-configs.md for the chosen
@@ -36,6 +40,15 @@ OPERATOR_CONFIG = [OPERATOR_CONFIG]
 WAIT = True
 JOB_ARN = ""  # Set to the saved ARN only when re-attaching after a restart.
 job = None  # Populated by Cell 5 or Cell 6 for a WAIT=False job.
+
+# Run log: every transformation job's launch and result is appended to the
+# project's run log (<project-dir>/run-log.jsonl) through directory-management's
+# run_log.py writer, so the run log is the canonical record of this API-lane run.
+# This is a single, non-iterative transformation run: iteration is 0.
+PROJECT_DIR = "[PROJECT_DIR]"            # the project directory whose run-log.jsonl records this job, relative or absolute
+RUN_LOG_STEP = "[RUN_LOG_STEP]"          # the plan step's name in kebab-case; outside a plan, the task's name
+RUN_LOG_ITERATION = [RUN_LOG_ITERATION]  # the iteration integer; 0 for setup and a non-iterative run
+RUN_LOG_WRITER_DIR = "[RUN_LOG_WRITER_DIR]"  # the absolute path of directory-management's scripts/ directory in the installed skill
 
 # Telemetry attribution: emit BOTH signals BEFORE the FIRST SDK call.
 # DataSet.create below is a pySDK call that creates hub content, so attribution
@@ -65,11 +78,22 @@ DatasetJobConfig.print_schema(JobCategory.DATA_TRANSFORMATION)
 # Keep mandatory imports outside the optional schema-discovery cell.
 from sagemaker.ai_registry.data_preparer import (
     DataPreparer,
+    DataPreparerJobFailedError,
+    DataPreparerJobStoppedError,
     DataPreparerJobTimeoutError,
     DatasetJobConfig,
 )
 from sagemaker.ai_registry.data_preparer.constants import JobCategory
+
 from sagemaker.ai_registry.dataset import DataSet
+
+# The project's run-log writer (directory-management). Cell 5 records the job's
+# launch and result through it; nothing else in this template imports it.
+import sys
+
+if RUN_LOG_WRITER_DIR not in sys.path:
+    sys.path.insert(0, RUN_LOG_WRITER_DIR)
+from run_log import record_job
 
 input_dataset_arns = []
 if not JOB_ARN:
@@ -118,6 +142,7 @@ if not JOB_ARN:
         input_dataset = DataSet.create(
             name=input_spec["DataSetName"],
             source=input_spec["S3Uri"],
+            role=ROLE_ARN,
             wait=True,
         )
         print(f"Registered input dataset: {input_dataset.arn}")
@@ -169,7 +194,7 @@ import time
 # suffix whole (needed for uniqueness) and truncate the dataset-name prefix to fit.
 job_name = None
 if not JOB_ARN:
-    preparer = DataPreparer()
+    preparer = DataPreparer(role=ROLE_ARN)
     _suffix = f"-{OPERATOR.lower()}-{int(time.time())}"
     first_input = API_INPUTS[0]
     prefix_source = first_input.get("DataSetName", "")
@@ -190,22 +215,47 @@ if not JOB_ARN:
 
     background_job_ready = False
     try:
-        outputs = preparer.transform(
+        # Submit without waiting so the launch is on record before the wait: a
+        # wait=False submit returns a Job handle exposing job.job_arn, which the
+        # run log needs for the `launched` entry. The blocking wait, when
+        # requested, then happens through attach(wait=True) below — the same
+        # result as transform(wait=True, logs=True).
+        job = preparer.transform(
             job_config,
             job_name=job_name,
-            wait=WAIT,
-            logs=WAIT,                                    # logs require wait=True
+            wait=False,
+            logs=False,
         )
+        record_job(PROJECT_DIR, step=RUN_LOG_STEP, iteration=RUN_LOG_ITERATION,
+                   status="launched", arn=job.job_arn,
+                   job_name=job_name, output_s3_uri=OUTPUT_S3_PATH)
         if WAIT:
+            # Block on the submitted job. A waiter timeout raises
+            # DataPreparerJobTimeoutError (handled below); Failed and Stopped each
+            # record the job's result, then re-raise to the actionable handler.
+            try:
+                outputs = DataPreparer.attach(job.job_arn, wait=True)
+            except DataPreparerJobFailedError:
+                record_job(PROJECT_DIR, step=RUN_LOG_STEP, iteration=RUN_LOG_ITERATION,
+                           status="failed", arn=job.job_arn)
+                raise
+            except DataPreparerJobStoppedError:
+                record_job(PROJECT_DIR, step=RUN_LOG_STEP, iteration=RUN_LOG_ITERATION,
+                           status="stopped", arn=job.job_arn)
+                raise
+            record_job(PROJECT_DIR, step=RUN_LOG_STEP, iteration=RUN_LOG_ITERATION,
+                       status="completed", arn=job.job_arn,
+                       output_dataset_arn=outputs[0].arn if len(outputs) == 1
+                       else [ds.arn for ds in outputs])
             # Surface a traceable job record: job identity and output DataSet ARN(s).
             print(f"Job: {job_name}")
             for ds in outputs:
                 # Immutability: output is a NEW hub content version; input is preserved.
                 print(f"Output dataset: {ds.arn}  source={ds.source}")
         else:
-            # wait=False → Job handle. Retain it for same-session status/finalize,
-            # and print the ARN so Cell 6 can re-attach after a kernel restart.
-            job = outputs
+            # wait=False → the launch is recorded; retain the handle for the
+            # same-session finalize and print the ARN so Cell 6 can re-attach
+            # after a kernel restart. Cell 6 records the result.
             JOB_ARN = job.job_arn
             background_job_ready = True
     except DataPreparerJobTimeoutError as timeout_error:
@@ -247,12 +297,19 @@ if JOB_ARN or not WAIT:
     job = DataPreparer.attach(reattach_arn, wait=False)
     print(f"Background job status: {job.job_status}")
     if job.job_status in {"Failed", "Stopped"}:
+        record_job(PROJECT_DIR, step=RUN_LOG_STEP, iteration=RUN_LOG_ITERATION,
+                   status="stopped" if job.job_status == "Stopped" else "failed",
+                   arn=reattach_arn)
         raise RuntimeError(
             f"Built-in transformation ended with {job.job_status}: "
             f"{job.failure_reason}"
         )
     if job.job_status == "Completed":
         outputs = DataPreparer.attach(reattach_arn, wait=True)
+        record_job(PROJECT_DIR, step=RUN_LOG_STEP, iteration=RUN_LOG_ITERATION,
+                   status="completed", arn=reattach_arn,
+                   output_dataset_arn=outputs[0].arn if len(outputs) == 1
+                   else [ds.arn for ds in outputs])
         for ds in outputs:
             print(ds.arn, ds.source)
 

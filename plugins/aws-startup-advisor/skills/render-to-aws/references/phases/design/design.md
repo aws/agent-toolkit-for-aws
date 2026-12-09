@@ -17,6 +17,7 @@ _knowledge:
   - { file: knowledge/design/postgres-rds-sizing.json, _when: "the inventory contains PostgreSQL" }
   - { file: knowledge/design/keyvalue-elasticache-sizing.json, _when: "the inventory contains Key Value" }
   - { file: knowledge/design/disk-storage-routing.json, _when: "the inventory contains a persistent disk" }
+  - { file: knowledge/estimate/rightsizing-thresholds.json }
 _fragments:
   - _id: infra
     _trigger: { _always: true }
@@ -25,6 +26,7 @@ _assemble:
   _file: phases/design/design-assemble.md
 _produces:
   - aws-design.json
+  - { file: region-availability.json, _when: "aws-design.json has at least one mappings[] entry with disposition mapped" }
 _advances_to: estimate
 _re_entry_guard:
   _stale_if_completed: estimate
@@ -45,6 +47,8 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _validate_json: aws-design.json
     _on_failure: _halt_and_inform
+  - _assert: "WHEN aws-design.json has at least one mappings[] entry with disposition mapped: region-availability.json exists, validates against the region-availability contract, is current (its target_region equals preferences.json `global.aws_region` and its services[].aws_service values are exactly the distinct `aws_service` strings of the mapped mappings[] entries), and its region_verdict is ok, unverified or blocked with every service row derived from its raw signals and failed_calls (references/vendored/region/region-availability.md). A blocked verdict does not fail Design: it is reported to the user with the offer to change Region or drop the service, and Generate stops on it. WHEN aws-design.json has no mapped mappings[] entry: no region-availability.json exists (a file left by an earlier Design run is deleted, not kept)."
+    _on_failure: _halt_and_inform
   - _assert: "the design validates against schema-render-aws-design.json and its input fingerprints match the raw input bytes"
     _on_failure: _halt_and_inform
   - _assert: "every inventory resource ID occurs exactly once in mappings and accounting; every mapping has one concrete aws_service and a complete selector decision"
@@ -52,6 +56,8 @@ _postconditions:
   - _assert: "every candidate not selected by an applicable selector appears exactly once in rejected_candidates with a concrete reason"
     _on_failure: _halt_and_inform
   - _assert: "PostgreSQL, disks, Workflows, Workflow tasks, workers, and cron contain no unresolved alternatives"
+    _on_failure: _halt_and_inform
+  - _assert: "every mapping that records a size also records sizing_provenance, and a measured size passed every right-sizing threshold"
     _on_failure: _halt_and_inform
   - _assert: "App Runner and public ingress for private-only services do not appear without an explicit contradicted-source finding"
     _on_failure: _halt_and_inform

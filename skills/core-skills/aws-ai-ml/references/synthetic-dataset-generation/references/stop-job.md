@@ -6,7 +6,7 @@ When the user asks to cancel or stop a running synthetic dataset generation job 
    - If neither is available, ask the user to paste the ARN.
 
 2. **Confirm briefly.** Say something like:
-   > "This stops the job. A stopped job cannot be resumed. The cell will block for 1–5 min while the container shuts down gracefully. Continue?"
+   > "This stops the job. It cannot be undone: a stopped job cannot be resumed, and generating again means submitting a new job. The cell will block for 1–5 min while the container shuts down gracefully. Continue?"
 
    Skip this confirmation if the user was already explicit ("stop it now").
 

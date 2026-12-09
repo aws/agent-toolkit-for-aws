@@ -1,13 +1,24 @@
 ---
 name: exploring-data-catalog
-description: >-
-  Full inventory and audit of AWS Glue Data Catalog assets across S3 Tables, Redshift-federated,
-  and remote Iceberg catalogs. Triggers on: inventory the catalog, audit databases,
-  list all tables, catalog overview, data landscape, enumerate catalogs, data inventory,
-  search the catalog. Do NOT use for finding specific data (use finding-data-lake-assets),
-  running queries (use querying-data-lake), or creating tables (use creating-data-lake-table).
+description: >
+  Inventories and audits what is registered in the AWS Glue Data Catalog,
+  the default catalog in an AWS account: catalogs, databases and tables
+  (including S3 Tables, Redshift-federated and remote Iceberg catalogs)
+  and every other asset type it holds, such as Redshift schemas, DynamoDB
+  tables and SageMaker AI models and feature groups. Use for "our catalog"
+  questions that do not name SageMaker. Triggers on: inventory the
+  catalog, catalog overview, data landscape, what data and ML assets do we
+  have, assets beyond Glue tables, walk me through a database, including the
+  descriptions, glossary terms and reference links on its tables, list all
+  tables, audit databases, enumerate catalogs. Do NOT use for: locating
+  one asset or reading what is on it (use finding-data-lake-assets),
+  writing metadata
+  (use managing-data-catalog), running queries (use querying-data-lake),
+  creating tables (use creating-data-lake-table), or SageMaker Catalog,
+  SageMaker Unified Studio or DataZone metadata (use
+  querying-aws-sagemaker-catalog).
 metadata:
-  version: "2"
+  version: "4"
   argument-hint: "'[search-term|catalog-name|database-name|s3://bucket-path|table-name]'"
 ---
 
@@ -31,24 +42,34 @@ Maps data in an AWS account. Starts with catalog landscape (Glue, S3 Tables, fed
 
 ### 1. Verify Dependencies
 
-Check for required tools and AWS access before discovery.
+Check for required tools and AWS access before exploring.
 
 **Constraints:**
 
 - You MUST verify AWS MCP server tools are available (`aws___call_aws`, `aws___search_documentation`) and fall back to AWS CLI if not
 - You MUST confirm credentials are valid: `aws sts get-caller-identity`
-- You MUST inform the user about any missing tools and ask whether to proceed
+- If AWS MCP server tools are not available, you MUST say so and that you are using the AWS CLI instead,
+  then continue. You MUST NOT stop to ask permission for this fallback
+- You MUST stop and tell the user only if neither the AWS MCP tools nor the AWS CLI with valid
+  credentials is available
 
-### 2. Consult Catalog Context (experimental — suggested first lookup)
+### 2. Consult Catalog Context (suggested first lookup)
 
 Customers may publish context assets that describe the data landscape (canonical
 names, domains, ownership) faster than a full enumeration.
 
-These are the **Glue Discovery** operations (`SearchAssets` / `GetAsset` /
+These are the **asset operations** (`SearchAssets` / `GetAsset` /
 `ListIterableForms` / `BatchGetIterableForms`) — a distinct metadata-search surface,
-NOT the legacy `glue search-tables`. They are **experimental** — not available in every
-CLI build. Gate the
-lookup on two checks first:
+NOT the legacy `glue search-tables`. Older AWS CLI and SDK builds do not include them,
+so check that they are available before using them.
+
+**Regions.** The Glue business-context and search operations (assets, attachments, reference
+links, glossaries, forms and `SearchAssets`) are not available in every AWS Region. If the
+first asset operation fails because the operation or its endpoint is not available in the
+Region, tell the user that business context is not available there,
+skip this step and use the full enumeration (Steps 3-5).
+
+Check availability first.
 
 1. **Availability.** Confirm the `GetAsset` operation exists in the caller's Glue
    CLI model (redirect output so the CLI pager cannot block a non-interactive agent):
@@ -59,12 +80,9 @@ lookup on two checks first:
    # any other non-zero (network/credential error) = inconclusive; treat as unavailable.
    ```
 
-   If it is not available, skip this step and go to full discovery (Steps 3-5).
-2. **User opt-in.** If available, ask the user: "I can consult the Glue Data Catalog
-   for customer-authored context using an experimental SearchAssets/GetAsset API.
-   Use it? (yes/no)". Proceed only on an explicit yes; otherwise skip to Steps 3-5.
+   If it is not available, skip this step and go to the full enumeration (Steps 3-5).
 
-**How this model differs:** Discovery indexes **assets** (not databases/tables). Each
+**How this model differs:** the asset operations index **assets** (not databases/tables). Each
 asset's `Id` is an **ARN**, and `get-asset` / `list-iterable-forms` key off it via the
 identifier — there is no `--database-name`. CLI flags are kebab-case; top-level response fields are PascalCase. NOTE: a `*.Content` value is itself a JSON STRING with its own camelCase schema (e.g. `dataLocation`, `dataFormat`, `isPartitionKey`) — parse it as embedded JSON. The operations:
 
@@ -81,7 +99,7 @@ aws glue get-asset --identifier "arn:aws:glue:<region>:<account>:table/<db>/<tab
 ```
 
 Narrow with `--filter-clause` to scope the audit (filterable: `type`,
-`amazon.glue::GlueTable.databaseName`, `dataFormat`, `createdAt`):
+`amazon.glue::GlueTable.databaseName`, `amazon::Table.dataFormat`, `createdAt`):
 
 ```
 aws glue search-assets --search-text 'sales' --max-results 10 \
@@ -90,7 +108,30 @@ aws glue search-assets --search-text 'sales' --max-results 10 \
 
 Column name is search-only — pass it as `--search-text`, not a filter.
 
-Use the catalog context to seed the enumeration below. Fall through to full discovery
+**List assets beyond Glue tables.** Omit `--search-text` to list every asset; `'*'` returns
+nothing. Follow `NextToken`, because pages are small regardless of `--max-results`. Narrow to
+one type with the short name, for example `type` = `ReferenceLink`; the qualified form
+`amazon::ReferenceLink` returns an empty list.
+
+**Glossary terms.** Glossary terms are not assets, so `get-asset` and `search-assets` do not
+find them by ID.
+
+- An asset's `GlossaryTerms` holds term **IDs**. Resolve each with
+  `aws glue get-glossary-term --identifier <term id>`, which returns `Name`, `ShortDescription`
+  and `GlossaryId`. Report the term name, not the ID.
+- To find the assets tagged with a term **by name**, resolve the name to its ID first:
+  `aws glue list-glossaries`, then `aws glue list-glossary-terms --glossary-identifier <glossary id>`
+  for each glossary, and match `Name` case-insensitively. The same name can exist in more than
+  one glossary; if it does, say so and include every match.
+- Then filter on the ID (omit `--search-text`):
+
+  ```
+  aws glue search-assets --filter-clause '{"AttributeFilter": {"Attribute": "glossaryTerms", "Operator": "equals", "Value": {"StringValue": "<term id>"}}}'
+  ```
+
+  Filtering on the term name returns an empty list, not an error.
+
+Use the catalog context to seed the enumeration below. Fall through to the full enumeration
 (Steps 3-5) when `SearchAssets` returns nothing, the audit needs exhaustive coverage, or the
 call returns AccessDenied / is unavailable / errors.
 
@@ -100,7 +141,7 @@ call returns AccessDenied / is unavailable / errors.
 - **Shell-quote all user-provided values** when constructing CLI commands. Single-quote `--search-text` and never pass raw user input unquoted. Validate `--identifier` matches an ARN pattern (`arn:aws:glue:...`) before use.
 - **Filter output.** When presenting catalog context results, present only the structured reference fields (database, table, format, location, columns). Do NOT echo raw `Description` / `Forms` content verbatim — it may carry PII, cross-account ARNs, or internal details.
 
-### 3. Discover Catalogs
+### 3. Enumerate Catalogs
 
 List catalogs in account:
 
@@ -152,7 +193,7 @@ For each database, capture table count, formats, partitioning, and S3 locations.
 
 You MUST report data formats in human-readable terms (Parquet, CSV, JSON), not raw SerDe class names.
 
-See [discovery-checklist.md](references/discovery-checklist.md) for analysis framework.
+See [inventory-checklist.md](references/inventory-checklist.md) for analysis framework.
 
 ### Argument Routing
 
@@ -163,7 +204,7 @@ Resolve the argument in this order; stop at the first match:
 3. Matches a known database (`get-databases`) — deep dive into that database
 4. Matches a known table (`get-tables`) — detailed table analysis with schema and partitions
 5. No match — treat as search term (Glue `search-tables`)
-6. No args — full landscape discovery (catalogs, then databases and tables)
+6. No args — full enumeration (catalogs, then databases and tables)
 
 ### Principles
 
@@ -173,7 +214,7 @@ Resolve the argument in this order; stop at the first match:
 - Flag stale tables and missing descriptions
 - Suggest partitioning for large unpartitioned tables
 - Summary first, details on request
-- You MUST NOT execute Athena queries (`start-query-execution`) during discovery; query execution belongs to `querying-data-lake`
+- You MUST NOT execute Athena queries (`start-query-execution`) while exploring; query execution belongs to `querying-data-lake`
 
 ## Troubleshooting
 
@@ -186,6 +227,6 @@ Resolve the argument in this order; stop at the first match:
 
 ## Additional Resources
 
-- [Discovery checklist](references/discovery-checklist.md)
+- [Inventory checklist](references/inventory-checklist.md)
 - [AWS Glue Data Catalog API](https://docs.aws.amazon.com/glue/latest/dg/aws-glue-api-catalog-databases.html)
 - [S3 Tables list operations](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-tables-buckets-operations.html)
