@@ -156,7 +156,7 @@ Until the Phase 5 flip the primary is Heroku Postgres, frozen under `maintenance
    unset SOURCE_DB_PASSWORD TARGET_DB_PASSWORD
    ```
 
-4. **Verify, read-only:** `./scripts/migrate-postgres.sh --verify` — both sides are quiesced, so the per-table counts must match exactly. A non-zero exit stops the procedure.
+4. **Verify, read-only:** `bash scripts/migrate-postgres.sh --verify` — both sides are quiesced, so the per-table counts must match exactly. A non-zero exit stops the procedure.
 {{IF migration_approach == "interim_cutover_data_first"}}
 5. **Re-attach Heroku Postgres as `DATABASE`** so `DATABASE_URL` points back at it (use the add-on name you recorded at the handoff; it is still attached as `HEROKU_POSTGRESQL_LEGACY`). Remove the plain `DATABASE_URL` config var first so the attachment can own that name again:
 

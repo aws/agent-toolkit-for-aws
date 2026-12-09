@@ -259,6 +259,33 @@ deferred services:
 | AI / ML        | ⟨ai_spend_key⟩ or AI band midpoint                       | `cost_comparison.projected_bedrock_monthly` | From AI estimate                                                   |
 | **Combined**   | sum only when all source baselines are comparable        | sum                                         | No overall Δ/% if any source baseline is partial or not comparable |
 
+**Combined-run cost anchors (machine-checkable, both modes).** A cell of this
+table holds one dollar figure only when the estimate files hold one, and the
+shared validator holds the two AWS cells below to those files:
+
+- **AI / ML row, AWS cell.** When `cost_comparison.projected_bedrock_monthly`
+  is a number, render it and put `data-cost-key="ai_monthly_bedrock"` on the
+  element holding it. When it is `null` the AI estimate is a range or a price
+  is unavailable: show the range from
+  `roi_analysis.projected_bedrock_monthly_range`, or "Not available" when that
+  holds no figure, and do **not** write the anchor.
+- **Combined row, AWS cell.** Always put
+  `data-cost-key="combined_aws_monthly"` on it. When
+  `projected_costs.aws_monthly_balanced` and the AI figure are both numbers it
+  renders their sum. When either is not, it reads "Not comparable" with no
+  dollar amount, and the Notes cell says why.
+
+Example: `<td data-cost-key="ai_monthly_bedrock">$540</td>` and
+`<td data-cost-key="combined_aws_monthly"><strong>$652</strong></td>`. The
+attributes are not reader-visible text. A required anchor must sit inside
+`exec-tco`; a missing one, or a figure that differs from the estimate files, is
+a validator FAIL. The total is the sum of the two estimate figures, rounded
+for display; the sum of the two figures as displayed is also accepted (the two
+differ by at most $1). The same combined figure repeated elsewhere (a hero
+metric, the CFO paragraph) must equal this total; a copy that carries the
+anchor is checked the same way. The combined ⟨source_cloud⟩ cell is not
+machine-checked.
+
 If `estimation-ai.json` → `optimized_projection` exists, footnote the optimized AI path separately.
 Add one sentence: "This is an estimated cloud-service run rate, not total cost
 of ownership." When the infrastructure baseline is inventory-derived or
@@ -313,7 +340,7 @@ _Decision mode:_ render the diagram from `aws-design.json` clusters only — **o
 - **Cost-figure anchors (machine-checkable, both modes).** Wrap the Balanced AWS
   monthly figure and the current ⟨source_cloud⟩ monthly figure inside `exec-costs`
   with a `data-cost-key` attribute, so the shared validator can confirm the
-  rendered dollars match the estimate. The four anchor keys are:
+  rendered dollars match the estimate. The four `exec-costs` anchor keys are:
   `aws_monthly_balanced` (value = `projected_costs.aws_monthly_balanced`),
   `aws_monthly_premium` (`projected_costs.aws_monthly_premium`),
   `aws_monthly_optimized` (`projected_costs.aws_monthly_optimized`), and
