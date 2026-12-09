@@ -597,6 +597,24 @@ def test_gate_writes_after_pricing_keep_inputs_and_any_other_change_drops_them(t
         assert cli(run, "--schema-version", "2").endswith("| schema=2 | inputs=0/2"), (*parents, key)
 
 
+def test_snapshot_from_an_earlier_emitter_is_checked_by_its_own_rule(tmp_path):
+    run = seed(tmp_path / "run")
+    save(run, ".phase-status.json", {"run_id": RUN_ID, "owning_skill": "HEROKU_TO_AWS"})
+    save(run, "preferences.json", HEROKU_SHAPE)
+    module = writer()
+    estimate = read(run, "estimation-infra.json")
+    estimate["export_inputs"]["snapshot"] = module.capture_inputs(
+        run, "estimation-infra.json", module.WORKSHOP_SCENARIO_STATE)
+    save(run, "estimation-infra.json", estimate)
+    assert estimate["export_inputs"]["snapshot"] != module.capture_inputs(run, "estimation-infra.json")
+    assert cli(run, "--schema-version", "2").endswith("| schema=2 | inputs=2/2")
+    # That snapshot covered the whole file, so the gate's writes still make it stale.
+    after_gate = copy.deepcopy(HEROKU_SHAPE)
+    heroku_gate(after_gate)
+    save(run, "preferences.json", after_gate)
+    assert cli(run, "--schema-version", "2").endswith("| schema=2 | inputs=0/2")
+
+
 def test_retention_guidance_names_every_excluded_preference_key():
     text = (PLUGIN / "skills/shared/estimate/cost-export-inputs.md").read_text(encoding="utf-8")
     for path in writer().PREFERENCE_EXCLUSIONS:

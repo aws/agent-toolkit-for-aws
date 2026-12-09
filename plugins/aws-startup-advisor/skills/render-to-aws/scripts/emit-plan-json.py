@@ -537,11 +537,13 @@ def _ai_route(data: dict) -> float:
 
 # preferences.json key paths left out of the digest. A skill rewrites them after pricing,
 # and no priced amount or retained row field depends on them. Key paths only.
-PREFERENCE_EXCLUSIONS = (
-    # Workshop scenario state.
+WORKSHOP_SCENARIO_STATE = (
     ("workshop", "active"),
     ("workshop", "active_scenario_id"),
     ("workshop", "last_sheet_at"),
+)
+PREFERENCE_EXCLUSIONS = (
+    *WORKSHOP_SCENARIO_STATE,
     # Who answered, the asked/defaulted/deferred question lists and the write time.
     ("sources",),
     ("defaults_applied",),
@@ -562,11 +564,11 @@ PREFERENCE_EXCLUSIONS = (
 )
 
 
-def _input_digest(data: object, *, preferences: bool = False) -> str:
+def _input_digest(data: object, *, preferences: bool = False, exclusions: tuple = PREFERENCE_EXCLUSIONS) -> str:
     """Hash parsed input; exclude only the listed preferences paths, never pricing knobs."""
     data = copy.deepcopy(data)
     if preferences and isinstance(data, dict):
-        for *parents, key in PREFERENCE_EXCLUSIONS:
+        for *parents, key in exclusions:
             holder = data
             for parent in parents:
                 holder = holder.get(parent) if isinstance(holder, dict) else None
@@ -578,7 +580,7 @@ def _input_digest(data: object, *, preferences: bool = False) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def capture_inputs(migration_dir: Path, estimate_file: str) -> dict:
+def capture_inputs(migration_dir: Path, estimate_file: str, exclusions: tuple = PREFERENCE_EXCLUSIONS) -> dict:
     """Capture the inputs BEFORE pricing; Estimate embeds this in export_inputs."""
     status = _load_json(migration_dir / ".phase-status.json")
     run_id = status.get("run_id")
@@ -593,7 +595,8 @@ def capture_inputs(migration_dir: Path, estimate_file: str) -> dict:
         data = _load_route(migration_dir / name)
         if data is None and name in required:
             raise ValueError(f"input capture requires {name}")
-        files[name] = _input_digest(data, preferences=name == "preferences.json") if data is not None else None
+        files[name] = (_input_digest(data, preferences=name == "preferences.json", exclusions=exclusions)
+                       if data is not None else None)
     return {"version": 1, "runId": run_id.strip().lower(), "owningSkill": skill, "files": files}
 
 
@@ -703,7 +706,10 @@ def _retained_contexts(migration_dir: Path, estimate_file: str, data: dict, run_
         return {}
     try:
         snapshot = capture_inputs(migration_dir, estimate_file)
-        if snapshot["runId"] != run_id or retained.get("snapshot") != snapshot:
+        # An earlier emitter excluded only the workshop scenario state. Its snapshot is still
+        # checked, by that stricter rule, so a run priced before the upgrade keeps its inputs.
+        earlier = capture_inputs(migration_dir, estimate_file, WORKSHOP_SCENARIO_STATE)
+        if snapshot["runId"] != run_id or retained.get("snapshot") not in (snapshot, earlier):
             return {}
         scenario = _selected_scenario(migration_dir, estimate_file, data)
         design = _load_json(migration_dir / DESIGN_FILES[estimate_file])
