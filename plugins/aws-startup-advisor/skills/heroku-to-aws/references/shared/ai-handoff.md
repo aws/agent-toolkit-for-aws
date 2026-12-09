@@ -54,7 +54,7 @@ Design, Estimate, and Generate run Step 4 only when `ai-handoff.json` has a `sta
 
 ## Checks
 
-After Design, the assessment offers four measured checks an agent can run on the user's own AWS account and prompts, each answering one question the design itself cannot: quota, features, latency and quality. They are listed, with the guide for each, in the assessment's own `<BMA_BASE>/SKILL.md` § Checks. Offer them once `accept` has copied `aws-design-ai.json`, run each in the main window as its guide says, and fold a measured result into the phase summary where it bears on a decision. They are optional and run only when the user asks; the latency and quality checks call a model and show their cost before any call. A check never changes `.phase-status.json` or `ai-handoff.json`.
+After Design, the assessment offers four measured checks an agent can run on the user's own AWS account and prompts, each answering one question the design itself cannot: quota, features, latency and quality. They are listed, with the guide for each, in the assessment's own `<BMA_BASE>/SKILL.md` § Checks. Offer them once `accept` has copied `aws-design-ai.json`, run each in the main window as its guide says, and fold a measured result into the phase summary where it bears on a decision. They are optional and run only when the user asks; the features, latency and quality checks call a model and show their cost before any call. A check never changes `.phase-status.json` or `ai-handoff.json`.
 
 ## Runs without a handoff record
 

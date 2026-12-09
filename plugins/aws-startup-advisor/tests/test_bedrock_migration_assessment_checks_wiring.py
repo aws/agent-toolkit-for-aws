@@ -38,6 +38,8 @@ def test_each_host_handoff_offers_the_checks_after_design(host) -> None:
     assert "references/checks/" not in handoff, host
     # The handoff must not claim a check changes run state.
     assert "never change" in handoff and ".phase-status.json" in handoff
+    # All three of the features, latency and quality checks call a model, so none is offered as free.
+    assert "the features, latency and quality checks call a model and show their cost before any call" in handoff, host
 
 
 def test_design_points_quota_risk_at_the_measured_quota_check() -> None:
@@ -47,6 +49,11 @@ def test_design_points_quota_risk_at_the_measured_quota_check() -> None:
     assert "measured_quota_check" in design
     # The rule must be raise-only, so it never conflicts with the quota_risk_floor validator.
     assert "can only raise `quota_risk`, never lower it" in design
+    # The rule reads the file through the script, which checks the Region, and says how a later result reaches the design.
+    assert "quota-check.py $MIGRATION_DIR --raised-rows" in design and "design_region_mismatch" in design
+    assert "Design runs again" in design
+    guide = _read(BMA / "references" / "checks" / "quota-check.md")
+    assert "does not change the design that is already written" in guide and "--raised-rows" in guide
 
 
 def test_llm_to_bedrock_assess_points_at_the_checks() -> None:

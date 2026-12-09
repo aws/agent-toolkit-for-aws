@@ -368,9 +368,39 @@ def run(run_dir: Path, quotas_path: Path | None, headroom: float, pairs: list[st
     return check(design, usage, _quotas(quotas_path) if quotas_path else None, headroom, table, region or _design_region(run_dir))
 
 
+def raised_rows(run_dir: Path, region: str | None = None) -> dict:
+    """The design rows a stored quota-check.json raises to quota_risk "high": the targets it measured as increase_needed.
+
+    Design Step 4 applies this while it writes aws-design-ai.json, so a result is used only when it belongs to the design being
+    written: its `design_region` must equal the run's target Region (`--region`, else preferences.json), otherwise nothing is
+    raised and `reason` says why. A row is raised when its `aws_model_id` and `endpoint` equal a target's. Raise-only: no row is
+    ever lowered, and a result that is absent, unreadable or measured nothing raises nothing.
+    """
+    path = run_dir / "quota-check.json"
+    base: dict[str, Any] = {"ok": True, "raise": []}
+    if not path.exists():
+        return {**base, "reason": "no_quota_check"}
+    try:
+        result = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+        return {**base, "reason": "quota_check_unreadable"}
+    targets = result.get("targets") if isinstance(result, dict) and result.get("check") == "quota" else None
+    if not isinstance(targets, list):
+        return {**base, "reason": "quota_check_unreadable"}
+    current = region or _design_region(run_dir)
+    if current is None or result.get("design_region") != current:
+        return {**base, "reason": "design_region_mismatch", "quota_check_region": result.get("design_region"), "design_region": current}
+    rows = [{"aws_model_id": t["aws_model_id"], "endpoint": t["endpoint"]} for t in targets
+            if isinstance(t, dict) and t.get("status") == "increase_needed" and isinstance(t.get("aws_model_id"), str)
+            and t.get("endpoint") in ("bedrock-runtime", "bedrock-mantle")]
+    return {**base, "raise": rows, "design_region": current, **({} if rows else {"reason": "no_increase_needed"})}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_dir", type=Path)
+    parser.add_argument("--raised-rows", action="store_true",
+                        help="print the design rows the run's quota-check.json raises to quota_risk high (Design Step 4), and exit")
     parser.add_argument("--quotas", type=Path, help="output of `aws service-quotas list-service-quotas --service-code bedrock --region <Region> --output json`")
     parser.add_argument("--map", action="append", default=[], metavar="SOURCE=TARGET",
                         help="use instead of aws-design-ai.json: a source model and the Bedrock model id it moves to; prefix the target with mantle: for bedrock-mantle")
@@ -379,6 +409,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--headroom", type=float, default=DEFAULT_HEADROOM, help=f"multiplier on the measured peak (default {DEFAULT_HEADROOM})")
     parser.add_argument("--out", type=Path, help="write the result here as well as printing it")
     args = parser.parse_args(argv)
+    if args.raised_rows:
+        print(json.dumps(raised_rows(args.run_dir, args.region), indent=2))
+        return 0
     try:
         result = run(args.run_dir, args.quotas, args.headroom, args.map, args.region)
     except QuotaInputError as exc:
