@@ -20,12 +20,19 @@ This file is the single source of the queries that do that:
   `region_multipliers._evidence` rows for a new Region are read, and how a query is checked by hand.
 
 THE CHECK THAT KEEPS THE MAPPING HONEST: the lookup script carries the pricing file's us-east-1 rate for
-every row and measures us-east-1 next to the target Region. A row is returned only when its query
-reproduces that us-east-1 rate, so a query that selects the wrong SKU, or a script that was altered on the
-way to the tool, yields an unresolved row and never a wrong rate. For a us-east-1 target the same check
-reads as "is the pricing file's rate still the live one": a matching row is measured as is, and a row whose
-live price differs is measured at the live price and listed under `price_changes` with both numbers, so the
-estimate uses the current price and names every row that moved.
+every row and measures us-east-1 next to the target Region. For another Region a row is returned only when
+its query reproduces that us-east-1 rate, so a query that selects the wrong SKU, or a script that was
+altered on the way to the tool, yields an unresolved row and never a wrong rate.
+
+A us-east-1 target has no second Region to hold the query against, so the check is weaker there: it asks
+only that the query finds exactly one live price and that the price is between LIVE_RATIO_MIN and
+LIVE_RATIO_MAX times the pricing file's (a real price move is accepted; a wrong SKU is almost always
+further off, and is `self_check_failed`). A live price within TOLERANCE of the pricing
+file's is rounding and keeps the cached rate. Any other live price is measured as the rate and listed under
+`price_changes` with both numbers, so the estimate uses the current price and every row it prices differently
+from the pricing file is named. Inside that band a query that matches a different product
+or a script altered on the way to the tool can still return a wrong rate, which is why every changed row is
+named to the user and why the pricing file is the thing to refresh.
 
 LIMITS OF `aws___run_script` THE LOOKUP IS BUILT AROUND (measured 2026-12-05): a script may make at most
 100 API calls, one call may return at most about 6.2 MB, and a page holds at most 1,000 products. So a
@@ -56,6 +63,7 @@ LOOKUP = PLUGIN_ROOT / "skills" / "shared" / "pricing" / "region-rates-lookup.py
 BASIS = "us-east-1"
 HOURS = 730
 TOLERANCE = 0.0015  # a measured us-east-1 rate within 0.15% of the pricing file's reproduces it
+LIVE_RATIO_MIN, LIVE_RATIO_MAX = 0.5, 2.0  # a us-east-1 target accepts a live price only within this band of the pricing file's
 MAX_API_CALLS = 100  # aws___run_script refuses the 101st call of a script
 PFX = r"^(?:[A-Z0-9]+-)?"  # the Region prefix on a usagetype: USE1-, APS1-, none for us-east-1 on some SKUs
 PLACEHOLDER = "SET_TARGET_REGION"
@@ -310,17 +318,27 @@ def select(products, usage, desc, begin, scale, instance=None):
 
 
 async def measure(path, basis, service, filters, usage, desc, begin, scale, instance=None):
-    """(path, rate, None) for a row measured in the target Region whose query also reproduces `basis`, else (path, None, why)."""
+    """(path, rate, None) for a row measured in the target Region, else (path, None, why).
+
+    Another Region: the row's query must also reproduce `basis` in us-east-1, or the row is `self_check_failed`.
+    A us-east-1 target: the query must find exactly one live price within LIVE_RATIO_MIN to LIVE_RATIO_MAX times
+    `basis`. A price within TOLERANCE of `basis` is the cached rate (rounding, not a move); any other price is the rate
+    and is also recorded in `price_changes`, so every row whose rate differs from the pricing file's is named.
+    """
     try:
         products = await products_for(service, filters)
     except Exception as error:
         return path, None, "lookup_failed: " + (type(error).__name__ + " " + str(error))[:160]
     b_status, b_value = select(products[BASIS_REGION], usage, desc, begin, scale, instance)
+    if TARGET_REGION == BASIS_REGION and b_status == "ok":
+        # No second Region to hold the query against: take the one live price when it is near the pricing file's, and list it when it moved.
+        if b_value != basis and not (basis > 0 and LIVE_RATIO_MIN <= b_value / basis <= LIVE_RATIO_MAX):
+            return path, None, "self_check_failed: the query returned %s in %s, outside %s to %s times the pricing file's %s" % (b_value, BASIS_REGION, LIVE_RATIO_MIN, LIVE_RATIO_MAX, basis)
+        if abs(b_value - basis) <= max(1e-9, TOLERANCE * abs(basis)):
+            return path, basis, None  # rounding noise (a monthly rate rounded from an hourly one): the cached rate stands, so no row goes unlisted
+        price_changes[path] = {"live": b_value, "cached": basis}
+        return path, b_value, None
     if b_status != "ok" or abs(b_value - basis) > max(1e-9, TOLERANCE * abs(basis)):
-        if TARGET_REGION == BASIS_REGION and b_status == "ok":
-            # The query found exactly one live price and it differs from the pricing file's: the live price is the rate.
-            price_changes[path] = {"live": b_value, "cached": basis}
-            return path, b_value, None
         return path, None, "self_check_failed: the query returned %s in %s and the pricing file has %s" % (b_value, BASIS_REGION, basis)
     t_status, t_value = select(products[TARGET_REGION], usage, desc, begin, scale, instance)
     if t_status != "ok":
@@ -390,17 +408,21 @@ HEADER = '''# region-rates-lookup.py: measure the pricing file's rows in one tar
 #
 # WHAT IT RETURNS: {"status": "measured", "region", "basis_region", "measured_on", "source", "rows_total",
 # "rates": {path: rate}, "unresolved": {path: why}}. `rates` is keyed by the pricing file's own dotted paths.
-# A row is in `rates` only when its query also reproduced the pricing file's
-# us-east-1 rate (carried below as `basis`), so a wrong query or an altered script gives an unresolved row.
+# For another Region, a row is in `rates` only when its query also reproduced the pricing file's us-east-1 rate
+# (carried below as `basis`), so a wrong query or an altered script gives an unresolved row.
+# For a us-east-1 target there is no second Region to hold the query against. A row is in `rates` at its live price when
+# the query finds exactly one price and it is within LIVE_RATIO_MIN to LIVE_RATIO_MAX times `basis`; a price outside that
+# band is "self_check_failed". A live price within TOLERANCE of `basis` is rounding and the rate stays `basis`; any other
+# live price is the rate and is also listed under "price_changes": {path: {"live": price, "cached": price}}, present only
+# when one moved, so every row priced differently from the pricing file is named. A wrong product inside the band is not caught.
 # `unresolved` reasons: "no_price_row" (the Region has no Price List row for it: often an instance class the Region
-# does not offer), "ambiguous", "self_check_failed: ...". For a us-east-1 target the target is the basis, so every row
-# with exactly one live price is in `rates` at that live price, and a row whose live price differs from the pricing
-# file's is also listed under "price_changes": {path: {"live": price, "cached": price}}, present only when one moved.
+# does not offer), "ambiguous", "self_check_failed: ...".
 # When any request failed, or no row was measured, it returns {"status": "lookup_failed", "region", "basis_region",
 # "rows_total", "rows_measured", "rows_failed", "error"} instead: that is not a measurement, and no rate is returned.
 TARGET_REGION = "@@PLACEHOLDER@@"
 BASIS_REGION = "us-east-1"
 TOLERANCE = @@TOLERANCE@@
+LIVE_RATIO_MIN, LIVE_RATIO_MAX = @@LIVE_RATIO@@
 SINGLES = json.loads(r"""@@SINGLES@@""")
 TABLES = json.loads(r"""@@TABLES@@""")
 '''
@@ -421,6 +443,7 @@ def render_lookup(pricing: dict) -> str:
         assert '"""' not in text and not text.endswith('"'), "the data would end the raw string it is embedded in"
     header = HEADER
     for token, value in (("@@PLACEHOLDER@@", PLACEHOLDER), ("@@TOLERANCE@@", str(TOLERANCE)),
+                         ("@@LIVE_RATIO@@", f"{LIVE_RATIO_MIN}, {LIVE_RATIO_MAX}"),
                          ("@@SINGLES@@", json.dumps(singles)), ("@@TABLES@@", json.dumps(tables))):
         assert header.count(token) == 1, token
         header = header.replace(token, value)

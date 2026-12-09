@@ -410,6 +410,46 @@ def test_a_us_east_1_row_with_no_live_price_row_is_a_failed_check_not_drift() ->
     assert result["unresolved"]["fargate.per_vcpu_hour"].startswith("self_check_failed: ")
 
 
+def _scale_fargate_vcpu(factor: float):
+    def mutate(books) -> None:
+        for product in books["us-east-1"][("AmazonECS", ())]:
+            if product["product"]["attributes"]["usagetype"] == "Fargate-vCPU-Hours:perCPU":
+                product["terms"]["OnDemand"]["t"]["priceDimensions"]["d"]["pricePerUnit"]["USD"] = repr(basis_of("fargate.per_vcpu_hour") * factor)
+    return mutate
+
+
+def test_a_us_east_1_difference_inside_the_tolerance_is_rounding_so_the_cached_rate_stands_and_nothing_goes_unlisted() -> None:
+    """A 0.1% difference (a monthly rate rounded from an hourly one) is not a move: the row keeps its cached rate, not an unlisted live one."""
+    result, _ = _run("us-east-1", ratio=1.0, mutate=_scale_fargate_vcpu(1.001))
+    assert result["rates"]["fargate.per_vcpu_hour"] == basis_of("fargate.per_vcpu_hour")
+    assert "price_changes" not in result
+    # just outside the tolerance it is a move: priced live and named
+    moved, _ = _run("us-east-1", ratio=1.0, mutate=_scale_fargate_vcpu(1.003))
+    assert set(moved["price_changes"]) == {"fargate.per_vcpu_hour"}
+    assert moved["rates"]["fargate.per_vcpu_hour"] == moved["price_changes"]["fargate.per_vcpu_hour"]["live"] != basis_of("fargate.per_vcpu_hour")
+
+
+@pytest.mark.parametrize("factor", [0.4, 0.49, 2.01, 10.0])
+def test_a_us_east_1_price_far_from_the_pricing_file_is_a_failed_self_check_not_a_price_change(factor: float) -> None:
+    """A query that starts matching a different product returns a price nothing like the cached one; it must not be priced."""
+    result, _ = _run("us-east-1", ratio=1.0, mutate=_scale_fargate_vcpu(factor))
+    assert result["unresolved"]["fargate.per_vcpu_hour"].startswith("self_check_failed: ")
+    assert "fargate.per_vcpu_hour" not in result["rates"] and "fargate.per_vcpu_hour" not in result.get("price_changes", {})
+
+
+@pytest.mark.parametrize("factor", [0.5, 0.75, 1.5, 2.0])
+def test_a_us_east_1_price_inside_the_band_is_accepted_at_the_live_price(factor: float) -> None:
+    result, _ = _run("us-east-1", ratio=1.0, mutate=_scale_fargate_vcpu(factor))
+    assert result["rates"]["fargate.per_vcpu_hour"] == pytest.approx(basis_of("fargate.per_vcpu_hour") * factor, rel=1e-6)
+    assert result["price_changes"]["fargate.per_vcpu_hour"]["live"] == result["rates"]["fargate.per_vcpu_hour"]
+
+
+def test_every_price_change_is_a_measured_rate_at_its_live_price() -> None:
+    """The contract cannot express this, so the test does: price_changes keys are rates, equal to their live price."""
+    result, _ = _run("us-east-1", ratio=1.05)
+    assert result["price_changes"] and all(result["rates"][path] == change["live"] for path, change in result["price_changes"].items())
+
+
 def test_a_us_east_1_run_where_every_price_moved_names_each_changed_row_and_not_the_free_one() -> None:
     result, _ = _run("us-east-1", ratio=1.05)
     free = {p for p in PATHS if basis_of(p) == 0}
@@ -578,6 +618,7 @@ def test_each_answer_the_procedure_can_record_passes_the_contract(name: str, tmp
 
 BAD = {
     "a retired cache_drift reason": lambda d: {**d, "unresolved": {**d["unresolved"], "sqs.fifo_per_million_requests": "cache_drift: the live price is 1 and the pricing file has 2"}},
+    "price changes on a measured answer for another Region": lambda d: {**d, "price_changes": {"alb.per_lcu_hour": {"live": 1, "cached": 2}}},
     "a price change with no cached price": lambda d: {**d, "price_changes": {"alb.per_lcu_hour": {"live": 1}}},
     "negative rate": lambda d: {**d, "rates": {**d["rates"], "alb.per_lcu_hour": -1}},
     "unknown reason": lambda d: {**d, "unresolved": {**d["unresolved"], "sqs.fifo_per_million_requests": "whatever"}},
@@ -707,7 +748,7 @@ def test_gcp_runs_the_offer_in_its_own_step_0_and_prices_from_the_runs_file() ->
     rule = infra[infra.index("**Target-Region pricing.**"):].split("\n", 1)[0]
     assert "`$MIGRATION_DIR/region-rates.json` has `status` `measured` for that Region" in rule and "pricing-regions.md" in rule
     mapping = _text("gcp-to-aws/references/shared/pricing-regions.md")
-    assert "`$MIGRATION_DIR/region-rates.json` has `status` `measured` for that Region" in mapping
+    assert "`$MIGRATION_DIR/region-rates.json` has `status` `measured` for the target Region" in mapping and "us-east-1 included" in mapping
     assert "has `status` `declined` or `unavailable`, skip this section" in mapping
 
 
@@ -880,3 +921,45 @@ def test_gcp_mapping_table_names_only_keys_the_lookup_can_return() -> None:
             assert name in PATHS, name
         checked += 1
     assert checked >= 22
+
+
+# --------------------------------------------------------------------------- a us-east-1 check reaches every skill's estimate and report
+def _skill_text(*parts: str) -> str:
+    return (PLUGIN_ROOT / "skills" / Path(*parts)).read_text(encoding="utf-8")
+
+
+def test_gcp_to_aws_prices_a_measured_us_east_1_file_and_records_the_check() -> None:
+    """gcp-to-aws prices through its own files, so its rule is pinned here: price_changes rows take the live rate and are recorded."""
+    estimate = _skill_text("gcp-to-aws", "references", "phases", "estimate", "estimate-infra.md")
+    rule = estimate[estimate.index("**Target-Region pricing.**"):].split("\n", 1)[0]
+    for needed in ("When the target is us-east-1 and", "has `status` `measured` for it", "a row under `price_changes` is priced at its live rate",
+                   "`pricing_source.live_check = { measured_rows, measured_on, price_changes }` (not `region_factor`)"):
+        assert needed in rule, needed
+    assert "us-east-1 included" in _skill_text("gcp-to-aws", "references", "shared", "pricing-regions.md").split("\n", 3)[2]
+    assert "a row under its `price_changes` takes its live rate" in _skill_text("gcp-to-aws", "references", "shared", "pricing-cache.md")
+    assert "they equal the cached rates, except the rows under `price_changes`" in _skill_text("gcp-to-aws", "references", "phases", "estimate", "estimate.md")
+
+
+@pytest.mark.parametrize("schema", [("shared", "estimate", "estimation-infra.schema.json"),
+                                    ("render-to-aws", "references", "shared", "schema-render-estimation-infra.json")])
+def test_both_estimation_infra_schemas_define_the_us_east_1_live_check(schema) -> None:
+    pricing_source = json.loads(_skill_text(*schema))["properties"]["pricing_source"]["properties"]
+    live = pricing_source["live_check"]
+    assert live["required"] == ["measured_rows", "measured_on", "price_changes"] and live["additionalProperties"] is False
+    assert set(live["properties"]["price_changes"]["additionalProperties"]["required"]) == {"live", "cached"}
+
+
+@pytest.mark.parametrize("doc", [("heroku-to-aws", "references", "phases", "generate", "generate-report.md"),
+                                 ("gcp-to-aws", "references", "phases", "generate", "generate-artifacts-report.md"),
+                                 ("azure-to-aws", "references", "phases", "generate", "generate-artifacts-report.md"),
+                                 ("render-to-aws", "references", "phases", "generate", "generate-artifacts-report.md"),
+                                 ("shared", "report", "report-decision-core.md")])
+def test_every_report_names_the_rows_a_us_east_1_check_changed(doc) -> None:
+    text = _skill_text(*doc)
+    assert "`pricing_source.live_check`" in text and "cached rows checked against the AWS Price List" in text and "`price_changes`" in text
+
+
+def test_the_procedure_does_not_promise_a_wrong_rate_is_impossible_for_us_east_1() -> None:
+    procedure = " ".join(_skill_text("shared", "pricing", "region-rates.md").split())
+    assert "cannot return a wrong rate there" in procedure and "can still return a wrong rate inside that band" in procedure
+    assert procedure.count("cannot return a wrong rate") == 1

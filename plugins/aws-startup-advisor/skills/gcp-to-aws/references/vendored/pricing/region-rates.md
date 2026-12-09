@@ -99,8 +99,12 @@ price data only: nothing from the account, and no change to it.
 2. Call `aws___run_script` with that file's whole text as `code`, unchanged except for one line:
    replace `TARGET_REGION = "SET_TARGET_REGION"` with the target Region, for example
    `TARGET_REGION = "eu-south-2"`. Do not shorten, reformat or rewrite the script. It checks
-   itself: a row is returned only when its query also reproduces the pricing cache's us-east-1
-   rate, so a changed script loses rows and cannot return a wrong rate.
+   itself. For another Region a row is returned only when its query also reproduces the pricing
+   cache's us-east-1 rate, so a changed script loses rows and cannot return a wrong rate there.
+   For us-east-1 there is no second Region to compare, so the check is weaker: a row is accepted
+   when the query finds one live price within 0.5 to 2 times the cached rate, and a query that
+   matches the wrong product, or an altered script, can still return a wrong rate inside that
+   band. That is why Step 4 names every row that is priced differently from the cache.
 3. When the tool answers with a `task_id` and status `working`, call `aws___get_tasks` with that
    id (`poll_iteration` 1, then 2, …) until it completes. A run takes under a minute.
 4. Accept the result only when all of these hold: the tool's `status` is `success`; the
@@ -148,7 +152,9 @@ target Region is priced at that rate, with no factor (in us-east-1 a row that ma
 cached rate, and a row under `price_changes` is priced at its live rate, so the total moves
 only by those rows). Every other row takes the line factor, the
 family factor, or the us-east-1 rate, as before. The estimate records how many rows were
-measured (`pricing_source.region_factor.measured_rows`) and the measurement date.
+measured (`pricing_source.region_factor.measured_rows`) and the measurement date. For us-east-1
+there is no `region_factor`: it records `pricing_source.live_check = { measured_rows, measured_on,
+price_changes }` instead, with `price_changes` copied from this file (`{}` when none moved).
 
 Estimate's completion check requires this file for any commercial target Region, us-east-1
 included, with any of the three statuses. It applies to the outer Estimate run only: a what-if

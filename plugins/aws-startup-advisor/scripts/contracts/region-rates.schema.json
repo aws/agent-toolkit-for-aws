@@ -52,7 +52,7 @@
         },
         "rates": {
           "type": "object",
-          "description": "Measured rate per pricing-file path, in the unit the pricing file uses for that path. At least one row: a run that measured nothing is recorded as unavailable. A row is here only when its query also reproduced the pricing file's us-east-1 rate (for a us-east-1 target: when the query finds one live price, which is the rate even when it differs from the pricing file's, and then price_changes lists it). Keys are pricing-file paths (tests/test_region_price_rows.py checks the fixture's keys against the catalog; this validator does not enforce key patterns).",
+          "description": "Measured rate per pricing-file path, in the unit the pricing file uses for that path. At least one row: a run that measured nothing is recorded as unavailable. For another Region a row is here only when its query also reproduced the pricing file's us-east-1 rate. For a us-east-1 target a row is here when the query finds exactly one live price within 0.5 to 2 times the pricing file's; that price is the rate even when it differs, and price_changes then lists it. Keys are pricing-file paths (tests/test_region_price_rows.py checks the fixture's keys against the catalog; this validator does not enforce key patterns).",
           "additionalProperties": {
             "type": "number",
             "minimum": 0
@@ -69,7 +69,7 @@
         },
         "price_changes": {
           "type": "object",
-          "description": "us-east-1 target only: rows whose live price differs from the pricing file's. Each is also in rates, at the live price. Absent when no row moved.",
+          "description": "us-east-1 target only (the contract refuses it for any other region): rows whose live price differs from the pricing file's. Each key is also in rates, at its live price (tests/test_region_price_rows.py checks that equality; JSON Schema cannot). Absent when no row moved.",
           "minProperties": 1,
           "additionalProperties": {
             "type": "object",
@@ -89,6 +89,16 @@
         "rates",
         "unresolved"
       ],
+      "not": {
+        "required": ["price_changes", "region"],
+        "properties": {
+          "region": {
+            "not": {
+              "const": "us-east-1"
+            }
+          }
+        }
+      },
       "additionalProperties": false
     },
     {
