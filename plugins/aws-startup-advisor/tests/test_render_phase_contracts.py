@@ -638,6 +638,7 @@ def test_render_shows_the_plan_json_notice_only_while_the_writer_is_enabled() ->
     gate = "do not render the migration-credit notice"
     if enabled:
         assert "render it verbatim once" in step0
+        assert gate not in step0, "the writer is enabled, so Step 0 must not tell the agent to withhold the notice"
     else:
         assert gate in step0, "Render must not promise a plan.json while its writer returns PLAN_SKIP"
         assert "`RENDER_TO_AWS` is absent from `SKILL_TO_PLATFORM`" in step0
