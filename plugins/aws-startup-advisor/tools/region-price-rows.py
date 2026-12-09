@@ -22,7 +22,10 @@ This file is the single source of the queries that do that:
 THE CHECK THAT KEEPS THE MAPPING HONEST: the lookup script carries the pricing file's us-east-1 rate for
 every row and measures us-east-1 next to the target Region. A row is returned only when its query
 reproduces that us-east-1 rate, so a query that selects the wrong SKU, or a script that was altered on the
-way to the tool, yields an unresolved row and never a wrong rate.
+way to the tool, yields an unresolved row and never a wrong rate. For a us-east-1 target the same check
+reads as "is the pricing file's rate still the live one": a matching row is measured, and a row whose live
+price differs is reported as `cache_drift` and not used, because a changed price and a query that selects
+the wrong SKU look the same from here.
 
 LIMITS OF `aws___run_script` THE LOOKUP IS BUILT AROUND (measured 2026-12-05): a script may make at most
 100 API calls, one call may return at most about 6.2 MB, and a page holds at most 1,000 products. So a
@@ -228,9 +231,10 @@ RUNTIME = r'''
 PFX = r"^(?:[A-Z0-9]+-)?"  # the Region prefix on a usagetype: USE1-, APS1-, none for us-east-1 on some SKUs
 # (no nested quantifier in this pattern: the tool's code validation rejects those)
 # Commercial Regions only: a three-part code that does not start with "cn-". A GovCloud or isolated-partition code
-# (us-gov-west-1, us-iso-east-1) has more parts and does not fit the pattern.
-if not re.match(r"^[a-z]{2}-[a-z]+-\d$", TARGET_REGION) or TARGET_REGION == BASIS_REGION or TARGET_REGION.startswith("cn-"):
-    raise ValueError("set TARGET_REGION to the design's target Region (a commercial Region, not us-east-1) before running; got " + repr(TARGET_REGION))
+# (us-gov-west-1, us-iso-east-1) has more parts and does not fit the pattern. us-east-1 is allowed: the target and the
+# basis are then the same Region, and the check below reads as "is the pricing file's rate still the live one".
+if not re.match(r"^[a-z]{2}-[a-z]+-\d$", TARGET_REGION) or TARGET_REGION.startswith("cn-"):
+    raise ValueError("set TARGET_REGION to the design's target Region (a commercial Region) before running; got " + repr(TARGET_REGION))
 _calls = asyncio.Semaphore(4)
 _cache = {}
 
@@ -251,8 +255,9 @@ async def _page(params):
 
 
 async def _products(service, filters):
-    """Products of one service for both Regions, split by regionCode. Follows NextToken: a page holds at most 1,000."""
-    request = [{"Type": "ANY_OF", "Field": "regionCode", "Value": BASIS_REGION + "," + TARGET_REGION}]
+    """Products of one service for both Regions (one, when the target is the basis), split by regionCode. Follows NextToken: a page holds at most 1,000."""
+    regions = BASIS_REGION if TARGET_REGION == BASIS_REGION else BASIS_REGION + "," + TARGET_REGION
+    request = [{"Type": "ANY_OF", "Field": "regionCode", "Value": regions}]
     request += [{"Type": "TERM_MATCH", "Field": f, "Value": v} for f, v in sorted(filters.items())]
     by_region = {BASIS_REGION: [], TARGET_REGION: []}
     token = None
@@ -312,6 +317,9 @@ async def measure(path, basis, service, filters, usage, desc, begin, scale, inst
         return path, None, "lookup_failed: " + (type(error).__name__ + " " + str(error))[:160]
     b_status, b_value = select(products[BASIS_REGION], usage, desc, begin, scale, instance)
     if b_status != "ok" or abs(b_value - basis) > max(1e-9, TOLERANCE * abs(basis)):
+        if TARGET_REGION == BASIS_REGION and b_status == "ok":
+            # Not used: a live price that differs may be a Price List change or a query that selects the wrong SKU.
+            return path, None, "cache_drift: the live price is %s and the pricing file has %s" % (b_value, basis)
         return path, None, "self_check_failed: the query returned %s in %s and the pricing file has %s" % (b_value, BASIS_REGION, basis)
     t_status, t_value = select(products[TARGET_REGION], usage, desc, begin, scale, instance)
     if t_status != "ok":
@@ -381,7 +389,9 @@ HEADER = '''# region-rates-lookup.py: measure the pricing file's rows in one tar
 # A row is in `rates` only when its query also reproduced the pricing file's
 # us-east-1 rate (carried below as `basis`), so a wrong query or an altered script gives an unresolved row.
 # `unresolved` reasons: "no_price_row" (the Region has no Price List row for it: often an instance class the Region
-# does not offer), "ambiguous", "self_check_failed: ...".
+# does not offer), "ambiguous", "self_check_failed: ...". For a us-east-1 target the target is the basis, so a row is in
+# `rates` when its live price is still the pricing file's, and "cache_drift: ..." names a row whose live price differs
+# (it is not used: the estimate keeps the pricing file's rate for it and says so).
 # When any request failed, or no row was measured, it returns {"status": "lookup_failed", "region", "basis_region",
 # "rows_total", "rows_measured", "rows_failed", "error"} instead: that is not a measurement, and no rate is returned.
 TARGET_REGION = "@@PLACEHOLDER@@"

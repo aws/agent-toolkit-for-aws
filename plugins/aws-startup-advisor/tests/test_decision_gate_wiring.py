@@ -511,9 +511,12 @@ def test_aws_sign_in_nudge_checks_the_sign_in_before_it_shows_either_text() -> N
     assert "`aws sso login --profile <name>`" in offer
     assert "create one" in offer
     # signing in only helps a commercial target, and `aws login` needs AWS CLI 2.32.0 or later
-    assert "commercial Region outside" in offer and "not GovCloud or China" in offer
+    assert "a commercial Region (not" in offer and "GovCloud or China" in offer
+    # us-east-1 gets live prices too, so the text names no Region it excludes
+    assert "us-east-1" not in offer
     assert "needs AWS CLI 2.32.0 or later" in offer
-    assert "commercial Region outside us-east-1" in text[signed_in:signed_out]
+    assert "target Region is a commercial Region," in text[signed_in:signed_out]
+    assert "us-east-1" not in text[signed_in:signed_out]
     # the measured lookup covers 167 rows, so the nudge says "live", never "accurate"
     assert "accurate" not in text.lower()
     # the agent runs the login only after a yes, in the local shell, and never takes a secret

@@ -90,7 +90,8 @@ def test_every_region_map_target_has_factors_or_is_under_the_non_commercial_rule
         with pytest.raises(ValueError, match="set TARGET_REGION"):
             _run(code=LOOKUP.read_text(encoding="utf-8").replace(f'TARGET_REGION = "{tool.PLACEHOLDER}"', f'TARGET_REGION = "{code}"'))
     when = _flat(PROCEDURE.read_text(encoding="utf-8").split("## When to run it", 1)[1].split("## Step 1", 1)[0])
-    assert "or is not a commercial AWS Region: do nothing, and write no file" in when
+    assert "The target Region is not a commercial AWS Region: do nothing, and write no file" in when
+    assert "us-east-1 itself is commercial and gets the offer" in when
     assert "A commercial Region code has exactly three parts and does not start with `cn-`" in when
 
 
@@ -107,14 +108,14 @@ def test_commercial_region_has_one_definition_on_every_surface() -> None:
         assert not tool.is_commercial(code), code
         with pytest.raises(ValueError, match="set TARGET_REGION"):
             _run(code=LOOKUP.read_text(encoding="utf-8").replace(f'TARGET_REGION = "{tool.PLACEHOLDER}"', f'TARGET_REGION = "{code}"'))
-        assert not re.match(schema["pattern"], code) or re.match(schema["not"]["anyOf"][1]["pattern"], code), code
+        assert not re.match(schema["pattern"], code) or re.match(schema["not"]["pattern"], code), code
     for code in pricing["region_multipliers"]["factors"]:
         assert tool.is_commercial(code) and re.match(schema["pattern"], code), code
     # the prose surfaces state the same definition and name the partitions it leaves out
     when = _flat(PROCEDURE.read_text(encoding="utf-8").split("## When to run it", 1)[1].split("## Step 1", 1)[0])
     for code in ("us-gov-west-1", "us-iso-east-1", "us-isob-east-1", "eu-isoe-west-1", "cn-north-1"):
         assert f"`{code}`" in when, code
-    definition = "a three-part code such as eu-south-2 that does not start with cn-; us-gov-west-1 and us-iso-east-1 are not commercial"
+    definition = "a three-part code such as eu-south-2 or us-east-1 that does not start with cn-; us-gov-west-1 and us-iso-east-1 are not commercial"
     for skill in ("azure-to-aws", "heroku-to-aws", "render-to-aws", "gcp-to-aws"):
         text = _text(f"{skill}/references/phases/estimate/estimate.md").replace("`", "")
         assert definition in text, skill
@@ -251,7 +252,7 @@ def _run(region: str = "eu-south-2", *, ratio: float = 1.1, mutate=None, fail=No
         failure = fail(key, len(calls)) if fail else None
         if failure:
             raise RuntimeError(failure)
-        items = [json.dumps(p) for r in ("us-east-1", region) for p in books[r].get(key, [])]
+        items = [json.dumps(p) for r in dict.fromkeys(("us-east-1", region)) for p in books[r].get(key, [])]
         if page_size:
             start = int(params.get("NextToken", "0"))
             out = {"PriceList": items[start:start + page_size]}
@@ -360,11 +361,66 @@ def test_a_run_with_a_failed_request_is_not_a_measurement() -> None:
     assert result["status"] == "lookup_failed" and "Maximum number of tool calls" in result["error"]
 
 
-@pytest.mark.parametrize("region", [tool.PLACEHOLDER, "us-east-1", "eu south 2", "EU-SOUTH-2", ""])
+@pytest.mark.parametrize("region", [tool.PLACEHOLDER, "eu south 2", "EU-SOUTH-2", ""])
 def test_the_script_refuses_to_run_without_a_real_target_region(region: str) -> None:
     code = LOOKUP.read_text(encoding="utf-8").replace(f'TARGET_REGION = "{tool.PLACEHOLDER}"', f'TARGET_REGION = "{region}"')
     with pytest.raises(ValueError, match="set TARGET_REGION"):
         _run(code=code)
+
+
+def _reprice_fargate_vcpu(books) -> None:
+    """The live us-east-1 Fargate vCPU rate is 2% above the pricing file's."""
+    for product in books["us-east-1"][("AmazonECS", ())]:
+        if product["product"]["attributes"]["usagetype"] == "Fargate-vCPU-Hours:perCPU":
+            product["terms"]["OnDemand"]["t"]["priceDimensions"]["d"]["pricePerUnit"]["USD"] = repr(basis_of("fargate.per_vcpu_hour") * 1.02)
+
+
+def test_a_us_east_1_target_is_measured_against_itself_with_one_region_per_request() -> None:
+    result, calls = _run("us-east-1", ratio=1.0)
+    assert result["status"] == "measured" and result["region"] == result["basis_region"] == "us-east-1"
+    assert result["rows_total"] == len(PATHS) == 167 and result["unresolved"] == {}
+    assert set(result["rates"]) == set(PATHS)
+    for path, rate in result["rates"].items():
+        assert rate == pytest.approx(basis_of(path), rel=2e-3 if path.startswith("eks.node_rates_monthly.") else 1e-6), path
+    assert len(calls) == len(tool.planned_requests(pricing)) <= tool.MAX_API_CALLS
+    assert {f["Value"] for c in calls for f in c["Filters"] if f["Field"] == "regionCode"} == {"us-east-1"}
+
+
+def test_a_us_east_1_row_whose_live_price_differs_is_cache_drift_and_never_a_rate() -> None:
+    """A Price List change and a query that selects the wrong SKU look the same from here, so a differing row keeps the
+    pricing file's rate and is named, with both numbers, instead of being used."""
+    result, _ = _run("us-east-1", ratio=1.0, mutate=_reprice_fargate_vcpu)
+    reason = result["unresolved"]["fargate.per_vcpu_hour"]
+    assert reason.startswith("cache_drift: the live price is ") and "the pricing file has 0.04048" in reason
+    assert "fargate.per_vcpu_hour" not in result["rates"] and len(result["rates"]) == 166 and result["rows_total"] == 167
+    # another Region's differing row is still a failed self-check, not drift
+    other, _ = _run("eu-south-2", mutate=_reprice_fargate_vcpu)
+    assert other["unresolved"]["fargate.per_vcpu_hour"].startswith("self_check_failed: ")
+
+
+def test_a_us_east_1_row_with_no_live_price_row_is_a_failed_check_not_drift() -> None:
+    def drop_fargate_vcpu(books):
+        key = ("AmazonECS", ())
+        books["us-east-1"][key] = [p for p in books["us-east-1"][key] if p["product"]["attributes"]["usagetype"] != "Fargate-vCPU-Hours:perCPU"]
+
+    result, _ = _run("us-east-1", ratio=1.0, mutate=drop_fargate_vcpu)
+    assert result["unresolved"]["fargate.per_vcpu_hour"].startswith("self_check_failed: ")
+
+
+def test_a_us_east_1_run_where_every_price_moved_names_each_drifted_row_and_keeps_the_free_one() -> None:
+    result, _ = _run("us-east-1", ratio=1.05)
+    free = {p for p in PATHS if basis_of(p) == 0}
+    assert free and set(result["rates"]) == free
+    assert all(why.startswith("cache_drift: ") for why in result["unresolved"].values())
+    assert len(result["unresolved"]) == len(PATHS) - len(free)
+
+
+def test_a_measured_us_east_1_answer_passes_the_contract_with_and_without_a_drift_row(tmp_path: Path) -> None:
+    for mutate in (None, _reprice_fargate_vcpu):
+        result, _ = _run("us-east-1", ratio=1.0, mutate=mutate)
+        assert result["status"] == "measured"
+        checked = _validate(result, tmp_path)
+        assert checked.returncode == 0, checked.stdout[-600:]
 
 
 def test_every_factor_region_passes_the_scripts_region_check() -> None:
@@ -517,7 +573,7 @@ def test_each_answer_the_procedure_can_record_passes_the_contract(name: str, tmp
 
 
 BAD = {
-    "region is the basis": lambda d: {**d, "region": "us-east-1"},
+    "a cache_drift reason with no numbers": lambda d: {**d, "unresolved": {**d["unresolved"], "sqs.fifo_per_million_requests": "cache_drift"}},
     "negative rate": lambda d: {**d, "rates": {**d["rates"], "alb.per_lcu_hour": -1}},
     "unknown reason": lambda d: {**d, "unresolved": {**d["unresolved"], "sqs.fifo_per_million_requests": "whatever"}},
     "a failed request inside a measured answer": lambda d: {**d, "unresolved": {**d["unresolved"], "sqs.fifo_per_million_requests": "lookup_failed: RuntimeError AccessDenied"}},
@@ -582,7 +638,7 @@ def test_the_procedure_runs_the_shipped_script_unchanged_and_accepts_only_a_comp
     assert "A lookup that failed is never recorded as measured, so it is offered again on the next Estimate run" in flat
     assert "When the `detail` names `pricing:GetProducts` or says access is denied, tell the user that permission is missing" in flat
     step4 = flat[flat.index("## Step 4: Record the answer"):flat.index("## How Estimate uses the file")]
-    for line in ("- `measured`:", "- `declined`:", "- `unavailable`, `not_signed_in`:", "- `unavailable`, `lookup_failed`:", "- `unavailable`, `aws_mcp_not_connected`:"):
+    for line in ("- `measured`, a Region other than us-east-1:", "- `measured`, us-east-1:", "- `declined`:", "- `unavailable`, `not_signed_in`:", "- `unavailable`, `lookup_failed`:", "- `unavailable`, `aws_mcp_not_connected`:"):
         assert line in step4, line
     assert "The price lookup failed (`<detail>`)" in step4
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
@@ -596,10 +652,25 @@ def test_the_procedure_runs_the_shipped_script_unchanged_and_accepts_only_a_comp
 
 def test_the_procedure_does_not_ask_again_for_a_region_it_already_has_an_answer_for() -> None:
     when = _flat(PROCEDURE.read_text(encoding="utf-8").split("## When to run it", 1)[1].split("## Step 1", 1)[0])
-    assert "The target Region is us-east-1, or is not a commercial AWS Region" in when
+    assert "The target Region is not a commercial AWS Region" in when
     assert "what-if workshop reprice: do not offer" in when
     assert "`measured_on` is at most 30 days old" in when and "its `status` is `declined`: it is current. Do not ask again" in when
     assert "`status` `unavailable`" in when, "an unavailable answer is offered again: the user may have signed in since"
+
+
+def test_us_east_1_gets_its_own_offer_and_keeps_its_cached_rates_when_a_row_drifted() -> None:
+    """A signed-in us-east-1 run confirms the cached rates against the current price list. A drifted row is named and
+    keeps the cached rate, so the total never silently changes under the user."""
+    flat = _flat(PROCEDURE.read_text(encoding="utf-8"))
+    assert "For `us-east-1`, ask this instead" in flat
+    assert "> A) Sign in and check the prices against the current AWS Price List" in flat
+    assert "Confirmed N of 167 cached price rows against the current us-east-1 price list" in flat
+    assert "Name each row whose `unresolved` reason starts with `cache_drift`" in flat
+    assert "the cached rate is still used" in flat
+    rules = _flat(_text("shared/estimate/pricing-mode.md"))
+    assert "Same Region as the file (us-east-1): rules 2 to 4 do not apply" in rules
+    assert "a row whose `unresolved` reason starts with `cache_drift` is still priced at its cached rate" in rules
+    assert "there is no factor and no `pricing_source.region_factor`" in rules
 
 
 # --------------------------------------------------------------------------- the text that uses the data
@@ -611,7 +682,7 @@ def test_step_0c_runs_the_offer_first_and_orders_measured_rows_first() -> None:
     text = _text("shared/estimate/pricing-mode.md")
     step = text[text.index("## Step 0c"): text.index("## Pricing hierarchy")]
     flat = _flat(step)
-    assert "When it differs, load `references/vendored/pricing/region-rates.md` first and follow it" in flat
+    assert "Load `references/vendored/pricing/region-rates.md` first and follow it, for a commercial Region of any kind including us-east-1" in flat
     assert "It is the only live price lookup in Estimate, and it measures only rows this pricing file already has" in flat
     assert "`$MIGRATION_DIR/region-rates.json`, only when its `status` is `measured` and its `region` is the target Region" in flat
     assert "whose `status` is `declined` or `unavailable`, no row is measured" in flat
@@ -625,7 +696,7 @@ def test_step_0c_runs_the_offer_first_and_orders_measured_rows_first() -> None:
 def test_gcp_runs_the_offer_in_its_own_step_0_and_prices_from_the_runs_file() -> None:
     orchestrator = _text("gcp-to-aws/references/phases/estimate/estimate.md")
     step = orchestrator[orchestrator.index("### Step 0c: Region rates"):orchestrator.index("### Pricing Hierarchy")]
-    assert "is not us-east-1 and an infrastructure estimate will run (outer Estimate; an inner workshop reprice makes no offer), load `references/vendored/pricing/region-rates.md` and follow it before any sub-estimate file" in step
+    assert "is a commercial AWS Region, us-east-1 included, and an infrastructure estimate will run (outer Estimate; an inner workshop reprice makes no offer), load `references/vendored/pricing/region-rates.md` and follow it before any sub-estimate file" in step
     infra = _text("gcp-to-aws/references/phases/estimate/estimate-infra.md")
     rule = infra[infra.index("**Target-Region pricing.**"):].split("\n", 1)[0]
     assert "`$MIGRATION_DIR/region-rates.json` has `status` `measured` for that Region" in rule and "pricing-regions.md" in rule
@@ -647,7 +718,7 @@ def test_estimate_cannot_complete_for_another_region_without_a_recorded_answer_t
     # outer run only: region-rates.md makes no offer in a what-if workshop, so a Region what-if must not need the file
     assert "this is the outer Estimate run (not a what-if workshop reprice)" in line
     # commercial Regions only: a GovCloud target has no offer, no factors and no file
-    assert ("the design's target Region is a commercial AWS Region other than us-east-1 (a three-part code such as eu-south-2 that does not start "
+    assert ("the design's target Region is a commercial AWS Region, us-east-1 included (a three-part code such as eu-south-2 or us-east-1 that does not start "
             "with cn-; us-gov-west-1 and us-iso-east-1 are not commercial)") in line
     assert "its status is one of {measured, declined, unavailable}" in line
     assert "it never asks the user, calls a tool, or writes the file" in line, "a gate reads; the procedure does the work"
@@ -657,8 +728,8 @@ def test_estimate_cannot_complete_for_another_region_without_a_recorded_answer_t
 def test_gcp_estimate_gate_checks_the_recorded_answer_and_names_the_recovery() -> None:
     text = _text("gcp-to-aws/references/phases/estimate/estimate.md")
     gate = text[text.index("## Completion Handoff Gate"):text.index("### Inner workshop reprice")]
-    assert ("- Outer Estimate only (an inner workshop reprice skips this check), when `design_constraints.target_region` is a commercial AWS Region "
-            "other than us-east-1 (a three-part code such as `eu-south-2` that does not start with `cn-`; `us-gov-west-1` and `us-iso-east-1` are not "
+    assert ("- Outer Estimate only (an inner workshop reprice skips this check), when `design_constraints.target_region` is a commercial AWS Region, "
+            "us-east-1 included (a three-part code such as `eu-south-2` or `us-east-1` that does not start with `cn-`; `us-gov-west-1` and `us-iso-east-1` are not "
             "commercial): `$MIGRATION_DIR/region-rates.json` exists, its `region` is that Region, "
             "and its `status` ∈ `{measured, declined, unavailable}`") in gate
     step = text[text.index("### Step 0c: Region rates"):text.index("### Pricing Hierarchy")]
@@ -668,7 +739,7 @@ def test_gcp_estimate_gate_checks_the_recorded_answer_and_names_the_recovery() -
     procedure = _flat(PROCEDURE.read_text(encoding="utf-8"))
     assert "When that check fails, the offer was skipped: run this procedure, then re-run Estimate" in procedure
     assert "It applies to the outer Estimate run only: a what-if workshop reprice is not checked, because this procedure makes no offer there" in procedure
-    assert "requires this file for a commercial target Region other than us-east-1" in procedure
+    assert "requires this file for any commercial target Region, us-east-1 included" in procedure
 
 
 def test_rule_4_owns_the_unmultiplied_services_so_rows_at_basis_counts_them() -> None:
