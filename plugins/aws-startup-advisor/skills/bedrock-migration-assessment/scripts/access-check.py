@@ -38,7 +38,13 @@ def _load(name: str, file: str):
 # The per-model access-probe is the shared source of truth for model-id/endpoint classification
 # (skills/shared/ai/model_access_probe.py, vendored here). We reuse its base-id and mantle helpers
 # so this check splits endpoints the same way the llm-to-bedrock preflight does.
-probe = _load("bma_access_probe", str(HERE.parent / "references" / "vendored" / "ai" / "model_access_probe.py"))
+# It and the model_catalog.py it loads sit under references/vendored/, where a stray __pycache__ breaks the vendored-parity
+# contract, so they are loaded without writing bytecode.
+_previous_bytecode, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+try:
+    probe = _load("bma_access_probe", str(HERE.parent / "references" / "vendored" / "ai" / "model_access_probe.py"))
+finally:
+    sys.dont_write_bytecode = _previous_bytecode
 
 # Anthropic's one-time First-Time-Use form is required only for Claude models earlier than Opus 4.7.
 # This is the same cutoff the bedrock-model-access-for-startups skill states to users ("Claude Opus

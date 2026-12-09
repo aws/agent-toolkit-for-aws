@@ -371,17 +371,33 @@ def _image_target(source_price: float | None, prices: dict[str, float]) -> str:
     """design-ai.md Step 2 item 1: Core or Ultra, whichever is nearer the source's per-image price; Core on a tie or when unknown."""
     if source_price is None:
         return CORE
-    return min((CORE, ULTRA), key=lambda t: (abs(prices[t] - source_price), t != CORE))
+    return min((CORE, ULTRA), key=lambda t: (round(abs(prices[t] - source_price), 9), t != CORE))  # rounded so a tie is not decided by float error
 def test_the_image_rule_is_stated_in_design_step_2_item_1() -> None:
     item = " ".join(DESIGN_DOC[DESIGN_DOC.index("1. **By capability:**"):DESIGN_DOC.index("2. **Text models")].split())
     for phrase in ("whichever is nearer the source's per-image price in `source-provider-pricing.md` (Core on a tie)",
                    "and Core when that price is unknown"):
         assert phrase in item, phrase
-@pytest.mark.parametrize(("price", "expected"), [(None, CORE), (0.02, CORE), (0.04, CORE), (0.06, CORE), (0.08, CORE), (0.09, CORE), (0.091, ULTRA), (0.12, ULTRA), (0.14, ULTRA)])
-def test_the_image_rule_picks_the_nearest_per_image_price_and_core_when_unknown(price, expected) -> None:
+# Cases around the boundary of the two Bedrock per-image prices. Each price is a function of the cache's Core and Ultra prices, so a price
+# refresh moves the cases too; it is computed inside the test, so a renamed or dropped cache row fails the tests instead of collection.
+_IMAGE_STEP = 0.001
+_IMAGE_RULE_CASES: dict[str, tuple] = {
+    "unknown": (lambda core, ultra: None, CORE),
+    "below core": (lambda core, ultra: core / 2, CORE),
+    "core": (lambda core, ultra: core, CORE),
+    "just below the midpoint": (lambda core, ultra: (core + ultra) / 2 - _IMAGE_STEP, CORE),
+    "midpoint (a tie)": (lambda core, ultra: (core + ultra) / 2, CORE),
+    "just above the midpoint": (lambda core, ultra: (core + ultra) / 2 + _IMAGE_STEP, ULTRA),
+    "ultra": (lambda core, ultra: ultra, ULTRA),
+    "above ultra": (lambda core, ultra: ultra * 2, ULTRA),
+}
+def test_the_image_prices_are_listed_with_core_below_ultra() -> None:
     prices = _bedrock_image_prices()
-    assert prices == {CORE: 0.04, ULTRA: 0.14}  # the midpoint, where Core wins the tie, is $0.09
-    assert _image_target(price, prices) == expected
+    assert set(prices) == {CORE, ULTRA} and 0 < prices[CORE] < prices[ULTRA], prices  # the rule below reads Core as the cheaper model
+@pytest.mark.parametrize("label", list(_IMAGE_RULE_CASES))
+def test_the_image_rule_picks_the_nearest_per_image_price_and_core_when_unknown(label) -> None:
+    price_of, expected = _IMAGE_RULE_CASES[label]
+    prices = _bedrock_image_prices()
+    assert _image_target(price_of(prices[CORE], prices[ULTRA]), prices) == expected, label
 @pytest.mark.parametrize("row", [r for r in ROWS if SOURCES[r["source"]]["capability"] == "image_generation"], ids=lambda r: r["id"])
 def test_an_image_row_expects_what_the_image_rule_picks_for_its_source(row) -> None:
     model = SOURCES[row["source"]]["model"].lower()

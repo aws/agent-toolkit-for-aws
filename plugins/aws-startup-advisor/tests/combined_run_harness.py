@@ -398,7 +398,7 @@ def handoff(host: str) -> Path:
 
 
 def combined_run(parent: Path, host: str, profile: dict | None, integrate: bool = True, declined: tuple[str, ...] = ()) -> dict:
-    """probe, route, convert, host-answers, the engine phases, accept, the integration check and the host report, in that order."""
+    """probe, route, convert, host-answers, the engine phases, accept, the integration check, the host report and its AI appendix block, in that order."""
     script = handoff(host)
     host_dir, scan = host_run(parent, host, profile)
     steps: dict[str, Any] = {"host_dir": host_dir, "probe": ok(script, "probe")}
@@ -425,6 +425,7 @@ def combined_run(parent: Path, host: str, profile: dict | None, integrate: bool 
         return steps
     steps["integration"] = ok(INTEGRATION, "write", host_dir, "--host", host)
     steps["report"] = ok(INTEGRATION, "report", host_dir)
+    steps["ai_section"] = ok(BMA / "report-ai.py", "host-section", host_dir)
     return steps
 
 
