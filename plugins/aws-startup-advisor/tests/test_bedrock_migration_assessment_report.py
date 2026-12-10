@@ -478,15 +478,15 @@ def test_access_section_shows_each_models_status_when_the_check_has_run(tmp_path
     run = _run(tmp_path, "bma-estimate-measured")
     _access(run,
             _target("gpt-4o", "us.anthropic.claude-sonnet-5", "enabled", "Reachable: the Region serves it."),
-            _target("gpt-4-turbo", "us.anthropic.claude-opus-4-5", "needs_marketplace_perms",
-                    "The account is not authorized for this model on AWS Marketplace."),
-            status="needs_marketplace_perms")
+            _target("gpt-4-turbo", "us.anthropic.claude-opus-4-5", "needs_account_access",
+                    "Bedrock holds the model back at the account level (authorizationStatus NOT_AUTHORIZED)."),
+            status="needs_account_access")
     REPORT.write(run, None)
     section = _section_span(_html(run), "exec-access")
     assert "Model access readiness" in section  # the table caption
     assert "<code>us.anthropic.claude-sonnet-5</code>" in section and "Reachable now" in section
-    assert "<code>us.anthropic.claude-opus-4-5</code>" in section and "Grant Marketplace permissions" in section
-    assert "Overall: Grant Marketplace permissions" in section  # the most serious status
+    assert "<code>us.anthropic.claude-opus-4-5</code>" in section and "Not authorized — account-level hold" in section
+    assert "Overall: Not authorized — account-level hold" in section  # the most serious status
     # and it still passes both report-ai.py check and the plugin validator under the bedrock profile
     code, out = _cli("check", str(run))
     assert code == 0 and out["ok"], out

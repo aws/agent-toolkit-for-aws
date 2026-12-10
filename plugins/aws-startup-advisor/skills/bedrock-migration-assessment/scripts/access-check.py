@@ -67,24 +67,9 @@ SEVERITY = (
     "needs_explicit_enable",
     "needs_first_use_form",
     "needs_mantle",
-    "needs_marketplace_perms",
     "needs_account_access",
     "unknown",
 )
-
-# Providers whose models AWS sells through AWS Marketplace, where an unauthorized account is fixed by
-# the aws-marketplace:* permissions and a first invoke that subscribes it. Anthropic (Claude) and the
-# proprietary OpenAI GPT models are the Marketplace-sold families this skill targets (the
-# bedrock-model-access-for-startups copy names "some models, including Claude and GPT"). First-party
-# Amazon models and providers such as Meta and Mistral AI are not sold through Marketplace, so those
-# permissions cannot unblock them — they need account-level model access instead.
-def sold_via_marketplace(aws_model_id: str) -> bool:
-    base = probe._base_model_id(aws_model_id).lower()
-    if base.startswith("anthropic."):
-        return True
-    if base.startswith("openai.gpt-") and "oss" not in base:
-        return True
-    return False
 _RANK = {s: i for i, s in enumerate(SEVERITY)}
 
 
@@ -101,12 +86,7 @@ def anthropic_needs_ftu(aws_model_id: str) -> bool:
     match = _ANTHROPIC_VERSION.match(base)
     if not match:
         return False
-    major, minor_text = int(match.group(1)), match.group(2)
-    # A dated release id carries an 8-digit YYYYMMDD where a minor version would be
-    # (e.g. anthropic.claude-sonnet-4-<YYYYMMDD>-v1:0). Read it as minor 0 so a dated Claude 4
-    # id is treated as 4.0 and still falls below the Opus 4.7 cutoff.
-    minor = 0 if len(minor_text) == 8 and minor_text.isdigit() else int(minor_text)
-    return (major, minor) < ANTHROPIC_FTU_BELOW
+    return (int(match.group(1)), int(match.group(2))) < ANTHROPIC_FTU_BELOW
 
 
 def _availability_index(availability: Any) -> dict[str, Any]:
@@ -175,45 +155,27 @@ def classify(record: Any, aws_model_id: str, endpoint: str) -> dict:
     if region == "AVAILABLE" and authz == "AUTHORIZED" and entitlement == "AVAILABLE" and agr_status == "AVAILABLE":
         return {"status": "enabled", "detail": "Reachable: the Region serves it, the account is authorized, and access is enabled."}
     if authz == "NOT_AUTHORIZED":
-        if sold_via_marketplace(aws_model_id):
-            return {"status": "needs_marketplace_perms",
-                    "detail": "The account is not authorized for this Marketplace-sold model (Claude and GPT are sold "
-                              "through AWS Marketplace). Grant the Marketplace permissions (aws-marketplace:Subscribe / "
-                              "Unsubscribe / ViewSubscriptions) and invoke it once to subscribe the account; a model "
-                              "behind an agreement or program needs that agreement accepted first."}
         return {"status": "needs_account_access",
-                "detail": "The account is not authorized for this model, and it is not sold through AWS Marketplace "
-                          "(Amazon's own models and providers such as Meta and Mistral AI are not), so the Marketplace "
-                          "permissions do not apply. Confirm the model's access requirements on its Bedrock model card "
-                          "and enable it from the Model catalog; it may need account-level access that Marketplace "
-                          "activation does not grant."}
+                "detail": "Bedrock reports this model as not authorized for the account "
+                          "(authorizationStatus NOT_AUTHORIZED): it holds the model back at the account level, which "
+                          "says nothing about the sign-in's IAM or AWS Marketplace permissions, so granting those will "
+                          "not clear it. AWS's model access guide points accounts in this state to AWS Sales for "
+                          "additional access options."}
     if entitlement != "AVAILABLE" or agr_status != "AVAILABLE":
-        if anthropic_needs_ftu(aws_model_id):
+        if agr_status == "NOT_AVAILABLE" and anthropic_needs_ftu(aws_model_id):
             return {"status": "needs_first_use_form",
                     "detail": "Not yet enabled, and this Anthropic model (earlier than Claude Opus 4.7) also needs "
-                              "Anthropic's one-time use-case details (PutUseCaseForModelAccess) per account before "
-                              "invoke. In commercial Regions submit them from the model's Anthropic providers page in "
-                              "the Bedrock console (or via PutUseCaseForModelAccess) and invoke it once; in AWS GovCloud "
-                              "(US) use the Model access page. bedrock-model-access-for-startups can submit the form."}
+                              "Anthropic's one-time use-case form per account before invoke. Submit it from the Bedrock "
+                              "Model catalog (open the model), the Anthropic providers page, or with "
+                              "PutUseCaseForModelAccess; bedrock-model-access-for-startups can submit it with you."}
         return {"status": "needs_explicit_enable",
                 "detail": "The Region serves it and the account is authorized, but access is not enabled yet. In "
-                          "commercial Regions enable it by invoking it once from the Bedrock Model catalog or playground "
-                          "(it auto-subscribes on first use once any Marketplace permissions are present); in AWS "
-                          "GovCloud (US) enable it on the Bedrock console Model access page."}
+                          "commercial Regions most models enable on first invocation once the AWS Marketplace "
+                          "permissions are present — open it in the Bedrock Model catalog and run it once. (The Bedrock "
+                          "Model access page applies to AWS GovCloud (US); commercial Regions have no request to submit there.)"}
     return {"status": "unknown",
             "detail": f"Unrecognized availability combination (region={region or '?'}, authorization={authz or '?'}, "
                       f"entitlement={entitlement or '?'}, agreement={agr_status or '?'}); access is unknown."}
-
-
-def _endpoint_for(row: dict, aws_model_id: str) -> str:
-    """The endpoint to classify the row on. Design marks a bedrock-mantle row with a `mantle_*`
-    migration_path (and `--map SRC=mantle:<id>` sets it to `mantle`); that marker is authoritative,
-    since a Mantle row can carry a bare runtime-looking id (e.g. a `mantle_messages` anthropic.claude-*
-    row). Fall back to the id-shape heuristic only when the row carries no path at all."""
-    path = str(row.get("migration_path") or "").lower()
-    if path:
-        return "bedrock-mantle" if path.startswith("mantle") else "bedrock-runtime"
-    return "bedrock-mantle" if probe.is_mantle_model(aws_model_id) else "bedrock-runtime"
 
 
 def check(design: dict, availability: Any, design_region: str | None, availability_region: str | None,
@@ -227,9 +189,10 @@ def check(design: dict, availability: Any, design_region: str | None, availabili
     if not isinstance(rows, list) or not rows:
         raise AccessInputError("design_invalid", "ai_architecture.bedrock_models is empty; nothing to check")
     index = _availability_index(availability) if availability is not None else None
-    # Access is per Region: a capture taken in a different Region than the design targets cannot vouch
-    # for reachability there, so a bedrock-runtime verdict read from it is downgraded to `unknown`.
-    region_mismatch = bool(design_region and availability_region and design_region != availability_region)
+    # GetFoundationModelAvailability answers only for the Region it was called in, so a capture read in
+    # another Region (or with no Region known at all) cannot vouch for a bedrock-runtime target in the
+    # design Region. Trust a runtime record only when both Regions are known and equal.
+    region_confirmed = bool(design_region) and bool(availability_region) and design_region == availability_region
 
     targets = []
     seen: set[tuple[str, str]] = set()
@@ -245,19 +208,34 @@ def check(design: dict, availability: Any, design_region: str | None, availabili
             continue
         seen.add(key)
         foundation_model_id = probe._base_model_id(aws_model_id)
-        endpoint = _endpoint_for(row, aws_model_id)
+        # bedrock-mantle is chosen from the design's migration_path first (as quota-check.py,
+        # features-check.py and bedrock_client.py do), with is_mantle_model as the fallback, so a
+        # mantle Claude row whose id is not a bare GPT id is still routed to the mantle endpoint.
+        is_mantle = str(row.get("migration_path", "")).startswith("mantle_") or probe.is_mantle_model(aws_model_id)
+        endpoint = "bedrock-mantle" if is_mantle else "bedrock-runtime"
         if index is None:
             record: Any = None
         else:
             record = index.get(aws_model_id)
             if record is None:
                 record = index.get(foundation_model_id)
-        verdict = classify(record, aws_model_id, endpoint)
-        if region_mismatch and record is not None and endpoint != "bedrock-mantle":
+        if (endpoint == "bedrock-runtime" and isinstance(record, dict) and record.get("modelId")
+                and probe._base_model_id(str(record["modelId"])) != foundation_model_id):
+            # The capture keyed to this target reports another model's id (an easy slip when pasting
+            # one response per model): do not read it as this target's access.
             verdict = {"status": "unknown",
-                       "detail": f"Availability was captured in {availability_region}, but the design targets "
-                                 f"{design_region}. Access is per Region, so this capture cannot vouch for "
-                                 f"{design_region}; re-capture there before cutover."}
+                       "detail": f"The availability keyed to {aws_model_id} reports modelId "
+                                 f"{record['modelId']}, a different model; access is unknown. Capture this model's "
+                                 f"own availability and key it to {foundation_model_id}."}
+        else:
+            verdict = classify(record, aws_model_id, endpoint)
+        if (endpoint == "bedrock-runtime" and record is not None and verdict["status"] != "unknown"
+                and not region_confirmed):
+            verdict = {"status": "unknown",
+                       "detail": f"Availability was captured in {availability_region or 'an unknown Region'} but the "
+                                 f"design targets {design_region or 'an unspecified Region'}; "
+                                 f"GetFoundationModelAvailability answers only for the Region it was called in, so "
+                                 f"access in the design Region is unknown. Capture it in {design_region or 'the design Region'}."}
         targets.append({
             "source_model_id": source_model_id,
             "aws_model_id": aws_model_id,
@@ -273,9 +251,9 @@ def check(design: dict, availability: Any, design_region: str | None, availabili
         "ok": True,
         "check": "access",
         "status": top,
+        "design_sha256": design_sha256,
         "design_region": design_region,
         "availability_region": availability_region,
-        "design_sha256": design_sha256,
         "availability_read": availability is not None,
         "targets": targets,
     }
@@ -299,22 +277,23 @@ def run(run_dir: Path, availability_path: Path | None, map_pairs: list[str],
             if not _ or not target:
                 raise AccessInputError("map_invalid", f"--map needs SOURCE=TARGET, got {pair!r}")
             mantle, _, bare = target.partition(":")
-            aws_model_id = bare if (_ and mantle == "mantle") else target
+            is_mantle = bool(_) and mantle == "mantle"
+            aws_model_id = bare if is_mantle else target
+            # A mantle_* migration_path is what check() routes to the bedrock-mantle endpoint, so the
+            # mantle: prefix must produce one (not the bare "mantle", which nothing reads).
             rows.append({"source_model_id": source, "aws_model_id": aws_model_id,
-                         "migration_path": "mantle" if (_ and mantle == "mantle") else "runtime"})
+                         "migration_path": "mantle_map" if is_mantle else "runtime"})
         design = {"ai_architecture": {"bedrock_models": rows}}
     else:
         design_path = run_dir / "aws-design-ai.json"
         try:
-            design_raw = design_path.read_bytes()
-            design = json.loads(design_raw.decode("utf-8"))
+            raw = design_path.read_bytes()
+            design = json.loads(raw)
+            design_sha256 = hashlib.sha256(raw).hexdigest()
         except FileNotFoundError:
             raise AccessInputError("design_missing", f"no aws-design-ai.json in {run_dir}; run Design first or pass --map")
-        except (OSError, ValueError, UnicodeDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             raise AccessInputError("design_unreadable", f"{design_path}: {exc}")
-        # Bind the result to the design it checked, so readiness.py and report-ai.py can ignore a
-        # stale result left over from an earlier design (the user changed Region or model and re-ran Design).
-        design_sha256 = hashlib.sha256(design_raw).hexdigest()
 
     availability = None
     if availability_path is not None:

@@ -22,7 +22,7 @@ It calls Amazon Bedrock on the user's own AWS account, and the user pays for tho
 python3 <SKILL_BASE>/scripts/quality-check.py plan $MIGRATION_DIR --baseline <model>=<api> [--candidate <model>=<api>] [--repeats 3] [--ceiling-usd 5]
 ```
 
-The plan makes no call. It lists the baseline and candidates, the calls each would get, and the most they could cost (`upper_cost_usd`). Tell the user both numbers and wait for a yes before Step 2. The ceiling is 5 US dollars unless the user changes it. `plan` and `run` stop with `no_usable_candidate`, before any call, when every candidate is refused (a refused model is listed under `refused` with its reason when at least one other candidate is usable). On a non-zero exit, quote `detail` and stop.
+The plan makes no call. It lists the baseline and candidates, the calls each would get, and the most they could cost (`upper_cost_usd`). Tell the user both numbers and wait for a yes before Step 2. The ceiling is 5 US dollars unless the user changes it. `plan` and `run` stop with `no_usable_candidate`, before any call, when every candidate is refused (a refused model is listed under `refused` with its reason when at least one other candidate is usable). When at least one other candidate is usable, `run` still calls it, and the result reports the refused one as `not_measured` with its `refused_because`, instead of leaving it out. On a non-zero exit, quote `detail` and stop.
 
 ## Step 2: Run
 
@@ -45,7 +45,7 @@ The baseline's own pass rate, interval and cost are in `inputs`. One entry per c
 | `as_good_or_better` | The intervals stay apart and the candidate's pass rate is at or above the baseline's. | That the candidate matched or beat the baseline on these cases, and whether it is `cheaper` and by how much (`cheaper_by_usd`). |
 | `cannot_tell_apart` | The intervals overlap: these cases and repeats did not measure a quality difference. | That no quality difference was measured, and the cost difference, so the user decides on cost. More cases narrow this. |
 | `worse` | The intervals stay apart and the candidate's pass rate is below the baseline's. | That the candidate was measurably worse on these cases. Do not recommend the swap on cost alone. |
-| `not_measured` | The candidate or the baseline has no scored answer (every case was `none`, or every scored call failed). | That quality could not be scored, and to add mechanically graded cases or rerun. Read the `side_by_side` answers. |
+| `not_measured` | The candidate or the baseline has no scored answer (every case was `none`, or every scored call failed), or the candidate was refused before any call (`refused_because` names why). | That quality could not be scored, and to add mechanically graded cases or rerun; a refused candidate needs that `refused_because` fixed first (for example, add it to `bedrock-pricing.json`). Read `side_by_side` or `refused_because`. |
 
 The top-level `status` is the most serious one among the candidates.
 

@@ -431,8 +431,7 @@ ACCESS_STATUS_LABELS = {
     "needs_explicit_enable": "Enable by first use (GovCloud: Model access page)",
     "needs_first_use_form": "Submit Anthropic's use-case details, then enable",
     "needs_mantle": "Verify on the bedrock-mantle endpoint",
-    "needs_marketplace_perms": "Grant Marketplace permissions",
-    "needs_account_access": "Not authorized — needs account-level access",
+    "needs_account_access": "Not authorized — account-level hold",
     "unknown": "Not verified",
 }
 

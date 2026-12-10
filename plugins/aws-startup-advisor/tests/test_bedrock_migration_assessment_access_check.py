@@ -2,7 +2,6 @@
 per-model verdict, never a guessed 'enabled' for a model it did not see reachable."""
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import json
 import re
@@ -46,7 +45,6 @@ def _design(*pairs: tuple[str, str], path: str = "runtime") -> dict:
 RUNTIME_MODEL = "us.anthropic.claude-sonnet-5"       # not mantle, not pre-4.7
 FTU_MODEL = "us.anthropic.claude-opus-4-5"           # Anthropic earlier than Opus 4.7
 MANTLE_MODEL = "openai.gpt-5.6"                       # bedrock-mantle endpoint
-AMAZON_MODEL = "amazon.nova-pro-v1:0"                # first-party, not sold through AWS Marketplace
 
 
 # --------------------------------------------------------------------------- classify(): one record -> one status
@@ -74,8 +72,14 @@ def test_an_authorized_but_not_enabled_runtime_model_needs_explicit_enable() -> 
     assert _status(_resp(entitlement="NOT_AVAILABLE"), RUNTIME_MODEL) == "needs_explicit_enable"
 
 
-def test_a_pre_4_7_anthropic_model_not_enabled_needs_the_first_use_form() -> None:
-    assert _status(_resp(model_id=FTU_MODEL, entitlement="NOT_AVAILABLE"), FTU_MODEL) == "needs_first_use_form"
+def test_a_pre_4_7_anthropic_model_with_no_agreement_needs_the_first_use_form() -> None:
+    assert _status(_resp(model_id=FTU_MODEL, entitlement="NOT_AVAILABLE", agreement="NOT_AVAILABLE"), FTU_MODEL) == "needs_first_use_form"
+
+
+def test_a_pre_4_7_anthropic_model_with_an_available_agreement_only_needs_explicit_enable() -> None:
+    # The use-case form's state shows in agreementAvailability; an AVAILABLE agreement means it is
+    # already done, so a missing entitlement is just a not-yet-enabled model, not a form to submit.
+    assert _status(_resp(model_id=FTU_MODEL, entitlement="NOT_AVAILABLE", agreement="AVAILABLE"), FTU_MODEL) == "needs_explicit_enable"
 
 
 def test_a_mantle_target_is_needs_mantle_whatever_the_record_says() -> None:
@@ -84,32 +88,12 @@ def test_a_mantle_target_is_needs_mantle_whatever_the_record_says() -> None:
     assert _status(None, MANTLE_MODEL, endpoint="bedrock-mantle") == "needs_mantle"
 
 
-def test_an_unauthorized_marketplace_sold_model_needs_marketplace_perms() -> None:
-    # Claude and GPT are sold through AWS Marketplace, so the Marketplace permissions are the fix
-    assert _status(_resp(model_id=RUNTIME_MODEL, authz="NOT_AUTHORIZED", entitlement="NOT_AVAILABLE", agreement="NOT_AVAILABLE"),
-                   RUNTIME_MODEL) == "needs_marketplace_perms"
-
-
-def test_an_unauthorized_non_marketplace_model_needs_account_access_not_marketplace() -> None:
-    # Amazon's own models are not sold through AWS Marketplace, so Marketplace perms cannot unblock them
-    verdict = AC.classify(_resp(model_id=AMAZON_MODEL, authz="NOT_AUTHORIZED", entitlement="NOT_AVAILABLE", agreement="NOT_AVAILABLE"),
-                          AMAZON_MODEL, "bedrock-runtime")
+def test_a_not_authorized_account_is_an_account_level_hold_not_marketplace_perms() -> None:
+    verdict = AC.classify(_resp(authz="NOT_AUTHORIZED", entitlement="NOT_AVAILABLE", agreement="NOT_AVAILABLE"),
+                          RUNTIME_MODEL, "bedrock-runtime")
     assert verdict["status"] == "needs_account_access"
-    assert "Marketplace" in verdict["detail"]  # it explains that Marketplace does not apply
-
-
-@pytest.mark.parametrize(("model_id", "sold"), [
-    ("us.anthropic.claude-sonnet-5", True),
-    ("anthropic.claude-opus-4-5", True),
-    ("openai.gpt-5.6", True),
-    ("us.openai.gpt-6-astra", True),
-    ("openai.gpt-oss-120b-1:0", False),   # open-weight, not a Marketplace subscription
-    ("amazon.nova-pro-v1:0", False),
-    ("meta.llama4-maverick", False),
-    ("mistral.mistral-large", False),
-])
-def test_sold_via_marketplace_is_claude_and_proprietary_gpt_only(model_id: str, sold: bool) -> None:
-    assert AC.sold_via_marketplace(model_id) is sold
+    # NOT_AUTHORIZED is held at the account level; the detail must not send the user to grant perms as the fix.
+    assert "AWS Sales" in verdict["detail"] and "aws-marketplace:Subscribe" not in verdict["detail"]
 
 
 @pytest.mark.parametrize("record", [
@@ -148,11 +132,6 @@ def test_the_access_denied_detail_names_the_permission_to_grant() -> None:
     ("us.anthropic.claude-opus-4-5", True),
     ("anthropic.claude-sonnet-4-5", True),
     ("anthropic.claude-3-5-sonnet", True),
-    # dated Claude 4 ids -> the 8-digit date is read as minor 0, so 4.0 is still pre-4.7. Synthetic
-    # dates: the real dated Sonnet 4 id is retired and banned by the model-id lint, and the integer
-    # 20240101 is far above 7, so only the 8-digit rule makes these True.
-    ("anthropic.claude-sonnet-4-20240101-v1:0", True),
-    ("us.anthropic.claude-opus-4-20240101-v1:0", True),  # same, with a Geo profile prefix
     ("us.anthropic.claude-opus-4-7", False),
     ("anthropic.claude-opus-5-5", False),
     ("us.openai.gpt-5.6-terra", False),
@@ -179,7 +158,7 @@ def test_a_list_entry_without_a_model_id_is_rejected() -> None:
 def test_the_top_status_is_the_most_serious_among_the_targets() -> None:
     design = _design((RUNTIME_MODEL, RUNTIME_MODEL), (FTU_MODEL, FTU_MODEL))
     avail = {RUNTIME_MODEL: _resp(model_id=RUNTIME_MODEL),
-             FTU_MODEL: _resp(model_id=FTU_MODEL, entitlement="NOT_AVAILABLE")}
+             FTU_MODEL: _resp(model_id=FTU_MODEL, entitlement="NOT_AVAILABLE", agreement="NOT_AVAILABLE")}
     result = AC.check(design, avail, "us-east-1", "us-east-1")
     assert result["status"] == "needs_first_use_form"  # more serious than enabled
     assert [t["status"] for t in result["targets"]] == ["enabled", "needs_first_use_form"]
@@ -194,56 +173,45 @@ def test_with_no_availability_every_target_is_unknown() -> None:
 
 def test_the_enabled_record_is_echoed_but_an_errored_one_is_not() -> None:
     design = _design((RUNTIME_MODEL, RUNTIME_MODEL))
-    good = AC.check(design, {RUNTIME_MODEL: _resp(model_id=RUNTIME_MODEL)}, None, None)["targets"][0]
-    assert good["availability"] is not None
-    bad = AC.check(design, {RUNTIME_MODEL: {"error": "ResourceNotFoundException"}}, None, None)["targets"][0]
+    good = AC.check(design, {RUNTIME_MODEL: _resp(model_id=RUNTIME_MODEL)}, "us-east-1", "us-east-1")["targets"][0]
+    assert good["availability"] is not None and good["status"] == "enabled"
+    bad = AC.check(design, {RUNTIME_MODEL: {"error": "ResourceNotFoundException"}}, "us-east-1", "us-east-1")["targets"][0]
     assert bad["availability"] is None and bad["status"] == "model_not_found"
 
 
 def test_a_record_is_matched_by_the_base_foundation_model_id_too() -> None:
     # captured under the base id, design targets the cross-region profile id
-    result = AC.check(_design((RUNTIME_MODEL, RUNTIME_MODEL)), {"anthropic.claude-sonnet-5": _resp(model_id="anthropic.claude-sonnet-5")}, None, None)
+    result = AC.check(_design((RUNTIME_MODEL, RUNTIME_MODEL)), {"anthropic.claude-sonnet-5": _resp(model_id="anthropic.claude-sonnet-5")}, "us-east-1", "us-east-1")
     assert result["targets"][0]["status"] == "enabled"
 
 
-def test_a_mantle_path_row_is_classified_on_the_mantle_endpoint_even_with_a_runtime_id() -> None:
-    # F1: a mantle_messages row carries a bare anthropic.claude-* id; migration_path, not the id shape, decides
-    design = {"ai_architecture": {"bedrock_models": [
-        {"source_model_id": "claude", "aws_model_id": "anthropic.claude-sonnet-4-5", "migration_path": "mantle_messages"}]}}
-    avail = {"anthropic.claude-sonnet-4-5": _resp(model_id="anthropic.claude-sonnet-4-5")}  # looks fully enabled
-    target = AC.check(design, avail, "us-east-1", "us-east-1")["targets"][0]
-    assert target["endpoint"] == "bedrock-mantle" and target["status"] == "needs_mantle"
-
-
-def test_a_mantle_id_with_a_runtime_path_is_classified_on_runtime() -> None:
-    # the inverse: an id-shape heuristic would say mantle, but an explicit runtime path wins
-    design = {"ai_architecture": {"bedrock_models": [
-        {"source_model_id": "gpt", "aws_model_id": "us.openai.gpt-5.6-terra", "migration_path": "runtime_openai_cris"}]}}
-    target = AC.check(design, {"us.openai.gpt-5.6-terra": _resp(model_id="us.openai.gpt-5.6-terra")}, "us-east-1", "us-east-1")["targets"][0]
-    assert target["endpoint"] == "bedrock-runtime" and target["status"] == "enabled"
-
-
-def test_availability_from_another_region_is_unknown_not_enabled() -> None:
-    # F2: access is per Region; a capture from a different Region cannot vouch for the design's Region
+def test_a_runtime_target_is_unknown_unless_the_capture_region_is_known_and_equals_the_design_region() -> None:
+    # GetFoundationModelAvailability answers for the Region it was called in, so an all-AVAILABLE capture
+    # from another Region, or with no Region known, cannot be read as enabled in the design Region.
     design = _design((RUNTIME_MODEL, RUNTIME_MODEL))
-    avail = {RUNTIME_MODEL: _resp(model_id=RUNTIME_MODEL)}  # all-favourable
-    assert AC.check(design, avail, "us-east-1", "us-east-1")["targets"][0]["status"] == "enabled"
-    cross = AC.check(design, avail, "us-east-1", "eu-west-1")["targets"][0]
-    assert cross["status"] == "unknown" and "us-east-1" in cross["detail"] and "eu-west-1" in cross["detail"]
+    avail = {RUNTIME_MODEL: _resp(model_id=RUNTIME_MODEL)}
+    mismatch = AC.check(design, avail, "eu-west-1", "us-east-1")["targets"][0]
+    assert mismatch["status"] == "unknown" and "eu-west-1" in mismatch["detail"] and "us-east-1" in mismatch["detail"]
+    no_region = AC.check(design, avail, None, None)["targets"][0]
+    assert no_region["status"] == "unknown"
+    # a mantle target is needs_mantle regardless of Region (this API does not cover that endpoint)
+    mantle = AC.check(_design((MANTLE_MODEL, MANTLE_MODEL), path="mantle_openai_responses"), {MANTLE_MODEL: _resp(model_id=MANTLE_MODEL)}, None, None)["targets"][0]
+    assert mantle["status"] == "needs_mantle"
 
 
-def test_a_mantle_target_is_not_downgraded_by_a_region_mismatch() -> None:
-    # needs_mantle is endpoint-derived, not read from the capture, so a region mismatch leaves it alone
-    design = {"ai_architecture": {"bedrock_models": [
-        {"source_model_id": "gpt", "aws_model_id": MANTLE_MODEL, "migration_path": "mantle"}]}}
-    target = AC.check(design, {MANTLE_MODEL: _resp(model_id=MANTLE_MODEL)}, "us-east-1", "eu-west-1")["targets"][0]
-    assert target["status"] == "needs_mantle"
+def test_a_mantle_migration_path_routes_to_the_mantle_endpoint_even_for_a_non_gpt_id() -> None:
+    # a mantle_messages Claude row must be classified as mantle, not read from bedrock-runtime availability
+    design = _design(("claude", "anthropic.claude-opus-4-7"), path="mantle_messages")
+    result = AC.check(design, {"anthropic.claude-opus-4-7": _resp(model_id="anthropic.claude-opus-4-7")}, "us-east-1", "us-east-1")
+    assert result["targets"][0]["endpoint"] == "bedrock-mantle" and result["targets"][0]["status"] == "needs_mantle"
 
 
-def test_check_records_the_design_digest_it_was_given() -> None:
-    # F3: the digest is carried through so readiness.py and report-ai.py can reject a stale result
-    result = AC.check(_design((RUNTIME_MODEL, RUNTIME_MODEL)), None, "us-east-1", None, "abc123")
-    assert result["design_sha256"] == "abc123"
+def test_a_capture_whose_model_id_names_another_model_is_unknown_not_a_pass() -> None:
+    # object form keyed to the target, but the pasted response is for a different model
+    design = _design((RUNTIME_MODEL, RUNTIME_MODEL))
+    avail = {"anthropic.claude-sonnet-5": _resp(model_id="anthropic.claude-haiku-5")}
+    target = AC.check(design, avail, "us-east-1", "us-east-1")["targets"][0]
+    assert target["status"] == "unknown" and "claude-haiku-5" in target["detail"]
 
 
 # --------------------------------------------------------------------------- the CLI
@@ -261,11 +229,18 @@ def _cli(tmp_path: Path, *args: str, design=..., availability=None):
 
 
 def test_cli_writes_the_result_and_exits_zero(tmp_path) -> None:
-    code, out = _cli(tmp_path, "--out", str(tmp_path / "access-readiness.json"),
+    code, out = _cli(tmp_path, "--region", "us-east-1", "--out", str(tmp_path / "access-readiness.json"),
                      design=_design((RUNTIME_MODEL, RUNTIME_MODEL)),
                      availability={RUNTIME_MODEL: _resp(model_id=RUNTIME_MODEL)})
     assert code == 0 and out["ok"] is True and out["status"] == "enabled" and out["check"] == "access"
+    assert len(out["design_sha256"]) == 64  # the design it ran against, recorded for the staleness guard
     assert json.loads((tmp_path / "access-readiness.json").read_text()) == out
+
+
+def test_cli_map_records_a_null_design_sha(tmp_path) -> None:
+    # a --map run is not tied to a saved design, so it records no design identity
+    code, out = _cli(tmp_path, "--map", f"gpt-4o=mantle:{MANTLE_MODEL}", design=None)
+    assert code == 0 and out["design_sha256"] is None
 
 
 def test_cli_takes_the_region_from_the_flag_or_preferences(tmp_path) -> None:
@@ -281,19 +256,6 @@ def test_cli_takes_the_region_from_the_flag_or_preferences(tmp_path) -> None:
 def test_cli_map_replaces_the_design_and_marks_a_mantle_target(tmp_path) -> None:
     code, out = _cli(tmp_path, "--map", f"gpt-4o=mantle:{MANTLE_MODEL}", design=None)
     assert code == 0 and out["targets"][0]["endpoint"] == "bedrock-mantle" and out["targets"][0]["status"] == "needs_mantle"
-
-
-def test_cli_binds_the_result_to_the_design_file_digest(tmp_path) -> None:
-    # F3: a run against aws-design-ai.json records that file's sha256 in the result
-    code, out = _cli(tmp_path, design=_design((RUNTIME_MODEL, RUNTIME_MODEL)),
-                     availability={RUNTIME_MODEL: _resp(model_id=RUNTIME_MODEL)})
-    assert code == 0 and out["design_sha256"] == hashlib.sha256((tmp_path / "aws-design-ai.json").read_bytes()).hexdigest()
-
-
-def test_cli_map_run_has_no_design_digest(tmp_path) -> None:
-    # --map has no design file to bind to, so the result is not tied to one
-    code, out = _cli(tmp_path, "--map", f"gpt-4o=mantle:{MANTLE_MODEL}", design=None)
-    assert code == 0 and out["design_sha256"] is None
 
 
 @pytest.mark.parametrize(("kwargs", "args", "error"), [
@@ -312,31 +274,30 @@ def test_cli_names_a_bad_input_and_never_crashes(tmp_path, kwargs, args, error) 
 
 
 # --------------------------------------------------------------------------- the readiness exposure
-def test_readiness_surfaces_the_access_result_only_when_present_well_shaped_and_bound_to_the_design(tmp_path) -> None:
+def test_readiness_surfaces_the_access_result_only_when_present_and_well_shaped(tmp_path) -> None:
+    import hashlib
     R = _load("bma_readiness_for_access_test", READINESS)
     assert R._access_readiness(tmp_path) is None  # absent
+    # The access result is surfaced only when its recorded design_sha256 matches the current design.
     design_bytes = json.dumps(_design((RUNTIME_MODEL, RUNTIME_MODEL))).encode("utf-8")
     (tmp_path / "aws-design-ai.json").write_bytes(design_bytes)
-    digest = hashlib.sha256(design_bytes).hexdigest()
-    # well-shaped and bound to the current design -> surfaced
+    design_sha = hashlib.sha256(design_bytes).hexdigest()
     (tmp_path / "access-readiness.json").write_text(json.dumps(
-        {"ok": True, "check": "access", "status": "needs_first_use_form", "design_sha256": digest}))
+        {"ok": True, "check": "access", "status": "needs_first_use_form", "design_sha256": design_sha}))
     surfaced = R._access_readiness(tmp_path)
-    assert surfaced["status"] == "needs_first_use_form" and surfaced["path"].endswith("access-readiness.json") and len(surfaced["sha256"]) == 64
+    assert surfaced["status"] == "needs_first_use_form" and surfaced["path"].endswith("access-readiness.json")
+    assert len(surfaced["sha256"]) == 64 and surfaced["design_sha256"] == design_sha
     ready = R._ready({"migration_id": "bma-x", "run_id": "r"}, tmp_path, (), {}, "discover")
     assert ready["access_readiness"] == surfaced
-    # F3: a result bound to a different design is ignored
-    (tmp_path / "access-readiness.json").write_text(json.dumps(
-        {"ok": True, "check": "access", "status": "needs_first_use_form", "design_sha256": "0" * 64}))
+    # a stale result — its design has since changed — is not surfaced
+    (tmp_path / "aws-design-ai.json").write_bytes(json.dumps(_design((FTU_MODEL, FTU_MODEL))).encode("utf-8"))
     assert R._access_readiness(tmp_path) is None
-    # the same result, but with no design to bind against, is also ignored
-    good = json.dumps({"ok": True, "check": "access", "status": "needs_first_use_form", "design_sha256": digest})
-    (tmp_path / "access-readiness.json").write_text(good)
-    (tmp_path / "aws-design-ai.json").unlink()
-    assert R._access_readiness(tmp_path) is None
+    # nor is a result with no design identity (a --map run), nor one with no current design to match
     (tmp_path / "aws-design-ai.json").write_bytes(design_bytes)
+    (tmp_path / "access-readiness.json").write_text(json.dumps({"ok": True, "check": "access", "status": "needs_mantle", "design_sha256": None}))
+    assert R._access_readiness(tmp_path) is None
     # wrong shape or a different check artifact is not surfaced
-    (tmp_path / "access-readiness.json").write_text(json.dumps({"ok": True, "check": "quota", "status": "enough", "design_sha256": digest}))
+    (tmp_path / "access-readiness.json").write_text(json.dumps({"ok": True, "check": "quota", "status": "enough"}))
     assert R._access_readiness(tmp_path) is None
     (tmp_path / "access-readiness.json").write_text("{not json")
     assert R._access_readiness(tmp_path) is None

@@ -48,7 +48,7 @@ One entry per target model, with a status:
 | `within_budget` | The time at the judged percentile is at or under the budget. | The measured time, the percentile and the budget. |
 | `over_budget` | The time at the judged percentile is above the budget. | The measured time and the budget, and that the model may be too slow for this use at this percentile. |
 | `no_budget_set` | No budget was given for this model. | The measured p50, p90 and the judged percentile, so the user can decide. |
-| `not_measured` | Too few answered calls to report the judged percentile (it needs at least one over one minus the percentile, so 20 for p95). | That the percentile could not be measured, the lower percentiles that could, and to raise `--repeats` or add cases. |
+| `not_measured` | Too few answered calls to report the judged percentile (it needs at least one over one minus the percentile, so 20 for p95), or the model was refused before any call (`refused_because` names why). | That the percentile could not be measured, the lower percentiles that could, and to raise `--repeats` or add cases; a refused model needs that `refused_because` fixed first. |
 
 The top-level `status` is the most serious one among the targets.
 
