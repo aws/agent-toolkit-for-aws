@@ -64,9 +64,9 @@ def _is_public_ip(ip) -> bool:
 def _pin_url(url: str):
     """Resolve and vet the URL's host ONCE; return ((pinned_url, host_header, sni_hostname), error).
 
-    Every request then connects to that vetted IP address, so a hostname that resolves
-    to a public address at check time and to an internal one later (DNS rebinding)
-    can't redirect the request. Every address the name resolves to must be public.
+    Every request then connects to that vetted IP address, so the request goes to the
+    address that was checked, whatever a later lookup of the hostname returns. Every
+    address the name resolves to must be public.
     """
     from urllib.parse import urlsplit
     import ipaddress

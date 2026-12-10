@@ -95,9 +95,9 @@ def _is_public_ip(ip):
 def _pin_url(url):
     """Resolve and vet the URL's host once, and return (target, error).
 
-    The returned target connects to the vetted IP address itself, so a hostname that
-    resolves to a public address now and to an internal one later (DNS rebinding)
-    can't redirect the request. Every address the name resolves to must be public.
+    The returned target connects to the vetted IP address itself, so the request goes
+    to the address that was checked, whatever a later lookup of the hostname returns.
+    Every address the name resolves to must be public.
     """
     parsed = urlsplit(url)  # urlsplit keeps ;params in .path; urlparse would drop them
     if parsed.scheme != "https":

@@ -62,7 +62,7 @@ class PinningTest(unittest.TestCase):
             result = json.loads(tool.x402_fetch(url))
         return result, recorder, gai
 
-    def test_rebinding_after_check_still_uses_vetted_ip(self):
+    def test_a_later_lookup_does_not_change_the_target(self):
         answers = iter([_addrinfo(PUBLIC_IP)])
 
         def resolver(*args, **kwargs):  # public at check time, internal on any later lookup
