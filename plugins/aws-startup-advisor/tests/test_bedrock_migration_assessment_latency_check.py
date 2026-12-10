@@ -104,6 +104,18 @@ def test_the_result_conforms_to_the_shared_check_format() -> None:
     assert CORE.check_result(out) == {"ok": True, "check": "latency", "status": out["status"], "targets": 1}
 
 
+def test_a_refused_target_is_named_not_measured_with_its_reason_not_left_out() -> None:
+    """A partial refusal: one target is usable and measured; another was refused before any call. It must still get
+    a target, not be silently dropped."""
+    result = _samples({A: [100.0, 120.0]})
+    result["plan"]["refused"] = [{"model_id": B, "usable": False, "refused_because": "no price in bedrock-pricing.json for this model, so the spend ceiling cannot be enforced"}]
+    out = LC.summarize(result, 0.5, {A: 1000}, [])
+    by = {t["model_id"]: t for t in out["targets"]}
+    assert by[B] == {"model_id": B, "status": "not_measured", "percentile": "p50",
+                     "refused_because": result["plan"]["refused"][0]["refused_because"]}
+    assert by[A]["status"] == "within_budget"
+
+
 # --------------------------------------------------------------------------- the command line
 def _write_design(tmp_path: Path) -> None:
     design = {"ai_architecture": {"bedrock_models": [{"aws_model_id": A, "required_client_api": "converse", "source_model_id": "s"}]}}
@@ -179,6 +191,23 @@ def test_cli_plan_skips_an_embedding_row_names_it_and_still_plans_the_text_row(t
     client = lambda model_id, request: {"text": "OK", "input_tokens": 3, "output_tokens": 2, "latency_ms": 120}
     assert _run_main(monkeypatch, tmp_path, client=client) == 0
     assert any("amazon.titan-embed-text-v2:0 on invoke" in n for n in json.loads(capsys.readouterr().out)["notes"])
+
+
+def test_cli_run_still_measures_the_usable_target_and_names_the_refused_one_in_the_result(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Round trip: one usable target and one refused target. The refused one must show up in the written result's
+    targets, with its refused_because, not only in the plan's refused list."""
+    _write_design(tmp_path)
+    unpriced = "us.anthropic.claude-opus-5-5"
+    design = json.loads((tmp_path / "aws-design-ai.json").read_text())
+    design["ai_architecture"]["bedrock_models"].append({"aws_model_id": unpriced, "required_client_api": "converse", "source_model_id": "s2"})
+    (tmp_path / "aws-design-ai.json").write_text(json.dumps(design))
+    client = lambda model_id, request: {"text": "OK", "input_tokens": 3, "output_tokens": 2, "latency_ms": 120}
+    assert _run_main(monkeypatch, tmp_path, client=client) == 0
+    out = json.loads(capsys.readouterr().out)
+    by = {t["model_id"]: t for t in out["targets"]}
+    assert set(by) == {A, unpriced}
+    assert by[unpriced]["status"] == "not_measured" and "no price" in by[unpriced]["refused_because"]
+    assert by[A]["status"] != "not_measured"
 
 
 def test_cli_a_bad_target_prints_the_json_error_instead_of_a_traceback(tmp_path: Path, capsys) -> None:

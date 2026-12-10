@@ -90,6 +90,9 @@ def summarize(result: dict, percentile: float, budgets: dict[str, int], notes: l
         targets.append({"model_id": model_id, "status": status, "percentile": label, "latency_ms": latency,
                         "measured_ms": measured, "samples": latency["samples"], "failed_calls": summary["failed_calls"],
                         **({"budget_ms": budget} if budget is not None else {})})
+    for refused in result["plan"].get("refused", []):
+        targets.append({"model_id": refused["model_id"], "status": "not_measured", "percentile": label,
+                        "refused_because": refused["refused_because"]})
     order = ("over_budget", "not_measured", "no_budget_set", "within_budget")
     overall = min((t["status"] for t in targets), key=order.index) if targets else "not_measured"
     return core.build_result(
