@@ -260,7 +260,8 @@ def test_the_report_spec_renders_appendix_d_and_the_run_rate_from_the_copied_art
     spec = _read(PHASES / "generate/generate-report.md")
     row = next(line for line in spec.splitlines() if line.startswith("| ⟨ai_appendix_spec⟩"))
     assert "`aws-design-ai.json`" in row and "Declared omission" not in row
-    assert "Do not emit `appendix-ai`" not in spec
+    assert "This worker writes no `appendix-ai` section" in row and "the main window" in row and "design_blocks[]" not in row
+    assert "Never write `appendix-ai` or a TOC link to it" in spec
     assert "`exec-tco`" in spec and "`estimation-ai.json`" in spec
 
 

@@ -35,6 +35,7 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `pricing/region-rates.md` | `skills/shared/pricing/region-rates.md` |
 | `workshop/workshop-invariants.md`       | `skills/shared/workshop/workshop-invariants.md`       |
 | `migration/upfront-credits.md`          | `skills/shared/migration/upfront-credits.md`          |
+| `migration/aws-sign-in-nudge.md` | `skills/shared/migration/aws-sign-in-nudge.md` |
 | `report/report-decision-core.md`        | `skills/shared/report/report-decision-core.md`        |
 | `report/report-appendix-skeleton.md`    | `skills/shared/report/report-appendix-skeleton.md`    |
 | `report/report-integration-validation.md` | `skills/shared/report/report-integration-validation.md` |

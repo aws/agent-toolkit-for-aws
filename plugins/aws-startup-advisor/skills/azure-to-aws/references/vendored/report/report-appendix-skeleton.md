@@ -332,8 +332,8 @@ to the current provider) when `ai-migration/` exists.
 ### Appendix D — AI Migration (`appendix-ai`, conditional)
 
 **Trigger:** an AI track exists — `aws-design-ai.json` or `estimation-ai.json`
-is present in `$MIGRATION_DIR/`. The build instruction for this appendix is
-skill-specific and lives at ⟨ai_appendix_spec⟩ in the report spec; a skill with
+is present in `$MIGRATION_DIR/`. When bedrock-migration-assessment ran that track (`ai-handoff.json` is beside those files), never write the model mapping, cost or workload tables by hand: after the report is written, the skill's main window runs that skill's report script, which inserts them as one block under this heading and adds the section and its contents link when the report has none. The report validator requires the block and fails an edited or out-of-date one.
+⟨ai_appendix_spec⟩ in the report spec names what else the skill writes in this section and where that command runs; a skill with
 no AI track declares the omission. The lettering row above is canonical: when
 the appendix is absent, Appendix E keeps its letter.
 
@@ -526,6 +526,8 @@ a `<dl>` or loose paragraphs. Define monthly run rate as recurring modeled
 cloud-service charges and explicitly distinguish it from total cost of
 ownership.
 
+When bedrock-migration-assessment ran the AI track (`ai-handoff.json` is in `$MIGRATION_DIR/`) and the skill's main window runs that skill's report script after the report is written, the script appends an "AI terms used in this report" table after yours, with the AI terms the report uses and your table does not define. Never write or edit that table. Your own table still needs its three rows, and the report validator requires the appended block and fails an edited or out-of-date one.
+
 ## Skill spec must supply
 
 The report spec (the phase file inside the skill's own references that loaded
@@ -550,7 +552,7 @@ silent.
 | ⟨cost_breakdown_source⟩ / ⟨mandatory_breakdown_rows⟩ / ⟨baseline_breakdown⟩ / ⟨floor_fields⟩ / ⟨extra_cost_columns⟩ | Appendix B inputs: the per-line source, rows that must appear, the current-cost breakdown, the floor fields, extra columns                        |
 | ⟨optimization_sources⟩ / ⟨ri_sp_eligibility_ref⟩                                            | Appendix B.1 inputs: which estimates carry `optimization_opportunities[]`; the skill's RI/SP eligibility reference (same value as the decision core) |
 | ⟨phase_order_source⟩ / ⟨scripts_list⟩ / ⟨cutover_strategy_fields⟩ / ⟨rollback_source⟩ / ⟨rollback_rows⟩ | Appendix C inputs                                                                                                                                  |
-| ⟨ai_appendix_spec⟩                                                                          | Where the skill's Appendix D build instruction lives, or a declared omission                                                                        |
+| ⟨ai_appendix_spec⟩                                                                          | What the skill writes in Appendix D besides the block bedrock-migration-assessment's report script inserts, and where its main window runs that script; or a declared omission |
 | ⟨pack_extras⟩ / ⟨data_artifacts⟩                                                            | Appendix E inputs                                                                                                                                  |
 | ⟨preferences_groups⟩ / ⟨preferences_schema_ref⟩ / ⟨critical_default_caveats⟩                | Appendix F inputs                                                                                                                                  |
 | ⟨baseline_controls_table⟩ / ⟨security_equivalent_label⟩ / ⟨security_extra_columns⟩ / ⟨budget_limit_formula⟩ / ⟨compliance_field⟩ / ⟨cost_guardrail_rows⟩ / ⟨opt_out_procedure⟩ | Appendix G inputs                                                                                                                                  |

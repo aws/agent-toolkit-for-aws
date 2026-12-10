@@ -30,7 +30,8 @@
       "files": [
         "references/phases/discover/discover.md",
         "references/phases/discover/discover-terraform.md",
-        "references/phases/discover/discover-assemble.md"
+        "references/phases/discover/discover-assemble.md",
+        "references/vendored/migration/aws-sign-in-nudge.md"
       ]
     },
     "discover: live fragment": {
