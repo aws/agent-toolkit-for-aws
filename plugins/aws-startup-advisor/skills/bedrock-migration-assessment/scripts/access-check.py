@@ -188,15 +188,16 @@ def classify(record: Any, aws_model_id: str, endpoint: str) -> dict:
 def _target_endpoint(row: dict, aws_model_id: str) -> str:
     """bedrock-mantle when the row says so: the design's `mantle_*` migration_path convention (for example
     `mantle_messages` for an Anthropic Mantle Messages target — not every Mantle row is a bare proprietary
-    GPT id), or this script's own --map `mantle:` encoding (`migration_path` "mantle"). Falls back to the
-    model id itself (`is_mantle_model`) only for a row with no migration_path at all, so a bare proprietary
-    GPT id is still caught."""
+    GPT id), or this script's own --map `mantle:` encoding (`migration_path` "mantle"). A bare proprietary
+    GPT id (`is_mantle_model`) is always bedrock-mantle whatever the row's migration_path — it has no
+    bedrock-runtime form — so an unprefixed --map of such an id ("runtime" path) is still caught. Everything
+    else is bedrock-runtime."""
     path = row.get("migration_path")
     if isinstance(path, str) and (path == "mantle" or path.startswith("mantle_")):
         return "bedrock-mantle"
-    if isinstance(path, str) and path:
-        return "bedrock-runtime"
-    return "bedrock-mantle" if probe.is_mantle_model(aws_model_id) else "bedrock-runtime"
+    if probe.is_mantle_model(aws_model_id):
+        return "bedrock-mantle"
+    return "bedrock-runtime"
 
 
 def check(design: dict, availability: Any, design_region: str | None, availability_region: str | None,

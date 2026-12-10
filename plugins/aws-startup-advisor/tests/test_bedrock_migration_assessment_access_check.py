@@ -260,6 +260,15 @@ def test_cli_map_marks_an_anthropic_mantle_target_too(tmp_path) -> None:
     assert code == 0 and out["targets"][0]["endpoint"] == "bedrock-mantle" and out["targets"][0]["status"] == "needs_mantle"
 
 
+def test_cli_map_of_a_bare_gpt_id_without_the_mantle_prefix_is_still_mantle(tmp_path) -> None:
+    # A bare proprietary GPT id has no bedrock-runtime form; an unprefixed --map records migration_path
+    # "runtime", but the target must still be checked as bedrock-mantle and never reported Reachable now,
+    # even with an all-AVAILABLE capture.
+    code, out = _cli(tmp_path, "--map", f"gpt-4o={MANTLE_MODEL}",
+                     availability={MANTLE_MODEL: _resp(model_id=MANTLE_MODEL)}, design=None)
+    assert code == 0 and out["targets"][0]["endpoint"] == "bedrock-mantle" and out["targets"][0]["status"] == "needs_mantle"
+
+
 def test_cli_map_design_has_no_design_sha256_because_it_was_never_on_disk(tmp_path) -> None:
     code, out = _cli(tmp_path, "--map", f"gpt-4o={MANTLE_MODEL}", design=None)
     assert code == 0 and out["design_sha256"] is None

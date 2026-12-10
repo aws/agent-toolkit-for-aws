@@ -452,9 +452,10 @@ def render_access(ctx: dict) -> str:
     top = ACCESS_STATUS_LABELS.get(access.get("status"), access.get("status"))
     intro = (f"<p>Checked against the access you captured{f' for {e(region)}' if region else ''}. "
              f"Overall: {e(top)}. A Reachable-now status means the account has model access; for anything else, "
-             "complete the step shown before you move traffic. The calling role still needs its own "
-             "<code>bedrock:InvokeModel</code> permission — this check reads account-level access, not IAM. This "
-             "reflects the access at capture time, so re-check close to cutover.</p>")
+             "complete the step shown before you move traffic. The calling role still needs its own permission "
+             "to invoke each model on the endpoint it uses (<code>bedrock:InvokeModel</code>, or "
+             "<code>bedrock-mantle:CreateInference</code> for a Mantle target) — this check reads account-level "
+             "access, not IAM. This reflects the access at capture time, so re-check close to cutover.</p>")
     return _section("exec-access", intro + _table("Model access readiness",
                     ["Source model", "Bedrock model", "Access status", "What to do"], rows))
 
