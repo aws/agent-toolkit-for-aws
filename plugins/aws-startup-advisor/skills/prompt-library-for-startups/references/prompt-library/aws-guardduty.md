@@ -25,7 +25,7 @@ AWS GuardDuty is a threat detection service that continuously monitors for malic
 
 ## Requirements
 
-GuardDuty is a paid AWS service. Each Region starts with a 30-day trial at no cost, then you pay based on the data GuardDuty analyzes. AI Protection adds no charge unless there is Amazon Bedrock or Amazon SageMaker activity to watch. Current prices: https://aws.amazon.com/guardduty/pricing/. Before turning GuardDuty on, estimate the cost from the account's usage and show it to the founder.
+GuardDuty is a paid AWS service. The first time GuardDuty is turned on in a Region, the account gets a 30-day trial at no cost there; an account that has used GuardDuty in that Region before pays from the first day. After that, you pay based on the data GuardDuty analyzes. AI Protection adds no charge unless there is Amazon Bedrock or Amazon SageMaker activity to watch. Current prices: https://aws.amazon.com/guardduty/pricing/. Before turning GuardDuty on, check whether a trial applies (if GuardDuty already has a detector in a Region, its Usage page shows the trial days left), estimate the cost from the account's usage, and show it to the founder.
 
 Deploy and configure the following components:
 
@@ -47,7 +47,7 @@ Deploy and configure the following components:
    - Set up custom insights for critical findings
 
 3. **EventBridge Rule**
-   - Create an EventBridge rule to capture critical and high severity findings
+   - Create an EventBridge rule to capture critical and high severity findings, and every AI Protection finding
    - Filter for findings with severity labels "CRITICAL" or "HIGH", plus every GuardDuty AI Protection finding (`Impact:IAMUser/CostHarvesting`, `Impact:IAMUser/AnomalousModelInvocation`, `Impact:IAMUser/PromptInjection.Direct`), which default to Low severity
    - Support findings from both GuardDuty and Security Hub
 

@@ -39,7 +39,7 @@ If a user request conflicts with any MUST-follow constraint or puts data at risk
 - **State Management**: Encrypted, versioned S3 backend with DynamoDB lock table
 - **Environment Strategy**: Single AWS account with separate VPCs (disjoint CIDRs) for dev/prod
 - **CI/CD**: GitHub Actions with OIDC authentication
-- **Security**: Enable CloudTrail and GuardDuty (with AI Protection, in every enabled region) with SNS notifications that include AI Protection findings. GuardDuty is a paid service with a 30-day trial at no cost in each Region: before enabling it, show the founder https://aws.amazon.com/guardduty/pricing/ and an estimate of its cost
+- **Security**: Enable CloudTrail and GuardDuty (with AI Protection, in every enabled region) with SNS notifications that include AI Protection findings. GuardDuty is a paid service, with a 30-day trial at no cost only the first time it is turned on in a Region: before enabling it, show the founder https://aws.amazon.com/guardduty/pricing/ and an estimate of its cost
 - **Observability**: Minimum 1 CloudWatch alarm per service with SNS notifications
 - **Reliability**: Multi-AZ for data stores, required resource tagging, automated snapshots
 - **Cost Controls**: AWS Budget with 80% threshold alerts, Cost Anomaly Detection

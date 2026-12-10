@@ -215,7 +215,7 @@
       "reason": "security: tell founders GuardDuty is a paid service, with the trial and current pricing, before the agent turns it on",
       "origin": "agent-toolkit-for-aws feat/guardduty-ai-protection",
       "find": "Deploy and configure the following components:",
-      "replace": "GuardDuty is a paid AWS service. Each Region starts with a 30-day trial at no cost, then you pay based on the data GuardDuty analyzes. AI Protection adds no charge unless there is Amazon Bedrock or Amazon SageMaker activity to watch. Current prices: https://aws.amazon.com/guardduty/pricing/. Before turning GuardDuty on, estimate the cost from the account's usage and show it to the founder.\n\nDeploy and configure the following components:"
+      "replace": "GuardDuty is a paid AWS service. The first time GuardDuty is turned on in a Region, the account gets a 30-day trial at no cost there; an account that has used GuardDuty in that Region before pays from the first day. After that, you pay based on the data GuardDuty analyzes. AI Protection adds no charge unless there is Amazon Bedrock or Amazon SageMaker activity to watch. Current prices: https://aws.amazon.com/guardduty/pricing/. Before turning GuardDuty on, check whether a trial applies (if GuardDuty already has a detector in a Region, its Usage page shows the trial days left), estimate the cost from the account's usage, and show it to the founder.\n\nDeploy and configure the following components:"
     },
     {
       "id": "guardduty-ai-protection-plan",
@@ -225,6 +225,15 @@
       "origin": "agent-toolkit-for-aws feat/guardduty-ai-protection",
       "find": "      - Malware Protection ",
       "replace": "      - Malware Protection \n      - AI Protection (always; it adds no charge without Amazon Bedrock or Amazon SageMaker activity)"
+    },
+    {
+      "id": "guardduty-ai-findings-rule",
+      "slug": "aws-guardduty",
+      "reason": "security: GuardDuty AI Protection detects stolen keys used to run Amazon Bedrock models; its findings default to Low severity",
+      "find": "   - Create an EventBridge rule to capture critical and high severity findings",
+      "replace": "   - Create an EventBridge rule to capture critical and high severity findings, and every AI Protection finding",
+      "origin": "agent-toolkit-for-aws feat/guardduty-ai-protection",
+      "target": "prompt"
     },
     {
       "id": "guardduty-ai-findings-filter",
@@ -272,13 +281,22 @@
       "replace": "- 🟡 YELLOW: GuardDuty enabled but no alerting OR findings not reviewed regularly\n- 🟡 YELLOW: GuardDuty enabled but AI Protection off while Amazon Bedrock or Amazon SageMaker is in use"
     },
     {
+      "id": "security-baseline-alerting-ai-protection",
+      "slug": "security-baseline-evaluation",
+      "reason": "security: GuardDuty AI Protection detects stolen keys used to run Amazon Bedrock models; its findings default to Low severity",
+      "find": "- [ ] GuardDuty findings sent to SNS/email for high severity",
+      "replace": "- [ ] GuardDuty findings sent to SNS/email for high severity and every AI Protection finding (they default to Low severity)",
+      "origin": "agent-toolkit-for-aws feat/guardduty-ai-protection",
+      "target": "prompt"
+    },
+    {
       "id": "full-deployment-guardduty-ai-protection",
       "slug": "full-aws-deployment-agent",
       "target": "prompt",
       "reason": "security: GuardDuty AI Protection detects stolen keys used to run Amazon Bedrock models; its findings default to Low severity; tell founders GuardDuty is a paid service, with the trial and current pricing, before the agent turns it on; attackers often run stolen keys in Regions the account doesn't use, so GuardDuty covers every enabled Region",
       "origin": "agent-toolkit-for-aws feat/guardduty-ai-protection",
       "find": "- **Security**: Enable CloudTrail and GuardDuty with SNS notifications",
-      "replace": "- **Security**: Enable CloudTrail and GuardDuty (with AI Protection, in every enabled region) with SNS notifications that include AI Protection findings. GuardDuty is a paid service with a 30-day trial at no cost in each Region: before enabling it, show the founder https://aws.amazon.com/guardduty/pricing/ and an estimate of its cost"
+      "replace": "- **Security**: Enable CloudTrail and GuardDuty (with AI Protection, in every enabled region) with SNS notifications that include AI Protection findings. GuardDuty is a paid service, with a 30-day trial at no cost only the first time it is turned on in a Region: before enabling it, show the founder https://aws.amazon.com/guardduty/pricing/ and an estimate of its cost"
     },
     {
       "id": "mvp-guardduty-ai-protection",
@@ -287,7 +305,7 @@
       "reason": "security: GuardDuty AI Protection detects stolen keys used to run Amazon Bedrock models; its findings default to Low severity; tell founders GuardDuty is a paid service, with the trial and current pricing, before the agent turns it on",
       "origin": "agent-toolkit-for-aws feat/guardduty-ai-protection",
       "find": "    •   Enable CloudTrail, GuardDuty, IAM least privilege",
-      "replace": "    •   Enable CloudTrail, GuardDuty with AI Protection, IAM least privilege. GuardDuty is a paid service with a 30-day trial at no cost in each Region: before enabling it, show the founder https://aws.amazon.com/guardduty/pricing/ and an estimate of its cost"
+      "replace": "    •   Enable CloudTrail, GuardDuty with AI Protection, IAM least privilege. Send high-severity GuardDuty findings and every AI Protection finding (they default to Low severity) to an SNS email notification through an EventBridge rule. GuardDuty is a paid service, with a 30-day trial at no cost only the first time it is turned on in a Region: before enabling it, show the founder https://aws.amazon.com/guardduty/pricing/ and an estimate of its cost"
     },
     {
       "id": "multi-region-ai-protection-check",
@@ -306,6 +324,24 @@
       "origin": "agent-toolkit-for-aws feat/guardduty-ai-protection",
       "find": "| GuardDuty | ✅/❌ | [#] | [details] |",
       "replace": "| GuardDuty | ✅/❌ | [#] | [details] |\n| GuardDuty AI Protection | ✅/❌ | [#] | [details] |"
+    },
+    {
+      "id": "multi-region-short-ai-protection-check",
+      "slug": "multi-region-assessment",
+      "reason": "security: GuardDuty AI Protection detects stolen keys used to run Amazon Bedrock models; its findings default to Low severity",
+      "find": "1. **Security Services**: GuardDuty, Security Hub, Inspector, IAM Access Analyzer status and findings",
+      "replace": "1. **Security Services**: GuardDuty (including whether AI Protection is on), Security Hub, Inspector, IAM Access Analyzer status and findings",
+      "origin": "agent-toolkit-for-aws feat/guardduty-ai-protection",
+      "target": "prompt"
+    },
+    {
+      "id": "multi-region-short-ai-protection-row",
+      "slug": "multi-region-assessment",
+      "reason": "security: GuardDuty AI Protection detects stolen keys used to run Amazon Bedrock models; its findings default to Low severity",
+      "find": "2. Security Services Status (table: Service | Status | Findings)",
+      "replace": "2. Security Services Status (table: Service | Status | Findings, with a GuardDuty AI Protection row)",
+      "origin": "agent-toolkit-for-aws feat/guardduty-ai-protection",
+      "target": "prompt"
     }
   ]
 }

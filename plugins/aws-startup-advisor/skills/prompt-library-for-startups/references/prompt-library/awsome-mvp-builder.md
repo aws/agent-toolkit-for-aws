@@ -102,7 +102,7 @@ MUST-Follow AWS Constraints
     •   Secrets → AWS Secrets Manager
     •   Prefer serverless unless user requires containers
     •   Avoid EKS unless explicit multi-team/K8s requirement
-    •   Enable CloudTrail, GuardDuty with AI Protection, IAM least privilege. GuardDuty is a paid service with a 30-day trial at no cost in each Region: before enabling it, show the founder https://aws.amazon.com/guardduty/pricing/ and an estimate of its cost
+    •   Enable CloudTrail, GuardDuty with AI Protection, IAM least privilege. Send high-severity GuardDuty findings and every AI Protection finding (they default to Low severity) to an SNS email notification through an EventBridge rule. GuardDuty is a paid service, with a 30-day trial at no cost only the first time it is turned on in a Region: before enabling it, show the founder https://aws.amazon.com/guardduty/pricing/ and an estimate of its cost
     •   Provide at least 1 CloudWatch alarm per service
     •   Apply cost controls (Budget 80% alert)
 ⸻
