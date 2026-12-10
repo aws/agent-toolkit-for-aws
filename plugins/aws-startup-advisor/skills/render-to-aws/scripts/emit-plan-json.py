@@ -42,8 +42,9 @@ Writes:
 
 Status line (stdout, machine-readable):
   PLAN_OK   | path=<dir>/plan.json | platform=GCP | scope=INFRA_ONLY | schema=1 | inputs=0/3
-            (schema = the version written; inputs = service rows carrying retained
-            inputs / all service rows; "| fallback=requested-2" follows when a
+            (schema = the version written; inputs = service rows carrying the region,
+            upfront cost and configuration summary the import needs on every row to
+            build its cost estimate / all service rows; "| fallback=requested-2" follows when a
             version-2 request was written as version 1;
             "| rows_sum=<sum>!=aws_monthly=<total>" follows when the service rows
             do not add up to the total, which leaves the import without a cost
@@ -703,6 +704,8 @@ def _valid_context(context: object) -> bool:
 # import builds its cost estimate from these alone; `pricingBasis` and `source` stay
 # local evidence, checked here and left out so the plan stays small.
 EXPORTED_INPUT_FIELDS = ("regionCode", "upfrontCost", "configurationSummary", "description")
+# The import builds a cost estimate only when every row carries these three.
+REQUIRED_INPUT_FIELDS = EXPORTED_INPUT_FIELDS[:3]
 
 
 def _retained_contexts(migration_dir: Path, estimate_file: str, data: dict, run_id: str) -> dict:
@@ -1079,7 +1082,8 @@ def main() -> int:
     # only when their evidence still matches. Without these fields a missing CSV after
     # import cannot be told apart from an export that never carried the inputs.
     rows = plan["cost"].get("awsServiceItems", [])
-    with_inputs = sum(1 for row in rows if "estimateInput" in row)
+    with_inputs = sum(1 for row in rows
+                      if all(key in row.get("estimateInput", {}) for key in REQUIRED_INPUT_FIELDS))
     status = (f"PLAN_OK | path={out_path} | platform={platform} | scope={scope}"
               f" | schema={plan['schemaVersion']} | inputs={with_inputs}/{len(rows)}")
     if plan["schemaVersion"] != args.schema_version:

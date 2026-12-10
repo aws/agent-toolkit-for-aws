@@ -369,6 +369,17 @@ def test_status_line_reports_written_version_and_rows_with_inputs(tmp_path):
     assert cli(run, "--schema-version", "2").endswith("| schema=2 | inputs=1/2")
 
 
+@pytest.mark.parametrize("field", ["regionCode", "upfrontCost", "configurationSummary"])
+def test_status_line_counts_only_rows_with_every_input_the_import_needs(tmp_path, field):
+    run = seed(tmp_path / "run")
+    estimate = read(run, "estimation-infra.json")
+    del first_entry(estimate)["estimateInput"][field]
+    save(run, "estimation-infra.json", estimate)
+    # The row keeps the inputs it has; it is not counted, so the line shows the gap.
+    assert field not in plan(run)["cost"]["awsServiceItems"][0]["estimateInput"]
+    assert cli(run, "--schema-version", "2").endswith("| schema=2 | inputs=1/2")
+
+
 def test_status_line_names_a_fallback_to_version_one(tmp_path):
     run = seed(tmp_path / "run")
     estimate = read(run, "estimation-infra.json")
