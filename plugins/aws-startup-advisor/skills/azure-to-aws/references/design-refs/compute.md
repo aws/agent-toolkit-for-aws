@@ -128,93 +128,39 @@ fine), no GPU requirement, and no x86-only binary dependency in the app-code sig
 Runs **after** a service is chosen. It is not a seventh criterion, because the six select
 a service and never touch capacity; adding one would break first-match-wins.
 
-The engine is the **continuous rule shared with `gcp-to-aws`** — required capacity =
-`capacity × p95 × headroom`, picked against the chosen family's catalog, anchored to the
-like-for-like size and bounded below by a `step_cap` tied to `cost_optimization`. It
-replaced the old three-band bucketer, which lost resolution (a VM at 36% P95 and one at
-69% both landed on "half"). The family-mapping table `knowledge/design/vm-ec2-sizing.json`
-is **unchanged** — it is the catalog the formula picks sizes within, not something the
-formula re-derives. Every tunable is in `knowledge/estimate/rightsizing-thresholds.json`;
-nothing below is computed from prose.
+**VMs and scale sets are sized like-for-like.** Look the source SKU up in
+`knowledge/design/vm-ec2-sizing.json` (nearest-not-smaller on vCPU and memory) and stamp
+`sizing_provenance: "table"` (or `model_prior` + a `warnings[]` entry for an unlisted SKU,
+§ Status), `confidence: inferred`. App Service Plans size the same way from
+`knowledge/design/appservice-eb-sizing.json` (RDfA defines no CPU/memory metric for
+`serverfarms`). GPU (NC/ND/NV), HPC (HB/HX), storage-optimized (L), and
+memory-optimized-XL (M) rows are decisions, not lookups (`vm-ec2-sizing.json`
+`_gpu_caveat`, the `requires_decision` flag).
 
-- **No eligible utilization** (no metric row, `metric_error: true`, `sample_count <= 0`,
-  short/unknown/null `window_days`, or `cost_optimization: conservative`) → keep the
-  like-for-like table size, `sizing_provenance: "table"` (or `model_prior` for an unlisted
-  SKU, § Status), `confidence: inferred`, and a `declared_reason` (`conservative`,
-  `insufficient`, `memory_unavailable`, `short_window`) stating which. App Service Plans
-  reach only this path — RDfA defines no CPU/memory metric for `serverfarms`, so EB sizes
-  from `knowledge/design/appservice-eb-sizing.json` as before.
-- **Eligible P95** (`metric_error: false`, `sample_count > 0`, numeric
-  `window_days >= min_window_days`, and `cost_optimization` `balanced` or `aggressive`) →
-  run the measured rule below, stamp `confidence: measured`, and cite the evidence. A
-  sampled P95 of zero is valid.
+**No measured auto-downsize runs for a VM**, on any `cost_optimization`, and that is
+deliberate. The only VM memory metric Azure captures is `Available Memory Bytes`
+(`discover-rdfa.md` Step 3 — there is no memory-percent for a VM), and its P95 is the
+_idle_ tail: the free-memory level that holds in the least-busy 95% of samples. Sizing
+memory from `source − available_p95` would set the requirement near the **5th percentile
+of memory use** and under-provision a VM that is busy only part of the time —
+`floors.never_below_requirement` cannot catch that, because the requirement itself is too
+low. Azure's general-purpose, memory, and compute families are fixed-ratio, so a smaller
+size always carries proportionally less memory; without a trustworthy busy-tail memory
+signal there is no safe downsize to make. The old three-band bucketer shrank VM memory
+anyway on a single P95, which is the unsafe behaviour this removal fixes.
 
-### The measured rule (VMs and scale sets → EC2)
+Converging VM right-sizing onto the continuous engine is a **follow-up**, gated on a
+busy-tail VM memory signal in discovery (a low-percentile or per-interval-minimum
+`Available Memory Bytes`) plus the AMD/Arm/Graviton family ladders and `t3` burstable
+baselines the engine would need — `vm-ec2-sizing.json` carries only x86
+`m6i`/`r6i`/`c6i`/`t3` ladder rows today, and step 2 of a continuous rule forbids inventing
+rungs. Until then VMs stay like-for-like.
 
-Applies to the general-purpose, compute-, memory-, and burstable-class rows
-(B/D/Da/Dp/E/Ea/F/Fa). GPU (NC/ND/NV), HPC (HB/HX), storage-optimized (L), and
-memory-optimized-XL (M) rows are **decisions, not lookups** (`vm-ec2-sizing.json`
-`_gpu_caveat`, the `requires_decision` flag) — they stay like-for-like here.
-
-1. **Anchor.** The like-for-like EC2 type is the source SKU's `vm-ec2-sizing.json` row
-   (nearest-not-smaller on vCPU and memory — unchanged). Record it as `like_for_like`
-   whatever the outcome, so Estimate can build the 1:1-lift band.
-2. **Catalog.** The family's size ladder is the set of `aws.instance_type` values this
-   table maps to that family (via `_family_classes`), sorted ascending by vCPU then
-   memory. Pick only from enumerated rows: a rung the table does not carry is
-   `model_prior` + a `warnings[]` entry, never an invented size (§ Status).
-3. **Requirement.** `required_vcpu = source_vcpu × (cpu_percent.p95 / 100) × headroom_factor`.
-   For memory, use `memory_signal.vm`:
-   `required_memory_gib = max(source_memory_gib − memory_available_bytes.p95 / 2^30, 0) × headroom_factor`
-   when the memory row is eligible; otherwise `required_memory_gib = source_memory_gib`
-   (size on CPU alone, `declared_reason: "memory_unavailable"` recorded in `sized_from`).
-4. **Pick.** `uncapped` = the smallest ladder size **at or below the anchor** meeting both
-   requirements. Measured sizing **never picks above the anchor**: when nothing at or below
-   it fits, the pick is the anchor with `sizing_note` `memory_bound` (required memory above
-   the anchor's) or `cpu_bound`. For a burstable target (B-class → t3/t3a) a size is
-   acceptable only when `floors.burstable_caution` holds.
-5. **Cap.** `capped = max(uncapped, anchor − step_cap)` by ladder position; `step_cap` is
-   2 for `balanced`, null (family minimum) for `aggressive`. `aws_config.instance_type` is
-   `capped`.
-6. **VM memory caution.** When `capped`'s memory is **below** the source memory, the
-   downsize rests on `Available Memory Bytes`, whose P95 tail is unverified
-   (`memory_signal._vm_tail_caution`): add `sizing_note: "memory_downsize_unverified"` and
-   a `warnings[]` entry with code `rightsizing_memory_unverified` (`design-infra.md`
-   § Warning codes, `severity: "review"`) naming the metric and requiring a load test
-   before cutover.
-7. **Record**, per `schema-design-aws.md`: `sizing_provenance: "measured"` and
-   `confidence: "measured"`; `sizing_source` = the Azure input
-   (`{sku_name, vcpu, memory_gib}`); and the sizing evidence cited **inside `aws_config`**
-   (schema § `services[]`: a measured entry cites its evidence in `rationale` or
-   `aws_config`) as `aws_config.sizing_evidence: {cpu_p95, memory_available_p95_gib,
-   window_days, required_vcpu, required_memory_gib, like_for_like, uncapped, capped,
-   step_cap}`. `like_for_like` is the anchor EC2 type.
-
-**Provenance reconciliation.** `schema-design-aws.md` § `sizing_provenance` is the home of
-the measured/declared split — its vocabulary is `{table, measured, user_stated,
-model_prior}`, and a size derived from an eligible observed metric via
-`rightsizing-thresholds.json` is `sizing_provenance: "measured"` (this is where
-`gcp-to-aws`'s `measured`/`declared` axis lives on the Azure side). So:
-
-- **Measured** (the rule above ran on eligible metrics) → `sizing_provenance: "measured"`,
-  `confidence: "measured"`, evidence in `aws_config.sizing_evidence`.
-- **Declared / gated** (no eligible metric, or `cost_optimization: conservative`) →
-  like-for-like size, `sizing_provenance: "table"` (or `model_prior` for an unlisted SKU,
-  with a `warnings[]` entry — § Status), `confidence: "inferred"`, and a `declared_reason`.
-
-`confidence` (`deterministic | measured | inferred | billing_inferred`) and
-`sizing_provenance` are not two spellings of one fact: `confidence` is how much the
-decision is trusted, `sizing_provenance` is where the number came from. On a right-sized
-VM both read `measured`; on a declared VM they read `inferred` and `table`.
-
-**Worked example** (`cost_optimization: balanced`): a `Standard_D8s_v5` (8 vCPU / 32 GiB,
-anchor `m6i.2xlarge`) at `cpu_percent.p95` 18, `memory_available_bytes.p95` 24 GiB over a
-30-day window → required `8 × 0.18 × 1.3 = 1.87` vCPU and `(32 − 24) × 1.3 = 10.4` GiB →
-smallest m6i at or below the anchor meeting both is `m6i.xlarge` (4 / 16); `capped` holds
-there (one step down, within `step_cap` 2). Its 16 GiB is below the source's 32, so
-`sizing_note: "memory_downsize_unverified"` and the load-test warning. The old half-band
-would have put every D8s between 35% and 70% on `m6i.xlarge` regardless; here a D8s at P95
-55% lands on `m6i.2xlarge` instead, which is the resolution the bands lost.
+The continuous `capacity × p95 × headroom` engine in
+`knowledge/estimate/rightsizing-thresholds.json` **does** run for databases, which expose a
+true `memory_percent` (a busy-tail utilization fraction) — see `database.md § 6`. It
+replaced the old three-band bucketer there, which lost resolution (a DB at 36% P95 and one
+at 69% both landed on "half").
 
 Sizing never revisits the service choice. If the right size for the chosen service does
 not exist, that is a finding for the report, not a reason to re-run the rubric.
