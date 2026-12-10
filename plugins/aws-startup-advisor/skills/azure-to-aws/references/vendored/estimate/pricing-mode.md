@@ -38,9 +38,11 @@ Before any calculation, surface the status:
 
 Every rate in the pricing file is `_meta.region` (us-east-1). Read the design's
 `target_region` (`preferences.json` → `global.target_region`; in render-to-aws the key is
-`global.aws_region`). When it differs, load `references/vendored/pricing/region-rates.md` first
-and follow it: it offers measured prices for that Region to a user who signs in to AWS, records
-the answer in `$MIGRATION_DIR/region-rates.json`, and never blocks the estimate. It is the only
+`global.aws_region`). When it is a commercial AWS Region, us-east-1 included, load
+`references/vendored/pricing/region-rates.md` first and follow it: it offers measured prices for that Region
+to a user who signs in to AWS (for us-east-1, a check of the cached rates against the current
+price list), records the answer in `$MIGRATION_DIR/region-rates.json`, and never blocks the
+estimate. It is the only
 live price lookup in Estimate, and it measures only rows this pricing file already has. Then
 price each row by the first rule that has an answer for it:
 
@@ -83,7 +85,18 @@ no measured row, "Priced at us-east-1 rates × the <region> factors (…)". When
 `rows_at_basis` is above zero, add that M rows are still at us-east-1 rates. Never present
 us-east-1 figures as another Region's estimate without that sentence.
 
-Same Region as the file: no factor, no note.
+Same Region as the file (us-east-1): rules 2 to 4 do not apply, so there is no factor and no
+`pricing_source.region_factor`. Every row is priced at its cached rate, except when
+`region-rates.json` is `measured`: rule 1 then prices a row found in `rates` at that rate. It
+equals the cached rate for a row that matched, and a row under `price_changes` is priced at its
+live rate. Record `pricing_source.live_check = { checked_rows, measured_rows, measured_on, price_changes }`
+so Generate and the report can state it. `checked_rows` is the number of rows in the file's
+`rates` (the "Checked N of 167" count Step 4 told the user), `measured_rows` the number of those
+rows this estimate prices (0 when the design uses none), `measured_on` the file's date, and
+`price_changes` only the file's `price_changes` entries for rows this estimate prices (`{}` when
+none moved or none is priced). Say next to the total how many cached rows were checked
+(`checked_rows`), and name each row under `price_changes` with its live and cached price; when
+`region-rates.json` is absent or not measured, add nothing and write no `live_check`.
 
 ## Pricing hierarchy (per-service lookup order)
 

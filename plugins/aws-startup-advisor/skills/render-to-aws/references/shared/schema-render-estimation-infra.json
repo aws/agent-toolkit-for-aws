@@ -48,7 +48,7 @@
         },
         "services_by_source": {
           "type": "object",
-          "description": "Buckets services by how their rate was obtained. Every priced row is a pricing-cache row, so there is no live bucket (a row whose Region rate was measured for a signed-in user stays 'cached' and is counted in region_factor.measured_rows): 'cached' came from the pricing cache, 'fallback' from a stale cache entry, 'estimated' from a rate the cost engine itself states verbatim.",
+          "description": "Buckets services by how their rate was obtained. Every priced row is a pricing-cache row, so there is no live bucket (a row whose Region rate was measured for a signed-in user stays 'cached' and is counted in region_factor.measured_rows, or in live_check.measured_rows for a us-east-1 target): 'cached' came from the pricing cache, 'fallback' from a stale cache entry, 'estimated' from a rate the cost engine itself states verbatim.",
           "properties": {
             "cached": {
               "type": "array",
@@ -76,6 +76,7 @@
             "type": "string"
           }
         },
+        "live_check": {"type": "object", "description": "us-east-1 target only, set when region-rates.json is measured (pricing-mode.md Step 0c rule 1): the cached rows checked against the AWS Price List. checked_rows is the number of rows in region-rates.json rates; measured_rows counts the rows of those the estimate prices (0 when the design uses none); price_changes lists the priced rows whose live rate differs from the pricing file's, keyed by pricing-file path, empty when none moved or none is priced.", "required": ["checked_rows", "measured_rows", "measured_on", "price_changes"], "additionalProperties": false, "properties": {"checked_rows": {"type": "integer", "minimum": 1}, "measured_rows": {"type": "integer", "minimum": 0}, "measured_on": {"type": "string"}, "price_changes": {"type": "object", "additionalProperties": {"type": "object", "required": ["live", "cached"], "additionalProperties": false, "properties": {"live": {"type": "number", "minimum": 0}, "cached": {"type": "number", "minimum": 0}}}}}},
         "region_factor": {
           "type": "object",
           "required": [

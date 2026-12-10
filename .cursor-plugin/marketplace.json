@@ -25,7 +25,7 @@
     {
       "name": "aws-agents-for-devsecops",
       "source": "./plugins/aws-agents-for-devsecops",
-      "description": "Investigate incidents, scan code for vulnerabilities, and run penetration tests with AWS DevOps Agent and AWS Security Agent."
+      "description": "Investigate incidents, scan code for vulnerabilities, and run penetration tests with AWS Ops Agent and AWS Security Agent."
     },
     {
       "name": "aws-startup-advisor",
