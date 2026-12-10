@@ -19,16 +19,18 @@ import json
 from pathlib import Path
 from typing import Any
 
-# One label per access-check status. Keep in lockstep with access-check.py's SEVERITY statuses.
+# One label per access-check status, in access-check.py's SEVERITY order. The key set must stay in
+# lockstep with that SEVERITY tuple (test_the_status_labels_cover_exactly_the_check_statuses guards
+# it): a status with no label here renders the raw token to the founder.
 ACCESS_STATUS_LABELS = {
     "enabled": "Reachable now",
     "requested_pending": "Access requested — pending",
     "not_available_in_region": "Not served in this Region",
     "model_not_found": "Not found in this Region",
-    "needs_explicit_enable": "Enable on the Bedrock console",
+    "needs_explicit_enable": "Enable in the Bedrock Model catalog",
     "needs_first_use_form": "Enable and submit the use-case form",
     "needs_mantle": "Verify on the bedrock-mantle endpoint",
-    "needs_marketplace_perms": "Grant Marketplace permissions",
+    "needs_account_access": "Request account access from AWS",
     "unknown": "Not verified",
 }
 
@@ -91,13 +93,32 @@ def target_rows(access: dict) -> list[dict]:
     return [t for t in access.get("targets", []) if isinstance(t, dict)]
 
 
+def _design_is_current(readiness_path: Path, access: dict) -> bool:
+    """A readiness payload is for the CURRENT design only when its recorded design_sha256 is the
+    SHA-256 of the sibling aws-design-ai.json. This is the same guard readiness._access_readiness
+    applies to the assessment's own run directory, kept here so every renderer and the validator
+    share it: a result the Access check left for an EARLIER design — a refresh that failed after a
+    design change leaves `--out` untouched (availability_unreadable, availability_invalid, …) — or a
+    `--map` result (null design_sha256) is stale, and must render the gate rather than the earlier
+    design's models as reachable while the current models are missing."""
+    design_sha = access.get("design_sha256")
+    if not isinstance(design_sha, str):
+        return False
+    try:
+        current = hashlib.sha256((readiness_path.parent / "aws-design-ai.json").read_bytes()).hexdigest()
+    except OSError:
+        return False
+    return design_sha == current
+
+
 def section_state(path: Path) -> tuple[str, dict | None, str | None]:
     """Decide, once, whether the model-access section at `path` renders a populated table or the
     go-live gate. Returns ("table", payload, sha256) when the Access check left a usable result
-    with at least one target row, else ("gate", None, None) — an absent, unreadable, wrong-shaped,
-    or target-less file is the gate. Both the renderer (integration-validation.py) and the gate
-    (validate-migration-report.py) call this so they never disagree on which state a run is in."""
+    with at least one target row FOR THE CURRENT design, else ("gate", None, None) — an absent,
+    unreadable, wrong-shaped, target-less, or stale-design file is the gate. The renderers
+    (integration-validation.py, report-ai.py) and the gate (validate-migration-report.py) all call
+    this so they never disagree on which state a run is in."""
     data, digest = load(path)
-    if data is not None and target_rows(data):
+    if data is not None and target_rows(data) and _design_is_current(path, data):
         return "table", data, digest
     return "gate", None, None

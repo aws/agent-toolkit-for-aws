@@ -865,6 +865,12 @@ def test_each_host_generate_runs_the_access_check_before_the_report(host) -> Non
     assert text.index("access-check.py") < report.start(), host
     # It is the combined-report model-access table this step populates, read back by the splice.
     assert "report-integration-validation.md" in text
+    # F8: the step must ALWAYS run the check — pass the named capture when it exists and drop only
+    # --availability otherwise — never skip it when there is no capture. The always-run form is what
+    # stops a re-accepted design from leaving a stale table; restoring the pre-fix "skip it … shows
+    # the gate" wording must fail here.
+    assert '--availability "$BMA_DIR/model-availability.json"' in text, host
+    assert "shows the gate" not in text, host
 
 
 @pytest.mark.parametrize("host", HOSTS)
@@ -986,13 +992,15 @@ def test_the_script_copied_into_a_skill_reads_the_sibling_skills_catalog(tmp_pat
 
 
 def _access(run_dir: Path, status: str = "needs_explicit_enable") -> None:
-    """Write an access-readiness.json the way bedrock-migration-assessment's Access check would."""
+    """Write an access-readiness.json the way bedrock-migration-assessment's Access check would,
+    recording the sha256 of the current aws-design-ai.json as its design_sha256 so section_state
+    treats it as current (a result for an older design renders the gate)."""
     _dump(run_dir / "access-readiness.json", {
-        "ok": True, "check": "access", "status": status,
+        "ok": True, "check": "access", "status": status, "design_sha256": _sha(run_dir / "aws-design-ai.json"),
         "design_region": "us-east-1", "availability_region": "us-east-1", "availability_read": True,
         "targets": [{"source_model_id": "gpt-4o", "aws_model_id": "anthropic.claude-sonnet-4-5-20250929-v1:0",
                      "foundation_model_id": "anthropic.claude-sonnet-4-5-20250929-v1:0", "endpoint": "bedrock-runtime",
-                     "status": status, "detail": "Enable it on the Bedrock console Model access page."}],
+                     "status": status, "detail": "Enable it in the Bedrock Model catalog and run it once."}],
     })
 
 
@@ -1020,7 +1028,7 @@ def test_a_combined_report_carries_the_access_table_when_the_check_ran(tmp_path:
     assert html.count('<section id="exec-access"') == 1 and 'data-access-read="true"' in html
     assert f'data-source-sha256="{_sha(run_dir / "access-readiness.json")}"' in html
     assert 'data-access-status="needs_explicit_enable"' in html
-    assert "anthropic.claude-sonnet-4-5-20250929-v1:0" in section and "Enable on the Bedrock console" in section
+    assert "anthropic.claude-sonnet-4-5-20250929-v1:0" in section and "Enable in the Bedrock Model catalog" in section
     # Section order and TOC order both read integration-validation, then exec-access, then exec-assumptions.
     assert (html.index('<section id="integration-validation"') < html.index('<section id="exec-access"')
             < html.index('<section id="exec-assumptions"'))
@@ -1102,6 +1110,43 @@ def test_the_host_step_regenerates_readiness_so_a_design_change_leaves_no_stale_
     assert _run(SCRIPT, "report", run_dir).returncode == 0
     section = (run_dir / "migration-report.html").read_text(encoding="utf-8").split('id="exec-access"')[1].split("</section>")[0]
     assert new_model in section and old_model not in section
+
+
+def test_a_failed_refresh_after_a_design_change_renders_the_gate_not_the_stale_table(tmp_path: Path) -> None:
+    """F6: the host step always runs access-check.py, but a refresh that FAILS after a design change
+    (a malformed capture → availability_invalid, exit 1) leaves the earlier design's
+    access-readiness.json on disk with `--out` untouched. The report must then fall back to the
+    go-live gate, never render the old design's models as reachable, because the file's design_sha256
+    no longer matches the current aws-design-ai.json (access_report.section_state is the one reader
+    that decides this, so the renderer and both validators agree)."""
+    run_dir = _combined(tmp_path)
+    old_model = _json(run_dir / "aws-design-ai.json")["ai_architecture"]["bedrock_models"][0]["aws_model_id"]
+    assert _host_access_check(run_dir, with_availability=True).returncode == 0
+    assert json.loads((run_dir / "access-readiness.json").read_text(encoding="utf-8"))["status"] == "enabled"
+
+    new_model = "amazon.nova-pro-v1:0"
+    assert new_model != old_model
+    _edit_copy(run_dir, "aws-design-ai.json",
+               lambda d: d["ai_architecture"]["bedrock_models"][0].__setitem__("aws_model_id", new_model))
+    # The refresh fails: a malformed capture makes access-check.py exit non-zero and leave --out untouched.
+    (run_dir / "model-availability.json").write_text("{ not json", encoding="utf-8")
+    failed = _run(ACCESS_CHECK, run_dir, "--region", "us-east-1",
+                  "--availability", run_dir / "model-availability.json", "--out", run_dir / "access-readiness.json")
+    assert failed.returncode != 0
+    stale = json.loads((run_dir / "access-readiness.json").read_text(encoding="utf-8"))
+    assert [t["aws_model_id"] for t in stale["targets"]] == [old_model] and stale["status"] == "enabled"
+
+    _write(run_dir)
+    assert _run(SCRIPT, "report", run_dir).returncode == 0
+    html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
+    assert html.count('<section id="exec-access"') == 1 and 'data-access-read="false"' in html
+    section = html.split('id="exec-access"')[1].split("</section>")[0]
+    assert old_model not in section and "Model access has not been verified for this run" in section
+
+    _ai_blocks(run_dir)
+    shared, local = _validators(run_dir)
+    assert shared.returncode == 0, shared.stdout + shared.stderr
+    assert local.returncode == 0, local.stdout + local.stderr
 
 
 def _extracted_gamma(tmp_path: Path, host: str) -> Path:

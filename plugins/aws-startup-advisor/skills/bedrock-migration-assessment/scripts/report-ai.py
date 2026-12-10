@@ -239,20 +239,13 @@ def gather(run_dir: Path) -> dict:
             except OSError as exc:
                 raise ReportError("artifact_unreadable", f"{name}: {exc}")
     # The Access check's result (access-check.py --out access-readiness.json) is an optional check artifact,
-    # not a phase artifact: it drives exec-access when present and well-shaped, and is ignored otherwise so a
-    # malformed or absent file renders the go-live gate rather than failing the report.
-    access = None
-    access_path = run_dir / "access-readiness.json"
-    if access_path.is_file():
-        try:
-            access_raw = access_path.read_bytes()
-            parsed = json.loads(access_raw.decode("utf-8"))
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-            parsed = None
-        if isinstance(parsed, dict) and parsed.get("check") == "access" and parsed.get("ok") is True \
-                and isinstance(parsed.get("targets"), list):
-            access = parsed
-            inputs["access-readiness.json"] = hashlib.sha256(access_raw).hexdigest()
+    # not a phase artifact: it drives exec-access when present, well-shaped, and still for the current design,
+    # and is ignored otherwise so a malformed, absent, or stale-design file renders the go-live gate rather
+    # than failing the report. access_report.section_state is the one reader that decides table-vs-gate, so the
+    # assessment report, the combined-run report, and the validator never disagree.
+    access_state, access, access_digest = access_report.section_state(run_dir / "access-readiness.json")
+    if access_state == "table" and access_digest is not None:
+        inputs["access-readiness.json"] = access_digest
     return {"migration_id": status["migration_id"], "generated": generated, "data": data, "capability_gaps": capability_gaps,
             "access": access, "inputs": dict(sorted(inputs.items(), key=lambda kv: ("/" in kv[0], kv[0])))}
 

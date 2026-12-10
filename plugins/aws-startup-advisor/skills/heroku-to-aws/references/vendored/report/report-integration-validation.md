@@ -71,12 +71,15 @@ integration-validation section inserts or replaces `<section id="exec-access">`:
   appendix when the report has no `exec-assumptions`), with its Table of Contents link ("Bedrock
   model access") in the same order.
 - Two states, decided once by `access_report.py` from `access-readiness.json`:
-  - **Gate** — the Access check left no readable `access-readiness.json`. `data-access-read="false"`
-    and no `data-source-sha256`; the body is the standing go-live gate ("Model access has not been
-    verified for this run ..."), which never implies any model is reachable.
-  - **Table** — the Access check left a usable result. `data-access-read="true"`,
+  - **Gate** — the Access check left no readable `access-readiness.json`, or the one it left is for
+    an earlier design. `data-access-read="false"` and no `data-source-sha256`; the body is the
+    standing go-live gate ("Model access has not been verified for this run ..."), which never
+    implies any model is reachable.
+  - **Table** — the Access check left a usable result for the **current** design. `data-access-read="true"`,
     `data-access-status` holds the overall access status, `data-source-sha256` holds the SHA-256 of
-    `access-readiness.json`, and the body is one row per target model with its access status.
+    `access-readiness.json`, and the body is one row per target model with its access status. A
+    result whose `design_sha256` does not match the run's current `aws-design-ai.json` is treated as
+    the gate, not this table.
 
 When the run has no `integration-validation.json` (infrastructure-only, AI-only, a deferred AI
 handoff, or a route the assessment does not run), the same command removes the exec-access section
@@ -106,14 +109,17 @@ guide (`references/checks/access-check.md`) has the founder collect, one entry p
 Pass `--availability "$BMA_DIR/model-availability.json"` only when that file exists; drop the flag
 otherwise.
 
-**Run it every time, not only when a capture exists.** It rewrites `access-readiness.json` from the
-current `aws-design-ai.json`, so a re-accepted design (new target models) can never leave an earlier
-run's models in the table showing as reachable. The section then always carries the per-model table
+**Run it every time, not only when a capture exists.** On success it rewrites `access-readiness.json`
+from the current `aws-design-ai.json`, so a re-accepted design (new target models) can never leave an
+earlier run's models in the table showing as reachable. The section then carries the per-model table
 for the current design (`data-access-read="true"`): with the capture each row shows its real
 reachability (for example "Reachable now"); without it every current model reads "Not verified"
-(`unknown`), which still names the models and the step to take. The gate (`data-access-read="false"`)
-is for runs with no readable `access-readiness.json` at all. This never requests access and changes
-nothing in the account.
+(`unknown`), which still names the models and the step to take. If the check instead exits non-zero
+(for example a malformed capture → `availability_invalid`), it leaves the previous
+`access-readiness.json` untouched — but `access_report.py` still renders the gate
+(`data-access-read="false"`), not that file, because its recorded `design_sha256` no longer matches
+the current `aws-design-ai.json`. The gate is also for runs with no readable `access-readiness.json`
+at all. This never requests access and changes nothing in the account.
 
 ### What the validator checks for exec-access
 
@@ -122,8 +128,9 @@ nothing in the account.
 
 - Exactly one `<section id="exec-access">`.
 - It agrees with `access-readiness.json`, decided through the shared `access_report.py`: the gate
-  when access was not read (`data-access-read="false"`), the per-model table when it was
-  (`data-access-read="true"`, with `data-source-sha256` equal to the file's SHA-256).
+  when access was not read or the readiness is for an earlier design (`data-access-read="false"`),
+  the per-model table when it was read for the current design (`data-access-read="true"`, with
+  `data-source-sha256` equal to the file's SHA-256).
 
 A mismatch is `REPORT_FAIL`; the fix is to run `integration-validation.py report` again, not to
 edit the HTML. The validator loads `access_report.py` from the bedrock-migration-assessment skill
