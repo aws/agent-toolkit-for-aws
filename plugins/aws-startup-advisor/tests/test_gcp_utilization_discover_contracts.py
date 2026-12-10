@@ -25,6 +25,7 @@ VALIDATOR = PLUGIN_ROOT / "scripts" / "validate-artifacts.py"
 FIXTURE = PLUGIN_ROOT / "fixtures" / "gcp-utilization-capture"
 INVENTORY = FIXTURE / "after-discover" / "gcp-resource-inventory.json"
 EXPECTED_SUMMARY = FIXTURE / "expected-utilization-summary.json"
+LIVE_CAPTURE_GCE = FIXTURE / "live-capture" / "gce.json"
 
 LIVE = DISCOVER_LIVE.read_text()
 
@@ -417,3 +418,19 @@ def test_fixture_vms_carry_boot_disk_and_absent_case():
     # the absent-boot-disk case is still represented (no key, not a guessed default)
     assert "boot_disk_size_gb" not in vms["api_lowload"]
     assert "boot_disk_size_gb" not in vms["new_vm"]
+
+
+def test_live_capture_boot_disk_presence_matches_after_discover_for_every_vm():
+    """Regression guard: live-capture/gce.json is the source make_fixture.py and the live-discovery
+    mapping both read. A VM's disks[] there must carry a boot:true entry if and only if after-discover
+    carries boot_disk_size_gb for that same VM — otherwise regenerating the capture silently drops or
+    fabricates a boot disk that the hand-maintained after-discover fixture disagrees with."""
+    resources = json.loads(INVENTORY.read_text())["resources"]
+    vms = {r["name"]: r["config"] for r in resources if r["type"] == "google_compute_instance"}
+    live_vms = {vm["name"]: vm for vm in json.loads(LIVE_CAPTURE_GCE.read_text())}
+    assert len(vms) == len(live_vms) == 9
+    for name, config in vms.items():
+        live_name = name.replace("_", "-")
+        assert live_name in live_vms, name
+        has_boot_disk = any(d.get("boot") for d in live_vms[live_name]["disks"])
+        assert has_boot_disk == ("boot_disk_size_gb" in config), name
