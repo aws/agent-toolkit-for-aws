@@ -2,26 +2,27 @@
 
 > Canonical procedure, vendored into each migration skill
 > (`references/vendored/pricing/region-rates.md`). The Estimate phase runs it before any row is
-> priced, when the design's target Region is not us-east-1. Run it in the main window: it
+> priced, when the design's target Region is a commercial AWS Region, us-east-1 included. Run it in the main window: it
 > asks the user a question and calls an AWS MCP Server tool. It never blocks the estimate:
-> every path that does not end in measured rates continues on the Region factors.
+> every path that does not end in measured rates continues on the cached rates (adjusted by
+> the Region factors when the Region is not us-east-1).
 
 The pricing cache holds us-east-1 rates. For another Region, Estimate multiplies them by the
 Region's factors, which are averages of a few rates. A user who signs in to AWS can have the
-current rates of that Region read from the AWS Price List instead. This file is the offer, the
-sign-in help, the lookup and the record of the answer.
+current rates of that Region read from the AWS Price List instead. For us-east-1 there is no
+factor: the cached rates are already us-east-1, and the lookup checks them against the current
+price list. This file is the offer, the sign-in help, the lookup and the record of the answer.
 
 ## When to run it
 
 Read the target Region from the key the skill's Estimate phase names. Then take the first line
 that matches:
 
-1. The target Region is us-east-1, or is not a commercial AWS Region: do nothing, and write no
-   file. A commercial Region code has exactly three parts and does not start with `cn-`
+1. The target Region is not a commercial AWS Region: do nothing, and write no file. A commercial Region code has exactly three parts and does not start with `cn-`
    (`eu-south-2`, `ap-southeast-1`). `us-gov-west-1`, `us-iso-east-1`, `us-isob-east-1`,
    `eu-isoe-west-1` and `cn-north-1` are not commercial. The Price List lookup and the Region
    factors cover commercial Regions only; any other target is priced at us-east-1 rates with
-   the mismatch stated, as before.
+   the mismatch stated, as before. us-east-1 itself is commercial and gets the offer.
 2. This is a what-if workshop reprice: do not offer. Use `$MIGRATION_DIR/region-rates.json` only
    when it is current for the scenario's Region (line 3); otherwise price with the factors.
 3. `$MIGRATION_DIR/region-rates.json` exists, its `region` equals the target Region, and either
@@ -33,9 +34,9 @@ that matches:
 
 ## Step 1: Offer it, once
 
-Ask one question. Fill in the Region and its family factors from the pricing cache. When the
-Region has no factors there, replace the factor sentence with "This estimate prices it at
-us-east-1 rates, because I have no factors for `<region>`":
+Ask one question. For a Region other than us-east-1, fill in the Region and its family factors
+from the pricing cache. When the Region has no factors there, replace the factor sentence with
+"This estimate prices it at us-east-1 rates, because I have no factors for `<region>`":
 
 > Your target Region is `<region>`. This estimate prices it from us-east-1 rates multiplied by
 > Region factors (for `<region>`: compute ×N, database ×N, cache ×N, networking ×N). The factors
@@ -45,6 +46,17 @@ us-east-1 rates, because I have no factors for `<region>`":
 >
 > A) Sign in and use measured `<region>` prices
 > B) Continue with the adjusted us-east-1 prices
+
+For `us-east-1`, ask this instead, and read "adjusted us-east-1 prices" in the rest of this file
+as "the cached us-east-1 prices":
+
+> Your target Region is `us-east-1`. This estimate prices it from the pricing file's cached
+> us-east-1 rates. If you sign in to AWS, I can check them against the current AWS Price List,
+> use the current price for any that have changed, and name them. It takes about a minute, reads public prices only, and changes
+> nothing in your account.
+>
+> A) Sign in and check the prices against the current AWS Price List
+> B) Continue with the cached prices
 
 On **B**, or when the user does not want to sign in: write the `declined` record (Step 4) and
 continue with the estimate.
@@ -87,8 +99,12 @@ price data only: nothing from the account, and no change to it.
 2. Call `aws___run_script` with that file's whole text as `code`, unchanged except for one line:
    replace `TARGET_REGION = "SET_TARGET_REGION"` with the target Region, for example
    `TARGET_REGION = "eu-south-2"`. Do not shorten, reformat or rewrite the script. It checks
-   itself: a row is returned only when its query also reproduces the pricing cache's us-east-1
-   rate, so a changed script loses rows and cannot return a wrong rate.
+   itself. For another Region a row is returned only when its query also reproduces the pricing
+   cache's us-east-1 rate, so a changed script loses rows and cannot return a wrong rate there.
+   For us-east-1 there is no second Region to compare, so the check is weaker: a row is accepted
+   when the query finds one live price within 0.5 to 2 times the cached rate, and a query that
+   matches the wrong product, or an altered script, can still return a wrong rate inside that
+   band. That is why Step 4 names every row that is priced differently from the cache.
 3. When the tool answers with a `task_id` and status `working`, call `aws___get_tasks` with that
    id (`poll_iteration` 1, then 2, …) until it completes. A run takes under a minute.
 4. Accept the result only when all of these hold: the tool's `status` is `success`; the
@@ -114,8 +130,12 @@ Write `$MIGRATION_DIR/region-rates.json`, replacing any earlier one:
 
 Then tell the user in one line what happened, by status and reason:
 
-- `measured`: "Measured N of 167 price rows in `<region>`. The other M are not on the
-  `<region>` price list and use the Region factor."
+- `measured`, a Region other than us-east-1: "Measured N of 167 price rows in `<region>`. The
+  other M are not on the `<region>` price list and use the Region factor."
+- `measured`, us-east-1: "Checked N of 167 cached price rows against the current us-east-1
+  price list. The other M keep their cached rate." Name each row under `price_changes` and give
+  its live and cached price: that row is priced at the live rate, and the user may want the
+  pricing file refreshed. With no `price_changes`, say that every checked rate matched.
 - `declined`: "Continuing with the adjusted us-east-1 prices."
 - `unavailable`, `not_signed_in`: "I could not confirm an AWS sign-in, so this estimate uses the
   adjusted us-east-1 prices. Sign in and ask for measured prices to try again."
@@ -128,12 +148,18 @@ Then tell the user in one line what happened, by status and reason:
 
 The skill's target-Region rule (`pricing-mode.md` Step 0c, rule 1; in gcp-to-aws,
 `estimate-infra.md` § Target-Region pricing): a row found in `rates` of a `measured` file for the
-target Region is priced at that rate, with no factor. Every other row takes the line factor, the
+target Region is priced at that rate, with no factor (in us-east-1 a row that matched equals the
+cached rate, and a row under `price_changes` is priced at its live rate, so the total moves
+only by those rows). Every other row takes the line factor, the
 family factor, or the us-east-1 rate, as before. The estimate records how many rows were
-measured (`pricing_source.region_factor.measured_rows`) and the measurement date.
+measured (`pricing_source.region_factor.measured_rows`) and the measurement date. For us-east-1
+there is no `region_factor`: it records `pricing_source.live_check = { checked_rows, measured_rows, measured_on,
+price_changes }` instead: `checked_rows` counts this file's `rates`, `measured_rows` the rows the
+estimate prices from them, and `price_changes` holds only this file's entries for those priced
+rows (`{}` when none moved).
 
-Estimate's completion check requires this file for a commercial target Region other than
-us-east-1, with any of the three statuses. It applies to the outer Estimate run only: a what-if
+Estimate's completion check requires this file for any commercial target Region, us-east-1
+included, with any of the three statuses. It applies to the outer Estimate run only: a what-if
 workshop reprice is not checked, because this procedure makes no offer there. When that check
 fails, the offer was skipped: run this procedure, then re-run Estimate so the rows are priced
 from the answer.

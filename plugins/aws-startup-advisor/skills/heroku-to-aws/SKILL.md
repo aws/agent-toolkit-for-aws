@@ -183,7 +183,7 @@ The `.migration/` directory is protected by a `.gitignore` created at init.
 - Provides `aws___search_documentation`, `aws___read_documentation`, `aws___list_regions`,
   `aws___get_regional_availability`, `aws___retrieve_skill` tools
 - Used for volatile-fact lookups (regional availability, service limits).
-- With the user signed in to AWS (optional, offered once at Estimate when the target Region is not us-east-1), also uses `aws___run_script` and `aws___get_tasks` to read that Region's current prices from the AWS Price List (`references/vendored/pricing/region-rates.md`). It needs `pricing:GetProducts`, reads public prices only, and the estimate continues on the Region factors when the user declines or is not signed in.
+- With the user signed in to AWS (optional, offered once at Estimate for a commercial target Region, us-east-1 included), also uses `aws___run_script` and `aws___get_tasks` to read that Region's current prices from the AWS Price List, or for us-east-1 to check the cached rates against it (`references/vendored/pricing/region-rates.md`). It needs `pricing:GetProducts`, reads public prices only, and the estimate continues on the cached rates and Region factors when the user declines or is not signed in.
 - Primary pricing source: `references/vendored/pricing/aws-infra-pricing.json` (cached AWS
   infrastructure rates, ±5-10% for infrastructure).
 

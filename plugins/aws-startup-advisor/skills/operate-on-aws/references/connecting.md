@@ -122,7 +122,7 @@ expires in 60 days, nothing needs storing.
 ```json
 {
   "mcpServers": {
-    "aws-devops-agent": {
+    "aws-ops-agent": {
       "command": "uvx",
       "timeout": 120000,
       "args": [
@@ -158,7 +158,7 @@ SigV4 also supports multiple Agent Spaces from one client by passing `agent_spac
 ```json
 {
   "mcpServers": {
-    "aws-devops-agent": {
+    "aws-ops-agent": {
       "url": "https://connect.aidevops.{region}.api.aws/mcp",
       "headers": { "Authorization": "Bearer <token>" }
     }
@@ -194,8 +194,9 @@ Two install paths. They do not leave the machine in the same state.
 
 **Neither path registers the Ops Agent server.** This plugin does not declare it, because the endpoint is
 region-specific and the auth is per-user. So do not assume it is present just because this skill is. Check
-first — including for an `aws-devops-agent` server from the `aws-agents-for-devsecops` plugin — and register
-it if absent.
+first — including for an `aws-ops-agent` server from the `aws-agents-for-devsecops` plugin — and register
+it as `aws-ops-agent` if absent. If an `aws-devops-agent` entry exists (the legacy name, used before version 2.0.0), rename it to
+`aws-ops-agent`, keeping the same endpoint and auth, instead of adding a second server.
 
 If a Claude Code user installed via `npx`, mentioning a marketplace install is worth one line: it fixes the
 same gap for `aws-mcp`, which the other skills in this plugin use.
