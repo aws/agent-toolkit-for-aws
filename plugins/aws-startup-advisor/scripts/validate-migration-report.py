@@ -2,7 +2,9 @@
 """Validate migration-report.html completeness after Generate phase.
 
 Checks required section IDs, TOC anchor integrity, minimum appendix content,
-artifact-derived cost markers, and customer-facing readability rules. Exit 0
+artifact-derived cost markers, and customer-facing readability rules. With
+--migration-dir, a run whose AI track bedrock-migration-assessment ran must
+carry that skill's AI appendix block, unedited and current. Exit 0
 on PASS, 1 on FAIL.
 
 Usage:
@@ -1994,6 +1996,175 @@ def _validate_integration_section(html: str, migration_dir: Path | None) -> list
     return errors
 
 
+# The same bounds as report-ai.py: a block ends at the first </div> and never crosses a section boundary or another <div>.
+AI_BLOCK = re.compile(r'<div class="bma-ai-sections"([^>]*)>((?:(?!</?section\b|<div\b).)*?)</div>', re.DOTALL)
+AI_INERT = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style|template)\b[^>]*>.*?(?:</\1\s*>|\Z)", re.DOTALL | re.IGNORECASE)
+AI_SECTION_OPEN = re.compile(r'<section\b[^>]*\bid=["\']appendix-ai["\'][^>]*>', re.IGNORECASE)
+AI_LINK = re.compile(r'<a\b[^>]*\bhref=["\']#appendix-ai["\']', re.IGNORECASE)
+AI_NEXT_LINK = re.compile(r'<li\b[^>]*>\s*<a\b[^>]*\bhref=["\']#appendix-artifacts["\']', re.IGNORECASE)
+AI_SECTION_CLOSE = re.compile(r"</section\s*>", re.IGNORECASE)
+AI_TOC = re.compile(r'<nav\b[^>]*\bclass=(["\'])(?:[^"\']*\s)?toc(?:\s[^"\']*)?\1[^>]*>.*?(?:</nav\s*>|\Z)', re.DOTALL | re.IGNORECASE)
+AI_CAPTION = re.compile(r"<caption\b[^>]*>(.*?)</caption>", re.DOTALL | re.IGNORECASE)
+AI_BLOCK_SOURCES = (("aws-design-ai.json", "data-aws-design-ai-sha256"), ("estimation-ai.json", "data-estimation-ai-sha256"))
+# The blocks report-ai.py appends to a section the host writes: name, class, section id. Each is matched with its own pattern, the
+# one report-ai.py removes it with, so the hash of the rest of the report is taken over the text report-ai.py hashed. Like the
+# appendix block, only a block the browser renders is the block (_live_matches), and its section ends at its first rendered </section>.
+AI_ADDED_BLOCKS = (("AI migration risks", "bma-ai-risks", "exec-risks"), ("AI glossary", "bma-ai-glossary", "appendix-glossary"))
+AI_ADDED_BLOCK = {
+    cls: re.compile(rf'(?:^[ \t]*)?<div class="{cls}"([^>]*)>((?:(?!</?section\b|<div\b).)*?)</div>\n?', re.DOTALL | re.MULTILINE)
+    for _, cls, _ in AI_ADDED_BLOCKS}
+AI_GLOSSARY_TABLE = re.compile(r'<table\b[^>]*class=["\'][^"\']*\bglossary-table\b', re.IGNORECASE)
+
+
+def _live_matches(pattern: re.Pattern, html: str) -> list[re.Match]:
+    """Matches outside comments and inert subtrees, so a raw search agrees with _section_id_counts."""
+    inert = [m.span() for m in AI_INERT.finditer(html)]
+    return [m for m in pattern.finditer(html) if not any(a <= m.start() < b for a, b in inert)]
+
+
+def _contents_matches(pattern: re.Pattern, html: str) -> list[re.Match]:
+    """Live matches inside the contents list: <nav class="toc"> when the report has one, else the whole document.
+
+    report-ai.py host-section makes the same test (_contents), so its rerun adds the entry this check asks for.
+    """
+    spans = [m.span() for m in _live_matches(AI_TOC, html)]
+    return [m for m in _live_matches(pattern, html) if not spans or any(a <= m.start() < b for a, b in spans)]
+
+
+def _caption_text(inner: str) -> str:
+    return " ".join(re.sub(r"<[^>]+>", "", inner).split()).casefold()
+
+
+def _file_sha256(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _validate_ai_added_block(html: str, migration_dir: Path, handoff: object, label: str, cls: str, sid: str, rerun: str) -> list[str]:
+    """One block report-ai.py appends to a host section: present once, last in its section, unedited and current.
+    A report without the section is not checked here; the required-section check owns that."""
+    count = _section_id_counts(html).get(sid, 0)
+    if count == 0:
+        return []
+    if count != 1:
+        return [f'the {label} block needs one <section id="{sid}"> and the report has {count}; remove the extra section, then {rerun}']
+    # Only a block the browser renders counts: one inside a comment or a <template> shows nothing. An open tag with no closing
+    # tag inside its section is refused wherever it is, because report-ai.py refuses to write beside it.
+    blocks = _live_matches(AI_ADDED_BLOCK[cls], html)
+    if html.count(f'<div class="{cls}"') > len(AI_ADDED_BLOCK[cls].findall(html)):
+        return [f"the {label} block has no closing tag inside its section; remove the block's remains by hand or "
+                f"write the report again, then {rerun}"]
+    if len(blocks) != 1:
+        return [f'<section id="{sid}"> must hold exactly one {label} block written by bedrock-migration-assessment, '
+                f"found {len(blocks)}; {rerun}"]
+    block = blocks[0]
+    opened = next(iter(_live_matches(re.compile(rf'<section\b[^>]*\bid=["\']{sid}["\'][^>]*>', re.IGNORECASE), html)), None)
+    closed = next((m.start() for m in _live_matches(AI_SECTION_CLOSE, html) if m.start() >= opened.end()), -1) if opened else -1
+    end = closed if closed != -1 else len(html)
+    if not opened or not opened.end() <= block.start() < end:
+        return [f'the {label} block sits outside <section id="{sid}">; {rerun}']
+    if html[block.end():end].strip():
+        return [f'the {label} block is not the last thing in <section id="{sid}">; {rerun}']
+    inner = block.group(2)
+    body = inner[1:-1] if len(inner) >= 2 and inner[0] == inner[-1] == "\n" else None
+    attrs = dict(re.findall(r'\b(data-[a-z0-9-]+)="([^"]*)"', block.group(1)))
+    errors = []
+    if body is None or attrs.get("data-block-sha256") != hashlib.sha256(body.encode("utf-8")).hexdigest():
+        errors.append(f"the {label} block was edited after it was written; {rerun}")
+    if cls == "bma-ai-risks":
+        current = _file_sha256(migration_dir / "aws-design-ai.json")
+        if current is None or attrs.get("data-aws-design-ai-sha256") != current:
+            errors.append(f"the {label} block was rendered from another aws-design-ai.json, or that file is missing or unreadable; {rerun}")
+        accepted = handoff.get("artifacts") if isinstance(handoff, dict) else None
+        if isinstance(accepted, dict) and "generation-ai.json" in accepted:
+            current = _file_sha256(migration_dir / "generation-ai.json")
+            if current is None or attrs.get("data-generation-ai-sha256") != current:
+                errors.append(f"the {label} block was rendered from another generation-ai.json, or that file is missing or unreadable; {rerun}")
+        elif attrs.get("data-generation-ai-sha256") != "none":
+            errors.append(f"the {label} block was rendered from a generation-ai.json that ai-handoff.json does not record; {rerun}")
+        return errors
+    # The rest of the report is everything but the rendered block. report-ai.py leaves no other block of this kind behind.
+    rest = (html[:block.start()] + html[block.end():]).replace("\r\n", "\n").replace("\r", "\n")
+    if attrs.get("data-report-sha256") != hashlib.sha256(rest.encode("utf-8")).hexdigest():
+        errors.append(f"the {label} block was written for another version of this report; {rerun}")
+    if not any(opened.end() <= m.start() < block.start() for m in _live_matches(AI_GLOSSARY_TABLE, html)):
+        errors.append(f'the {label} block must come after the <table class="glossary-table"> the report writes itself; '
+                      f"write that table, then {rerun}")
+    written = {_caption_text(c) for c in AI_CAPTION.findall(inner)}
+    beside = [m.group(1) for m in _live_matches(AI_CAPTION, html) if opened.end() <= m.start() < block.start()]
+    for caption in sorted({_caption_text(c) for c in beside} & written):
+        errors.append(f'the glossary has a second table captioned "{caption}" beside the block that already holds it; '
+                      "remove the table written by hand")
+    return errors
+
+
+def _validate_ai_block(html: str, migration_dir: Path | None, mode: str) -> list[str]:
+    """When the run holds an AI track handed off to bedrock-migration-assessment, the report carries that skill's blocks, unedited
+    and current: the appendix tables in appendix-ai, the risks group in exec-risks and the AI terms in appendix-glossary. A decision
+    report carries the risks group only."""
+    if migration_dir is None or mode not in ("full", "ai_only", "decision") or not (migration_dir / "ai-handoff.json").is_file():
+        return []
+    if not any((migration_dir / name).is_file() for name, _ in AI_BLOCK_SOURCES):
+        return []
+    try:
+        handoff = json.loads((migration_dir / "ai-handoff.json").read_bytes())
+    except (OSError, ValueError, RecursionError):
+        handoff = None  # unreadable: report-ai.py refuses it too, so the block stays required
+    if isinstance(handoff, dict) and handoff.get("status") == "deferred":
+        return []  # report-ai.py host-section writes no block for a deferred track
+    rerun = "run bedrock-migration-assessment's report-ai.py host-section on this run directory again"
+    if mode == "decision":
+        label, cls, sid = AI_ADDED_BLOCKS[0]
+        return _validate_ai_added_block(html, migration_dir, handoff, label, cls, sid, rerun + " with --decision")
+    errors = _validate_ai_appendix_block(html, migration_dir, rerun)
+    for label, cls, sid in AI_ADDED_BLOCKS:
+        errors.extend(_validate_ai_added_block(html, migration_dir, handoff, label, cls, sid, rerun))
+    return errors
+
+
+def _validate_ai_appendix_block(html: str, migration_dir: Path, rerun: str) -> list[str]:
+    count = _section_id_counts(html).get("appendix-ai", 0)
+    if count != 1:
+        return [f'the run has an AI track but the report has {count} <section id="appendix-ai">; {rerun}']
+    # Only a block the browser renders counts: one inside a comment or a <template> shows no table.
+    blocks = _live_matches(AI_BLOCK, html)
+    if not AI_BLOCK.search(html) and '<div class="bma-ai-sections"' in html:
+        return ["the AI appendix block has no closing tag inside its section; remove the block's remains by hand or "
+                f"write the report again, then {rerun}"]
+    if len(blocks) != 1:
+        return [f"the AI appendix must hold exactly one block written by bedrock-migration-assessment, found {len(blocks)}; {rerun}"]
+    block = blocks[0]
+    inner = block.group(2)
+    body = inner[1:-1] if len(inner) >= 2 and inner[0] == inner[-1] == "\n" else None  # report-ai.py writes ">\n", the body, "\n</div>"
+    opened = next(iter(_live_matches(AI_SECTION_OPEN, html)), None)
+    closed = next((m.start() for m in _live_matches(AI_SECTION_CLOSE, html) if m.start() >= opened.end()), -1) if opened else -1
+    if not opened or not opened.end() <= block.start() < (closed if closed != -1 else len(html)):
+        return [f'the AI appendix block sits outside <section id="appendix-ai">; {rerun}']
+    attrs = dict(re.findall(r'\b(data-[a-z0-9-]+)="([^"]*)"', block.group(1)))
+    errors = []
+    if body is None or attrs.get("data-block-sha256") != hashlib.sha256(body.encode("utf-8")).hexdigest():
+        errors.append(f"the AI appendix block was edited after it was written; {rerun}")
+    for name, attr in AI_BLOCK_SOURCES:
+        try:
+            current = hashlib.sha256((migration_dir / name).read_bytes()).hexdigest()
+        except OSError:
+            current = None
+        if current is None or attrs.get(attr) != current:
+            errors.append(f"the AI appendix block was rendered from another {name}, or that file is missing or unreadable; {rerun}")
+    end = closed if closed != -1 else len(html)
+    beside = [m.group(1) for m in _live_matches(AI_CAPTION, html)
+              if opened.end() <= m.start() < end and not block.start() <= m.start() < block.end()]
+    written = {_caption_text(c) for c in AI_CAPTION.findall(inner)}
+    for caption in sorted({_caption_text(c) for c in beside} & written):
+        errors.append(f'the AI appendix has a second table captioned "{caption}" beside the block that already holds it; '
+                      "remove the table written by hand")
+    if _contents_matches(AI_NEXT_LINK, html) and not _contents_matches(AI_LINK, html):
+        errors.append(f"the contents list has no link to the AI appendix (#appendix-ai); {rerun}")
+    return errors
+
+
 def _validate_fixture_bleed(html: str, migration_dir: Path | None) -> list[str]:
     """Catch agents that copied the reference fixture verbatim into a real run.
 
@@ -2689,6 +2860,7 @@ def validate_report(
     # Catch verbatim copies of the reference fixture into a real run.
     errors.extend(_validate_fixture_bleed(html, migration_dir))
     errors.extend(_validate_integration_section(html, migration_dir))
+    errors.extend(_validate_ai_block(html, migration_dir, mode))
 
     # What-if workshop scenario table — required when ≥2 scenarios were snapshotted.
     if migration_dir is not None:

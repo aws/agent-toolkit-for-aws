@@ -616,7 +616,7 @@ def test_the_skill_routes_to_the_test_set_guide_and_forbids_any_other_route_to_a
     skill = (BMA / "SKILL.md").read_text(encoding="utf-8")
     checks = skill[skill.index("## Checks"):]
     for rule in ("`references/checks/test-set.md`", "`scripts/checks-core.py`", "refuses any run without that approval",
-                 "Do not call a model for a check by any other route", "are not in this release"):
+                 "Do not call a model for these checks by any other route"):
         assert rule in checks, rule
     manifest = json.loads((BMA / "references/phase-load-manifest.json").read_text(encoding="utf-8"))
     assert manifest["routes"]["check: test set"] == {"orchestrator": "SKILL.md", "files": ["references/checks/test-set.md"]}

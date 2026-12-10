@@ -1,6 +1,6 @@
 # The test set for the model checks
 
-The features, latency and quality checks call Bedrock models on the user's own prompts. This file says how to prepare those prompts as a test set and get it approved. `scripts/checks-core.py` enforces the rules here: it validates the test set, records the approval, counts the calls and their highest possible cost, and refuses to plan a run on a test set that was not approved.
+The latency and quality checks call Bedrock models on the user's own prompts. (The features check sends small fixed requests and needs no test set.) This file says how to prepare those prompts as a test set and get it approved. `scripts/checks-core.py` enforces the rules here: it validates the test set, records the approval, counts the calls and their highest possible cost, and refuses to plan a run on a test set that was not approved.
 
 No model is called until the user has approved the test set.
 
@@ -21,6 +21,7 @@ Rules:
 - Cover every workload the check is about, and use its `workload_id`.
 - At most 30 cases for one workload. Fewer, well-chosen cases beat many similar ones.
 - Copy the system prompt, the tools and the response format from the code as they are. A check on a changed prompt says nothing about the application.
+- Write a tool and a response format in whichever shape the application uses: Converse (`toolSpec`, `structure.jsonSchema`), OpenAI Chat Completions or Responses (`function`, `json_schema`), or Anthropic Messages (`input_schema`, `output_config.format`). The checks read the tool's name, description and argument schema, and the format's JSON Schema, and rebuild them in the shape each target's API reads, so one test set runs on every target. A tool's `strict` flag and `tool_choice` are not sent, and OpenAI's `json_object` mode has no form on Converse or Messages. A `plan` or `run` that finds a case it cannot send to a target stops with `request_shape_unsupported`, naming the case and the target, before any call.
 - Set `max_output_tokens` to what the application sets. It is part of the cost ceiling. A case without it is sent with a limit of 1,024 output tokens.
 
 ## Step 2: Choose a grader for each case

@@ -32,9 +32,9 @@ Read `shared/pricing-cache.md` for AWS infrastructure and source-provider rates.
 
 This prevents silent failures — the user sees the pricing constraint upfront, not after 5 minutes of estimation work.
 
-### Step 0c: Region rates (target Region other than us-east-1)
+### Step 0c: Region rates (any commercial target Region)
 
-When `preferences.json` → `design_constraints.target_region` is not us-east-1 and an infrastructure estimate will run (outer Estimate; an inner workshop reprice makes no offer), load `references/vendored/pricing/region-rates.md` and follow it before any sub-estimate file. It offers measured prices for that Region to a user who signs in to AWS, records the answer in `$MIGRATION_DIR/region-rates.json`, and never blocks the estimate. It is the only live price lookup in this phase. `estimate-infra.md` § **Target-Region pricing** then prices from that file when it holds measured rates, and from the Region factors otherwise.
+When `preferences.json` → `design_constraints.target_region` is a commercial AWS Region, us-east-1 included, and an infrastructure estimate will run (outer Estimate; an inner workshop reprice makes no offer), load `references/vendored/pricing/region-rates.md` and follow it before any sub-estimate file. It offers measured prices for that Region to a user who signs in to AWS (for us-east-1, a check of the cached rates against the current price list), records the answer in `$MIGRATION_DIR/region-rates.json`, and never blocks the estimate. It is the only live price lookup in this phase. `estimate-infra.md` § **Target-Region pricing** then prices from that file when it holds measured rates (for us-east-1 they equal the cached rates, except the rows under `price_changes`, which are priced at their live rate), and from the Region factors otherwise.
 
 ### Pricing Hierarchy
 
@@ -128,7 +128,7 @@ Load `shared/handoff-gates.md`. **Re-read from disk** each active estimate artif
 - `recommendation.path` ∈ `{migrate_optimized, migrate_phased, stay}`
 - `recommendation.path_label` is non-empty
 - `recommendation.migrate_if` and `recommendation.stay_if` are non-empty arrays
-- Outer Estimate only (an inner workshop reprice skips this check), when `design_constraints.target_region` is a commercial AWS Region other than us-east-1 (a three-part code such as `eu-south-2` that does not start with `cn-`; `us-gov-west-1` and `us-iso-east-1` are not commercial): `$MIGRATION_DIR/region-rates.json` exists, its `region` is that Region, and its `status` ∈ `{measured, declined, unavailable}` (Step 0c made the offer and recorded the answer). Read the file only; do not ask, look up or write here.
+- Outer Estimate only (an inner workshop reprice skips this check), when `design_constraints.target_region` is a commercial AWS Region, us-east-1 included (a three-part code such as `eu-south-2` or `us-east-1` that does not start with `cn-`; `us-gov-west-1` and `us-iso-east-1` are not commercial): `$MIGRATION_DIR/region-rates.json` exists, its `region` is that Region, and its `status` ∈ `{measured, declined, unavailable}` (Step 0c made the offer and recorded the answer). Read the file only; do not ask, look up or write here.
 
 **On any FAIL:** Emit `GATE_FAIL | phase=estimate | field=<path> | reason=missing`. **Do NOT modify artifacts to pass the gate.** **Do NOT update `.phase-status.json`.** Tell the user to re-run `estimate-infra.md` Part 7 (recommendation block), or Step 0c of this file when the failing field is `region-rates.json`.
 
@@ -194,7 +194,7 @@ commit." Suggest at most one.
      and render it in **decision** mode — write
      `$MIGRATION_DIR/decision-report.html` and `$MIGRATION_DIR/DECISION.md`
      per that file's decision-mode rules (no appendices, no Terraform, CTA
-     footer). Validate with
+     footer). When `ai-handoff.json` exists with a `status` other than `deferred`, then run `python3 "<BMA_BASE>/scripts/report-ai.py" host-section "$MIGRATION_DIR" --decision` in this window: `<BMA_BASE>` is the `bma_base` path the handoff probe printed in this phase (`references/shared/ai-handoff.md` § Paths; run the probe again if this window does not have it). The script adds bedrock-migration-assessment's unranked "AI migration risks" group at the end of `exec-risks`; you do not edit the HTML. A non-zero exit means the group was not added: show `error` and `detail` and go on to the validator, which then fails the decision report. After any later change to `exec-risks`, run the command again before the validator. When a readability or executive-vocabulary failure quotes words inside the group, do not edit the group, because the next run puts the words back: the words come from `aws-design-ai.json`, so have bedrock-migration-assessment redo the phase that wrote that file with the sentence reworded, run the handoff's `accept` step again (`references/shared/ai-handoff.md`), then run this command again. Validate with
      `python3 "$PLUGIN_ROOT/scripts/validate-migration-report.py" "$MIGRATION_DIR/decision-report.html" --mode decision --migration-dir "$MIGRATION_DIR"`
      and pass `--estimation-infra` / `--estimation-ai` / `--aws-design` when
      those files exist so the Cost Optimization gate can fire
@@ -208,7 +208,7 @@ commit." Suggest at most one.
      combination means "decision complete, execution available on request";
      see `schema-phase-status.md`).
   3. **Write the web-handoff summary (fail-open):** run
-     `python3 "$PLUGIN_ROOT/scripts/emit-plan-json.py" --migration-dir "$MIGRATION_DIR" --plugin-json "$PLUGIN_ROOT/.claude-plugin/plugin.json"`
+     `python3 "$PLUGIN_ROOT/scripts/emit-plan-json.py" --migration-dir "$MIGRATION_DIR" --plugin-json "$PLUGIN_ROOT/.claude-plugin/plugin.json" --schema-version 2`
      (absolute paths — cwd must not be load-bearing). It reads the estimate
      artifacts and writes `$MIGRATION_DIR/plan.json`, the uploadable handoff
      file, printing `PLAN_OK | …` or `PLAN_SKIP | reason=…`. This is an optional

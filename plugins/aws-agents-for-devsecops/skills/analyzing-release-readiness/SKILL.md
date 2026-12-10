@@ -13,12 +13,12 @@ description: >-
 
 > **AgentSpace routing (SigV4 only):** If `list_agent_spaces` is available in your tool list and the multi-space orchestration skill has NOT been invoked yet this session, invoke it first to determine which `agent_space_id` to use. Then pass `agent_space_id` on all tool calls below. For bearer token auth this is unnecessary — the token is already scoped to one space.
 
-Run a code change risk analysis via the AWS DevOps Agent. Analyzes a code change for risk, correctness, and potential rollback issues. Returns a structured report with actionable findings.
+Run a code change risk analysis via the AWS Ops Agent. Analyzes a code change for risk, correctness, and potential rollback issues. Returns a structured report with actionable findings.
 
 **Rules:**
 
 - If a **PR/MR URL** is provided: Extract ALL fields from the URL. Do NOT inspect the local workspace or git state.
-- **NEVER use `gh` CLI, `glab` CLI, or any external tool to fetch PR/MR details.** All required fields (repository, prNumber/mergeRequestIid, hostname) MUST be parsed directly from the URL or user input. The DevOps Agent fetches the content itself — you only need to pass identifiers.
+- **NEVER use `gh` CLI, `glab` CLI, or any external tool to fetch PR/MR details.** All required fields (repository, prNumber/mergeRequestIid, hostname) MUST be parsed directly from the URL or user input. The Ops Agent fetches the content itself — you only need to pass identifiers.
 - **Only** use the local workspace flows when the user references a repository or package **without** a PR/MR link.
 
 ## Gathering execution parameters
@@ -224,12 +224,12 @@ Present the choice and wait for a response:
 
 ### 2. Check tool availability
 
-Verify that the following tools are available: `aws_devops_agent__create_code_change_risk_analysis`, `aws_devops_agent__get_task`, `aws_devops_agent__list_journal_records`, `aws_devops_agent__get_code_change_risk_analysis_report`. These tools are NOT deferred/lazy-loaded — if they do not appear in your tool list, they are unavailable. Do NOT search for them via ToolSearch. If any are missing, skip the remaining steps in this section and use the "Fallback (aws-mcp)" path below instead. Tell the user: "Remote server unavailable — using direct aws-mcp server fallback."
+Verify that the following tools are available: `aws_ops_agent__create_code_change_risk_analysis`, `aws_ops_agent__get_task`, `aws_ops_agent__list_journal_records`, `aws_ops_agent__get_code_change_risk_analysis_report`. These tools are NOT deferred/lazy-loaded — if they do not appear in your tool list, they are unavailable. Do NOT search for them via ToolSearch. If any are missing, skip the remaining steps in this section and use the "Fallback (aws-mcp)" path below instead. Tell the user: "Remote server unavailable — using direct aws-mcp server fallback."
 
 ### 3. Start the Job
 
 ```
-aws_devops_agent__create_code_change_risk_analysis(
+aws_ops_agent__create_code_change_risk_analysis(
     content={...},
     review_depth="static-analysis" | "verification-testing"
 )
@@ -240,24 +240,24 @@ Record the **taskId** and **executionId** from the response.
 
 ### 4. Poll for Status
 
-Call `aws_devops_agent__get_task(task_id=TASK_ID)` every **30 seconds** until the status transitions to `IN_PROGRESS` or a terminal state (`COMPLETED`, `FAILED`, `CANCELED`, `TIMED_OUT`).
+Call `aws_ops_agent__get_task(task_id=TASK_ID)` every **30 seconds** until the status transitions to `IN_PROGRESS` or a terminal state (`COMPLETED`, `FAILED`, `CANCELED`, `TIMED_OUT`).
 
 ### 5. Monitor Until Completion
 
 Once `IN_PROGRESS`, poll for progress in a loop:
 
-1. Call `aws_devops_agent__list_journal_records(execution_id=EXEC_ID, order="ASC")` to fetch new findings.
+1. Call `aws_ops_agent__list_journal_records(execution_id=EXEC_ID, order="ASC")` to fetch new findings.
 2. Present each record to the user with a friendly progress update.
 3. Use `next_token` from the response to fetch only new records on subsequent polls.
 4. **Wait 15 seconds** between each poll iteration.
-5. Check `aws_devops_agent__get_task(task_id=TASK_ID)` periodically — stop when terminal status.
+5. Check `aws_ops_agent__get_task(task_id=TASK_ID)` periodically — stop when terminal status.
 
 ### 6. Present Results
 
 Once the job reaches a terminal status:
 
 - If `COMPLETED`:
-  1. Call `aws_devops_agent__get_code_change_risk_analysis_report(execution_id=EXEC_ID)` to retrieve the full report.
+  1. Call `aws_ops_agent__get_code_change_risk_analysis_report(execution_id=EXEC_ID)` to retrieve the full report.
   2. Write the report contents to a markdown file:
 
      ```
@@ -301,17 +301,17 @@ Once the job reaches a terminal status:
 
 ## Finding an earlier analysis
 
-If the user asks about an earlier analysis and its task ID isn't in context, call `aws_devops_agent__list_code_change_risk_analyses()`. It returns analyses newest first, including ones created as release readiness reviews. Pick the one that matches (by title, or by repository in its `description`), then use its `taskId` with `aws_devops_agent__get_task` and its `executionId` with `aws_devops_agent__get_code_change_risk_analysis_report`.
+If the user asks about an earlier analysis and its task ID isn't in context, call `aws_ops_agent__list_code_change_risk_analyses()`. It returns analyses newest first, including ones created as release readiness reviews. Pick the one that matches (by title, or by repository in its `description`), then use its `taskId` with `aws_ops_agent__get_task` and its `executionId` with `aws_ops_agent__get_code_change_risk_analysis_report`.
 
 ## Cancelling a job
 
 ```
-aws_devops_agent__cancel_code_change_risk_analysis(task_id=TASK_ID)
+aws_ops_agent__cancel_code_change_risk_analysis(task_id=TASK_ID)
 ```
 
 ## Error handling
 
-1. If `FAILED` or `TIMED_OUT` — stop and present the error. If the job failed quickly (within the first poll or two), call `aws_devops_agent__list_associations()` to check whether the target repository's hosting service (GitHub/GitLab hostname) is associated with the agent space.
+1. If `FAILED` or `TIMED_OUT` — stop and present the error. If the job failed quickly (within the first poll or two), call `aws_ops_agent__list_associations()` to check whether the target repository's hosting service (GitHub/GitLab hostname) is associated with the agent space.
 2. If job does not reach `IN_PROGRESS` within 5 minutes — cancel with `cancel_code_change_risk_analysis`.
 3. If throttled (`429` or `ThrottlingException`) — wait 30 seconds, retry up to 3 times.
 4. If the error does not match any known pattern above, present the raw error output to the user.
@@ -319,7 +319,7 @@ aws_devops_agent__cancel_code_change_risk_analysis(task_id=TASK_ID)
 
 ## Fallback (aws-mcp)
 
-If the `aws-devops-agent` remote server is unavailable, use the AWS CLI directly:
+If the `aws-ops-agent` remote server is unavailable, use the AWS CLI directly:
 
 Tell the user: "Remote server unavailable — using the aws-mcp server fallback."
 
