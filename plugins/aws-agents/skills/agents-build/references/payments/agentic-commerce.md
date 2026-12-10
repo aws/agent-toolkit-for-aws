@@ -126,18 +126,22 @@ Present the prerequisites for the chosen provider and the one command. **The dev
 - Copy the **publishable key** (`pk_test_...`) for the checkout page. Its mode must match the restricted key.
 
 ```bash
-agentcore add credentials payment stripe --name <CredentialName> \
+printf 'Stripe restricted key: '; read -rs SECRET; echo
+printf '%s' "$SECRET" | agentcore add credentials payment stripe --name <CredentialName> \
 --restricted-key - \
 --publishable-key <pk_test_...>
+unset SECRET
 ```
 
 **PayPal** — in the [PayPal Developer Dashboard](https://developer.paypal.com/dashboard/), use a **sandbox REST app** and a **sandbox personal account** to pay as the buyer. Copy the app's **client ID** and **client secret**.
 
 ```bash
-agentcore add credentials payment paypal --name <CredentialName> \
+printf 'PayPal client secret: '; read -rs SECRET; echo
+printf '%s' "$SECRET" | agentcore add credentials payment paypal --name <CredentialName> \
 --client-id <ClientId> \
 --client-secret - \
 --environment SANDBOX
+unset SECRET
 ```
 
 **Amazon Pay** — you need a registered Amazon Pay merchant account (its **Sandbox** view is for testing; sign up at [North America](https://pay.amazon.com/signup) or [Europe](https://pay.amazon.com/eu/signup)) and a sandbox buyer account:
@@ -147,15 +151,17 @@ agentcore add credentials payment paypal --name <CredentialName> \
 - Don't enter the Marketplace ID, the client secret, or Amazon Pay API keys — AgentCore Payments signs Amazon Pay requests with its own keys.
 
 ```bash
-agentcore add credentials payment amazon-pay --name <CredentialName> \
+printf 'Amazon Pay MWS auth token: '; read -rs SECRET; echo
+printf '%s' "$SECRET" | agentcore add credentials payment amazon-pay --name <CredentialName> \
 --merchant-id <MerchantId> \
 --store-id <StoreId> \
 --authorization-token - \
 --environment SANDBOX \
 --amazon-pay-region NA
+unset SECRET
 ```
 
-Each `-` reads the secret from stdin: paste it, press Enter, then Ctrl-D. A `file://path` also works; the CLI rejects inline secret values. Credential names: 3–128 characters, letters, digits, hyphens, and underscores. Then wait for the developer to confirm.
+At the prompt, paste the secret and press Enter: `read -rs` doesn't echo it, keeps it out of the shell history, and works in bash and zsh. The `-` makes the CLI read the secret from stdin until end of input, which is why the commands pipe it in. Running the CLI with `-` and typing the secret directly needs Ctrl-D after Enter, or the command waits. A `file://path` also works; the CLI rejects inline secret values. Credential names: 3–128 characters, letters, digits, hyphens, and underscores. Then wait for the developer to confirm.
 
 Security:
 
