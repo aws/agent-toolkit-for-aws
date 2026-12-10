@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:awslabs:startups:migration:region-rates",
   "title": "region-rates.json",
-  "description": "The answer to the measured-Region-prices offer that skills/shared/pricing/region-rates.md makes at the start of Estimate when the target Region is not us-east-1. status 'measured' carries the rates that region-rates-lookup.py read from the AWS Price List API through the AWS MCP Server for a signed-in user; 'declined' and 'unavailable' record that the estimate uses the Region factors. Estimate reads `rates` only from a 'measured' file whose region is the target Region (pricing-mode.md Step 0c rule 1).",
+  "description": "The answer to the measured-Region-prices offer that skills/shared/pricing/region-rates.md makes at the start of Estimate for a commercial target Region. status 'measured' carries the rates that region-rates-lookup.py read from the AWS Price List API through the AWS MCP Server for a signed-in user; 'declined' and 'unavailable' record that the estimate uses the cached rates and the Region factors. For a us-east-1 target a measured rate is a live price that still equals the pricing file's, and a row whose live price differs from the pricing file's is measured at the live price and listed under price_changes with both numbers. Estimate reads `rates` only from a 'measured' file whose region is the target Region (pricing-mode.md Step 0c rule 1).",
   "type": "object",
   "required": [
     "status",
@@ -21,16 +21,9 @@
       "type": "string",
       "pattern": "^[a-z]{2}-[a-z]+-[0-9]$",
       "not": {
-        "anyOf": [
-          {
-            "const": "us-east-1"
-          },
-          {
-            "pattern": "^cn-"
-          }
-        ]
+        "pattern": "^cn-"
       },
-      "description": "A commercial AWS Region other than us-east-1: a three-part code that does not start with cn-. The offer is not made for any other target (us-gov-*, us-iso*-*, eu-isoe-*, cn-*), so no file is written for one."
+      "description": "A commercial AWS Region: a three-part code that does not start with cn-, us-east-1 included. The offer is not made for any other target (us-gov-*, us-iso*-*, eu-isoe-*, cn-*), so no file is written for one."
     },
     "basis_region": {
       "const": "us-east-1"
@@ -59,7 +52,7 @@
         },
         "rates": {
           "type": "object",
-          "description": "Measured rate per pricing-file path, in the unit the pricing file uses for that path. At least one row: a run that measured nothing is recorded as unavailable. A row is here only when its query also reproduced the pricing file's us-east-1 rate. Keys are pricing-file paths (tests/test_region_price_rows.py checks the fixture's keys against the catalog; this validator does not enforce key patterns).",
+          "description": "Measured rate per pricing-file path, in the unit the pricing file uses for that path. At least one row: a run that measured nothing is recorded as unavailable. For another Region a row is here only when its query also reproduced the pricing file's us-east-1 rate. For a us-east-1 target a row is here when the query finds exactly one live price within 0.5 to 2 times the pricing file's; that price is the rate even when it differs, and price_changes then lists it. Keys are pricing-file paths (tests/test_region_price_rows.py checks the fixture's keys against the catalog; this validator does not enforce key patterns).",
           "additionalProperties": {
             "type": "number",
             "minimum": 0
@@ -73,6 +66,20 @@
             "type": "string",
             "pattern": "^(no_price_row|ambiguous|self_check_failed: .+)$"
           }
+        },
+        "price_changes": {
+          "type": "object",
+          "description": "us-east-1 target only (the contract refuses it for any other region): rows whose live price differs from the pricing file's. Each key is also in rates, at its live price (tests/test_region_price_rows.py checks that equality; JSON Schema cannot). Absent when no row moved.",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "object",
+            "required": ["live", "cached"],
+            "properties": {
+              "live": { "type": "number", "minimum": 0 },
+              "cached": { "type": "number", "minimum": 0 }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "required": [
@@ -82,6 +89,16 @@
         "rates",
         "unresolved"
       ],
+      "not": {
+        "required": ["price_changes", "region"],
+        "properties": {
+          "region": {
+            "not": {
+              "const": "us-east-1"
+            }
+          }
+        }
+      },
       "additionalProperties": false
     },
     {
