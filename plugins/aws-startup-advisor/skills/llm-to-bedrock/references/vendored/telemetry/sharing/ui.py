@@ -18,9 +18,12 @@ sys.path[:0] = [str(TELEMETRY), str(TELEMETRY / "consent"), str(TELEMETRY / "met
 import client
 import notice
 import record
-from sharing import policy
+from sharing import policy, runtime
 
 MAX_BODY = 4096
+# Left of the page's time for the account check that follows an install.
+ACCOUNT_CHECK_SECONDS = 5.0
+ACCOUNT_SAVE_SECONDS = 3.0
 
 
 def _open_browser(url, timeout):
@@ -82,6 +85,27 @@ def status_result():
     return {**result, "status": "READY"}
 
 
+def _account_setup():
+    """What choosing account sharing needs on this computer."""
+    if runtime.worker_python() is not None:
+        return "READY"
+    return "INSTALL" if runtime.can_install() else "UNSUPPORTED"
+
+
+def _anonymous(state):
+    return bool(state) and state["consentStatus"] == record.ACCEPTED and record.sharing_mode(state) == record.ANONYMOUS
+
+
+def _failed(result):
+    """A failed account setup for the local page, with the choice now in force."""
+    state = record.read_state()
+    accepted = bool(state) and state["consentStatus"] == record.ACCEPTED
+    return {
+        **{key: result[key] for key in ("status", "reasonCode") if key in result},
+        "currentChoice": record.sharing_mode(state) if accepted else None,
+    }
+
+
 class SharingServer(http.server.ThreadingHTTPServer):
     """One local interaction, with an ephemeral CSRF token and a fixed origin."""
 
@@ -99,6 +123,8 @@ class SharingServer(http.server.ThreadingHTTPServer):
         self.account_policy = policy.account_policy()
         self.notice_served = False
         self.choice_saved = False
+        self.installers = []
+        self.closing = threading.Event()
 
     def handle_error(self, request, client_address):
         pass  # Raw request/provider errors must not reach agent-visible stderr.
@@ -111,6 +137,7 @@ class SharingServer(http.server.ThreadingHTTPServer):
         return {
             "anonymousNotice": notice.NOTICE_BODY.format(opt_out=record.OPT_OUT_INSTRUCTION),
             "accountAvailable": configured is not None,
+            "accountSetup": _account_setup() if configured is not None else None,
             "accountNotice": configured["noticeText"] if configured else None,
             "selectedAccount": state.get("expectedAccountId"),
             "selectedProfile": state.get("awsProfile"),
@@ -140,7 +167,15 @@ class SharingServer(http.server.ThreadingHTTPServer):
                     return {"status": "ERROR", "reasonCode": "NOTICE_NOT_SHOWN"}
                 if policy.account_policy() != configured:
                     return {"status": "SETUP_REQUIRED", "reasonCode": "NOTICE_RENEWAL_REQUIRED"}
-                pending = record.begin_account(body.get("awsProfile"), configured["noticeVersion"])
+                # Accepted anonymous sharing stays in force until the account is
+                # confirmed. Any other choice is cleared now, as a switch must be.
+                before = record.read_state()
+                if _anonymous(before):
+                    if body.get("awsProfile") is not None and not record.valid_profile(body["awsProfile"]):
+                        raise ValueError("INVALID_PROFILE")
+                    pending, version = None, record.state_version()
+                else:
+                    pending, version = record.begin_account(body.get("awsProfile"), configured["noticeVersion"]), None
                 result = None
             else:
                 return {"status": "ERROR", "reasonCode": "INVALID_CHOICE"}
@@ -153,6 +188,14 @@ class SharingServer(http.server.ThreadingHTTPServer):
 
         # This is the only UI path that loads the credential adapter.
         from sharing import credentials
+        if runtime.worker_python() is None:
+            # A choice saved on this page, or the page closing, ends the install.
+            installed = runtime.install(
+                self.deadline - time.monotonic() - ACCOUNT_CHECK_SECONDS, self.installers.append,
+                lambda: self.choice_saved or self.closing.is_set(),
+            )
+            if installed["status"] != "READY":
+                return _failed(installed)
         remaining = min(3.0, self.deadline - time.monotonic())
         if remaining <= 0:
             return {"status": "SKIPPED", "reasonCode": "CHOICE_EXPIRED"}
@@ -161,10 +204,21 @@ class SharingServer(http.server.ThreadingHTTPServer):
             if self.choice_saved or time.monotonic() >= self.deadline:
                 return {"status": "SKIPPED", "reasonCode": "CHOICE_EXPIRED"}
             if prepared.get("status") != "READY":
-                return {key: prepared[key] for key in ("status", "reasonCode") if key in prepared}
+                return _failed(prepared)
             if policy.account_policy() != configured:
                 return {"status": "SETUP_REQUIRED", "reasonCode": "NOTICE_RENEWAL_REQUIRED"}
-            if not record.complete_account(pending, prepared["awsAccountId"]):
+            if pending is None:
+                try:
+                    # Long enough for an anonymous report in flight to finish.
+                    saved = record.accept_account(
+                        before, version, prepared["awsAccountId"], body.get("awsProfile"),
+                        configured["noticeVersion"], timeout=ACCOUNT_SAVE_SECONDS,
+                    )
+                except record.StateBusyError:
+                    return _failed({"status": "ERROR", "reasonCode": "CHOICE_BUSY"})
+            else:
+                saved = record.complete_account(pending, prepared["awsAccountId"])
+            if not saved:
                 return {"status": "SETUP_REQUIRED", "reasonCode": "CHOICE_CHANGED"}
             self.result = {"status": "READY", "reportingMode": "AWS_ACCOUNT"}
             self.choice_saved = True
@@ -274,6 +328,9 @@ def open_sharing(change=False, timeout=120.0, opener=None):
         server.finished.wait(max(0, server.deadline - time.monotonic()))
         return server.result
     finally:
+        server.closing.set()
+        for installer in list(server.installers):
+            runtime.stop(installer)
         server.shutdown()
         server.server_close()
         thread.join(timeout=1.0)

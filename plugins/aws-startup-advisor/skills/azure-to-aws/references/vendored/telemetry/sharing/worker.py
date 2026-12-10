@@ -40,6 +40,7 @@ def _send_report(value):
             return {"status": "ERROR", "reasonCode": "HTTP_REJECTED"}
     except urllib.error.HTTPError as error:
         code = "HTTP_REJECTED"
+        proposed = None
         try:
             raw = error.read(4097)
             document = json.loads(raw) if len(raw) <= 4096 else None
@@ -49,7 +50,12 @@ def _send_report(value):
         except (OSError, ValueError, TypeError):
             pass
         status = "SETUP_REQUIRED" if error.code == 403 and code == "ACCOUNT_MISMATCH" else "ERROR"
-        return {"status": status, "reasonCode": code}
+        result = {"status": status, "reasonCode": code}
+        if proposed is None:
+            # No reporting code at all: the answer came from the gateway, and the
+            # sender tells a refusal it may send again by this status.
+            result["httpStatus"] = error.code
+        return result
     except Exception:
         # A wrapped broken pipe/reset may occur after transmission. No report
         # is retried merely because the transport lacks a response.

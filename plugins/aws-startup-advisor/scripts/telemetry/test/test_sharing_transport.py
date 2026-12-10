@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 import urllib.error
 
@@ -14,9 +15,11 @@ from conftest import TELEMETRY
 sys.path.insert(0, str(TELEMETRY))
 from sharing import credentials, policy, worker
 import client
+import migration
 import record
 
 
+RUN_ID = "9b2c4d6e-8f10-4a12-b345-6789abcdef01"
 APPROVED_TEST_POLICY = {
     "enabled": True, "approved": True,
     "noticeVersion": 3, "noticeText": "Test fixture only.",
@@ -257,7 +260,6 @@ def test_expired_credentials_prompt_next_interactive_run_without_fallback(home, 
     ("VERIFICATION_UNAVAILABLE", "ERROR"),
     ("PROOF_REPLAY", "ERROR"),
     ("INVALID_PROOF", "ERROR"),
-    ("UNRECOGNIZED_SENSITIVE_ERROR", "ERROR"),
 ])
 def test_backend_codes_are_bounded_and_not_legacy_retry_statuses(home, account_policy, monkeypatch, code, status):
     selected = account_choice()
@@ -273,11 +275,148 @@ def test_backend_codes_are_bounded_and_not_legacy_retry_statuses(home, account_p
     result, legacy = client._send_event(EVENT)
     assert legacy is None
     assert result["status"] == status
-    assert result["reasonCode"] == (code if code in client._BACKEND_ERRORS else "HTTP_REJECTED")
+    assert result["reasonCode"] == code
     assert "123456789012" not in json.dumps(result)
     if code == "ACCOUNT_MISMATCH":
         assert record.read_state()["expectedAccountId"] == selected["expectedAccountId"]
         assert record.read_state()["recoveryStatus"] == "SETUP_REQUIRED"
+
+
+@pytest.mark.parametrize("http_status,body,held", [
+    (429, b'{"message":"Too Many Requests"}', True),
+    (500, b'{"message":"Internal server error"}', True),
+    (503, b"not json", True),
+    (500, b'{"code":"UNRECOGNIZED_SENSITIVE_ERROR","message":"private account 123456789012"}', False),
+    (500, b'{"code":"PUBLICATION_UNCERTAIN"}', False),
+    (503, b'{"code":"VERIFICATION_UNAVAILABLE"}', False),
+    (502, b'{"message":"Bad Gateway"}', False),
+    (504, b'{"message":"Endpoint request timed out"}', False),
+    (403, b'{"message":"Forbidden"}', False),
+    (400, b'{"message":"Bad Request"}', False),
+])
+def test_only_a_request_the_gateway_refused_is_held_for_resend(
+    home, account_policy, monkeypatch, http_status, body, held,
+):
+    account_choice()
+    monkeypatch.setattr(credentials, "prepare_report", lambda *args: {"status": "READY", "requestBody": b'{}'})
+
+    def reject(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, http_status, "private message", {}, io.BytesIO(body))
+
+    captured_opener(monkeypatch, reject)
+    result, legacy = client._send_event(EVENT)
+    assert result["status"] == "ERROR"
+    assert "123456789012" not in json.dumps(result)
+    assert legacy == (http_status if held else None)
+    assert migration.is_held(legacy) is held
+
+
+def completed_run(tmp_path):
+    """A finished five-phase run: seven events to report."""
+    run_dir = tmp_path / "project/.migration/test-run"
+    run_dir.mkdir(parents=True)
+    (run_dir / migration.STATUS_FILE).write_text(json.dumps({
+        "migration_id": "test-run", "run_id": RUN_ID, "owning_skill": "GCP_TO_AWS",
+        "current_phase": "complete", "run_mode": "decide_and_execute",
+        "phases": {name: "completed" for name in ("discover", "clarify", "design", "estimate", "generate")},
+    }))
+    return run_dir
+
+
+def test_refused_account_reports_are_sent_two_at_a_time_and_again_on_the_next_reconcile(
+    home, account_policy, monkeypatch, tmp_path,
+):
+    account_choice()
+    monkeypatch.setattr(credentials, "prepare_report", lambda payload, *args: {
+        "status": "READY", "requestBody": json.dumps(payload).encode(),
+    })
+    guard = threading.Lock()
+    in_flight, peak, taken = [0], [0], []
+    refuse_once = {"ESTIMATE", "GENERATE"}
+
+    def send_report(body, url, timeout):
+        activity = json.loads(body)["pluginTelemetryEvent"]["migrationActivity"]
+        with guard:
+            in_flight[0] += 1
+            peak[0] = max(peak[0], in_flight[0])
+        time.sleep(0.05)
+        with guard:
+            in_flight[0] -= 1
+            if activity.get("phase") in refuse_once:
+                refuse_once.discard(activity["phase"])
+                return {"status": "ERROR", "reasonCode": "HTTP_REJECTED", "httpStatus": 500}
+            taken.append(activity.get("phase") or activity["eventName"])
+        return {"status": "SENT", "httpStatus": 200}
+
+    monkeypatch.setattr(credentials, "send_report", send_report)
+    run_dir = completed_run(tmp_path)
+
+    def reconcile():
+        migration.process_run(run_dir, RUN_ID, True, account_policy["endpoint"], time.time() + 30, None, "hook")
+
+    reconcile()
+    assert peak[0] == 2
+    assert sorted(taken) == ["CLARIFY", "DESIGN", "DISCOVER", "RUN_COMPLETED", "RUN_STARTED"]
+
+    reconcile()
+    assert sorted(taken[5:]) == ["ESTIMATE", "GENERATE"]
+
+    reconcile()
+    assert len(taken) == 7
+
+
+class Clock:
+    """The emitter's wall clock, moved by the test. Everything else is the real `time`."""
+
+    def __init__(self):
+        self.now = time.time()
+
+    def time(self):
+        return self.now
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+@pytest.mark.parametrize("hook_budget,slow_by", [
+    (1.0, 2.0),  # past the hook's deadline, within the time one send may take
+    (float("inf"), 10.0),  # no hook deadline: past the time one send may take
+])
+def test_account_reports_out_of_time_are_not_started_and_go_on_the_next_reconcile(
+    home, account_policy, monkeypatch, tmp_path, hook_budget, slow_by,
+):
+    account_choice()
+    monkeypatch.setattr(credentials, "prepare_report", lambda payload, *args: {
+        "status": "READY", "requestBody": json.dumps(payload).encode(),
+    })
+    clock = Clock()
+    monkeypatch.setattr(migration, "time", clock)
+    started = []
+
+    def slow_service():
+        clock.now += slow_by
+
+    # Both sends of the first pair are in flight when the service turns slow.
+    first_pair = threading.Barrier(2, action=slow_service, timeout=5)
+
+    def send_report(body, url, timeout):
+        started.append(clock.now)
+        if first_pair is not None:
+            first_pair.wait()
+        return {"status": "SENT", "httpStatus": 200}
+
+    monkeypatch.setattr(credentials, "send_report", send_report)
+    run_dir = completed_run(tmp_path)
+
+    migration.process_run(run_dir, RUN_ID, True, account_policy["endpoint"], clock.now + hook_budget, None, "hook")
+    assert len(started) == 2
+
+    first_pair = None
+    migration.process_run(run_dir, RUN_ID, True, account_policy["endpoint"], float("inf"), None, "hook")
+    assert len(started) == 7
+
+    migration.process_run(run_dir, RUN_ID, True, account_policy["endpoint"], float("inf"), None, "hook")
+    assert len(started) == 7
 
 
 def test_account_redirect_handler_never_forwards_proof():

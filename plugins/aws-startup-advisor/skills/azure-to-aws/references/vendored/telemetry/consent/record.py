@@ -127,7 +127,7 @@ def _valid_notice_version(value):
     return isinstance(value, int) and not isinstance(value, bool) and value >= 1
 
 
-def _valid_profile(value):
+def valid_profile(value):
     return (
         isinstance(value, str) and bool(value.strip()) and len(value) <= 256
         and not any(ord(char) < 32 or ord(char) == 127 for char in value)
@@ -173,7 +173,7 @@ def _valid_state(data):
         return status == ACCEPTED and not any(key in data for key in (
             "awsProfile", "expectedAccountId", "setupId",
         ))
-    if "awsProfile" in data and not _valid_profile(data["awsProfile"]):
+    if "awsProfile" in data and not valid_profile(data["awsProfile"]):
         return False
     if status == PENDING:
         return (
@@ -433,7 +433,7 @@ def write_state(status):
 
 def begin_account(profile_name=None, notice_version=None):
     """Start explicit account setup, clearing the old expected account first."""
-    if profile_name is not None and not _valid_profile(profile_name):
+    if profile_name is not None and not valid_profile(profile_name):
         raise ValueError("INVALID_PROFILE")
     if notice_version is None:
         raise ValueError("NOTICE_VERSION_REQUIRED")
@@ -457,6 +457,45 @@ def complete_account(pending_state, account_id):
         written = dict(pending_state)
         del written["setupId"]
         written.update(consentStatus=ACCEPTED, expectedAccountId=account_id)
+        return _save_record(written)
+
+
+def state_version():
+    """Identifies the saved file, or None without one. Every write replaces the
+    file, so this changes even when a choice is saved again with an equal record."""
+    try:
+        status = os.stat(str(state_path()))
+    except OSError:
+        return None
+    return status.st_ino, status.st_mtime_ns
+
+
+def accept_account(anonymous_state, version, account_id, profile_name=None, notice_version=None, *, timeout=0.25):
+    """Replace accepted anonymous sharing with a confirmed account, or return None if the choice changed.
+
+    Anonymous sharing stays in force until then, so a failed or interrupted setup
+    never stops anonymous reports. `version` is the `state_version()` read with
+    `anonymous_state`: equal anonymous records are told apart only by the file.
+    Anonymous reports hold the record while one is sent, hence `timeout`.
+    """
+    if not isinstance(account_id, str) or not _ACCOUNT_PATTERN.fullmatch(account_id):
+        raise ValueError("INVALID_ACCOUNT")
+    if profile_name is not None and not valid_profile(profile_name):
+        raise ValueError("INVALID_PROFILE")
+    if notice_version is None:
+        raise ValueError("NOTICE_VERSION_REQUIRED")
+    if (
+        not _valid_state(anonymous_state) or anonymous_state["consentStatus"] != ACCEPTED
+        or sharing_mode(anonymous_state) != ANONYMOUS
+    ):
+        raise ValueError("INVALID_ANONYMOUS_STATE")
+    with state_guard(timeout):
+        if read_state() != anonymous_state or state_version() != version:
+            return None
+        written = _new_record(ACCEPTED, notice_version)
+        written.update(identityMode=AWS_ACCOUNT, expectedAccountId=account_id)
+        if profile_name is not None:
+            written["awsProfile"] = profile_name
         return _save_record(written)
 
 
