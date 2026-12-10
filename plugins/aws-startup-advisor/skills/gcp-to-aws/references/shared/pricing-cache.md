@@ -189,15 +189,6 @@ Worker nodes billed separately as EC2 or Fargate.
 | r7g.large  | 0.1071 | 78.18   | r6i.large      |
 | r7g.xlarge | 0.2142 | 156.37  | r6i.xlarge     |
 
-### EBS (block storage)
-
-| Metric                   | Rate            |
-| ------------------------ | --------------- |
-| gp3 per GB-month         | $0.08           |
-| gp3 included baseline    | 3,000 IOPS / 125 MiB/s (free at every size) |
-
-Matches `skills/shared/pricing/aws-infra-pricing.json` → `ebs.gp3_per_gb_month` (0.08). Used to price the root (and, when the design has one, data) volume of an EC2-backed target — the EC2 and Elastic Beanstalk compute rows in `estimate-infra.md`. io2 / st1 / sc1 are not cached: a volume the design maps to one of those is priced as gp3 with a stated caveat. For another Region, multiply by the **EBS gp3** line factor in § Target-Region factors.
-
 ---
 
 ## Database
@@ -326,6 +317,15 @@ Single-AZ pricing, Valkey engine (the default target). All seven rows were read 
 | GET per 1K               | $0.0004 |
 | S3-IA retrieval per GB   | $0.01   |
 | Glacier retrieval per GB | $0.01   |
+
+### EBS (block storage)
+
+| Metric                | Rate                                        |
+| --------------------- | ------------------------------------------- |
+| gp3 per GB-month      | $0.08                                       |
+| gp3 included baseline | 3,000 IOPS / 125 MiB/s (free at every size) |
+
+Matches `skills/shared/pricing/aws-infra-pricing.json` → `ebs.gp3_per_gb_month` (0.08). Used to price the root (and, when the design has one, data) volume of an EC2-backed target — the EC2 and Elastic Beanstalk compute rows in `estimate-infra.md`. io2 / st1 / sc1 are not cached: a volume the design maps to one of those is priced as gp3 with a stated caveat. For another Region, multiply by the **EBS gp3** line factor in § Target-Region factors.
 
 ---
 
