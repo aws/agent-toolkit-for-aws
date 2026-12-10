@@ -140,14 +140,18 @@ The remaining criteria, in order, and both are usually quiet for databases:
   headroom_factor`, `required_memory_gib = source_memory_gib × (memory_percent.p95 / 100) ×
   headroom_factor`. Anchor to the like-for-like class, pick the smallest class at or below
   it meeting both requirements, cap at `anchor − step_cap`, and never pick above the anchor
-  (`memory_bound`/`cpu_bound` when nothing below fits). On a measured pick stamp
-  `sizing_provenance: "measured"` + `confidence: measured` (`schema-design-aws.md`
-  § `sizing_provenance`) and cite the evidence in `aws_config` as
-  `aws_config.sizing_evidence: {cpu_p95, memory_percent_p95, window_days, metric_error,
-  sample_count, required_vcpu, required_memory_gib, like_for_like, uncapped, capped,
-  step_cap}` — the schema requires every measured entry to cite `metric_error`,
-  `sample_count`, and a numeric `window_days`. The former three-band bucketer and
-  aggressiveness slider are gone.
+  (`memory_bound`/`cpu_bound` when nothing below fits). A **burstable source** (Flexible
+  Server Burstable → `db.t4g`/`db.t3`) stays **like-for-like**: `floors.burstable_caution`
+  requires a `baseline_cpu_fraction` to pick a burstable target below the anchor, and
+  `flexible-server-rds-sizing.json` carries none, so a burstable class is never stepped
+  down here. On a measured pick stamp `sizing_provenance: "measured"` + `confidence:
+  measured` (`schema-design-aws.md` § `sizing_provenance`) and cite the evidence in
+  `aws_config` **per signal**, so a reader can see both rows passed the gate:
+  `aws_config.sizing_evidence: {cpu: {p95, metric_error, sample_count, window_days},
+  memory: {p95, metric_error, sample_count, window_days}, required_vcpu,
+  required_memory_gib, like_for_like, uncapped, capped, step_cap}` — the schema requires
+  every measured entry to cite `metric_error`, `sample_count`, and a numeric `window_days`.
+  The former three-band bucketer and aggressiveness slider are gone.
 - **Storage** — carry `storage_mb` across as allocated GiB and keep the source's growth
   headroom. Do not right-size storage down from utilization: shrinking allocated storage
   is not an online operation on RDS, so a too-small guess is expensive to undo.

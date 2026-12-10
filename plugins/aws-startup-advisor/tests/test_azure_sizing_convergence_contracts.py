@@ -90,11 +90,24 @@ def test_database_rule_requires_both_rows_and_cites_schema_evidence() -> None:
     assert "capacity × p95 × headroom" in d
     assert "memory_percent.p95" in d
     assert "flexible-server-rds-sizing.json" in d
-    # Measured entries carry the schema-required eligibility fields in the evidence.
+    # Measured entries cite the schema-required eligibility fields PER SIGNAL (F7), so the
+    # artifact can show that both the cpu and memory rows passed the gate.
     assert 'sizing_provenance: "measured"' in d
-    assert "metric_error" in d and "sample_count" in d
+    assert "cpu: {p95, metric_error, sample_count, window_days}" in d
+    assert "memory: {p95, metric_error, sample_count, window_days}" in d
     assert "never pick above the anchor" in d
+    # A burstable source stays like-for-like because the catalog has no baseline (F8).
+    assert "burstable source" in d.lower() and "floors.burstable_caution" in d
     assert "aggressiveness slider are gone" in d
+
+
+def test_no_stale_band_wording_in_discover_rdfa() -> None:
+    # F5: the retired bands must not be named as a live consumer of the metrics.
+    rdfa = _text(SKILL / "references" / "phases" / "discover" / "discover-rdfa.md")
+    assert "rubric bands" not in rdfa
+    assert "P95 rubric bands" not in rdfa
+    # memory_available_bytes is captured but documented as not yet consumed (VM deferred).
+    assert "not" in rdfa and "memory_available_bytes" in rdfa
 
 
 def test_compute_sizes_vms_like_for_like_and_names_the_follow_up() -> None:
