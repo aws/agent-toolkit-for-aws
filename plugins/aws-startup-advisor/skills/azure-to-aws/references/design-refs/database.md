@@ -124,10 +124,23 @@ The remaining criteria, in order, and both are usually quiet for databases:
   `knowledge/design/flexible-server-rds-sizing.json`, `confidence: inferred`. SKILL.md's
   `db.t4g.micro`-class posture applies — but note **`db.t4g` is Graviton**, and for RDS
   SQL Server it is not available: use `db.t3` there (`graviton.md`'s escape path).
-- **Eligible P95 available** → only when `metric_error: false`, `sample_count > 0`, and
-  numeric `window_days >= min_window_days`; then apply bands + aggressiveness and stamp
-  `confidence: measured`, citing the evidence. A positively sampled P95 of zero is valid.
-  Error, empty-success, short-window, and unknown-window rows fall back to inferred.
+- **Eligible P95 available** → only when `metric_error: false`, `sample_count > 0`,
+  numeric `window_days >= min_window_days`, and `cost_optimization` is `balanced` or
+  `aggressive`; then run the **continuous rule shared with `compute.md § 5`** (the same
+  `rightsizing-thresholds.json` engine), reading `flexible-server-rds-sizing.json` as the
+  catalog, and stamp `sizing_provenance: "measured"` + `confidence: measured`
+  (`schema-design-aws.md` § `sizing_provenance`), citing the evidence in `aws_config`. A
+  positively sampled P95 of zero is valid. Error, empty-success, short-window,
+  unknown-window, and `conservative` rows keep the like-for-like class
+  (`sizing_provenance: "table"`/`model_prior`) with `confidence: inferred` and a
+  `declared_reason`. Flexible Server exposes a true
+  `memory_percent` metric, so the memory term is the clean fraction form
+  (`memory_signal.database`): `required_vcpu = source_vcpu × (cpu_percent.p95 / 100) ×
+  headroom_factor`, `required_memory_gib = source_memory_gib × (memory_percent.p95 / 100) ×
+  headroom_factor`. Anchor to the like-for-like class, pick the smallest class at or below
+  it meeting both requirements, cap at `anchor − step_cap`, and never pick above the anchor
+  (`memory_bound`/`cpu_bound` when nothing below fits). The former three-band bucketer and
+  aggressiveness slider are gone — one engine, two catalogs.
 - **Storage** — carry `storage_mb` across as allocated GiB and keep the source's growth
   headroom. Do not right-size storage down from utilization: shrinking allocated storage
   is not an online operation on RDS, so a too-small guess is expensive to undo.

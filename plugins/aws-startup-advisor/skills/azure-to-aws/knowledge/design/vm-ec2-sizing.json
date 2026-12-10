@@ -178,6 +178,8 @@
     }
   },
 
+  "_measured_sizing": "design-refs/compute.md section 5 uses this table as the catalog for the continuous right-sizing rule (capacity x p95 x headroom, from rightsizing-thresholds.json). The source SKU's row is the like-for-like ANCHOR; the family's size ladder is the set of aws.instance_type values this table maps to that family (grouped via _family_classes), sorted ascending by vCPU then memory. The pick is the smallest ladder rung at or below the anchor meeting the required vCPU and memory, never above the anchor, never below the family minimum. Pick only enumerated rungs: a rung this table does not carry is model_prior + a warning, never an invented size. GPU/HPC/L/M rows are excluded (see _gpu_caveat and the per-row notes): they are decisions, not lookups, and stay like-for-like.",
+
   "_gpu_caveat": "Azure and AWS do not offer the same GPU SKUs at the same granularity, and Azure sells fractional GPUs where AWS does not. Any NC/ND/NV row is a DECISION with named options and a stated trade-off, never a silent nearest-match. Route it to gpu-hpc.md when that file lands.",
   "_unlisted_sizes": "For a size not enumerated here: read its vCPU and memory from the source, resolve its family class via _family_classes, and pick nearest-not-smaller on both axes within that AWS family. Record sizing_provenance as 'table' only if the family class was found here; otherwise 'model_prior' and say so."
 }
