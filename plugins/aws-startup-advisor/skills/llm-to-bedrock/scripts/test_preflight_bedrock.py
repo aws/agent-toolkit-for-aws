@@ -439,8 +439,10 @@ def offline_clients(monkeypatch):
     _FakeOpenAIClient.calls = []
     monkeypatch.setattr(boto3, "client", lambda *a, **k: runtime)
     monkeypatch.setattr(p, "fetch_bedrock_quotas", lambda region: [])
-    monkeypatch.setattr(p, "create_messages_client", lambda region, **k: _FakeMessagesClient())
-    monkeypatch.setattr(p, "create_openai_client", lambda mid, region, **k: _FakeOpenAIClient())
+    # create_* live in the shared model_access_probe module; probe_runtime_* call them
+    # internally there, so patch them on that module (exposed as p.model_access_probe).
+    monkeypatch.setattr(p.model_access_probe, "create_messages_client", lambda region, **k: _FakeMessagesClient())
+    monkeypatch.setattr(p.model_access_probe, "create_openai_client", lambda mid, region, **k: _FakeOpenAIClient())
     monkeypatch.setattr(p, "probe_mantle_model",
                         lambda *a: (_ for _ in ()).throw(AssertionError("Mantle probe must not run")))
 
@@ -550,7 +552,7 @@ IMAGE_DETAILS = {"outputModalities": ["IMAGE"], "modelLifecycle": {"status": "AC
 
 def _image_run(monkeypatch, capsys, control, extra_targets=(), accept=()):
     import json
-    monkeypatch.setattr(p, "create_bedrock_control_client", lambda region: control)
+    monkeypatch.setattr(p.model_access_probe, "create_bedrock_control_client", lambda region: control)
     args = ["--region", "us-west-2", "--target", f"{IMAGE_ID}=invoke"]
     for target in extra_targets:
         args += ["--target", target]
@@ -656,7 +658,7 @@ def test_a_stability_id_bedrock_does_not_list_as_an_image_model_fails_closed(det
 def test_an_image_id_on_a_chat_api_is_not_sent_to_the_image_check(monkeypatch, offline_clients, capsys):
     import json
     control = _FakeControlClient(IMAGE_DETAILS)
-    monkeypatch.setattr(p, "create_bedrock_control_client", lambda region: control)
+    monkeypatch.setattr(p.model_access_probe, "create_bedrock_control_client", lambda region: control)
     p.main(["--region", "us-west-2", "--target", f"{IMAGE_ID}=converse"])
     json.loads(capsys.readouterr().out)
     assert control.calls == [] and offline_clients() == [("converse", IMAGE_ID)]
