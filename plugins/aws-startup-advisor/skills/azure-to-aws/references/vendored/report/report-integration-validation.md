@@ -56,7 +56,7 @@ file itself keeps the schema 1.0 shape, which has no room for reasons.
 
 The same combined run also carries the Bedrock model-access go-live section. The founder-facing
 vocabulary and copy are the single source in the bedrock-migration-assessment skill's
-`access_report.py`, which the assessment's own report (`report-ai.py`) renders too, so the
+`access_report.py`, which the assessment's own report renders too, so the
 two reports never drift. The section reads `access-readiness.json` from the run directory — the
 file the bedrock-migration-assessment Access check writes. _(Its founder-facing copy is PROPOSED,
 pending sign-off; the whole report is a draft for review.)_
@@ -82,6 +82,34 @@ When the run has no `integration-validation.json` (infrastructure-only, AI-only,
 handoff, or a route the assessment does not run), the same command removes the exec-access section
 along with the integration-validation one, so a report rendered for an earlier combined run does
 not keep it.
+
+### How the run directory gets access-readiness.json (the host Access-check step)
+
+`access-check.py` writes `access-readiness.json` into the directory it is run against. In a
+combined run the founder runs the Access check in the assessment on the assessment's own
+`$BMA_DIR`, so `accept` does not carry its result here. To move the combined report off the gate
+and onto the per-model table, run the bedrock-migration-assessment Access check against the **host**
+run directory before `integration-validation.py report` splices the section. After `accept`,
+`$MIGRATION_DIR` holds `aws-design-ai.json` (the target models) and `preferences.json` (the target
+Region), which is all the check reads — it makes no AWS call itself:
+
+```bash
+python3 "<BMA_BASE>/scripts/access-check.py" "$MIGRATION_DIR" \
+  --availability <the availability file the founder captured> --region <target Region> \
+  --out "$MIGRATION_DIR/access-readiness.json"
+```
+
+`<BMA_BASE>` is the `bma_base` path the handoff probe printed (`references/shared/ai-handoff.md`
+§ Paths). The availability file is the read-only `aws bedrock get-foundation-model-availability`
+capture the Access-check guide (`references/checks/access-check.md`) has the founder collect, one
+entry per target model. Running this step writes an `access-readiness.json` with one row per target
+model, which moves the section from the gate to the per-model table (`data-access-read="true"`):
+with a captured-availability file each row shows its real reachability (for example "Reachable
+now"); without `--availability` the table still renders, with every model read as "Not verified"
+(`unknown`). The gate (`data-access-read="false"`) remains only when this step is not run and no
+`access-readiness.json` is present. Run it before the `integration-validation.py report` command in
+§ HTML Report so the splice reads the file this step wrote. This never requests access and changes
+nothing in the account.
 
 ### What the validator checks for exec-access
 

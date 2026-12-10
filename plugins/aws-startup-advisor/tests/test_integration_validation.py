@@ -1100,3 +1100,73 @@ def test_the_packaged_validator_accepts_a_combined_report_spliced_in_the_archive
                   "--estimation-ai", run_dir / "estimation-ai.json", "--migration-dir", run_dir)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "access_report.py" not in result.stderr
+
+
+ACCESS_CHECK = PLUGIN_ROOT / "skills" / "bedrock-migration-assessment" / "scripts" / "access-check.py"
+
+
+def _host_access_check(run_dir: Path, *, with_availability: bool, region: str = "us-east-1") -> subprocess.CompletedProcess[str]:
+    """The documented host step (report-integration-validation.md § How the run directory gets
+    access-readiness.json): run the bedrock-migration-assessment Access check against the host
+    $MIGRATION_DIR, which holds aws-design-ai.json and preferences.json after accept, so it writes
+    access-readiness.json there. With availability, build a capture that reports every designed
+    model reachable, the way `aws bedrock get-foundation-model-availability` would after enabling."""
+    args = [ACCESS_CHECK, run_dir, "--region", region, "--out", run_dir / "access-readiness.json"]
+    if with_availability:
+        design = _json(run_dir / "aws-design-ai.json")
+        availability = {
+            str(model["aws_model_id"]): {
+                "regionAvailability": "AVAILABLE", "authorizationStatus": "AUTHORIZED",
+                "entitlementAvailability": "AVAILABLE", "agreementAvailability": {"status": "AVAILABLE"},
+            }
+            for model in design["ai_architecture"]["bedrock_models"]
+        }
+        capture = run_dir / "model-availability.json"
+        _dump(capture, availability)
+        args[1:1] = ["--availability", capture]
+    return _run(*args)
+
+
+def test_the_host_access_check_step_moves_the_combined_report_to_the_verified_table(tmp_path: Path) -> None:
+    """P2: the documented host step runs the Access check on the host $MIGRATION_DIR, writing
+    access-readiness.json there, so `integration-validation.py report` renders the per-model table
+    (data-access-read="true") instead of the gate. Goes through access-check.py end to end — the
+    file is not written straight into the host directory."""
+    run_dir = _combined(tmp_path)
+    assert not (run_dir / "access-readiness.json").exists()
+    result = _host_access_check(run_dir, with_availability=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    readiness = json.loads((run_dir / "access-readiness.json").read_text(encoding="utf-8"))
+    assert readiness["check"] == "access" and readiness["ok"] is True and readiness["status"] == "enabled"
+
+    _write(run_dir)
+    assert _run(SCRIPT, "report", run_dir).returncode == 0
+    html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
+    assert html.count('<section id="exec-access"') == 1 and 'data-access-read="true"' in html
+    assert f'data-source-sha256="{_sha(run_dir / "access-readiness.json")}"' in html
+    assert 'data-access-status="enabled"' in html
+
+    _ai_blocks(run_dir)
+    shared, local = _validators(run_dir)
+    assert shared.returncode == 0, shared.stdout + shared.stderr
+    assert local.returncode == 0, local.stdout + local.stderr
+
+
+def test_the_host_access_check_step_reaches_the_table_even_without_captured_availability(tmp_path: Path) -> None:
+    """The same host step without an availability file still writes a readiness file with target
+    rows, so the section reaches the table (data-access-read="true") with every model read as
+    "Not verified" (unknown) — not the gate, which only remains when the step is not run at all."""
+    run_dir = _combined(tmp_path)
+    result = _host_access_check(run_dir, with_availability=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads((run_dir / "access-readiness.json").read_text(encoding="utf-8"))["status"] == "unknown"
+
+    _write(run_dir)
+    assert _run(SCRIPT, "report", run_dir).returncode == 0
+    html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
+    assert html.count('<section id="exec-access"') == 1 and 'data-access-read="true"' in html
+    assert 'data-access-status="unknown"' in html
+
+    _ai_blocks(run_dir)
+    shared, _ = _validators(run_dir)
+    assert shared.returncode == 0, shared.stderr
