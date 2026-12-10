@@ -140,9 +140,9 @@ def test_the_access_denied_detail_names_the_permission_to_grant() -> None:
     ("anthropic.claude-opus-5-5", False),
     ("us.openai.gpt-5.6-terra", False),
     ("anthropic.claude-sonnet", False),  # unparseable version -> never asserted on a guess
-    ("anthropic.claude-sonnet-4-20250514-v1:0", True),  # dated snapshot: no minor version, not the date
-    ("anthropic.claude-opus-4-20250514-v1:0", True),
-    ("anthropic.claude-opus-4-1-20250805-v1:0", True),  # a real minor version before a date still parses
+    ("anthropic.claude-sonnet-4-20261201-v1:0", True),  # dated snapshot: no minor version, not the date
+    ("anthropic.claude-opus-4-20261201-v1:0", True),
+    ("anthropic.claude-opus-4-1-20261201-v1:0", True),  # a real minor version before a date still parses
 ])
 def test_first_use_form_only_for_anthropic_before_opus_4_7(model_id: str, needs: bool) -> None:
     assert AC.anthropic_needs_ftu(model_id) is needs
