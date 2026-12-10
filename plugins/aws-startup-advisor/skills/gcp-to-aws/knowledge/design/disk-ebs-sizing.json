@@ -1,0 +1,73 @@
+{
+  "_what_this_is": "GCP persistent disk -> EBS volume type and provisioning. Consumed by design-refs/compute.md § Boot disk -> EC2 root volume as POST-SELECTION sizing: it runs only after the compute rubric has already chosen EC2 for a google_compute_instance. A VM mapped to Fargate, Lambda, or an EKS node has no EBS root volume yet (Fargate/Lambda use ephemeral task/function storage; EKS worker-node root volumes are deferred until Estimate prices EKS worker-node compute) and this file does not apply to it.",
+  "_provenance": "Authored from published GCP persistent-disk tier specs and published EBS volume limits. NOT verified against a live API.",
+  "_scope": "v1 sizes the BOOT DISK -> EC2 root volume only. Standalone google_compute_disk / attached data disks -> their own EBS volumes are NOT handled yet (see root_disk_vs_data_disk.data_disk). That is the deferred half, mirroring the azure-to-aws standalone-data-disk path. EKS worker-node root volumes are also deferred (see root_disk_vs_data_disk.boot_disk) until Estimate has an EKS worker-node compute pricing row to consume them.",
+  "tier_mapping": {
+    "pd-balanced": {
+      "gcp": "Balanced persistent disk (SSD-backed)",
+      "aws": "gp3",
+      "note": "Default boot-disk target on modern GCE. gp3's 3,000 IOPS / 125 MiB/s baseline is included at every size and typically matches or beats a small pd-balanced boot disk at lower cost."
+    },
+    "pd-ssd": {
+      "gcp": "SSD persistent disk",
+      "aws": "gp3",
+      "note": "gp3 by default. pd-ssd couples IOPS to capacity; a boot disk rarely needs provisioned IOPS, so do not add IOPS above the gp3 baseline unless measured demand (not captured in v1) exceeds it. Cross the io2 breakpoint only when a provisioned figure actually exceeds the gp3 ceiling."
+    },
+    "pd-standard": {
+      "gcp": "Standard persistent disk (HDD-backed)",
+      "aws": "gp3",
+      "note": "Map a boot disk to gp3, NOT st1/sc1: a root volume needs random-access IOPS for boot, and st1/sc1 have a 125 GiB MINIMUM that would inflate a small boot disk. st1/sc1 are a data-volume concern (deferred) for genuinely sequential/cold throughput workloads."
+    },
+    "pd-extreme": {
+      "gcp": "Extreme persistent disk (independently provisioned IOPS)",
+      "aws": "io2",
+      "note": "pd-extreme is the only standard PD tier with independently provisioned IOPS. Map to io2 when a provisioned IOPS figure is present and within the io2 ceiling (256,000 IOPS / 4,000 MiB/s — every io2 volume has been Block Express since April 30, 2025, so there is no separate tier). Above 64,000 IOPS a Nitro instance is required. A boot disk on pd-extreme is unusual — record a warning and confirm the IOPS requirement."
+    },
+    "hyperdisk-balanced": {
+      "gcp": "Hyperdisk Balanced",
+      "aws": "gp3",
+      "note": "Hyperdisk decouples IOPS/throughput from capacity, like gp3. Carry a provisioned figure across only when it exceeds the gp3 baseline; otherwise gp3 at baseline."
+    },
+    "hyperdisk-extreme": {
+      "gcp": "Hyperdisk Extreme (high provisioned IOPS)",
+      "aws": "io2",
+      "note": "io2 is the counterpart for the highest provisioned IOPS/throughput — every io2 volume has been Block Express (up to 256,000 IOPS / 4,000 MiB/s) since April 30, 2025, so there is no separate 'io2 Block Express' volume type to select. Above 64,000 IOPS requires a Nitro instance -- confirm the chosen instance type supports it, or the design does not apply."
+    },
+    "_absent": {
+      "aws": "gp3",
+      "note": "When boot_disk_type is absent from the inventory, default to gp3. A boot disk is a general-purpose root volume and gp3 is the correct default; record no warning."
+    }
+  },
+  "breakpoints": {
+    "_rule": "Apply in order, first match wins. These are PER-VOLUME limits. v1 boot disks almost always land on gp3 at baseline because no provisioned IOPS/throughput is captured.",
+    "order": [
+      {
+        "if": "provisioned IOPS <= 80000 AND throughput <= 2000 MiB/s (or no provisioned figure captured)",
+        "then": "gp3",
+        "note": "Covers the overwhelming majority of boot disks."
+      },
+      {
+        "if": "provisioned IOPS > 80000 OR throughput > 2000 MiB/s",
+        "then": "io2",
+        "note": "Up to 256,000 IOPS and 4,000 MiB/s per volume (every io2 volume has been Block Express since April 30, 2025, so there is no separate 'io2 Block Express' tier). Also gives 99.999% durability, which gp3 does not. Above 64,000 IOPS requires a Nitro instance."
+      }
+    ],
+    "gp3_baseline": {
+      "iops": 3000,
+      "throughput_mib_s": 125,
+      "_note": "Included free at every volume size. Only provision above this when the source actually exceeded it (v1 does not capture disk IOPS, so a boot disk stays at baseline)."
+    },
+    "gp3_max": { "iops": 80000, "throughput_mib_s": 2000 },
+    "io2_max": { "iops": 256000, "throughput_mib_s": 4000 }
+  },
+  "size": {
+    "rule": "boot_disk_size_gb from the source, carried across as GiB. EBS minimums: gp3 1 GiB, io2 4 GiB (st1/sc1 125 GiB apply to the deferred data-disk path only).",
+    "never_shrink": "Do not round down. A GCE boot disk cannot be shrunk in place either, so a smaller target is not a saving anyone can realise -- it is a migration that fails on first copy.",
+    "absent_size": "When boot_disk_size_gb is null (boot disk present, size unstated), the size is the source image default, which is NOT discoverable from Terraform. Carry size_gib null with size_source 'image_default_unstated' and surface it as a stated assumption. Substituting a remembered default (e.g. 10 GiB for many GCE images) makes an invented number indistinguishable from a measured one, and Estimate would price it as fact."
+  },
+  "root_disk_vs_data_disk": {
+    "boot_disk": "Becomes the EC2 root volume. It is created by the instance, so it does NOT get its own services[] entry -- it is aws_config.root_volume on the compute row, exactly as a network interface is. Only emitted when the google_compute_instance mapped to EC2; an EKS-node, Fargate, or Lambda target gets no root_volume (EKS worker-node root volumes are deferred until Estimate has an EKS worker-node compute pricing row to consume them -- see _what_this_is).",
+    "data_disk": "DEFERRED in v1. A standalone google_compute_disk or an attached_disk block would become its own EBS volume and its own line item, mirroring the azure-to-aws data-disk path -- but GCP Discover does not yet capture those resources and Estimate/Generate do not yet price or emit them. Do not invent a data-disk EBS line until that path is built.",
+    "_why_this_matters": "Counting the boot disk twice -- once inside the instance and once as a standalone volume -- is the most common way a VM estate's storage cost gets inflated. Keeping the boot disk as aws_config.root_volume (never a services[] entry) prevents that."
+  }
+}
