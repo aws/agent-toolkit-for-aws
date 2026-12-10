@@ -18,6 +18,7 @@ from pathlib import Path
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 GCP_REFS = PLUGIN_ROOT / "skills" / "gcp-to-aws" / "references"
 DISCOVER_LIVE = GCP_REFS / "phases" / "discover" / "discover-live.md"
+DISCOVER_IAC = GCP_REFS / "phases" / "discover" / "discover-iac.md"
 SCHEMA = GCP_REFS / "shared" / "schema-discover-iac.md"
 REPORT = GCP_REFS / "phases" / "generate" / "generate-artifacts-report.md"
 VALIDATOR = PLUGIN_ROOT / "scripts" / "validate-artifacts.py"
@@ -240,9 +241,9 @@ def test_step_3_joins_the_summary_and_step_6_carries_it():
 def test_schema_documents_utilization_in_live_extensions_only():
     text = SCHEMA.read_text()
     lines = text.splitlines()
-    # scripts/artifact-contracts.json anchors `@L128` to the fence that opens the
+    # scripts/artifact-contracts.json anchors `@L133` to the fence that opens the
     # single-resource example (validator line numbers are 1-based).
-    assert lines[127] == "```json" and lines[128] == "{", "the @L128 anchor must not move"
+    assert lines[132] == "```json" and lines[133] == "{", "the @L133 anchor must not move"
     live = text[text.index("### Live discovery extensions") :]
     for needle in (
         "`utilization`",
@@ -383,3 +384,33 @@ def test_fixture_inventory_without_utilization_still_passes(tmp_path):
 
 def test_expected_summary_fits_the_byte_budget():
     assert EXPECTED_SUMMARY.stat().st_size < 65536
+
+
+def test_boot_disk_capture_is_documented_in_discover_and_schema():
+    iac = DISCOVER_IAC.read_text()
+    assert "Compute Engine normalization (`google_compute_instance`)" in iac
+    assert "config.boot_disk_size_gb" in iac
+    assert "config.boot_disk_type" in iac
+    # image default is not discoverable: authored-but-unstated becomes null, absent means no key
+    assert "config.boot_disk_size_gb: null" in iac
+
+    schema = SCHEMA.read_text()
+    assert "Canonical `config` keys for `google_compute_instance`" in schema
+    assert "`config.boot_disk_size_gb`" in schema
+    assert "`config.boot_disk_type`" in schema
+
+    # live asset path projects the boot entry of disks[] into the same canonical keys
+    assert "boot: true" in LIVE and "config.boot_disk_size_gb" in LIVE
+
+
+def test_fixture_vms_carry_boot_disk_and_absent_case():
+    resources = json.loads(INVENTORY.read_text())["resources"]
+    vms = {r["name"]: r["config"] for r in resources if r["type"] == "google_compute_instance"}
+    # VMs with an authored boot disk carry both canonical keys
+    assert vms["web_steady"]["boot_disk_size_gb"] == 50
+    assert vms["web_steady"]["boot_disk_type"] == "pd-balanced"
+    assert vms["cache_heavy"]["boot_disk_type"] == "pd-ssd"
+    assert vms["batch_bursty"]["boot_disk_type"] == "pd-standard"
+    # the absent-boot-disk case is still represented (no key, not a guessed default)
+    assert "boot_disk_size_gb" not in vms["api_lowload"]
+    assert "boot_disk_size_gb" not in vms["new_vm"]

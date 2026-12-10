@@ -107,6 +107,8 @@ For each SECONDARY resource:
 
 After Pass 1, Pass 2 and Step 3 have run, run `$PLUGIN_ROOT/skills/gcp-to-aws/scripts/size-from-utilization.py` once against `gcp-resource-inventory.json` and `preferences.json` (command and rule in `design-refs/compute.md` § Measured sizing; Cloud SQL half in `design-refs/database.md` § Measured sizing) and copy each decision onto its mapping: `aws_config.instance_type` or `instance_class` (plus `allocated_storage` ← the decision's `storage.allocated_gib`, `iops`, `throughput_mbps`, `rds_proxy` for RDS — `allocated_storage` is the one storage key Estimate prices), `sizing_provenance`, `like_for_like`, and `declared_reason` / `sizing_note` / `sized_from` when present; append the decision's `warnings[]` to the design's `warnings[]`. For an EC2 mapping whose `graviton.target_architecture` is `x86_64`, take all of those fields from the decision's `x86_equivalent` block (the full x86 decision), not from the top-level Graviton decision, so `instance_type`, `like_for_like` and `sized_from` all name x86 sizes. Every `google_compute_instance` → EC2 and `google_sql_database_instance` → RDS mapping leaves Design with `sizing_provenance` set, `"declared"` when the inventory carries no `utilization` at all. This step sets fields on the mapping; it never changes `aws_service`, `confidence`, or the Q6 topology.
 
+For each `google_compute_instance` mapped to **EC2 or an EKS node**, also set `aws_config.root_volume` from the boot disk per `design-refs/compute.md` § Boot disk → EC2 root volume (`knowledge/design/disk-ebs-sizing.json`). A VM mapped to Fargate/Lambda gets no `root_volume` (ephemeral storage). `root_volume` is `aws_config` on the compute row, never a separate `services[]`/cluster resource.
+
 ### Finalize `ecs_mode` (every Fargate mapping — fast-path and rubric alike)
 
 After Pass 1, Pass 2, and Step 3 have run for a cluster, and after sizing (`aws_config.cpu` / `memory_mb`) and the Graviton block are set, walk **every** mapping in the cluster with `aws_service: "Fargate"` — `google_cloud_run_service` and `google_cloud_run_v2_service` from the `Always` direct path, Cloud Functions or App Engine routed to Fargate by the rubric, GKE workloads under `kubernetes: "ecs-fargate"` — and apply `design-refs/compute.md` § ECS Fargate Mode to set `aws_config.ecs_mode` (`"express"` | `"standard"`) and `aws_config.ecs_mode_reason`. This step runs regardless of whether `compute.md` was loaded for a rubric decision: a v2-only Cloud Run inventory never enters Pass 2, so this is the only place its mode is decided. No Fargate mapping leaves Design without `ecs_mode`; Estimate and Generate read it, and both treat a design saved without the key (pre-dating this step) as `"standard"`. Deterministic service selection is unchanged — this step sets a field on the mapping, it never changes `aws_service` or `confidence`.
@@ -180,7 +182,8 @@ application replica requirement.
           "gcp_config": {
             "machine_type": "n2-standard-2",
             "zone": "us-central1-a",
-            "boot_disk_size_gb": 100
+            "boot_disk_size_gb": 100,
+            "boot_disk_type": "pd-balanced"
           },
           "aws_service": "Fargate",
           "aws_config": {
@@ -207,6 +210,25 @@ application replica requirement.
   "warnings": [
     "service X not fully supported in us-east-1; fallback to us-west-2"
   ]
+```
+
+This VM mapped to **Fargate**, so it carries no `root_volume` (ephemeral storage). Had the rubric chosen **EC2 or an EKS node**, the same boot disk would add an `aws_config.root_volume` (`design-refs/compute.md` § Boot disk → EC2 root volume):
+
+```json
+{
+  "aws_service": "EC2",
+  "aws_config": {
+    "instance_type": "m7g.large",
+    "region": "us-east-1",
+    "root_volume": {
+      "volume_type": "gp3",
+      "size_gib": 100,
+      "size_source": "declared",
+      "source_disk_type": "pd-balanced",
+      "baseline_iops": 3000,
+      "baseline_throughput_mib_s": 125
+    }
+  }
 }
 ```
 
