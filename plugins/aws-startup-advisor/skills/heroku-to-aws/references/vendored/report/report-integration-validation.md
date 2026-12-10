@@ -85,30 +85,34 @@ not keep it.
 
 ### How the run directory gets access-readiness.json (the host Access-check step)
 
-`access-check.py` writes `access-readiness.json` into the directory it is run against. In a
-combined run the founder runs the Access check in the assessment on the assessment's own
-`$BMA_DIR`, so `accept` does not carry its result here. To move the combined report off the gate
-and onto the per-model table, run the bedrock-migration-assessment Access check against the **host**
-run directory before `integration-validation.py report` splices the section. After `accept`,
-`$MIGRATION_DIR` holds `aws-design-ai.json` (the target models) and `preferences.json` (the target
-Region), which is all the check reads — it makes no AWS call itself:
+`access-check.py` writes `access-readiness.json` into the directory it is run against, with one row
+per model in that directory's `aws-design-ai.json`. In a combined run the founder runs the Access
+check in the assessment on the assessment's own `$BMA_DIR`, so `accept` does not carry its result
+here. So on every combined report, before the host's `integration-validation.py report` step
+splices the section, run the bedrock-migration-assessment Access check against the **host** run
+directory. After `accept`, `$MIGRATION_DIR` holds `aws-design-ai.json` (the target models) and
+`preferences.json` (the target Region), which is all the check reads — it makes no AWS call itself:
 
 ```bash
 python3 "<BMA_BASE>/scripts/access-check.py" "$MIGRATION_DIR" \
-  --availability <the availability file the founder captured> --region <target Region> \
+  --availability "$BMA_DIR/model-availability.json" --region <target Region> \
   --out "$MIGRATION_DIR/access-readiness.json"
 ```
 
-`<BMA_BASE>` is the `bma_base` path the handoff probe printed (`references/shared/ai-handoff.md`
-§ Paths). The availability file is the read-only `aws bedrock get-foundation-model-availability`
-capture the Access-check guide (`references/checks/access-check.md`) has the founder collect, one
-entry per target model. Running this step writes an `access-readiness.json` with one row per target
-model, which moves the section from the gate to the per-model table (`data-access-read="true"`):
-with a captured-availability file each row shows its real reachability (for example "Reachable
-now"); without `--availability` the table still renders, with every model read as "Not verified"
-(`unknown`). The gate (`data-access-read="false"`) remains only when this step is not run and no
-`access-readiness.json` is present. Run it before the `integration-validation.py report` command in
-§ HTML Report so the splice reads the file this step wrote. This never requests access and changes
+`<BMA_BASE>` is the `bma_base` path the handoff probe printed, and `$BMA_DIR` the assessment's own
+run directory (`references/shared/ai-handoff.md` § Paths). `$BMA_DIR/model-availability.json` is the
+read-only `aws bedrock get-foundation-model-availability` capture the assessment's Access-check
+guide (`references/checks/access-check.md`) has the founder collect, one entry per target model.
+Pass `--availability "$BMA_DIR/model-availability.json"` only when that file exists; drop the flag
+otherwise.
+
+**Run it every time, not only when a capture exists.** It rewrites `access-readiness.json` from the
+current `aws-design-ai.json`, so a re-accepted design (new target models) can never leave an earlier
+run's models in the table showing as reachable. The section then always carries the per-model table
+for the current design (`data-access-read="true"`): with the capture each row shows its real
+reachability (for example "Reachable now"); without it every current model reads "Not verified"
+(`unknown`), which still names the models and the step to take. The gate (`data-access-read="false"`)
+is for runs with no readable `access-readiness.json` at all. This never requests access and changes
 nothing in the account.
 
 ### What the validator checks for exec-access

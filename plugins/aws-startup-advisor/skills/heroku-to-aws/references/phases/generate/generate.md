@@ -283,13 +283,18 @@ the interpreter runs the additional checks in the MAIN window **after the worker
 returns and before `_postconditions`**.
 
 0. Run the integration check (**required, blocking**), then let its script update the report. On a
-   combined run, when the founder captured model availability for the Bedrock Access check, first run
-   `python3 "<BMA_BASE>/scripts/access-check.py" "$MIGRATION_DIR" --availability <the capture file> --region <target Region> --out "$MIGRATION_DIR/access-readiness.json"`
-   — before the `report` command below — so the model-access section shows the per-model table
-   instead of the go-live gate (`$MIGRATION_DIR` holds `aws-design-ai.json` and `preferences.json`
-   after `accept`, which is all it reads, and it makes no AWS call; skip it when there is no capture,
-   and the section shows the gate — see `references/vendored/report/report-integration-validation.md`
-   § How the run directory gets access-readiness.json):
+   combined run, first run the bedrock-migration-assessment Access check against this run — before
+   the `report` command below — so the model-access section carries the per-model table for the
+   current design:
+   `python3 "<BMA_BASE>/scripts/access-check.py" "$MIGRATION_DIR" --availability "$BMA_DIR/model-availability.json" --region <target Region> --out "$MIGRATION_DIR/access-readiness.json"`
+   (`$MIGRATION_DIR` holds `aws-design-ai.json` and `preferences.json` after `accept`, which is all
+   it reads, and it makes no AWS call; `$BMA_DIR/model-availability.json` is the founder's capture
+   from the assessment's Access check — drop `--availability` when that file does not exist). Run it
+   every time: it rewrites `access-readiness.json` from the current `aws-design-ai.json`, so a
+   re-accepted design cannot leave an earlier run's models showing as reachable; with the capture the
+   rows show real reachability, without it they read "Not verified" (see
+   `references/vendored/report/report-integration-validation.md` § How the run directory gets
+   access-readiness.json):
 
    ```bash
    python3 "$PLUGIN_ROOT/scripts/integration-validation.py" write "$MIGRATION_DIR" --host heroku-to-aws

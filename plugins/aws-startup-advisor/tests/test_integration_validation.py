@@ -1078,6 +1078,32 @@ def test_a_malformed_access_readiness_renders_the_gate_not_a_crash(payload: str,
     assert shared.returncode == 0, shared.stderr
 
 
+def test_the_host_step_regenerates_readiness_so_a_design_change_leaves_no_stale_table(tmp_path: Path) -> None:
+    """F4: because the host step runs access-check.py against $MIGRATION_DIR every time, it rewrites
+    access-readiness.json from the CURRENT aws-design-ai.json. A design re-accepted with different
+    models and no fresh capture must therefore not leave the earlier run's models in the table
+    showing as reachable — the stale rows are replaced by the current models, read as unknown."""
+    run_dir = _combined(tmp_path)
+    old_model = _json(run_dir / "aws-design-ai.json")["ai_architecture"]["bedrock_models"][0]["aws_model_id"]
+    assert _host_access_check(run_dir, with_availability=True).returncode == 0
+    assert json.loads((run_dir / "access-readiness.json").read_text(encoding="utf-8"))["status"] == "enabled"
+
+    new_model = "amazon.nova-pro-v1:0"
+    assert new_model != old_model
+    _edit_copy(run_dir, "aws-design-ai.json",
+               lambda d: d["ai_architecture"]["bedrock_models"][0].__setitem__("aws_model_id", new_model))
+    # The no-capture path after the design change: run the step again without a fresh availability file.
+    assert _host_access_check(run_dir, with_availability=False).returncode == 0
+    readiness = json.loads((run_dir / "access-readiness.json").read_text(encoding="utf-8"))
+    assert [t["aws_model_id"] for t in readiness["targets"]] == [new_model]
+    assert readiness["status"] == "unknown"  # the current model is unverified, not the stale "enabled"
+
+    _write(run_dir)
+    assert _run(SCRIPT, "report", run_dir).returncode == 0
+    section = (run_dir / "migration-report.html").read_text(encoding="utf-8").split('id="exec-access"')[1].split("</section>")[0]
+    assert new_model in section and old_model not in section
+
+
 def _extracted_gamma(tmp_path: Path, host: str) -> Path:
     """Build and extract the gamma skillset archive for `host`; return its `skills/` root.
     In that layout validate-migration-report.py and integration-validation.py run from
