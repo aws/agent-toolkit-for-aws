@@ -372,10 +372,13 @@ def _measured_short(target: dict) -> bool:
     """True when the target is increase_needed, or any one of its validated lines is.
 
     A target whose other line's quota was not found carries status quota_not_found, yet a line that was found and is short is a
-    measured shortfall, so the target is raised on that line.
+    measured shortfall, so the target is raised on that line. A burndown_unknown target's token lines disagree only because the
+    model's output-token rate is unpublished, not because either was measured short, so it is never raised on its lines.
     """
     if target.get("status") == "increase_needed":
         return True
+    if target.get("status") == "burndown_unknown":
+        return False
     lines = target.get("lines")
     return isinstance(lines, list) and any(isinstance(l, dict) and l.get("status") == "increase_needed" for l in lines)
 

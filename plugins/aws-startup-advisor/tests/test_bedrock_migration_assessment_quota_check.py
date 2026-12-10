@@ -574,6 +574,23 @@ def test_a_real_check_with_one_quota_missing_and_one_short_raises_the_row(tmp_pa
     assert QC.raised_rows(tmp_path)["raise"] == [{"aws_model_id": written["targets"][0]["aws_model_id"], "endpoint": "bedrock-runtime"}]
 
 
+def test_a_burndown_unknown_target_is_not_raised_on_its_disagreeing_token_lines(tmp_path: Path, capsys) -> None:
+    """Round trip from check() itself: an unpublished rate's two token lines disagree (one is increase_needed), the
+    target status is burndown_unknown, and --raised-rows must not list it on that line."""
+    _prefs(tmp_path, "us-east-1")
+    (tmp_path / "aws-design-ai.json").write_text(json.dumps(UNKNOWN_RATE))
+    (tmp_path / "openai-usage-profile.json").write_text(json.dumps(PEAK[0]))
+    quotas = tmp_path / "quotas.json"
+    quotas.write_text(json.dumps({"Quotas": _runtime("geo", "Anthropic Claude Sonnet 5.5", 300_000, 90)}))
+    out = tmp_path / "quota-check.json"
+    assert QC.main([str(tmp_path), "--quotas", str(quotas), "--out", str(out)]) == 0
+    capsys.readouterr()
+    written = json.loads(out.read_text())
+    assert written["targets"][0]["status"] == "burndown_unknown"
+    assert {line["status"] for line in written["targets"][0]["lines"]} == {"enough", "increase_needed"}
+    assert QC.raised_rows(tmp_path) == {"ok": True, "raise": [], "reason": "no_increase_needed", "design_region": "us-east-1"}
+
+
 def test_a_missing_or_unreadable_result_raises_nothing(tmp_path: Path) -> None:
     assert QC.raised_rows(tmp_path) == {"ok": True, "raise": [], "reason": "no_quota_check"}
     (tmp_path / "quota-check.json").write_text("{not json")
