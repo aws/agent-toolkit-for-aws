@@ -699,8 +699,18 @@ def _valid_context(context: object) -> bool:
     return True
 
 
+# The members of a verified retained row that are written to a version-2 plan row. The
+# import builds its cost estimate from these alone; `pricingBasis` and `source` stay
+# local evidence, checked here and left out so the plan stays small.
+EXPORTED_INPUT_FIELDS = ("regionCode", "upfrontCost", "configurationSummary", "description")
+
+
 def _retained_contexts(migration_dir: Path, estimate_file: str, data: dict, run_id: str) -> dict:
-    """Read explicitly retained row evidence. Never join resources by display name."""
+    """Read explicitly retained row evidence. Never join resources by display name.
+
+    Every retained member is verified, `pricingBasis` and `source` included; only
+    EXPORTED_INPUT_FIELDS are returned. A row that retains none of them has no context.
+    """
     retained = data.get("export_inputs")
     if not isinstance(retained, dict) or not isinstance(retained.get("rows"), dict):
         return {}
@@ -753,8 +763,9 @@ def _retained_contexts(migration_dir: Path, estimate_file: str, data: dict, run_
             if "upfrontCost" in context:
                 value = context["upfrontCost"]
                 context["upfrontCost"] = value.rstrip("0").rstrip(".") if "." in value else value
-            if _valid_context(context):
-                contexts[pointer] = context
+            exported = {key: context[key] for key in EXPORTED_INPUT_FIELDS if key in context}
+            if _valid_context(context) and exported:
+                contexts[pointer] = exported
         except (ValueError, TypeError, KeyError, IndexError, AttributeError, UnicodeError):
             continue
     return contexts

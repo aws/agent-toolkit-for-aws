@@ -34,7 +34,7 @@ export_inputs:
       configurationPointers: <JSON Pointers to their configuration objects>
 ```
 
-These are local retention fields. Only the typed `estimateInput` is added to a version-2 exported service row. Unknown context fields are omitted. `null` is not an absent value. Heroku's cost-engine fragment MUST pass `export_inputs` to its assembler unchanged.
+These are local retention fields. A version-2 exported service row carries only `regionCode`, `upfrontCost`, `configurationSummary` and, when retained, `description` from the typed `estimateInput`. `pricingBasis` and `source` are local-only: the emitter verifies them and leaves them out of the export, because the import does not use them and a smaller row keeps the request small enough for plans with more service rows. Keep retaining them; an entry that retains none of the exported fields leaves its row without inputs. Unknown context fields are omitted. `null` is not an absent value. Heroku's cost-engine fragment MUST pass `export_inputs` to its assembler unchanged.
 
 Use the actual amount pointer: infrastructure uses the first present `monthly`, `mid` or `right_sized_monthly` field of a selected breakdown entry, or the entry itself for a bare number. A `supporting` group without a figure of its own is selected per child, so retain each priced child at `/projected_costs/breakdown/supporting/<child>` (bare number) or `/projected_costs/breakdown/supporting/<child>/<field>`; a `supporting` entry with its own figure is one row, and a group marked `excluded_from_total` or carrying an `exclusion_reason` has no rows. Billing uses the original `/aws_projection/services/<index>/aws_mid` index before filtering. AI uses `/cost_comparison/projected_bedrock_monthly` and retains all models/usage contributing to that aggregate, not only the recommended model. Escape `~` as `~0` and `/` as `~1` in pointer keys.
 
@@ -42,13 +42,13 @@ When a row records `source.resourceIds`, provide matching `resourceIdPointers` a
 
 For a row actually priced on GCP's Balanced on-demand baseline, retain the explicit `"0"` upfront amount with that assumption. The Balanced label alone is insufficient. Billing ratios, unknown usage/configuration, and absent upfront amounts stay unknown. A target preference does not establish the rate region when the price came from another region.
 
-The emitter verifies the recorded amount against the selected row, validates resource/configuration pointers, and checks the pre-pricing input snapshot. It supplies `source.estimateFile` and `source.costPointer` from that verified local row. If either was explicitly retained already, it must match. A stale snapshot or malformed context is omitted from the export; the assessment remains usable without a CSV.
+The emitter verifies the recorded amount against the selected row, validates resource/configuration pointers, and checks the pre-pricing input snapshot. It derives `source.estimateFile` and `source.costPointer` from that verified local row for its own checks; neither is exported. If either was explicitly retained already, it must match. A stale snapshot or malformed context is omitted from the export; the assessment remains usable without a CSV.
 
 ## Selected workshop scenario
 
 When workshop selection exists, you MUST preserve matching selected snapshots for preferences, every contributing design and every contributing estimate. The active `scenarios/index.json.active_scenario_id` and `preferences.workshop.active_scenario_id` must agree. Copy the complete estimate, including `export_inputs`, into the scenario snapshot. Do not modify retained evidence to disguise an older estimate as the current scenario.
 
-The emitter compares the selected snapshots with the working files, checks any recorded `workshop.scenario_id`, and copies the proven selected scenario ID into `estimateInput.source.scenarioId`. An absent/conflicting snapshot leaves that route's context unavailable. An AI track in a mixed workshop run needs its own matching design and estimate snapshots.
+The emitter compares the selected snapshots with the working files, checks any recorded `workshop.scenario_id`, and requires a retained `source.scenarioId` to equal the proven selected scenario ID; the ID is not exported. An absent/conflicting snapshot leaves that route's context unavailable. An AI track in a mixed workshop run needs its own matching design and estimate snapshots.
 
 ## Export
 
@@ -60,4 +60,4 @@ uv run --no-project <path-to-emit-plan-json.py> --migration-dir <run-directory> 
 
 V2 preserves the selected scope, row order, `awsMonthlyBasis` and numeric monthly fields. FULL sums the selected base and AI amounts with decimal arithmetic; an exact sum that cannot round-trip through the numeric wire type falls back to the valid v1 summary. An oversized v2 file also falls back to v1. Read the produced `schemaVersion`; requesting v2 does not guarantee a v2 file or CSV eligibility.
 
-R2 text limits are UTF-16 code units: region 64, pricing basis 1024, configuration summary 4096, optional description 1024, source pointer 1024, scenario ID 128, and up to 100 resource IDs of 256 units each. Upfront is a plain decimal string of at most 128 characters, between zero and 100,000,000 inclusive. Keep the complete file within 512 KiB and the selected breakdown within 100 rows. Missing context or inconsistent totals leave CSV unavailable; do not repair prices to make the file eligible.
+Retained text limits are UTF-16 code units, checked whether or not the field is exported: region 64, pricing basis 1024, configuration summary 4096, optional description 1024, source pointer 1024, scenario ID 128, and up to 100 resource IDs of 256 units each. Upfront is a plain decimal string of at most 128 characters, between zero and 100,000,000 inclusive. Keep the complete file within 512 KiB and the selected breakdown within 100 rows. Missing context or inconsistent totals leave CSV unavailable; do not repair prices to make the file eligible.

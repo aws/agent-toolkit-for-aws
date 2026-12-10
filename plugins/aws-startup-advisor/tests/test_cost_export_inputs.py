@@ -107,9 +107,14 @@ def test_default_v1_ignores_retention_and_v2_copies_selected_rows(tmp_path):
     assert upgraded["cost"]["awsMonthly"] == 30.3
     rows = upgraded["cost"]["awsServiceItems"]
     assert [row["monthlyCost"] for row in rows] == [10.1, 20.2]
-    assert [row["estimateInput"]["source"]["resourceIds"] for row in rows] == [["run:web"], ["run:worker"]]
-    assert rows[0]["estimateInput"]["source"]["costPointer"] == "/projected_costs/breakdown/web~1service~01/monthly"
-    assert rows[0]["estimateInput"]["upfrontCost"] == "0"
+    # Each row gets the entry retained under its own pointer; the pointer, the resource
+    # ids and the pricing basis are checked locally and are not exported.
+    assert ["run:web" in rows[0]["estimateInput"]["configurationSummary"],
+            "run:worker" in rows[1]["estimateInput"]["configurationSummary"]] == [True, True]
+    assert rows[0]["estimateInput"] == {
+        "regionCode": "us-east-1", "upfrontCost": "0",
+        "configurationSummary": "Synthetic run:web: 0.25 vCPU, 0.5 GiB memory, 100 task-hours/month."}
+    assert all(set(row["estimateInput"]) == {"regionCode", "upfrontCost", "configurationSummary"} for row in rows)
     for row in rows:
         del row["estimateInput"]
     upgraded["schemaVersion"] = 1
@@ -141,7 +146,8 @@ def test_changed_pricing_input_or_run_omits_stale_context(tmp_path, change):
     assert all("estimateInput" not in row for row in result["cost"]["awsServiceItems"])
 
 
-@pytest.mark.parametrize("change", ["amount", "id", "cross_resource_config", "source", "null", "unknown_field"])
+@pytest.mark.parametrize("change", ["amount", "id", "cross_resource_config", "source", "source_shape", "pricing_basis",
+                                    "null", "unknown_field"])
 def test_invalid_retained_row_does_not_reject_other_rows(tmp_path, change):
     run = seed(tmp_path / "run")
     data = read(run, "estimation-infra.json")
@@ -154,6 +160,10 @@ def test_invalid_retained_row_does_not_reject_other_rows(tmp_path, change):
         entry["configurationPointers"] = ["/services/1/aws_config"]
     elif change == "source":
         entry["estimateInput"]["source"]["estimateFile"] = "estimation-ai.json"
+    elif change == "source_shape":
+        entry["estimateInput"]["source"]["resourceIds"] = []
+    elif change == "pricing_basis":
+        entry["estimateInput"]["pricingBasis"] = " "
     elif change == "null":
         entry["estimateInput"]["upfrontCost"] = None
     else:
@@ -161,7 +171,7 @@ def test_invalid_retained_row_does_not_reject_other_rows(tmp_path, change):
     save(run, "estimation-infra.json", data)
     rows = plan(run)["cost"]["awsServiceItems"]
     assert "estimateInput" not in rows[0]
-    assert rows[1]["estimateInput"]["source"]["resourceIds"] == ["run:worker"]
+    assert "run:worker" in rows[1]["estimateInput"]["configurationSummary"]
 
 
 def test_missing_upfront_is_not_zero_and_text_normalizes(tmp_path):
@@ -174,6 +184,22 @@ def test_missing_upfront_is_not_zero_and_text_normalizes(tmp_path):
     context = plan(run)["cost"]["awsServiceItems"][0]["estimateInput"]
     assert "upfrontCost" not in context
     assert context["description"] == "First\nSecond\nThird"
+
+
+def test_exported_inputs_leave_out_the_pricing_basis_and_the_source(tmp_path):
+    run = seed(tmp_path / "run")
+    data = read(run, "estimation-infra.json")
+    first_entry(data)["estimateInput"]["description"] = "Synthetic rationale."
+    save(run, "estimation-infra.json", data)
+    assert all(key in entry["estimateInput"] for entry in data["export_inputs"]["rows"].values()
+               for key in ("pricingBasis", "source"))
+    rows = plan(run)["cost"]["awsServiceItems"]
+    assert [sorted(row["estimateInput"]) for row in rows] == [
+        ["configurationSummary", "description", "regionCode", "upfrontCost"],
+        ["configurationSummary", "regionCode", "upfrontCost"]]
+    assert rows[0]["estimateInput"]["description"] == "Synthetic rationale."
+    text = json.dumps(plan(run))
+    assert all(word not in text for word in ("pricingBasis", "costPointer", "estimateFile", "resourceIds", "scenarioId"))
 
 
 @pytest.mark.parametrize("field", ["regionCode", "pricingBasis", "configurationSummary"])
@@ -215,7 +241,7 @@ def test_selected_scenario_requires_matching_snapshots(tmp_path):
     for name in ("preferences.json", "aws-design.json", "estimation-infra.json"):
         shutil.copyfile(run / name, run / "scenarios" / f"scenario-002.{name}")
     rows = plan(run)["cost"]["awsServiceItems"]
-    assert all(row["estimateInput"]["source"]["scenarioId"] == "scenario-002" for row in rows)
+    assert all("estimateInput" in row for row in rows)
     saved = read(run, "scenarios/scenario-002.aws-design.json")
     saved["services"][0]["aws_config"]["cpu"] = 4
     save(run, "scenarios/scenario-002.aws-design.json", saved)
@@ -244,7 +270,7 @@ def test_mixed_workshop_needs_ai_snapshots_too(tmp_path):
     assert "estimateInput" not in rows[2]
     for name in ("aws-design-ai.json", "estimation-ai.json"):
         shutil.copyfile(run / name, run / "scenarios" / f"scenario-002.{name}")
-    assert plan(run)["cost"]["awsServiceItems"][2]["estimateInput"]["source"]["scenarioId"] == "scenario-002"
+    assert "estimateInput" in plan(run)["cost"]["awsServiceItems"][2]
 
 
 def test_full_decimal_sum_preserves_v1_and_omits_stale_ai_context(tmp_path):
@@ -260,7 +286,8 @@ def test_full_decimal_sum_preserves_v1_and_omits_stale_ai_context(tmp_path):
     assert result["cost"]["awsMonthly"] == 0.3
     assert result["cost"]["awsMonthlyBasis"] == "INFRA_PLUS_AI_SUM"
     assert len(result["cost"]["awsServiceItems"]) == 2
-    assert result["cost"]["awsServiceItems"][1]["estimateInput"]["source"]["estimateFile"] == "estimation-ai.json"
+    assert result["cost"]["awsServiceItems"][1]["estimateInput"]["configurationSummary"].startswith(
+        "Synthetic complete aggregate")
     save(run, "ai-workload-profile.json", {"monthly_input_tokens": 2000})
     assert "estimateInput" not in plan(run)["cost"]["awsServiceItems"][1]
 
@@ -282,14 +309,18 @@ def test_billing_context_follows_original_index_without_configuration_guess(tmp_
             "aws_projection": {"services": [{"aws_target": "Total", "aws_mid": 10.1},
                                            {"aws_target": "Amazon S3", "aws_mid": 10.1}]},
             "export_inputs": {"snapshot": writer().capture_inputs(run, "estimation-billing.json"), "rows": {
-                "/aws_projection/services/1/aws_mid": {"monthlyCost": 10.1, "estimateInput": {}},
+                "/aws_projection/services/1/aws_mid": {
+                    "monthlyCost": 10.1, "estimateInput": {"description": "Synthetic billing row."}},
             }}}
     save(run, "estimation-billing.json", data)
     result = plan(run)
     assert result["cost"]["awsMonthlyBasis"] == "BILLING_MID"
-    assert result["cost"]["awsServiceItems"][0]["estimateInput"] == {
-        "source": {"estimateFile": "estimation-billing.json", "costPointer": "/aws_projection/services/1/aws_mid"},
-    }
+    assert result["cost"]["awsServiceItems"][0]["estimateInput"] == {"description": "Synthetic billing row."}
+    # An entry that retains none of the exported members leaves its row without inputs.
+    data["export_inputs"]["rows"]["/aws_projection/services/1/aws_mid"]["estimateInput"] = {
+        "pricingBasis": "Synthetic basis only.", "source": {"costPointer": "/aws_projection/services/1/aws_mid"}}
+    save(run, "estimation-billing.json", data)
+    assert "estimateInput" not in plan(run)["cost"]["awsServiceItems"][0]
 
 
 def test_cli_capture_does_not_touch_plan_and_export_is_opt_in(tmp_path):
@@ -407,9 +438,7 @@ def test_supporting_services_are_rows_so_the_rows_add_up_to_the_total(tmp_path):
             ("ECS Fargate", 10.1), ("ECS Fargate", 20.2), ("secrets_manager", 0.45), ("ecr", 0.5)]
         assert round(sum(row["monthlyCost"] for row in rows), 2) == cost["awsMonthly"] == 31.25
     rows = plan(run)["cost"]["awsServiceItems"]
-    assert [row["estimateInput"]["source"]["costPointer"] for row in rows[2:]] == [
-        "/projected_costs/breakdown/supporting/secrets_manager",
-        "/projected_costs/breakdown/supporting/ecr/monthly"]
+    assert all(row["estimateInput"]["configurationSummary"].startswith("Synthetic supporting") for row in rows[2:])
     assert cli(run, "--schema-version", "2").endswith("| schema=2 | inputs=4/4")
 
 
