@@ -36,6 +36,7 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `ai/bedrock-quota-burndown.json`   | `skills/shared/ai/bedrock-quota-burndown.json`   |
 | `ai/bedrock-quotas.md`             | `skills/shared/ai/bedrock-quotas.md`             |
 | `ai/iam_policy.py`                 | `skills/shared/ai/iam_policy.py`                 |
+| `ai/model_access_probe.py`         | `skills/shared/ai/model_access_probe.py`         |
 | `ai/model_catalog.py`              | `skills/shared/ai/model_catalog.py`              |
 | `ai/models/anthropic-bedrock.json` | `skills/shared/ai/models/anthropic-bedrock.json` |
 | `ai/models/openai-bedrock.json`    | `skills/shared/ai/models/openai-bedrock.json`    |

@@ -95,6 +95,16 @@ def test_quota_rpm_no_match_returns_none():
     assert p.quota_rpm(quotas, "us.anthropic.claude-haiku-4-5-20251001-v1:0") is None
 
 
+def test_rpm_pacing_warning_points_at_the_quota_check(monkeypatch):
+    # The RPM figure paces the eval; the warning must send the user to the measured quota check
+    # for the authoritative verdict, not present itself as one.
+    monkeypatch.setattr(p, "probe_model", lambda client, mid: {"ok": True, "reason": "ok"})
+    quotas = [{"QuotaName": "On-demand model inference requests per minute for Anthropic Claude Haiku 4.5", "Value": 5.0}]
+    verdict = p.probe_target(object(), "us.anthropic.claude-haiku-4-5", "invoke", "us-east-1", quotas, dataset_size=9999)
+    assert verdict["rpm_quota"] == 5
+    assert "quota-check.md" in verdict["quota_warning"] and "not a quota verdict" in verdict["quota_warning"]
+
+
 def test_main_empty_models_is_a_failure_not_a_vacuous_pass(capsys):
     # Regression: `--models ""` used to exit 0 with all_ok=True.
     import json
@@ -429,8 +439,10 @@ def offline_clients(monkeypatch):
     _FakeOpenAIClient.calls = []
     monkeypatch.setattr(boto3, "client", lambda *a, **k: runtime)
     monkeypatch.setattr(p, "fetch_bedrock_quotas", lambda region: [])
-    monkeypatch.setattr(p, "create_messages_client", lambda region, **k: _FakeMessagesClient())
-    monkeypatch.setattr(p, "create_openai_client", lambda mid, region, **k: _FakeOpenAIClient())
+    # create_* live in the shared model_access_probe module; probe_runtime_* call them
+    # internally there, so patch them on that module (exposed as p.model_access_probe).
+    monkeypatch.setattr(p.model_access_probe, "create_messages_client", lambda region, **k: _FakeMessagesClient())
+    monkeypatch.setattr(p.model_access_probe, "create_openai_client", lambda mid, region, **k: _FakeOpenAIClient())
     monkeypatch.setattr(p, "probe_mantle_model",
                         lambda *a: (_ for _ in ()).throw(AssertionError("Mantle probe must not run")))
 
@@ -540,7 +552,7 @@ IMAGE_DETAILS = {"outputModalities": ["IMAGE"], "modelLifecycle": {"status": "AC
 
 def _image_run(monkeypatch, capsys, control, extra_targets=(), accept=()):
     import json
-    monkeypatch.setattr(p, "create_bedrock_control_client", lambda region: control)
+    monkeypatch.setattr(p.model_access_probe, "create_bedrock_control_client", lambda region: control)
     args = ["--region", "us-west-2", "--target", f"{IMAGE_ID}=invoke"]
     for target in extra_targets:
         args += ["--target", target]
@@ -646,7 +658,7 @@ def test_a_stability_id_bedrock_does_not_list_as_an_image_model_fails_closed(det
 def test_an_image_id_on_a_chat_api_is_not_sent_to_the_image_check(monkeypatch, offline_clients, capsys):
     import json
     control = _FakeControlClient(IMAGE_DETAILS)
-    monkeypatch.setattr(p, "create_bedrock_control_client", lambda region: control)
+    monkeypatch.setattr(p.model_access_probe, "create_bedrock_control_client", lambda region: control)
     p.main(["--region", "us-west-2", "--target", f"{IMAGE_ID}=converse"])
     json.loads(capsys.readouterr().out)
     assert control.calls == [] and offline_clients() == [("converse", IMAGE_ID)]

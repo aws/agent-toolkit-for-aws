@@ -1397,6 +1397,7 @@ REGISTRY_TRANSPORT_SIGNATURES = (
     "i/o timeout",
     "connection refused",
     "network is unreachable",
+    "client.timeout exceeded",
 )
 REGISTRY_CONNECTIVITY_SIGNATURES = (
     "could not connect to registry.terraform.io",

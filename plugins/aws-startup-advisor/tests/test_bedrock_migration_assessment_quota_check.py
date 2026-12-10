@@ -499,3 +499,117 @@ def test_the_skill_routes_to_the_check_and_the_access_skill_hands_off_to_it() ->
     handoff = access[access.index("## Hand off to other skills"):]
     assert "the quota check in `bedrock-migration-assessment`" in handoff and "Quota Manager" not in access
     assert "quota increases (bedrock-migration-assessment)" in access.split("---")[1]
+
+
+# --------------------------------------------------------------------------- the route into the design (Design Step 4)
+def _stored_check(run_dir: Path, region: str | None, *targets: tuple[str, str, str]) -> None:
+    """A quota-check.json as the check writes it: (aws_model_id, endpoint, status) per target."""
+    (run_dir / "quota-check.json").write_text(json.dumps({
+        "ok": True, "check": "quota", "design_region": region,
+        "targets": [{"aws_model_id": m, "endpoint": e, "status": s} for m, e, s in targets]}))
+
+
+def _prefs(run_dir: Path, region: str) -> None:
+    (run_dir / "preferences.json").write_text(json.dumps({"design_constraints": {"target_region": {"value": region}}}))
+
+
+def test_an_increase_needed_target_is_raised_for_the_design_being_written(tmp_path: Path, capsys) -> None:
+    _prefs(tmp_path, "us-east-1")
+    _stored_check(tmp_path, "us-east-1", ("us.anthropic.model-a", "bedrock-runtime", "increase_needed"),
+                  ("us.openai.model-g", "bedrock-runtime", "enough"), ("openai.gpt-x", "bedrock-mantle", "increase_needed"))
+    assert QC.main([str(tmp_path), "--raised-rows"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["raise"] == [{"aws_model_id": "us.anthropic.model-a", "endpoint": "bedrock-runtime"},
+                            {"aws_model_id": "openai.gpt-x", "endpoint": "bedrock-mantle"}]
+
+
+def test_a_result_from_another_region_raises_nothing(tmp_path: Path) -> None:
+    _prefs(tmp_path, "eu-west-1")
+    _stored_check(tmp_path, "us-east-1", ("us.anthropic.model-a", "bedrock-runtime", "increase_needed"))
+    out = QC.raised_rows(tmp_path)
+    assert out["raise"] == [] and out["reason"] == "design_region_mismatch"
+    assert QC.raised_rows(tmp_path, "us-east-1")["raise"] != []  # --region names the run's Region when preferences.json has none
+
+
+def test_a_result_with_no_region_or_for_a_run_with_no_region_raises_nothing(tmp_path: Path) -> None:
+    _stored_check(tmp_path, None, ("us.anthropic.model-a", "bedrock-runtime", "increase_needed"))
+    assert QC.raised_rows(tmp_path)["reason"] == "design_region_mismatch"
+    _prefs(tmp_path, "us-east-1")
+    assert QC.raised_rows(tmp_path)["reason"] == "design_region_mismatch"
+
+
+@pytest.mark.parametrize("status", ["enough", "quota_region_mismatch", "partly_measured", "quota_not_found", "burndown_unknown",
+                                    "quota_not_read", "no_peak_measured"])
+def test_only_increase_needed_raises_a_row(tmp_path: Path, status: str) -> None:
+    _prefs(tmp_path, "us-east-1")
+    _stored_check(tmp_path, "us-east-1", ("us.anthropic.model-a", "bedrock-runtime", status))
+    assert QC.raised_rows(tmp_path) == {"ok": True, "raise": [], "reason": "no_increase_needed", "design_region": "us-east-1"}
+
+
+def test_a_line_short_of_quota_raises_a_target_whose_other_line_was_not_found(tmp_path: Path) -> None:
+    """check() marks a whole target quota_not_found when one line's quota is missing, even if another line is measured short."""
+    _prefs(tmp_path, "us-east-1")
+    lines = lambda *st: [{"dimension": f"d{i}", "status": x} for i, x in enumerate(st)]  # noqa: E731
+    (tmp_path / "quota-check.json").write_text(json.dumps({"ok": True, "check": "quota", "design_region": "us-east-1", "targets": [
+        {"aws_model_id": "m-short", "endpoint": "bedrock-runtime", "status": "quota_not_found", "lines": lines("quota_not_found", "increase_needed")},
+        {"aws_model_id": "m-missing", "endpoint": "bedrock-runtime", "status": "quota_not_found", "lines": lines("quota_not_found", "enough")},
+        {"aws_model_id": "m-ok", "endpoint": "bedrock-runtime", "status": "enough", "lines": lines("enough", "enough")}]}))
+    assert QC.raised_rows(tmp_path)["raise"] == [{"aws_model_id": "m-short", "endpoint": "bedrock-runtime"}]
+
+
+def test_a_real_check_with_one_quota_missing_and_one_short_raises_the_row(tmp_path: Path, capsys) -> None:
+    """Round trip from check() itself: the target is quota_not_found, and --raised-rows still lists it."""
+    _prefs(tmp_path, "us-east-1")
+    (tmp_path / "aws-design-ai.json").write_text(json.dumps(TERRA))
+    (tmp_path / "openai-usage-profile.json").write_text(json.dumps(PEAK[0]))
+    quotas = tmp_path / "quotas.json"
+    # Only the requests-per-minute quota exists, and it is below demand; no tokens-per-minute quota matches.
+    quotas.write_text(json.dumps({"Quotas": [_quota(f"{PREFIX['geo']} requests per minute for GPT-5.6 Terra", 1)]}))
+    out = tmp_path / "quota-check.json"
+    assert QC.main([str(tmp_path), "--quotas", str(quotas), "--out", str(out)]) == 0
+    capsys.readouterr()
+    written = json.loads(out.read_text())
+    statuses = {line["status"] for line in written["targets"][0]["lines"]}
+    assert written["targets"][0]["status"] == "quota_not_found" and "increase_needed" in statuses
+    assert QC.raised_rows(tmp_path)["raise"] == [{"aws_model_id": written["targets"][0]["aws_model_id"], "endpoint": "bedrock-runtime"}]
+
+
+def test_a_burndown_unknown_target_is_not_raised_on_its_disagreeing_token_lines(tmp_path: Path, capsys) -> None:
+    """Round trip from check() itself: an unpublished rate's two token lines disagree (one is increase_needed), the
+    target status is burndown_unknown, and --raised-rows must not list it on that line."""
+    _prefs(tmp_path, "us-east-1")
+    (tmp_path / "aws-design-ai.json").write_text(json.dumps(UNKNOWN_RATE))
+    (tmp_path / "openai-usage-profile.json").write_text(json.dumps(PEAK[0]))
+    quotas = tmp_path / "quotas.json"
+    quotas.write_text(json.dumps({"Quotas": _runtime("geo", "Anthropic Claude Sonnet 5.5", 300_000, 90)}))
+    out = tmp_path / "quota-check.json"
+    assert QC.main([str(tmp_path), "--quotas", str(quotas), "--out", str(out)]) == 0
+    capsys.readouterr()
+    written = json.loads(out.read_text())
+    assert written["targets"][0]["status"] == "burndown_unknown"
+    assert {line["status"] for line in written["targets"][0]["lines"]} == {"enough", "increase_needed"}
+    assert QC.raised_rows(tmp_path) == {"ok": True, "raise": [], "reason": "no_increase_needed", "design_region": "us-east-1"}
+
+
+def test_a_missing_or_unreadable_result_raises_nothing(tmp_path: Path) -> None:
+    assert QC.raised_rows(tmp_path) == {"ok": True, "raise": [], "reason": "no_quota_check"}
+    (tmp_path / "quota-check.json").write_text("{not json")
+    assert QC.raised_rows(tmp_path)["reason"] == "quota_check_unreadable"
+    (tmp_path / "quota-check.json").write_text(json.dumps({"check": "latency", "targets": []}))
+    assert QC.raised_rows(tmp_path)["reason"] == "quota_check_unreadable"
+
+
+def test_a_real_check_result_round_trips_into_the_raise_list(tmp_path: Path, capsys) -> None:
+    """The route end to end: the check's own output file, read back by --raised-rows for the same run."""
+    _prefs(tmp_path, "us-east-1")
+    (tmp_path / "aws-design-ai.json").write_text(json.dumps(TERRA))
+    (tmp_path / "openai-usage-profile.json").write_text(json.dumps(PEAK[0]))
+    quotas = tmp_path / "quotas.json"
+    quotas.write_text(json.dumps({"Quotas": _runtime("geo", "GPT-5.6 Terra", 449_999)}))
+    assert QC.main([str(tmp_path), "--quotas", str(quotas), "--out", str(tmp_path / "quota-check.json")]) == 0
+    capsys.readouterr()
+    written = json.loads((tmp_path / "quota-check.json").read_text())
+    assert written["status"] == "increase_needed"
+    assert QC.main([str(tmp_path), "--raised-rows"]) == 0
+    raised = json.loads(capsys.readouterr().out)["raise"]
+    assert raised == [{"aws_model_id": written["targets"][0]["aws_model_id"], "endpoint": "bedrock-runtime"}]

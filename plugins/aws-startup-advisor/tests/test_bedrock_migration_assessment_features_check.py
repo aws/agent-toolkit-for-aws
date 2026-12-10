@@ -288,6 +288,19 @@ def test_a_feature_no_request_shows_is_failed_and_names_the_settings_tried() -> 
                         "error": "This model doesn't support the outputConfig field."}
 
 
+def test_gpt_json_schema_output_on_converse_is_needs_setting_when_only_the_strict_field_makes_it_work() -> None:
+    answer = _answer("converse", '{"city": "Oslo", "country": "Norway"}')
+    rejected = FC.TransportError(400, "JSON Schema output requires text.format.strict to be true", "request")
+    transport = _scripted(rejected, answer)
+    feature = _feature(FC.run(_plan("structured_output", GPT, "converse"), transport))
+    assert feature["status"] == "needs_setting" and feature["setting"] == '`additionalModelRequestFields` set to `{"text": {"format": {"strict": true}}}`'
+    assert "additionalModelRequestFields" not in transport.bodies[0]
+    assert transport.bodies[1]["additionalModelRequestFields"] == {"text": {"format": {"strict": True}}}
+    works = _scripted(answer)  # a GPT target that works without it is never reported as needing it
+    assert _feature(FC.run(_plan("structured_output", GPT, "converse"), works))["status"] == "verified" and len(works.bodies) == 1
+    assert FC.settings_for("converse", "structured_output", CLAUDE) == []  # only the GPT card names this field
+
+
 def test_reasoning_is_not_offered_only_when_none_comes_back_and_no_setting_asks_for_it() -> None:
     none = _feature(FC.run(_plan("reasoning_text", OTHER, "converse"), _scripted(_answer("converse", "42"))))
     assert none["status"] == "not_offered" and "knows no request setting" in none["detail"]
@@ -397,21 +410,32 @@ class _BotoCoreError(Exception):
     pass
 
 
-def _live_transport(monkeypatch, client=None, urlopen=None):
-    """This module's real error mapping, with boto3, the token generator and urlopen stubbed. Returns (transport, tokens minted)."""
+def _live_transport(monkeypatch, client=None, urlopen=None, single_attempt: bool = False, on_token=None):
+    """This module's real error mapping, with boto3, the token generator and urlopen stubbed. Returns (transport, tokens minted).
+
+    The keyword arguments boto3.client was given are left in `_live_transport.boto_kwargs`; `on_token` runs whenever a token is minted.
+    """
     minted: list[str] = []
+    _live_transport.boto_kwargs = []
 
     def provide_token(region: str) -> str:
         minted.append(f"token-{len(minted) + 1}")
+        if on_token:
+            on_token()
         return minted[-1]
-    stubs = {"boto3": types.SimpleNamespace(client=lambda service, region_name: client),
+
+    def boto_client(service, region_name, **kwargs):
+        _live_transport.boto_kwargs.append(kwargs)
+        return client
+    stubs = {"boto3": types.SimpleNamespace(client=boto_client),
              "aws_bedrock_token_generator": types.SimpleNamespace(provide_token=provide_token),
-             "botocore": types.SimpleNamespace(), "botocore.exceptions": types.SimpleNamespace(ClientError=_ClientError, BotoCoreError=_BotoCoreError)}
+             "botocore": types.SimpleNamespace(), "botocore.exceptions": types.SimpleNamespace(ClientError=_ClientError, BotoCoreError=_BotoCoreError),
+             "botocore.config": types.SimpleNamespace(Config=lambda **kwargs: types.SimpleNamespace(**kwargs))}
     for name, module in stubs.items():
         monkeypatch.setitem(sys.modules, name, module)
     if urlopen is not None:
         monkeypatch.setattr(TRANSPORT.urllib.request, "urlopen", urlopen)
-    return TRANSPORT.make_transport("us-east-1", FC.TransportError), minted
+    return TRANSPORT.make_transport("us-east-1", FC.TransportError, single_attempt=single_attempt), minted
 
 
 def _http_error(status: int, body: str) -> urllib.error.HTTPError:
@@ -484,6 +508,47 @@ def test_the_live_transport_mints_a_new_token_for_every_request_and_keeps_it_out
     with pytest.raises(FC.TransportError) as err:
         transport("chat_completions", "us.openai.model-g", {}, False)
     assert "token-3" not in err.value.message and "[token]" in err.value.message
+
+
+def test_a_single_attempt_converse_client_makes_one_attempt_and_the_same_read_timeout_as_the_other_apis(monkeypatch) -> None:
+    _live_transport(monkeypatch, client=object(), single_attempt=True)
+    config = _live_transport.boto_kwargs[0]["config"]
+    assert config.retries == {"total_max_attempts": 1} and config.read_timeout == TRANSPORT.TIMEOUT_S
+    _live_transport(monkeypatch, client=object())
+    assert _live_transport.boto_kwargs == [{}]  # the features check keeps boto3's default retries
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def perf_counter(self) -> float:
+        return self.now
+
+
+def test_the_reported_elapsed_time_leaves_out_minting_the_token_and_the_converse_retries_budget(monkeypatch) -> None:
+    clock = _Clock()
+    monkeypatch.setattr(TRANSPORT, "time", types.SimpleNamespace(time=lambda: 0.0, perf_counter=clock.perf_counter))
+
+    class _Reply(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    def urlopen(request, timeout):
+        clock.now += 0.05  # the model's answer
+        return _Reply(b'{"ok": true}')
+
+    def converse(**_):
+        clock.now += 0.07
+        return {"ok": True}
+    transport, _ = _live_transport(monkeypatch, client=types.SimpleNamespace(converse=converse), urlopen=urlopen,
+                                   on_token=lambda: setattr(clock, "now", clock.now + 0.4))  # a slow credential process
+    assert transport("messages", "us.anthropic.model-c", {}, False) == {"json": {"ok": True}, "elapsed_s": pytest.approx(0.05)}
+    assert transport("converse", "us.anthropic.model-c", {}, False) == {"json": {"ok": True}, "elapsed_s": pytest.approx(0.07)}
+    assert clock.now == pytest.approx(0.4 + 0.05 + 0.07)  # the sign-in still happened; it is only not timed
 
 
 @pytest.mark.parametrize("region", ["us-east-1.evil.example/x#", "evil.example", "", "us east 1", None, "us-east-1\n"])
