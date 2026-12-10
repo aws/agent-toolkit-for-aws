@@ -93,7 +93,7 @@ def test_a_not_authorized_account_is_an_account_level_hold_not_marketplace_perms
                           RUNTIME_MODEL, "bedrock-runtime")
     assert verdict["status"] == "needs_account_access"
     # NOT_AUTHORIZED is held at the account level; the detail must not send the user to grant perms as the fix.
-    assert "support case" in verdict["detail"] and "aws-marketplace:Subscribe" not in verdict["detail"]
+    assert "AWS Sales" in verdict["detail"] and "aws-marketplace:Subscribe" not in verdict["detail"]
 
 
 @pytest.mark.parametrize("record", [

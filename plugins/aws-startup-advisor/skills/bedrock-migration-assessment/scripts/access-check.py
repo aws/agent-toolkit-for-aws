@@ -159,8 +159,8 @@ def classify(record: Any, aws_model_id: str, endpoint: str) -> dict:
                 "detail": "Bedrock reports this model as not authorized for the account "
                           "(authorizationStatus NOT_AUTHORIZED): it holds the model back at the account level, which "
                           "says nothing about the sign-in's IAM or AWS Marketplace permissions, so granting those will "
-                          "not clear it. AWS's model access guide points accounts in this state to request additional "
-                          "access from AWS (open a support case)."}
+                          "not clear it. AWS's model access guide points accounts in this state to AWS Sales for "
+                          "additional access options."}
     if entitlement != "AVAILABLE" or agr_status != "AVAILABLE":
         if agr_status == "NOT_AVAILABLE" and anthropic_needs_ftu(aws_model_id):
             return {"status": "needs_first_use_form",
