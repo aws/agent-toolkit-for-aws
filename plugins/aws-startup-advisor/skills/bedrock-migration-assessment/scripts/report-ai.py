@@ -428,7 +428,7 @@ ACCESS_STATUS_LABELS = {
     "needs_explicit_enable": "Enable on the Bedrock console",
     "needs_first_use_form": "Enable and submit the use-case form",
     "needs_mantle": "Verify on the bedrock-mantle endpoint",
-    "needs_marketplace_perms": "Grant Marketplace permissions",
+    "needs_account_access": "Account not authorized — contact AWS",
     "unknown": "Not verified",
 }
 

@@ -116,6 +116,10 @@ def compare(result: dict, test_set: dict, baseline_model: str, notes: list[str])
             status = "worse"
         side = _side_by_side(test_set, result["samples"], baseline_model, model_id)
         targets.append({**entry, "status": status, **({"side_by_side": side} if side else {})})
+    for refused in result["plan"].get("refused", []):
+        if refused["model_id"] == baseline_model:
+            continue
+        targets.append({"model_id": refused["model_id"], "status": "not_measured", "refused_because": refused["refused_because"]})
     order = ("worse", "not_measured", "cannot_tell_apart", "as_good_or_better")
     overall = min((t["status"] for t in targets), key=order.index) if targets else "not_measured"
     return core.build_result(

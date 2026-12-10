@@ -189,13 +189,10 @@ def check(run_dir: Path, through: str) -> dict:
     return _ready(status, run_dir, needed, read, through)
 
 
-def _access_readiness(run_dir: Path, current_design_sha256: str | None) -> dict | None:
-    """Surface the access check's result (access-check.py --out access-readiness.json) when it has been
-    run in this directory, has the shape the check writes, AND recorded the sha256 of the exact design
-    being checked here now (`current_design_sha256`, None when the design has not been read at this
-    readiness level, or the check predates design_sha256). A result for an earlier or different design is
-    never surfaced: it is a check artifact, not a phase artifact, so it is optional and never required for
-    readiness, but a stale one is worse than none."""
+def _access_readiness(run_dir: Path) -> dict | None:
+    """Surface the access check's result (access-check.py --out access-readiness.json) when it has
+    been run in this directory. It is a check artifact, not a phase artifact: optional, never required
+    for readiness, and omitted entirely when absent or not the shape the check writes."""
     path = run_dir / "access-readiness.json"
     try:
         raw = path.read_bytes()
@@ -204,9 +201,18 @@ def _access_readiness(run_dir: Path, current_design_sha256: str | None) -> dict 
         return None
     if not isinstance(data, dict) or data.get("check") != "access" or data.get("ok") is not True:
         return None
-    if current_design_sha256 is None or data.get("design_sha256") != current_design_sha256:
+    # Surface it only when it was computed for the CURRENT design. The access result records the
+    # sha256 of the aws-design-ai.json it ran against (null for a --map run); a result whose design
+    # has since changed, or one not tied to this design, is stale and must not be read as its status.
+    design_sha = data.get("design_sha256")
+    try:
+        current_design_sha = hashlib.sha256((run_dir / "aws-design-ai.json").read_bytes()).hexdigest()
+    except (FileNotFoundError, OSError):
+        current_design_sha = None
+    if not isinstance(design_sha, str) or design_sha != current_design_sha:
         return None
-    return {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(), "status": data.get("status")}
+    return {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(), "status": data.get("status"),
+            "design_sha256": design_sha}
 
 
 def _ready(status: dict, run_dir: Path, needed: tuple, read: dict[str, bytes], through: str) -> dict:
@@ -214,8 +220,7 @@ def _ready(status: dict, run_dir: Path, needed: tuple, read: dict[str, bytes], t
                  for f in [f for _, files in needed for f in files] + sorted(k for k in read if "/" in k)}
     result = {"ready": True, "through": through, "migration_id": status["migration_id"], "run_id": status.get("run_id"),
               "initiated_by": status.get("initiated_by"), "artifacts": artifacts}
-    design_bytes = read.get("aws-design-ai.json")
-    access = _access_readiness(run_dir, hashlib.sha256(design_bytes).hexdigest() if design_bytes is not None else None)
+    access = _access_readiness(run_dir)
     if access is not None:
         result["access_readiness"] = access
     return result
