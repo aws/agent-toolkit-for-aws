@@ -8,8 +8,13 @@
 #
 # WHAT IT RETURNS: {"status": "measured", "region", "basis_region", "measured_on", "source", "rows_total",
 # "rates": {path: rate}, "unresolved": {path: why}}. `rates` is keyed by the pricing file's own dotted paths.
-# A row is in `rates` only when its query also reproduced the pricing file's
-# us-east-1 rate (carried below as `basis`), so a wrong query or an altered script gives an unresolved row.
+# For another Region, a row is in `rates` only when its query also reproduced the pricing file's us-east-1 rate
+# (carried below as `basis`), so a wrong query or an altered script gives an unresolved row.
+# For a us-east-1 target there is no second Region to hold the query against. A row is in `rates` at its live price when
+# the query finds exactly one price and it is within LIVE_RATIO_MIN to LIVE_RATIO_MAX times `basis`; a price outside that
+# band is "self_check_failed". A live price within TOLERANCE of `basis` is rounding and the rate stays `basis`; any other
+# live price is the rate and is also listed under "price_changes": {path: {"live": price, "cached": price}}, present only
+# when one moved, so every row priced differently from the pricing file is named. A wrong product inside the band is not caught.
 # `unresolved` reasons: "no_price_row" (the Region has no Price List row for it: often an instance class the Region
 # does not offer), "ambiguous", "self_check_failed: ...".
 # When any request failed, or no row was measured, it returns {"status": "lookup_failed", "region", "basis_region",
@@ -17,15 +22,17 @@
 TARGET_REGION = "SET_TARGET_REGION"
 BASIS_REGION = "us-east-1"
 TOLERANCE = 0.0015
+LIVE_RATIO_MIN, LIVE_RATIO_MAX = 0.5, 2.0
 SINGLES = json.loads(r"""{"fargate.per_vcpu_hour": {"basis": 0.04048, "service": "AmazonECS", "usage": "Fargate-vCPU-Hours:perCPU"}, "fargate.per_gb_mem_hour": {"basis": 0.004445, "service": "AmazonECS", "usage": "Fargate-GB-Hours"}, "fargate.per_vcpu_hour_arm64": {"basis": 0.03238, "service": "AmazonECS", "usage": "Fargate-ARM-vCPU-Hours:perCPU"}, "fargate.per_gb_mem_hour_arm64": {"basis": 0.003556, "service": "AmazonECS", "usage": "Fargate-ARM-GB-Hours"}, "alb.monthly_fixed": {"basis": 16.43, "service": "AWSELB", "usage": "LoadBalancerUsage", "desc": "^LoadBalancer hourly usage by Application Load Balancer$", "scale": 730}, "alb.per_lcu_hour": {"basis": 0.008, "service": "AWSELB", "usage": "LCUUsage", "desc": "^Used Application Load Balancer capacity units-hr$"}, "nlb.monthly_fixed": {"basis": 16.43, "service": "AWSELB", "usage": "LoadBalancerUsage", "desc": "^LoadBalancer hourly usage by Network Load Balancer$", "scale": 730}, "nlb.per_lcu_hour": {"basis": 0.006, "service": "AWSELB", "usage": "LCUUsage", "desc": "^Used Network Load Balancer capacity units-hr$"}, "nat_gateway.monthly_fixed": {"basis": 32.85, "service": "AmazonEC2", "usage": "NatGateway-Hours", "scale": 730, "filters": {"productFamily": "NAT Gateway"}}, "eks.control_plane_monthly": {"basis": 73, "service": "AmazonEKS", "usage": "AmazonEKS-Hours:perCluster", "scale": 730}, "sqs.standard_per_million_requests": {"basis": 0.4, "service": "AWSQueueService", "usage": "Requests-RBP", "scale": 1000000.0}, "sqs.fifo_per_million_requests": {"basis": 0.5, "service": "AWSQueueService", "usage": "Requests-FIFO-RBP", "scale": 1000000.0}, "sns.per_million_publishes": {"basis": 0.5, "service": "AmazonSNS", "usage": "Requests-Tier1", "begin": "1000000", "scale": 1000000.0}, "sns.sqs_delivery_per_million": {"basis": 0.0, "service": "AmazonSNS", "usage": "DeliveryAttempts-SQS", "scale": 1000000.0}, "sns.http_delivery_per_million": {"basis": 0.6, "service": "AmazonSNS", "usage": "DeliveryAttempts-HTTP", "begin": "100000", "scale": 1000000.0}, "cloudwatch.log_ingestion_per_gb": {"basis": 0.5, "service": "AmazonCloudWatch", "usage": "DataProcessing-Bytes", "desc": "^Existing system, application, and custom log files$"}, "cloudwatch.log_storage_per_gb_month": {"basis": 0.03, "service": "AmazonCloudWatch", "usage": "TimedStorage-ByteHrs", "desc": "Amazon CloudWatch Logs Storage"}, "cloudwatch.custom_metric_month": {"basis": 0.3, "service": "AmazonCloudWatch", "usage": "CW:MetricMonitorUsage"}, "cloudwatch.standard_alarm_month": {"basis": 0.1, "service": "AmazonCloudWatch", "usage": "CW:AlarmMonitorUsage", "desc": "^CloudWatch Alarms$"}, "cloudwatch.xray_per_million_traces": {"basis": 5, "service": "AWSXRay", "usage": "XRay-TracesStored", "scale": 1000000.0}, "lambda.per_request": {"basis": 2e-07, "service": "AWSLambda", "usage": "Request"}, "lambda.per_gb_second_x86_first_6b": {"basis": 1.66667e-05, "service": "AWSLambda", "usage": "Lambda-GB-Second"}, "lambda.per_gb_second_x86_over_6b": {"basis": 1.5e-05, "service": "AWSLambda", "usage": "Lambda-GB-Second", "begin": "6000000000"}, "lambda.per_gb_second_arm64_first_6b": {"basis": 1.33334e-05, "service": "AWSLambda", "usage": "Lambda-GB-Second-ARM"}, "lambda.per_gb_second_arm64_over_6b": {"basis": 1.2e-05, "service": "AWSLambda", "usage": "Lambda-GB-Second-ARM", "begin": "7500000000"}, "efs.standard_per_gb_month": {"basis": 0.3, "service": "AmazonEFS", "usage": "TimedStorage-ByteHrs"}, "efs.infrequent_access_per_gb_month": {"basis": 0.016, "service": "AmazonEFS", "usage": "IATimedStorage-ET-ByteHrs"}, "efs.infrequent_access_legacy_throughput_per_gb_month": {"basis": 0.025, "service": "AmazonEFS", "usage": "IATimedStorage-ByteHrs"}, "efs.provisioned_throughput_per_mibps_month": {"basis": 6.0, "service": "AmazonEFS", "usage": "ProvisionedTP-MiBpsHrs"}, "ecr.storage_per_gb_month": {"basis": 0.1, "service": "AmazonECR", "usage": "TimedStorage-ByteHrs"}}""")
 TABLES = json.loads(r"""{"ec2.instances": {"service": "AmazonEC2", "filters": {"productFamily": "Compute Instance", "operatingSystem": "Linux", "tenancy": "Shared", "capacitystatus": "Used", "preInstalledSw": "NA"}, "usage": "BoxUsage:{x}", "per_row_request": true, "rows": {"t3.micro": 0.0104, "t3.small": 0.0208, "t3.medium": 0.0416, "t3.large": 0.0832, "t3.xlarge": 0.1664, "m5.large": 0.096, "m5.xlarge": 0.192, "m5.2xlarge": 0.384, "m5.4xlarge": 0.768, "r5.xlarge": 0.252, "m5.8xlarge": 1.536, "t4g.micro": 0.0084, "t4g.small": 0.0168, "t4g.medium": 0.0336, "t4g.large": 0.0672, "m6g.large": 0.077, "m6g.xlarge": 0.154, "m6g.2xlarge": 0.308, "m6g.4xlarge": 0.616, "m6g.8xlarge": 1.232, "m6g.16xlarge": 2.464, "r6g.xlarge": 0.2016, "r6g.4xlarge": 0.8064, "m6i.large": 0.096, "m6i.xlarge": 0.192, "m6i.2xlarge": 0.384, "m6i.4xlarge": 0.768, "m6i.8xlarge": 1.536, "c6i.large": 0.085, "c6i.xlarge": 0.17, "c6i.2xlarge": 0.34, "c6i.4xlarge": 0.68, "r6i.large": 0.126, "r6i.xlarge": 0.252, "r6i.2xlarge": 0.504, "r6i.4xlarge": 1.008, "r6i.8xlarge": 2.016, "m7g.large": 0.0816, "m7g.xlarge": 0.1632, "m7g.2xlarge": 0.3264, "m7g.4xlarge": 0.6528, "c7g.large": 0.0725, "c7g.xlarge": 0.145, "c7g.2xlarge": 0.29}}, "eks.node_rates_monthly": {"service": "AmazonEC2", "filters": {"productFamily": "Compute Instance", "operatingSystem": "Linux", "tenancy": "Shared", "capacitystatus": "Used", "preInstalledSw": "NA"}, "usage": "BoxUsage:{x}", "scale": 730, "per_row_request": true, "rows": {"t3.medium": 30.37, "t3.large": 60.74, "t3.xlarge": 121.47, "m6i.large": 70.08, "m6i.xlarge": 140.16, "m6i.2xlarge": 280.32, "m6i.4xlarge": 560.64, "m6i.8xlarge": 1121.28, "m6i.16xlarge": 2242.56, "c6i.large": 62.05, "c6i.xlarge": 124.1, "c6i.2xlarge": 248.2, "c6i.4xlarge": 496.4, "r6i.large": 91.98, "r6i.xlarge": 183.96, "r6i.2xlarge": 367.92, "r6i.4xlarge": 735.84, "r6i.8xlarge": 1471.68, "m7g.large": 59.57, "m7g.xlarge": 119.14, "m7g.2xlarge": 238.27, "m7g.4xlarge": 476.54, "c7g.large": 52.92, "c7g.xlarge": 105.85, "c7g.2xlarge": 211.7}}, "rds_postgresql.instances": {"service": "AmazonRDS", "filters": {"databaseEngine": "PostgreSQL", "deploymentOption": "Multi-AZ"}, "usage": "Multi-AZUsage:[^:]+", "rows": {"db.t4g.micro": 0.032, "db.t4g.small": 0.065, "db.t4g.medium": 0.129, "db.t4g.large": 0.258, "db.t4g.xlarge": 0.517, "db.t4g.2xlarge": 1.034, "db.m6g.large": 0.318, "db.m6g.xlarge": 0.636, "db.m6g.2xlarge": 1.272, "db.m6g.4xlarge": 2.544, "db.m6g.8xlarge": 5.088, "db.m6g.16xlarge": 10.176, "db.r6g.16xlarge": 14.387, "db.x2g.16xlarge": 20.864, "db.t3.small": 0.072, "db.t3.medium": 0.145, "db.t3.large": 0.29, "db.t3.xlarge": 0.579, "db.m6i.large": 0.356, "db.m6i.xlarge": 0.712, "db.m6i.2xlarge": 1.424, "db.m6i.4xlarge": 2.848, "db.m6i.8xlarge": 5.696, "db.r6i.large": 0.5, "db.r6i.xlarge": 1.0, "db.r6i.2xlarge": 2.0, "db.r6i.4xlarge": 4.0, "db.r6i.8xlarge": 8.0, "db.r6g.large": 0.45, "db.r6g.xlarge": 0.899, "db.r6g.2xlarge": 1.798, "db.r6g.4xlarge": 3.597, "db.r6g.8xlarge": 7.194}}, "aurora_postgresql.instances": {"service": "AmazonRDS", "filters": {"databaseEngine": "Aurora PostgreSQL", "deploymentOption": "Single-AZ"}, "usage": "InstanceUsage:[^:]+", "rows": {"db.t4g.medium": 0.073, "db.t4g.large": 0.146, "db.r6g.large": 0.26, "db.r6g.xlarge": 0.519, "db.r6g.2xlarge": 1.038, "db.r6g.4xlarge": 2.076, "db.r6g.8xlarge": 4.153, "db.r6g.16xlarge": 8.306, "db.x2g.16xlarge": 12.064}}, "elasticache.nodes": {"service": "AmazonElastiCache", "filters": {"cacheEngine": "Valkey"}, "usage": "NodeUsage:{x}", "rows": {"cache.t4g.micro": 0.0128, "cache.t4g.small": 0.0256, "cache.t4g.medium": 0.052, "cache.t3.micro": 0.0136, "cache.t3.small": 0.0272, "cache.t3.medium": 0.0544, "cache.m6g.large": 0.1192, "cache.m6g.xlarge": 0.2376, "cache.m6g.2xlarge": 0.4744, "cache.m6g.4xlarge": 0.9488, "cache.m6g.8xlarge": 1.8976, "cache.m6g.12xlarge": 2.8456, "cache.m6g.16xlarge": 3.7944}}, "msk.brokers": {"service": "AmazonMSK", "usage": "Kafka\\.{x}", "no_inst_filter": true, "strip": "kafka.", "rows": {"kafka.t3.small": 0.0456, "kafka.m5.large": 0.21, "kafka.m5.xlarge": 0.42, "kafka.m5.2xlarge": 0.84, "kafka.m5.4xlarge": 1.68, "kafka.m5.8xlarge": 3.36, "kafka.m5.12xlarge": 5.04}}, "dms.instances": {"service": "AWSDatabaseMigrationSvc", "usage": "InstanceUsg:{x}", "inst_strip": "dms.", "rows": {"dms.t3.micro": 0.0186, "dms.t3.small": 0.0372, "dms.t3.medium": 0.0745, "dms.t3.large": 0.1489, "dms.c5.large": 0.119, "dms.r5.large": 0.176}}}""")
 
 PFX = r"^(?:[A-Z0-9]+-)?"  # the Region prefix on a usagetype: USE1-, APS1-, none for us-east-1 on some SKUs
 # (no nested quantifier in this pattern: the tool's code validation rejects those)
 # Commercial Regions only: a three-part code that does not start with "cn-". A GovCloud or isolated-partition code
-# (us-gov-west-1, us-iso-east-1) has more parts and does not fit the pattern.
-if not re.match(r"^[a-z]{2}-[a-z]+-\d$", TARGET_REGION) or TARGET_REGION == BASIS_REGION or TARGET_REGION.startswith("cn-"):
-    raise ValueError("set TARGET_REGION to the design's target Region (a commercial Region, not us-east-1) before running; got " + repr(TARGET_REGION))
+# (us-gov-west-1, us-iso-east-1) has more parts and does not fit the pattern. us-east-1 is allowed: the target and the
+# basis are then the same Region, and the check below reads as "is the pricing file's rate still the live one".
+if not re.match(r"^[a-z]{2}-[a-z]+-\d$", TARGET_REGION) or TARGET_REGION.startswith("cn-"):
+    raise ValueError("set TARGET_REGION to the design's target Region (a commercial Region) before running; got " + repr(TARGET_REGION))
 _calls = asyncio.Semaphore(4)
 _cache = {}
 
@@ -46,8 +53,9 @@ async def _page(params):
 
 
 async def _products(service, filters):
-    """Products of one service for both Regions, split by regionCode. Follows NextToken: a page holds at most 1,000."""
-    request = [{"Type": "ANY_OF", "Field": "regionCode", "Value": BASIS_REGION + "," + TARGET_REGION}]
+    """Products of one service for both Regions (one, when the target is the basis), split by regionCode. Follows NextToken: a page holds at most 1,000."""
+    regions = BASIS_REGION if TARGET_REGION == BASIS_REGION else BASIS_REGION + "," + TARGET_REGION
+    request = [{"Type": "ANY_OF", "Field": "regionCode", "Value": regions}]
     request += [{"Type": "TERM_MATCH", "Field": f, "Value": v} for f, v in sorted(filters.items())]
     by_region = {BASIS_REGION: [], TARGET_REGION: []}
     token = None
@@ -100,12 +108,26 @@ def select(products, usage, desc, begin, scale, instance=None):
 
 
 async def measure(path, basis, service, filters, usage, desc, begin, scale, instance=None):
-    """(path, rate, None) for a row measured in the target Region whose query also reproduces `basis`, else (path, None, why)."""
+    """(path, rate, None) for a row measured in the target Region, else (path, None, why).
+
+    Another Region: the row's query must also reproduce `basis` in us-east-1, or the row is `self_check_failed`.
+    A us-east-1 target: the query must find exactly one live price within LIVE_RATIO_MIN to LIVE_RATIO_MAX times
+    `basis`. A price within TOLERANCE of `basis` is the cached rate (rounding, not a move); any other price is the rate
+    and is also recorded in `price_changes`, so every row whose rate differs from the pricing file's is named.
+    """
     try:
         products = await products_for(service, filters)
     except Exception as error:
         return path, None, "lookup_failed: " + (type(error).__name__ + " " + str(error))[:160]
     b_status, b_value = select(products[BASIS_REGION], usage, desc, begin, scale, instance)
+    if TARGET_REGION == BASIS_REGION and b_status == "ok":
+        # No second Region to hold the query against: take the one live price when it is near the pricing file's, and list it when it moved.
+        if b_value != basis and not (basis > 0 and LIVE_RATIO_MIN <= b_value / basis <= LIVE_RATIO_MAX):
+            return path, None, "self_check_failed: the query returned %s in %s, outside %s to %s times the pricing file's %s" % (b_value, BASIS_REGION, LIVE_RATIO_MIN, LIVE_RATIO_MAX, basis)
+        if abs(b_value - basis) <= max(1e-9, TOLERANCE * abs(basis)):
+            return path, basis, None  # rounding noise (a monthly rate rounded from an hourly one): the cached rate stands, so no row goes unlisted
+        price_changes[path] = {"live": b_value, "cached": basis}
+        return path, b_value, None
     if b_status != "ok" or abs(b_value - basis) > max(1e-9, TOLERANCE * abs(basis)):
         return path, None, "self_check_failed: the query returned %s in %s and the pricing file has %s" % (b_value, BASIS_REGION, basis)
     t_status, t_value = select(products[TARGET_REGION], usage, desc, begin, scale, instance)
@@ -114,6 +136,7 @@ async def measure(path, basis, service, filters, usage, desc, begin, scale, inst
     return path, t_value, None
 
 
+price_changes = {}
 jobs = []
 for path, q in SINGLES.items():
     jobs.append(measure(path, q["basis"], q["service"], q.get("filters", {}), q["usage"], q.get("desc"), q.get("begin", "0"), q.get("scale", 1.0)))
@@ -160,4 +183,6 @@ else:
         "rates": dict(sorted(rates.items())),
         "unresolved": dict(sorted(unresolved.items())),
     }
+    if price_changes:
+        result["price_changes"] = dict(sorted(price_changes.items()))
 result
