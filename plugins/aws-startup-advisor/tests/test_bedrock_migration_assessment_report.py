@@ -505,6 +505,20 @@ def test_a_change_to_access_readiness_makes_the_report_stale(tmp_path: Path) -> 
     assert [e["code"] for e in REPORT.check(run)["errors"]] == ["report_stale"]
 
 
+def test_a_design_change_renders_the_gate_in_the_ai_report_not_the_old_models_table(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")
+    _access(run, _target("gpt-4o", "us.anthropic.claude-sonnet-5", "enabled", "Reachable."), status="enabled")
+    # access-readiness.json now carries design_sha256 for the CURRENT aws-design-ai.json; changing
+    # the design after that (a re-run of Design, or a --map result with no design_sha256 at all)
+    # must drop back to the gate rather than keep showing the old design's model as reachable.
+    _edit(run / "aws-design-ai.json", lambda d: d.update(timestamp="2026-12-10T00:00:00Z"))
+    REPORT.write(run, None)
+    section = _section_span(_html(run), "exec-access")
+    assert "Model access has not been verified for this run" in section
+    assert "us.anthropic.claude-sonnet-5" not in section
+    assert "Reachable now" not in section
+
+
 @pytest.mark.parametrize("bad", [
     '{"ok": true, "check": "quota", "status": "enough"}',
     "{not json",
