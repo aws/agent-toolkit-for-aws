@@ -33,6 +33,7 @@ before opening a pull request.
 | `schema-estimate-ai.md`               | Target-only `estimation-ai.json` contract; `cost_by_source[]` traces per-source/per-model cost back to `aws-design-ai.json` |
 | `schema-generate-ai.md`               | Target-only `generation-ai.json` contract; `artifacts_by_source[]` traces per-source/per-model generated artifacts back to `estimation-ai.json` |
 | `iam_policy.py`, `model_catalog.py`  | The least-privilege Bedrock IAM policy builder and the catalog reader it uses; vendored into bedrock-migration-assessment, and byte-identical to llm-to-bedrock's `scripts/` copies (a test checks) |
+| `model_access_probe.py`              | The per-model Bedrock access-probe (`probe_model` / `probe_mantle_model` / `probe_runtime_*` / `probe_image_model`, the `classify_*` verdict maps and the endpoint selectors): is a model reachable, and by which door. `llm-to-bedrock`'s `preflight_bedrock.py` imports it from a byte-identical `scripts/` copy (a test checks); the single source of truth other skills' access checks reuse |
 
 The Gemini and OpenRouter guides are source-cloud agnostic (the Bedrock target
 depends on the upstream model, not the source cloud), so they are canonical here
