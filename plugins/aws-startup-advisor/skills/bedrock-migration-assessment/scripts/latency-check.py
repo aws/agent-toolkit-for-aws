@@ -96,10 +96,10 @@ def summarize(result: dict, percentile: float, budgets: dict[str, int], notes: l
         "latency", overall,
         {"percentile": label, "repeats": result["plan"]["repeats"], "cases": result["plan"]["cases"],
          "ceiling_usd": result["plan"]["ceiling_usd"], "upper_cost_usd": result["plan"]["upper_cost_usd"],
-         "spent_usd": result["spent_usd"]},
+         "spent_usd": result["spent_usd"], "refused": result.get("refused", [])},
         targets,
         [{"model_id": r["model_id"], "case_id": r["case_id"], "repeat": r["repeat"], "reason": r["reason"]} for r in result["not_run"]],
-        notes + [f"Times are wall-clock milliseconds measured on the user's account on the run's day, at {label} unless another was asked for.",
+        notes + core.refused_notes(result.get("refused", [])) + [f"Times are wall-clock milliseconds measured on the user's account on the run's day, at {label} unless another was asked for.",
                  "A failed call is left out of the times: it is counted in failed_calls, not timed.",
                  "A percentile needs enough answered calls to mean anything; measured_ms is null when there were too few."])
 

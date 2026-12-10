@@ -35,7 +35,7 @@ uv run --no-project --with 'boto3>=1.35,<2' --with 'aws-bedrock-token-generator>
 
 Pass the same `--target`, `--percentile`, `--repeats` and `--ceiling-usd` values as in the plan. Credentials come from the standard AWS credential chain. Never ask for, print or store access keys. `dependencies_missing` means the command was run without `uv`: run it as above.
 
-A run stops before the round that could pass the ceiling and lists what it did not send in `not_run`. A failed call is not timed: it is counted in `failed_calls`, never as a fast or slow answer.
+A run stops before the round that could pass the ceiling and lists what it did not send in `not_run`. A failed call is not timed: it is counted in `failed_calls`, never as a fast or slow answer. A model refused beside a usable one is not called and is not a target: the result names it under `inputs.refused` with its `refused_because` and in `notes`, so tell the user which were left out and why.
 
 Each time covers the answering request only. The bearer token for the OpenAI-compatible and Messages endpoints is minted before the timer starts, and Converse calls make one attempt with no SDK retry or backoff, so a throttled attempt is a failed call and not a slow answer.
 

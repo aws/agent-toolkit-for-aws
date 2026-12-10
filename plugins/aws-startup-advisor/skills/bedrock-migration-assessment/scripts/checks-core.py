@@ -351,6 +351,15 @@ def _is_count(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
+def refused_models(cands: list[dict]) -> list[dict]:
+    """Each refused candidate with its reason, for a result file: a model left out of a run is named, not silently missing."""
+    return [{"model_id": c["model_id"], "refused_because": c["refused_because"]} for c in cands if not c["usable"]]
+
+
+def refused_notes(refused: list[dict]) -> list[str]:
+    return [f"Not measured: {r['model_id']} was refused before any call: {r['refused_because']}." for r in refused]
+
+
 def run(test_set: dict, cands: list[dict], client: Callable[[str, dict], dict], repeats: int = DEFAULT_REPEATS,
         ceiling_usd: float = DEFAULT_CEILING_USD) -> dict:
     """Call each usable candidate on each case `repeats` times through `client`, stopping before a round that could pass the ceiling.
@@ -400,7 +409,7 @@ def run(test_set: dict, cands: list[dict], client: Callable[[str, dict], dict], 
                     sample.update(passed=None, scored_case=scored_case, error={"kind": kind, "message": message}, cost_usd=round(upper, 6))
                     spent += upper  # a failed call may still be billed; count the most it could cost
                 samples.append(sample)
-    return {"plan": planned, "model_ids": [c["model_id"] for c in usable], "samples": samples, "not_run": not_run, "spent_usd": round(spent, 6)}
+    return {"plan": planned, "model_ids": [c["model_id"] for c in usable], "refused": refused_models(cands), "samples": samples, "not_run": not_run, "spent_usd": round(spent, 6)}
 
 
 # ----------------------------------------------------------------------------- statistics

@@ -256,3 +256,15 @@ def test_the_skill_routes_to_the_latency_check() -> None:
     assert "`references/checks/latency-check.md`" in checks
     manifest = json.loads((BMA / "references/phase-load-manifest.json").read_text(encoding="utf-8"))
     assert manifest["routes"]["check: latency"] == {"orchestrator": "SKILL.md", "files": ["references/checks/latency-check.md"]}
+
+
+def test_cli_run_result_names_a_refused_model_beside_a_usable_one(tmp_path: Path, monkeypatch, capsys) -> None:
+    _write_design(tmp_path)
+    unpriced = "us.anthropic.claude-opus-5-5"
+    client = lambda model_id, request: {"text": "OK", "input_tokens": 3, "output_tokens": 2, "latency_ms": 120}
+    assert _run_main(monkeypatch, tmp_path, "--target", f"{A}=converse", "--target", f"{unpriced}=converse", client=client) == 0
+    printed = json.loads(capsys.readouterr().out)
+    refused = printed["inputs"]["refused"]
+    assert [r["model_id"] for r in refused] == [unpriced] and "no price" in refused[0]["refused_because"]
+    assert any(unpriced in n and refused[0]["refused_because"] in n for n in printed["notes"])
+    assert unpriced not in [t["model_id"] for t in printed["targets"]]  # not measured, so not a target

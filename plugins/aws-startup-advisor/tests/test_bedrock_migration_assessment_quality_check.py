@@ -265,3 +265,18 @@ def test_the_skill_routes_to_the_quality_check() -> None:
     assert "`references/checks/quality-check.md`" in checks
     manifest = json.loads((BMA / "references/phase-load-manifest.json").read_text(encoding="utf-8"))
     assert manifest["routes"]["check: quality"] == {"orchestrator": "SKILL.md", "files": ["references/checks/quality-check.md"]}
+
+
+def test_cli_run_result_names_a_refused_candidate_beside_a_usable_one(tmp_path: Path, monkeypatch, capsys) -> None:
+    _write(tmp_path)
+    _patch_pricing(monkeypatch)
+    unpriced = "us.anthropic.claude-opus-5-5"
+    client = lambda model_id, request: {"text": "OK", "input_tokens": 3, "output_tokens": 2, "latency_ms": 10}
+    monkeypatch.setattr(QC.client_mod, "make_client", lambda region, apis, transport=None, single_attempt=True: client)
+    assert QC.main(["run", str(tmp_path), "--baseline", f"{BASE}=converse", "--candidate", f"{unpriced}=converse", "--candidate", f"{CAND}=converse",
+                    "--region", "us-east-1"]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    refused = printed["inputs"]["refused"]
+    assert [r["model_id"] for r in refused] == [unpriced] and "no price" in refused[0]["refused_because"]
+    assert any(unpriced in n and refused[0]["refused_because"] in n for n in printed["notes"])
+    assert [t["model_id"] for t in printed["targets"]] == [CAND]

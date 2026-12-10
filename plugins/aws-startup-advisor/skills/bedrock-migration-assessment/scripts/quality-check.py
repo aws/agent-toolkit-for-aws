@@ -123,10 +123,10 @@ def compare(result: dict, test_set: dict, baseline_model: str, notes: list[str])
         {"baseline_model": baseline_model, "baseline_pass_rate": base["pass_rate"], "baseline_pass_rate_interval_95": base["pass_rate_interval_95"],
          "baseline_cost_usd": base_cost, "repeats": result["plan"]["repeats"], "cases": result["plan"]["cases"],
          "scored_cases": core.check_test_set(test_set)["scored_cases"], "ceiling_usd": result["plan"]["ceiling_usd"],
-         "upper_cost_usd": result["plan"]["upper_cost_usd"], "spent_usd": result["spent_usd"]},
+         "upper_cost_usd": result["plan"]["upper_cost_usd"], "spent_usd": result["spent_usd"], "refused": result.get("refused", [])},
         targets,
         [{"model_id": r["model_id"], "case_id": r["case_id"], "repeat": r["repeat"], "reason": r["reason"]} for r in result["not_run"]],
-        notes + ["A candidate is told apart from the baseline only when their 95% intervals stay apart, widened for any failed calls on scored cases.",
+        notes + core.refused_notes(result.get("refused", [])) + ["A candidate is told apart from the baseline only when their 95% intervals stay apart, widened for any failed calls on scored cases.",
                  "cannot_tell_apart is not a tie proven: it means these cases and repeats could not measure a difference. More cases narrow it.",
                  "Cost is the token cost of the answered calls in this run, on the same cases and repeats; it is not a monthly bill. "
                  "A failed call, or an answer without token counts, is left out of it. When either side has one, cost_comparable is "

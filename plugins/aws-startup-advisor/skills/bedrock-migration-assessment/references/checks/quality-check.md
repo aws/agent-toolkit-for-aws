@@ -34,7 +34,7 @@ uv run --no-project --with 'boto3>=1.35,<2' --with 'aws-bedrock-token-generator>
 
 Pass the same `--candidate`, `--repeats` and `--ceiling-usd` values as in the plan. Credentials come from the standard AWS credential chain. Never ask for, print or store access keys. `dependencies_missing` means the command was run without `uv`: run it as above.
 
-A run stops before the round that could pass the ceiling and lists what it did not send in `not_run`. A failed call is never a pass and never a wrong answer: it is counted in `failed_calls` and the interval is widened for what it might have been.
+A run stops before the round that could pass the ceiling and lists what it did not send in `not_run`. A failed call is never a pass and never a wrong answer: it is counted in `failed_calls` and the interval is widened for what it might have been. A model refused beside a usable one is not called and is not a target: the result names it under `inputs.refused` with its `refused_because` and in `notes`, so tell the user which were left out and why.
 
 ## What it reports
 
