@@ -26,8 +26,8 @@ export_inputs:
         regionCode: <recorded pricing region, when known>
         upfrontCost: <explicit plain nonnegative decimal string, when known>
         pricingBasis: <retained explanation of that upfront amount, when known>
-        configurationSummary: <configuration and usage used for this amount, when known>
-        description: <optional existing resource rationale>
+        configurationSummary: <priced configuration and usage for this amount, one compact line, when known>
+        description: <optional short phrase saying what the row is for>
         source:
           resourceIds: <optional ordered list of explicitly priced resource IDs>
       resourceIdPointers: <JSON Pointers to those ID fields in this route's design>
@@ -35,6 +35,11 @@ export_inputs:
 ```
 
 These are local retention fields. A version-2 exported service row carries only `regionCode`, `upfrontCost`, `configurationSummary` and, when retained, `description` from the typed `estimateInput`. `pricingBasis` and `source` are local-only: the emitter verifies them and leaves them out of the export, because the import does not use them and a smaller row keeps the request small enough for plans with more service rows. Keep retaining them; an entry that retains none of the exported fields leaves its row without inputs. Unknown context fields are omitted. `null` is not an absent value. Heroku's cost-engine fragment MUST pass `export_inputs` to its assembler unchanged.
+
+`configurationSummary` and `description` are exported in every row, so write them for the reader of a cost estimate and keep them short. The lengths here are targets, not limits:
+
+- `configurationSummary` is the one line a reviewer reads next to the amount. State only the configuration that was priced, as one compact sentence or semicolon list: the service or engine (and the version where the price depends on it), instance class or size, count, hours or usage quantity, storage or capacity, the option that set the rate (Multi-AZ or single-AZ, on-demand or reserved), and the region only when it differs from `regionCode`. Leave out the rationale, the source resource, caveats about the design and how the rate was looked up. Aim for under about 200 characters. Good: `RDS PostgreSQL 16, db.m6g.large, Multi-AZ rate, on-demand, 730 hours/month; 128 GiB gp3`. Too long: `RDS for PostgreSQL 16 on db.m6g.large at 730 hours/month with 128 GiB gp3, replacing the source flexible server. Designed single-AZ; the instance and storage rates used are the rate card's Multi-AZ rows, so this amount overstates a single-AZ deployment.` That caveat belongs in the estimate's warnings; the summary keeps the fact that the Multi-AZ rate was priced.
+- `description` is optional. Write it only when it adds what the service name and the configuration summary do not: what the row is for, in the customer's terms, as one short phrase such as `Web tier for the storefront`. Aim for under about 120 characters. Leave it out rather than restate the mapping rationale or the configuration.
 
 Use the actual amount pointer: infrastructure uses the first present `monthly`, `mid` or `right_sized_monthly` field of a selected breakdown entry, or the entry itself for a bare number. A `supporting` group without a figure of its own is selected per child, so retain each priced child at `/projected_costs/breakdown/supporting/<child>` (bare number) or `/projected_costs/breakdown/supporting/<child>/<field>`; a `supporting` entry with its own figure is one row, and a group marked `excluded_from_total` or carrying an `exclusion_reason` has no rows. Billing uses the original `/aws_projection/services/<index>/aws_mid` index before filtering. AI uses `/cost_comparison/projected_bedrock_monthly` and retains all models/usage contributing to that aggregate, not only the recommended model. Escape `~` as `~0` and `/` as `~1` in pointer keys.
 
@@ -60,4 +65,4 @@ uv run --no-project <path-to-emit-plan-json.py> --migration-dir <run-directory> 
 
 V2 preserves the selected scope, row order, `awsMonthlyBasis` and numeric monthly fields. FULL sums the selected base and AI amounts with decimal arithmetic; an exact sum that cannot round-trip through the numeric wire type falls back to the valid v1 summary. An oversized v2 file also falls back to v1. Read the produced `schemaVersion`; requesting v2 does not guarantee a v2 file or CSV eligibility.
 
-Retained text limits are UTF-16 code units, checked whether or not the field is exported: region 64, pricing basis 1024, configuration summary 4096, optional description 1024, source pointer 1024, scenario ID 128, and up to 100 resource IDs of 256 units each. Upfront is a plain decimal string of at most 128 characters, between zero and 100,000,000 inclusive. Keep the complete file within 512 KiB and the selected breakdown within 100 rows. Missing context or inconsistent totals leave CSV unavailable; do not repair prices to make the file eligible.
+Retained text limits are the maxima the emitter accepts, not lengths to aim for. They are UTF-16 code units, checked whether or not the field is exported: region 64, pricing basis 1024, configuration summary 4096, optional description 1024, source pointer 1024, scenario ID 128, and up to 100 resource IDs of 256 units each. Upfront is a plain decimal string of at most 128 characters, between zero and 100,000,000 inclusive. Keep the complete file within 512 KiB and the selected breakdown within 100 rows. Missing context or inconsistent totals leave CSV unavailable; do not repair prices to make the file eligible.
