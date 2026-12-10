@@ -842,6 +842,31 @@ def test_each_host_generate_doc_runs_the_check_and_gates_on_it(host) -> None:
     assert text.index('integration-validation.py" write') < text.index('integration-validation.py" report')
 
 
+# The Generate doc that sequences the main-window report command for each host: gcp-to-aws runs it
+# from generate-report.md Step C, azure-to-aws from generate.md step 7, heroku-to-aws from step 0.
+ACCESS_STEP_DOCS = {
+    "gcp-to-aws": "skills/gcp-to-aws/references/phases/generate/generate-report.md",
+    "azure-to-aws": "skills/azure-to-aws/references/phases/generate/generate.md",
+    "heroku-to-aws": "skills/heroku-to-aws/references/phases/generate/generate.md",
+}
+
+
+@pytest.mark.parametrize("host", HOSTS)
+def test_each_host_generate_runs_the_access_check_before_the_report(host) -> None:
+    """P2: the host Generate sequence itself runs the bedrock-migration-assessment Access check
+    against the host $MIGRATION_DIR before `integration-validation.py report` splices the section,
+    so a run that follows the documented steps reaches the per-model table rather than being stuck
+    on the gate. Documenting the step only in report-integration-validation.md was not enough —
+    the host Generate steps do not load that file."""
+    text = (PLUGIN_ROOT / ACCESS_STEP_DOCS[host]).read_text(encoding="utf-8")
+    assert "access-check.py" in text and "access-readiness.json" in text, host
+    report = re.search(r'integration-validation\.py"? report', text)
+    assert report is not None, host
+    assert text.index("access-check.py") < report.start(), host
+    # It is the combined-report model-access table this step populates, read back by the splice.
+    assert "report-integration-validation.md" in text
+
+
 @pytest.mark.parametrize("host", HOSTS)
 def test_each_host_guide_names_the_ai_switch_in_cutover_and_rollback(host) -> None:
     text = (PLUGIN_ROOT / GUIDE_DOCS[host]).read_text(encoding="utf-8")

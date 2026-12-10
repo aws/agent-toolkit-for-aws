@@ -210,7 +210,14 @@ and steps 6–9 run in the MAIN window — the worker cannot invoke skills or ru
    It prints JSON whose `mode` says whether this is a combined run (`combined`: an infra track, an
    AI profile whose `summary.ai_source` is not `other`, and an AI handoff that is not `deferred`).
    Only a combined run gets `integration-validation.json`; every other mode writes nothing and
-   removes a stale file. Then run
+   removes a stale file. On a combined run, when the founder captured model availability for the
+   Bedrock Access check, first run
+   `python3 "<BMA_BASE>/scripts/access-check.py" "$MIGRATION_DIR" --availability <the capture file> --region <target Region> --out "$MIGRATION_DIR/access-readiness.json"`
+   against this run so the model-access section shows the per-model table instead of the go-live
+   gate (`$MIGRATION_DIR` holds `aws-design-ai.json` and `preferences.json` after `accept`, which is
+   all it reads, and it makes no AWS call; skip it when there is no capture, and the section shows
+   the gate — see `references/vendored/report/report-integration-validation.md` § How the run
+   directory gets access-readiness.json). Then run
    `python3 "$PLUGIN_ROOT/scripts/integration-validation.py" report "$MIGRATION_DIR"`, which
    inserts, replaces or removes the integration check section of `migration-report.html`
    (`references/vendored/report/report-integration-validation.md`; the worker never writes it). On line 5 of § Step: AI track (the assessment route), on the infra and the AI-only path alike, then run `python3 "<BMA_BASE>/scripts/report-ai.py" host-section "$MIGRATION_DIR"`: `<BMA_BASE>` is the `bma_base` path the handoff probe printed in this phase (`references/shared/ai-handoff.md` § Paths; run the probe again if this window does not have it). The script inserts bedrock-migration-assessment's model mapping, cost and workload tables into `appendix-ai`; you do not edit the HTML. The same command adds the unranked "AI migration risks" group at the end of `exec-risks` and, at the end of `appendix-glossary`, the AI terms the report uses and its glossary does not define. After any later change to the report, run the command again before the validator: the AI terms block records the rest of the report. A non-zero exit means the block was not inserted: show `error` and `detail` and go on to the validator, which then fails the report. When a readability or executive-vocabulary failure quotes words inside one of these blocks, do not edit the block, because the next run puts the words back: the words come from `aws-design-ai.json` or `generation-ai.json`, so have bedrock-migration-assessment redo the phase that wrote that file with the sentence reworded, run the handoff's `accept` step again (`references/shared/ai-handoff.md`), then run this command again. Then
