@@ -123,7 +123,7 @@ Complete inventory of discovered GCP resources with classification, dependencies
 - `config.tier` — Cloud SQL machine tier (e.g. `"db-f1-micro"`).
 - `config.database_version` — engine version string (e.g. `"POSTGRES_15"`).
 
-**Canonical `config` keys for `google_compute_instance`** (Design's EC2/EKS root-volume sizing reads these — use EXACTLY these keys):
+**Canonical `config` keys for `google_compute_instance`** (Design's EC2 root-volume sizing reads these — use EXACTLY these keys):
 
 - `config.boot_disk_size_gb` — boot disk size in GB, normalized from Terraform `boot_disk.initialize_params.size` (live: the boot entry of the instance asset's `disks[]`). Omit when no boot disk was authored; write `null` when a boot disk is present but its size is unstated (the image default is not discoverable — see `design-refs/compute.md` § Boot disk → EC2 root volume, `size_source: "image_default_unstated"`).
 - `config.boot_disk_type` — GCP persistent-disk type (`"pd-standard"`, `"pd-balanced"`, `"pd-ssd"`, `"pd-extreme"`, `"hyperdisk-balanced"`, `"hyperdisk-extreme"`). Omit when not set — Design maps an absent type to gp3.

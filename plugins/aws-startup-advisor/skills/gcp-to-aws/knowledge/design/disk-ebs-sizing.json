@@ -1,7 +1,7 @@
 {
-  "_what_this_is": "GCP persistent disk -> EBS volume type and provisioning. Consumed by design-refs/compute.md § Boot disk -> EC2 root volume as POST-SELECTION sizing: it runs only after the compute rubric has already chosen EC2 or an EKS node for a google_compute_instance. A VM mapped to Fargate or Lambda has no EBS volume (those runtimes use ephemeral task/function storage) and this file does not apply to it.",
+  "_what_this_is": "GCP persistent disk -> EBS volume type and provisioning. Consumed by design-refs/compute.md § Boot disk -> EC2 root volume as POST-SELECTION sizing: it runs only after the compute rubric has already chosen EC2 for a google_compute_instance. A VM mapped to Fargate, Lambda, or an EKS node has no EBS root volume yet (Fargate/Lambda use ephemeral task/function storage; EKS worker-node root volumes are deferred until Estimate prices EKS worker-node compute) and this file does not apply to it.",
   "_provenance": "Authored from published GCP persistent-disk tier specs and published EBS volume limits. NOT verified against a live API.",
-  "_scope": "v1 sizes the BOOT DISK -> EC2/EKS root volume only. Standalone google_compute_disk / attached data disks -> their own EBS volumes are NOT handled yet (see root_disk_vs_data_disk.data_disk). That is the deferred half, mirroring the azure-to-aws standalone-data-disk path.",
+  "_scope": "v1 sizes the BOOT DISK -> EC2 root volume only. Standalone google_compute_disk / attached data disks -> their own EBS volumes are NOT handled yet (see root_disk_vs_data_disk.data_disk). That is the deferred half, mirroring the azure-to-aws standalone-data-disk path. EKS worker-node root volumes are also deferred (see root_disk_vs_data_disk.boot_disk) until Estimate has an EKS worker-node compute pricing row to consume them.",
   "tier_mapping": {
     "pd-balanced": {
       "gcp": "Balanced persistent disk (SSD-backed)",
@@ -21,7 +21,7 @@
     "pd-extreme": {
       "gcp": "Extreme persistent disk (independently provisioned IOPS)",
       "aws": "io2",
-      "note": "pd-extreme is the only standard PD tier with independently provisioned IOPS. Map to io2 when a provisioned IOPS figure is present and within the io2 ceiling; above it, io2 Block Express. A boot disk on pd-extreme is unusual — record a warning and confirm the IOPS requirement."
+      "note": "pd-extreme is the only standard PD tier with independently provisioned IOPS. Map to io2 when a provisioned IOPS figure is present and within the io2 ceiling (256,000 IOPS / 4,000 MiB/s — every io2 volume has been Block Express since April 30, 2025, so there is no separate tier). Above 64,000 IOPS a Nitro instance is required. A boot disk on pd-extreme is unusual — record a warning and confirm the IOPS requirement."
     },
     "hyperdisk-balanced": {
       "gcp": "Hyperdisk Balanced",
@@ -30,8 +30,8 @@
     },
     "hyperdisk-extreme": {
       "gcp": "Hyperdisk Extreme (high provisioned IOPS)",
-      "aws": "io2 Block Express",
-      "note": "io2 Block Express is the counterpart for the highest provisioned IOPS/throughput. Requires a Nitro instance -- confirm the chosen instance type supports it, or the design does not apply."
+      "aws": "io2",
+      "note": "io2 is the counterpart for the highest provisioned IOPS/throughput — every io2 volume has been Block Express (up to 256,000 IOPS / 4,000 MiB/s) since April 30, 2025, so there is no separate 'io2 Block Express' volume type to select. Above 64,000 IOPS requires a Nitro instance -- confirm the chosen instance type supports it, or the design does not apply."
     },
     "_absent": {
       "aws": "gp3",
@@ -42,19 +42,14 @@
     "_rule": "Apply in order, first match wins. These are PER-VOLUME limits. v1 boot disks almost always land on gp3 at baseline because no provisioned IOPS/throughput is captured.",
     "order": [
       {
-        "if": "provisioned IOPS <= 16000 AND throughput <= 1000 MiB/s (or no provisioned figure captured)",
+        "if": "provisioned IOPS <= 80000 AND throughput <= 2000 MiB/s (or no provisioned figure captured)",
         "then": "gp3",
         "note": "Covers the overwhelming majority of boot disks."
       },
       {
-        "if": "provisioned IOPS <= 64000 AND throughput <= 1000 MiB/s",
+        "if": "provisioned IOPS > 80000 OR throughput > 2000 MiB/s",
         "then": "io2",
-        "note": "io2 also gives 99.999% durability, which gp3 does not."
-      },
-      {
-        "if": "provisioned IOPS > 64000 OR throughput > 1000 MiB/s",
-        "then": "io2 Block Express",
-        "note": "Up to 256,000 IOPS and 4,000 MiB/s per volume. Requires a Nitro instance."
+        "note": "Up to 256,000 IOPS and 4,000 MiB/s per volume (every io2 volume has been Block Express since April 30, 2025, so there is no separate 'io2 Block Express' tier). Also gives 99.999% durability, which gp3 does not. Above 64,000 IOPS requires a Nitro instance."
       }
     ],
     "gp3_baseline": {
@@ -62,9 +57,8 @@
       "throughput_mib_s": 125,
       "_note": "Included free at every volume size. Only provision above this when the source actually exceeded it (v1 does not capture disk IOPS, so a boot disk stays at baseline)."
     },
-    "gp3_max": { "iops": 16000, "throughput_mib_s": 1000 },
-    "io2_max": { "iops": 64000, "throughput_mib_s": 1000 },
-    "io2_bx_max": { "iops": 256000, "throughput_mib_s": 4000 }
+    "gp3_max": { "iops": 80000, "throughput_mib_s": 2000 },
+    "io2_max": { "iops": 256000, "throughput_mib_s": 4000 }
   },
   "size": {
     "rule": "boot_disk_size_gb from the source, carried across as GiB. EBS minimums: gp3 1 GiB, io2 4 GiB (st1/sc1 125 GiB apply to the deferred data-disk path only).",

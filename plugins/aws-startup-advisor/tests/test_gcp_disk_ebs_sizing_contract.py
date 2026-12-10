@@ -28,7 +28,7 @@ def test_tier_mapping_covers_gcp_pd_types():
     assert tm["pd-standard"]["aws"] == "gp3"  # a boot disk is NOT st1/sc1
     assert tm["hyperdisk-balanced"]["aws"] == "gp3"
     assert tm["pd-extreme"]["aws"] == "io2"
-    assert tm["hyperdisk-extreme"]["aws"] == "io2 Block Express"
+    assert tm["hyperdisk-extreme"]["aws"] == "io2"  # every io2 volume is Block Express since 2025-04-30
     assert tm["_absent"]["aws"] == "gp3"  # absent type defaults to gp3
 
 
@@ -47,12 +47,14 @@ def test_boot_disk_is_root_volume_not_a_separate_line_item():
     assert "DEFERRED" in rvd["data_disk"]
 
 
-def test_compute_rubric_emits_root_volume_only_for_ec2_eks():
+def test_compute_rubric_emits_root_volume_only_for_ec2():
     text = COMPUTE.read_text()
     assert "## Boot disk → EC2 root volume" in text
     assert "knowledge/design/disk-ebs-sizing.json" in text
     # Fargate/Lambda targets get no root volume (ephemeral storage)
     assert "no" in text and "Fargate" in text and "ephemeral" in text
+    # EKS worker-node root volumes are deferred — Estimate has no EKS compute pricing row yet
+    assert "EKS node gets" in text and "no EKS worker-node compute pricing row" in text
     assert "size_source" in text and "image_default_unstated" in text
     assert "CPU-architecture-independent" in text
 
@@ -68,6 +70,14 @@ def test_estimate_prices_root_volume_as_gp3():
     assert "Compute (EC2)" in text
     assert "root_volume.size_gib" in text
     assert "EBS gp3 rate" in text
+
+
+def test_estimate_never_assumes_a_size_for_unstated_root_volume():
+    text = ESTIMATE_INFRA.read_text()
+    # the EC2 line must not invent a size when size_gib is null
+    assert "assume **8 GiB**" not in text
+    assert "price the instance only" in text
+    assert "size.absent_size" in text
 
 
 def test_pricing_cache_has_gp3_rate():

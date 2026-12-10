@@ -406,11 +406,14 @@ def test_boot_disk_capture_is_documented_in_discover_and_schema():
 def test_fixture_vms_carry_boot_disk_and_absent_case():
     resources = json.loads(INVENTORY.read_text())["resources"]
     vms = {r["name"]: r["config"] for r in resources if r["type"] == "google_compute_instance"}
-    # VMs with an authored boot disk carry both canonical keys
+    # live-discovered VMs carry the boot disk size, read from the boot:true entry
     assert vms["web_steady"]["boot_disk_size_gb"] == 50
-    assert vms["web_steady"]["boot_disk_type"] == "pd-balanced"
-    assert vms["cache_heavy"]["boot_disk_type"] == "pd-ssd"
-    assert vms["batch_bursty"]["boot_disk_type"] == "pd-standard"
+    assert vms["cache_heavy"]["boot_disk_size_gb"] == 50
+    assert vms["batch_bursty"]["boot_disk_size_gb"] == 50
+    # live discovery never writes boot_disk_type — the Instance resource has no tier field
+    assert "boot_disk_type" not in vms["web_steady"]
+    assert "boot_disk_type" not in vms["cache_heavy"]
+    assert "boot_disk_type" not in vms["batch_bursty"]
     # the absent-boot-disk case is still represented (no key, not a guessed default)
     assert "boot_disk_size_gb" not in vms["api_lowload"]
     assert "boot_disk_size_gb" not in vms["new_vm"]
