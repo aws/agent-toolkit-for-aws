@@ -96,8 +96,11 @@ def test_database_rule_requires_both_rows_and_cites_schema_evidence() -> None:
     assert "cpu: {p95, metric_error, sample_count, window_days}" in d
     assert "memory: {p95, metric_error, sample_count, window_days}" in d
     assert "never pick above the anchor" in d
-    # A burstable source stays like-for-like because the catalog has no baseline (F8).
+    # A burstable source stays like-for-like because the catalog has no baseline (F8),
+    # and that declared path is stamped with a named reason (F9).
     assert "burstable source" in d.lower() and "floors.burstable_caution" in d
+    # F9: the burstable-no-baseline branch stamps a named reason, not an invented one.
+    assert 'declared_reason: "burstable_no_baseline"' in d
     assert "aggressiveness slider are gone" in d
 
 
