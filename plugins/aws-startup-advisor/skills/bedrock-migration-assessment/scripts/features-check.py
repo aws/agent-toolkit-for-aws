@@ -157,6 +157,11 @@ def settings_for(api: str, feature: str, model_id: str) -> list[tuple[str, Calla
     fam = family(model_id)
     if api == "chat_completions" and feature in ("tool_calling", "tool_argument_streaming") and fam == "openai":
         return [("`reasoning_effort` set to `none`", lambda b: b.update(reasoning_effort="none"))]
+    if api == "converse" and feature == "structured_output" and fam == "openai":
+        # https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-56-terra.html: JSON Schema output on Converse
+        # also needs this field beside the schema in outputConfig.
+        return [('`additionalModelRequestFields` set to `{"text": {"format": {"strict": true}}}`',
+                 lambda b: b.update(additionalModelRequestFields={"text": {"format": {"strict": True}}}))]
     if api == "messages" and feature == "tool_argument_streaming":
         return [("`eager_input_streaming: true` on the tool definition", lambda b: b["tools"][0].update(eager_input_streaming=True)),
                 (f'`anthropic_beta` set to `["{TOOL_STREAMING_BETA}"]`', lambda b: b.update(anthropic_beta=[TOOL_STREAMING_BETA]))]
