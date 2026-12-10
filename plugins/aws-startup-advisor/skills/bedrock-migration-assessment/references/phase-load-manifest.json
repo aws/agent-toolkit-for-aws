@@ -93,6 +93,12 @@
       "files": [
         "references/checks/features-check.md"
       ]
+    },
+    "check: access": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/checks/access-check.md"
+      ]
     }
   }
 }

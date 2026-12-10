@@ -238,8 +238,9 @@ def gather(run_dir: Path) -> dict:
             except OSError as exc:
                 raise ReportError("artifact_unreadable", f"{name}: {exc}")
     # The Access check's result (access-check.py --out access-readiness.json) is an optional check artifact,
-    # not a phase artifact: it drives exec-access when present and well-shaped, and is ignored otherwise so a
-    # malformed or absent file renders the go-live gate rather than failing the report.
+    # not a phase artifact: it drives exec-access when present, well-shaped, AND checked against this exact
+    # design (design_sha256 equal to the design just read above), and is ignored otherwise — a stale result
+    # from an earlier or different design is worse than none, so a mismatch renders the go-live gate too.
     access = None
     access_path = run_dir / "access-readiness.json"
     if access_path.is_file():
@@ -249,7 +250,7 @@ def gather(run_dir: Path) -> dict:
         except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             parsed = None
         if isinstance(parsed, dict) and parsed.get("check") == "access" and parsed.get("ok") is True \
-                and isinstance(parsed.get("targets"), list):
+                and isinstance(parsed.get("targets"), list) and parsed.get("design_sha256") == inputs["aws-design-ai.json"]:
             access = parsed
             inputs["access-readiness.json"] = hashlib.sha256(access_raw).hexdigest()
     return {"migration_id": status["migration_id"], "generated": generated, "data": data, "capability_gaps": capability_gaps,
@@ -450,9 +451,10 @@ def render_access(ctx: dict) -> str:
     region = access.get("availability_region") or access.get("design_region")
     top = ACCESS_STATUS_LABELS.get(access.get("status"), access.get("status"))
     intro = (f"<p>Checked against the access you captured{f' for {e(region)}' if region else ''}. "
-             f"Overall: {e(top)}. Only a Reachable-now status means a model can be called today; for anything "
-             "else, complete the step shown before you move traffic. This reflects the access at capture time, so "
-             "re-check close to cutover.</p>")
+             f"Overall: {e(top)}. A Reachable-now status means the account has model access; for anything else, "
+             "complete the step shown before you move traffic. The calling role still needs its own "
+             "<code>bedrock:InvokeModel</code> permission — this check reads account-level access, not IAM. This "
+             "reflects the access at capture time, so re-check close to cutover.</p>")
     return _section("exec-access", intro + _table("Model access readiness",
                     ["Source model", "Bedrock model", "Access status", "What to do"], rows))
 

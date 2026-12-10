@@ -2,6 +2,7 @@
 per-model verdict, never a guessed 'enabled' for a model it did not see reachable."""
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import re
@@ -80,6 +81,19 @@ def test_a_mantle_target_is_needs_mantle_whatever_the_record_says() -> None:
     assert _status(_resp(), MANTLE_MODEL, endpoint="bedrock-mantle") == "needs_mantle"
     # even an otherwise-enabled-looking record does not override it, because this API does not cover mantle
     assert _status(None, MANTLE_MODEL, endpoint="bedrock-mantle") == "needs_mantle"
+
+
+ANTHROPIC_MANTLE_MODEL = "anthropic.claude-opus-5-5"  # Mantle Messages target, not a bare proprietary GPT id
+
+
+def test_an_anthropic_mantle_messages_target_is_needs_mantle_from_the_design_migration_path() -> None:
+    # the design's migration_path convention (mantle_*), not is_mantle_model, drives this: an Anthropic
+    # id never matches is_mantle_model, so without reading migration_path this would be mis-checked as
+    # bedrock-runtime (PR #939 issue #2).
+    design = _design((ANTHROPIC_MANTLE_MODEL, ANTHROPIC_MANTLE_MODEL), path="mantle_messages")
+    result = AC.check(design, {ANTHROPIC_MANTLE_MODEL: _resp(model_id=ANTHROPIC_MANTLE_MODEL)}, None, None)
+    target = result["targets"][0]
+    assert target["endpoint"] == "bedrock-mantle" and target["status"] == "needs_mantle"
 
 
 def test_an_unauthorized_account_needs_marketplace_perms() -> None:
@@ -175,6 +189,32 @@ def test_a_record_is_matched_by_the_base_foundation_model_id_too() -> None:
     assert result["targets"][0]["status"] == "enabled"
 
 
+def test_check_records_the_design_sha256_it_was_given() -> None:
+    design = _design((RUNTIME_MODEL, RUNTIME_MODEL))
+    avail = {RUNTIME_MODEL: _resp(model_id=RUNTIME_MODEL)}
+    assert AC.check(design, avail, "us-east-1", "us-east-1", "deadbeef")["design_sha256"] == "deadbeef"
+    assert AC.check(design, avail, "us-east-1", "us-east-1")["design_sha256"] is None
+
+
+def test_a_region_mismatch_downgrades_an_otherwise_enabled_target_to_unknown() -> None:
+    design = _design((RUNTIME_MODEL, RUNTIME_MODEL))
+    avail = {RUNTIME_MODEL: _resp(model_id=RUNTIME_MODEL)}
+    mismatched = AC.check(design, avail, "us-east-1", "eu-west-1")["targets"][0]
+    assert mismatched["status"] == "unknown"
+    assert "us-east-1" in mismatched["detail"] and "eu-west-1" in mismatched["detail"]
+    # same Region on both sides, or either Region unknown: no downgrade
+    assert AC.check(design, avail, "us-east-1", "us-east-1")["targets"][0]["status"] == "enabled"
+    assert AC.check(design, avail, "us-east-1", None)["targets"][0]["status"] == "enabled"
+    assert AC.check(design, avail, None, "eu-west-1")["targets"][0]["status"] == "enabled"
+
+
+def test_a_region_mismatch_never_upgrades_a_target_that_was_not_already_enabled() -> None:
+    design = _design((FTU_MODEL, FTU_MODEL))
+    avail = {FTU_MODEL: _resp(model_id=FTU_MODEL, entitlement="NOT_AVAILABLE")}
+    result = AC.check(design, avail, "us-east-1", "eu-west-1")["targets"][0]
+    assert result["status"] == "needs_first_use_form"
+
+
 # --------------------------------------------------------------------------- the CLI
 def _cli(tmp_path: Path, *args: str, design=..., availability=None):
     if design is not ...:
@@ -212,6 +252,22 @@ def test_cli_map_replaces_the_design_and_marks_a_mantle_target(tmp_path) -> None
     assert code == 0 and out["targets"][0]["endpoint"] == "bedrock-mantle" and out["targets"][0]["status"] == "needs_mantle"
 
 
+def test_cli_map_marks_an_anthropic_mantle_target_too(tmp_path) -> None:
+    code, out = _cli(tmp_path, "--map", f"claude=mantle:{ANTHROPIC_MANTLE_MODEL}", design=None)
+    assert code == 0 and out["targets"][0]["endpoint"] == "bedrock-mantle" and out["targets"][0]["status"] == "needs_mantle"
+
+
+def test_cli_map_design_has_no_design_sha256_because_it_was_never_on_disk(tmp_path) -> None:
+    code, out = _cli(tmp_path, "--map", f"gpt-4o={MANTLE_MODEL}", design=None)
+    assert code == 0 and out["design_sha256"] is None
+
+
+def test_cli_run_records_the_sha256_of_the_exact_design_bytes_it_read(tmp_path) -> None:
+    design = _design((RUNTIME_MODEL, RUNTIME_MODEL))
+    code, out = _cli(tmp_path, design=design, availability={RUNTIME_MODEL: _resp(model_id=RUNTIME_MODEL)})
+    assert code == 0 and out["design_sha256"] == hashlib.sha256((tmp_path / "aws-design-ai.json").read_bytes()).hexdigest()
+
+
 @pytest.mark.parametrize(("kwargs", "args", "error"), [
     ({"design": None}, [], "design_missing"),
     ({"design": {"ai_architecture": {}}}, [], "design_invalid"),
@@ -228,21 +284,31 @@ def test_cli_names_a_bad_input_and_never_crashes(tmp_path, kwargs, args, error) 
 
 
 # --------------------------------------------------------------------------- the readiness exposure
-def test_readiness_surfaces_the_access_result_only_when_present_and_well_shaped(tmp_path) -> None:
+def test_readiness_surfaces_the_access_result_only_for_the_design_it_checked(tmp_path) -> None:
     R = _load("bma_readiness_for_access_test", READINESS)
-    assert R._access_readiness(tmp_path) is None  # absent
-    (tmp_path / "access-readiness.json").write_text(json.dumps({"ok": True, "check": "access", "status": "needs_first_use_form"}))
-    surfaced = R._access_readiness(tmp_path)
+    design_bytes = b'{"ai_architecture": {"bedrock_models": []}}'
+    design_sha = hashlib.sha256(design_bytes).hexdigest()
+    assert R._access_readiness(tmp_path, design_sha) is None  # absent
+    (tmp_path / "access-readiness.json").write_text(json.dumps({"ok": True, "check": "access",
+                                                                 "status": "needs_first_use_form",
+                                                                 "design_sha256": design_sha}))
+    surfaced = R._access_readiness(tmp_path, design_sha)
     assert surfaced["status"] == "needs_first_use_form" and surfaced["path"].endswith("access-readiness.json") and len(surfaced["sha256"]) == 64
-    ready = R._ready({"migration_id": "bma-x", "run_id": "r"}, tmp_path, (), {}, "discover")
+    # a result for a different design, or no design read yet, is never surfaced
+    assert R._access_readiness(tmp_path, "0" * 64) is None
+    assert R._access_readiness(tmp_path, None) is None
+    read = {"aws-design-ai.json": design_bytes}
+    ready = R._ready({"migration_id": "bma-x", "run_id": "r"}, tmp_path, (), read, "design")
     assert ready["access_readiness"] == surfaced
-    # wrong shape or a different check artifact is not surfaced
-    (tmp_path / "access-readiness.json").write_text(json.dumps({"ok": True, "check": "quota", "status": "enough"}))
-    assert R._access_readiness(tmp_path) is None
-    (tmp_path / "access-readiness.json").write_text("{not json")
-    assert R._access_readiness(tmp_path) is None
-    (tmp_path / "access-readiness.json").unlink()
     assert "access_readiness" not in R._ready({"migration_id": "bma-x", "run_id": "r"}, tmp_path, (), {}, "discover")
+    # wrong shape or a different check artifact is not surfaced
+    (tmp_path / "access-readiness.json").write_text(json.dumps({"ok": True, "check": "quota", "status": "enough",
+                                                                 "design_sha256": design_sha}))
+    assert R._access_readiness(tmp_path, design_sha) is None
+    (tmp_path / "access-readiness.json").write_text("{not json")
+    assert R._access_readiness(tmp_path, design_sha) is None
+    (tmp_path / "access-readiness.json").unlink()
+    assert "access_readiness" not in R._ready({"migration_id": "bma-x", "run_id": "r"}, tmp_path, (), read, "design")
 
 
 # --------------------------------------------------------------------------- the guide and the skill
@@ -265,3 +331,8 @@ def test_the_skill_registers_the_access_check() -> None:
     checks = SKILL[SKILL.index("## Checks"):]
     assert "`references/checks/access-check.md`" in checks and "| Access " in checks
     assert "access_readiness" in SKILL  # readiness output documents the optional key
+
+
+def test_the_skill_routes_to_the_access_check() -> None:
+    manifest = json.loads((BMA / "references/phase-load-manifest.json").read_text(encoding="utf-8"))
+    assert manifest["routes"]["check: access"] == {"orchestrator": "SKILL.md", "files": ["references/checks/access-check.md"]}

@@ -449,10 +449,11 @@ def test_check_names_an_untouched_report_stale_when_a_section_is_added(tmp_path:
 
 # --------------------------------------------------------------------------- the Bedrock model-access section (PR 3 of #933)
 
-def _access(run: Path, *targets: dict, status: str) -> None:
+def _access(run: Path, *targets: dict, status: str, design_sha256: str | ... = ...) -> None:
+    sha = hashlib.sha256((run / "aws-design-ai.json").read_bytes()).hexdigest() if design_sha256 is ... else design_sha256
     (run / "access-readiness.json").write_text(json.dumps({
         "ok": True, "check": "access", "status": status, "design_region": "us-east-1",
-        "availability_region": "us-east-1", "availability_read": True, "targets": list(targets)}))
+        "availability_region": "us-east-1", "design_sha256": sha, "availability_read": True, "targets": list(targets)}))
 
 
 def _target(source: str, aws: str, status: str, detail: str) -> dict:
@@ -491,6 +492,18 @@ def test_access_section_shows_each_models_status_when_the_check_has_run(tmp_path
                            "--profile", "bedrock", "--estimation-ai", str(run / "estimation-ai.json"), "--migration-dir", str(run)],
                           capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
+
+
+def test_access_section_falls_back_to_the_gate_when_the_readiness_is_for_a_different_design(tmp_path: Path) -> None:
+    """access-readiness.json for an earlier or different design (design_sha256 does not match this run's
+    aws-design-ai.json) must never be read as covering this one: render the go-live gate instead of a
+    stale Reachable-now."""
+    run = _run(tmp_path, "bma-estimate-measured")
+    _access(run, _target("gpt-4o", "us.anthropic.claude-sonnet-5", "enabled", "Reachable."), status="enabled",
+            design_sha256="0" * 64)
+    REPORT.write(run, None)
+    section = _section_span(_html(run), "exec-access")
+    assert "Model access has not been verified for this run" in section and "Reachable now" not in section
 
 
 def test_a_change_to_access_readiness_makes_the_report_stale(tmp_path: Path) -> None:

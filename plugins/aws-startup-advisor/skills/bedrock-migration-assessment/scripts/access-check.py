@@ -17,6 +17,7 @@ or whose capture errored, is reported `unknown`. "Not read" is never "enabled".
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import re
@@ -163,20 +164,45 @@ def classify(record: Any, aws_model_id: str, endpoint: str) -> dict:
         if anthropic_needs_ftu(aws_model_id):
             return {"status": "needs_first_use_form",
                     "detail": "Not yet enabled, and this Anthropic model (earlier than Claude Opus 4.7) also needs "
-                              "the one-time First-Time-Use form (PutUseCaseForModelAccess) per account before invoke. "
-                              "Enable it on the Bedrock console Model access page and submit the form."}
+                              "the one-time First-Time-Use form per account before invoke. In commercial Regions, "
+                              "invoke the model once from the Bedrock console Model catalog or playground (needs "
+                              "the Marketplace permissions), and submit the form on the Anthropic providers page "
+                              "or with PutUseCaseForModelAccess; the Model access page applies only to AWS "
+                              "GovCloud (US)."}
         return {"status": "needs_explicit_enable",
-                "detail": "The Region serves it and the account is authorized, but access is not enabled yet. Enable "
-                          "it on the Bedrock console Model access page; in commercial Regions it otherwise "
-                          "auto-subscribes on first invoke once Marketplace permissions are present."}
+                "detail": "The Region serves it and the account is authorized, but access is not enabled yet. In "
+                          "commercial Regions, invoke the model once from the Bedrock console Model catalog or "
+                          "playground, once the Marketplace permissions are present; the Model access page "
+                          "applies only to AWS GovCloud (US)."}
     return {"status": "unknown",
             "detail": f"Unrecognized availability combination (region={region or '?'}, authorization={authz or '?'}, "
                       f"entitlement={entitlement or '?'}, agreement={agr_status or '?'}); access is unknown."}
 
 
-def check(design: dict, availability: Any, design_region: str | None, availability_region: str | None) -> dict:
+def _target_endpoint(row: dict, aws_model_id: str) -> str:
+    """bedrock-mantle when the row says so: the design's `mantle_*` migration_path convention (for example
+    `mantle_messages` for an Anthropic Mantle Messages target — not every Mantle row is a bare proprietary
+    GPT id), or this script's own --map `mantle:` encoding (`migration_path` "mantle"). Falls back to the
+    model id itself (`is_mantle_model`) only for a row with no migration_path at all, so a bare proprietary
+    GPT id is still caught."""
+    path = row.get("migration_path")
+    if isinstance(path, str) and (path == "mantle" or path.startswith("mantle_")):
+        return "bedrock-mantle"
+    if isinstance(path, str) and path:
+        return "bedrock-runtime"
+    return "bedrock-mantle" if probe.is_mantle_model(aws_model_id) else "bedrock-runtime"
+
+
+def check(design: dict, availability: Any, design_region: str | None, availability_region: str | None,
+         design_sha256: str | None = None) -> dict:
     """Core: one entry per designed target model with its access status. `availability` is the parsed
-    capture file, or None when none was supplied (every target is then `unknown`)."""
+    capture file, or None when none was supplied (every target is then `unknown`). `design_sha256` is the
+    sha256 of the exact aws-design-ai.json bytes this ran against (None for a `--map` design that was
+    never on disk); it is recorded so a later reader never applies this result to a different design.
+
+    Bedrock access is per Region: an availability captured in another Region than the design targets does
+    not verify it. When both Regions are known and differ, every target that would otherwise be `enabled`
+    is downgraded to `unknown` instead, naming the mismatch."""
     try:
         rows = design["ai_architecture"]["bedrock_models"]
     except (TypeError, KeyError):
@@ -184,6 +210,7 @@ def check(design: dict, availability: Any, design_region: str | None, availabili
     if not isinstance(rows, list) or not rows:
         raise AccessInputError("design_invalid", "ai_architecture.bedrock_models is empty; nothing to check")
     index = _availability_index(availability) if availability is not None else None
+    region_mismatch = bool(design_region) and bool(availability_region) and design_region != availability_region
 
     targets = []
     seen: set[tuple[str, str]] = set()
@@ -199,7 +226,7 @@ def check(design: dict, availability: Any, design_region: str | None, availabili
             continue
         seen.add(key)
         foundation_model_id = probe._base_model_id(aws_model_id)
-        endpoint = "bedrock-mantle" if probe.is_mantle_model(aws_model_id) else "bedrock-runtime"
+        endpoint = _target_endpoint(row, aws_model_id)
         if index is None:
             record: Any = None
         else:
@@ -207,6 +234,11 @@ def check(design: dict, availability: Any, design_region: str | None, availabili
             if record is None:
                 record = index.get(foundation_model_id)
         verdict = classify(record, aws_model_id, endpoint)
+        if region_mismatch and verdict["status"] == "enabled":
+            verdict = {"status": "unknown",
+                      "detail": f"The availability was captured in {availability_region}, and the design targets "
+                                f"{design_region}; Bedrock access is per Region, so this capture does not verify "
+                                f"access in the design's Region. Re-capture in {design_region}."}
         targets.append({
             "source_model_id": source_model_id,
             "aws_model_id": aws_model_id,
@@ -224,6 +256,7 @@ def check(design: dict, availability: Any, design_region: str | None, availabili
         "status": top,
         "design_region": design_region,
         "availability_region": availability_region,
+        "design_sha256": design_sha256,
         "availability_read": availability is not None,
         "targets": targets,
     }
@@ -239,6 +272,7 @@ def _region_from_prefs(run_dir: Path) -> str | None:
 
 def run(run_dir: Path, availability_path: Path | None, map_pairs: list[str],
         design_region: str | None, availability_region: str | None) -> dict:
+    design_sha256 = None
     if map_pairs:
         rows = []
         for pair in map_pairs:
@@ -253,11 +287,16 @@ def run(run_dir: Path, availability_path: Path | None, map_pairs: list[str],
     else:
         design_path = run_dir / "aws-design-ai.json"
         try:
-            design = json.loads(design_path.read_text(encoding="utf-8"))
+            design_raw = design_path.read_bytes()
         except FileNotFoundError:
             raise AccessInputError("design_missing", f"no aws-design-ai.json in {run_dir}; run Design first or pass --map")
-        except (OSError, ValueError) as exc:
+        except OSError as exc:
             raise AccessInputError("design_unreadable", f"{design_path}: {exc}")
+        try:
+            design = json.loads(design_raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise AccessInputError("design_unreadable", f"{design_path}: {exc}")
+        design_sha256 = hashlib.sha256(design_raw).hexdigest()
 
     availability = None
     if availability_path is not None:
@@ -267,7 +306,7 @@ def run(run_dir: Path, availability_path: Path | None, map_pairs: list[str],
             raise AccessInputError("availability_unreadable", f"{availability_path}: {exc}")
 
     region = design_region or _region_from_prefs(run_dir)
-    return check(design, availability, region, availability_region or region)
+    return check(design, availability, region, availability_region or region, design_sha256)
 
 
 def main(argv: list[str] | None = None) -> int:
