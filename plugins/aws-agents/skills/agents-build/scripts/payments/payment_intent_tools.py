@@ -31,7 +31,7 @@ Trusted inputs come from your code, not from the model:
   MERCHANT_WEBSITE           optional, shown in the approval widget
   CHECKOUT_RETURN_URL        fixed return page on your site (required for Amazon Pay and SETUP)
   CHECKOUT_PAGE_URL          your checkout page; the tool returns <url>?paymentIntentId=<id>
-  AWS_REGION                 region (default us-east-1)
+  AWS_REGION                 region, used only without a manager ARN (the ARN sets it)
 """
 import json
 import os
@@ -39,6 +39,13 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from urllib.parse import urlencode
 
 from bedrock_agentcore.payments import PaymentManager
+
+
+def _arn_region(arn):
+    """The Region in an ARN (arn:partition:service:region:account:resource), or None."""
+    parts = (arn or "").split(":")
+    return parts[3] if len(parts) > 5 and parts[3] else None
+
 
 PAYMENT_MANAGER_ARN = os.getenv("PAYMENT_MANAGER_ARN")
 PAYMENT_CONNECTOR_ID = os.getenv("PAYMENT_CONNECTOR_ID")
@@ -48,7 +55,8 @@ MERCHANT_NAME = os.getenv("MERCHANT_NAME")
 MERCHANT_WEBSITE = os.getenv("MERCHANT_WEBSITE")
 CHECKOUT_RETURN_URL = os.getenv("CHECKOUT_RETURN_URL")
 CHECKOUT_PAGE_URL = os.getenv("CHECKOUT_PAGE_URL")
-REGION = os.getenv("AWS_REGION", "us-east-1")
+# The manager's ARN carries its Region, so an AWS_REGION set for something else can't send calls elsewhere.
+REGION = _arn_region(PAYMENT_MANAGER_ARN) or os.getenv("AWS_REGION", "us-east-1")
 MAX_QUANTITY = 99
 
 # Example catalog. Replace lookup_price with a read from your own product catalog.

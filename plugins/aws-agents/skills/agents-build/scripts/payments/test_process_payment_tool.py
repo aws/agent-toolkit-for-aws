@@ -3,6 +3,7 @@
 Run: python -m unittest test_process_payment_tool   (needs httpx; the AgentCore SDK is stubbed)
 """
 import base64
+import importlib
 import json
 import os
 import socket
@@ -274,6 +275,87 @@ class AwsBillingTest(unittest.TestCase):
         self.assertEqual(tool._manager.process_payment.call_count, 1)
         self.assertEqual(result["status_code"], 402)
         self.assertFalse(result["payment_made"])
+
+
+class JsonBodyTest(unittest.TestCase):
+    """json_body: the same JSON body goes with the first request and with every paid retry."""
+
+    BODY = {"query": "agentic commerce", "max_results": 3}
+
+    def setUp(self):
+        tool.PAYMENT_INSTRUMENT_ID = "payment-instrument-test"
+        tool._manager = mock.Mock(generate_payment_header=mock.Mock(return_value={"PAYMENT-SIGNATURE": "proof"}),
+                                  process_payment=mock.Mock(return_value={
+                                      "paymentOutput": {"awsBillingX402": {"version": "2", "paymentToken": "T"}}}))
+
+    def _fetch(self, responses, **kwargs):
+        responses = iter(responses)
+        recorder = _Recorder(lambda request: next(responses))
+        with mock.patch.object(tool.socket, "getaddrinfo", return_value=_addrinfo(PUBLIC_IP)), \
+                mock.patch.object(tool.httpx, "Client", recorder):
+            result = json.loads(tool.x402_fetch("https://seller.example/search", **kwargs))
+        return result, recorder
+
+    def _assert_body_on_every_request(self, recorder):
+        self.assertEqual(len(recorder.requests), 2)
+        for request in recorder.requests:
+            self.assertEqual(request.method, "POST")
+            self.assertEqual(json.loads(request.content), self.BODY)
+            self.assertEqual(request.headers["content-type"], "application/json")
+
+    def test_the_body_is_resent_with_the_paid_retry(self):
+        result, recorder = self._fetch([httpx.Response(402, json={"x402Version": 2, "accepts": []}),
+                                        httpx.Response(200, text="results")], method="POST", json_body=self.BODY)
+        self.assertEqual(result["status_code"], 200)
+        self._assert_body_on_every_request(recorder)
+        self.assertEqual(recorder.requests[1].headers["payment-signature"], "proof")
+
+    def test_the_body_is_resent_with_the_aws_billing_retry(self):
+        tool.PAYMENT_INSTRUMENT_ID = tool.AWS_BILLING_INSTRUMENT_ID
+        quote = {"x402Version": 2, "accepts": [{"network": "aws:base", "extra": {"quoteToken": "q"}}]}
+        result, recorder = self._fetch([httpx.Response(402, json=quote), httpx.Response(200, text="results")],
+                                       method="POST", json_body=json.dumps(self.BODY))  # a JSON string works too
+        self.assertTrue(result["payment_made"])
+        self._assert_body_on_every_request(recorder)
+        self.assertIn("payment-signature", recorder.requests[1].headers)
+
+    def test_a_body_with_get_or_bad_json_is_refused_before_any_request(self):
+        for kwargs in ({"json_body": self.BODY}, {"method": "HEAD", "json_body": self.BODY},
+                       {"method": "POST", "json_body": "{not json"}):
+            with self.subTest(**{k: str(v) for k, v in kwargs.items()}):
+                result, recorder = self._fetch([], **kwargs)
+                self.assertIn("error", result)
+                self.assertEqual(recorder.requests, [])
+
+    def test_no_body_sends_no_content_type(self):
+        result, recorder = self._fetch([httpx.Response(200, text="ok")])
+        self.assertEqual(result["status_code"], 200)
+        self.assertEqual(recorder.requests[0].content, b"")
+        self.assertNotIn("content-type", recorder.requests[0].headers)
+
+
+class RegionTest(unittest.TestCase):
+    """The payment manager's ARN sets the Region, even when the shell's AWS_REGION names another one."""
+
+    def test_the_manager_arn_wins_over_aws_region(self):
+        arn = "arn:aws:bedrock-agentcore:us-east-2:111122223333:payment-manager/pm-test"
+        try:
+            with mock.patch.dict(os.environ, {"PAYMENT_MANAGER_ARN": arn, "AWS_REGION": "us-west-2"}):
+                importlib.reload(tool)
+                self.assertEqual(tool.REGION, "us-east-2")
+            with mock.patch.dict(os.environ, {"AWS_REGION": "eu-west-1"}):
+                os.environ.pop("PAYMENT_MANAGER_ARN", None)
+                importlib.reload(tool)
+                self.assertEqual(tool.REGION, "eu-west-1")
+        finally:
+            importlib.reload(tool)
+
+    def test_arn_region(self):
+        arn = "arn:aws:bedrock-agentcore:eu-central-1:111122223333:payment-manager/x"
+        self.assertEqual(tool._arn_region(arn), "eu-central-1")
+        for value in (None, "", "not-an-arn", "arn:aws:iam::1:role/x"):
+            with self.subTest(value=value):
+                self.assertIsNone(tool._arn_region(value))
 
 
 if __name__ == "__main__":

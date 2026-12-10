@@ -30,7 +30,7 @@ automation-controlled browsers.
   PAYMENT_MANAGER_ARN                 payment manager ARN (required)
   PAYMENT_CONNECTOR_ID                connector the intents use (required for --serve, for the sandbox check)
   PAYMENT_TEST_USER_ID                sandbox buyer ID (--serve only; production uses the signed-in buyer)
-  AWS_REGION                          region (default us-east-1)
+  AWS_REGION                          region, used only without a manager ARN (the ARN sets it)
   CHECKOUT_STRIPE_PUBLISHABLE_KEY     pk_test_ key, if the Stripe credential provider has none
   CHECKOUT_PAYPAL_CLIENT_ID           sandbox REST app client ID, for the PayPal JavaScript SDK
   CHECKOUT_AMAZON_PAY_REGION          NA or EU, for the Amazon Pay script (default: the credential provider's region)
@@ -47,9 +47,17 @@ from urllib.parse import urlsplit
 import boto3
 from bedrock_agentcore.payments import PaymentManager
 
+
+def _arn_region(arn):
+    """The Region in an ARN (arn:partition:service:region:account:resource), or None."""
+    parts = (arn or "").split(":")
+    return parts[3] if len(parts) > 5 and parts[3] else None
+
+
 PAYMENT_MANAGER_ARN = os.getenv("PAYMENT_MANAGER_ARN")
 PAYMENT_CONNECTOR_ID = os.getenv("PAYMENT_CONNECTOR_ID")
-REGION = os.getenv("AWS_REGION", "us-east-1")
+# The manager's ARN carries its Region, so an AWS_REGION set for something else can't send calls elsewhere.
+REGION = _arn_region(PAYMENT_MANAGER_ARN) or os.getenv("AWS_REGION", "us-east-1")
 HERE = Path(__file__).resolve().parent
 SDK_PATH = Path("node_modules/@aws/buyer-approval-sdk-agentcore-payments/dist/index.js")
 

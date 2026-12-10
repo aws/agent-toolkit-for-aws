@@ -3,6 +3,7 @@
 Run: python -m unittest test_checkout_backend   (boto3 and the AgentCore SDK are stubbed)
 """
 import http.client
+import importlib
 import json
 import os
 import socket
@@ -267,6 +268,30 @@ class SandboxServerTest(unittest.TestCase):
         self.assertEqual(self._request("POST", "/api/refund", {"paymentIntentId": "pi-1"})[0], 404)
         self.assertEqual(self._request("POST", "/api/status", {})[0], 400)
         self.assertEqual(self._request("GET", "/node_modules/secret")[0], 404)
+
+
+class RegionTest(unittest.TestCase):
+    """The payment manager's ARN sets the Region, even when the shell's AWS_REGION names another one."""
+
+    def test_the_manager_arn_wins_over_aws_region(self):
+        arn = "arn:aws:bedrock-agentcore:us-east-2:111122223333:payment-manager/pm-test"
+        try:
+            with mock.patch.dict(os.environ, {"PAYMENT_MANAGER_ARN": arn, "AWS_REGION": "us-west-2"}):
+                importlib.reload(backend)
+                self.assertEqual(backend.REGION, "us-east-2")
+            with mock.patch.dict(os.environ, {"AWS_REGION": "eu-west-1"}):
+                os.environ.pop("PAYMENT_MANAGER_ARN", None)
+                importlib.reload(backend)
+                self.assertEqual(backend.REGION, "eu-west-1")
+        finally:
+            importlib.reload(backend)
+
+    def test_arn_region(self):
+        arn = "arn:aws:bedrock-agentcore:eu-central-1:111122223333:payment-manager/x"
+        self.assertEqual(backend._arn_region(arn), "eu-central-1")
+        for value in (None, "", "not-an-arn", "arn:aws:iam::1:role/x"):
+            with self.subTest(value=value):
+                self.assertIsNone(backend._arn_region(value))
 
 
 if __name__ == "__main__":

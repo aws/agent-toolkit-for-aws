@@ -111,7 +111,8 @@ def main():
     ap.add_argument("--connector-id", default=os.environ.get("PAYMENT_CONNECTOR_ID"))
     ap.add_argument("--manager-name", default=None, help="Project payment manager to use when there are several")
     ap.add_argument("--connector-name", default=None, help="Connector to use when the manager has several")
-    ap.add_argument("--region", default=os.environ.get("AWS_REGION"))
+    ap.add_argument("--region", default=None,
+                    help="Must match the payment manager's Region; the default comes from the manager ARN")
     args = ap.parse_args()
 
     if args.aws_billing and not args.budget:
@@ -123,19 +124,22 @@ def main():
     need_connector = not args.aws_billing and not connector_id  # AWS Billing needs no connector ID
     if not manager_arn or need_connector:
         # When --manager-arn is given, look up that manager (by ARN) so the connector comes from it.
-        st_arn, st_conn, st_region = _from_cli_status(manager_arn, args.manager_name, args.connector_name,
+        st_arn, st_conn, _ = _from_cli_status(manager_arn, args.manager_name, args.connector_name,
                                                       need_connector)
         if not st_arn:
             st_arn, st_conn = _from_deployed_state(manager_arn, args.manager_name, args.connector_name,
                                                    need_connector)
         manager_arn = manager_arn or st_arn
         connector_id = connector_id or st_conn
-        region = region or st_region
     if not manager_arn or (not connector_id and not args.aws_billing):
         sys.exit("Could not resolve manager ARN / connector ID. Pass --manager-arn and --connector-id, "
                  "or run from the project directory after `agentcore deploy`.")
 
-    region = region or manager_arn.split(":")[3]  # the manager ARN carries its Region
+    # The manager ARN carries its Region. Ignore AWS_REGION: a shell set for another Region would fail every call.
+    arn_region = manager_arn.split(":")[3]
+    if region and region != arn_region:
+        sys.exit(f"--region {region} doesn't match the payment manager's Region, {arn_region} (from its ARN).")
+    region = arn_region
     manager = PaymentManager(payment_manager_arn=manager_arn, region_name=region)
 
     instrument_id, wallet_address, redirect_url = AWS_BILLING_INSTRUMENT_ID, None, None

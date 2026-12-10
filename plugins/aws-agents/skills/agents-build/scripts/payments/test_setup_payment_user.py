@@ -123,6 +123,25 @@ class AwsBillingSetupTest(unittest.TestCase):
         self.assertIn("export AWS_REGION=us-west-2", out.getvalue())  # from the manager ARN
         self.assertNotIn("Delegation", out.getvalue())
 
+    def test_the_manager_arn_sets_the_region_even_with_another_aws_region(self):
+        # Reproduces a live failure: AWS_REGION=us-west-2 in the shell, manager in us-east-2.
+        manager = mock.Mock(create_payment_session=mock.Mock(return_value={"paymentSessionId": "payment-session-1"}))
+        argv = ["setup_payment_user.py", "--aws-billing", "--user-id", "alice", "--budget", "1", "--manager-arn", B]
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"AWS_REGION": "us-west-2"}), mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(setup, "PaymentManager", return_value=manager) as factory, \
+                contextlib.redirect_stdout(out):
+            setup.main()
+        factory.assert_called_once_with(payment_manager_arn=B, region_name="us-east-2")
+        self.assertIn("export AWS_REGION=us-east-2", out.getvalue())
+
+    def test_a_region_that_does_not_match_the_manager_is_refused(self):
+        argv = ["setup_payment_user.py", "--aws-billing", "--user-id", "alice", "--budget", "1",
+                "--manager-arn", B, "--region", "us-west-2"]
+        with mock.patch.object(sys, "argv", argv), self.assertRaises(SystemExit) as raised:
+            setup.main()
+        self.assertIn("us-east-2", str(raised.exception))
+
     def test_aws_billing_without_a_budget_is_refused(self):
         argv = ["setup_payment_user.py", "--aws-billing", "--user-id", "alice", "--manager-arn", A]
         with mock.patch.object(sys, "argv", argv), self.assertRaises(SystemExit) as raised:

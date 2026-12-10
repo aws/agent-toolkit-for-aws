@@ -38,7 +38,7 @@ tool only consumes them, via these environment variables:
                              for AWS Billing           (from setup_payment_user.py)
   PAYMENT_SESSION_ID         per-conversation session (from setup_payment_user.py)
   PAYMENT_USER_ID            end-user identity        (required)
-  AWS_REGION                 region                   (default us-west-2)
+  AWS_REGION                 region, used only without a manager ARN (the ARN sets it)
   X402_MAX_PAYMENT_ATTEMPTS  transient-402 retry cap  (default 5; wallet payments only)
 """
 import base64
@@ -53,11 +53,19 @@ from urllib.parse import urlsplit
 import httpx
 from bedrock_agentcore.payments import PaymentManager
 
+
+def _arn_region(arn):
+    """The Region in an ARN (arn:partition:service:region:account:resource), or None."""
+    parts = (arn or "").split(":")
+    return parts[3] if len(parts) > 5 and parts[3] else None
+
+
 PAYMENT_MANAGER_ARN = os.getenv("PAYMENT_MANAGER_ARN")
 PAYMENT_INSTRUMENT_ID = os.getenv("PAYMENT_INSTRUMENT_ID")
 PAYMENT_SESSION_ID = os.getenv("PAYMENT_SESSION_ID")
 PAYMENT_USER_ID = os.environ.get("PAYMENT_USER_ID")  # required — no insecure default
-REGION = os.getenv("AWS_REGION", "us-west-2")
+# The manager's ARN carries its Region, so an AWS_REGION set for something else can't send calls elsewhere.
+REGION = _arn_region(PAYMENT_MANAGER_ARN) or os.getenv("AWS_REGION", "us-west-2")
 # Transient on-chain settlement can leave the paid retry at 402 even though the
 # header was valid; re-settle (fresh header + idempotency token) up to this many times.
 MAX_PAYMENT_ATTEMPTS = int(os.getenv("X402_MAX_PAYMENT_ATTEMPTS", "5"))
@@ -127,20 +135,39 @@ def _pin_url(url):
     return _PinnedTarget(f"https://{netloc}{path}", host_header, hostname), None
 
 
-def _send(target, method, headers=None):
+def _encode_body(method, json_body):
+    """Return (body bytes or None, error). The model may pass the JSON body as an object or a JSON string."""
+    if json_body is None:
+        return None, None
+    if method.upper() in ("GET", "HEAD", "DELETE"):
+        return None, f"A JSON body needs method POST, PUT, or PATCH, not {method}"
+    if isinstance(json_body, str):
+        try:
+            json_body = json.loads(json_body)
+        except ValueError:
+            return None, "json_body must be a JSON object, array, or string of JSON"
+    return json.dumps(json_body, separators=(",", ":")).encode(), None
+
+
+def _send(target, method, headers=None, body=None):
     """Send one request to the pinned IP, with the hostname in Host and TLS SNI. Certificates are verified
-    against the hostname, redirects are never followed, and each call uses a FRESH client (no cookies)."""
+    against the hostname, redirects are never followed, and each call uses a FRESH client (no cookies).
+    A JSON body, if any, is sent as is with every request, including the paid retry."""
+    headers = {**(headers or {}), "Host": target.host_header}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
     with httpx.Client(verify=True, follow_redirects=False) as client:
         return client.request(
             method,
             target.url,
-            headers={**(headers or {}), "Host": target.host_header},
+            headers=headers,
+            content=body,
             extensions={"sni_hostname": target.sni_hostname},
             timeout=30,
         )
 
 
-def _settle_and_retry(target, method, response, client_token):
+def _settle_and_retry(target, method, response, client_token, body=None):
     """Build the payment header from a 402 response via the SDK, then replay the request.
 
     The SDK's generate_payment_header does the whole settle workflow (validate the
@@ -163,7 +190,7 @@ def _settle_and_retry(target, method, response, client_token):
         },
     )
     # Retry the same pinned address with a FRESH client, so cookies from the 402 don't contaminate it.
-    return _send(target, method, payment_header)
+    return _send(target, method, payment_header, body)
 
 
 def _payment_required(response):
@@ -216,7 +243,7 @@ def _pay_with_aws_billing(response, client_token):
     return base64.b64encode(json.dumps(proof, separators=(",", ":")).encode()).decode()
 
 
-def _aws_billing_fetch(target, method, response):
+def _aws_billing_fetch(target, method, response, body=None):
     """Settle a 402 with AWS Billing. One attempt: a fresh 402 carries a new quote, which needs a new payment."""
     try:
         header_value = _pay_with_aws_billing(response, str(uuid.uuid4()))
@@ -226,7 +253,7 @@ def _aws_billing_fetch(target, method, response):
     # failure, not a payment failure: tell the agent not to pay again for this resource.
     try:
         # Retry the same pinned address within the token's 5-minute lifetime, with a FRESH client.
-        retry_response = _send(target, method, {"PAYMENT-SIGNATURE": header_value})
+        retry_response = _send(target, method, {"PAYMENT-SIGNATURE": header_value}, body)
     except httpx.HTTPError as e:
         return json.dumps({
             "error": f"Paid with AWS Billing, but the paid request failed ({type(e).__name__}). "
@@ -242,8 +269,13 @@ def _aws_billing_fetch(target, method, response):
     })
 
 
-def x402_fetch(url, method="GET"):
+def x402_fetch(url, method="GET", json_body=None):
     """Fetch a URL, automatically settling any x402 402 Payment Required response.
+
+    url: the HTTPS URL to call, with any query parameters.
+    method: the HTTP method, GET by default. Use POST (or PUT or PATCH) to send json_body.
+    json_body: optional JSON request body, as an object, for endpoints that take one. The same body
+      is sent with the first request and with the paid retry.
 
     Returns a JSON string with status_code, body, and (on payment) payment_made.
     """
@@ -253,8 +285,11 @@ def x402_fetch(url, method="GET"):
         return json.dumps({"error": url_error})
     if not PAYMENT_USER_ID:
         return json.dumps({"error": "PAYMENT_USER_ID environment variable is required"})
+    body, body_error = _encode_body(method, json_body)
+    if body_error:
+        return json.dumps({"error": body_error})
 
-    response = _send(target, method)
+    response = _send(target, method, body=body)
     if response.status_code != 402:
         return json.dumps({"status_code": response.status_code, "body": response.text})
 
@@ -266,14 +301,14 @@ def x402_fetch(url, method="GET"):
         })
 
     if PAYMENT_INSTRUMENT_ID == AWS_BILLING_INSTRUMENT_ID:
-        return _aws_billing_fetch(target, method, response)
+        return _aws_billing_fetch(target, method, response, body)
 
     # One idempotency token for the whole fetch: every retry replays the SAME
     # authorization/nonce, so a transient 402 can be re-settled without ever double-charging.
     client_token = str(uuid.uuid4())
     for attempt in range(1, MAX_PAYMENT_ATTEMPTS + 1):
         try:
-            retry_response = _settle_and_retry(target, method, response, client_token)
+            retry_response = _settle_and_retry(target, method, response, client_token, body)
         except Exception as e:  # noqa: BLE001 - surface any payment failure (incl. typed SDK errors) to the agent
             return json.dumps({"status_code": 402, "error": f"Payment header generation failed: {e}"})
 
