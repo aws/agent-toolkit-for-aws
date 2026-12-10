@@ -1015,6 +1015,14 @@ INIT_NO_RELEASES_MATCH = '''Error: Failed to query available provider packages
 Could not retrieve the list of available versions for provider hashicorp/aws:
 no available releases match the given constraints ~> 5.80
 '''
+INIT_CLIENT_TIMEOUT = '''Error: Failed to query available provider packages
+
+Could not retrieve the list of available versions for provider
+registry.terraform.io/hashicorp/aws: the request failed after 2 attempts,
+please try again later: Get
+"https://registry.terraform.io/v1/providers/hashicorp/aws/versions":
+net/http: request canceled (Client.Timeout exceeded while awaiting headers)
+'''
 
 
 @pytest.mark.parametrize(
@@ -1029,6 +1037,7 @@ no available releases match the given constraints ~> 5.80
         pytest.param(INIT_INVALID_CONFIGURATION, None, id="invalid-provider-configuration"),
         pytest.param(INIT_LOCK_FILE_MISMATCH, None, id="lock-file-mismatch"),
         pytest.param(INIT_NO_RELEASES_MATCH, None, id="no-available-releases"),
+        pytest.param(INIT_CLIENT_TIMEOUT, "provider_registry_unavailable", id="client-timeout-awaiting-headers"),
         pytest.param(INIT_MIXED_DNS_AND_CHECKSUM, None, id="dns-plus-checksum-rejected-wins"),
         pytest.param("registry.terraform.io timeout connection", None, id="bare-substrings-are-not-enough"),
         pytest.param("", None, id="empty-output"),
