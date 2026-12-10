@@ -81,12 +81,18 @@ class AccessInputError(Exception):
 
 def anthropic_needs_ftu(aws_model_id: str) -> bool:
     """True when the base id is an Anthropic Claude model earlier than Opus 4.7. Conservative: an id
-    whose version cannot be parsed returns False, so the form is never asserted on a guess."""
+    whose version cannot be parsed returns False, so the form is never asserted on a guess.
+
+    A dated snapshot id (for example claude-sonnet-4-20250514-v1:0) has no minor version between the
+    major version and the 8-digit YYYYMMDD date, so the regex's second group captures the date, not a
+    minor version; read as minor 0 instead, since no minor version is still earlier than 4.7."""
     base = probe._base_model_id(aws_model_id).lower()
     match = _ANTHROPIC_VERSION.match(base)
     if not match:
         return False
-    return (int(match.group(1)), int(match.group(2))) < ANTHROPIC_FTU_BELOW
+    minor_group = match.group(2)
+    minor = 0 if len(minor_group) == 8 else int(minor_group)
+    return (int(match.group(1)), minor) < ANTHROPIC_FTU_BELOW
 
 
 def _availability_index(availability: Any) -> dict[str, Any]:

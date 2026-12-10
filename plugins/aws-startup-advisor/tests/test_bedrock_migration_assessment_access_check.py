@@ -76,6 +76,13 @@ def test_a_pre_4_7_anthropic_model_with_no_agreement_needs_the_first_use_form() 
     assert _status(_resp(model_id=FTU_MODEL, entitlement="NOT_AVAILABLE", agreement="NOT_AVAILABLE"), FTU_MODEL) == "needs_first_use_form"
 
 
+def test_a_dated_claude_4_snapshot_id_with_no_agreement_still_needs_the_first_use_form() -> None:
+    # A dated snapshot id (fictional date) has no minor version before the 8-digit date, so it must
+    # gate exactly like its base model (Claude 4, earlier than Opus 4.7) rather than skip the form.
+    dated = "anthropic.claude-sonnet-4-20261201-v1:0"
+    assert _status(_resp(model_id=dated, entitlement="NOT_AVAILABLE", agreement="NOT_AVAILABLE"), dated) == "needs_first_use_form"
+
+
 def test_a_pre_4_7_anthropic_model_with_an_available_agreement_only_needs_explicit_enable() -> None:
     # The use-case form's state shows in agreementAvailability; an AVAILABLE agreement means it is
     # already done, so a missing entitlement is just a not-yet-enabled model, not a form to submit.
@@ -136,6 +143,10 @@ def test_the_access_denied_detail_names_the_permission_to_grant() -> None:
     ("anthropic.claude-opus-5-5", False),
     ("us.openai.gpt-5.6-terra", False),
     ("anthropic.claude-sonnet", False),  # unparseable version -> never asserted on a guess
+    # dated snapshot ids (fictional date): the 8-digit date is not a minor version, so it reads as minor 0
+    ("anthropic.claude-sonnet-4-20261201-v1:0", True),
+    ("anthropic.claude-opus-4-20261201-v1:0", True),
+    ("anthropic.claude-opus-4-1-20261201-v1:0", True),   # a real minor (4.1) before a date still parses
 ])
 def test_first_use_form_only_for_anthropic_before_opus_4_7(model_id: str, needs: bool) -> None:
     assert AC.anthropic_needs_ftu(model_id) is needs
