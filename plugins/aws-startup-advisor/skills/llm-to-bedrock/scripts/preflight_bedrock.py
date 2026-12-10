@@ -366,7 +366,10 @@ def probe_target(client, model_id: str, api: str, region: str, quotas: list,
     if rpm is not None and dataset_size > rpm:
         verdict["quota_warning"] = (
             f"Dataset ({dataset_size}) exceeds ~{rpm} RPM quota — "
-            f"Eval will pace with backoff and may be slow.")
+            f"Eval will pace with backoff and may be slow. This is a best-effort RPM "
+            f"read for pacing the eval, not a quota verdict; for whether the account's "
+            f"quota covers the measured peak traffic, run the quota check "
+            f"(bedrock-migration-assessment/references/checks/quota-check.md).")
     return verdict
 
 

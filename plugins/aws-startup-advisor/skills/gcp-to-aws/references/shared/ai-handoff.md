@@ -56,6 +56,10 @@ Each gcp-to-aws phase names its `<phase>` in § Phase entry points.
 
 Design, Estimate, and Generate run Step 4 only when `ai-handoff.json` has a `status` other than `deferred`; with a deferred one, they skip the AI track. When `ai-workload-profile.json` exists and `ai-handoff.json` does not, they follow § Runs without a handoff record first. Generate is opt-in in this skill (`SKILL.md`, Generate is opt-in), so reaching its Step 4 means the user chose to generate; only then write `stop_after` `generate`, which is what lets the assessment run its own Generate.
 
+## Checks
+
+After Design, the assessment offers four measured checks an agent can run on the user's own AWS account and prompts, each answering one question the design itself cannot: quota, features, latency and quality. They are listed, with the guide for each, in the assessment's own `<BMA_BASE>/SKILL.md` § Checks. Offer them once `accept` has copied `aws-design-ai.json`, run each in the main window as its guide says, and fold a measured result into the phase summary where it bears on a decision. They are optional and run only when the user asks; the features, latency and quality checks call a model and show their cost before any call. A check never changes `.phase-status.json` or `ai-handoff.json`.
+
 ## Runs without a handoff record
 
 A run that has `ai-workload-profile.json` but no `ai-handoff.json` was started by an earlier version of this skill, which wrote its own AI files, or its handoff was withdrawn and not opened again. Before the phase that sent you here goes on:

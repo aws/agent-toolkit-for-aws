@@ -33,10 +33,10 @@ python3 <SKILL_BASE>/scripts/access-check.py $MIGRATION_DIR --availability $MIGR
 Without a design:
 
 ```bash
-python3 <SKILL_BASE>/scripts/access-check.py <any directory> --map gpt-4o=us.anthropic.claude-opus-4-5 --availability <availability file>
+python3 <SKILL_BASE>/scripts/access-check.py <any directory> --map gpt-4o=us.anthropic.claude-opus-4-5 --region <Region> --availability <availability file>
 ```
 
-Prefix a target with `mantle:` when the workload uses the `bedrock-mantle` endpoint. `--region` is the Region the design uses; without it the check takes the target Region from the run's `preferences.json` `design_constraints.target_region`. The result records it as `design_region`, next to `availability_region`, the Region the availability was captured in; pass `--availability-region` when the capture was taken in a different Region (it then defaults to `--region`).
+Prefix a target with `mantle:` when the workload uses the `bedrock-mantle` endpoint. `--region` is the Region the design uses; without it the check takes the target Region from the run's `preferences.json` `design_constraints.target_region`. A `--map` run has no `preferences.json`, so it must pass `--region`: without a design Region the check cannot confirm the capture Region matches, and every `bedrock-runtime` target is reported `unknown`. The result records it as `design_region`, next to `availability_region`, the Region the availability was captured in; pass `--availability-region` when the capture was taken in a different Region (it then defaults to `--region`).
 
 On a non-zero exit, quote `detail` and stop. Do not work the status out yourself.
 
@@ -50,10 +50,10 @@ One entry per target model, with a `status`:
 | `requested_pending` | Access was requested and is still processing. | To re-capture before cutover; a subscription can take about 15 minutes and an agreement longer. Do not treat it as enabled yet. |
 | `not_available_in_region` | Bedrock does not serve this model in the captured Region. | To run the migration in a Region that serves it, or choose another model. |
 | `model_not_found` | Bedrock does not list this model ID in the Region (`ResourceNotFoundException`). | To check the model ID and Region, or pick a model the Region serves. |
-| `needs_explicit_enable` | The Region serves it and the account is authorized, but access is not enabled yet. | To enable it on the Bedrock console Model access page; in commercial Regions it otherwise auto-subscribes on first invoke once Marketplace permissions are present. |
-| `needs_first_use_form` | Not enabled, and this Anthropic model (earlier than Claude Opus 4.7) also needs the one-time First-Time-Use form per account before invoke. | To enable it on the Model access page and submit the form (`PutUseCaseForModelAccess`). `bedrock-model-access-for-startups` can help request access and submit that form. |
+| `needs_explicit_enable` | The Region serves it and the account is authorized, but access is not enabled yet. | That in commercial Regions most models enable on first invocation once the AWS Marketplace permissions are present — open it in the Bedrock Model catalog and run it once. (The Bedrock Model access page applies to AWS GovCloud (US); commercial Regions have no request to submit there.) |
+| `needs_first_use_form` | Not enabled, and this Anthropic model (earlier than Claude Opus 4.7) also needs Anthropic's one-time use-case form per account before invoke. | To submit the form (`PutUseCaseForModelAccess`) from the Bedrock Model catalog, the Anthropic providers page, or that API. `bedrock-model-access-for-startups` can submit it with the user. |
 | `needs_mantle` | The target is a `bedrock-mantle` model; this check reads `bedrock-runtime` foundation-model availability, which does not cover it. | That access must be confirmed separately on the `bedrock-mantle` endpoint (`bedrock-mantle:*` actions); this check cannot read it. |
-| `needs_marketplace_perms` | The account is not authorized for the model on AWS Marketplace. | To grant the Marketplace permissions (`aws-marketplace:Subscribe` / `Unsubscribe` / `ViewSubscriptions`); in commercial Regions the model then auto-subscribes on first invoke, and a model behind an agreement or program needs that agreement accepted first. |
+| `needs_account_access` | Bedrock holds the model back from the account (`authorizationStatus` `NOT_AUTHORIZED`); this is an account-level hold, not an IAM or AWS Marketplace permission the sign-in can grant. | That granting IAM or Marketplace permissions will not clear it; AWS's model access guide points accounts in this state to AWS Sales for additional access options. |
 | `unknown` | The model's availability was not captured, the capture errored, or the status combination was unrecognized. | That access is unknown and must not be assumed enabled; capture it (see Inputs) or confirm in the Bedrock console. |
 
 The top-level `status` is the most serious one among the targets. `unknown` ranks near the most serious on purpose: a model the check could not read is not a model it can vouch for.
@@ -68,7 +68,7 @@ The top-level `status` is the most serious one among the targets. `unknown` rank
 ## After the check
 
 - `enabled`: the model is reachable now. Nothing to do before cutover for access; quota is a separate question (see `references/checks/quota-check.md`).
-- `needs_explicit_enable`, `needs_first_use_form`, `needs_marketplace_perms`: these are model-access steps, not quota steps. The user enables the model on the [Bedrock console Model access page](https://console.aws.amazon.com/bedrock/home#/modelaccess), and for `needs_first_use_form` also submits the one-time form. `bedrock-model-access-for-startups` walks a startup through requesting access, the identity check, and that form. This check never requests access itself.
+- `needs_explicit_enable`, `needs_first_use_form`, `needs_account_access`: these are model-access steps, not quota steps. In commercial Regions most models enable on first invocation once the AWS Marketplace permissions are present (open the model in the Bedrock Model catalog and run it once); the [Model access page](https://console.aws.amazon.com/bedrock/home#/modelaccess) applies to AWS GovCloud (US). For `needs_first_use_form`, also submit Anthropic's one-time use-case form (from the Model catalog, the Anthropic providers page, or `PutUseCaseForModelAccess`). For `needs_account_access`, the hold is at the account level — contact AWS Sales for additional access options rather than granting permissions. `bedrock-model-access-for-startups` walks a startup through requesting access, the identity check, and that form. This check never requests access itself.
 - `requested_pending`: wait and re-capture before cutover; do not cut over on a pending request.
 - `not_available_in_region` or `model_not_found`: a Region or model-ID problem, not an access grant. Pick a Region that serves the model, or a model the Region serves, then re-run Design.
 - `needs_mantle`: confirm access on the `bedrock-mantle` endpoint separately; this check does not read it.

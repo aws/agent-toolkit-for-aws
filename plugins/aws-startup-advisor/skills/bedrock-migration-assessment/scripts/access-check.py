@@ -17,6 +17,7 @@ or whose capture errored, is reported `unknown`. "Not read" is never "enabled".
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import re
@@ -66,7 +67,7 @@ SEVERITY = (
     "needs_explicit_enable",
     "needs_first_use_form",
     "needs_mantle",
-    "needs_marketplace_perms",
+    "needs_account_access",
     "unknown",
 )
 _RANK = {s: i for i, s in enumerate(SEVERITY)}
@@ -154,27 +155,31 @@ def classify(record: Any, aws_model_id: str, endpoint: str) -> dict:
     if region == "AVAILABLE" and authz == "AUTHORIZED" and entitlement == "AVAILABLE" and agr_status == "AVAILABLE":
         return {"status": "enabled", "detail": "Reachable: the Region serves it, the account is authorized, and access is enabled."}
     if authz == "NOT_AUTHORIZED":
-        return {"status": "needs_marketplace_perms",
-                "detail": "The account is not authorized for this model on AWS Marketplace. Grant the Marketplace "
-                          "permissions (aws-marketplace:Subscribe / Unsubscribe / ViewSubscriptions) — in commercial "
-                          "Regions the model then auto-subscribes on first invoke; a model behind an agreement/program "
-                          "needs that agreement accepted first."}
+        return {"status": "needs_account_access",
+                "detail": "Bedrock reports this model as not authorized for the account "
+                          "(authorizationStatus NOT_AUTHORIZED): it holds the model back at the account level, which "
+                          "says nothing about the sign-in's IAM or AWS Marketplace permissions, so granting those will "
+                          "not clear it. AWS's model access guide points accounts in this state to AWS Sales for "
+                          "additional access options."}
     if entitlement != "AVAILABLE" or agr_status != "AVAILABLE":
-        if anthropic_needs_ftu(aws_model_id):
+        if agr_status == "NOT_AVAILABLE" and anthropic_needs_ftu(aws_model_id):
             return {"status": "needs_first_use_form",
                     "detail": "Not yet enabled, and this Anthropic model (earlier than Claude Opus 4.7) also needs "
-                              "the one-time First-Time-Use form (PutUseCaseForModelAccess) per account before invoke. "
-                              "Enable it on the Bedrock console Model access page and submit the form."}
+                              "Anthropic's one-time use-case form per account before invoke. Submit it from the Bedrock "
+                              "Model catalog (open the model), the Anthropic providers page, or with "
+                              "PutUseCaseForModelAccess; bedrock-model-access-for-startups can submit it with you."}
         return {"status": "needs_explicit_enable",
-                "detail": "The Region serves it and the account is authorized, but access is not enabled yet. Enable "
-                          "it on the Bedrock console Model access page; in commercial Regions it otherwise "
-                          "auto-subscribes on first invoke once Marketplace permissions are present."}
+                "detail": "The Region serves it and the account is authorized, but access is not enabled yet. In "
+                          "commercial Regions most models enable on first invocation once the AWS Marketplace "
+                          "permissions are present — open it in the Bedrock Model catalog and run it once. (The Bedrock "
+                          "Model access page applies to AWS GovCloud (US); commercial Regions have no request to submit there.)"}
     return {"status": "unknown",
             "detail": f"Unrecognized availability combination (region={region or '?'}, authorization={authz or '?'}, "
                       f"entitlement={entitlement or '?'}, agreement={agr_status or '?'}); access is unknown."}
 
 
-def check(design: dict, availability: Any, design_region: str | None, availability_region: str | None) -> dict:
+def check(design: dict, availability: Any, design_region: str | None, availability_region: str | None,
+          design_sha256: str | None = None) -> dict:
     """Core: one entry per designed target model with its access status. `availability` is the parsed
     capture file, or None when none was supplied (every target is then `unknown`)."""
     try:
@@ -184,6 +189,10 @@ def check(design: dict, availability: Any, design_region: str | None, availabili
     if not isinstance(rows, list) or not rows:
         raise AccessInputError("design_invalid", "ai_architecture.bedrock_models is empty; nothing to check")
     index = _availability_index(availability) if availability is not None else None
+    # GetFoundationModelAvailability answers only for the Region it was called in, so a capture read in
+    # another Region (or with no Region known at all) cannot vouch for a bedrock-runtime target in the
+    # design Region. Trust a runtime record only when both Regions are known and equal.
+    region_confirmed = bool(design_region) and bool(availability_region) and design_region == availability_region
 
     targets = []
     seen: set[tuple[str, str]] = set()
@@ -199,14 +208,34 @@ def check(design: dict, availability: Any, design_region: str | None, availabili
             continue
         seen.add(key)
         foundation_model_id = probe._base_model_id(aws_model_id)
-        endpoint = "bedrock-mantle" if probe.is_mantle_model(aws_model_id) else "bedrock-runtime"
+        # bedrock-mantle is chosen from the design's migration_path first (as quota-check.py,
+        # features-check.py and bedrock_client.py do), with is_mantle_model as the fallback, so a
+        # mantle Claude row whose id is not a bare GPT id is still routed to the mantle endpoint.
+        is_mantle = str(row.get("migration_path", "")).startswith("mantle_") or probe.is_mantle_model(aws_model_id)
+        endpoint = "bedrock-mantle" if is_mantle else "bedrock-runtime"
         if index is None:
             record: Any = None
         else:
             record = index.get(aws_model_id)
             if record is None:
                 record = index.get(foundation_model_id)
-        verdict = classify(record, aws_model_id, endpoint)
+        if (endpoint == "bedrock-runtime" and isinstance(record, dict) and record.get("modelId")
+                and probe._base_model_id(str(record["modelId"])) != foundation_model_id):
+            # The capture keyed to this target reports another model's id (an easy slip when pasting
+            # one response per model): do not read it as this target's access.
+            verdict = {"status": "unknown",
+                       "detail": f"The availability keyed to {aws_model_id} reports modelId "
+                                 f"{record['modelId']}, a different model; access is unknown. Capture this model's "
+                                 f"own availability and key it to {foundation_model_id}."}
+        else:
+            verdict = classify(record, aws_model_id, endpoint)
+        if (endpoint == "bedrock-runtime" and record is not None and verdict["status"] != "unknown"
+                and not region_confirmed):
+            verdict = {"status": "unknown",
+                       "detail": f"Availability was captured in {availability_region or 'an unknown Region'} but the "
+                                 f"design targets {design_region or 'an unspecified Region'}; "
+                                 f"GetFoundationModelAvailability answers only for the Region it was called in, so "
+                                 f"access in the design Region is unknown. Capture it in {design_region or 'the design Region'}."}
         targets.append({
             "source_model_id": source_model_id,
             "aws_model_id": aws_model_id,
@@ -222,6 +251,7 @@ def check(design: dict, availability: Any, design_region: str | None, availabili
         "ok": True,
         "check": "access",
         "status": top,
+        "design_sha256": design_sha256,
         "design_region": design_region,
         "availability_region": availability_region,
         "availability_read": availability is not None,
@@ -239,6 +269,7 @@ def _region_from_prefs(run_dir: Path) -> str | None:
 
 def run(run_dir: Path, availability_path: Path | None, map_pairs: list[str],
         design_region: str | None, availability_region: str | None) -> dict:
+    design_sha256: str | None = None
     if map_pairs:
         rows = []
         for pair in map_pairs:
@@ -246,14 +277,19 @@ def run(run_dir: Path, availability_path: Path | None, map_pairs: list[str],
             if not _ or not target:
                 raise AccessInputError("map_invalid", f"--map needs SOURCE=TARGET, got {pair!r}")
             mantle, _, bare = target.partition(":")
-            aws_model_id = bare if (_ and mantle == "mantle") else target
+            is_mantle = bool(_) and mantle == "mantle"
+            aws_model_id = bare if is_mantle else target
+            # A mantle_* migration_path is what check() routes to the bedrock-mantle endpoint, so the
+            # mantle: prefix must produce one (not the bare "mantle", which nothing reads).
             rows.append({"source_model_id": source, "aws_model_id": aws_model_id,
-                         "migration_path": "mantle" if (_ and mantle == "mantle") else "runtime"})
+                         "migration_path": "mantle_map" if is_mantle else "runtime"})
         design = {"ai_architecture": {"bedrock_models": rows}}
     else:
         design_path = run_dir / "aws-design-ai.json"
         try:
-            design = json.loads(design_path.read_text(encoding="utf-8"))
+            raw = design_path.read_bytes()
+            design = json.loads(raw)
+            design_sha256 = hashlib.sha256(raw).hexdigest()
         except FileNotFoundError:
             raise AccessInputError("design_missing", f"no aws-design-ai.json in {run_dir}; run Design first or pass --map")
         except (OSError, ValueError) as exc:
@@ -267,7 +303,7 @@ def run(run_dir: Path, availability_path: Path | None, map_pairs: list[str],
             raise AccessInputError("availability_unreadable", f"{availability_path}: {exc}")
 
     region = design_region or _region_from_prefs(run_dir)
-    return check(design, availability, region, availability_region or region)
+    return check(design, availability, region, availability_region or region, design_sha256)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -142,6 +142,34 @@ def test_the_result_conforms_to_the_shared_check_format() -> None:
     assert CORE.check_result(out) == {"ok": True, "check": "quality", "status": out["status"], "targets": 1}
 
 
+REFUSED = "us.anthropic.refused"
+
+
+def test_a_refused_candidate_is_named_not_measured_with_its_reason_not_left_out() -> None:
+    """A partial refusal: the baseline and one candidate are usable and measured; the other candidate was refused
+    before any call. It must still get a target, not be silently dropped."""
+    ts = _scored(2)
+    samples = [_sample(m, f"c{i}", 1, True, "OK") for m in (BASE, CAND) for i in range(2)]
+    result = _result(samples)
+    result["plan"]["refused"] = [{"model_id": REFUSED, "usable": False, "refused_because": "no price in bedrock-pricing.json for this model, so the spend ceiling cannot be enforced"}]
+    out = QC.compare(result, ts, BASE, [])
+    assert {t["model_id"] for t in out["targets"]} == {CAND, REFUSED}
+    assert _target(out, REFUSED) == {"model_id": REFUSED, "status": "not_measured",
+                                     "refused_because": result["plan"]["refused"][0]["refused_because"]}
+    assert out["status"] == "not_measured"  # the refused candidate is the most serious target
+
+
+def test_a_refused_baseline_in_the_plans_refused_list_is_not_duplicated_as_a_target() -> None:
+    # require_usable_baseline refuses before any call, so a refused baseline never reaches compare() in practice;
+    # compare() still must not turn it into a target of itself if it ever appears in plan["refused"].
+    ts = _scored(2)
+    samples = [_sample(m, f"c{i}", 1, True, "OK") for m in (BASE, CAND) for i in range(2)]
+    result = _result(samples)
+    result["plan"]["refused"] = [{"model_id": BASE, "usable": False, "refused_because": "irrelevant"}]
+    out = QC.compare(result, ts, BASE, [])
+    assert {t["model_id"] for t in out["targets"]} == {CAND}
+
+
 # --------------------------------------------------------------------------- the command line
 def _write(tmp_path: Path, scored: bool = True) -> None:
     design = {"ai_architecture": {"bedrock_models": [
@@ -215,6 +243,24 @@ def test_cli_plan_and_run_refuse_when_every_candidate_is_refused_before_any_call
     # one usable candidate beside a refused one still runs, and the refused one is named in the plan
     assert QC.main(["plan", str(tmp_path), "--baseline", f"{BASE}=converse", "--candidate", f"{unpriced}=converse", "--candidate", f"{CAND}=converse"]) == 0
     assert [r["model_id"] for r in json.loads(capsys.readouterr().out)["refused"]] == [unpriced]
+
+
+def test_cli_run_still_measures_the_usable_candidate_and_names_the_refused_one_in_the_result(tmp_path: Path, monkeypatch, capsys) -> None:
+    """Round trip: a baseline, one usable candidate and one refused candidate. The refused one must show up in the
+    written result's targets, with its refused_because, not only in the plan's refused list."""
+    _write(tmp_path)
+    _patch_pricing(monkeypatch)
+    unpriced = "us.anthropic.claude-opus-5-5"
+    client = lambda model_id, request: {"text": "OK", "input_tokens": 3, "output_tokens": 2, "latency_ms": 10}
+    monkeypatch.setattr(QC.client_mod, "make_client", lambda region, apis, transport=None, single_attempt=True: client)
+    args = ["run", str(tmp_path), "--baseline", f"{BASE}=converse", "--candidate", f"{unpriced}=converse",
+            "--candidate", f"{CAND}=converse", "--region", "us-east-1"]
+    assert QC.main(args) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert {t["model_id"] for t in out["targets"]} == {unpriced, CAND}
+    refused = _target(out, unpriced)
+    assert refused["status"] == "not_measured" and "no price" in refused["refused_because"]
+    assert _target(out, CAND)["status"] != "not_measured"
 
 
 def test_cli_plan_skips_an_embedding_row_and_names_it(tmp_path: Path, monkeypatch, capsys) -> None:

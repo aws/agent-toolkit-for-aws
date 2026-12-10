@@ -209,7 +209,18 @@ def _access_readiness(run_dir: Path) -> dict | None:
         return None
     if not isinstance(data, dict) or data.get("check") != "access" or data.get("ok") is not True:
         return None
-    return {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(), "status": data.get("status")}
+    # Surface it only when it was computed for the CURRENT design. The access result records the
+    # sha256 of the aws-design-ai.json it ran against (null for a --map run); a result whose design
+    # has since changed, or one not tied to this design, is stale and must not be read as its status.
+    design_sha = data.get("design_sha256")
+    try:
+        current_design_sha = hashlib.sha256((run_dir / "aws-design-ai.json").read_bytes()).hexdigest()
+    except (FileNotFoundError, OSError):
+        current_design_sha = None
+    if not isinstance(design_sha, str) or design_sha != current_design_sha:
+        return None
+    return {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(), "status": data.get("status"),
+            "design_sha256": design_sha}
 
 
 def _ready(status: dict, run_dir: Path, needed: tuple, read: dict[str, bytes], through: str) -> dict:
