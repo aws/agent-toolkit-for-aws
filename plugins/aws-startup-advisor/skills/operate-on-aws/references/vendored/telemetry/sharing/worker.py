@@ -40,20 +40,26 @@ def _send_report(value):
             return {"status": "ERROR", "reasonCode": "HTTP_REJECTED"}
     except urllib.error.HTTPError as error:
         code = "HTTP_REJECTED"
-        proposed = None
+        unnamed = False
         try:
             raw = error.read(4097)
-            document = json.loads(raw) if len(raw) <= 4096 else None
-            proposed = document.get("code") if isinstance(document, dict) else None
-            if proposed in BACKEND_ERRORS:
-                code = proposed
-        except (OSError, ValueError, TypeError):
+            if len(raw) <= 4096:
+                try:
+                    document = json.loads(raw)
+                except ValueError:
+                    document = None
+                proposed = document.get("code") if isinstance(document, dict) else None
+                if proposed in BACKEND_ERRORS:
+                    code = proposed
+                unnamed = proposed is None
+        except (OSError, TypeError):
             pass
         status = "SETUP_REQUIRED" if error.code == 403 and code == "ACCOUNT_MISMATCH" else "ERROR"
         result = {"status": status, "reasonCode": code}
-        if proposed is None:
-            # No reporting code at all: the answer came from the gateway, and the
-            # sender tells a refusal it may send again by this status.
+        if unnamed:
+            # Read in full and no reporting code: the answer came from the gateway,
+            # and the sender tells a refusal it may send again by this status. An
+            # answer too long or impossible to read may name one, so it gets none.
             result["httpStatus"] = error.code
         return result
     except Exception:

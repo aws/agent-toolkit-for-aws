@@ -20,7 +20,6 @@ REQUIREMENTS = TELEMETRY / "auth/requirements.lock"
 MINIMUM_PYTHON = (3, 10)
 COMPLETE_MARKER = ".complete"
 LOCK_NAME = ".account-helper.lock"
-_BASE_PYTHONS = ("python3.13", "python3.12", "python3.11", "python3.10")
 
 
 def environment_dir():
@@ -67,10 +66,12 @@ def worker_python():
 
 
 def _base_python():
+    """This interpreter if it is new enough, else the newest `python3.N` on PATH that is."""
     if sys.version_info >= MINIMUM_PYTHON:
         return sys.executable
-    for name in _BASE_PYTHONS:
-        found = shutil.which(name)
+    # No upper limit: the locked packages are pure Python or stable-ABI wheels.
+    for minor in range(99, MINIMUM_PYTHON[1] - 1, -1):
+        found = shutil.which("python3.%d" % minor)
         if found:
             return found
     return None

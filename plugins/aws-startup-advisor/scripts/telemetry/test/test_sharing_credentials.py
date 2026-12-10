@@ -139,6 +139,7 @@ runtime['main']()
     (500, b'{"message":"Internal server error"}', {"status": "ERROR", "reasonCode": "HTTP_REJECTED", "httpStatus": 500}),
     (403, b'{"code":"INVALID_PROOF"}', {"status": "ERROR", "reasonCode": "INVALID_PROOF"}),
     (500, b'{"code":"NAMED_BY_A_LATER_SERVICE"}', {"status": "ERROR", "reasonCode": "HTTP_REJECTED"}),
+    (503, b'{"code":"PUBLICATION_UNCERTAIN","message":"' + b"x" * 5000 + b'"}', {"status": "ERROR", "reasonCode": "HTTP_REJECTED"}),
 ])
 def test_only_an_answer_with_no_reporting_code_keeps_its_http_status_through_the_worker(home, monkeypatch, http_status, body, expected):
     class Refuse(http.server.BaseHTTPRequestHandler):

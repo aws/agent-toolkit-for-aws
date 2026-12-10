@@ -282,6 +282,14 @@ def test_backend_codes_are_bounded_and_not_legacy_retry_statuses(home, account_p
         assert record.read_state()["recoveryStatus"] == "SETUP_REQUIRED"
 
 
+LONG = b'"message":"' + b"x" * 5000 + b'"}'
+
+
+class Unreadable(io.BytesIO):
+    def read(self, *args):
+        raise ConnectionResetError()
+
+
 @pytest.mark.parametrize("http_status,body,held", [
     (429, b'{"message":"Too Many Requests"}', True),
     (500, b'{"message":"Internal server error"}', True),
@@ -289,6 +297,10 @@ def test_backend_codes_are_bounded_and_not_legacy_retry_statuses(home, account_p
     (500, b'{"code":"UNRECOGNIZED_SENSITIVE_ERROR","message":"private account 123456789012"}', False),
     (500, b'{"code":"PUBLICATION_UNCERTAIN"}', False),
     (503, b'{"code":"VERIFICATION_UNAVAILABLE"}', False),
+    # Too long to read in full, or not readable at all: it may name a code.
+    (503, b'{"code":"PUBLICATION_UNCERTAIN",' + LONG, False),
+    (429, b'{' + LONG, False),
+    (500, None, False),
     (502, b'{"message":"Bad Gateway"}', False),
     (504, b'{"message":"Endpoint request timed out"}', False),
     (403, b'{"message":"Forbidden"}', False),
@@ -301,7 +313,8 @@ def test_only_a_request_the_gateway_refused_is_held_for_resend(
     monkeypatch.setattr(credentials, "prepare_report", lambda *args: {"status": "READY", "requestBody": b'{}'})
 
     def reject(request, timeout):
-        raise urllib.error.HTTPError(request.full_url, http_status, "private message", {}, io.BytesIO(body))
+        answer = Unreadable() if body is None else io.BytesIO(body)
+        raise urllib.error.HTTPError(request.full_url, http_status, "private message", {}, answer)
 
     captured_opener(monkeypatch, reject)
     result, legacy = client._send_event(EVENT)

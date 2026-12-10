@@ -212,7 +212,8 @@ The plugin's sender does not use that retry. It sends a migration report again,
 with a new proof on the next reconcile, only when the gateway refused the
 request before the service ran: HTTP 429, 500 or 503 with no reporting code in
 the answer. A 502, a 504 and every answer that names a code, known to this
-version or not, are final.
+version or not, are final. So is an answer too long to read in full or that
+cannot be read, because it may name one.
 
 The repository's `test/fixtures/account-reporting-signed-v1.json` provides
 complete long-lived and temporary-credential examples for a verifier:

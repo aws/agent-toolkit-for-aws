@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 from conftest import TELEMETRY, real_install as install
@@ -190,6 +191,19 @@ def test_finished_step_is_never_signalled(home, monkeypatch):
     monkeypatch.setattr(runtime.os, "killpg", lambda *args: pytest.fail("signalled a process group that has ended"))
 
     runtime.stop(step)
+
+
+def test_page_on_an_older_python_installs_with_any_newer_one_on_the_path(home, tool, monkeypatch):
+    path, commands = tool
+    # The page runs on Python 3.9, and the only newer interpreter is later than any this code names.
+    monkeypatch.setattr(runtime, "sys", SimpleNamespace(version_info=(3, 9, 6), executable=sys.executable))
+    monkeypatch.setattr(runtime.shutil, "which", lambda name: str(path) if name == "python3.14" else None)
+
+    assert runtime.can_install()
+    assert install(10) == {"status": "READY"}
+
+    assert commands()[0] == "-m venv %s" % runtime.environment_dir()
+    assert not any(line.startswith("venv ") for line in commands())
 
 
 def test_computer_without_python_3_10_or_uv_cannot_install(home, tool, monkeypatch):
