@@ -449,13 +449,11 @@ def test_check_names_an_untouched_report_stale_when_a_section_is_added(tmp_path:
 
 # --------------------------------------------------------------------------- the Bedrock model-access section (PR 3 of #933)
 
-def _access(run: Path, *targets: dict, status: str, design_sha256: str | None = ...) -> None:
-    if design_sha256 is ...:  # bind to the run's current design by default
-        design_sha256 = hashlib.sha256((run / "aws-design-ai.json").read_bytes()).hexdigest()
+def _access(run: Path, *targets: dict, status: str, design_sha256: str | ... = ...) -> None:
+    sha = hashlib.sha256((run / "aws-design-ai.json").read_bytes()).hexdigest() if design_sha256 is ... else design_sha256
     (run / "access-readiness.json").write_text(json.dumps({
         "ok": True, "check": "access", "status": status, "design_region": "us-east-1",
-        "availability_region": "us-east-1", "design_sha256": design_sha256,
-        "availability_read": True, "targets": list(targets)}))
+        "availability_region": "us-east-1", "design_sha256": sha, "availability_read": True, "targets": list(targets)}))
 
 
 def _target(source: str, aws: str, status: str, detail: str) -> dict:
@@ -479,14 +477,14 @@ def test_access_section_shows_each_models_status_when_the_check_has_run(tmp_path
     _access(run,
             _target("gpt-4o", "us.anthropic.claude-sonnet-5", "enabled", "Reachable: the Region serves it."),
             _target("gpt-4-turbo", "us.anthropic.claude-opus-4-5", "needs_account_access",
-                    "Bedrock holds the model back at the account level (authorizationStatus NOT_AUTHORIZED)."),
+                    "Bedrock reports this model as not authorized for the account (authorizationStatus NOT_AUTHORIZED)."),
             status="needs_account_access")
     REPORT.write(run, None)
     section = _section_span(_html(run), "exec-access")
     assert "Model access readiness" in section  # the table caption
     assert "<code>us.anthropic.claude-sonnet-5</code>" in section and "Reachable now" in section
-    assert "<code>us.anthropic.claude-opus-4-5</code>" in section and "Not authorized — account-level hold" in section
-    assert "Overall: Not authorized — account-level hold" in section  # the most serious status
+    assert "<code>us.anthropic.claude-opus-4-5</code>" in section and "Account not authorized — contact AWS" in section
+    assert "Overall: Account not authorized — contact AWS" in section  # the most serious status
     # and it still passes both report-ai.py check and the plugin validator under the bedrock profile
     code, out = _cli("check", str(run))
     assert code == 0 and out["ok"], out
@@ -494,6 +492,18 @@ def test_access_section_shows_each_models_status_when_the_check_has_run(tmp_path
                            "--profile", "bedrock", "--estimation-ai", str(run / "estimation-ai.json"), "--migration-dir", str(run)],
                           capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
+
+
+def test_access_section_falls_back_to_the_gate_when_the_readiness_is_for_a_different_design(tmp_path: Path) -> None:
+    """access-readiness.json for an earlier or different design (design_sha256 does not match this run's
+    aws-design-ai.json) must never be read as covering this one: render the go-live gate instead of a
+    stale Reachable-now."""
+    run = _run(tmp_path, "bma-estimate-measured")
+    _access(run, _target("gpt-4o", "us.anthropic.claude-sonnet-5", "enabled", "Reachable."), status="enabled",
+            design_sha256="0" * 64)
+    REPORT.write(run, None)
+    section = _section_span(_html(run), "exec-access")
+    assert "Model access has not been verified for this run" in section and "Reachable now" not in section
 
 
 def test_a_change_to_access_readiness_makes_the_report_stale(tmp_path: Path) -> None:
@@ -518,19 +528,6 @@ def test_a_malformed_access_file_falls_back_to_the_gate_not_a_crash(tmp_path: Pa
     code, out = _cli("write", str(run))
     assert code == 0 and out["ok"], out
     assert "Model access has not been verified for this run" in _section_span(_html(run), "exec-access")
-
-
-def test_an_access_result_for_a_different_design_falls_back_to_the_gate(tmp_path: Path) -> None:
-    # the user changed Region or model and re-ran Design; the old access-readiness.json must not
-    # attach its status to the new design's report (PR 4 of #933, F3)
-    run = _run(tmp_path, "bma-estimate-measured")
-    _access(run, _target("gpt-4o", "us.anthropic.claude-sonnet-5", "enabled", "Reachable."),
-            status="enabled", design_sha256="0" * 64)  # a digest that does not match this run's design
-    code, out = _cli("write", str(run))
-    assert code == 0 and out["ok"], out
-    section = _section_span(_html(run), "exec-access")
-    assert "Model access has not been verified for this run" in section
-    assert "Reachable now" not in section
 
 
 def test_exec_access_is_required_only_under_the_bedrock_profile(tmp_path: Path) -> None:

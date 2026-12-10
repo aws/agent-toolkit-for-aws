@@ -238,8 +238,9 @@ def gather(run_dir: Path) -> dict:
             except OSError as exc:
                 raise ReportError("artifact_unreadable", f"{name}: {exc}")
     # The Access check's result (access-check.py --out access-readiness.json) is an optional check artifact,
-    # not a phase artifact: it drives exec-access when present and well-shaped, and is ignored otherwise so a
-    # malformed or absent file renders the go-live gate rather than failing the report.
+    # not a phase artifact: it drives exec-access when present, well-shaped, AND checked against this exact
+    # design (design_sha256 equal to the design just read above), and is ignored otherwise — a stale result
+    # from an earlier or different design is worse than none, so a mismatch renders the go-live gate too.
     access = None
     access_path = run_dir / "access-readiness.json"
     if access_path.is_file():
@@ -248,12 +249,8 @@ def gather(run_dir: Path) -> dict:
             parsed = json.loads(access_raw.decode("utf-8"))
         except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             parsed = None
-        # Only honour a result bound to the design this report renders; a result from an earlier
-        # design (the user changed Region or model and re-ran Design) is ignored, so the report shows
-        # the unverified-access go-live gate rather than the old models' access status.
         if isinstance(parsed, dict) and parsed.get("check") == "access" and parsed.get("ok") is True \
-                and isinstance(parsed.get("targets"), list) \
-                and parsed.get("design_sha256") == inputs.get("aws-design-ai.json"):
+                and isinstance(parsed.get("targets"), list) and parsed.get("design_sha256") == inputs["aws-design-ai.json"]:
             access = parsed
             inputs["access-readiness.json"] = hashlib.sha256(access_raw).hexdigest()
     return {"migration_id": status["migration_id"], "generated": generated, "data": data, "capability_gaps": capability_gaps,
@@ -428,10 +425,10 @@ ACCESS_STATUS_LABELS = {
     "requested_pending": "Access requested — pending",
     "not_available_in_region": "Not served in this Region",
     "model_not_found": "Not found in this Region",
-    "needs_explicit_enable": "Enable by first use (GovCloud: Model access page)",
-    "needs_first_use_form": "Submit Anthropic's use-case details, then enable",
+    "needs_explicit_enable": "Enable on the Bedrock console",
+    "needs_first_use_form": "Enable and submit the use-case form",
     "needs_mantle": "Verify on the bedrock-mantle endpoint",
-    "needs_account_access": "Not authorized — account-level hold",
+    "needs_account_access": "Account not authorized — contact AWS",
     "unknown": "Not verified",
 }
 
@@ -454,9 +451,11 @@ def render_access(ctx: dict) -> str:
     region = access.get("availability_region") or access.get("design_region")
     top = ACCESS_STATUS_LABELS.get(access.get("status"), access.get("status"))
     intro = (f"<p>Checked against the access you captured{f' for {e(region)}' if region else ''}. "
-             f"Overall: {e(top)}. Only a Reachable-now status means a model can be called today; for anything "
-             "else, complete the step shown before you move traffic. This reflects the access at capture time, so "
-             "re-check close to cutover.</p>")
+             f"Overall: {e(top)}. A Reachable-now status means the account has model access; for anything else, "
+             "complete the step shown before you move traffic. The calling role still needs its own permission "
+             "to invoke each model on the endpoint it uses (<code>bedrock:InvokeModel</code>, or "
+             "<code>bedrock-mantle:CreateInference</code> for a Mantle target) — this check reads account-level "
+             "access, not IAM. This reflects the access at capture time, so re-check close to cutover.</p>")
     return _section("exec-access", intro + _table("Model access readiness",
                     ["Source model", "Bedrock model", "Access status", "What to do"], rows))
 
