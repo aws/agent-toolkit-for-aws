@@ -144,6 +144,18 @@ SKILL_PROFILES: dict[str, dict] = {
         },
         "skip": {},
     },
+    # bedrock-migration-assessment's AI-only report adds one Bedrock-specific executive section,
+    # exec-access (the model-access go-live gate, rendered by skills/.../report-ai.py render_access).
+    # It is scoped here, to the ai_only mode under `--profile bedrock`, rather than added to the shared
+    # AI_ONLY_REQUIRED_SECTION_IDS: exec-access is not part of the cloud-agnostic decision core, and the
+    # other skills' ai_only reports (azure-to-aws, for one) neither render nor need it.
+    "bedrock": {
+        "required_sections": {
+            "ai_only": [*AI_ONLY_REQUIRED_SECTION_IDS, "exec-access"],
+        },
+        "not_required": {},
+        "skip": {},
+    },
 }
 
 FORBIDDEN_PATTERNS = [
@@ -267,6 +279,7 @@ EXEC_SECTION_IDS = (
     "what-if-scenarios",
     "exec-timeline",
     "exec-risks",
+    "exec-access",
 )
 
 ARTIFACT_FILENAME_RE = re.compile(r"\b[a-z0-9][a-z0-9_-]*\.json\b", re.IGNORECASE)

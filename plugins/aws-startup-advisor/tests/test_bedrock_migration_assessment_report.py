@@ -82,7 +82,7 @@ def test_each_fixture_renders_a_report_that_passes_both_checks(tmp_path: Path, f
     code, out = _cli("check", str(run))
     assert code == 0 and out["ok"], out
     proc = subprocess.run([sys.executable, str(PLUGIN_VALIDATOR), str(run / "migration-report.html"), "--mode", "ai_only",
-                           "--estimation-ai", str(run / "estimation-ai.json"), "--migration-dir", str(run)],
+                           "--profile", "bedrock", "--estimation-ai", str(run / "estimation-ai.json"), "--migration-dir", str(run)],
                           capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
 
@@ -163,8 +163,8 @@ def test_the_leadership_brief_counts_only_bedrock_workloads_and_names_the_others
     report, estimate = tmp_path / "migration-report.html", tmp_path / "estimation-ai.json"
     report.write_text(text, encoding="utf-8")
     estimate.write_text(json.dumps(ctx["data"]["estimation-ai.json"]), encoding="utf-8")
-    proc = subprocess.run([sys.executable, str(PLUGIN_VALIDATOR), str(report), "--mode", "ai_only", "--estimation-ai", str(estimate),
-                           "--migration-dir", str(run)], capture_output=True, text=True)
+    proc = subprocess.run([sys.executable, str(PLUGIN_VALIDATOR), str(report), "--mode", "ai_only", "--profile", "bedrock",
+                           "--estimation-ai", str(estimate), "--migration-dir", str(run)], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
 
 
@@ -445,6 +445,103 @@ def test_check_names_an_untouched_report_stale_when_a_section_is_added(tmp_path:
     _edit(run / "estimation-ai.json", lambda d: d.update(optimization_opportunities=opportunities))
     assert REPORT.plan(run)["state"] == "unchanged"
     assert [e["code"] for e in REPORT.check(run)["errors"]] == ["report_stale"]
+
+
+# --------------------------------------------------------------------------- the Bedrock model-access section (PR 3 of #933)
+
+def _access(run: Path, *targets: dict, status: str, design_sha256: str | ... = ...) -> None:
+    sha = hashlib.sha256((run / "aws-design-ai.json").read_bytes()).hexdigest() if design_sha256 is ... else design_sha256
+    (run / "access-readiness.json").write_text(json.dumps({
+        "ok": True, "check": "access", "status": status, "design_region": "us-east-1",
+        "availability_region": "us-east-1", "design_sha256": sha, "availability_read": True, "targets": list(targets)}))
+
+
+def _target(source: str, aws: str, status: str, detail: str) -> dict:
+    return {"source_model_id": source, "aws_model_id": aws, "foundation_model_id": aws.split(".", 1)[-1],
+            "endpoint": "bedrock-runtime", "status": status, "detail": detail, "availability": None}
+
+
+def test_access_section_is_a_go_live_gate_when_the_check_has_not_run(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")  # no access-readiness.json in the fixture
+    assert not (run / "access-readiness.json").exists()
+    REPORT.write(run, None)
+    section = _section_span(_html(run), "exec-access")
+    assert "Model access has not been verified for this run" in section
+    assert "access is approved separately from quota" in section
+    assert "Reachable now" not in section  # the gate never implies a model is reachable
+    assert '<a href="#exec-access">' in _html(run)  # and it is linked in the contents
+
+
+def test_access_section_shows_each_models_status_when_the_check_has_run(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")
+    _access(run,
+            _target("gpt-4o", "us.anthropic.claude-sonnet-5", "enabled", "Reachable: the Region serves it."),
+            _target("gpt-4-turbo", "us.anthropic.claude-opus-4-5", "needs_account_access",
+                    "Bedrock reports this model as not authorized for the account (authorizationStatus NOT_AUTHORIZED)."),
+            status="needs_account_access")
+    REPORT.write(run, None)
+    section = _section_span(_html(run), "exec-access")
+    assert "Model access readiness" in section  # the table caption
+    assert "<code>us.anthropic.claude-sonnet-5</code>" in section and "Reachable now" in section
+    assert "<code>us.anthropic.claude-opus-4-5</code>" in section and "Account not authorized — contact AWS" in section
+    assert "Overall: Account not authorized — contact AWS" in section  # the most serious status
+    # and it still passes both report-ai.py check and the plugin validator under the bedrock profile
+    code, out = _cli("check", str(run))
+    assert code == 0 and out["ok"], out
+    proc = subprocess.run([sys.executable, str(PLUGIN_VALIDATOR), str(run / "migration-report.html"), "--mode", "ai_only",
+                           "--profile", "bedrock", "--estimation-ai", str(run / "estimation-ai.json"), "--migration-dir", str(run)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_access_section_falls_back_to_the_gate_when_the_readiness_is_for_a_different_design(tmp_path: Path) -> None:
+    """access-readiness.json for an earlier or different design (design_sha256 does not match this run's
+    aws-design-ai.json) must never be read as covering this one: render the go-live gate instead of a
+    stale Reachable-now."""
+    run = _run(tmp_path, "bma-estimate-measured")
+    _access(run, _target("gpt-4o", "us.anthropic.claude-sonnet-5", "enabled", "Reachable."), status="enabled",
+            design_sha256="0" * 64)
+    REPORT.write(run, None)
+    section = _section_span(_html(run), "exec-access")
+    assert "Model access has not been verified for this run" in section and "Reachable now" not in section
+
+
+def test_a_change_to_access_readiness_makes_the_report_stale(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")
+    _access(run, _target("gpt-4o", "us.anthropic.claude-sonnet-5", "enabled", "Reachable."), status="enabled")
+    REPORT.write(run, None)
+    assert REPORT.check(run)["ok"] is True
+    _access(run, _target("gpt-4o", "us.anthropic.claude-sonnet-5", "needs_explicit_enable", "Not enabled yet."), status="needs_explicit_enable")
+    assert [e["code"] for e in REPORT.check(run)["errors"]] == ["report_stale"]
+
+
+@pytest.mark.parametrize("bad", [
+    '{"ok": true, "check": "quota", "status": "enough"}',
+    "{not json",
+    '{"ok": false, "check": "access"}',
+    '{"ok": true, "check": "access", "status": "enabled", "targets": {"a": 1}}',  # targets not a list
+    '{"ok": true, "check": "access", "status": "enabled", "targets": ["oops"]}',  # non-object target entry
+], ids=["wrong-check", "not-json", "not-ok", "targets-not-list", "non-object-target"])
+def test_a_malformed_access_file_falls_back_to_the_gate_not_a_crash(tmp_path: Path, bad: str) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")
+    (run / "access-readiness.json").write_text(bad)
+    code, out = _cli("write", str(run))
+    assert code == 0 and out["ok"], out
+    assert "Model access has not been verified for this run" in _section_span(_html(run), "exec-access")
+
+
+def test_exec_access_is_required_only_under_the_bedrock_profile(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")
+    REPORT.write(run, None)
+    stripped = _html(run).replace(_section_span(_html(run), "exec-access"), "").replace('<li><a href="#exec-access">Bedrock model access</a></li>', "")
+    report = tmp_path / "stripped.html"
+    report.write_text(stripped, encoding="utf-8")
+    base = [sys.executable, str(PLUGIN_VALIDATOR), str(report), "--mode", "ai_only",
+            "--estimation-ai", str(run / "estimation-ai.json"), "--migration-dir", str(run)]
+    with_profile = subprocess.run(base + ["--profile", "bedrock"], capture_output=True, text=True)
+    assert with_profile.returncode == 1 and "exec-access" in with_profile.stdout + with_profile.stderr
+    without_profile = subprocess.run(base, capture_output=True, text=True)  # plain ai_only (other skills) does not require it
+    assert without_profile.returncode == 0, without_profile.stderr
 
 
 def test_check_without_a_report(tmp_path: Path) -> None:
