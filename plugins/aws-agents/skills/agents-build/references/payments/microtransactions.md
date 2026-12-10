@@ -541,7 +541,7 @@ Tell the developer what AWS Billing allows, in these words: "With AWS Billing, y
 
 - The **user ID** for the session.
 - The **session budget** in USD and the **expiry** (15–480 minutes, default 60).
-- The **seller URL** to test with: an AWS Marketplace seller endpoint whose `402` offers an `aws:base` payment option.
+- The **seller URL** to test with: an AWS Marketplace seller endpoint whose `402` offers an `aws:base` payment option. If the developer doesn't have one, or wants the agent to find sellers at run time, add the AWS Marketplace connector to a gateway (the **agents-connect** skill's [`references/aws-marketplace-connector.md`](../../../agents-connect/references/aws-marketplace-connector.md)). Its `ListFulfillmentOptions` tool returns each product's endpoint URL.
 
 Check for the service-linked role:
 

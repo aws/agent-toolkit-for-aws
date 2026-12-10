@@ -10,7 +10,7 @@ description: >
   "store API key", "outbound credential", "env var API key", "API key None
   after deploy", "credential not available after deploy",
   "should this be a gateway target", "give my agent tools",
-  "add tools to agent".
+  "add tools to agent", "AWS Marketplace connector", "find paid APIs".
   Not for inbound auth (who can call your agent) — use agents-harden.
   Not for debugging agent behavior — use agents-debug.
   Not for VPC networking errors (agent can't reach APIs due to VPC) — use
@@ -37,8 +37,11 @@ Give your AgentCore agent access to external APIs, tools, and services via the A
 - You want to restrict which tools your agent can call (Cedar policies)
 - You want role-based or amount-based access control on tool calls
 - A gateway connection, tool call, or policy authorization is failing
+- You want your agent to find paid APIs and agents in AWS Marketplace
 
 For adding Cedar policies to control tool access, load [`references/policy.md`](references/policy.md).
+
+For letting the agent search AWS Marketplace for x402 APIs and agents it can pay for, load [`references/aws-marketplace-connector.md`](references/aws-marketplace-connector.md).
 
 ## Input
 
@@ -158,6 +161,7 @@ If you catch yourself configuring a Gateway target whose endpoint is `bedrock-ag
 | HTTP API with an OpenAPI spec | `open-api-schema` | FastAPI's built-in `/openapi.json` works |
 | AWS API Gateway REST API | `api-gateway` | For APIs already fronted by API Gateway |
 | AWS service with a Smithy model | `smithy-model` | Direct AWS service integration |
+| AWS Marketplace search (paid x402 APIs and agents) | `connector` (`aws-marketplace`) | Not in the CLI — see [`references/aws-marketplace-connector.md`](references/aws-marketplace-connector.md) |
 
 Your tool doesn't naturally have an OpenAPI spec and isn't an MCP server or Lambda? Either wrap it in a Lambda (simplest), generate an OpenAPI spec for it (FastAPI does this automatically), or front it with API Gateway.
 
