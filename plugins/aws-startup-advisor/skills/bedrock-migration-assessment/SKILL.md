@@ -119,9 +119,11 @@ Only with `run_mode` `"decide_and_execute"`. In a combined run, only when `stop_
 
 A check answers one question with measured data. Offer it where its guide says, and run it whenever the user asks for it, whether or not a run of this skill exists. A check never changes `.phase-status.json`.
 
-| Check    | Question                                                                                      | Guide                                 |
-| -------- | --------------------------------------------------------------------------------------------- | ------------------------------------- |
-| Quota    | Does the account's Amazon Bedrock quota cover the measured peak traffic of each target model? | `references/checks/quota-check.md`    |
-| Features | Does each feature the application uses work on its Bedrock target, on the API it will call?   | `references/checks/features-check.md` |
+| Check    | Question                                                                                      | Guide                                  |
+| -------- | --------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Quota    | Does the account's Amazon Bedrock quota cover the measured peak traffic of each target model? | `references/checks/quota-check.md`     |
+| Features | Does each feature the application uses work on its Bedrock target, on the API it will call?   | `references/checks/features-check.md`  |
+| Latency  | How fast does each target model answer the application's own prompts, at the percentile that matters? | `references/checks/latency-check.md` |
+| Quality  | On the application's own prompts, is a cheaper candidate as good as the model the rule picked? | `references/checks/quality-check.md`   |
 
-The latency and quality checks call Bedrock models on the user's own prompts and are not in this release. What they share is: `references/checks/test-set.md` says how to draft the test set they run and get the user's approval, and `scripts/checks-core.py` validates it, refuses any run without that approval, and caps the spend. Do not call a model for those two checks by any other route.
+The features, latency and quality checks call Bedrock models. The latency and quality checks run on the user's own prompts: `references/checks/test-set.md` says how to draft the test set they share and get the user's approval, and `scripts/checks-core.py` validates it, refuses any run without that approval, and caps the spend. Do not call a model for these checks by any other route.
