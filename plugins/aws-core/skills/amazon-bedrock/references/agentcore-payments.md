@@ -213,7 +213,7 @@ export PAYMENT_SESSION_ID=$(aws bedrock-agentcore create-payment-session \
 - **Credential rotation**: Rotate payment provider credentials periodically. Recreate the credential provider with updated values.
 - **Budget/spend limits**: Use Payment Session `expiryTimeInMinutes` and per-session budget controls to prevent runaway payments.
 - **Audit logging**: Verify CloudTrail is logging all `bedrock-agentcore` API calls, especially `ProcessPayment`. For production, set up a CloudWatch alarm for failed payment attempts as a potential abuse indicator.
-- **SSRF mitigation**: The `x402_fetch` tool enforces HTTPS-only and blocks private IP ranges to prevent fetching internal endpoints.
+- **SSRF mitigation**: The `x402_fetch` tool accepts only HTTPS URLs, resolves the host once, rejects it if any address is private, loopback, link-local, multicast, reserved, or unspecified (including IPv4-mapped IPv6 forms), and then sends every request — including the paid retry — to that vetted IP address, with the hostname kept for the `Host` header, TLS SNI, and certificate verification. Redirects are not followed.
 - **Least privilege**: The IAM service role should only have the minimum permissions required (token-vault, workload-identity, secrets access).
 - **Session expiry**: Keep payment sessions short-lived (60 minutes or less). Create fresh sessions per user interaction rather than reusing long-lived ones.
 - **Encryption in transit**: All payment requests must use HTTPS. The `x402_fetch` tool rejects non-HTTPS URLs.
