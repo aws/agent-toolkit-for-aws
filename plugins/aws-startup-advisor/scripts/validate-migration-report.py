@@ -1987,8 +1987,13 @@ def _validate_accessibility(html: str) -> list[str]:
 def _load_access_report():
     """Load bedrock-migration-assessment's scripts/access_report.py (the shared source of the
     model-access vocabulary and the gate-vs-table decision). Returns the module, or None when the
-    sibling skill cannot be read. Only reached on a combined run, which always has BMA installed."""
+    sibling skill cannot be read. Only reached on a combined run, which always has BMA installed.
+    The three bases mirror integration-validation.py's ENGINE_DIRS so the packaged validator resolves
+    the same module: the plugin layout (skills/bedrock-migration-assessment beside scripts/), the
+    gamma-skillset archive layout (this file is copied into skills/<host>/scripts/ and the assessment
+    ships beside the host at skills/bedrock-migration-assessment), and the plugin-root fallback."""
     for base in (Path(__file__).resolve().parent.parent / "skills" / "bedrock-migration-assessment",
+                 Path(__file__).resolve().parent.parent.parent / "bedrock-migration-assessment",
                  Path(__file__).resolve().parent.parent):
         module_file = base / "scripts" / "access_report.py"
         if not module_file.is_file():

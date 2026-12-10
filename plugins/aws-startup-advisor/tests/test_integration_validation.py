@@ -1051,3 +1051,52 @@ def test_a_malformed_access_readiness_renders_the_gate_not_a_crash(payload: str,
     _ai_blocks(run_dir)
     shared, _ = _validators(run_dir)
     assert shared.returncode == 0, shared.stderr
+
+
+def _extracted_gamma(tmp_path: Path, host: str) -> Path:
+    """Build and extract the gamma skillset archive for `host`; return its `skills/` root.
+    In that layout validate-migration-report.py and integration-validation.py run from
+    skills/<host>/scripts/ and bedrock-migration-assessment ships beside the host."""
+    import importlib.util
+    import zipfile
+
+    spec = importlib.util.spec_from_file_location("gamma_builder_pkg", PLUGIN_ROOT / "scripts" / "build-gamma-skillset.py")
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    archive = tmp_path / "candidate.zip"
+    builder.build_archive(PLUGIN_ROOT, host, archive)
+    package = tmp_path / "package"
+    with zipfile.ZipFile(archive) as handle:
+        handle.extractall(package)
+    return package / "skills"
+
+
+def test_the_packaged_validator_accepts_a_combined_report_spliced_in_the_archive_layout(tmp_path: Path) -> None:
+    """P1 regression: in the gamma archive the validator runs from skills/<host>/scripts/ and the
+    assessment sits beside the host at skills/bedrock-migration-assessment. The packaged validator
+    must resolve the sibling access_report.py and accept the exec-access section the packaged
+    integration-validation.py splices — not fail with 'cannot read ... scripts/access_report.py'."""
+    host = "heroku-to-aws"
+    skills = _extracted_gamma(tmp_path, host)
+    host_scripts = skills / host / "scripts"
+    engine_scripts = skills / "bedrock-migration-assessment" / "scripts"
+    write_report = host_scripts / "integration-validation.py"
+    validator = host_scripts / "validate-migration-report.py"
+    report_ai = engine_scripts / "report-ai.py"
+    # The archive layout the reviewer described: sibling assessment, not a nested skills/ dir.
+    assert write_report.is_file() and validator.is_file() and (engine_scripts / "access_report.py").is_file()
+    assert not (skills / host / "skills").exists()
+
+    run_dir = _combined(tmp_path, host)
+    _access(run_dir)
+    assert _run(write_report, "write", run_dir, "--host", host).returncode == 0
+    assert _run(write_report, "report", run_dir).returncode == 0
+    assert _run(report_ai, "host-section", run_dir).returncode == 0
+    html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
+    assert html.count('<section id="exec-access"') == 1 and 'data-access-read="true"' in html
+
+    result = _run(validator, run_dir / "migration-report.html", "--profile", "heroku", "--mode", "full",
+                  "--estimation-infra", run_dir / "estimation-infra.json",
+                  "--estimation-ai", run_dir / "estimation-ai.json", "--migration-dir", run_dir)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "access_report.py" not in result.stderr

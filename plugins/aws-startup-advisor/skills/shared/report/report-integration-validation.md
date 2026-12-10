@@ -51,3 +51,49 @@ A mismatch is `REPORT_FAIL`. The fix is to run `integration-validation.py write`
 
 `write` prints each failure with a reason code, the file, and the step to run again. The
 file itself keeps the schema 1.0 shape, which has no room for reasons.
+
+## Bedrock model-access section
+
+The same combined run also carries the Bedrock model-access go-live section. The founder-facing
+vocabulary and copy are the single source in the bedrock-migration-assessment skill's
+`access_report.py`, which the assessment's own report (`report-ai.py`) renders too, so the
+two reports never drift. The section reads `access-readiness.json` from the run directory — the
+file the bedrock-migration-assessment Access check writes. _(Its founder-facing copy is PROPOSED,
+pending sign-off; the whole report is a draft for review.)_
+
+### Who writes the exec-access section
+
+Never write this section by hand, and do not render it from this file. The same
+`$PLUGIN_ROOT/scripts/integration-validation.py report "$MIGRATION_DIR"` run that writes the
+integration-validation section inserts or replaces `<section id="exec-access">`:
+
+- Placed just after `integration-validation` and before `exec-assumptions` (before the first
+  appendix when the report has no `exec-assumptions`), with its Table of Contents link ("Bedrock
+  model access") in the same order.
+- Two states, decided once by `access_report.py` from `access-readiness.json`:
+  - **Gate** — the Access check left no readable `access-readiness.json`. `data-access-read="false"`
+    and no `data-source-sha256`; the body is the standing go-live gate ("Model access has not been
+    verified for this run ..."), which never implies any model is reachable.
+  - **Table** — the Access check left a usable result. `data-access-read="true"`,
+    `data-access-status` holds the overall access status, `data-source-sha256` holds the SHA-256 of
+    `access-readiness.json`, and the body is one row per target model with its access status.
+
+When the run has no `integration-validation.json` (infrastructure-only, AI-only, a deferred AI
+handoff, or a route the assessment does not run), the same command removes the exec-access section
+along with the integration-validation one, so a report rendered for an earlier combined run does
+not keep it.
+
+### What the validator checks for exec-access
+
+`validate-migration-report.py --migration-dir "$MIGRATION_DIR"`, on a combined run (one with
+`integration-validation.json` in the run):
+
+- Exactly one `<section id="exec-access">`.
+- It agrees with `access-readiness.json`, decided through the shared `access_report.py`: the gate
+  when access was not read (`data-access-read="false"`), the per-model table when it was
+  (`data-access-read="true"`, with `data-source-sha256` equal to the file's SHA-256).
+
+A mismatch is `REPORT_FAIL`; the fix is to run `integration-validation.py report` again, not to
+edit the HTML. The validator loads `access_report.py` from the bedrock-migration-assessment skill
+installed beside it (the plugin layout, or beside the host skill in a packaged skillset); a
+combined run always ships that skill, so being unable to load it is itself a `REPORT_FAIL`.
