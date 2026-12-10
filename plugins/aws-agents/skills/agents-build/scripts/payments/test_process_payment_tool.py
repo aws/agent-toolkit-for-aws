@@ -193,5 +193,88 @@ class PinningTest(unittest.TestCase):
                 self.assertEqual(recorder.requests, [])
 
 
+class AwsBillingTest(unittest.TestCase):
+    """The AWS Billing branch: quote selection, the ProcessPayment input, and the PAYMENT-SIGNATURE proof."""
+
+    CRYPTO = {"scheme": "exact", "network": "eip155:8453", "amount": "1", "payTo": "0xabc", "asset": "0xdef"}
+    BILLING = {"scheme": "exact", "network": "aws:base", "amount": "10000", "asset": "iso4217:USD", "payTo": "seller",
+               "maxTimeoutSeconds": 300, "extra": {"quoteToken": "header.payload.signature"}}
+    RESOURCE = {"url": "https://seller.example/report"}
+
+    def setUp(self):
+        tool.PAYMENT_INSTRUMENT_ID = tool.AWS_BILLING_INSTRUMENT_ID
+        tool.PAYMENT_SESSION_ID = "payment-session-test"
+        tool._manager = mock.Mock(process_payment=mock.Mock(return_value={
+            "status": "PROOF_GENERATED",
+            "paymentOutput": {"awsBillingX402": {"version": "2", "paymentToken": "TOKEN"}}}))
+
+    def _fetch(self, first_response):
+        responses = iter([first_response, httpx.Response(200, text="paid content")])
+        recorder = _Recorder(lambda request: next(responses))
+        with mock.patch.object(tool.socket, "getaddrinfo", return_value=_addrinfo(PUBLIC_IP)), \
+                mock.patch.object(tool.httpx, "Client", recorder):
+            result = json.loads(tool.x402_fetch("https://seller.example/report"))
+        return result, recorder
+
+    def _requirement(self, version=2, accepts=None):
+        return {"x402Version": version, "resource": self.RESOURCE, "accepts": accepts or [self.CRYPTO, self.BILLING]}
+
+    def test_quote_from_the_header_or_the_body_is_paid_and_replayed(self):
+        requirement = self._requirement()
+        header = base64.b64encode(json.dumps(requirement).encode()).decode()
+        for label, response in (("PAYMENT-REQUIRED header", httpx.Response(402, headers={"payment-required": header})),
+                                ("JSON body", httpx.Response(402, json=requirement))):
+            with self.subTest(source=label):
+                tool._manager.process_payment.reset_mock()
+                result, recorder = self._fetch(response)
+                kwargs = tool._manager.process_payment.call_args.kwargs
+                # The seller's aws:base entry is forwarded unchanged: editing extra.quoteToken breaks its signature.
+                self.assertEqual(kwargs["payment_input"], {"awsBillingX402": {"version": "2", "payload": self.BILLING}})
+                self.assertEqual(kwargs["payment_type"], "AWS_BILLING_X402")
+                self.assertEqual(kwargs["payment_instrument_id"], "aws.agentcorepayments.awsbilling.v1")
+                self.assertEqual(kwargs["payment_session_id"], "payment-session-test")
+                self.assertEqual(kwargs["user_id"], "user-1")
+                self.assertTrue(kwargs["client_token"])
+                proof = json.loads(base64.b64decode(recorder.requests[1].headers["payment-signature"]))
+                self.assertEqual(proof, {"x402Version": 2, "resource": self.RESOURCE, "accepted": self.BILLING,
+                                         "payload": {"paymentToken": "TOKEN"}})
+                self.assertEqual(result, {"status_code": 200, "body": "paid content", "payment_made": True,
+                                          "payment_method": "AWS_BILLING_X402"})
+                self.assertNotIn("TOKEN", json.dumps(result))  # the payment token never reaches the agent
+
+    def test_a_quote_without_aws_base_is_not_paid(self):
+        result, recorder = self._fetch(httpx.Response(402, json=self._requirement(accepts=[self.CRYPTO])))
+        self.assertEqual(result["status_code"], 402)
+        self.assertIn("aws:base", result["error"])
+        tool._manager.process_payment.assert_not_called()
+        self.assertEqual(len(recorder.requests), 1)
+
+    def test_an_x402_v1_quote_is_refused_before_payment(self):
+        result, recorder = self._fetch(httpx.Response(402, json=self._requirement(version=1)))
+        self.assertEqual(result["status_code"], 402)
+        self.assertIn("version 2", result["error"])
+        tool._manager.process_payment.assert_not_called()
+        self.assertEqual(len(recorder.requests), 1)
+
+    def test_a_payment_failure_is_reported_as_unpaid(self):
+        tool._manager.process_payment.side_effect = RuntimeError("Session budget exceeded")
+        result, recorder = self._fetch(httpx.Response(402, json=self._requirement()))
+        self.assertEqual(result["status_code"], 402)
+        self.assertIn("Session budget exceeded", result["error"])
+        self.assertNotIn("payment_made", result)
+        self.assertEqual(len(recorder.requests), 1)
+
+    def test_a_second_402_is_not_paid_again(self):
+        # A fresh 402 carries a new quote, so the tool makes one payment and reports the merchant's answer.
+        responses = iter([httpx.Response(402, json=self._requirement()), httpx.Response(402, json=self._requirement())])
+        recorder = _Recorder(lambda request: next(responses))
+        with mock.patch.object(tool.socket, "getaddrinfo", return_value=_addrinfo(PUBLIC_IP)), \
+                mock.patch.object(tool.httpx, "Client", recorder):
+            result = json.loads(tool.x402_fetch("https://seller.example/report"))
+        self.assertEqual(tool._manager.process_payment.call_count, 1)
+        self.assertEqual(result["status_code"], 402)
+        self.assertFalse(result["payment_made"])
+
+
 if __name__ == "__main__":
     unittest.main()
