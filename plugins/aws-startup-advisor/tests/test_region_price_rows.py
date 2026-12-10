@@ -90,7 +90,8 @@ def test_every_region_map_target_has_factors_or_is_under_the_non_commercial_rule
         with pytest.raises(ValueError, match="set TARGET_REGION"):
             _run(code=LOOKUP.read_text(encoding="utf-8").replace(f'TARGET_REGION = "{tool.PLACEHOLDER}"', f'TARGET_REGION = "{code}"'))
     when = _flat(PROCEDURE.read_text(encoding="utf-8").split("## When to run it", 1)[1].split("## Step 1", 1)[0])
-    assert "or is not a commercial AWS Region: do nothing, and write no file" in when
+    assert "The target Region is not a commercial AWS Region: do nothing, and write no file" in when
+    assert "us-east-1 itself is commercial and gets the offer" in when
     assert "A commercial Region code has exactly three parts and does not start with `cn-`" in when
 
 
@@ -107,14 +108,14 @@ def test_commercial_region_has_one_definition_on_every_surface() -> None:
         assert not tool.is_commercial(code), code
         with pytest.raises(ValueError, match="set TARGET_REGION"):
             _run(code=LOOKUP.read_text(encoding="utf-8").replace(f'TARGET_REGION = "{tool.PLACEHOLDER}"', f'TARGET_REGION = "{code}"'))
-        assert not re.match(schema["pattern"], code) or re.match(schema["not"]["anyOf"][1]["pattern"], code), code
+        assert not re.match(schema["pattern"], code) or re.match(schema["not"]["pattern"], code), code
     for code in pricing["region_multipliers"]["factors"]:
         assert tool.is_commercial(code) and re.match(schema["pattern"], code), code
     # the prose surfaces state the same definition and name the partitions it leaves out
     when = _flat(PROCEDURE.read_text(encoding="utf-8").split("## When to run it", 1)[1].split("## Step 1", 1)[0])
     for code in ("us-gov-west-1", "us-iso-east-1", "us-isob-east-1", "eu-isoe-west-1", "cn-north-1"):
         assert f"`{code}`" in when, code
-    definition = "a three-part code such as eu-south-2 that does not start with cn-; us-gov-west-1 and us-iso-east-1 are not commercial"
+    definition = "a three-part code such as eu-south-2 or us-east-1 that does not start with cn-; us-gov-west-1 and us-iso-east-1 are not commercial"
     for skill in ("azure-to-aws", "heroku-to-aws", "render-to-aws", "gcp-to-aws"):
         text = _text(f"{skill}/references/phases/estimate/estimate.md").replace("`", "")
         assert definition in text, skill
@@ -251,7 +252,7 @@ def _run(region: str = "eu-south-2", *, ratio: float = 1.1, mutate=None, fail=No
         failure = fail(key, len(calls)) if fail else None
         if failure:
             raise RuntimeError(failure)
-        items = [json.dumps(p) for r in ("us-east-1", region) for p in books[r].get(key, [])]
+        items = [json.dumps(p) for r in dict.fromkeys(("us-east-1", region)) for p in books[r].get(key, [])]
         if page_size:
             start = int(params.get("NextToken", "0"))
             out = {"PriceList": items[start:start + page_size]}
@@ -360,11 +361,110 @@ def test_a_run_with_a_failed_request_is_not_a_measurement() -> None:
     assert result["status"] == "lookup_failed" and "Maximum number of tool calls" in result["error"]
 
 
-@pytest.mark.parametrize("region", [tool.PLACEHOLDER, "us-east-1", "eu south 2", "EU-SOUTH-2", ""])
+@pytest.mark.parametrize("region", [tool.PLACEHOLDER, "eu south 2", "EU-SOUTH-2", ""])
 def test_the_script_refuses_to_run_without_a_real_target_region(region: str) -> None:
     code = LOOKUP.read_text(encoding="utf-8").replace(f'TARGET_REGION = "{tool.PLACEHOLDER}"', f'TARGET_REGION = "{region}"')
     with pytest.raises(ValueError, match="set TARGET_REGION"):
         _run(code=code)
+
+
+def _reprice_fargate_vcpu(books) -> None:
+    """The live us-east-1 Fargate vCPU rate is 2% above the pricing file's."""
+    for product in books["us-east-1"][("AmazonECS", ())]:
+        if product["product"]["attributes"]["usagetype"] == "Fargate-vCPU-Hours:perCPU":
+            product["terms"]["OnDemand"]["t"]["priceDimensions"]["d"]["pricePerUnit"]["USD"] = repr(basis_of("fargate.per_vcpu_hour") * 1.02)
+
+
+def test_a_us_east_1_target_is_measured_against_itself_with_one_region_per_request() -> None:
+    result, calls = _run("us-east-1", ratio=1.0)
+    assert result["status"] == "measured" and result["region"] == result["basis_region"] == "us-east-1"
+    assert result["rows_total"] == len(PATHS) == 167 and result["unresolved"] == {}
+    assert set(result["rates"]) == set(PATHS)
+    for path, rate in result["rates"].items():
+        assert rate == pytest.approx(basis_of(path), rel=2e-3 if path.startswith("eks.node_rates_monthly.") else 1e-6), path
+    assert len(calls) == len(tool.planned_requests(pricing)) <= tool.MAX_API_CALLS
+    assert {f["Value"] for c in calls for f in c["Filters"] if f["Field"] == "regionCode"} == {"us-east-1"}
+
+
+def test_a_us_east_1_row_whose_live_price_differs_is_measured_at_the_live_price_and_named() -> None:
+    """The estimate uses the current price for a row that moved, and `price_changes` names the row with both numbers."""
+    result, _ = _run("us-east-1", ratio=1.0, mutate=_reprice_fargate_vcpu)
+    live = basis_of("fargate.per_vcpu_hour") * 1.02
+    assert result["rates"]["fargate.per_vcpu_hour"] == pytest.approx(live, rel=1e-6)
+    assert result["price_changes"] == {"fargate.per_vcpu_hour": {"live": pytest.approx(live, rel=1e-6), "cached": basis_of("fargate.per_vcpu_hour")}}
+    assert result["unresolved"] == {} and len(result["rates"]) == 167 and result["rows_total"] == 167
+    # no row moved: no price_changes key at all
+    unchanged, _ = _run("us-east-1", ratio=1.0)
+    assert "price_changes" not in unchanged
+    # another Region's differing row is still a failed self-check, not drift
+    other, _ = _run("eu-south-2", mutate=_reprice_fargate_vcpu)
+    assert other["unresolved"]["fargate.per_vcpu_hour"].startswith("self_check_failed: ")
+
+
+def test_a_us_east_1_row_with_no_live_price_row_is_a_failed_check_not_drift() -> None:
+    def drop_fargate_vcpu(books):
+        key = ("AmazonECS", ())
+        books["us-east-1"][key] = [p for p in books["us-east-1"][key] if p["product"]["attributes"]["usagetype"] != "Fargate-vCPU-Hours:perCPU"]
+
+    result, _ = _run("us-east-1", ratio=1.0, mutate=drop_fargate_vcpu)
+    assert result["unresolved"]["fargate.per_vcpu_hour"].startswith("self_check_failed: ")
+
+
+def _scale_fargate_vcpu(factor: float):
+    def mutate(books) -> None:
+        for product in books["us-east-1"][("AmazonECS", ())]:
+            if product["product"]["attributes"]["usagetype"] == "Fargate-vCPU-Hours:perCPU":
+                product["terms"]["OnDemand"]["t"]["priceDimensions"]["d"]["pricePerUnit"]["USD"] = repr(basis_of("fargate.per_vcpu_hour") * factor)
+    return mutate
+
+
+def test_a_us_east_1_difference_inside_the_tolerance_is_rounding_so_the_cached_rate_stands_and_nothing_goes_unlisted() -> None:
+    """A 0.1% difference (a monthly rate rounded from an hourly one) is not a move: the row keeps its cached rate, not an unlisted live one."""
+    result, _ = _run("us-east-1", ratio=1.0, mutate=_scale_fargate_vcpu(1.001))
+    assert result["rates"]["fargate.per_vcpu_hour"] == basis_of("fargate.per_vcpu_hour")
+    assert "price_changes" not in result
+    # just outside the tolerance it is a move: priced live and named
+    moved, _ = _run("us-east-1", ratio=1.0, mutate=_scale_fargate_vcpu(1.003))
+    assert set(moved["price_changes"]) == {"fargate.per_vcpu_hour"}
+    assert moved["rates"]["fargate.per_vcpu_hour"] == moved["price_changes"]["fargate.per_vcpu_hour"]["live"] != basis_of("fargate.per_vcpu_hour")
+
+
+@pytest.mark.parametrize("factor", [0.4, 0.49, 2.01, 10.0])
+def test_a_us_east_1_price_far_from_the_pricing_file_is_a_failed_self_check_not_a_price_change(factor: float) -> None:
+    """A query that starts matching a different product returns a price nothing like the cached one; it must not be priced."""
+    result, _ = _run("us-east-1", ratio=1.0, mutate=_scale_fargate_vcpu(factor))
+    assert result["unresolved"]["fargate.per_vcpu_hour"].startswith("self_check_failed: ")
+    assert "fargate.per_vcpu_hour" not in result["rates"] and "fargate.per_vcpu_hour" not in result.get("price_changes", {})
+
+
+@pytest.mark.parametrize("factor", [0.5, 0.75, 1.5, 2.0])
+def test_a_us_east_1_price_inside_the_band_is_accepted_at_the_live_price(factor: float) -> None:
+    result, _ = _run("us-east-1", ratio=1.0, mutate=_scale_fargate_vcpu(factor))
+    assert result["rates"]["fargate.per_vcpu_hour"] == pytest.approx(basis_of("fargate.per_vcpu_hour") * factor, rel=1e-6)
+    assert result["price_changes"]["fargate.per_vcpu_hour"]["live"] == result["rates"]["fargate.per_vcpu_hour"]
+
+
+def test_every_price_change_is_a_measured_rate_at_its_live_price() -> None:
+    """The contract cannot express this, so the test does: price_changes keys are rates, equal to their live price."""
+    result, _ = _run("us-east-1", ratio=1.05)
+    assert result["price_changes"] and all(result["rates"][path] == change["live"] for path, change in result["price_changes"].items())
+
+
+def test_a_us_east_1_run_where_every_price_moved_names_each_changed_row_and_not_the_free_one() -> None:
+    result, _ = _run("us-east-1", ratio=1.05)
+    free = {p for p in PATHS if basis_of(p) == 0}
+    assert free and set(result["rates"]) == set(PATHS) and result["unresolved"] == {}
+    assert set(result["price_changes"]) == set(PATHS) - free
+    for path, change in result["price_changes"].items():
+        assert change["cached"] == basis_of(path) and result["rates"][path] == change["live"] != change["cached"], path
+
+
+def test_a_measured_us_east_1_answer_passes_the_contract_with_and_without_a_drift_row(tmp_path: Path) -> None:
+    for mutate in (None, _reprice_fargate_vcpu):
+        result, _ = _run("us-east-1", ratio=1.0, mutate=mutate)
+        assert result["status"] == "measured"
+        checked = _validate(result, tmp_path)
+        assert checked.returncode == 0, checked.stdout[-600:]
 
 
 def test_every_factor_region_passes_the_scripts_region_check() -> None:
@@ -517,7 +617,9 @@ def test_each_answer_the_procedure_can_record_passes_the_contract(name: str, tmp
 
 
 BAD = {
-    "region is the basis": lambda d: {**d, "region": "us-east-1"},
+    "a retired cache_drift reason": lambda d: {**d, "unresolved": {**d["unresolved"], "sqs.fifo_per_million_requests": "cache_drift: the live price is 1 and the pricing file has 2"}},
+    "price changes on a measured answer for another Region": lambda d: {**d, "price_changes": {"alb.per_lcu_hour": {"live": 1, "cached": 2}}},
+    "a price change with no cached price": lambda d: {**d, "price_changes": {"alb.per_lcu_hour": {"live": 1}}},
     "negative rate": lambda d: {**d, "rates": {**d["rates"], "alb.per_lcu_hour": -1}},
     "unknown reason": lambda d: {**d, "unresolved": {**d["unresolved"], "sqs.fifo_per_million_requests": "whatever"}},
     "a failed request inside a measured answer": lambda d: {**d, "unresolved": {**d["unresolved"], "sqs.fifo_per_million_requests": "lookup_failed: RuntimeError AccessDenied"}},
@@ -582,7 +684,7 @@ def test_the_procedure_runs_the_shipped_script_unchanged_and_accepts_only_a_comp
     assert "A lookup that failed is never recorded as measured, so it is offered again on the next Estimate run" in flat
     assert "When the `detail` names `pricing:GetProducts` or says access is denied, tell the user that permission is missing" in flat
     step4 = flat[flat.index("## Step 4: Record the answer"):flat.index("## How Estimate uses the file")]
-    for line in ("- `measured`:", "- `declined`:", "- `unavailable`, `not_signed_in`:", "- `unavailable`, `lookup_failed`:", "- `unavailable`, `aws_mcp_not_connected`:"):
+    for line in ("- `measured`, a Region other than us-east-1:", "- `measured`, us-east-1:", "- `declined`:", "- `unavailable`, `not_signed_in`:", "- `unavailable`, `lookup_failed`:", "- `unavailable`, `aws_mcp_not_connected`:"):
         assert line in step4, line
     assert "The price lookup failed (`<detail>`)" in step4
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
@@ -596,10 +698,26 @@ def test_the_procedure_runs_the_shipped_script_unchanged_and_accepts_only_a_comp
 
 def test_the_procedure_does_not_ask_again_for_a_region_it_already_has_an_answer_for() -> None:
     when = _flat(PROCEDURE.read_text(encoding="utf-8").split("## When to run it", 1)[1].split("## Step 1", 1)[0])
-    assert "The target Region is us-east-1, or is not a commercial AWS Region" in when
+    assert "The target Region is not a commercial AWS Region" in when
     assert "what-if workshop reprice: do not offer" in when
     assert "`measured_on` is at most 30 days old" in when and "its `status` is `declined`: it is current. Do not ask again" in when
     assert "`status` `unavailable`" in when, "an unavailable answer is offered again: the user may have signed in since"
+
+
+def test_us_east_1_gets_its_own_offer_and_prices_a_changed_row_at_its_live_rate() -> None:
+    """A signed-in us-east-1 run checks the cached rates against the current price list. A row that moved is priced at the
+    live rate and named with both prices, so the user sees every number that differs from the pricing file."""
+    flat = _flat(PROCEDURE.read_text(encoding="utf-8"))
+    assert "For `us-east-1`, ask this instead" in flat
+    assert "> A) Sign in and check the prices against the current AWS Price List" in flat
+    assert "Checked N of 167 cached price rows against the current us-east-1 price list" in flat
+    assert "Name each row under `price_changes`" in flat
+    assert "priced at the live rate" in flat
+    rules = _flat(_text("shared/estimate/pricing-mode.md"))
+    assert "Same Region as the file (us-east-1): rules 2 to 4 do not apply" in rules
+    assert "rule 1 then prices a row found in `rates` at that rate" in rules
+    assert "a row under `price_changes` is priced at its live rate" in rules
+    assert "there is no factor and no `pricing_source.region_factor`" in rules
 
 
 # --------------------------------------------------------------------------- the text that uses the data
@@ -611,7 +729,7 @@ def test_step_0c_runs_the_offer_first_and_orders_measured_rows_first() -> None:
     text = _text("shared/estimate/pricing-mode.md")
     step = text[text.index("## Step 0c"): text.index("## Pricing hierarchy")]
     flat = _flat(step)
-    assert "When it differs, load `references/vendored/pricing/region-rates.md` first and follow it" in flat
+    assert "When it is a commercial AWS Region, us-east-1 included, load `references/vendored/pricing/region-rates.md` first and follow it" in flat
     assert "It is the only live price lookup in Estimate, and it measures only rows this pricing file already has" in flat
     assert "`$MIGRATION_DIR/region-rates.json`, only when its `status` is `measured` and its `region` is the target Region" in flat
     assert "whose `status` is `declined` or `unavailable`, no row is measured" in flat
@@ -625,12 +743,12 @@ def test_step_0c_runs_the_offer_first_and_orders_measured_rows_first() -> None:
 def test_gcp_runs_the_offer_in_its_own_step_0_and_prices_from_the_runs_file() -> None:
     orchestrator = _text("gcp-to-aws/references/phases/estimate/estimate.md")
     step = orchestrator[orchestrator.index("### Step 0c: Region rates"):orchestrator.index("### Pricing Hierarchy")]
-    assert "is not us-east-1 and an infrastructure estimate will run (outer Estimate; an inner workshop reprice makes no offer), load `references/vendored/pricing/region-rates.md` and follow it before any sub-estimate file" in step
+    assert "is a commercial AWS Region, us-east-1 included, and an infrastructure estimate will run (outer Estimate; an inner workshop reprice makes no offer), load `references/vendored/pricing/region-rates.md` and follow it before any sub-estimate file" in step
     infra = _text("gcp-to-aws/references/phases/estimate/estimate-infra.md")
     rule = infra[infra.index("**Target-Region pricing.**"):].split("\n", 1)[0]
     assert "`$MIGRATION_DIR/region-rates.json` has `status` `measured` for that Region" in rule and "pricing-regions.md" in rule
     mapping = _text("gcp-to-aws/references/shared/pricing-regions.md")
-    assert "`$MIGRATION_DIR/region-rates.json` has `status` `measured` for that Region" in mapping
+    assert "`$MIGRATION_DIR/region-rates.json` has `status` `measured` for the target Region" in mapping and "us-east-1 included" in mapping
     assert "has `status` `declined` or `unavailable`, skip this section" in mapping
 
 
@@ -647,7 +765,7 @@ def test_estimate_cannot_complete_for_another_region_without_a_recorded_answer_t
     # outer run only: region-rates.md makes no offer in a what-if workshop, so a Region what-if must not need the file
     assert "this is the outer Estimate run (not a what-if workshop reprice)" in line
     # commercial Regions only: a GovCloud target has no offer, no factors and no file
-    assert ("the design's target Region is a commercial AWS Region other than us-east-1 (a three-part code such as eu-south-2 that does not start "
+    assert ("the design's target Region is a commercial AWS Region, us-east-1 included (a three-part code such as eu-south-2 or us-east-1 that does not start "
             "with cn-; us-gov-west-1 and us-iso-east-1 are not commercial)") in line
     assert "its status is one of {measured, declined, unavailable}" in line
     assert "it never asks the user, calls a tool, or writes the file" in line, "a gate reads; the procedure does the work"
@@ -657,8 +775,8 @@ def test_estimate_cannot_complete_for_another_region_without_a_recorded_answer_t
 def test_gcp_estimate_gate_checks_the_recorded_answer_and_names_the_recovery() -> None:
     text = _text("gcp-to-aws/references/phases/estimate/estimate.md")
     gate = text[text.index("## Completion Handoff Gate"):text.index("### Inner workshop reprice")]
-    assert ("- Outer Estimate only (an inner workshop reprice skips this check), when `design_constraints.target_region` is a commercial AWS Region "
-            "other than us-east-1 (a three-part code such as `eu-south-2` that does not start with `cn-`; `us-gov-west-1` and `us-iso-east-1` are not "
+    assert ("- Outer Estimate only (an inner workshop reprice skips this check), when `design_constraints.target_region` is a commercial AWS Region, "
+            "us-east-1 included (a three-part code such as `eu-south-2` or `us-east-1` that does not start with `cn-`; `us-gov-west-1` and `us-iso-east-1` are not "
             "commercial): `$MIGRATION_DIR/region-rates.json` exists, its `region` is that Region, "
             "and its `status` ∈ `{measured, declined, unavailable}`") in gate
     step = text[text.index("### Step 0c: Region rates"):text.index("### Pricing Hierarchy")]
@@ -668,7 +786,7 @@ def test_gcp_estimate_gate_checks_the_recorded_answer_and_names_the_recovery() -
     procedure = _flat(PROCEDURE.read_text(encoding="utf-8"))
     assert "When that check fails, the offer was skipped: run this procedure, then re-run Estimate" in procedure
     assert "It applies to the outer Estimate run only: a what-if workshop reprice is not checked, because this procedure makes no offer there" in procedure
-    assert "requires this file for a commercial target Region other than us-east-1" in procedure
+    assert "requires this file for any commercial target Region, us-east-1 included" in procedure
 
 
 def test_rule_4_owns_the_unmultiplied_services_so_rows_at_basis_counts_them() -> None:
@@ -803,3 +921,68 @@ def test_gcp_mapping_table_names_only_keys_the_lookup_can_return() -> None:
             assert name in PATHS, name
         checked += 1
     assert checked >= 22
+
+
+# --------------------------------------------------------------------------- a us-east-1 check reaches every skill's estimate and report
+def _skill_text(*parts: str) -> str:
+    return (PLUGIN_ROOT / "skills" / Path(*parts)).read_text(encoding="utf-8")
+
+
+def test_gcp_to_aws_prices_a_measured_us_east_1_file_and_records_the_check() -> None:
+    """gcp-to-aws prices through its own files, so its rule is pinned here: price_changes rows take the live rate and are recorded."""
+    estimate = _skill_text("gcp-to-aws", "references", "phases", "estimate", "estimate-infra.md")
+    rule = estimate[estimate.index("**Target-Region pricing.**"):].split("\n", 1)[0]
+    for needed in ("When the target is us-east-1 and", "has `status` `measured` for it", "a row under `price_changes` is priced at its live rate",
+                   "`pricing_source.live_check = { checked_rows, measured_rows, measured_on, price_changes }` (not `region_factor`"):
+        assert needed in rule, needed
+    assert "us-east-1 included" in _skill_text("gcp-to-aws", "references", "shared", "pricing-regions.md").split("\n", 3)[2]
+    assert "a row under its `price_changes` takes its live rate" in _skill_text("gcp-to-aws", "references", "shared", "pricing-cache.md")
+    assert "they equal the cached rates, except the rows under `price_changes`" in _skill_text("gcp-to-aws", "references", "phases", "estimate", "estimate.md")
+
+
+@pytest.mark.parametrize("schema", [("shared", "estimate", "estimation-infra.schema.json"),
+                                    ("render-to-aws", "references", "shared", "schema-render-estimation-infra.json")])
+def test_both_estimation_infra_schemas_define_the_us_east_1_live_check(schema) -> None:
+    pricing_source = json.loads(_skill_text(*schema))["properties"]["pricing_source"]["properties"]
+    live = pricing_source["live_check"]
+    assert live["required"] == ["checked_rows", "measured_rows", "measured_on", "price_changes"] and live["additionalProperties"] is False
+    assert set(live["properties"]["price_changes"]["additionalProperties"]["required"]) == {"live", "cached"}
+    assert live["properties"]["checked_rows"]["minimum"] == 1 and live["properties"]["measured_rows"]["minimum"] == 0
+
+
+@pytest.mark.parametrize("schema", [("shared", "estimate", "estimation-infra.schema.json"),
+                                    ("heroku-to-aws", "references", "vendored", "estimate", "estimation-infra.schema.json"),
+                                    ("render-to-aws", "references", "shared", "schema-render-estimation-infra.json")])
+def test_live_check_validates_when_the_design_prices_no_row_and_rejects_a_missing_checked_count(schema) -> None:
+    jsonschema = pytest.importorskip("jsonschema")
+    live = json.loads(_skill_text(*schema))["properties"]["pricing_source"]["properties"]["live_check"]
+    good = {"checked_rows": 167, "measured_rows": 0, "measured_on": "2026-12-03", "price_changes": {}}
+    jsonschema.validate(good, live)
+    jsonschema.validate({**good, "measured_rows": 6, "price_changes": {"fargate.vcpu_hour": {"live": 0.05, "cached": 0.04048}}}, live)
+    for bad in ({k: v for k, v in good.items() if k != "checked_rows"}, {**good, "checked_rows": 0}, {**good, "measured_rows": -1}):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(bad, live)
+
+
+def test_live_check_reports_the_checked_count_and_lists_only_priced_changes() -> None:
+    mode = " ".join(_skill_text("shared", "estimate", "pricing-mode.md").split())
+    for needed in ("`checked_rows` is the number of rows in the file's `rates`", "`measured_rows` the number of those rows this estimate prices (0 when the design uses none)",
+                   "`price_changes` only the file's `price_changes` entries for rows this estimate prices"):
+        assert needed in mode, needed
+
+
+@pytest.mark.parametrize("doc", [("heroku-to-aws", "references", "phases", "generate", "generate-report.md"),
+                                 ("gcp-to-aws", "references", "phases", "generate", "generate-artifacts-report.md"),
+                                 ("azure-to-aws", "references", "phases", "generate", "generate-artifacts-report.md"),
+                                 ("render-to-aws", "references", "phases", "generate", "generate-artifacts-report.md"),
+                                 ("shared", "report", "report-decision-core.md")])
+def test_every_report_names_the_rows_a_us_east_1_check_changed(doc) -> None:
+    text = _skill_text(*doc)
+    assert "`pricing_source.live_check`" in text and "`price_changes`" in text
+    assert "<checked_rows> cached rows checked against the AWS Price List" in text and "<measured_rows> cached rows" not in text
+
+
+def test_the_procedure_does_not_promise_a_wrong_rate_is_impossible_for_us_east_1() -> None:
+    procedure = " ".join(_skill_text("shared", "pricing", "region-rates.md").split())
+    assert "cannot return a wrong rate there" in procedure and "can still return a wrong rate inside that band" in procedure
+    assert procedure.count("cannot return a wrong rate") == 1
