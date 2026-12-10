@@ -86,7 +86,12 @@ def anthropic_needs_ftu(aws_model_id: str) -> bool:
     match = _ANTHROPIC_VERSION.match(base)
     if not match:
         return False
-    return (int(match.group(1)), int(match.group(2))) < ANTHROPIC_FTU_BELOW
+    major = int(match.group(1))
+    # A dated id (anthropic.claude-sonnet-4-YYYYMMDD-v1:0) carries an 8-digit YYYYMMDD where the minor
+    # version would be. Read that as minor 0 so a dated Claude 4 target is compared as (4, 0), below the
+    # cutoff, rather than as (4, <date>), which would wrongly read as at or above it.
+    minor = 0 if len(match.group(2)) == 8 and match.group(2).isdigit() else int(match.group(2))
+    return (major, minor) < ANTHROPIC_FTU_BELOW
 
 
 def _availability_index(availability: Any) -> dict[str, Any]:

@@ -145,6 +145,11 @@ def test_the_access_denied_detail_names_the_permission_to_grant() -> None:
     ("anthropic.claude-opus-5-5", False),
     ("us.openai.gpt-5.6-terra", False),
     ("anthropic.claude-sonnet", False),  # unparseable version -> never asserted on a guess
+    # A dated id carries an 8-digit YYYYMMDD where the minor would be; it is read as minor 0, so a
+    # dated Claude 4 is below the cutoff (not (4, 20240101), which would wrongly read as at or above).
+    # Synthetic dates (never-real ids) whose integer value is far above 7 so only the 8-digit rule passes.
+    ("anthropic.claude-sonnet-4-20240101-v1:0", True),
+    ("us.anthropic.claude-opus-4-20240101-v1:0", True),
 ])
 def test_first_use_form_only_for_anthropic_before_opus_4_7(model_id: str, needs: bool) -> None:
     assert AC.anthropic_needs_ftu(model_id) is needs

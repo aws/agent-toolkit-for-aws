@@ -61,8 +61,10 @@ def intro(region: Any, top_label: str) -> str:
     where = f" for {_e(region)}" if region else ""
     return (f"<p>Checked against the access you captured{where}. "
             f"Overall: {_e(top_label)}. Only a Reachable-now status means a model can be called today; for anything "
-            "else, complete the step shown before you move traffic. This reflects the access at capture time, so "
-            "re-check close to cutover.</p>")
+            "else, complete the step shown before you move traffic. The calling role still needs its own permission "
+            "to invoke each model on the endpoint it uses (<code>bedrock:InvokeModel</code>, or "
+            "<code>bedrock-mantle:CreateInference</code> for a Mantle target) — this check reads account-level "
+            "access, not IAM. This reflects the access at capture time, so re-check close to cutover.</p>")
 
 
 def readiness(access: Any) -> dict | None:
