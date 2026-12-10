@@ -21,7 +21,7 @@ Source: [AWS Marketplace as Connector Target](https://docs.aws.amazon.com/bedroc
 ## Step 1: Check the prerequisites
 
 - **A gateway.** Use the project's gateway, or create one (see [Add a gateway](../SKILL.md#add-a-gateway-if-none-exists)). The connector works in every commercial AWS Region where AgentCore Gateway is available, but not in the China Regions.
-- **The CLI can't add this target.** `agentcore add gateway-connector` (AgentCore CLI 1.6) offers only the `bedrock-knowledge-bases` and `web-search` connectors, and the CLI rejects any other connector at deploy. Create the gateway with the CLI if you like, then add the target with the AWS CLI or boto3 as shown in Step 3.
+- **The CLI can't add this target.** `agentcore add gateway-connector` (AgentCore CLI 1.6) offers only the `bedrock-knowledge-bases` and `web-search` connectors. Create the gateway with the CLI if you like (`agentcore add gateway --name <name> --authorizer-type AWS_IAM`, then `agentcore deploy`), and add the target with the AWS CLI or boto3 as shown in Step 3.
 - **A Region for payments.** AgentCore Payments is available in fewer Regions than Gateway. If the agent will pay for what it finds, pick a Region where both are available, or set the payment manager's Region explicitly in the payment code (Step 5).
 
 ## Step 2: Let the gateway's service role call AWS Marketplace
@@ -33,7 +33,7 @@ aws bedrock-agentcore-control get-gateway --gateway-identifier <GATEWAY_ID> \
   --query roleArn --output text --region <REGION>
 ```
 
-For a project gateway, `agentcore status --json` lists the gateway and its ID.
+For a project gateway, `agentcore status --json` lists the gateway's `arn`. The gateway ID is the last part of the ARN, after `gateway/`.
 
 Add this inline policy to the role. Remove the actions for any operation you don't expose. Catalog ARNs have no Region or account ID.
 
@@ -98,7 +98,7 @@ aws bedrock-agentcore-control get-gateway-target --gateway-identifier <GATEWAY_I
   --target-id <TARGET_ID> --query status --output text --region <REGION>
 ```
 
-Then `tools/list` on the gateway returns one tool per configured operation, named `<target-name>___<operation>`: `marketplace___SearchListings`, `marketplace___GetListing`, and `marketplace___ListFulfillmentOptions`. Connect the agent to the gateway as in [Generate gateway client code](../SKILL.md#generate-gateway-client-code). An AgentCore harness attaches the gateway as an `agentcore_gateway` tool, and its execution role needs `bedrock-agentcore:InvokeGateway` on the gateway ARN.
+Then `tools/list` on the gateway's MCP endpoint returns one tool per configured operation, named `<target-name>___<operation>`: `marketplace___SearchListings`, `marketplace___GetListing`, and `marketplace___ListFulfillmentOptions`. The MCP endpoint is the gateway URL followed by `/mcp`. `get-gateway` returns the URL without it. Connect the agent to the gateway as in [Generate gateway client code](../SKILL.md#generate-gateway-client-code). A gateway with `AWS_IAM` inbound auth needs SigV4-signed requests for the `bedrock-agentcore` service. An AgentCore harness attaches the gateway as an `agentcore_gateway` tool, and its execution role needs `bedrock-agentcore:InvokeGateway` on the gateway ARN.
 
 A quick check from the agent's MCP client:
 
@@ -115,10 +115,12 @@ The agent's flow is:
 
 1. `SearchListings` with what it needs. It reads `listingSummaries[].listingName`, `shortDescription`, and `publisher.displayName`, and takes the `productId` from `listingSummaries[].associatedEntities[].product.productId`.
 2. Optionally, `GetListing` with the `listingId` for more detail.
-3. `ListFulfillmentOptions` with the `productId`. Each `fulfillmentOptions[]` entry has `endpoints[].endpointUrl`, `endpoints[].authorizationTypes` (for example `PAYMENT_TOKEN`), `endpoints[].integrationProtocols`, `endpoints[].estimatedCostDescription`, and the seller's `usageInstructions`.
-4. Call the endpoint. It answers `402 Payment Required` with an x402 quote, and the agent pays with AgentCore Payments and retries.
+3. `ListFulfillmentOptions` with the `productId`. Each `fulfillmentOptions[].apiFulfillmentOption` has `endpoints[].endpointUrl`, `endpoints[].authorizationTypes` (`PAYMENT_TOKEN`), `endpoints[].estimatedCostDescription`, `endpoints[].schemas[].schemaUrl` (an OpenAPI document, when the seller provides one), and the seller's `usageInstructions`. Read the instructions: they say which paths take `GET` query parameters and which take a `POST` JSON body.
+4. Call the endpoint. An unpaid request answers `402 Payment Required` with an x402 version 2 quote whose `accepts` entry has `network` `aws:base`, `asset` `iso4217:USD`, and the price as a decimal `amount` such as `"0.001"`. The agent pays with AgentCore Payments and sends the same request again with the payment token.
 
-For step 4, use the **agents-build** skill's [AWS Billing path](../../agents-build/references/payments/microtransactions.md#aws-billing-path). With an AWS Billing connector, the charges go on the AWS bill of the account that owns the payment manager, so there's no wallet to fund. Its `x402_fetch` tool (`scripts/payments/process_payment_tool.py`) pays the quote and retries the request. A payment session's spending limit caps what the agent can spend.
+Most sellers are plain HTTPS APIs. If `endpoints[].integrationProtocols` lists `MCP` or `A2A`, the endpoint is an MCP server or an agent; follow the seller's instructions for it.
+
+For step 4, use the **agents-build** skill's [AWS Billing path](../../agents-build/references/payments/microtransactions.md#aws-billing-path). With an AWS Billing connector, the charges go on the AWS bill of the account that owns the payment manager, so there's no wallet to fund. Its `x402_fetch` tool (`scripts/payments/process_payment_tool.py`) pays the quote and retries the request. For a path that takes a JSON body, the agent passes `method="POST"` and `json_body`, and the same body goes with the paid retry. A payment session's spending limit caps what the agent can spend.
 
 Tell the developer before the agent pays for anything: the search tools are free, but each paid call spends real money from the payment session, up to its limit.
 
@@ -130,6 +132,7 @@ Create the payment client in the payment manager's Region, not the agent's defau
 |---|---|
 | A tool call returns `Access denied. The execution role needs aws-marketplace:SearchListings, ...` | The gateway's service role is missing the Step 2 policy, or the policy leaves out that operation's action. |
 | `tools/list` doesn't show a tool | The operation isn't in the target's `configurations`, or the target isn't `READY` yet. |
-| `agentcore deploy` fails with `Unsupported connector: aws-marketplace` | The CLI project lists the connector. Remove it from the project and add the target with the AWS CLI (Step 3). |
+| `agentcore add gateway-connector` fails with `expected one of "bedrock-knowledge-bases"\|"web-search"` | The CLI doesn't support this connector. Add the target with the AWS CLI or boto3 (Step 3). |
+| `tools/list` returns `UnknownOperationException` | The request went to the gateway URL without `/mcp`. |
 | Search works, but the payment fails with a Region or resource error | The payment client is in a different Region from the payment manager. Set the payment manager's Region explicitly. |
 | Removing the project leaves the gateway role or target behind | Delete the target and the inline policy first (Step 3). |
