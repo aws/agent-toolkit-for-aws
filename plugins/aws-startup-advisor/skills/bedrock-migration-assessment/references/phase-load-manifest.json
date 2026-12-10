@@ -82,6 +82,12 @@
         "references/checks/quota-check.md"
       ]
     },
+    "check: access": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/checks/access-check.md"
+      ]
+    },
     "check: test set": {
       "orchestrator": "SKILL.md",
       "files": [
@@ -92,6 +98,18 @@
       "orchestrator": "SKILL.md",
       "files": [
         "references/checks/features-check.md"
+      ]
+    },
+    "check: latency": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/checks/latency-check.md"
+      ]
+    },
+    "check: quality": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/checks/quality-check.md"
       ]
     }
   }
