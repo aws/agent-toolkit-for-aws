@@ -248,8 +248,12 @@ def gather(run_dir: Path) -> dict:
             parsed = json.loads(access_raw.decode("utf-8"))
         except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             parsed = None
+        # Only honour a result bound to the design this report renders; a result from an earlier
+        # design (the user changed Region or model and re-ran Design) is ignored, so the report shows
+        # the unverified-access go-live gate rather than the old models' access status.
         if isinstance(parsed, dict) and parsed.get("check") == "access" and parsed.get("ok") is True \
-                and isinstance(parsed.get("targets"), list):
+                and isinstance(parsed.get("targets"), list) \
+                and parsed.get("design_sha256") == inputs.get("aws-design-ai.json"):
             access = parsed
             inputs["access-readiness.json"] = hashlib.sha256(access_raw).hexdigest()
     return {"migration_id": status["migration_id"], "generated": generated, "data": data, "capability_gaps": capability_gaps,
@@ -424,10 +428,11 @@ ACCESS_STATUS_LABELS = {
     "requested_pending": "Access requested — pending",
     "not_available_in_region": "Not served in this Region",
     "model_not_found": "Not found in this Region",
-    "needs_explicit_enable": "Enable on the Bedrock console",
-    "needs_first_use_form": "Enable and submit the use-case form",
+    "needs_explicit_enable": "Enable by first use (GovCloud: Model access page)",
+    "needs_first_use_form": "Submit Anthropic's use-case details, then enable",
     "needs_mantle": "Verify on the bedrock-mantle endpoint",
     "needs_marketplace_perms": "Grant Marketplace permissions",
+    "needs_account_access": "Not authorized — needs account-level access",
     "unknown": "Not verified",
 }
 

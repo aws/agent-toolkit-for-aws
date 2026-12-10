@@ -449,10 +449,13 @@ def test_check_names_an_untouched_report_stale_when_a_section_is_added(tmp_path:
 
 # --------------------------------------------------------------------------- the Bedrock model-access section (PR 3 of #933)
 
-def _access(run: Path, *targets: dict, status: str) -> None:
+def _access(run: Path, *targets: dict, status: str, design_sha256: str | None = ...) -> None:
+    if design_sha256 is ...:  # bind to the run's current design by default
+        design_sha256 = hashlib.sha256((run / "aws-design-ai.json").read_bytes()).hexdigest()
     (run / "access-readiness.json").write_text(json.dumps({
         "ok": True, "check": "access", "status": status, "design_region": "us-east-1",
-        "availability_region": "us-east-1", "availability_read": True, "targets": list(targets)}))
+        "availability_region": "us-east-1", "design_sha256": design_sha256,
+        "availability_read": True, "targets": list(targets)}))
 
 
 def _target(source: str, aws: str, status: str, detail: str) -> dict:
@@ -515,6 +518,19 @@ def test_a_malformed_access_file_falls_back_to_the_gate_not_a_crash(tmp_path: Pa
     code, out = _cli("write", str(run))
     assert code == 0 and out["ok"], out
     assert "Model access has not been verified for this run" in _section_span(_html(run), "exec-access")
+
+
+def test_an_access_result_for_a_different_design_falls_back_to_the_gate(tmp_path: Path) -> None:
+    # the user changed Region or model and re-ran Design; the old access-readiness.json must not
+    # attach its status to the new design's report (PR 4 of #933, F3)
+    run = _run(tmp_path, "bma-estimate-measured")
+    _access(run, _target("gpt-4o", "us.anthropic.claude-sonnet-5", "enabled", "Reachable."),
+            status="enabled", design_sha256="0" * 64)  # a digest that does not match this run's design
+    code, out = _cli("write", str(run))
+    assert code == 0 and out["ok"], out
+    section = _section_span(_html(run), "exec-access")
+    assert "Model access has not been verified for this run" in section
+    assert "Reachable now" not in section
 
 
 def test_exec_access_is_required_only_under_the_bedrock_profile(tmp_path: Path) -> None:

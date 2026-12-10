@@ -94,6 +94,12 @@
         "references/checks/features-check.md"
       ]
     },
+    "check: access": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/checks/access-check.md"
+      ]
+    },
     "check: latency": {
       "orchestrator": "SKILL.md",
       "files": [
