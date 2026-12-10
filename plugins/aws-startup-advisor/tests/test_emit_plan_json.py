@@ -383,8 +383,8 @@ def test_infra_row_sources_survive_duplicate_labels_and_filtered_rows() -> None:
     }}
     original = json.loads(json.dumps(projected))
     rows = module._service_rows(projected)
-    assert [(key, field) for key, field, _ in rows] == [
-        ("run:web", "monthly"), ("run:worker", "mid"), ("free_control", None),
+    assert [(path, field) for path, field, _ in rows] == [
+        (("run:web",), "monthly"), (("run:worker",), "mid"), (("free_control",), None),
     ]
     assert [item["monthlyCost"] for _, _, item in rows] == [10, 20, 0]
     assert [item["serviceName"] for _, _, item in rows] == [
