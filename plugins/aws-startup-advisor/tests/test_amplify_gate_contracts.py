@@ -37,7 +37,7 @@ def test_both_skills_link_the_vendored_gate() -> None:
 def test_gate_requires_web_app_no_disqualifier_and_new_to_aws() -> None:
     text = _flat(_read(GATE))
     assert "all three checks pass" in text
-    assert "What kind of app are you deploying?" in text
+    assert "What kind of app are you building or deploying?" in text
     assert "How familiar are you with AWS?" in text
     assert "Only option 1 passes." in text
     for disqualifier in ("Terraform", "Dockerfile", "HIPAA", "Vercel", "launch-with-aws", "Lightsail"):
@@ -58,6 +58,7 @@ def test_start_building_keeps_todays_flow_when_the_gate_fails() -> None:
     assert "continue with the discovery flow and defaults below as if the gate had not run" in text
     assert "if it fails, discovery continues with every topic still open" in text
     assert "AWS Budgets still does" in text
+    assert "After a hand-off to `aws-amplify`, skip this skill's implementation phase" in text
 
 
 def test_journey_names_aws_amplify_only_behind_the_gate() -> None:
@@ -118,3 +119,30 @@ def test_gen1_markers_win_over_amplify_yml() -> None:
     skip = _flat(_read(GATE)[_read(GATE).index("## Skip the gate"):_read(GATE).index("## The gate")])
     assert "`amplify.yml` with no Gen 1 marker below" in skip
     assert "even with an `amplify.yml` build spec" in skip
+
+
+def test_hosting_only_iac_offers_amplify_alongside_the_existing_iac() -> None:
+    text = _flat(_read(GATE))
+    assert "IaC that only hosts a static site (S3, CloudFront, a deploy pipeline for them) does not fail this check" in text
+    assert "creates more than static hosting" in text
+    assert "Keep using my existing CDK" in text
+    assert "Replace option 3 (do not add a fourth option)" in text
+    assert "If unsure, treat it as more than hosting" in text
+    assert "Never suggest deleting or destroying existing infrastructure" in text
+
+
+def test_scheduled_reminders_still_rule_amplify_out() -> None:
+    text = _flat(_read(GATE))
+    assert "scheduled jobs outside the web app (for example appointment reminders sent on a schedule)" in text
+    raw = _read(GATE)
+    rec = raw[raw.index("## Recommend"):raw.index("## Hand off")].replace("\n> ", "\n")
+    assert "no scheduled jobs or background workers" in _flat(rec), "the recommendation must name scheduled jobs as an assumption"
+
+
+def test_start_building_runs_the_gate_for_build_requests() -> None:
+    text = _flat(_read(START_BUILDING_MD))
+    assert "When my request is to build, deploy, or host a website or web app" in text
+    gate = _flat(_read(GATE))
+    assert "In `start-building-for-startups` only" in gate and "Build it with AWS Amplify (recommended)" in gate
+    assert "`architect-for-startups` keeps \"Deploy with AWS Amplify\"" in gate
+    assert "Build it with" not in _read(ARCHITECT_MD)
