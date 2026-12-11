@@ -1,0 +1,209 @@
+<!doctype html>
+<!--
+  Sandbox checkout page for AgentCore Payments agentic e-commerce, served by
+  `python checkout_backend.py --serve`. Flow: buyer approval widget -> backend
+  InitiatePaymentIntent -> the payment service provider's own checkout (Stripe
+  Payment Element, PayPal button, or Amazon Pay button) -> backend
+  AuthorizePaymentIntent -> optional capture for FUTURE.
+  Open it as /?paymentIntentId=<id> in your own browser (not an automated one).
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sandbox checkout</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 560px; margin: 2rem auto; padding: 0 1rem; color: #16191f; }
+    #approval { max-width: 480px; min-height: 420px; }
+    #psp { margin-top: 1rem; }
+    #status { padding: 0.75rem; background: #f2f3f3; border-radius: 6px; white-space: pre-wrap; }
+    button { padding: 0.5rem 1rem; margin-top: 0.75rem; }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <h1>Sandbox checkout</h1>
+  <p>Payment intent: <code id="intent-id"></code></p>
+  <div id="status">Loading...</div>
+  <div id="approval"></div>
+  <div id="psp"></div>
+  <button id="pay" hidden>Pay</button>
+  <button id="capture" hidden>Capture the authorized amount</button>
+
+  <script type="module">
+    import { captureBuyerApproval } from "/buyer-approval-sdk.js";
+
+    const params = new URLSearchParams(window.location.search);
+    const amazonCheckoutSessionId = params.get("amazonCheckoutSessionId");
+    // Amazon Pay and Stripe SETUP return to a fixed returnUrl without the intent ID, so this sandbox page keeps it in
+    // sessionStorage (one tab only). In production, keep it in the buyer's server-side session instead: the return can
+    // happen in another tab or in the provider's app.
+    const intentId = params.get("paymentIntentId") || sessionStorage.getItem("paymentIntentId");
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $("status").textContent = text; };  // textContent: never render server text as HTML
+
+    async function api(path, body = {}) {
+      const response = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paymentIntentId: intentId, ...body }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      return data;
+    }
+
+    function loadScript(src) {
+      return new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = src;
+        script.onload = resolve;
+        script.onerror = () => reject(new Error(`Could not load ${src}`));
+        document.head.appendChild(script);
+      });
+    }
+
+    async function finish(result) {
+      show(`Payment intent status: ${result.status}` + (result.captureStatus ? `\nCapture: ${result.captureStatus}` : ""));
+      if (result.status === "AUTHORIZED") {  // FUTURE hold. SETUP charges run from your backend, not this page.
+        $("capture").hidden = false;
+        $("capture").onclick = async () => {
+          $("capture").hidden = true;
+          try {
+            const captured = await api("/api/capture");
+            show(`Payment intent status: ${captured.status}\nCapture: ${captured.captureStatus || ""}`);
+          } catch (err) {  // click handlers run after main(), so main().catch() doesn't see this
+            show(`Capture failed: ${err.message}`);
+            $("capture").hidden = false;
+          }
+        };
+      }
+    }
+
+    // The buyer already paid with the provider, so a failed authorize (for example, "still processing" or
+    // "another authorization in progress") is retried, never paid again. The stored intent ID is kept until it succeeds.
+    async function authorizeAndFinish(provider, body = {}) {
+      try {
+        await finish(await api("/api/authorize", body));
+        sessionStorage.removeItem("paymentIntentId");
+      } catch (err) {  // click and provider callbacks run after main(), so main().catch() doesn't see this
+        show(`Authorize failed: ${err.message}\nThe buyer already paid with ${provider}. Retry to read the result.`);
+        $("pay").textContent = "Retry authorization";
+        $("pay").onclick = async () => { $("pay").hidden = true; await authorizeAndFinish(provider, body); };
+        $("pay").hidden = false;
+      }
+    }
+
+    async function stripeCheckout(data, config) {
+      if (data.setupCheckoutUrl) {  // SETUP: the buyer saves a payment method on a Stripe-hosted page
+        show("Redirecting to Stripe to save a payment method...");
+        sessionStorage.setItem("paymentIntentId", intentId);  // Stripe returns to returnUrl without it
+        window.location.assign(data.setupCheckoutUrl);
+        return;
+      }
+      await loadScript("https://js.stripe.com/v3/");
+      const stripe = window.Stripe(data.publishableKey || config.stripePublishableKey);
+      const elements = stripe.elements({ clientSecret: data.clientSecret });
+      elements.create("payment").mount("#psp");
+      $("pay").hidden = false;
+      $("pay").onclick = async () => {
+        const { error } = await stripe.confirmPayment({
+          elements,
+          confirmParams: { return_url: `${window.location.origin}/?paymentIntentId=${encodeURIComponent(intentId)}` },
+          redirect: "if_required",
+        });
+        if (error) { show(`Stripe: ${error.message}`); return; }
+        $("pay").hidden = true;
+        await authorizeAndFinish("Stripe");
+      };
+      show("Pay with a Stripe test card, for example 4242 4242 4242 4242.");
+    }
+
+    async function paypalCheckout(data, config, start) {
+      if (!config.paypalClientId) throw new Error("Set CHECKOUT_PAYPAL_CLIENT_ID for the PayPal button.");
+      const query = new URLSearchParams({
+        "client-id": config.paypalClientId,
+        currency: start.currency || "USD",
+        intent: start.captureStrategy === "FUTURE" ? "authorize" : "capture",
+      });
+      await loadScript(`https://www.paypal.com/sdk/js?${query}`);
+      await window.paypal.Buttons({
+        createOrder: () => data.orderId,
+        onApprove: async () => authorizeAndFinish("PayPal"),
+        onError: (err) => show(`PayPal: ${err}`),
+      }).render("#psp");
+      show("Sign in with your PayPal sandbox buyer account and approve the payment.");
+    }
+
+    async function amazonPayCheckout(data, config) {
+      const host = config.amazonPayRegion === "EU" ? "static-eu.payments-amazon.com" : "static-na.payments-amazon.com";
+      await loadScript(`https://${host}/checkout.js`);
+      sessionStorage.setItem("paymentIntentId", intentId);  // Amazon Pay returns to returnUrl without it
+      const button = document.createElement("div");
+      button.id = "AmazonPayButton";
+      $("psp").appendChild(button);
+      window.amazon.Pay.renderButton("#AmazonPayButton", {
+        merchantId: data.merchantId,
+        publicKeyId: data.publicKeyId,
+        ledgerCurrency: data.ledgerCurrency,
+        sandbox: data.sandbox,
+        productType: data.productType,
+        placement: data.placement,
+        createCheckoutSessionConfig: {
+          payloadJSON: data.buttonPayload,  // signed by AgentCore Payments: pass it unchanged
+          signature: data.signature,
+          publicKeyId: data.publicKeyId,
+          algorithm: data.algorithm,
+        },
+      });
+      show("Choose the Amazon Pay button and pay as your sandbox buyer.");
+    }
+
+    async function main() {
+      if (!intentId) { show("Open this page as /?paymentIntentId=<id>."); return; }
+      $("intent-id").textContent = intentId;
+
+      if (amazonCheckoutSessionId) {  // Amazon Pay redirected back to returnUrl
+        await authorizeAndFinish("Amazon Pay", { amazonCheckoutSessionId });
+        return;
+      }
+
+      const redirectStatus = params.get("redirect_status");  // Stripe returned from a redirect-based method
+      if (redirectStatus === "succeeded" || redirectStatus === "processing") {
+        await authorizeAndFinish("Stripe");
+        return;
+      }
+      const current = await api("/api/status");
+      // SETUP skips authorization: GetPaymentIntent moves it from SAVE_PENDING to SAVED after Stripe's hosted save.
+      if (["SAVE_PENDING", "SAVED", "SAVE_FAILED"].includes(current.status)) {
+        if (current.status === "SAVE_PENDING") {  // keep the ID, so a reload of the fixed return URL checks again
+          sessionStorage.setItem("paymentIntentId", intentId);
+          show("Waiting for Stripe to confirm the saved payment method. Reload to check.");
+        } else {
+          sessionStorage.removeItem("paymentIntentId");
+          show(`Payment intent status: ${current.status}`);
+        }
+        return;
+      }
+      if (!["CREATED", "INITIATED"].includes(current.status)) { await finish(current); return; }
+      if (redirectStatus) show(`Stripe: the payment wasn't completed (${redirectStatus}). Try again.`);
+      if (current.buyerApprovalStatus !== "BUYER_APPROVAL_CONFIRMED") {
+        show("Review and approve the payment in the widget.");
+        const { buyerApprovalUrl } = await api("/api/approval-url");
+        const result = await captureBuyerApproval({ container: $("approval"), buyerApprovalUrl });
+        if (result.status !== "CONFIRMED") { show(`Buyer approval ${result.status}. Start a new checkout.`); return; }
+      }
+
+      $("approval").hidden = true;
+      const start = await api("/api/start");  // the backend confirms approval with GetPaymentIntent first
+      const config = await (await fetch("/config")).json();
+      if (start.provider === "stripe") await stripeCheckout(start.partnerIntentData, config);
+      else if (start.provider === "paypal") await paypalCheckout(start.partnerIntentData, config, start);
+      else if (start.provider === "amazonpay") await amazonPayCheckout(start.partnerIntentData, config);
+      else show("Unsupported payment service provider.");
+    }
+
+    main().catch((err) => show(`Error: ${err.message}`));
+  </script>
+</body>
+</html>

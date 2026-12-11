@@ -12,7 +12,7 @@ description: >
   "set a spend limit for the agent", "ProcessPayment failed",
   or "why did my agent refuse to pay".
   Not for BUILDING payment capability for end users, including wallets
-  and framework middleware; use agents-build and references/payments.md.
+  and framework middleware; use agents-build and references/payments/microtransactions.md.
   For non-paid APIs via Gateway use agents-connect. For inbound auth use
   agents-harden. For project scaffolding use agents-get-started.
 allowed-tools: Read Bash
@@ -57,12 +57,12 @@ paywall mid-task and settling it.
 If you are **writing an agent that will take payments or pay on behalf of its own end
 users** — provisioning a wallet per customer, wiring a payments plugin or middleware
 into a product you are shipping — that is
-the **`agents-build`** skill and its `references/payments.md`. It covers the
+the **`agents-build`** skill and its `references/payments/microtransactions.md`. It covers the
 framework-native integrations and the per-end-user data plane.
 
 The distinction is who spends:
 
-| | `agents-build` → `references/payments.md` | `agents-pay` (this skill) |
+| | `agents-build` → `references/payments/microtransactions.md` | `agents-pay` (this skill) |
 |---|---|---|
 | Question | "How do I give the agent I'm building the ability to pay?" | "This agent needs to pay for this thing now" |
 | When | Build time, in a product you ship | Run time, in the session you are in |
@@ -384,7 +384,7 @@ header.
 > **Writing a Python agent rather than driving one?** Registering payment tools into
 > Strands, LangGraph, or the OpenAI Agents SDK — and the framework-native payments
 > plugin and middleware — is build-time work, covered by
-> the **`agents-build`** skill and its `references/payments.md`. Note that those
+> the **`agents-build`** skill and its `references/payments/microtransactions.md`. Note that those
 > native integrations settle payments inside the framework, so this skill's policy gate
 > is not in the path; see "The gate only covers what routes through it" in
 > [`references/security-model.md`](references/security-model.md).
