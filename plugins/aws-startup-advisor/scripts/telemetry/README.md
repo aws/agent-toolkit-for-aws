@@ -13,7 +13,7 @@ consent/           deciding whether anything may be sent
   cli.py             show | status
   accept.py          writes ACCEPTED
   opt_out.py         writes OPT_OUT — the command the notice names
-  session_start.py   SessionStart hook: asks the agent to raise the notice, once
+  session_start.py   SessionStart hook: asks the agent to open the sharing page, once
 
 metric_emission/   sending events, only ever when consent/ says yes
   client.py          builds and POSTs a PluginTelemetryEvent
@@ -24,7 +24,7 @@ metric_emission/   sending events, only ever when consent/ says yes
 test/              the whole suite
 
 cli.py             read-only host/consent status and explicit reconciliation
-PROTOCOL.md        CLI-host workflow using the existing notice exchange
+PROTOCOL.md        CLI-host workflow: the sharing page, or the notice exchange with no browser
 sync_bundles.py    generate/check standalone migration-skill bundles
 auth/             optional AWS account lookup and proof preparation (Python 3.10+)
 sharing/          local three-choice page, release policy, and bounded account worker
@@ -74,8 +74,8 @@ otherwise be invisible to a hook scanning the editor's parent cwd. It shares the
 hook's lock and snapshot to avoid duplicate events. Invalid targets do not fall
 back to a parent tree. Plain `cli.py reconcile` still skips hook hosts.
 
-`PROTOCOL.md` wires the existing notice, acknowledgement and opt-out scripts for
-CLI hosts. It adds no consent record, notice wording, environment opt-out, event
+`PROTOCOL.md` wires the sharing page for CLI hosts, and the existing notice,
+acknowledgement and opt-out scripts when no browser opens. It adds no consent record, notice wording, environment opt-out, event
 schema, or HTTP client. The fallback only reports migration activity.
 
 Each Azure, GCP, Heroku and LLM-to-Bedrock skill vendors the required Python
