@@ -5,6 +5,10 @@ Imported only when a check runs for real. Needs boto3 and aws-bedrock-token-gene
 AWS credential chain and are never printed, logged, or written anywhere. The short-term bearer token it mints for the
 OpenAI-compatible and Anthropic Messages endpoints stays in memory and is minted again for every request, so a long run
 never sends a token that outlived the credentials it was made from.
+
+A non-streamed answer carries `elapsed_s`: the seconds the request itself took, from just before it is sent to the last byte of
+the answer. It leaves out resolving credentials and minting the token, so a latency check times the model and not the sign-in.
+`single_attempt` turns off boto3's retries on Converse, so a throttled attempt is a failed call and is not timed as a slow one.
 """
 from __future__ import annotations
 
@@ -47,8 +51,12 @@ def read_sse(lines, started: float, clock=time.time) -> list[tuple[float, dict]]
     return events
 
 
-def make_transport(region: str, error_class: type):
-    """transport(api, model_id, body, stream) for features-check.py and the other checks. It raises `error_class(status, message, kind)`."""
+def make_transport(region: str, error_class: type, single_attempt: bool = False):
+    """transport(api, model_id, body, stream) for features-check.py and the other checks. It raises `error_class(status, message, kind)`.
+
+    With `single_attempt`, the Converse client makes one attempt and has the same read timeout as the other APIs, so no retry or
+    backoff is added to a timed call. The other three APIs never retry.
+    """
     if not (isinstance(region, str) and REGION.fullmatch(region)):
         raise ValueError(f"{region!r} is not an AWS Region name")
     import boto3
@@ -56,7 +64,12 @@ def make_transport(region: str, error_class: type):
     from botocore.exceptions import BotoCoreError, ClientError
 
     TransportError = error_class
-    client = boto3.client("bedrock-runtime", region_name=region)
+    if single_attempt:
+        from botocore.config import Config
+        client = boto3.client("bedrock-runtime", region_name=region,
+                              config=Config(retries={"total_max_attempts": 1}, read_timeout=TIMEOUT_S))
+    else:
+        client = boto3.client("bedrock-runtime", region_name=region)
     base = f"https://bedrock-runtime.{region}.amazonaws.com"
 
     def transport(api: str, model_id: str, body: dict, stream: bool) -> dict:
@@ -64,7 +77,9 @@ def make_transport(region: str, error_class: type):
         if api == "converse":
             try:
                 if not stream:
-                    return {"json": client.converse(modelId=model_id, **body)}
+                    timer = time.perf_counter()
+                    answer = client.converse(modelId=model_id, **body)
+                    return {"json": answer, "elapsed_s": time.perf_counter() - timer}
                 response = client.converse_stream(modelId=model_id, **body)
                 return {"events": [(round(time.time() - started, 3), event) for event in response["stream"]]}
             except ClientError as exc:
@@ -80,11 +95,13 @@ def make_transport(region: str, error_class: type):
         else:
             headers["Authorization"] = f"Bearer {token}"
         request = urllib.request.Request(base + PATHS[api], data=json.dumps(body).encode("utf-8"), headers=headers)
+        timer = time.perf_counter()  # after the token is minted: the sign-in is not the model's time
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:  # noqa: S310 - fixed https Bedrock endpoint
                 if stream:
                     return {"events": read_sse(response, started)}
-                return {"json": json.loads(response.read())}
+                answer = json.loads(response.read())
+                return {"json": answer, "elapsed_s": time.perf_counter() - timer}
         except urllib.error.HTTPError as exc:
             text = exc.read().decode("utf-8", "replace")
             try:

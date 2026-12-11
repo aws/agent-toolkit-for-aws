@@ -42,7 +42,7 @@
         "root_heading": "gcp-resource-inventory.json",
         "sections": {
           "Live discovery extensions": "",
-          "@L128": "resources[]"
+          "@L133": "resources[]"
         },
         "ignore_headings": [
           "gcp-resource-clusters.json"
@@ -51,7 +51,7 @@
           "resources[].config"
         ],
         "_open_paths_why": "schema-discover-iac.md documents one sample config; per-resource-type config shapes are not published, so config keys cannot be judged unknown.",
-        "_sections_why": "@L128 is the single-resource 'Example:' block under the inventory heading; it documents one resources[] item, not the root. 'Live discovery extensions' documents root-level additions (metadata, resources[], live_metadata), so it merges into the root.",
+        "_sections_why": "@L133 is the single-resource 'Example:' block under the inventory heading; it documents one resources[] item, not the root. 'Live discovery extensions' documents root-level additions (metadata, resources[], live_metadata), so it merges into the root.",
         "extra_shapes": [
           {
             "shape": "skills/gcp-to-aws/references/shared/schema-graviton.md",
