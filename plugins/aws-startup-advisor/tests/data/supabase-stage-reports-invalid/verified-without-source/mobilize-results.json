@@ -1,0 +1,244 @@
+{
+  "schema_version": 1,
+  "stage": "mobilize",
+  "run_id": "0512-1030",
+  "project": "example-project",
+  "generated_at": "2026-05-12T11:00:00Z",
+  "decisions": {
+    "network_consent": {
+      "summary": "Allow the migration to reach the source over IPv6 and the target over private networking",
+      "status": "verified",
+      "source": "user confirmation in chat",
+      "recorded_at": "2026-05-12T10:40:00Z"
+    },
+    "target": {
+      "engine": "aurora-postgresql",
+      "engine_version": "15.10",
+      "region": "us-east-1",
+      "capacity_model": "serverless_v2",
+      "min_acu": 0.5,
+      "max_acu": 4,
+      "auto_pause": true,
+      "auto_pause_seconds": 300,
+      "instance_class": "db.serverless",
+      "data_api": true,
+      "encrypted": true,
+      "backup_retention_days": 7,
+      "admin_credentials_managed": true,
+      "subnet_group": "example-private-subnets",
+      "vpc_id": "vpc-example",
+      "network_type": "DUAL",
+      "parameter_group": "example-parameter-group"
+    },
+    "extension_check": {
+      "rows_checked": 97,
+      "installed": [
+        "plpgsql"
+      ],
+      "status": "verified",
+      "source": "pg_available_extensions query on the cluster",
+      "detail": "Seven of the listed extensions are available; the others are not offered by Aurora",
+      "recorded_at": "2026-05-12T11:00:00Z"
+    },
+    "extensions": [
+      {
+        "name": "pgcrypto",
+        "label": "compatible",
+        "label_source": "docs",
+        "decision": "keep",
+        "note": "Listed in the Aurora documentation"
+      },
+      {
+        "name": "pg_trgm",
+        "label": "compatible",
+        "label_source": "fixed_list",
+        "decision": "keep",
+        "note": "On the skill fixed list"
+      },
+      {
+        "name": "pg_stat_statements",
+        "label": "compatible",
+        "label_source": "cluster",
+        "decision": "keep",
+        "note": "Checked on the target cluster"
+      }
+    ],
+    "replication": {
+      "method": "online-dms",
+      "reason": "Online DMS selected to keep the write stop short",
+      "dms": {
+        "schema_method": "B",
+        "plugin": "test_decoding",
+        "target_prep_mode": "DO_NOTHING",
+        "fk_bypass": "after_connect_script",
+        "reasons": {
+          "schema_method": "The schema is created first with pg_dump so foreign keys, indexes and defaults exist before DMS loads data.",
+          "plugin": "test_decoding is built in on Supabase and needs no extension install.",
+          "target_prep_mode": "The tables already exist, so DMS must not drop or truncate them.",
+          "fk_bypass": "31 foreign keys exist, so the target endpoint runs session_replication_role = replica to let tables load in any order."
+        }
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "aurora-cluster",
+      "name": "example-cluster",
+      "arn": "arn:aws:rds:us-east-1:111122223333:cluster:example-cluster",
+      "purpose": "Migration target",
+      "monthly_cost_usd": 43.2,
+      "cost_basis": "0.5 ACU minimum, always on",
+      "delete_command": "aws rds delete-db-cluster --db-cluster-identifier example-cluster --skip-final-snapshot",
+      "state": "created",
+      "status": "verified",
+      "recorded_at": "2026-05-12T10:55:00Z"
+    },
+    {
+      "type": "security-group",
+      "name": "example-target-sg",
+      "arn": "arn:aws:ec2:us-east-1:111122223333:security-group/sg-0123456789abcdef0",
+      "purpose": "Allow the check host to reach the target",
+      "monthly_cost_usd": 0,
+      "cost_basis": "No charge",
+      "delete_command": "aws ec2 delete-security-group --group-id sg-0123456789abcdef0",
+      "state": "created",
+      "status": "verified",
+      "source": "aws ec2 describe-security-groups",
+      "recorded_at": "2026-05-12T10:50:00Z"
+    },
+    {
+      "type": "dms-replication-instance",
+      "name": "example-dms-instance",
+      "arn": "arn:aws:dms:us-east-1:111122223333:rep:EXAMPLEINSTANCE",
+      "purpose": "Runs the replication task",
+      "monthly_cost_usd": 12.5,
+      "cost_basis": "Smallest instance class, on for the migration only",
+      "delete_command": "aws dms delete-replication-instance --replication-instance-arn arn:aws:dms:us-east-1:111122223333:rep:EXAMPLEINSTANCE",
+      "state": "created",
+      "status": "verified",
+      "source": "aws dms describe-replication-instances",
+      "recorded_at": "2026-05-12T10:56:00Z"
+    },
+    {
+      "type": "dms-endpoint",
+      "name": "example-source-endpoint",
+      "arn": "arn:aws:dms:us-east-1:111122223333:endpoint:EXAMPLESOURCE",
+      "purpose": "Source connection",
+      "monthly_cost_usd": null,
+      "cost_basis": "No separate charge",
+      "delete_command": "aws dms delete-endpoint --endpoint-arn arn:aws:dms:us-east-1:111122223333:endpoint:EXAMPLESOURCE",
+      "state": "created",
+      "status": "verified",
+      "source": "aws dms describe-endpoints",
+      "recorded_at": "2026-05-12T10:57:00Z"
+    }
+  ],
+  "connectivity_checks": [
+    {
+      "name": "Source reachable over IPv6",
+      "kind": "ipv6",
+      "status": "verified",
+      "source": "psql SELECT 1 from the check host",
+      "recorded_at": "2026-05-12T10:50:00Z"
+    },
+    {
+      "name": "Target reachable from the check host",
+      "kind": "control",
+      "status": "verified",
+      "source": "psql SELECT 1 on the target",
+      "recorded_at": "2026-05-12T10:58:00Z"
+    },
+    {
+      "name": "DMS source endpoint test",
+      "kind": "dms_connection",
+      "status": "verified",
+      "source": "aws dms describe-connections",
+      "recorded_at": "2026-05-12T10:59:00Z"
+    },
+    {
+      "name": "DMS target endpoint test",
+      "kind": "dms_connection",
+      "status": "verified",
+      "source": "aws dms describe-connections",
+      "recorded_at": "2026-05-12T10:59:30Z"
+    }
+  ],
+  "schema": {
+    "method": "pg_dump schema-only restore",
+    "applied": {
+      "status": "verified",
+      "source": "psql -f schema.sql",
+      "recorded_at": "2026-05-12T10:58:00Z"
+    },
+    "parity": [
+      {
+        "object": "tables",
+        "source": 7,
+        "target": 7
+      },
+      {
+        "object": "columns",
+        "source": 41,
+        "target": 41
+      },
+      {
+        "object": "indexes",
+        "source": 12,
+        "target": 12
+      },
+      {
+        "object": "primary_keys",
+        "source": 7,
+        "target": 7
+      },
+      {
+        "object": "unique",
+        "source": 3,
+        "target": 3
+      },
+      {
+        "object": "check",
+        "source": 2,
+        "target": 2
+      },
+      {
+        "object": "foreign_keys",
+        "source": 6,
+        "target": 6
+      }
+    ],
+    "parity_difference_note": "",
+    "skipped": [
+      {
+        "item": "supabase_vault extension",
+        "reason": "Not available on Aurora"
+      }
+    ]
+  },
+  "pilot": {
+    "ran": true,
+    "scope": "One table, full load and change capture",
+    "tables": [
+      "app_table_6"
+    ],
+    "duration_seconds": 95,
+    "status": "verified",
+    "source": "DMS task statistics",
+    "recorded_at": "2026-05-12T11:00:00Z"
+  },
+  "incidents": [
+    {
+      "at": "2026-05-12T10:45:00Z",
+      "what": "The first connection attempt timed out",
+      "recovery": "Opened the security group rule for the check host",
+      "status": "verified"
+    }
+  ],
+  "open_items": [
+    "Confirm the maintenance window with the application owner"
+  ],
+  "verdict": {
+    "outcome": "ready_for_migrate",
+    "reason": "Target, schema and connectivity verified"
+  }
+}

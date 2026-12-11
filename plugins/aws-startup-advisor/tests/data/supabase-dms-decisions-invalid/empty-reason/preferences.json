@@ -1,0 +1,257 @@
+{
+  "metadata": {
+    "clarify_mode": "full",
+    "questions_asked": [
+      "Q2",
+      "Q3",
+      "Q4",
+      "Q5",
+      "Q6",
+      "Q8",
+      "Q9",
+      "Q10",
+      "Q11",
+      "Q12",
+      "Q14",
+      "Q16",
+      "Q18",
+      "Q19"
+    ],
+    "questions_defaulted": [
+      "Q7",
+      "Q17"
+    ],
+    "questions_skipped_extracted": [
+      "Q1",
+      "Q15"
+    ],
+    "questions_deferred": [
+      "Q13",
+      "Q20",
+      "Q21",
+      "Q22",
+      "Q23",
+      "Q24",
+      "Q25"
+    ],
+    "inventory_clarifications": {}
+  },
+  "sources": {
+    "Q1": "extracted",
+    "Q2": "user",
+    "Q3": "user",
+    "Q4": "user",
+    "Q5": "user",
+    "Q6": "user",
+    "Q7": "default",
+    "Q8": "user",
+    "Q9": "user",
+    "Q10": "user",
+    "Q11": "user",
+    "Q12": "user",
+    "Q14": "user",
+    "Q15": "extracted",
+    "Q16": "user",
+    "Q17": "default",
+    "Q18": "user",
+    "Q19": "user"
+  },
+  "source": {
+    "plan": "Pro",
+    "compute_size": "Small",
+    "current_monthly": 55,
+    "current_monthly_source": "user_stated"
+  },
+  "business": {
+    "drivers": [
+      "vpc_isolation",
+      "aws_integration",
+      "availability"
+    ],
+    "environment": "production",
+    "downtime": "near_zero",
+    "compliance": [
+      "none_stated"
+    ],
+    "availability": "multi_az"
+  },
+  "target": {
+    "region": "us-east-1",
+    "profile": "migration-sandbox",
+    "cluster": {
+      "mode": "new",
+      "id": "orders-app-aurora",
+      "db_name": "postgres",
+      "version": "15",
+      "capacity": {
+        "model": "serverless_v2",
+        "acu_min": 0.5,
+        "acu_max": 4
+      },
+      "multi_az": true,
+      "encryption": true,
+      "backup_days": 7
+    },
+    "vpc": {
+      "status": "deferred_to_mobilize"
+    },
+    "account": {
+      "id": "111122223333",
+      "environment": "production",
+      "shared": false,
+      "acknowledged": true
+    },
+    "existing_resources": [],
+    "prior_migration_evidence": true,
+    "public_access_exception": null
+  },
+  "application": {
+    "hosting": "Vercel",
+    "platform_plan": "Pro",
+    "framework": "Next.js",
+    "driver": "supabase-js",
+    "pooler": "Supavisor"
+  },
+  "features": {
+    "auth": {
+      "detected": true,
+      "intent": "cognito"
+    },
+    "storage": {
+      "detected": true,
+      "intent": "s3"
+    },
+    "realtime": {
+      "detected": false,
+      "intent": "n/a"
+    },
+    "edge_functions": {
+      "detected": false,
+      "intent": "n/a"
+    },
+    "postgrest": {
+      "detected": true,
+      "intent": "direct_driver"
+    },
+    "rls": {
+      "detected": true,
+      "intent": "keep_on_aurora"
+    }
+  },
+  "cost": {
+    "scope": "database_plus_replacement_services",
+    "commitment_tolerance": "1_year_max",
+    "replacement_services": "cognito_and_s3"
+  },
+  "execution": {},
+  "decisions": {
+    "path": "online-dms",
+    "path_mode": "full_path",
+    "plan_verdict": {
+      "outcome": "conditional_go",
+      "outcome_label": "Proceed with conditions",
+      "conditions": [
+        "2 tables have no primary key (audit_log, event_queue), so they use DMS instead of native replication",
+        "1 extension is unsupported on Aurora (pgsodium) and must be replaced or dropped before cutover",
+        "8 row-level security policies reference Supabase auth functions and must be rewritten"
+      ],
+      "would_flip_if": [
+        "pgsodium turns out to be unused, which removes the extension condition"
+      ]
+    },
+    "plan_confirmed": true,
+    "approval": {
+      "approver": "user",
+      "confirmed_on": "2026-06-01"
+    },
+    "replication_path": "native logical replication for tables with primary keys, DMS for the rest",
+    "validation_strategy": "row counts plus checksums on a sample of large tables",
+    "instance_sizing": "serverless_v2 0.5 to 4 ACU",
+    "dms": {
+      "schema_method": "B",
+      "plugin": "test_decoding",
+      "target_prep_mode": "DO_NOTHING",
+      "fk_bypass": "after_connect_script",
+      "reasons": {
+        "schema_method": "The schema is created first with pg_dump so foreign keys, indexes and defaults exist before DMS loads data.",
+        "plugin": "",
+        "target_prep_mode": "The tables already exist, so DMS must not drop or truncate them.",
+        "fk_bypass": "31 foreign keys exist, so the target endpoint runs session_replication_role = replica to let tables load in any order."
+      }
+    }
+  },
+  "assumptions": [
+    {
+      "id": "Q7",
+      "label": "Availability and DR posture",
+      "value": "Multi-AZ for production",
+      "consequence": "The cluster is created with a second instance in another Availability Zone",
+      "status": "defaulted",
+      "asked_at": "now"
+    },
+    {
+      "id": "Q17",
+      "label": "Workload shape",
+      "value": "Derived from connection and performance baseline",
+      "consequence": "Sets the Serverless v2 ACU range",
+      "status": "defaulted",
+      "asked_at": "now"
+    },
+    {
+      "id": "Q13",
+      "label": "Target VPC and subnets",
+      "value": "Not yet decided",
+      "consequence": "Network layout is assessed with your consent in Mobilize",
+      "status": "deferred",
+      "asked_at": "Mobilize Decision 0"
+    },
+    {
+      "id": "Q20",
+      "label": "Execution method for DDL and dumps",
+      "value": "Not yet decided",
+      "consequence": "Decides whether a bastion or the Data API runs the schema load",
+      "status": "deferred",
+      "asked_at": "Mobilize Decision 1"
+    },
+    {
+      "id": "Q21",
+      "label": "Source-side write actions",
+      "value": "Not yet decided",
+      "consequence": "Decides who runs the publication and slot commands on Supabase",
+      "status": "deferred",
+      "asked_at": "Mobilize"
+    },
+    {
+      "id": "Q22",
+      "label": "Online connectivity",
+      "value": "Not yet decided",
+      "consequence": "Decides how the replication task reaches Supabase",
+      "status": "deferred",
+      "asked_at": "Mobilize Decision 0"
+    },
+    {
+      "id": "Q23",
+      "label": "Team experience with replication and DMS",
+      "value": "Not yet decided",
+      "consequence": "Sets the pilot scope",
+      "status": "deferred",
+      "asked_at": "Mobilize Decision 9"
+    },
+    {
+      "id": "Q24",
+      "label": "Cutover, rollback, and decommission details",
+      "value": "Not yet decided",
+      "consequence": "Fixes the maintenance-window approach and replication cleanup timing",
+      "status": "deferred",
+      "asked_at": "Migrate gate"
+    },
+    {
+      "id": "Q25",
+      "label": "Modernize priorities",
+      "value": "Not yet decided",
+      "consequence": "Orders the post-migration tuning work",
+      "status": "deferred",
+      "asked_at": "Modernize gate"
+    }
+  ]
+}

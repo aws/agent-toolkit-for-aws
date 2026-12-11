@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Supabase to Aurora PostgreSQL Modernize Report</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #f6f8fa; color: #1f2328;
+    font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    line-height: 1.5;
+  }
+  .report { max-width: 1040px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
+  h1 { font-size: 1.85rem; margin-bottom: 0.25rem; border-bottom: 3px solid #ff9900; padding-bottom: 0.5rem; }
+  h2 { font-size: 1.3rem; margin: 0 0 0.5rem; border-bottom: 1px solid #afb8c1; padding-bottom: 0.4rem; }
+  h3 { font-size: 1.05rem; margin: 0.9rem 0 0.35rem; color: #424a53; }
+  p, ul, ol { margin: 0.4rem 0 0.7rem; }
+  section {
+    background: #ffffff; border: 1px solid #afb8c1; border-radius: 8px;
+    padding: 0.75rem 1.25rem; margin: 0 0 0.35rem; scroll-margin-top: 1rem;
+  }
+  section > :last-child { margin-bottom: 0; }
+  .verdict-headline {
+    display: inline-block; margin: 0.35rem 0 0.1rem; padding-bottom: 0.15rem;
+    border-bottom: 3px solid #0d7377; font-size: 2rem; font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .verdict-meta { color: #59636e; font-size: 0.92rem; margin: 0.2rem 0 0.6rem; }
+  .verdict {
+    background: #dafbe1; border: 1px solid #4ac26b; border-left: 4px solid #1a7f37;
+    border-radius: 6px; padding: 0.7rem 1rem; margin: 0.7rem 0;
+  }
+  .verdict-warning { background: #fff8c5; border-color: #d4a72c; border-left-color: #9a6700; }
+  .list-label { font-weight: 600; margin-bottom: 0.15rem; }
+  table { width: 100%; border-collapse: collapse; margin: 0.6rem 0 0.7rem; background: #fff; font-size: 0.88rem; }
+  caption { text-align: left; font-weight: 600; padding: 0.3rem 0; color: #424a53; }
+  th, td { border: 1px solid #afb8c1; padding: 0.4rem 0.65rem; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tbody tr:nth-child(even) td { background: #fafbfc; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .badge { display: inline-block; padding: 0.15rem 0.6rem; border-radius: 2rem; font-size: 0.78rem; font-weight: 600; }
+  .badge-impact-critical { background: #fce8e6; color: #a1171a; }
+  .badge-impact-high { background: #fef7e0; color: #8a4600; }
+  .badge-impact-medium { background: #fef7e0; color: #6f4e00; }
+  .badge-impact-low { background: #f1f3f4; color: #454c54; }
+  .badge-like-high { background: #fef7e0; color: #8a4600; }
+  .badge-like-medium { background: #fef7e0; color: #6f4e00; }
+  .badge-like-low { background: #f1f3f4; color: #454c54; }
+  .toc {
+    background: #ffffff; border: 1px solid #afb8c1; border-radius: 8px;
+    padding: 0.7rem 1.25rem; margin: 0 0 0.4rem;
+  }
+  .toc-title { margin: 0 0 0.3rem; font-size: 0.95rem; font-weight: 700; color: #1f2328; }
+  .toc a { display: inline-block; margin: 0.15rem 0.9rem 0.15rem 0; color: #0550ae; text-decoration: underline; text-underline-offset: 0.15em; cursor: pointer; }
+  .toc a:hover { color: #033d8a; text-decoration-thickness: 2px; }
+  a:focus-visible, summary:focus-visible { outline: 3px solid #0550ae; outline-offset: 2px; border-radius: 2px; }
+  footer { text-align: center; color: #59636e; font-size: 0.8rem; margin-top: 1.5rem; padding-top: 0.8rem; border-top: 1px solid #afb8c1; }
+  @media (max-width: 700px) {
+    .report { padding: 1rem 0.75rem 2rem; }
+    section { padding: 0.75rem 0.9rem; }
+    .toc a { display: block; }
+    table { display: block; overflow-x: auto; }
+  }
+  @media print {
+    body { background: #fff; }
+    .report { max-width: none; padding: 0; }
+    section, tr { break-inside: avoid; }
+  }
+  .badge-status-verified { background: #dafbe1; color: #116329; }
+  .badge-status-not-verified-live { background: #fff8c5; color: #7d4e00; }
+  .badge-status-not-checked { background: #eaeef2; color: #424a53; }
+  .badge-status-failed { background: #ffebe9; color: #a40e26; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85em; background: #f6f8fa; color: #1f2328; padding: 0.1rem 0.3rem; border-radius: 4px; overflow-wrap: anywhere; }
+  td code.value, th code.value { white-space: nowrap; overflow-wrap: normal; }
+  .nowrap { white-space: nowrap; }
+  .report { max-width: 1160px; }
+  th, td { padding: 0.3rem 0.45rem; }
+  .table-wrap { max-width: 100%; overflow-x: auto; margin: 0.6rem 0 0.7rem; }
+  .table-wrap table { margin: 0; }
+  .table-wrap:focus-visible { outline: 3px solid #0550ae; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="report">
+<h1>Supabase to Aurora PostgreSQL Modernize Report</h1>
+<section id="summary">
+<h2>Summary</h2>
+<p class="verdict-headline">Complete with deferred items</p>
+<p class="verdict-meta">Checklist done; one decommission item and one tuning item deferred</p>
+<div class="table-wrap" role="region" aria-label="Report details" tabindex="0"><table><caption>Report details</caption>
+<thead><tr><th scope="col">Field</th><th scope="col">Value</th></tr></thead>
+<tbody>
+<tr><td>Project</td><td><span class="nowrap">example-project</span></td></tr>
+<tr><td>Run ID</td><td><span class="nowrap">0512-1030</span></td></tr>
+<tr><td>Phase</td><td>Modernize</td></tr>
+<tr><td>Generated at</td><td><span class="nowrap">2026-05-19T10:00:00Z</span></td></tr>
+<tr><td>Recorded times</td><td>When each result was written to the results file</td></tr>
+<tr><td>Verdict</td><td>Complete with deferred items</td></tr>
+<tr><td>Open items</td><td>1</td></tr>
+</tbody></table></div>
+<div class="table-wrap" role="region" aria-label="Evidence by status" tabindex="0"><table><caption>Evidence by status</caption>
+<thead><tr><th scope="col">Status</th><th scope="col" class="num">Rows</th></tr></thead>
+<tbody>
+<tr><td><span class="badge badge-status-verified">verified</span></td><td class="num">7</td></tr>
+<tr><td><span class="badge badge-status-not-verified-live">not verified live</span></td><td class="num">0</td></tr>
+<tr><td><span class="badge badge-status-not-checked">not checked</span></td><td class="num">2</td></tr>
+<tr><td><span class="badge badge-status-failed">failed</span></td><td class="num">0</td></tr>
+</tbody></table></div>
+<div class="verdict"><strong>Next step:</strong> Complete the deferred items when their reasons clear.</div>
+</section>
+<nav class="toc" id="toc" aria-label="Table of contents">
+<p class="toc-title">Contents</p>
+<a href="#summary">Summary</a>
+<a href="#checklist">Optimization checklist</a>
+<a href="#cost">Cost review</a>
+<a href="#decommission">Decommission</a>
+<a href="#incidents">Incidents and recovery</a>
+<a href="#open-items">Open items</a>
+</nav>
+<section id="checklist">
+<h2>Optimization checklist</h2>
+<div class="table-wrap" role="region" aria-label="Post-migration checklist" tabindex="0"><table><caption>Post-migration checklist</caption>
+<thead><tr><th scope="col">Item</th><th scope="col">State</th><th scope="col">Change or deferral</th><th scope="col">Evidence</th></tr></thead>
+<tbody>
+<tr><td>Table statistics</td><td>Done</td><td>Ran ANALYZE on all tables</td><td><span class="badge badge-status-verified">verified</span> · Source: <code>psql ANALYZE</code> · Recorded <span class="nowrap">2026-05-19T09:30:00Z</span></td></tr>
+<tr><td>pg_stat_statements</td><td>Done</td><td>Extension created and queried</td><td><span class="badge badge-status-verified">verified</span> · Source: <code>psql SELECT from pg_stat_statements</code> · Recorded <span class="nowrap">2026-05-19T09:30:00Z</span></td></tr>
+<tr><td>Backup retention</td><td>Done</td><td>Retention set to 7 days</td><td><span class="badge badge-status-verified">verified</span> · Source: <code>aws rds describe-db-clusters</code> · Recorded <span class="nowrap">2026-05-19T09:30:00Z</span></td></tr>
+<tr><td>Monitoring and alarms</td><td>Done</td><td>CPU and connection alarms created</td><td><span class="badge badge-status-verified">verified</span> · Source: <code>aws cloudwatch describe-alarms</code> · Recorded <span class="nowrap">2026-05-19T09:30:00Z</span></td></tr>
+<tr><td>Connection pooling</td><td>Deferred</td><td>Reason deferred: Waits for a traffic sample from the first week</td><td><span class="badge badge-status-not-checked">not checked</span> · Reason: No traffic sample yet</td></tr>
+<tr><td>Cost review</td><td>Done</td><td>Plan estimate recorded; observed cost not yet available</td><td><span class="badge badge-status-verified">verified</span> · Source: <code class="value">cost-estimate.json</code> · Recorded <span class="nowrap">2026-05-19T09:30:00Z</span></td></tr>
+</tbody></table></div>
+</section>
+<section id="cost">
+<h2>Cost review</h2>
+<p>Figures are estimated monthly costs in US dollars. Observed cost stays &quot;not measured&quot; until a bill period is read.</p>
+<div class="table-wrap" role="region" aria-label="Plan estimate and observed cost" tabindex="0"><table><caption>Plan estimate and observed cost</caption>
+<thead><tr><th scope="col">Measure</th><th scope="col" class="num">Estimated monthly cost (USD)</th><th scope="col">Basis</th></tr></thead>
+<tbody>
+<tr><td>Plan estimate</td><td class="num">$97</td><td><span class="nowrap">cost-estimate.json</span> recommended option</td></tr>
+<tr><td>Observed</td><td class="num">not measured</td><td>No bill period read yet</td></tr>
+<tr><td>Difference</td><td class="num">Not available until a bill period is measured</td><td>Observed minus plan estimate</td></tr>
+</tbody></table></div>
+</section>
+<section id="decommission">
+<h2>Decommission</h2>
+<div class="table-wrap" role="region" aria-label="Decommission list" tabindex="0"><table><caption>Decommission list</caption>
+<thead><tr><th scope="col">Resource</th><th scope="col">Kind</th><th scope="col">State</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead>
+<tbody>
+<tr><td><span class="nowrap">example-dms-task</span></td><td>Migration</td><td>Done</td><td>None</td><td><span class="badge badge-status-verified">verified</span> · Source: <code>aws dms describe-replication-tasks</code> · Recorded <span class="nowrap">2026-05-19T09:30:00Z</span></td></tr>
+<tr><td><span class="nowrap">example-dms-instance</span></td><td>Migration</td><td>Done</td><td>None</td><td><span class="badge badge-status-verified">verified</span> · Source: <code>aws dms describe-replication-instances</code> · Recorded <span class="nowrap">2026-05-19T09:30:00Z</span></td></tr>
+<tr><td>Supabase source database</td><td>Source</td><td>Deferred</td><td>Reason deferred: Kept until the stabilization window ends</td><td><span class="badge badge-status-not-checked">not checked</span> · Reason: Deletion waits for the end of the stabilization window</td></tr>
+</tbody></table></div>
+<div class="table-wrap" role="region" aria-label="Delete commands (run only after you confirm)" tabindex="0"><table><caption>Delete commands (run only after you confirm)</caption>
+<thead><tr><th scope="col">Resource</th><th scope="col">Delete command</th></tr></thead>
+<tbody>
+<tr><td><span class="nowrap">example-dms-task</span></td><td><code>aws dms delete-replication-task --replication-task-arn arn:aws:dms:us-east-1:111122223333:task:EXAMPLETASK</code></td></tr>
+<tr><td><span class="nowrap">example-dms-instance</span></td><td><code>aws dms delete-replication-instance --replication-instance-arn arn:aws:dms:us-east-1:111122223333:rep:EXAMPLEINSTANCE</code></td></tr>
+<tr><td>Supabase source database</td><td><code>Pause or delete the project in the Supabase dashboard</code></td></tr>
+</tbody></table></div>
+</section>
+<section id="incidents">
+<h2>Incidents and recovery</h2>
+<p>No incidents were recorded.</p>
+</section>
+<section id="open-items">
+<h2>Open items</h2>
+<ul>
+<li>Review the first full month of cost against the plan estimate</li>
+</ul>
+</section>
+<footer>Generated by Supabase to AWS Migration Advisor - evidence recorded during the run; verify before sign-off.</footer>
+</div>
+</body>
+</html>

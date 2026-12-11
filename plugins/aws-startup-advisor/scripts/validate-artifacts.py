@@ -3,7 +3,7 @@
 
 Why this exists
 ---------------
-The migration skills (gcp-to-aws, heroku-to-aws, azure-to-aws) pass ~17 JSON artifacts
+The migration skills (gcp-to-aws, heroku-to-aws, azure-to-aws, supabase-to-aws) pass ~17 JSON artifacts
 between phases: Discover writes an inventory, Clarify writes preferences, Design reads
 both, and so on. Each artifact's contract is published as a `schema-*.md` document whose
 "shape" is a JSON / JSONC example block, plus two real JSON Schemas under
@@ -30,8 +30,13 @@ For every artifact it finds in a run directory (or in the fixture goldens):
   TYPE_MISMATCH      the value's JSON type differs from the contract's example
   ENUM_VIOLATION     the value is outside an `a | b | c` set the contract spells out
   SCHEMA_VIOLATION   a real JSON Schema (draft-07 subset) rejected the value
+  RULE_VIOLATION     a named cross-field rule failed. The manifest attaches rules to an
+                     artifact with a `"rules": ["<name>"]` list (see RULES below). Rules read
+                     sibling files in the run directory and skip themselves when a sibling
+                     they need is missing or unreadable
   SCHEMA_PARSE       the contract document's own example block does not parse — the
-                     contract is broken, independent of any artifact
+                     contract is broken, independent of any artifact (an unknown rule name
+                     in the manifest is reported the same way)
   STALE_BASELINE     a baseline entry matched no finding — the gap it described is fixed
                      (remove the entry) or the entry is mistyped (it hides nothing today and
                      could hide a real finding tomorrow); fails the run either way
@@ -73,7 +78,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 HERE = Path(__file__).resolve().parent
 PLUGIN_ROOT = HERE.parent
@@ -81,7 +86,7 @@ DEFAULT_MANIFEST = HERE / "artifact-contracts.json"
 DEFAULT_BASELINE = HERE / "artifact-contracts-baseline.json"
 
 ERROR_CODES = {"UNKNOWN_KEY", "MISSING_REQUIRED", "TYPE_MISMATCH", "ENUM_VIOLATION",
-               "SCHEMA_VIOLATION", "SCHEMA_PARSE", "STALE_BASELINE"}
+               "SCHEMA_VIOLATION", "SCHEMA_PARSE", "STALE_BASELINE", "RULE_VIOLATION"}
 INFO_CODES = {"NO_CONTRACT"}
 
 
@@ -962,6 +967,8 @@ class Contract:
     # (json path, expected value, shape). The first match replaces the default shape,
     # so requiredness follows the producer route that wrote the file.
     routes: List[Tuple[str, Any, ShapeContract]] = field(default_factory=list)
+    # Names of cross-field rules (keys of RULES) to run after the shape check.
+    rules: List[str] = field(default_factory=list)
 
 
 def load_manifest(path: Path) -> Dict[str, Any]:
@@ -1057,6 +1064,17 @@ def build_contracts(
             built = build_shape_contract(route, findings)
             if built is not None:
                 c.routes.append((route["when_path"], route.get("when_value"), built))
+        declared = spec.get("rules", [])
+        if not isinstance(declared, list):
+            findings.append(Finding("SCHEMA_PARSE", "artifact-contracts manifest", glob_,
+                                    "'rules' must be a list of rule names", ""))
+            declared = []
+        for name in declared:
+            if isinstance(name, str) and name in RULES:
+                c.rules.append(name)
+            else:
+                findings.append(Finding("SCHEMA_PARSE", "artifact-contracts manifest", glob_,
+                                        f"unknown rule {name!r} (known rules: {', '.join(sorted(RULES))})", ""))
         contracts.append(c)
     return contracts
 
@@ -1092,6 +1110,139 @@ def find_artifacts(run_dir: Path) -> List[Path]:
     return out
 
 
+# --------------------------------------------------------------------------- cross-field rules
+
+
+def _read_sibling_json(run_dir: Path, name: str) -> Any:
+    """A sibling artifact in the same run directory, or None when it is missing or not
+    valid JSON. Rules treat None as "cannot judge" and decide for themselves whether that
+    skips the check or fails closed."""
+    try:
+        return json.loads((run_dir / name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _mobilize_started(run_dir: Path) -> bool:
+    """True once `.phase-status.json` shows Mobilize is anything but `pending`. A missing,
+    unreadable or malformed file counts as started (fail closed), so deleting the file
+    cannot switch the check off."""
+    status = _read_sibling_json(run_dir, ".phase-status.json")
+    if not isinstance(status, dict):
+        return True
+    phases = status.get("phases")
+    if not isinstance(phases, dict) or "mobilize" not in phases:
+        return True
+    return phases["mobilize"] != "pending"
+
+
+def _foreign_key_count(run_dir: Path) -> Optional[int]:
+    """`foreign_keys.count` from source-inventory.json, or None when it is unknown."""
+    inventory = _read_sibling_json(run_dir, "source-inventory.json")
+    if not isinstance(inventory, dict):
+        return None
+    fks = inventory.get("foreign_keys")
+    count = fks.get("count") if isinstance(fks, dict) else None
+    if isinstance(count, int) and not isinstance(count, bool):
+        return count
+    return None
+
+
+_DMS_REASON_KEYS = ("schema_method", "plugin", "target_prep_mode", "fk_bypass")
+
+
+def rule_supabase_dms_decisions(value: Any, run_dir: Path, rel: str, out: List[Finding]) -> None:
+    """Cross-field checks on `decisions.dms` in a supabase-to-aws preferences.json.
+
+    1. DMS in the plan, Mobilize started, no decisions.dms: reject.
+    2. schema_method B needs target_prep_mode DO_NOTHING.
+    3. Foreign keys in source-inventory.json need a bypass (fk_bypass not none).
+    4. schema_method A cannot create foreign keys.
+    5. schema_method A needs a mode that creates the tables.
+    6. Every reasons.<key> is a non-empty string.
+
+    Enum and type errors are the shape engine's job. A value that is not one of the
+    expected strings simply makes the comparison below false.
+    """
+    contract = "supabase-dms-decisions"
+
+    def fail(path: str, message: str) -> None:
+        out.append(Finding("RULE_VIOLATION", rel, path, message, contract))
+
+    if not isinstance(value, dict):
+        return
+    decisions = value.get("decisions")
+    if not isinstance(decisions, dict):
+        return
+    dms = decisions.get("dms")
+
+    if dms is None:
+        if decisions.get("path") in ("online-dms", "hybrid") and _mobilize_started(run_dir):
+            fail("decisions.dms",
+                 "decisions.dms is required once Mobilize has started and decisions.path is "
+                 "online-dms or hybrid")
+        return
+    if not isinstance(dms, dict):
+        return  # TYPE_MISMATCH comes from the shape check
+
+    method = dms.get("schema_method")
+    mode = dms.get("target_prep_mode")
+    bypass = dms.get("fk_bypass")
+    fk_count = _foreign_key_count(run_dir)
+
+    if method == "B" and mode != "DO_NOTHING" and isinstance(mode, str):
+        fail("decisions.dms.target_prep_mode", "schema_method B needs target_prep_mode DO_NOTHING")
+    if fk_count is not None and fk_count > 0 and bypass == "none":
+        fail("decisions.dms.fk_bypass", "source-inventory.json lists foreign keys, so fk_bypass must not be none")
+    if method == "A" and fk_count is not None and fk_count > 0:
+        fail("decisions.dms.schema_method", "schema_method A cannot create foreign keys; use Method B")
+    if method == "A" and mode == "DO_NOTHING":
+        fail("decisions.dms.target_prep_mode", "schema_method A needs DROP_AND_CREATE or TRUNCATE_BEFORE_LOAD")
+
+    reasons = dms.get("reasons")
+    if isinstance(reasons, dict):
+        for key in _DMS_REASON_KEYS:
+            if key in reasons:
+                text = reasons[key]
+                if not isinstance(text, str) or not text.strip():
+                    fail(f"decisions.dms.reasons.{key}", f"reasons.{key} must be a non-empty string")
+
+
+def rule_supabase_stage_results(value: Any, run_dir: Path, rel: str, out: List[Finding]) -> None:
+    """Cross-artifact checks on a supabase-to-aws <stage>-results.json.
+
+    Loads the stage validator that ships with the skill. It checks the evidence rules,
+    the figures against preferences.json, source-inventory.json, cost-estimate.json and
+    .phase-status.json, and secrets. The report files are checked only when they exist;
+    the strict gate (both files required) is validate-stage-report.py in the phase files.
+    """
+    import importlib.util
+    contract = "supabase-stage-results"
+    name = Path(rel).name
+    stage = name[:-len("-results.json")] if name.endswith("-results.json") else ""
+    script = PLUGIN_ROOT / "skills" / "supabase-to-aws" / "scripts" / "validate-stage-report.py"
+    try:
+        spec = importlib.util.spec_from_file_location("validate_stage_report", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except Exception as e:  # noqa: BLE001 - a missing or broken module is a finding, not a crash
+        out.append(Finding("SCHEMA_PARSE", rel, "", f"cannot load the stage validator ({type(e).__name__}): {_rel(script)}", contract))
+        return
+    if stage not in module.M.STAGES:
+        return
+    messages = list(module.validate_results(stage, run_dir))
+    if all((run_dir / f).is_file() for f in module.M.REPORT_FILES[stage]):
+        messages += module.validate_report(stage, run_dir)
+    for message in messages:
+        out.append(Finding("RULE_VIOLATION", rel, "", message, contract))
+
+
+RULES: Dict[str, Callable[[Any, Path, str, List[Finding]], None]] = {
+    "supabase-dms-decisions": rule_supabase_dms_decisions,
+    "supabase-stage-results": rule_supabase_stage_results,
+}
+
+
 def validate_run_dir(run_dir: Path, skill: Optional[str], manifest: Dict[str, Any], findings: List[Finding]) -> int:
     contracts = build_contracts(manifest, skill, findings)
     checked = 0
@@ -1119,6 +1270,8 @@ def validate_run_dir(run_dir: Path, skill: Optional[str], manifest: Dict[str, An
                     break
             if shape is not None:
                 validate_shape(shape.root, value, "", rel, shape.label, findings)
+            for rule_name in c.rules:
+                RULES[rule_name](value, p.parent, rel, findings)
     return checked
 
 
@@ -1170,7 +1323,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     mode.add_argument("--self-check", action="store_true", help="parse every contract document only")
     mode.add_argument("--fixtures", action="store_true", help="validate the fixture goldens")
     mode.add_argument("--run-dir", type=Path, help="a .migration/<run> directory to validate")
-    ap.add_argument("--skill", choices=["gcp-to-aws", "heroku-to-aws", "azure-to-aws", "render-to-aws", "bedrock-migration-assessment"],
+    ap.add_argument("--skill", choices=["gcp-to-aws", "heroku-to-aws", "azure-to-aws", "render-to-aws", "bedrock-migration-assessment", "supabase-to-aws"],
                     help="required with --run-dir")
     ap.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     ap.add_argument("--baseline", type=Path, default=None,

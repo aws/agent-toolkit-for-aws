@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-05-12T09:00:00Z",
+  "project": {
+    "ref": "abcdefghijklmnopqrst",
+    "plan": "unknown",
+    "compute_size": "unknown",
+    "region": "unknown"
+  },
+  "database": {
+    "pg_version": "17.6",
+    "size_gb": 0.011,
+    "name": "postgres"
+  },
+  "objects": {
+    "tables": 7,
+    "views": 0,
+    "functions": 0,
+    "indexes": 16,
+    "triggers": 0,
+    "sequences": 1,
+    "extensions_count": 5,
+    "dms_artifacts": [
+      {
+        "schema": "public",
+        "table": "awsdms_heartbeat"
+      }
+    ]
+  },
+  "tables_without_pk": [],
+  "type_flags": [],
+  "foreign_keys": {
+    "count": 7
+  },
+  "rls": {
+    "tables_with_rls": 0,
+    "policies": 0,
+    "policies_using_supabase_functions": 0,
+    "public_tables_without_rls": 8
+  },
+  "features": {
+    "auth": {
+      "detected": false,
+      "users": 0,
+      "providers": []
+    },
+    "storage": {
+      "detected": false,
+      "buckets": 0,
+      "objects": 0
+    },
+    "realtime": {
+      "detected": false,
+      "subscriptions": 0
+    },
+    "edge_functions": {
+      "detected": false,
+      "functions": 0
+    },
+    "postgrest": {
+      "detected": true,
+      "uses_sdk": true
+    }
+  },
+  "connectivity": {
+    "ipv4": false,
+    "ipv6": true,
+    "ipv6_only": true,
+    "ipv4_addon": "disabled",
+    "restrictions": "unknown"
+  },
+  "extensions": [
+    {
+      "name": "plpgsql",
+      "version": "1.0",
+      "aurora": "compatible",
+      "aurora_source": "docs",
+      "aurora_doc_checked_version": "17.6"
+    },
+    {
+      "name": "uuid-ossp",
+      "version": "1.1",
+      "aurora": "compatible",
+      "aurora_source": "docs",
+      "aurora_doc_checked_version": "17.6"
+    },
+    {
+      "name": "pgcrypto",
+      "version": "1.3",
+      "aurora": "compatible",
+      "aurora_source": "docs",
+      "aurora_doc_checked_version": "17.6"
+    },
+    {
+      "name": "pg_stat_statements",
+      "version": "1.11",
+      "aurora": "compatible",
+      "aurora_source": "docs",
+      "aurora_doc_checked_version": "17.6"
+    },
+    {
+      "name": "supabase_vault",
+      "version": "0.3.1",
+      "aurora": "unsupported",
+      "aurora_source": "docs",
+      "aurora_doc_checked_version": "17.6"
+    }
+  ],
+  "connections": {
+    "active": 1,
+    "max": 60
+  },
+  "performance": {
+    "source": "pg_stat_statements",
+    "slow_queries": 1,
+    "cpu_avg_pct": null
+  },
+  "application": {
+    "framework": "Next.js",
+    "hosting": "Vercel",
+    "uses_supabase_sdk": true,
+    "driver": "supabase-js",
+    "pooler": "none"
+  },
+  "unavailable": [
+    {
+      "id": "D10",
+      "reason": "Plan, compute size, and region are account-level details. The Supabase MCP is scoped to one project and read-only, so it does not expose them. Asked at intake (Q2)."
+    },
+    {
+      "id": "D9",
+      "reason": "Network restrictions and the IPv4 add-on status are not exposed by the project-scoped MCP. IPv4 add-on inferred as disabled because the host has no A record."
+    },
+    {
+      "id": "D13",
+      "reason": "CPU average comes from the Supabase dashboard reports, not the database. pg_stat_statements was read for aggregates only."
+    }
+  ]
+}

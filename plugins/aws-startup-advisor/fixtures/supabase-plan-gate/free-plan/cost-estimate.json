@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-05-12T10:50:00Z",
+  "currency": "USD",
+  "label": "estimated monthly",
+  "region": "us-east-1",
+  "scope": "database_only",
+  "pricing_source": {
+    "method": "aws_pricing_mcp",
+    "status": "live",
+    "as_of": "2026-05-12",
+    "note": "Illustrative figures for a golden fixture. The two Savings Plan options are approximate: they use the maximum published discounts, not live prices."
+  },
+  "target": {
+    "capacity_model": "serverless_v2",
+    "instance_class": null,
+    "acu_min": 0.5,
+    "acu_max": 2,
+    "auto_pause": false,
+    "awake_hours_per_month": null,
+    "awake_acu": null,
+    "multi_az": true,
+    "reader_included": true,
+    "storage_gb": 0.4,
+    "graviton": true
+  },
+  "source": {
+    "platform": "supabase",
+    "plan": "Free",
+    "current_monthly": 0,
+    "current_monthly_status": "provided",
+    "current_monthly_source": "mcp"
+  },
+  "component_comparison": [
+    {
+      "key": "compute",
+      "label": "Compute",
+      "source_monthly": 0,
+      "source_note": "Free plan",
+      "aurora_monthly": 74,
+      "note": "Serverless v2, two instances for Multi-AZ"
+    },
+    {
+      "key": "storage",
+      "label": "Storage",
+      "source_monthly": 0,
+      "source_note": "Free plan",
+      "aurora_monthly": 0,
+      "note": ""
+    },
+    {
+      "key": "io",
+      "label": "I/O",
+      "source_monthly": 0,
+      "source_note": "Free plan",
+      "aurora_monthly": 1,
+      "note": ""
+    },
+    {
+      "key": "backup",
+      "label": "Backup",
+      "source_monthly": 0,
+      "source_note": "Free plan",
+      "aurora_monthly": 0,
+      "note": "Seven-day retention"
+    },
+    {
+      "key": "data_transfer",
+      "label": "Data transfer",
+      "source_monthly": 0,
+      "source_note": "Free plan",
+      "aurora_monthly": 3,
+      "note": ""
+    }
+  ],
+  "options": [
+    {
+      "key": "provisioned_on_demand",
+      "label": "Provisioned On-Demand",
+      "commitment": "none",
+      "applicable": true,
+      "pricing_basis": "live",
+      "monthly_compute": 106,
+      "monthly_non_compute": 4,
+      "monthly_total": 110,
+      "vs_source_pct": null,
+      "notes": ""
+    },
+    {
+      "key": "provisioned_ri_1yr",
+      "label": "Provisioned 1-year Reserved Instance",
+      "commitment": "1_year",
+      "applicable": true,
+      "pricing_basis": "live",
+      "monthly_compute": 71,
+      "monthly_non_compute": 4,
+      "monthly_total": 75,
+      "vs_source_pct": null,
+      "notes": ""
+    },
+    {
+      "key": "provisioned_ri_3yr",
+      "label": "Provisioned 3-year Reserved Instance",
+      "commitment": "3_years",
+      "applicable": true,
+      "pricing_basis": "live",
+      "monthly_compute": 49,
+      "monthly_non_compute": 4,
+      "monthly_total": 53,
+      "vs_source_pct": null,
+      "notes": ""
+    },
+    {
+      "key": "db_savings_plan_1yr",
+      "label": "Database Savings Plan 1-year",
+      "commitment": "1_year",
+      "applicable": true,
+      "pricing_basis": "approximate",
+      "monthly_compute": 80,
+      "monthly_non_compute": 4,
+      "monthly_total": 84,
+      "vs_source_pct": null,
+      "notes": "Approximate. Savings Plan rates are published maximum discounts, not live prices."
+    },
+    {
+      "key": "serverless_v2",
+      "label": "Serverless v2",
+      "commitment": "none",
+      "applicable": true,
+      "pricing_basis": "live",
+      "monthly_compute": 74,
+      "monthly_non_compute": 4,
+      "monthly_total": 78,
+      "vs_source_pct": null,
+      "notes": ""
+    },
+    {
+      "key": "serverless_v2_savings_plan",
+      "label": "Serverless v2 with Savings Plan",
+      "commitment": "1_year",
+      "applicable": true,
+      "pricing_basis": "approximate",
+      "monthly_compute": 62,
+      "monthly_non_compute": 4,
+      "monthly_total": 66,
+      "vs_source_pct": null,
+      "notes": "Approximate. Savings Plan rates are published maximum discounts, not live prices."
+    }
+  ],
+  "recommended": {
+    "option_key": "serverless_v2",
+    "monthly_total": 78,
+    "vs_source_pct": null,
+    "rationale": "No commitment, and capacity scales down when the small database is idle.",
+    "confidence": "medium",
+    "conditions": [],
+    "would_flip_if": [
+      "Steady load makes a 1-year Reserved Instance the cheaper choice"
+    ]
+  },
+  "replacement_services": [],
+  "unit_rates": [
+    {
+      "key": "acu_hour",
+      "label": "Serverless v2 ACU-hour",
+      "rate": 0.12,
+      "unit": "ACU-hr"
+    }
+  ],
+  "interpretation": {
+    "aurora_costs_more": true,
+    "drivers": [
+      "Multi-AZ storage replication across Availability Zones with automatic failover",
+      "Automated backups with point-in-time restore for the retention period you choose",
+      "A managed cluster that stays available and does not pause after inactivity"
+    ]
+  }
+}
