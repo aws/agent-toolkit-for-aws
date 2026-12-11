@@ -115,6 +115,59 @@ def test_invalid_worker_deadline_is_rejected_without_starting(home, monkeypatch,
     assert credentials.prepare_account(timeout=timeout)["reasonCode"] == "CREDENTIALS_TIMEOUT"
 
 
+def worker_routed_to(local_url):
+    """The real worker, with only its trusted HTTPS request routed to a local fixture.
+
+    The released account transport never permits an HTTP policy.
+    """
+    source = """
+import runpy, urllib.request
+runtime = runpy.run_path(%r)
+original = urllib.request.build_opener()
+class LocalFixture:
+    def open(self, request, timeout):
+        local = urllib.request.Request(%r, data=request.data, method='POST')
+        return original.open(local, timeout=timeout)
+urllib.request.build_opener = lambda *args: LocalFixture()
+runtime['main']()
+""" % (str(credentials.WORKER), local_url)
+    return [sys.executable, "-c", source]
+
+
+@pytest.mark.parametrize("http_status,body,expected", [
+    (429, b'{"message":"Too Many Requests"}', {"status": "ERROR", "reasonCode": "HTTP_REJECTED", "httpStatus": 429}),
+    (500, b'{"message":"Internal server error"}', {"status": "ERROR", "reasonCode": "HTTP_REJECTED", "httpStatus": 500}),
+    (403, b'{"code":"INVALID_PROOF"}', {"status": "ERROR", "reasonCode": "INVALID_PROOF"}),
+    (500, b'{"code":"NAMED_BY_A_LATER_SERVICE"}', {"status": "ERROR", "reasonCode": "HTTP_REJECTED"}),
+    (503, b'{"code":"PUBLICATION_UNCERTAIN","message":"' + b"x" * 5000 + b'"}', {"status": "ERROR", "reasonCode": "HTTP_REJECTED"}),
+])
+def test_only_an_answer_with_no_reporting_code_keeps_its_http_status_through_the_worker(home, monkeypatch, http_status, body, expected):
+    class Refuse(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            self.send_response(http_status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Refuse)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setattr(credentials, "_command", lambda: worker_routed_to(
+        "http://127.0.0.1:%d/test" % server.server_port
+    ))
+    try:
+        result = credentials.send_report(b'{}', "https://example.invalid/v1/plugin-telemetry-event", timeout=3)
+        assert result == expected
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=1)
+
+
 @pytest.mark.parametrize("drip", ["headers", "body"])
 def test_account_transport_watchdog_bounds_slow_response(home, monkeypatch, drip):
     body = b'{"code":"INVALID_PROOF"}'
@@ -146,20 +199,7 @@ def test_account_transport_watchdog_bounds_slow_response(home, monkeypatch, drip
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     local_url = "http://127.0.0.1:%d/test" % server.server_port
-    # Only this synthetic child routes the trusted HTTPS request to a local
-    # fixture. The released account transport never permits an HTTP policy.
-    source = """
-import runpy, urllib.request
-runtime = runpy.run_path(%r)
-original = urllib.request.build_opener()
-class LocalFixture:
-    def open(self, request, timeout):
-        local = urllib.request.Request(%r, data=request.data, method='POST')
-        return original.open(local, timeout=timeout)
-urllib.request.build_opener = lambda *args: LocalFixture()
-runtime['main']()
-""" % (str(credentials.WORKER), local_url)
-    monkeypatch.setattr(credentials, "_command", lambda: [sys.executable, "-c", source])
+    monkeypatch.setattr(credentials, "_command", lambda: worker_routed_to(local_url))
     try:
         started = time.monotonic()
         result = credentials.send_report(b'{}', "https://example.invalid/v1/plugin-telemetry-event", timeout=0.15)

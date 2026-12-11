@@ -16,6 +16,13 @@ The helper uses Python 3.10+ and the dependencies in this directory's
 Python 3.8+. Botocore's CRT extra supports existing AWS CLI login-session
 profiles as well as the normal SDK credential chain.
 
+`requirements.lock` is `uv.lock` exported with hashes for the sharing page's
+installer. After changing `uv.lock`, regenerate it from this directory:
+
+```sh
+uv export --frozen --no-emit-project --format requirements-txt -o requirements.lock
+```
+
 For an explicit credential check from the plugin directory:
 
 ```sh
@@ -200,6 +207,13 @@ The sender owns response handling. Under the proposed contract, it may retry
 once only for the API's explicit pre-publication `VERIFICATION_UNAVAILABLE`
 result, after advancing to a later signing second. It must not blindly retry
 a timeout, unknown outcome, `PROOF_REPLAY` or `PUBLICATION_UNCERTAIN`.
+
+The plugin's sender does not use that retry. It sends a migration report again,
+with a new proof on the next reconcile, only when the gateway refused the
+request before the service ran: HTTP 429, 500 or 503 with no reporting code in
+the answer. A 502, a 504 and every answer that names a code, known to this
+version or not, are final. So is an answer too long to read in full or that
+cannot be read, because it may name one.
 
 The repository's `test/fixtures/account-reporting-signed-v1.json` provides
 complete long-lived and temporary-credential examples for a verifier:

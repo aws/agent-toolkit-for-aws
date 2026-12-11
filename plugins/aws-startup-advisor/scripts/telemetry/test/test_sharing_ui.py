@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -17,7 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import record
 import client
-from sharing import policy, ui
+from conftest import real_install
+from sharing import policy, runtime, ui
 
 
 @contextmanager
@@ -52,6 +54,8 @@ def account_policy(monkeypatch):
                   "endpoint": "https://report.example.test/v1/plugin-telemetry-event",
                   "audience": "startup-advisor:test:report:v1"}
     monkeypatch.setattr(policy, "account_policy", lambda: configured)
+    # The account helper is present unless a test removes it.
+    monkeypatch.setattr(runtime, "worker_python", lambda: sys.executable)
     return configured
 
 
@@ -266,6 +270,282 @@ def test_failed_setup_stays_pending_and_page_can_choose_anonymous(home, monkeypa
         assert record.read_state()["consentStatus"] == "PENDING"
         assert request(server, "/choice", {"choice": "ANONYMOUS"})[1]["status"] == "READY"
         assert record.sharing_mode(record.read_state()) == "ANONYMOUS"
+
+
+SIGN_IN = {"status": "SIGN_IN_REQUIRED", "reasonCode": "SIGN_IN_REQUIRED"}
+ACCOUNT_READY = {"status": "READY", "awsAccountId": "123456789012"}
+
+
+def test_failed_account_setup_never_interrupts_anonymous_sharing(home, monkeypatch, account_policy):
+    from sharing import credentials
+    anonymous = record.write_anonymous()
+
+    def prepare(*args, **kwargs):
+        assert record.read_state() == anonymous  # still in force while the account is checked
+        return SIGN_IN
+
+    monkeypatch.setattr(credentials, "prepare_account", prepare)
+    with page() as server:
+        request(server)
+        result = request(server, "/choice", {"choice": "AWS_ACCOUNT"})[1]
+    assert result == {**SIGN_IN, "currentChoice": "ANONYMOUS"}
+    assert record.read_state() == anonymous
+    assert record.is_accepted()
+
+
+def test_two_account_attempts_in_flight_leave_anonymous_sharing_on(home, monkeypatch, account_policy):
+    from sharing import credentials
+    anonymous = record.write_anonymous()
+    both_checking = threading.Barrier(2, timeout=3)
+
+    def prepare(*args, **kwargs):
+        both_checking.wait()
+        return SIGN_IN
+
+    monkeypatch.setattr(credentials, "prepare_account", prepare)
+    with page() as server, ThreadPoolExecutor(max_workers=2) as pool:
+        request(server)
+        attempts = [pool.submit(request, server, "/choice", {"choice": "AWS_ACCOUNT"}) for _ in range(2)]
+        results = [attempt.result()[1] for attempt in attempts]
+    assert results == [{**SIGN_IN, "currentChoice": "ANONYMOUS"}] * 2
+    assert record.read_state() == anonymous
+
+
+def test_failed_switch_to_another_account_stops_reporting_under_the_old_one(home, monkeypatch, account_policy):
+    from sharing import credentials
+    record.complete_account(record.begin_account("dev", 3), "123456789012")
+    monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: SIGN_IN)
+    with page() as server:
+        request(server)
+        result = request(server, "/choice", {"choice": "AWS_ACCOUNT", "awsProfile": "other"})[1]
+    assert result == {**SIGN_IN, "currentChoice": None}
+    assert record.read_state()["consentStatus"] == record.PENDING
+    assert "expectedAccountId" not in record.read_state()
+
+
+def saved_choice(previous):
+    if previous == "anonymous":
+        return record.write_anonymous()
+    if previous == "account":
+        return record.complete_account(record.begin_account("dev", 3), "123456789012")
+    return None
+
+
+def helper_missing(monkeypatch, install):
+    """The computer has no account helper yet; `install` stands in for the download."""
+    installed = []
+
+    def run(timeout, started, stopped):
+        assert timeout > 0 and not stopped()
+        result = install(started)
+        if result["status"] == "READY":
+            installed.append(True)
+        return result
+
+    monkeypatch.setattr(runtime, "worker_python", lambda: sys.executable if installed else None)
+    monkeypatch.setattr(runtime, "can_install", lambda: True)
+    monkeypatch.setattr(runtime, "install", run)
+
+
+@pytest.mark.parametrize("previous,current", [("anonymous", "ANONYMOUS"), ("account", None), (None, None)])
+def test_failed_helper_install_keeps_anonymous_sharing_and_no_other_choice(
+    home, monkeypatch, account_policy, previous, current,
+):
+    from sharing import credentials
+    before = saved_choice(previous)
+    helper_missing(monkeypatch, lambda started: {"status": "ERROR", "reasonCode": "SDK_INSTALL_FAILED"})
+    monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: pytest.fail("checked the account without the helper"))
+    with page(timeout=30) as server:
+        assert request(server)[1]["accountSetup"] == "INSTALL"
+        result = request(server, "/choice", {"choice": "AWS_ACCOUNT"})[1]
+    assert result == {"status": "ERROR", "reasonCode": "SDK_INSTALL_FAILED", "currentChoice": current}
+    after = record.read_state()
+    if previous == "anonymous":
+        assert after == before
+    else:
+        # A switch never keeps reporting under the account it is leaving.
+        assert after["consentStatus"] == record.PENDING
+        assert "expectedAccountId" not in after
+
+
+def test_account_is_saved_after_the_helper_installs_with_anonymous_sharing_on_until_then(
+    home, monkeypatch, account_policy,
+):
+    from sharing import credentials
+    anonymous = record.write_anonymous()
+    seen = []
+
+    def install(started):
+        seen.append(record.read_state())
+        return {"status": "READY"}
+
+    helper_missing(monkeypatch, install)
+    monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: ACCOUNT_READY)
+    monkeypatch.setattr(client, "send_consent_recorded", lambda: None)
+    with page(timeout=30) as server:
+        request(server)
+        result = request(server, "/choice", {"choice": "AWS_ACCOUNT"})[1]
+    assert result == {"status": "READY", "reportingMode": "AWS_ACCOUNT", "awsAccountId": "123456789012"}
+    assert seen == [anonymous]
+    saved = record.read_state()
+    assert (saved["installId"], saved["expectedAccountId"]) == (anonymous["installId"], "123456789012")
+
+
+@pytest.mark.parametrize("previous,change", [
+    ("anonymous", "opt_out"), (None, "opt_out"), ("anonymous", "anonymous_again"),
+])
+def test_choice_made_elsewhere_during_the_install_is_kept(home, monkeypatch, account_policy, previous, change):
+    from sharing import credentials
+    saved_choice(previous)
+
+    def install(started):
+        time.sleep(0.05)
+        record.write_state(record.OPT_OUT)  # another session, or the documented hand edit
+        if change == "anonymous_again":
+            record.write_anonymous()
+        return {"status": "READY"}
+
+    helper_missing(monkeypatch, install)
+    monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: ACCOUNT_READY)
+    monkeypatch.setattr(client, "send_consent_recorded", lambda: pytest.fail("acknowledged a choice that was not saved"))
+    with page(timeout=30) as server:
+        request(server)
+        result = request(server, "/choice", {"choice": "AWS_ACCOUNT"})[1]
+    assert result == {"status": "SETUP_REQUIRED", "reasonCode": "CHOICE_CHANGED"}
+    after = record.read_state()
+    assert "expectedAccountId" not in after
+    assert after["consentStatus"] == (record.OPT_OUT if change == "opt_out" else record.ACCEPTED)
+
+
+@pytest.mark.parametrize("held,saved", [(0.6, True), (None, False)])
+def test_account_confirmation_waits_for_an_anonymous_report_in_flight(home, monkeypatch, account_policy, held, saved):
+    from sharing import credentials
+    anonymous = record.write_anonymous()
+    monkeypatch.setattr(ui, "ACCOUNT_SAVE_SECONDS", 3.0 if saved else 0.2)
+    sending, done = threading.Event(), threading.Event()
+
+    def report():
+        # A sender holds the record from its last consent check through its request.
+        with record.state_guard(shared=True):
+            sending.set()
+            done.wait(held)
+
+    def prepare(*args, **kwargs):
+        threading.Thread(target=report, daemon=True).start()
+        assert sending.wait(2)
+        return ACCOUNT_READY
+
+    monkeypatch.setattr(credentials, "prepare_account", prepare)
+    monkeypatch.setattr(client, "send_consent_recorded", lambda: None)
+    try:
+        with page(timeout=30) as server:
+            request(server)
+            result = request(server, "/choice", {"choice": "AWS_ACCOUNT"})[1]
+    finally:
+        done.set()
+    if saved:
+        assert result["status"] == "READY"
+        assert record.read_state()["expectedAccountId"] == "123456789012"
+    else:
+        assert result == {"status": "ERROR", "reasonCode": "CHOICE_BUSY", "currentChoice": "ANONYMOUS"}
+        assert record.read_state() == anonymous
+
+
+def test_malformed_profile_is_refused_before_any_install(home, monkeypatch, account_policy):
+    anonymous = record.write_anonymous()
+    helper_missing(monkeypatch, lambda started: pytest.fail("installed for a request that cannot be saved"))
+    with page(timeout=30) as server:
+        request(server)
+        with pytest.raises(urllib.error.HTTPError) as error:
+            request(server, "/choice", {"choice": "AWS_ACCOUNT", "awsProfile": "bad\nprofile"})
+    assert error.value.code == 400
+    assert record.read_state() == anonymous
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the account helper installs on POSIX only")
+@pytest.mark.parametrize("ending", ["opt_out", "closed"])
+def test_page_ending_during_the_install_stops_it_and_starts_no_fallback(
+    home, monkeypatch, account_policy, tool, tmp_path, ending,
+):
+    path, commands = tool
+    anonymous = record.write_anonymous()
+    # The real installer, with both ways to build and a download that never ends.
+    monkeypatch.setattr(runtime, "install", real_install)
+    monkeypatch.setattr(runtime, "worker_python", lambda: None)
+    monkeypatch.setattr(runtime, "_base_python", lambda: str(path))
+    monkeypatch.setattr(runtime.shutil, "which", lambda name: str(path) if name == "uv" else None)
+    monkeypatch.setenv("FAKE_HANG", "-m pip install")
+    monkeypatch.setenv("FAKE_PIDS", str(tmp_path / "pids"))
+    clicks = []
+
+    def browser(url):
+        origin, token = url.split("/#")
+        local = SimpleNamespace(origin=origin, token=token)
+        request(local)
+
+        def click(choice):
+            try:
+                return request(local, "/choice", {"choice": choice})[1]
+            except OSError:
+                return None  # the page closed before it answered
+
+        def downloading():
+            waited = time.monotonic() + 10
+            while not any("pip install" in line for line in commands()) and time.monotonic() < waited:
+                time.sleep(0.05)
+
+        account = threading.Thread(target=lambda: clicks.append(click("AWS_ACCOUNT")), daemon=True)
+        account.start()
+
+        def user():
+            downloading()
+            click("OPT_OUT")
+            account.join(timeout=10)
+            clicks.append("done")
+
+        def left():
+            account.join(timeout=10)
+            clicks.append("done")
+
+        if ending == "opt_out":
+            threading.Thread(target=user, daemon=True).start()
+            return True
+        # The launcher fails late, as when the command is interrupted: no choice is made.
+        downloading()
+        threading.Thread(target=left, daemon=True).start()
+        return False
+
+    result = ui.open_sharing(change=True, timeout=30, opener=browser)
+
+    if ending == "opt_out":
+        assert result == {"status": "SKIPPED", "reasonCode": "OPT_OUT"}
+        assert record.read_state()["consentStatus"] == record.OPT_OUT
+    else:
+        assert result == {"status": "SKIPPED", "reasonCode": "BROWSER_UNAVAILABLE"}
+        assert record.read_state() == anonymous
+    waited = time.monotonic() + 10
+    while "done" not in clicks and time.monotonic() < waited:
+        time.sleep(0.05)
+    assert "done" in clicks
+    # The download was stopped, and the other way to build was never tried.
+    assert commands() == [
+        "-m venv %s" % runtime.environment_dir(),
+        "-m pip install --quiet --no-input --disable-pip-version-check"
+        " --only-binary :all: --require-hashes -r %s" % runtime.REQUIREMENTS,
+    ]
+    for pid in (tmp_path / "pids").read_text().split():
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(pid), 0)
+
+
+@pytest.mark.parametrize("python,installable,setup", [
+    (sys.executable, False, "READY"), (None, True, "INSTALL"), (None, False, "UNSUPPORTED"),
+])
+def test_page_says_what_account_sharing_needs_on_this_computer(home, monkeypatch, account_policy, python, installable, setup):
+    monkeypatch.setattr(runtime, "worker_python", lambda: python)
+    monkeypatch.setattr(runtime, "can_install", lambda: installable)
+    with page() as server:
+        assert request(server)[1]["accountSetup"] == setup
 
 
 def test_opt_out_is_not_reprompted_and_unavailable_browser_writes_nothing(home):

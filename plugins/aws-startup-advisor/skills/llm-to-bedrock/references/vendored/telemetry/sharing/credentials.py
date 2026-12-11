@@ -1,12 +1,12 @@
 """Run T01 with a total deadline and private, bounded protocol results.
 
 No SDK is imported in this parent process. Anonymous reporting never calls this
-module. Install the locked SDK environment explicitly before account setup;
-background calls never download dependencies or start an interactive login.
+module. The sharing page installs the locked SDK environment when the user
+chooses account sharing; background calls never download dependencies or start
+an interactive login.
 """
 
 import base64
-import importlib.util
 import json
 import math
 import os
@@ -17,6 +17,8 @@ import sys
 import threading
 import time
 from pathlib import Path
+
+from sharing import runtime
 
 TELEMETRY = Path(__file__).resolve().parents[1]
 WORKER = Path(__file__).with_name("worker.py")
@@ -62,16 +64,10 @@ def _error(code):
 
 
 def _command():
-    # Explicitly synced, locked project environment takes precedence. There is
-    # no network bootstrap in a hook and no search through AWS profiles here.
-    virtual_python = TELEMETRY / "auth/.venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    if virtual_python.is_file():
-        return [str(virtual_python), str(WORKER)]
-    if sys.version_info < (3, 10):
-        return None
-    if all(importlib.util.find_spec(name) is not None for name in ("botocore", "rfc8785")):
-        return [sys.executable, str(WORKER)]
-    return None
+    # A synced or page-installed environment takes precedence. There is no
+    # network bootstrap in a hook and no search through AWS profiles here.
+    python = runtime.worker_python()
+    return [python, str(WORKER)] if python else None
 
 
 def _stop_tree(process):
@@ -184,7 +180,11 @@ def _run(request, timeout):
             code = value.get("reasonCode")
             if code not in _SEND_ERRORS:
                 return _error("WORKER_RESULT_INVALID")
-            return {"status": "SETUP_REQUIRED" if code == "ACCOUNT_MISMATCH" and value.get("status") == "SETUP_REQUIRED" else "ERROR", "reasonCode": code}
+            result = {"status": "SETUP_REQUIRED" if code == "ACCOUNT_MISMATCH" and value.get("status") == "SETUP_REQUIRED" else "ERROR", "reasonCode": code}
+            # Present only when the answer named no reporting code.
+            if type(value.get("httpStatus")) is int and 400 <= value["httpStatus"] <= 599:
+                result["httpStatus"] = value["httpStatus"]
+            return result
         if value.get("status") != "READY":
             return _error(value.get("reasonCode"))
         return value

@@ -106,8 +106,9 @@ class TestBundle:
             "devops_agent_cli.py", "version.json", "consent/record.py", "consent/notice.py", "consent/cli.py",
             "consent/accept.py", "consent/opt_out.py", "metric_emission/client.py", "metric_emission/agent_space.py",
             "cli.py", "auth/__init__.py", "auth/aws_account.py", "auth/identity.py", "auth/pyproject.toml",
-            "auth/uv.lock", "auth/README.md", "sharing/__init__.py", "sharing/README.md", "sharing/policy.py",
-            "sharing/policy.json", "sharing/credentials.py", "sharing/worker.py", "sharing/ui.py",
+            "auth/uv.lock", "auth/requirements.lock", "auth/README.md", "sharing/__init__.py", "sharing/README.md",
+            "sharing/policy.py", "sharing/policy.json", "sharing/credentials.py", "sharing/runtime.py",
+            "sharing/worker.py", "sharing/ui.py",
             "sharing/page.html", "sharing/page.js", "sharing/browser.py",
         }
 

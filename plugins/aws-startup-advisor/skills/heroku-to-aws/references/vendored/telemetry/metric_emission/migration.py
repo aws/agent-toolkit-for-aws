@@ -28,7 +28,9 @@ emits nothing.
 Fail-open: every path exits 0 and swallows every error. A refusal the service may
 later withdraw (403 while the launch gate is closed, 429, 5xx), or no connection
 at all, leaves that event unrecorded so only it is re-sent; anything the service
-took, or refused for good (400), is never repeated.
+took, or refused for good (400), is never repeated. A report shared with an AWS
+account is re-sent on fewer of these: the sender passes on only a 429, 500 or 503
+that names no reporting code.
 """
 
 import json
@@ -55,6 +57,7 @@ MIGRATION_SKILLS = frozenset({"AZURE_TO_AWS", "GCP_TO_AWS", "HEROKU_TO_AWS", "LL
 # this is treated as abandoned.
 LOCK_STALE_SECONDS = 60.0
 POST_TIMEOUT_SECONDS = 3.0
+ACCOUNT_SEND_CONCURRENCY = 2
 # Claude Code gives all SessionEnd hooks one shared budget, 1.5 s by default. A
 # longer per-hook timeout can raise it, but a hook killed at the budget would leave
 # accepted events unrecorded, so the sweep budgets itself to the default instead;
@@ -320,7 +323,9 @@ def is_held(status):
     connection at all (offline, DNS), 403 (a closed launch gate, or a WAF rate
     limit), 429 and 5xx. Anything else is the loss the design tolerates rather
     than risk a duplicate: a 400 the event would earn again, and a timeout or a
-    dropped connection (None), after which the service may have taken it."""
+    dropped connection (None), after which the service may have taken it. For a
+    report shared with an AWS account the sender gives None for every refusal
+    but a 429, 500 or 503 that names no reporting code."""
     return status == client.UNREACHABLE or status in (403, 429) or (status is not None and status >= 500)
 
 
@@ -466,12 +471,23 @@ def process_run(run_dir, session_id, session_end, url, deadline, edited_path, vi
         # whole run could outlive the host's hook timeout and never reach the
         # snapshot write, so the next trigger would repeat the batch.
         activities = [build_activity(event, ctx) for event in events]
-        timeout = max(0.05, min(POST_TIMEOUT_SECONDS, deadline - time.time()))
-        with ThreadPoolExecutor(max_workers=max(1, len(events))) as pool:
-            results = list(pool.map(
-                lambda activity: client.post_event_status(activity, install_id, url, timeout=timeout),
-                activities,
-            ))
+
+        # However many are sent at a time, the run takes no longer than one send
+        # may. What does not start in that time is held for the next reconcile.
+        send_deadline = min(deadline, time.time() + POST_TIMEOUT_SECONDS)
+
+        def post(activity):
+            remaining = send_deadline - time.time()
+            if remaining <= 0:
+                return client.UNREACHABLE
+            return client.post_event_status(activity, install_id, url, timeout=max(0.05, remaining))
+
+        # An account report holds a service worker through an identity check, so
+        # a whole run sent at once is refused in part. Anonymous reports are not.
+        account = record.sharing_mode(state) == record.AWS_ACCOUNT
+        workers = min(len(events), ACCOUNT_SEND_CONCURRENCY) if account else len(events)
+        with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+            results = list(pool.map(post, activities))
         held = [event for event, result in zip(events, results) if is_held(result)]
         if len(held) == len(events):
             return  # nothing taken: nothing recorded

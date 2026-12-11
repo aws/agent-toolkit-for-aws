@@ -46,6 +46,44 @@ def test_late_account_completion_cannot_overwrite_a_new_choice(home, choice):
     assert record.read_state() == current
 
 
+def test_confirmed_account_replaces_anonymous_sharing_on_the_same_install(home):
+    anonymous = record.write_anonymous()
+    accepted = record.accept_account(anonymous, record.state_version(), "123456789012", "dev", 3)
+    assert accepted == {
+        "installId": anonymous["installId"], "consentStatus": record.ACCEPTED, "noticeVersion": 3,
+        "identityMode": record.AWS_ACCOUNT, "expectedAccountId": "123456789012", "awsProfile": "dev",
+    }
+    assert record.read_state() == accepted
+    assert record.reporting_state() == accepted
+
+
+@pytest.mark.parametrize("change", ("opt_out", "account", "anonymous_again"))
+def test_account_confirmation_cannot_overwrite_a_choice_made_during_setup(home, change):
+    # The choice changes after the page read anonymous sharing.
+    anonymous = record.write_anonymous()
+    version = record.state_version()
+    time.sleep(0.05)  # a later choice, as a person makes one: a reused inode is told apart by its time
+    if change == "account":
+        current = record.begin_account("other", 3)
+    else:
+        current = record.write_state(record.OPT_OUT)
+        if change == "anonymous_again":
+            current = record.write_anonymous()
+            assert current == anonymous  # an equal record: only the file shows it was saved again
+    assert record.accept_account(anonymous, version, "123456789012", "dev", 3) is None
+    assert record.read_state() == current
+
+
+@pytest.mark.parametrize("previous", ("pending", "account", "opt_out"))
+def test_only_accepted_anonymous_sharing_is_replaced_without_a_pending_setup(home, previous):
+    current = record.write_state(record.OPT_OUT) if previous == "opt_out" else record.begin_account("dev", 3)
+    if previous == "account":
+        current = record.complete_account(current, "123456789012")
+    with pytest.raises(ValueError, match="INVALID_ANONYMOUS_STATE"):
+        record.accept_account(current, record.state_version(), "210987654321", "dev", 3)
+    assert record.read_state() == current
+
+
 @pytest.mark.parametrize("status", (record.ACCEPTED, record.OPT_OUT))
 def test_legacy_writers_clear_account_fields_and_keep_install_id(home, status):
     pending = record.begin_account("work", 3)

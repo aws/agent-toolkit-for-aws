@@ -256,11 +256,21 @@ def _mark_recovery(selected, result, deadline):
         pass
 
 
+def _not_taken(http_status):
+    """The gateway refused the request before the service ran: a throttle, or it could not start the service.
+
+    The status is absent when the answer named any reporting code. A 502 or 504
+    is an unknown outcome and is not retried.
+    """
+    return http_status in (429, 500, 503)
+
+
 def _send_event(event, url=None, timeout=TIMEOUT_SECONDS, selected_install_id=None):
     """The sole send path, with private transport status kept out of CLI results."""
     mode = None
     selected = None
     attempted = False
+    legacy_status = None
     try:
         if type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0:
             return _result("SKIPPED", "DEADLINE_EXCEEDED"), UNREACHABLE
@@ -339,6 +349,8 @@ def _send_event(event, url=None, timeout=TIMEOUT_SECONDS, selected_install_id=No
                 if transport.get("status") == "SENT":
                     return _result("SENT", mode=mode), transport["httpStatus"]
                 result = _result(transport["status"], transport["reasonCode"], mode)
+                if transport["reasonCode"] == "HTTP_REJECTED" and _not_taken(transport.get("httpStatus")):
+                    legacy_status = transport["httpStatus"]
             else:
                 request = urllib.request.Request(
                     url, data=body,
@@ -359,9 +371,10 @@ def _send_event(event, url=None, timeout=TIMEOUT_SECONDS, selected_install_id=No
                     return _result("ERROR", "NETWORK_UNAVAILABLE", mode), UNREACHABLE
         if result["status"] == "SETUP_REQUIRED":
             _mark_recovery(selected, result, deadline)
-        # Account backend failures do not flow through the legacy HTTP retry
-        # rules. Unknown publication outcomes and rejected proofs are dropped.
-        return result, None
+        # A reporting outcome the service names, a rejected proof and an unknown
+        # publication outcome are dropped. Only a request the gateway refused
+        # before the service ran reaches the legacy retry rules, signed again.
+        return result, legacy_status
     except OSError:
         return _result("ERROR", "PUBLICATION_UNKNOWN" if attempted else "CHOICE_BUSY", mode), None if attempted else UNREACHABLE
     except BaseException:
