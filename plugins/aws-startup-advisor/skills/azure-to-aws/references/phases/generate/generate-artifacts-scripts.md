@@ -46,7 +46,7 @@ Source-side flags come from `azure_type`:
 - **has_secrets**: `Microsoft.KeyVault/vaults`.
 
 Inventory-section flags for `05` come from `aws_service`: **ECS** ("Fargate" or "ECS"),
-**EKS**, **Elastic Beanstalk**, **Lambda**, **RDS** ("RDS" or "Aurora"), **ECR**
+**EKS**, **Elastic Beanstalk**, **Lambda** (also "AWS Lambda durable functions"), **RDS** ("RDS" or "Aurora"), **ECR**
 (has_containers), **S3** (equals "S3"), **Secrets Manager**. A false flag omits its section.
 
 Report: "Resource categories detected: [list active flags]".

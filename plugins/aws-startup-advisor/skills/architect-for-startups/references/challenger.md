@@ -42,6 +42,7 @@ For every complex component proposed, name the simpler alternative and what you 
 | EKS                        | ECS Fargate               | K8s ecosystem, Helm charts                   | Team already uses K8s                |
 | Aurora Serverless v2       | RDS t4g.micro             | Auto-scaling, storage auto-growth            | >$50/mo in DB costs                  |
 | Step Functions             | Lambda calling Lambda     | Visual debugging, built-in retries           | Workflows >3 steps                   |
+| Step Functions             | Lambda durable functions  | Visual workflow, 220+ native service integrations, no runtime to patch | Workflow mostly coordinates AWS services, or non-engineers need to read it |
 | EventBridge + SNS + SQS    | Direct Lambda invocations | Decoupling, replay, fan-out                  | >2 consumers or need replay          |
 | Multi-region active-active | Single region + backups   | <5 min recovery in regional failure          | 99.99%+ SLA required                 |
 | Microservices              | Modular monolith          | Independent deployment, language flexibility | Team >5 AND clear service boundaries |
