@@ -495,9 +495,9 @@ Allow ~10 minutes before traces appear after running this.
 ]
 ```
 
-If the runtime already sets `OTEL_RESOURCE_ATTRIBUTES`, append `,deployment.environment.name=<stage>` to its value rather than adding a second entry. With the AgentCore starter toolkit, pass the same value as `--env OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=<stage>` on `agentcore deploy`, next to the `--env` values the deploy command already passes. When each stage has its own runtime, set the same `OTEL_SERVICE_NAME` in every stage's `envVars`, so the stages report as one agent and differ only by environment.
+If the runtime already sets `OTEL_RESOURCE_ATTRIBUTES`, append `,deployment.environment.name=<stage>` to its value rather than adding a second entry. When each stage has its own runtime, set the same `OTEL_SERVICE_NAME` in every stage's `envVars`, so the stages report as one agent and differ only by environment.
 
-Then run `agentcore validate` to confirm the config is valid.
+Run `agentcore deploy` from the project directory to apply the updated runtime configuration.
 
 AgentCore handles the rest internally (OTLP endpoint, SigV4, trace routing).
 
