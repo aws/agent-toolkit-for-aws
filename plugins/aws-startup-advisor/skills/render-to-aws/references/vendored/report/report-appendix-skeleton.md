@@ -440,6 +440,20 @@ control. Apply this same condition to the artifact description in Appendix E.
 These are detective controls, not spend caps. You will know within ~24 hours
 if something goes wrong — not at invoice time.
 
+**AI guardrail posture** (only when `$MIGRATION_DIR/ai-migration/iam-policy.json`
+contains `bedrock:GuardrailIdentifier`, which bedrock-migration-assessment's
+Generate writes for a compliance regime): a row stating that the AI setup
+script in `$MIGRATION_DIR/ai-migration/` creates a Bedrock Guardrail (content
+filters and regime-keyed managed-PII masking) and that `iam-policy.json` pins
+`bedrock:GuardrailIdentifier` on the `bedrock:InvokeModel` / Converse statement,
+so a call on that path that omits the guardrail is denied (fail-closed); a
+`bedrock-mantle` (OpenAI-compatible) route, if any, is guarded in application
+code, not by IAM. Point at `ai-migration/README.md` § Harden the Bedrock
+integration for the costed breakdown — the guardrail text-unit rate,
+model-invocation logging with a KMS key, and `bedrock-runtime` VPC endpoints —
+beyond token inference and not in `aws_monthly_balanced`. This is the AI
+data-plane counterpart to the baseline controls above.
+
 **What the baseline does NOT cover (you still need):**
 
 - SOC 2: Qualified auditor, formal policies, employee training, vendor management

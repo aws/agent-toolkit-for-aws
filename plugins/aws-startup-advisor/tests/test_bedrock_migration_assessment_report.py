@@ -223,6 +223,58 @@ def test_the_digest_covers_the_document_with_its_own_value_blanked(tmp_path: Pat
     assert meta == hashlib.sha256(blank.encode("utf-8")).hexdigest()
 
 
+# --------------------------------------------------------------------------- AI security posture (compliance)
+
+def _set_compliance(run: Path, regimes: list[str]) -> None:
+    _edit(run / "preferences.json", lambda d: d["design_constraints"]["compliance"].update(value=regimes))
+
+
+def test_a_compliance_run_adds_the_security_appendix_that_passes_both_checks(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")  # estimate-only: flipping compliance here needs no guardrail re-render
+    _set_compliance(run, ["pci", "hipaa"])
+    code, out = _cli("write", str(run))
+    assert code == 0 and out["ok"] and "appendix-security" in out["sections"], out
+    code, out = _cli("check", str(run))
+    assert code == 0 and out["ok"], out
+    text = _html(run)
+    assert '<section id="appendix-security">' in text and ">AI security posture<" in text
+    assert "bedrock:GuardrailIdentifier" in text and "bedrock:ApplyGuardrail" in text
+    assert "cardholder data" in text and "health identifiers" in text  # pci + hipaa managed-PII widening
+    assert 'href="#appendix-security"' in text  # linked from the table of contents
+    proc = subprocess.run([sys.executable, str(PLUGIN_VALIDATOR), str(run / "migration-report.html"), "--mode", "ai_only",
+                           "--estimation-ai", str(run / "estimation-ai.json"), "--migration-dir", str(run)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_no_compliance_run_has_no_security_appendix(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-generate-same-model")  # compliance is ["none"]
+    assert "appendix-security" not in REPORT.plan(run)["sections"]
+    REPORT.write(run, None)
+    assert '<section id="appendix-security">' not in _html(run)
+
+
+def test_the_security_appendix_phrasing_switches_on_whether_artifacts_exist(tmp_path: Path) -> None:
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))  # estimate-only: no generation-ai.json
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    assert not ctx["generated"]
+    estimate_only = REPORT.render_security(ctx)
+    assert "will create" in estimate_only and "will pin" in estimate_only
+    assert "Generate the migration artifacts for the costed breakdown" in estimate_only
+    ctx["generated"] = True
+    generated = REPORT.render_security(ctx)
+    assert "setup_bedrock.sh</code> creates it" in generated and "pins the" in generated
+    assert "README's hardening section" in generated
+
+
+def test_the_security_appendix_names_only_the_regimes_pii_widening(tmp_path: Path) -> None:
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["soc2"]
+    html = REPORT.render_security(ctx)
+    assert "managed-PII masking." in html  # soc2 does not widen the managed-PII set
+    assert "cardholder data" not in html and "health identifiers" not in html
+
+
 # --------------------------------------------------------------------------- escaping
 
 def test_untrusted_strings_from_the_artifacts_are_escaped(tmp_path: Path) -> None:

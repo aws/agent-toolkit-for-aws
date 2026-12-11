@@ -86,6 +86,20 @@ MANTLE_SELECTORS = frozenset({
 WEB_SEARCH_ACTIONS = ("bedrock-websearch:InvokeSearch", "bedrock-websearch:InvokeFetch")
 WEB_SEARCH_EXTERNAL_ACTION = "bedrock-websearch:ExternalWebAccess"
 
+# Amazon Bedrock Guardrails. Using a guardrail in InvokeModel / Converse requires
+# `bedrock:ApplyGuardrail` on the guardrail ARN (Bedrock applies it server-side);
+# `bedrock:GetGuardrail` lets the app read its status/version. Pinning the guardrail
+# with the `bedrock:GuardrailIdentifier` condition on the inference statement makes a
+# call that OMITS the guardrail fail closed — it cannot be bypassed by leaving the
+# guardrail off the request. The condition key is honoured on bedrock:InvokeModel,
+# InvokeModelWithResponseStream, Converse and ConverseStream (Converse/ConverseStream
+# are authorized by bedrock:InvokeModel, so the one statement covers them). See
+# ai-security-core.md Part 4 and the guardrails docs, read 2026-12-10.
+GUARDRAIL_ACTIONS = ("bedrock:ApplyGuardrail", "bedrock:GetGuardrail")
+# Accepts a runtime-substituted placeholder account (`ACCOUNT_ID`) and guardrail id
+# (`GUARDRAIL_ID`), since setup_bedrock.sh fills both in before the policy is created.
+_GUARDRAIL_ARN_RE = re.compile(r"^arn:(aws|aws-us-gov|aws-cn):bedrock:[a-z0-9-]+:[^:]+:guardrail/\S+$")
+
 # Execution lanes this helper refuses to authorize. `mantle_messages` (Anthropic SDK
 # on the bedrock-mantle `/anthropic` endpoint, selected by the `workspaces` mantle
 # selector) is deferred: llm-to-bedrock has no preflight, evaluation or rewrite route
@@ -390,7 +404,8 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
                     target_apis: dict[str, str | set[str]] | None = None,
                     stored_response_ops: list[str] | None = None,
                     mantle_selectors: list[str] | None = None,
-                    external_web_access: bool = False) -> dict:
+                    external_web_access: bool = False,
+                    guardrail_arn: str | None = None) -> dict:
     """Build a scoped IAM policy covering exactly the given model IDs.
 
     `runtime_api` is the plan's selected API (`responses`, `chat_completions`,
@@ -426,8 +441,16 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
     web access — `bedrock-websearch:ExternalWebAccess`. Web Search is served on
     the bedrock-mantle Responses API only, so `web_search` without a Mantle row,
     or `external_web_access` without `web_search`, raises `ValueError`.
+    `guardrail_arn` is an Amazon Bedrock guardrail ARN (a runtime-substituted
+    `ACCOUNT_ID` / `GUARDRAIL_ID` placeholder is accepted). When set, the
+    `BedrockInvokeModelScoped` statement gains a `bedrock:GuardrailIdentifier`
+    StringEquals condition — a call that omits the guardrail is DENIED (fail closed;
+    the guardrail cannot be bypassed) — and a `BedrockApplyGuardrail` statement grants
+    `bedrock:ApplyGuardrail` / `GetGuardrail` on the guardrail. A mantle-only plan has
+    no bedrock-runtime statement to pin the condition to and raises `ValueError`; a
+    malformed ARN raises `ValueError`.
 
-    Emits up to six statements, depending on which endpoints the targets use:
+    Emits up to seven statements, depending on which endpoints the targets use:
     - `bedrock:InvokeModel*` scoped to foundation-model ARNs (plain IDs) and
       inference-profile ARNs (geo-prefixed IDs), for bedrock-runtime targets
     - `bedrock:GetInferenceProfile` scoped to the inference-profile ARNs, when any
@@ -442,6 +465,9 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
     - `bedrock-mantle:CallWithBearerToken` on `*`, for Bedrock API-key auth
     - `bedrock-websearch:InvokeSearch` / `InvokeFetch` (+ `ExternalWebAccess` when
       confirmed) on `*` with the region condition, for a `web_search` Mantle row
+    - `bedrock:ApplyGuardrail` / `GetGuardrail` on the guardrail ARN, plus the
+      `bedrock:GuardrailIdentifier` condition on the InvokeModel statement, when
+      `guardrail_arn` is set
 
     A statement is omitted entirely when no target needs it — notably, an
     all-mantle run must not emit an InvokeModel statement with an empty Resource
@@ -473,6 +499,11 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
         if selector not in MANTLE_SELECTORS:
             raise ValueError(f"Unknown mantle selector {selector!r}; expected one of "
                              f"{sorted(MANTLE_SELECTORS)}")
+    if guardrail_arn is not None and (
+            not isinstance(guardrail_arn, str) or not _GUARDRAIL_ARN_RE.match(guardrail_arn)):
+        raise ValueError(
+            f"guardrail_arn {guardrail_arn!r} is not a Bedrock guardrail ARN "
+            f"(expected arn:<partition>:bedrock:<region>:<account>:guardrail/<id>)")
     for mid in model_ids:
         check_profile_arn(mid, region, account_id)
     runtime_ids = [m for m in model_ids if not is_mantle_model(m, region)]
@@ -513,8 +544,9 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
     # Emit unless the ONLY reason there are no resources is that every target is
     # mantle-only. A genuinely empty model list keeps the legacy shape (a statement
     # with an empty Resource) so existing callers and tests see no behaviour change.
+    runtime_statement = None
     if resources or not mantle_ids:
-        statements.append({
+        runtime_statement = {
             "Sid": "BedrockInvokeModelScoped",
             "Effect": "Allow",
             "Action": [
@@ -522,7 +554,14 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
                 "bedrock:InvokeModelWithResponseStream",
             ],
             "Resource": sorted(set(resources)),
-        })
+        }
+        if guardrail_arn is not None:
+            # Fail closed: a call that omits this guardrail is denied, so it cannot be
+            # bypassed by leaving it off the request. Covers Converse / ConverseStream
+            # too, which bedrock:InvokeModel authorizes.
+            runtime_statement["Condition"] = {
+                "StringEquals": {"bedrock:GuardrailIdentifier": guardrail_arn}}
+        statements.append(runtime_statement)
 
     profile_arns = [inference_profile_arn(mid, region, account_id)
                     for mid in runtime_ids if is_inference_profile(mid)]
@@ -603,6 +642,21 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
             "Action": sorted(actions),
             "Resource": "*",
             "Condition": {"StringEquals": {"aws:RequestedRegion": region}},
+        })
+
+    if guardrail_arn is not None:
+        if runtime_statement is None:
+            raise ValueError(
+                "guardrail_arn was given but this plan emits no bedrock-runtime "
+                "InvokeModel statement to pin it to (every target is mantle-only); the "
+                "bedrock:GuardrailIdentifier condition only enforces a guardrail on "
+                "bedrock:InvokeModel / Converse, so attach the guardrail on the Mantle "
+                "path instead")
+        statements.append({
+            "Sid": "BedrockApplyGuardrail",
+            "Effect": "Allow",
+            "Action": sorted(GUARDRAIL_ACTIONS),
+            "Resource": [guardrail_arn],
         })
 
     return {"Version": "2012-10-17", "Statement": statements}

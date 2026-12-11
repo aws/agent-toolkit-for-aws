@@ -179,6 +179,7 @@ _GCP_CACHE_SECTIONS = {
     "CloudFront (US/Europe)": "CloudFront",
     "AWS WAF (REGIONAL web ACL)": "WAF",
     "Secrets Manager": "Secrets Manager",
+    "KMS": "KMS",
     "CloudWatch": "CloudWatch",
     "X-Ray": "X-Ray",
     "CloudWatch Container Insights (ECS/Fargate)": "CloudWatch Container Insights",

@@ -45,6 +45,9 @@ AGENT_FILES = ("README.md", "prompts.json")
 TOLERATED_FILES = {"comparison_results.json"}
 TOLERATED_DIRS = {"__pycache__"}
 ACCOUNT_PLACEHOLDER = "ACCOUNT_ID"
+# setup_bedrock.sh creates the guardrail and sed-substitutes its real id into
+# iam-policy.json before the policy is created, exactly as it does for ACCOUNT_ID.
+GUARDRAIL_ID_PLACEHOLDER = "GUARDRAIL_ID"
 REGION_RE = re.compile(r"^[a-z]{2}(?:-gov)?-[a-z]+-\d$")
 MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$")
 MIGRATION_ID_RE = re.compile(r"^bma-\d{4}-\d{4}$")
@@ -169,13 +172,13 @@ def budget(figures: dict, routes: list[dict]) -> dict:
     return {"monthly_usd": None, "basis": "no_projection", "projected": None, "services": services}
 
 
-def _policy(routes: list[dict], region: str) -> dict:
+def _policy(routes: list[dict], region: str, guardrail_arn: str | None = None) -> dict:
     lane = [r for r in routes if r["migration_path"] != "mantle_messages"]
     pairs = [(r["aws_model_id"], r["required_client_api"]) for r in lane]
     selectors = sorted({r["mantle_selector"] for r in lane if r["mantle_selector"]})
     try:
         policy = iam_policy.generate_policy([m for m, _ in pairs], region, ACCOUNT_PLACEHOLDER, target_apis=iam_policy.target_apis_by_id(pairs),
-                                            mantle_selectors=selectors) if pairs else {"Version": "2012-10-17", "Statement": []}
+                                            mantle_selectors=selectors, guardrail_arn=guardrail_arn) if pairs else {"Version": "2012-10-17", "Statement": []}
     except ValueError as exc:
         raise GenerateInputError("iam_unsupported", str(exc))
     sids = {s["Sid"] for s in policy["Statement"]}
@@ -186,6 +189,53 @@ def _policy(routes: list[dict], region: str) -> dict:
              "Resource": iam_policy.mantle_project_arn(region, ACCOUNT_PLACEHOLDER)},
             {"Sid": "BedrockMantleCallWithBearerToken", "Effect": "Allow", "Action": ["bedrock-mantle:CallWithBearerToken"], "Resource": "*"}]
     return policy
+
+
+def _partition(region: str) -> str:
+    return "aws-us-gov" if "-gov-" in region else "aws-cn" if region.startswith("cn-") else "aws"
+
+
+# Managed Bedrock PII entity types to mask, by regime. The base set applies to every
+# regime; payment and health data widen it. These are Amazon Bedrock managed
+# sensitive-information types (guardrails sensitive-information filter).
+_PII_BASE = ("EMAIL", "NAME", "PHONE", "ADDRESS")
+_PII_BY_REGIME = {
+    "pci": ("CREDIT_DEBIT_CARD_NUMBER", "CREDIT_DEBIT_CARD_CVV", "CREDIT_DEBIT_CARD_EXPIRY"),
+    "hipaa": ("US_SOCIAL_SECURITY_NUMBER", "AGE"),
+}
+# Six content-filter categories at HIGH. PROMPT_ATTACK (jailbreak / prompt injection) is
+# input-only, so its outputStrength must be NONE (guardrails content-filter rules).
+_CONTENT_FILTERS = [{"type": t, "inputStrength": "HIGH", "outputStrength": "HIGH"}
+                    for t in ("HATE", "INSULTS", "SEXUAL", "VIOLENCE", "MISCONDUCT")]
+_CONTENT_FILTERS.append({"type": "PROMPT_ATTACK", "inputStrength": "HIGH", "outputStrength": "NONE"})
+
+
+def _pii_entities(compliance: list[str]) -> list[str]:
+    entities = set(_PII_BASE)
+    for regime in compliance:
+        entities.update(_PII_BY_REGIME.get(regime, ()))
+    return sorted(entities)
+
+
+def _guardrail_plan(compliance: list[str], migration_id: str, region: str) -> dict:
+    """The Bedrock Guardrail setup_bedrock.sh creates when a compliance regime is in
+    scope, driven by `compliance`. Content filters (including Prompt Attack) are always
+    on; the managed-PII set widens for pci / hipaa. The application's IAM policy pins
+    this guardrail with the bedrock:GuardrailIdentifier condition, so a call that omits
+    it is denied. Denied-topics and contextual-grounding policies are domain-specific
+    and left for the team to add (named in the README)."""
+    entities = _pii_entities(compliance)
+    return {
+        "name": f"bedrock-{migration_id}-guardrail",
+        "arn": f"arn:{_partition(region)}:bedrock:{region}:{ACCOUNT_PLACEHOLDER}:guardrail/{GUARDRAIL_ID_PLACEHOLDER}",
+        "regimes": list(compliance),
+        "pii_entities": entities,
+        "content_policy_config": {"filtersConfig": _CONTENT_FILTERS},
+        "sensitive_information_policy_config": {
+            "piiEntitiesConfig": [{"type": e, "action": "ANONYMIZE"} for e in entities]},
+        "blocked_input_messaging": "This input was blocked by the content guardrail.",
+        "blocked_outputs_messaging": "This response was blocked by the content guardrail.",
+    }
 
 
 def user_files(routes: list[dict]) -> list[str]:
@@ -316,6 +366,13 @@ def build_plan(run_dir: Path) -> dict:
                        "add bedrock:GetInvoke/CancelInvoke/DeleteInvoke on project/default (iam_policy.py --stored-response-ops).")
     integration = profile.get("integration") or {}
     compliance = [c for c in design_plan["constraints"]["compliance"]["value"] or [] if c not in ("none", "unknown")]
+    has_runtime = any(r["endpoint"] != "bedrock-mantle" for r in routes)
+    guardrail = _guardrail_plan(compliance, ready["migration_id"], region) if compliance and has_runtime else None
+    if compliance and not has_runtime:
+        disclosures.append(
+            "Compliance is in scope but every route is a bedrock-mantle (OpenAI-compatible) target, so no guardrail "
+            "is pinned in the IAM policy: the bedrock:GuardrailIdentifier condition only enforces a guardrail on "
+            "bedrock-runtime InvokeModel / Converse. Apply a guardrail on the Mantle path by hand.")
     status_value = ((prefs.get("startup_constraints") or {}).get("startup_program_status") or {}).get("value")
     status_value = status_value if isinstance(status_value, str) else None
     return {
@@ -336,10 +393,11 @@ def build_plan(run_dir: Path) -> dict:
         },
         "confidence_ceiling": estimate["recommendation"]["confidence"],
         "budget": money,
-        "iam_policy": _policy(routes, region),
+        "iam_policy": _policy(routes, region, guardrail["arn"] if guardrail else None),
         "quota_flags": [{"route_id": r["route_id"], "aws_model_id": r["aws_model_id"], "quota_risk": r["quota_risk"]}
                         for r in routes if r["quota_risk"] in ("high", "medium")],
         "compliance": compliance,
+        "guardrail": guardrail,
         "capabilities": integration.get("capabilities_summary"),
         "agentic": design.get("agentic_design") is not None,
         "credits_line": CREDITS.get(status_value, CREDITS[None]),
@@ -635,8 +693,8 @@ for i in "${!MODEL_IDS[@]}"; do
   esac
 done
 
-echo "== 3. IAM policy (create it, then attach it to the role your application runs as)"
-POLICY="$(sed "s/ACCOUNT_ID/$ACCOUNT_ID/g" "$HERE/iam-policy.json")"
+__GUARDRAIL_BLOCK__echo "== 3. IAM policy (create it, then attach it to the role your application runs as)"
+POLICY="$(sed "s/ACCOUNT_ID/$ACCOUNT_ID/g__GUARDRAIL_SED__" "$HERE/iam-policy.json")"
 printf '%s\\n' "$POLICY"
 POLICY_ARN="arn:$PARTITION:iam::$ACCOUNT_ID:policy/$POLICY_NAME"
 if [ "$EXECUTE" = 1 ] && aws iam get-policy --policy-arn "$POLICY_ARN" >/dev/null 2>&1; then
@@ -727,6 +785,25 @@ COMPLIANCE_NOTES = {
     "ccpa": "CCPA: set a retention policy and a deletion workflow for logged prompt content.",
 }
 
+# Guardrail creation, inserted before step 3 only when a compliance regime is in scope.
+# Created first so its id is sed-substituted into iam-policy.json (the GuardrailIdentifier
+# condition) before the policy is created — a call that omits the guardrail is then denied.
+# Idempotent: reuses an existing guardrail of the same name. Dry-run-safe via `run`.
+GUARDRAIL_SETUP = '''echo "== 3a. Bedrock Guardrail (created first; its id is pinned into the IAM policy below, so a call without the guardrail is denied)"
+GUARDRAIL_ID="GUARDRAIL_ID"
+if [ "$EXECUTE" = 1 ]; then
+  GUARDRAIL_ID="$(aws bedrock list-guardrails --region "$REGION" --query "guardrails[?name=='$GUARDRAIL_NAME'].id | [0]" --output text 2>/dev/null || true)"
+  if [ -n "$GUARDRAIL_ID" ] && [ "$GUARDRAIL_ID" != "None" ]; then
+    echo "   guardrail $GUARDRAIL_NAME already exists ($GUARDRAIL_ID); not created again. Update it in the console or with aws bedrock update-guardrail."
+  else
+    GUARDRAIL_ID="$(aws bedrock create-guardrail --region "$REGION" --name "$GUARDRAIL_NAME" --blocked-input-messaging "$GUARDRAIL_BLOCKED_INPUT" --blocked-outputs-messaging "$GUARDRAIL_BLOCKED_OUTPUT" --content-policy-config "$GUARDRAIL_CONTENT" --sensitive-information-policy-config "$GUARDRAIL_PII" --query guardrailId --output text)"
+    echo "   created guardrail $GUARDRAIL_NAME ($GUARDRAIL_ID). Add denied-topics / contextual-grounding policies for your domain, then publish a version."
+  fi
+else
+  run aws bedrock create-guardrail --region "$REGION" --name "$GUARDRAIL_NAME" --blocked-input-messaging "$GUARDRAIL_BLOCKED_INPUT" --blocked-outputs-messaging "$GUARDRAIL_BLOCKED_OUTPUT" --content-policy-config "$GUARDRAIL_CONTENT" --sensitive-information-policy-config "$GUARDRAIL_PII"
+fi
+'''
+
 
 def _model_kind(route: dict) -> str:
     if route["endpoint"] == "bedrock-mantle":
@@ -739,7 +816,7 @@ def render_setup(plan: dict) -> str:
     money = plan["budget"]["monthly_usd"]
     services = ",".join(plan["budget"]["services"] or [])
     region = plan["region"]
-    partition = "aws-us-gov" if "-gov-" in region else "aws-cn" if region.startswith("cn-") else "aws"
+    partition = _partition(region)
     variables = [
         f"REGION={_q(region)}",
         f"PARTITION={_q(partition)}",
@@ -753,9 +830,20 @@ def render_setup(plan: dict) -> str:
         "MODEL_KINDS=(" + " ".join(_q(_model_kind(r)) for r in routes) + ")",
         "QUOTA_MODELS=(" + " ".join(_q(q["aws_model_id"]) for q in plan["quota_flags"]) + ")",
     ]
+    guardrail = plan.get("guardrail")
+    if guardrail:
+        variables += [
+            f"GUARDRAIL_NAME={_q(guardrail['name'])}",
+            f"GUARDRAIL_BLOCKED_INPUT={_q(guardrail['blocked_input_messaging'])}",
+            f"GUARDRAIL_BLOCKED_OUTPUT={_q(guardrail['blocked_outputs_messaging'])}",
+            f"GUARDRAIL_CONTENT={_q(json.dumps(guardrail['content_policy_config']))}",
+            f"GUARDRAIL_PII={_q(json.dumps(guardrail['sensitive_information_policy_config']))}",
+        ]
     notes = [COMPLIANCE_NOTES[c] for c in plan["compliance"] if c in COMPLIANCE_NOTES] or ["No compliance regime was recorded in Clarify."]
     compliance = '\necho "== 7. Compliance"\n' + "".join(f"echo {_q('   ' + n)}\n" for n in notes)
-    return SETUP_HEAD + "\n".join(variables) + "\n" + SETUP_BODY + compliance + SETUP_TAIL
+    body = SETUP_BODY.replace("__GUARDRAIL_BLOCK__", GUARDRAIL_SETUP if guardrail else "").replace(
+        "__GUARDRAIL_SED__", "; s/GUARDRAIL_ID/$GUARDRAIL_ID/g" if guardrail else "")
+    return SETUP_HEAD + "\n".join(variables) + "\n" + body + compliance + SETUP_TAIL
 
 
 def render_gateway(route: dict) -> str:

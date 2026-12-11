@@ -92,4 +92,5 @@ In under 25 lines, labeling every dollar figure as an estimated monthly cost:
 3. A model comparison table: model, estimated monthly cost, vs source, capabilities match.
 4. The recommended model, and the cost increase with its non-cost justification when Bedrock costs more.
 5. The top two or three optimizations, with Provisioned Throughput's terms when it is listed.
-6. The recommendation. SKILL.md Step 4 then asks whether to generate the migration artifacts.
+6. When Design named an AI-security posture, its expected monthly cost as a **separate operational line** (not part of the inference comparison): Bedrock Guardrails at the `bedrock-pricing-cache.md` per-1k-text-unit rates against the request volume and average text length you state as the assumption, plus `bedrock-runtime` VPC endpoints, model-invocation logging, and the KMS key. Label it estimated and point to the migration README's hardening section for the breakdown — this is what the posture adds beyond token inference, surfaced so the bill holds no surprise.
+7. The recommendation. SKILL.md Step 4 then asks whether to generate the migration artifacts.

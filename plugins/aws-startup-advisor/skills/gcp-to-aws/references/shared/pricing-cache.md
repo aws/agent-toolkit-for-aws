@@ -31,7 +31,7 @@ Bedrock Models section)
 
 - **Compute** family: Fargate, EC2, EKS node rates, Lambda, Elastic Beanstalk (the platform fee is $0; the profile totals are the underlying EC2 and load-balancer rows). **Database**: RDS PostgreSQL, RDS MySQL (same database factor; the basket measured RDS PostgreSQL), Aurora, RDS Proxy, DMS. **Cache**: ElastiCache (node and serverless). **Networking**: NAT Gateway, ALB, NLB, Route 53, Cloud Map.
 - **Line factors** (`region_multipliers.line_factors`, measured on the line with `tools/region-line-rates.py`): Aurora storage and I/O, RDS storage, EBS gp3 storage, NAT Gateway per GB processed, and S3 Standard storage take the factor in the second table below instead of their family factor, because storage, I/O and per-GB rates do not move with the instance-hour basket (in `ap-southeast-1`, Aurora storage is ×1.10 against a database factor of 1.57). Aurora MySQL storage and I/O and RDS MySQL storage have no measurement row of their own and use the Aurora PostgreSQL and RDS PostgreSQL line factors; spot-checked equal for RDS MySQL gp3 storage in `ap-southeast-1` and `sa-east-1`, and for Aurora MySQL storage and I/O in `sa-east-1`, not measured in the other Regions. Hourly rates (instance, NAT hour, ALB hour) keep their family factor. The us-east-1 EBS gp3 rate is in § EBS (block storage); where a design prices EBS (the root or data volume of an EC2-backed target), apply the EBS gp3 column here to that rate.
-- **Unmultiplied** (priced at us-east-1 with the mismatch stated): S3 requests (PUT and GET), Standard-IA, Glacier and the retrieval rows (only S3 Standard storage has a line factor, and `estimate-infra.md` prices the request estimate from the same cache), CloudWatch, CloudWatch Container Insights, Secrets Manager, SQS, SNS, ECR, EFS, Step Functions, EventBridge Scheduler, SSM Parameter Store, Cognito, WAF, and every Security Baseline row below — their regional spread is small or the service is global. DynamoDB, VPC, X-Ray, Redshift Serverless, Athena, SageMaker, MSK, Lambda durable functions, SES, EventBridge, Amazon MQ, OpenSearch and CloudFront stay at us-east-1 too; say that their regional spread was not measured.
+- **Unmultiplied** (priced at us-east-1 with the mismatch stated): S3 requests (PUT and GET), Standard-IA, Glacier and the retrieval rows (only S3 Standard storage has a line factor, and `estimate-infra.md` prices the request estimate from the same cache), CloudWatch, CloudWatch Container Insights, Secrets Manager, KMS, SQS, SNS, ECR, EFS, Step Functions, EventBridge Scheduler, SSM Parameter Store, Cognito, WAF, and every Security Baseline row below — their regional spread is small or the service is global. DynamoDB, VPC, X-Ray, Redshift Serverless, Athena, SageMaker, MSK, Lambda durable functions, SES, EventBridge, Amazon MQ, OpenSearch and CloudFront stay at us-east-1 too; say that their regional spread was not measured.
 - A row no rule reaches (the run has no measured rate for it, the Region is not in the table, and the row is not in the Line factors table) is priced at us-east-1, the band widened and the mismatch stated next to every total. `region_factor.applied` is false only when no row of the estimate was priced by a measured rate or a factor.
 - Applying any factor other than 1.00 widens `accuracy_confidence` one step: the factors carry the file's ±5–10% band plus a few points.
 
@@ -404,6 +404,16 @@ A managed rule group counts as one rule; the generated ACL carries three. Shield
 | Per secret per month | $0.40 |
 | Per 10K API calls    | $0.05 |
 
+### KMS
+
+| Metric                         | Rate  | Notes                                                 |
+| ------------------------------ | ----- | ----------------------------------------------------- |
+| Customer-managed key per month | $1.00 | Prorated hourly; AWS-managed keys (`aws/*`) are free  |
+| API requests per 10K           | $0.03 | First 20K requests/month free                         |
+| Multi-Region key per replica   | $1.00 | Each replica billed as a key                          |
+
+Free tier: 20K requests/month. CMK pricing applies only to keys you create; AWS-managed keys cost nothing. A symmetric CMK with light use at startup scale is typically ~$1–3/mo.
+
 ### CloudWatch
 
 | Metric                                   | Rate   | Notes                                                                            |
@@ -678,3 +688,100 @@ Prices per 1M tokens. Source: [claude.com/pricing](https://claude.com/pricing), 
 | --------------------------- | ------------------------ | ------------------------------------------ |
 | First 2 budgets per account | $0.00                    | Free tier                                  |
 | Additional budgets          | $0.02 per budget per day | Tier 1 emits 1 budget, so effectively free |
+
+## Compliance & Security Posture
+
+Additive controls priced by `references/vendored/compliance/compliance-core.md` Part 3
+(emitted in `compliance.tf` only when a regime is present). Rates verified via AWS
+Pricing pages / Pricing API for us-east-1 on 2026-12-10. **Usage-driven rows carry a
+stated `usage_assumptions[]` entry** (data volume / event counts) the same way the NAT
+line does — never a hidden number. **High-cost rows (CloudHSM, Network Firewall, Shield
+Advanced) are emitted commented-out and excluded from the monthly total** — list them
+under "Available, not enabled".
+
+### AWS Config conformance pack
+
+| Metric                      | Rate                      | Notes                                                            |
+| --------------------------- | ------------------------- | ---------------------------------------------------------------- |
+| Rule evaluation (0–100K/mo) | $0.0010 per evaluation    | A conformance-pack evaluation = one rule evaluating one resource |
+| Rule evaluation (100K–500K) | $0.0008 per evaluation    |                                                                  |
+| Rule evaluation (500K+)     | $0.0005 per evaluation    |                                                                  |
+| Small-startup typical       | ~$5–30/mo                 | One pack (~40–60 rules) over 50–300 resources; plus Config CI cost already in baseline |
+
+### Amazon Macie
+
+| Metric                          | Rate                      | Notes                                                        |
+| ------------------------------- | ------------------------- | ------------------------------------------------------------ |
+| S3 bucket monitoring            | ~$0.10 per bucket-month   | Up to 10,000 buckets; prorated daily; 30-day free trial      |
+| Automated/targeted data inspected | ~$1.00 per GB (tiers down) | Uncompressed bytes analyzed; usage-driven — state assumption |
+| Small-startup typical           | ~$5–50/mo                 | Dominated by data volume; confirm via Macie console estimate |
+
+### Amazon Inspector
+
+| Metric                       | Rate                     | Notes                                      |
+| ---------------------------- | ------------------------ | ------------------------------------------ |
+| EC2 instance scanning        | ~$1.25 per instance-mo   | Averaged; continuous CVE scanning          |
+| ECR image scanning           | $0.09 initial + $0.01 rescan | Per image                              |
+| Lambda standard / code scan  | ~$0.30 / +$0.80 per fn-mo | 15-day free trial                         |
+| Small-startup typical        | ~$5–40/mo                | Usage-driven by resource count             |
+
+### GuardDuty protection plans (base detector priced under Security Baseline)
+
+| Plan                         | Rate                                  | Notes                                            |
+| ---------------------------- | ------------------------------------- | ------------------------------------------------ |
+| S3 Protection                | per 1M CloudTrail S3 data events      | Volume-discounted                                |
+| RDS / Aurora Login Protection | usage-based per protected database    | Monitors login activity                          |
+| EKS Protection + Runtime     | per vCPU-hour (runtime agent)         | Container workloads                              |
+| Malware Protection           | per GB scanned                        | Triggered scans                                  |
+| Lambda Protection            | per 1M invocations' network logs      |                                                  |
+| Extended Threat Detection    | $0.00                                 | On by default; no extra charge                   |
+| Billing rule                 | charged only when a plan is active    | Plans off = no charge; small posture ~$5–30/mo   |
+
+### KMS CloudHSM (HSM key management — high cost, opt-in)
+
+| Metric          | Rate                | Notes                                                       |
+| --------------- | ------------------- | ----------------------------------------------------------- |
+| HSM instance    | ~$1.60 per HSM-hour | ~$1,150/mo per HSM; **≥2 for HA → ~$2,300/mo**              |
+| Guidance        | commented-out       | Only when `key_management: "hsm"` AND the regime requires sole-tenant HSM; KMS CMK ($1/key-mo) covers FIPS 140-2/3 for most |
+
+### AWS Backup (Vault Lock / logically air-gapped vault)
+
+| Metric                | Rate                      | Notes                                                 |
+| --------------------- | ------------------------- | ----------------------------------------------------- |
+| Warm backup storage   | ~$0.05 per GB-month       | Varies by resource type; EBS/EFS/RDS snapshots        |
+| Restore               | per GB restored           | Event-driven                                          |
+| Vault Lock            | $0.00                     | Compliance-mode lock itself is free                   |
+| Logically air-gapped vault | storage billed under AWS Backup | AWS-owned key by default; CMK supported         |
+| Small-startup typical | ~$5–40/mo                 | Driven by protected data size and retention (CQ3)     |
+
+### VPC interface endpoint (PrivateLink)
+
+| Metric            | Rate                 | Notes                                               |
+| ----------------- | -------------------- | --------------------------------------------------- |
+| Endpoint per AZ   | $0.01 per AZ-hour    | ~$7.30/mo per AZ per endpoint                        |
+| Data processed    | $0.01 per GB         |                                                     |
+| Gateway endpoints | $0.00                | S3 and DynamoDB gateway endpoints are free           |
+| Typical           | ~$15–45/mo           | 2–3 interface endpoints across 2 AZs + light data    |
+
+### AWS Network Firewall (segmentation — high cost, opt-in)
+
+| Metric           | Rate                   | Notes                                              |
+| ---------------- | ---------------------- | -------------------------------------------------- |
+| Firewall endpoint | $0.395 per endpoint-hour | **~$284/mo per AZ**; multi-AZ multiplies         |
+| Data processed   | $0.065 per GB          |                                                    |
+| Guidance         | commented-out          | Only `no_public` + (`pci`/`fedramp`); often skippable when all workloads stay in-VPC |
+
+### WAF managed rule groups (base REGIONAL ACL priced above)
+
+| Metric                   | Rate                  | Notes                                     |
+| ------------------------ | --------------------- | ----------------------------------------- |
+| Managed rule group       | +$1.00 per group-month | AWS managed rule groups (Common, SQLi, …) |
+| WCU                      | included to 1,500 WCU; overage per WCU | Most managed groups fit the base |
+
+### AWS Shield Advanced (DDoS — high cost, opt-in)
+
+| Metric       | Rate                            | Notes                                                     |
+| ------------ | ------------------------------- | --------------------------------------------------------- |
+| Subscription | **$3,000/mo per org** (1-yr)    | Covers standard WAF on protected resources + L7 auto-mitigation |
+| Data transfer | usage-based                    | Per GB out of protected resources                          |
+| Guidance     | commented-out                   | Rarely needed at startup scale; explicit user request or `fedramp` internet-facing |
