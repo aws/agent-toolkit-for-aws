@@ -71,10 +71,13 @@ HOST_NEXT_LINK = re.compile(r"<li\b[^>]*>\s*<a\b[^>]*\bhref=([\"'])#appendix-art
 HOST_TOC = re.compile(r'<nav\b[^>]*\bclass=(["\'])(?:[^"\']*\s)?toc(?:\s[^"\']*)?\1[^>]*>.*?(?:</nav\s*>|\Z)', re.S | re.I)
 USAGE_FILES = ("openai-usage-profile.json", "anthropic-usage-profile.json", "openrouter-usage-profile.json")
 # The plugin's AI-only report section ids (scripts/validate-migration-report.py) plus exec-share and exec-optimization.
-SECTIONS = ("decision-summary", "exec-share", "exec-assumptions", "exec-optimization", "exec-risks",
+# exec-access is BMA-specific (the Bedrock model-access go-live section) and is required through the validator's
+# `bedrock` SKILL_PROFILE, not the shared AI_ONLY_REQUIRED_SECTION_IDS, so the cloud-agnostic decision core is untouched.
+SECTIONS = ("decision-summary", "exec-share", "exec-assumptions", "exec-optimization", "exec-risks", "exec-access",
             "appendix-ai", "appendix-artifacts", "appendix-config", "appendix-glossary")
 TITLES = {"decision-summary": "Recommendation", "exec-share": "Leadership brief", "exec-assumptions": "Assumptions",
-          "exec-optimization": "Cost optimization", "exec-risks": "Risks", "appendix-ai": "Models and workloads",
+          "exec-optimization": "Cost optimization", "exec-risks": "Risks", "exec-access": "Bedrock model access",
+          "appendix-ai": "Models and workloads",
           "appendix-artifacts": "Artifacts", "appendix-config": "Your answers", "appendix-glossary": "Glossary"}
 DIGEST_META = re.compile(r'<meta name="bma-report-digest" content="([0-9a-f]*)">')
 SECTION_OPEN = re.compile(r"<section\b[^>]*\bid=([\"'])([^\"']+)\1", re.I)
@@ -89,7 +92,8 @@ AWS_SERVICES = {"textract": "Amazon Textract", "rekognition": "Amazon Rekognitio
                 "comprehend": "Amazon Comprehend", "translate": "Amazon Translate", "polly": "Amazon Polly", "sagemaker": "Amazon SageMaker AI"}
 SECTION_INPUTS = {"decision-summary": "estimation-ai.json, preferences.json or generation-ai.json", "exec-share": "estimation-ai.json or aws-design-ai.json",
                   "exec-assumptions": "estimation-ai.json or preferences.json", "exec-optimization": "estimation-ai.json",
-                  "exec-risks": "aws-design-ai.json or generation-ai.json", "appendix-ai": "aws-design-ai.json or estimation-ai.json",
+                  "exec-risks": "aws-design-ai.json or generation-ai.json", "exec-access": "access-readiness.json (the Access check), when it has been run",
+                  "appendix-ai": "aws-design-ai.json or estimation-ai.json",
                   "appendix-artifacts": "generation-ai.json", "appendix-config": "preferences.json", "appendix-glossary": "no artifact"}
 GLOSSARY = (("Amazon Bedrock", "The AWS service that runs foundation models through one API, billed per token."),
             ("Inference profile", "A Bedrock model id with a Geo or global prefix (for example us.) that routes requests across Regions."),
@@ -233,8 +237,24 @@ def gather(run_dir: Path) -> dict:
                 inputs[name] = hashlib.sha256((run_dir / name).read_bytes()).hexdigest()
             except OSError as exc:
                 raise ReportError("artifact_unreadable", f"{name}: {exc}")
+    # The Access check's result (access-check.py --out access-readiness.json) is an optional check artifact,
+    # not a phase artifact: it drives exec-access when present, well-shaped, AND checked against this exact
+    # design (design_sha256 equal to the design just read above), and is ignored otherwise — a stale result
+    # from an earlier or different design is worse than none, so a mismatch renders the go-live gate too.
+    access = None
+    access_path = run_dir / "access-readiness.json"
+    if access_path.is_file():
+        try:
+            access_raw = access_path.read_bytes()
+            parsed = json.loads(access_raw.decode("utf-8"))
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            parsed = None
+        if isinstance(parsed, dict) and parsed.get("check") == "access" and parsed.get("ok") is True \
+                and isinstance(parsed.get("targets"), list) and parsed.get("design_sha256") == inputs["aws-design-ai.json"]:
+            access = parsed
+            inputs["access-readiness.json"] = hashlib.sha256(access_raw).hexdigest()
     return {"migration_id": status["migration_id"], "generated": generated, "data": data, "capability_gaps": capability_gaps,
-            "inputs": dict(sorted(inputs.items(), key=lambda kv: ("/" in kv[0], kv[0])))}
+            "access": access, "inputs": dict(sorted(inputs.items(), key=lambda kv: ("/" in kv[0], kv[0])))}
 
 
 def _current(est: dict) -> tuple[str, str]:
@@ -397,6 +417,49 @@ def _gap_risk(gap: dict) -> str:
     return f"Not designed: {e(what)}. {e(gap['detail'])}; keep it on its current provider or plan its move separately."
 
 
+# PROPOSED founder-facing copy (PR 3 of #933). This wording is a proposal pending the Startups-team /
+# brand sign-off noted in the PR; it has not been approved as final. The whole report is already a
+# "draft for review" (see the footer), and this section inherits that framing.
+ACCESS_STATUS_LABELS = {
+    "enabled": "Reachable now",
+    "requested_pending": "Access requested — pending",
+    "not_available_in_region": "Not served in this Region",
+    "model_not_found": "Not found in this Region",
+    "needs_explicit_enable": "Enable on the Bedrock console",
+    "needs_first_use_form": "Enable and submit the use-case form",
+    "needs_mantle": "Verify on the bedrock-mantle endpoint",
+    "needs_account_access": "Account not authorized — contact AWS",
+    "unknown": "Not verified",
+}
+
+
+def render_access(ctx: dict) -> str:
+    """Bedrock model-access readiness — a go-live gate. Always rendered. With the Access check's
+    access-readiness.json it reports each model's reachability; without it, it is the gate itself,
+    telling the reader to verify access before cutover and never implying a model is reachable."""
+    access = ctx.get("access")
+    targets = [t for t in (access.get("targets") or []) if isinstance(t, dict)] if access else []
+    if not access or not targets:
+        return _section("exec-access",
+                        "<p>Model access has not been verified for this run. A model can be designed and priced "
+                        "and still be unreachable until it is enabled on your account — access is approved "
+                        "separately from quota, and neither implies the other. Before you move any traffic, run "
+                        "the bedrock-migration-assessment Access check for every recommended model and confirm "
+                        "each one is reachable. Until then, treat model access as unconfirmed.</p>")
+    rows = [[f"<code>{e(t.get('source_model_id'))}</code>", f"<code>{e(t.get('aws_model_id'))}</code>",
+             e(ACCESS_STATUS_LABELS.get(t.get("status"), t.get("status"))), e(t.get("detail"))] for t in targets]
+    region = access.get("availability_region") or access.get("design_region")
+    top = ACCESS_STATUS_LABELS.get(access.get("status"), access.get("status"))
+    intro = (f"<p>Checked against the access you captured{f' for {e(region)}' if region else ''}. "
+             f"Overall: {e(top)}. A Reachable-now status means the account has model access; for anything else, "
+             "complete the step shown before you move traffic. The calling role still needs its own permission "
+             "to invoke each model on the endpoint it uses (<code>bedrock:InvokeModel</code>, or "
+             "<code>bedrock-mantle:CreateInference</code> for a Mantle target) — this check reads account-level "
+             "access, not IAM. This reflects the access at capture time, so re-check close to cutover.</p>")
+    return _section("exec-access", intro + _table("Model access readiness",
+                    ["Source model", "Bedrock model", "Access status", "What to do"], rows))
+
+
 def ai_body(ctx: dict) -> str:
     """The AI appendix content. The standalone report and a host skill's report both take it from here."""
     design, est = ctx["data"]["aws-design-ai.json"], ctx["data"]["estimation-ai.json"]
@@ -491,7 +554,8 @@ def render_glossary(ctx: dict) -> str:
 
 
 RENDERERS = {"decision-summary": render_decision, "exec-share": render_share, "exec-assumptions": render_assumptions,
-             "exec-optimization": render_optimization, "exec-risks": render_risks, "appendix-ai": render_ai,
+             "exec-optimization": render_optimization, "exec-risks": render_risks, "exec-access": render_access,
+             "appendix-ai": render_ai,
              "appendix-artifacts": render_artifacts, "appendix-config": render_config, "appendix-glossary": render_glossary}
 
 
