@@ -23,6 +23,7 @@ GENERATE = PLUGIN_ROOT / "skills" / "heroku-to-aws" / "references" / "phases" / 
 DOCS = "\n".join(
     (GENERATE / name).read_text(encoding="utf-8")
     for name in (
+        "generate-design-flags.md",
         "generate-docs.md",
         "generate-docs-prereq-cnb-template.md",
         "generate-docs-dns-route53-template.md",

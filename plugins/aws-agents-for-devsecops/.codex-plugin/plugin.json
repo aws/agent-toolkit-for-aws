@@ -1,7 +1,7 @@
 {
   "name": "aws-agents-for-devsecops",
-  "version": "1.2.1",
-  "description": "Investigate incidents, review code and execute UAT for release readiness, scan code for vulnerabilities, and run penetration tests with AWS DevOps Agent and AWS Security Agent.",
+  "version": "2.1.0",
+  "description": "Investigate incidents, review code and execute UAT for release readiness, scan code for vulnerabilities, and run penetration tests with AWS Ops Agent and AWS Security Agent.",
   "author": {
     "name": "Amazon Web Services",
     "url": "https://github.com/aws/agent-toolkit-for-aws"
@@ -51,8 +51,8 @@
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "AWS Agents for DevSecOps",
-    "shortDescription": "Investigate incidents, scan code for vulnerabilities, and run penetration tests with AWS DevOps Agent and AWS Security Agent.",
-    "longDescription": "Bring your AWS DevOps Agent and AWS Security Agent capabilities into your coding agent. Investigate production incidents by querying logs, metrics, and traces across your connected observability tools. Scan source code for vulnerabilities, run penetration tests against live endpoints, and apply auto-generated fixes \u2014 all through conversational prompts without leaving your editor.\n\nTwo agents power the experience: AWS DevOps Agent for release readiness review of code changes, automated release testing of web and API based applications, and operational incident response, topology exploration, and telemetry queries across Grafana, Datadog, Splunk, New Relic, and CloudWatch; and AWS Security Agent for automated code security scanning, penetration testing, and vulnerability remediation. The plugin connects to your existing Agent Spaces and respects all configured IAM policies, tool allowlists, and integration settings.\n\nHow to use: After installing, configure your AWS credentials. Then use natural language prompts such as investigate why my service is returning 500 errors, scan this directory for security vulnerabilities, run a pentest against my staging endpoint, or what's alarming in my Grafana dashboards.",
+    "shortDescription": "Investigate incidents, scan code for vulnerabilities, and run penetration tests with AWS Ops Agent and AWS Security Agent.",
+    "longDescription": "Bring your AWS Ops Agent and AWS Security Agent capabilities into your coding agent. Investigate production incidents by querying logs, metrics, and traces across your connected observability tools. Scan source code for vulnerabilities, run penetration tests against live endpoints, and apply auto-generated fixes \u2014 all through conversational prompts without leaving your editor.\n\nTwo agents power the experience: AWS Ops Agent for release readiness review of code changes, automated release testing of web and API based applications, and operational incident response, topology exploration, and telemetry queries across Grafana, Datadog, Splunk, New Relic, and CloudWatch; and AWS Security Agent for automated code security scanning, penetration testing, and vulnerability remediation. The plugin connects to your existing Agent Spaces and respects all configured IAM policies, tool allowlists, and integration settings.\n\nHow to use: After installing, configure your AWS credentials. Then use natural language prompts such as investigate why my service is returning 500 errors, scan this directory for security vulnerabilities, run a pentest against my staging endpoint, or what's alarming in my Grafana dashboards.",
     "defaultPrompt": [
       "investigate why my service is returning 500 errors.",
       "scan this directory for security vulnerabilities.",

@@ -80,7 +80,7 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "WHEN the AI track is active (ai-workload-profile.json exists AND either its summary.ai_source is 'other' OR ai-handoff.json exists with a status other than deferred): estimation-ai.json exists. On the delegate route its SHA-256 equals ai-handoff.json artifacts['estimation-ai.json'] (accept copied it, and it was not edited). On the traditional_ml route it validates against references/vendored/ai/schema-estimate-ai.md, every aws-design-ai.json design_blocks[] row appears in services_not_estimated[] with reason not_token_priced, and cost_comparison.projected_bedrock_monthly is null. WHEN the AI track is not active, estimation-ai.json does not exist"
     _on_failure: _halt_and_inform
-  - _assert: "WHEN estimation-infra.json exists, this is the outer Estimate run (not a what-if workshop reprice), and the design's target Region is a commercial AWS Region other than us-east-1 (a three-part code such as eu-south-2 that does not start with cn-; us-gov-west-1 and us-iso-east-1 are not commercial): region-rates.json exists in $MIGRATION_DIR, its region is that target Region, and its status is one of {measured, declined, unavailable} — the measured-Region-prices offer in references/vendored/pricing/region-rates.md was made and its answer recorded. This check reads the file only: it never asks the user, calls a tool, or writes the file"
+  - _assert: "WHEN estimation-infra.json exists, this is the outer Estimate run (not a what-if workshop reprice), and the design's target Region is a commercial AWS Region, us-east-1 included (a three-part code such as eu-south-2 or us-east-1 that does not start with cn-; us-gov-west-1 and us-iso-east-1 are not commercial): region-rates.json exists in $MIGRATION_DIR, its region is that target Region, and its status is one of {measured, declined, unavailable} — the measured-Region-prices offer in references/vendored/pricing/region-rates.md was made and its answer recorded. This check reads the file only: it never asks the user, calls a tool, or writes the file"
     _on_failure: _halt_and_inform
   - _assert: "run_mode is set in .phase-status.json to either 'decide' or 'decide_and_execute' — the decision gate was presented and answered"
     _on_failure: _halt_and_inform
@@ -181,7 +181,7 @@ Generate's own ordering: the export and CTA happen after the postcondition gate
 succeeds, so a `GATE_FAIL` blocks the export entirely, while an unrelated writer
 failure still fails open and never blocks the phase's completion (PR #435 review,
 databaseId 4240400327). Run
-`python3 "$PLUGIN_ROOT/scripts/emit-plan-json.py" --migration-dir "$MIGRATION_DIR" --plugin-json "$PLUGIN_ROOT/.claude-plugin/plugin.json"`
+`python3 "$PLUGIN_ROOT/scripts/emit-plan-json.py" --migration-dir "$MIGRATION_DIR" --plugin-json "$PLUGIN_ROOT/.claude-plugin/plugin.json" --schema-version 2`
 (absolute paths — cwd must not be load-bearing). It reads the estimate artifacts and
 writes `$MIGRATION_DIR/plan.json`, the uploadable handoff file, printing `PLAN_OK | …`
 or `PLAN_SKIP | reason=…`. This is an optional enhancement, never a gate: on any skip

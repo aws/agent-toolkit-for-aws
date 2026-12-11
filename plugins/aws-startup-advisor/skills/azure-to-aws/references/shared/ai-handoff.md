@@ -57,6 +57,10 @@ Each azure-to-aws phase names its `<phase>` in § Phase entry points.
 
 Design, Estimate, and Generate run Step 4 only when `ai-handoff.json` has a `status` other than `deferred`; with a deferred one, they skip the AI track. When `ai-workload-profile.json` exists, its `summary.ai_source` is not `other`, and `ai-handoff.json` does not exist, they follow § Runs without a handoff record first. Generate also follows § Generate files from an earlier version before its AI track, on every route. Generate is opt-in in this skill (`generate.md` needs `run_mode` `decide_and_execute`), so reaching its Step 4 means the user chose to generate; only then write `stop_after` `generate`, which is what lets the assessment run its own Generate.
 
+## Checks
+
+After Design, the assessment offers four measured checks an agent can run on the user's own AWS account and prompts, each answering one question the design itself cannot: quota, features, latency and quality. They are listed, with the guide for each, in the assessment's own `<BMA_BASE>/SKILL.md` § Checks. Offer them once `accept` has copied `aws-design-ai.json`, run each in the main window as its guide says, and fold a measured result into the phase summary where it bears on a decision. They are optional and run only when the user asks; the features, latency and quality checks call a model and show their cost before any call. A check never changes `.phase-status.json` or `ai-handoff.json`.
+
 ## Runs without a handoff record
 
 A run whose `ai-workload-profile.json` has a `summary.ai_source` other than `other` but which has no `ai-handoff.json` was started by an earlier version of this skill, which wrote its own AI files, or its handoff was withdrawn and not opened again. (With `other`, the run is on the `traditional_ml` route, which never writes a handoff record, and this section does not apply.) Before the phase that sent you here goes on:

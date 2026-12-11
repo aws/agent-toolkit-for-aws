@@ -85,7 +85,7 @@ Conduct a comprehensive multi-region AWS security assessment using the Well-Arch
 For EACH ACTIVE region identified in Phase 1, perform complete analysis:
 
 ### Core Security Analysis (Per Region)
-1. **Security Services**: Check GuardDuty, Security Hub, Inspector, IAM Access Analyzer status and findings
+1. **Security Services**: Check GuardDuty (including whether AI Protection is on), Security Hub, Inspector, IAM Access Analyzer status and findings
 2. **Resource Inventory**: Catalog ALL resources by service (EC2, RDS, S3, Lambda, ECS, EKS, etc.)
 3. **Security Findings**: Retrieve and categorize by severity (Critical/High/Medium/Low)
 4. **Compliance**: Check against security standards, document violations
@@ -130,6 +130,7 @@ For EACH ACTIVE region identified in Phase 1, perform complete analysis:
 | Service | Status | Findings | Notes |
 |---------|--------|----------|-------|
 | GuardDuty | ✅/❌ | [#] | [details] |
+| GuardDuty AI Protection | ✅/❌ | [#] | [details] |
 | Security Hub | ✅/❌ | [#] | [details] |
 | Inspector | ✅/❌ | [#] | [details] |
 | Access Analyzer | ✅/❌ | [#] | [details] |
@@ -1006,7 +1007,7 @@ Classify each region as Active (has resources) or Inactive (empty). Note any opt
 
 For each ACTIVE region, analyze:
 
-1. **Security Services**: GuardDuty, Security Hub, Inspector, IAM Access Analyzer status and findings
+1. **Security Services**: GuardDuty (including whether AI Protection is on), Security Hub, Inspector, IAM Access Analyzer status and findings
 2. **Resources**: Inventory by service (EC2, RDS, S3, Lambda, ECS, EKS, DynamoDB, etc.)
 3. **Findings**: Categorize by severity (Critical/High/Medium/Low)
 4. **Compliance**: Check against CIS, AWS FSB, PCI DSS standards
@@ -1030,7 +1031,7 @@ Security Rating | Total Resources | Critical/High/Medium/Low Findings | Complian
 
 ## Sections
 1. Resource Distribution (counts by service)
-2. Security Services Status (table: Service | Status | Findings)
+2. Security Services Status (table: Service | Status | Findings, with a GuardDuty AI Protection row)
 3. Critical & High Findings (Resource, Description, Risk, Remediation)
 4. Compliance Assessment (violations by standard)
 5. Data Protection (encryption status per service, list unencrypted resources)

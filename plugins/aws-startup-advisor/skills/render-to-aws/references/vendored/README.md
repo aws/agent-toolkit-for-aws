@@ -46,6 +46,7 @@ published Blueprint schema.
 | `pricing/region-rates.md` | `skills/shared/pricing/region-rates.md` |
 | `workshop/workshop-invariants.md`       | `skills/shared/workshop/workshop-invariants.md`       |
 | `migration/upfront-credits.md`          | `skills/shared/migration/upfront-credits.md`          |
+| `migration/aws-sign-in-nudge.md` | `skills/shared/migration/aws-sign-in-nudge.md` |
 | `report/report-decision-core.md`        | `skills/shared/report/report-decision-core.md`        |
 | `report/report-appendix-skeleton.md`    | `skills/shared/report/report-appendix-skeleton.md`    |
 | `region/region-availability.md`         | `skills/shared/region/region-availability.md`         |

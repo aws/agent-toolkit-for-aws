@@ -55,7 +55,7 @@ Two consequences that invert the previous decision logic:
    For Astra, use its separately dated Bedrock rates and verify the source provider's rate before comparing.
 
 Cross-family mapping (to Claude / Nova / DeepSeek) is still the right answer in two situations: the source model has
-no Bedrock equivalent, or the user's priority is cost and is willing to accept a model change to get it. Both are
+no Bedrock equivalent and no GPT tier on Bedrock fits, or the user asks for a cheaper model and accepts a model change to get it. Both are
 covered below — but neither is the default.
 
 ---
@@ -137,13 +137,15 @@ strictly in-region processing in a region outside the mantle matrix falls throug
 
 Record the outcome in `regional_warnings[]`.
 
-### Tier 1 — Source model is not on Bedrock (present two options, do not pre-pick)
+### Tier 1 — Source model is not on Bedrock (Option A by rule; name Option B as the candidate to test)
 
 Applies to GPT-4o, GPT-4.1, GPT-4 / GPT-4 Turbo, GPT-3.5 Turbo, the o-series, GPT-5 / 5.1 / 5.2, and all `*-Pro`
 and `*-Mini` / `*-Nano` variants — none of which are on Bedrock.
 
-There is no same-model target, so a model change is unavoidable. **Present both options with their trade-offs and
-let the user choose.** Do not silently default to either.
+There is no same-model target, so a model change is unavoidable. **Choose Option A, the nearest GPT tier on Bedrock,
+by rule, and do not ask.** Say in the same place that the choice was made by rule and was not tested on the
+workload, name the Option B candidate with its price difference, and say that comparing the two on the
+application's own prompts is how to decide. Use Option B only when the user asks for it by name.
 
 | Option                              | What it means                                           | Trade-off                                                                                          |
 | ----------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -165,10 +167,10 @@ Astra is the capability-first choice for this reasoning tier, not a mandatory up
 existing Bedrock model. At the recorded rates it costs 2.5x Sol for the same inference option and
 context tier; evaluate quality and cost before choosing between them.
 
-### Tier 2 — Cost priority override
+### Tier 2 — Cheaper candidate to test
 
-If `ai_constraints.ai_priority == "cost"`, present the cheapest adequate Bedrock target **as an explicit
-alternative alongside** the Tier 0 / Tier 1 recommendation — not as a replacement for it. The user asked for a
+No question asks for a cost priority. Name the cheapest adequate Bedrock target **as a candidate to test
+alongside** the Tier 0 / Tier 1 choice — never as a replacement for it. The user asked for a
 migration, and swapping model families is a bigger change than they may have signed up for; make the trade visible
 rather than deciding for them.
 
@@ -273,7 +275,7 @@ This is the common case and needs no cost justification.
 **Migrate to Bedrock, model change (Tier 1/2), if:**
 
 - The source model is not on Bedrock (see the region and catalog lists in `references/vendored/ai/openai-on-bedrock.md`)
-- The user's priority is cost and they accept a model change — note that the cheapest option is often Nova, and that
+- The user asks for a cheaper model and accepts a model change — note that the cheapest option is often Nova, and that
   Haiku 5.5 can be cheaper below its 100K prompt boundary while Luna can be cheaper above it; compare the selected profiles and each model's billed token counts
 - Required features cannot be served by a supported same-model path. Astra / GPT-5.6 have runtime CRIS
   options for applicable governance features; check their capability matrix before proposing a model change

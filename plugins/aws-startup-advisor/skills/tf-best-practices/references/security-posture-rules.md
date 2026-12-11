@@ -277,13 +277,26 @@ either string form (`"*"`) or single-element list form (`["*"]`). Scope to speci
 and resource ARNs. A list that also contains scoped entries (e.g. `["s3:GetObject", ...]`) is
 not a blanket wildcard and is allowed.
 
-Three narrow exceptions exist, all for actions that AWS defines no resource-level
-permissions for, so `Resource = "*"` is the only way to write them:
+Four narrow exceptions exist. Every exempted action except `OpenDataChannel` has no resource
+type in AWS, so `Resource = "*"` is the only way to write it:
 
 - an isolated `elasticbeanstalk:CreateStorageLocation` statement;
-- an ECS Exec statement whose `Action` list contains only the four `ssmmessages` channel
-  actions (`CreateControlChannel`, `CreateDataChannel`, `OpenControlChannel`,
-  `OpenDataChannel`) — the task-role grant behind `aws ecs execute-command`;
+- a session-channel statement whose `Action` list contains only the four `ssmmessages`
+  channel actions (`CreateControlChannel`, `CreateDataChannel`, `OpenControlChannel`,
+  `OpenDataChannel`) — the task-role grant behind `aws ecs execute-command`, and the
+  instance-role grant behind `aws ssm start-session` on an Elastic Beanstalk instance.
+  Three of the four have no resource type; `OpenDataChannel` takes the `session` type
+  (`list_amazonmessagegatewayservice.html`, read 2026-12-07) and is exempted with the
+  other three as one statement shape.
+  `ssm:UpdateInstanceInformation`, which the same Session Manager policy needs, is not
+  part of this exception: it has the `instance` resource type (`list_awssystemsmanager.html`,
+  read 2026-12-07), so write it in its own statement scoped to
+  `arn:aws:ec2:<region>:<account>:instance/*`;
+- an isolated `ecr:GetAuthorizationToken` statement — the registry login behind an image
+  pull or push. The action has no resource type in the Service Authorization Reference
+  (`list_amazonelasticcontainerregistry.html`, read 2026-12-07). The image actions
+  (`ecr:BatchGetImage`, `ecr:GetDownloadUrlForLayer`, `ecr:BatchCheckLayerAvailability`)
+  do have the `repository` resource type and stay on the repository ARN;
 - an isolated `bedrock-mantle:CallWithBearerToken` or `bedrock:CallWithBearerToken` statement —
   the bearer-token grant behind Bedrock API keys on either endpoint. Neither action has a
   resource type in the Service Authorization Reference (`list_bedrock-mantle.html`,

@@ -320,8 +320,8 @@ def test_reader_controller_and_clarify_wiring() -> None:
     for rule in ("| an `openrouter` gateway", "`references/phases/discover/discover-openrouter-api.md`", "[--usage $MIGRATION_DIR/openrouter-usage-profile.json]",
                  "whose source or gateway the profile has"):
         assert rule in CONTROLLER, rule
-    q3 = CLARIFY[CLARIFY.index("## Q3 "):CLARIFY.index("## Q4 ")]
-    q7 = CLARIFY[CLARIFY.index("## Q7 "):CLARIFY.index("## Q8 ")]
+    q3 = CLARIFY[CLARIFY.index("## Q3 "):CLARIFY.index("## Q5 ")]
+    q7 = CLARIFY[CLARIFY.index("## Q7 "):CLARIFY.index("## Q10.5 ")]
     assert "`overlap_excluded`" in q3 and "`byok_inference_included_usd`" in q3 and "spend_excludes_usd" in q3 and "`overlap_excluded`" in q7
 
 

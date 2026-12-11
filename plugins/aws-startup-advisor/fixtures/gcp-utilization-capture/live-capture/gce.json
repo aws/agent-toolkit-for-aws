@@ -2,6 +2,7 @@
   {
     "disks": [
       {
+        "boot": true,
         "diskSizeGb": "50"
       }
     ],
@@ -21,11 +22,7 @@
     "zone": "https://www.googleapis.com/compute/v1/projects/acme-prod/zones/us-central1-a"
   },
   {
-    "disks": [
-      {
-        "diskSizeGb": "50"
-      }
-    ],
+    "disks": [],
     "id": "1000000000000000002",
     "labels": {
       "env": "prod"
@@ -44,6 +41,7 @@
   {
     "disks": [
       {
+        "boot": true,
         "diskSizeGb": "50"
       }
     ],
@@ -65,6 +63,7 @@
   {
     "disks": [
       {
+        "boot": true,
         "diskSizeGb": "50"
       }
     ],
@@ -84,11 +83,7 @@
     "zone": "https://www.googleapis.com/compute/v1/projects/acme-prod/zones/us-central1-a"
   },
   {
-    "disks": [
-      {
-        "diskSizeGb": "50"
-      }
-    ],
+    "disks": [],
     "id": "1000000000000000005",
     "labels": {
       "env": "prod"
@@ -105,11 +100,7 @@
     "zone": "https://www.googleapis.com/compute/v1/projects/acme-prod/zones/us-central1-a"
   },
   {
-    "disks": [
-      {
-        "diskSizeGb": "50"
-      }
-    ],
+    "disks": [],
     "id": "1000000000000000006",
     "labels": {
       "env": "prod"
@@ -126,11 +117,7 @@
     "zone": "https://www.googleapis.com/compute/v1/projects/acme-prod/zones/us-central1-a"
   },
   {
-    "disks": [
-      {
-        "diskSizeGb": "50"
-      }
-    ],
+    "disks": [],
     "id": "1000000000000000007",
     "labels": {
       "env": "prod"
@@ -147,11 +134,7 @@
     "zone": "https://www.googleapis.com/compute/v1/projects/acme-prod/zones/us-central1-a"
   },
   {
-    "disks": [
-      {
-        "diskSizeGb": "50"
-      }
-    ],
+    "disks": [],
     "id": "1000000000000000008",
     "labels": {
       "env": "prod"
@@ -168,11 +151,7 @@
     "zone": "https://www.googleapis.com/compute/v1/projects/acme-prod/zones/us-central1-a"
   },
   {
-    "disks": [
-      {
-        "diskSizeGb": "50"
-      }
-    ],
+    "disks": [],
     "id": "1000000000000000009",
     "labels": {
       "env": "prod"

@@ -14,6 +14,9 @@ PREP = (L2B / "references" / "execute-prep.md").read_text(encoding="utf-8")
 EXECUTE = (L2B / "references" / "execute.md").read_text(encoding="utf-8")
 EVALUATOR = (PLUGIN_ROOT / "agents" / "llm2bedrock-prompt-evaluator.md").read_text(encoding="utf-8")
 PREFLIGHT = (L2B / "scripts" / "preflight_bedrock.py").read_text(encoding="utf-8")
+# The per-model access-probe (incl. the image-row verdicts) lives in the shared
+# model_access_probe.py that preflight_bedrock imports; its CLI flags stay in preflight.
+PROBE = (L2B / "scripts" / "model_access_probe.py").read_text(encoding="utf-8")
 
 
 def _bullet(marker: str) -> str:
@@ -32,7 +35,7 @@ def test_b4_stops_on_an_image_model_that_is_not_active_and_names_the_choices() -
     assert "never add that flag without this answer" in bullet
     assert "On the other two answers, stop." in bullet
     # the script fails that row unless the flag names it, so the text and the exit code agree
-    assert '"reason": "image_model_not_active"' in PREFLIGHT and '"--accept-image-lifecycle"' in PREFLIGHT
+    assert '"reason": "image_model_not_active"' in PROBE and '"--accept-image-lifecycle"' in PREFLIGHT
     # the command B4 runs by default does not carry the flag
     command = next(line for line in PREP.splitlines() if "preflight_bedrock.py --region $REGION --target" in line)
     assert "--accept-image-lifecycle" not in command

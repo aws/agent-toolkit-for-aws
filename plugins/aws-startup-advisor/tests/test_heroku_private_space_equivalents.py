@@ -23,6 +23,7 @@ TERRAFORM_FARGATE = HEROKU / "generate" / "generate-terraform-fargate.md"
 TERRAFORM_DATABASE = HEROKU / "generate" / "generate-terraform-database.md"
 BEANSTALK = HEROKU / "generate" / "generate-terraform-beanstalk.md"
 DOCS = HEROKU / "generate" / "generate-docs.md"
+DESIGN_FLAGS = HEROKU / "generate" / "generate-design-flags.md"
 ESTIMATE = HEROKU / "estimate" / "estimate-cost-engine.md"
 ASSEMBLE = HEROKU / "design" / "design-assemble.md"
 DISCOVER_LIVE = HEROKU / "discover" / "discover-live.md"
@@ -128,9 +129,11 @@ def test_terraform_alb_template_associates_the_web_acl() -> None:
 
 def test_docs_checklist_is_gated_on_has_private_space_and_defines_the_flag() -> None:
     text = DOCS.read_text(encoding="utf-8")
-    flag_row = next(ln for ln in text.splitlines() if ln.startswith("| Private Space present"))
+    # The flag and `space_name` are defined in the flags file the guide worker loads before generate-docs.md.
+    flags = DESIGN_FLAGS.read_text(encoding="utf-8")
+    flag_row = next(ln for ln in flags.splitlines() if ln.startswith("| Private Space present"))
     assert 'resource_type == "space"' in flag_row and "`has_private_space = true`" in flag_row
-    assert "- `space_name` —" in text
+    assert "- `space_name` —" in flags
     network = _section(text, "### Network Requirements", "### Application Preparation")
     assert "{{IF has_private_space}}" in network and "{{ENDIF}}" in network
     gated = _section(network, "{{IF has_private_space}}", "{{ENDIF}}")

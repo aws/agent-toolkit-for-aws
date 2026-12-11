@@ -259,6 +259,33 @@ deferred services:
 | AI / ML        | ⟨ai_spend_key⟩ or AI band midpoint                       | `cost_comparison.projected_bedrock_monthly` | From AI estimate                                                   |
 | **Combined**   | sum only when all source baselines are comparable        | sum                                         | No overall Δ/% if any source baseline is partial or not comparable |
 
+**Combined-run cost anchors (machine-checkable, both modes).** A cell of this
+table holds one dollar figure only when the estimate files hold one, and the
+shared validator holds the two AWS cells below to those files:
+
+- **AI / ML row, AWS cell.** When `cost_comparison.projected_bedrock_monthly`
+  is a number, render it and put `data-cost-key="ai_monthly_bedrock"` on the
+  element holding it. When it is `null` the AI estimate is a range or a price
+  is unavailable: show the range from
+  `roi_analysis.projected_bedrock_monthly_range`, or "Not available" when that
+  holds no figure, and do **not** write the anchor.
+- **Combined row, AWS cell.** Always put
+  `data-cost-key="combined_aws_monthly"` on it. When
+  `projected_costs.aws_monthly_balanced` and the AI figure are both numbers it
+  renders their sum. When either is not, it reads "Not comparable" with no
+  dollar amount, and the Notes cell says why.
+
+Example: `<td data-cost-key="ai_monthly_bedrock">$540</td>` and
+`<td data-cost-key="combined_aws_monthly"><strong>$652</strong></td>`. The
+attributes are not reader-visible text. A required anchor must sit inside
+`exec-tco`; a missing one, or a figure that differs from the estimate files, is
+a validator FAIL. The total is the sum of the two estimate figures, rounded
+for display; the sum of the two figures as displayed is also accepted (the two
+differ by at most $1). The same combined figure repeated elsewhere (a hero
+metric, the CFO paragraph) must equal this total; a copy that carries the
+anchor is checked the same way. The combined ⟨source_cloud⟩ cell is not
+machine-checked.
+
 If `estimation-ai.json` → `optimized_projection` exists, footnote the optimized AI path separately.
 Add one sentence: "This is an estimated cloud-service run rate, not total cost
 of ownership." When the infrastructure baseline is inventory-derived or
@@ -313,7 +340,7 @@ _Decision mode:_ render the diagram from `aws-design.json` clusters only — **o
 - **Cost-figure anchors (machine-checkable, both modes).** Wrap the Balanced AWS
   monthly figure and the current ⟨source_cloud⟩ monthly figure inside `exec-costs`
   with a `data-cost-key` attribute, so the shared validator can confirm the
-  rendered dollars match the estimate. The four anchor keys are:
+  rendered dollars match the estimate. The four `exec-costs` anchor keys are:
   `aws_monthly_balanced` (value = `projected_costs.aws_monthly_balanced`),
   `aws_monthly_premium` (`projected_costs.aws_monthly_premium`),
   `aws_monthly_optimized` (`projected_costs.aws_monthly_optimized`), and
@@ -492,6 +519,7 @@ effort hours, in either mode.
 - Table columns: Risk · **Impact** · **Likelihood** · Mitigation — impact and likelihood are separate badge columns (`.badge-impact-critical` / `.badge-impact-high`, `.badge-like-low` / `.badge-like-medium`), never combined into one prose string like "Critical impact (low probability)" — a risk matrix is scanned, not read. The validator requires the table and requires `exec-risks` to come before `exec-assumptions`.
 - _Full mode source:_ generation plan `risk_assessment` (preferred).
 - _Decision mode source_ (in order; **never leave `exec-risks` empty** when any of these exist): (1) risk/condition items in `estimation-infra.json` → `recommendation` (`conditions[]`, `would_flip_if[]`); (2) deferred-specialist rows from the design artifact; (3) material defaulted assumptions with cost or HA impact from `preferences.json` (e.g. availability defaulted — "~2x database cost swing; confirm before cutover sizing"). A skill with further sources (generation warnings, deferred tracks) lists them as ⟨risk_sources⟩. Invent nothing beyond these artifacts.
+- _AI migration risks group:_ when bedrock-migration-assessment ran the AI track (`ai-handoff.json` is in `$MIGRATION_DIR/`) and the skill's main window runs that skill's report script after the report is written, the script adds an unranked "AI migration risks" group at the end of this section, in both report modes. Never write or edit that group, and never copy its lines into the table. The table above and its rules are unchanged, and the report validator requires the group and fails an edited or out-of-date one.
 
 ## What this assessment rests on (`exec-assumptions`, REQUIRED)
 
@@ -501,7 +529,7 @@ Placed at the **end of the executive summary** — after Top Risks, immediately 
 
 1. **Assumptions applied by default** — table of every constraint in `preferences.json` the skill marks as defaulted (⟨defaulted_constraint_fields⟩ — e.g. `chosen_by: "default"`): Setting (plain name), Assumed value, and the constraint's `design_consequence` verbatim. When no constraint was defaulted, render one line: "All inputs were confirmed by you or extracted from your [source — ⟨extracted_from_wording⟩, e.g. Terraform/billing] — nothing was assumed."
 2. **Confidence** — one line from ⟨confidence_source⟩ with a plain-language gloss: high — "inputs measured or confirmed"; medium — "some material inputs assumed"; low — "key inputs missing or stale". When v2 `decision_basis` exists, render its three lists (measured / assumed / unknown) as compact columns instead of the single line.
-3. **Pricing provenance** — from the estimation artifact (⟨provenance_fields⟩): `pricing_source` + cache date + `accuracy_confidence` band, matching the wording the Estimate chat summary already uses (e.g. "Estimates based on cached AWS pricing (2026-03-07), accuracy ±5–10%"). Read `pricing_source.region_factor`. When `applied` is true, the line states how the Region was priced: "<region> rates measured on <measured_on> for <measured_rows> rows" (omit when 0), then "us-east-1 rates × the <region> factors (…)" with the family factors and any line factors the artifact recorded for the other rows, and "<rows_at_basis> rows still at us-east-1 rates" when above zero. When `applied` is false, it states "us-east-1 rates; design targets <region>". When `region_factor` is absent, compare the design's target Region with us-east-1. If it differs, state the mismatch ("us-east-1 rates; design targets <region>") rather than treating the design as us-east-1. If it is us-east-1, add no factor sentence.
+3. **Pricing provenance** — from the estimation artifact (⟨provenance_fields⟩): `pricing_source` + cache date + `accuracy_confidence` band, matching the wording the Estimate chat summary already uses (e.g. "Estimates based on cached AWS pricing (2026-03-07), accuracy ±5–10%"). Read `pricing_source.region_factor`. When `applied` is true, the line states how the Region was priced: "<region> rates measured on <measured_on> for <measured_rows> rows" (omit when 0), then "us-east-1 rates × the <region> factors (…)" with the family factors and any line factors the artifact recorded for the other rows, and "<rows_at_basis> rows still at us-east-1 rates" when above zero. When `applied` is false, it states "us-east-1 rates; design targets <region>". When `region_factor` is absent, compare the design's target Region with us-east-1. If it differs, state the mismatch ("us-east-1 rates; design targets <region>") rather than treating the design as us-east-1. If it is us-east-1, add no factor sentence; when `pricing_source.live_check` is present (a us-east-1 target with measured rates), add "<checked_rows> cached rows checked against the AWS Price List on <measured_on>" and name each row under `price_changes` with its live and cached price (those rows are priced at the live price).
 
 4. **Usage assumed behind metered lines** — when the estimation artifact carries `usage_assumptions[]`, a table with columns Line · Assumed · Source · Why it matters: one row per entry, `value unit` in the Assumed cell, the `source` enum rendered as "Measured" / "Your answer" / "Default", and the `note` as the last cell. The NAT Gateway row is the one every PaaS migration has (its data-processing meter is the most common first-bill surprise), so an Estimate that prices NAT data processing from an assumed quantity writes a `nat_gateway` / `data_processed` entry (the skill's estimate fragment states the default it uses); a skill whose pricing rules forbid assumed quantities records the meter as an `unpriced_components` entry on its priced NAT-bearing line (and carries that component into the known-cost floor and cost-section exclusions), not as a `no_quantity` line instead. Render never invents the data quantity; it names the `NAT Gateway data processing` component with `exclusion_reason: "no_quantity"` and `evidence_sufficient: false`. Omit this part entirely when the array is absent or empty.
 
