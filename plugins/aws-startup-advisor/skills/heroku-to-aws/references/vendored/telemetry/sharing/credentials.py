@@ -1,4 +1,4 @@
-"""Run T01 with a total deadline and private, bounded protocol results.
+"""Run the account helper with a total deadline and private, bounded protocol results.
 
 No SDK is imported in this parent process. Anonymous reporting never calls this
 module. The sharing page installs the locked SDK environment when the user

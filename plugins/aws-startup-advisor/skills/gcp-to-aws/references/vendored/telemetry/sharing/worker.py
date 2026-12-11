@@ -74,7 +74,8 @@ def main():
     try:
         # The parent writes one bounded JSON request then closes the pipe. Close
         # stdin before resolving providers so credential_process cannot ask for
-        # input through this channel. MFA prompting is also disabled by T01.
+        # input through this channel. The account helper also disables MFA
+        # prompting.
         raw = sys.stdin.buffer.read(131073)
         if len(raw) > 131072:
             raise AccountReportingError("PAYLOAD_TOO_LARGE")

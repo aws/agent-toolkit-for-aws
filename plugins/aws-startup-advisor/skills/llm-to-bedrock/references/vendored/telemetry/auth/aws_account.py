@@ -321,7 +321,7 @@ class AwsAccountReporter:
         selected_account must come from the caller's account-choice state, not
         a fresh implicit account lookup. It remains unchanged when credentials
         refresh; the reporting API must compare it with the STS-verified account.
-        This allows separate hook processes to reuse T02's saved selection.
+        This allows separate hook processes to reuse the saved sharing choice.
         """
         if not isinstance(selected_account, AccountIdentity):
             raise AccountReportingError("ACCOUNT_SELECTION_REQUIRED")

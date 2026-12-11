@@ -67,8 +67,8 @@ and environment variables cannot supply or enable it. Account proofs are sent
 only to its exact HTTPS endpoint. Redirects and mismatched endpoint overrides
 are rejected. A changed account notice requires a new local choice.
 
-The first time a user chooses account sharing, the page installs the T01 locked
-SDK dependencies into `~/.aws-startup-advisor/account-helper-<lock digest>`,
+The first time a user chooses account sharing, the page installs the account helper's
+locked SDK dependencies into `~/.aws-startup-advisor/account-helper-<lock digest>`,
 shared by the plugin and every standalone bundle with the same lock. A changed
 `auth/requirements.lock` gets a new directory, so it is installed afresh. It uses `python -m venv` and
 `pip install --require-hashes` with `auth/requirements.lock`. It falls back to

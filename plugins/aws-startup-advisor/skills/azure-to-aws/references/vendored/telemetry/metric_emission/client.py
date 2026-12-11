@@ -11,7 +11,7 @@
     }
 
 Anonymous reporting uses the existing public ingress and needs no AWS SDK.
-Account reporting uses the separately installed T01 runtime and an approved
+Account reporting uses the separately installed account helper and an approved
 endpoint, audience and notice configured in sharing/policy.json. It is disabled
 in the shipped configuration until those integration requirements are met.
 
