@@ -594,7 +594,7 @@ and remind them how to pause.
 
 - **Not** for designing a new architecture → `architect-for-startups`
 - **Not** for migrating from another cloud or model provider → `gcp-to-aws`, `azure-to-aws`, `heroku-to-aws`,
-  or `llm-to-bedrock`
+  `supabase-to-aws`, or `llm-to-bedrock`
 - **Not** for scaffolding a new project → `start-building-for-startups`
 - **Not** for general Activate or credits questions → `knowledge-base-for-startups`
 

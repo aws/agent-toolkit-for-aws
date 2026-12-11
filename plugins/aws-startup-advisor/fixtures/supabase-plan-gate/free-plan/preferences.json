@@ -1,0 +1,246 @@
+{
+  "metadata": {
+    "clarify_mode": "fast_path",
+    "questions_asked": [
+      "Q5",
+      "Q8",
+      "Q9",
+      "Q10",
+      "Q11",
+      "Q19"
+    ],
+    "questions_defaulted": [
+      "Q3",
+      "Q4",
+      "Q6",
+      "Q7",
+      "Q12",
+      "Q17"
+    ],
+    "questions_skipped_extracted": [
+      "Q2",
+      "Q1",
+      "Q14",
+      "Q15",
+      "Q16"
+    ],
+    "questions_deferred": [
+      "Q13",
+      "Q20",
+      "Q24",
+      "Q25"
+    ],
+    "inventory_clarifications": {}
+  },
+  "sources": {
+    "Q1": "extracted",
+    "Q2": "extracted",
+    "Q3": "default",
+    "Q4": "default",
+    "Q5": "user",
+    "Q6": "default",
+    "Q7": "default",
+    "Q8": "user",
+    "Q9": "user",
+    "Q10": "user",
+    "Q11": "user",
+    "Q12": "default",
+    "Q14": "extracted",
+    "Q15": "extracted",
+    "Q16": "extracted",
+    "Q17": "default",
+    "Q19": "user"
+  },
+  "source": {
+    "plan": "Free",
+    "compute_size": "unknown",
+    "current_monthly": 0,
+    "current_monthly_source": "mcp"
+  },
+  "business": {
+    "drivers": [],
+    "environment": "production",
+    "downtime": "brief_acceptable",
+    "compliance": [
+      "none_stated"
+    ],
+    "availability": "multi_az"
+  },
+  "target": {
+    "region": "us-east-1",
+    "profile": "default",
+    "cluster": {
+      "mode": "new",
+      "id": "inventory-svc-aurora",
+      "db_name": "postgres",
+      "version": "15",
+      "capacity": {
+        "model": "serverless_v2",
+        "acu_min": 0.5,
+        "acu_max": 2
+      },
+      "multi_az": true,
+      "encryption": true,
+      "backup_days": 7
+    },
+    "vpc": {
+      "status": "deferred_to_mobilize"
+    },
+    "account": {
+      "id": "111122223333",
+      "environment": "non_production",
+      "shared": true
+    },
+    "existing_resources": [
+      {
+        "type": "cluster",
+        "id": "inventory-svc-aurora-old",
+        "note": "Named after this app and has no instance, so it may be left over from an earlier attempt."
+      }
+    ],
+    "prior_migration_evidence": false,
+    "public_access_exception": null
+  },
+  "application": {
+    "hosting": "ECS Fargate",
+    "platform_plan": null,
+    "framework": "Express",
+    "driver": "pg",
+    "pooler": "PgBouncer"
+  },
+  "features": {
+    "auth": {
+      "detected": false,
+      "intent": "n/a"
+    },
+    "storage": {
+      "detected": false,
+      "intent": "n/a"
+    },
+    "realtime": {
+      "detected": false,
+      "intent": "n/a"
+    },
+    "edge_functions": {
+      "detected": false,
+      "intent": "n/a"
+    },
+    "postgrest": {
+      "detected": false,
+      "intent": "n/a"
+    },
+    "rls": {
+      "detected": false,
+      "intent": "n/a"
+    }
+  },
+  "cost": {
+    "scope": "database_only",
+    "commitment_tolerance": null,
+    "replacement_services": null
+  },
+  "execution": {},
+  "decisions": {
+    "path": "offline",
+    "path_mode": "fast_path",
+    "plan_verdict": {
+      "outcome": "conditional_go",
+      "outcome_label": "Proceed with conditions",
+      "conditions": [
+        "The AWS account is shared with other teams, so confirm that new resources cannot collide with theirs"
+      ],
+      "would_flip_if": [
+        "Live pricing at cutover differs materially from this estimate"
+      ]
+    },
+    "plan_confirmed": true,
+    "approval": {
+      "approver": "Platform lead",
+      "confirmed_on": "2026-05-12"
+    },
+    "validation_strategy": "row counts on every table",
+    "instance_sizing": "serverless_v2 0.5 to 2 ACU"
+  },
+  "assumptions": [
+    {
+      "id": "Q3",
+      "label": "Environment and criticality",
+      "value": "Production, single database",
+      "consequence": "Multi-AZ is proposed for the cluster",
+      "status": "defaulted",
+      "asked_at": "now"
+    },
+    {
+      "id": "Q4",
+      "label": "Migration drivers",
+      "value": "None recorded",
+      "consequence": "Cost interpretation weighs all drivers equally",
+      "status": "defaulted",
+      "asked_at": "now"
+    },
+    {
+      "id": "Q6",
+      "label": "Compliance and data residency",
+      "value": "None stated",
+      "consequence": "No compliance-driven controls are added to the plan",
+      "status": "defaulted",
+      "asked_at": "now"
+    },
+    {
+      "id": "Q7",
+      "label": "Availability and DR posture",
+      "value": "Multi-AZ for production",
+      "consequence": "The cluster is created with a second instance in another Availability Zone",
+      "status": "defaulted",
+      "asked_at": "now"
+    },
+    {
+      "id": "Q12",
+      "label": "Cost scope and commitment tolerance",
+      "value": "Compare all six options",
+      "consequence": "The cost comparison includes commitment options",
+      "status": "defaulted",
+      "asked_at": "now"
+    },
+    {
+      "id": "Q17",
+      "label": "Workload shape",
+      "value": "Derived from the connection count",
+      "consequence": "Sets the Serverless v2 ACU range",
+      "status": "defaulted",
+      "asked_at": "now"
+    },
+    {
+      "id": "Q13",
+      "label": "Target VPC and subnets",
+      "value": "Not yet decided",
+      "consequence": "Network layout is assessed with your consent in Mobilize",
+      "status": "deferred",
+      "asked_at": "Mobilize Decision 0"
+    },
+    {
+      "id": "Q20",
+      "label": "Execution method for DDL and dumps",
+      "value": "Not yet decided",
+      "consequence": "Decides whether a bastion or the Data API runs the schema load",
+      "status": "deferred",
+      "asked_at": "Mobilize Decision 1"
+    },
+    {
+      "id": "Q24",
+      "label": "Cutover, rollback, and decommission details",
+      "value": "Not yet decided",
+      "consequence": "Fixes the maintenance-window approach and replication cleanup timing",
+      "status": "deferred",
+      "asked_at": "Migrate gate"
+    },
+    {
+      "id": "Q25",
+      "label": "Modernize priorities",
+      "value": "Not yet decided",
+      "consequence": "Orders the post-migration tuning work",
+      "status": "deferred",
+      "asked_at": "Modernize gate"
+    }
+  ]
+}

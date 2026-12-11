@@ -1,0 +1,227 @@
+{
+  "schema_version": 1,
+  "stage": "migrate",
+  "run_id": "0512-1030",
+  "project": "example-project",
+  "generated_at": "2026-05-12T14:00:00Z",
+  "path": {
+    "used": "offline",
+    "reason": "Small database, short write stop accepted",
+    "target_database": "app_db",
+    "rehearsal": {
+      "method": "online-dms",
+      "database": "app_db_test",
+      "note": "A full-load-and-cdc task ran on a test database; the application data moved through the one-time copy"
+    }
+  },
+  "timeline": {
+    "started_at": "2026-05-12T12:00:00Z",
+    "load_finished_at": "2026-05-12T12:20:00Z",
+    "cdc_lag_seconds_at_cutover": null,
+    "cutover_at": "2026-05-12T13:50:00Z",
+    "events": [
+      {
+        "label": "Full load",
+        "at": "2026-05-12T12:20:00Z",
+        "seconds": 1200,
+        "note": "7 tables"
+      }
+    ]
+  },
+  "counts_method": "count(*) and md5 of the ordered primary key list per table, session time zone UTC, same query on source and target",
+  "tables": [
+    {
+      "name": "app_table_1",
+      "source_count": 3,
+      "target_count": 3,
+      "source_md5": "11111111111111111111111111111111",
+      "target_md5": "11111111111111111111111111111111",
+      "dms_validation": "not applicable",
+      "decoded": null,
+      "status": "verified",
+      "source": "count and md5 query on both databases",
+      "recorded_at": "2026-05-12T13:00:00Z"
+    },
+    {
+      "name": "app_table_2",
+      "source_count": 7,
+      "target_count": 7,
+      "source_md5": "22222222222222222222222222222222",
+      "target_md5": "22222222222222222222222222222222",
+      "dms_validation": "not applicable",
+      "decoded": null,
+      "status": "verified",
+      "source": "count and md5 query on both databases",
+      "recorded_at": "2026-05-12T13:00:00Z"
+    },
+    {
+      "name": "app_table_3",
+      "source_count": 10,
+      "target_count": 10,
+      "source_md5": "33333333333333333333333333333333",
+      "target_md5": "33333333333333333333333333333333",
+      "dms_validation": "not applicable",
+      "decoded": null,
+      "status": "verified",
+      "source": "count and md5 query on both databases",
+      "recorded_at": "2026-05-12T13:00:00Z"
+    },
+    {
+      "name": "app_table_4",
+      "source_count": 9,
+      "target_count": 9,
+      "source_md5": "44444444444444444444444444444444",
+      "target_md5": "44444444444444444444444444444444",
+      "dms_validation": "not applicable",
+      "decoded": null,
+      "status": "verified",
+      "source": "count and md5 query on both databases",
+      "recorded_at": "2026-05-12T13:00:00Z"
+    },
+    {
+      "name": "app_table_5",
+      "source_count": 10,
+      "target_count": 10,
+      "source_md5": "55555555555555555555555555555555",
+      "target_md5": "55555555555555555555555555555555",
+      "dms_validation": "not applicable",
+      "decoded": null,
+      "status": "verified",
+      "source": "count and md5 query on both databases",
+      "recorded_at": "2026-05-12T13:00:00Z"
+    },
+    {
+      "name": "app_table_6",
+      "source_count": 4,
+      "target_count": 4,
+      "source_md5": "66666666666666666666666666666666",
+      "target_md5": "66666666666666666666666666666666",
+      "dms_validation": "not applicable",
+      "decoded": null,
+      "status": "verified",
+      "source": "count and md5 query on both databases",
+      "recorded_at": "2026-05-12T13:00:00Z"
+    },
+    {
+      "name": "app_table_7",
+      "source_count": 0,
+      "target_count": 0,
+      "source_md5": "77777777777777777777777777777777",
+      "target_md5": "77777777777777777777777777777777",
+      "dms_validation": "not applicable",
+      "decoded": null,
+      "status": "verified",
+      "source": "count and md5 query on both databases",
+      "recorded_at": "2026-05-12T13:00:00Z"
+    }
+  ],
+  "counts_difference_note": "",
+  "cdc_test": {
+    "status": "not checked",
+    "reason": "Offline path: no change capture runs",
+    "steps": []
+  },
+  "application": {
+    "branch": "feat/aurora-data-layer",
+    "refactor": {
+      "status": "not verified live",
+      "reason": "Preview deployment not run in this session"
+    },
+    "preview": {
+      "url_name": "example-preview",
+      "read_pages": [
+        "/items"
+      ],
+      "write_actions": [
+        "create item"
+      ],
+      "constraint_error": {
+        "status": "not checked",
+        "reason": "No constraint violation was attempted"
+      },
+      "role_used": "app_readwrite",
+      "status": "not verified live",
+      "reason": "Preview deployment not run in this session"
+    }
+  },
+  "cutover": {
+    "steps": [
+      {
+        "step": "Stop writes on the source",
+        "state": "done",
+        "status": "verified",
+        "source": "application set to read-only, write attempt rejected",
+        "recorded_at": "2026-05-12T13:50:00Z"
+      },
+      {
+        "step": "Final sync check",
+        "state": "done",
+        "status": "verified",
+        "source": "change lag read from the DMS task",
+        "recorded_at": "2026-05-12T13:50:00Z"
+      },
+      {
+        "step": "Reset sequences",
+        "state": "done",
+        "status": "verified",
+        "source": "sequence values compared with max(id)",
+        "recorded_at": "2026-05-12T13:50:00Z"
+      },
+      {
+        "step": "Switch the application to the target",
+        "state": "done",
+        "status": "verified",
+        "source": "production smoke test against the target",
+        "recorded_at": "2026-05-12T13:50:00Z"
+      },
+      {
+        "step": "Rehearsal: stop the DMS task",
+        "scope": "rehearsal",
+        "state": "done",
+        "status": "verified",
+        "source": "task state read after the stop",
+        "detail": "Reached stopped in about one minute",
+        "recorded_at": "2026-05-12T14:00:00Z"
+      },
+      {
+        "step": "Rehearsal: switch a local app to the test database",
+        "scope": "rehearsal",
+        "state": "done",
+        "status": "verified",
+        "source": "local app switched by one environment variable",
+        "detail": "Reads and writes passed; rolled back to the main database",
+        "recorded_at": "2026-05-12T14:00:00Z"
+      }
+    ]
+  },
+  "rollback": {
+    "plan": "Point the application back to the source, which stays writable until the stabilization window ends",
+    "rehearsed": false,
+    "rehearsal": {
+      "status": "not checked",
+      "reason": "No rehearsal run"
+    }
+  },
+  "stabilization": {
+    "status": "in_progress",
+    "period_days": 7,
+    "ends_on": "2026-05-19"
+  },
+  "source_cleanup": [
+    {
+      "item": "temporary role",
+      "name": "example_migration_role",
+      "state": "not_applicable",
+      "status": "not checked",
+      "reason": "Offline path: no role was created on the source"
+    }
+  ],
+  "incidents": [],
+  "open_items": [
+    "Run the source cleanup after the stabilization window"
+  ],
+  "verdict": {
+    "outcome": "complete",
+    "reason": "Data verified and cutover steps verified; stabilization continues"
+  }
+}

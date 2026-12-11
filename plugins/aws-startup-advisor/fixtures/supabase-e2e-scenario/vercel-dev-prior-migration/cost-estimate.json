@@ -1,0 +1,224 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-05-12T09:10:00Z",
+  "currency": "USD",
+  "label": "estimated monthly",
+  "region": "us-east-1",
+  "scope": "database_only",
+  "pricing_source": {
+    "method": "aws_pricing_mcp",
+    "status": "live",
+    "as_of": "2026-05-12",
+    "note": "Illustrative rates for a fixture scenario. The Savings Plan options are approximate: they use the maximum published discounts."
+  },
+  "target": {
+    "capacity_model": "serverless_v2",
+    "instance_class": "db.t4g.medium",
+    "acu_min": 0,
+    "acu_max": 2,
+    "multi_az": false,
+    "reader_included": false,
+    "storage_gb": 0.011,
+    "graviton": true,
+    "auto_pause": true,
+    "awake_hours_per_month": 160,
+    "awake_acu": 0.5
+  },
+  "source": {
+    "platform": "supabase",
+    "plan": "unknown",
+    "current_monthly": null,
+    "current_monthly_status": "unknown",
+    "current_monthly_source": "unknown"
+  },
+  "component_comparison": [
+    {
+      "key": "compute",
+      "label": "Compute",
+      "source_monthly": null,
+      "source_note": "Unknown (current plan not provided)",
+      "aurora_monthly": 9.6,
+      "note": "Serverless v2 with automatic pause: 160 awake hours at 0.5 ACU"
+    },
+    {
+      "key": "storage",
+      "label": "Storage",
+      "source_monthly": null,
+      "source_note": "Unknown",
+      "aurora_monthly": 0,
+      "note": "About 0.011 GB consumed, billed per GB-month"
+    },
+    {
+      "key": "io",
+      "label": "I/O",
+      "source_monthly": null,
+      "source_note": "Included in plan",
+      "aurora_monthly": 0.4,
+      "note": "Assumed 2 million I/O requests per month on the standard configuration"
+    },
+    {
+      "key": "backup",
+      "label": "Backup",
+      "source_monthly": null,
+      "source_note": "Unknown",
+      "aurora_monthly": 0,
+      "note": "Within the free backup allocation for this size"
+    },
+    {
+      "key": "connection_pooling",
+      "label": "Connection pooling and Data API",
+      "source_monthly": null,
+      "source_note": "Included in plan",
+      "aurora_monthly": 0.94,
+      "note": "Data API for the Vercel app (assumed 100,000 requests per month), one Secrets Manager secret, and, conservatively, one Secrets Manager API call per request. RDS Proxy is not needed"
+    },
+    {
+      "key": "data_transfer",
+      "label": "Data transfer",
+      "source_monthly": null,
+      "source_note": "Unknown",
+      "aurora_monthly": 0,
+      "note": "Assumed within the free monthly allowance"
+    },
+    {
+      "key": "replacement_services",
+      "label": "Replacement services",
+      "source_monthly": null,
+      "source_note": "Not applicable",
+      "aurora_monthly": 0,
+      "note": "No Supabase feature needs replacing: Auth, Storage, Realtime, and Edge Functions are not in use"
+    }
+  ],
+  "options": [
+    {
+      "key": "provisioned_on_demand",
+      "label": "Provisioned On-Demand",
+      "commitment": "none",
+      "applicable": true,
+      "pricing_basis": "live",
+      "monthly_compute": 53.29,
+      "monthly_non_compute": 1.34,
+      "monthly_total": 54.63,
+      "vs_source_pct": null,
+      "notes": "One db.t4g.medium writer, no commitment. Smallest instance class Aurora PostgreSQL supports"
+    },
+    {
+      "key": "provisioned_ri_1yr",
+      "label": "Provisioned 1-Year RI",
+      "commitment": "1_year",
+      "applicable": true,
+      "pricing_basis": "live",
+      "monthly_compute": 41.54,
+      "monthly_non_compute": 1.34,
+      "monthly_total": 42.88,
+      "vs_source_pct": null,
+      "notes": "db.t4g.medium, 1-year No Upfront reserved rate"
+    },
+    {
+      "key": "provisioned_ri_3yr",
+      "label": "Provisioned 3-Year RI",
+      "commitment": "3_years",
+      "applicable": true,
+      "pricing_basis": "live",
+      "monthly_compute": 25.55,
+      "monthly_non_compute": 1.34,
+      "monthly_total": 26.89,
+      "vs_source_pct": null,
+      "notes": "db.t4g.medium, 3-year Partial Upfront reserved rate with the upfront fee spread over 36 months"
+    },
+    {
+      "key": "db_savings_plan_1yr",
+      "label": "Provisioned DB Savings Plan (1yr)",
+      "commitment": "1_year",
+      "applicable": true,
+      "pricing_basis": "approximate",
+      "monthly_compute": 42.63,
+      "monthly_non_compute": 1.34,
+      "monthly_total": 43.97,
+      "vs_source_pct": null,
+      "notes": "Approximate. Applies AWS's published maximum discount to the on-demand compute figure, because the rate is not in the Price List API"
+    },
+    {
+      "key": "serverless_v2",
+      "label": "Serverless v2",
+      "commitment": "none",
+      "applicable": true,
+      "pricing_basis": "live",
+      "monthly_compute": 9.6,
+      "monthly_non_compute": 1.34,
+      "monthly_total": 10.94,
+      "vs_source_pct": null,
+      "notes": "Recommended. Automatic pause means compute is billed only while awake, and the first request after idle waits for a resume"
+    },
+    {
+      "key": "serverless_v2_savings_plan",
+      "label": "Serverless v2 + Savings Plan",
+      "commitment": "1_year",
+      "applicable": true,
+      "pricing_basis": "approximate",
+      "monthly_compute": 6.72,
+      "monthly_non_compute": 1.34,
+      "monthly_total": 8.06,
+      "vs_source_pct": null,
+      "notes": "Approximate. Applies a published maximum discount to awake compute. Needs a 1-year commitment, which is rarely worth it for a paused development database"
+    }
+  ],
+  "recommended": {
+    "option_key": "serverless_v2",
+    "monthly_total": 10.94,
+    "vs_source_pct": null,
+    "rationale": "A small development app with light traffic. Serverless v2 with automatic pause has no commitment and bills compute only while awake.",
+    "confidence": "medium",
+    "conditions": [
+      "The database stays small and traffic stays light",
+      "Request volume and I/O match the assumptions in the component table"
+    ],
+    "would_flip_if": [
+      "The database must answer the first request without a resume wait: a provisioned option or a nonzero ACU minimum applies",
+      "A 1-year commitment becomes acceptable: Serverless v2 + Savings Plan is the cheaper option"
+    ]
+  },
+  "replacement_services": [],
+  "unit_rates": [
+    {
+      "key": "acu_hour",
+      "label": "Serverless v2 ACU-hour",
+      "rate": 0.12,
+      "unit": "ACU-hr"
+    },
+    {
+      "key": "acu_hour_savings_plan",
+      "label": "Serverless v2 ACU-hour with Savings Plan",
+      "rate": 0.084,
+      "unit": "ACU-hr"
+    },
+    {
+      "key": "instance_hour_t4g_medium",
+      "label": "db.t4g.medium on-demand instance hour",
+      "rate": 0.073,
+      "unit": "hr"
+    },
+    {
+      "key": "storage_gb_month",
+      "label": "Aurora storage",
+      "rate": 0.1,
+      "unit": "GB-month"
+    },
+    {
+      "key": "io_million",
+      "label": "Aurora I/O",
+      "rate": 0.2,
+      "unit": "million requests"
+    },
+    {
+      "key": "secret_month",
+      "label": "Secrets Manager secret",
+      "rate": 0.4,
+      "unit": "secret-month"
+    }
+  ],
+  "interpretation": {
+    "aurora_costs_more": null,
+    "drivers": []
+  }
+}

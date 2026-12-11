@@ -1,0 +1,177 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-05-12T09:30:00Z",
+  "project": {
+    "ref": "abcdefghijklmnopqrst",
+    "plan": "Pro",
+    "compute_size": "Small",
+    "region": "us-east-1"
+  },
+  "database": {
+    "pg_version": "15.6",
+    "size_gb": 4.2,
+    "name": "postgres"
+  },
+  "objects": {
+    "tables": 42,
+    "views": 3,
+    "functions": 11,
+    "indexes": 87,
+    "triggers": 5,
+    "sequences": 9,
+    "extensions_count": 9,
+    "dms_artifacts": [
+      {
+        "schema": "public",
+        "table": "awsdms_heartbeat"
+      }
+    ]
+  },
+  "tables_without_pk": [
+    {
+      "schema": "public",
+      "table": "audit_log"
+    },
+    {
+      "schema": "public",
+      "table": "event_queue"
+    }
+  ],
+  "type_flags": [
+    {
+      "type": "ENUM",
+      "count": 4
+    },
+    {
+      "type": "TSVECTOR",
+      "count": 1
+    },
+    {
+      "type": "NUMERIC",
+      "count": 6
+    }
+  ],
+  "foreign_keys": {
+    "count": 0
+  },
+  "rls": {
+    "tables_with_rls": 12,
+    "policies": 18,
+    "policies_using_supabase_functions": 8
+  },
+  "features": {
+    "auth": {
+      "detected": true,
+      "users": 1200,
+      "providers": [
+        "email",
+        "google"
+      ]
+    },
+    "storage": {
+      "detected": true,
+      "buckets": 3,
+      "objects": 5400
+    },
+    "realtime": {
+      "detected": false,
+      "subscriptions": 0
+    },
+    "edge_functions": {
+      "detected": false,
+      "functions": 0
+    },
+    "postgrest": {
+      "detected": true,
+      "uses_sdk": true
+    }
+  },
+  "connectivity": {
+    "ipv4": true,
+    "ipv6": true,
+    "ipv6_only": false,
+    "ipv4_addon": "disabled",
+    "restrictions": "none"
+  },
+  "extensions": [
+    {
+      "name": "plpgsql",
+      "version": "1.0",
+      "aurora": "compatible",
+      "aurora_source": "docs",
+      "aurora_doc_checked_version": "15.19"
+    },
+    {
+      "name": "pgcrypto",
+      "version": "1.3",
+      "aurora": "compatible",
+      "aurora_source": "docs",
+      "aurora_doc_checked_version": "15.19"
+    },
+    {
+      "name": "uuid-ossp",
+      "version": "1.1",
+      "aurora": "compatible",
+      "aurora_source": "docs",
+      "aurora_doc_checked_version": "15.19"
+    },
+    {
+      "name": "pg_stat_statements",
+      "version": "1.10",
+      "aurora": "compatible",
+      "aurora_source": "docs",
+      "aurora_doc_checked_version": "15.19"
+    },
+    {
+      "name": "pg_trgm",
+      "version": "1.6",
+      "aurora": "compatible",
+      "aurora_source": "fixed_list"
+    },
+    {
+      "name": "citext",
+      "version": "1.6",
+      "aurora": "compatible",
+      "aurora_source": "docs",
+      "aurora_doc_checked_version": "15.19"
+    },
+    {
+      "name": "hstore",
+      "version": "1.8",
+      "aurora": "compatible",
+      "aurora_source": "docs",
+      "aurora_doc_checked_version": "15.19"
+    },
+    {
+      "name": "pg_cron",
+      "version": "1.6",
+      "aurora": "compatible",
+      "aurora_source": "docs",
+      "aurora_doc_checked_version": "15.19"
+    },
+    {
+      "name": "pgsodium",
+      "version": "3.1",
+      "aurora": "unsupported",
+      "aurora_source": "docs",
+      "aurora_doc_checked_version": "15.19"
+    }
+  ],
+  "connections": {
+    "active": 14,
+    "max": 60
+  },
+  "performance": {
+    "source": "pg_stat_statements",
+    "slow_queries": 4,
+    "cpu_avg_pct": 22
+  },
+  "application": {
+    "framework": "Next.js",
+    "hosting": "Vercel",
+    "uses_supabase_sdk": true,
+    "driver": "supabase-js",
+    "pooler": "Supavisor"
+  },
+  "unavailable": []
+}
