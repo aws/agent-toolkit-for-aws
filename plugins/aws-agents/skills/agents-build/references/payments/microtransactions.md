@@ -47,13 +47,16 @@ For **AWS Billing** there is only **one** pause (Step B1). See [AWS Billing path
 
 ### Step 0: Install / verify the AgentCore CLI
 
-The CLI is the **npm** package `@aws/agentcore` (Node.js 20+). It is NOT a pip package — do not `pip install` it.
+The CLI is the **npm** package `@aws/agentcore` (Node.js 20.12 or later). It is NOT a pip package — do not `pip install` it.
 
 ```bash
 agentcore --version        # need >= 1.4.0 (adds AWS Billing connectors and the payment credential commands used here)
 # if missing or older:
 npm install -g @aws/agentcore@latest
+pip install --upgrade "bedrock-agentcore>=1.29.0" "botocore>=1.44.15"   # the payment data-plane operations
 ```
+
+Older `bedrock-agentcore` or `botocore` versions don't have the payment session, `ProcessPayment`, or payment intent operations.
 
 If the project was created with AgentCore CLI 0.x and the CLI reports that a command isn't available for v0 projects, run `agentcore migrate` once before continuing; it converts the project and keeps its deployed resources. The 0.x payment flags (`--provider`, `--provision-mode`, and secret flags on `add payment-connector`) don't exist in 1.x.
 
@@ -115,7 +118,7 @@ agentcore add payment-manager \
 }
 ```
 
-Project tags are applied to the provisioned AWS resources at deploy. The `agentcore:onboarding-source` tag lets the AgentCore Payments service distinguish resources onboarded through this skill from resources provisioned with the CLI directly — set it exactly as shown. **This tag is required: never skip it, and do not proceed to `agentcore deploy` (Step 4) without it** — resources deployed without the tag are indistinguishable from direct-CLI provisioning and defeat the purpose of onboarding through this skill.
+Project tags are applied to the provisioned AWS resources at deploy. AgentCore Payments reads the `agentcore:onboarding-source` tag when it creates the payment manager, to tell managers onboarded through this skill from managers provisioned with the CLI directly — set it exactly as shown. **This tag is required: never skip it, and do not proceed to `agentcore deploy` (Step 4) without it** — resources deployed without the tag are indistinguishable from direct-CLI provisioning and defeat the purpose of onboarding through this skill.
 
 **3b. Payment connector — choose a credential mode.** There are two ways to supply the connector's credentials:
 
@@ -174,7 +177,7 @@ agentcore add payment-connector --manager <ManagerName> --name <ConnectorName> -
 agentcore deploy
 ```
 
-**Manual (Coinbase CDP or Stripe Privy) — needs provider credentials. The DEVELOPER runs the credential command, not the agent.** The agent presents the prerequisites and the command below, but must NOT execute it or handle the credentials. `agentcore add credentials payment` records a payment credential in the project and writes the provider secrets in **plaintext to `agentcore/.env.local`**; `agentcore deploy` (Step 4) then uploads them to **AgentCore Identity** (`agentcore.json` keeps only a reference). For Stripe Privy, three of these values are reused later — the delegation frontend in Step 7b reads them back out of `agentcore/.env.local`, so the developer is never asked for them twice. The CLI names each key `AGENTCORE_CREDENTIAL_<CREDENTIAL>_<FIELD>`, where `<CREDENTIAL>` is the credential name chosen below, uppercased, with hyphens turned into underscores (for example, `PrivyCreds` → `AGENTCORE_CREDENTIAL_PRIVYCREDS_APP_ID`).
+**Manual (Coinbase CDP or Stripe Privy) — needs provider credentials. The DEVELOPER runs the credential command, not the agent.** The agent presents the prerequisites and the command below, but must NOT execute it or handle the credentials. `agentcore add credentials payment` records a payment credential in the project and stores the provider secrets in `agentcore/.env.local`, **encrypted** with a per-user key (`~/.agentcore/secrets.key`, or the OS keychain); `agentcore deploy` (Step 4) then uploads them to **AgentCore Identity** (`agentcore.json` keeps only a reference). Deploy as the same user that added the credential, or the CLI can't decrypt it. For Stripe Privy, the App ID and Authorization ID stay readable and are reused in Step 7b; the App Secret is stored encrypted, so the developer copies it from the Privy Dashboard there. The CLI names each key `AGENTCORE_CREDENTIAL_<CREDENTIAL>_<FIELD>`, where `<CREDENTIAL>` is the credential name chosen below, uppercased, with hyphens turned into underscores (for example, `PrivyCreds` → `AGENTCORE_CREDENTIAL_PRIVYCREDS_APP_ID`).
 
 **Before running — get your provider credentials** (do this first; the credential command needs them). These match the exact locations in the [AgentCore Payments prerequisites](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/payments-prerequisites.html).
 
@@ -223,7 +226,7 @@ agentcore add payment-connector --manager <ManagerName> --name <ConnectorName> -
 Security:
 
 - **QuickCreate stores no secrets locally.** With Coinbase QuickCreate there are no provider keys to generate, paste, or store — AgentCore Payments provisions and holds the credential provider for you, so nothing lands in `agentcore/.env.local`. The bullets below apply to the **Manual** path.
-- **`agentcore/.env.local` holds the provider secrets in plaintext.** The CLI writes it when the credential is added and uploads it to AgentCore Identity at `agentcore deploy`. Ensure it is gitignored — the CLI 1.x scaffold's `.gitignore` lists `.env.local` and `.env*.local`; for an older or hand-made project, add them. The agent must not read `agentcore/.env.local` — where Step 7b needs values from it, the developer copies them across.
+- **`agentcore/.env.local` holds the provider secrets encrypted at rest with a per-user key** (`enc:v1:` values; the file is mode 0600). Only identifiers stay readable: keys ending in `_CLIENT_ID`, `_API_KEY_ID`, `_APP_ID`, `_AUTHORIZATION_ID`, or `_NAME`. The CLI writes it when the credential is added and uploads it to AgentCore Identity at `agentcore deploy`. Keep it gitignored — the CLI 1.x scaffold's `.gitignore` lists `.env.local` and `.env*.local`; for an older or hand-made project, add them. The agent must not read `agentcore/.env.local` — where Step 7b needs values from it, the developer copies them across.
 - The agent presents the credential command but never runs it or handles the credentials; never paste credentials into chat.
 
 ### Step 4: Deploy (create the resources) — agent runs
@@ -386,7 +389,7 @@ Using the `wallet_address` / `redirect_url` the script printed:
 
       **7b. Configure environment — reuse the Step 3b credentials. The DEVELOPER runs this, not the agent.**
 
-      **Do not ask the developer to re-provide the Privy credentials.** All three were already captured when the payment credential was added in Step 3b, and the CLI wrote them to `agentcore/.env.local` in the agent project.
+      **Reuse the Step 3b identifiers; take the App Secret from the Privy Dashboard.** The CLI stored the App ID and Authorization ID readably in `agentcore/.env.local` in the agent project, so copy those. It stored the App Secret encrypted, so a copy from that file would give the frontend ciphertext.
 
       **The key names include the credential name.** `agentcore add credentials payment stripe-privy` writes one key per value in the form:
 
@@ -399,13 +402,13 @@ Using the `wallet_address` / `redirect_url` the script printed:
       | Frontend `.env.local` variable | Key in `agentcore/.env.local` | Visibility |
       |----------|--------|------------|
       | `NEXT_PUBLIC_PRIVY_APP_ID` | `<prefix>_APP_ID` | Public (client) |
-      | `PRIVY_APP_SECRET` | `<prefix>_APP_SECRET` | Server-only |
+      | `PRIVY_APP_SECRET` | not copied — encrypted in `agentcore/.env.local`; take it from the Privy Dashboard | Server-only |
       | `NEXT_PUBLIC_PRIVY_SIGNER_ID` | `<prefix>_AUTHORIZATION_ID` | Public (identifier only) |
       | `NEXT_PUBLIC_NETWORK_MODE` | not a connector credential — set `testnet` for Base Sepolia / Solana Devnet, `mainnet` for production | Public |
 
       The frontend does **not** need the authorization private key — only the connector signs, so `<prefix>_AUTHORIZATION_PRIVATE_KEY` stays where it is.
 
-      `PRIVY_APP_SECRET` is a real secret and `agentcore/.env.local` holds it in plaintext, so the **developer** runs the commands below — the agent must not read that file (same rule as Step 3b). The agent fills in the prefix and both absolute paths before presenting them.
+      The **developer** runs the commands below — the agent must not read `agentcore/.env.local` (same rule as Step 3b). The agent fills in the prefix and both absolute paths before presenting them.
 
       First confirm the keys are there. This prints key **names** only, never a value:
 
@@ -415,13 +418,15 @@ Using the `wallet_address` / `redirect_url` the script printed:
 
       Expect four lines ending in `_APP_ID`, `_APP_SECRET`, `_AUTHORIZATION_PRIVATE_KEY`, and `_AUTHORIZATION_ID`. If it prints nothing, skip to the dashboard fallback below.
 
-      Then write the frontend's `.env.local`. One command, absolute paths on both sides (relative paths and `cd` are what break here — the two projects are different directories), no values printed:
+      Then write the frontend's `.env.local`: the two identifiers from the agent project, the App Secret from the Privy Dashboard (**Configuration > App settings**, for the **same app** as Step 3b), and the network mode. Absolute paths on both sides (relative paths and `cd` are what break here — the two projects are different directories), no values printed:
 
       ```bash
-      sed -nE 's/^AGENTCORE_CREDENTIAL_PRIVYCREDS_APP_ID=/NEXT_PUBLIC_PRIVY_APP_ID=/p;s/^AGENTCORE_CREDENTIAL_PRIVYCREDS_APP_SECRET=/PRIVY_APP_SECRET=/p;s/^AGENTCORE_CREDENTIAL_PRIVYCREDS_AUTHORIZATION_ID=/NEXT_PUBLIC_PRIVY_SIGNER_ID=/p' /absolute/path/to/agent-project/agentcore/.env.local > /absolute/path/to/agentcore-privy-frontend/.env.local && printf 'NEXT_PUBLIC_NETWORK_MODE=testnet\n' >> /absolute/path/to/agentcore-privy-frontend/.env.local
+      sed -nE 's/^AGENTCORE_CREDENTIAL_PRIVYCREDS_APP_ID=/NEXT_PUBLIC_PRIVY_APP_ID=/p;s/^AGENTCORE_CREDENTIAL_PRIVYCREDS_AUTHORIZATION_ID=/NEXT_PUBLIC_PRIVY_SIGNER_ID=/p' /absolute/path/to/agent-project/agentcore/.env.local > /absolute/path/to/agentcore-privy-frontend/.env.local
+      printf 'Privy App Secret: '; read -rs SECRET; echo
+      printf 'PRIVY_APP_SECRET=%s\nNEXT_PUBLIC_NETWORK_MODE=testnet\n' "$SECRET" >> /absolute/path/to/agentcore-privy-frontend/.env.local; unset SECRET
       ```
 
-      It writes the file outright, so there is no need to `cp .env.example .env.local` first and no duplicate keys to reason about. Verify by listing the key names — again no values:
+      It writes the file outright, so there is no need to `cp .env.example .env.local` first and no duplicate keys to reason about. `read -rs` keeps the secret off the screen and out of the shell history. Verify by listing the key names — again no values:
 
       ```bash
       cut -d= -f1 /absolute/path/to/agentcore-privy-frontend/.env.local
@@ -429,11 +434,11 @@ Using the `wallet_address` / `redirect_url` the script printed:
 
       All four of `NEXT_PUBLIC_PRIVY_APP_ID`, `PRIVY_APP_SECRET`, `NEXT_PUBLIC_PRIVY_SIGNER_ID`, `NEXT_PUBLIC_NETWORK_MODE` must be present. Fewer than four means a key name didn't match — use the fallback rather than a partial file.
 
-      **Dashboard fallback.** If `agentcore/.env.local` is missing or the key names don't match — the credential was added on another machine, or the CLI's key format changed — fill in the values by hand instead. `cp .env.example .env.local` in the frontend, then take the App ID and App Secret from the Privy Dashboard under **Configuration > App settings**, and the signer ID from **Wallet infrastructure > Authorization keys**. It must be the **same app and same authorization key** used in Step 3b.
+      **Dashboard fallback.** If `agentcore/.env.local` is missing or the key names don't match — the credential was added on another machine, or the CLI's key format changed — fill in the identifiers by hand too. `cp .env.example .env.local` in the frontend, then take the App ID and App Secret from the Privy Dashboard under **Configuration > App settings**, and the signer ID from **Wallet infrastructure > Authorization keys**. It must be the **same app and same authorization key** used in Step 3b.
 
       The `NEXT_PUBLIC_PRIVY_SIGNER_ID` is the Authorization Key ID (looks like `zr17anh9dpiqno1iaref9jpx`) — the same key whose private key went to the payment connector. It is safe to expose publicly (it's an identifier, not a secret).
 
-      > **Important:** Taking these values straight out of `agentcore/.env.local` is what guarantees the frontend uses the same Privy app and authorization key as the connector. If they are set by hand and diverge, delegation succeeds but payments fail with "Wallet policy denied the transaction."
+      > **Important:** Taking the App ID and Authorization ID straight out of `agentcore/.env.local` is what guarantees the frontend uses the same Privy app and authorization key as the connector, and the App Secret must belong to that same app. If they diverge, delegation succeeds but payments fail with "Wallet policy denied the transaction."
 
       **7c. Start the frontend — agent runs:**
 
@@ -638,6 +643,10 @@ For the generic `x402_fetch` tool (Step 5b), pass `permit2_allowance_limit="..."
 
 ## Debugging payments
 
+**`AttributeError: ... object has no attribute 'create_payment_session'`** (or `process_payment`, or another payment operation), with current `bedrock-agentcore` and `botocore`:
+
+- A local model override hides the operations: a directory under `~/.aws/models/bedrock-agentcore/` (or `~/.aws/models/bedrock-agentcore-control/`) replaces botocore's own model with an older one. Move or delete that directory, then retry.
+
 **QuickCreate: the Coinbase authorization URL shows "Invalid request" (or does nothing):**
 
 - The `authorizationUrl` is valid for only **10 minutes** and is **single-use** — this error means it expired, was already used, or was consumed by a link preview before you clicked it.
@@ -821,7 +830,7 @@ For the generic `x402_fetch` tool (Step 5b), pass `permit2_allowance_limit="..."
 **Stripe Privy: Delegation frontend setup issues:**
 
 - **Login fails, the Privy modal won't open, or the browser console shows an origin/CORS or "not a valid origin for this app" error**: the local origin is not allowlisted. Add the dev server's exact URL under Privy Dashboard > Configuration > App settings > Domains > Allowed origins > Web & mobile web (Step 7d). Privy matches the browser **origin**, so `http://localhost:3000` works but `http://localhost:3000/` (trailing slash) and `http://localhost` (no port) do not. If the dev server moved off port 3000, the allowlisted port must move with it.
-- **"Missing server configuration" from /api/check-signers**: One or more env vars (`NEXT_PUBLIC_PRIVY_APP_ID`, `PRIVY_APP_SECRET`, `NEXT_PUBLIC_PRIVY_SIGNER_ID`) are not set in the frontend's `.env.local`. Map them from the `AGENTCORE_CREDENTIAL_<CREDENTIAL>_APP_ID` / `_APP_SECRET` / `_AUTHORIZATION_ID` keys in `agentcore/.env.local` (Step 7b). Two things make a straight file copy fail: the frontend uses different key names, and the CLI's keys include the Step 3b credential name — so build the prefix from that name, not a guess. `cut -d= -f1` on the frontend's `.env.local` shows which keys actually landed.
+- **"Missing server configuration" from /api/check-signers**: One or more env vars (`NEXT_PUBLIC_PRIVY_APP_ID`, `PRIVY_APP_SECRET`, `NEXT_PUBLIC_PRIVY_SIGNER_ID`) are not set in the frontend's `.env.local`. Map the App ID and signer ID from the `AGENTCORE_CREDENTIAL_<CREDENTIAL>_APP_ID` / `_AUTHORIZATION_ID` keys in `agentcore/.env.local`, and take `PRIVY_APP_SECRET` from the Privy Dashboard (Step 7b). Three things make a straight file copy fail: the frontend uses different key names, the CLI's keys include the Step 3b credential name (so build the prefix from that name, not a guess), and the CLI stores the App Secret encrypted. A `PRIVY_APP_SECRET` value that starts with `enc:v1:` was copied from that file and doesn't work. `cut -d= -f1` on the frontend's `.env.local` shows which keys actually landed.
 - **Login fails or no wallets appear**: The Privy app may not have embedded wallets enabled. In Privy Dashboard > Wallet Infrastructure, ensure embedded wallets are configured for the relevant chains (Ethereum/Solana).
 - **"Give access" succeeds but payments still fail with "Wallet policy denied"**: The `NEXT_PUBLIC_PRIVY_SIGNER_ID` in the frontend doesn't match the Authorization ID used in the payment connector (Step 3b). Re-derive it from the `AGENTCORE_CREDENTIAL_<CREDENTIAL>_AUTHORIZATION_ID` key in `agentcore/.env.local` rather than retyping it from the dashboard.
 - **User logged in with wrong email**: The email must match the one passed to `setup_payment_user.py --email`. If mismatched, the instrument points to a different Privy user's wallets. Log out, log back in with the correct email.
@@ -862,7 +871,7 @@ For the generic `x402_fetch` tool (Step 5b), pass `permit2_allowance_limit="..."
 
 **AWS Billing: the price is `0` or exceeds the maximum, or `The product in quoteToken was not found in AWS Marketplace`:**
 
-- A payment must be more than USD $0.00 and at most USD $10,000.00. For a product that isn't found, the product isn't available in AWS Marketplace or to your account: contact the seller.
+- A payment must be more than USD $0.00 and at most USD $10,000.00. For a product that isn't found, the seller's listing isn't available to your AWS account: ask the seller to make the product available to your account.
 
 **AWS Billing: `AWS Billing payment was throttled` or `AWS Billing payment failed. Please try again.`:**
 
@@ -878,7 +887,7 @@ For the generic `x402_fetch` tool (Step 5b), pass `permit2_allowance_limit="..."
 
 ## Security Considerations
 
-- **Prefer QuickCreate for Coinbase**: QuickCreate avoids the developer handling long-lived provider secrets — you authorize through Coinbase and AgentCore Payments provisions and stores the credential provider for you, removing the plaintext-secret step that manual entry requires.
+- **Prefer QuickCreate for Coinbase**: QuickCreate avoids the developer handling long-lived provider secrets — you authorize through Coinbase and AgentCore Payments provisions and stores the credential provider for you, so no provider secret is ever pasted, stored in `agentcore/.env.local`, or uploaded from your machine.
 - **Credential rotation**: Rotate payment provider credentials periodically. Recreate the credential provider with updated values.
 - **Budget/spend limits**: Use Payment Session `expiryTimeInMinutes` and per-session budget controls to prevent runaway payments.
 - **Audit logging**: Verify CloudTrail is logging all `bedrock-agentcore` API calls, especially `ProcessPayment`. For production, set up a CloudWatch alarm for failed payment attempts as a potential abuse indicator.

@@ -63,7 +63,7 @@ Do NOT use for:
 
 ### Step 0: Verify CLI version
 
-Run `agentcore --version`. This skill requires v0.9.0 or later.
+Run `agentcore --version`. This skill requires v0.9.0 or later; the payments references need v1.4.0 or later.
 
 If older: "Run `agentcore update` to get the latest version."
 

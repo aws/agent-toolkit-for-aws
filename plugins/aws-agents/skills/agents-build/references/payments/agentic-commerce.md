@@ -68,7 +68,7 @@ Everything else — Steps 0–3, 5–7, and 9 — you run automatically. Do not 
 agentcore --version        # need >= 1.4.0 (adds the Stripe, PayPal, and Amazon Pay payment credentials)
 # if missing or older:
 npm install -g @aws/agentcore@latest
-pip install --upgrade "bedrock-agentcore>=1.30.0" boto3   # payment intent operations
+pip install --upgrade "bedrock-agentcore>=1.29.0" "botocore>=1.44.15"   # payment intent operations
 ```
 
 The CLI is the **npm** package `@aws/agentcore` — not a pip package. If the CLI reports that a command isn't available for a v0 project, run `agentcore migrate` once.
@@ -95,7 +95,7 @@ Ask these together with Step 4, in one message:
 
 - **Currency:** `USD` or `EUR`. The provider account must accept it; Amazon Pay charges in the merchant account's ledger currency, so `EUR` needs an Amazon Pay merchant account in the `EU` region.
 - **Merchant name and website:** shown to the buyer in the approval widget.
-- **Checkout page origin:** the scheme, host, and optional port of the page that embeds the widget (`parentOrigin`), with no path or trailing slash. It must be HTTPS, except `http://localhost`, `127.0.0.1`, or `[::1]` for local testing. The sandbox server in Step 7 uses `http://localhost:8765`.
+- **Checkout page origin:** the scheme, host, and optional port of the page that embeds the widget (`parentOrigin`), with no path, query, or fragment (a trailing `/` is accepted and removed). It must be HTTPS, except `http://localhost`, `127.0.0.1`, or `[::1]` for local testing. The sandbox server in Step 7 uses `http://localhost:8765`.
 - **Return URL:** a fixed page on your site that the provider returns the buyer to. Required for Amazon Pay and `SETUP`. Never take it from model output.
 
 ### Step 3: Create the payment manager — agent runs
@@ -165,8 +165,8 @@ At the prompt, paste the secret and press Enter: `read -rs` doesn't echo it, kee
 
 Security:
 
-- The CLI writes the secret in **plaintext to `agentcore/.env.local`** and uploads it to AgentCore Identity at `agentcore deploy`. The CLI 1.x scaffold's `.gitignore` already lists `.env.local`; check it. The agent must not read `agentcore/.env.local`.
-- The commands also accept a reference to a secret you own in AWS Secrets Manager (`--restricted-key-secret-reference`, `--client-secret-reference`, `--authorization-token-secret-reference`, each `'{"secretId":"<arn>","jsonKey":"<key>"}'`). The role that `agentcore deploy` creates for the payment manager can read only AgentCore Identity-managed secrets, so with a reference you must also grant that role `secretsmanager:GetSecretValue` on your secret (and `kms:Decrypt` for a customer managed key). Use the stdin route unless you need the secret to stay in your own Secrets Manager.
+- The CLI stores the secret in `agentcore/.env.local`, **encrypted at rest with a per-user key** (`~/.agentcore/secrets.key`, or the OS keychain; the file is mode 0600), and uploads it to AgentCore Identity at `agentcore deploy`. Deploy as the same user that added the credential, or the CLI can't decrypt it. Keep the file gitignored — the CLI 1.x scaffold's `.gitignore` already lists `.env.local`; check it. The agent must not read `agentcore/.env.local`.
+- The commands also accept a reference to a secret you own in AWS Secrets Manager (`--restricted-key-secret-reference`, `--client-secret-reference`, `--authorization-token-secret-reference`, each `'{"secretId":"<arn>","jsonKey":"<key>"}'`). The role that `agentcore deploy` creates for the payment manager can read only AgentCore Identity-managed secrets, so with a reference you must also grant that role `secretsmanager:GetSecretValue` on your secret (and `kms:Decrypt` for a customer managed key). For a production Amazon Pay MWS token, the [Amazon Pay setup guide](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/payments-amazon-pay.html) recommends the Secrets Manager reference. For sandbox testing, the stdin route is simpler.
 
 ### Step 5: Add the connector and deploy — agent runs
 
@@ -183,22 +183,23 @@ agentcore payment connector get --manager-id <PAYMENT_MANAGER_ID> --connector-id
 
 Don't create payment intents before the connector is `READY`. For Amazon Pay, connector creation checks the MWS authorization token with Amazon Pay, so token problems fail the deploy:
 
-- `ValidationException`, "Amazon Pay did not accept the credential provider's authorization token." — the token isn't from authorizing the AgentCore Payments developer ID for your Amazon Pay region, or the merchant ID doesn't match it. Authorize again and update the credential.
-- `AccessDeniedException`, "The payment manager's role is not authorized to use the Amazon Pay credential provider." — the payment manager's role can't read the credential (see the Secrets Manager note in Step 4).
+- `ValidationException`, "Amazon Pay did not accept the credential provider's authorization token. Verify the merchantId and authorizationToken, then retry." — the token isn't from authorizing the AgentCore Payments developer ID for your Amazon Pay region, or the merchant ID doesn't match it. Authorize again and update the credential.
+- `AccessDeniedException`, "The payment manager's role is not authorized to use the Amazon Pay credential provider. Verify the role's permissions, then retry." — the payment manager's role can't read the credential (see the Secrets Manager note in Step 4), or the identity that deploys lacks `bedrock-agentcore:GetPaymentCredentialProvider`. The role that the CLI creates already has the permissions it needs.
 - `InternalServerException`, "Failed to verify the Amazon Pay authorization token. Please retry." — wait a few minutes, then deploy again.
+- `ThrottlingException`, "Rate exceeded. Please retry." — wait, then deploy again.
 
-The CLI creates the payment manager and connector in one CloudFormation stack, so a failed connector rolls back the manager too. After fixing the cause, check `agentcore status` and deploy again.
+The CLI creates the payment manager and connector in one CloudFormation stack. On the project's first deploy, a failed connector rolls back the manager too; on a later deploy, only the connector rolls back. After fixing the cause, check `agentcore status` and deploy again.
 
 ### Step 6: Wire the agent tools — agent runs
 
-Copy [`scripts/payments/payment_intent_tools.py`](../../scripts/payments/payment_intent_tools.py) into the agent project. For each request, `payment_tools_for(<user ID>)` returns two tools bound to that buyer, and nothing else:
+Copy [`scripts/payments/payment_intent_tools.py`](../../scripts/payments/payment_intent_tools.py) into the agent project. `payment_tools_for(<user ID>, conversation_id=None)` returns two tools bound to that buyer, and nothing else:
 
-- `create_payment_intent(items)` — `items` is a list of `{"sku", "quantity"}`. The tool looks up each price with `lookup_price(sku)` from **your** catalog (replace the example `CATALOG`), builds `checkoutDetails` (merchant, line items, total, return URL), and creates the intent. It returns `paymentIntentId`, `status`, `buyerApprovalStatus`, and `checkoutUrl` (your checkout page with the intent ID).
+- `create_payment_intent(items)` — `items` is a list of `{"sku", "quantity"}`. The tool looks up each price with `lookup_price(sku)` from **your** catalog (replace the example `CATALOG`), builds `checkoutDetails` (merchant, line items, total, return URL), and creates the intent. It returns `paymentIntentId`, `status`, `buyerApprovalStatus`, and `checkoutUrl` (your checkout page with the intent ID). A repeated call for the same cart through the same binding returns the same intent, because the tool derives the `clientToken` from the binding, the buyer, and the cart; pass a stable `conversation_id` to keep that across requests.
 - `get_payment_intent(payment_intent_id)` — status of the buyer's own intents.
 
 The agent has no cancel tool. A model decides on its own when to call a tool, so a cancel tool could cancel a purchase that the buyer still wants. Your merchant backend cancels instead, for example when the buyer abandons checkout or to release a `FUTURE` hold.
 
-The buyer's user ID comes from your code: pass the signed-in buyer's ID to `payment_tools_for()` when you build the agent for the request, never from model output. There is no default buyer, and the tools stay bound to that buyer in any thread. AgentCore Payments rejects calls for an intent that another user ID created. The tool reads its other settings from environment variables: `PAYMENT_MANAGER_ARN`, `PAYMENT_CONNECTOR_ID`, `PAYMENT_CAPTURE_STRATEGY`, `PAYMENT_CURRENCY`, `MERCHANT_NAME`, `MERCHANT_WEBSITE`, `CHECKOUT_RETURN_URL`, `CHECKOUT_PAGE_URL`, and `AWS_REGION`.
+The buyer's user ID comes from your code: pass the signed-in buyer's ID to `payment_tools_for()` when you build the agent for the request, never from model output. There is no default buyer, and the tools stay bound to that buyer in any thread. AgentCore Payments rejects calls for an intent that another user ID created. The tool reads its other settings from environment variables: `PAYMENT_MANAGER_ARN`, `PAYMENT_CONNECTOR_ID`, `PAYMENT_CAPTURE_STRATEGY`, `PAYMENT_CURRENCY`, `MERCHANT_NAME`, `MERCHANT_WEBSITE`, `CHECKOUT_RETURN_URL` (required for `SETUP` and Amazon Pay), and `CHECKOUT_PAGE_URL`. The Region comes from the manager ARN; `AWS_REGION` applies only without one. A failed call returns the error code and request ID, not the service's message.
 
 Register the tools in the agent's framework:
 
@@ -238,9 +239,9 @@ Copy [`scripts/payments/checkout_backend.py`](../../scripts/payments/checkout_ba
 npm install --save-exact @aws/buyer-approval-sdk-agentcore-payments
 ```
 
-The backend functions (`create_approval_url`, `start_checkout`, `authorize`, `capture`, `cancel`, `status`) are what your production backend calls — for example from an AWS Lambda function behind your site's own authentication. `start_checkout` confirms `buyerApprovalStatus` is `BUYER_APPROVAL_CONFIRMED` with `GetPaymentIntent` before it calls `InitiatePaymentIntent`, because the browser result alone isn't proof. `InitiatePaymentIntent` uses one token per intent, so a retry returns the stored result. `authorize` takes an optional `client_token`: reuse it to retry a call that timed out; a later call (for example, after the buyer finishes checkout, or to refresh a `CAPTURE_PENDING` capture) uses a new one. `capture` requires a `client_token` that names one logical capture, such as one shipment: persist it and reuse it to retry that capture, and use a new one for each new capture or later `SETUP` charge.
+The backend functions (`create_approval_url`, `start_checkout`, `authorize`, `capture`, `cancel`, `status`) are what your production backend calls — for example from an AWS Lambda function behind your site's own authentication. `start_checkout` confirms `buyerApprovalStatus` is `BUYER_APPROVAL_CONFIRMED` with `GetPaymentIntent` before it calls `InitiatePaymentIntent`, because the browser result alone isn't proof. `InitiatePaymentIntent` replays the stored checkout for any call on an `INITIATED` or `SAVE_PENDING` intent, whatever the token, so a retry returns the stored result. `authorize` takes an optional `client_token`: reuse it to retry a call that timed out; a later call (for example, after the buyer finishes checkout, or to refresh a `CAPTURE_PENDING` capture) uses a new one. `capture` requires a `client_token` that names one logical capture, such as one shipment: persist it and reuse it to retry that capture, and use a new one for each new capture or later `SETUP` charge.
 
-For local testing, the same file runs a **sandbox server**: `python checkout_backend.py --serve` serves `checkout.html`, the SDK, and JSON routes on `http://localhost:8765`, **bound to 127.0.0.1 only**. It accepts only same-origin requests from that address, never logs approval URLs or provider data, and refuses to start when the connector's credentials are `LIVE`. It can't read a Stripe restricted key, so for Stripe it checks that every publishable key in play (on the credential and in `CHECKOUT_STRIPE_PUBLISHABLE_KEY`) is a `pk_test_` key — use an `rk_test_` restricted key with it. Its capture button works only for an `AUTHORIZED` (`FUTURE`) intent; charge a saved `SETUP` payment method from your backend. Never deploy the sandbox server.
+For local testing, the same file runs a **sandbox server**: `python checkout_backend.py --serve` serves `checkout.html`, the SDK, and JSON routes on `http://localhost:8765`, **bound to 127.0.0.1 only**. It accepts only same-origin requests from that address, never logs approval URLs or provider data, and refuses to start when the connector's credentials are `LIVE`. It can't read a Stripe restricted key, so for Stripe it checks that every publishable key in play (on the credential and in `CHECKOUT_STRIPE_PUBLISHABLE_KEY`) is a `pk_test_` key — use an `rk_test_` restricted key with it. Its capture button works only for an `AUTHORIZED` (`FUTURE`) intent and makes one capture per intent (a click after a `CAPTURE_PENDING` result returns the same pending result); charge a saved `SETUP` payment method from your backend. To check the credentials, `--serve` also calls the control-plane `GetPaymentConnector` and `GetPaymentCredentialProvider`, so the identity that runs it needs those two permissions. Never deploy the sandbox server.
 
 The page shows the widget with `captureBuyerApproval`, then the provider's own checkout from `partnerIntentData`:
 
@@ -276,7 +277,7 @@ Call `InitiatePaymentIntent` and `AuthorizePaymentIntent` within 15 minutes of t
 agentcore payment intent get --manager-id <PAYMENT_MANAGER_ID> --user-id test-buyer-001 --intent-id <PAYMENT_INTENT_ID>
 ```
 
-Expect `CAPTURED` for `INSTANT`; `AUTHORIZED` for `FUTURE`, then `CAPTURED` after the page's capture button (or `agentcore payment intent capture ... --client-token <33+ letters, digits, or hyphens>`); `SAVED` for `SETUP` (then charge it from the backend side: `agentcore payment intent capture ... --capture-amount '{"value":"5.00","currency":"USD"}' --client-token <a new token per charge>`). Cancel each `FUTURE` intent you didn't capture, so the provider releases the test hold: `agentcore payment intent cancel --manager-id <id> --user-id test-buyer-001 --intent-id <id>`. Stop the sandbox server when done.
+Expect `CAPTURED` for `INSTANT`; `AUTHORIZED` for `FUTURE`, then `CAPTURED` after the page's capture button (or `agentcore payment intent capture ... --client-token <token>`, where a token is 33–256 letters, digits, and hyphens, starting and ending with a letter or digit); `SAVED` for `SETUP` (then charge it from the backend side: `agentcore payment intent capture ... --capture-amount '{"value":"5.00","currency":"USD"}' --client-token <a new token per charge>`). Cancel each `FUTURE` intent you didn't capture, so the provider releases the test hold: `agentcore payment intent cancel --manager-id <id> --user-id test-buyer-001 --intent-id <id>`. Stop the sandbox server when done.
 
 ### Step 9: Apply production permissions — agent writes the policy files
 
@@ -355,20 +356,21 @@ To limit capture further, move `CapturePaymentIntent` to a separate fulfillment 
 | `INITIATED` | `InitiatePaymentIntent` started the provider checkout; the buyer pays on your page. |
 | `AUTHORIZED` | `FUTURE`: the provider holds the funds; capture after fulfillment. |
 | `PARTIALLY_CAPTURED` / `CAPTURED` | Part or all of the amount is captured. |
-| `CANCELLED` / `FAILED` | Cancelled, or declined by the provider. |
+| `CANCELLED` | Cancelled. |
+| `FAILED` | A pending `INSTANT` capture was later declined. A declined authorization doesn't set `FAILED`: the intent stays `INITIATED`, so the buyer can try again. |
 | `SAVE_PENDING` / `SAVED` / `SAVE_FAILED` | `SETUP`: the buyer is saving a payment method / saved it / abandoned the page. |
 | `REAUTH_REQUIRED` / `PAYMENT_DECLINED` | `SETUP`: the first charge needs 3-D Secure / was declined. Both are final; start a new `SETUP` intent with the buyer present. |
 
-A capture can be `CAPTURE_PENDING` (accepted, not settled — for example Stripe ACH Direct Debit); it isn't counted in `capturedAmount`. Don't fulfill on it, and don't retry with a new `clientToken`: call `GetPaymentIntent` (or `AuthorizePaymentIntent` again for an `INSTANT` capture) later.
+A capture can be `CAPTURE_PENDING` (accepted, not settled — for example Stripe ACH Direct Debit); it isn't counted in `capturedAmount`. Don't fulfill on it. `GetPaymentIntent` doesn't refresh it: it returns the stored status. To refresh, call `AuthorizePaymentIntent` (`INSTANT`) or `CapturePaymentIntent` (`FUTURE`) again later with a **new** `clientToken` — a retry with the same token returns the cached result for 24 hours. A new-token `CapturePaymentIntent` refreshes pending captures first and never captures more than the authorized amount, so it can't capture twice.
 
 **Buyer approval statuses and time limits** (`buyerApprovalStatus`):
 
-- `BUYER_APPROVAL_REQUIRED` → create an approval URL. `BUYER_APPROVAL_IN_PROGRESS` → the widget opened it. `BUYER_APPROVAL_CONFIRMED` → you can initiate. `BUYER_APPROVAL_REJECTED` → start a new checkout, don't create a new URL. `BUYER_APPROVAL_EXPIRED` → the widget reported a timeout.
+- `BUYER_APPROVAL_REQUIRED` → create an approval URL. `BUYER_APPROVAL_IN_PROGRESS` → the widget opened it. `BUYER_APPROVAL_CONFIRMED` → you can initiate. `BUYER_APPROVAL_REJECTED` → we recommend a new checkout rather than a new URL (a new `clientToken` would replace the rejected attempt too). `BUYER_APPROVAL_EXPIRED` → the time limit passed; the service sets this on the next widget call, not at the deadline.
 - The buyer has **5 minutes** to open the URL (`expiresAt`) and **15 minutes** to decide after it opens. After approval you have **15 minutes** to call `InitiatePaymentIntent` and `AuthorizePaymentIntent`.
 - Statuses don't change on their own at a deadline. A confirmed approval also expires after 15 minutes while still reading `BUYER_APPROVAL_CONFIRMED`; `CreateBuyerApprovalUrl` then rejects the intent, so create a new payment intent.
 - A new `CreateBuyerApprovalUrl` call with a new `clientToken` creates a new URL and cancels any earlier unconfirmed attempt. The first widget that opens a URL is bound to it.
 
-**Checkout details rules:** `merchant.name` and `totalAmount` are required; amounts are decimal strings with at most 2 decimal places, greater than zero, all in the same currency (`USD` or `EUR`). With line items, the sum of `amount` × `quantity` plus `shipping` and `tax` minus `discount` must equal `totalAmount` (for `SETUP` with `amountMode` `UPTO`, it must not exceed it). Each line item `amount` is the price of one item. `referenceId` (your order number) goes to Amazon Pay as custom information, to Stripe as `reference_id` metadata, and to PayPal as the invoice ID — PayPal rejects an invoice ID that a completed or voided payment already used.
+**Checkout details rules:** `merchant.name` and `totalAmount` are required; amounts are decimal strings with at most 2 decimal places, all in the same currency (`USD` or `EUR`). `totalAmount` must be greater than zero; line item and breakdown amounts may be zero. With line items, the sum of `amount` × `quantity` plus `amountBreakdown.shipping` and `amountBreakdown.tax` minus `amountBreakdown.discount` must equal `totalAmount` (for `SETUP`, it must not exceed it: the service treats a `SETUP` total as a maximum and ignores any `amountMode` you send). Each line item `amount` is the price of one item. `referenceId` (your order number) goes to Amazon Pay as custom information, to Stripe as `reference_id` metadata, and to PayPal as the invoice ID — PayPal rejects an invoice ID that a completed or voided payment already used.
 
 ## Payment service provider details
 
@@ -392,11 +394,11 @@ A capture can be `CAPTURE_PENDING` (accepted, not settled — for example Stripe
 - `AuthorizePaymentIntent` takes no `partnerCallbackResult`; call it from the button's `onApprove`. For `FUTURE`, `partnerAuthorizationReference` is the PayPal authorization ID, and you can make more than one partial capture.
 - PayPal offers funding sources that settle immediately. In a sandbox merchant account, set **Block payments** to accept a currency you don't hold, or captures wait for manual acceptance.
 
-**Cancel** (`CancelPaymentIntent`): for `INSTANT` and `FUTURE`, only in `CREATED`, `INITIATED`, or `AUTHORIZED` (a `CREATED` intent cancels without a provider call). It returns a `ConflictException` for other statuses, while a capture is `CAPTURE_PENDING` (Amazon Pay, PayPal), and within 2 minutes of an `AuthorizePaymentIntent` attempt (Amazon Pay, PayPal) — wait and retry.
+**Cancel** (`CancelPaymentIntent`): for `INSTANT` and `FUTURE`, only in `CREATED`, `INITIATED`, or `AUTHORIZED` (a `CREATED` intent cancels without a provider call). It returns a `ConflictException` for other statuses, while a capture is `CAPTURE_PENDING` (Amazon Pay, PayPal, or a Stripe `SETUP` intent with a pending off-session charge), and within 2 minutes of an `AuthorizePaymentIntent` attempt (Amazon Pay, PayPal) — wait and retry.
 
 ## Save a payment method for later charges (Stripe `SETUP`)
 
-1. Create the intent with `captureStrategy` `SETUP`, `checkoutDetails.amountMode` `UPTO`, `totalAmount` = the maximum of all later charges, and a `returnUrl` (`PAYMENT_CAPTURE_STRATEGY=SETUP` in the tool does this).
+1. Create the intent with `captureStrategy` `SETUP`, `totalAmount` = the maximum of all later charges, and a `returnUrl` (`PAYMENT_CAPTURE_STRATEGY=SETUP` in the tool does this; it refuses to run without `CHECKOUT_RETURN_URL`). The service treats the `SETUP` total as a maximum.
 2. Get buyer approval: the buyer approves charges up to that amount.
 3. `InitiatePaymentIntent` creates a Stripe-hosted Checkout Session in setup mode: `partnerIntentData.setupCheckoutUrl`, status `SAVE_PENDING`. No money moves. Redirect the buyer there; Stripe returns them to `returnUrl`.
 4. Later, without the buyer present, `CapturePaymentIntent` charges part of the maximum (or the rest, if you omit `captureAmount`). `GetPaymentIntent` and `CapturePaymentIntent` move the intent to `SAVED` or `SAVE_FAILED`.
@@ -405,55 +407,67 @@ You're responsible for the card network and Stripe rules on saving and reusing p
 
 ## Debugging agentic e-commerce payments
 
-**Credentials and provider:**
+**Find the error by operation and code.** The AgentCore SDK, and so the shipped scripts, report a failed call only as `<operation> failed (<ErrorCode>); request ID: <id>`. They drop the service's message, so it never reaches the model or the agent's logs. To read the full message, repeat the call with the AgentCore CLI (`agentcore payment intent ...`) or the AWS CLI, or find the request ID in CloudTrail (see the end of this section). The messages below are what those show.
 
-- `Failed to obtain resource payment token.` — AgentCore Payments couldn't read your provider credentials from AgentCore Identity. Check that the credential exists and the payment manager's role can read its secret. For PayPal, check that `environment` matches the REST app. A `ThrottlingException` with this message is safe to retry.
-- `The execution role is missing the required permission: <action>.` — add the named action to the payment manager's role (common with a Secrets Manager reference; see Step 4).
-- `A payment connector configuration error occurred. Please verify connector credentials.` — the provider rejected the credentials; a retry won't help. Check the key isn't revoked or expired, the Stripe restricted key has the Step 4 access, and the Amazon Pay `environment` matches the merchant account. Then update the credential.
-- Creating the Stripe credential fails with a message about a secret key — use a restricted key (`rk_test_`), not `sk_test_`.
-- `You are not authorized to access this payment intent.` — the user ID differs from the one that created the intent. Send the same user ID on every call.
+**Any payment intent operation:**
 
-**Buyer approval:**
+- `AccessDeniedException`, `You are not authorized to access this payment intent.` — the user ID differs from the one that created the intent. Send the same user ID on every call.
+- `AccessDeniedException`, `The payment partner rejected the payment connector's credentials. ...`, or a provider-specific message such as `Stripe didn't accept the restricted key in the payment connector's credential provider. ...` — Stripe or PayPal rejected the credentials; a retry won't help. Check the key isn't revoked or expired and has the Step 4 access, then update the credential.
+- `AccessDeniedException`, `Amazon Pay says that AgentCore payments isn't authorized to act for the merchant account ...` or `Amazon Pay didn't accept the MWS Auth Token ...` — in the **Production** view of Seller Central, under **MWS Authorizations**, authorize AgentCore Payments again, then update the credential with the new MWS Auth Token (it starts with `amzn.mws.`) and the Seller ID from the same page.
+- `InternalServerException`, `A payment connector configuration error occurred. Please verify connector credentials.` — the fallback for an Amazon Pay or other provider error without a specific mapping. A retry can help; if it keeps failing, check the credentials and the Amazon Pay `environment`.
+- `ValidationException`, `AccessDeniedException`, `ThrottlingException`, or `InternalServerException`, `Failed to obtain resource payment token.` — AgentCore Payments couldn't read your provider credentials from AgentCore Identity. Check that the credential exists and that the payment manager's role can read its secret: a missing `secretsmanager:GetSecretValue` or `kms:Decrypt` on a Secrets Manager reference shows up here. For PayPal, check that `environment` matches the REST app. The throttling case is safe to retry.
+- `ValidationException`, `The execution role is missing the required permission: <action>.` — the payment manager's role lacks the named `bedrock-agentcore:*` action.
+- `AccessDeniedException` that names a service control policy or resource control policy — an explicit deny in that policy.
 
-- `Buyer approval must be confirmed for payment intent version: <version>` (`InitiatePaymentIntent` or `AuthorizePaymentIntent`) — check `buyerApprovalStatus` with `GetPaymentIntent`. For `REQUIRED`, `IN_PROGRESS`, or `EXPIRED`, create a new approval URL and show the widget again; for `REJECTED`, start a new checkout.
-- `The buyer approval for this payment intent is no longer valid. A new approval is required.` — more than 15 minutes passed since the approval. Create a new payment intent.
-- `Buyer approval is already confirmed for this payment intent version.` (`CreateBuyerApprovalUrl`) — no new URL is needed; initiate within 15 minutes of the approval, otherwise create a new intent.
-- `The clientToken was already used with different request parameters.` — use a new `clientToken`, or resend the original parameters.
-- `parentOrigin must use https (http is allowed only for localhost, 127.0.0.1 or [::1])` — pass the page origin with no path, query, or trailing slash.
+**`CreatePaymentIntent`:**
+
+- `ValidationException`, `checkoutDetails.totalAmount.value must equal the line items (amount x quantity) ...` — each line item `amount` is the price of one item; recheck the sum.
+- `ValidationException`, `... must be greater than zero` or `... is not a supported currency` — use a positive `totalAmount` in `USD` or `EUR`.
+
+**`CreateBuyerApprovalUrl`:**
+
+- `ConflictException`, `Buyer approval is already confirmed for this payment intent version.` — no new URL is needed; initiate within 15 minutes of the approval, otherwise create a new intent.
+- `ConflictException`, `The clientToken was already used with different request parameters.` — use a new `clientToken`, or resend the original parameters.
+- `ValidationException`, `parentOrigin must use https (http is allowed only for localhost, 127.0.0.1 or [::1])` or `parentOrigin must be a bare origin with no path, query, fragment, or userinfo` — pass the page's origin only.
+- `ValidationException`, `The payment intent's merchant name contains characters that cannot be shown to the buyer safely.` or `The payment intent's merchant website must be an absolute http or https URL ...` — `CreatePaymentIntent` accepts these values, but the approval URL can't show them. Fix `MERCHANT_NAME` or `MERCHANT_WEBSITE`, then create a new intent.
 - The widget doesn't start — it refuses automation-controlled browsers; open the page in the buyer's own browser. Also check the page is served from exactly the `parentOrigin`, and that a Content Security Policy allows the widget's `frame-src`. Don't open the approval URL directly in a tab.
 - SDK `BuyerApprovalError` codes: `INVALID_ARGUMENT`, `INVALID_APPROVAL_URL`, `CONTAINER_IN_USE`, `WIDGET_LOAD_FAILED` (no load within 30 seconds), `WIDGET_PROTOCOL_ERROR`, `WIDGET_ERROR`. An `AbortError` means you aborted or removed the container — treat the approval as not granted until `GetPaymentIntent` says otherwise.
 
-**Payment intent creation:**
+**`InitiatePaymentIntent`** (these checks run after the buyer approves):
 
-- `checkoutDetails.totalAmount.value must equal the line items (amount x quantity) ...` — each line item `amount` is the price of one item; recheck the sum.
-- `checkoutDetails.totalAmount.value must be greater than zero` / `... is not a supported currency` — use a positive amount in `USD` or `EUR`.
-- `A SETUP payment intent requires checkoutDetails.returnUrl ...` or `... requires a userId ...` — create a new `SETUP` intent with both.
+- `ConflictException`, `Buyer approval must be confirmed for payment intent version: <version>` (also from `AuthorizePaymentIntent`) — check `buyerApprovalStatus` with `GetPaymentIntent`. For `REQUIRED`, `IN_PROGRESS`, or `EXPIRED`, create a new approval URL and show the widget again; for `REJECTED`, start a new checkout.
+- `ConflictException`, `The buyer approval for this payment intent is no longer valid. A new approval is required.` — more than 15 minutes passed since the approval. Create a new payment intent.
+- `ValidationException`, `A SETUP payment intent requires checkoutDetails.returnUrl ...` — `CreatePaymentIntent` doesn't check the return URL. Create a new `SETUP` intent with one.
+- `ValidationException`, `The request failed validation. Please check your input parameters.` — for Amazon Pay, usually a missing `checkoutDetails.returnUrl`. Create a new intent with one.
+- A currency error from the provider — the provider account doesn't accept the currency.
 
-**Authorization:**
+**`AuthorizePaymentIntent`:**
 
-- `The payment partner is still processing this payment. Retry AuthorizePaymentIntent later.` / `Another authorization of this payment intent is in progress` — wait, then retry with the same `clientToken`.
-- `Payment partner reported a conflicting state.` — the buyer hasn't finished the provider checkout; authorize only after the page receives the provider's confirmation.
-- `The payment could not be authorized. The buyer's payment was not completed.` — declined or not completed; start a new checkout.
-- `The Amazon Pay checkout session is canceled.` / `... does not belong to this payment intent.` / `... is invalid or does not exist.` — pass the `amazonCheckoutSessionId` that Amazon Pay returned for this intent. The last one also appears if AgentCore Payments was removed from **MWS Authorizations**; authorize again and update the credential.
-- `The referenceId was already used for a completed or voided payment. Use a new referenceId.` (PayPal) — create a new intent with a different `referenceId`.
+- `ConflictException`, `The payment partner is still processing this payment. Retry AuthorizePaymentIntent later.` or `Another authorization of this payment intent is in progress` — wait, then call it again.
+- `ConflictException`, `Payment partner reported a conflicting state.` — the buyer hasn't finished the provider checkout; authorize only after the page receives the provider's confirmation.
+- `ValidationException`, `The payment could not be authorized. The buyer's payment was not completed.` — declined or not completed. The intent stays `INITIATED`, so the buyer can try again on the page within the approval window; otherwise start a new checkout.
+- `ValidationException`, `The Amazon Pay checkout session is canceled.`, `... does not belong to this payment intent.`, or `... is invalid or does not exist.` — pass the `amazonCheckoutSessionId` that Amazon Pay returned for this intent. The last one also appears if AgentCore Payments was removed from **MWS Authorizations**; authorize again and update the credential.
+- `ValidationException`, `The referenceId was already used for a completed or voided payment. Use a new referenceId.` (PayPal) — create a new intent with a different `referenceId`.
+- `ConflictException`, `Payment intent cannot be authorized in state: <status>` — check the status with `GetPaymentIntent`.
 - Stripe rejects `confirmPayment` because `return_url` is missing — pass a `return_url` (an error from Stripe, not AgentCore Payments).
 
-**Capture and cancel:**
+**`CapturePaymentIntent` and `CancelPaymentIntent`:**
 
-- `Amazon Pay supports one final capture per charge.` — omit `captureAmount`.
-- `captureAmount exceeds the remaining authorized amount.` / `... exceeds the payment intent's remaining ceiling.` — capture less, or omit `captureAmount` for the rest.
-- `The SETUP payment intent's ceiling is already fully charged.` — create a new `SETUP` intent and get approval.
-- `Payment intent has a capture in progress and cannot be cancelled.` / `Payment intent cannot be <operation> in state: <status>` — check the status with `GetPaymentIntent` and call the next operation in the flow.
+- `ValidationException`, `Amazon Pay supports one final capture per charge.` — omit `captureAmount`.
+- `ValidationException`, `captureAmount exceeds the remaining authorized amount.` or `... exceeds the payment intent's remaining ceiling.` — capture less, or omit `captureAmount` for the rest.
+- `ConflictException`, `The SETUP payment intent's ceiling is already fully charged.` — create a new `SETUP` intent and get approval.
+- `ConflictException`, `The capture made with this clientToken failed at the payment partner. Retry with a new clientToken.` — the provider declined that capture; a new `clientToken` requests a new capture.
+- `ConflictException`, `Payment intent has a capture in progress and cannot be cancelled.`, or `Payment intent cannot be captured in state: <status>` / `cannot be cancelled in state: <status>` — check the status with `GetPaymentIntent` and call the next operation in the flow.
 
-**Setup and sandbox:**
+**Connector setup and sandbox:**
 
+- `agentcore add credentials payment stripe` fails with `Stripe requires a restricted key (rk_test_ or rk_live_)` — the CLI got a secret key (`sk_`), a publishable key (`pk_`), or a value with extra characters (for example, typographic quotes from a copied command). Use the restricted key.
 - The Amazon Pay connector doesn't reach `READY` — Amazon Pay rejected the MWS token (see Step 5).
+- `AccessDeniedException`, `This payment connector type is not available for this account.` (`CreatePaymentConnector`) — the connector type isn't available in this Region for the account. Use one of the five Regions in Step 1.
 - Seller Central doesn't show **MWS Authorizations** — switch to the **Production** view; a sandbox-only developer account doesn't have it, so register a merchant account.
 - The Amazon Pay button doesn't render — check that `createCheckoutSessionConfig` includes `publicKeyId` and that `sandbox` is `true` for a `SANDBOX` credential; for `LIVE`, check the page origin is in the store's **JavaScript origins**.
-- `InitiatePaymentIntent` returns a provider currency error — the provider account doesn't accept the currency.
-- An explicit deny in a service control policy or resource control policy returns an `AccessDeniedException` (HTTP 403) that names the policy type.
 
-**Still stuck?** Every payment intent call is recorded in AWS CloudTrail. `CreateBuyerApprovalUrl` is a data event: add a data event selector for the `AWS::BedrockAgentCore::Payments` resource type to a trail to see which principal created each approval URL.
+**Still stuck? Use CloudTrail.** All seven payment intent operations are data events for the `AWS::BedrockAgentCore::Payments` resource type, so a trail records none of them until you add a data event selector for that type. Then each event shows the principal, the request ID, and the error code and message.
 
 ## Security considerations
 

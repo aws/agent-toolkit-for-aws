@@ -59,7 +59,7 @@ class PaymentIntentToolsTest(unittest.TestCase):
         ])
         self.assertEqual(details["merchant"], {"name": "Example Shop", "website": "https://shop.example"})
         self.assertEqual(details["returnUrl"], "https://shop.example/return")
-        self.assertNotIn("amountMode", details)
+        self.assertNotIn("amountMode", details)  # the service derives UPTO from SETUP and ignores amountMode
         self.assertEqual(kwargs["payment_connector_id"], "stripe-connector")
         self.assertEqual(kwargs["capture_strategy"], "INSTANT")
         self.assertEqual(kwargs["user_id"], "buyer-1")
@@ -71,12 +71,42 @@ class PaymentIntentToolsTest(unittest.TestCase):
         details = self.manager.create_payment_intent.call_args.kwargs["checkout_details"]
         self.assertEqual(details["totalAmount"]["value"], "37.50")
 
-    def test_setup_marks_the_total_as_a_maximum(self):
+    def test_setup_sends_the_return_url_and_no_amount_mode(self):
         with mock.patch.object(tools, "CAPTURE_STRATEGY", "SETUP"):
             tools.payment_tools_for("buyer-1")[0]([{"sku": "SKU-TEE", "quantity": 1}])
         kwargs = self.manager.create_payment_intent.call_args.kwargs
         self.assertEqual(kwargs["capture_strategy"], "SETUP")
-        self.assertEqual(kwargs["checkout_details"]["amountMode"], "UPTO")
+        self.assertEqual(kwargs["checkout_details"]["returnUrl"], "https://shop.example/return")
+        self.assertNotIn("amountMode", kwargs["checkout_details"])
+
+    def test_setup_without_a_return_url_is_refused_before_any_call(self):
+        with mock.patch.object(tools, "CAPTURE_STRATEGY", "SETUP"), \
+                mock.patch.object(tools, "CHECKOUT_RETURN_URL", None):
+            result = json.loads(tools.payment_tools_for("buyer-1")[0]([{"sku": "SKU-TEE", "quantity": 1}]))
+        self.assertIn("CHECKOUT_RETURN_URL", result["error"])
+        self.manager.create_payment_intent.assert_not_called()
+
+    def test_a_repeated_create_for_the_same_cart_reuses_the_client_token(self):
+        cart = [{"sku": "SKU-TEE", "quantity": 2}]
+        create = tools.payment_tools_for("buyer-1")[0]
+        create(cart)
+        create(cart)
+        first, second = (c.kwargs["client_token"] for c in self.manager.create_payment_intent.call_args_list)
+        self.assertEqual(first, second)
+        self.assertGreaterEqual(len(first), 33)
+        create([{"sku": "SKU-TEE", "quantity": 3}])  # a different cart is a different intent
+        self.assertNotEqual(self.manager.create_payment_intent.call_args.kwargs["client_token"], first)
+        tools.payment_tools_for("buyer-1")[0](cart)  # a new binding is a new conversation
+        self.assertNotEqual(self.manager.create_payment_intent.call_args.kwargs["client_token"], first)
+
+    def test_a_conversation_id_keeps_the_token_across_bindings(self):
+        cart = [{"sku": "SKU-MUG", "quantity": 1}]
+        tools.payment_tools_for("buyer-1", conversation_id="conv-42")[0](cart)
+        tools.payment_tools_for("buyer-1", conversation_id="conv-42")[0](cart)
+        tokens = {c.kwargs["client_token"] for c in self.manager.create_payment_intent.call_args_list}
+        self.assertEqual(len(tokens), 1)
+        tools.payment_tools_for("buyer-2", conversation_id="conv-42")[0](cart)  # another buyer never shares it
+        self.assertNotIn(self.manager.create_payment_intent.call_args.kwargs["client_token"], tokens)
 
     def test_bad_carts_are_rejected_before_any_call(self):
         create, _ = tools.payment_tools_for("buyer-1")
@@ -109,10 +139,14 @@ class PaymentIntentToolsTest(unittest.TestCase):
         worker.join()
         self.manager.get_payment_intent.assert_called_once_with(payment_intent_id="pi-1", user_id="buyer-2")
 
-    def test_an_sdk_failure_is_returned_as_an_error(self):
-        self.manager.create_payment_intent.side_effect = RuntimeError("ValidationException: bad connector")
+    def test_an_sdk_failure_returns_the_code_not_the_message(self):
+        error = RuntimeError("service text that might echo payment data")
+        error.code, error.request_id = "ValidationException", "req-123"
+        self.manager.create_payment_intent.side_effect = error
         result = json.loads(tools.payment_tools_for("buyer-1")[0]([{"sku": "SKU-TEE", "quantity": 1}]))
-        self.assertIn("bad connector", result["error"])
+        self.assertEqual(result["code"], "ValidationException")
+        self.assertIn("req-123", result["error"])
+        self.assertNotIn("service text", result["error"])
 
     def test_missing_configuration_is_reported(self):
         with mock.patch.object(tools, "MERCHANT_NAME", None):

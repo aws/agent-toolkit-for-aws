@@ -23,9 +23,14 @@ Trusted inputs come from your code, not from the model:
             The tools are bound to it, so they work the same in any thread; there is no default buyer.
   - manager, connector, capture strategy, merchant, return URL: environment variables
 
+A repeated create_payment_intent call for the same cart, through the same payment_tools_for()
+binding, returns the same payment intent instead of a second one: the tool sends a client token
+derived from the binding, the buyer, and the cart. Bind the tools once per conversation (pass a
+stable conversation_id to keep that across requests).
+
   PAYMENT_MANAGER_ARN        payment manager ARN       (from `agentcore status`)
   PAYMENT_CONNECTOR_ID       Amazon Pay, Stripe, or PayPal connector ID
-  PAYMENT_CAPTURE_STRATEGY   INSTANT (default), FUTURE, or SETUP (Stripe only)
+  PAYMENT_CAPTURE_STRATEGY   INSTANT (default), FUTURE, or SETUP (Stripe only; needs CHECKOUT_RETURN_URL)
   PAYMENT_CURRENCY           USD (default) or EUR
   MERCHANT_NAME              shown to the buyer in the approval widget (required)
   MERCHANT_WEBSITE           optional, shown in the approval widget
@@ -35,6 +40,7 @@ Trusted inputs come from your code, not from the model:
 """
 import json
 import os
+import uuid
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from urllib.parse import urlencode
 
@@ -81,11 +87,18 @@ def _summary(intent):
     return summary
 
 
-def _error(message):
-    return json.dumps({"error": message})
+def _error(message, code=None):
+    return json.dumps({"error": message, **({"code": code} if code else {})})
 
 
-def _create_payment_intent(user_id, items):
+def _sdk_error(action, error):
+    """An SDK failure for the agent: the error code and request ID only, never the service's message text."""
+    code = getattr(error, "code", None) or type(error).__name__
+    request_id = getattr(error, "request_id", None)
+    return _error(f"Could not {action} ({code})" + (f"; request ID: {request_id}" if request_id else ""), code)
+
+
+def _create_payment_intent(user_id, items, binding_id):
     """Create a payment intent for the buyer's cart and return its ID and checkout link.
 
     items: a list of {"sku": "<catalog SKU>", "quantity": <1-99>}. Prices come from the
@@ -95,6 +108,8 @@ def _create_payment_intent(user_id, items):
     """
     if not _manager or not PAYMENT_CONNECTOR_ID or not MERCHANT_NAME:
         return _error("Payments are not configured. Set PAYMENT_MANAGER_ARN, PAYMENT_CONNECTOR_ID, and MERCHANT_NAME.")
+    if CAPTURE_STRATEGY == "SETUP" and not CHECKOUT_RETURN_URL:
+        return _error("A SETUP payment intent needs a return URL. Set CHECKOUT_RETURN_URL.")
     if isinstance(items, str):
         try:
             items = json.loads(items)
@@ -124,19 +139,22 @@ def _create_payment_intent(user_id, items):
         "totalAmount": {"value": str(total), "currency": CURRENCY},
         "lineItems": line_items,
     }
-    if CAPTURE_STRATEGY == "SETUP":
-        checkout_details["amountMode"] = "UPTO"  # totalAmount is the maximum of all later charges
+    # For SETUP, the service treats totalAmount as the maximum of all later charges.
     if CHECKOUT_RETURN_URL:
         checkout_details["returnUrl"] = CHECKOUT_RETURN_URL
+    # Same binding + buyer + cart -> same token, so a repeated tool call returns the existing intent.
+    cart = json.dumps([[item["sku"], item["quantity"]] for item in line_items])
+    client_token = str(uuid.uuid5(uuid.NAMESPACE_URL, f"agentcore-create-intent:{binding_id}:{user_id}:{cart}"))
     try:
         intent = _manager.create_payment_intent(
             payment_connector_id=PAYMENT_CONNECTOR_ID,
             capture_strategy=CAPTURE_STRATEGY,
             checkout_details=checkout_details,
             user_id=user_id,
+            client_token=client_token,
         )
     except Exception as e:  # noqa: BLE001 - surface the failure to the agent without payment data
-        return _error(f"Could not create the payment intent: {e}")
+        return _sdk_error("create the payment intent", e)
     return json.dumps(_summary(intent))
 
 
@@ -147,18 +165,20 @@ def _get_payment_intent(user_id, payment_intent_id):
     try:
         intent = _manager.get_payment_intent(payment_intent_id=payment_intent_id, user_id=user_id)
     except Exception as e:  # noqa: BLE001
-        return _error(f"Could not read the payment intent: {e}")
+        return _sdk_error("read the payment intent", e)
     return json.dumps(_summary(intent))
 
 
-def payment_tools_for(user_id):
-    """Return the two payment intent tools, bound to one signed-in buyer. Create them per request.
+def payment_tools_for(user_id, conversation_id=None):
+    """Return the two payment intent tools, bound to one signed-in buyer. Create them per conversation.
 
     user_id must come from your authenticated session, never from model output. AgentCore
-    Payments rejects a get call for an intent that another user ID created.
+    Payments rejects a get call for an intent that another user ID created. conversation_id is
+    optional: pass your own stable ID to keep repeated creates idempotent across requests.
     """
     if not isinstance(user_id, str) or not user_id.strip() or user_id != user_id.strip():
         raise ValueError("payment_tools_for() needs the signed-in buyer's user ID")
+    binding_id = str(conversation_id) if conversation_id else str(uuid.uuid4())
 
     def create_payment_intent(items: list) -> str:
         """Create a payment intent for the buyer's cart and return its ID and checkout link.
@@ -168,7 +188,7 @@ def payment_tools_for(user_id):
         with the number of items, in the approval widget on the checkout page before anything is
         charged.
         """
-        return _create_payment_intent(user_id, items)
+        return _create_payment_intent(user_id, items, binding_id)
 
     def get_payment_intent(payment_intent_id: str) -> str:
         """Report the status and buyer approval status of one of this buyer's payment intents."""

@@ -4,6 +4,8 @@
 
 Add AgentCore Payments to your agent — the managed service that enables microtransaction payments in AI agents to access paid APIs, MCP servers, and content via the x402 protocol.
 
+This reference covers stablecoin-wallet x402 payments. AgentCore Payments also lets an agent pay AWS Marketplace sellers with AWS Billing, and lets buyers pay your business through Amazon Pay, Stripe, or PayPal checkout (agentic e-commerce). For those, use the `agents-build` skill (`references/payments/microtransactions.md` and `references/payments/agentic-commerce.md`).
+
 The AWS MCP server is recommended for executing AWS commands (sandboxed execution, audit logging, observability), but is not required. If the MCP server is not available, use AWS CLI or boto3 scripts instead.
 
 ## When to Use

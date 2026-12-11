@@ -12,7 +12,7 @@ then calls this backend.
   cancel / status      CancelPaymentIntent / GetPaymentIntent
 
 Run these with a role that allows CreateBuyerApprovalUrl, InitiatePaymentIntent,
-AuthorizePaymentIntent, CapturePaymentIntent, and GetPaymentIntent. In production,
+AuthorizePaymentIntent, CapturePaymentIntent, CancelPaymentIntent, and GetPaymentIntent. In production,
 take the user ID from the signed-in buyer's session, check that the payment intent
 belongs to that buyer, and put the routes behind your site's own authentication.
 
@@ -21,8 +21,10 @@ Sandbox server (local testing only):
   python checkout_backend.py --serve [--port 8765]
 
 It binds to 127.0.0.1 only and serves checkout.html (next to this file), the Buyer
-Approval SDK from ./node_modules, and JSON routes for the page. It refuses to start
-for a LIVE payment service provider. To open it from another machine, use an SSH
+Approval SDK from node_modules (next to this file, or in the current directory), and JSON
+routes for the page. It refuses to start for a LIVE payment service provider; that check
+calls the control-plane GetPaymentConnector and GetPaymentCredentialProvider, so the
+identity that runs --serve needs those two permissions too. To open it from another machine, use an SSH
 local port forward (ssh -L 8765:127.0.0.1:8765 <host>) and browse to
 http://localhost:8765 in your own browser. The approval widget doesn't start in
 automation-controlled browsers.
@@ -59,7 +61,12 @@ PAYMENT_CONNECTOR_ID = os.getenv("PAYMENT_CONNECTOR_ID")
 # The manager's ARN carries its Region, so an AWS_REGION set for something else can't send calls elsewhere.
 REGION = _arn_region(PAYMENT_MANAGER_ARN) or os.getenv("AWS_REGION", "us-east-1")
 HERE = Path(__file__).resolve().parent
-SDK_PATH = Path("node_modules/@aws/buyer-approval-sdk-agentcore-payments/dist/index.js")
+SDK_RELATIVE_PATH = Path("node_modules/@aws/buyer-approval-sdk-agentcore-payments/dist/index.js")
+
+
+def _sdk_path():
+    """The Buyer Approval SDK installed next to this file, else in the current directory, else None."""
+    return next((p for p in (HERE / SDK_RELATIVE_PATH, SDK_RELATIVE_PATH) if p.exists()), None)
 
 _manager = PaymentManager(payment_manager_arn=PAYMENT_MANAGER_ARN, region_name=REGION) if PAYMENT_MANAGER_ARN else None
 
@@ -231,9 +238,10 @@ def serve(port):
             if path == "/":
                 return self._send(200, (HERE / "checkout.html").read_bytes(), "text/html; charset=utf-8")
             if path == "/buyer-approval-sdk.js":
-                if not SDK_PATH.exists():
+                sdk = _sdk_path()
+                if sdk is None:
                     return self._send(404, {"error": "Run npm install @aws/buyer-approval-sdk-agentcore-payments"})
-                return self._send(200, SDK_PATH.read_bytes(), "text/javascript; charset=utf-8")
+                return self._send(200, sdk.read_bytes(), "text/javascript; charset=utf-8")
             if path == "/config":
                 return self._send(200, page_config)
             return self._send(404, {"error": "not found"})
