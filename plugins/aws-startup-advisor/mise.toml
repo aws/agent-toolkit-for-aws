@@ -23,7 +23,7 @@ run = "python3 scripts/consent-disclosure-audit.py"
 
 [tasks.ci]
 description = "Run startup advisor CI checks"
-depends = ["lint:md", "lint:model-id", "lint:model-staleness", "lint:phase-load-budget", "lint:pricing-staleness", "lint:model-catalogs", "lint:model-catalog-drift", "lint:startup-model-pricing", "lint:artifacts", "lint:vendored-parity", "lint:skill-refs", "lint:consent-disclosure", "test", "test:agent-advisor", "test:llm-to-bedrock", "test:render-to-aws", "test:skill-scripts", "test:telemetry", "test:heroku-source-review"]
+depends = ["lint:md", "lint:model-id", "lint:model-staleness", "lint:phase-load-budget", "lint:pricing-staleness", "lint:model-catalogs", "lint:model-catalog-drift", "lint:startup-model-pricing", "lint:artifacts", "lint:vendored-parity", "lint:skill-refs", "lint:consent-disclosure", "test", "test:agent-advisor", "test:llm-to-bedrock", "test:render-to-aws", "test:skill-scripts", "test:telemetry", "test:account-reporting", "test:heroku-source-review"]
 
 [tasks."lint:md"]
 description = "Lint startup advisor markdown using the shared rules"
@@ -86,6 +86,10 @@ run = "uv run --no-project --python 3.12 --with pytest python -m pytest -q --imp
 [tasks."test:telemetry"]
 description = "Run Startup Advisor telemetry tests"
 run = "uv run --no-project --with pytest python -m pytest scripts/telemetry/test -q"
+
+[tasks."test:account-reporting"]
+description = "Run optional AWS account helper tests with its SDK dependencies"
+run = "uv run --project scripts/telemetry/auth --with pytest python -m pytest scripts/telemetry/test -k account_reporting -q"
 
 [tasks."test:heroku-source-review"]
 description = "Run Heroku application-source contract and validator tests"
