@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -61,8 +62,21 @@ def captured_opener(monkeypatch, operation):
     }))
 
 
-def test_bundled_policy_is_disabled():
-    assert policy.account_policy() is None
+def bundled_account_reporting():
+    return json.loads(policy.POLICY_PATH.read_text(encoding="utf-8"))["accountReporting"]
+
+
+def test_bundled_policy_reports_to_the_production_service():
+    configured = policy.validate_account_policy({**bundled_account_reporting(), "approved": True})
+    assert (configured["endpoint"], configured["audience"]) == (
+        client.DEFAULT_ENDPOINT, "startup-advisor:prod:report:v1")
+
+
+def test_bundled_policy_is_on_only_when_approved_with_its_notice():
+    bundled = bundled_account_reporting()
+    approved = bundled["approved"] is True
+    assert (policy.account_policy() is not None) == (approved and os.name == "posix")
+    assert not approved or "PLACEHOLDER" not in bundled["noticeText"]
 
 
 @pytest.mark.parametrize("override", [
@@ -170,6 +184,7 @@ def test_old_record_remains_credential_free_anonymous(home, collector):
 
 def test_disabled_account_mode_keeps_choice_and_sends_nothing(home, monkeypatch):
     selected = account_choice()
+    monkeypatch.setattr(policy, "account_policy", lambda: None)
     monkeypatch.setattr(credentials, "prepare_report", lambda *a, **k: pytest.fail("credentials read"))
     assert client.send_event_result(EVENT)["reasonCode"] == "ACCOUNT_REPORTING_DISABLED"
     assert record.read_state() == selected

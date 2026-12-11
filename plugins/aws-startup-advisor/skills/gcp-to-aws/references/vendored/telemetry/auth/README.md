@@ -6,8 +6,7 @@ login, or send telemetry. The caller decides which actions require
 authentication and whether anonymous reporting is permitted. Existing
 anonymous hooks do not import this component.
 
-The helper implements the proposed v1 proof format. The reporting API must
-validate that format before a caller enables this path.
+The helper implements the v1 proof format, which the reporting API verifies.
 
 ## Runtime
 
@@ -198,12 +197,12 @@ No sender or automatic retry behavior is included here.
 
 Prepare the proof immediately before sending. Do not queue or persist a
 `PreparedReport`, reuse it for another payload, or treat preparation as a
-successful send. The proposed verifier limits are a 120-second proof age
+successful send. The verifier limits are a 120-second proof age
 and 30-second future clock skew. A reused proof may be rejected even while
 it remains fresh.
 
 The same payload, credentials and signing second produce the same signature.
-The sender owns response handling. Under the proposed contract, it may retry
+The sender owns response handling. Under the reporting contract, it may retry
 once only for the API's explicit pre-publication `VERIFICATION_UNAVAILABLE`
 result, after advancing to a later signing second. It must not blindly retry
 a timeout, unknown outcome, `PROOF_REPLAY` or `PUBLICATION_UNCERTAIN`.
@@ -244,7 +243,7 @@ limits do not bound provider resolution.
 
 An injected SDK `session` is intended for tests or an adapter that owns its
 session configuration. The adapter is responsible for making that session
-noninteractive. Other AWS partitions are not enabled by this draft.
+noninteractive. Other AWS partitions are not supported.
 
 ## Validation
 
@@ -259,9 +258,8 @@ python3 scripts/telemetry/sync_bundles.py --check
 ```
 
 Tests use synthetic credentials and stub STS. They do not read a developer's
-AWS credentials or send requests to AWS. Real reporting API interoperability,
-supported-host checks, and approved endpoint/notice configuration remain
-integration requirements.
+AWS credentials or send requests to AWS. They do not cover interoperability
+with the real reporting API or supported hosts.
 
 The repository also includes shared canonicalization vectors in
 `scripts/telemetry/test/fixtures/account-reporting-v1.json`. They cover reordered

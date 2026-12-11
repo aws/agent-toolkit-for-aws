@@ -5,7 +5,7 @@ consent. setup() is an explicit account check; it does not grant product-action
 authorization. Callers must select account-linked reporting before using
 prepare_report(). The caller owns action-authentication and fallback policy.
 SDK imports and credential resolution happen only on an explicit method call.
-The wire adapter remains separate until the reporting API contract is agreed.
+The wire adapter is separate, in sharing/.
 """
 
 import hashlib
@@ -121,8 +121,8 @@ class AccountIdentity:
     def __post_init__(self):
         if not isinstance(self.account_id, str) or not _ACCOUNT_ID.fullmatch(self.account_id):
             raise AccountReportingError("INVALID_ACCOUNT")
-        # This draft implements the commercial STS target only. Other
-        # partitions require matching backend targets before being supported.
+        # Only the commercial STS target is implemented. Other partitions
+        # require matching backend targets before being supported.
         if self.partition != "aws":
             raise AccountReportingError("UNSUPPORTED_PARTITION")
 

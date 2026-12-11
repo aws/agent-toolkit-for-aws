@@ -100,8 +100,8 @@ skips telemetry.
 
 The [local sharing adapter](sharing/README.md) connects the optional
 [AWS account helper](auth/README.md) to the common hook/CLI sender. Account sharing
-is disabled in the shipped release configuration until its notice and verifier
-deployment are ready. Anonymous hooks and CLI remain independent of the SDK.
+is offered only when the bundled release configuration enables it with an
+approved notice. Anonymous hooks and CLI remain independent of the SDK.
 
 CLI reporting runs at the documented state boundaries and on resume. It has no
 automatic session-end callback, so an interrupted boundary may remain unreported

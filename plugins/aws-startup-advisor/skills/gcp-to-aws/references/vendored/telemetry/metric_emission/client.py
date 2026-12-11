@@ -11,9 +11,9 @@
     }
 
 Anonymous reporting uses the existing public ingress and needs no AWS SDK.
-Account reporting uses the separately installed account helper and an approved
-endpoint, audience and notice configured in sharing/policy.json. It is disabled
-in the shipped configuration until those integration requirements are met.
+Account reporting uses the separately installed account helper and the
+endpoint, audience and notice configured in sharing/policy.json. It stays off
+unless that configuration is enabled and its notice is approved.
 
 Every hook and CLI send validates the current sharing choice here. Account
 proofs stay on private worker pipes and account transport has a total deadline.

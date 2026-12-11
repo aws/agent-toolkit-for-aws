@@ -74,8 +74,8 @@ does not authorize discovery, deployment, or other product actions.
 
 When the user explicitly asks to change their choice or account, run the same
 command with `sharing --change`. A saved opt-out is otherwise silent. Account
-reporting remains unavailable until the release includes approved notice text and
-the matching reporting service configuration. Do not change that configuration
+reporting is available only when the release's bundled configuration enables it
+for the matching reporting service. Do not change that configuration
 or substitute an endpoint to enable reporting.
 
 When the user asks to delete data they already shared, give them the route

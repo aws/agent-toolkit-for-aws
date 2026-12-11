@@ -42,10 +42,13 @@ account setup. `opt_out.py` clears account/profile fields. Editing only
 
 ## Account reporting configuration
 
-The shipped `policy.json` contains `{"accountReporting": null}`. Account sharing
-is disabled. The existing anonymous notice remains unchanged. A release can enable
-account sharing only after its notice and intended data uses are approved and the
-corresponding verifier is deployed. The bundled configuration then contains:
+The shipped `policy.json` sets account sharing up for the production reporting
+service: its endpoint, its audience, and the account notice with its version.
+The page offers account sharing only when `enabled` and `approved` are both
+`true`. `approved` is `true` only in a release whose `noticeText` is the
+approved notice. In any other case the page says account sharing is not
+available, and no AWS credentials are loaded. The existing anonymous notice
+remains unchanged. The file has this shape:
 
 ```json
 {
@@ -60,7 +63,7 @@ corresponding verifier is deployed. The bundled configuration then contains:
 }
 ```
 
-This is a schema example, not approved text or a working deployment. The notice
+The example shows the shape, not the shipped values. The notice
 must cover the actual permitted uses. Changing purpose requires a new notice
 version. Release configuration is packaged with the runtime; browser requests
 and environment variables cannot supply or enable it. Account proofs are sent
@@ -121,5 +124,5 @@ finish processing. Deleting existing data follows the separate AWS privacy
 request process.
 
 Tests use synthetic credentials, stubbed STS, isolated home directories, and local
-collectors. Supported-provider sign-in, real STS, verifier interoperability,
-notice approval, and supported-host acceptance remain release requirements.
+collectors. They do not cover supported-provider sign-in, real STS, verifier
+interoperability, or supported hosts.

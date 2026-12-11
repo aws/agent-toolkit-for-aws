@@ -1,3 +1,10 @@
 {
-  "accountReporting": null
+  "accountReporting": {
+    "enabled": true,
+    "approved": false,
+    "noticeVersion": 3,
+    "noticeText": "PLACEHOLDER. The approved account-sharing notice replaces this text before release.",
+    "endpoint": "https://us-east-1.prod.startup-advisor-extension.saws.activate.aws.dev/v1/plugin-telemetry-event",
+    "audience": "startup-advisor:prod:report:v1"
+  }
 }

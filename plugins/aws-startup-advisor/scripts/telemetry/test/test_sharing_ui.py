@@ -59,7 +59,8 @@ def account_policy(monkeypatch):
     return configured
 
 
-def test_local_page_denies_missing_token_cross_origin_and_wrong_host(home):
+def test_local_page_denies_missing_token_cross_origin_and_wrong_host(home, monkeypatch):
+    monkeypatch.setattr(policy, "account_policy", lambda: None)
     with page() as server:
         assert server.server_address[0] == "127.0.0.1"
         for options in ({"token": False}, {"headers": {"Origin": "https://evil.test"}},
@@ -113,7 +114,8 @@ def test_anonymous_and_opt_out_do_not_load_credentials(home, monkeypatch, choice
         assert state["consentStatus"] == ("ACCEPTED" if choice == "ANONYMOUS" else "OPT_OUT")
 
 
-def test_default_release_does_not_start_account_setup(home):
+def test_release_without_account_policy_does_not_start_account_setup(home, monkeypatch):
+    monkeypatch.setattr(policy, "account_policy", lambda: None)
     with page() as server:
         _, result, _ = request(server, "/choice", {"choice": "AWS_ACCOUNT"})
         assert result["reasonCode"] == "ACCOUNT_REPORTING_DISABLED"
