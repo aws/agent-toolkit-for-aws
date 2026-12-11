@@ -197,9 +197,11 @@ Derive `compute_shape` from the inventory: `Microsoft.App/containerApps` with `i
 
 Implemented for App Service Plans, VMs, VMSS, container apps, container instances, and
 static sites. The sizing tables now exist: `knowledge/design/appservice-eb-sizing.json`
-for App Service plans and `knowledge/design/vm-ec2-sizing.json` for VMs and scale sets,
-with `knowledge/estimate/rightsizing-thresholds.json` for the measured path. Look the size
-up and stamp `sizing_provenance: "table"`.
+for App Service plans and `knowledge/design/vm-ec2-sizing.json` for VMs and scale sets.
+`knowledge/estimate/rightsizing-thresholds.json` carries the measured right-sizing engine,
+but it runs for **databases only** (`database.md` § 6) — VMs and App Service are sized
+**like-for-like** from their tables with no measured downsize (§ 5 states why). Look the
+size up and stamp `sizing_provenance: "table"`.
 
 If a SKU is not in the table, stamp **`sizing_provenance: "model_prior"`**, add a
 `warnings[]` entry naming the SKU, and say in the rationale that the number is not sourced.
