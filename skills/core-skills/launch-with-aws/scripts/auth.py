@@ -219,6 +219,18 @@ class _CallbackHandler(BaseHTTPRequestHandler):
         state: _OAuthState = self.server.oauth_state  # type: ignore[attr-defined]
         params = parse_qs(urlparse(self.path).query)
 
+        # Validate state before acting on anything else. Any local page can
+        # reach this port, so a request without the expected state (forged
+        # ?error=, wrong-state code, favicon) gets a 204 and the flow keeps
+        # waiting for the real redirect.
+        returned_state = params.get("state", [None])[0]
+        if returned_state is None or not secrets.compare_digest(
+            returned_state.encode(), state.expected_state.encode()
+        ):
+            self.send_response(204)
+            self.end_headers()
+            return
+
         error = params.get("error", [None])[0]
         if error:
             desc = params.get("error_description", [error])[0]
@@ -227,19 +239,7 @@ class _CallbackHandler(BaseHTTPRequestHandler):
             state.code_received.set()
             return
 
-        returned_state = params.get("state", [None])[0]
         code = params.get("code", [None])[0]
-
-        if returned_state != state.expected_state:
-            if not code:
-                self.send_response(204)
-                self.end_headers()
-                return
-            self._respond(400, "State mismatch")
-            state.error = "OAuth state mismatch - possible CSRF"
-            state.code_received.set()
-            return
-
         if not code:
             self.send_response(204)
             self.end_headers()
