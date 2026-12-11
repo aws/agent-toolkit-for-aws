@@ -35,6 +35,9 @@
 
     const params = new URLSearchParams(window.location.search);
     const amazonCheckoutSessionId = params.get("amazonCheckoutSessionId");
+    // Amazon Pay and Stripe SETUP return to a fixed returnUrl without the intent ID, so this sandbox page keeps it in
+    // sessionStorage (one tab only). In production, keep it in the buyer's server-side session instead: the return can
+    // happen in another tab or in the provider's app.
     const intentId = params.get("paymentIntentId") || sessionStorage.getItem("paymentIntentId");
     const $ = (id) => document.getElementById(id);
     const show = (text) => { $("status").textContent = text; };  // textContent: never render server text as HTML
@@ -77,14 +80,16 @@
       }
     }
 
-    // Stripe already confirmed the payment, so a failed authorize is retried, not paid again.
-    async function authorizeAndFinish() {
+    // The buyer already paid with the provider, so a failed authorize (for example, "still processing" or
+    // "another authorization in progress") is retried, never paid again. The stored intent ID is kept until it succeeds.
+    async function authorizeAndFinish(provider, body = {}) {
       try {
-        await finish(await api("/api/authorize"));
-      } catch (err) {  // click handlers run after main(), so main().catch() doesn't see this
-        show(`Authorize failed: ${err.message}\nThe payment is confirmed with Stripe. Retry to read its result.`);
+        await finish(await api("/api/authorize", body));
+        sessionStorage.removeItem("paymentIntentId");
+      } catch (err) {  // click and provider callbacks run after main(), so main().catch() doesn't see this
+        show(`Authorize failed: ${err.message}\nThe buyer already paid with ${provider}. Retry to read the result.`);
         $("pay").textContent = "Retry authorization";
-        $("pay").onclick = async () => { $("pay").hidden = true; await authorizeAndFinish(); };
+        $("pay").onclick = async () => { $("pay").hidden = true; await authorizeAndFinish(provider, body); };
         $("pay").hidden = false;
       }
     }
@@ -109,7 +114,7 @@
         });
         if (error) { show(`Stripe: ${error.message}`); return; }
         $("pay").hidden = true;
-        await authorizeAndFinish();
+        await authorizeAndFinish("Stripe");
       };
       show("Pay with a Stripe test card, for example 4242 4242 4242 4242.");
     }
@@ -124,7 +129,7 @@
       await loadScript(`https://www.paypal.com/sdk/js?${query}`);
       await window.paypal.Buttons({
         createOrder: () => data.orderId,
-        onApprove: async () => finish(await api("/api/authorize")),
+        onApprove: async () => authorizeAndFinish("PayPal"),
         onError: (err) => show(`PayPal: ${err}`),
       }).render("#psp");
       show("Sign in with your PayPal sandbox buyer account and approve the payment.");
@@ -159,22 +164,25 @@
       $("intent-id").textContent = intentId;
 
       if (amazonCheckoutSessionId) {  // Amazon Pay redirected back to returnUrl
-        sessionStorage.removeItem("paymentIntentId");
-        await finish(await api("/api/authorize", { amazonCheckoutSessionId }));
+        await authorizeAndFinish("Amazon Pay", { amazonCheckoutSessionId });
         return;
       }
 
       const redirectStatus = params.get("redirect_status");  // Stripe returned from a redirect-based method
       if (redirectStatus === "succeeded" || redirectStatus === "processing") {
-        await finish(await api("/api/authorize"));
+        await authorizeAndFinish("Stripe");
         return;
       }
       const current = await api("/api/status");
       // SETUP skips authorization: GetPaymentIntent moves it from SAVE_PENDING to SAVED after Stripe's hosted save.
       if (["SAVE_PENDING", "SAVED", "SAVE_FAILED"].includes(current.status)) {
-        sessionStorage.removeItem("paymentIntentId");
-        show(current.status === "SAVE_PENDING" ? "Waiting for Stripe to confirm the saved payment method. Reload to check."
-          : `Payment intent status: ${current.status}`);
+        if (current.status === "SAVE_PENDING") {  // keep the ID, so a reload of the fixed return URL checks again
+          sessionStorage.setItem("paymentIntentId", intentId);
+          show("Waiting for Stripe to confirm the saved payment method. Reload to check.");
+        } else {
+          sessionStorage.removeItem("paymentIntentId");
+          show(`Payment intent status: ${current.status}`);
+        }
         return;
       }
       if (!["CREATED", "INITIATED"].includes(current.status)) { await finish(current); return; }

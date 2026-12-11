@@ -1,8 +1,8 @@
 """Agent-side payment intent tools for AgentCore Payments agentic e-commerce (Amazon Pay, Stripe, PayPal).
 
 Copy this file into your agent project. For each request, call payment_tools_for(<signed-in buyer's
-ID>) and register the two functions it returns in whatever framework you use (Strands, LangGraph,
-OpenAI Agents SDK, etc.):
+ID>, <conversation ID>) and register the two functions it returns in whatever framework you use
+(Strands, LangGraph, OpenAI Agents SDK, etc.):
 
   create_payment_intent(items)          -> builds the cart from YOUR catalog, creates the intent
   get_payment_intent(payment_intent_id) -> reports status and buyer approval status
@@ -23,11 +23,11 @@ Trusted inputs come from your code, not from the model:
             The tools are bound to it, so they work the same in any thread; there is no default buyer.
   - manager, connector, capture strategy, merchant, return URL: environment variables
 
-A repeated create_payment_intent call for the same cart, through the same payment_tools_for()
-binding, returns the same payment intent instead of a second one while the buyer hasn't approved
-it yet: the tool sends a client token derived from the binding, the buyer, and the cart. After the
-buyer approves or pays, the same cart gets a new intent. Bind the tools once per conversation
-(pass a stable conversation_id to keep that across requests).
+A repeated create_payment_intent call with the same request in the same conversation, in this turn
+or a later one, returns the same payment intent instead of a second one while the buyer hasn't
+approved it yet: the tool sends a client token derived from the conversation, the buyer, and every
+request parameter. A changed cart, price, or setting gets a new intent, and so does the same cart
+after the buyer approves or pays.
 
   PAYMENT_MANAGER_ARN        payment manager ARN       (from `agentcore status`)
   PAYMENT_CONNECTOR_ID       Amazon Pay, Stripe, or PayPal connector ID
@@ -39,6 +39,7 @@ buyer approves or pays, the same cart gets a new intent. Bind the tools once per
   CHECKOUT_PAGE_URL          your checkout page; the tool returns <url>?paymentIntentId=<id>
   AWS_REGION                 region, used only without a manager ARN (the ARN sets it)
 """
+import hashlib
 import json
 import os
 import uuid
@@ -102,7 +103,7 @@ def _sdk_error(action, error):
     return _error(f"Could not {action} ({code})" + (f"; request ID: {request_id}" if request_id else ""), code)
 
 
-def _create_payment_intent(user_id, items, binding_id):
+def _create_payment_intent(user_id, items, conversation_id):
     """Create a payment intent for the buyer's cart and return its ID and checkout link.
 
     items: a list of {"sku": "<catalog SKU>", "quantity": <1-99>}. Prices come from the
@@ -146,11 +147,13 @@ def _create_payment_intent(user_id, items, binding_id):
     # For SETUP, the service treats totalAmount as the maximum of all later charges.
     if CHECKOUT_RETURN_URL:
         checkout_details["returnUrl"] = CHECKOUT_RETURN_URL
-    # Same binding + buyer + cart -> same token, so a repeated tool call returns the existing intent
-    # instead of a second one. The replayed response is the original one, so read the intent: once the
-    # buyer has approved or paid it, a new purchase of the same cart needs a new intent (and token).
-    cart = json.dumps([[item["sku"], item["quantity"]] for item in line_items])
-    seed = f"agentcore-create-intent:{binding_id}:{user_id}:{cart}"
+    # Same conversation + buyer + request -> same token, so a repeated tool call returns the existing intent
+    # instead of a second one. Every request parameter is in the token, so a changed price or setting gets a
+    # new token rather than a ConflictException. The replayed response is the original one, so read the
+    # intent: once the buyer has approved or paid it, a new purchase of the same cart needs a new intent.
+    request = json.dumps({"connector": PAYMENT_CONNECTOR_ID, "captureStrategy": CAPTURE_STRATEGY,
+                          "checkoutDetails": checkout_details}, sort_keys=True, separators=(",", ":"))
+    seed = f"agentcore-create-intent:{conversation_id}:{user_id}:{hashlib.sha256(request.encode()).hexdigest()}"
     try:
         for _ in range(MAX_CREATE_ATTEMPTS):
             intent = _manager.create_payment_intent(
@@ -180,16 +183,17 @@ def _get_payment_intent(user_id, payment_intent_id):
     return json.dumps(_summary(intent))
 
 
-def payment_tools_for(user_id, conversation_id=None):
-    """Return the two payment intent tools, bound to one signed-in buyer. Create them per conversation.
+def payment_tools_for(user_id, conversation_id):
+    """Return the two payment intent tools, bound to one signed-in buyer in one conversation. Call it per request.
 
     user_id must come from your authenticated session, never from model output. AgentCore
     Payments rejects a get call for an intent that another user ID created. conversation_id is
-    optional: pass your own stable ID to keep repeated creates idempotent across requests.
+    your stable ID for the conversation (for example, the AgentCore Runtime session ID), so a
+    repeated create in a later turn returns the same intent.
     """
-    if not isinstance(user_id, str) or not user_id.strip() or user_id != user_id.strip():
-        raise ValueError("payment_tools_for() needs the signed-in buyer's user ID")
-    binding_id = str(conversation_id) if conversation_id else str(uuid.uuid4())
+    for name, value in (("user ID", user_id), ("conversation ID", conversation_id)):
+        if not isinstance(value, str) or not value.strip() or value != value.strip():
+            raise ValueError(f"payment_tools_for() needs the signed-in buyer's {name}")
 
     def create_payment_intent(items: list) -> str:
         """Create a payment intent for the buyer's cart and return its ID and checkout link.
@@ -199,7 +203,7 @@ def payment_tools_for(user_id, conversation_id=None):
         with the number of items, in the approval widget on the checkout page before anything is
         charged.
         """
-        return _create_payment_intent(user_id, items, binding_id)
+        return _create_payment_intent(user_id, items, conversation_id)
 
     def get_payment_intent(payment_intent_id: str) -> str:
         """Report the status and buyer approval status of one of this buyer's payment intents."""

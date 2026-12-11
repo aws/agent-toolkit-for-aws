@@ -192,14 +192,14 @@ The CLI creates the payment manager and connector in one CloudFormation stack. O
 
 ### Step 6: Wire the agent tools — agent runs
 
-Copy [`scripts/payments/payment_intent_tools.py`](../../scripts/payments/payment_intent_tools.py) into the agent project. `payment_tools_for(<user ID>, conversation_id=None)` returns two tools bound to that buyer, and nothing else:
+Copy [`scripts/payments/payment_intent_tools.py`](../../scripts/payments/payment_intent_tools.py) into the agent project. `payment_tools_for(<user ID>, <conversation ID>)` returns two tools bound to that buyer in that conversation, and nothing else:
 
-- `create_payment_intent(items)` — `items` is a list of `{"sku", "quantity"}`. The tool looks up each price with `lookup_price(sku)` from **your** catalog (replace the example `CATALOG`), builds `checkoutDetails` (merchant, line items, total, return URL), and creates the intent. It returns `paymentIntentId`, `status`, `buyerApprovalStatus`, and `checkoutUrl` (your checkout page with the intent ID). A repeated call for the same cart through the same binding returns the same intent while the buyer hasn't approved it, because the tool derives the `clientToken` from the binding, the buyer, and the cart; once the buyer approves or pays, the same cart gets a new intent. Pass a stable `conversation_id` to keep this across requests.
+- `create_payment_intent(items)` — `items` is a list of `{"sku", "quantity"}`. The tool looks up each price with `lookup_price(sku)` from **your** catalog (replace the example `CATALOG`), builds `checkoutDetails` (merchant, line items, total, return URL), and creates the intent. It returns `paymentIntentId`, `status`, `buyerApprovalStatus`, and `checkoutUrl` (your checkout page with the intent ID). A repeated call with the same request in the same conversation, in this turn or a later one, returns the same intent while the buyer hasn't approved it, because the tool derives the `clientToken` from the conversation ID, the buyer, and every request parameter. A changed cart, price, or setting gets a new intent, and so does the same cart after the buyer approves or pays.
 - `get_payment_intent(payment_intent_id)` — status of the buyer's own intents.
 
 The agent has no cancel tool. A model decides on its own when to call a tool, so a cancel tool could cancel a purchase that the buyer still wants. Your merchant backend cancels instead, for example when the buyer abandons checkout or to release a `FUTURE` hold.
 
-The buyer's user ID comes from your code: pass the signed-in buyer's ID to `payment_tools_for()` when you build the agent for the request, never from model output. There is no default buyer, and the tools stay bound to that buyer in any thread. AgentCore Payments rejects calls for an intent that another user ID created. The tool reads its other settings from environment variables: `PAYMENT_MANAGER_ARN`, `PAYMENT_CONNECTOR_ID`, `PAYMENT_CAPTURE_STRATEGY`, `PAYMENT_CURRENCY`, `MERCHANT_NAME`, `MERCHANT_WEBSITE`, `CHECKOUT_RETURN_URL` (required for `SETUP` and Amazon Pay), and `CHECKOUT_PAGE_URL`. The Region comes from the manager ARN; `AWS_REGION` applies only without one. A failed call returns the error code and request ID, not the service's message.
+The buyer's user ID and the conversation ID come from your code: pass the signed-in buyer's ID and your stable conversation ID (for example, the AgentCore Runtime session ID) to `payment_tools_for()` when you build the agent for the request, never from model output. There is no default buyer, and the tools stay bound to that buyer in any thread. AgentCore Payments rejects calls for an intent that another user ID created. The tool reads its other settings from environment variables: `PAYMENT_MANAGER_ARN`, `PAYMENT_CONNECTOR_ID`, `PAYMENT_CAPTURE_STRATEGY`, `PAYMENT_CURRENCY`, `MERCHANT_NAME`, `MERCHANT_WEBSITE`, `CHECKOUT_RETURN_URL` (required for `SETUP` and Amazon Pay), and `CHECKOUT_PAGE_URL`. The Region comes from the manager ARN; `AWS_REGION` applies only without one. A failed call returns the error code and request ID, not the service's message.
 
 Register the tools in the agent's framework:
 
@@ -207,8 +207,8 @@ Register the tools in the agent's framework:
 # Strands
 from strands import Agent, tool
 import payment_intent_tools as pay
-# buyer_id: the signed-in buyer's ID from your session, per request
-agent = Agent(model=..., tools=[tool(f) for f in pay.payment_tools_for(buyer_id)],
+# buyer_id: the signed-in buyer's ID; conversation_id: your stable conversation ID (per request)
+agent = Agent(model=..., tools=[tool(f) for f in pay.payment_tools_for(buyer_id, conversation_id)],
               system_prompt="... When the buyer is ready to buy, call create_payment_intent with SKUs and quantities, "
                             "then give the buyer the checkoutUrl. Never ask for card or account details ...")
 ```
@@ -218,18 +218,18 @@ agent = Agent(model=..., tools=[tool(f) for f in pay.payment_tools_for(buyer_id)
 from langchain_core.tools import tool
 from langgraph.prebuilt import create_react_agent
 import payment_intent_tools as pay
-graph = create_react_agent(model, tools=[tool(f) for f in pay.payment_tools_for(buyer_id)])
+graph = create_react_agent(model, tools=[tool(f) for f in pay.payment_tools_for(buyer_id, conversation_id)])
 ```
 
 ```python
 # OpenAI Agents SDK
 from agents import Agent, function_tool
 import payment_intent_tools as pay
-agent = Agent(name="ShopAgent", tools=[function_tool(f) for f in pay.payment_tools_for(buyer_id)],
+agent = Agent(name="ShopAgent", tools=[function_tool(f) for f in pay.payment_tools_for(buyer_id, conversation_id)],
               instructions="... give the buyer the checkoutUrl; never ask for card or account details ...")
 ```
 
-For any other framework, register the two functions with that framework's tool mechanism. Build them per request, so each agent run is scoped to one buyer. Don't register any other payment operation as a tool.
+For any other framework, register the two functions with that framework's tool mechanism. Build them per request with the buyer's ID and the conversation's ID, so each agent run is scoped to one buyer and a repeated create in a later turn returns the same intent. Don't register any other payment operation as a tool.
 
 ### Step 7: Add the merchant backend and checkout page — agent runs
 
@@ -249,7 +249,9 @@ The page shows the widget with `captureBuyerApproval`, then the provider's own c
 - **PayPal:** the PayPal JavaScript SDK button, loaded with your client ID, returning `orderId` from `createOrder`.
 - **Amazon Pay:** `amazon.Pay.renderButton` with the signed `buttonPayload`, `signature`, and `publicKeyId`, passed unchanged. Amazon Pay returns the buyer to `returnUrl` with `amazonCheckoutSessionId`, which the page sends to `AuthorizePaymentIntent` as `partnerCallbackResult`.
 
-In production pages: add `https://bedrock-agentcore.<region>.amazonaws.com` to your Content Security Policy `frame-src`; size the widget container at 320–640 CSS pixels wide with a `min-height`, and don't set the iframe height; embed the widget only on your own site, fully visible. For `LIVE` Amazon Pay, add the checkout page origin to your store's **JavaScript origins** in Seller Central.
+If `AuthorizePaymentIntent` fails after the buyer paid with the provider (for example, `The payment partner is still processing this payment.` or `Another authorization of this payment intent is in progress`), the page offers **Retry authorization**, which calls it again with a new token. It never asks the buyer to pay again.
+
+In production pages: add `https://bedrock-agentcore.<region>.amazonaws.com` to your Content Security Policy `frame-src`; size the widget container at 320–640 CSS pixels wide with a `min-height`, and don't set the iframe height; embed the widget only on your own site, fully visible. For `LIVE` Amazon Pay, add the checkout page origin to your store's **JavaScript origins** in Seller Central. Amazon Pay and Stripe `SETUP` return the buyer to your fixed `returnUrl` without the intent ID, possibly in another tab or from the provider's app, so keep the intent ID in the buyer's server-side session (the sandbox page uses `sessionStorage`, which works only in the same tab). Load the Amazon Pay script for the credential provider's Amazon Pay region (`NA` or `EU`): a script for the other region fails to verify the signed button payload.
 
 ### Step 8: Run a sandbox payment — the developer acts as the buyer
 
@@ -263,7 +265,7 @@ export CHECKOUT_PAYPAL_CLIENT_ID=<sandbox client ID>      # PayPal
 python checkout_backend.py --serve
 ```
 
-Create a test intent through the agent ("I'd like to buy one T-shirt"), or call the tool directly with the same test buyer: `python -c 'import payment_intent_tools as p; create = p.payment_tools_for("test-buyer-001")[0]; print(create([{"sku": "SKU-TEE", "quantity": 1}]))'`. Then ask the developer to open the returned `checkoutUrl` **in their own browser** — the widget doesn't start in browsers that automation software controls (WebDriver, Playwright, Puppeteer), so never drive it yourself. If the agent runs on a remote machine, the developer opens an SSH tunnel first: `ssh -L 8765:127.0.0.1:8765 <host>`.
+Create a test intent through the agent ("I'd like to buy one T-shirt"), or call the tool directly with the same test buyer: `python -c 'import payment_intent_tools as p; create = p.payment_tools_for("test-buyer-001", "test-conversation-001")[0]; print(create([{"sku": "SKU-TEE", "quantity": 1}]))'`. Then ask the developer to open the returned `checkoutUrl` **in their own browser** — the widget doesn't start in browsers that automation software controls (WebDriver, Playwright, Puppeteer), so never drive it yourself. If the agent runs on a remote machine, the developer opens an SSH tunnel first: `ssh -L 8765:127.0.0.1:8765 <host>`.
 
 The developer approves in the widget, then pays:
 

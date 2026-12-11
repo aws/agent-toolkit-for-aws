@@ -35,7 +35,7 @@ automation-controlled browsers.
   AWS_REGION                          region, used only without a manager ARN (the ARN sets it)
   CHECKOUT_STRIPE_PUBLISHABLE_KEY     pk_test_ key, if the Stripe credential provider has none
   CHECKOUT_PAYPAL_CLIENT_ID           sandbox REST app client ID, for the PayPal JavaScript SDK
-  CHECKOUT_AMAZON_PAY_REGION          NA or EU, for the Amazon Pay script (default: the credential provider's region)
+  CHECKOUT_AMAZON_PAY_REGION          NA or EU, only for a credential provider without a region (it must match)
 """
 import argparse
 import json
@@ -198,6 +198,15 @@ def _assert_sandbox():
         sys.exit("Refusing to serve: the connector isn't an Amazon Pay, Stripe, or PayPal connector.")
 
 
+def _amazon_pay_script_region(credential_region, override):
+    """The Amazon Pay script region (NA or EU). The credential provider's region wins: a different script
+    region breaks the signed button payload in the browser, so a conflicting override stops the server."""
+    if credential_region and override and override != credential_region:
+        sys.exit(f"CHECKOUT_AMAZON_PAY_REGION={override} doesn't match the credential provider's Amazon Pay "
+                 f"region, {credential_region}. Unset it.")
+    return credential_region or override or "NA"
+
+
 def serve(port):
     if not _manager or not PAYMENT_CONNECTOR_ID or not os.getenv("PAYMENT_TEST_USER_ID"):
         sys.exit("Set PAYMENT_MANAGER_ARN, PAYMENT_CONNECTOR_ID, and PAYMENT_TEST_USER_ID before --serve.")
@@ -208,8 +217,7 @@ def serve(port):
     page_config = {
         "stripePublishableKey": os.getenv("CHECKOUT_STRIPE_PUBLISHABLE_KEY"),
         "paypalClientId": os.getenv("CHECKOUT_PAYPAL_CLIENT_ID"),
-        # The credential provider's region picks the Amazon Pay script; CHECKOUT_AMAZON_PAY_REGION overrides it.
-        "amazonPayRegion": os.getenv("CHECKOUT_AMAZON_PAY_REGION") or amazon_pay_region or "NA",
+        "amazonPayRegion": _amazon_pay_script_region(amazon_pay_region, os.getenv("CHECKOUT_AMAZON_PAY_REGION")),
     }
 
     class Handler(BaseHTTPRequestHandler):

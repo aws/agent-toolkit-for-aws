@@ -142,6 +142,15 @@ class SandboxCheckTest(unittest.TestCase):
         self.assertEqual(self._check({"amazonPayConfiguration": {"environment": "SANDBOX", "amazonPayRegion": "EU"}}),
                          "EU")
 
+    def test_the_amazon_pay_script_region_follows_the_credential(self):
+        self.assertEqual(backend._amazon_pay_script_region("EU", None), "EU")
+        self.assertEqual(backend._amazon_pay_script_region("EU", "EU"), "EU")
+        self.assertEqual(backend._amazon_pay_script_region(None, "EU"), "EU")  # older credential without a region
+        self.assertEqual(backend._amazon_pay_script_region(None, None), "NA")
+        with self.assertRaises(SystemExit) as raised:
+            backend._amazon_pay_script_region("NA", "EU")
+        self.assertIn("doesn't match", str(raised.exception))
+
     def test_live_providers_are_refused(self):
         for output, key in (
             ({"payPalConfiguration": {"environment": "LIVE"}}, None),
