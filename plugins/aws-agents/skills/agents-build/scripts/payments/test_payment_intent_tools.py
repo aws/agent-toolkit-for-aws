@@ -99,6 +99,25 @@ class PaymentIntentToolsTest(unittest.TestCase):
         tools.payment_tools_for("buyer-1")[0](cart)  # a new binding is a new conversation
         self.assertNotEqual(self.manager.create_payment_intent.call_args.kwargs["client_token"], first)
 
+    def test_a_cart_the_buyer_already_paid_for_gets_a_new_intent(self):
+        # The replayed create returns the original response, so the tool reads the intent's current state.
+        paid = dict(INTENT, status="CAPTURED", buyerApprovalStatus="BUYER_APPROVAL_CONFIRMED")
+        fresh = dict(INTENT, paymentIntentId="pi-2")
+        self.manager.create_payment_intent.side_effect = [dict(INTENT), dict(fresh)]
+        self.manager.get_payment_intent.side_effect = [paid, fresh]
+        result = json.loads(tools.payment_tools_for("buyer-1")[0]([{"sku": "SKU-TEE", "quantity": 1}]))
+        self.assertEqual(result["paymentIntentId"], "pi-2")
+        self.assertEqual(result["status"], "CREATED")
+        first, second = (c.kwargs["client_token"] for c in self.manager.create_payment_intent.call_args_list)
+        self.assertNotEqual(first, second)
+
+    def test_creation_stops_after_a_bounded_number_of_attempts(self):
+        self.manager.get_payment_intent.return_value = dict(INTENT, status="CAPTURED",
+                                                            buyerApprovalStatus="BUYER_APPROVAL_CONFIRMED")
+        result = json.loads(tools.payment_tools_for("buyer-1")[0]([{"sku": "SKU-TEE", "quantity": 1}]))
+        self.assertIn("error", result)
+        self.assertEqual(self.manager.create_payment_intent.call_count, tools.MAX_CREATE_ATTEMPTS)
+
     def test_a_conversation_id_keeps_the_token_across_bindings(self):
         cart = [{"sku": "SKU-MUG", "quantity": 1}]
         tools.payment_tools_for("buyer-1", conversation_id="conv-42")[0](cart)

@@ -24,9 +24,10 @@ Trusted inputs come from your code, not from the model:
   - manager, connector, capture strategy, merchant, return URL: environment variables
 
 A repeated create_payment_intent call for the same cart, through the same payment_tools_for()
-binding, returns the same payment intent instead of a second one: the tool sends a client token
-derived from the binding, the buyer, and the cart. Bind the tools once per conversation (pass a
-stable conversation_id to keep that across requests).
+binding, returns the same payment intent instead of a second one while the buyer hasn't approved
+it yet: the tool sends a client token derived from the binding, the buyer, and the cart. After the
+buyer approves or pays, the same cart gets a new intent. Bind the tools once per conversation
+(pass a stable conversation_id to keep that across requests).
 
   PAYMENT_MANAGER_ARN        payment manager ARN       (from `agentcore status`)
   PAYMENT_CONNECTOR_ID       Amazon Pay, Stripe, or PayPal connector ID
@@ -64,6 +65,9 @@ CHECKOUT_PAGE_URL = os.getenv("CHECKOUT_PAGE_URL")
 # The manager's ARN carries its Region, so an AWS_REGION set for something else can't send calls elsewhere.
 REGION = _arn_region(PAYMENT_MANAGER_ARN) or os.getenv("AWS_REGION", "us-east-1")
 MAX_QUANTITY = 99
+# A repeated create reuses an earlier intent only while the buyer hasn't started on it.
+UNSTARTED_APPROVAL = ("BUYER_APPROVAL_REQUIRED", "BUYER_APPROVAL_IN_PROGRESS")
+MAX_CREATE_ATTEMPTS = 5
 
 # Example catalog. Replace lookup_price with a read from your own product catalog.
 CATALOG = {
@@ -142,20 +146,27 @@ def _create_payment_intent(user_id, items, binding_id):
     # For SETUP, the service treats totalAmount as the maximum of all later charges.
     if CHECKOUT_RETURN_URL:
         checkout_details["returnUrl"] = CHECKOUT_RETURN_URL
-    # Same binding + buyer + cart -> same token, so a repeated tool call returns the existing intent.
+    # Same binding + buyer + cart -> same token, so a repeated tool call returns the existing intent
+    # instead of a second one. The replayed response is the original one, so read the intent: once the
+    # buyer has approved or paid it, a new purchase of the same cart needs a new intent (and token).
     cart = json.dumps([[item["sku"], item["quantity"]] for item in line_items])
-    client_token = str(uuid.uuid5(uuid.NAMESPACE_URL, f"agentcore-create-intent:{binding_id}:{user_id}:{cart}"))
+    seed = f"agentcore-create-intent:{binding_id}:{user_id}:{cart}"
     try:
-        intent = _manager.create_payment_intent(
-            payment_connector_id=PAYMENT_CONNECTOR_ID,
-            capture_strategy=CAPTURE_STRATEGY,
-            checkout_details=checkout_details,
-            user_id=user_id,
-            client_token=client_token,
-        )
+        for _ in range(MAX_CREATE_ATTEMPTS):
+            intent = _manager.create_payment_intent(
+                payment_connector_id=PAYMENT_CONNECTOR_ID,
+                capture_strategy=CAPTURE_STRATEGY,
+                checkout_details=checkout_details,
+                user_id=user_id,
+                client_token=str(uuid.uuid5(uuid.NAMESPACE_URL, seed)),
+            )
+            current = _manager.get_payment_intent(payment_intent_id=intent["paymentIntentId"], user_id=user_id)
+            if current.get("status") == "CREATED" and current.get("buyerApprovalStatus") in UNSTARTED_APPROVAL:
+                return json.dumps(_summary(current))
+            seed = f"{seed}:{intent['paymentIntentId']}"
     except Exception as e:  # noqa: BLE001 - surface the failure to the agent without payment data
         return _sdk_error("create the payment intent", e)
-    return json.dumps(_summary(intent))
+    return _error("Could not create a new payment intent for this cart. Try again later.")
 
 
 def _get_payment_intent(user_id, payment_intent_id):

@@ -87,7 +87,7 @@ The boto3 call is `create_gateway_target` on the `bedrock-agentcore-control` cli
 
 To let the agent sort search results, add `sortBy` and `sortOrder` to the `SearchListings` entry's `parameterOverrides` with `visible` set to `true`. To change the exposed operations later, call `update-gateway-target` with the new `configurations` list.
 
-**A target you add this way isn't in the AgentCore CLI project.** `agentcore deploy` leaves it alone, but tearing the project down doesn't remove it. Before you remove the gateway, delete the target (`delete-gateway-target`) and the inline policy (`delete-role-policy`), so that nothing is left behind and the role can be deleted.
+**A target you add this way isn't in the AgentCore CLI project.** `agentcore deploy` leaves it and the inline policy alone. Before you remove the gateway or tear the project down, delete the target (`delete-gateway-target`) and the inline policy (`delete-role-policy`) yourself, then remove the project's resources.
 
 ## Step 4: Verify the tools
 
