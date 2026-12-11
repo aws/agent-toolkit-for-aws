@@ -92,22 +92,38 @@
       "additionalProperties": false,
       "properties": {
         "workload_class": { "type": "string" },
-        "session_duration": { "enum": ["under_15min", "15min_to_8hr", "over_8hr", "unknown"] },
+        "session_duration": { "enum": ["under_30min", "30min_to_8hr", "over_8hr", "unknown", "under_15min", "15min_to_8hr"], "description": "under_15min and 15min_to_8hr are legacy values from saved seeds; scoring.py reads them as under_30min and 30min_to_8hr. Write only the current values." },
         "traffic_pattern": { "enum": ["bursty", "steady", "idle", "unknown"] },
         "session_state": { "enum": ["stateless", "stateful", "hitl", "unknown"] },
         "isolation": { "enum": ["required", "nice_to_have", "not_needed", "unknown"] },
         "memory_needs": { "enum": ["cross_session", "session_only", "none", "unknown"] },
         "ops_preference": { "enum": ["minimal", "moderate", "full_control", "unknown"] },
-        "compute_tier": { "enum": ["light", "heavy_non_gpu", "gpu", "unknown"] },
+        "compute_tier": { "enum": ["light", "medium", "heavy_non_gpu", "gpu", "unknown"] },
         "idle_resume": { "enum": ["process_level", "filesystem", "none", "unknown"] },
         "launch_concurrency": { "enum": ["high", "moderate", "low", "unknown"] },
+        "instance_type_requirement": { "enum": ["yes", "no", "unknown"] },
+        "expected_scale": { "enum": ["prototype", "growing", "high", "unknown"] },
         "multi_agent": { "enum": ["yes", "no", "unknown"] },
         "deployment_preference": { "enum": ["harness", "framework", "either", "unknown"] },
         "framework": { "enum": ["strands", "langgraph", "crewai", "custom", "none", "unknown"] },
         "existing_cluster": { "enum": ["eks", "ecs", "none", "unknown"] },
         "multi_cloud": { "enum": ["yes", "no", "unknown"] },
-        "platform_fit": { "enum": ["ecs", "eks", "lambda", "none", "unknown"] }
+        "platform_fit": { "enum": ["ecs", "eks", "lambda", "none", "unknown"] },
+        "usage_volume": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Not scored. Rough monthly volume for this agent unit; Estimate turns it into the model_tokens band.",
+          "properties": {
+            "sessions_per_month": { "$ref": "#/definitions/volumeCount" },
+            "input_tokens_per_session": { "$ref": "#/definitions/volumeCount" },
+            "output_tokens_per_session": { "$ref": "#/definitions/volumeCount" },
+            "session_length": { "enum": ["short", "medium", "long"] }
+          }
+        }
       }
+    },
+    "volumeCount": {
+      "oneOf": [{ "type": "integer", "minimum": 0 }, { "const": "unknown" }]
     }
   }
 }

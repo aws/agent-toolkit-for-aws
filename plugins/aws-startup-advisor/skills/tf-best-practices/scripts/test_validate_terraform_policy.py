@@ -138,6 +138,129 @@ resource "aws_iam_role_policy" "mixed" {
     assert "no_wildcard_iam" in out
 
 
+def _heroku_ecs_exec_policy_block() -> str:
+    """The ECS Exec task-role statement exactly as generate-terraform.md emits it."""
+    fragment = (
+        PLUGIN_SKILL_ROOT.parent
+        / "heroku-to-aws"
+        / "references"
+        / "phases"
+        / "generate"
+        / "generate-terraform.md"
+    ).read_text()
+    start = fragment.index('resource "aws_iam_role_policy" "ecs_task_exec"')
+    end = fragment.index("\n}\n", start) + 3
+    return fragment[start:end]
+
+
+def test_heroku_ecs_exec_emitted_statement_passes() -> None:
+    # Three of the four ssmmessages channel actions have no resource type in AWS; the
+    # emitted statement lists only those four actions, so it is exempted as one shape.
+    block = _heroku_ecs_exec_policy_block()
+    for action in (
+        "ssmmessages:CreateControlChannel",
+        "ssmmessages:CreateDataChannel",
+        "ssmmessages:OpenControlChannel",
+        "ssmmessages:OpenDataChannel",
+    ):
+        assert action in block
+    with tempfile.TemporaryDirectory() as tmp:
+        terraform_dir = Path(tmp)
+        (terraform_dir / "ecs-exec.tf").write_text(block)
+        code, out = run_policy_validator(terraform_dir)
+    assert code == 0, out
+    assert "POLICY_OK" in out
+
+
+def test_ssmmessages_exception_cannot_hide_other_actions() -> None:
+    # The exception is statement-shaped: adding any non-channel action (here the
+    # service wildcard and an unrelated service) to the list must still fail.
+    for extra in ('"ssmmessages:*"', '"ssm:StartSession"', '"s3:*"'):
+        with tempfile.TemporaryDirectory() as tmp:
+            terraform_dir = Path(tmp)
+            (terraform_dir / "policy.tf").write_text(
+                f'''
+resource "aws_iam_role_policy" "mixed" {{
+  role = "example-role"
+  policy = jsonencode({{
+    Statement = [{{
+      Effect   = "Allow"
+      Action   = [
+        "ssmmessages:CreateControlChannel",
+        "ssmmessages:CreateDataChannel",
+        "ssmmessages:OpenControlChannel",
+        "ssmmessages:OpenDataChannel",
+        {extra}
+      ]
+      Resource = "*"
+    }}]
+  }})
+}}
+'''
+            )
+            code, out = run_policy_validator(terraform_dir)
+        assert code == 1, (extra, out)
+        assert "no_wildcard_iam" in out, (extra, out)
+
+
+def test_ssmmessages_exception_requires_every_member_to_be_a_literal() -> None:
+    # A non-literal list member (local/var/function) may resolve to anything —
+    # here `local.extra_action = "s3:*"` — so the statement must keep failing
+    # no_wildcard_iam even though every quoted literal in the list is allowlisted.
+    for extra in ("local.extra_action", "var.extra_action", 'format("%s", "s3:*")'):
+        with tempfile.TemporaryDirectory() as tmp:
+            terraform_dir = Path(tmp)
+            (terraform_dir / "policy.tf").write_text(
+                f'''
+locals {{ extra_action = "s3:*" }}
+resource "aws_iam_role_policy" "mixed_expression" {{
+  role = "example-role"
+  policy = jsonencode({{
+    Statement = [{{
+      Effect   = "Allow"
+      Action   = ["ssmmessages:CreateControlChannel", {extra}]
+      Resource = "*"
+    }}]
+  }})
+}}
+'''
+            )
+            code, out = run_policy_validator(terraform_dir)
+        assert code == 1, (extra, out)
+        assert "no_wildcard_iam" in out, (extra, out)
+
+
+def test_unrelated_wildcard_list_still_fails_alongside_ecs_exec() -> None:
+    # A second, over-broad statement in the same policy is still flagged even
+    # when the approved ECS Exec statement sits next to it.
+    with tempfile.TemporaryDirectory() as tmp:
+        terraform_dir = Path(tmp)
+        (terraform_dir / "policy.tf").write_text(
+            '''
+resource "aws_iam_role_policy" "two_statements" {
+  role = "example-role"
+  policy = jsonencode({
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["ssmmessages:CreateControlChannel", "ssmmessages:OpenControlChannel"]
+        Resource = "*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["sqs:SendMessage"]
+        Resource = "*"
+      }
+    ]
+  })
+}
+'''
+        )
+        code, out = run_policy_validator(terraform_dir)
+    assert code == 1, out
+    assert "no_wildcard_iam" in out
+
+
 def test_heroku_policy_check_runs_after_eks_fragment() -> None:
     phase_dir = (
         PLUGIN_SKILL_ROOT.parent
@@ -147,7 +270,7 @@ def test_heroku_policy_check_runs_after_eks_fragment() -> None:
         / "generate"
     )
     phase = (phase_dir / "generate.md").read_text()
-    terraform_fragment = (phase_dir / "generate-terraform.md").read_text()
+    terraform_fragment = (phase_dir / "generate-terraform-finish.md").read_text()
     assembler = (phase_dir / "generate-assemble.md").read_text()
 
     assert phase.index("_id: eks-generate") < phase.index("_assemble:")
@@ -833,7 +956,7 @@ def test_every_fixture_matches_its_good_bad_prefix() -> None:
     # Exact, not `>=`: a floor cannot detect fixtures being deleted down to it,
     # which is the removal this assertion exists to catch. Update deliberately
     # when adding or removing a fixture.
-    assert len(fixture_dirs) == 31, f"fixture count changed: {[d.name for d in fixture_dirs]}"
+    assert len(fixture_dirs) == 36, f"fixture count changed: {[d.name for d in fixture_dirs]}"
     for fixture in fixture_dirs:
         code, out = run_policy_validator(fixture)
         if fixture.name.startswith("bad-"):
@@ -842,3 +965,176 @@ def test_every_fixture_matches_its_good_bad_prefix() -> None:
         else:
             assert code == 0, f"{fixture.name} must pass: {out}"
             assert "POLICY_OK" in out, f"{fixture.name}: {out}"
+
+
+def test_bedrock_scoped_invoke_passes() -> None:
+    code, out = run_policy_validator(FIXTURES / "good-bedrock-scoped-invoke")
+    assert code == 0, out
+    assert "POLICY_OK" in out
+
+
+def test_bedrock_mantle_bearer_token_isolated_statement_passes() -> None:
+    # bedrock-mantle:CallWithBearerToken has no resource type in the service
+    # authorization reference, so Resource "*" in its own statement is the only
+    # writable shape; CreateInference next to it is scoped to the project ARN.
+    code, out = run_policy_validator(FIXTURES / "good-bedrock-mantle-bearer")
+    assert code == 0, out
+    assert "POLICY_OK" in out
+
+
+def test_bedrock_invoke_wildcard_resource_fails() -> None:
+    code, out = run_policy_validator(FIXTURES / "bad-bedrock-wildcard-resource")
+    assert code == 1, out
+    assert "no_wildcard_iam" in out
+
+
+def test_bedrock_mantle_exception_cannot_hide_other_actions() -> None:
+    # The exemption is literal and single-action: adding any other member to the
+    # statement (even another bedrock-mantle action) puts it back under the rule.
+    for action_list in (
+        '["bedrock-mantle:CallWithBearerToken", "bedrock-mantle:CreateInference"]',
+        '["bedrock-mantle:CallWithBearerToken", "bedrock:InvokeModel"]',
+        '"bedrock-mantle:*"',
+    ):
+        hcl = f"""
+resource "aws_iam_role_policy" "mantle" {{
+  name = "mantle"
+  role = aws_iam_role.app.id
+  policy = jsonencode({{
+    Version = "2012-10-17"
+    Statement = [{{
+      Effect   = "Allow"
+      Action   = {action_list}
+      Resource = "*"
+    }}]
+  }})
+}}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "iam.tf").write_text(hcl)
+            code, out = run_policy_validator(Path(tmp))
+        assert code == 1, (action_list, out)
+        assert "no_wildcard_iam" in out, (action_list, out)
+
+
+
+def test_bearer_token_exemption_accepts_sid_list_form_and_any_key_order() -> None:
+    # The plugin's own generator (skills/shared/ai/iam_policy.py) emits Sid + a
+    # one-element list; authors also write Resource before Action. All must pass.
+    shapes = [
+        """{ Effect = "Allow", Action = "bedrock-mantle:CallWithBearerToken", Resource = "*" }""",
+        """{ Effect = "Allow", Action = ["bedrock-mantle:CallWithBearerToken"], Resource = "*" }""",
+        """{ Sid = "BedrockMantleCallWithBearerToken", Effect = "Allow", Action = ["bedrock-mantle:CallWithBearerToken"], Resource = "*" }""",
+        """{ Resource = "*", Action = "bedrock-mantle:CallWithBearerToken", Effect = "Allow" }""",
+        """{ Effect = "Allow", Action = "bedrock:CallWithBearerToken", Resource = ["*"] }""",
+        '''{ "Sid": "X", "Effect": "Allow", "Action": ["bedrock-mantle:CallWithBearerToken"], "Resource": "*" }''',
+    ]
+    for shape in shapes:
+        hcl = f"""
+resource "aws_iam_role_policy" "mantle" {{
+  name   = "mantle"
+  role   = aws_iam_role.app.id
+  policy = jsonencode({{ Version = "2012-10-17", Statement = [{shape}] }})
+}}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "iam.tf").write_text(hcl)
+            code, out = run_policy_validator(Path(tmp))
+        assert code == 0, (shape, out)
+
+
+def test_bearer_token_exemption_accepts_trailing_comments() -> None:
+    shapes = [
+        '{ Effect = "Allow", Action = "bedrock:CallWithBearerToken", Resource = "*" } # bearer token',
+        '{ Effect = "Allow", Action = "bedrock:CallWithBearerToken", Resource = "*" } // bearer token',
+        '{ Effect = "Allow", Action = "bedrock:CallWithBearerToken", Resource = "*" /* bearer token */ }',
+    ]
+    for shape in shapes:
+        hcl = f"""
+resource "aws_iam_role_policy" "bearer" {{
+  name   = "bearer"
+  role   = aws_iam_role.app.id
+  policy = jsonencode({{ Version = "2012-10-17", Statement = [{shape}] }})
+}}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "iam.tf").write_text(hcl)
+            code, out = run_policy_validator(Path(tmp))
+        assert code == 0, (shape, out)
+
+
+def test_bearer_token_exemption_rejects_condition_and_extra_keys() -> None:
+    # Any key outside Sid/Effect/Action/Resource makes it a different statement.
+    shape = """{ Effect = "Allow", Action = "bedrock-mantle:CallWithBearerToken", Resource = "*", Condition = { StringEquals = { "aws:RequestedRegion" = "us-east-1" } } }"""
+    hcl = f"""
+resource "aws_iam_role_policy" "mantle" {{
+  name   = "mantle"
+  role   = aws_iam_role.app.id
+  policy = jsonencode({{ Version = "2012-10-17", Statement = [{shape}] }})
+}}
+"""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "iam.tf").write_text(hcl)
+        code, out = run_policy_validator(Path(tmp))
+    assert code == 1 and "no_wildcard_iam" in out, out
+
+
+def test_heroku_eb_cnb_session_manager_policies_pass() -> None:
+    # ecr:GetAuthorizationToken has no resource type in the Service Authorization
+    # Reference, so its isolated Resource "*" statement is required. The Session
+    # Manager heartbeat (ssm:UpdateInstanceInformation) is scoped to instance ARNs
+    # and only the four ssmmessages channel actions stay on "*".
+    code, out = run_policy_validator(FIXTURES / "good-heroku-eb-cnb-session-manager")
+    assert code == 0, out
+    assert "POLICY_OK" in out
+
+
+def test_ecr_authorization_token_cannot_hide_other_actions() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        terraform_dir = Path(tmp)
+        (terraform_dir / "policy.tf").write_text(
+            '''
+resource "aws_iam_role_policy" "mixed" {
+  role = "example-role"
+  policy = jsonencode({
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["ecr:GetAuthorizationToken", "ecr:BatchGetImage"]
+      Resource = "*"
+    }]
+  })
+}
+'''
+        )
+        code, out = run_policy_validator(terraform_dir)
+    assert code == 1, out
+    assert "no_wildcard_iam" in out
+
+
+def test_session_manager_heartbeat_on_wildcard_resource_fails() -> None:
+    # ssm:UpdateInstanceInformation has the instance resource type, so it is not
+    # one of the exempted actions: joining it to the ssmmessages statement, or
+    # isolating it on Resource "*", must both fail.
+    for actions in (
+        '["ssm:UpdateInstanceInformation", "ssmmessages:CreateControlChannel"]',
+        '["ssm:UpdateInstanceInformation"]',
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            terraform_dir = Path(tmp)
+            (terraform_dir / "policy.tf").write_text(
+                f'''
+resource "aws_iam_role_policy" "session_manager" {{
+  role = "example-role"
+  policy = jsonencode({{
+    Statement = [{{
+      Effect   = "Allow"
+      Action   = {actions}
+      Resource = "*"
+    }}]
+  }})
+}}
+'''
+            )
+            code, out = run_policy_validator(terraform_dir)
+        assert code == 1, (actions, out)
+        assert "no_wildcard_iam" in out

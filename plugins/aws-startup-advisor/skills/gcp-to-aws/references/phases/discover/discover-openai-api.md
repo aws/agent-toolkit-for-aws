@@ -7,6 +7,11 @@
 > `openai-usage-profile.json` and, when `ai-workload-profile.json` exists, fills
 > its `current_costs` section with real spend. If the user declines consent or
 > has no Admin API key, exits cleanly with no output.
+>
+> The vendored capture script `<GCP_BASE>/references/vendored/usage/openai_capture.py`
+> makes every API call (`<GCP_BASE>` as in
+> `references/shared/ai-handoff.md` § Paths). This file runs it and merges its output into this
+> skill's profile.
 
 **Execute ALL steps in order. Do not skip or optimize.**
 
@@ -15,9 +20,10 @@
 ## Security Contract (applies to every step)
 
 1. **Exact-endpoint allowlist, GET only.** Call ONLY the endpoints in the Step 2
-   Capture Endpoint Table. All are `GET` against `https://api.openai.com`. Never
-   any other endpoint, never any other HTTP method, never management endpoints
-   (`/v1/organization/projects`, users, API keys — those need
+   Capture Endpoint Table, and only through the capture script. All are `GET`
+   against `https://api.openai.com`; the script refuses any other path. Never
+   call the API another way (no curl, no script you write), never management
+   endpoints (`/v1/organization/projects`, users, API keys — those need
    `api.management.read`, which this flow deliberately does not request), never
    endpoints that return request/response content.
 2. **The Admin key must never enter this conversation (HARD RULE).** Do not ask
@@ -26,20 +32,19 @@
    file path `$MIGRATION_DIR/.openai-admin-env` (`chmod 600`, inside the
    gitignored `.migration/` tree). If the user pastes a key into the chat
    unprompted, do not use it: tell them it is now part of the transcript,
-   recommend rotating it, and continue with the Step 1 intake paths. All API
-   calls go through a throwaway capture script that reads the key from the
-   file. Only a sha256 fingerprint of the file appears in the manifest, and the
-   key file is **deleted by default** when capture completes (Step 4).
-3. **Scoped, aggregate data only.** The usage endpoints return bucketed token
+   recommend rotating it, and continue with the Step 1 intake paths.
+3. **Only the script reads the key file, and the script deletes it.** Never open
+   `$MIGRATION_DIR/.openai-admin-env` with any tool (`Read`, `cat`, `grep`,
+   `sed`, and so on); the format check is the script's `check-key`. The script
+   deletes the file after every capture, however it ends (including a network
+   error), and after every probe that does not succeed. On every skip or
+   decline, run `rm -f "$MIGRATION_DIR/.openai-admin-env"`.
+4. **Scoped, aggregate data only.** The usage endpoints return bucketed token
    counts and cost amounts — no prompts, no completions, no file contents.
    Captures are filtered to the OpenAI projects the user selects in Step 2b —
-   never attribute whole-org spend to this application. Do not add
-   `group_by=user_id` or `group_by=api_key_id` to any call: model-level
+   never attribute whole-org spend to this application. The script never sends
+   `group_by=user_id` or `group_by=api_key_id` and refuses both: model-level
    granularity is all downstream phases need.
-4. **Capture to files, not context.** The capture script writes responses under
-   `$MIGRATION_DIR/openai-capture/`. Parse capture files with a throwaway
-   extraction script if any exceeds ~500 buckets — do NOT Read oversized raw
-   captures into context.
 5. **Consent first.** Nothing data-touching happens before the user answers
    `[A]` in Step 0 — no key intake, no key file on disk, no API call. The
    Step 0 consent is THE consent gate for this source (the orchestrator's 1e
@@ -58,10 +63,12 @@ I can pull your organization's OpenAI cost and usage data directly
 from the OpenAI Admin API. This runs GET requests only, against a
 fixed list of usage/cost endpoints:
 
-  ✓ Captured: daily cost totals by line item and project, token
-    counts per model (completions, embeddings, images, audio), and
-    request counts — scoped to the OpenAI project(s) YOU select as
-    belonging to this application.
+  ✓ Captured: daily cost totals by line item and project; token
+    counts per model (completions, embeddings, images, audio),
+    including cached and cache-write tokens and text/image/audio
+    splits; batch versus service-tier splits; request counts; and
+    the busiest day plus peak tokens per minute — scoped to the
+    OpenAI project(s) YOU select as belonging to this application.
   ✗ Never captured: prompts or completions content, uploaded
     files, API keys, org members, per-user/per-key attribution, or
     data from projects you don't select. No management endpoints.
@@ -77,13 +84,13 @@ directory, never echoed, and deleted when capture completes).
 ```
 
 - **[A]** → continue to Step 1.
-- **[B]** → exit cleanly with no output (record the decline for the orchestrator).
+- **[B]** → run `rm -f "$MIGRATION_DIR/.openai-admin-env"` (a key file an earlier attempt left), then exit cleanly with no output (record the decline for the orchestrator).
 
 ## Step 1: Key Intake and Preflight
 
-1. **Runtime available:** `curl --version` (first line) and `python3 --version`
-   (fall back to `python`, then `node`). If curl AND all script runtimes are
-   missing → tell the user and exit cleanly.
+1. **Runtime available:** `python3 --version`. The capture script needs
+   `python3`; there is no other runtime path. If it is missing → tell the user,
+   run `rm -f "$MIGRATION_DIR/.openai-admin-env"`, and exit cleanly.
 2. **Explain the key requirement** (before asking for anything):
    "OpenAI usage discovery needs an **Admin API key** (`sk-admin-...`) — regular
    project keys (`sk-proj-...`) cannot read org usage. Create one at
@@ -99,8 +106,9 @@ directory, never echoed, and deleted when capture completes).
 
 4. **Key intake.** Ask: "How would you like to provide the Admin key?" (offer
    `[A]` only on `ENV_KEY_PRESENT`):
-   - **[A] Use the `OPENAI_ADMIN_KEY` already in my environment** → materialize
-     env var to file in one command — the value never appears in the transcript:
+   - **[A] Use the `OPENAI_ADMIN_KEY` already in my environment** →
+     materialize env var to file in one command — the value never appears in
+     the transcript:
 
      ```bash
      printf 'OPENAI_ADMIN_KEY=%s\n' "$(printenv OPENAI_ADMIN_KEY)" > "$MIGRATION_DIR/.openai-admin-env" && chmod 600 "$MIGRATION_DIR/.openai-admin-env"
@@ -116,16 +124,18 @@ directory, never echoed, and deleted when capture completes).
 
      Substitute the literal run-directory path when presenting it (the path is
      not a secret). Continue when the user says it's done.
-   - **[C] Skip OpenAI usage discovery** → exit cleanly with no output.
-5. **Format check** (never prints the key) — Admin keys are `sk-admin-...`;
-   rejecting other prefixes catches a pasted project key early:
+   - **[C] Skip OpenAI usage discovery** → run `rm -f "$MIGRATION_DIR/.openai-admin-env"`, then exit cleanly with no output.
+5. **Format check** (the script prints only `KEY_FORMAT_OK` or
+   `KEY_FORMAT_BAD`, never the key) — Admin keys are `sk-admin-...`; rejecting
+   other prefixes catches a pasted project key early:
 
    ```bash
-   grep -qE '^OPENAI_ADMIN_KEY=sk-admin-.+' "$MIGRATION_DIR/.openai-admin-env" && echo KEY_FORMAT_OK || echo KEY_FORMAT_BAD
+   python3 <GCP_BASE>/references/vendored/usage/openai_capture.py check-key --key-file "$MIGRATION_DIR/.openai-admin-env"
    ```
 
-   On `KEY_FORMAT_BAD`: tell the user the file does not contain an Admin key
-   (`sk-admin-...`) and re-run intake (do not echo file contents).
+   On `KEY_FORMAT_BAD`: tell the user the file does not contain one
+   `OPENAI_ADMIN_KEY=sk-admin-...` line and re-run intake (do not echo file
+   contents).
 
 **IMPORTANT:** Do NOT rely on the environment variable during capture — env vars
 do not persist across Bash tool calls. The capture script reads the file path
@@ -133,145 +143,111 @@ above.
 
 ## Step 2: Capture
 
-Create `$MIGRATION_DIR/openai-capture/`.
+**2a. The capture script.** Only `<GCP_BASE>/references/vendored/usage/openai_capture.py`
+touches the key and calls the API. Run it exactly as shown below; never write
+or run another capture script.
 
-**2a. Write the capture script** to `$MIGRATION_DIR/_capture_openai.py` (or `.js`
-— whatever runtime Step 1 found). The script (and nothing else) touches the key:
+**2b. Probe and project scoping.**
 
-- Reads `OPENAI_ADMIN_KEY` from `$MIGRATION_DIR/.openai-admin-env`.
-- Sends `Authorization: Bearer <key>` on every request. Never prints the key or
-  the header; on HTTP errors it prints ONLY the status code and the response
-  `error.message`.
-- Computes `start_time` = now − 30 days (Unix seconds).
-- For each requested call: follows pagination (`has_more` / `next_page` cursor)
-  until exhausted, concatenates all pages' `data` arrays, and writes the result
-  to the named file.
-- A non-200 on one endpoint records `failed` for that row and continues —
-  a missing endpoint or zero usage is normal, never a halt. **Exception: a 401
-  AFTER the probe succeeded** means the key was revoked or rotated mid-run —
-  abort the remaining calls (keep completed capture files) and exit with a
-  distinct `KEY_INVALID_MID_RUN` line so the agent can hand off.
-- Prints one line per call: `<file> ok|failed|skipped <n_buckets>`.
-
-**2b. Probe and project scoping.** The capture script runs the probe call first
-(2a rules apply — the agent never invokes curl with the key itself):
-
-```
-GET /v1/organization/costs?start_time=<t>&bucket_width=1d&group_by=project_id&limit=180  →  costs-by-project.json
+```bash
+python3 <GCP_BASE>/references/vendored/usage/openai_capture.py probe --key-file "$MIGRATION_DIR/.openai-admin-env"
 ```
 
-- On 401: stop and tell the user: "The key was rejected. Confirm it is an
-  **Admin** key (`sk-admin-...`) with **Usage** set to **Read** — project keys
-  cannot read org usage." Offer to re-run Step 1 intake or skip. On 429, wait
-  30 seconds and retry once.
-- On success: sum spend per `project_id` and present the list (project id +
-  window spend, sorted descending). Then ask: "Which of these OpenAI projects
-  belong to THIS application? (The Admin API exposes project IDs, not names —
-  check platform.openai.com → Settings → Projects to match IDs if unsure.)
-  List the IDs, or answer `all` only if this org serves just this app." Set
+The probe is row 1 grouped by `project_id`, without `project_ids`: the one
+read not filtered by project. It prints one `{"project_id", "spend_usd"}` line
+per project, largest first, and writes nothing to disk.
+
+- On `KEY_REJECTED` (exit 2) the script has deleted the key file. Tell the
+  user: "The key was rejected. Confirm it is an **Admin** key (`sk-admin-...`)
+  with **Usage** set to **Read** — project keys cannot read org usage." Offer
+  to re-run Step 1 intake or skip.
+- On success: present the list (project id + window spend, sorted
+  descending). Then ask: "Which of these OpenAI projects belong to THIS
+  application? (The Admin API exposes project IDs, not names — check
+  platform.openai.com → Settings → Projects to match IDs if unsure.) List the
+  IDs, or answer `all` only if this org serves just this app." Set
   `$PROJECT_IDS` to the selection. **Never default to `all`** — org-wide spend
   attributed to one app corrupts the migrate-or-stay numbers downstream. The
   user may also give each selected ID a label (e.g. "proj_abc = production");
-  record labels in the profile.
+  pass labels to Step 3.
 - **Confirm before capture** (applies equally when the answer was `all`):
   "Selected projects account for $X of $Y total org spend in this window.
   Capture these? [Y] Proceed / [N] Re-select". On [N], re-show the list once.
 
-**2c. Capture Endpoint Table.** Every row is filtered to the selected projects
-via repeated `project_ids[]=<id>` query parameters.
+**2c. Capture.** One command, with one `--project` per ID in `$PROJECT_IDS`:
 
-**Bucket limit note — do NOT copy row 1's `limit=180` onto rows 2–6:** the
-Costs endpoint (row 1) accepts `bucket_width=1d&limit` up to 180 (default 7),
-but every usage endpoint (rows 2–6) caps `bucket_width=1d&limit` at **31**
-(default 7) — this is a copy-paste trap when modeling a usage row on the
-Costs row's own query string. A `limit=180` request against any usage
-endpoint is rejected outright; if it happens on every usage endpoint, that
-matches the Error Handling table's "Every usage endpoint failed" row below —
-exit with no output and tell the user which scope is missing.
-
-| # | Endpoint (GET, `https://api.openai.com`)      | Query parameters                                                                     | Output file                       |
-| - | --------------------------------------------- | ------------------------------------------------------------------------------------ | --------------------------------- |
-| 1 | `/v1/organization/costs`                      | `start_time`, `bucket_width=1d`, `group_by=line_item`, `project_ids[]…`, `limit=180` | `costs.json`                      |
-| 2 | `/v1/organization/usage/completions`          | `start_time`, `bucket_width=1d`, `group_by=model`, `project_ids[]…`, `limit=31`      | `usage-completions.json`          |
-| 3 | `/v1/organization/usage/embeddings`           | `start_time`, `bucket_width=1d`, `group_by=model`, `project_ids[]…`, `limit=31`      | `usage-embeddings.json`           |
-| 4 | `/v1/organization/usage/images`               | `start_time`, `bucket_width=1d`, `group_by=model`, `project_ids[]…`, `limit=31`      | `usage-images.json`               |
-| 5 | `/v1/organization/usage/audio_speeches`       | `start_time`, `bucket_width=1d`, `group_by=model`, `project_ids[]…`, `limit=31`      | `usage-audio-speeches.json`       |
-| 6 | `/v1/organization/usage/audio_transcriptions` | `start_time`, `bucket_width=1d`, `group_by=model`, `project_ids[]…`, `limit=31`      | `usage-audio-transcriptions.json` |
-
-**2d. Run the script, then delete it.** Record results in
-`$MIGRATION_DIR/openai-capture/manifest.json`:
-
-```json
-{
-  "captured_at": "<ISO 8601 UTC>",
-  "window_days": 30,
-  "admin_key_sha256": "<sha256 of .openai-admin-env contents — fingerprint only>",
-  "project_filter": ["proj_abc", "proj_def"],
-  "captures": [
-    { "endpoint": "<row endpoint>", "file": "<file>", "status": "ok|failed|skipped", "note": null }
-  ]
-}
+```bash
+python3 <GCP_BASE>/references/vendored/usage/openai_capture.py capture --key-file "$MIGRATION_DIR/.openai-admin-env" --out-dir "$MIGRATION_DIR/openai-capture" --project proj_abc --project proj_def
 ```
 
-Every attempted or deliberately skipped call gets an entry. If EVERY usage row
-failed, exit with no output and tell the user which scope is missing.
+The script deletes capture files and the manifest from any earlier attempt,
+calls each row of the Capture Endpoint Table in order, follows `next_page`,
+retries a `429` once after 30 seconds, writes one file per row and
+`$MIGRATION_DIR/openai-capture/manifest.json`, deletes the key file, and
+prints `<file> ok|failed|skipped <buckets>`. The manifest records
+`project_filter` (the `$PROJECT_IDS` selection), `window_days`, `result`
+(`complete`, `key_invalid_mid_run`, or `all_usage_failed`), and one
+`captures[]` entry per row. A failed row is recorded and the capture
+continues.
 
-## Step 3: Parse Captures into the Usage Profile
+**Capture Endpoint Table:**
 
-Sum across the window (a throwaway extraction script if captures are large):
+| # | Endpoint (GET, `https://api.openai.com`)          | Query                                                                                       | File                              |
+| - | ------------------------------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------- |
+| 1 | `GET /v1/organization/costs`                      | `bucket_width=1d`, `group_by=line_item`, `limit=180`                                        | `costs.json`                      |
+| 2 | `GET /v1/organization/usage/completions`          | `bucket_width=1d`, `group_by=model&group_by=batch&group_by=service_tier`, `limit=31`        | `usage-completions.json`          |
+| 3 | `GET /v1/organization/usage/embeddings`           | `bucket_width=1d`, `group_by=model`, `limit=31`                                             | `usage-embeddings.json`           |
+| 4 | `GET /v1/organization/usage/images`               | `bucket_width=1d`, `group_by=model`, `limit=31`                                             | `usage-images.json`               |
+| 5 | `GET /v1/organization/usage/audio_speeches`       | `bucket_width=1d`, `group_by=model`, `limit=31`                                             | `usage-audio-speeches.json`       |
+| 6 | `GET /v1/organization/usage/audio_transcriptions` | `bucket_width=1d`, `group_by=model`, `limit=31`                                             | `usage-audio-transcriptions.json` |
+| 7 | `GET /v1/organization/usage/completions`          | `bucket_width=1h`, `group_by=model&group_by=batch&group_by=service_tier`, `limit=168`       | `usage-completions-hourly.json`   |
+| 8 | `GET /v1/organization/usage/completions`          | `bucket_width=1m`, the busiest on-demand UTC day from row 7, same `group_by` as row 7, `limit=1440` | `usage-completions-minute.json` |
 
-- **Costs** (`costs.json`): total spend over the window; per-line-item totals
-  (line items map to model families and endpoint types). `monthly_cost_usd` =
-  the last-30-days ACTUAL total — **never scale a partial window up to a
-  month** (extrapolating a few days of spike traffic fabricates a baseline).
-  If the org's first non-zero bucket is < 30 days old, set
-  `partial_window: true` and report the actual span in `active_days`.
-- **Usage** (rows 2–6): per model — `input_tokens`, `output_tokens` (completions
-  and embeddings; embeddings have no output tokens), `num_model_requests`,
-  images/seconds counts for image/audio endpoints.
+Every row also sends `start_time` (30 days ago) and one `project_ids=<id>` per
+selected project. The limits are each endpoint's maximum for that bucket width.
+Row 8 runs only after row 7, for the UTC day with the highest
+`input_tokens + output_tokens` among hourly rows whose `batch` is false, and is
+`skipped` when there is none. A failed row 7 or 8 never fails the capture.
 
-Write `$MIGRATION_DIR/openai-usage-profile.json`:
+Exit codes: `0` done; `3` `KEY_INVALID_MID_RUN` (a 401 after the probe
+succeeded: the key was revoked or rotated mid-run); `4` `ALL_USAGE_FAILED`
+(every daily usage row 2–6 failed). The script deleted the key file on every
+one of them.
 
-```json
-{
-  "metadata": {
-    "report_date": "2026-08-21",
-    "source": "openai_usage_api",
-    "captured_at": "<from manifest>",
-    "window_days": 30,
-    "active_days": 30,
-    "partial_window": false,
-    "projects": [{ "id": "proj_abc", "label": "production" }],
-    "capture_warnings": ["usage-embeddings.json failed (403)"]
-  },
-  "summary": {
-    "monthly_cost_usd": 105.03,
-    "currency": "USD",
-    "models_seen": 5,
-    "total_requests": 2856
-  },
-  "costs_by_line_item": [
-    { "line_item": "gpt-5.6-terra, input", "monthly_cost_usd": 41.61 }
-  ],
-  "usage_by_model": [
-    {
-      "model": "gpt-5.6-terra",
-      "endpoint_type": "completions|embeddings|images|audio_speeches|audio_transcriptions",
-      "input_tokens": 1300000,
-      "output_tokens": 145000,
-      "num_model_requests": 452
-    }
-  ]
-}
+## Step 3: Summarize into the Usage Profile
+
+```bash
+python3 <GCP_BASE>/references/vendored/usage/openai_capture.py summarize --capture-dir "$MIGRATION_DIR/openai-capture" --out "$MIGRATION_DIR/openai-usage-profile.json" --label proj_abc=production
 ```
 
-`usage_by_model` sorted descending by `input_tokens + output_tokens`. Include
-only models with non-zero usage. `metadata.capture_warnings` carries every
-`failed`/`skipped` manifest entry (empty array when all rows succeeded) — the
-same convention as live discovery's `live_metadata.capture_warnings` — so
-downstream phases can tell a failed usage category (UNKNOWN volume) from a
-genuinely unused one (zero). Validate: valid JSON, `summary.monthly_cost_usd`
-equals the sum of `costs_by_line_item` (± rounding).
+Pass one `--label <id>=<label>` per label from Step 2b. The script reads only
+files the manifest records as `ok`, refuses with `CAPTURE_NOT_COMPLETE` (exit 7)
+unless `result` is `complete`, writes `$MIGRATION_DIR/openai-usage-profile.json`,
+and prints its `summary`. Do not Read the raw capture files into context.
+
+- `summary.monthly_cost_usd` is the last-30-days ACTUAL total from row 1, never
+  scaled up from fewer days; `metadata.active_days` and `partial_window` say
+  when the org has less than 30 days of spend. `summary` also has `currency`,
+  `models_seen`, and `total_requests`; `costs_by_line_item[]` holds the
+  per-line-item totals.
+- `metadata.cost_status` is `cost_unavailable` when row 1 failed: then
+  `summary.monthly_cost_usd` is `null`, never `0`, and token usage is still
+  reported. Otherwise it is `partial_window` or `complete`.
+- `usage_by_model[]` has one row per `(model, endpoint_type, batch,
+  service_tier)` (`batch` and `service_tier` are `null` outside completions)
+  with summed `input_tokens`, `output_tokens`, and `num_model_requests`, the
+  completions cache and modality fields (`input_cached_tokens` and
+  `input_cache_write_tokens` are already inside `input_tokens`), and a `peak`:
+  the busiest UTC day, and for completions the busiest hour divided by 60,
+  replaced by the sampled minute only when that minute is higher
+  (`peak_source` `hour`, `minute`, or `day`; `peak_window` `full_window` or
+  `sampled_day`). Rows are sorted by `input_tokens + output_tokens`,
+  descending, and only rows with usage are kept.
+- `metadata.projects` lists the selected projects and their labels.
+  `metadata.capture_warnings` names every `failed` or `skipped` file, so a
+  failed category reads as UNKNOWN, not zero. A warning for
+  `usage-completions-hourly.json` or `usage-completions-minute.json` means only
+  the peak is uncertain.
 
 ## Step 4: Merge into the AI Workload Profile (if it exists), Then Clean Up
 
@@ -312,6 +288,14 @@ volume:
    OpenAI usage data — call sites not yet located in code" }`. Code-derived
    entries always win on conflict; usage-only entries tell Clarify what code
    analysis missed.
+   - **Mantle signal (`projects`):** when `$PROJECT_IDS` (the `project_filter`
+     written in Step 2) names more than one project, or a project the user
+     identified as non-default, append `{ "selector": "projects", "file":
+     "<usage_api>", "line": 0, "construct": "openai-usage-profile.json
+     project_filter: <ids>" }` to `mantle_signals` of every OpenAI workload
+     row in `workloads[]` (existing or usage-only; create the array if absent,
+     skip an identical entry). Project ids only — never a key value. Clarify
+     confirms the signal (`schema-discover-ai.md` § workloads[]).
 5. If `summary.ai_source` is `"gemini"` and OpenAI usage was found, set it to
    `"both"`.
 
@@ -321,9 +305,9 @@ supplement, not an anchor: the run still needs at least one primary artifact
 (resource inventory, AI workload profile, or billing profile) to pass the
 Discover handoff gate.
 
-**Clean up (default, not optional):** delete
-`$MIGRATION_DIR/.openai-admin-env` now — the key is no longer needed. Tell the
-user it was deleted and that they can also revoke the Admin key at
+**Clean up (default, not optional):** the capture script already deleted
+`$MIGRATION_DIR/.openai-admin-env`; run `rm -f "$MIGRATION_DIR/.openai-admin-env"` anyway. Tell
+the user it was deleted and that they can also revoke the Admin key at
 platform.openai.com if it was created just for this run.
 
 Report: "OpenAI usage discovery: $X/month across N models (projects:
@@ -336,16 +320,23 @@ The parent `discover.md` owns the phase status update — do not touch
 
 ## Error Handling
 
-| Error                                                       | Behavior                                                                                                                                                                                                                              |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| curl / script runtime missing, or user skips                | Exit cleanly with no output (orchestrator falls back to billing files)                                                                                                                                                                |
-| 401 on probe                                                | Not an Admin key or Usage is not set to Read (API error may say `api.usage.read`) — offer re-intake or skip                                                                                                                           |
-| 401 mid-capture (probe succeeded, key then revoked/rotated) | Script aborts remaining calls, keeping completed files. Tell the user the key stopped working mid-run; offer Step 1 re-intake ("create/fix the key, then tell me to continue") or skip. On resume, re-run Step 2 — captures overwrite |
-| 429 rate limit                                              | Wait 30s, retry once; second 429 → record `failed`, continue                                                                                                                                                                          |
-| Individual endpoint fails                                   | Record `failed`/`skipped` in manifest, continue — zero usage on an endpoint is normal, never a halt                                                                                                                                   |
-| Every usage endpoint failed                                 | Exit with no output; tell the user which scope is missing                                                                                                                                                                             |
-| Selected projects have zero usage in the window             | Re-show the per-project spend list from 2b and let the user re-select once; still zero → write the profile with zeros and `partial_window: true`                                                                                      |
-| All buckets zero (new org, no usage yet)                    | Write the profile with zeros and `partial_window: true`; warn that Estimate will fall back to token-volume tiers                                                                                                                      |
+| Error                                                       | Behavior                                                                                                                       |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `python3` missing, or user skips or declines at any step    | Run `rm -f "$MIGRATION_DIR/.openai-admin-env"`, then exit cleanly with no output (orchestrator falls back to billing files)     |
+| `KEY_FORMAT_BAD`                                            | Re-run intake once (do not echo file contents), or skip. On `probe` or `capture` the script already deleted the key file                                                                        |
+| `KEY_REJECTED` on probe (exit 2)                            | Not an Admin key or Usage is not set to Read (API error may say `api.usage.read`). The key file is gone — offer re-intake or skip |
+| `KEY_INVALID_MID_RUN` (exit 3)                              | The key stopped working mid-run; the script deleted it. Tell the user; offer Step 1 re-intake ("create/fix the key, then tell me to continue") then Step 2, or skip |
+| Capture stops: at least one `--project` is required | The script deleted the key file; run Step 1 intake, then Step 2 again and pick at least one project in 2b, or skip |
+| `ALL_USAGE_FAILED` (exit 4)                                 | Exit with no usage profile; tell the user the key likely lacks Usage read                                                      |
+| The script stops on a network error, a timeout, or any other HTTP error (for example a 403 on the OpenAI probe)              | The script deleted the key file; offer re-intake once, or skip                                                                 |
+| One row `failed` (including a second `429`)                 | Continue; Step 3 lists it in `capture_warnings` — zero usage on an endpoint is normal, never a halt                            |
+| Row 1 (costs) `failed`                                      | Continue; `cost_status: "cost_unavailable"`, spend `null`, token usage kept                                                    |
+| Selected projects have zero usage in the window             | Re-show the per-project spend list from 2b and let the user re-select once; still zero → write the profile with zeros          |
+| Probe lists no projects | Nothing to scope: tell the user, run `rm -f "$MIGRATION_DIR/.openai-admin-env"`, exit with no usage profile |
+| All buckets zero for the projects the user named (new org, no usage yet) | Write the profile with zeros (`partial_window: true`); warn that Estimate will fall back to token-volume tiers |
+| Resumed run, manifest `result` is `complete`                | Start at Step 3; consent and capture already happened                                                                          |
+| Resumed run, `result` is `key_invalid_mid_run` or `all_usage_failed` | Consent was given: start at Step 1 intake, then Step 2. The next capture replaces these files                         |
+| Resumed run, manifest has no `result` key (written before this skill used the capture script) | First run `rm -f "$MIGRATION_DIR/.openai-admin-env"` (the earlier version could keep the key for a retry). Then, if `openai-usage-profile.json` exists, keep it and do not recapture; otherwise go to Step 0 (the earlier consent did not name every request this script sends), never straight to Step 1 intake |
 
 **Key principle:** partial results are better than no results. Record what failed;
 never fabricate what wasn't captured.
@@ -359,10 +350,12 @@ FORBIDDEN — Do NOT include ANY of:
 - AWS service names, recommendations, or equivalents
 - Migration strategies, phases, timelines, cost estimates, or effort estimates
 - Any non-GET request, any endpoint not listed in Step 2, any management
-  endpoint, any per-user or per-key grouping
-- Unscoped org-wide capture — every Step 2c call carries the user's
-  `project_ids[]` selection
+  endpoint, any per-user or per-key grouping, or any API call not made by the
+  capture script
+- Unscoped org-wide capture — every Step 2c capture carries the user's
+  `project_ids` selection
 - The Admin key value anywhere outside `.openai-admin-env` (no echoes, no
-  command args, no artifacts, no context) — and that file is deleted in Step 4
+  command args, no artifacts, no context) — and that file is deleted by the
+  capture script, then `rm -f` in Step 4
 
 **Your ONLY job: capture what this app spent and used on OpenAI. Nothing else.**

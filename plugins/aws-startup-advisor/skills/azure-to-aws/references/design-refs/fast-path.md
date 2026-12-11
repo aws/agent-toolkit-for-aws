@@ -106,7 +106,10 @@ Per resource, in this order. Stop at the first match.
 1. **`skip_mappings`** → no target. Write a `warnings[]` entry with the reason. If the
    row's `kind` is `config_source`, read its contribution FIRST and name what it
    contributed in the warning. Never route a skip through the rubric, and never
-   through the unknown-type STOP.
+   through the unknown-type STOP. Check conditional skips (the `#attached_os_disk`
+   form) against config, not just the type: an attached OS disk is folded into its VM's
+   root volume with a `skipped_config_source` warning, while every other disk falls
+   through to `direct_mappings`.
 2. **`specialist_gates`** → a `deferred[]` entry with `aws_service:
    "Deferred — specialist engagement"` and the row's reason. Check conditional gates
    (the `#sql_on_vm` form) against config, not just the type.
@@ -138,7 +141,7 @@ this whole file exists to prevent.
 | Third-party auth in use               | Keep the existing provider                                                 | A startup on Entra External ID, Auth0, or Clerk should not be moved to Cognito |
 
 **AWS App Runner is not a candidate anywhere**, at any step, including as a
-"forward-look" — it stopped accepting new customers in April 2026. ECS Express Mode
-may be mentioned only as a forward-look on the Fargate override path. A `_postcondition`
+"forward-look" — it stopped accepting new customers in April 2026. ECS Express Mode is
+the default shape for HTTP web services on the Fargate override path (`compute.md` § 7). A `_postcondition`
 on the design phase asserts App Runner appears nowhere in `aws-design.json`; that
 assert has no mechanical teeth, so the real enforcement is here.

@@ -1,0 +1,665 @@
+{
+  "description": "Expected Bedrock targets for Design's model choice. Each row is one source workload with the two Clarify values Design still reads (ai_vision and ai_token_volume). A rule row has exactly one allowed target, the one design-ai.md Step 2 item 2 picks, and selection_basis names the line that picks it; guide_file, guide_source and guide_target point at the provider-guide row the line reads, and the tests recompute the choice from that guide. A capability row lists every target design-ai.md Step 2 item 1 names (base model ids without a CRIS prefix, a trailing * for a model the pricing cache lists by name only, or service:<name>). design-ai.py check does not read this file.",
+  "wildcard_targets": {
+    "amazon.nova-2-sonic*": "Amazon Nova 2 Sonic"
+  },
+  "input_evidence_note": "A vision or audio row may allow a model that ai-model-lifecycle.md Capability Constraints does not list as taking that input only when input_evidence has an entry for it: the vendored guide, its section and a quote naming the model and the input. An entry with probe true means the guide says to probe that input on Bedrock before committing, and each row allowing the model lists it in probes; Design must then name the probe in that row's capability_gaps (design-ai.md Step 2 item 6).",
+  "input_evidence": [
+    {
+      "model": "openai.gpt-5.5",
+      "modality": "vision",
+      "file": "ai-openai-to-bedrock.md",
+      "section": "Feature Migration",
+      "names": "GPT-5.x",
+      "quote": "GPT-5.x (image input) or Claude / Nova",
+      "probe": false
+    },
+    {
+      "model": "openai.gpt-5.6-luna",
+      "modality": "vision",
+      "file": "ai-openai-to-bedrock.md",
+      "section": "Feature Migration",
+      "names": "GPT-5.x",
+      "quote": "GPT-5.x (image input) or Claude / Nova",
+      "probe": false
+    },
+    {
+      "model": "openai.gpt-5.6-terra",
+      "modality": "vision",
+      "file": "ai-openai-to-bedrock.md",
+      "section": "Feature Migration",
+      "names": "GPT-5.x",
+      "quote": "GPT-5.x (image input) or Claude / Nova",
+      "probe": false
+    },
+    {
+      "model": "amazon.nova-2-lite-v1:0",
+      "modality": "vision",
+      "file": "bedrock-pricing-cache.md",
+      "section": "Amazon Nova",
+      "names": "Nova 2 Lite",
+      "quote": "Nova 2 Lite by tier (text + image + video)",
+      "probe": false
+    },
+    {
+      "model": "openai.gpt-5.5",
+      "modality": "audio",
+      "file": "ai-openai-to-bedrock.md",
+      "section": "Migration Decision Framework",
+      "names": "GPT-5.5",
+      "quote": "GPT-5.5's native audio/video (omnimodal) input** in ways the Bedrock deployment cannot serve — Claude on Bedrock is text+image only, and the mantle GPT path should be probed for the specific modality before committing",
+      "probe": true
+    }
+  ],
+  "sources": {
+    "gpt-5.5": {
+      "fixture": "bma-design-openai-mantle-and-runtime",
+      "workload_id": "openai_api.gpt-5.5.openai.chat.completions.create.plain",
+      "model": "gpt-5.5",
+      "capability": "text_generation",
+      "same_model": "openai.gpt-5.5"
+    },
+    "claude-sonnet-5": {
+      "fixture": "bma-design-anthropic-gemini-high-volume",
+      "workload_id": "anthropic_api.claude-sonnet-5.anthropic.messages.create.plain",
+      "model": "claude-sonnet-5",
+      "capability": "text_generation",
+      "same_model": "anthropic.claude-sonnet-5"
+    },
+    "gpt-4o": {
+      "fixture": "bma-design-openai-mantle-and-runtime",
+      "workload_id": "openai_api.gpt-5.5.openai.chat.completions.create.plain",
+      "model": "gpt-4o",
+      "capability": "text_generation",
+      "same_model": null
+    },
+    "gemini-2.5-flash": {
+      "fixture": "bma-design-anthropic-gemini-high-volume",
+      "workload_id": "gemini_api.gemini-2.5-flash.genai.models.generate_content.plain",
+      "model": "gemini-2.5-flash",
+      "capability": "text_generation",
+      "same_model": null
+    },
+    "text-embedding-3-small": {
+      "fixture": "bma-design-openai-mantle-and-runtime",
+      "workload_id": "openai_api.text-embedding-3-small.openai.embeddings.create.plain",
+      "model": "text-embedding-3-small",
+      "capability": "embedding",
+      "same_model": null
+    },
+    "gpt-image-1": {
+      "fixture": "bma-design-openai-mantle-and-runtime",
+      "workload_id": "openai_api.gpt-5.5.openai.chat.completions.create.plain",
+      "model": "gpt-image-1",
+      "capability": "image_generation",
+      "same_model": null,
+      "workload": {
+        "sdk_method": "openai.images.generate",
+        "capability": "image_generation",
+        "capability_confidence": "high"
+      }
+    },
+    "whisper-1": {
+      "fixture": "bma-design-openai-mantle-and-runtime",
+      "workload_id": "openai_api.gpt-5.5.openai.chat.completions.create.plain",
+      "model": "whisper-1",
+      "capability": "speech_to_text",
+      "same_model": null,
+      "workload": {
+        "sdk_method": "openai.audio.transcriptions.create",
+        "capability": "speech_to_text",
+        "capability_confidence": "high"
+      }
+    },
+    "tts-1": {
+      "fixture": "bma-design-openai-mantle-and-runtime",
+      "workload_id": "openai_api.gpt-5.5.openai.chat.completions.create.plain",
+      "model": "tts-1",
+      "capability": "text_to_speech",
+      "same_model": null,
+      "workload": {
+        "sdk_method": "openai.audio.speech.create",
+        "capability": "text_to_speech",
+        "capability_confidence": "high"
+      }
+    },
+    "gpt-4o-mini": {
+      "fixture": "bma-design-openai-mantle-and-runtime",
+      "workload_id": "openai_api.gpt-5.5.openai.chat.completions.create.plain",
+      "model": "gpt-4o-mini",
+      "capability": "text_generation",
+      "same_model": null
+    },
+    "gemini-3.1-pro": {
+      "fixture": "bma-design-anthropic-gemini-high-volume",
+      "workload_id": "gemini_api.gemini-2.5-flash.genai.models.generate_content.plain",
+      "model": "gemini-3.1-pro",
+      "capability": "text_generation",
+      "same_model": null
+    },
+    "gemini-3.8-flash": {
+      "fixture": "bma-design-anthropic-gemini-high-volume",
+      "workload_id": "gemini_api.gemini-2.5-flash.genai.models.generate_content.plain",
+      "model": "gemini-3.8-flash",
+      "capability": "text_generation",
+      "same_model": null
+    }
+  },
+  "rows": [
+    {
+      "id": "pair-01",
+      "group": "rule",
+      "source": "gpt-4o",
+      "preferences": {
+        "ai_token_volume": "high",
+        "ai_vision": "text-only"
+      },
+      "allowed": [
+        "openai.gpt-5.6-terra"
+      ],
+      "selection_basis": "same_vendor_tier",
+      "guide_file": "ai-openai-to-bedrock.md",
+      "guide_source": "GPT-4o",
+      "guide_target": "GPT-5.6 Terra",
+      "basis": "design-ai.md Step 2 item 2 line 2; ai-openai-to-bedrock.md Tier 1 Option A tier mapping, Flagship general row"
+    },
+    {
+      "id": "pair-02",
+      "group": "rule",
+      "source": "claude-sonnet-5",
+      "preferences": {
+        "ai_token_volume": "low",
+        "ai_vision": "vision"
+      },
+      "allowed": [
+        "anthropic.claude-sonnet-5"
+      ],
+      "selection_basis": "same_model",
+      "basis": "design-ai.md Step 2 item 2 line 1: the same model on Bedrock"
+    },
+    {
+      "id": "pair-03",
+      "group": "rule",
+      "source": "gpt-5.5",
+      "preferences": {
+        "ai_token_volume": "medium",
+        "ai_vision": "audio"
+      },
+      "allowed": [
+        "openai.gpt-5.5"
+      ],
+      "selection_basis": "same_model",
+      "basis": "design-ai.md Step 2 item 2 line 1: the same model on Bedrock",
+      "probes": [
+        {
+          "model": "openai.gpt-5.5",
+          "modality": "audio"
+        }
+      ]
+    },
+    {
+      "id": "pair-04",
+      "group": "rule",
+      "source": "gemini-2.5-flash",
+      "preferences": {
+        "ai_token_volume": "very_high",
+        "ai_vision": "vision"
+      },
+      "allowed": [
+        "amazon.nova-lite-v1:0"
+      ],
+      "selection_basis": "guide_nearest_price",
+      "guide_file": "ai-gemini-to-bedrock.md",
+      "guide_source": "Gemini 2.5 Flash / 2.5 Flash Thinking",
+      "guide_target": "Nova Lite",
+      "basis": "design-ai.md Step 2 item 2 line 3; ai-gemini-to-bedrock.md Legacy/Specialized row, nearest blended price at 2:1; the thinking-conditional match is left out because the scan records no extended_thinking"
+    },
+    {
+      "id": "pair-05",
+      "group": "rule",
+      "source": "gpt-5.5",
+      "preferences": {
+        "ai_token_volume": "high",
+        "ai_vision": "text-only"
+      },
+      "allowed": [
+        "openai.gpt-5.5"
+      ],
+      "selection_basis": "same_model",
+      "basis": "design-ai.md Step 2 item 2 line 1: the same model on Bedrock"
+    },
+    {
+      "id": "pair-06",
+      "group": "rule",
+      "source": "gpt-4o",
+      "preferences": {
+        "ai_token_volume": "low",
+        "ai_vision": "vision"
+      },
+      "allowed": [
+        "openai.gpt-5.6-terra"
+      ],
+      "selection_basis": "same_vendor_tier",
+      "guide_file": "ai-openai-to-bedrock.md",
+      "guide_source": "GPT-4o",
+      "guide_target": "GPT-5.6 Terra",
+      "basis": "design-ai.md Step 2 item 2 line 2; ai-openai-to-bedrock.md Tier 1 Option A tier mapping, Flagship general row"
+    },
+    {
+      "id": "pair-07",
+      "group": "rule",
+      "source": "claude-sonnet-5",
+      "preferences": {
+        "ai_token_volume": "medium",
+        "ai_vision": "text-only"
+      },
+      "allowed": [
+        "anthropic.claude-sonnet-5"
+      ],
+      "selection_basis": "same_model",
+      "basis": "design-ai.md Step 2 item 2 line 1: the same model on Bedrock"
+    },
+    {
+      "id": "pair-08",
+      "group": "rule",
+      "source": "gemini-2.5-flash",
+      "preferences": {
+        "ai_token_volume": "very_high",
+        "ai_vision": "text-only"
+      },
+      "allowed": [
+        "amazon.nova-lite-v1:0"
+      ],
+      "selection_basis": "guide_nearest_price",
+      "guide_file": "ai-gemini-to-bedrock.md",
+      "guide_source": "Gemini 2.5 Flash / 2.5 Flash Thinking",
+      "guide_target": "Nova Lite",
+      "basis": "design-ai.md Step 2 item 2 line 3; ai-gemini-to-bedrock.md Legacy/Specialized row, nearest blended price at 2:1"
+    },
+    {
+      "id": "pair-09",
+      "group": "rule",
+      "source": "gpt-5.5",
+      "preferences": {
+        "ai_token_volume": "very_high",
+        "ai_vision": "audio"
+      },
+      "allowed": [
+        "openai.gpt-5.5"
+      ],
+      "selection_basis": "same_model",
+      "basis": "design-ai.md Step 2 item 2 line 1: the same model on Bedrock",
+      "probes": [
+        {
+          "model": "openai.gpt-5.5",
+          "modality": "audio"
+        }
+      ]
+    },
+    {
+      "id": "pair-10",
+      "group": "rule",
+      "source": "claude-sonnet-5",
+      "preferences": {
+        "ai_token_volume": "high",
+        "ai_vision": "vision"
+      },
+      "allowed": [
+        "anthropic.claude-sonnet-5"
+      ],
+      "selection_basis": "same_model",
+      "basis": "design-ai.md Step 2 item 2 line 1: the same model on Bedrock"
+    },
+    {
+      "id": "pair-11",
+      "group": "rule",
+      "source": "gpt-5.5",
+      "preferences": {
+        "ai_token_volume": "low",
+        "ai_vision": "audio"
+      },
+      "allowed": [
+        "openai.gpt-5.5"
+      ],
+      "selection_basis": "same_model",
+      "basis": "design-ai.md Step 2 item 2 line 1: the same model on Bedrock",
+      "probes": [
+        {
+          "model": "openai.gpt-5.5",
+          "modality": "audio"
+        }
+      ]
+    },
+    {
+      "id": "pair-12",
+      "group": "rule",
+      "source": "gemini-2.5-flash",
+      "preferences": {
+        "ai_token_volume": "medium",
+        "ai_vision": "vision"
+      },
+      "allowed": [
+        "amazon.nova-lite-v1:0"
+      ],
+      "selection_basis": "guide_nearest_price",
+      "guide_file": "ai-gemini-to-bedrock.md",
+      "guide_source": "Gemini 2.5 Flash / 2.5 Flash Thinking",
+      "guide_target": "Nova Lite",
+      "basis": "design-ai.md Step 2 item 2 line 3; ai-gemini-to-bedrock.md Legacy/Specialized row, nearest blended price at 2:1"
+    },
+    {
+      "id": "pair-13",
+      "group": "rule",
+      "source": "gpt-4o",
+      "preferences": {
+        "ai_token_volume": "very_high",
+        "ai_vision": "text-only"
+      },
+      "allowed": [
+        "openai.gpt-5.6-terra"
+      ],
+      "selection_basis": "same_vendor_tier",
+      "guide_file": "ai-openai-to-bedrock.md",
+      "guide_source": "GPT-4o",
+      "guide_target": "GPT-5.6 Terra",
+      "basis": "design-ai.md Step 2 item 2 line 2; ai-openai-to-bedrock.md Tier 1 Option A tier mapping, Flagship general row"
+    },
+    {
+      "id": "pair-14",
+      "group": "rule",
+      "source": "gpt-4o",
+      "preferences": {
+        "ai_token_volume": "low",
+        "ai_vision": "text-only"
+      },
+      "allowed": [
+        "openai.gpt-5.6-terra"
+      ],
+      "selection_basis": "same_vendor_tier",
+      "guide_file": "ai-openai-to-bedrock.md",
+      "guide_source": "GPT-4o",
+      "guide_target": "GPT-5.6 Terra",
+      "basis": "design-ai.md Step 2 item 2 line 2; ai-openai-to-bedrock.md Tier 1 Option A tier mapping, Flagship general row"
+    },
+    {
+      "id": "pair-15",
+      "group": "rule",
+      "source": "gpt-5.5",
+      "preferences": {
+        "ai_token_volume": "medium",
+        "ai_vision": "vision"
+      },
+      "allowed": [
+        "openai.gpt-5.5"
+      ],
+      "selection_basis": "same_model",
+      "basis": "design-ai.md Step 2 item 2 line 1: the same model on Bedrock"
+    },
+    {
+      "id": "pair-16",
+      "group": "rule",
+      "source": "gemini-2.5-flash",
+      "preferences": {
+        "ai_token_volume": "high",
+        "ai_vision": "vision"
+      },
+      "allowed": [
+        "amazon.nova-lite-v1:0"
+      ],
+      "selection_basis": "guide_nearest_price",
+      "guide_file": "ai-gemini-to-bedrock.md",
+      "guide_source": "Gemini 2.5 Flash / 2.5 Flash Thinking",
+      "guide_target": "Nova Lite",
+      "basis": "design-ai.md Step 2 item 2 line 3; ai-gemini-to-bedrock.md Legacy/Specialized row, nearest blended price at 2:1"
+    },
+    {
+      "id": "pair-17",
+      "group": "rule",
+      "source": "gpt-4o",
+      "preferences": {
+        "ai_token_volume": "very_high",
+        "ai_vision": "text-only"
+      },
+      "allowed": [
+        "openai.gpt-5.6-terra"
+      ],
+      "selection_basis": "same_vendor_tier",
+      "guide_file": "ai-openai-to-bedrock.md",
+      "guide_source": "GPT-4o",
+      "guide_target": "GPT-5.6 Terra",
+      "basis": "design-ai.md Step 2 item 2 line 2; ai-openai-to-bedrock.md Tier 1 Option A tier mapping, Flagship general row"
+    },
+    {
+      "id": "pair-18",
+      "group": "rule",
+      "source": "claude-sonnet-5",
+      "preferences": {
+        "ai_token_volume": "low",
+        "ai_vision": "vision"
+      },
+      "allowed": [
+        "anthropic.claude-sonnet-5"
+      ],
+      "selection_basis": "same_model",
+      "basis": "design-ai.md Step 2 item 2 line 1: the same model on Bedrock"
+    },
+    {
+      "id": "pair-19",
+      "group": "rule",
+      "source": "gpt-4o",
+      "preferences": {
+        "ai_token_volume": "medium",
+        "ai_vision": "vision"
+      },
+      "allowed": [
+        "openai.gpt-5.6-terra"
+      ],
+      "selection_basis": "same_vendor_tier",
+      "guide_file": "ai-openai-to-bedrock.md",
+      "guide_source": "GPT-4o",
+      "guide_target": "GPT-5.6 Terra",
+      "basis": "design-ai.md Step 2 item 2 line 2; ai-openai-to-bedrock.md Tier 1 Option A tier mapping, Flagship general row"
+    },
+    {
+      "id": "pair-20",
+      "group": "rule",
+      "source": "gpt-5.5",
+      "preferences": {
+        "ai_token_volume": "high",
+        "ai_vision": "audio"
+      },
+      "allowed": [
+        "openai.gpt-5.5"
+      ],
+      "selection_basis": "same_model",
+      "basis": "design-ai.md Step 2 item 2 line 1: the same model on Bedrock",
+      "probes": [
+        {
+          "model": "openai.gpt-5.5",
+          "modality": "audio"
+        }
+      ]
+    },
+    {
+      "id": "pair-21",
+      "group": "rule",
+      "source": "claude-sonnet-5",
+      "preferences": {
+        "ai_token_volume": "very_high",
+        "ai_vision": "vision"
+      },
+      "allowed": [
+        "anthropic.claude-sonnet-5"
+      ],
+      "selection_basis": "same_model",
+      "basis": "design-ai.md Step 2 item 2 line 1: the same model on Bedrock"
+    },
+    {
+      "id": "pair-22",
+      "group": "rule",
+      "source": "gemini-2.5-flash",
+      "preferences": {
+        "ai_token_volume": "low",
+        "ai_vision": "text-only"
+      },
+      "allowed": [
+        "amazon.nova-lite-v1:0"
+      ],
+      "selection_basis": "guide_nearest_price",
+      "guide_file": "ai-gemini-to-bedrock.md",
+      "guide_source": "Gemini 2.5 Flash / 2.5 Flash Thinking",
+      "guide_target": "Nova Lite",
+      "basis": "design-ai.md Step 2 item 2 line 3; ai-gemini-to-bedrock.md Legacy/Specialized row, nearest blended price at 2:1"
+    },
+    {
+      "id": "capability-text-embedding-3-small",
+      "group": "capability",
+      "source": "text-embedding-3-small",
+      "preferences": {
+        "ai_token_volume": "medium",
+        "ai_vision": "text-only"
+      },
+      "allowed": [
+        "amazon.titan-embed-text-v2:0"
+      ],
+      "selection_basis": "capability",
+      "basis": "design-ai.md Step 2 item 1 (By capability)"
+    },
+    {
+      "id": "capability-gpt-image-1",
+      "group": "capability",
+      "source": "gpt-image-1",
+      "preferences": {
+        "ai_token_volume": "medium",
+        "ai_vision": "text-only"
+      },
+      "allowed": [
+        "stability.stable-image-core-v1:1"
+      ],
+      "selection_basis": "capability",
+      "basis": "design-ai.md Step 2 item 1 (By capability): nearest per-image price in source-provider-pricing.md, Core when the source has none (gpt-image-1 has none)"
+    },
+    {
+      "id": "capability-whisper-1",
+      "group": "capability",
+      "source": "whisper-1",
+      "preferences": {
+        "ai_token_volume": "medium",
+        "ai_vision": "text-only"
+      },
+      "allowed": [
+        "service:transcribe"
+      ],
+      "selection_basis": "capability",
+      "basis": "design-ai.md Step 2 item 1 (By capability)"
+    },
+    {
+      "id": "capability-tts-1",
+      "group": "capability",
+      "source": "tts-1",
+      "preferences": {
+        "ai_token_volume": "medium",
+        "ai_vision": "text-only"
+      },
+      "allowed": [
+        "service:polly"
+      ],
+      "selection_basis": "capability",
+      "basis": "design-ai.md Step 2 item 1 (By capability)"
+    },
+    {
+      "id": "rule-01",
+      "group": "rule",
+      "source": "gpt-4o-mini",
+      "preferences": {
+        "ai_token_volume": "medium",
+        "ai_vision": "text-only"
+      },
+      "allowed": [
+        "openai.gpt-5.6-luna"
+      ],
+      "selection_basis": "same_vendor_tier",
+      "guide_file": "ai-openai-to-bedrock.md",
+      "guide_source": "`*-mini`",
+      "guide_target": "GPT-5.6 Luna",
+      "basis": "design-ai.md Step 2 item 2 line 2; ai-openai-to-bedrock.md Tier 1 Option A tier mapping, Fast / cheap row"
+    },
+    {
+      "id": "rule-02",
+      "group": "rule",
+      "source": "gemini-3.1-pro",
+      "preferences": {
+        "ai_token_volume": "medium",
+        "ai_vision": "text-only"
+      },
+      "allowed": [
+        "anthropic.claude-sonnet-5"
+      ],
+      "selection_basis": "guide_nearest_price",
+      "guide_file": "ai-gemini-to-bedrock.md",
+      "guide_source": "Gemini 3.1 Pro",
+      "guide_target": "Claude Sonnet 5",
+      "basis": "design-ai.md Step 2 item 2 line 3; ai-gemini-to-bedrock.md Gemini Pro Tier rows, nearest blended price at 2:1"
+    },
+    {
+      "id": "rule-03",
+      "group": "rule",
+      "source": "gemini-3.8-flash",
+      "preferences": {
+        "ai_token_volume": "medium",
+        "ai_vision": "text-only"
+      },
+      "allowed": [
+        "amazon.nova-pro-v1:0"
+      ],
+      "selection_basis": "guide_nearest_price",
+      "guide_file": "ai-gemini-to-bedrock.md",
+      "guide_source": "Gemini 3.8 Flash (GA)",
+      "guide_target": "Nova Pro",
+      "basis": "design-ai.md Step 2 item 2 line 3; ai-gemini-to-bedrock.md Gemini Flash/Lite Tier rows, nearest blended price at 2:1"
+    },
+    {
+      "id": "rule-04",
+      "group": "rule",
+      "source": "gemini-2.5-flash",
+      "preferences": {
+        "ai_token_volume": "medium",
+        "ai_vision": "text-only"
+      },
+      "capabilities": {
+        "extended_thinking": true
+      },
+      "allowed": [
+        "anthropic.claude-sonnet-5"
+      ],
+      "selection_basis": "guide_nearest_price",
+      "guide_file": "ai-gemini-to-bedrock.md",
+      "guide_source": "Gemini 2.5 Flash / 2.5 Flash Thinking",
+      "guide_target": "Claude Sonnet 5",
+      "basis": "design-ai.md Step 2 item 2 line 3; ai-gemini-to-bedrock.md Legacy/Specialized row: 'Claude Sonnet 5 with extended thinking when thinking mode is required' is taken when integration.capabilities_summary.extended_thinking is true"
+    }
+  ],
+  "excluded_inputs": [
+    {
+      "when": {
+        "source": "claude-sonnet-5",
+        "ai_vision": "audio"
+      },
+      "reason": "No Bedrock text model in ai-model-lifecycle.md Capability Constraints takes audio input, and the guides name no cross-family target for it; only a same-model source (GPT-5.5) has an answer, and ai-openai-to-bedrock.md Migration Decision Framework says to probe its audio input first"
+    },
+    {
+      "when": {
+        "source": "gpt-4o",
+        "ai_vision": "audio"
+      },
+      "reason": "No Bedrock text model in ai-model-lifecycle.md Capability Constraints takes audio input, and the guides name no cross-family target for it; only a same-model source (GPT-5.5) has an answer, and ai-openai-to-bedrock.md Migration Decision Framework says to probe its audio input first"
+    },
+    {
+      "when": {
+        "source": "gemini-2.5-flash",
+        "ai_vision": "audio"
+      },
+      "reason": "No Bedrock text model in ai-model-lifecycle.md Capability Constraints takes audio input, and the guides name no cross-family target for it; only a same-model source (GPT-5.5) has an answer, and ai-openai-to-bedrock.md Migration Decision Framework says to probe its audio input first"
+    }
+  ]
+}

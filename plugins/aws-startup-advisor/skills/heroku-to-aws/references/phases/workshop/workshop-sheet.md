@@ -35,9 +35,10 @@ fields here.
 
 **Region / pricing honesty (always show under the table):**
 
-> Region repricing uses the us-east-1 pricing cache (see any `region_note` on the
-> estimate for qualitative regional notes). Arch, HA, and compute knobs reprice from
-> cache/design tables.
+> Region repricing follows `pricing-mode.md` Step 0c: a measured Region rate where the file
+> has one, else the `region_multipliers` line or family factor (us-east-1 rates × factor, see the
+> `region_note` on the estimate); a row neither reaches stays on us-east-1 rates with a qualitative
+> note. Arch, HA, and compute knobs reprice from cache/design tables.
 
 Actions (exactly one):
 
@@ -45,6 +46,10 @@ Actions (exactly one):
 - **[B] Compare scenarios** — show side-by-side without changing knobs
 - **[C] Exit to Generate** — leave workshop with the active scenario
 - **[D] Exit to full Clarify** — danger path; confirm before Clarify re-entry
+
+The compute target row lists the four generated targets only. Elastic Beanstalk Cluster
+mode is not one of them and is not priced here; if the user asks, use the Beanstalk Cluster
+note in `phases/clarify/clarify-interview.md` (Q12c) and keep `elastic_beanstalk`.
 
 ## Step 3: Validate edits (Apply path only)
 

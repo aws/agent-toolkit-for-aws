@@ -1,6 +1,6 @@
 ---
 name: agent-advisor
-description: "Entry point for AI-agent work on AWS: pick a runtime, plan a migration for existing workloads, and build an executable POC — one phased flow. Triggers on: which runtime for my agent, AgentCore vs ECS vs EKS vs Lambda, AgentCore vs Lambda MicroVMs, deploy an AI agent on AWS, agent architecture on AWS, I have an agent idea what do I build, move/migrate my agents to AWS, agent migration plan, add AgentCore services (memory, gateway, identity, policy, observability) to an agent already on AWS, Temporal on AWS (migrate/run Temporal workers on AWS, a service orchestrated by Temporal, Temporal Cloud vs self-hosted). Temporal Workflow code is never rewritten into Step Functions. Requires at least one agentic component — a purely non-agent system (plain services, batch jobs, HTTP endpoints, non-agent Temporal Activities) is out of scope, redirected to gcp-to-aws / heroku-to-aws / llm-to-bedrock. Not for: compute/data migration with no AI agent; pure LLM SDK rewrite (use llm-to-bedrock); per-model pricing."
+description: "Entry point for AI-agent work on AWS: pick a runtime, plan a migration, and build a POC. Triggers on: which runtime for my agent, AgentCore vs ECS vs EKS vs Lambda, AgentCore vs Lambda MicroVMs, deploy an AI agent on AWS, agent architecture on AWS, is my agent on the right runtime, I have an agent idea what do I build, move/migrate my agents to AWS (including from GCP, Azure or Heroku), agent migration plan, add AgentCore services (memory, gateway, identity, policy, observability) to an agent already on AWS, Temporal on AWS (migrate/run Temporal workers, a service orchestrated by Temporal, Temporal Cloud vs self-hosted). Temporal Workflow code is never rewritten into Step Functions. Requires at least one agentic component; non-agent systems (plain services, batch jobs, HTTP endpoints, non-agent Activities) go to gcp-to-aws / heroku-to-aws / llm-to-bedrock, and self-hosted LLM batch inference to self-hosted-llm-batch-inference. Not for: pure LLM SDK rewrite; per-model pricing; Well-Architected reviews."
 ---
 
 # AWS Agent Advisor
@@ -83,7 +83,7 @@ this file (`INTERPRETER.md` § Skill bindings, § Backbone vs sidebar).
 
 - `build_scratch` → skip Discover; Clarify → Confirm → Design → Estimate → Generate → **Gate 2 → POC (any winning runtime)**. No migration plan (nothing existing to migrate).
 - `build_deploy` → Discover (if code) → Clarify → Confirm → Design → Estimate → Generate → **Gate 1 → Migration Plan (if existing non-AWS AI workload detected and user confirms)** → **Gate 2 → POC (any winning runtime)**.
-- `migrate` → Discover (if code) → Clarify → Confirm → Design → Estimate (target-state run cost; migration TCO comparison stays with the Migration Plan engine) → Generate → **Gate 1 → Migration Plan (in-skill, reusing the sibling `gcp-to-aws` skill)** → **Gate 2 → POC (any winning runtime, when the plan was produced)**. Declining Gate 1 keeps the classic handoff: pointer to `/aws-startup-advisor:llm-to-bedrock` with `handoff-summary.md`.
+- `migrate` → Discover (if code) → Clarify → Confirm → Design → Estimate (target-state run cost; migration TCO comparison stays with the Migration Plan engine) → Generate → **Gate 1 → Migration Plan (in-skill: `gcp-to-aws` phases for GCP infrastructure, the sibling `bedrock-migration-assessment` skill for the AI track; an AI-only plan without `gcp-to-aws` when the repo has no Google Cloud infrastructure)** → **Gate 2 → POC (any winning runtime, when the plan was produced)**. Declining Gate 1 keeps the classic handoff: pointer to `/aws-startup-advisor:llm-to-bedrock` with `handoff-summary.md`.
 - `add_capabilities` → load `references/phases/add-capabilities/add-capabilities.md` and follow it (no runtime
   scoring; writes `capabilities-recommendation.md`). This is a self-contained branch — it does
   NOT pass through Clarify / Confirm / Design / Estimate / Generate, so the phase gate
@@ -161,6 +161,7 @@ Stage 3 reads gcp-to-aws artifacts ONLY via this recorded path, never by re-glob
 | File                                                 | Purpose                                                                                                        |
 | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `references/vendored/dsl/INTERPRETER.md`             | Vendored DSL execution contract (interpreter loop + gate protocol)                                             |
+| `references/vendored/ai/bedrock-endpoint-policy.md`  | Vendored Bedrock endpoint policy (bedrock-runtime default, mantle_selector enum) obeyed by Model Recommend     |
 | `references/phases/intake/intake.md`                 | Entry point + technical background + open context                                                              |
 | `references/phases/discover/discover.md`             | Lightweight code detection                                                                                     |
 | `references/phases/clarify/clarify.md`               | Clarify orchestrator + answer mapping to scoring keys                                                          |
@@ -170,7 +171,10 @@ Stage 3 reads gcp-to-aws artifacts ONLY via this recorded path, never by re-glob
 | `references/phases/design/design.md`                 | Assemble recommendation; Migrate handoff branch                                                                |
 | `references/phases/estimate/estimate.md`             | Coarse cost magnitude                                                                                          |
 | `references/phases/generate/generate.md`             | Layered recommendation doc + scaffolding                                                                       |
-| `references/phases/migration-plan/migration-plan.md` | Stage 2: full migration plan via the sibling gcp-to-aws engine                                                 |
+| `references/phases/migration-plan/migration-plan.md` | Stage 2: full migration plan via the sibling gcp-to-aws engine (infrastructure)                                |
+| `references/phases/migration-plan/migration-plan-ai-track.md` | Stage 2 AI track: bedrock-migration-assessment in combined mode, host `AGENT_ADVISOR`                |
+| `references/phases/migration-plan/migration-plan-ai-only.md` | Stage 2 AI-only plan when gcp-to-aws is not installed and the repo has no Google Cloud infrastructure |
+| `scripts/bma-handoff.py`                             | Thin wrapper that runs gcp-to-aws's `bma-handoff.py` as host `AGENT_ADVISOR`; its `scope` and `ai-only` commands run `scripts/bma_ai_only.py` without gcp-to-aws |
 | `references/decision-refs/temporal.md`               | Temporal rules: Tier 1/2 tables, adapter, runbooks, commercials (consumed by discover/clarify/design/generate) |
 | `references/decision-refs/poc-shapes.md`             | Per-runtime POC deploy shapes (ECS/EKS/Lambda/MicroVMs/Temporal)                                               |
 | `references/decision-refs/*.md`                      | Runtime service cards, model defaults, freshness                                                               |
@@ -182,6 +186,8 @@ Stage 3 reads gcp-to-aws artifacts ONLY via this recorded path, never by re-glob
 | `scripts/test_workload_classes.py`                   | Content lock for workload-classes.md (verdicts table)                                                          |
 | `scripts/test_unit_grouping.py`                      | Unit grouping + pattern matching (workload-class assignment)                                                   |
 | `scripts/test_collapse_invariant.py`                 | Collapse-invariant ordering enforcement (A→B implies [B] ⊆ [A] outputs)                                        |
+
+`references/phase-load-manifest.json` lists the instruction files each phase route loads unconditionally, and `mise run lint:phase-load-budget` measures them against the plugin's ~800-line per-phase budget on every CI run (warn-only).
 
 ## Maturity and readiness contract
 

@@ -1,6 +1,6 @@
 ---
 name: gcp-to-aws
-description: "Migrate workloads from Google Cloud Platform to AWS — plus AI and agentic workloads from any provider. Triggers on: migrate from GCP, GCP to AWS, move off Google Cloud, migrate Terraform to AWS, migrate Cloud SQL to RDS, migrate GKE to EKS, migrate Cloud Run to Fargate, migrate App Engine to Elastic Beanstalk, migrate from OpenAI to Bedrock, move off OpenAI, switch from ChatGPT API to AWS, migrate from Gemini to Bedrock, migrate LangChain to Bedrock, migrate LangGraph to AWS, migrate agentic workloads to AWS, move AI workloads to AWS, migrate my AI app to AWS. Runs a 6-phase process: discover GCP resources from Terraform, app code, or billing exports, then clarify, design, estimate costs, generate artifacts, and collect feedback. Clarify must finish before Design, Estimate, or Generate. Do not use for: Azure migrations (see azure-to-aws), on-premises migrations, AWS-to-GCP reverse migration, general AWS architecture advice without migration intent, or GCP-to-GCP refactoring."
+description: "Migrate GCP workloads to AWS, including AI and agentic workloads from any provider. Triggers on: migrate from GCP, GCP to AWS, move off Google Cloud, Cloud SQL to RDS, GKE to EKS, Cloud Run to Fargate, App Engine to Elastic Beanstalk, or OpenAI/Gemini/agentic workloads to Bedrock. Discovery uses the authenticated read-only `gcloud` CLI, Terraform, app code, or billing exports, with optional consent-gated OpenAI, OpenRouter, and Anthropic usage APIs. Terraform is optional. Runs Discover, Clarify, Design, Estimate, Generate, and Feedback; Clarify gates later phases. Do not use for Azure migrations (see azure-to-aws), reverse migrations, general AWS architecture without migration intent, or GCP-to-GCP refactoring."
 ---
 
 # GCP-to-AWS Migration Skill
@@ -41,36 +41,36 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 
 **Conditional reference files (load ONLY when condition is true):**
 
-| File                                             | Condition                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `design-refs/ai-gemini-to-bedrock.md`            | `ai-workload-profile.json` exists AND `summary.ai_source` = `"gemini"` or `"both"`                                                                                                                                                                                                                                                                                                                                                                                     |
-| `vendored/ai/ai-openai-to-bedrock.md`            | `ai-workload-profile.json` exists AND `summary.ai_source` = `"openai"` or `"both"`                                                                                                                                                                                                                                                                                                                                                                                     |
-| `vendored/ai/ai-anthropic-to-bedrock.md` | `ai-workload-profile.json` exists AND (`summary.ai_source` = `"anthropic"` OR Claude Haiku 5.5 is a candidate or selected target) |
-| `design-refs/ai.md`                              | `ai-workload-profile.json` exists AND `summary.ai_source` = `"other"`                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `design-refs/elastic-beanstalk.md`               | `google_app_engine_application` in inventory (optionally with `compute_model == "managed_platform"` in preferences) **and `compute` ≠ `"eks"`**. Supplementary reference for EB configuration detail (platforms, IAM, VPC, deployment policies). Does not replace `compute.md` — both may be needed in mixed projects. Skip when no App Engine is in inventory (even if `compute_model` is set), or when `compute: "eks"` (Q5 = multi-cloud) routed App Engine to EKS. |
-| `vendored/ai/design-ref-harness.md`              | `agentic_profile.is_agentic == true` AND `ai_constraints.agentic.migration_approach == "harness"`                                                                                                                                                                                                                                                                                                                                                                      |
-| `vendored/ai/design-ref-agentic-to-agentcore.md` | `agentic_profile.is_agentic == true` AND `ai_constraints.agentic.migration_approach == "strands"`                                                                                                                                                                                                                                                                                                                                                                      |
-| `shared/retarget-gotchas.md`                     | `agentic_profile.is_agentic == true` AND `ai_constraints.agentic.migration_approach == "retarget"`                                                                                                                                                                                                                                                                                                                                                                     |
-| `shared/graviton.md`                             | Compute, DB, or cache in inventory OR `graviton_profile` present (Design/Estimate/Generate)                                                                                                                                                                                                                                                                                                                                                                            |
-| `shared/bq-assess-next-step.md`                  | BigQuery detected (`bigquery_present` true, or a BigQuery resource marked `Deferred — specialist engagement`): the end-of-run offer (Workflow Execution step 10) and the BigQuery callouts in the reports, `MIGRATION_GUIDE.md`, the Terraform note, and the migration script                                                                                                                                                                                          |
+| File                               | Condition                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `design-refs/elastic-beanstalk.md` | `google_app_engine_application` in inventory (optionally with `compute_model == "managed_platform"` in preferences) **and `compute` ≠ `"eks"`**. Supplementary reference for EB configuration detail (platforms, IAM, VPC, deployment policies). Does not replace `compute.md` — both may be needed in mixed projects. Skip when no App Engine is in inventory (even if `compute_model` is set), or when `compute: "eks"` (Q5 = multi-cloud) routed App Engine to EKS. |
+| `shared/graviton.md`               | Compute, DB, or cache in inventory OR `graviton_profile` present (Design/Estimate/Generate)                                                                                                                                                                                                                                                                                                                                                                            |
+| `shared/bq-assess-next-step.md`    | BigQuery detected (`bigquery_present` true, or a BigQuery resource marked `Deferred — specialist engagement`): the end-of-run offer (Workflow Execution step 10) and the BigQuery callouts in the reports, `MIGRATION_GUIDE.md`, the Terraform note, and the migration script                                                                                                                                                                                          |
 
-When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
+`references/phase-load-manifest.json` lists what each phase route loads unconditionally and `mise run lint:phase-load-budget` measures it against this budget on every CI run (warn-only; `:strict` fails). Today every infra route is over:
 
-**Hybrid stack budget warning:**
+- Discover 2,932 lines (3.67x)
 
-When both `gcp-resource-inventory.json` AND `ai-workload-profile.json` exist, the combined design refs will approach the ~800-line budget. Output this warning to the user **before** loading the AI design refs:
+- Clarify 1,784 lines (2.23x)
 
-> "⚠️ This is a large hybrid stack (infrastructure + AI workloads). To ensure complete and accurate recommendations, consider running the migration in two separate passes:
->
-> **Pass 1 — Infrastructure:** Run with only your Terraform files to get infra mapping, Terraform generation, and cost estimates.
->
-> **Pass 2 — AI workloads:** Run with only your application code to get Bedrock model recommendations, provider adapters, and AI migration artifacts.
->
-> Continue with the combined run? (Y/N)"
+- Design 938 lines (1.17x)
 
-If the user chooses to continue, proceed with the combined run. Load AI refs **after** infra refs to preserve infra instruction fidelity. If the user declines, stop and instruct them to re-run with a single input source type.
+- Estimate 3,237 lines (4.05x)
 
-**This warning is advisory only** — it does not block the run.
+- Generate 1,695 lines (2.12x)
+
+- Generate worker 2,527 lines (3.16x)
+
+- Generate report worker 2,159 lines (2.7x)
+
+Generate runs in three windows on an infra run. Its first figure is the main window: generate.md, the DSL interpreter, telemetry, handoff gates, and the report dispatch unit (generate-report.md) with the two validation files whose commands run there. The second is the `rw` worker that writes the plans, Terraform, scripts and docs: it reads generate.md, the three infra fragments, migration-complexity.md and the docs assembler (`generate: rw worker (infra run)`). The third is the `rw` worker that writes the HTML report: it reads the dispatch unit, the report file, validate-artifacts.md, both decision-core files and the appendix skeleton (`generate: report worker`). An infra run pays all three: 6,381 lines across three turns. The scripts fragment loads the script 02, 03 and 04 templates only when it detects data, container or secrets resources, so they are measured on their own routes (381, 118 and 61 lines) and add to the second window when present, up to 3,087 lines with all three. On a host with no sub-agent tool both workers' work runs inline, so one window loads all three routes, each file once: 5,788 lines (7.24x), or up to 6,348 with all three script templates. When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
+
+**AI workloads:** this skill does not load AI design references. When Discover writes
+`ai-workload-profile.json`, the bedrock-migration-assessment skill runs the AI Clarify, Design,
+Estimate, and Generate through `references/shared/ai-handoff.md`, so its instructions never
+share this skill's per-phase budget. That skill designs the model, endpoint, and client changes; it
+does not design an agent runtime (its `agentic_design` is `"undecided"`), so an agentic workload
+gets no AgentCore Harness or Strands design here. Point the user at agent-advisor for that.
 
 ---
 
@@ -83,6 +83,12 @@ User must provide at least one GCP source:
 - **Application code**: Source files with GCP SDK or AI framework imports
 - **Billing data**: GCP billing/cost/usage export files (CSV or JSON)
 - **OpenAI usage API** (supplement, for AI workloads on OpenAI): an OpenAI **Admin** API key with **Usage** set to **Read** (API scope `api.usage.read`) — read-only, consent-gated capture of real cost and token usage (see `references/phases/discover/discover-openai-api.md`); replaces manual billing CSV exports for OpenAI spend. Not a standalone source: usage data supplies spend and volumes but not integration or capability detail, so AI migration design still requires application code (or another source above)
+- **OpenRouter usage API** (supplement, for OpenRouter-fronted workloads): an OpenRouter **provisioning/management key** — consent-gated capture of aggregate cost and per-model usage (see `references/phases/discover/discover-openrouter-api.md`)
+- **Anthropic usage API** (supplement, for direct Claude API workloads): an Anthropic **Admin API key** — read-only, consent-gated capture of aggregate cost and per-model usage (see `references/phases/discover/discover-anthropic-api.md`). Anthropic does not currently offer a usage-only Admin-key scope; the capture uses only the two allowlisted usage/cost GET endpoints
+
+AI workloads also need the **bedrock-migration-assessment** skill installed beside this one, from the same plugin. Without it, a run with infrastructure continues and defers the AI workloads, and an AI-only run stops and asks for it (`references/shared/ai-handoff.md` Step 1).
+
+Provider usage data is supplementary rather than a standalone migration source: it measures spend and volume, but application code is still needed to identify call sites, capabilities, and migration behavior.
 
 If no Terraform is found (even when app code or billing files exist — they cannot produce an infrastructure inventory), offer live discovery per `discover.md` Step 1d; stop only when nothing will produce any artifact. Live discovery covers infrastructure only — AI/agentic workload detection still requires application code.
 
@@ -119,7 +125,7 @@ This is the execution controller. After completing each phase, consult this tabl
 | `generate`      | `phases.estimate == "completed"` AND `phases.workshop == "completed"` AND `phases.generate != "completed"` AND (`run_mode == "decide_and_execute"` OR the user's current-turn message is an explicit request to produce Terraform/migration scripts) | Load `references/phases/generate/generate.md` (workshop resolved — entered+exited or declined; see **Generate is opt-in** below)                                                                                                                                                                                                                                                                                                                 |
 | decide-complete | `current_phase == "complete"` AND `run_mode == "decide"` AND `phases.generate == "pending"`                                                                                                                                                          | Decision pack done; Generate available on request. On resume: "Your decision pack is complete. Generate Terraform and migration scripts now? [Yes] [Stay decision-only]" — Yes sets `run_mode: "decide_and_execute"`, `current_phase: "generate"`, loads `generate.md`. Never re-run Estimate.                                                                                                                                                   |
 | legacy-generate | `current_phase == "generate"` AND `run_mode` is absent AND `phases.generate != "completed"`                                                                                                                                                          | **Back-compat** for runs started before Generate was opt-in (or interrupted after an old auto-advance set `current_phase: generate` with no `run_mode`). Do **not** auto-load `generate.md` and do **not** hang with no matching row — present the same resume offer as decide-complete. Yes → set `run_mode: "decide_and_execute"` and continue Generate; No → set `run_mode: "decide"`, `current_phase: "complete"`, leave `generate` pending. |
-| `complete`      | `phases.generate == "completed"` AND `phases.feedback == "pending"`                                                                                                                                                                                  | Set `phases.feedback` to `"completed"` (user had two chances), then migration complete                                                                                                                                                                                                                                                                                                                                                           |
+| `complete`      | `phases.generate == "completed"` AND `phases.feedback == "pending"`                                                                                                                                                                                  | On resume only (the Generate completion message already carried the feedback offer): set `phases.feedback` to `"completed"`, then migration complete                                                                                                                                                                                                                                                                                                |
 | `complete`      | `phases.generate == "completed"` AND `phases.feedback == "completed"`                                                                                                                                                                                | Migration planning complete                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 **How to determine current state (deterministic):**
@@ -141,7 +147,7 @@ This is the execution controller. After completing each phase, consult this tabl
 
 **Clarify is mandatory:** Do not load `references/phases/design/design.md`, `references/phases/estimate/estimate.md`, or `references/phases/generate/generate.md` unless `$MIGRATION_DIR/.phase-status.json` exists and `phases.clarify` is exactly `"completed"`. A `preferences.json` file alone is **not** sufficient proof that Clarify ran. If the user asks to skip Clarify or jump straight to Design, cost estimate, or artifact generation, refuse briefly, then load `references/phases/clarify/clarify.md` and run Phase 2. There is no exception for "quick" or "obvious" migrations.
 
-**Feedback sidebars**: Feedback is not a sequential phase — it is offered at two interleaved sidebars (after Discover and after Estimate). See the **Feedback Sidebars** section below for details.
+**Feedback sidebar**: Feedback is not a sequential phase. It is offered once, in the message that ends the run. See the **Feedback sidebar** rule in Phase Execution below for details.
 
 ### Handoff Gate Orchestration (Fail Closed)
 
@@ -248,15 +254,15 @@ Replace `MMDD-HHMM` with the actual migration ID, generate the `last_updated` IS
 
 ## Phase Summary Table
 
-| Phase        | Inputs                                                                                                                                                                   | Outputs                                                                                                                                                                                                                                       | Reference                                |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| **Discover** | `.tf` files, app source code, and/or billing exports (at least one required); optional OpenAI Admin API access, OpenRouter provisioning-key access, or Anthropic Admin API access supplements with real AI spend | `gcp-resource-inventory.json`, `gcp-resource-clusters.json`, `ai-workload-profile.json`, `billing-profile.json`, `openai-usage-profile.json`, `openrouter-usage-profile.json`, `anthropic-usage-profile.json`, `.phase-status.json` updated (outputs vary by input)                                            | `references/phases/discover/discover.md` |
-| **Clarify**  | Discovery artifacts (`gcp-resource-inventory.json`, `gcp-resource-clusters.json`, `ai-workload-profile.json`, `billing-profile.json` — whichever exist)                  | `preferences.json`, `.phase-status.json` updated                                                                                                                                                                                              | `references/phases/clarify/clarify.md`   |
-| **Design**   | `preferences.json` + discovery artifacts                                                                                                                                 | `aws-design.json` (infra), `aws-design-ai.json` (AI), `aws-design-billing.json` (billing-only)                                                                                                                                                | `references/phases/design/design.md`     |
-| **Estimate** | `aws-design.json` or `aws-design-billing.json` or `aws-design-ai.json`, `preferences.json`                                                                               | `estimation-infra.json` or `estimation-ai.json` or `estimation-billing.json`, `.phase-status.json` updated                                                                                                                                    | `references/phases/estimate/estimate.md` |
-| **Workshop** | Post-Estimate infra artifacts (`gcp-resource-inventory.json`, `preferences.json`, `aws-design.json`, `estimation-infra.json`) — optional sidebar                         | `scenarios/`, patched `preferences.json` / design / estimate; `.phase-status.json` (`workshop`)                                                                                                                                               | `references/phases/workshop/workshop.md` |
-| **Generate** | `estimation-infra.json` or `estimation-ai.json` or `estimation-billing.json`, `aws-design.json` or `aws-design-billing.json` or `aws-design-ai.json`, `preferences.json` | `generation-infra.json` or `generation-ai.json` or `generation-billing.json` + `terraform/`, `scripts/`, `ai-migration/`, `validation-report.json` (when infra route active), `MIGRATION_GUIDE.md`, `README.md`, `.phase-status.json` updated | `references/phases/generate/generate.md` |
-| **Feedback** | `.phase-status.json` (discover completed minimum), all existing migration artifacts                                                                                      | `feedback.json`, `trace.json`, `.phase-status.json` updated                                                                                                                                                                                   | `references/phases/feedback/feedback.md` |
+| Phase        | Inputs                                                                                                                                                                                                           | Outputs                                                                                                                                                                                                                                                             | Reference                                |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| **Discover** | `.tf` files, app source code, and/or billing exports (at least one required); optional OpenAI Admin API access, OpenRouter provisioning-key access, or Anthropic Admin API access supplements with real AI spend | `gcp-resource-inventory.json`, `gcp-resource-clusters.json`, `ai-workload-profile.json`, `billing-profile.json`, `openai-usage-profile.json`, `openrouter-usage-profile.json`, `anthropic-usage-profile.json`, `.phase-status.json` updated (outputs vary by input) | `references/phases/discover/discover.md` |
+| **Clarify**  | Discovery artifacts (`gcp-resource-inventory.json`, `gcp-resource-clusters.json`, `ai-workload-profile.json`, `billing-profile.json` — whichever exist)                                                          | `preferences.json`, `.phase-status.json` updated                                                                                                                                                                                                                    | `references/phases/clarify/clarify.md`   |
+| **Design**   | `preferences.json` + discovery artifacts                                                                                                                                                                         | `aws-design.json` (infra), `aws-design-ai.json` (AI, copied from bedrock-migration-assessment), `aws-design-billing.json` (billing-only)                                                                                                                            | `references/phases/design/design.md`     |
+| **Estimate** | `aws-design.json` or `aws-design-billing.json` or `aws-design-ai.json`, `preferences.json`                                                                                                                       | `estimation-infra.json` or `estimation-ai.json` or `estimation-billing.json`, `.phase-status.json` updated                                                                                                                                                          | `references/phases/estimate/estimate.md` |
+| **Workshop** | Post-Estimate infra artifacts (`gcp-resource-inventory.json`, `preferences.json`, `aws-design.json`, `estimation-infra.json`) — optional sidebar                                                                 | `scenarios/`, patched `preferences.json` / design / estimate; `.phase-status.json` (`workshop`)                                                                                                                                                                     | `references/phases/workshop/workshop.md` |
+| **Generate** | `estimation-infra.json` or `estimation-ai.json` or `estimation-billing.json`, `aws-design.json` or `aws-design-billing.json` or `aws-design-ai.json`, `preferences.json`                                         | `generation-infra.json` or `generation-ai.json` or `generation-billing.json` + `terraform/`, `scripts/`, `ai-migration/`, `validation-report.json` (when infra route active), `MIGRATION_GUIDE.md`, `README.md`, `.phase-status.json` updated                       | `references/phases/generate/generate.md` |
+| **Feedback** | `.phase-status.json` (discover completed minimum), all existing migration artifacts                                                                                                                              | `feedback.json`, `.phase-status.json` updated                                                                                                                                                                                                                       | `references/phases/feedback/feedback.md` |
 
 ---
 
@@ -266,7 +272,8 @@ Replace `MMDD-HHMM` with the actual migration ID, generate the `last_updated` IS
 
 - Provides `aws___search_documentation`, `aws___read_documentation`, `aws___list_regions`, `aws___get_regional_availability`, `aws___retrieve_skill` tools
 - Used during Design for regional availability checks and documentation lookups.
-- Primary pricing sources: `references/shared/pricing-cache.md` (cached 2026 infrastructure and source-provider rates, ±5-10%) and `references/vendored/ai/bedrock-pricing-cache.md` (provider-neutral Bedrock rates, ±15-25%). Pricing is cache-only — no live pricing MCP.
+- With the user signed in to AWS (optional, offered once at Estimate for a commercial target Region, us-east-1 included), also uses `aws___run_script` and `aws___get_tasks` to read that Region's current prices from the AWS Price List, or for us-east-1 to check the cached rates against it (`references/vendored/pricing/region-rates.md`). It needs `pricing:GetProducts`, reads public prices only, and the estimate continues on the cached rates and Region factors when the user declines or is not signed in.
+- Primary pricing sources: `references/shared/pricing-cache.md` (cached 2026 infrastructure and source-provider rates, ±5-10%) and `references/vendored/ai/bedrock-pricing-cache.md` (provider-neutral Bedrock rates, ±15-25%). Rates come from these caches; the measured Region rates above are the only live price lookup.
 
 ---
 
@@ -289,18 +296,14 @@ gcp-to-aws/
 │   │   │   ├── clarify.md                     # Phase 2: Clarify orchestrator
 │   │   │   ├── clarify-global.md              # Category A: Global/Strategic (Q1-Q7)
 │   │   │   ├── clarify-compute.md             # Categories B+C: Config Gaps + Compute (Q8-Q11)
-│   │   │   ├── clarify-database.md            # Category D: Database (Q12–Q13b)
-│   │   │   ├── clarify-ai.md                  # Categories F/G/H: AI/Bedrock, Agentic, Programs (Q14-Q27)
-│   │   │   └── clarify-ai-only.md             # Standalone AI-only migration flow
+│   │   │   └── clarify-database.md            # Category D: Database (Q12–Q13b)
 │   │   ├── design/
 │   │   │   ├── design.md                       # Phase 3: Design orchestrator
 │   │   │   ├── design-infra.md                 # Infrastructure design (IaC-based)
-│   │   │   ├── design-ai.md                    # AI workload design (Bedrock)
 │   │   │   └── design-billing.md               # Billing-only design (fallback)
 │   │   ├── estimate/
 │   │   │   ├── estimate.md                     # Phase 4: Estimate orchestrator
 │   │   │   ├── estimate-infra.md               # Infrastructure cost analysis
-│   │   │   ├── estimate-ai.md                  # AI workload cost analysis
 │   │   │   └── estimate-billing.md             # Billing-only cost analysis
 │   │   ├── workshop/
 │   │   │   ├── workshop.md                     # Sidebar: optional post-Estimate what-if
@@ -311,16 +314,18 @@ gcp-to-aws/
 │   │   ├── generate/
 │   │   │   ├── generate.md                     # Phase 5: Generate orchestrator
 │   │   │   ├── generate-infra.md               # Infrastructure migration plan
-│   │   │   ├── generate-ai.md                  # AI migration plan
 │   │   │   ├── generate-billing.md             # Billing-only migration plan
 │   │   │   ├── generate-artifacts-infra.md     # Terraform configurations
-│   │   │   ├── generate-artifacts-scripts.md  # Migration scripts
-│   │   │   ├── generate-artifacts-ai.md        # Provider adapter + test harness
+│   │   │   ├── generate-artifacts-scripts.md   # Migration scripts: category detection, rules, scripts 01 and 05
+│   │   │   ├── generate-artifacts-scripts-data.md        # Script 02, loaded only when has_data_migration
+│   │   │   ├── generate-artifacts-scripts-containers.md  # Script 03, loaded only when has_containers
+│   │   │   ├── generate-artifacts-scripts-secrets.md     # Script 04, loaded only when has_secrets
 │   │   │   ├── generate-artifacts-billing.md   # Skeleton Terraform
-│   │   │   └── generate-artifacts-docs.md      # MIGRATION_GUIDE.md + README.md
+│   │   │   ├── generate-artifacts-docs.md      # MIGRATION_GUIDE.md + README.md
+│   │   │   ├── generate-report.md              # HTML report dispatch unit: main-window checks around a second rw worker
+│   │   │   └── generate-artifacts-report.md    # migration-report.html rendering rules, read by the report worker
 │   │   └── feedback/
-│   │       ├── feedback.md                     # Phase 6: Feedback orchestrator
-│   │       └── feedback-trace.md               # Anonymized trace builder
+│   │       └── feedback.md                     # Phase 6: Feedback survey link
 │   │
 │   ├── design-refs/
 │   │   ├── index.md                            # Lookup table: GCP type → design-ref file
@@ -347,25 +352,28 @@ gcp-to-aws/
 │       ├── schema-discover-billing.md          # billing-profile schema (loaded by discover-billing.md)
 │       ├── schema-estimate-infra.md            # estimation-infra.json schema (loaded by estimate-infra.md at write time)
 │       ├── handoff-gates.md                    # Fail-closed phase handoff protocol (GATE_FAIL / HANDOFF_OK)
-│       ├── report-decision-core.md             # Executive-summary renderer spec (decision + full modes; loaded by estimate.md gate A and generate-artifacts-report.md)
+│       ├── ai-handoff.md                       # AI track: runs bedrock-migration-assessment through its bma-handoff.py
+│       ├── report-decision-core.md             # GCP layer of the report decision core: parameters + add-ons over references/vendored/report/report-decision-core.md (loaded by estimate.md gate A and generate-artifacts-report.md)
 │       ├── bq-assess-next-step.md              # bq-assess next step: commands, existing-report check, per-surface text (conditional load)
 │       ├── validate-artifacts.md               # Pre-report validation (Generate Step 0; read-only)
 │       ├── validate-migration-report.md          # Post-write HTML completeness (Generate Step 4; also decision-report.html via --mode decision)
 │       ├── migration-complexity.md             # Complexity tier definitions (small/medium/large) for timeline scaling
 │       ├── pricing-cache.md                    # Cached AWS infrastructure + source provider pricing
 │       ├── gcp-infra-pricing-cache.md          # Cached source-side GCP infrastructure pricing
-│       ├── graviton.md                         # Graviton/ARM64 tiers, mapping, per-phase rules (conditional load)
+│       ├── graviton.md                         # GCP layer of the Graviton core: GCP→Graviton mapping, measured right-sizing, policy + per-phase rules over references/vendored/design/graviton-core.md (conditional load)
 │       └── schema-graviton.md                  # graviton_profile + cpu_architecture + architecture_comparison schemas
 │
 └── references/vendored/                        # byte-synced copies of skills/shared/ — DO NOT EDIT
     ├── workshop/workshop-invariants.md         # cross-skill what-if workshop contract
+    ├── design/graviton-core.md                 # canonical Graviton savings model, compatibility tiers + escape path, Terraform emission
+    ├── dsl/INTERPRETER.md                      # DSL frontmatter contract read by generate.md
     └── ai/                                     # plugin-neutral, source-cloud-agnostic AI content
         ├── bedrock-pricing-cache.md            # Canonical provider-neutral Bedrock model + service rates
         ├── ai-model-lifecycle.md               # Bedrock Active/Legacy/EOL registry + 90-day exclusion rule
         ├── ai-migration-guardrails.md          # shared constraints for every agentic migration path
         ├── bedrock-quotas.md                   # Bedrock TPM/RPM quota awareness, burndown rates, capacity planning
         ├── ai-openai-to-bedrock.md             # OpenAI-protocol → Bedrock model selection
-        ├── ai-anthropic-to-bedrock.md          # Anthropic SDK → Bedrock Converse client swap
+        ├── ai-anthropic-to-bedrock.md          # Anthropic SDK → Bedrock Runtime Messages (default) / Converse alternative
         ├── design-ref-harness.md               # AgentCore Harness design reference
         ├── design-ref-agentic-to-agentcore.md  # Strands Agents + AgentCore Runtime design reference
         └── sdk-capability-map.json             # SDK method → capability lookup (discover-app-code.md)
@@ -375,14 +383,14 @@ gcp-to-aws/
 | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | No GCP sources found (no `.tf`, no app code, no billing data) | Offer live gcloud discovery per `discover.md` Step 1d. Only if declined or unavailable: Stop. Output: "No GCP sources detected. Provide at least one source type (Terraform files, application code, or billing exports), or re-run and accept live discovery." |
 | `.phase-status.json` missing phase gate                       | Stop. Output: "Cannot enter Phase X: Phase Y-1 not completed. Start from Phase Y or resume Phase Y-1."                                                                                                                                                          |
-| Service not in applicable pricing cache                       | Display the applicable accuracy warning: ±5-10% for infrastructure/source-provider rates or ±15-25% for Bedrock rates. Use the corresponding cache and set `pricing_source: "unavailable"` for that service in the applicable `estimation-*.json` file.                                      |
+| Service not in applicable pricing cache                       | Display the applicable accuracy warning: ±5-10% for infrastructure/source-provider rates or ±15-25% for Bedrock rates. Use the corresponding cache and set `pricing_source: "unavailable"` for that service in the applicable `estimation-*.json` file.         |
 | User skips questions or says "use defaults for the rest"      | Apply documented defaults for all remaining questions (essential questions and any unconfirmed sheet rows in wizard mode; current and subsequent batches in full mode). Q2/Q3 defaults add a report caveat. Phase 2 completes either way.                       |
 | `aws-design.json` missing required clusters                   | Stop Phase 4. Output: "Re-run Phase 3 to generate missing cluster designs."                                                                                                                                                                                     |
 
 ## Defaults
 
 - **IaC output**: Terraform configurations, migration scripts, AI migration code, and documentation
-- **Region**: `us-east-1` (unless user specifies, or GCP region → AWS region mapping suggests otherwise)
+- **Region**: `us-east-1` (unless the user specifies one, or `knowledge/design/gcp-region-map.json` maps the estate's GCP region to another AWS region)
 - **Sizing**: Development tier (e.g., `db.t4g.micro` for databases, 0.5 CPU for Fargate)
 - **CPU architecture**: Graviton (ARM64) for all eligible compute when the workload is arm64-compatible; x86 only for incompatible workloads (Windows/.NET Framework, GPU/CUDA, RDS SQL Server). See `references/shared/graviton.md`.
 - **Migration mode**: Adapts based on available inputs (infrastructure, AI, or billing-only)
@@ -414,35 +422,26 @@ When invoked, the agent **MUST follow this exact sequence**:
 
 7. **Update phase status**: Only after `HANDOFF_OK`. Use the Phase Status Update Protocol (read-merge-write) in the same turn as the phase's final output message.
 
-8. **Feedback sidebar**: After a phase completes, check if feedback is due (see rules below). This runs **before** advancing to the next phase.
+8. **Feedback sidebar**: Offer feedback **once per run**, in the message that ends the run, and only while `phases.feedback` is `"pending"`. The user has their result by then, and a question asked earlier interrupts the work.
 
-   - **After Discover** (if `phases.feedback` is `"pending"`): Output to user:
-     "Would you like to share quick feedback (5 optional questions + anonymized usage data) to help improve this tool? Your data never includes resource names, file paths, or account IDs.
-     [A] Send feedback now
-     [B] Wait until after the Estimate phase"
-     - If user picks **A** → Load `references/phases/feedback/feedback.md`, execute it, then continue to Clarify.
-     - If user picks **B** → Continue to Clarify (feedback stays `"pending"`).
-
+   - **After Discover**: No feedback offer. Continue to Clarify.
    - **After Estimate**: First present the post-Estimate **Decision gate** per
      `estimate.md` (done for now / what-if workshop / generate). The gate owns
      the post-Estimate sequence — do not interleave the feedback offer with it,
      and do not stack it with other prompts in one message. Outer Estimate
      keeps `current_phase: estimate` until the gate resolves (workshop exits
-     return to the gate). Then, **after the gate resolves to A or C**, if
-     `phases.feedback` is `"pending"`:
-     - **After gate C** (continuing to Generate), use the standard form:
-       "Would you like to share quick feedback now? (5 optional questions + anonymized usage data)
-       [A] Yes, share feedback
-       [B] No thanks"
-     - **After gate A** (user said they're done), fold a one-line short form into the closing message instead of a separate prompt: "…everything is saved and I'll pick up from here. Quick feedback before you go? [Yes] [No]" — the user just said they're done; don't make feedback feel like another phase.
-     - Yes/A → Load `references/phases/feedback/feedback.md`, execute it, then continue per the gate choice (Generate for C; done for A).
-     - No/B → Use the Phase Status Update Protocol to set `phases.feedback` to `"completed"`. Continue per the gate choice.
-       This placement means the feedback decision-check questions land immediately after the user actually made their migrate/stay decision.
+     return to the gate).
+     - **After gate A** (user said they're done), the run ends here. Fold the offer into the closing message as one line instead of a separate prompt: "…everything is saved and I'll pick up from here. Would you answer three optional questions about this assessment? It is a short form in your browser. [Yes] [No]" Make it the last line of that message, after the web-handoff block when `estimate.md` shows it.
+     - **After gate C** (continuing to Generate), no feedback offer. Go straight to Generate; the offer comes when Generate finishes.
    - **Warm start / explicit what-if**: If the user says "what if", "reprice",
      "workshop mode", or "compare scenarios" and infra Estimate artifacts exist,
      load `references/phases/workshop/workshop.md` (respect Generate re-entry).
 
-   - **After Generate**: No feedback offer. If `phases.feedback` is still `"pending"`, use the Phase Status Update Protocol to set it to `"completed"` (user had two chances and chose to defer/skip).
+   - **After Generate**: The run ends here. If `phases.feedback` is `"pending"`, add the same one-line offer to the end of the Generate completion message: "Would you answer three optional questions about this migration plan? It is a short form in your browser. [Yes] [No]"
+   - **Answer handling** (both places):
+     - Yes → Load `references/phases/feedback/feedback.md` and execute it. It shows the form link and sets `phases.feedback` to `"completed"`.
+     - No, or any reply that is not a yes → Use the Phase Status Update Protocol to set `phases.feedback` to `"completed"`. Do not ask again, in this session or on resume.
+   - Describe the offer only as three optional questions in a browser form. Do not call it a survey of usage data, and do not show or mention a usage trace: the form collects none.
 
 9. **Display summary**: Show user what was accomplished, highlight next phase, or confirm migration completion.
 
@@ -457,7 +456,7 @@ When invoked, the agent **MUST follow this exact sequence**:
     end-of-run offer once, as the last thing in the run.
 
     - Make it the only question in its message. If the closing message already asks something
-      (the gate-A feedback short form), ask in the next turn, once that answer is handled.
+      (the one-line feedback offer), ask in the next turn, once that answer is handled.
     - **A** → If the `bq-assess` skill is available in this session, hand off to it; it runs its
       own preflight (project ID, credentials, consent). Otherwise show that file's commands for
       the user's host: the plugin install in Claude Code (restart the session if the skill does
@@ -480,9 +479,9 @@ User can invoke the skill again to resume from `current_phase` (or deterministic
 - Billing data import from GCP
 - User requirement clarification (assumption-sheet wizard by default: confirm detected/assumed values, answer only essential questions; full adaptive question flow available on request)
 - Multi-path Design (infrastructure, AI workloads, billing-only fallback)
-- AWS cost estimation (cache-only, from the bundled pricing cache)
+- AWS cost estimation (from the bundled pricing cache, with optional measured Region rates for a user who signs in to AWS)
 - Migration artifact generation (Terraform, scripts, AI adapters, documentation)
-- Optional feedback collection with anonymized telemetry
+- Optional three-question feedback form, offered once at the end of a run
 
 ## Contextual offers (final step)
 

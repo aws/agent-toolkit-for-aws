@@ -34,7 +34,7 @@ For each PRIMARY resource in the cluster:
      2. **Attribute them to this parent.** If there is exactly **one** `google_app_engine_application` in the inventory, all app_version resources belong to it. If there are **multiple** parents, match each app_version to the parent with the same `project`; if `project` is absent on the resources (provider-level in Terraform) with multiple parents, you cannot attribute reliably — map each parent to a single EB environment, add a `warnings` entry naming the ambiguity, and skip sub-steps 4–6 for the ambiguous parents.
      3. **If none were found** (billing-only or partial Terraform): emit a single EB environment, detect the platform from app source, note the assumption in `warnings`, and skip the remaining sub-steps.
      4. **Group by `service`.** An app_version with no `service` argument belongs to service `"default"` (App Engine semantics). Multiple versions of the same service (e.g. `v1` and `v2`, both `service = "myapp"`) are **one** service → **one** EB environment. Pick the config-source version per service: prefer the version with `serving_status = "SERVING"`; if several (or none) are SERVING, pick the highest `version_id` by case-insensitive lexical order, and add a `warnings` entry noting the tie-break so the choice is reproducible.
-     5. **Emit one mapping per distinct `service`**, all under a single EB application named for the parent. Give each mapping a **unique `gcp_address`** of the form `<parent gcp_address>#<service>` — where `<parent gcp_address>` is the parent's Terraform address (e.g. `google_app_engine_application.example#default`, `google_app_engine_application.example#worker`) — so per-service mappings don't collide; keep `gcp_type: "google_app_engine_application"`. These per-service mappings **replace** the parent's single mapping — do **not** also emit a bare-parent-address mapping (no `#service` suffix); the parent is represented only by its per-service environments, so the output has exactly one resource per App Engine service, not N+1. Derive each field **from that service's own version config** (see `design-refs/elastic-beanstalk.md` Sizing Defaults): `runtime` → EB platform; scaling block (`automatic_scaling` / `basic_scaling` / `manual_scaling`) → EB `environment_type` (multi-instance/autoscaled → LoadBalanced, single/manual-1 → SingleInstance) and **both** `min_instances` and `max_instances` so Generate can emit ASG MinSize/MaxSize. Read the min/max from the correct provider field for the scaling block present: Standard `automatic_scaling.standard_scheduler_settings.{min_instances,max_instances}`; Standard `basic_scaling.max_instances` (min 1); Standard/Flexible `manual_scaling.instances` (min = max = that count); Flexible `automatic_scaling.{min_total_instances,max_total_instances}`. Default max to min when the block declares no maximum. `instance_class` (Standard) or `resources` (Flexible) → `instance_type` (Graviton `t4g.*` default); `env_variables` → carry into `aws_config.env_variables` so Generate can emit the `aws:elasticbeanstalk:application:environment` settings. Do **not** use Q6 availability for EB sizing — that governs databases only.
+     5. **Emit one mapping per distinct `service`**, all under a single EB application named for the parent. Give each mapping a **unique `gcp_address`** of the form `<parent gcp_address>#<service>` — where `<parent gcp_address>` is the parent's Terraform address (e.g. `google_app_engine_application.example#default`, `google_app_engine_application.example#worker`) — so per-service mappings don't collide; keep `gcp_type: "google_app_engine_application"`. These per-service mappings **replace** the parent's single mapping — do **not** also emit a bare-parent-address mapping (no `#service` suffix); the parent is represented only by its per-service environments, so the output has exactly one resource per App Engine service, not N+1. Derive each field **from that service's own version config** (see `design-refs/elastic-beanstalk.md` Sizing Defaults): `runtime` → EB platform, written to `aws_config.platform` as `<Family> <version> running on 64bit Amazon Linux 2023`: when the version's platform branch is retired (`design-refs/elastic-beanstalk.md` Retired language versions; `python39` → Python 3.9, retired 2026-08-13), write the lowest supported branch of the family instead (Python 3.11 when this was written) and add a `warnings[]` entry naming the service, the source version and the branch chosen; scaling block (`automatic_scaling` / `basic_scaling` / `manual_scaling`) → EB `environment_type` (multi-instance/autoscaled → LoadBalanced, single/manual-1 → SingleInstance) and **both** `min_instances` and `max_instances` so Generate can emit ASG MinSize/MaxSize. Read the min/max from the correct provider field for the scaling block present: Standard `automatic_scaling.standard_scheduler_settings.{min_instances,max_instances}`; Standard `basic_scaling.max_instances` (min 1); Standard/Flexible `manual_scaling.instances` (min = max = that count); Flexible `automatic_scaling.{min_total_instances,max_total_instances}`. Default max to min when the block declares no maximum. `instance_class` (Standard) or `resources` (Flexible) → `instance_type` (Graviton `t4g.*` default); `env_variables` → carry into `aws_config.env_variables` so Generate can emit the `aws:elasticbeanstalk:application:environment` settings. Do **not** use Q6 availability for EB sizing — that governs databases only.
      6. **Finalize.** Each emitted per-service mapping keeps `confidence: "deterministic"`, `human_expertise_required: false`, a non-empty `rationale` (e.g. `"Direct Mapping: App Engine service <service> → Elastic Beanstalk environment"`), and records the source `service` in `aws_config`. The `*_app_version` resources themselves are Skip Mappings — **not** emitted as separate output resources (config sources, no standalone cost). This step **owns their `warnings[]` entry**: add one per consumed version naming the version and the EB environment it fed (see `fast-path.md` → Skip Mappings + Secondary Behavior Lookups). Step 3 handles only versions this step did **not** consume, so there is no double-warning.
 5. If `gcp_type` is `google_sql_database_instance` with PostgreSQL or MySQL engine: **always proceed to Pass 2** (Cloud SQL is not in Direct Mappings — see `fast-path.md`). Confidence = **`inferred`** after rubric.
 6. If not found (or conditions not met): proceed to Pass 2 (confidence will be **`inferred`** after rubric, or **`billing_inferred`** on the billing-only path).
@@ -103,6 +103,16 @@ For each SECONDARY resource:
 2. Apply fast-path (most secondaries have deterministic mappings)
 3. If rubric needed: apply the **BigQuery specialist gate** (Pass 2 step 0) first when `gcp_type` starts with `google_bigquery_`; otherwise apply the same 6-criteria approach as Pass 2
 
+### Finalize measured sizing (every EC2 and RDS mapping)
+
+After Pass 1, Pass 2 and Step 3 have run, run `$PLUGIN_ROOT/skills/gcp-to-aws/scripts/size-from-utilization.py` once against `gcp-resource-inventory.json` and `preferences.json` (command and rule in `design-refs/compute.md` § Measured sizing; Cloud SQL half in `design-refs/database.md` § Measured sizing) and copy each decision onto its mapping: `aws_config.instance_type` or `instance_class` (plus `allocated_storage` ← the decision's `storage.allocated_gib`, `iops`, `throughput_mbps`, `rds_proxy` for RDS — `allocated_storage` is the one storage key Estimate prices), `sizing_provenance`, `like_for_like`, and `declared_reason` / `sizing_note` / `sized_from` when present; append the decision's `warnings[]` to the design's `warnings[]`. For an EC2 mapping whose `graviton.target_architecture` is `x86_64`, take all of those fields from the decision's `x86_equivalent` block (the full x86 decision), not from the top-level Graviton decision, so `instance_type`, `like_for_like` and `sized_from` all name x86 sizes. Every `google_compute_instance` → EC2 and `google_sql_database_instance` → RDS mapping leaves Design with `sizing_provenance` set, `"declared"` when the inventory carries no `utilization` at all. This step sets fields on the mapping; it never changes `aws_service`, `confidence`, or the Q6 topology.
+
+For each `google_compute_instance` mapped to **EC2**, also set `aws_config.root_volume` from the boot disk per `design-refs/compute.md` § Boot disk → EC2 root volume (`knowledge/design/disk-ebs-sizing.json`). A VM mapped to Fargate/Lambda gets no `root_volume` (ephemeral storage); an EKS node gets none **yet** either — `estimate-infra.md` has no EKS worker-node pricing row, so a `root_volume` there would be data no line consumes. `root_volume` is `aws_config` on the compute row, never a separate `services[]`/cluster resource.
+
+### Finalize `ecs_mode` (every Fargate mapping — fast-path and rubric alike)
+
+After Pass 1, Pass 2, and Step 3 have run for a cluster, and after sizing (`aws_config.cpu` / `memory_mb`) and the Graviton block are set, walk **every** mapping in the cluster with `aws_service: "Fargate"` — `google_cloud_run_service` and `google_cloud_run_v2_service` from the `Always` direct path, Cloud Functions or App Engine routed to Fargate by the rubric, GKE workloads under `kubernetes: "ecs-fargate"` — and apply `design-refs/compute.md` § ECS Fargate Mode to set `aws_config.ecs_mode` (`"express"` | `"standard"`) and `aws_config.ecs_mode_reason`. This step runs regardless of whether `compute.md` was loaded for a rubric decision: a v2-only Cloud Run inventory never enters Pass 2, so this is the only place its mode is decided. No Fargate mapping leaves Design without `ecs_mode`; Estimate and Generate read it, and both treat a design saved without the key (pre-dating this step) as `"standard"`. Deterministic service selection is unchanged — this step sets a field on the mapping, it never changes `aws_service` or `confidence`.
+
 ## Step 3.5: Validate AWS Architecture (using AWS MCP Server)
 
 If `aws_service` is **`Deferred — specialist engagement`**, **do not** validate against concrete AWS analytics SKUs; add a `warnings[]` entry that specialist engagement is required.
@@ -111,9 +121,13 @@ If `aws_service` is **`Deferred — specialist engagement`**, **do not** validat
 
 For each mapped AWS service, verify:
 
-1. **Regional Availability**: Is the service available in the target region (e.g., `us-east-1`)?
-   - Use `aws___get_regional_availability` to check regional support
-   - If unavailable: add warning, suggest fallback region
+1. **Regional Availability**: run `references/vendored/region/region-availability.md` once the
+   design is final. It looks the services up by their exact catalog names, derives a status per
+   service from the raw answers, and writes `region-availability.json`. Do not call
+   `aws___get_regional_availability` here with names of your own: the tool rejects any spelling that
+   is not exactly the catalog's, and a cfn-only answer is not confirmation. A `blocked` verdict is
+   not "informational": tell the user and stop at the offer in that procedure's Step 5, because
+   Generate does not run on it.
 
 2. **Feature Parity**: Do required features exist in AWS service?
    - Match GCP features from `preferences.json` design_constraints
@@ -124,7 +138,8 @@ For each mapped AWS service, verify:
    - Check best practices and gotchas via `aws___search_documentation`
    - Add to warnings if applicable
 
-**If AWS MCP Server unavailable:**
+**If AWS MCP Server unavailable:** the regional-availability check still runs, and records
+every service as `unverified` with reason `mcp_unavailable` (never `ok`). For the other checks:
 
 - Set `validation_status: "skipped"` in output
 - Note in summary: "Architecture validation unavailable (non-critical)"
@@ -167,7 +182,8 @@ application replica requirement.
           "gcp_config": {
             "machine_type": "n2-standard-2",
             "zone": "us-central1-a",
-            "boot_disk_size_gb": 100
+            "boot_disk_size_gb": 100,
+            "boot_disk_type": "pd-balanced"
           },
           "aws_service": "Fargate",
           "aws_config": {
@@ -194,6 +210,25 @@ application replica requirement.
   "warnings": [
     "service X not fully supported in us-east-1; fallback to us-west-2"
   ]
+```
+
+This VM mapped to **Fargate**, so it carries no `root_volume` (ephemeral storage). Had the rubric chosen **EC2**, the same boot disk would add an `aws_config.root_volume` (`design-refs/compute.md` § Boot disk → EC2 root volume):
+
+```json
+{
+  "aws_service": "EC2",
+  "aws_config": {
+    "instance_type": "m7g.large",
+    "region": "us-east-1",
+    "root_volume": {
+      "volume_type": "gp3",
+      "size_gib": 100,
+      "size_source": "declared",
+      "source_disk_type": "pd-balanced",
+      "baseline_iops": 3000,
+      "baseline_throughput_mib_s": 125
+    }
+  }
 }
 ```
 
@@ -208,6 +243,7 @@ application replica requirement.
 - Every `google_sql_database_instance` resource has `aws_service` ∈ {`RDS PostgreSQL`, `RDS MySQL`, `Aurora PostgreSQL`, `Aurora MySQL`} with non-empty `rationale` citing Q6 availability value. If `availability` is `single-az` or `multi-az`, `aws_service` MUST be RDS (not Aurora). If `multi-az-ha` or `multi-region`, MUST be Aurora.
 - All `confidence` values are either `"deterministic"` or `"inferred"`
 - All `rationale` fields are non-empty
+- Every `aws_service: "Fargate"` resource has `aws_config.ecs_mode` ∈ {`"express"`, `"standard"`} and a non-empty `aws_config.ecs_mode_reason` (Finalize `ecs_mode` step — both Cloud Run API versions included)
 - Every resource from every evaluated cluster appears in the output
 - No duplicate `gcp_address` values across clusters
 - Output is valid JSON
@@ -217,8 +253,9 @@ application replica requirement.
 Before returning control to `design.md`, require:
 
 - `aws-design.json` exists and passes the Output Validation Checklist above.
+- When `services[]` is non-empty: `region-availability.json` exists, validates against its contract, and is current (its `target_region` equals `preferences.json` `design_constraints.target_region.value` and its `services[].aws_service` values are exactly the distinct `aws_service` strings of `services[]`). When `services[]` is empty: no `region-availability.json` exists.
 
-If this gate fails: STOP and output: "design-infra did not produce a valid `aws-design.json`; do not complete Phase 3."
+If this gate fails: STOP and output: "design-infra did not produce a valid `aws-design.json` and `region-availability.json`; do not complete Phase 3."
 
 ## Present Summary
 

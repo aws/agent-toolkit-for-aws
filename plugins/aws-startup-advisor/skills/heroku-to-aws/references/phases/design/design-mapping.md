@@ -40,7 +40,8 @@ Create the `aws-design.json` output structure in memory:
     "total_services": 0,
     "total_apps_migrated": 0,
     "fir_workloads_detected": [],
-    "fir_generation_note": ""
+    "fir_generation_note": "",
+    "postgres_followers_collapsed": []
   },
   "services": [],
   "deferred": [],
@@ -64,6 +65,7 @@ Extract from `preferences.json`:
 Resolve once before mapping formations:
 
 1. `cpu_architecture` = `preferences.workshop.cpu_architecture` if set, else `"x86_64"`.
+   - **CNB override (per app):** when `preferences.operational.containerization_method == "cnb_heroku_builder"` and the formation's app resolves to CNB per app (`apps[].stack` other than `"container"` **and** the app is not listed in `preferences.operational.dockerfile_apps[]`, and `containerization_status` is not `"containerized"` — the same rule as `generate-terraform.md` Step 5.5 § "Containerization method per app"), use `"x86_64"` for that app's formations regardless of the preference, and append warning `cnb_architecture_x86` naming the app once: "App `{heroku_app}` is built with Cloud Native Buildpacks; the generated build publishes a linux/amd64 image (`pack build --platform linux/amd64`; `heroku/builder:22` is amd64-only and `:24`/`:26` are multi-arch), so its formations stay on x86_64." Apps that ship their own Dockerfile (`stack == "container"` or listed in `dockerfile_apps`) follow the preference as usual.
 2. When `"arm64"`:
    - **Elastic Beanstalk**: use `ec2_instance_type_arm64` from the matched `dyno-eb-sizing.json` row when present; else use `ec2_instance_type` and append warning `architecture_fallback_x86` naming the formation.
    - **Fargate**: set `aws_config.cpu_architecture` to `"ARM64"` (task size from `dyno-fargate-sizing.json` unchanged — Fargate ARM is a runtime arch flag). Prefer Estimate rates `fargate.per_vcpu_hour_arm64` / `per_gb_mem_hour_arm64` when present.
@@ -173,6 +175,8 @@ Continue with the next resource after the Fargate entry is appended. This guard 
    }
    ```
 
+   For a **web** process type, add the two Private Space inputs from 3D.1 exactly as the Fargate ALB entry does (step 6 below): `"scheme": "internal"` when the app's `internal_routing` is `true` (otherwise `"internet-facing"`), and `"trusted_ip_ranges": [...]` copied verbatim from the app's space when that list is non-empty. Generate reads them from the EB entry (`ELBScheme`, private `ELBSubnets`, no WAF association for internal; its own restricted ACL for ranges).
+
 6. **Multi-instance non-web safety check**: The EB branch MUST NOT emit SingleInstance environments for persistent non-web formations with `quantity > 1`; those formations are routed to Fargate by the Horizontal Non-Web Capacity Guard above.
 
 7. **No separate ALB entry**: EB LoadBalanced environments include ALB automatically. SingleInstance environments have no ALB. Do NOT produce separate ALB service entries for any EB environment.
@@ -220,12 +224,17 @@ Continue with the next resource after the Fargate entry is appended. This guard 
        "desired_count": <desired_count>,
        "container_image": "placeholder:{heroku_app}-{process_type}",
        "process_type": "{process_type}",
-       "load_balancer": <true if process_type == "web", false otherwise>
+       "load_balancer": <true if process_type == "web", false otherwise>,
+       "ecs_mode": "<express|standard>",
+       "ecs_mode_reason": "<one line>",
+       "placement": "<public_subnets when ecs_mode == \"express\", otherwise omit>"
      }
    }
    ```
 
-6. **ALB for web process types**: If `process_type == "web"`, produce an additional ALB entry:
+   **`ecs_mode`:** `"express"` when ALL of: `process_type == "web"`; `fargate_cpu <= 4096` and `fargate_memory <= 8192`; `preferences.design_constraints.release_strategy` is absent or `"canary"`; `dns_strategy != "route53"` (a Route 53 cutover needs a Terraform-owned ALB); the app is **not** in a Private Space (§ 3D restricted inbound rules need tasks in private subnets behind a Terraform-owned ALB whose security group this skill controls); the app does **not** resolve to CNB (`app_containerization_method != "cnb_heroku_builder"`, resolved per app by the CNB override rule in step 3: a CNB image comes from the app's own ECR repository and a `var.image_tag_<app>` that stays empty until the first build, with `desired_count` 0 until then, and the Express template takes its image from a `container_image_*` variable that a CNB app never declares, so a CNB web formation uses the standard ECS service path). Otherwise `"standard"`, with the first failing condition as the reason (`worker`, `task_size`, `release_strategy`, `route53_cutover`, `private_space`, `cnb_image`). ECS Express Mode is a standard ECS service AWS provisions — Fargate cluster, ALB with HTTPS and ACM certificate, auto scaling, logs, canary deployments, AWS-provided endpoint — at no extra charge; up to 25 Express services share one ALB ([docs](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-work.html)). **Public ingress vs task placement:** Express Mode derives the ALB scheme from the task subnets — public subnets give an internet-facing ALB with public task IPs, private subnets give an internal ALB ([network defaults](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-work.html#express-service-network-defaults)). A Heroku web dyno is internet-facing, so an `express` web formation is generated with its tasks in the **public** subnets (record `"placement": "public_subnets"` in `aws_config`); a web formation whose tasks must stay in private subnets is `standard`. Estimate and Generate read `ecs_mode` from this entry; a design with no `ecs_mode` key (saved before this field existed) is read as `"standard"` by both.
+
+6. **ALB for web process types**: If `process_type == "web"` AND `aws_config.ecs_mode == "standard"`, produce an additional ALB entry (an `express` web formation gets its ALB from Express Mode — do not emit one):
 
    ```json
    {
@@ -242,7 +251,7 @@ Continue with the next resource after the Fargate entry is appended. This guard 
    }
    ```
 
-   Non-web process types (worker, clock, custom) do NOT get an ALB. Release process types are skipped because they are run-once deployment hooks.
+   Non-web process types (worker, clock, custom) do NOT get an ALB. Release process types are skipped because they are run-once deployment hooks. Every internet-facing ALB entry gets the WAF web ACL from tf-best-practices § Internet-facing ALB when `compute.tf` is generated. Two Private Space inputs shape the entry (3D.1): when the app's `internal_routing` is `true`, write `"scheme": "internal"` instead; when the app's space (`resources[]` entry with `resource_type == "space"` and `config.space_name == apps[].space`) has a non-empty `config.trusted_ip_ranges`, copy that list verbatim to `aws_config.trusted_ip_ranges` on the ALB entry so Generate emits a restricted web ACL for it (Generate drops `/0` entries per address family and treats the list as unrestricted only when it contained `0.0.0.0/0`, since the generated load balancers are IPv4-only; Design copies it unchanged so the report can show it). The same two fields go on an Elastic Beanstalk web entry (step 5 above). An ECS Express web formation gets no ALB entry (Express manages its own ALB); Generate records that its ALB carries no WAF (Step 6, `express_alb_no_waf`).
 
 7. Append entries to `services[]`. Increment `metadata.total_services`.
 
@@ -256,7 +265,20 @@ Continue with the next resource after the Fargate entry is appended. This guard 
 
 **Mapping logic:**
 
-1. Extract `config.plan`, `config.connection_pooling` from the resource.
+1. Extract `config.plan`, `config.connection_pooling`, and (when live discovery ran) `config.pg_role` from the resource.
+   - **Follower: defer to the end of Step 2.** If `config.pg_role == "follower"`: do NOT design a
+     separate database now. Push `{ "resource_id", "heroku_app", "leader": config.pg_leader, "plan": config.plan, "data_size_gb" }`
+     onto a `pending_followers[]` working list and continue to the next resource. Followers
+     are resolved in **2B-F** (below, after every leader has been mapped), because a follower's
+     read capacity must land on a leader that actually exists in `services[]`. Its
+     bytes are a proven copy only when 2B-F resolves the leader, and then the follower is
+     recorded in `metadata.postgres_followers_collapsed[]`. An unresolved follower is not
+     recorded there, because without the leader we cannot prove the data exists elsewhere in
+     the estate. Design computes no data-volume total itself; a consumer that totals data
+     volume (the estate workbook) excludes exactly the followers listed in that array.
+   - **Fork.** If `config.pg_role == "fork"`: a fork is an independent point-in-time copy that may have diverged. Design it as a normal database (continue below) but add to `warnings[]`:
+     > "`{resource_id}` is a Heroku fork of `{config.pg_leader}`. Confirm with the customer whether it is still needed on AWS; forks are often stale experiment or reporting copies and inflate the data-volume total."
+   - **No `pg_role`** (Terraform-only discovery): apply no collapse — Terraform cannot express follow relationships. If one app owns more than one `heroku-postgresql` add-on, add one warning per app: "App `{heroku_app}` owns {n} Heroku Postgres add-ons; live discovery was not available to tell leaders from followers, so each is designed as a separate database."
 
 2. **Plan lookup**: Match `config.plan` (case-insensitive) against the Postgres Plan Table.
 
@@ -278,10 +300,53 @@ Continue with the next resource after the Fargate entry is appended. This guard 
    - `single-az` or `multi-az` → **RDS PostgreSQL** (use "Recommended RDS Instance Class" column)
    - `multi-az-ha` or `multi-region` → **Aurora PostgreSQL** (use "Recommended Aurora Instance Class" column)
 
+   2a. **Sizing basis** (after the plan row is found). Applies only when ALL of:
+   `preferences.data.database_sizing_basis == "measured"` (written only with
+   `sources.Q6d: "user"`); this add-on's `resource_id` is in
+   `preferences.data.rightsizing_candidates_shown[]` (the databases the user saw in Q6d —
+   never re-size one they did not see); and the add-on is still a candidate under the
+   Clarify Q6d **Right-sizing rule** (`clarify-interview.md` § Q6d). That rule is the only
+   definition of `plan_storage_gb`, the follower and `pg_role` handling, `utilization_pct`,
+   `fitting_plan` and what makes a database a candidate: apply it exactly as written
+   there and do not restate or vary it here. This step only does the lookup:
+   - Use the `fitting_plan` row of `postgres-rds-sizing.json` for steps 5–6 below instead
+     of the plan-name row. This is still a direct lookup — by storage instead of by name —
+     not a recomputation of instance class from RAM. No rounding and no 20 GB minimum is
+     applied when choosing the row; the RDS storage minimum applies to allocated storage
+     in step 6 only.
+   - Set `aws_config.sizing_basis: "measured"`, `aws_config.sized_as_plan: "<fitting_plan>"`,
+     and keep `aws_config.source_plan: "<config.plan>"`. These three keys are provenance
+     for the report and workbook; nothing else reads them.
+   - Add one warning per app: "`{heroku_app}` Postgres sized from measured data
+     ({data_size_gb} GB on a {plan} plan with {plan_storage_gb} GB): using the
+     {sized_as_plan} row. The row was chosen by storage only; confirm the plan was not
+     chosen for memory, connections or query load."
+
+   Otherwise set `aws_config.sizing_basis: "plan"` and continue with the plan-name row.
+   Never apply this to Advanced-tier add-ons (`tier: "advanced"`), which are sized from
+   `advanced_pools[]`.
+
+   Worked cases (pricing-cache Storage): `standard-4` (768 GB) holding 200 GB is 26.04% →
+   not a candidate, `plan` row. `standard-2` (256 GB) holding 31 GB is 12.11%, 62 GB fits
+   `standard-0` (64 GB) → `standard-0` row. `standard-2` holding 40.5 GB is 15.82% but 81 GB
+   does not fit `standard-0`, so `fitting_plan == plan` → not a candidate. `essential-0`
+   (1 GB) holding 0.1 GB → no smaller row exists → not a candidate.
+
 5. **Instance class**: Read directly from the matched table row. The table already provides the minimum adequate instance class.
 
-6. **Storage**: Read the Storage column from the matched row. Configure storage allocation ≥ this value.
+6. **Storage**: Read the Storage column from the matched row. Configure storage allocation ≥ this value and ≥ 20 GB (the RDS minimum for gp3; this floor applies to allocated storage only, never to the row selection in step 2a).
 
+   6a. **Engine version** (after the storage step). Use the PostgreSQL major the source database already
+   runs, never a lower one: a dump restores into the same or a newer major, not an older one, so a lower
+   target cannot receive the data. Read `config.pg_version` (Discover captures it as `pg:info` prints it,
+   e.g. `"16.4"`) and take the integer before the first `.` as a string: `"16.4"` -> `"16"`,
+   `"18"` -> `"18"`. Use the same value for RDS PostgreSQL and Aurora PostgreSQL; both offer 15 through
+   18. When `pg_version` is absent or has no leading integer (an add-on found only in Terraform, or a
+   failed `pg:info` capture), use `"18"`, the newest major RDS and Aurora both offer and Heroku's default,
+   and add the warning: "Source PostgreSQL version for `{heroku_app}` was not captured. Defaulted the
+   target to PostgreSQL 18. Confirm the source version before migrating: a target older than the source
+   cannot be restored into." Do not choose a version from the plan, the instance class or the
+   availability preference.
 7. **Multi-AZ deployment**: If availability is `multi-az`, `multi-az-ha`, or `multi-region`, set `multi_az: true`.
 
 8. **Connection pooling → RDS Proxy**: If `config.connection_pooling == true`, set `rds_proxy: true`.
@@ -300,13 +365,54 @@ Continue with the next resource after the Fargate entry is appended. This guard 
        "instance_class": "<from table>",
        "multi_az": <true|false>,
        "storage_gb": <from table, numeric>,
-       "engine_version": "15",
-       "rds_proxy": <true|false>
+       "engine_version": "<major from step 6a, e.g. \"16\">",
+       "rds_proxy": <true|false>,
+       "read_replicas": 0
      }
    }
    ```
 
+   `read_replicas` is finalized by 2B-F; it counts Heroku followers served by this
+   database and drives the generated replica / reader instances and their cost.
+
 10. Append to `services[]`. Increment `metadata.total_services`.
+
+#### 2B-F: Resolve followers (run once, after the Step 2 pass over all resources)
+
+An RDS Multi-AZ standby cannot serve reads, and the Estimate prices only what is in
+`services[]`, so a follower must become either generated, priced read capacity on its
+leader or an explicit deferral. Never a warning alone. For each entry in `pending_followers[]`:
+
+1. **Find the leader.** `leader` is an **attachment name** (the value after `Following:` in
+   `pg:info`, e.g. `HEROKU_POSTGRESQL_TEAL`), not an inventory `resource_id`. The leader is
+   the `heroku-postgresql` add-on on the same `heroku_app` whose
+   `config.pg_attachment_names[]` contains that name. Exactly one match is required. Heroku
+   does not require a follower and its leader to share an app, so a follower of a database
+   on another app will not match here and falls through to step 3.
+2. **Leader mapped** (a `services[]` entry exists with `source_resource_id` equal to the
+   leader's `resource_id`): increment that entry's `aws_config.read_replicas` (default `0`).
+   Record `{ "resource_id", "leader_resource_id", "plan", "served_by": "rds_read_replica" | "aurora_reader" }`
+   in `metadata.postgres_followers_collapsed[]` (this array is what marks the follower's
+   `data_size_gb` as a proven copy for any consumer that totals data volume), and add to
+   `warnings[]` the branch-accurate text:
+   - Aurora leader:
+     > "`{resource_id}` (Heroku follower of `{leader}`) is served by the Aurora cluster reader endpoint of `{leader_resource_id}` — one reader instance per follower is generated in `rds.tf` and priced in the Estimate. Point the app's read connections at the reader endpoint. No separate database."
+   - RDS leader:
+     > "`{resource_id}` (Heroku follower of `{leader}`) is served by an RDS read replica of `{leader_resource_id}` — an RDS Multi-AZ standby does not serve reads, so one `aws_db_instance` read replica is generated in `rds.tf` and priced in the Estimate. Point the app's read connections at the replica endpoint. No separate database."
+   Generate emits one `aws_db_instance` read replica per `read_replicas` on RDS, and
+   `1 + max(1, read_replicas)` cluster instances on Aurora (the cluster always has one reader;
+   extra followers add readers). The Estimate prices those instances.
+3. **Leader not mapped** (no attachment-name match on the app, ambiguous, or the leader itself
+   went to the Specialist Gate): add a Specialist Gate entry (Step 2F format) with
+   `reason: "Follower of unresolved leader {leader} — read capacity not designed"` and add to
+   `warnings[]`:
+   > "`{resource_id}` follows `{leader}`, which did not resolve to a Heroku Postgres add-on on `{heroku_app}`. The leader may live on another app (Heroku does not require followers to share an app with their leader), or it was itself deferred. Confirm the leader with the customer; its read capacity is not designed and the follower's `data_size_gb` stays in the data-volume total because it cannot be proven to be a copy."
+   Do not attach the follower to any other database. The deferral is deliberate: a Specialist
+   Gate entry is visible in the report, whereas designing the follower as a standalone
+   database would silently price a database the customer may not need.
+4. Never add a follower to `services[]` on its own. Set `aws_config.read_replicas: 0`
+   explicitly on every Postgres entry that gained none, so Generate and the Estimate read a
+   number, not an absence.
 
 ---
 
@@ -339,31 +445,33 @@ Continue with the next resource after the Fargate entry is appended. This guard 
      - Set `multi_az: false`
      - Set `automatic_failover: false`
 
-5. **Engine version**: Use the source plan's Redis Version column. Select a compatible ElastiCache engine version (same major version). For example, source `7.0` → ElastiCache `7.0`.
+5. **Engine**: `valkey`. Valkey is ElastiCache's default engine for new clusters, is compatible with Redis OSS commands, data structures, and clients, costs 20% less per node (33% less on ElastiCache Serverless), and is the only ElastiCache engine Database Savings Plans cover. Select Redis OSS only when the source depends on a Redis module or feature Valkey does not provide, and record why in the rationale. Heroku Key-Value Store (Heroku Redis) exposes no modules, so Valkey is always the default here; set `aws_config.engine: "redis"` only on an explicit user request and record the reason.
+6. **Engine version**: engine-aware. For `engine: "valkey"` pick the current ElastiCache Valkey version that is at least as new as the source Redis version's feature set — source Redis `6.2` or `7.0` → Valkey `7.2` (or the latest 8.x when the user wants the newest engine). For the explicit `engine: "redis"` exception pick a supported ElastiCache Redis OSS version with the same major as the source (`7.0` → `7.1`; ElastiCache Redis OSS supports 7.1 and earlier) and label the entry `aws_service: "ElastiCache Redis"`. The source `redis_version` is provenance, not the target value.
 
-6. **Encryption in-transit**: If `config.encryption_in_transit == true` (or table Encryption column is "Yes"), set `transit_encryption: true`.
+7. **Encryption in-transit**: If `config.encryption_in_transit == true` (or table Encryption column is "Yes"), set `transit_encryption: true`.
 
-7. **Produce ElastiCache entry**:
+8. **Produce ElastiCache entry**:
 
    ```json
    {
      "service_id": "elasticache:{heroku_app}:redis",
      "source_resource_id": "{resource_id}",
      "heroku_app": "{heroku_app}",
-     "aws_service": "ElastiCache Redis",
+     "aws_service": "<ElastiCache Valkey | ElastiCache Redis — matches aws_config.engine>",
      "confidence": "deterministic",
      "aws_config": {
        "region": "{target_region}",
+       "engine": "<valkey | redis>",
        "node_type": "<from table>",
        "multi_az": <true|false>,
        "automatic_failover": <true|false>,
        "transit_encryption": <true|false>,
-       "engine_version": "<compatible version>"
+       "engine_version": "<engine-aware version, e.g. Valkey 7.2 or Redis OSS 7.1>"
      }
    }
    ```
 
-8. Append to `services[]`. Increment `metadata.total_services`.
+9. Append to `services[]`. Increment `metadata.total_services`.
 
 ---
 
@@ -392,7 +500,7 @@ Continue with the next resource after the Fargate entry is appended. This guard 
 5. **Broker count and availability zones**:
 
    - Basic plans: minimum **2 brokers** across **2 AZs**.
-   - Standard/Extended/Private plans: **3 brokers** across **3 AZs**.
+   - Standard/Extended/Private/Shield plans: **3 brokers** across **3 AZs**.
    - Never fewer than 2 brokers or 2 AZs.
 
 6. **Topology preservation**:
@@ -449,7 +557,14 @@ Continue with the next resource after the Fargate entry is appended. This guard 
    | ------------------------ | ------------------------------ |
    | `papertrail`             | `papertrail`                   |
    | `sendgrid`               | `sendgrid`                     |
-   | `heroku-scheduler`       | `heroku scheduler`             |
+   | `scheduler`              | `scheduler` **                 |
+   | `advanced-scheduler`     | `advanced scheduler`           |
+   | `heroku-inference`       | `inference`                    |
+   | `herokuconnect`          | `herokuconnect`                |
+   | `rediscloud`             | `rediscloud`                   |
+   | `jawsdb`                 | `jawsdb`                       |
+   | `jawsdb-maria`           | `jawsdb maria`                 |
+   | `auth0`                  | `auth0`                        |
    | `memcachier`             | `memcachier`                   |
    | `bucketeer`              | `bucketeer`                    |
    | `cloudamqp`              | `cloudamqp`                    |
@@ -465,6 +580,13 @@ Continue with the next resource after the Fargate entry is appended. This guard 
    - `bonsai` → `bonsai elasticsearch`
    - `scout` → `scout apm`
    - `newrelic` or `new-relic` → `new relic`
+   - `heroku scheduler` → `scheduler`
+   - `connect` → `herokuconnect` (this is what `heroku-connect` becomes after the `heroku-` prefix is stripped — aliases are applied AFTER stripping, so the alias key is the stripped form)
+   - `heroku connect` → `herokuconnect` (display-name path; a space, not a hyphen, so no prefix strip applies)
+   - `herokuconnect` matches its row directly
+   - `jawsdb-maria` → `jawsdb maria`
+
+   \*\* The Heroku CLI (`heroku addons --json`) reports Heroku Scheduler under the slug `scheduler` — there is no `heroku-` prefix to strip — so the fast-path row is keyed `scheduler`; the display name 'Heroku Scheduler' reaches the same row through the alias above. A run that defers `scheduler` as "Not found in Fast_Path_Table" is a normalization bug, not a missing mapping.
 
 3. **Exact case-insensitive match** the normalized name against the Fast-Path Table "Heroku Add-On" column.
 
@@ -476,6 +598,7 @@ Continue with the next resource after the Fargate entry is appended. This guard 
    - "New Relic APM" does NOT match "New Relic"
 
 4. **If matched — Single mapping** (Mapping Type = "Single"):
+   - Exception: when the matched row is `rediscloud`, skip this generic entry and apply **Step 4b** (after this list) instead.
 
    Produce one service entry:
 
@@ -521,6 +644,38 @@ Continue with the next resource after the Fargate entry is appended. This guard 
    Route to **Specialist Gate** (Step 2F).
 
 7. Append matched entries to `services[]`. Increment `metadata.total_services`.
+
+**Step 4b — Redis Cloud (`rediscloud` row): a full cache entry, not a generic one.** The
+`rediscloud` row's `aws_services` is `ElastiCache Valkey`, but a generic step-4 entry has no
+node type, engine, HA or encryption, and the Estimate and Generate both need them. When
+the matched row is `rediscloud`:
+
+- Parse the plan's memory: the Redis Cloud plan name on Heroku is its size in MB (`30`,
+  `100`, `250`, `500`, `1000`, `2500`, `5000`, …; strip any `mb` suffix). No parseable
+  integer → Specialist Gate (Step 2F) with reason `"Unrecognized rediscloud plan: {plan}"`.
+- Size the node **by memory, from the node table, not from Heroku plan rows**. Read
+  `node_memory_gib` in `redis-elasticache-sizing.json` (loaded for this case by the phase's
+  `_knowledge` `_when`). Convert the plan to GiB (`MB × 1,000,000 ÷ 1,073,741,824`), then take
+  the **smallest node** (by advertised GiB) whose usable memory, `0.75 × advertised` after
+  ElastiCache's default 25% reserved memory, is ≥ that figure. The Heroku plan rows are
+  ordered by plan name, not by memory (`premium-8` is 15 GB and sits before `premium-9`
+  at 10 GB), so scanning them in order can pick an undersized row; never scan them for this
+  case. This is the one documented exception to that file's "`memory_limit` is PROVENANCE
+  ONLY" rule: a third-party plan has no Heroku plan row to read `node_type` from, so memory
+  is the only sizing signal available. Worked examples: `12000` MB = 11.18 GiB →
+  `cache.m6g.2xlarge` (19.53 usable; `cache.m6g.xlarge` has 9.70). `2500` MB = 2.33 GiB →
+  `cache.m6g.large` (`cache.t4g.medium` has 2.32). `500` MB = 0.47 GiB → `cache.t4g.small`.
+  Plan larger than the largest node's usable memory → Specialist Gate with reason
+  `"rediscloud plan {plan} exceeds the sizing table"`.
+- Produce exactly the 2C step 8 entry shape with `service_id: "elasticache:{heroku_app}:rediscloud"`,
+  `aws_service` per the engine, `aws_config`: `engine: "valkey"`, `node_type` from the
+  chosen row, `multi_az` / `automatic_failover` from `preferences.data.redis_ha` (Redis
+  Cloud plans do not expose HA in the plan name — do not infer it), `transit_encryption:
+  true`, `engine_version` per the 2C engine-aware rule from a `7.0` source.
+- Add a warning: "`{heroku_app}` Redis Cloud `{plan}` sized by plan memory ({MB} MB →
+  {node_type}); confirm actual memory use with the customer."
+
+Skip step 4's generic entry for this row.
 
 ---
 
@@ -668,6 +823,22 @@ Determine declared dependencies from:
 
 Only include ports for services that are actually present in the design. If no Postgres → no 5432 rule. If no Redis → no 6379 rule.
 
+### 3D.1: Private Space feature equivalents
+
+A Private Space is more than a VPC. Each feature below has a different AWS equivalent, and two of them (stable outbound IPs, Trusted IP Ranges) are things third parties or the customer's own security team depend on, so the design has to name the replacement before cutover. Features and generations per [Heroku Private Spaces](https://devcenter.heroku.com/articles/private-spaces) (Dev Center, updated 2026-08-21, read 2026-11-29).
+
+| Private Space feature | Where Discover sees it | AWS equivalent the design records | Action before cutover |
+| --- | --- | --- | --- |
+| VPC peering to your own AWS VPC (Cedar only) | `config.peering.detected == true` | `vpc_design.mode: existing_vpc` (3B): the app lands inside the VPC it used to peer with | The peering connection itself retires after the Heroku side is gone; nothing to build |
+| VPN connection to another private network (Cedar only) | `config.vpn_connections[]` on the space entry (live discovery; `heroku spaces:vpn:connections`) | `aws_vpn_connection` + `aws_customer_gateway` on the VPC, or Site-to-Site VPN to the existing VGW | Deferred: when `config.vpn_connections` is non-empty, record one `warnings[]` entry `private_space_vpn_not_designed` naming each connection (design-assemble.md), and list the peer networks in `MIGRATION_GUIDE.md` |
+| Stable outbound IP addresses (allowlisted by partners, banks, on-prem gateways) | not captured; `heroku spaces:info --space <space>` "Outbound IPs" | The NAT gateway's Elastic IP(s) in `vpc.tf` (one per NAT gateway), exported as `output "nat_gateway_public_ips"`. A peered design (`vpc_design.mode: existing_vpc`) creates no NAT gateway; its egress IPs are the existing VPC's | Hand the new EIPs (from `terraform output nat_gateway_public_ips`, or the existing VPC's egress IPs for a peered design) to every party that allowlists the space's IPs and get confirmation before the DNS cutover; keep the Heroku IPs allowlisted until rollback is off the table |
+| Trusted IP Ranges (inbound allowlist on the space router) | `config.trusted_ip_ranges[]` on the space entry (live discovery; `heroku spaces:trusted-ips`). Design copies it to `aws_config.trusted_ip_ranges` on each internet-facing ALB entry of the space's apps | Its own WAF web ACL and its own input per distinct range list: `var.trusted_ip_ranges_<n>` feeds IPv4 and IPv6 `aws_wafv2_ip_set`s, and a priority-0 **block** rule fires on requests in neither, default action allow, so the managed rule groups still inspect allowed traffic. A list containing `0.0.0.0/0` (Heroku's default) is unrestricted: no restricted ACL. `::/0` alone is dropped and does not loosen the IPv4 allowlist, because the generated load balancers are IPv4-only. Entries without effective ranges stay on the shared allow-default ACL. The ALB security group stays open on 443 so the ACL does the filtering | Generate declares `var.trusted_ip_ranges` whenever the estate has a space (default `[]`, `/0` rejected) and one `var.trusted_ip_ranges_<n>` per effective list, seeded from the design. Confirm each list against the space before cutover |
+| Internal Routing (apps reachable only inside the space; Cedar only) | `apps[].internal_routing == true` (live discovery; `heroku apps:info`) | ALB with `internal = true` in private subnets (Fargate), or an Elastic Beanstalk environment with `ELBScheme = internal` and private `ELBSubnets`; ECS Service Connect / Cloud Map for service-to-service | The migrated service must not be given a public listener or a WAF association; the design's ALB or EB web entry sets `scheme: internal` |
+| DNS Service Discovery between dynos | not captured; `heroku config -a <app>` and the app code show `*.app.localspace` hostnames | ECS Service Connect or Cloud Map private DNS namespace | Replace `<process>.<app>.app.localspace` lookups in app config |
+| Shield Private Space (HIPAA/PCI-grade controls, Cedar only) | `config.shield == true` | Compliance-conditional emissions from tf-best-practices (Config, Security Hub FSBP, customer-managed KMS) | Clarify Q2 must carry the framework (`hipaa`, `pci`); a Shield space with `compliance: []` is a contradiction to raise, not to design around |
+
+Two things are new on AWS rather than equivalent: the WAF web ACL on every internet-facing ALB (Heroku's router had no managed rule groups; Trusted IP Ranges were the only L7 filter), and the account baseline in `baseline.tf`. The report may say both are added protection; it may not claim parity for the VPN or DNS Service Discovery rows until the deferred item is designed.
+
 ### 3E: No Private Space — Default Security Group
 
 If no Private Space exists, produce a standard security group:
@@ -697,14 +868,14 @@ After all resources are mapped:
 
 2. **If Fir workloads exist**:
    - Add each Fir app name to `metadata.fir_workloads_detected[]`.
-   - Set `metadata.fir_generation_note`: "Fir-generation workloads detected. No Fir-specific Terraform (ARM/Graviton instance targeting, CNB buildpack configuration) is generated in v1. These workloads are deferred to a future version."
+   - Set `metadata.fir_generation_note`: "Fir-generation workloads detected. No Fir-specific Terraform (ARM/Graviton instance targeting, Fir builder `project.toml` configuration) is generated in v1. These workloads are deferred to a future version."
    - Add a warning: "Fir-generation workloads deferred to future version: {comma-separated app names}"
 
 3. **If NO Fir workloads**:
    - Set `metadata.fir_workloads_detected` to `[]`.
    - Set `metadata.fir_generation_note`: "No Fir workloads detected; all Cedar generation."
 
-4. **CRITICAL CONSTRAINT**: Do NOT produce ARM/Graviton instance targeting or CNB buildpack configuration in ANY output, regardless of `heroku_generation` value. Fir detection is **detect-only** in v1.
+4. **CRITICAL CONSTRAINT**: Do NOT produce ARM/Graviton instance targeting or Fir-specific buildpack configuration (Fir builder `project.toml`, Fir-only process definitions) in ANY output, regardless of `heroku_generation` value. Fir detection is **detect-only** in v1. This constraint is about Fir. It does not cover `preferences.operational.containerization_method == "cnb_heroku_builder"`, which uses Cloud Native Buildpacks to containerize **Cedar** apps for AWS compute; Generate emits that path normally. CNB apps are pinned to x86_64 by the "CPU architecture resolution" step above (warning `cnb_architecture_x86`), not by this constraint.
 
 ---
 

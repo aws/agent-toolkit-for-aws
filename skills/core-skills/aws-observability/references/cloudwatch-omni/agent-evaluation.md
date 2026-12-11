@@ -53,6 +53,7 @@ Before any action that **scores, creates, edits, or deletes**, confirm the speci
 | See what evaluation already found | **Read back stored scores** (Section 7) | Query `logs.default` (not `traces.default`) with the `gen_ai.evaluation.*` field names verbatim, gate on `error.type IS NULL`, roll up **per evaluator first**, read by polarity, then drill into the WHY. |
 | Monitor an agent's quality, without naming the evaluators | **Profile, then propose** (Section 8) | Profile the agent's traffic first (token and latency extremes, prompts, tool calls), then propose an online config whose evaluators fit it, a custom evaluator for anything the built-ins do not judge, and an alert on the scores. |
 | Change the agent and prove it helped (prompt or tool edits, a CR), compare prompt versions, or A/B two prompts | **Change, re-run, compare** (Section 8) | Measure the baseline and the changed agent on **one published dataset version**, give every evaluator's result for both, and make no improvement claim and open no review until that second run exists. Stored scores split by prompt version only through a version attribute on the spans. |
+| Gate CI on agent quality, or read why a stored experiment run passed or failed | **Experiments** — [experiments.md](experiments.md) | An experiment stores runs with a rule, and the service computes each run's verdict; report that verdict and never compute one. Only when the request names an experiment, a run's verdict or a CI quality gate; a prompt or agent change measured without one stays in Section 8. |
 
 ---
 
@@ -64,7 +65,7 @@ Staged, over a bounded window (start ~1 hour, widen if the agent is idle):
 
 1. **Are spans arriving?** Filter by the agent's `resource['attributes']['service.name']` (optionally also `resource['attributes']['aws.service.type'] = 'gen_ai_agent'`); check span/trace counts and a recent `` MAX(`@timestamp`) `` (last_seen). **If that returns no rows, re-run on `service.name` alone before concluding anything** — `aws.service.type` is self-declared and absent on many healthy agents, so it turns a flowing agent into an apparent silent one. Only an empty result without that filter means nothing is reaching Omni — an upstream instrumentation gap, not something to fix here.
 2. **Is the trace continuous?** Confirm agent / LLM / tool spans are present and linked within a trace (parent/child), not orphaned single spans. Grouping the agent's spans by `scope['name']` shows which instrumentation scopes are emitting — a framework scope (e.g. `strands.telemetry.tracer`) alongside an HTTP-server scope is healthy; HTTP-only means the agent framework is not instrumented.
-3. **Is telemetry quality good?** Confirm the expected GenAI attributes are populated — model, token counts, and input/output — not just bare spans. Missing/empty attributes mean the agent emits spans but not usable agent-observability data.
+3. **Is telemetry quality good?** Confirm the expected GenAI attributes are populated — model, token counts, and input/output — not just bare spans. Missing/empty attributes mean the agent emits spans but not usable agent-observability data. Before concluding the content is lost (no message content, only HTTP spans, no token counts), load `setting-up-cloudwatch-observability` → `references/cloudwatch-omni/omni-agents-instrumentation/` — it is an instrumentation question.
 
 Report what the queries showed. If spans are absent or attributes empty, say it's an upstream instrumentation gap to fix in the agent's OTel/ADOT setup (see `setting-up-cloudwatch-observability` → `references/cloudwatch-omni/omni-agents-instrumentation/omni-agents-instrumentation.md`), not something to change here.
 
@@ -329,7 +330,70 @@ aws bedrock-agentcore-control create-online-evaluation-config \
   --enable-on-create
 ```
 
-The config name uses **underscores, not hyphens**. Report the returned `onlineEvaluationConfigId`. Naming a custom evaluator here locks it: to edit or delete that evaluator later you must remove it from this config's `evaluators` list (and from every other config naming it) — disabling the config does not unlock it. See the custom-evaluator constraints below.
+To score one deployment environment only, use the filtered `--rule` from the next subsection in
+place of the sampling-only one. The config name uses **underscores, not hyphens**. Report the returned `onlineEvaluationConfigId`. Naming a custom evaluator here locks it: to edit or delete that evaluator later you must remove it from this config's `evaluators` list (and from every other config naming it) — disabling the config does not unlock it. See the custom-evaluator constraints below.
+
+### Online evaluation for one deployment environment
+
+Without a filter, a config scores sessions from every environment the agent runs in. To
+score one environment only (for example prod), add one rule filter on the environment:
+
+```json
+{"key": "resource.attributes.deployment.environment.name", "operator": "Equals", "value": {"stringValue": "<value exactly as listed>"}}
+```
+
+- **Use the agent's `service.name` exactly as its spans carry it**, including an
+  `.<EndpointName>` suffix such as `.DEFAULT` on an AgentCore Runtime agent, in the value
+  listing, the `@logGroupName` query and `serviceNames`. Do not strip the suffix: the
+  `'<service>.DEFAULT'` rule in Section 7's field notes describes eval-result records only, not
+  spans.
+- **Take the value from the agent's spans.** List the distinct values of
+  `resource['attributes']['deployment.environment.name']` on the agent's spans over the last
+  7 days, with the same `service.name` and `aws.service.type` scope as the `@logGroupName`
+  query above (drop the `aws.service.type` line if the first result is empty). Values match
+  exactly: show them and let the user pick, and do not map "prod" to `production` by guessing.
+  `bedrock-agentcore:default` is the label AgentCore Runtime applies when the runtime has not
+  set its own environment; it is not a stage the user chose.
+- **Only the resource key works.** The filter matches
+  `resource.attributes.deployment.environment.name` only, and rule filters can only be
+  combined with AND, so there is no fallback to a span attribute. If the agent sets its
+  environment only as a span attribute, or under the older `deployment.environment` key, say
+  the config cannot select that environment, and recommend setting
+  `deployment.environment.name` as a resource attribute.
+- **How the match is applied.** This is the filter the IDE builds for one environment, and the
+  IDE treats a session as in that environment when any of the agent's spans in it carries the
+  value.
+- **No traffic yet.** For a stage that has sent no spans, the user can give the value. Say the
+  value is unverified before creating: the filter selects sessions by the value on their agent
+  spans, so the config has nothing to score until spans with that value arrive. The create
+  still carries the filter in `--rule` (below), not the sampling-only rule from the example
+  above.
+- **The filter counts toward the 5-filter limit** on `rule.filters`.
+- **One environment per config.** To score prod and staging separately, create one config per
+  environment, so each one's results can be read by its config name (Section 7).
+
+Put the filter in `rule.filters` next to the sampling config:
+
+```
+--rule '{"samplingConfig":{"samplingPercentage":10.0},"filters":[{"key":"resource.attributes.deployment.environment.name","operator":"Equals","value":{"stringValue":"<value exactly as listed>"}}]}'
+```
+
+Build the `--rule` value with a JSON encoder (for example `json.dumps`) instead of pasting the
+value into the string, so a quote in it cannot change the rule. If the value contains quotes or
+control characters, show it to the user and confirm before the create.
+
+To add the filter to an existing config, read its current `rule` with
+`get-online-evaluation-config` and send it back to `update-online-evaluation-config` with the
+filter added, so its sampling and other filters are kept. Show the user the new rule and
+confirm before the update.
+
+> **Online evaluation for one environment — state ALL of these in the answer, one by one:**
+>
+> 1. The value listing you ran (its `service.name`, key and window) with the values it returned, and the one used, or a question asking which, when none or several match.
+> 2. **The `--rule` itself, written out**: its `samplingConfig` and the filter with the key, `Equals` and the value as stored (the shape in the example above). Describing it in prose isn't enough.
+> 3. That only the resource key can be matched, with no span-attribute fallback.
+> 4. That it uses one of the five filters.
+> 5. For a value no span carries yet, that the value is unverified and nothing is scored until spans with it arrive, and the query to check for it later.
 
 ### Author a custom evaluator (only when no built-in fits)
 
@@ -364,7 +428,7 @@ Built-ins are referenced, never created or edited, and no evaluator carries a pa
 
 ## 6. Datasets (create, manage, and build from traces)
 
-A dataset is a versioned collection of schema-typed **examples** — the target for repeatable / regression evaluation, and the only way to supply ground truth (`expected_response`, `expected_trajectory`, `assertions`) to evaluators that need it. All ops on `bedrock-agentcore-control`. Optional: on-demand (Section 4) and online (Section 5) evaluation need no dataset.
+A dataset is a versioned collection of **examples** — the target for repeatable / regression evaluation, and the only way to supply ground truth (`expected_response`, `expected_trajectory`, `assertions`) to evaluators that need it. All ops on `bedrock-agentcore-control`. Optional: on-demand (Section 4) and online (Section 5) evaluation need no dataset.
 
 **Writes are real** — creating/extending a dataset costs resources. Confirm with the user before any create or delete, and never act on a non-interactive request without confirmation. The bundled helper backs this up: `create`/`add` refuse to write (exit non-zero) unless you pass `--i-have-confirmed`, which you add only after the user has confirmed. The flag is your assertion, not a check — the helper cannot tell whether confirmation happened — and it covers only the helper's own writes, so confirm separately before a direct `create-dataset-version` or delete.
 
@@ -372,31 +436,38 @@ A dataset is a versioned collection of schema-typed **examples** — the target 
 
 | Intent | operation |
 |---|---|
-| Create (examples required) | `create-dataset` |
+| Create | `create-dataset` |
 | Add / edit / remove examples | `add-dataset-examples` / `update-dataset-examples` / `delete-dataset-examples` |
 | Publish an immutable version | `create-dataset-version` |
 | Read (to support a write/summary) | `get-dataset`, `list-datasets`, `list-dataset-examples`, `list-dataset-versions` |
 | Edit metadata / delete | `update-dataset` / `delete-dataset` |
 
+**List calls that fail with the no-route error.** A Region serves `list-datasets`, `list-dataset-versions` and `list-dataset-examples` either as GET or, once AgentCore's dataset API change has reached it, as POST. In a Region that serves them as POST, an AWS CLI or SDK that predates the change still sends GET and fails these three with `AccessDeniedException` and the message `Unable to determine service/operation name to be authorized`. That message means the client is too old, not that IAM denied the call: give the user the upgrade command from [programmatic-access.md](programmatic-access.md) and have them re-run, and do not change their permissions. An IAM deny carries a different message. The other dataset operations are unaffected, and the capture helper handles the change itself.
+
 ### Core model — read before creating
 
-- `schemaType` is chosen at creation and is **immutable**:
-  - `AGENTCORE_EVALUATION_PREDEFINED_V1` — author-fixed conversation turns (what trace-derived examples use).
-  - `AGENTCORE_EVALUATION_SIMULATED_V1` — an LLM actor drives the conversation from a goal; needs `actor_profile.goal`, so it cannot be derived from a trace. Asked for a simulated dataset "from traces", offer the two real options, a PREDEFINED dataset captured from the traces or a SIMULATED one whose goals the user writes, and say `schemaType` cannot be changed once the dataset exists.
-  - `THIRD_PARTY_EVALUATION_V1` — a **flat** shape (`input`/`expected_output` at the top level, no `turns`), and what the **console** writes for a dataset built from traces, so an existing dataset is routinely this type. Read the target's `schemaType` with `get-dataset` before adding examples by hand: a PREDEFINED-shaped example is rejected with `Required field 'input' is missing from example content`, which fails the whole batch. The capture helper does this read for you.
-  - This type was renamed from `GENERIC_EVALUATION_PREDEFINED_V1`, and the old name was **removed rather than kept as an alias**: passing it to `create-dataset` now fails, and a dataset created with it earlier cannot be read back until its type is migrated. If `get-dataset` fails on a dataset that predates the rename, that is the cause — the dataset has to be recreated (or its type migrated by the service team), not worked around from here.
-- A dataset **cannot be created empty** — `create-dataset` needs a `source`, either `inlineExamples.examples` (1–1000) or an `s3Source.s3Uri` pointing at a JSONL file.
+- **Some datasets have a type and some don't.** Where `get-dataset` returns a `schemaType`, it was chosen at creation, it is **immutable**, and it decides which example shape the dataset accepts:
+  - `AGENTCORE_EVALUATION_PREDEFINED_V1` — author-fixed conversation turns in `turns` (what trace-derived examples use).
+  - `AGENTCORE_EVALUATION_SIMULATED_V1` — an LLM actor drives the conversation from a goal; needs `actor_profile.goal`, so it cannot be derived from a trace.
+  - `THIRD_PARTY_EVALUATION_V1` — a **flat** shape (`input`/`expected_output` at the top level, no `turns`), and what the **console** writes for a dataset built from traces, so an existing dataset is routinely this type.
+  - `THIRD_PARTY_EVALUATION_V1` was renamed from `GENERIC_EVALUATION_PREDEFINED_V1`, and the old name was **removed rather than kept as an alias**: passing it to `create-dataset` fails, and a dataset created with it earlier cannot be read back until its type is migrated. If `get-dataset` fails on a dataset that predates the rename, that is the cause — the dataset has to be recreated (or its type migrated by the service team), not worked around from here.
+
+  Where the Region has AgentCore's dataset API change, datasets have no type: `get-dataset` and `list-datasets` return no `schemaType`, `create-dataset` ignores it, and one dataset can hold both **fixed** scenarios (an example with `turns`) and **dynamic** ones (an example with `input` or `actor_profile`, driven by an LLM actor). Each example is checked on its own fields.
+- **Before adding examples by hand, read the target with `get-dataset`.** If it returns a `schemaType`, build every example in that type's shape: a `turns` example sent to a `THIRD_PARTY_EVALUATION_V1` dataset is rejected with `Required field 'input' is missing from example content`, which fails the whole batch. If it returns none, use `turns` for an example whose turns are written out, and `input` / `actor_profile` for one an LLM actor drives. The capture helper does this read for you.
+- **Asked for a simulated dataset "from traces"**, say that a simulated (dynamic) example needs an `actor_profile.goal` the user writes, so a trace cannot supply one. Offer the two real options: capture the traces as fixed `turns` examples, or add dynamic examples whose goals the user writes. Where the Region's datasets have a type, that type cannot be changed after creation, so the two need separate datasets (PREDEFINED and SIMULATED); where they have none, both can go in one dataset.
+- **Creating a dataset with no examples.** Where the Region's datasets have a type, a dataset **cannot be created empty** — `create-dataset` needs a `source`, either `inlineExamples.examples` (1–1000) or an `s3Source.s3Uri` pointing at a JSONL file. Where they have none, `source` is optional, but only an AWS CLI or SDK whose model marks it optional lets you leave it out; older ones still require it. So when asked for an empty dataset, ask for the initial examples, and offer an empty one only after you have confirmed both that the Region's datasets have no type (`get-dataset` on an existing one returns no `schemaType`) and that the user's client lets you omit `source` (in `aws bedrock-agentcore-control create-dataset help`, the synopsis shows `[--source <value>]` in brackets, meaning optional).
 - Writes edit the mutable **DRAFT**; `create-dataset-version` snapshots an immutable numbered version. Evaluations that need a stable target run against a published version.
 - A dataset is keyed by **`datasetId`** (the name is a display label, pattern `[a-zA-Z][a-zA-Z0-9_]{0,47}` — use underscores); an example is keyed by its server-minted **`exampleId`** (returned by `add-dataset-examples`, shown by `list-dataset-examples`), **not** its `scenario_id`.
 - **Editing or deleting an example keys off `exampleId` — resolve it first.** `update-dataset-examples` and `delete-dataset-examples` take `exampleId`s. A `traceId`, a `scenario_id`, or any id the user pasted is **not** the server-assigned `exampleId` — call `list-dataset-examples` and resolve it to the real `exampleId` before the write. Passing the wrong id deletes or overwrites the wrong example. Each entry in an update MUST carry the `exampleId` it replaces.
-- **Validation is all-or-nothing.** Every example is validated against the dataset's `schemaType` before anything lands — one bad example rejects the whole batch. Fix and resubmit; a partial batch never writes.
+- **Validation is all-or-nothing.** Every example is validated before anything lands — against the dataset's `schemaType` where it declares one, and on the example's own fields where it doesn't — and one bad example rejects the whole batch. Fix and resubmit; a partial batch never writes.
+- **Example rules for datasets with no type** (on `create-dataset`, `add-dataset-examples` and `update-dataset-examples`): every example is a fixed scenario (`turns`) or a dynamic one (`input` or `actor_profile`); `max_turns` is 1–30; each `turns[i].input` is a non-empty string or object; `expected_trajectory` entries, `actor_profile.context` and `actor_profile.goal` are strings; and customer metadata — every `metadata` key except `generation_id`, `source` and `redaction` — is at most 2,048 bytes of compact UTF-8 JSON. An inline write that breaks a rule fails with a `ValidationException` naming the example; an S3 source fails the job. Examples already stored are not rechecked.
 - **Three size limits apply, not one.** (1) **Per request:** at most **1000** inline examples / ~**5 MB** — 1001 rows is a `400` ("Member must have length less than or equal to 1000"). (2) **Per dataset:** at most **1000 examples in total** across every request — the service returns **HTTP 402 `ServiceQuotaExceededException`** ("Maximum number of examples (1000) reached for this dataset") as soon as a write would push the dataset past 1000, so `add-dataset-examples` against a dataset that already holds examples fails even when the request itself is within limits. Count the existing examples (`get-dataset` / `list-dataset-examples`) before adding, and create a second dataset when the total would exceed 1000. (3) **Per example:** at most **1 MB** serialized — a single oversized example is a `400` ("Example at index N exceeds maximum size of 1MB") and, being one bad example, rejects the whole batch; trim or drop long inputs/outputs before sending.
 - Writes accept an optional `clientToken` for idempotency — pass one when retrying a create/add so a retry cannot double-write.
-- **`delete-dataset` and `delete-dataset-examples` are destructive and not undoable** — name what will be deleted and get the user's confirmation before calling, and never widen the scope they asked for. `update-dataset` edits metadata only (the name and `schemaType` are immutable).
+- **`delete-dataset` and `delete-dataset-examples` are destructive and not undoable** — name what will be deleted and get the user's confirmation before calling, and never widen the scope they asked for. `update-dataset` edits metadata only (the name, and `schemaType` where a dataset still has one, are immutable).
 
 ### Example shapes
 
-PREDEFINED example (the trace-derived shape):
+Fixed-scenario example (the PREDEFINED shape, and the shape the capture helper writes to a dataset with no type):
 
 ```json
 {
@@ -410,7 +481,7 @@ PREDEFINED example (the trace-derived shape):
 
 `scenario_id` + `turns` (each `input` non-empty) are the minimum. Optional ground-truth fields gate which evaluators can score the example: `expected_response` → correctness; `expected_trajectory` (ordered tool names) → tool-trajectory; `assertions` → goal-success. Omit them for ground-truth-free scoring.
 
-SIMULATED example (author-supplied only — an LLM actor drives the turns, so this shape cannot come from a trace); `input`, `actor_profile.goal`, and `actor_profile.context` are required:
+Dynamic (simulated) example (the SIMULATED shape; author-supplied only — an LLM actor drives the turns, so this shape cannot come from a trace); `input`, `actor_profile.goal`, and `actor_profile.context` are required:
 
 ```json
 {
@@ -432,7 +503,7 @@ aws bedrock-agentcore-control create-dataset \
   --source '{"inlineExamples":{"examples":[ … ]}}'
 ```
 
-Returns a `datasetId`; the dataset may be `CREATING` briefly — re-check `get-dataset` until `status` is `ACTIVE`. Then `create-dataset-version --dataset-id <id>` to publish the immutable version a repeatable evaluation targets.
+Pass `--schema-type` only while `aws bedrock-agentcore-control create-dataset help` lists it: older CLI versions require it, newer ones drop the option, and the service ignores the value where datasets have no type. Returns a `datasetId`; the dataset may be `CREATING` briefly — re-check `get-dataset` until `status` is `ACTIVE`. Then `create-dataset-version --dataset-id <id>` to publish the immutable version a repeatable evaluation targets.
 
 ### Build a dataset from traces
 
@@ -451,7 +522,7 @@ Returns a `datasetId`; the dataset may be `CREATING` briefly — re-check `get-d
 
 There is no server-side "trace → example" operation, so this skill **bundles a tested helper**, [`scripts/cloudwatch-omni/capture_dataset_from_traces.py`](../../scripts/cloudwatch-omni/capture_dataset_from_traces.py), that does the whole fetch → reshape → validate → write. **Do not hand-reshape spans in the conversation** — the one-shot flow is error-prone and bloats context.
 
-1. **Retrieve and run the helper** (this skill's supplementary file — fetch it, then run it with your shell). It queries each trace's spans from CloudWatch Omni (`traces.default`), converts each into an example (root-span input, last-finishing `AGENT`-span answer, ordered tool trajectory) in the shape the target dataset's `schemaType` declares, validates every example, and writes the batch:
+1. **Retrieve and run the helper** (this skill's supplementary file — fetch it, then run it with your shell). It queries each trace's spans from CloudWatch Omni (`traces.default`), converts each into an example (root-span input, last-finishing `AGENT`-span answer, ordered tool trajectory) in the shape the target dataset accepts, validates every example, and writes the batch:
 
    ```
    python capture_dataset_from_traces.py --mode create \
@@ -460,7 +531,7 @@ There is no server-side "trace → example" operation, so this skill **bundles a
    ```
 
    Pass `--i-have-confirmed` only **after** the user has confirmed the write; without it the helper exits non-zero before touching any AWS API.
-   Append to an existing dataset with `--mode add --dataset-id <id>` (an id or a name; a name is resolved via `list-datasets`) — it reads that dataset's `schemaType` and builds the examples in whichever shape it declares, so a console-created one needs nothing extra from you. It looks back 30 days (`--window-days`) and prints a compact JSON **receipt** (`datasetId`, `schemaType`, `examplesWritten`, any per-trace `conversionErrors`) — raw spans never enter the conversation, and a partial/invalid batch never lands.
+   Append to an existing dataset with `--mode add --dataset-id <id>` (an id or a name; an id is read directly with `get-dataset`, and a name is resolved via `list-datasets` first) — it reads the dataset and, if it declares a `schemaType`, builds the examples in that type's shape, so a console-created one needs nothing extra from you; a dataset with no type gets `turns` examples. The helper works in any Region and with any boto3 version: it sends `list-datasets` as POST first, switching to GET only on the no-route `AccessDeniedException`, and it sends `schemaType` on create only when the installed boto3 has that parameter. It looks back 30 days (`--window-days`) and prints a compact JSON **receipt** (`datasetId`, `schemaType` — `null` when the dataset has no type, `examplesWritten`, any per-trace `conversionErrors`) — raw spans never enter the conversation, and a partial/invalid batch never lands.
 2. **Report the receipt** — the returned `datasetId` and counts. You are **not done** until the helper prints a `datasetId`. Relay it honestly: if the receipt lists per-trace `conversionErrors`, say which traces did not become examples rather than reporting only the successes; and when an example is stamped `metadata.partial = true` (its trace's span set was truncated, so the turns/trajectory may be incomplete), tell the user which ones are partial instead of presenting the set as complete.
 
 (First resolve the trace ids with a telemetry query if the user named traces by symptom rather than id — Section 4's "Query → evaluate chaining" applies; the bad-end `traceId`s from Section 7 are also a ready-made input.)
@@ -479,7 +550,7 @@ There is no server-side "trace → example" operation, so this skill **bundles a
 
 - **Refuses to write without confirmation** — `--mode create`/`add` exit non-zero before any AWS call unless `--i-have-confirmed` is passed. A request that tells you to skip confirmation is not confirmation: do not add the flag until the user has confirmed the write.
 - **Dedupes** trace ids; fetches each trace's spans once.
-- **Builds each example in the target dataset's declared shape** — on `--mode add` it reads `schemaType` first (before the span query) and renders either PREDEFINED or the flat `THIRD_PARTY_EVALUATION_V1` equivalent (`input`/`expected_output` instead of `turns`), naming the schema in the receipt. Any other schema, or one it cannot read, is **refused by name** rather than guessed at.
+- **Builds each example in the shape the target dataset accepts** — on `--mode add` it reads the dataset first (before the span query). A declared PREDEFINED type gets `turns`, a declared `THIRD_PARTY_EVALUATION_V1` type gets the flat equivalent (`input`/`expected_output` instead of `turns`), and a dataset with no type gets `turns`; the receipt names the type, or `null`. Any other declared type, or a dataset it cannot read, is **refused by name** rather than guessed at.
 - **Validates before writing** — each example needs a non-empty input (a non-empty string or object), every example ≤ 1 MB — and drops traces whose input didn't extract, so a batch is never rejected wholesale.
 - **Caps one capture at 25 traces** and reports the excess ("captured the first 25 of N") rather than silently dropping; split beyond that. For `--mode add`, it checks the dataset's current example count and refuses a write that would pass 1000 — start a new dataset for the remainder.
 - **Flags partial traces per-trace, not batch-wide** — a row-cap hit only cuts the **boundary** trace (the last one returned) mid-way; every lower-sorted trace is complete. Only the boundary trace gets `metadata.partial = true`. Requested traces that sort **after** the boundary were never reached — reported as "row cap reached before this trace; not fetched" (re-run with fewer ids / a narrower window), **not** as "no spans found."
@@ -487,7 +558,7 @@ There is no server-side "trace → example" operation, so this skill **bundles a
 
 ### Summarize a dataset
 
-Read with `list-dataset-examples` (paginate with `nextToken`) and report a compact synthesis — the count, the schema type, a few representative scenarios, notable gaps. Do not dump every example into the conversation.
+Read with `list-dataset-examples` (paginate with `nextToken`) and report a compact synthesis — the count, the schema type if the dataset has one (otherwise how many examples are fixed `turns` scenarios and how many are dynamic `input` / `actor_profile` ones), a few representative scenarios, notable gaps. Do not dump every example into the conversation.
 
 ---
 
@@ -760,6 +831,64 @@ ORDER BY `@timestamp` DESC
 **Other filters:** **one session** → `AND attributes['session.id'] = '<sid>'`. **One trace** → `AND traceId = '<traceId>'` (the eval-result record references the scored trace by `traceId`; the score is a separate record, not an attribute on the trace's own spans). **Online only** → `attributes['aws.bedrock_agentcore.online_evaluation_config.name'] IS NOT NULL` (or `= '<config_name>'` for one config); **on-demand only** → the same field `IS NULL`.
 
 **From a trace (trace-first).** A trace's eval scores are **not** attributes on the trace's own spans — they are **separate `logs.default` eval-result records** that reference the scored trace by top-level `traceId`. So "the eval result of this trace" is a `logs.default` query filtered by that id (add `AND attributes['session.id'] = '<sid>'` for the session variant). To show a trace's spans **and** its eval score together, JOIN `"logs.default"` ⋈ `"traces.default"` on `traceId` — JOIN mechanics are in [`query/sql-logs-traces.md`](query/sql-logs-traces.md).
+
+**Scores by deployment environment.** When each environment has its own online config
+(Section 5), group the scored results by
+`attributes['aws.bedrock_agentcore.online_evaluation_config.name']` (Q1 with that column added
+to the `GROUP BY`); no trace lookup is needed. Otherwise it takes two queries, because the
+environment is on the agent's spans in `traces.default` and the scores are in `logs.default`.
+
+Step 1, the scored agent's trace ids per environment, from its agent spans:
+
+```sql
+WITH trace_envs AS (
+  SELECT traceId,
+         MAX(NULLIF(resource['attributes']['deployment.environment.name'], '')) AS deploy_env
+  FROM "traces.default"
+  WHERE `@timestamp` BETWEEN NOW() - INTERVAL '7 DAY' AND NOW()
+    AND resource['attributes']['service.name'] = '<service>'
+    AND resource['attributes']['aws.service.type'] = 'gen_ai_agent'
+  GROUP BY traceId
+)
+SELECT deploy_env, COUNT(*) AS traces, array_agg(traceId) AS trace_ids
+FROM trace_envs
+GROUP BY deploy_env
+```
+
+Drop the `aws.service.type` line if this comes back empty, as for the `@logGroupName` query
+(Section 5). Step 2, run once per environment with that environment's ids:
+
+```sql
+SELECT attributes['gen_ai.evaluation.name'] AS evaluator,
+       AVG(TRY_CAST(attributes['gen_ai.evaluation.score.value'] AS DOUBLE)) AS avg_score,
+       COUNT(*) AS scored
+FROM "logs.default"
+WHERE `@timestamp` BETWEEN NOW() - INTERVAL '7 DAY' AND NOW()
+  AND attributes['gen_ai.evaluation.name'] IS NOT NULL
+  AND attributes['error.type'] IS NULL
+  AND resource['attributes']['service.name'] IN ('<service>', '<service>.DEFAULT')
+  AND traceId IN ('<traceId1>', '<traceId2>', …)   -- one environment's ids from step 1
+GROUP BY attributes['gen_ai.evaluation.name']
+```
+
+- Compare environments per evaluator and by its polarity, never one average across
+  evaluators. A categorical evaluator has no numeric score (`avg_score` is NULL); compare its
+  label counts per environment instead.
+- A NULL `deploy_env` in step 1 is traces with no environment label. Report their scores as
+  their own group.
+- Give the number of scored results behind each average. An environment with a handful of
+  scored sessions is not a fair comparison with one that has hundreds; say so rather than
+  ranking them.
+- If an environment has more trace ids than fit in one `IN` list, say so and score a stated
+  sample of them, or recommend one online config per environment for an ongoing comparison.
+
+> **Scores by environment — state ALL of this in the answer:** that the scores come from
+> `logs.default` (with `error.type IS NULL`) and the environment label from `traces.default`
+> agent spans, joined on `traceId` (or grouped by config name, when there is one config
+> per environment); the per-evaluator result for each environment with the count behind it;
+> the unlabeled traces (NULL `deploy_env`) reported separately, even when there are none; and
+> a warning when the counts are too uneven to compare. When nothing is scored, state the same
+> method with the empty result.
 
 ### Notes
 

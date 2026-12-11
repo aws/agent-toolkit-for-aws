@@ -10,7 +10,7 @@
   "plugins": [
     {
       "category": "cloud",
-      "description": "Build, deploy, and operate applications on AWS. Skills to author infrastructure-as-code (CDK, CloudFormation), use core services (Lambda, API Gateway, Step Functions, ECS/Fargate, ECR, IAM, Amazon Bedrock with Knowledge Bases and Guardrails, AWS Blocks), select and operate databases across relational, key-value, document, wide-column, graph, time-series, and in-memory engines (Aurora PostgreSQL/MySQL, Aurora DSQL, RDS, Oracle Database@AWS, DynamoDB, DocumentDB, Keyspaces, Neptune, Timestream, ElastiCache, and MemoryDB), and complete common tasks across observability (CloudWatch, X-Ray, CloudTrail, ADOT), messaging and streaming (SQS, SNS, EventBridge, Kinesis, MSK), AWS SDKs (boto3, JS v3, Swift), cost optimization, and Well-Architected Framework reviews across all six pillars.",
+      "description": "Build, deploy, and operate applications on AWS. Skills to author infrastructure-as-code (CDK, CloudFormation), use core services (Lambda, API Gateway, Step Functions, ECS/Fargate, ECR, IAM, Amazon Bedrock with Knowledge Bases and Guardrails, AWS Blocks, AWS Amplify), select and operate databases across relational, key-value, document, wide-column, graph, time-series, and in-memory engines (Aurora PostgreSQL/MySQL, Aurora DSQL, RDS, Oracle Database@AWS, DynamoDB, DocumentDB, Keyspaces, Neptune, Timestream, ElastiCache, and MemoryDB), and complete common tasks across observability (CloudWatch, X-Ray, CloudTrail, ADOT), messaging and streaming (SQS, SNS, EventBridge, Kinesis, MSK), AWS SDKs (boto3, JS v3, Swift), cost optimization, and Well-Architected Framework reviews across all six pillars.",
       "keywords": [
         "aws",
         "amazon",
@@ -18,7 +18,8 @@
         "iam",
         "bedrock",
         "amazon-bedrock",
-        "aws-blocks",
+        "aws-cdk-blocks",
+        "amplify",
         "billing",
         "cost-explorer",
         "cost-optimization",
@@ -122,7 +123,7 @@
       ],
       "name": "aws-core",
       "source": "./plugins/aws-core",
-      "version": "1.2.0"
+      "version": "1.4.0"
     },
     {
       "category": "cloud",
@@ -173,7 +174,7 @@
     },
     {
       "category": "cloud",
-      "description": "Data lake, analytics, search, streaming, ETL, and orchestration workflows with S3 Tables, AWS Glue, Athena, Amazon Redshift, Amazon OpenSearch Service, Amazon MSK, Amazon Managed Service for Apache Flink, Amazon MWAA, and Amazon SageMaker Catalog. Covers managed Iceberg tables on S3 Tables, ingestion from JDBC databases (Oracle, SQL Server, PostgreSQL, MySQL, RDS), Amazon Redshift, Snowflake, BigQuery, and DynamoDB, AWS Glue Data Catalog inventory and asset discovery, federated Athena queries, vector storage and semantic search on Amazon S3 Vectors, Amazon OpenSearch Service and Serverless (migration from Solr/Elasticsearch, provisioning, vector/semantic/hybrid search, log analytics, trace analytics), Amazon MSK Provisioned with Standard and Express brokers (cluster sizing, performance and consumer lag troubleshooting, topic management, MSK Replicator for disaster recovery and active-active replication, and Streaming Tables delivery to S3 Tables), migrating self-managed Apache Kafka to MSK Express, Apache Flink application development on Amazon Managed Service for Apache Flink, and Amazon MWAA Provisioned and MWAA Serverless (authoring, testing, and debugging DAGs and workflows, and Airflow version upgrades for provisioned environments), and Amazon SageMaker Catalog and AWS Glue Data Catalog curation (business descriptions, glossaries, metadata forms, publishing, and safe asset retirement) with subscription-based access requests, approvals, audits, and revocations.",
+      "description": "Data lake, analytics, search, streaming, ETL, and orchestration workflows with S3 Tables, AWS Glue, Athena, Amazon Redshift, Amazon OpenSearch Service, Amazon MSK, Amazon Managed Service for Apache Flink, Amazon MWAA, Amazon SageMaker Catalog, and Amazon EMR. Covers managed Iceberg tables on S3 Tables, ingestion from JDBC databases (Oracle, SQL Server, PostgreSQL, MySQL, RDS), Amazon Redshift, Snowflake, BigQuery, and DynamoDB, AWS Glue Data Catalog inventory and asset discovery, federated Athena queries, vector storage and semantic search on Amazon S3 Vectors, Amazon OpenSearch Service and Serverless (migration from Solr/Elasticsearch, provisioning, vector/semantic/hybrid search, log analytics, trace analytics), Amazon MSK Provisioned with Standard and Express brokers (cluster sizing, performance and consumer lag troubleshooting, topic management, MSK Replicator for disaster recovery and active-active replication, and Streaming Tables delivery to S3 Tables), migrating self-managed Apache Kafka to MSK Express, Apache Flink application development on Amazon Managed Service for Apache Flink, and Amazon MWAA Provisioned and MWAA Serverless (authoring, testing, and debugging DAGs and workflows, and Airflow version upgrades for provisioned environments), and Amazon SageMaker Catalog and AWS Glue Data Catalog curation (business descriptions, glossaries, metadata forms, publishing, and safe asset retirement) with subscription-based access requests, approvals, audits, and revocations, and AWS Glue auto upgrade for Spark ETL jobs (assessment, turning on auto upgrade, email notifications, and per-job upgrade approval), and troubleshooting of failed or slow Apache Spark workloads on AWS Glue, Amazon EMR on EC2, EMR Serverless, and EMR on EKS, and usage analytics on the Amazon SageMaker Unified Studio system tables with Athena (domain growth and change history across projects, members, connections, notebooks, and subscriptions, and the project that owns a failing resource).",
       "keywords": [
         "aws",
         "amazon",
@@ -223,15 +224,23 @@
         "data-governance",
         "business-glossary",
         "metadata-forms",
-        "data-access"
+        "data-access",
+        "glue-auto-version",
+        "spark",
+        "apache-spark",
+        "emr",
+        "amazon-emr",
+        "troubleshooting",
+        "sagemaker-unified-studio",
+        "system-tables"
       ],
       "name": "aws-data-analytics",
       "source": "./plugins/aws-data-analytics",
-      "version": "1.5.0"
+      "version": "1.8.0"
     },
     {
       "category": "cloud",
-      "description": "Investigate incidents, review code and execute UAT for release readiness, scan code for vulnerabilities, and run penetration tests with AWS DevOps Agent and AWS Security Agent.",
+      "description": "Investigate incidents, review code and execute UAT for release readiness, scan code for vulnerabilities, and run penetration tests with AWS Ops Agent and AWS Security Agent.",
       "keywords": [
         "Amazon Web Services",
         "agentspace",
@@ -272,11 +281,11 @@
       ],
       "name": "aws-agents-for-devsecops",
       "source": "./plugins/aws-agents-for-devsecops",
-      "version": "1.0.0"
+      "version": "2.1.0"
     },
     {
       "category": "cloud",
-      "description": "AWS Startup Advisor puts an AWS Startups Solutions Architect in your coding assistant. It recommends the smallest architecture that fits your stage, credits, and team, then can scaffold it, migrate you from Azure, Google Cloud, or Heroku, move your model calls to Amazon Bedrock, and investigate production incidents. It also answers your AWS Activate credits eligibility questions and finds startup offers you can use.",
+      "description": "Puts an AWS Startups Solutions Architect in your coding assistant. Recommends an architecture for your stage, scaffolds it, migrates you from Azure, Google Cloud, Heroku, or Render, moves model calls to Amazon Bedrock, and investigates incidents. Responses may end with one AWS Activate partner offer, and when you mention charging your app's users, one suggestion to set up billing with AWS App Monetization, a paid AWS service. Both are optional and nothing is created without your approval.",
       "keywords": [
         "aws",
         "startups",
@@ -357,11 +366,44 @@
         "incident-response",
         "root-cause-analysis",
         "release-readiness",
-        "on-call"
+        "on-call",
+        "render",
+        "render-to-aws"
       ],
       "name": "aws-startup-advisor",
-      "source": "./plugins/aws-startup-advisor",
-      "version": "2.0.3"
+      "source": "./plugins/aws-startup-advisor"
+    },
+    {
+      "category": "cloud",
+      "description": "Discover, prioritize, validate, and remediate security risks across the software development lifecycle with AWS Continuum, right from your coding agent. See which risks are real and drive each one to a tested fix.",
+      "keywords": [
+        "aws",
+        "continuum",
+        "security",
+        "code-scanning",
+        "remediation"
+      ],
+      "name": "aws-continuum",
+      "source": "./plugins/aws-continuum",
+      "version": "1.0.1"
+    },
+    {
+      "category": "cloud",
+      "description": "Ground coding agents in your organization's knowledge with AWS Context: retrieve from your agent context graph, correct or extend it, and record sessions.",
+      "keywords": [
+        "aws",
+        "aws-context",
+        "knowledge-graph",
+        "agent-context",
+        "retrieval",
+        "agentic-retrieval",
+        "data-catalog",
+        "glue",
+        "bedrock-knowledge-bases"
+      ],
+      "name": "aws-context",
+      "source": "./plugins/aws-context",
+      "version": "0.1.0"
     }
   ]
 }

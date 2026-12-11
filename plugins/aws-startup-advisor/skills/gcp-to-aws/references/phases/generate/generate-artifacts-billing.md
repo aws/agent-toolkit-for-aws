@@ -1,3 +1,11 @@
+---
+_fragment: artifacts-billing
+_of_phase: generate
+_contributes:
+  - terraform/skeleton.tf
+  - { file: terraform/main.tf, _when: "the infra fragments did not create it" }
+  - { file: terraform/variables.tf, _when: "the infra fragments did not create it" }
+---
 # Generate Phase: Billing Skeleton Artifact Generation
 
 > Loaded by generate.md when generation-billing.json and aws-design-billing.json exist.
@@ -113,5 +121,5 @@ They are NOT deployable without manual configuration.
 TODO markers: [N] items requiring manual configuration
 Unmapped services: [N] services need manual AWS target assignment
 
-Recommendation: Provide Terraform files and re-run discovery for deployable configurations.
+Recommendation: Run live `gcloud` discovery or provide Terraform files and re-run discovery for deployable configurations.
 ```

@@ -1,0 +1,98 @@
+{
+  "phase": "design",
+  "design_source": "fixture",
+  "timestamp": "2026-11-01T00:00:00Z",
+  "migration_id": "0818-1600",
+  "metadata": {
+    "total_services": 2,
+    "total_apps_migrated": 1,
+    "fir_workloads_detected": [],
+    "fir_generation_note": ""
+  },
+  "services": [
+    {
+      "service_id": "eb:acme-web:web",
+      "source_resource_id": "acme-web:web",
+      "heroku_app": "acme-web",
+      "aws_service": "Elastic Beanstalk",
+      "confidence": "deterministic",
+      "aws_config": {
+        "region": "us-east-1",
+        "platform": "Docker running on 64bit Amazon Linux 2023",
+        "instance_type": "t3.small",
+        "cpu_architecture": "x86_64",
+        "environment_type": "LoadBalanced",
+        "tier": "WebServer",
+        "min_instances": 1,
+        "max_instances": 2,
+        "process_type": "web",
+        "deployment_policy": "Rolling"
+      }
+    },
+    {
+      "service_id": "rds:acme-web:postgres",
+      "source_resource_id": "acme-web:postgres",
+      "heroku_app": "acme-web",
+      "aws_service": "RDS PostgreSQL",
+      "confidence": "deterministic",
+      "aws_config": {
+        "region": "us-east-1",
+        "instance_class": "db.t4g.medium",
+        "multi_az": true,
+        "storage_gb": 64
+      }
+    }
+  ],
+  "deferred": [],
+  "warnings": [],
+  "vpc_design": {
+    "mode": "new_vpc",
+    "cidr_block": "10.0.0.0/16",
+    "subnets": [
+      {
+        "cidr": "10.0.1.0/24",
+        "az": "a",
+        "type": "public"
+      },
+      {
+        "cidr": "10.0.2.0/24",
+        "az": "b",
+        "type": "public"
+      },
+      {
+        "cidr": "10.0.3.0/24",
+        "az": "a",
+        "type": "private"
+      },
+      {
+        "cidr": "10.0.4.0/24",
+        "az": "b",
+        "type": "private"
+      }
+    ],
+    "route_table": {
+      "destination": "0.0.0.0/0",
+      "target": "internet_gateway"
+    },
+    "internet_gateway": true,
+    "security_groups": [
+      {
+        "name": "heroku-migrated-app-sg",
+        "inbound_rules": [
+          {
+            "port": 443,
+            "protocol": "tcp",
+            "cidr": "0.0.0.0/0"
+          }
+        ],
+        "outbound_rules": [
+          {
+            "port": 0,
+            "protocol": "-1",
+            "cidr": "0.0.0.0/0"
+          }
+        ]
+      }
+    ]
+  }
+}

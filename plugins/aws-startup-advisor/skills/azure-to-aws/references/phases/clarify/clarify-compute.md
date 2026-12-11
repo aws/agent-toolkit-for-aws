@@ -47,7 +47,9 @@ Where should your App Service workloads run on AWS?
 [A] Elastic Beanstalk — closest to App Service: AWS manages deployment,
     scaling, patching and health checks                        (default)
 [B] ECS Fargate — you own the container lifecycle, and get direct
-    control over task definitions and scaling
+    control over task definitions and scaling (HTTP web services land on
+    ECS Express Mode: ALB, HTTPS, auto scaling and logs provisioned for you;
+    workers get a standard ECS service)
 [C] EKS — only if your team already runs Kubernetes
 ```
 
@@ -156,10 +158,61 @@ MGN is a replication project, a rebuild is a packaging project — and guessing 
 every downstream artifact wrong, not merely imprecise. This is the direct analogue of
 gcp's Q7 (cutover strategy), which is also ESSENTIAL and also never assumed.
 
+**Size the recommendation to the estate, and say which way it points.** Show the hint
+under the options; it is advice, not a default, and the user still answers:
+
+Build provenance decides first; VM count is only a tiebreaker when provenance is unknown.
+
+- VMs that are stateless or already built from a script, image pipeline or IaC (Packer,
+  Ansible, cloud-init, Bicep/ARM extensions), and every `virtualMachineScaleSets` resource
+  (it maps to an EC2 Auto Scaling group built from an AMI, so a rebuild is the natural
+  path) → point at **[B]** at any count: rebuilding onto a current AMI takes less setup
+  than an MGN replication project, drops the Azure agent and extension baggage, and gives
+  a reproducible instance from day one. Fewer than about ten VMs of unknown provenance
+  also lean **[B]**; this is the common startup estate.
+- Stateful VMs with hand-configured guests, licensed software tied to the guest (SQL
+  Server, Windows line-of-business apps), or nobody left who knows how a box was built →
+  point at **[A]**, unless the Azure Edition blocker below suppresses [A] for that VM: MGN
+  moves the guest exactly as it is and the cutover window is the shortest on offer. Many
+  VMs of unknown provenance also lean **[A]**.
+- `vm_cutover` is one answer for the whole estate, and the runbook and the estimate apply
+  it to every VM. A mixed estate answers for the group that carries the risk (the stateful
+  or hand-built VMs). When that answer is `mgn`, the cutover sequence still names the VMs
+  that match the [B] profile as rebuild candidates for a later pass
+  (`generate-artifacts-docs.md` step 3); it does not split the answer.
+
 **Hard blocker, not a question:** if any VM's `image_sku` contains `azure-edition`, MGN
 will **refuse** the image until it is re-imaged to a standard Windows Server edition. Say
 so as a warning on the sheet, and do not present option [A] as available for that VM.
 There is nothing to weigh, so offering a choice would imply one of the answers works.
+
+### Q-C7 — Release strategy for Fargate services
+
+**N/A when no workload lands on Fargate** (Q-C1 is `elastic_beanstalk` or `eks` with no
+Container Apps, Container Instances, or `DOCKER|` App Service site in the estate).
+
+**Disposition:** DETECTED when every Fargate-bound source already uses a progressive
+rollout (Container Apps revision traffic splits, or App Service slots used only for
+staging-then-swap are NOT this — a slot swap is blue/green); PROPOSED otherwise.
+**Default:** `canary`.
+
+```
+How do you release new versions of your containerized services?
+[A] Progressive / canary rollouts are fine                      (default)
+[B] Rolling updates — replace tasks in place, no traffic shifting
+[C] Blue/green — separate environment and an explicit cutover
+```
+
+**Consequence line:** _Assuming canary → HTTP web services on Fargate use ECS Express
+Mode (AWS-provisioned ALB, HTTPS, auto scaling, logs, canary deployments). Rolling or
+blue/green needs a standard ECS service; a `Microsoft.Web/sites/slots` child on a plan
+routed to Fargate is read as a blue/green signal and proposes [C]._
+
+Writes `design_constraints.release_strategy` (`canary` | `rolling` | `blue_green`).
+The service shape (`http_service` / `worker` / `tcp_or_grpc_passthrough`) is derived by
+Design from the inventory (Container Apps `ingress`, Container Instances ports, site
+`kind`); Clarify asks for it only when a Fargate-bound workload has no ingress evidence,
+recording `design_constraints.compute_shape[<service>]`.
 
 ## Step 3: Rows returned
 

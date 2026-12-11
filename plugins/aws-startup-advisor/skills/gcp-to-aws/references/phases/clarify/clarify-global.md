@@ -43,9 +43,40 @@ question discovery could have answered is a question that should not have been a
 Canonical question: `references/vendored/clarify/clarify-region.md`.
 
 **Disposition:** DETECTED when the inventory has a **single** GCP region among PRIMARY
-compute/database resources — map to the closest AWS region and record
+compute/database resources — map it with the region table below and record
 `chosen_by: "extracted"`. **ESSENTIAL** when multiple regions are present, or when there is
 no infrastructure inventory at all (billing-only or AI-only mode reaching this fragment).
+**Region mapping:** reduce the resource's location to a bare region name, look it up in
+`knowledge/design/gcp-region-map.json`, and use the row's `aws` value. A zone
+(`asia-southeast1-b`) is its region plus a trailing `-<letter>`; a zone or region URL
+(`.../zones/asia-southeast1-b`) is its last path segment; an upper-case location
+(`ASIA-SOUTHEAST1`) is lower-cased; a Spanner regional configuration
+(`regional-us-central1`, or `.../instanceConfigs/regional-us-central1`) loses its `regional-`
+prefix. App Engine names two Regions differently from the rest of GCP: `us-central` is
+`us-central1` and `europe-west` is `europe-west1`. Do not pick the "closest" AWS region by
+judgment: `asia-southeast1` is `ap-southeast-1`, and an invented or wrong Region makes every
+downstream price wrong.
+
+- A row with `same_country: false` crosses a border. Say so in the row's
+  `design_consequence` and point the user at Q2 (compliance) instead of resolving it silently.
+- A row whose note says the AWS Region is opt-in: say in `design_consequence` that the account
+  must enable it before use.
+- A GCP region the file does not list: derive it from geography, prefer the same country, and
+  say in `design_consequence` that it was derived rather than looked up. Never invent a Region name.
+- Only resources whose classifier `tier` is `compute` or `database` decide Q1
+  (`classification-rules.md`: Cloud Run, GKE, Compute Engine, Cloud Functions, App Engine,
+  Cloud SQL, Spanner, Firestore, Bigtable, Memorystore for Redis). Storage-tier resources never do:
+  a Cloud Storage bucket, a BigQuery dataset or a Filestore instance is PRIMARY but
+  `tier: "storage"`, so one in the `US` or `EU` location does not make Q1 ESSENTIAL.
+- A `compute` or `database` resource in a multi-region or dual-region location has no row, so
+  Q1 is ESSENTIAL. These are Spanner multi-region and dual-region configurations (`nam3`,
+  for example) and Firestore multi-region locations (`nam5`, `eur3`, `nam7`). An App Engine app in `us-central` or `europe-west` is one region
+  (`us-central1`, `europe-west1`). The default Firestore database and bucket App Engine creates
+  for it are in the `nam5`/`eur3` and `US`/`EU` multi-region locations. A `(default)` Firestore
+  database in `nam5` beside an App Engine app in `us-central`, or in `eur3` beside one in
+  `europe-west`, is that app's own database: it counts as the app's region and does not make Q1
+  ESSENTIAL. Any other Firestore database in a multi-region location still does.
+- `global.target_region` from the user always wins over the table.
 
 **GCP's auto-extraction shortcut:** unlike Azure (which asks a separate user-geography
 question whenever the map alone can't decide a CDN strategy), GCP treats a single detected
@@ -55,8 +86,20 @@ independently verified where end users are. State this on the sheet row's source
 (`"terraform:single-region-assumed-single-geography"`) rather than a bare `"extracted"`, so a
 reader can tell the assumption apart from a genuine multi-signal confirmation.
 
-**Default when ESSENTIAL and skipped:** answer 1 (single region, closest AWS region to the
-GCP region present in the inventory).
+**Default when ESSENTIAL and skipped:** answer 1 (single region, the table's AWS region for
+the GCP region present in the inventory). With several GCP regions the default is the table's
+AWS Region for the **primary** region: the region that holds the most `database`-tier
+resources, ties broken by the most `compute`-tier resources (data gravity, which the inventory
+shows; where the users are, it does not). When the regions that lead (the primary, or every
+region tied for primary) all map to the same AWS Region (`europe-west3` and `europe-west10` are
+both `eu-central-1`) that is the answer whichever of them is primary, a tie included. When the
+tied regions map to different AWS Regions (there is no primary), when a `compute` or `database`
+resource is in a multi-region location (other than an App Engine app's own `(default)` Firestore
+database, which counts as the app's region), or when there is no inventory, no table row decides it:
+default `target_region` to `us-east-1` (the `SKILL.md` Defaults value) and say so in
+`design_consequence`. A default that leaves the source country (a European estate on
+`us-east-1`, or a row with `same_country: false`) also says so in `design_consequence` and
+points the user at Q2.
 
 ### Q2 — Compliance and regulatory requirements — **ESSENTIAL, always**
 
@@ -243,7 +286,7 @@ file; the underlying decision shapes are different.
 **Rationale:** Determines cutover strategy and which database migration tooling is
 recommended. Zero-downtime migrations require significantly more complex infrastructure
 (blue/green, traffic shifting). With a maintenance window, databases can be taken offline
-briefly and migrated with native tools — without one, live replication via DMS is required.
+briefly and migrated with native tools — without one, Generate marks the online database migration HOLD (live replication via DMS is a separate validated workflow, not generated today).
 
 **Database migration tooling notes:**
 
@@ -257,9 +300,10 @@ briefly and migrated with native tools — without one, live replication via DMS
   table copying and index rebuilding, significantly reducing migration time within the same
   maintenance window.
 - For PostgreSQL databases `db_size: ">500GB"`: **AWS DMS strongly recommended** regardless of
-  maintenance window — single-pass export/import at this scale is high-risk.
-- pgcopydb's CDC mode requires `wal_level=logical` on Cloud SQL, which must be enabled
-  explicitly.
+  maintenance window — single-pass export/import at this scale is high-risk. Generate marks the data step HOLD (DMS is not generated today).
+- The generated pgcopydb template performs a single offline copy and does not configure CDC.
+  Any online (CDC) migration needs logical decoding enabled on Cloud SQL and is a separate
+  validated workflow.
 
 > The maintenance window determines your migration cutover strategy and which database
 > migration tooling we recommend. Zero-downtime migrations require significantly more complex
@@ -275,16 +319,16 @@ briefly and migrated with native tools — without one, live replication via DMS
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Weekly window  | Standard cutover with DNS switchover during window; **pg_dump/pg_restore** for PostgreSQL <10GB; **pgcopydb** for larger databases — parallel copying cuts migration time significantly; no DMS licensing, no replication lag risk                          |
 | Monthly window | Cutover timed to monthly window; pg_dump/pg_restore or **pgcopydb** depending on DB size; blue/green for application layer                                                                                                                                  |
-| Zero downtime  | **AWS DMS required** for live database replication; blue/green deployment for application layer; **RDS blue/green deployments** (RDS path per Q6) or **Aurora blue/green deployments** (Aurora path per Q6); Route 53 weighted routing for traffic shifting |
-| Flexible       | Recommend scheduling a weekly window to enable pg_dump/pgcopydb approach; falls back to DMS if window cannot be arranged                                                                                                                                    |
+| Zero downtime  | **Recorded; online database migration is HOLD** (Generate lists the DMS prerequisites for a PostgreSQL or MySQL source, and other sources get only the HOLD; AWS DMS/CDC is a separate validated workflow, not generated today); blue/green deployment for application layer; **RDS blue/green deployments** (RDS path per Q6) or **Aurora blue/green deployments** (Aurora path per Q6); Route 53 weighted routing for traffic shifting |
+| Flexible       | Recommend scheduling a weekly window to enable pg_dump/pgcopydb approach; falls back to an offline copy in the next available window; online migration remains HOLD                                                                                                                                    |
 
 Interpret:
 
 ```
 1 -> cutover_strategy: "maintenance-window-weekly" — pg_dump/pg_restore or pgcopydb recommended; standard cutover with DNS switchover
 2 -> cutover_strategy: "maintenance-window-monthly" — pg_dump/pg_restore or pgcopydb recommended; blue/green for app layer
-3 -> cutover_strategy: "zero-downtime" — AWS DMS required for live DB replication; blue/green deployment; Route 53 weighted routing
-4 -> cutover_strategy: "flexible" — Recommend scheduling weekly window for pg_dump approach; DMS fallback
+3 -> cutover_strategy: "zero-downtime" — recorded; Generate marks the online database migration HOLD [zero-downtime-requested] (with the DMS prerequisites for a PostgreSQL or MySQL source, and the HOLD alone for other sources; DMS/CDC is a separate validated workflow); blue/green deployment; Route 53 weighted routing
+4 -> cutover_strategy: "flexible" — Recommend scheduling weekly window for pg_dump approach; falls back to an offline copy in the next available window; online migration remains HOLD
 5 -> same as default (4) — assume flexible
 ```
 
@@ -327,7 +371,7 @@ Azure's fragment: whether it is a question at all depends on which compute is pr
 | `compliance`        | Design's service catalog, region gate, and security-baseline defaults                 |
 | `availability`      | `clarify-database.md`'s RDS-vs-Aurora family selection (post-rubric override)         |
 | `compute`           | `clarify-compute.md`'s Q7b/Q8 early-exit check                                        |
-| `cutover_strategy`  | Generate's migration runbook shape, and the DMS-versus-pg_dump tooling choice         |
+| `cutover_strategy`  | Generate's migration runbook shape, and the zero-downtime HOLD and the copy-tool choice         |
 | `gcp_monthly_spend` | Estimate's migrate-vs-stay comparison and Activate credits tier                       |
 | `cud_status`        | Estimate's commitment-overlap ROI framing                                             |
 

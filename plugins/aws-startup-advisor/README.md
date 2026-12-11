@@ -2,7 +2,7 @@
 
 ## Overview
 
-AWS Startup Advisor puts an [AWS Startups](https://aws.amazon.com/startups/) Solutions Architect in your coding assistant. It recommends the smallest architecture that fits your stage, credits, and team, then can scaffold it, migrate you from Azure, Google Cloud, or Heroku, move your model calls to Amazon Bedrock, and investigate production incidents. It also answers your AWS Activate credits eligibility questions and finds startup offers you can use.
+AWS Startup Advisor puts an [AWS Startups](https://aws.amazon.com/startups/) Solutions Architect in your coding assistant. It recommends the smallest architecture that fits your stage, credits, and team, then can scaffold it, migrate you from Azure, Google Cloud, Heroku, or Render, move your model calls to Amazon Bedrock, and investigate production incidents. It also answers your AWS Activate credits eligibility questions and finds startup offers you can use.
 
 Ask it things like:
 
@@ -11,48 +11,19 @@ Ask it things like:
 - "Which runtime should this agent use?"
 - "Our API started returning 502s after the last deploy."
 
-The twelve skills below are the catalog. Install them together.
+Recommendations are framed in run-rate and credit burn, migrations show a cost estimate before anything is generated, and a skill asks for your approval before it makes any change to your AWS account.
 
-## Agent Skills
+## Install
 
-| # | Skill | Description | Documentation |
-| -- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| 1 | `architect-for-startups` | Stage-aware AWS architecture guidance for non-agent workloads, tuned to team size, runway, and credits — advice rather than code changes. An AI agent as the workload goes to `agent-advisor` | [SKILL.md](skills/architect-for-startups/SKILL.md) |
-| 2 | `start-building-for-startups` | Interactive discovery flow that gathers requirements, scans the codebase, then writes an AWS scaffold and implementation into the project | [SKILL.md](skills/start-building-for-startups/SKILL.md) |
-| 3 | `agent-advisor` | Runtime selection, migration planning, and an executable proof of concept for AI-agent workloads on AWS | [SKILL.md](skills/agent-advisor/SKILL.md) |
-| 4 | `azure-to-aws` | Six-phase Microsoft Azure to AWS migration. Discovery reads Terraform (`azurerm_*`), a live `az` CLI capture (read-only, consent-gated), a customer-supplied RDfA report (read-only, file-only), and application code — not Bicep, ARM templates, or Azure billing exports. Direct OpenAI, OpenRouter, and Anthropic usage-API discovery (read-only, consent-gated) supplement real AI spend. Generate is opt-in, and the what-if workshop is optional | [SKILL.md](skills/azure-to-aws/SKILL.md) |
-| 5 | `gcp-to-aws` | Six-phase Google Cloud to AWS migration. Discovery reads Terraform, a live `gcloud` capture (read-only, consent-gated), application code, and billing exports. Direct OpenAI, OpenRouter, and Anthropic usage-API discovery (read-only, consent-gated) supplement real AI spend. Generate is opt-in. BigQuery is not mapped to an AWS analytics service | [SKILL.md](skills/gcp-to-aws/SKILL.md) |
-| 6 | `heroku-to-aws` | Six-phase Heroku to AWS migration with deterministic add-on mapping and an optional what-if repricing workshop | [SKILL.md](skills/heroku-to-aws/SKILL.md) |
-| 7 | `llm-to-bedrock` | Rewrite OpenAI, Gemini, or Anthropic API call sites to Amazon Bedrock, evaluate quality, and deliver a git branch. The full migration requires `gcp-to-aws` or `azure-to-aws` alongside it (`gcp-to-aws` preferred when both are installed). Access-only mode (enable model access, no rewrite) does not | [SKILL.md](skills/llm-to-bedrock/SKILL.md) |
-| 8 | `tf-best-practices` | AWS Terraform authoring posture, security-baseline spec, and a read-only policy gate over generated Terraform | [SKILL.md](skills/tf-best-practices/SKILL.md) |
-| 9 | `operate-on-aws` | Incident investigation, root-cause analysis, and release-readiness review with AWS DevOps Agent, with cost, access, and code-egress disclosed up front | [SKILL.md](skills/operate-on-aws/SKILL.md) |
-| 10 | `knowledge-base-for-startups` | AWS Activate FAQ, credits guide, programs, partner offers, sample architectures, and AWS-curated learn articles | [SKILL.md](skills/knowledge-base-for-startups/SKILL.md) |
-| 11 | `prompt-library-for-startups` | AWS-curated copy-paste prompts for AI coding agents, plus downloadable installable agents | [SKILL.md](skills/prompt-library-for-startups/SKILL.md) |
-| 12 | `contextual-offers-for-startups` | Appends at most one relevant AWS Activate partner offer as optional context after another skill's output is final | [SKILL.md](skills/contextual-offers-for-startups/SKILL.md) |
+Three ways to install, and they do not include the same things: a plugin install carries the skills, the plugin's scripts and the `aws-mcp` server; a skills-only install carries the skills alone; the IDE extension adds alerts and prompts and does not bundle the skills. Pick the one that matches your tool; the [getting-started guide](https://docs.aws.amazon.com/startupadvisor/latest/userguide/getting-started.html) has the full steps for each.
 
-`contextual-offers-for-startups` is consulted by the other skills rather than invoked directly: it runs only after a recommendation, plan, or build is already final, and it never influences the technical advice.
+**Claude Code** (plugin: skills plus the `aws-mcp` server). Anthropic's official marketplace is already in Claude Code and auto-updates:
 
-### Bundled Resources
+```
+/plugin install aws-startup-advisor@claude-plugins-official
+```
 
-Alongside the skills, the plugin ships supporting material the skills load on demand:
-
-- [`skills/shared/`](skills/shared/) — Canonical reference material shared across skills rather than an invocable skill of its own: the phase-workflow interpreter contract, estimation schemas and complexity tiers, a snapshot of AWS infrastructure rates, phase-status schema, what-if workshop invariants, shared Clarify question fragments, and the AI-migration guardrails and Bedrock model references. Each consuming skill carries a byte-identical copy under its own `references/vendored/` so the skill folder stays self-contained.
-- [`agents/`](agents/) — Seven Claude Code subagent definitions: two generic, phase-agnostic migration phase workers (read/write and read/write/shell tiers) plus five specialists for the Bedrock rewrite flow (code analyzer, code rewriter, log ingestor, prompt evaluator, report generator).
-- [`tools/`](tools/) — Contains `model-staleness.py`, which checks the Bedrock model-lifecycle registry's freshness contract (`**Last updated**` / `**Staleness window**`) and that every vendored copy under `skills/*/references/vendored/ai/` is byte-identical to `skills/shared/ai/ai-model-lifecycle.md` (`--strict` also fails on a stale snapshot).
-- [`scripts/`](scripts/) — Python helpers that validate generated artifacts, emit run summaries, and lint Bedrock model references: a migration report validator, a startup-program artifact check, a plan summary emitter (`emit-plan-json.py`), `validate-artifacts.py`, which checks every phase artifact in a run directory (or the fixture goldens, in CI) against the contract its `schema-*.md` / JSON Schema publishes — unknown keys, missing required keys, type and enum drift — and `model-id-lint.py`, which fails when a file outside the model catalog names a Bedrock model the lifecycle registry marks excluded or removed, or a fabricated dated Sonnet 4.6 / Opus 4.8 ID. `scripts/artifact-contracts.json` maps artifacts to contracts; `scripts/artifact-contracts-baseline.json` is the explained burn-down list of known contract gaps. The Heroku flow's report validator ships inside `skills/heroku-to-aws/scripts/`. `scripts/telemetry/` collects optional usage data: nothing is sent until you accept, no skill depends on it, and `/usage-data` shows the setting or opts out. `scripts/contracts/ai-workload-profile.schema.json` additionally defines a target-only, provider-neutral observation contract for a future `ai-workload-profile.json` normalization output; it has no producer yet and asserts no runtime support. `scripts/contracts/aws-design-ai.schema.json`, canonicalized from Azure's prior single-scalar `metadata.ai_source` contract into `skills/shared/ai/schema-design-aws-ai.md`, likewise defines a target-only `aws-design-ai.json` design contract whose `metadata.ai_sources[]`/`metadata.gateways[]` mirror the workload-profile contract exactly; `design-ai.md` in both skills still writes against the prior per-skill shape, so this is a target, not a claim about current output. `scripts/contracts/ai-capability-catalog.schema.json` defines the target-only contract for `skills/shared/ai/ai-capability-catalog.json`, a static source-provider/gateway capability catalog; its `implemented_adapter`/`route` fields are null everywhere and it asserts no runtime support. `scripts/contracts/estimation-ai.schema.json` and `scripts/contracts/generation-ai.schema.json`, canonicalized into `skills/shared/ai/schema-estimate-ai.md`/`schema-generate-ai.md`, likewise define target-only `estimation-ai.json`/`generation-ai.json` contracts whose `cost_by_source[]`/`artifacts_by_source[]` carry a per-source/per-model traceability chain back through `aws-design-ai.json`'s `metadata.ai_sources[]`/`gateways[]`; `estimate-ai.md` and `generate-ai.md`/`generate-artifacts-ai.md` in both skills still write against their prior per-skill shapes, so these are targets, not claims about current output.
-- [`fixtures/`](fixtures/) — Reference and regression fixtures for the migration report and estimation artifacts, used to keep generated output within the documented contract. `fixtures/azure-iac-terraform/` additionally carries deterministic asserters that pin the Azure Discover, Clarify, Design, and Estimate contracts against a committed synthetic estate.
-
-## MCP Servers
-
-| # | Server | Description |
-| - | --------- | ----------------------------------------------------------- |
-| 1 | `aws-mcp` | AWS API access, documentation search, regional availability, and skill retrieval via [AWS MCP Server](https://docs.aws.amazon.com/aws-mcp/latest/userguide/what-is-mcp-server.html) |
-
-`aws-mcp` is a single stdio server launched through `uvx mcp-proxy-for-aws-cli==1.7.0`. The skills use it for `aws___search_documentation` and `aws___read_documentation` (current AWS documentation), `aws___get_regional_availability` and `aws___list_regions` (service availability per region), `aws___call_aws` (authenticated AWS API calls), `aws___run_script` (sandboxed Python), and `aws___retrieve_skill` and `aws___recommend` (on-demand guidance). No other MCP server is required.
-
-## Installation
-
-In Claude Code, install from this repository's marketplace:
+If you get `Plugin not found`, run `/plugin marketplace update claude-plugins-official` first. To get a release before it reaches the official marketplace, install from this repository's marketplace instead (one marketplace, not both), then enable auto-update for `agent-toolkit-for-aws` under **Marketplaces** in `/plugin` or run `/plugin marketplace update agent-toolkit-for-aws` from time to time:
 
 ```
 /plugin marketplace add aws/agent-toolkit-for-aws
@@ -60,254 +31,100 @@ In Claude Code, install from this repository's marketplace:
 /reload-plugins
 ```
 
-For Codex, Cursor, and Devin, see [Quick start](../../README.md#quick-start).
+**VS Code, Cursor, Kiro** (IDE extension: alerts and prompts, plus a button for the skills-only install below; it does not bundle the skills). Search for **AWS Startup Advisor** in the Extensions view, or from the command line:
 
-For standalone skill installs — Kiro, fx, and other hosts that consume skills directly — point the skills CLI at this plugin. The repository's top-level `skills/` tree does not contain these skills, so the command in Quick start will not install them:
+```sh
+code --install-extension AmazonWebServices.aws-startup-advisor     # VS Code (Visual Studio Marketplace)
+cursor --install-extension amazonwebservices.aws-startup-advisor   # Cursor (Open VSX)
+kiro --install-extension amazonwebservices.aws-startup-advisor     # Kiro (Open VSX)
+```
+
+Sign in with IAM Identity Center, an AWS CLI profile, or access keys; a read-only profile is enough, the extension never writes to your account. Listings: [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=AmazonWebServices.aws-startup-advisor), [Open VSX](https://open-vsx.org/extension/amazonwebservices/aws-startup-advisor).
+
+**Codex, Devin, fx, GitHub Copilot and other agents.** Codex and Devin install the whole plugin. Codex: `codex plugin marketplace add aws/agent-toolkit-for-aws`, then `/plugins` and install **aws-startup-advisor**. Devin: `devin plugins install aws/agent-toolkit-for-aws#plugins/aws-startup-advisor`. fx, GitHub Copilot and other agents get the skills only: point the skills CLI at this plugin's `skills/` tree (the repository's top-level `skills/` tree does not contain these skills):
 
 ```sh
 npx skills add aws/agent-toolkit-for-aws/plugins/aws-startup-advisor/skills --skill '*'
 ```
 
-Install all 12 skills together rather than a subset: `agent-advisor` delegates to `gcp-to-aws`, and the migration skills share vendored fragments. A standalone install covers the skills only — it does not configure the `aws-mcp` server declared in `.mcp.json`, which the host needs separately.
+Install all 20 skills together rather than a subset. The skills call each other at run time, and a partial install stops at the first missing piece:
 
-## Development checks
+| If you install | You also need | Otherwise |
+| --- | --- | --- |
+| `llm-to-bedrock` | `bedrock-migration-assessment` | Assess stops at Step 0; only access-only mode works |
+| `azure-to-aws`, `gcp-to-aws`, `heroku-to-aws`, `render-to-aws` | `tf-best-practices`, and the plugin's top-level `scripts/` | Generate cannot pass its Terraform policy gate or validate the migration report; `heroku-to-aws` and `render-to-aws` fail closed |
+| any migration skill, for the AI workloads it finds | `bedrock-migration-assessment` | The AI track is deferred and you are told once |
+| `agent-advisor`, for its migration-plan step | `gcp-to-aws` | Migration plan reports `not_applicable`; runtime advice and POCs still work |
+| `monetize-for-startups` | `aws-app-monetization` (owned by the AWS App Monetization team, shipped in `aws-core`; not copied into this plugin) | The skill uses an installed copy first, otherwise the AWS MCP Server catalog with the `aws-mcp` server connected; without either, it stops at the hand-off and tells you |
 
-From the repository root, run `mise -C plugins/aws-startup-advisor run ci`.
-The plugin's [`mise.toml`](mise.toml) inherits the root tool configuration and runs model-reference lint plus the contract tests in `tests/`.
-To add a check, define a task in this file and add it to `tasks.ci.depends`; the workflow keeps calling the same `ci` task.
+A skills-only install (`npx skills add`) carries the `skills/` tree but not the top-level `scripts/` or the `aws-mcp` server, so the four migration skills cannot complete a report from it. The Claude Code, Codex and Devin plugin installs include both and support complete migration reports. The IDE extension's skills button runs the skills-only install, so choose one of those three plugin installs when you need a report. Standalone installs are a snapshot: run `npx skills update` to pick up new versions. To add the hand-off target for `monetize-for-startups` on a skills-only host: `npx skills add aws/agent-toolkit-for-aws/skills --skill aws-app-monetization`. Prerequisites and AWS credentials are in [Setup](docs/setup.md).
 
-The Startup advisor workflow runs on pull requests that change this plugin, the root `mise.toml`, or `.github/workflows/startup-advisor.yml`. It also supports manual runs.
+## Skills
 
-### Independently accept a migration run
+One line per skill. The [skill reference](docs/skills.md) has what each one reads and writes, its boundaries, and more example prompts.
 
-From `plugins/aws-startup-advisor` in a repository checkout, use the local
-acceptance checker after a GCP or Heroku infrastructure run. It
-re-runs the contract, report, Terraform policy and generated-artifact checks
-instead of trusting a job's `Completed` label or its saved `PASS` reports.
-Python 3.10 or newer is required.
+### Plan and build
 
-```sh
-python3 scripts/accept-migration-run.py \
-  --run-dir /path/to/.migration/1030-1400 \
-  --skill gcp-to-aws \
-  --output /path/to/review/acceptance.json
-```
+| Skill | What it does | Try |
+| --- | --- | --- |
+| [`architect-for-startups`](skills/architect-for-startups/SKILL.md) | Stage-aware AWS architecture advice tuned to team size, runway, and credits; reviews, no code changes | "Review our architecture before Series A diligence" |
+| [`start-building-for-startups`](skills/start-building-for-startups/SKILL.md) | Guided discovery, then writes an AWS scaffold and implementation into your project | "Scaffold an AWS project for a multi-tenant SaaS MVP" |
+| [`agent-advisor`](skills/agent-advisor/SKILL.md) | Picks a runtime for AI agents (AgentCore, ECS, EKS, Lambda), plans their migration, builds a runnable POC | "Which runtime should I use for my agent?" |
+| [`tf-best-practices`](skills/tf-best-practices/SKILL.md) | Terraform authoring rules and a read-only policy gate over generated Terraform | used by the migration skills |
 
-The input directory stays unchanged; the output must be a new file outside it.
-Exit `0` means `PASS`, `1` means `FAIL`, and `2` means `UNVERIFIED`. The JSON
-includes the input and checker hashes, findings, and actual command results.
-Checker hashes include the contract documents selected by the artifact manifest.
-A decision-only pass covers the decision pack, including its rendered report;
-it does not approve retained Terraform from an earlier execution run.
+### Migrate to AWS
 
-Execution packs remain `UNVERIFIED` until Terraform checks actually run.
-After reviewing the generated configuration, add
-`--terraform /absolute/path/to/terraform` to allow `fmt`, `init -backend=false`
-and `validate` in a temporary copy. This downloads and executes only the
-official HashiCorp AWS provider, with a separate Terraform CLI configuration
-and no inherited cloud credentials. Modules, other providers, nested or JSON
-configurations, and filesystem-reading functions need separate review and
-remain `UNVERIFIED`. No plan, apply, migration script or telemetry runs.
+All four run the same six phases (discover, clarify, design, estimate, generate, feedback), price the same three cost tiers, and generate artifacts only after you accept the estimate.
 
-For GCP execution packs, the Terraform floor includes `main.tf`, `variables.tf`,
-`outputs.tf`, `baseline.tf`, its `README.md`, and a nonempty domain file.
-Missing or empty prerequisite and validation scripts also fail acceptance.
-Data, container, and secrets scripts are required when the current design
-contains the corresponding resource categories.
+| Skill | What it does | Try |
+| --- | --- | --- |
+| [`azure-to-aws`](skills/azure-to-aws/SKILL.md) | Azure to AWS from Terraform, a read-only `az` capture, an RDfA report, and application code | "Move our Azure estate to AWS and map AKS onto EKS" |
+| [`gcp-to-aws`](skills/gcp-to-aws/SKILL.md) | Google Cloud to AWS from Terraform, a read-only `gcloud` capture, application code, and billing exports | "We want to move from GCP. What would this cost on AWS?" |
+| [`heroku-to-aws`](skills/heroku-to-aws/SKILL.md) | Heroku to AWS with deterministic add-on mapping and an optional what-if repricing workshop | "Migrate us off Heroku to AWS" |
+| [`render-to-aws`](skills/render-to-aws/SKILL.md) | Render to AWS from `render.yaml`, consented CLI and REST discovery, and billing files | "Migrate our Render Blueprint and live services to AWS" |
 
-For Heroku execution packs, missing Redis scripts, selected Elastic Beanstalk
-deployment files, or required EKS files and resources fail acceptance. EKS packs
-remain `UNVERIFIED` even when these outputs exist because Kubernetes manifests
-and node-group wiring still need separate review.
+### Move AI to Bedrock
 
-This is a local, bounded acceptance check. It does not change ATX job status,
-support AI/billing-only routes, or prove deployment and data-migration success.
+| Skill | What it does | Try |
+| --- | --- | --- |
+| [`bedrock-migration-assessment`](skills/bedrock-migration-assessment/SKILL.md) | Finds your OpenAI, Anthropic, Gemini, and OpenRouter calls, designs a Bedrock target per workload, and prices it; never edits code | "Which Bedrock model is closest to what we use today?" |
+| [`llm-to-bedrock`](skills/llm-to-bedrock/SKILL.md) | Rewrites the call sites to Bedrock, evaluates quality, and delivers a git branch; needs `bedrock-migration-assessment` alongside it | "Migrate our OpenAI calls to Bedrock" |
+| [`bedrock-model-access-for-startups`](skills/bedrock-model-access-for-startups/SKILL.md) | Requests Amazon Bedrock model access for your AWS account from the coding agent; submits only after you say yes, then reports the request's status | "Request Bedrock model access for our account" |
+| [`claude-apps-to-bedrock`](skills/claude-apps-to-bedrock/SKILL.md) | Moves Claude Desktop and Claude Code from Anthropic direct to Claude on Bedrock, for one user or a managed fleet | "Point our team's Claude Code at Bedrock" |
+| [`self-hosted-llm-batch-inference`](skills/self-hosted-llm-batch-inference/SKILL.md) | Recurring offline inference for a self-hosted 1B to 8B model on one Spot GPU with AWS Batch and vLLM | "Run nightly batch inference over our corpus on Spot GPUs" |
 
-For GCP workshop runs, acceptance also checks scenario identities, snapshot
-paths, and saved inventory/design/preference fingerprints. Generate and
-acceptance share the v2 Terraform-report contract. The generated-artifact
-checker catches unsupported RDS instance password arguments and resolvable
-local ECS secret-selection mismatches.
+### Operate and control cost
 
-The PostgreSQL script examples support a full offline copy with writers frozen
-and a tested data verifier. Online replication and final delta synchronization
-require a separate implementation. A missing verifier or unsupported transfer
-must remain on HOLD in the generated guide and report.
+| Skill | What it does | Try |
+| --- | --- | --- |
+| [`operate-on-aws`](skills/operate-on-aws/SKILL.md) | Incident investigation, root cause, and PR readiness with AWS Ops Agent; cost and access disclosed before setup | "Our API has returned 502s since the last deploy. What broke?" |
+| [`monetize-for-startups`](skills/monetize-for-startups/SKILL.md) | Decides when and how a founder should start charging users, then hands off to `aws-app-monetization`; suggests no price itself | "We want to start charging our beta users" |
+| [`cost-regression-check`](skills/cost-regression-check/SKILL.md) | Prices each infrastructure PR before apply: the fixed monthly floor it adds and the cost per unit of usage | "What will this Terraform PR add to our monthly bill?" |
 
-## Startup Architecture Advice
+### Startup programs and reference
 
-The `architect-for-startups` skill answers "what should we build on AWS?" for a workload that is not an AI agent, the way a Startup Solutions Architect would: it establishes the company's stage, team size, runway, and credit position first, then recommends the smallest architecture that clears the bar, and names what to revisit at the next stage.
+| Skill | What it does | Try |
+| --- | --- | --- |
+| [`knowledge-base-for-startups`](skills/knowledge-base-for-startups/SKILL.md) | AWS Activate FAQ, credits, programs, partner offers, sample architectures, learn articles | "Am I eligible for AWS Activate credits?" |
+| [`prompt-library-for-startups`](skills/prompt-library-for-startups/SKILL.md) | AWS-curated copy-paste prompts and downloadable agents | "Give me a prompt to set up a security baseline" |
+| [`prefill-aws-activate-credits-application`](skills/prefill-aws-activate-credits-application/SKILL.md) | Interviews a founder and stages an Activate credits application for them to sign in and submit | "Help me apply for Activate credits" |
+| [`contextual-offers-for-startups`](skills/contextual-offers-for-startups/SKILL.md) | Appends at most one relevant Activate partner offer after another skill's output is final; never invoked directly | — |
 
-### How It Works
+The reference skills answer from bundled content and cannot look up account-specific state such as your credits balance or application status.
 
-- **Stage-aware defaults** — Recommendations differ for a pre-revenue prototype and a Series B workload with paying customers; the skill asks before it assumes.
-- **Cost and credit awareness** — Options are framed in terms of run-rate and credit burn, so the architecture stretches AWS Activate credits rather than consuming them in a month.
-- **Reviews and diligence** — Existing architectures can be reviewed for a fundraise or technical diligence conversation, with gaps ranked by what an investor or acquirer will ask about.
-- **Advice, not edits** — This skill recommends and reviews. When you want the architecture written into the repository, it hands off to `start-building-for-startups`. When the workload is an AI agent — deploying one, picking its runtime, or moving agents to AWS — it hands off to `agent-advisor`.
+## MCP server
 
-### Examples
+The plugin declares one MCP server, `aws-mcp` ([AWS MCP Server](https://docs.aws.amazon.com/aws-mcp/latest/userguide/what-is-mcp-server.html)), for current AWS documentation, regional availability, and authenticated AWS API calls. Some skills have reduced functionality without it: pricing comes from a bundled cache, the documentation and regional-availability lookups that go through the server are skipped, and `monetize-for-startups` needs either the server or an installed `aws-app-monetization` skill to complete its hand-off. Launch configuration and credentials are in [Setup](docs/setup.md).
 
-- "We're pre-seed with two engineers — what should our AWS architecture look like?"
-- "Review our architecture before our Series A technical diligence"
-- "How do we make our Activate credits last another six months?"
-- "Is Aurora Serverless the right call at our stage?"
+## Documentation
 
-## Guided Building
-
-The `start-building-for-startups` skill runs a structured discovery flow and then writes code. It gathers intent, scope, constraints, and preferences through picker-based questions, infers what it can from the existing codebase, and produces an AWS architectural scaffold and implementation in the project.
-
-### Examples
-
-- "Help me build the backend for our new app on AWS"
-- "Scaffold an AWS project for a multi-tenant SaaS MVP"
-- "Expand our existing service to add async processing"
-- "Refactor this app onto managed AWS services"
-
-## AI Agent Runtimes
-
-The `agent-advisor` skill is the entry point for agentic work on AWS. It covers runtime selection, migration planning for agents already running elsewhere, and building an executable proof of concept, as one phased flow.
-
-### How It Works
-
-- **Runtime selection** — Compares Amazon Bedrock AgentCore, Amazon ECS, Amazon EKS, AWS Lambda, and Lambda MicroVMs against the workload's latency, session, tool-calling, and operational requirements.
-- **Migration planning** — Plans a move for existing agent workloads, including adding AgentCore capabilities (memory, gateway, identity, policy, observability) to an agent that already runs on AWS.
-- **Durable execution** — Covers running Temporal workers on AWS and the Temporal Cloud versus self-hosted decision. Temporal workflow code is not rewritten into another orchestrator.
-- **Proof of concept** — Produces a runnable POC rather than a slide-level recommendation.
-
-The skill requires at least one agentic component. Non-agent compute or data migrations route to `azure-to-aws`, `gcp-to-aws`, or `heroku-to-aws`, and a pure LLM SDK rewrite routes to `llm-to-bedrock`.
-
-### Examples
-
-- "Which runtime should I use for my agent — AgentCore, ECS, EKS, or Lambda?"
-- "Move our LangGraph agents to AWS"
-- "Add memory and a gateway to the agent we already run on ECS"
-- "We orchestrate with Temporal — how does that run on AWS?"
-
-## Cloud Migration
-
-The `azure-to-aws`, `gcp-to-aws`, and `heroku-to-aws` skills run the same six-phase flow: **discover**, **clarify**, **design**, **estimate**, **generate**, and **feedback**. Clarify must finish before design, estimate, or generate, so the plan is never built on unstated assumptions. Generate runs only after you choose to produce the artifacts at the post-estimate decision gate. The what-if workshop is optional and sits beside estimate; it is not an extra phase.
-
-### How It Works
-
-- **Discover** — `azure-to-aws` reads Terraform (`azurerm_*`) and application code, can capture a live subscription through the `az` CLI (read-only, consent-gated), and can parse a customer-supplied Resource Discovery for Azure (RDfA) report (read-only, file-only). It does not read Bicep or ARM templates or Azure billing exports. `gcp-to-aws` reads Terraform, application code, and billing exports, and can capture a live project through `gcloud` (read-only, consent-gated). BigQuery is recorded and left for a specialist; the skill does not pick an AWS analytics service for it. `azure-to-aws` and `gcp-to-aws` can also read aggregate AI spend when the app calls OpenAI directly, calls it through OpenRouter, or calls the Anthropic API — from the OpenAI Admin API (Usage Read), the OpenRouter API, or the Anthropic Admin API. Each is consent-gated and optional, and none replaces the code scan. `heroku-to-aws` discovers through the authenticated Heroku CLI (read-only, consent-gated) or from `Procfile` and `app.json`.
-- **Clarify** — Resolves the requirements that change the target architecture: availability, compliance, data residency, cutover tolerance, and team capacity.
-- **Design** — Maps source resources to AWS services using deterministic mapping tables — for example Heroku dynos to AWS Elastic Beanstalk, Heroku Postgres to Amazon RDS or Aurora, Heroku Redis to Amazon ElastiCache, Heroku Kafka to Amazon MSK, Cloud SQL to Amazon RDS, GKE to Amazon EKS, Cloud Run to AWS Fargate, Azure App Service to AWS Elastic Beanstalk, AKS to Amazon EKS, Azure SQL to Amazon RDS, and Cosmos DB to Amazon DynamoDB or DocumentDB.
-- **Estimate** — Costs the target architecture from the plugin's bundled rate reference data and a documented cost algorithm, with an estimation schema and complexity tiers so two runs of the same workload agree. Estimates are planning figures; confirm them against the [AWS Pricing Calculator](https://calculator.aws/) before committing budget.
-- **Generate** — Emits migration artifacts, including Terraform, gated by the `tf-best-practices` policy check and a validated migration report. On the infrastructure route, `heroku-to-aws`, `gcp-to-aws`, and `azure-to-aws` also emit `baseline.tf` — an account-wide security baseline (GuardDuty, CloudTrail, IMDSv2, EBS encryption, budget alerts) — with AWS Config and Security Hub controls added when the declared compliance set includes SOC 2, PCI, HIPAA, or FedRAMP. `gcp-to-aws`'s AI-only and billing-only routes emit monitoring or skeleton Terraform instead and skip the baseline.
-- **Workshop mode** — After estimate, `azure-to-aws`, `gcp-to-aws`, and `heroku-to-aws` can reprice region, high-availability, compute, and AWS Graviton scenarios without repeating discovery.
-- **Credits handoff** — When estimate finishes, `gcp-to-aws` and `heroku-to-aws` can write `plan.json` and offer a link to apply for up to $1,500 in AWS migration credits. Generate writes the same file again when it completes. `azure-to-aws` does not yet — the import contract's accepted `sourcePlatform` values are not confirmed to include Azure.
-
-### Examples
-
-- "Migrate us off Heroku to AWS"
-- "Move our Azure estate to AWS — map AKS onto EKS"
-- "We want to move from GCP — what would this cost on AWS?"
-- "Map our Cloud Run services onto Fargate"
-- "Reprice the migration with Graviton in us-west-2"
-
-## AI Stack Migration
-
-The `llm-to-bedrock` skill is a focused model and SDK rewrite. It assesses the codebase, rewrites OpenAI, Gemini, or Anthropic API call sites to Amazon Bedrock, evaluates the rewritten behavior against a golden prompt set, and delivers a ready-to-review git branch with a migration report.
-
-**A full migration requires `gcp-to-aws` or `azure-to-aws` installed alongside it.** Assess runs whichever sibling is present's discover, clarify, design, and estimate phases in the same session (`gcp-to-aws` preferred when both are installed), and installing `llm-to-bedrock` on its own stops there. Access-only mode does not need either sibling: it checks the models you name, walks the access step for each, and stops, with no rewrite and no branch. Install the pair for a migration:
-
-```bash
-npx skills add aws/agent-toolkit-for-aws/plugins/aws-startup-advisor/skills --skill llm-to-bedrock --skill gcp-to-aws
-```
-
-(Substitute `azure-to-aws` if your source infra runs on Azure.)
-
-(The `--skill '*'` install above already includes both.)
-
-When the sibling's Discover captured real spend from the OpenAI Admin API, the OpenRouter API, or the Anthropic Admin API (consent-gated, read-only), `llm-to-bedrock` reuses that usage profile as the cost baseline instead of extrapolating from the golden prompt set.
-
-Model mapping is compatibility-guided rather than one-to-one parity. Validate prompts, tool-calling behavior, and evaluation metrics before cutover.
-
-### Examples
-
-- "Migrate our OpenAI calls to Bedrock"
-- "Move off the Gemini API to Amazon Bedrock"
-- "Which Bedrock model is closest to what we use today?"
-- "Score our prompts against Bedrock before we switch"
-
-## Startup Reference Content
-
-Two skills serve AWS-curated content rather than performing work on your account:
-
-- **`knowledge-base-for-startups`** — AWS Activate FAQ, credits guide, programs, partner offers, sample architectures, and learn articles spanning generative AI, cloud architecture, cost optimization, security, fundraising, and go-to-market. Answers come from the bundled `references/` tree.
-- **`prompt-library-for-startups`** — Copy-paste prompts for AI coding agents (MVP scaffolding, RAG chatbot on Amazon Bedrock, security baseline evaluation, cost anomaly detection, GPU quota requests, Amazon EKS deployment, Well-Architected review) plus downloadable installable agents.
-
-Neither skill can look up account-specific state such as your credits balance, Activate membership, or application status. Those questions belong at [AWS Startups](https://aws.amazon.com/startups/).
-
-### Examples
-
-- "Am I eligible for AWS Activate credits?"
-- "Show me a sample architecture for a RAG application"
-- "Give me a prompt to set up a security baseline"
-- "Which Activate provider credits apply to us?"
-
-## Operating on AWS
-
-The `operate-on-aws` skill connects a startup with no dedicated DevOps or SRE engineer to [AWS DevOps Agent](https://aws.amazon.com/devops-agent/), which investigates incidents autonomously, finds probable root cause, and reviews pull requests before they ship. DevOps Agent is metered, so the skill states cost and access up front and asks before setting anything up.
-
-### How It Works
-
-- **Detect first** — Checks for an existing DevOps Agent connection and goes straight to work if there is one. Someone already set up is never walked through setup again.
-- **Recommend only when it fits** — Looks for evidence of a live workload or active pull requests, and recommends nothing to a team with neither.
-- **Safe defaults with one explicit approval** — Before first-time AWS DevOps Agent setup, the skill explains the two-month new-customer free trial, applicable AWS Activate credit coverage, standard pricing, potential charges, and the account-wide read access and diagnostic permissions required for investigations. It then asks **one Yes/No question covering both cost and account access**, and waits for Yes before creating or connecting resources. AWS credit checks use existing permissions when available and never block setup solely because billing details are inaccessible. Release-readiness reviews are offered as a separate optional choice after setup; automated verification testing and code egress stay off unless you say Yes to them. This setup does **not** enable Directed Actions or create elevated infrastructure-remediation permissions; findings and proposed fixes remain recommendations. Say stop during setup and the skill halts and rolls back what it created; say stop after setup and it cancels or pauses the work, keeping the setup.
-- **Propose, never apply** — Findings and proposed fixes are shown for approval; nothing is changed in the account without an explicit decision.
-
-The DevOps Agent MCP server is region-specific and per-user, so the skill registers it during setup rather than the plugin declaring it. If the [`aws-agents-for-devsecops`](../aws-agents-for-devsecops/) plugin is already installed, the skill reuses its `aws-devops-agent` connection instead of creating a second one, and still asks for the same approval before any first-time setup.
-
-### Examples
-
-- "Our API has been returning 502s since the last deploy — what broke?"
-- "Is this PR safe to merge?"
-- "Set up AWS DevOps Agent for us — what will it cost?"
-- "Pause DevOps Agent, we're burning credits"
-
-## Supported Environments
-
-### Using the plugin in your local compute
-
-In your local environment, configure AWS credentials and set your target region to get started.
-
-#### Prerequisites
-
-- An AWS account
-- Local AWS credentials and config
-- [uv](https://docs.astral.sh/uv/getting-started/installation/) (for MCP server)
-- Python 3 (for the bundled validation scripts)
-- Git (the `llm-to-bedrock` flow delivers its rewrite on a branch)
-- The Heroku CLI, authenticated, only if you want live discovery in `heroku-to-aws`
-- The Azure CLI, authenticated, only if you want live discovery in `azure-to-aws`
-- The [gcloud CLI](https://cloud.google.com/sdk/docs/install), authenticated, only if you want live discovery in `gcp-to-aws`
-- Terraform, only if you want to run `fmt`, `init`, or `validate` over generated Terraform
-
-#### Authentication and Authorization
-
-Configure AWS credentials using one of the following methods:
-
-- **AWS CLI** — Run [`aws configure`](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-quickstart.html) (IAM credentials) or [`aws sso login`](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html) (IAM Identity Center)
-- **Environment variables** — Set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN`. See [Configuring environment variables](https://docs.aws.amazon.com/cli/v1/userguide/cli-configure-envvars.html) for details.
-
-Documentation search, regional availability lookups, and the reference-content skills need no AWS credentials. Credentials are needed when a skill inspects or provisions resources in your account. The relevant IAM action namespaces are:
-
-- `sts` - Caller identity and account context checks
-- `bedrock`, `bedrock-runtime` - Model availability and prompt evaluation for the Bedrock migration flow
-- `ec2`, `rds`, `s3` - Read-only discovery of existing compute, database, and storage resources
-- `iam` - Reviewing roles and policies referenced by a design or security baseline
-- `cloudformation` - Inspecting and deploying generated infrastructure
-
-Start with read-only credentials for discovery, advice, and estimation, and scope write permissions to the resources your workload actually uses.
-
-#### Configuration
-
-- Set `AWS_DEFAULT_REGION` to your preferred AWS region (e.g., `us-east-1`). See [Configuring environment variables](https://docs.aws.amazon.com/cli/v1/userguide/cli-configure-envvars.html) for details.
+- [Skill reference](docs/skills.md): each skill in depth, with boundaries and example prompts.
+- [Setup](docs/setup.md): prerequisites, AWS credentials and IAM namespaces, MCP server configuration.
+- [Development](docs/development.md): running the plugin's checks and independently accepting a migration run.
 
 ## Customizing Skills for Your Organization
 
-The skills in this plugin follow AWS best practices, but they are fully customizable. You can fork the repository and modify any `SKILL.md` to reflect your organization's standards, naming conventions, approved services, or internal tooling. Workspace-level skills take precedence over global skills, so teams can maintain their own versions without affecting other users.
+The skills follow AWS best practices and are fully customizable. Fork the repository and modify any `SKILL.md` to reflect your organization's standards, naming conventions, approved services, or internal tooling. Workspace-level skills take precedence over global skills, so teams can maintain their own versions without affecting other users.
 
 ## Related Resources
 
@@ -315,9 +132,7 @@ The skills in this plugin follow AWS best practices, but they are fully customiz
 - [AWS Activate](https://aws.amazon.com/activate/)
 - [Amazon Bedrock User Guide](https://docs.aws.amazon.com/bedrock/latest/userguide/what-is-bedrock.html)
 - [Amazon Bedrock AgentCore](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/what-is-bedrock-agentcore.html)
-- [AWS Well-Architected Framework](https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html)
 - [AWS Pricing Calculator](https://calculator.aws/)
-- [Agent Skills open standard — Anthropic](https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills)
 - [Agent Toolkit for AWS](https://github.com/aws/agent-toolkit-for-aws)
 
 ## License

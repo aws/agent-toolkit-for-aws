@@ -42,6 +42,16 @@ blocks themselves, pasted in. Not "see diagram.md": this doc is read on its own.
 
 <eliminated/lower-scored runtimes and why.>
 
+### When to revisit AgentCore (only when design.json lists triggers)
+
+<Include this subsection only for a unit whose design.json `agentcore_revisit_triggers` is
+non-empty; omit it entirely otherwise, and never when the unit runs on AgentCore. One sentence
+saying the recommendation fits what is known about the workload today, then one bullet per
+trigger, quoting its `trigger` text; for a trigger whose `current` is `unknown`, say the question
+was not answered. Do not add triggers the list lacks or claim AgentCore would win: each trigger
+moves AgentCore closer to the recommended runtime and calls for re-running the advisor, nothing
+more.>
+
 ## 6. Comparison
 
 `<relevant rows from the runtime service cards.>`
@@ -52,7 +62,14 @@ blocks themselves, pasted in. Not "see diagram.md": this doc is read on its own.
 
 ## 8. AgentCore services to enable
 
-<final service list from confirm.json, with why each; note which are free.>
+<final service list from confirm.json, with why each; note which are free. When the list
+includes `memory` or `gateway`: both encrypt at rest with an AWS-owned key by default; when
+`compliance` names any framework other than `none`, add one line per service: Memory takes a
+customer-managed KMS key only at creation (`UpdateMemory` has no key field; Security Hub
+control BedrockAgentCore.3 checks it), and Gateway takes one at creation or later through
+`UpdateGateway` (Security Hub control BedrockAgentCore.4 checks it); when compliance is
+`none`, say the AWS-owned key is the recommendation and no customer-managed key is
+configured.>
 
 ## 9. Bedrock model
 
@@ -64,8 +81,18 @@ include "see the llm-to-bedrock skill for pricing".>
 
 ## 10. Cost magnitude
 
+<When estimate.json.model_spend_dominates is true, the first sentence of this section is "Model spend dominates: about N% of the estimated monthly cost" (N = 100 × model_share_of_total) and name the token levers from cost-levers.md (model tier routing, prompt caching, batch inference) before the table.>
+
+<Only when estimate.json.model_spend_dominates is true or the user asked to cap or govern AI spend: one awareness sentence that Amazon Bedrock Gateway (per-user and per-group dollar spend limits on model requests) and smart routing in Amazon Bedrock are in gated preview for select customers, linking https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-bedrock-gateway-smart-routing-gated-preview/. Never recommend either as the pick, never put a saving or price for them in the band or the table, and do not replace the model tier routing lever with them.>
+
 <Build paths (estimate.json exists): the band + assumptions + "order-of-magnitude" disclaimer; note that per-unit breakdown and cost drivers are detailed in estimate.json.
 Migrate (estimate.json exists): present the per-unit target-state bands + breakdown from estimate.json. ALSO note that precise TCO comparison and current-spend delta are produced by the migration plugins. Do NOT invent a dollar band for anything estimate.json lacks (e.g., if Estimate failed, or for add_capabilities which bypasses Estimate).>
+
+<Build paths, last line of the section: one sentence that the POC and the first months of
+run-rate are what AWS Activate credits exist for — if the founder has not applied, the
+`prefill-aws-activate-credits-application` skill stages the application from their answers;
+if they have credits, the Cost magnitude band is what the credits draw down. Never a dollar
+figure for the credits and never a row in the estimate.>
 
 ## 11. Next steps
 

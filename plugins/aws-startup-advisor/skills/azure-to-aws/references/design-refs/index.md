@@ -47,13 +47,13 @@ Design runs.
 | `Microsoft.Web/sites`                                                               | **no entry, ever**    | folded into its plan; see below                                                 |
 | `Microsoft.Web/sites/slots`                                                         | fast-path: skip       | a blue-green note on the parent plan's mapping                                  |
 | `Microsoft.Web/staticSites`                                                         | `compute.md`          | {S3 + CloudFront, and Lambda + API Gateway for its managed functions}           |
-| `Microsoft.Compute/virtualMachines`                                                 | `compute.md`          | {EC2} — MGN-based cutover. SQL Server images additionally hit a specialist gate |
+| `Microsoft.Compute/virtualMachines`                                                 | `compute.md`          | {EC2} — cutover per Clarify Q-C6 (MGN or rebuild). SQL Server images additionally hit a specialist gate |
 | `Microsoft.Compute/virtualMachineScaleSets`                                         | `compute.md`          | {EC2 Auto Scaling group}                                                        |
 | `Microsoft.Compute/availabilitySets`                                                | fast-path: skip       | multi-AZ spread on the members' ASG                                             |
 | `Microsoft.ContainerService/managedClusters`                                        | fast-path: **direct** | EKS                                                                             |
 | `Microsoft.ContainerService/managedClusters/agentPools`                             | fast-path: skip       | EKS node-group sizing on the parent                                             |
 | `Microsoft.ContainerRegistry/registries`                                            | fast-path: **direct** | ECR                                                                             |
-| `Microsoft.App/containerApps`                                                       | `compute.md`          | {Fargate}                                                                       |
+| `Microsoft.App/containerApps`                                                       | `compute.md`          | {Fargate} — ECS Express Mode when `ingress` is HTTP, standard service otherwise (`compute.md` § 7)                                                                       |
 | `Microsoft.ContainerInstance/containerGroups`                                       | `compute.md`          | {Fargate task} — a one-shot container group is a task, not a service            |
 | `Microsoft.App/managedEnvironments`                                                 | `compute.md`          | {ECS cluster + VPC}; usually a config source for its container apps instead     |
 
@@ -89,8 +89,8 @@ GPU and HPC VM series (ND / NC / NV / HB / HX) branch inside `compute.md` to
 | `Microsoft.Sql/managedInstances`                                        | fast-path: **gate**   | `Deferred — specialist engagement`                                                                     |
 | `Microsoft.DocumentDB/databaseAccounts` (Mongo/Cassandra/Gremlin/Table) | fast-path: **direct** | DocumentDB / Keyspaces / Neptune / DynamoDB by API                                                     |
 | `Microsoft.DocumentDB/databaseAccounts` (Core / SQL API)                | `database.md`         | {DynamoDB} — RU/s → WCU/RCU conversion, full depth; the only Cosmos surface on the rubric path         |
-| `Microsoft.Cache/Redis`                                                 | fast-path: **direct** | ElastiCache Redis                                                                                      |
-| `Microsoft.Cache/redisEnterprise`                                       | `database.md`         | {ElastiCache Redis, MemoryDB}; RediSearch/RedisJSON modules have no equivalent either way              |
+| `Microsoft.Cache/Redis`                                                 | fast-path: **direct** | ElastiCache Valkey (Redis OSS-compatible; `aws_config.engine: "valkey"`)                                      |
+| `Microsoft.Cache/redisEnterprise`                                       | `database.md`         | {ElastiCache Valkey, ElastiCache Redis OSS, MemoryDB}; RediSearch/RedisJSON modules have no equivalent in any of them |
 
 The availability selector (single-az / multi-az / multi-az-ha / multi-region) is a
 **post-rubric override gate** in `database.md`, not a criterion — it forces RDS versus
@@ -105,7 +105,7 @@ Aurora regardless of rubric output, because availability is never inferable from
 | `Microsoft.Storage/storageAccounts/fileServices/shares`     | fast-path: **direct** | FSx for Windows File Server (SMB) / EFS (NFS) |
 | `Microsoft.Storage/storageAccounts/queueServices/queues`    | fast-path: **direct** | SQS                                           |
 | `Microsoft.Storage/storageAccounts/tableServices/tables`    | fast-path: **direct** | DynamoDB                                      |
-| `Microsoft.Compute/disks`                                   | fast-path: **direct** | EBS                                           |
+| `Microsoft.Compute/disks`                                   | fast-path: **direct** when `config.disk_role != "os"`; **skip** (`config_source`, `Microsoft.Compute/disks#attached_os_disk`) when it is `"os"` | EBS for every data disk and every unattached disk; an attached OS disk is the VM root volume, no rubric, `skipped_config_source` warning |
 
 `storage.md` carries the rubric for anything that reaches it — today only the share
 row's protocol reasoning and the lifecycle/tiering notes. It exists because the
@@ -165,13 +165,13 @@ to a fresh IAM Identity Center re-invite rather than an Entra ID federation.
 
 | Canonical ARM type                                      | Reference                             | Target / candidate set                                         |
 | ------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------- |
-| `Microsoft.CognitiveServices/accounts` (`kind: OpenAI`) | `vendored/ai/ai-openai-to-bedrock.md` | {Bedrock}                                                      |
+| `Microsoft.CognitiveServices/accounts` (`kind: OpenAI`) | `shared/ai-handoff.md`                | {Bedrock}, designed by bedrock-migration-assessment            |
 | `Microsoft.CognitiveServices/accounts` (other kinds)    | `ai.md`                               | {Textract, Rekognition, Comprehend, Transcribe} by capability  |
-| `Microsoft.CognitiveServices/accounts/deployments`      | `vendored/ai/ai-openai-to-bedrock.md` | a config source — the deployed model name is the mapping input |
+| `Microsoft.CognitiveServices/accounts/deployments`      | `shared/ai-handoff.md`                | a config source — the deployed model name is the mapping input |
 
-Azure OpenAI has no ARM provider of its own; `kind` is the only signal. The model
-catalogue and the Bedrock mapping do not change based on which endpoint served the
-calls, which is why this routes to the same shared guide as an OpenAI-direct workload.
+Azure OpenAI has no ARM provider of its own; `kind` is the only signal. The Bedrock
+mapping does not depend on which endpoint served the calls, so bedrock-migration-assessment
+designs Azure OpenAI the same way as an OpenAI-direct workload (`design.md` § Step: AI track).
 
 ## Analytics
 

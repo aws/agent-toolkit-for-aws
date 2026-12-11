@@ -17,7 +17,7 @@ If the user doesn't know their endpoint name:
 
 > "I can look up your SageMaker endpoints. Would you like me to list them?"
 
-Run `aws sagemaker list-endpoints --status-equals InService` to list candidates. Run `aws sagemaker describe-endpoint --endpoint-name <name>` to confirm it exists, capture its region, and read the model behind it. If the endpoint uses inference components, run `aws sagemaker list-inference-components --endpoint-name <name>` to enumerate them. (The AWS MCP server is recommended but not required — the runtime routes these CLI calls through it automatically when available.)
+Run `aws sagemaker list-endpoints --status-equals InService` to list candidates. Run `aws sagemaker describe-endpoint --endpoint-name <name>` to confirm it exists, capture its region, and read the model behind it. If the endpoint uses inference components, run `aws sagemaker list-inference-components --endpoint-name-equals <name>` to enumerate them. (The AWS MCP server is recommended but not required — the runtime routes these CLI calls through it automatically when available.)
 
 **Determine the request/response format yourself — don't ask the user.** Read the container image/env vars via `aws sagemaker describe-model --model-name <name>` (LMI/TGI/vLLM → OpenAI ChatCompletions → synthetic mode). If still ambiguous, one probe (`aws sagemaker-runtime invoke-endpoint` with `{"messages":[...], "max_tokens":8}`) settles it — but a probe sends real inference, so gate it behind the Step 2 confirmation (don't send it before the user agrees). A non-OpenAI shape → template mode.
 
@@ -31,13 +31,13 @@ Benchmarking (and the Step 1 format probe) sends real inference load that can ad
 
 The workload defines the traffic the benchmark sends. Pick the source that matches the user's intent:
 
-| Intent | Source | SDK call |
-| ------ | ------ | -------- |
-| Standard perf check / "how much can it serve" (OpenAI ChatCompletions endpoint) | **Synthetic** | `Workload.synthetic(...)` |
-| **Load test** — push high concurrency to find the ceiling | **Synthetic**, high `concurrency` + higher `request_count` | `Workload.synthetic(...)` |
-| Endpoint speaks a **custom (non-OpenAI) format** | **Template** — a Jinja2 request template + JMESPath response field | `Workload.template(...)` |
-| "How does it do on **my dataset**" — a curated file of prompts in S3 | **Dataset (S3 file)** | `Workload.from_dataset(<s3-jsonl-prefix>, ...)` |
-| "How does it do on **my real traffic**" — actual requests the endpoint served | **Traffic capture (SageMaker Data Capture)** | `Workload.from_dataset(<data-capture-prefix>, custom_dataset_type="sagemaker-datacapture", ...)` |
+| Intent                                                                          | Source                                                             | SDK call                                                                                         |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Standard perf check / "how much can it serve" (OpenAI ChatCompletions endpoint) | **Synthetic**                                                      | `Workload.synthetic(...)`                                                                        |
+| **Load test** — push high concurrency to find the ceiling                       | **Synthetic**, high `concurrency` + higher `request_count`         | `Workload.synthetic(...)`                                                                        |
+| Endpoint speaks a **custom (non-OpenAI) format**                                | **Template** — a Jinja2 request template + JMESPath response field | `Workload.template(...)`                                                                         |
+| "How does it do on **my dataset**" — a curated file of prompts in S3            | **Dataset (S3 file)**                                              | `Workload.from_dataset(<s3-jsonl-prefix>, ...)`                                                  |
+| "How does it do on **my real traffic**" — actual requests the endpoint served   | **Traffic capture (SageMaker Data Capture)**                       | `Workload.from_dataset(<data-capture-prefix>, custom_dataset_type="sagemaker-datacapture", ...)` |
 
 **Dataset vs. traffic capture are different sources** — keep them distinct:
 
@@ -50,7 +50,7 @@ All workload modes — synthetic, dataset, and template (custom-format) — take
 
 ### Workload parameters
 
-Infer input/output token sizes and concurrency from the endpoint's use case (e.g. chat = short-to-moderate; summarization = long input; a load test drives concurrency high); only ask if genuinely ambiguous. Defaults if nothing else is known: input 512, output 256, concurrency 1, request_count 100.
+Infer input/output token sizes and concurrency from the endpoint's use case (e.g. chat = short-to-moderate; summarization = long input; a load test drives concurrency high); only ask if genuinely ambiguous. To benchmark at the load the endpoint serves today, take concurrency from its CloudWatch metrics as in `workload-from-endpoint.md` Step 2, and token sizes from its token metrics as in Step 3, item 2. Defaults if nothing else is known: input 512, output 256, concurrency 1, request_count 100.
 
 ### Custom-format endpoints (template mode)
 
@@ -65,13 +65,13 @@ For "benchmark on my dataset / real traffic", use `Workload.from_dataset(s3_uri,
 
 **Inspect first, then decide:** read a couple of records from the S3 prefix (or the endpoint's SageMaker Data Capture prefix) and identify the schema.
 
-- **`custom_dataset_type` is optional** — a *hint* to AIPerf naming the schema so it parses records correctly; pass the matching value if you identify the schema, or omit it to let AIPerf auto-detect (omitting does not fail the job). See `benchmarking-guidance.md` → "Dataset schema hint (`custom_dataset_type`)" for the schema → value mapping.
+- **`custom_dataset_type` is optional** — a _hint_ to AIPerf naming the schema so it parses records correctly; pass the matching value if you identify the schema, or omit it to let AIPerf auto-detect (omitting does not fail the job). See `benchmarking-guidance.md` → "Dataset schema hint (`custom_dataset_type`)" for the schema → value mapping.
 - **If the data is in a format none of those cover, do NOT ask the user to reformat it by hand.** Hand off to the **`dataset-transformation`** skill to convert it into a supported schema (e.g. OpenAI Chat JSONL), then come back and benchmark the converted data. That skill owns all format conversion.
 
 **Two dataset sources (keep them straight):**
 
-- **My dataset — a curated file in S3:** the user points you at a JSONL prefix they exported/curated. Inspect it, detect the schema, benchmark it. This measures the endpoint against *the prompts they chose*.
-- **My real traffic — SageMaker Data Capture:** the user points you at (or asks you to find) the endpoint's Data Capture prefix. This is what the endpoint *actually served*. Use `custom_dataset_type="sagemaker-datacapture"`. Prerequisites: the endpoint must have Data Capture enabled (check `aws sagemaker describe-endpoint --endpoint-name <name>` → `DataCaptureConfig`) and serve a supported request format. If Data Capture isn't enabled, tell the user it must be turned on first (it can't be applied retroactively to past traffic). This is the most production-faithful source, and the right choice for speculative-decoding comparisons (see `benchmarking-guidance.md`).
+- **My dataset — a curated file in S3:** the user points you at a JSONL prefix they exported/curated. Inspect it, detect the schema, benchmark it. This measures the endpoint against _the prompts they chose_.
+- **My real traffic — SageMaker Data Capture:** the user points you at (or asks you to find) the endpoint's Data Capture prefix. This is what the endpoint _actually served_. Use `custom_dataset_type="sagemaker-datacapture"`. Prerequisites: the endpoint must have Data Capture enabled (check `aws sagemaker describe-endpoint --endpoint-name <name>` → `DataCaptureConfig`) and serve a supported request format. If Data Capture isn't enabled, say so (it can't be applied retroactively to past traffic) and offer the curated-file source instead; Step 4b of `model-deployment/overview.md` says why endpoints this skill deploys have none. This is the most production-faithful source, and the right choice for speculative-decoding comparisons (see `benchmarking-guidance.md`).
 
 ## Step 4: Confirm the Auto-Generated Names
 
@@ -89,10 +89,10 @@ If the user accepts, proceed. If they give a different prefix or bucket, use it.
 
 ## Step 5: Generate Code
 
-Generate a Jupyter notebook or a Python script — read `../code_output_guide.md` for the mode choice and output format rules (the template's `# NOTEBOOK_ONLY` markers make it dual-mode). Each cell's content comes from `../../code_templates/optimize-benchmark.py`, split on the `# Cell N:` comments. The template uses the SageMaker Python SDK (`>=3.20.0`; Cell 1 installs it in notebook mode), not boto3.
+Generate a Jupyter notebook or a Python script — read `../code_output_guide.md` for the mode choice and output format rules. Each cell's content comes from `../../code_templates/optimize-benchmark.py`, split on the `# Cell N:` comments. The template uses the SageMaker Python SDK that `sdk-getting-started` installs (`../code_output_guide.md` § Dependencies), not boto3.
 
 - **Cell 0** (markdown): Section header
-- **Cell 1**: Setup (`%pip install` — notebook only)
+- **Cell 1**: Setup (installs nothing)
 - **Cell 2**: Configuration (imports, `set_attribution`, values)
 - **Cell 3**: Define the Workload — `Workload.synthetic(...)` by default; swap to `Workload.template(...)` (custom format) or `Workload.from_dataset(...)` (dataset/Data Capture) per Step 3
 - **Cell 4**: Run the Benchmark (`start_benchmark(...)`, blocks until the job is terminal)
@@ -116,7 +116,7 @@ Cell 3 (optional extra params): `[EXTRA_PARAMS]` → a dict of extra AIPerf work
 
 Cell 3 (dataset mode only): `[DATASET_S3_URI]` → S3 URI of the dataset/traffic-capture prefix to replay (e.g. `s3://my-bucket/benchmark-data/` or the endpoint's SageMaker Data Capture prefix). Only used in the commented `Workload.from_dataset(...)` block; leave the synthetic workload in place if the user isn't benchmarking on their own data.
 
-Cell 4 conditional: `[INFERENCE_COMPONENT_NAME]` → the inference-component name(s) to target, only if the endpoint uses inference components. Obtain via `aws sagemaker list-inference-components --endpoint-name <name>` (Step 1). If the endpoint has none, leave `inference_components=[...]` commented out.
+Cell 4 conditional: `[INFERENCE_COMPONENT_NAME]` → the inference-component name(s) to target, only if the endpoint uses inference components. Obtain via `aws sagemaker list-inference-components --endpoint-name-equals <name>` (Step 1). If the endpoint has none, leave `inference_components=[...]` commented out.
 
 Cell 6: `[PROJECT_DIR]` → absolute path to the user's project directory where the run manifest is written (e.g. `/home/user/my-project`); use the directory established by the `directory-management` reference, or the current working directory if none.
 

@@ -49,10 +49,11 @@ the `.tf` it generated, `terraform fmt` auto-apply, the retry/skip/abort prompt,
 Phase Completion gate, and every `.phase-status.json` write. See the consuming skill's
 generate phase for how the verdict feeds those decisions.
 
-> **Consumers:** `gcp-to-aws` (prose Generate) and `heroku-to-aws` (DSL Generate). The
+> **Consumers:** `gcp-to-aws` (DSL Generate) and `heroku-to-aws` (DSL Generate). The
 > contract is source-agnostic; each caller wires the two touchpoints in its own Generate
-> idiom — gcp-to-aws as prose steps, heroku-to-aws as a fragment step plus a fail-closed
-> `_postconditions` assert enforced by the interpreter.
+> idiom — gcp-to-aws as a main-window § Terraform validation step in `generate.md` that runs
+> the protocol after its `rw` worker returns, heroku-to-aws as a fragment step plus a
+> fail-closed `_postconditions` assert enforced by the interpreter.
 
 ## Part 1 — Authoring posture (load before writing `terraform/`)
 
@@ -69,8 +70,10 @@ caller-context signals the caller passes in.
 >   ElastiCache encryption-at-rest, no-public-DB-port ingress, no-public admin/datastore-port
 >   ingress, no-wildcard-IAM.
 > - **Authoring-only** (not gate-checkable, still required): `deletion_protection`,
->   master-password-via-Secrets-Manager, S3 hardening, Fargate/EKS/ECR settings, private-subnet
->   placement, backups, baseline monitoring.
+>   master-password-via-Secrets-Manager, WAF web ACL on internet-facing ALBs, S3 hardening,
+>   Fargate/EKS/ECR settings, private-subnet placement, S3 gateway endpoint + NAT cost comment,
+>   Bedrock grants scoped to model/profile ARNs, backups, baseline monitoring, one account-wide cost
+>   budget per root.
 > - **Compliance-conditional** (emitted when the caller declares `soc2`/`pci`/`hipaa`/`fedramp`):
 >   VPC flow logs, S3 access logging, secret rotation, customer-managed KMS.
 >
@@ -223,9 +226,14 @@ for the caller, so a false positive would block a real migration).
 `aws_iam_user_policy`):
 
 - **`no_wildcard_iam`** — an `Allow` statement must not use `Action`/`Resource` `"*"`.
-  The one narrow exception is an isolated
-  `elasticbeanstalk:CreateStorageLocation` statement with `Resource = "*"` because
-  AWS does not support resource-level permissions for that action.
+  Four narrow exceptions (every action but `OpenDataChannel` has no resource type in AWS):
+  an isolated `elasticbeanstalk:CreateStorageLocation` statement, a session-channel
+  statement listing only the four `ssmmessages` channel actions
+  (`CreateControlChannel`, `CreateDataChannel`, `OpenControlChannel`, `OpenDataChannel`)
+  as string literals, an isolated `bedrock-mantle:CallWithBearerToken` or `bedrock:CallWithBearerToken` statement,
+  and an isolated `ecr:GetAuthorizationToken` statement.
+  Any other action, or any non-literal member (`local.x`, `var.y`),
+  in the same statement disqualifies it.
   `aws_iam_policy_document` data sources and assume-role trust policies fail open.
 
 > The checker is a zero-dependency static HCL reader (no `terraform init`, no provider

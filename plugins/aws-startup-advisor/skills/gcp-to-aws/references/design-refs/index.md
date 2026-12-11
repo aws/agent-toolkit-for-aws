@@ -22,7 +22,7 @@
 | Firestore (instance)   | `google_firestore_database`    | `database.md`  | DynamoDB                                                                          |
 | Firestore (document)   | `google_firestore_document`    | `database.md`  | DynamoDB                                                                          |
 | BigQuery               | `google_bigquery_*`            | `database.md`  | **`Deferred — specialist engagement`** only (see `design-infra.md` BigQuery gate) |
-| Memorystore (Redis)    | `google_redis_instance`        | `database.md`  | ElastiCache Redis                                                                 |
+| Memorystore (Redis) | `google_redis_instance` | `database.md` | ElastiCache Valkey (Redis OSS on exception) |
 | Cloud Spanner          | `google_spanner_instance`      | `database.md`  | Aurora DSQL                                                                       |
 
 ## Storage Services
@@ -55,7 +55,7 @@
 
 | GCP Service                | Resource Type       | Reference File                           | Typical AWS target      |
 | -------------------------- | ------------------- | ---------------------------------------- | ----------------------- |
-| Vertex AI (LLM/Gemini)     | (generative models) | `ai-gemini-to-bedrock.md`                | Bedrock                 |
+| Vertex AI (LLM/Gemini)     | (generative models) | `vendored/ai/ai-gemini-to-bedrock.md`    | Bedrock                 |
 | OpenAI (in GCP env)        | (openai SDK)        | `vendored/ai/ai-openai-to-bedrock.md`    | Bedrock                 |
 | Anthropic SDK (in GCP env) | (anthropic SDK)     | `vendored/ai/ai-anthropic-to-bedrock.md` | Bedrock                 |
 | Vertex AI (traditional ML) | (custom endpoints)  | `ai.md`                                  | SageMaker               |

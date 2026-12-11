@@ -2,7 +2,9 @@
 """Validate migration-report.html completeness after Generate phase.
 
 Checks required section IDs, TOC anchor integrity, minimum appendix content,
-artifact-derived cost markers, and customer-facing readability rules. Exit 0
+artifact-derived cost markers, and customer-facing readability rules. With
+--migration-dir, a run whose AI track bedrock-migration-assessment ran must
+carry that skill's AI appendix block, unedited and current. Exit 0
 on PASS, 1 on FAIL.
 
 Usage:
@@ -20,6 +22,7 @@ Agents should invoke it via Path(__file__) resolution or:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -89,6 +92,71 @@ OPTIONAL_SECTION_IDS = [
     "appendix-optimization",
     "appendix-glossary",
 ]
+
+# Skill profiles: an explicit `--profile` opt-in for a skill whose report contract
+# differs in SHAPE from the gcp-derived default (heroku-to-aws is a PaaS source:
+# it adds exec-share, developer-workflow and an always-rendered optimization pair
+# in full mode). A profile replaces the per-mode required-section set and names,
+# each with a one-line reason, the default checks it switches off.
+# Without --profile nothing here is consulted, so gcp-to-aws / azure-to-aws /
+# render-to-aws / bedrock-migration-assessment behave exactly as before.
+# "not_required" is documentary: those IDs are simply absent from the sets; the
+# dict records WHY each PaaS omission is deliberate. "skip" names the checks
+# validate_report() guards on; heroku skips none — every vocabulary difference
+# was converged on the shared contract.
+SKILL_PROFILES: dict[str, dict] = {
+    "heroku": {
+        "required_sections": {
+            "full": [
+                "decision-summary",
+                "exec-share",
+                "exec-services",
+                "exec-costs",
+                "exec-optimization",
+                "developer-workflow",
+                "exec-timeline",
+                "exec-risks",
+                "exec-assumptions",
+                "appendix-services",
+                "appendix-costs",
+                "appendix-optimization",
+                "appendix-artifacts",
+                "appendix-config",
+                "appendix-security",
+                "appendix-assumptions",
+                "appendix-glossary",
+            ],
+            "decision": [
+                "decision-summary",
+                "exec-share",
+                "exec-services",
+                "exec-costs",
+                "developer-workflow",
+                "exec-timeline",
+                "exec-risks",
+                "exec-assumptions",
+                "decision-cta",
+            ],
+        },
+        "not_required": {
+            "appendix-steps": "cutover procedure stays in MIGRATION_GUIDE.md",
+            "appendix-security-gap": "no source-cloud security posture to gap-compare on a PaaS",
+        },
+        "skip": {},
+    },
+    # bedrock-migration-assessment's AI-only report adds one Bedrock-specific executive section,
+    # exec-access (the model-access go-live gate, rendered by skills/.../report-ai.py render_access).
+    # It is scoped here, to the ai_only mode under `--profile bedrock`, rather than added to the shared
+    # AI_ONLY_REQUIRED_SECTION_IDS: exec-access is not part of the cloud-agnostic decision core, and the
+    # other skills' ai_only reports (azure-to-aws, for one) neither render nor need it.
+    "bedrock": {
+        "required_sections": {
+            "ai_only": [*AI_ONLY_REQUIRED_SECTION_IDS, "exec-access"],
+        },
+        "not_required": {},
+        "skip": {},
+    },
+}
 
 FORBIDDEN_PATTERNS = [
     (r"\[placeholder\]", "placeholder text"),
@@ -211,6 +279,7 @@ EXEC_SECTION_IDS = (
     "what-if-scenarios",
     "exec-timeline",
     "exec-risks",
+    "exec-access",
 )
 
 ARTIFACT_FILENAME_RE = re.compile(r"\b[a-z0-9][a-z0-9_-]*\.json\b", re.IGNORECASE)
@@ -233,10 +302,6 @@ MIN_CONTENT_DEPTH = {
     "appendix-steps": 2,
 }
 
-SECTION_OPEN = re.compile(
-    r"<section\b[^>]*\bid=(['\"])([^'\"]+)\1",
-    re.IGNORECASE,
-)
 
 # Migration ID baked into the reference fixture. If this appears in a real
 # $MIGRATION_DIR run, the agent copied the golden file verbatim (fixture bleed).
@@ -346,12 +411,41 @@ def _section_html(html: str, section_id: str) -> str | None:
     return parser.found_html
 
 
+class _SectionIdCountParser(HTMLParser):
+    """Count rendered <section id="..."> opens by parsed tag structure.
+
+    A regex over the raw source counts a section that exists only inside an HTML
+    comment (e.g. a skeleton's commented what-if placeholder) or a <template> /
+    <script> / <style> subtree, and misses unquoted or spaced `id = x`. The
+    required-section gates depend on this count, so it must follow what a browser
+    renders: comments are never tokenized as tags, inert subtrees are skipped, the
+    real `id` attribute is read in any legal spelling, and `data-id` is not `id`.
+    """
+    _INERT = {"script", "style", "template"}
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.counts: dict[str, int] = {}
+        self._inert_depth = 0
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self._INERT:
+            self._inert_depth += 1
+            return
+        if self._inert_depth == 0 and tag == "section":
+            sid = dict(attrs).get("id")
+            if sid:
+                self.counts[sid] = self.counts.get(sid, 0) + 1
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self._INERT:
+            return  # a self-closed inert tag has no subtree
+        self.handle_starttag(tag, attrs)
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self._INERT and self._inert_depth > 0:
+            self._inert_depth -= 1
 def _section_id_counts(html: str) -> dict[str, int]:
-    counts: dict[str, int] = {}
-    for match in SECTION_OPEN.finditer(html):
-        sid = match.group(2)
-        counts[sid] = counts.get(sid, 0) + 1
-    return counts
+    parser = _SectionIdCountParser()
+    parser.feed(html)
+    parser.close()
+    return parser.counts
 
 
 def _validate_required_sections(
@@ -892,9 +986,12 @@ def _validate_action_lists(html: str) -> list[str]:
 
 
 def _validate_decision_language(
-    html: str, estimation_infra: dict | None
+    html: str, estimation_infra: dict | None, *, check_stay_if: bool = True
 ) -> list[str]:
-    """Keep whole-stack decisions distinct from track-scoped holds."""
+    """Keep whole-stack decisions distinct from track-scoped holds.
+
+    `check_stay_if=False` (a SKILL_PROFILES "stay_if_heading" skip) drops only the
+    heading-wording rules; the badge-verdict ban below always runs."""
     summary = _section_html(html, "decision-summary") or ""
     errors: list[str] = []
     recommendation = (estimation_infra or {}).get("recommendation") or {}
@@ -906,7 +1003,9 @@ def _validate_decision_language(
             re.I,
         )
     )
-    if has_stay_reasons and expected_heading_count != 1:
+    if not check_stay_if:
+        pass
+    elif has_stay_reasons and expected_heading_count != 1:
         errors.append(
             "decision-summary has recommendation.stay_if reasons and must contain "
             'exactly one "Stay entirely if" heading '
@@ -1327,11 +1426,25 @@ def _normalize_money(text: str) -> str | None:
 # at. Required keys are the exception: a required figure whose JSON value exists must
 # BE anchored when exec-costs is present (see _REQUIRED_COST_KEYS) — a missing anchor
 # there is a FAIL, not a skip.
+#
+# Each key maps to an ordered tuple of candidate JSON paths; the FIRST path whose
+# value is present wins (see _resolve_cost_anchor). `current_monthly` has one
+# candidate per source cloud because each skill names its current-spend field after
+# the platform it reads (gcp-to-aws: `current_costs.gcp_monthly`; azure-to-aws:
+# `current_costs.azure_monthly`; render-to-aws: `current_costs.render_monthly`;
+# heroku-to-aws: `cost_comparison.heroku_monthly_baseline`, whose `current_costs`
+# object holds provenance metadata rather than a total) — the
+# anchor itself is source-cloud-agnostic.
 _COST_ANCHORS = {
-    "aws_monthly_balanced": ("projected_costs", "aws_monthly_balanced"),
-    "aws_monthly_premium": ("projected_costs", "aws_monthly_premium"),
-    "aws_monthly_optimized": ("projected_costs", "aws_monthly_optimized"),
-    "current_monthly": ("current_costs", "gcp_monthly"),
+    "aws_monthly_balanced": (("projected_costs", "aws_monthly_balanced"),),
+    "aws_monthly_premium": (("projected_costs", "aws_monthly_premium"),),
+    "aws_monthly_optimized": (("projected_costs", "aws_monthly_optimized"),),
+    "current_monthly": (
+        ("current_costs", "gcp_monthly"),
+        ("current_costs", "azure_monthly"),
+        ("current_costs", "render_monthly"),
+        ("cost_comparison", "heroku_monthly_baseline"),
+    ),
 }
 
 # Keys whose figure is load-bearing: when its JSON value exists AND the report has
@@ -1470,6 +1583,20 @@ def _dig(d: dict, path: tuple[str, ...]):
     return cur
 
 
+def _resolve_cost_anchor(
+    estimation_infra: dict, key: str
+) -> tuple[tuple[str, ...], object]:
+    """Return (path, value) for the first _COST_ANCHORS[key] candidate path whose
+    value is present in `estimation_infra`. When none is present, return the first
+    candidate path with None so callers can name it in a skip or error message."""
+    paths = _COST_ANCHORS[key]
+    for path in paths:
+        value = _dig(estimation_infra, path)
+        if value is not None:
+            return path, value
+    return paths[0], None
+
+
 def _validate_cost_figures(
     html: str, estimation_infra: dict | None, *, require_anchors: bool = True
 ) -> list[str]:
@@ -1491,10 +1618,9 @@ def _validate_cost_figures(
 
     for key, text in _cost_anchor_matches(html):
         key = key.lower()
-        path = _COST_ANCHORS.get(key)
-        if path is None:
+        if key not in _COST_ANCHORS:
             continue  # unknown anchor key -> not ours to assert
-        expected = _dig(estimation_infra, path)
+        path, expected = _resolve_cost_anchor(estimation_infra, key)
         if expected is None:
             continue  # the JSON does not carry this figure -> nothing to assert
         try:
@@ -1536,8 +1662,8 @@ def _validate_cost_figures(
         if exec_costs_html is not None:
             exec_costs_keys = {k.lower() for k, _ in _cost_anchor_matches(exec_costs_html)}
             for key in _REQUIRED_COST_KEYS:
-                path = _COST_ANCHORS[key]
-                if _dig(estimation_infra, path) is None:
+                path, value = _resolve_cost_anchor(estimation_infra, key)
+                if value is None:
                     continue  # JSON does not carry it -> nothing to require
                 if key not in exec_costs_keys:
                     errors.append(
@@ -1550,14 +1676,225 @@ def _validate_cost_figures(
     return errors
 
 
+# ---- Combined-run cost figures in exec-tco (infrastructure + AI) ----
+# Written rule, shared with report-decision-core.md § exec-tco:
+#   A cell holds one dollar figure only when the estimate files hold one.
+#   - AI / ML AWS cell: when estimation-ai.json
+#     cost_comparison.projected_bedrock_monthly is a number, the cell carries
+#     data-cost-key="ai_monthly_bedrock" and renders that figure. When it is null
+#     (a volume-band range, or a price that is unavailable) the cell shows the
+#     range or "Not available" and carries NO anchor.
+#   - Combined AWS cell: always carries data-cost-key="combined_aws_monthly". It
+#     renders infrastructure Balanced + the AI figure when both are numbers, and
+#     "Not comparable" (no dollar amount) when either is not.
+# The anchors are required inside exec-tco. A copy anchored anywhere else (a hero
+# metric, the CFO paragraph) is held to the same figure but is not required.
+# The combined source-cloud cell is NOT checked: its AI addend can be a
+# user-stated band midpoint that no estimate file carries.
+_AI_COST_KEY = "ai_monthly_bedrock"
+_COMBINED_COST_KEY = "combined_aws_monthly"
+_AI_COST_PATH = ("cost_comparison", "projected_bedrock_monthly")
+_INFRA_BALANCED_PATH = ("projected_costs", "aws_monthly_balanced")
+# A monthly figure above this is not a plausible estimate. The bound also keeps
+# float(figure) and the sum of the two figures from overflowing.
+_MAX_MONTHLY_DOLLARS = 1e15
+
+
+def _single_dollar_figure(
+    doc: object, path: tuple[str, ...], filename: str, *, required: bool
+) -> tuple[float | None, str | None]:
+    """Read one dollar figure. Returns (value, None) for a number, (None, None)
+    when the file holds no single figure (null, or absent and not `required`),
+    and (None, reason) for a wrong type or a missing required field. Never raises."""
+    dotted = ".".join(path)
+    cur = doc
+    for i, key in enumerate(path):
+        if not isinstance(cur, dict):
+            where = ".".join(path[:i]) or "top level"
+            return None, f"{filename} {where} is not a JSON object; cannot read {dotted}"
+        if key not in cur:
+            if required:
+                return None, f"{filename} {dotted} is missing"
+            return None, None
+        cur = cur[key]
+    if cur is None:
+        return None, None
+    if isinstance(cur, bool) or not isinstance(cur, (int, float)):
+        return None, f"{filename} {dotted} is not a numeric dollar amount: {cur!r}"
+    not_plausible = f"{filename} {dotted} is not a finite, non-negative dollar amount"
+    try:
+        value = float(cur)
+    except OverflowError:  # a JSON integer too large for a float
+        return None, f"{not_plausible}: an integer of {len(str(abs(cur)))} digits"
+    if value != value or not 0 <= value <= _MAX_MONTHLY_DOLLARS:
+        return None, f"{not_plausible}: {cur!r}"
+    return value, None
+
+
+def _estimate_shape_errors(loaded: dict[str, object]) -> list[str]:
+    """Named reasons for an estimate file whose shape the cost checks cannot read:
+    a top level that is not a JSON object (including a file that holds `null`),
+    an estimation-infra.json `projected_costs` that is present and not an object,
+    or a combined-check figure that is not finite or is above the bound
+    (`_MAX_MONTHLY_DOLLARS`), as an integer or a float.
+    `loaded` maps a file name to its parsed content, for the files that were read.
+    main() calls this before validate_report so these fail the report with a
+    reason. Never raises."""
+    figure_paths = {
+        "estimation-infra.json": _INFRA_BALANCED_PATH,
+        "estimation-ai.json": _AI_COST_PATH,
+    }
+    errors: list[str] = []
+    for filename, doc in loaded.items():
+        if not isinstance(doc, dict):
+            errors.append(
+                f"{filename} top level is not a JSON object "
+                f"(found {type(doc).__name__}); cannot read its cost figures"
+            )
+        elif filename == "estimation-infra.json" and not isinstance(
+            doc.get("projected_costs", {}), dict
+        ):
+            errors.append(
+                f"{filename} projected_costs is not a JSON object "
+                f"(found {type(doc['projected_costs']).__name__}); cannot read "
+                "its cost figures"
+            )
+        elif filename in figure_paths:
+            parent, leaf = figure_paths[filename]
+            figure = doc.get(parent)
+            figure = figure.get(leaf) if isinstance(figure, dict) else None
+            if (
+                isinstance(figure, (int, float))
+                and not isinstance(figure, bool)
+                and not abs(figure) <= _MAX_MONTHLY_DOLLARS
+            ):
+                shown = (
+                    f"an integer of {len(str(abs(figure)))} digits"
+                    if isinstance(figure, int)
+                    else repr(figure)
+                )
+                errors.append(
+                    f"{filename} {parent}.{leaf} is not a finite, non-negative "
+                    f"dollar amount: {shown}"
+                )
+    return errors
+
+
+def _combined_total_forms(infra: float, ai: float) -> set[str]:
+    """The ONE place the combined-total tolerance is stated. A rendered total is
+    accepted when it equals either (a) the sum of the two estimate figures,
+    rounded for display, or (b) the sum of the two figures as each is displayed.
+    The two differ by at most $1 (112.4 + 50.4: (a) $163, (b) $162). Nothing else
+    is accepted. Display rounding is `_canonical_money`, as for every anchor."""
+    shown = float(_canonical_money(infra)) + float(_canonical_money(ai))
+    return {_canonical_money(infra + ai), _canonical_money(shown)}
+
+
+def _validate_combined_cost_figures(
+    html: str,
+    estimation_infra: object,
+    estimation_ai: object,
+    *,
+    require_anchors: bool = True,
+) -> list[str]:
+    """Hold the AI cost row and the combined AWS total of a combined report to
+    the two estimate files (rule in the comment block above). Applies only when
+    BOTH estimates were passed: infrastructure-only, AI-only and deferred-AI runs
+    have no estimation-ai.json or no estimation-infra.json and are skipped."""
+    if estimation_infra is None or estimation_ai is None:
+        return []
+    errors: list[str] = []
+    ai, ai_error = _single_dollar_figure(
+        estimation_ai, _AI_COST_PATH, "estimation-ai.json", required=True
+    )
+    infra, infra_error = _single_dollar_figure(
+        estimation_infra, _INFRA_BALANCED_PATH, "estimation-infra.json", required=False
+    )
+    for reason in (ai_error, infra_error):
+        if reason:
+            errors.append(f"combined cost figures: {reason}")
+    ai_path = "estimation-ai.json " + ".".join(_AI_COST_PATH)
+    infra_path = "estimation-infra.json " + ".".join(_INFRA_BALANCED_PATH)
+    summable = ai is not None and infra is not None
+
+    for key, text in _cost_anchor_matches(html):
+        if key == _AI_COST_KEY and not ai_error:
+            rendered = _normalize_money(text)
+            if ai is None:
+                if rendered is not None:
+                    errors.append(
+                        f'AI cost row: data-cost-key="{_AI_COST_KEY}" renders "${rendered}" '
+                        f"but {ai_path} is null (a range or an unavailable price); show the "
+                        'range or "Not available" without this anchor'
+                    )
+                continue
+            expected = _canonical_money(ai)
+            if rendered is None:
+                errors.append(
+                    f'AI cost row: data-cost-key="{_AI_COST_KEY}" element renders no dollar '
+                    f"amount (expected ${expected} from {ai_path})"
+                )
+            elif rendered != expected:
+                errors.append(
+                    f'AI cost row mismatch: data-cost-key="{_AI_COST_KEY}" renders '
+                    f'"${rendered}" but {ai_path} = ${expected}'
+                )
+        elif key == _COMBINED_COST_KEY and not (ai_error or infra_error):
+            rendered = _normalize_money(text)
+            if not summable:
+                if rendered is not None:
+                    missing = ai_path if ai is None else infra_path
+                    errors.append(
+                        f'combined total: data-cost-key="{_COMBINED_COST_KEY}" renders '
+                        f'"${rendered}" but {missing} holds no single figure, so there is '
+                        'no total to show; render "Not comparable" in that cell'
+                    )
+                continue
+            accepted = _combined_total_forms(infra, ai)
+            expected = _canonical_money(infra + ai)
+            if rendered is None:
+                errors.append(
+                    f'combined total: data-cost-key="{_COMBINED_COST_KEY}" element renders '
+                    f"no dollar amount (expected ${expected} = {infra_path} + {ai_path})"
+                )
+            elif rendered not in accepted:
+                errors.append(
+                    f'combined total mismatch: data-cost-key="{_COMBINED_COST_KEY}" renders '
+                    f'"${rendered}" but {infra_path} (${_canonical_money(infra)}) + '
+                    f"{ai_path} (${_canonical_money(ai)}) = ${expected}"
+                )
+
+    # Required inside exec-tco, gated like the exec-costs anchors: minimal unit
+    # fixtures run with --no-require-toc are not forced to anchor.
+    if require_anchors:
+        exec_tco_html = _section_html(html, "exec-tco")
+        if exec_tco_html is not None:
+            present = {k for k, _ in _cost_anchor_matches(exec_tco_html)}
+            required = [(_COMBINED_COST_KEY, "the Combined row's AWS cell")]
+            if ai is not None:
+                required.insert(0, (_AI_COST_KEY, "the AI / ML row's AWS figure"))
+            for key, what in required:
+                if key not in present:
+                    errors.append(
+                        f'missing data-cost-key="{key}" anchor inside '
+                        f'<section id="exec-tco">; cannot confirm {what} against the '
+                        f'estimate files (put data-cost-key="{key}" on that element)'
+                    )
+    return errors
+
+
 def _validate_verdict(html: str, estimation_infra: dict | None) -> list[str]:
     """When a recommendation block exists, the decision summary must state a
     one-sentence verdict in a visually distinct class="verdict" callout."""
     if not estimation_infra or not estimation_infra.get("recommendation"):
         return []
     summary = _section_html(html, "decision-summary") or ""
-    if re.search(r'class="[^"]*\bverdict\b[^"]*"', summary, re.IGNORECASE):
-        return []
+    # Match the `verdict` class TOKEN exactly: split each class attribute on
+    # whitespace so `verdict-headline` / `verdict-meta` cannot satisfy the rule
+    # (a \b regex treats the hyphen as a word boundary and accepted them).
+    for attr in re.findall(r'class="([^"]*)"', summary, re.IGNORECASE):
+        if "verdict" in attr.lower().split():
+            return []
     return [
         "recommendation block exists but decision-summary has no verdict banner "
         '(wrap the one-sentence recommendation in class="verdict")'
@@ -1643,6 +1980,201 @@ def _validate_accessibility(html: str) -> list[str]:
             errors.append(f"accessibility: figure {index} must have an aria-label")
         if not re.search(r"<figcaption\b", figure, re.I):
             errors.append(f"accessibility: figure {index} must include a <figcaption>")
+    return errors
+
+
+def _validate_integration_section(html: str, migration_dir: Path | None) -> list[str]:
+    """The integration-validation section matches integration-validation.json (report-integration-validation.md)."""
+    if migration_dir is None:
+        return []
+    source = migration_dir / "integration-validation.json"
+    count = _section_id_counts(html).get("integration-validation", 0)
+    rerun = "run integration-validation.py report again"
+    if not source.is_file():
+        return [f'<section id="integration-validation"> is rendered but the run has no integration-validation.json; {rerun}'] if count else []
+    try:
+        raw = source.read_bytes()
+        verdict = json.loads(raw.decode("utf-8")).get("verdict")
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError, AttributeError):
+        return ["integration-validation.json is not readable JSON; run integration-validation.py write again"]
+    if count != 1:
+        return [f'integration-validation.json exists but the report has {count} <section id="integration-validation">; {rerun}']
+    tag = re.search(r'<section\b[^>]*\bid=["\']integration-validation["\'][^>]*>', html, re.IGNORECASE)
+    attrs = dict(re.findall(r'\b(data-[a-z0-9-]+)=["\']([^"\']*)["\']', tag.group(0) if tag else ""))
+    errors = []
+    if attrs.get("data-integration-verdict") != verdict:
+        errors.append(f'integration-validation section verdict {attrs.get("data-integration-verdict")!r} is not the file\'s {verdict!r}; {rerun}')
+    if attrs.get("data-source-sha256") != hashlib.sha256(raw).hexdigest():
+        errors.append(f"integration-validation section was rendered from another integration-validation.json; {rerun}")
+    return errors
+
+
+# The same bounds as report-ai.py: a block ends at the first </div> and never crosses a section boundary or another <div>.
+AI_BLOCK = re.compile(r'<div class="bma-ai-sections"([^>]*)>((?:(?!</?section\b|<div\b).)*?)</div>', re.DOTALL)
+AI_INERT = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style|template)\b[^>]*>.*?(?:</\1\s*>|\Z)", re.DOTALL | re.IGNORECASE)
+AI_SECTION_OPEN = re.compile(r'<section\b[^>]*\bid=["\']appendix-ai["\'][^>]*>', re.IGNORECASE)
+AI_LINK = re.compile(r'<a\b[^>]*\bhref=["\']#appendix-ai["\']', re.IGNORECASE)
+AI_NEXT_LINK = re.compile(r'<li\b[^>]*>\s*<a\b[^>]*\bhref=["\']#appendix-artifacts["\']', re.IGNORECASE)
+AI_SECTION_CLOSE = re.compile(r"</section\s*>", re.IGNORECASE)
+AI_TOC = re.compile(r'<nav\b[^>]*\bclass=(["\'])(?:[^"\']*\s)?toc(?:\s[^"\']*)?\1[^>]*>.*?(?:</nav\s*>|\Z)', re.DOTALL | re.IGNORECASE)
+AI_CAPTION = re.compile(r"<caption\b[^>]*>(.*?)</caption>", re.DOTALL | re.IGNORECASE)
+AI_BLOCK_SOURCES = (("aws-design-ai.json", "data-aws-design-ai-sha256"), ("estimation-ai.json", "data-estimation-ai-sha256"))
+# The blocks report-ai.py appends to a section the host writes: name, class, section id. Each is matched with its own pattern, the
+# one report-ai.py removes it with, so the hash of the rest of the report is taken over the text report-ai.py hashed. Like the
+# appendix block, only a block the browser renders is the block (_live_matches), and its section ends at its first rendered </section>.
+AI_ADDED_BLOCKS = (("AI migration risks", "bma-ai-risks", "exec-risks"), ("AI glossary", "bma-ai-glossary", "appendix-glossary"))
+AI_ADDED_BLOCK = {
+    cls: re.compile(rf'(?:^[ \t]*)?<div class="{cls}"([^>]*)>((?:(?!</?section\b|<div\b).)*?)</div>\n?', re.DOTALL | re.MULTILINE)
+    for _, cls, _ in AI_ADDED_BLOCKS}
+AI_GLOSSARY_TABLE = re.compile(r'<table\b[^>]*class=["\'][^"\']*\bglossary-table\b', re.IGNORECASE)
+
+
+def _live_matches(pattern: re.Pattern, html: str) -> list[re.Match]:
+    """Matches outside comments and inert subtrees, so a raw search agrees with _section_id_counts."""
+    inert = [m.span() for m in AI_INERT.finditer(html)]
+    return [m for m in pattern.finditer(html) if not any(a <= m.start() < b for a, b in inert)]
+
+
+def _contents_matches(pattern: re.Pattern, html: str) -> list[re.Match]:
+    """Live matches inside the contents list: <nav class="toc"> when the report has one, else the whole document.
+
+    report-ai.py host-section makes the same test (_contents), so its rerun adds the entry this check asks for.
+    """
+    spans = [m.span() for m in _live_matches(AI_TOC, html)]
+    return [m for m in _live_matches(pattern, html) if not spans or any(a <= m.start() < b for a, b in spans)]
+
+
+def _caption_text(inner: str) -> str:
+    return " ".join(re.sub(r"<[^>]+>", "", inner).split()).casefold()
+
+
+def _file_sha256(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _validate_ai_added_block(html: str, migration_dir: Path, handoff: object, label: str, cls: str, sid: str, rerun: str) -> list[str]:
+    """One block report-ai.py appends to a host section: present once, last in its section, unedited and current.
+    A report without the section is not checked here; the required-section check owns that."""
+    count = _section_id_counts(html).get(sid, 0)
+    if count == 0:
+        return []
+    if count != 1:
+        return [f'the {label} block needs one <section id="{sid}"> and the report has {count}; remove the extra section, then {rerun}']
+    # Only a block the browser renders counts: one inside a comment or a <template> shows nothing. An open tag with no closing
+    # tag inside its section is refused wherever it is, because report-ai.py refuses to write beside it.
+    blocks = _live_matches(AI_ADDED_BLOCK[cls], html)
+    if html.count(f'<div class="{cls}"') > len(AI_ADDED_BLOCK[cls].findall(html)):
+        return [f"the {label} block has no closing tag inside its section; remove the block's remains by hand or "
+                f"write the report again, then {rerun}"]
+    if len(blocks) != 1:
+        return [f'<section id="{sid}"> must hold exactly one {label} block written by bedrock-migration-assessment, '
+                f"found {len(blocks)}; {rerun}"]
+    block = blocks[0]
+    opened = next(iter(_live_matches(re.compile(rf'<section\b[^>]*\bid=["\']{sid}["\'][^>]*>', re.IGNORECASE), html)), None)
+    closed = next((m.start() for m in _live_matches(AI_SECTION_CLOSE, html) if m.start() >= opened.end()), -1) if opened else -1
+    end = closed if closed != -1 else len(html)
+    if not opened or not opened.end() <= block.start() < end:
+        return [f'the {label} block sits outside <section id="{sid}">; {rerun}']
+    if html[block.end():end].strip():
+        return [f'the {label} block is not the last thing in <section id="{sid}">; {rerun}']
+    inner = block.group(2)
+    body = inner[1:-1] if len(inner) >= 2 and inner[0] == inner[-1] == "\n" else None
+    attrs = dict(re.findall(r'\b(data-[a-z0-9-]+)="([^"]*)"', block.group(1)))
+    errors = []
+    if body is None or attrs.get("data-block-sha256") != hashlib.sha256(body.encode("utf-8")).hexdigest():
+        errors.append(f"the {label} block was edited after it was written; {rerun}")
+    if cls == "bma-ai-risks":
+        current = _file_sha256(migration_dir / "aws-design-ai.json")
+        if current is None or attrs.get("data-aws-design-ai-sha256") != current:
+            errors.append(f"the {label} block was rendered from another aws-design-ai.json, or that file is missing or unreadable; {rerun}")
+        accepted = handoff.get("artifacts") if isinstance(handoff, dict) else None
+        if isinstance(accepted, dict) and "generation-ai.json" in accepted:
+            current = _file_sha256(migration_dir / "generation-ai.json")
+            if current is None or attrs.get("data-generation-ai-sha256") != current:
+                errors.append(f"the {label} block was rendered from another generation-ai.json, or that file is missing or unreadable; {rerun}")
+        elif attrs.get("data-generation-ai-sha256") != "none":
+            errors.append(f"the {label} block was rendered from a generation-ai.json that ai-handoff.json does not record; {rerun}")
+        return errors
+    # The rest of the report is everything but the rendered block. report-ai.py leaves no other block of this kind behind.
+    rest = (html[:block.start()] + html[block.end():]).replace("\r\n", "\n").replace("\r", "\n")
+    if attrs.get("data-report-sha256") != hashlib.sha256(rest.encode("utf-8")).hexdigest():
+        errors.append(f"the {label} block was written for another version of this report; {rerun}")
+    if not any(opened.end() <= m.start() < block.start() for m in _live_matches(AI_GLOSSARY_TABLE, html)):
+        errors.append(f'the {label} block must come after the <table class="glossary-table"> the report writes itself; '
+                      f"write that table, then {rerun}")
+    written = {_caption_text(c) for c in AI_CAPTION.findall(inner)}
+    beside = [m.group(1) for m in _live_matches(AI_CAPTION, html) if opened.end() <= m.start() < block.start()]
+    for caption in sorted({_caption_text(c) for c in beside} & written):
+        errors.append(f'the glossary has a second table captioned "{caption}" beside the block that already holds it; '
+                      "remove the table written by hand")
+    return errors
+
+
+def _validate_ai_block(html: str, migration_dir: Path | None, mode: str) -> list[str]:
+    """When the run holds an AI track handed off to bedrock-migration-assessment, the report carries that skill's blocks, unedited
+    and current: the appendix tables in appendix-ai, the risks group in exec-risks and the AI terms in appendix-glossary. A decision
+    report carries the risks group only."""
+    if migration_dir is None or mode not in ("full", "ai_only", "decision") or not (migration_dir / "ai-handoff.json").is_file():
+        return []
+    if not any((migration_dir / name).is_file() for name, _ in AI_BLOCK_SOURCES):
+        return []
+    try:
+        handoff = json.loads((migration_dir / "ai-handoff.json").read_bytes())
+    except (OSError, ValueError, RecursionError):
+        handoff = None  # unreadable: report-ai.py refuses it too, so the block stays required
+    if isinstance(handoff, dict) and handoff.get("status") == "deferred":
+        return []  # report-ai.py host-section writes no block for a deferred track
+    rerun = "run bedrock-migration-assessment's report-ai.py host-section on this run directory again"
+    if mode == "decision":
+        label, cls, sid = AI_ADDED_BLOCKS[0]
+        return _validate_ai_added_block(html, migration_dir, handoff, label, cls, sid, rerun + " with --decision")
+    errors = _validate_ai_appendix_block(html, migration_dir, rerun)
+    for label, cls, sid in AI_ADDED_BLOCKS:
+        errors.extend(_validate_ai_added_block(html, migration_dir, handoff, label, cls, sid, rerun))
+    return errors
+
+
+def _validate_ai_appendix_block(html: str, migration_dir: Path, rerun: str) -> list[str]:
+    count = _section_id_counts(html).get("appendix-ai", 0)
+    if count != 1:
+        return [f'the run has an AI track but the report has {count} <section id="appendix-ai">; {rerun}']
+    # Only a block the browser renders counts: one inside a comment or a <template> shows no table.
+    blocks = _live_matches(AI_BLOCK, html)
+    if not AI_BLOCK.search(html) and '<div class="bma-ai-sections"' in html:
+        return ["the AI appendix block has no closing tag inside its section; remove the block's remains by hand or "
+                f"write the report again, then {rerun}"]
+    if len(blocks) != 1:
+        return [f"the AI appendix must hold exactly one block written by bedrock-migration-assessment, found {len(blocks)}; {rerun}"]
+    block = blocks[0]
+    inner = block.group(2)
+    body = inner[1:-1] if len(inner) >= 2 and inner[0] == inner[-1] == "\n" else None  # report-ai.py writes ">\n", the body, "\n</div>"
+    opened = next(iter(_live_matches(AI_SECTION_OPEN, html)), None)
+    closed = next((m.start() for m in _live_matches(AI_SECTION_CLOSE, html) if m.start() >= opened.end()), -1) if opened else -1
+    if not opened or not opened.end() <= block.start() < (closed if closed != -1 else len(html)):
+        return [f'the AI appendix block sits outside <section id="appendix-ai">; {rerun}']
+    attrs = dict(re.findall(r'\b(data-[a-z0-9-]+)="([^"]*)"', block.group(1)))
+    errors = []
+    if body is None or attrs.get("data-block-sha256") != hashlib.sha256(body.encode("utf-8")).hexdigest():
+        errors.append(f"the AI appendix block was edited after it was written; {rerun}")
+    for name, attr in AI_BLOCK_SOURCES:
+        try:
+            current = hashlib.sha256((migration_dir / name).read_bytes()).hexdigest()
+        except OSError:
+            current = None
+        if current is None or attrs.get(attr) != current:
+            errors.append(f"the AI appendix block was rendered from another {name}, or that file is missing or unreadable; {rerun}")
+    end = closed if closed != -1 else len(html)
+    beside = [m.group(1) for m in _live_matches(AI_CAPTION, html)
+              if opened.end() <= m.start() < end and not block.start() <= m.start() < block.end()]
+    written = {_caption_text(c) for c in AI_CAPTION.findall(inner)}
+    for caption in sorted({_caption_text(c) for c in beside} & written):
+        errors.append(f'the AI appendix has a second table captioned "{caption}" beside the block that already holds it; '
+                      "remove the table written by hand")
+    if _contents_matches(AI_NEXT_LINK, html) and not _contents_matches(AI_LINK, html):
+        errors.append(f"the contents list has no link to the AI appendix (#appendix-ai); {rerun}")
     return errors
 
 
@@ -2165,6 +2697,22 @@ def _validate_decision_core_render(
     return errors
 
 
+def _required_ids_for(mode: str, profile: str | None) -> list[str]:
+    """Required-section set for `mode`, swapped for the profile's own when given."""
+    if profile is not None:
+        sets = SKILL_PROFILES[profile]["required_sections"]
+        if mode not in sets:
+            raise ValueError(
+                f"profile {profile!r} has no required-section set for mode {mode!r}"
+            )
+        return sets[mode]
+    if mode == "ai_only":
+        return AI_ONLY_REQUIRED_SECTION_IDS
+    if mode == "decision":
+        return DECISION_REQUIRED_SECTION_IDS
+    return REQUIRED_SECTION_IDS
+
+
 def validate_report(
     html: str,
     estimation_infra: dict | None = None,
@@ -2175,15 +2723,13 @@ def validate_report(
     check_readability: bool = True,
     migration_dir: Path | None = None,
     mode: str = "full",
+    profile: str | None = None,
 ) -> list[str]:
     errors: list[str] = []
 
-    if mode == "ai_only":
-        required_ids = AI_ONLY_REQUIRED_SECTION_IDS
-    elif mode == "decision":
-        required_ids = DECISION_REQUIRED_SECTION_IDS
-    else:
-        required_ids = REQUIRED_SECTION_IDS
+    required_ids = _required_ids_for(mode, profile)
+    # Default checks a SKILL_PROFILES entry switches off; empty without --profile.
+    skips = SKILL_PROFILES[profile]["skip"] if profile is not None else {}
     errors.extend(_validate_required_sections(html, required_ids))
 
     if mode == "decision":
@@ -2210,7 +2756,11 @@ def validate_report(
         errors.extend(_validate_readability(html))
         errors.extend(_validate_currency_formatting(html))
         errors.extend(_validate_exec_vocabulary(html))
-        errors.extend(_validate_decision_language(html, estimation_infra))
+        errors.extend(
+            _validate_decision_language(
+                html, estimation_infra, check_stay_if="stay_if_heading" not in skips
+            )
+        )
         # Normal generated reports require a TOC. Use the same signal to
         # enforce the visual shell while preserving --no-require-toc as the
         # lightweight escape hatch for deliberately minimal unit fixtures.
@@ -2277,27 +2827,34 @@ def validate_report(
     errors.extend(
         _validate_cost_figures(html, estimation_infra, require_anchors=require_toc)
     )
+    errors.extend(
+        _validate_combined_cost_figures(
+            html, estimation_infra, estimation_ai, require_anchors=require_toc
+        )
+    )
     errors.extend(_validate_activate_link(html))
     if require_toc:
         errors.extend(_validate_share_section(html, estimation_infra, estimation_ai))
-    if mode in ("full", "ai_only") and require_toc:
+    if mode in ("full", "ai_only") and require_toc and "glossary" not in skips:
         errors.extend(_validate_glossary_table(html))
 
     # Ordered action lists and configuration provenance (when sections present).
     errors.extend(_validate_action_lists(html))
-    errors.extend(_validate_appendix_config(html))
+    if "appendix_config_columns" not in skips:
+        errors.extend(_validate_appendix_config(html))
 
     # Dedicated Cost Optimization section when Estimate emitted opportunities.
-    errors.extend(
-        _validate_optimization_sections(
-            html,
-            estimation_infra,
-            estimation_ai,
-            aws_design,
-            mode=mode,
-            require_toc=require_toc,
+    if "optimization_sections" not in skips:
+        errors.extend(
+            _validate_optimization_sections(
+                html,
+                estimation_infra,
+                estimation_ai,
+                aws_design,
+                mode=mode,
+                require_toc=require_toc,
+            )
         )
-    )
 
     # Decision-core content. --no-require-toc remains the escape hatch for
     # minimal unit fixtures; a normal Generate or Decision report must render
@@ -2315,6 +2872,8 @@ def validate_report(
 
     # Catch verbatim copies of the reference fixture into a real run.
     errors.extend(_validate_fixture_bleed(html, migration_dir))
+    errors.extend(_validate_integration_section(html, migration_dir))
+    errors.extend(_validate_ai_block(html, migration_dir, mode))
 
     # What-if workshop scenario table — required when ≥2 scenarios were snapshotted.
     if migration_dir is not None:
@@ -2374,7 +2933,17 @@ def main() -> int:
         help="full = migration-report.html (default); decision = decision-report.html "
         "written at the post-Estimate Decision gate (exec sections + CTA, no appendices)",
     )
+    parser.add_argument(
+        "--profile",
+        choices=sorted(SKILL_PROFILES),
+        default=None,
+        help="Skill profile (see SKILL_PROFILES): swaps in that skill's required-section "
+        "set and switches off the default checks the profile names. Omit for the "
+        "gcp-derived default contract.",
+    )
     args = parser.parse_args()
+    if args.profile and args.mode not in SKILL_PROFILES[args.profile]["required_sections"]:
+        parser.error(f"--profile {args.profile} does not define --mode {args.mode}")
 
     if not args.report_path.is_file():
         print(f"REPORT_FAIL | file={args.report_path} | reason=not_found", file=sys.stderr)
@@ -2394,6 +2963,22 @@ def main() -> int:
     if args.aws_design and args.aws_design.is_file():
         aws_design = json.loads(args.aws_design.read_text(encoding="utf-8"))
 
+    shape_errors = _estimate_shape_errors(
+        {
+            name: doc
+            for name, path, doc in (
+                ("estimation-infra.json", args.estimation_infra, estimation_infra),
+                ("estimation-ai.json", args.estimation_ai, estimation_ai),
+            )
+            if path and path.is_file()
+        }
+    )
+    if shape_errors:
+        print("REPORT_FAIL | migration-report.html", file=sys.stderr)
+        for err in shape_errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+
     errors = validate_report(
         html,
         estimation_infra,
@@ -2403,6 +2988,7 @@ def main() -> int:
         check_readability=not args.no_readability,
         migration_dir=args.migration_dir,
         mode=args.mode,
+        profile=args.profile,
     )
     if errors:
         print("REPORT_FAIL | migration-report.html", file=sys.stderr)
@@ -2412,14 +2998,10 @@ def main() -> int:
 
     counts = _section_id_counts(html)
     optional_present = [sid for sid in OPTIONAL_SECTION_IDS if counts.get(sid, 0) >= 1]
-    required_count = len(
-        AI_ONLY_REQUIRED_SECTION_IDS
-        if args.mode == "ai_only"
-        else DECISION_REQUIRED_SECTION_IDS
-        if args.mode == "decision"
-        else REQUIRED_SECTION_IDS
-    )
+    required_count = len(_required_ids_for(args.mode, args.profile))
     mode_tag = "" if args.mode == "full" else f"mode={args.mode} | "
+    if args.profile:
+        mode_tag += f"profile={args.profile} | "
     print(
         f"REPORT_OK | {mode_tag}structure=complete | sections="
         + str(required_count)

@@ -1,9 +1,9 @@
 # Schema — ai-workload-profile.json
 
 > **Why this file exists.** `ai-workload-profile.json` is the artifact the entire AI track
-> reads: `clarify-ai.md`, `design-ai.md`, `estimate-ai.md`, and `generate-artifacts-ai.md` all
-> key off it. Without one written contract they drift on field names — the §13.3b class. This
-> is the Azure port of gcp-to-aws's `schema-discover-ai.md`, kept parallel so the downstream AI
+> reads: `bma-handoff.py` converts it for bedrock-migration-assessment, `design-refs/ai.md` designs
+> its traditional AI services, and Generate's report renders it. Without one written
+> contract they drift on field names — the §13.3b class. This is the Azure port of gcp-to-aws's `schema-discover-ai.md`, kept parallel so the downstream AI
 > ports stay straight; the only changes are the source-provider swaps recorded in § Azure swaps.
 
 Produced by `discover-app-code.md` when app-code AI confidence ≥ 70%, OR — as a
@@ -55,7 +55,7 @@ sources_analyzed).
 
 ## summary.ai_source — the routing key
 
-`azure_openai | openai | anthropic | both | other`. This is the value `design-ai.md` routes on.
+`azure_openai | openai | anthropic | both | other`. This is the value `bma-handoff.py route` reads: `other` is the `traditional_ml` route, and every other value hands the AI track to bedrock-migration-assessment (`references/shared/ai-handoff.md`).
 
 - `azure_openai` — Azure OpenAI SDK/deployments detected. **Routes identically to `openai`**
   (the shared OpenAI→Bedrock guide serves Azure OpenAI); the distinct label is kept for report
@@ -67,7 +67,7 @@ sources_analyzed).
   Azure ML custom); routes to `design-refs/ai.md`.
 
 Azure DROPS gcp's `gemini` value. An unrecognised `ai_source` must NOT be emitted — a value not
-in this enum falls through `design-ai.md`'s routing to the traditional-ML path silently.
+in this enum is handed to bedrock-migration-assessment as if it were a generative source.
 
 ## models[]
 
@@ -179,13 +179,10 @@ with `source: mixed`; same-provider overlap → the usage API wins, displaced �
 Anthropic usage-API merge (both single-provider and `mixed` cases) and the OpenAI usage-API
 merge (`discover-anthropic-api.md` and `discover-openai-api.md` Step 4) stamp that provider's
 own `metadata.partial_window` and `metadata.cost_status` onto its
-`current_costs`/`breakdown[]` entry at merge time — this is how Clarify's Q3
-(`clarify-ai-only.md`) can trust or discount a merged `monthly_ai_spend` figure without
-re-opening the source usage-profile file. The OpenRouter merge
-(`discover-openrouter-api.md`) does not yet stamp these fields (out of scope for finding 14 —
-Clarify's Q3 only reads `current_costs.monthly_ai_spend`, which the OpenRouter merge also
-writes, but no Clarify path keys off OpenRouter's `partial_window`/`cost_status`
-specifically yet). A `billing_data`-only entry (no usage API contributed) has no
+`current_costs`/`breakdown[]` entry at merge time, so a reader can trust or discount a merged
+`monthly_ai_spend` figure without re-opening the source usage-profile file. The OpenRouter merge
+(`discover-openrouter-api.md`) does not yet stamp these fields; it writes
+`current_costs.monthly_ai_spend` only. A `billing_data`-only entry (no usage API contributed) has no
 `partial_window`/`cost_status` of its own — billing exports are always full-window, complete
 figures by construction.
 
@@ -208,13 +205,21 @@ after Clarify confirms them**, not this array.
   "capability": "text_generation", // see enum below
   "capability_confidence": "high", // high | medium | low
   "structured_output": false,
-  "call_sites": [{ "file": "app/llm.py", "line": 42 }] // non-empty, POSIX repo-relative
+  "call_sites": [{ "file": "app/llm.py", "line": 42 }], // non-empty, POSIX repo-relative
+  "mantle_signals": [{ "selector": "projects", "file": "app/llm.py", "line": 9, "construct": "default_headers={\"OpenAI-Project\": os.environ[\"OPENAI_PROJECT_ID\"]}" }] // optional — discover-app-code.md Step 5C
 }
 ```
 
 `capability` enum: `text_generation`, `structured_output`, `image_generation`, `embedding`,
 `speech_to_text`, `text_to_speech`, `document_extraction`, `image_analysis`, `speech_transcription`,
-`unknown`. The capability map is `references/vendored/ai/sdk-capability-map.json` (keys on SDK call
+`unknown`.
+`mantle_signals[].selector` enum: `background_inference`, `web_search`, `server_side_tools`,
+`projects`, `workspaces` — the only code-detectable Mantle selectors; never
+`mantle_only_model_or_api` (Design derives it) or `in_region_processing` (Clarify always asks).
+Written by `discover-app-code.md` Step 5C with a real file:line and the matched source text as
+`construct` (never a secret value), and by the usage-API Step 4 merges (`discover-openai-api.md` →
+`projects`, `discover-anthropic-api.md` → `workspaces`, `discover-openrouter-api.md` → `web_search`)
+with the `"<usage_api>"` / `line: 0` sentinel. Omit or `[]` when nothing matched. The capability map is `references/vendored/ai/sdk-capability-map.json` (keys on SDK call
 pattern, so Azure-OpenAI-via-openai-SDK is already covered). Azure Cognitive SDK methods
 (`azure.ai.vision.*`, `azure.ai.formrecognizer.*`, `azure.cognitiveservices.speech.*`,
 `azure.ai.textanalytics.*`) map to `image_analysis` / `document_extraction` / `speech_transcription`

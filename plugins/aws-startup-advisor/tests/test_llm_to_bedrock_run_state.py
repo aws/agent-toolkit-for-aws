@@ -40,7 +40,10 @@ from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 
-SKILL_MD = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "SKILL.md"
+# Step 1.5, Phase A and Phase C moved out of SKILL.md (now the router) into these files.
+USAGE_PROFILE_MD = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "references" / "usage-profile.md"
+ASSESS_MD = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "references" / "assess.md"
+EXECUTE_MD = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "references" / "execute.md"
 REPORT_GENERATOR = PLUGIN_ROOT / "agents" / "llm2bedrock-report-generator.md"
 
 
@@ -56,8 +59,8 @@ def _section(text: str, start_marker: str, end_marker: str) -> str:
 
 
 def test_step_1_5_defers_the_write_instead_of_writing_immediately() -> None:
-    text = SKILL_MD.read_text(encoding="utf-8")
-    step15_section = _section(text, "## Step 1.5", "## Phase A")
+    text = USAGE_PROFILE_MD.read_text(encoding="utf-8")
+    step15_section = text[text.index("## Step 1.5"):]  # the last section of usage-profile.md
 
     assert "do not write them yet" in step15_section, (
         "Step 1.5 no longer explicitly defers the usage-baseline.json write "
@@ -71,7 +74,7 @@ def test_step_1_5_defers_the_write_instead_of_writing_immediately() -> None:
 
 
 def test_a3_heading_is_named_consistently_and_performs_the_write() -> None:
-    text = SKILL_MD.read_text(encoding="utf-8")
+    text = ASSESS_MD.read_text(encoding="utf-8")
     heading = "A3 — Locate Assess output, then establish this skill's own run state"
     assert f"### {heading}" in text, (
         "the A3-equivalent heading is missing or no longer named consistently "
@@ -81,13 +84,15 @@ def test_a3_heading_is_named_consistently_and_performs_the_write() -> None:
     # "A3 — Locate Assess output" (the heading's stable prefix, tolerant of
     # the markdown source wrapping the rest of the long heading across a
     # line break), not an informal/undocumented alias like bare "Phase A3".
-    assert text.count("A3 — Locate Assess output") >= 3, (
+    # usage-profile.md (Step 1.5) holds the other cross-references to the A3 block.
+    refs = text + USAGE_PROFILE_MD.read_text(encoding="utf-8")
+    assert refs.count("A3 — Locate Assess output") >= 3, (
         "cross-references to the A3 block should consistently quote its "
         "heading rather than an informal alias"
     )
 
     a3_idx = text.index("### A3 — Locate Assess output, then establish this skill's own run state")
-    b1_idx = text.index("## Phase B — Execute Prep")
+    b1_idx = len(text)  # A3 is the last section of assess.md
     a3_section = text[a3_idx:b1_idx]
     assert "Write `usage-baseline.json`, now that `$BEDROCK_RUN_DIR` exists" in a3_section, (
         "A3 no longer contains the deferred usage-baseline.json write step"
@@ -95,11 +100,11 @@ def test_a3_heading_is_named_consistently_and_performs_the_write() -> None:
 
 
 def test_usage_baseline_write_step_in_a3_comes_after_bedrock_run_dir_is_set() -> None:
-    text = SKILL_MD.read_text(encoding="utf-8")
+    text = ASSESS_MD.read_text(encoding="utf-8")
     a3_idx = text.index(
         "### A3 — Locate Assess output, then establish this skill's own run state"
     )
-    b1_idx = text.index("## Phase B — Execute Prep")
+    b1_idx = len(text)  # A3 is the last section of assess.md
     a3_section = text[a3_idx:b1_idx]
 
     set_dir_idx = a3_section.index("Set `$BEDROCK_RUN_DIR`")
@@ -118,7 +123,7 @@ def test_usage_baseline_write_step_in_a3_comes_after_bedrock_run_dir_is_set() ->
 
 
 def test_context_block_includes_usage_baseline_path_line() -> None:
-    text = SKILL_MD.read_text(encoding="utf-8")
+    text = EXECUTE_MD.read_text(encoding="utf-8")
     context_block_section = _section(
         text, "### The context block", "### C0 — Run-context gate"
     )
@@ -151,7 +156,7 @@ def test_report_generator_reads_passed_baseline_path_not_bare_bedrock_run_dir() 
 
 
 def test_current_context_schema_includes_usage_baseline_sha256() -> None:
-    text = SKILL_MD.read_text(encoding="utf-8")
+    text = EXECUTE_MD.read_text(encoding="utf-8")
     c0_section = _section(text, "### C0 — Run-context gate", "### C1 — Analyzer")
     assert '"usage_baseline_sha256"' in c0_section, (
         "current-context.json's documented schema is missing "
@@ -160,7 +165,7 @@ def test_current_context_schema_includes_usage_baseline_sha256() -> None:
 
 
 def test_mismatch_table_has_usage_baseline_sha256_row() -> None:
-    text = SKILL_MD.read_text(encoding="utf-8")
+    text = EXECUTE_MD.read_text(encoding="utf-8")
     c0_section = _section(text, "### C0 — Run-context gate", "### C1 — Analyzer")
     assert "usage_baseline_sha256" in c0_section.split("| Mismatched field(s)")[1], (
         "the MISMATCH table has no row for usage_baseline_sha256"
@@ -181,8 +186,8 @@ def test_mismatch_table_has_usage_baseline_sha256_row() -> None:
 
 
 def test_tiebreak_no_longer_claims_unconditional_lexicographic_chronology() -> None:
-    text = SKILL_MD.read_text(encoding="utf-8")
-    step15_section = _section(text, "## Step 1.5", "## Phase A")
+    text = USAGE_PROFILE_MD.read_text(encoding="utf-8")
+    step15_section = text[text.index("## Step 1.5"):]  # the last section of usage-profile.md
     assert "IS chronological" not in step15_section, (
         "Step 1.5 still claims lexicographic sort on <MMDD-HHMM> IS "
         "chronological unconditionally — this is false across a year "
@@ -190,12 +195,19 @@ def test_tiebreak_no_longer_claims_unconditional_lexicographic_chronology() -> N
     )
 
 
-def test_tiebreak_uses_last_updated_as_primary_sort_key() -> None:
-    text = SKILL_MD.read_text(encoding="utf-8")
-    step15_section = _section(text, "## Step 1.5", "## Phase A")
-    assert "last_updated" in step15_section, (
-        "Step 1.5's tiebreak no longer references last_updated at all"
+def test_tiebreak_uses_captured_at_as_primary_sort_key() -> None:
+    # The candidates are bedrock-migration-assessment runs, whose .phase-status.json a
+    # consumer must not read: the timestamp comes from the usage profiles' own
+    # metadata.captured_at, and the run's status from readiness.py.
+    text = USAGE_PROFILE_MD.read_text(encoding="utf-8")
+    step15_section = text[text.index("## Step 1.5"):]  # the last section of usage-profile.md
+    assert "`metadata.captured_at`" in step15_section, (
+        "Step 1.5's tiebreak no longer references the usage profiles' metadata.captured_at"
     )
+    assert "last_updated" not in step15_section and "current_phase" not in step15_section, (
+        "Step 1.5 must not sort or describe runs from the assessment run's .phase-status.json"
+    )
+    assert "readiness.py" in step15_section
     assert "primary" in step15_section, (
         "Step 1.5's tiebreak no longer names last_updated as the primary "
         "sort key"
@@ -207,8 +219,8 @@ def test_tiebreak_uses_last_updated_as_primary_sort_key() -> None:
 
 
 def test_tiebreak_surfaces_genuine_ties_to_the_user_instead_of_guessing() -> None:
-    text = SKILL_MD.read_text(encoding="utf-8")
-    step15_section = _section(text, "## Step 1.5", "## Phase A")
+    text = USAGE_PROFILE_MD.read_text(encoding="utf-8")
+    step15_section = text[text.index("## Step 1.5"):]  # the last section of usage-profile.md
     assert "do NOT silently guess" in step15_section or "do not silently guess" in step15_section.lower(), (
         "Step 1.5's tiebreak no longer states that an ambiguous/missing-"
         "timestamp tie must be surfaced to the user rather than guessed"

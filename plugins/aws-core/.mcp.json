@@ -3,7 +3,9 @@
     "aws-mcp": {
       "command": "uvx",
       "args": [
-        "mcp-proxy-for-aws-cli==1.7.0",
+        "--from",
+        "git+https://github.com/aws/mcp-proxy-for-aws@3f655f0f5421b35fd3c2f0959996170d10286587",
+        "mcp-proxy-for-aws",
         "https://aws-mcp.us-east-1.api.aws/mcp",
         "--skip-auth",
         "--metadata",

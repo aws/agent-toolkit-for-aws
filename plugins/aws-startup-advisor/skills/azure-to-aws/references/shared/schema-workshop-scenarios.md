@@ -37,10 +37,10 @@ with this file.
   wants to display.
 - **Both totals per scenario.** A scenario that reports only one of the two is not
   comparable against the baseline, which reports both.
-- **`pricing_source` is per scenario, not per run.** Regional dollar deltas are not
-  available — pricing is cache-only. A scenario priced from the cached file after a
-  region change is labelled `cached_fallback` and presented as approximate rather
-  than precise.
+- **`pricing_source` is per scenario, not per run.** A Region is repriced
+  per `pricing-mode.md` Step 0c (a measured Region rate, else the line or family factor on the
+  us-east-1 cache) and the sheet states that basis. A row no rule reaches stays on us-east-1
+  rates with the mismatch stated. Do not invent a multiplier.
 - Comparison is capped at five scenarios. Beyond that the table stops informing a
   decision.
 

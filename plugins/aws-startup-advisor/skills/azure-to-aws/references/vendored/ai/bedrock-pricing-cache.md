@@ -1,6 +1,6 @@
 # Amazon Bedrock Pricing Cache
 
-**Last updated:** 2026-10-26 (fact re-verify 2026-10-26: Stable Image Core N. Virginia source note, Titan Text Embeddings v2 lifecycle check, GPT-6 Luna card re-verify incl. the 272K short/long boundary, Sonnet 5.5 Geo note; added Claude Sonnet 5.5 / Haiku 5.5 Global+Geo rows and DeepSeek V3.2 quick-ref from Bedrock pricing US East (Ohio) + model cards; Haiku 5.5 ≤100K / >100K long-context tiers + cache; lifecycle Status refresh — Claude Sonnet 4 → past EOL; Opus 4.1 → excluded; Llama 4 Maverick/Scout, Llama 3.3 70B, DeepSeek-R1/V3.1, Claude Sonnet 4.5 → legacy; Marengo 3.0 replacement scoped to non-Seoul; other rates unchanged from the 2026-10-05 pricing re-verify)
+**Last updated:** 2026-12-07 (rate re-verify 2026-12-07 against the AWS Price List API, services `AmazonBedrock` and `AmazonBedrockFoundationModels`, us-east-1 and us-east-2, price-list publications 2026-12-03 / 2026-12-04, Stability AI read for us-west-2: Stable Image Ultra $0.08 → $0.14 and Stable Diffusion 3.5 Large $0.065 → $0.08 per image; GPT-5.6 Sol kept at its model-card rate, with the price-list difference recorded under OpenAI on Bedrock; every other rate the price list carries is unchanged. Not re-read: rows outside us-east-1 / us-east-2 on-demand (GovCloud, Sydney, the Oregon customization and provisioned-throughput tables, other-Region examples) and rows the price list does not carry (Claude Sonnet 4.5 long context, the ‡ batch rates). Lifecycle Status re-verify 2026-12-07 against the legacy lifecycle page: Claude Opus 4.5 → legacy (Legacy since 2026-11-23, EOL 2027-05-23); lifecycle notes added to the Llama 3, Llama 3.1 and Mistral rate tables for the Legacy models they price (EOL 2027-03-30); the Jamba 1.5 rows → `EOL (2026-11-26)`, because their EOL date has passed; the page still lists them under a scheduled EOL date, and `ai-model-lifecycle.md` treats the EOL date as authoritative and lists them under Removed; model cards for models launched on or after 2026-09-07 were not re-read. Prior lifecycle Status re-verify 2026-11-09 against the legacy lifecycle page and model cards: Gemma 3 4B/12B/27B and MiniMax M2/M2.1 → legacy (EOL 2027-03-30); DeepSeek-V3.1 region note removed (eight Regions on its card); Nova 2 Pro → restricted — still a gated preview for Nova Forge customers with no Bedrock model card, so it is never a recommended or backup target; rates unchanged. Prior re-verify 2026-10-26: Stable Image Core N. Virginia source note, Titan Text Embeddings v2 lifecycle check, GPT-6 Luna card re-verify incl. the 272K short/long boundary, Sonnet 5.5 Geo note; added Claude Sonnet 5.5 / Haiku 5.5 Global+Geo rows and DeepSeek V3.2 quick-ref from Bedrock pricing US East (Ohio) + model cards; Haiku 5.5 ≤100K / >100K long-context tiers + cache; lifecycle Status refresh — Claude Sonnet 4 → past EOL; Opus 4.1 → excluded; Llama 4 Maverick/Scout, Llama 3.3 70B, DeepSeek-R1/V3.1, Claude Sonnet 4.5 → legacy; Marengo 3.0 replacement scoped to non-Seoul; other rates unchanged from the 2026-10-05 pricing re-verify)
 **Region:** us-east-1
 **Currency:** USD
 **Accuracy:** ±15-25% for AI/Bedrock models and services (sourced from public pricing pages)
@@ -52,14 +52,29 @@ full-cache date at the top of this file.
 > "approximately 10%... compared to geographic cross-Region inference." The table below's bare-id
 > rows are the **Global/base** rate; for a **Geo** (`us.`-prefixed) deployment, multiply
 > input/output by 1.10 — Sonnet 5 and Sonnet 5.5 Geo are $2.20/$11.00 (Sonnet 5.5 Geo is listed directly on the pricing table, not derived), Opus 4.8 Geo is $5.50/$27.50, Sonnet 4.6
-> Geo is $3.30/$16.50, Haiku 4.5 Geo is $1.10/$5.50. `llm-to-bedrock/scripts/bedrock_pricing.py`'s
-> `STATIC_FALLBACK` table keys the `us.` id to the Geo rate and the bare id to the Global/base
-> rate — read from that table, not this one, when a migration plan pins a specific inference
-> profile.
+> Geo is $3.30/$16.50, Haiku 4.5 Geo is $1.10/$5.50. The per-profile source of truth is
+> `bedrock-pricing.json` (in this directory): it keys each model's verified rate by inference
+> profile prefix (`bare` = Global/base, `us`, `eu`, `global`, ...) and lists long-context tiers.
+> Read the rate from that file, not this table, when a migration plan pins a specific inference
+> profile. A prefix that file does not price is unverified; do not derive it with the 1.10
+> multiplier. Every model id this table lists must agree with that file
+> (`tests/test_bedrock_pricing_data.py`).
 >
 > Opus 5.5 rows already specify Global, Geo, Mantle, London or GovCloud pricing; do not apply another 1.10 multiplier.
 
 **Sonnet 5.5 / Haiku 5.5 (`anthropic.claude-sonnet-5-5` / `anthropic.claude-haiku-5-5` on Bedrock), rates verified 2026-10-25.** Source: [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/), Anthropic models table, Global and Geo/In-region Cross-region Inference, US East (Ohio); model cards confirm Active lifecycle and 1M context. Per 1M tokens — **Sonnet 5.5** Global: input $2.00, output $10.00, 5m cache write $2.50, 1h cache write $4.00, cache read $0.10; Geo (US): $2.20 / $11.00, 5m $2.75, 1h $4.40, cache read $0.11. **Haiku 5.5** uses **tiered long-context pricing** at a **100,000-token prompt boundary** ([model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html#model-card-anthropic-claude-haiku-5-5-pricing); Bedrock pricing "Claude Haiku 5.5 - Long Context" row). Prompt length counts all input tokens including cache reads and cache writes. When the prompt exceeds 100,000 tokens, the higher Long Context rates apply to the **whole qualifying request** (input, output, and cache read/write) — not only the tokens past the boundary. Per 1M tokens — **≤100K** Global: input $0.10, output $0.50, 5m cache write $0.125, 1h cache write $0.20, cache read $0.01; US Geo: $0.11 / $0.55, 5m $0.1375, 1h $0.22, cache read $0.011. **>100K** Global: $0.50 / $2.50, 5m $0.625, 1h $1.00, cache read $0.05; US Geo: $0.55 / $2.75, 5m $0.6875, 1h $1.10, cache read $0.055. When per-request prompt size is unknown, do **not** silently quote the ≤100K row — follow the existing unavailable / dual-scenario handling in `estimate-ai.md` (flag `pricing_tier: "approximate — request-size distribution unknown"` and present both ≤100K and >100K rows, or set `pricing_source: "unavailable"`). Batch is N/A for both Sonnet 5.5 and Haiku 5.5. **Cache-read note:** Sonnet 5.5 cache read is reduced 50% from the prior rate starting October 7, 2026 (prior Global $0.20). Sonnet 5 keeps its own $0.20 Global cache-read row. Do not silently reuse Sonnet 5 or Haiku 4.5 rates for 5.5 estimates. Read the [Sonnet 5.5 migration guide](https://platform.claude.com/docs/en/models/sonnet-5-5/migration-guide) before recommending Sonnet 5.5 request/response handling.
+
+**GPT-6.1 Terra rates verified 2026-11-02.** Source: [AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-terra.html).
+The quick-reference row is Standard pricing for requests with at most 272,000 input tokens,
+using Mantle in-region in us-east-1 or runtime US Geo CRIS. Global CRIS is $1.00/$5.00
+per 1M input/output tokens. Above 272,000 input tokens, reprice the full request:
+In-Region/US Geo $2.20/$8.25, Global $2.00/$7.50. The context window is 1,050,000 tokens,
+not 272K. Cache write/read rates per 1M tokens are $1.375/$0.055 (short In-Region/Geo),
+$1.25/$0.05 (short Global), $2.75/$0.11 (long In-Region/Geo), and $2.50/$0.10 (long Global).
+Cache writes retain the prefix for 30 minutes. These rates already include the applicable
+inference-option premium; do not apply another 1.10 multiplier. If request-size distribution
+is unknown, show both context scenarios or mark the estimate unavailable. Source-provider
+prices require separate verification; do not infer them from these Bedrock rates.
 
 ### Multi-provider quick reference (per 1M tokens)
 
@@ -86,7 +101,7 @@ See `vendored/ai/ai-model-lifecycle.md` for lifecycle details. **Do not recommen
 | Claude Sonnet 4.6 — Long Context | anthropic.claude-sonnet-4-6              | Anthropic | 3.00       | 15.00       | 200K+   | flagship  | active                                                       |
 | Claude Opus 4.6                  | anthropic.claude-opus-4-6-v1             | Anthropic | 5.00       | 25.00       | 200K    | premium   | active                                                       |
 | Claude Opus 4.6 — Long Context   | anthropic.claude-opus-4-6-v1             | Anthropic | 5.00       | 25.00       | 200K+   | premium   | active                                                       |
-| Claude Opus 4.5                  | —                                        | Anthropic | 5.00       | 25.00       | 200K    | premium   | active                                                       |
+| Claude Opus 4.5                  | —                                        | Anthropic | 5.00       | 25.00       | 200K    | premium   | legacy (EOL May 23, 2027)                                    |
 | Claude Sonnet 4.5                | anthropic.claude-sonnet-4-5-20250929-v1:0 | Anthropic | 3.00       | 15.00       | 200K    | flagship  | legacy (EOL Apr 8, 2027)                                     |
 | Claude Sonnet 4.5 — Long Context | anthropic.claude-sonnet-4-5-20250929-v1:0 | Anthropic | 6.00       | 22.50       | 200K+   | flagship  | legacy (EOL Apr 8, 2027)                                     |
 | Claude Haiku 4.5                 | anthropic.claude-haiku-4-5-20251001-v1:0 | Anthropic | 1.00       | 5.00        | 200K    | fast      | active                                                       |
@@ -101,7 +116,7 @@ See `vendored/ai/ai-model-lifecycle.md` for lifecycle details. **Do not recommen
 | Llama 3.3 70B                    | meta.llama3-3-70b-instruct-v1:0          | Meta      | 0.72       | 0.72        | 128K    | mid       | legacy (EOL Mar 30, 2027)                                    |
 | Llama 3.2 90B                    | meta.llama3-2-90b-instruct-v1:0          | Meta      | 0.72       | 0.72        | 128K    | mid       | EOL (Jul 7, 2026)                                            |
 | Nova 2 Lite                      | amazon.nova-2-lite-v1:0                  | Amazon    | 0.33       | 2.75        | 1M      | mid       | active                                                       |
-| Nova 2 Pro (Preview)             | amazon.nova-2-pro-v1:0                   | Amazon    | 1.375      | 11.00       | 1M      | flagship  | active                                                       |
+| Nova 2 Pro (Preview)             | amazon.nova-2-pro-v1:0                   | Amazon    | 1.375      | 11.00       | 1M      | flagship  | restricted (gated preview — Nova Forge early access only; no model card; verified 2026-11-09)                                                       |
 | Nova Pro                         | amazon.nova-pro-v1:0                     | Amazon    | 0.80       | 3.20        | 300K    | mid       | active                                                       |
 | Nova Pro (latency optimized)     | —                                        | Amazon    | 1.00       | 4.00        | 300K    | mid       | active                                                       |
 | Nova Lite                        | amazon.nova-lite-v1:0                    | Amazon    | 0.06       | 0.24        | 300K    | fast      | active                                                       |
@@ -109,33 +124,31 @@ See `vendored/ai/ai-model-lifecycle.md` for lifecycle details. **Do not recommen
 | Nova Premier                     | amazon.nova-premier-v1:0                 | Amazon    | 2.50       | 12.50       | 1M      | reasoning | EOL (2026-09-14)                                             |
 | Mistral Large 3                  | mistral.mistral-large-3-675b-instruct    | Mistral   | 0.50       | 1.50        | 256K    | flagship  | active                                                       |
 | DeepSeek-R1                      | deepseek.r1-v1:0                         | DeepSeek  | 1.35       | 5.40        | 128K    | reasoning | legacy (EOL Mar 30, 2027)                                    |
-| DeepSeek-V3.1                    | deepseek.v3-v1:0                         | DeepSeek  | 0.58       | 1.68        | —       | mid       | legacy (EOL Mar 30, 2027; Sydney only)                       |
+| DeepSeek-V3.1                    | deepseek.v3-v1:0                         | DeepSeek  | 0.58       | 1.68        | —       | mid       | legacy (EOL Mar 30, 2027)                       |
 | DeepSeek V3.2                    | deepseek.v3.2                            | DeepSeek  | 0.62       | 1.85        | 164K    | mid       | active (US East N. Virginia/Ohio + Oregon; prefer over V3.1 for US) |
 | gpt-oss-20b                      | openai.gpt-oss-20b-1:0                   | OpenAI    | 0.07       | 0.30        | 128K    | budget    | active                                                       |
 | gpt-oss-120b                     | openai.gpt-oss-120b-1:0                  | OpenAI    | 0.15       | 0.60        | 128K    | efficient | active                                                       |
 | GPT-6 Astra                      | openai.gpt-6-astra                       | OpenAI    | 11.00      | 55.00       | 272K    | frontier  | active (mantle in-region us-east-1/us-west-2 + runtime CRIS; Global CRIS 10.00/50.00; 1M-tier 22.00/82.50; Ultrafast 6x available) |
 | GPT-6.1 Sol                      | openai.gpt-6.1-sol                       | OpenAI    | 2.20       | 11.00       | 272K    | flagship  | active (mantle in-region us-east-1 + runtime CRIS; Global CRIS 2.00/10.00; 1M-tier 4.40/16.50; Ultrafast 6x available) |
+| GPT-6.1 Terra                    | openai.gpt-6.1-terra                     | OpenAI    | 1.10       | 5.50        | 272K    | balanced  | active (Mantle us-east-1 or US Geo CRIS; Global 1.00/5.00; >272K In-Region/Geo 2.20/8.25, Global 2.00/7.50; Standard only) |
 | GPT-6 Sol                        | openai.gpt-6-sol                         | OpenAI    | 2.20       | 11.00       | 272K    | flagship  | active (mantle in-region us-east-1 + runtime CRIS; Global CRIS 2.00/10.00; 1M-tier 4.40/16.50) |
 | GPT-6 Luna                       | openai.gpt-6-luna                        | OpenAI    | 0.11       | 0.55        | 272K    | fast      | active (mantle in-region us-east-1 + runtime CRIS; Global CRIS 0.10/0.50; 1M-tier 0.22/0.825; rates and the 272K short/long boundary re-verified against the [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-luna.html) 2026-10-26) |
 | GPT-5.6 Sol                      | openai.gpt-5.6-sol                       | OpenAI    | 4.40       | 22.00       | 272K    | frontier  | active (mantle in-region + runtime CRIS; 1M tier 8.80/33.00) |
 | GPT-5.6 Terra                    | openai.gpt-5.6-terra                     | OpenAI    | 2.20       | 13.20       | 272K    | flagship  | active (mantle in-region + runtime CRIS; 1M tier 4.40/19.80) |
 | GPT-5.6 Luna                     | openai.gpt-5.6-luna                      | OpenAI    | 0.22       | 1.32        | 272K    | fast      | active (mantle in-region + runtime CRIS; 1M tier 0.44/1.98)  |
-| GPT-5.5                          | openai.gpt-5.5                           | OpenAI    | 5.50       | 33.00       | 272K    | frontier  | active (mantle only; no 1M tier)                             |
-| GPT-5.4                          | openai.gpt-5.4                           | OpenAI    | 2.75       | 16.50       | 272K    | flagship  | active (mantle only; no 1M tier)                             |
+| GPT-5.5                          | openai.gpt-5.5                           | OpenAI    | 5.50       | 33.00       | 272K    | frontier  | active (commercial In-Region price; runtime us./global. CRIS ids exist but carry no published rate; 1M tier 11.00/49.50; card read 2026-11-07) |
+| GPT-5.4                          | openai.gpt-5.4                           | OpenAI    | 2.75       | 16.50       | 272K    | flagship  | active (commercial In-Region price; runtime us./global. CRIS ids exist but carry no published rate; 1M tier 5.50/24.75; card read 2026-11-07)  |
 | Gemma 4 31B                      | google.gemma-4-31b                       | Google    | 0.14       | 0.40        | 256K    | mid       | active (Mantle only)                                         |
 | Gemma 4 26B-A4B                  | google.gemma-4-26b-a4b                   | Google    | 0.13       | 0.40        | 256K    | efficient | active (Mantle only)                                         |
 | Gemma 4 E2B                      | google.gemma-4-e2b                       | Google    | 0.04       | 0.08        | 128K    | budget    | active (Mantle only)                                         |
-| Gemma 3 4B IT                    | google.gemma-3-4b-it                     | Google    | 0.04       | 0.08        | 128K    | budget    | active                                                       |
-| Gemma 3 12B IT                   | google.gemma-3-12b-it                    | Google    | 0.09       | 0.29        | 128K    | budget    | active                                                       |
-| Gemma 3 27B IT                   | google.gemma-3-27b-it                    | Google    | 0.23       | 0.38        | 128K    | efficient | active                                                       |
-| MiniMax M2                       | minimax.minimax-m2                       | MiniMax   | 0.30       | 1.20        | 1M      | mid       | active                                                       |
-| MiniMax M2.1                     | minimax.minimax-m2.1                     | MiniMax   | 0.30       | 1.20        | 196K    | mid       | active                                                       |
+| Gemma 3 4B IT                    | google.gemma-3-4b-it                     | Google    | 0.04       | 0.08        | 128K    | budget    | legacy (EOL Mar 30, 2027)                                                       |
+| Gemma 3 12B IT                   | google.gemma-3-12b-it                    | Google    | 0.09       | 0.29        | 128K    | budget    | legacy (EOL Mar 30, 2027)                                                       |
+| Gemma 3 27B IT                   | google.gemma-3-27b-it                    | Google    | 0.23       | 0.38        | 128K    | efficient | legacy (EOL Mar 30, 2027)                                                       |
+| MiniMax M2                       | minimax.minimax-m2                       | MiniMax   | 0.30       | 1.20        | 1M      | mid       | legacy (EOL Mar 30, 2027)                                                       |
+| MiniMax M2.1                     | minimax.minimax-m2.1                     | MiniMax   | 0.30       | 1.20        | 196K    | mid       | legacy (EOL Mar 30, 2027)                                                       |
 | MiniMax M2.5                     | minimax.minimax-m2.5                     | MiniMax   | 0.30       | 1.20        | 196K    | mid       | active                                                       |
-| Jamba 1.5 Large                  | ai21.jamba-1-5-large-v1:0                | AI21 Labs | 2.00       | 8.00        | —       | mid       | excluded (EOL 2026-11-26)                                    |
-| Jamba 1.5 Mini                   | ai21.jamba-1-5-mini-v1:0                 | AI21 Labs | 0.20       | 0.40        | —       | efficient | excluded (EOL 2026-11-26)                                    |
-| Jurassic-2 Mid                   | —                                        | AI21 Labs | 12.50      | 12.50       | —       | legacy    | legacy                                                       |
-| Jurassic-2 Ultra                 | —                                        | AI21 Labs | 18.80      | 18.80       | —       | legacy    | legacy                                                       |
-| Jamba-Instruct                   | —                                        | AI21 Labs | 0.50       | 0.70        | —       | mid       | active                                                       |
+| Jamba 1.5 Large                  | ai21.jamba-1-5-large-v1:0                | AI21 Labs | 2.00       | 8.00        | —       | mid       | EOL (2026-11-26)                                             |
+| Jamba 1.5 Mini                   | ai21.jamba-1-5-mini-v1:0                 | AI21 Labs | 0.20       | 0.40        | —       | efficient | EOL (2026-11-26)                                             |
 
 ### Embeddings — Bedrock (per 1M input tokens, US East)
 
@@ -147,7 +160,7 @@ the corpus must be re-embedded and any similarity threshold recalibrated).
 | Model                        | Model ID                     | Provider | Input $/1M | Dimensions        | Tier     | Status |
 | ---------------------------- | ----------------------------- | -------- | ---------- | ----------------- | -------- | ------ |
 | Titan Text Embeddings v2     | amazon.titan-embed-text-v2:0 | Amazon   | 0.02       | 1024/512/256      | default  | active (Active per [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-titan-text-embeddings-v2.html); not on the pre-2026-09-07 lifecycle page as of 2026-10-26) |
-| Titan Text Embeddings v1     | amazon.titan-embed-text-v1   | Amazon   | 0.10       | 1536              | legacy   | active |
+| Titan Text Embeddings v1     | amazon.titan-embed-text-v1   | Amazon   | 0.10       | 1536              | legacy   | active (Active per [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-titan-embeddings-g1---text.html), read 2026-11-18; EOL no sooner than 2024-11-29 with no EOL date announced; the Tier column means older generation, not the Legacy lifecycle state; not on the pre-2026-09-07 lifecycle page) |
 | Cohere Embed v4              | cohere.embed-v4:0            | Cohere   | 0.12       | 1536/1024/512/256 | flagship | active |
 | Cohere Embed English v3      | cohere.embed-english-v3      | Cohere   | 0.10       | 1024              | mid      | active |
 | Cohere Embed Multilingual v3 | cohere.embed-multilingual-v3 | Cohere   | 0.10       | 1024              | mid      | active |
@@ -165,17 +178,19 @@ Active image generation models on Bedrock. Priced **per image** (not per token).
 
 | Model                      | Model ID                          | Price/image | Resolution | Tier     | Status |
 | -------------------------- | --------------------------------- | ----------- | ---------- | -------- | ------ |
-| Stable Image Ultra         | stability.stable-image-ultra-v1:1 | $0.08       | up to 4MP  | premium  | active |
-| Stable Diffusion 3.5 Large | stability.sd3-5-large-v1:0        | $0.065      | up to 1MP  | flagship | active |
+| Stable Image Ultra         | stability.stable-image-ultra-v1:1 | $0.14       | up to 4MP  | premium  | active |
+| Stable Diffusion 3.5 Large | stability.sd3-5-large-v1:0        | $0.08       | up to 1MP  | flagship | active |
 | Stable Image Core          | stability.stable-image-core-v1:1  | $0.04       | up to 1MP  | fast     | active |
 
 **Stable Image Core source:** $0.04 per generated image, on-demand, from the AWS Stability AI price table on [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/), which lists Stable Image Core for **US East (N. Virginia)** (verified 2026-10-25); the [Stable Image Core 1.0 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-stability-ai-stable-image-core-1-0.html) reads Active, Model EOL date N/A (verified 2026-10-26). Gemini's image-generation price for comparison: Gemini 3.1 Flash Image (Nano Banana 2) output is $30 per 1M image tokens — $0.0336 per 1K (1024×1024) image standard, $15 per 1M ($0.0168 per 1K image) batch — per [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing) (verified 2026-10-26); token-to-image equivalence with a 1MP Stable Image Core render is _unverified_.
+
+**Stable Image Ultra and Stable Diffusion 3.5 Large source:** $0.14 and $0.08 per generated image, on-demand, from the AWS Price List API (service `AmazonBedrockFoundationModels`, `regionCode` us-west-2, price-list publication 2026-12-03, read 2026-12-07). Revisions of this table before 2026-12-07 carried $0.08 and $0.065.
 
 **Model ID source:** `stability.stable-image-core-v1:1` and `stability.stable-image-ultra-v1:1` are the `bedrock-runtime` Model IDs in the Programmatic Access tables of the [Stable Image Core 1.0](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-stability-ai-stable-image-core-1-0.html) and [Stable Image Ultra 1.0](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-stability-ai-stable-image-ultra-1-0.html) model cards (verified 2026-10-27); both are in-Region `us-west-2` only, no Geo/Global inference profile, Active, Model EOL date N/A. The earlier `v1:0` suffix is not listed on any Bedrock model card or lifecycle table — do not emit it.
 
 Image editing services (inpaint, erase, upscale, etc.) are priced at $0.03–$0.60/operation. See [Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) for full list.
 
-> **Cost comparison note:** DALL-E 3 (OpenAI) charges $0.04–$0.12/image depending on resolution. Google Imagen charges per character of prompt. When comparing, use per-image cost directly — do not convert Stability AI prices to per-token equivalents.
+> **Cost comparison note:** DALL-E 3 (OpenAI) charges $0.04–$0.12/image depending on resolution. Google Imagen charges per generated image (`source-provider-pricing.md`, Google Imagen). When comparing, use per-image cost directly — do not convert Stability AI prices to per-token equivalents.
 
 ### Anthropic Claude — batch & prompt cache (Standard, US East N. Virginia)
 
@@ -234,11 +249,10 @@ from the Bedrock pricing page first.
 | ---------------- | ---------- | ----------- |
 | Jamba 1.5 Large  | 2.00       | 8.00        |
 | Jamba 1.5 Mini   | 0.20       | 0.40        |
-| Jurassic-2 Mid   | 12.50      | 12.50       |
-| Jurassic-2 Ultra | 18.80      | 18.80       |
-| Jamba-Instruct   | 0.50       | 0.70        |
 
-_Quick-reference rows use **—** for **model ID** and **context**; resolve in the Bedrock console or AWS model documentation._
+> **Lifecycle note:** Jamba 1.5 Large and Mini are **past EOL** (2026-11-26) and listed under Removed in `ai-model-lifecycle.md`. Do not list them in recommendation or comparison tables. Rates above are historical, retained so users who were on them can see what they paid.
+
+_Jurassic-2 Mid/Ultra and Jamba-Instruct are not offered on Amazon Bedrock and are not priced here; AWS's [AI21 Labs model cards](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards-ai21-labs.html) list only Jamba 1.5 Large and Mini (verified 2026-11-18). A source workload on any of those three models has no Bedrock price: map it to an Active model from the main table._
 
 ### Mistral AI
 
@@ -264,6 +278,8 @@ Prices per 1M input / output tokens.
 | Ministral 8B 3.0    | 0.15       | 0.15        |
 | Ministral 14B 3.0   | 0.20       | 0.20        |
 | Mistral Large 3     | 0.50       | 1.50        |
+
+> **Lifecycle note:** Devstral 2 123B, Voxtral Mini 1.0 (`mistral.voxtral-mini-3b-2507`) and Voxtral Small 1.0 (`mistral.voxtral-small-24b-2507`) are **Legacy** (EOL Mar 30, 2027) and tracked in `ai-model-lifecycle.md`. Do not select them for a new migration. For Devstral 2 prefer **Mistral Large 3** or **Claude Sonnet 5**; the Voxtral models have no Active replacement in that registry.
 
 _Rates differ in **Asia Pacific (Mumbai)**, **São Paulo**, **Tokyo**, **Europe (Ireland/Milan/London)**, **Sydney**, **Jakarta**, **Frankfurt**, **Stockholm** (e.g. Mistral Large 3 Mumbai **$0.59 / $1.76**). **Devstral 2 123B** appears in Jakarta / Frankfurt / Stockholm at **$0.48 / $2.40** on the same page._
 
@@ -292,7 +308,7 @@ Per [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) (DeepSeek)
 
 ### OpenAI on Bedrock (GPT-6, GPT-5.6, and gpt-oss)
 
-See `shared/openai-on-bedrock.md` for model IDs, endpoint paths, regions, quotas, and caching rules. **Bedrock
+See `references/vendored/ai/openai-on-bedrock.md` for model IDs, endpoint paths, regions, quotas, and caching rules. **Bedrock
 in-region is priced at parity with OpenAI's _data residency_ tier — exactly 1.10x OpenAI's standard list price** — so
 a same-model migration costs about 10% MORE, not the same. Do not describe it as cost-neutral.
 
@@ -324,13 +340,13 @@ Full request — input, cache, and output — is repriced at 2x input/cache and 
 | GPT-6.1 Sol | 4.40 · 5.50 · 0.22 · 16.50                               | 4.00 · 5.00 · 0.20 · 15.00                          |
 
 GPT-6 Astra and GPT-6.1 Sol also support a 6x-Standard **Ultrafast** service tier (`service_tier: "ultrafast"`),
-confirmed on both model cards' "Service Tiers" sections; GPT-6 Sol and GPT-6 Luna are Standard-only. None of the
-four GPT-6 models support Priority, Flex, or Reserved. See `shared/openai-on-bedrock.md` for the full breakdown,
+confirmed on both model cards' "Service Tiers" sections; GPT-6 Sol, GPT-6 Luna, and GPT-6.1 Terra are Standard-only. None of the
+five GPT-6 models support Priority, Flex, or Reserved. See `references/vendored/ai/openai-on-bedrock.md` for the full breakdown,
 including per-model Ultrafast availability by region.
 
 #### Proprietary GPT models — short context (272K), in-region
 
-Regions (mantle): us-east-1 / us-east-2 for all five; us-west-2 additionally carries Terra, Luna and GPT-5.4; AWS GovCloud us-gov-west-1 / us-gov-east-1 carry Terra and Luna, us-gov-west-1 also GPT-5.4 (at its own rate below). Rates reflect the July 30, 2026 reduction (Luna −80%, Terra −20%) and the Aug 21, 2026 Sol reduction (−20% input / −33% output, promotional through at least Nov 21, 2026).
+Regions (mantle): us-east-1 / us-east-2 for all five; us-west-2 additionally carries Terra, Luna and GPT-5.4; AWS GovCloud us-gov-west-1 / us-gov-east-1 carry Terra and Luna, us-gov-west-1 also GPT-5.4 (at its own rate below). Rates reflect the July 30, 2026 reduction (Luna −80%, Terra −20%) and the Aug 21, 2026 Sol reduction (−20% input / −33% output, promotional through at least Nov 21, 2026; the GPT-5.6 Sol model card still lists the reduced rate on 2026-12-07, see the source conflict below).
 
 | Model         | Input $/1M | Output $/1M | Cache write $/1M | Cache read $/1M |
 | ------------- | ---------- | ----------- | ---------------- | --------------- |
@@ -340,27 +356,39 @@ Regions (mantle): us-east-1 / us-east-2 for all five; us-west-2 additionally car
 | GPT-5.5       | 5.50       | 33.00       | —                | 0.55            |
 | GPT-5.4       | 2.75       | 16.50       | —                | 0.275           |
 
-#### Long context (1M) — GPT-5.6 only, 2.0x input / 1.5x output
+#### Long context (>272K input tokens) — GPT-5.6 at 2.0x input / 1.5x output; GPT-5.5 / GPT-5.4 per their model cards
 
-| Model         | Input $/1M | Output $/1M |
-| ------------- | ---------- | ----------- |
-| GPT-5.6 Sol   | 8.80       | 33.00       |
-| GPT-5.6 Terra | 4.40       | 19.80       |
-| GPT-5.6 Luna  | 0.44       | 1.98        |
+| Model         | Input $/1M | Output $/1M | Cache read $/1M |
+| ------------- | ---------- | ----------- | --------------- |
+| GPT-5.6 Sol   | 8.80       | 33.00       | —               |
+| GPT-5.6 Terra | 4.40       | 19.80       | —               |
+| GPT-5.6 Luna  | 0.44       | 1.98        | —               |
+| GPT-5.5       | 11.00      | 49.50       | 1.10            |
+| GPT-5.4       | 5.50       | 24.75       | 0.55            |
 
-A workload above 272K context must be priced at the long-context tier. GPT-5.5 and GPT-5.4 have no such tier, so
-their usable window is 272K. Global CRIS is published at OpenAI's standard list price (cost parity, GPT-5.6 only —
-see `openai-on-bedrock.md`). GovCloud GPT-5.4 is 3.30 / 19.80.
+A workload above 272K input tokens must be priced at the long-context tier, applied to all input and output tokens
+of the request. GPT-5.5 and GPT-5.4 rows read from their model cards on 2026-11-06
+([GPT-5.4](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-54.html),
+[GPT-5.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-55.html)); both cards state a
+1,050,000-token context window (128,000 max output) and list `us.`/`global.` CRIS ids on `bedrock-runtime`, but
+publish the In-Region inference option only. Global CRIS is published at OpenAI's standard list price (cost parity,
+GPT-5.6 only — see `openai-on-bedrock.md`). GovCloud (US-West) GPT-5.4 short-context is 3.375 / 20.25 (cache read
+0.3375) per the 2026-11-06 card; an earlier revision recorded 3.30 / 19.80.
 
-> **One source conflict.** These models are absent
-> from the AWS Price List API entirely: querying `AmazonBedrock` returns only `gpt-oss` and GPT OSS Safeguard, and
-> filtering on `GPT-5` or a `gpt-5` usage type returns zero rows (price-list publication 2026-08-04). An empty
-> price-list result is **not** evidence the model is unavailable. (An earlier revision also
-> flagged the AWS News Blog's Luna 0.20 / 1.20 as conflicting; it is the Global CRIS rate, not an error.)
+> **One source conflict (GPT-5.6 Sol).** The proprietary GPT models are now in the AWS Price List API (service
+> `AmazonBedrockFoundationModels`, us-east-1, price-list publication 2026-12-03, read 2026-12-07), and every
+> short- and long-context rate above matches it except GPT-5.6 Sol. The price list shows 5.50 / 33.00 In-Region
+> and 5.00 / 30.00 Global CRIS for GPT-5.6 Sol, the rate before the Aug 21, 2026 reduction; the
+> [GPT-5.6 Sol model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-56-sol.html),
+> read the same day, still shows 4.40 / 22.00 and 4.00 / 20.00. The two AWS sources disagree; this table keeps
+> the model-card rate. (Earlier revisions recorded these models as absent from the price list, publication
+> 2026-08-04, and flagged the AWS News Blog's Luna 0.20 / 1.20 as conflicting; it is the Global CRIS rate, not
+> an error.)
 
 **Prompt caching (GPT-5.6 only):** cached input read at a 90% discount, cache write at 1.25x uncached input, minimum
 1,024-token prefix, up to 4 breakpoints, ≥30-minute retention. Cached input is exempt from the input-TPM quota.
-GPT-5.5 and GPT-5.4 do not list prompt caching support.
+GPT-5.5 and GPT-5.4 list only implicit prompt caching on `bedrock-runtime` Responses (automatic, no request
+parameters; cache-read rate above, no cache-write rate) and none on mantle (model cards read 2026-11-06).
 
 #### Open-weight gpt-oss
 
@@ -423,7 +451,7 @@ Per [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) (Meta). Pr
 
 #### Llama 3.1 — US East (Ohio), on-demand and batch
 
-> **Lifecycle note:** Llama 3.1 405B Instruct reached **EOL on Jul 7, 2026** and is no longer available for inference on Bedrock. Do not select for any migrations. Prefer **Nova Pro** or **Claude Sonnet 5** (Llama 4 Maverick is now Legacy — EOL Mar 30, 2027). See `vendored/ai/ai-model-lifecycle.md`.
+> **Lifecycle note:** Llama 3.1 405B Instruct reached **EOL on Jul 7, 2026** and is no longer available for inference on Bedrock. Do not select for any migrations. Prefer **Nova Pro** or **Claude Sonnet 5** (Llama 4 Maverick is now Legacy — EOL Mar 30, 2027). Llama 3.1 Instruct 8B and 70B are **Legacy** (EOL Mar 30, 2027); do not select them for a new migration. See `vendored/ai/ai-model-lifecycle.md`.
 
 | Model                                              | On-demand in | On-demand out | Batch in | Batch out |
 | -------------------------------------------------- | ------------ | ------------- | -------- | --------- |
@@ -446,6 +474,8 @@ Per [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) (Meta). Pr
 | Llama 3.1 Instruct (70B) | $24.00    | $21.18      | $13.08      |
 
 #### Llama 3 — US East (N. Virginia), on-demand
+
+> **Lifecycle note:** Llama 3 Instruct 8B and 70B are **Legacy** (EOL Mar 30, 2027) and tracked in `ai-model-lifecycle.md`. Do not select them for a new migration; prefer **Nova Micro / Nova Lite** (8B) or **Nova Lite / Nova Pro** (70B).
 
 | Model                  | Input $/1M | Output $/1M |
 | ---------------------- | ---------- | ----------- |
@@ -492,12 +522,12 @@ Per 1M input / output tokens unless noted.
 
 #### US East (Ohio) — Standard tier, text / image / video / audio (Geo cross-region and in-region)
 
-Per 1M tokens. **Nova 2 Omni** and **Nova 2 Pro** are **Preview**. Image column is **output** image pricing where listed.
+Per 1M tokens. **Nova 2 Omni** and **Nova 2 Pro** are **Preview** (Nova 2 Pro is gated to Nova Forge early-access customers — `restricted`, never a recommended target). Image column is **output** image pricing where listed.
 
 | Model                        | Text in | Image in | Video in | Audio in | Text out | Image out |
 | ---------------------------- | ------- | -------- | -------- | -------- | -------- | --------- |
 | Amazon Nova 2 Omni (Preview) | 0.30    | 0.30     | 0.30     | 1.10     | 2.80     | 44.00     |
-| Amazon Nova 2 Pro (Preview)  | 1.375   | 1.375    | 1.375    | 1.375    | 11.00    | N/A       |
+| Amazon Nova 2 Pro (Preview — restricted, gated preview, not a target) | 1.375   | 1.375    | 1.375    | 1.375    | 11.00    | N/A       |
 
 **Global cross-region inference (Ohio), Standard** uses different multimodal numbers on the same page — e.g. **Nova 2 Omni (Preview)** audio in **$1.00**, text out **$2.50**, image out **$40.00** (text/image/video in **$0.30** each). Use the Bedrock pricing page for the deployment you select.
 
@@ -545,7 +575,7 @@ Per 1M tokens. **Nova 2 Omni** and **Nova 2 Pro** are **Preview**. Image column 
 | Model                        | Price                  |
 | ---------------------------- | ---------------------- |
 | Amazon Nova 2 Omni (Preview) | $30.00 per 1K requests |
-| Amazon Nova 2 Pro (Preview)  | $30.00 per 1K requests |
+| Amazon Nova 2 Pro (Preview — restricted, gated preview, not a target) | $30.00 per 1K requests |
 
 #### Creative — US East (N. Virginia)
 

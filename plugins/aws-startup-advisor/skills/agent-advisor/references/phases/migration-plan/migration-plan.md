@@ -1,6 +1,6 @@
 ---
 _phase: migration-plan
-_title: "Migration Plan — inline execution of gcp-to-aws phases"
+_title: "Migration Plan — gcp-to-aws infrastructure phases and the AI track in bedrock-migration-assessment"
 _requires_phase: generate
 _input:
   - design.json
@@ -8,8 +8,14 @@ _input:
   - answers.json
 _fragments:
   - _id: migration-plan-gcp-constraints
-    _trigger: { _when: "always (gcp-to-aws is the migration engine)" }
+    _trigger: { _when: "gcp-to-aws runs the infrastructure phases (every plan except the AI-only plan of Step -1)" }
     _file: phases/migration-plan/migration-plan-gcp-constraints.md
+  - _id: migration-plan-ai-track
+    _trigger: { _when: "gcp-to-aws runs the infrastructure phases (the AI track runs in bedrock-migration-assessment as host AGENT_ADVISOR)" }
+    _file: phases/migration-plan/migration-plan-ai-track.md
+  - _id: migration-plan-ai-only
+    _trigger: { _when: "Step -1 found gcp-to-aws not installed and no Google Cloud infrastructure in the repo" }
+    _file: phases/migration-plan/migration-plan-ai-only.md
 _assemble:
   _file: phases/migration-plan/migration-plan-assemble.md
 _produces:
@@ -21,26 +27,30 @@ _preconditions:
 _postconditions:
   - _assert: "unless migration_plan was set not_applicable (idea-only) — migration-plan-injection.json exists and is valid JSON, carrying the translated injected constraints, the advisor rationale, and the absolute repo + migration_dir paths"
     _on_failure: _halt_and_inform
-  - _assert: "the inline engine's Generate phase reached HANDOFF_OK (aws-design-ai.json exists with a non-empty ai_architecture in the recorded migration_dir), and migration_plan_ctx {repo, migration_dir} was recorded in .phase-status.json"
+  - _assert: "the inline engine's Generate phase reached HANDOFF_OK (on the AI-only plan, the assessment's Generate) and bedrock-migration-assessment's AI track was accepted through generate as host AGENT_ADVISOR (in the recorded migration_dir, ai-handoff.json records through generate, generation-ai.json exists, and aws-design-ai.json has a non-empty ai_architecture), and migration_plan_ctx {repo, migration_dir} was recorded in .phase-status.json"
     _on_failure: _halt_and_inform
   - _assert: "model contract validation (Step 3.5) is settled — every model-bearing unit's plan output matches the advisor-confirmed model and api_path, or the phase halted with a mismatch that must be resolved by changing Model Recommend inputs and rerunning its deterministic engine; migration-plan never rewrote design.json model decisions"
     _on_failure: _halt_and_inform
 ---
 
-# Phase: Migration Plan — inline execution of gcp-to-aws phases
+# Phase: Migration Plan — gcp-to-aws infrastructure phases and the AI track in bedrock-migration-assessment
 
 Reached after Generate when the user confirmed **Gate 1** (offered in generate.md Step 6).
 This phase produces a complete migration plan by directly reading and executing
-the sibling `gcp-to-aws` skill's phase instruction files — no Skill tool call, no turn
-boundary. Everything runs inside the current agent-advisor session, so Steps 5–6
-(record artifacts, offer Gate 2) execute in the same turn without interruption.
+the sibling `gcp-to-aws` skill's phase instruction files for the GCP infrastructure — no Skill
+tool call, no turn boundary. The AI track runs in the sibling `bedrock-migration-assessment`
+skill in combined mode with host identifier `AGENT_ADVISOR`
+(`migration-plan-ai-track.md`), not through gcp-to-aws's own AI handoff. Everything runs inside
+the current agent-advisor session, so Steps 5–6 (record artifacts, offer Gate 2) execute in the
+same turn without interruption.
 
-gcp-to-aws files are **read-only**: this phase never edits them.
+gcp-to-aws and bedrock-migration-assessment files are **read-only**: this phase never edits them.
 
 ## Path definitions (resolve first, before any other step)
 
 ```
 $GCP_BASE = ${CLAUDE_PLUGIN_ROOT}/skills/gcp-to-aws
+$ADVISOR_BASE = ${CLAUDE_PLUGIN_ROOT}/skills/agent-advisor
 ```
 
 **If `${CLAUDE_PLUGIN_ROOT}` does not resolve** (a literal `${CLAUDE_PLUGIN_ROOT}` string
@@ -52,11 +62,12 @@ SKILL.md's own containing folder is named `agent-advisor` under any install layo
 
 ```
 $GCP_BASE = <the directory containing this skill's own "agent-advisor" folder>/gcp-to-aws
+$ADVISOR_BASE = <the directory containing this skill's own SKILL.md, named "agent-advisor">
 ```
 
-This formula resolves correctly under both layouts because it only depends on `gcp-to-aws`
-being installed as a sibling of `agent-advisor` — which install path put it there is
-irrelevant, only the folder structure matters.
+These formulas resolve correctly under both layouts: `$GCP_BASE` only depends on `gcp-to-aws`
+being installed as a sibling of `agent-advisor`, and `$ADVISOR_BASE` is this skill's own folder —
+which install path put them there is irrelevant, only the folder structure matters.
 
 ## Step -1 — Engine presence check (capability gate)
 
@@ -67,7 +78,21 @@ nothing else, or a partial `npx skills add` install that installed `agent-adviso
 installing `gcp-to-aws`.
 
 With `$GCP_BASE` resolved per the section above, check whether
-`$GCP_BASE/references/phases/design/design.md` exists. **If it does not:**
+`$GCP_BASE/references/phases/design/design.md` exists. When it does, continue past this step.
+When it does not, the plan can still cover the AI workloads, as long as the repo has no Google Cloud
+infrastructure to move:
+
+- Resolve `$REPO` with the first two bullets of Step 1 (the recorded `migration_plan_ctx.repo`, or
+  the Discover repo, or ask), without creating any directory; an idea-only migrate stops there as
+  Step 1 says.
+- Run `python3 "$ADVISOR_BASE/scripts/bma-handoff.py" scope "$REPO"`. It needs no gcp-to-aws file
+  and never opens secret files. When it prints `"gcp_infrastructure": false` and an empty `unread`,
+  load `references/phases/migration-plan/migration-plan-ai-only.md` and follow it instead of every
+  step below. When `unread` lists paths, name them, say they could not be checked, and ask whether
+  the app runs any Google Cloud infrastructure: on no, load that file; on yes, follow items 1 to 4.
+  When it prints `true`, the plan needs gcp-to-aws: name the files in `evidence` and
+  follow items 1 to 4. On `repo_not_found`, ask for the repo path again and run `scope` again. On
+  any other failure, quote `detail` and follow items 1 to 4.
 
 1. Read-merge-write `$RUN_DIR/.phase-status.json`: set `phases.migration_plan =
    "not_applicable"` AND `migration_plan_unavailable = "engine_absent"`, then advance
@@ -107,6 +132,12 @@ that does NOT go under `$GCP_BASE`is`$MIGRATION_DIR`, which stays under the targ
 | `design-refs/...` (short form) | `$GCP_BASE/references/design-refs/...`           |
 | `data/...`                     | `$GCP_BASE/data/...` (**not** under references/) |
 | `phases/...` (short form)      | `$GCP_BASE/references/phases/...`                |
+| `<GCP_BASE>/...`               | `$GCP_BASE/...`                                  |
+| `<BMA_BASE>/...`               | the absolute `bma_base` that `HANDOFF probe` prints, where `HANDOFF` is `python3 "$ADVISOR_BASE/scripts/bma-handoff.py"` (`migration-plan-ai-track.md` § Paths); never under `$GCP_BASE` or this skill |
+
+While following a bedrock-migration-assessment file that the AI track loads, its own
+`<SKILL_BASE>` and relative `references/...` or `scripts/...` paths resolve under `<BMA_BASE>`,
+not under `$GCP_BASE` (`migration-plan-ai-track.md` § Paths).
 
 Examples:
 
@@ -126,17 +157,72 @@ resumes at migration-plan.md rather than at generate.md.
 
 ## Step 1 — Resolve the target repo and set $MIGRATION_DIR
 
-The plan needs the repo containing the workload to migrate. If Discover ran (`phases.discover
-== "completed"`), reuse the repo path the user gave then (from `context-notes.md` or
-`context-signals.json`). Otherwise ask for it now. Resolve to an absolute path (`$REPO`).
+Read agent-advisor's `$RUN_DIR/.phase-status.json` before selecting a provider run.
 
-If the user has no code (idea-only migrate), STOP: tell them a migration plan needs an
-existing workload, set `phases.migration_plan = "not_applicable"`, and continue to the Gate
-2 branch in generate.md Step 7.
+- If it already carries a schema-valid `migration_plan_ctx` object with absolute `repo` and
+  `migration_dir` paths, reuse those exact paths on re-entry. Do not derive a directory from
+  the current minute, mint another UUID, or rewrite the provider envelope. The one exception is an
+  AI-only plan directory, below.
+- Otherwise resolve the target repo. If Discover ran (`phases.discover == "completed"`), reuse
+  the repo path the user gave then (from `context-notes.md` or `context-signals.json`); otherwise
+  ask for it now. Resolve to an absolute path (`$REPO`). If the user has no code (idea-only
+  migrate), STOP: tell them a migration plan needs an existing workload, set
+  `phases.migration_plan = "not_applicable"`, and continue to the Gate 2 branch in generate.md
+  Step 7.
+- For a first entry, choose an UNUSED `$REPO/.migration/<MMDD-HHMM>/` directory. If that name
+  already exists, choose a collision-suffixed unused directory; never claim or overwrite an
+  occupied path. Immediately read-merge-write agent-advisor's state with
+  `migration_plan_ctx = {"repo": "<abs $REPO>", "migration_dir": "<abs $MIGRATION_DIR>"}`
+  before creating provider state or loading any gcp-to-aws phase. This durable pointer must
+  survive interruption and is the sole path selected on every re-entry.
 
-Set `$MIGRATION_DIR` using the gcp-to-aws convention: `$REPO/.migration/<MMDD-HHMM>/`
-(current timestamp). Create the directory and `.migration/.gitignore` (`*\n!.gitignore`).
-All gcp-to-aws artifacts are written here.
+Create `$MIGRATION_DIR` and `.migration/.gitignore` (`*\n!.gitignore`) only after the advisor
+pointer is durable. Then inspect `$MIGRATION_DIR/.phase-status.json`:
+
+- Check this first, on this gcp-to-aws path only (not from `migration-plan-ai-only.md`): if the reused
+  `migration_dir` has no `.phase-status.json` and is not empty, it is an AI-only plan directory
+  (`migration-plan-ai-only.md` never writes this envelope), started or finished before gcp-to-aws
+  was installed. Leave it untouched and do not resume it here: handle this as a first entry,
+  choosing an unused directory as above, and rewrite `migration_plan_ctx` with it before
+  continuing with the new directory's (absent) `.phase-status.json`. Tell the user the new plan
+  covers the Google Cloud infrastructure and the AI workloads, and that the AI-only plan stays
+  where it was.
+
+- If it exists, validate it before doing anything else. It must parse, satisfy the provider
+  state schema, and carry `owning_skill: GCP_TO_AWS` plus `initiated_by: AGENT_ADVISOR`.
+  Reuse the envelope unchanged, including `migration_id`, `run_id`, `current_phase`, and the
+  complete phase map. A mismatch or invalid state is an occupied-directory conflict: halt and
+  inform rather than overwriting it. **This completes provider initialization:** continue to
+  Step 2 without executing the no-state creation branch below.
+- If it does not exist, require the selected directory to be otherwise empty. **Only in this
+  no-state branch**, mint a fresh `run_id` with `uuidgen` (or an equivalent random UUID source)
+  and write one schema-valid provider
+state envelope (this write belongs only to the no-state branch):
+
+```json
+{
+  "migration_id": "[selected $MIGRATION_DIR directory name, including any collision suffix]",
+  "run_id": "[fresh random UUID from uuidgen]",
+  "owning_skill": "GCP_TO_AWS",
+  "last_updated": "[ISO 8601 timestamp]",
+  "current_phase": "discover",
+  "initiated_by": "AGENT_ADVISOR",
+  "phases": {
+    "discover": "in_progress",
+    "clarify": "pending",
+    "design": "pending",
+    "estimate": "pending",
+    "workshop": "pending",
+    "generate": "pending",
+    "feedback": "pending"
+  }
+}
+```
+
+This durable origin signal suppresses standalone migration promotions that do not apply to
+agent-advisor's AI-only planning engine, while leaving a normal, resume-routable GCP state if
+the session is interrupted. GCP Discover reuses this initialized envelope without recreating
+it or changing `migration_id` or `run_id`. All gcp-to-aws artifacts are written here.
 
 ## Step 2 — Assemble the injection context
 
@@ -159,7 +245,7 @@ consistent with design.json's legacy mirror; gcp's existing consumption is uncha
 | `deployment_model == "framework_on_runtime"` (langgraph/crewai/custom)             | same                                        | `"retarget"`                                                                   |
 | winning runtime NOT agentcore (ecs/eks/lambda/lambda_microvms/batch/fargate)       | same                                        | `"retarget"` + compute note                                                    |
 | `.answers.memory_needs`                                                            | `ai_constraints.agentic.memory_requirement` | `cross_session`→`"cross_session"`, `session_only`→`"session"`, `none`→`"none"` |
-| `.answers.session_duration`                                                        | `ai_constraints.agentic.task_duration`      | `under_15min`→`"medium"`, `15min_to_8hr`→`"long"`, `over_8hr`→`"very_long"`    |
+| `.answers.session_duration`                                                        | `ai_constraints.agentic.task_duration`      | `under_30min`→`"medium"`, `30min_to_8hr`→`"long"`, `over_8hr`→`"very_long"` (legacy `under_15min`→`"medium"`, `15min_to_8hr`→`"long"`)    |
 | `.answers.region` — only when a **specific** region was named                      | `design_constraints.target_region`          | pass through; bare single/multi/global → do not inject                         |
 | `ai_constraints.agentic.incremental_migration`                                     | —                                           | never injected                                                                 |
 
@@ -244,6 +330,8 @@ Write the injection context to `$RUN_DIR/migration-plan-injection.json`:
       "model": "<from unit.model_recommendation.model>",
       "api_path": "<from unit.model_recommendation.api_path>",
       "invocation_model_id": "<from unit.model_recommendation.invocation_model_id; null until resolved>",
+      "mantle_selector": "<from unit.model_recommendation.mantle_selector; null on every runtime_* path>",
+      "mantle_requirement": "<the unit's mantle_requirement object from handoff-summary.md Step 1 — { workload_id, selector, source, evidence?, region? }; null on every runtime_* path>",
       "source": "<from unit.model_recommendation.source>",
       "services": "<from unit.agentcore_services[]>",
       "evidence": "<from context-signals.json.units[].evidence, matched by unit.id>"
@@ -268,14 +356,22 @@ confirm with one keypress.
 Read `references/phases/migration-plan/migration-plan-gcp-constraints.md` and follow everything in it
 for the duration of this phase. It covers: design principles (dev sizing, no human costs,
 re-platform default, BigQuery gate), context loading budget, conditional file table,
-feedback sidebar auto-skip, and hybrid stack warning.
+and feedback sidebar auto-skip.
+
+## Step 2.6 — Load the AI track
+
+Read `references/phases/migration-plan/migration-plan-ai-track.md` and follow it for the
+duration of this phase. It runs the AI workloads in bedrock-migration-assessment as host
+`AGENT_ADVISOR` and replaces gcp-to-aws's `references/shared/ai-handoff.md`, which this phase
+never loads.
 
 ## Step 3 — Announce the transition
 
 Tell the user:
 
 > "I'm now generating the full migration plan. I'll run the migration analysis directly
-> (Discover → Clarify → Design → Estimate → Generate) in this same session, so your
+> (Discover → Clarify → Design → Estimate → Generate) in this same session, with the AI
+> workloads designed and priced by the Bedrock migration assessment, so your
 > runtime and deployment choices carry over — you won't be asked those again. It may ask
 > a few additional questions that weren't covered above, such as monthly AI spend and
 > migration priority."
@@ -288,15 +384,22 @@ relative references in those files resolve from `$GCP_BASE`.
 
 **Two separate state files — do NOT mix them up:**
 
-- `$MIGRATION_DIR/.phase-status.json` — gcp-to-aws's own state. Each phase file
-  (discover.md, clarify.md, etc.) writes and reads this file itself per its own protocol.
-  migration-plan.md does NOT touch it — let each phase file manage it.
+- `$MIGRATION_DIR/.phase-status.json` — gcp-to-aws's own state. migration-plan.md
+  creates its initial delegated envelope in Step 1. Discover reuses that envelope, and
+  each gcp-to-aws phase thereafter reads and advances it per its own protocol; do not
+  recreate it or perform extra provider-state writes from migration-plan.md.
 - `$RUN_DIR/.phase-status.json` — agent-advisor's state. Already set to
   `current_phase = "migration_plan"` in Step 0 and NOT touched again until Step 5.
   gcp-to-aws's files never read or write this file (they only know about `$MIGRATION_DIR`).
 
 This separation is what keeps the two state machines independent. After each phase's
-`HANDOFF_OK`, simply proceed to the next phase — no extra state writes needed.
+`HANDOFF_OK`, simply proceed to the next phase — no extra state writes needed. The AI track
+keeps its own state in `$MIGRATION_DIR/ai-handoff.json` and the assessment's `$BMA_DIR`
+(`migration-plan-ai-track.md`); never write either by hand.
+
+**The AI track is not gcp-to-aws's.** Wherever a phase file below says to load
+`references/shared/ai-handoff.md`, do not load it: run the matching step of
+`migration-plan-ai-track.md` for that phase instead, and run the rest of the phase file as written.
 
 ### Phase A — Discover
 
@@ -304,17 +407,24 @@ Read and execute: `$GCP_BASE/references/phases/discover/discover.md`
 
 Key behaviors:
 
-- `$MIGRATION_DIR` is already created (Step 1) — when discover.md Step 0 checks for
-  existing runs, the directory exists but has no `.phase-status.json` yet → treat as
-  fresh run (skip the resume/fresh/cancel prompt)
-- discover.md writes its own `.phase-status.json` to `$MIGRATION_DIR` — let it do so
+- `$MIGRATION_DIR` is already created (Step 1) with a schema-valid `.phase-status.json`
+  envelope containing `owning_skill: GCP_TO_AWS`, `initiated_by: AGENT_ADVISOR`,
+  `current_phase: discover`, and `phases.discover: in_progress` → treat it as an already
+  initialized delegated run (skip the resume/fresh/cancel prompt), reuse it without changing
+  `migration_id` or `run_id`, and suppress the standalone migration-credit notice
+- if interruption occurs, normal GCP Resume uses `current_phase: discover` and the phase map
+  to route back here
 - Injection context is NOT applied at this stage; it's carried as live context for Clarify
-- On `HANDOFF_OK`: `ai-workload-profile.json` (and/or IaC artifacts) present in `$MIGRATION_DIR`
+- On `HANDOFF_OK`: `ai-workload-profile.json` (and/or IaC artifacts) present in `$MIGRATION_DIR`;
+  then run the AI track's Steps 1 to 3 once (`migration-plan-ai-track.md`)
 
 ### Phase B — Clarify
 
+First take `migration-plan-ai-track.md` § Before each phase; it can stop the phase.
+
 Read and execute: `$GCP_BASE/references/phases/clarify/clarify.md`
-(which in turn loads `clarify-ai-only.md` or `clarify-ai.md` as appropriate)
+(its Step 3 AI handoff is replaced by `migration-plan-ai-track.md` Step 4 with `<phase>` `clarify`, so the
+assessment asks the AI questions as host `AGENT_ADVISOR`)
 
 Key behavior — apply injection context:
 When Clarify asks a question whose answer is already in the injection context (Step 2),
@@ -323,29 +433,39 @@ detection summary as pre-filled. Only ask what remains (typically: monthly AI sp
 priority, cross-cloud preference).
 
 Also inject `design_constraints.target_region` into `preferences.json` directly when a
-specific region was named (mark `chosen_by: "extracted"`).
+specific region was named (mark `chosen_by: "extracted"`). On an AI-only run there is no
+gcp-to-aws `preferences.json` before the handoff: when the assessment's Clarify asks for the
+region, present the injected region as the pre-selected answer.
+
+The `ai_constraints.agentic.*` rows of the injection table have no reader any more: the
+assessment's Clarify has no agentic questions and its Design writes `agentic_design:
+"undecided"`. `design.json` stays the authority for the runtime and deployment model (Step 3.5
+and Step 5's verdict check).
 
 On `HANDOFF_OK`: `preferences.json` present in `$MIGRATION_DIR`.
 
 ### Phase C — Design
 
+First take `migration-plan-ai-track.md` § Before each phase; it can stop the phase.
+
 Read and execute: `$GCP_BASE/references/phases/design/design.md`
-(which routes to `design-ai.md`, `design-infra.md`, etc.)
+(its AI route is replaced by `migration-plan-ai-track.md` Step 4 with `<phase>` `design`: the assessment designs
+the AI workloads and `accept` copies its `aws-design-ai.json`)
 
 **Key behavior — unit correlation (multi-unit runs only):**
 
-After design-ai reaches HANDOFF_OK and writes `aws-design-ai.json` to `$MIGRATION_DIR`,
+After Design reaches HANDOFF_OK and `aws-design-ai.json` is in `$MIGRATION_DIR`,
 YOU (the advisor's migration-plan interpreter) annotate each design_block with advisor
 unit context — this is a post-write annotation of the artifact FILE; gcp's instructions
 are not modified and gcp never sees this step:
 
-1. Read `aws-design-ai.json` → `design_blocks[]` (gcp's per-workload design output)
-2. For each design_block, match its `source_paths[]` against the injected units' `evidence` fields (from Step 2)
+1. Read `aws-design-ai.json` → `design_blocks[]` (the per-workload design output)
+2. For each design_block, find the `workloads[]` row with the same `workload_id` in `$MIGRATION_DIR/ai-workload-profile.neutral.json` (the profile the assessment designed), and match that row's `call_sites[].file` paths against the injected units' `evidence` fields (from Step 2). A profile without `workloads[]` (schema 1.0) gives no match
 3. If a match is found (any source path overlaps with evidence): ANNOTATE the design_block with ADDITIVE keys:
    - `"advisor_unit": "<unit_id>"`
    - `"advisor_target_runtime": "<target_runtime>"`
    - For non-agent units: `"advisor_compute_note": "compute layer fixed to <target_runtime> per agent-advisor (rule cited in design.json); do not re-map"`
-4. If no match is found (no evidence overlap): annotate `"advisor_unit": null` — visible, not guessed
+4. If no match is found (no evidence overlap): annotate `"advisor_unit": null` — visible, not guessed. Because the assessment's Design does not read the injection, a model-bearing block with `"advisor_unit": null` carries a model no advisor unit confirmed: Step 3.5 treats it as a mismatch under its item 2
 5. When agent-class units have DIFFERING migration approaches (multiple agent units with different `deployment_model` values), record on the non-primary unit's block:
    `"advisor_approach_note": "this unit's approach is <deployment_model> per advisor; the plan's code_migration follows the primary unit — see Tier-1 proposal"`
 
@@ -355,35 +475,76 @@ are not modified and gcp never sees this step:
 
 For every matched, model-bearing unit, compare the plan's model and migration path with
 that unit's `design.json` model contract, including its separate `invocation_model_id`.
-Carry the injected invocation identifier into the corresponding GCP `aws_model_id` unchanged.
-For a proprietary GPT `runtime_converse` decision, GCP represents the same API as
-`migration_path: "runtime_openai_cris"` with `required_client_api: "converse"` on the matched model row.
+In a multi-unit run, a model-bearing design block that matched no unit (Phase C step 4) fails
+this check under item 2.
+bedrock-migration-assessment chooses the plan's models without reading the injection, so this
+check is where the advisor contract is enforced. The plan represents each advisor `api_path` with the `migration_path` / `required_client_api`
+vocabulary of `references/vendored/ai/bedrock-endpoint-policy.md` on the matched model row:
+
+| Advisor `api_path` | GCP `migration_path` | `required_client_api` | Notes |
+| --- | --- | --- | --- |
+| `runtime_openai_responses` | `runtime_openai_cris` | `responses` | `aws_model_id` = advisor `invocation_model_id` (CRIS id) |
+| `runtime_openai_chat` | `runtime_openai_cris` | `chat_completions` | same |
+| `runtime_converse` on a proprietary GPT model (`openai.gpt-6*`, `openai.gpt-5.6-*`, `openai.gpt-5.5`, `openai.gpt-5.4`) | `runtime_openai_cris` | `converse` | same; `runtime_converse` on a Claude or open-weight model keeps the exact comparison |
+| `runtime_messages` | `runtime_messages` | `messages` | `aws_model_id` = advisor `invocation_model_id` |
+| `mantle_openai_responses` / `mantle_openai_chat` / `mantle_messages` | the same path name | `responses` / `chat_completions` / `messages` | `bedrock_models[].mantle_selector` and `bedrock_models[].mantle_requirement` (`handoff-migration.md` Step 1 shape) copied verbatim from `units[].mantle_selector` / `units[].mantle_requirement` in `migration-plan-injection.json` (the saved handoff), never from live conversation context; an injection unit on a `mantle_*` path whose `mantle_selector` is null is a mismatch (only a legacy contract written before the field existed keeps the exact model/path comparison) |
+
+Every `runtime_*` row carries the `endpoint_assumption` sentence of
+`references/vendored/ai/schema-design-aws-ai.md` with the advisor `unit_id` as `<workload_id>` and
+no `mantle_requirement`; a `mantle_*` row's `mantle_requirement` is not part of the comparison
+below. The advisor side of both Mantle fields comes from the injection file written in Step 2,
+so a `mantle_*` unit whose injection entry lacks `mantle_selector` cannot validate: fix the
+handoff (rerun Model Recommend and the handoff) rather than typing the selector into Design.
+
 An absent `runtime_api` on a legacy runtime plan means Converse; an explicit Chat/Responses
 choice is not equivalent. Do not replace a confirmed Global profile with US Geo or strip an ARN.
 Read each matched model row's `migration_path` and `required_client_api`; use legacy `runtime_api` and the `code_migration`
 defaults only for a single-unit legacy plan. A secondary unit must not inherit the primary's
-API or invocation profile. Missing per-unit data requires re-running Design with the injection.
+API or invocation profile. Missing per-unit data is a mismatch (item 2 below).
 
-Pass the resolved per-model API to `runtime_api` below. A current Design plan with no
-explicit API defaults to Responses and cannot satisfy an advisor Converse decision.
+Pass the resolved per-model API to `runtime_api` below and the row's `mantle_selector` (when
+present) to `mantle_selector`. A current Design plan with no explicit API defaults to Responses
+and cannot satisfy an advisor Converse decision.
 
 Use this comparison for each unit (including the single-unit case). It separates logical model
 identity from the invocation identifier while preserving the existing exact comparison for other paths:
 
 ```python
-def matches_advisor_model(advisor, plan_model, migration_path, runtime_api=None):
+_RUNTIME_OPENAI = {"runtime_openai_responses": "responses",
+                   "runtime_openai_chat": "chat_completions",
+                   "runtime_converse": "converse"}
+# Proprietary GPT models reach bedrock-runtime through CRIS ids (open-weight gpt-oss keeps
+# the exact comparison below).
+_PROPRIETARY_GPT = ("openai.gpt-6", "openai.gpt-5.6-", "openai.gpt-5.5", "openai.gpt-5.4")
+
+
+def matches_advisor_model(advisor, plan_model, migration_path, runtime_api=None,
+                          mantle_selector=None):
     model = advisor["model"]
-    proprietary_runtime = model.startswith(("openai.gpt-6", "openai.gpt-5.6-"))
-    if advisor["api_path"] == "runtime_converse" and proprietary_runtime:
-        invocation = advisor.get("invocation_model_id")
+    path = advisor["api_path"]
+    proprietary = model.startswith(_PROPRIETARY_GPT)
+    invocation = advisor.get("invocation_model_id")
+    if path in _RUNTIME_OPENAI and proprietary:
         if not invocation:
             return False
         profile_id = invocation.rsplit("/", 1)[-1]
         logical_model = (profile_id.split(".", 1)[1]
-                         if profile_id.startswith(("us.", "in.", "global.")) else profile_id)
+                         if profile_id.startswith(("us.", "in.", "us-gov.", "global."))
+                         else profile_id)
+        resolved_api = runtime_api or ("converse" if path == "runtime_converse" else None)
         return (logical_model == model and plan_model == invocation
                 and migration_path == "runtime_openai_cris"
-                and (runtime_api or "converse") == "converse")
+                and resolved_api == _RUNTIME_OPENAI[path])
+    if path == "runtime_messages":
+        return (bool(invocation) and plan_model == invocation
+                and migration_path == "runtime_messages"
+                and (runtime_api or "messages") == "messages")
+    if path.startswith("mantle_"):
+        selector = advisor.get("mantle_selector")
+        if "mantle_selector" in advisor and selector is None:
+            return False  # a Mantle contract without a selector never validates
+        return (plan_model == model and migration_path == path
+                and mantle_selector == selector)
     return plan_model == model and migration_path == advisor["api_path"]
 ```
 
@@ -396,6 +557,15 @@ def matches_advisor_model(advisor, plan_model, migration_path, runtime_api=None)
    account/region probe caused the mismatch. Resolution MUST return to Model Recommend, update
    `model-recommendation-input.json`, rerun `model_recommendation.py`, and reconfirm the new
    result. A migration engine is a consumer of the advisor contract, not a second selector.
+   Because the assessment's Design does not read the injection, the retry is a choice the user
+   makes, never a loop: (a) reconfirm Model Recommend on the plan's model, then run Step 3.5
+   again; (b) change the assessment's answers (its Clarify Q5 current model or Q2 priority) and
+   run its Design again through `migration-plan-ai-track.md` Step 4; or (c) end here. For a block with
+   `"advisor_unit": null`, offer only (c): neither (a) nor (b) changes its call sites, so it
+   would fail again. On (c), or when (b) produces
+   the same mismatch, stop with `_halt_and_inform` and follow § Failure handling: the
+   mismatch is recorded on the design block and the advisor's `design.json` stays the
+   recommendation.
 3. A live probe may invalidate availability, but it still does not authorize silent
    substitution. Probe failure blocks runnable implementation claims. Resolve credentials,
    IAM, profile ID, region, or model access first; return to Model Recommend only when the
@@ -409,14 +579,20 @@ On `HANDOFF_OK`: `aws-design-ai.json` (and/or other design artifacts) present, w
 
 ### Phase D — Estimate
 
+First take `migration-plan-ai-track.md` § Before each phase; it can stop the phase.
+
 Read and execute: `$GCP_BASE/references/phases/estimate/estimate.md`
+(its AI route is replaced by `migration-plan-ai-track.md` Step 4 with `<phase>` `estimate`)
 
 On `HANDOFF_OK`: `estimation-ai.json` (and/or other estimate artifacts) present.
 
 ### Phase E — Generate
 
+First take `migration-plan-ai-track.md` § Before each phase; it can stop the phase.
+
 Read and execute: `$GCP_BASE/references/phases/generate/generate.md`
-(which routes to `generate-ai.md`, `generate-artifacts-ai.md`, etc.)
+(its AI route is replaced by `migration-plan-ai-track.md` Step 4 with `<phase>` `generate`; `accept` copies
+`generation-ai.json` and its `ai-migration/` files)
 
 **Context firewall (important — gcp-to-aws is read-only and owns its own output).** Every
 artifact this phase produces — including `migration-report.html` — is rendered ENTIRELY by
@@ -444,12 +620,16 @@ files present in `$MIGRATION_DIR`.
 Read-merge-write `$RUN_DIR/.phase-status.json`:
 
 - `phases.migration_plan` = `"completed"`
-- `migration_plan_ctx` = `{"repo": "<abs $REPO>", "migration_dir": "<abs $MIGRATION_DIR>"}`
+- preserve the existing `migration_plan_ctx` unchanged; it was persisted before provider
+  initialization in Step 1 and is the durable resume pointer
 
-Verify `$MIGRATION_DIR/aws-design-ai.json` exists and has a non-empty `ai_architecture`.
-If missing → AI path did not complete; show the error, set `phases.migration_plan =
-"in_progress"`, and stop. `estimation-ai.json` may be absent on some routes — note it,
-don't fail.
+Verify that `$MIGRATION_DIR/ai-handoff.json`'s `through` is `generate`, that
+`generation-ai.json` exists, and that `aws-design-ai.json` has a non-empty `ai_architecture`.
+If any fails → the AI track did not finish Generate; show the error, set
+`phases.migration_plan = "in_progress"`, and stop. On re-entry, even when gcp-to-aws's Generate
+is already complete, take `migration-plan-ai-track.md` § Before each phase and run its Step 4
+with `<phase>` `generate`, then run this step again.
+`estimation-ai.json` may be absent on some routes — note it, don't fail.
 
 **Verdict check:** if agent-advisor's winning runtime is NOT agentcore but the produced
 plan centers AgentCore as the compute layer, surface the disagreement explicitly: show

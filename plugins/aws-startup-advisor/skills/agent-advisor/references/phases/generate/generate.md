@@ -31,6 +31,8 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "recommendation.md's architecture-diagram section carries diagram.md's content INLINE — the Mermaid fenced block itself (and the ASCII fallback when build_diagram.py produced one), copied verbatim. A pointer such as 'see diagram.md' does not satisfy it: the recommendation doc is read on its own, often as the only artifact a reader opens, and the diagram is the section's whole content"
     _on_failure: _halt_and_inform
+  - _assert: "recommendation.md has a When to revisit AgentCore subsection under Alternatives considered for each unit whose design.json agentcore_revisit_triggers is non-empty, quoting each trigger text and adding none; it has no such subsection for a unit whose list is empty or whose runtime is AgentCore; recommendation-report.html shows the same triggers in that unit's card"
+    _on_failure: _halt_and_inform
   - _assert: "every score reported in recommendation.md, mini-brief.md, and the report is the engine's own number, exactly as scoring-result.json states it — no derived total, percentage, or invented denominator (scoring-result.json carries no maximum, so a form like '40/56' is a number the engine never produced)"
     _on_failure: _halt_and_inform
   - _assert: "recommendation-report.html follows the v3 section spec from generate-report.md Step R1 — its numbered top-level sections are, in order: Summary, Assessment inputs, Recommendation(s), Target architecture, then (Temporal migration only when temporal units exist), Cost summary, Next steps, Generated artifacts, with the dynamic numbering R1 defines; an html whose top-level section structure was invented instead of taken from the template (a known failure mode after a mid-phase context compaction) fails this phase — re-read generate-report.md and regenerate"
@@ -95,7 +97,16 @@ decision-refs/temporal.md ("If the user asks") — do not add it to the plan.
 **Skip this step entirely for `migrate`** (execution artifacts belong to the downstream plugins).
 For Build paths:
 
-- AgentCore + Harness → write a minimal `harness.json` skeleton with the selected services.
+- AgentCore + Harness → write a minimal `harness.yaml` + `system-prompt.md` pair in the
+  AgentCore CLI harness format (the one `agentcore add harness` scaffolds in
+  `app/<name>/`, and the same format as the POC phase's 3-H step 1 in
+  `references/phases/poc/poc.md`): `name`, `model.bedrockModelConfig.modelId`, the system
+  prompt in `system-prompt.md`, and only the selected services that have a `harness.yaml`
+  field, mapped as in 3-H step 1 (Memory → `memory.managedMemoryConfiguration`, Gateway → a
+  commented-out `TODO` remote MCP tool). `identity`, `observability`, `evaluations` and
+  `optimization` (in every unit's `agentcore_services`) and the other services are not
+  `harness.yaml` keys, and writing one makes `agentcore build` fail; name them in the plan,
+  not in the file. The CLI does not read a `harness.json`; do not write one.
   Include the exact `invocation_model_id` only when `live_verification.status == "passed"`;
   otherwise use `TODO: verify model id` and state that account access is unverified.
 - AgentCore + Framework / other runtimes → write a minimal framework starter note (entrypoint

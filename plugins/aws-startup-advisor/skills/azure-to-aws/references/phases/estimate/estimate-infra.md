@@ -8,6 +8,11 @@ _contributes:
 # Estimate — Infrastructure Cost Engine
 
 > **Fragment unit.** See `estimate.md` for how it is composed into the phase.
+
+Before pricing, follow `references/vendored/estimate/cost-export-inputs.md` for
+`estimation-infra.json`: capture the input snapshot, retain selected-row evidence
+while calculating, and include `export_inputs` in the output when available.
+Missing export evidence does not change the existing Estimate completion gates.
 > Prices every service in `aws-design.json`, derives the Azure baseline it is
 > compared against, and produces **two** AWS totals. The artifact write, the
 > decision gate, and the phase-status update belong to `estimate-assemble.md`.
@@ -111,21 +116,21 @@ as much as its value. Use the best available source; first match wins.
 | Rung | Source                                                                    | `current_costs.source`     | Reachable today?                             |
 | ---- | ------------------------------------------------------------------------- | -------------------------- | -------------------------------------------- |
 | 1    | An Azure Cost Management export the customer supplied                     | `"cost_management_export"` | **No** — needs the billing source (deferred) |
-| 2    | Consumption data from an RDfA report                                      | `"consumption_data"`       | **Partial** — RDfA's own CSV is usage-quantity-only (`discover-rdfa.md` § Step 4), never cost; this rung stays unreachable for a dollar baseline until a future PR lands consumption parsing AND this skill ships an Azure rate card. |
+| 2    | Consumption data from an RDfA report                                      | `"consumption_data"`       | **Partial** — RDfA's own CSV is usage-quantity-only (`discover-rdfa.md` § Step 4), never cost; this rung stays unreachable for a dollar baseline until this skill parses consumption rows AND ships an Azure rate card. |
 | 3    | `preferences.baseline.azure_monthly_spend`, when the user stated a figure | `"user_stated"`            | **Yes**                                      |
 | 4    | Derived from discovered SKUs against an Azure rate card                   | `"derived_from_skus"`      | **No** — this skill ships no Azure rate card |
 | 5    | No baseline                                                               | `"unavailable"`            | —                                            |
 
-`config.measured_utilization` (`discover-rdfa.md` § Step 3, this PR) feeds
-right-sizing confidence in Part 2B below, not the Part 1 baseline above — the two
-are different consumers of RDfA, and this PR lands only the right-sizing one.
+`config.measured_utilization` (`discover-rdfa.md` § Step 3) feeds right-sizing
+confidence in Part 2B below, not the Part 1 baseline above — the two are different
+consumers of RDfA, and the RDfA path supplies only the right-sizing one.
 
-**Say plainly which rungs are reachable.** On a Terraform-only estate — every
-estate today — rungs 1, 2 and 4 cannot fire for a dollar baseline: rung 1 needs a
-discovery source that is not built, rung 2's own CSV carries no dollar signal at
-all (see above), and rung 4 needs Azure rates this skill does not ship. So the
-baseline is the user's stated figure, or nothing. Do not report rung 4 as
-attempted; there is nothing to attempt it against.
+**Say plainly which rungs are reachable.** Whatever the discovery sources, rungs 1, 2
+and 4 cannot fire for a dollar baseline today: rung 1 needs an ingest path this skill does not ship, rung 2's RDfA CSV carries
+no dollar signal and its parser is deferred (see above), and rung 4 needs Azure rates this
+skill does not ship. Live `az` and RDfA metrics do not change those baseline rungs; they
+feed right-sizing in Part 2B. So the baseline is the user's stated figure, or nothing. Do
+not report rung 4 as attempted; there is nothing to attempt it against.
 
 Record the rung on the artifact, and never present a derived figure as an
 invoice:
@@ -167,21 +172,23 @@ stand-in, and record the substitution:
 ]
 ```
 
-**This rule is unreachable today and must not be presented as exercised.** A `$0`
-consumption figure only appears in Cost Management or RDfA data — rungs 1 and 2,
-both deferred. A `user_stated` baseline has no per-resource figures at all, so
-`reservation_substitutions` is an empty array: the rule is a contract for when
-the billing source lands, not something this run tested. Write the empty array
-rather than omitting the key, so its emptiness is visible to a reader.
+**This rule stays unreachable until a per-resource consumption source is parsed.** A
+`$0` consumption figure only appears in Cost Management or RDfA consumption data; RDfA
+Metrics does not supply it, and this skill's consumption parser remains deferred. A
+`user_stated` baseline has no per-resource figures at all, so
+`reservation_substitutions` is an empty array: the rule is a contract for when a
+consumption source lands, not something this run tested. Write the empty array rather
+than omitting the key, so its emptiness is visible to a reader.
 
 ### Metrics lookback affects confidence, not just precision
 
 When metrics exist, evaluate each row: `metric_error` must be false, `sample_count` must
 be positive, and `window_days` must be numeric and meet
 `confidence_rules.min_window_days`. Error/empty rows and null/unknown windows are
-traceability, not measured sizing evidence; fall back to `inferred` and say why. Current
-RDfA exports omit query bounds, so never replace null with
-`rdfa_metadata.lookback_days`. A P95 of zero remains eligible when positively sampled.
+traceability, not measured sizing evidence; fall back to `inferred` and say why. RDfA
+rows derive a numeric window from `MetricCount × MetricTimeGrain` (non-null samples only) when
+the sample grid is usable. Never replace a null window with `rdfa_metadata.lookback_days`. A P95 of
+zero remains eligible when positively sampled.
 
 ---
 
@@ -231,12 +238,12 @@ Utilization-based right-sizing is unreachable without a metrics source, and
 declared SKU — a SKU is what was bought, not what is used. Declared-waste
 right-sizing is reachable from Terraform alone.
 
-**So on a Terraform-only estate the delta comes entirely from declared waste, and
-it can legitimately be `$0`.** When it is, say so and say why in the delta line
-itself: "No utilization data was discovered, so no size was reduced on measured
-evidence; this delta reflects declared waste only." A `$0` delta presented
-without that sentence reads as a broken calculation — and a reader who assumes
-right-sizing was attempted and found nothing has been actively misled.
+**On an estate without eligible live or RDfA metrics the delta comes entirely from
+declared waste, and it can legitimately be `$0`.** When it is, say so and say why in the
+delta line itself: "No utilization data was discovered, so no size was reduced on measured
+evidence; this delta reflects declared waste only." A `$0` delta presented without that
+sentence reads as a broken calculation — and a reader who assumes right-sizing was
+attempted and found nothing has been actively misled.
 
 Right-sizing never revisits the **service choice**. The rubric's six criteria
 picked the service; this fragment only picks a size within it. If no size in the
@@ -254,11 +261,12 @@ Rates come from the named keys in
 | **Elastic Beanstalk**                                           | `ec2.instances[instance_type]` × 730 × running count + `alb.monthly_fixed` + an LCU estimate (web only) + `ebs.gp3_per_gb_month` × root volume × count. EB's own service fee is `$0`                                                                                                                                                                                                                             | `instance_type`, `instance_count`, `min_instances`, `cpu_architecture`                |
 | **EC2**                                                         | `ec2.instances[instance_type]` × 730 × count + root volume via `ebs.gp3_per_gb_month`. **Windows: see the `partial` rule below**                                                                                                                                                                                                                                                                                 | `instance_type`, `instance_count`, `operating_system`, `license_model`, `root_volume` |
 | **RDS PostgreSQL**                                              | `rds_postgresql.instances[instance_class]` × 730 + `allocated_storage_gib` × `rds_postgresql.storage_per_gb_month`. That rate is `baked_in` Multi-AZ — do **not** double it for `multi_az`                                                                                                                                                                                                                       | `instance_class`, `allocated_storage_gib`, `multi_az`                                 |
-| **ElastiCache Redis**                                           | `elasticache.nodes[node_type]` × 730 × `num_cache_nodes`, ×2 when `multi_az` (`multiplier_x2`)                                                                                                                                                                                                                                                                                                                   | `node_type`, `num_cache_nodes`                                                        |
+| **ElastiCache Valkey** (and ElastiCache Redis OSS: × `elasticache.redis_oss_multiplier`) | `elasticache.nodes[node_type]` × 730 × `num_cache_nodes`, ×2 when `multi_az` (`multiplier_x2`)                                                                                                                                                                                                                                                                                                                   | `node_type`, `num_cache_nodes`                                                        |
 | **MSK**                                                         | `msk.brokers[broker_instance_type]` × 730 × `number_of_broker_nodes` + storage × `msk.storage_per_gb_month`. `intrinsic` multi-AZ, no multiplier                                                                                                                                                                                                                                                                 | `broker_instance_type`, `number_of_broker_nodes`                                      |
 | **EKS**                                                         | `eks.control_plane_monthly` + `eks.node_rates_monthly[type]` × node count. Pods cost `$0` — compute is billed via the nodes. ALB and NAT are their own lines and are not re-added here                                                                                                                                                                                                                           | `node_groups[].instance_types`, `desired_size`                                        |
 | **ALB**                                                         | `alb.monthly_fixed` + `alb.per_lcu_hour` × 730 × an LCU estimate                                                                                                                                                                                                                                                                                                                                                 | one per web service with a load balancer                                              |
-| **NAT Gateway**                                                 | `nat_gateway.monthly_fixed` + `nat_gateway.per_gb_processed` × GB. **Azure's NAT Gateway is regional and AWS's is zonal**, so one source resource becomes N — price N, not one. When the design is private-subnet (the default posture) and no explicit AZ count is upstream, **N defaults to 2** (the 2-AZ VPC Generate emits); record the assumption. See Part 2C-2 for the estate-wide standing-NAT treatment | subnet / AZ count from the VPC design (default 2)                                     |
+| **WAF web ACL**                                                 | `waf.web_acl_monthly` + 3 × `waf.rule_monthly` + `waf.per_million_requests` × estimated monthly requests (millions). One ACL per generated root with an internet-facing ALB (tf-best-practices § Internet-facing ALB: three AWS managed rule groups, so 3 rules). Requests: use the ALB LCU estimate's request basis; when none, assume 1M/month and say so in the line's `calculation` ("… × 1M requests/month (assumed, no measured volume)"). Skip when no internet-facing ALB is designed (Express Mode web services get no ACL). | one per root with an internet-facing ALB; request basis from the ALB line             |
+| **NAT Gateway**                                                 | `nat_gateway.monthly_fixed` + `nat_gateway.per_gb_processed` × GB. **Azure's NAT Gateway is regional and AWS's is zonal**, so one source resource becomes N — price N, not one. When the design is private-subnet (the default posture) and no explicit AZ count is upstream, **N defaults to 2** (the 2-AZ VPC Generate emits); record the assumption. See Part 2C-2 for the estate-wide standing-NAT treatment. Data processed: there is no measured runtime egress in the capture, so assume **100 GB/month per NAT gateway** (`source: "default"`), write it to `usage_assumptions[]` (`line: "nat_gateway"`, `metric: "data_processed"`, `unit: "GB/month"`) with a one-line note, and let the report show it so the user can correct the one number that moves this line. Use a measured or user-stated figure instead when one exists and set `source` accordingly. | subnet / AZ count from the VPC design (default 2)                                     |
 | **S3**                                                          | `fast_path_services.s3.storage_per_gb_month` × GB + requests, or `s3.monthly_baseline_est`. **Cross-Region Replication is a NEW line** when the source was GRS or GZRS — Azure bundled that into one SKU and AWS does not                                                                                                                                                                                        | `storage_class`, `source_replication`                                                 |
 | **Secrets Manager**                                             | secret count × `fast_path_services.secrets_manager.per_secret_month` + API calls, or `monthly_baseline_est`                                                                                                                                                                                                                                                                                                      | Key Vault secret count from the inventory                                             |
 | **Lambda**                                                      | `lambda.per_request` × requests + `lambda.per_gb_second_<arch>_first_6b` × GB-seconds                                                                                                                                                                                                                                                                                                                            | `memory_mb`, `architecture`, invocation volume                                        |
@@ -329,7 +337,8 @@ and a stated reason — never a remembered default request count.
 `_absent_services` in the pricing file names the services a design can emit that
 have **no** rates there, and none in the `gcp-to-aws` cache either. Today those
 are **DocumentDB**, **FSx for Windows File Server**, and the **Windows licence
-adder**. Pricing is cache-only, so there is no lookup that can resolve them — for
+adder**. No lookup resolves a service the pricing file lacks (the optional Region
+rates lookup measures only rows the file has) — for
 each:
 
 1. Set that line's `pricing_source` to `"unavailable"` and its
@@ -341,6 +350,22 @@ each:
    its rate. This line is excluded from the totals, so both totals are
    **floors**."
 4. Add the `service_id` to `pricing_source.services_with_missing_fallback[]`.
+
+**Azure Files (NFS) → Amazon EFS and Azure Container Registry → Amazon ECR stay excluded
+lines here, whatever the pricing file holds.** The shared pricing file carries `efs` and
+`ecr` rate rows that only `render-to-aws` reads. This skill has not adopted them: its
+goldens, its sizing and its Azure-specific quantities (capacity, transfer, image
+storage) are not defined for those rows. So a design line whose `aws_service` is
+`EFS` or `ECR` is treated like the absent services above: apply the four steps,
+with `pricing_source: "unavailable"` and `exclusion_reason: "no_rate"`, and
+never price it from those rows. Two differences from the absent services. In step 3, use
+this warning instead: "Pricing not adopted for `<service_id>` (`<aws_service>`) —
+the shared pricing file has a rate row, but this skill has not adopted it. This line
+is excluded from the totals, so both totals are **floors**." Step 4 still applies,
+because this skill has no usable rate for the line. Rung 1 of `pricing-mode.md` ("Service found in
+the pricing file") does not apply to them. Adopting the rows is a deliberate change
+to this file and to the Azure goldens, not a side effect of the shared file gaining
+a section.
 
 **Never substitute a neighbouring rate.** `db.t3.medium` on a DocumentDB line is
 not an `rds_postgresql` class: different service, and those rates are baked-in
@@ -422,7 +447,7 @@ A line leaves the totals for exactly one recorded reason:
 
 | `exclusion_reason` | Meaning                                                                                 | Example on a real estate                                                              |
 | ------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `no_rate`          | The rate row does not exist, here or in the `gcp-to-aws` cache, and no formula constant carries it | DocumentDB, FSx for Windows                                                 |
+| `no_rate`          | The rate row does not exist, here or in the `gcp-to-aws` cache, and no formula constant carries it; or the row exists but this skill has not adopted it (EFS, ECR) | DocumentDB, FSx for Windows                                                 |
 | `partial_rate`     | The base rate resolved but a required rate COMPONENT did not                            | A Windows instance with no licence adder                                              |
 | `no_quantity`      | Every rate resolved, but the design and the IaC supply no quantity to multiply          | Lambda, whose cost is invocation-driven and whose invocation count IaC never declares |
 
@@ -504,10 +529,13 @@ they are emitted from the **design**, not from a `services[]` row:
    ≥2 AZ, public+private subnets, NAT for private egress), and Azure's NAT Gateway is
    regional while AWS's is zonal, so one source resource becomes one per AZ. When the AZ
    count is not explicit upstream, **default N to 2** (the 2-AZ private-subnet VPC Generate
-   emits) and price `nat_gateway.monthly_fixed × 2` (+ `nat_gateway.per_gb_processed × GB`
-   when a data volume is known; otherwise state the per-GB component as unquantified in
-   `assumptions[]`). Record the assumption in `assumptions[]`: "default 2-AZ private-subnet
-   VPC per generate posture; AZ count not explicit upstream." Emit this line even when no
+   emits) and price `nat_gateway.monthly_fixed × 2` + `nat_gateway.per_gb_processed × GB`,
+   where GB is the measured or user-stated volume when one exists and otherwise the Part 2
+   NAT-row default of **100 GB/month per gateway** (200 GB for N = 2), written to
+   `usage_assumptions[]` as `line: "nat_gateway"`, `metric: "data_processed"`,
+   `source: "default"` with a one-line note. Record the AZ assumption in `assumptions[]`:
+   "default 2-AZ private-subnet VPC per generate posture; AZ count not explicit upstream."
+   Emit this line even when no
    `services[]` entry maps to a NAT Gateway — a private-subnet design still pays it.
    `service_id: "standing-nat-gateway"`, `cluster_id: null`.
 
@@ -576,7 +604,7 @@ lookups:
 | Scenario      | Derivation                                                                                                                                                                                                                                                                                                                                                                                        |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Premium**   | Balanced plus the multi-AZ uplift for every line whose `multi_az_handling` is `multiplier_x2` and which is not already multi-AZ. Lines that are `baked_in` (RDS) or `intrinsic` (MSK, Aurora) get **no** uplift — that is what `_multi_az_convention` in the rate file is for, and applying a blanket multiplier here reintroduces exactly the error it prevents                                  |
-| **Optimized** | Balanced with a commitment discount applied **only to the RI/SP-eligible subtotal**, per `references/vendored/estimate/ri-sp-eligibility.md`, plus the ineligible subtotal unchanged. Use the mid-point of the applicable range from `estimate-defaults.json`. A blanket percentage across the whole total silently discounts S3, ALB, EBS and CloudWatch, none of which has a commitment product |
+| **Optimized** | Balanced with a commitment discount applied **only to the RI/SP-eligible subtotal**, per `references/vendored/estimate/ri-sp-eligibility.md`, plus the ineligible subtotal unchanged. Use the tier rates in `references/vendored/estimate/commitment-discount-ranges.json` (Compute Savings Plan 0.30, Database Savings Plan 0.20 — the shared 1-year no-upfront tier rates; a service AWS caps lower, such as Lambda duration at 0.12, uses its `service_caps` entry). **The Database Savings Plan applies only to a provisioned database or cache line whose recorded instance class is Generation 7 or newer** (`db.t4g` is 4, `db.m6g` is 6, `cache.t3` is 3, `db.r7g` is 7; ElastiCache Valkey only; see `commitment-discount-ranges.json` → `generation_gate`); a line with no recorded class is ineligible, never assumed, and `_optimized_basis` says which database / cache lines are ineligible and why, and that a Generation 7+ class would qualify. `estimate-defaults.json` → `optimization_savings_ranges` holds the wider all-term ranges the opportunity rows quote, not the tier rate. A blanket percentage across the whole total silently discounts S3, ALB, EBS and CloudWatch, none of which has a commitment product |
 
 State the discount rate and the two subtotals, so the arithmetic is checkable
 without trusting the author. And note the eligibility carefully on an Azure
@@ -801,7 +829,7 @@ classify from the largest tier down, first match wins. Inputs:
 | Service count | `aws-design.json` `services[]` length                                                                  |
 | Cluster count | `aws-design.json` `clusters[]` length                                                                  |
 | Monthly spend | the right-sized total                                                                                  |
-| Has databases | any `aws_service` in {RDS PostgreSQL, DocumentDB, ElastiCache Redis, MSK, FSx for Windows File Server} |
+| Has databases | any `aws_service` in {RDS PostgreSQL, DocumentDB, ElastiCache Valkey, ElastiCache Redis, MSK, FSx for Windows File Server} |
 | Availability  | `preferences.data.availability`                                                                        |
 | Compliance    | `preferences.design_constraints.compliance` (array; see below)                                         |
 | Multi-region  | more than one distinct `aws_config.region`                                                             |
@@ -876,7 +904,7 @@ services, and the AWS-side estimate can almost always be produced. Prefer
 | - | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | 3 | `data.availability` was defaulted rather than confirmed                | "Confirm the availability requirement — Multi-AZ roughly doubles the database line"                       |
 | 4 | Any line is `unavailable` or `partial`, so a total is a floor          | "Price `<services>` before treating the total as decision-grade — today it is a floor"                    |
-| 5 | `target_region` differs from the pricing cache region                  | "Reprice in `<target_region>` — these are `<cache region>` rates"                                         |
+| 5 | `target_region` differs from the pricing cache region                  | "Reprice in `<target_region>` — these are `<cache region>` rates × the `<target_region>` basket factor (or unscaled when no factor is listed)" |
 | 6 | The pricing cache is past its own staleness window                     | "Refresh pricing before treating the delta as decision-grade"                                             |
 | 7 | `licensing._fired` and the Windows licence cost is not in the estimate | "Confirm the Windows licensing basis — it is the line most likely to move the total"                      |
 | 8 | The right-sizing delta is `$0` for want of utilization data            | "Supply utilization data to see what right-sizing is worth; today the delta reflects declared waste only" |
@@ -937,7 +965,7 @@ terms: add a row here first, then use it.**
 
 | Code                                | Fires when                                                                                                                          |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `pricing_unavailable`               | A line's rate row does not exist and no formula constant carries it — `exclusion_reason: no_rate`                                   |
+| `pricing_unavailable`               | A line's rate row does not exist and no formula constant carries it, or the row exists but this skill has not adopted it (EFS, ECR) — `exclusion_reason: no_rate`                                   |
 | `pricing_partial`                   | A base rate resolved but a required component did not — `exclusion_reason: partial_rate`                                            |
 | `quantity_unavailable`              | Every rate resolved but no quantity exists to multiply — `exclusion_reason: no_quantity`                                            |
 | `rate_configuration_mismatch`       | The rate describes a different configuration than the design (single-AZ priced from a Multi-AZ table)                               |
@@ -962,3 +990,7 @@ in this file before emitting it** — an improvised code is indistinguishable fr
 typo to whatever groups the report.
 
 When Parts 1–8 are complete, control passes to `estimate-assemble.md`.
+
+## ECS Express Mode pricing note
+
+A Fargate entry with `aws_config.ecs_mode: "express"` is priced like a standard Fargate service (task vCPU/GB-hours) plus its share of an ALB; Express Mode has no service charge. Its ALB is shared by up to 25 Express services per compatible group, and Express Mode provisions another ALB once a group exceeds 25 ([resource sharing](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-work.html#express-service-resource-sharing)). Group Express entries by **VPC and ALB scheme** (public-subnet placement → `internet-facing`, private-subnet placement → `internal`; never combine the two in one group), then emit **`ceil(count / 25)`** `alb.monthly_fixed` lines per group (1–25 services → 1, 26–50 → 2, 51 → 3) as one `alb_express_shared` line item with `quantity = ceil(count / 25)`, and attribute LCU estimates per service. Do not emit one ALB fixed charge per Express service, and do not emit a single flat charge regardless of count. Standard-mode HTTP services (including any Fargate entry with no `ecs_mode` key, which is `standard`) keep one ALB line each and never join an Express group.

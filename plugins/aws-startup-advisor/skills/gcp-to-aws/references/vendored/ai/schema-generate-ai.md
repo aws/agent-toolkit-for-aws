@@ -2,22 +2,16 @@
 
 > **Why this file exists.** `estimation-ai.json` just gained a single, provider-neutral written
 > contract (`schema-estimate-ai.md`, #389 follow-on). `generation-ai.json` is the same risk one
-> phase further: GCP's `skills/gcp-to-aws/references/phases/generate/generate-ai.md` and the
-> `generation-ai.json` section of Azure's
-> `skills/azure-to-aws/references/phases/generate/generate-artifacts-ai.md` each carry their own
-> "Schema — top-level fields" table for the same artifact. This file is the single,
-> provider-neutral written contract for `generation-ai.json`, matching
-> `schema-estimate-ai.md`'s own canonicalization pattern so GCP and Azure share one definition
-> instead of drifting independently. Each consuming skill carries a byte-identical vendored copy
-> at `references/vendored/ai/schema-generate-ai.md`.
+> phase further, so this file is its single, provider-neutral written contract, matching
+> `schema-estimate-ai.md`'s own canonicalization pattern. Each consuming skill carries a
+> byte-identical vendored copy at `references/vendored/ai/schema-generate-ai.md`.
 >
-> **This is a target-only contract, like `schema-estimate-ai.md` and the rest of this
-> contract family (#410, #415, #416).** Structural validity against this document or its
-> companion JSON Schema (`scripts/contracts/generation-ai.schema.json`) does NOT imply an
-> implemented adapter, rollout mechanism, or runtime-supported identity, and does NOT imply that
-> either skill's current `generate-ai.md` / `generate-artifacts-ai.md` actually emits this shape
-> yet. No producer has been repointed to this canonical contract in this change — that is
-> deferred runtime-adoption work.
+> **This is a target-only contract, like `schema-estimate-ai.md` and the rest of this contract
+> family (#410, #415, #416).** Structural validity against this document or its companion JSON
+> Schema (`scripts/contracts/generation-ai.schema.json`) does NOT imply an implemented adapter,
+> rollout mechanism, or runtime-supported identity. One skill produces it today:
+> `bedrock-migration-assessment`, whose Generate phase checks it before completing; gcp-to-aws and
+> azure-to-aws run that phase and copy the result. See Status.
 
 ## Shape
 
@@ -29,7 +23,7 @@
   "migration_plan": {
     "duration_drivers": [],
     "approach": "<string>",
-    "phases": [],
+    "phases": [], // {name, sequence (integer >= 1), activities[] (at least one)}
     "models_to_migrate": [] // normalizedModel[] — covers every model from aws-design-ai.json
   },
   "step_by_step_guide": {
@@ -119,13 +113,15 @@ a free-form string, not an enum, and this contract does not special-case the val
 - [ ] `production_readiness_checklist` has at least 5 items.
 - [ ] `success_criteria` covers `quality`, `latency`, and `cost`.
 
-## Status — target-only, no producer yet
+## Status — one producer, two copiers
 
-This canonical contract has no producer in this change. GCP's
-`skills/gcp-to-aws/references/phases/generate/generate-ai.md` and the `generation-ai.json`
-section of Azure's `skills/azure-to-aws/references/phases/generate/generate-artifacts-ai.md`
-still write against their own "Schema — top-level fields" tables, and neither emits
-`artifacts_by_source[]`. This document (and its companion JSON Schema,
-`scripts/contracts/generation-ai.schema.json`) is the TARGET contract. Repointing either skill's
-generate phase to emit this shape is deferred runtime-adoption work, named explicitly so a
-future PR does not silently assume today's runtime output already satisfies this contract.
+`bedrock-migration-assessment` produces this contract: its Generate phase
+(`skills/bedrock-migration-assessment/references/phases/generate/generate-ai.md`) writes
+`generation-ai.json`, and `skills/bedrock-migration-assessment/scripts/generate-ai.py check`
+validates it against the companion JSON Schema (`scripts/contracts/generation-ai.schema.json`)
+before the phase completes.
+
+gcp-to-aws, azure-to-aws and heroku-to-aws run that phase in combined mode and copy
+`generation-ai.json` and its `ai-migration/` files (`skills/gcp-to-aws/references/shared/ai-handoff.md`,
+`skills/azure-to-aws/references/shared/ai-handoff.md`, `skills/heroku-to-aws/references/shared/ai-handoff.md`); `scripts/artifact-contracts.json` maps
+each of those skills' `generation-ai.json` to the companion JSON Schema.

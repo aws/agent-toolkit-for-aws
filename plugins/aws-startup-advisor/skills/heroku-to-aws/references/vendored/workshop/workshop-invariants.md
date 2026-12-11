@@ -10,8 +10,9 @@
 > skill file.
 >
 > Placeholders: `{INVENTORY}` = the skill's frozen discovery artifact
-> (`heroku-resource-inventory.json` /
-> `gcp-resource-inventory.json`); `{SKILL_LABEL}` = "Heroku" / "GCP".
+> (`azure-resource-inventory.json` / `gcp-resource-inventory.json` /
+> `heroku-resource-inventory.json` / `render-resource-inventory.json`);
+> `{SKILL_LABEL}` = "Azure" / "GCP" / "Heroku" / "Render".
 
 ## 1. Discovery is frozen
 
@@ -58,8 +59,10 @@ reprice:
 
 ## 4. Scenario store
 
-- Max **5** scenarios. Before evicting, WARN and NAME the victim (id + label);
-  never delete `baseline_scenario_id` unless the user explicitly resets.
+- Max **5** scenarios. When a sixth would be added, the victim is the **oldest
+  non-baseline** scenario that is not the active one. Before evicting, WARN and
+  NAME the victim (id + label); never delete `baseline_scenario_id` unless the
+  user explicitly resets.
 - Working tree == active scenario: the skill's preference/design/estimate
   artifacts always match `index.active_scenario_id`.
 - Each manifest's `estimation_summary` carries at minimum:
@@ -72,10 +75,13 @@ reprice:
 
 ## 5. Region honesty
 
-The sheet always shows: numbers stay on the us-east-1 cache basis and every
-affected estimate carries a `region_note`. Regional dollar deltas are not
-available (no live pricing access). Never present cache-based numbers as
-regional.
+The sheet always shows the pricing basis. Region repricing follows
+`pricing-mode.md` Step 0c: a measured Region rate where the run's `region-rates.json` has one for that Region, else the
+`region_multipliers` line or family factor — the sheet says "us-east-1 rates × the
+<region> factor" for those rows — and every affected estimate carries a `region_note`. A row no
+rule reaches stays on the us-east-1 cache basis with a qualitative
+note only (the workshop makes no price lookup). Never present cache-based numbers as
+regional without that basis sentence.
 
 ## 6. Shareable calculator link
 

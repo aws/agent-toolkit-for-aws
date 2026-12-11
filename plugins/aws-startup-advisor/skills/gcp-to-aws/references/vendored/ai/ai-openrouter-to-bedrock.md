@@ -10,7 +10,7 @@
 
 **Applies to:** OpenRouter usage (`gateway_type: llm_router`) detected in applications hosted on any source cloud → Amazon Bedrock
 
-This file is loaded by `design-ai.md` when a workload routes through OpenRouter — detected by `discover-app-code.md` (the OpenRouter transport) and, when the user consents, enriched by `discover-openrouter-api.md` (real per-model spend from the OpenRouter usage API). It explains how to turn OpenRouter's **per-upstream-model** usage into one coordinated Bedrock target, then defers the actual model selection to the per-provider shared guides.
+This file is loaded by bedrock-migration-assessment's `design-ai.md` when a row's `fronted_by` lists OpenRouter — detected by that skill's `discover-app-code.md` (the OpenRouter transport) and, when the user consents, enriched by its `discover-openrouter-api.md` (real per-model spend from the OpenRouter usage API). It explains how to turn OpenRouter's **per-upstream-model** usage into one coordinated Bedrock target, then defers the actual model selection to the per-provider shared guides.
 
 **This guide maps the gateway, not the models.** OpenRouter is not itself a Bedrock target. Each upstream model behind OpenRouter maps to Bedrock through the provider guide for its family:
 
@@ -35,12 +35,12 @@ Two consequences drive the whole routing approach:
 
 ## Reading OpenRouter Usage
 
-OpenRouter identifies models with a **namespaced id** of the form `provider/model`, e.g. `anthropic/claude-sonnet-5`, `openai/gpt-4.1`, `google/gemini-2.5-pro`. Keep the id verbatim through Discover and Estimate.
+OpenRouter identifies models with a **namespaced id** of the form `provider/model`, e.g. `anthropic/claude-sonnet-5`, `openai/gpt-4.1`, `google/gemini-3.8-flash`. Keep the id verbatim through Discover and Estimate.
 
 - **Provider segment** (before the `/`) picks which per-provider guide above does the mapping.
 - **Model segment** (after the `/`) picks the row within that guide.
 
-When `discover-openrouter-api.md` captured real usage, each upstream model carries its own `requests`, token counts, and `monthly_cost_usd` over the window, plus a `cost_provenance` classification. These are the exact fields and enum values the producer writes — do not invent others, and do not derive a BYOK-vs-credits volume or token split from the enum (`llm-to-bedrock/SKILL.md` forbids it; the producer records no such ratio):
+When `discover-openrouter-api.md` captured real usage, each upstream model carries its own `requests`, token counts, and `monthly_cost_usd` over the window, plus a `cost_provenance` classification. These are the exact fields and enum values the producer writes — do not invent others, and do not derive a BYOK-vs-credits volume or token split from the enum (`llm-to-bedrock/references/usage-profile.md` forbids it; the producer records no such ratio):
 
 | `cost_provenance` | Meaning | How to read it |
 | ----------------- | ------- | -------------- |
@@ -62,7 +62,7 @@ For every distinct upstream model behind the gateway:
 
 1. **Select the provider guide** from the provider segment (`anthropic` / `openai` / `google`).
 2. **Apply that guide's selection policy** to the exact model segment — same-model-on-Bedrock where it exists (OpenAI's Tier 0, Claude version-to-version), else the guide's cross-family / tier mapping. The provider guides own all pricing tables, region gates, and lifecycle checks; do not restate them here.
-3. **Record the mapping per upstream, including the guide's selected endpoint** — the gateway's output is a set of `{ upstream_model → bedrock_target }` decisions, not one decision, and each decision carries the `migration_path`, endpoint/inference-profile ID, and credential/IAM requirement the provider guide chose. For GPT targets `ai-openai-to-bedrock.md` may select the Mantle Responses path (`mantle_openai_responses`) **or** the `bedrock-runtime` CRIS path (`runtime_openai_cris`, with a `us.`/`global.` profile) depending on the model and region gate — carry whichever it selected through to cutover, do not collapse every GPT target onto Mantle. Two Claude models behind the same gateway produce two rows, never one.
+3. **Record the mapping per upstream, including the guide's selected endpoint** — the gateway's output is a set of `{ upstream_model → bedrock_target }` decisions, not one decision, and each decision carries the `migration_path`, endpoint/inference-profile ID, and credential/IAM requirement the provider guide chose. For GPT targets `ai-openai-to-bedrock.md` selects the `bedrock-runtime` CRIS path by default (`runtime_openai_cris`, with a `us.`/`global.` profile and the source app's `required_client_api`) and the Mantle path (`mantle_openai_responses` / `mantle_openai_chat`) only with a recorded `mantle_selector` (`references/vendored/ai/bedrock-endpoint-policy.md`) — carry whichever it selected through to cutover, do not collapse every GPT target onto Mantle. Two Claude models behind the same gateway produce two rows, never one.
 
 Preserve the distinction between a provider reached **through OpenRouter** and the **same provider reached directly**. A workload may use direct Anthropic SDK calls *and* Anthropic-via-OpenRouter at once; both map to Bedrock-hosted Claude, but they are different source integrations with different cutover work (a direct SDK swap vs. removing a gateway hop).
 
@@ -72,8 +72,8 @@ Preserve the distinction between a provider reached **through OpenRouter** and t
 
 Replacing OpenRouter with Bedrock is an integration change, not just a model change:
 
-- **Transport — per the selected `migration_path`, not one default.** For Claude / Nova / Llama / Gemini-replacement targets, the OpenRouter client becomes the Bedrock Converse API. For GPT targets the transport follows the provider guide's selection: the Bedrock Mantle OpenAI-compatible endpoint when it chose `mantle_openai_responses`, or `bedrock-runtime` with the selected CRIS inference profile when it chose `runtime_openai_cris`. Do not force every GPT target onto Mantle — a runtime/CRIS selection sent to Mantle (or a Mantle-only model routed to runtime) is an incompatible cutover plan. A workload that used OpenRouter precisely for its one-API-many-models convenience may want a thin internal router over Bedrock to preserve that shape — see `references/vendored/ai/ai-migration-guardrails.md`.
-- **Credentials.** Remove the OpenRouter key and any BYOK upstream keys; use IAM matched to each target's selected path — `bedrock:InvokeModel` for Converse and the `runtime_openai_cris` path, `bedrock-mantle:*` (e.g. `AmazonBedrockMantleInferenceAccess`) for the Mantle GPT path. The source-key retirement rules apply — do not plant the old gateway/provider keys in the target.
+- **Transport — per the selected `migration_path`; the default is `bedrock-runtime`.** For Claude / Nova / Llama / Gemini-replacement targets, the OpenRouter client becomes the Bedrock Converse API. For GPT targets the transport follows the provider guide's selection: `bedrock-runtime` `/openai/v1` with the selected CRIS inference profile when it chose `runtime_openai_cris` (the default — recorded as `openrouter_path: "same_model_runtime"`), or the Bedrock Mantle OpenAI-compatible endpoint only when it chose `mantle_openai_responses` / `mantle_openai_chat` with a `mantle_selector` (`openrouter_path: "same_model_mantle"`). Do not force every GPT target onto Mantle — a runtime/CRIS selection sent to Mantle (or a Mantle-only model routed to runtime) is an incompatible cutover plan. A workload that used OpenRouter precisely for its one-API-many-models convenience may want a thin internal router over Bedrock to preserve that shape — see `references/vendored/ai/ai-migration-guardrails.md`.
+- **Credentials.** Remove the OpenRouter key and any BYOK upstream keys; use IAM matched to each target's selected path — `bedrock:InvokeModel*` for Converse and the `runtime_openai_cris` path (the default), `bedrock-mantle:*` (e.g. `AmazonBedrockMantleInferenceAccess`) only for a selector-gated Mantle GPT path. The source-key retirement rules apply — do not plant the old gateway/provider keys in the target.
 - **Routing policy.** If the app used OpenRouter's automatic model selection or fallback routing, that policy has no Bedrock equivalent and must be reimplemented in the application or dropped deliberately — flag it rather than assuming parity.
 - **Per-upstream validation.** Validate each mapped target independently (behavior, tool-calling, structured output) the way its provider guide prescribes; a gateway migration is only complete when every retained upstream passes.
 

@@ -1,6 +1,7 @@
 ---
-source_url: https://aws.amazon.com/startups/prompt-library/aws-guardduty
+source_url: "https://startups.aws.com/prompt-library/aws-guardduty"
 title: "AWS GuardDuty & Security Hub Automated Deployment"
+kind: "prompt"
 tags: ["Security & Compliance", "Deployment", "Intermediate", "GuardDuty", "Security Hub"]
 ---
 
@@ -10,7 +11,9 @@ Deploy comprehensive threat detection and security monitoring with GuardDuty and
 
 ## System Prompt
 
-## AWS GuardDuty and Security Hub Deployment
+<!-- markdownlint-disable -->
+
+# AWS GuardDuty and Security Hub Deployment
 
 ## Prompt
 
@@ -22,15 +25,18 @@ AWS GuardDuty is a threat detection service that continuously monitors for malic
 
 ## Requirements
 
+GuardDuty is a paid AWS service. The first time GuardDuty is turned on in a Region, the account gets a 30-day trial at no cost there; an account that has used GuardDuty in that Region before pays from the first day. After that, you pay based on the data GuardDuty analyzes. AI Protection adds no charge unless there is Amazon Bedrock or Amazon SageMaker activity to watch. Current prices: https://aws.amazon.com/guardduty/pricing/. Before turning GuardDuty on, check whether a trial applies (if GuardDuty already has a detector in a Region, its Usage page shows the trial days left), estimate the cost from the account's usage, and show it to the founder.
+
 Deploy and configure the following components:
 
 1. **AWS GuardDuty**
-   - Enable GuardDuty in the target AWS region(s)
+   - Enable GuardDuty in every enabled AWS Region, including Regions you don't use (attackers often use those)
    - Configure detector settings with appropriate finding publishing frequency
    - Enable protection plans if related resources exist:
-     - S3 Protection
-     - EKS Protection (enable Runtime Protection too)
-     - Malware Protection
+      - S3 Protection
+      - EKS Protection (enable Runtime Protection too)
+      - Malware Protection 
+      - AI Protection (always; it adds no charge without Amazon Bedrock or Amazon SageMaker activity)
    - Set up trusted IP lists and threat lists if applicable
 
 2. **AWS Security Hub**
@@ -41,8 +47,8 @@ Deploy and configure the following components:
    - Set up custom insights for critical findings
 
 3. **EventBridge Rule**
-   - Create an EventBridge rule to capture critical and high severity findings
-   - Filter for findings with severity labels "CRITICAL" or "HIGH"
+   - Create an EventBridge rule to capture critical and high severity findings, and every AI Protection finding
+   - Filter for findings with severity labels "CRITICAL" or "HIGH", plus every GuardDuty AI Protection finding (`Impact:IAMUser/CostHarvesting`, `Impact:IAMUser/AnomalousModelInvocation`, `Impact:IAMUser/PromptInjection.Direct`), which default to Low severity
    - Support findings from both GuardDuty and Security Hub
 
 4. **SNS Topic and Subscription**
@@ -59,13 +65,11 @@ Deploy and configure the following components:
 ## Deliverables
 
 Provide Infrastructure as Code (IaC) using one of the following:
-
 - AWS CloudFormation template (YAML or JSON)
 - Terraform configuration files
 - AWS CDK code (Python, TypeScript, or Java)
 
 Include:
-
 - Complete deployment scripts with all required resources
 - Configuration parameters for customization (email addresses, regions, severity thresholds)
 - Documentation explaining the architecture and deployment steps
@@ -75,10 +79,9 @@ Include:
 ## Expected Behavior
 
 When deployed, the solution should:
-
 1. Automatically detect and analyze security threats across the AWS environment
 2. Aggregate findings from multiple security services in Security Hub
-3. Trigger notifications via email when critical or high severity findings are detected
+3. Trigger notifications via email when critical or high severity findings, or any AI Protection finding, are detected
 4. Provide a centralized dashboard for security posture management
 5. Enable compliance reporting against industry standards
 
@@ -94,9 +97,10 @@ When deployed, the solution should:
 ## Success Criteria
 
 The deployment is successful when:
-
 - GuardDuty is actively monitoring and generating findings
 - Security Hub is aggregating findings from GuardDuty and other sources
 - Email notifications are received for test critical findings
 - All resources are properly tagged and documented
 - The solution follows AWS Well-Architected Framework security best practices
+
+<!-- markdownlint-enable -->

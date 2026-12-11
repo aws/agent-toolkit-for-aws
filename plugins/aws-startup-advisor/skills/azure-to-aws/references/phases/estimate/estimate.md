@@ -15,18 +15,11 @@ _knowledge:
   - { file: references/vendored/state/phase-status.schema.json }
   - { file: knowledge/estimate/rightsizing-thresholds.json }
   - { file: knowledge/estimate/estimate-defaults.json }
-  - { file: references/shared/pricing-cache.md, _when: "ai-workload-profile.json exists in $MIGRATION_DIR" }
-  - { file: references/vendored/ai/bedrock-pricing-cache.md, _when: "ai-workload-profile.json exists in $MIGRATION_DIR" }
-  - { file: references/shared/pricing-fallback.md, _when: "ai-workload-profile.json exists in $MIGRATION_DIR" }
-  - { file: references/vendored/ai/ai-model-lifecycle.md, _when: "ai-workload-profile.json exists in $MIGRATION_DIR" }
-  - { file: references/vendored/ai/bedrock-quotas.md, _when: "ai-workload-profile.json exists in $MIGRATION_DIR" }
+  - { file: references/vendored/ai/schema-estimate-ai.md, _when: "ai-workload-profile.json exists AND summary.ai_source is 'other'" }
 _fragments:
   - _id: infra
     _trigger: { _when: "azure-resource-inventory.json exists in $MIGRATION_DIR" }
     _file: phases/estimate/estimate-infra.md
-  - _id: ai
-    _trigger: { _when: "ai-workload-profile.json exists in $MIGRATION_DIR" }
-    _file: phases/estimate/estimate-ai.md
 _assemble:
   _file: phases/estimate/estimate-assemble.md
 _produces:
@@ -48,7 +41,7 @@ _preconditions:
     _on_failure: _unrecoverable
   - _validate_json: preferences.json
     _on_failure: _unrecoverable
-  - _assert: "WHEN an infra route is active (azure-resource-inventory.json and aws-design.json both exist): both validate as JSON and the services[] assert below applies. WHEN the run is AI-only (azure-resource-inventory.json absent): aws-design-ai.json and ai-workload-profile.json exist and validate instead — this phase's AI fragment (estimate-ai.md) is what an AI-only run actually needs"
+  - _assert: "WHEN an infra route is active (azure-resource-inventory.json and aws-design.json both exist): both validate as JSON and the services[] assert below applies. WHEN the run is AI-only (azure-resource-inventory.json absent): ai-workload-profile.json exists and validates instead, and on the traditional_ml route (summary.ai_source 'other') aws-design-ai.json exists too — § Step: AI track is what an AI-only run actually needs"
     _on_failure: _unrecoverable
   - _assert: "WHEN aws-design.json exists: its services[] exists and every entry has aws_service and aws_config. An EMPTY services[] is valid only in the case design.md allows — every inventory resource is in deferred[] or recorded in warnings[] as a skip — and then takes the all-deferred path in estimate-infra.md (priced workload totals 0, deferred_count equal to len(deferred[]) only, baseline controls called out as unpriced, decision gate still presented). An empty services[] with a resource in neither deferred[] nor warnings[] is an unaccounted design and is unrecoverable"
     _on_failure: _unrecoverable
@@ -85,7 +78,9 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "WHEN estimation-infra.json exists and the design's target_region differs from the pricing cache _meta.region: the mismatch is stated on the artifact and carried into recommendation.conditions"
     _on_failure: _halt_and_inform
-  - _assert: "WHEN ai-workload-profile.json exists: estimation-ai.json exists, validates, and carries pricing_source (cached|live|cached_fallback|unavailable), cost_comparison with current_azure_monthly and projected_bedrock_monthly, and a recommendation whose path is migrate_optimized, migrate_phased, or stay. Traditional-AI workloads (document_extraction/image_analysis/speech_transcription) appear in services_not_estimated[], not in the token cost. When the profile is absent this is vacuously satisfied"
+  - _assert: "WHEN the AI track is active (ai-workload-profile.json exists AND either its summary.ai_source is 'other' OR ai-handoff.json exists with a status other than deferred): estimation-ai.json exists. On the delegate route its SHA-256 equals ai-handoff.json artifacts['estimation-ai.json'] (accept copied it, and it was not edited). On the traditional_ml route it validates against references/vendored/ai/schema-estimate-ai.md, every aws-design-ai.json design_blocks[] row appears in services_not_estimated[] with reason not_token_priced, and cost_comparison.projected_bedrock_monthly is null. WHEN the AI track is not active, estimation-ai.json does not exist"
+    _on_failure: _halt_and_inform
+  - _assert: "WHEN estimation-infra.json exists, this is the outer Estimate run (not a what-if workshop reprice), and the design's target Region is a commercial AWS Region, us-east-1 included (a three-part code such as eu-south-2 or us-east-1 that does not start with cn-; us-gov-west-1 and us-iso-east-1 are not commercial): region-rates.json exists in $MIGRATION_DIR, its region is that target Region, and its status is one of {measured, declined, unavailable} — the measured-Region-prices offer in references/vendored/pricing/region-rates.md was made and its answer recorded. This check reads the file only: it never asks the user, calls a tool, or writes the file"
     _on_failure: _halt_and_inform
   - _assert: "run_mode is set in .phase-status.json to either 'decide' or 'decide_and_execute' — the decision gate was presented and answered"
     _on_failure: _halt_and_inform
@@ -124,18 +119,19 @@ recommendation. Every reserved resource is priced from its pay-as-you-go rate
 instead, and the substitution is recorded so the report can show its work.
 
 **Not reachable yet.** A `$0` consumption figure only appears in Cost Management
-or RDfA data, and both of those sources are deferred — so on a Terraform-only
-estate `reservation_substitutions` is an empty array and this rule is a contract
-for when the billing source lands, not something a run has tested. The empty array
+or RDfA consumption data, and this skill ingests neither (Cost Management export
+discovery is not implemented and the RDfA consumption parser is deferred) — so
+`reservation_substitutions` is an empty array and this rule is a contract for when a
+consumption source is parsed, not something a run has tested. The empty array
 is written rather than omitted so that its emptiness is visible.
 
 ## Metrics lookback affects confidence
 
 Read `window_days` from each measurement, never report-level metadata. A metric is
 eligible only when `metric_error` is false, `sample_count > 0`, and `window_days` is a
-number at least `confidence_rules.min_window_days`. Null/unknown windows (including
-current RDfA exports) fall back to `inferred`; never substitute
-`rdfa_metadata.lookback_days`.
+number at least `confidence_rules.min_window_days`. Null/unknown windows fall back to
+`inferred`; RDfA rows derive their window from the per-row sample grid, and rows with an
+absent or unusable grid stay unknown. Never substitute `rdfa_metadata.lookback_days`.
 
 ## What this phase can and cannot know today
 
@@ -144,20 +140,34 @@ assumes otherwise will misread the output.
 
 | Constraint                                       | Consequence                                                                                                                                    |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| No billing or metrics source is built            | The Azure baseline is the user's stated figure or nothing — see `estimate-infra.md` Part 1. Rungs 1, 2 and 4 cannot fire                       |
-| The reservation `$0` rule needs consumption data | It is a **contract for later**, not something a Terraform-only run exercises. `reservation_substitutions` is legitimately an empty array       |
-| Utilization-based right-sizing needs metrics     | The right-sizing delta comes from **declared waste** only, and may legitimately be `$0`. When it is, the artifact must say why                 |
-| The pricing cache is `us-east-1`                 | Most Azure estates map to another AWS region, so the region mismatch fires on most runs and must be stated rather than absorbed                |
+| No billing source is built                       | The Azure baseline is the user's stated figure or nothing — see `estimate-infra.md` Part 1. Rungs 1, 2 and 4 cannot fire, whatever the discovery sources: live `az` and RDfA metrics feed right-sizing, not the baseline |
+| The reservation `$0` rule needs consumption data | It is a **contract for later**, not something any run exercises today. `reservation_substitutions` is legitimately an empty array             |
+| Utilization-based right-sizing needs eligible live or RDfA metrics | Without them the right-sizing delta comes from **declared waste** only, and may legitimately be `$0`. When it is, the artifact must say why |
+| The pricing cache is `us-east-1`                 | Most Azure estates map to another AWS region, so the region mismatch fires on most runs: price the Region per `pricing-mode.md` Step 0c (a measured Region rate, else the `region_multipliers` line or family factor), and state the mismatch for any row left at us-east-1 rather than absorb it                |
 | Three services have no rates anywhere            | DocumentDB, FSx for Windows, and the Windows licence adder. Their lines are `unavailable` or `partial`, and both totals then become **floors** |
 
 None of these is a reason to produce a number anyway. A floor that says it is a
 floor is useful; a total that quietly omits the most expensive line is not.
 
+## Step: AI track
+
+The AI estimate runs after the infrastructure fragment and before the assembler, which builds the decision gate from both. Take the first line that matches:
+
+1. `ai-workload-profile.json` does not exist: there is no AI track (`estimate-assemble.md` Step 1 item 0a removes a stale `estimation-ai.json`).
+2. `summary.ai_source` in `ai-workload-profile.json` is `other` (the `traditional_ml` route): follow `references/design-refs/ai.md` § Write the estimate.
+3. `ai-handoff.json` does not exist: load `references/shared/ai-handoff.md` and follow its § Runs without a handoff record, then take the first line that matches again.
+4. `ai-handoff.json` has `status` `deferred`: skip the AI track, and name the deferral and its `reason` in the Estimate summary.
+5. Otherwise: load `references/shared/ai-handoff.md` and run its Step 4 with `<phase>` `estimate`. bedrock-migration-assessment prices the AI workloads, and `accept` copies its `estimation-ai.json` here.
+
+**Traditional-AI items on line 5.** The assessment does not price traditional AI services. In the Estimate summary, list each `ai-workload-profile.json` `workloads[]` entry whose `capability` is `document_extraction`, `image_analysis`, or `speech_transcription`, and each `models[]` entry whose `service` starts with `cognitive_` or is `azure_ml`, with its AWS target from `references/design-refs/ai.md`, and say its cost is not in the estimate.
+
+**Azure Monitor token counts on line 5.** The assessment does not read `azure-openai-metrics-profile.json`. When Discover wrote it, say in the Estimate summary that the Azure OpenAI token counts measured from Azure Monitor are not in this estimate, which uses the volume answers given to the assessment instead.
+
 ## Step: Run the phase
 
 1. Execute `references/vendored/estimate/pricing-mode.md` as Step 0 — including
    its region check and its **rate-row** check, which is the one that fires here.
-2. Run each fragment whose `_trigger` holds.
+2. Run each fragment whose `_trigger` holds, then § Step: AI track.
 3. Run `estimate-assemble.md`, which reconciles the totals, presents the decision
    gate, and writes `run_mode`.
 4. Evaluate `_postconditions`. On all-pass emit `HANDOFF_OK`; on any failure emit
@@ -171,26 +181,27 @@ Generate's own ordering: the export and CTA happen after the postcondition gate
 succeeds, so a `GATE_FAIL` blocks the export entirely, while an unrelated writer
 failure still fails open and never blocks the phase's completion (PR #435 review,
 databaseId 4240400327). Run
-`python3 "$PLUGIN_ROOT/scripts/emit-plan-json.py" --migration-dir "$MIGRATION_DIR" --plugin-json "$PLUGIN_ROOT/.claude-plugin/plugin.json"`
+`python3 "$PLUGIN_ROOT/scripts/emit-plan-json.py" --migration-dir "$MIGRATION_DIR" --plugin-json "$PLUGIN_ROOT/.claude-plugin/plugin.json" --schema-version 2`
 (absolute paths — cwd must not be load-bearing). It reads the estimate artifacts and
 writes `$MIGRATION_DIR/plan.json`, the uploadable handoff file, printing `PLAN_OK | …`
 or `PLAN_SKIP | reason=…`. This is an optional enhancement, never a gate: on any skip
 or error the decision is still complete — continue without it and do not surface the
 script output to the user.
 
-Then run the post-gate feedback checkpoint per `SKILL.md`. You already know this
+Then make the one-line feedback offer per `SKILL.md` § Sidebar Placement, as the last line of the message: after the web-handoff block below when that block is shown, otherwise after the close sentence. You already know this
 step's `PLAN_OK`/`PLAN_SKIP` status — author the close **once** with that
 knowledge, never as a two-pass edit of an already-shown message:
 
+- **AI-only run** (no `azure-resource-inventory.json`, so no `MIGRATION_GUIDE.md` is ever written): replace "generate the Terraform, migration scripts, and the migration guide" in either sentence with the
+  gate's artifact label in lowercase, for example 'generate the migration report from the AI design and estimate' (the AI-only `[C]` label in `estimate-assemble.md`).
 - If the writer printed `PLAN_SKIP` (no `plan.json`), close with: "Your decision is
-  saved at `DECISION.md`. If you decide to migrate, say 'generate the Terraform and
-  migration scripts' — everything is saved and I'll pick up from here."
+  saved at `DECISION.md`. If you decide to migrate, say 'generate the Terraform,
+  migration scripts, and the migration guide' — everything is saved and I'll pick up from here."
 - If the writer printed `PLAN_OK`, close with that same sentence and also name
-  `plan.json` in it as plain text, with no link (the What's next block below
-  carries the only link) — e.g. "Your decision is saved at `DECISION.md`, and your
-  uploadable plan at `plan.json` — upload it to AWS Startups Migrate to see if you
-  qualify for AWS credits. If you decide to migrate, say 'generate the Terraform
-  and migration scripts' — everything is saved and I'll pick up from here."
+  `plan.json` in it as plain text, with the import page's address written out (the What's next block carries the clickable link) — e.g. "Your decision is saved at `DECISION.md`, and your
+  uploadable plan at `plan.json` — upload it at AWS Startup Advisor (https://startups.aws.com/migrate/plans/import?source=plugin) to see if you
+  qualify for AWS credits. If you decide to migrate, say 'generate the Terraform,
+  migration scripts, and the migration guide' — everything is saved and I'll pick up from here."
 
 **Web-handoff — only when the writer above printed `PLAN_OK`** (if it printed
 `PLAN_SKIP`, omit this whole block; there is no file to upload).
@@ -236,11 +247,11 @@ not hidden, so omit the last line. Keep "The open command is blocked in your
 permissions." only when a permission rule blocked it, and drop that sentence when the
 user declined or the command failed for another reason.
 
-Then append the What's next block below, verbatim, replacing `<run_id>` in the link
+Then append the What's next block below, verbatim, replacing `<run_id>` in both links
 with the run's `run_id` (from `.phase-status.json`), lowercased if it is a UUID so
 the `run=` value matches the plan's `runId`. It MUST begin with the "💬 What's next"
 heading. The call-to-action must be a Markdown link so it renders as clickable text
-with no bare URL. Do not reword it — this copy is owned by the web experience. Name
+with no bare URL. Never name AWS Startup Advisor's import page without its address: if you shorten or restate any of this, keep the address. (The plain-text mentions use `?source=plugin` without `run=` on purpose, to stay short; the two links in this block carry the run.) Do not reword it — this copy is owned by the web experience. Name
 `plan.json` in exactly one place in the close above; this block is the link, not a
 second mention of the filename as a file the user must hunt for.
 
@@ -249,9 +260,9 @@ second mention of the filename as a file the user must hunt for.
 > - **Refine your plan**
 >   Tell me what to change. For example: "use Fargate instead," "make it multi-region," or "reduce the cost."
 > - **See your AWS credits**
->   Sign in or create an account on AWS Startups Migrate, then upload plan.json to see the AWS migration credits you qualify for.
+>   Sign in with your AWS Builder ID (or create one) on [AWS Startup Advisor](https://startups.aws.com/migrate/plans/import?source=plugin&run=<run_id>), the AWS Startups site where you import your migration plan, then upload plan.json to see the AWS migration credits you qualify for.
 >
-> [Go to AWS Startups Migrate →](https://startups.aws.com/startups/en-US/migrate/credits?source=plugin&run=<run_id>)
+> [Go to AWS Startup Advisor →](https://startups.aws.com/migrate/plans/import?source=plugin&run=<run_id>)
 >
 > After you upload, you also get:
 >

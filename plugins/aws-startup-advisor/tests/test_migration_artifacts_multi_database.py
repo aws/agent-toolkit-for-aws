@@ -28,7 +28,7 @@ class MultiDatabaseArtifactTests(unittest.TestCase):
             PLUGIN / "fixtures/heroku-live-capture/seed-estimate/aws-design.json"
         ).read_text(encoding="utf-8"))
         source = (
-            PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md"
+            PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md"
         ).read_text(encoding="utf-8")
         header = 'resource "aws_elastic_beanstalk_environment" "<app_name>_<process_type>" '
         start = source.index(header)
@@ -49,6 +49,7 @@ class MultiDatabaseArtifactTests(unittest.TestCase):
             if service["aws_service"] == "Elastic Beanstalk":
                 rendered = self.environment_template
                 for old, new in {
+                    "<eb_app_suffix>": "-" + app,
                     "<app_name>": safe_app,
                     "<app_sanitized>": safe_app,
                     "<heroku_app>": app,

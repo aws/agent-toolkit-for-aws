@@ -1,0 +1,249 @@
+{
+  "_what_this_is": "GCP region -> default AWS region. Consumed by clarify-global.md Q1 (the region-mapping half of the canonical region question in references/vendored/clarify/clarify-region.md).",
+  "_selection_rule": "Nearest AWS region by geography, preferring the same country where one exists and the same regulatory bloc otherwise. When the nearest same-country Region is an opt-in Region and another same-country Region is enabled by default, the default-enabled one wins (australia-southeast2 -> ap-southeast-2 over the Melbourne opt-in Region ap-southeast-4; asia-south2 -> ap-south-1 over the Hyderabad opt-in Region ap-south-2), and the row's note names the opt-in alternative. A Region with no same-country alternative is mapped even when it is opt-in, and says so. This is a DEFAULT, not a determination. The mappings match the ones in azure-to-aws's azure-region-map.json wherever the two clouds have a region in the same place.",
+  "_override": "global.target_region in preferences.json ALWAYS wins. A customer with a data-residency obligation, an existing AWS footprint, or a latency requirement has a reason this table cannot see.",
+  "_residency_warning": "Several GCP regions have no AWS region in the same country. Where same_country is false, the move crosses a border, and that can breach a residency commitment the customer has made to their own customers. Emit a warning; never resolve it silently.",
+  "_multi_region_locations": "Multi-region and dual-region locations (for example the US, EU and ASIA locations that Cloud Storage and BigQuery use, or a multi-region Spanner configuration) are not Compute Engine regions and have no row here. When a resource whose classifier tier is compute or database sits in one (a Spanner multi-region or dual-region configuration, a Firestore multi-region location), Q1 is ESSENTIAL and is never auto-mapped. A storage-tier resource in one (a Cloud Storage bucket in the US location, a BigQuery dataset in the EU location) does not decide the target Region. Reduce these before looking up a row: a Spanner regional configuration loses its `regional-` prefix, and App Engine's us-central and europe-west are us-central1 and europe-west1.",
+  "_provenance": "Authored from published region geographies. GCP region names and locations were read from https://docs.cloud.google.com/compute/docs/regions-zones (43 regions), and AWS Region codes and opt-in status from the AWS Region list and https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-regions.html, on 2026-12-03. Region availability changes; verify the target region offers the services in the design before committing.",
+  "regions": {
+    "africa-south1": {
+      "aws": "af-south-1",
+      "same_country": true,
+      "geo": "Johannesburg -> Cape Town, South Africa",
+      "note": "AWS Region af-south-1 is an opt-in Region: the account must enable it before use."
+    },
+    "asia-east1": {
+      "aws": "ap-east-2",
+      "same_country": true,
+      "geo": "Changhua County -> Taipei, Taiwan",
+      "note": "AWS Region ap-east-2 is an opt-in Region: the account must enable it before use."
+    },
+    "asia-east2": {
+      "aws": "ap-east-1",
+      "same_country": true,
+      "geo": "Hong Kong",
+      "note": "AWS Region ap-east-1 is an opt-in Region: the account must enable it before use."
+    },
+    "asia-northeast1": {
+      "aws": "ap-northeast-1",
+      "same_country": true,
+      "geo": "Tokyo, Japan"
+    },
+    "asia-northeast2": {
+      "aws": "ap-northeast-3",
+      "same_country": true,
+      "geo": "Osaka, Japan"
+    },
+    "asia-northeast3": {
+      "aws": "ap-northeast-2",
+      "same_country": true,
+      "geo": "Seoul, South Korea"
+    },
+    "asia-south1": {
+      "aws": "ap-south-1",
+      "same_country": true,
+      "geo": "Mumbai, India"
+    },
+    "asia-south2": {
+      "aws": "ap-south-1",
+      "same_country": true,
+      "geo": "Delhi -> Mumbai, India",
+      "note": "ap-south-2 (Hyderabad) is the other AWS Region in India but is an opt-in Region; Mumbai is enabled by default."
+    },
+    "asia-southeast1": {
+      "aws": "ap-southeast-1",
+      "same_country": true,
+      "geo": "Jurong West, Singapore"
+    },
+    "asia-southeast2": {
+      "aws": "ap-southeast-3",
+      "same_country": true,
+      "geo": "Jakarta, Indonesia",
+      "note": "AWS Region ap-southeast-3 is an opt-in Region: the account must enable it before use."
+    },
+    "asia-southeast3": {
+      "aws": "ap-southeast-7",
+      "same_country": true,
+      "geo": "Bangkok, Thailand",
+      "note": "AWS Region ap-southeast-7 is an opt-in Region: the account must enable it before use."
+    },
+    "australia-southeast1": {
+      "aws": "ap-southeast-2",
+      "same_country": true,
+      "geo": "Sydney, Australia"
+    },
+    "australia-southeast2": {
+      "aws": "ap-southeast-2",
+      "same_country": true,
+      "geo": "Melbourne -> Sydney, Australia",
+      "note": "ap-southeast-4 (Melbourne) is the same-city AWS Region but is an opt-in Region; Sydney is enabled by default."
+    },
+    "europe-central2": {
+      "aws": "eu-central-1",
+      "same_country": false,
+      "geo": "Warsaw -> Frankfurt",
+      "note": "No AWS region in Poland."
+    },
+    "europe-north1": {
+      "aws": "eu-north-1",
+      "same_country": false,
+      "geo": "Hamina, Finland -> Stockholm, Sweden",
+      "note": "No AWS region in Finland."
+    },
+    "europe-north2": {
+      "aws": "eu-north-1",
+      "same_country": true,
+      "geo": "Stockholm, Sweden"
+    },
+    "europe-southwest1": {
+      "aws": "eu-south-2",
+      "same_country": true,
+      "geo": "Madrid, Spain",
+      "note": "AWS Region eu-south-2 is an opt-in Region: the account must enable it before use."
+    },
+    "europe-west1": {
+      "aws": "eu-west-3",
+      "same_country": false,
+      "geo": "St. Ghislain, Belgium -> Paris",
+      "note": "No AWS region in Belgium. Paris is the nearest; eu-west-2 (London) and eu-central-1 (Frankfurt) are the alternatives."
+    },
+    "europe-west10": {
+      "aws": "eu-central-1",
+      "same_country": true,
+      "geo": "Berlin -> Frankfurt, Germany"
+    },
+    "europe-west12": {
+      "aws": "eu-south-1",
+      "same_country": true,
+      "geo": "Turin -> Milan, Italy",
+      "note": "AWS Region eu-south-1 is an opt-in Region: the account must enable it before use."
+    },
+    "europe-west2": {
+      "aws": "eu-west-2",
+      "same_country": true,
+      "geo": "London, UK"
+    },
+    "europe-west3": {
+      "aws": "eu-central-1",
+      "same_country": true,
+      "geo": "Frankfurt, Germany"
+    },
+    "europe-west4": {
+      "aws": "eu-west-1",
+      "same_country": false,
+      "geo": "Eemshaven, Netherlands -> Ireland",
+      "note": "No AWS region in the Netherlands. eu-central-1 (Frankfurt) is the alternative and is often the better latency choice for Dutch and German users."
+    },
+    "europe-west6": {
+      "aws": "eu-central-2",
+      "same_country": true,
+      "geo": "Zurich, Switzerland",
+      "note": "AWS Region eu-central-2 is an opt-in Region: the account must enable it before use."
+    },
+    "europe-west8": {
+      "aws": "eu-south-1",
+      "same_country": true,
+      "geo": "Milan, Italy",
+      "note": "AWS Region eu-south-1 is an opt-in Region: the account must enable it before use."
+    },
+    "europe-west9": {
+      "aws": "eu-west-3",
+      "same_country": true,
+      "geo": "Paris, France"
+    },
+    "me-central1": {
+      "aws": "me-central-1",
+      "same_country": false,
+      "geo": "Doha, Qatar -> UAE",
+      "note": "No AWS region in Qatar. AWS Region me-central-1 is an opt-in Region: the account must enable it before use."
+    },
+    "me-central2": {
+      "aws": "me-south-1",
+      "same_country": false,
+      "geo": "Dammam, Saudi Arabia -> Bahrain",
+      "note": "No AWS region in Saudi Arabia. Bahrain is the nearest AWS Region. AWS Region me-south-1 is an opt-in Region: the account must enable it before use."
+    },
+    "me-west1": {
+      "aws": "il-central-1",
+      "same_country": true,
+      "geo": "Tel Aviv, Israel",
+      "note": "AWS Region il-central-1 is an opt-in Region: the account must enable it before use."
+    },
+    "northamerica-northeast1": {
+      "aws": "ca-central-1",
+      "same_country": true,
+      "geo": "Montreal, Quebec, Canada"
+    },
+    "northamerica-northeast2": {
+      "aws": "ca-central-1",
+      "same_country": true,
+      "geo": "Toronto, Ontario, Canada"
+    },
+    "northamerica-south1": {
+      "aws": "mx-central-1",
+      "same_country": true,
+      "geo": "Queretaro, Mexico",
+      "note": "AWS Region mx-central-1 is an opt-in Region: the account must enable it before use."
+    },
+    "southamerica-east1": {
+      "aws": "sa-east-1",
+      "same_country": true,
+      "geo": "Osasco, Sao Paulo, Brazil"
+    },
+    "southamerica-west1": {
+      "aws": "sa-east-1",
+      "same_country": false,
+      "geo": "Santiago, Chile -> Sao Paulo",
+      "note": "No AWS region in Chile. Sao Paulo is the nearest AWS Region, so expect more latency than for any other mapping in this file."
+    },
+    "us-central1": {
+      "aws": "us-east-2",
+      "same_country": true,
+      "geo": "Council Bluffs, Iowa -> Ohio, US"
+    },
+    "us-east1": {
+      "aws": "us-east-1",
+      "same_country": true,
+      "geo": "Moncks Corner, South Carolina -> Virginia, US"
+    },
+    "us-east4": {
+      "aws": "us-east-1",
+      "same_country": true,
+      "geo": "Ashburn, Virginia, US"
+    },
+    "us-east5": {
+      "aws": "us-east-2",
+      "same_country": true,
+      "geo": "Columbus, Ohio, US"
+    },
+    "us-south1": {
+      "aws": "us-east-1",
+      "same_country": true,
+      "geo": "Dallas, Texas -> Virginia, US",
+      "note": "Matches the Texas row in azure-to-aws's azure-region-map.json; us-east-2 (Ohio) is a comparable choice."
+    },
+    "us-west1": {
+      "aws": "us-west-2",
+      "same_country": true,
+      "geo": "The Dalles, Oregon, US"
+    },
+    "us-west2": {
+      "aws": "us-west-1",
+      "same_country": true,
+      "geo": "Los Angeles -> N. California, US"
+    },
+    "us-west3": {
+      "aws": "us-west-2",
+      "same_country": true,
+      "geo": "Salt Lake City, Utah -> Oregon, US",
+      "note": "us-west-1 (N. California) is comparable in distance; us-west-2 is the default."
+    },
+    "us-west4": {
+      "aws": "us-west-1",
+      "same_country": true,
+      "geo": "Las Vegas, Nevada -> N. California, US",
+      "note": "us-west-2 (Oregon) is the alternative."
+    }
+  },
+  "_unlisted_region": "Resolve by geography from the GCP region's published location, prefer the same country, apply the same default-enabled tie-break as _selection_rule, and state that the region default was derived rather than looked up. Never invent an AWS region name -- an invalid region makes every downstream price wrong and the Terraform unapplyable."
+}

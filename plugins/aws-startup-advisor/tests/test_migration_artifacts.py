@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -87,12 +89,27 @@ jobs:
 
 def canonical_script() -> str:
     text = (
-        PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md"
+        PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs-data.md"
     ).read_text(encoding="utf-8")
     return (
         text.split("### 3A: PostgreSQL Migration Script", 1)[1]
         .split("```bash\n", 1)[1].split("\n```", 1)[0] + "\n"
     )
+
+
+def heroku_guide_docs() -> str:
+    """heroku-to-aws generate-docs.md followed by the per-target section templates its Step 1 renders into
+    MIGRATION_GUIDE.md, in guide order, as one text."""
+    generate = PLUGIN / "skills/heroku-to-aws/references/phases/generate"
+    names = (
+        "generate-docs.md",
+        "generate-docs-prereq-cnb-template.md",
+        "generate-docs-dns-route53-template.md",
+        "generate-docs-deploy-beanstalk-template.md",
+        "generate-docs-deploy-fargate-template.md",
+        "generate-docs-rollback-database-template.md",
+    )
+    return "\n".join((generate / name).read_text() for name in names)
 
 
 class MigrationArtifactsTests(unittest.TestCase):
@@ -344,10 +361,10 @@ pg_restore "$TARGET_DATABASE_URL"
         self.assertIn("eb_deploy_missing", {item["rule"] for item in report["findings"]})
 
     def test_selected_github_workflow_cannot_be_satisfied_by_retained_pipeline(self) -> None:
-        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md").read_text()
+        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
         section = text.split("### `pipeline.tf`", 1)[1]
         pipeline = section.split("```hcl\n", 1)[1].split("\n```", 1)[0]
-        self.write("terraform/pipeline.tf", pipeline.replace("<app_name>", "main").replace("<process_type>", "web"))
+        self.write("terraform/pipeline.tf", pipeline.replace("<app_name>", "main").replace("<eb_app_suffix>", "").replace("<process_type>", "web"))
         for workflow in (
             None,
             "jobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo deploy\n",
@@ -629,12 +646,623 @@ module "network" {
         report = validator.validate(self.root, require_eb_workflow=True)
         self.assertIn("eb_deploy_missing", {item["rule"] for item in report["findings"]})
 
+    def test_per_app_deploy_workflow_file_is_checked_like_deploy_eb_yml(self) -> None:
+        # In per-app mode the workflow is deploy-eb-<slug>.yml. The checker must treat it as the deploy
+        # workflow: an EB root whose only workflow is a no-op one still reports a missing deployment.
+        eb = 'resource "aws_elastic_beanstalk_environment" "main" {\n name = "shop-shop-staging-web"\n}\n'
+        self.write("terraform/main.tf", eb)
+        noop = "jobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo deploy\n"
+        for name in ("deploy-eb.yml", "deploy-eb-shop-staging.yml"):
+            with self.subTest(name=name):
+                (self.root / ".github/workflows").mkdir(parents=True, exist_ok=True)
+                for old in (self.root / ".github/workflows").glob("*.yml"):
+                    old.unlink()
+                self.write(f".github/workflows/{name}", noop)
+                self.assertIn("eb_deploy_missing", self.rules())
+        # a real per-app deploy workflow passes
+        (self.root / ".github/workflows/deploy-eb-shop-staging.yml").unlink()
+        self.write(".github/workflows/deploy-eb-shop-staging.yml", WORKFLOW)
+        self.assertNotIn("eb_deploy_missing", self.rules())
+
+    # A step before the deploy loop that rewrites a deploy variable through $GITHUB_ENV in a form the
+    # checker does not follow must make the deploy step unverified. The first three reach
+    # `carried` only as an ignored parse failure or not at all; the fourth is an action.
+    UNREVIEWED_ENV_WRITES = {
+        "write inside an if": 'if [ -n "${X:-}" ]; then echo "EB_ENVIRONMENTS=" >> "$GITHUB_ENV"; fi',
+        "tee -a": 'echo "EB_ENVIRONMENTS=" | tee -a "$GITHUB_ENV"',
+        "printf": "printf 'EB_ENVIRONMENTS=\\n' >> \"$GITHUB_ENV\"",
+        "name built from an expansion": 'echo "${TARGET}=" >> "$GITHUB_ENV"',
+    }
+
+    def _deploy_workflow_with_step_before_deploy(self, step: str) -> str:
+        return (
+            "jobs:\n  deploy:\n    runs-on: ubuntu-latest\n    env:\n      EB_ENVIRONMENTS: app-web\n    steps:\n"
+            + step
+            + "      - run: |\n"
+            + "          for ENVIRONMENT in ${EB_ENVIRONMENTS}; do\n"
+            + '            aws elasticbeanstalk update-environment --environment-name "${ENVIRONMENT}" --version-label abc\n'
+            + "          done\n"
+        )
+
+    def test_unreviewed_github_env_write_before_the_deploy_loop_is_reported(self) -> None:
+        for label, line in self.UNREVIEWED_ENV_WRITES.items():
+            with self.subTest(label):
+                self.write(".github/workflows/deploy-eb.yml", self._deploy_workflow_with_step_before_deploy(
+                    "      - run: |\n          " + line + "\n"))
+                self.assertIn("workflow_run_unverified", self.rules())
+
+    def test_unreviewed_action_before_the_deploy_loop_is_reported(self) -> None:
+        self.write(".github/workflows/deploy-eb.yml", self._deploy_workflow_with_step_before_deploy(
+            "      - uses: some-org/some-action@v1\n"))
+        self.assertIn("workflow_run_unverified", self.rules())
+
+    def test_reviewed_steps_and_other_github_env_names_do_not_poison_the_deploy_loop(self) -> None:
+        # a reviewed action, a write of an unrelated name through control flow (the CNB build step writes
+        # IMAGE this way), and a fully parsed write of a deploy variable all leave the loop verifiable
+        for label, step in {
+            "reviewed action": "      - uses: aws-actions/configure-aws-credentials@v4\n        with:\n          aws-region: us-east-1\n",
+            "unrelated name": '      - run: |\n          if [ -n "${X:-}" ]; then echo "IMAGE=abc" >> "$GITHUB_ENV"; fi\n',
+            "parsed write": '      - run: |\n          echo "EB_ENVIRONMENTS=app-web" >> "$GITHUB_ENV"\n',
+        }.items():
+            with self.subTest(label):
+                self.write(".github/workflows/deploy-eb.yml", self._deploy_workflow_with_step_before_deploy(step))
+                self.assertNotIn("workflow_run_unverified", self.rules(), label)
+
     def test_source_eb_workflow_with_literal_environment_list_passes(self) -> None:
-        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md").read_text()
+        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
         section = text.split("### `.github/workflows/deploy-eb.yml`", 1)[1]
         workflow = section.split("```yaml\n", 1)[1].split("\n```", 1)[0]
-        workflow = workflow.replace("<space-separated EB environment names from aws-design.json>", "app-web app-worker")
+        workflow = workflow.replace("<eb_application_name>", "app").replace(
+            "<space-separated EB environment names of this app from EB name resolution>", "app-web app-worker",
+        ).replace("<eb_app_label>", "").replace("<eb_deploy_trigger>", "push:\n    branches: [main]")
+        self.assertNotIn("<eb_", workflow, "the template must be fully rendered before it is checked")
         self.write(".github/workflows/deploy-eb.yml", workflow)
+        self.assertEqual(self.report()["artifact_status"], "ARTIFACTS_OK", self.report())
+
+    CNB_PORT_PLACEHOLDER = "<eb_application_port_<app_sanitized>_web | 8080 when the app has no EB web environment>"
+
+    @classmethod
+    def source_cnb_workflow(
+        cls, *, container_port: str = "3000", process_types: str = "web worker",
+        application: str = "shop", app_label: str = "", trigger: str = "push:\n    branches: [main]",
+    ) -> str:
+        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
+        section = text.split("#### CNB variant", 1)[1]
+        workflow = section.split("```yaml\n", 1)[1].split("\n```", 1)[0]
+        return (
+            workflow.replace("<target_region>", "us-east-1")
+            .replace("<project_name>/<heroku_app>", "shop/shop-api")
+            .replace("<eb_application_name>", application)
+            .replace("<eb_app_label>", app_label)
+            .replace("<eb_deploy_trigger>", trigger)
+            .replace("<project_name>", "shop")
+            .replace("heroku/builder:<22|24|26>", "heroku/builder:24")
+            .replace(cls.CNB_PORT_PLACEHOLDER, container_port)
+            .replace('EB_PROCESS_TYPES: "web worker"', f'EB_PROCESS_TYPES: "{process_types}"')
+        )
+
+    def test_source_cnb_workflow_passes_required_eb_workflow_check(self) -> None:
+        workflow = self.source_cnb_workflow()
+        for placeholder in ["<target_region>", "<project_name>", "<heroku_app>", "<22|24|26>", "<eb_application_port", "<eb_application_name>", "<eb_app_label>", "<eb_deploy_trigger>"]:
+            self.assertNotIn(placeholder, workflow, "unfilled placeholder")
+        self.assertIn("setup-pack@v6.2.2", workflow)
+        self.assertIn('"Entrypoint": "/cnb/process/${PROCESS}"', workflow)
+        self.assertNotIn('"Command"', workflow)
+        code = "\n".join(line for line in workflow.splitlines() if not line.lstrip().startswith("#"))
+        self.assertNotIn("8080", code, "a web app's bundles carry the customer port, never a literal")
+        self.assertIn('"ContainerPort": "${EB_CONTAINER_PORT}"', workflow)
+        self.assertIn('EB_CONTAINER_PORT: "3000"', workflow)
+        self.write(".github/workflows/deploy-eb.yml", workflow)
+        report = validator.validate(self.root, require_eb_workflow=True)
+        self.assertEqual(report["artifact_status"], "ARTIFACTS_OK", report)
+        self.assertEqual(self.cli("--require-eb-workflow", "--json", "-").returncode, 0)
+
+    def test_source_cnb_workflow_with_build_time_secrets_passes_the_required_check(self) -> None:
+        # The documented way to pass build-time config vars: names in BUILD_ENV_NAMES, values from
+        # GitHub secrets in a block-style `env:` on the build step. The mandatory checker must still pass.
+        workflow = self.source_cnb_workflow().replace('BUILD_ENV_NAMES: ""', 'BUILD_ENV_NAMES: "NPM_TOKEN RAILS_MASTER_KEY"')
+        marker = "      - name: Build image with Heroku buildpacks (no Dockerfile)\n"
+        self.assertEqual(workflow.count(marker), 1)
+        workflow = workflow.replace(
+            marker,
+            marker + "        env:\n          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}\n          RAILS_MASTER_KEY: ${{ secrets.RAILS_MASTER_KEY }}\n",
+        )
+        code = "\n".join(line for line in workflow.splitlines() if not line.lstrip().startswith("#"))
+        # names only: no value on any pack argument or in the script
+        self.assertIn('--env "${NAME}"', code)
+        self.assertNotRegex(code, r"--env\s+\S*=")
+        self.assertNotIn("NPM_TOKEN=", code)
+        self.write(".github/workflows/deploy-eb.yml", workflow)
+        report = validator.validate(self.root, require_eb_workflow=True)
+        self.assertEqual(report["artifact_status"], "ARTIFACTS_OK", report)
+
+    def test_source_cnb_workflow_worker_only_app_has_a_resolved_container_port(self) -> None:
+        # A worker-only EB app has no eb_application_port_<app>_web variable; its bundles
+        # carry the documented 8080 constant, never an unresolved placeholder.
+        workflow = self.source_cnb_workflow(container_port="8080", process_types="worker")
+        self.assertNotIn("<eb_application_port", workflow)
+        self.assertNotIn("EB_WEB_PORT", workflow)
+        self.assertIn('EB_CONTAINER_PORT: "8080"', workflow)
+        self.assertIn('EB_PROCESS_TYPES: "worker"', workflow)
+        self.write(".github/workflows/deploy-eb.yml", workflow)
+        report = validator.validate(self.root, require_eb_workflow=True)
+        self.assertEqual(report["artifact_status"], "ARTIFACTS_OK", report)
+        bundle = subprocess.run(
+            ["bash", "-c", 'for PROCESS in ${EB_PROCESS_TYPES}; do printf \'%s\' "${EB_CONTAINER_PORT}:${PROCESS}"; done'],
+            env={"PATH": os.environ["PATH"], "EB_PROCESS_TYPES": "worker", "EB_CONTAINER_PORT": "8080"},
+            capture_output=True, text=True, check=True,
+        )
+        self.assertEqual(bundle.stdout, "8080:worker")
+
+    def test_source_cnb_workflow_pins_amd64_and_unique_rerun_labels(self) -> None:
+        workflow = self.source_cnb_workflow()
+        build = workflow.split("- name: Build image with Heroku buildpacks", 1)[1].split("- name: Write one Dockerrun", 1)[0]
+        self.assertIn("--platform linux/amd64 --publish", build)
+        self.assertIn("docker manifest inspect --verbose", build)
+        self.assertIn("exit 1", build, "an existing tag of another architecture must stop the run")
+        deploy = workflow.split("- name: Create one application version per process type and deploy it", 1)[1]
+        self.assertIn('VERSION_BASE="${GITHUB_SHA}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"', deploy)
+        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
+        dockerfile_variant = text.split("### `.github/workflows/deploy-eb.yml`", 1)[1].split("```yaml\n", 1)[1].split("\n```", 1)[0]
+        self.assertIn('VERSION_LABEL="${GITHUB_SHA}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"', dockerfile_variant)
+        self.assertNotIn("linux/amd64` only and the generated workflows run `pack build` without `--platform`", text)
+        docs = heroku_guide_docs()
+        publishing = [line for line in docs.splitlines() if line.lstrip().startswith(("pack build", "|| pack build")) and "--publish" in line]
+        self.assertTrue(publishing)
+        for line in publishing:
+            with self.subTest(line=line):
+                self.assertIn("--platform linux/amd64", line)
+        self.assertNotIn("EB_WEB_PORT", docs)
+        self.assertNotIn("EB_WEB_PORT", text)
+
+    def test_partial_estate_dockerfile_apps_is_a_preferences_contract_field(self) -> None:
+        # Q12b's partial follow-up stores the confirmed per-app Dockerfile status; the
+        # preferences contract (clarify-assemble.md fenced template) must accept it as a
+        # string array and keep rejecting other shapes.
+        seed = json.loads((PLUGIN / "fixtures/heroku-workshop/seed/preferences.json").read_text())
+        seed["operational"]["containerization_status"] = "partial"
+        seed["operational"]["containerization_method"] = "cnb_heroku_builder"
+        for value, expected in [(["app-a", "app-b"], 0), ("app-a", 1)]:
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as root:
+                seed["operational"]["dockerfile_apps"] = value
+                (Path(root) / "preferences.json").write_text(json.dumps(seed))
+                result = subprocess.run(
+                    [sys.executable, str(PLUGIN / "scripts/validate-artifacts.py"), "--run-dir", root, "--skill", "heroku-to-aws"],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        interview = (PLUGIN / "skills/heroku-to-aws/references/phases/clarify/clarify-interview.md").read_text()
+        self.assertIn("operational.dockerfile_apps", interview)
+        for doc in ["generate/generate-terraform.md", "generate/generate-design-flags.md", "design/design-mapping.md", "clarify/clarify-assemble.md"]:
+            with self.subTest(doc=doc):
+                self.assertIn("dockerfile_apps", (PLUGIN / "skills/heroku-to-aws/references/phases" / doc).read_text())
+
+    def test_cnb_image_tag_bootstraps_before_the_image_exists(self) -> None:
+        # The same root creates the ECR repository, so the first apply must succeed with no
+        # published image: the tag defaults to "" and the service runs zero tasks until set.
+        generate = PLUGIN / "skills/heroku-to-aws/references/phases/generate"
+        text = "\n".join(
+            (generate / name).read_text()
+            for name in ("generate-terraform.md", "generate-terraform-fargate.md", "generate-terraform-database.md")
+        )
+        variables = text[: text.index("## Step 3")]
+        block = variables.split('variable "image_tag_<app_sanitized>"', 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('default     = ""', block)
+        self.assertIn('var.image_tag_<app_sanitized> == "" ||', block)
+        compute = text[text.index("## Step 6: Generate `compute.tf`") : text.index("## Step 7: Generate `database.tf`")]
+        self.assertIn('coalesce(var.image_tag_<app_sanitized>, "bootstrap")', compute)
+        self.assertIn('var.image_tag_<app_sanitized> == "") ? 0 :', compute)
+        docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+        phase_1 = docs[docs.index("## Phase 1:") : docs.index("## Phase 3:")]
+        self.assertIn("First deployment of buildpack (CNB) apps on Fargate", phase_1)
+        self.assertIn("`image_tag_<app_sanitized>` unset", phase_1)
+        hcl = block.replace("<app_sanitized>", "shop_api").replace("<heroku_app>", "shop-api").replace("<app_name>", "shop_api") + "\n}\n"
+        terraform = shutil.which("terraform")
+        if terraform is None:
+            self.skipTest("terraform not installed")
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "variables.tf").write_text('variable "image_tag_shop_api"' + hcl)
+            env = {**os.environ, "TF_IN_AUTOMATION": "1", "TF_INPUT": "0"}
+            subprocess.run([terraform, "init", "-backend=false", "-input=false"], cwd=root, env=env, capture_output=True, check=True)
+            unset = subprocess.run([terraform, "plan", "-input=false"], cwd=root, env=env, capture_output=True, text=True)
+            self.assertEqual(unset.returncode, 0, unset.stderr)
+            published = subprocess.run([terraform, "plan", "-input=false", "-var", "image_tag_shop_api=0123abcd"], cwd=root, env=env, capture_output=True, text=True)
+            self.assertEqual(published.returncode, 0, published.stderr)
+            invalid = subprocess.run([terraform, "plan", "-input=false", "-var", "image_tag_shop_api=not a tag"], cwd=root, env=env, capture_output=True, text=True)
+            self.assertNotEqual(invalid.returncode, 0)
+
+    def test_source_dockerfile_workflow_passes_required_eb_workflow_check(self) -> None:
+        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
+        section = text.split("### `.github/workflows/deploy-eb.yml`", 1)[1]
+        workflow = section.split("```yaml\n", 1)[1].split("\n```", 1)[0]
+        workflow = workflow.replace("<eb_application_name>", "app").replace(
+            "<space-separated EB environment names of this app from EB name resolution>", "app-web app-worker",
+        ).replace("<eb_app_label>", "").replace("<eb_deploy_trigger>", "push:\n    branches: [main]")
+        self.assertNotIn("<eb_", workflow, "the template must be fully rendered before it is checked")
+        self.write(".github/workflows/deploy-eb.yml", workflow)
+        report = validator.validate(self.root, require_eb_workflow=True)
+        self.assertEqual(report["artifact_status"], "ARTIFACTS_OK", report)
+
+    def test_cnb_deploy_step_cannot_absorb_the_bundle_heredoc(self) -> None:
+        # The previous single-step shape (heredoc + ${PAIR%%=*} + cd inside the deploy
+        # loop) is exactly what the bounded checker must keep rejecting.
+        workflow = self.source_cnb_workflow()
+        deploy_marker = "      - name: Create one application version per process type and deploy it\n        run: |\n"
+        head, deploy = workflow.split(deploy_marker, 1)
+        bundle_marker = "      - name: Write one Dockerrun bundle per process type\n        run: |\n"
+        before_bundle, bundle = head.split(bundle_marker, 1)
+        merged = before_bundle + deploy_marker + bundle.rstrip("\n") + "\n" + deploy
+        self.write(".github/workflows/deploy-eb.yml", merged)
+        report = validator.validate(self.root, require_eb_workflow=True)
+        rules = {item["rule"] for item in report["findings"]}
+        self.assertIn("workflow_run_unverified", rules, report)
+        self.assertIn("eb_deploy_missing", rules, report)
+        for body in [
+            'for PAIR in "app-web=web"; do\n  ENVIRONMENT="${PAIR%%=*}"\n'
+            "  aws elasticbeanstalk update-environment --environment-name \"${ENVIRONMENT}\" --version-label abc\ndone",
+            'cat > Dockerrun.aws.json <<JSON\n{}\nJSON\n'
+            "aws elasticbeanstalk update-environment --environment-name app-web --version-label abc",
+        ]:
+            with self.subTest(body=body):
+                self.write(".github/workflows/deploy-eb.yml", """jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+""" + "\n".join("          " + line for line in body.splitlines()) + "\n")
+                self.assertIn("workflow_run_unverified", self.rules())
+
+    def test_cnb_ecr_and_fargate_image_do_not_depend_on_beanstalk_step(self) -> None:
+        # ecr.tf must be emitted for all-Fargate CNB plans, so it lives in its own step
+        # ahead of compute.tf rather than inside the EB-only Step 6.5; the Fargate task
+        # composes the image from the repository resource (a variable cannot).
+        generate = PLUGIN / "skills/heroku-to-aws/references/phases/generate"
+        text = "\n".join(
+            (generate / name).read_text()
+            for name in ("generate-terraform.md", "generate-terraform-fargate.md", "generate-terraform-database.md")
+        )
+        step_55 = text.index("## Step 5.5: Resolve the containerization method per app and generate `ecr.tf`")
+        step_6 = text.index("## Step 6: Generate `compute.tf`")
+        step_7 = text.index("## Step 7: Generate `database.tf`")
+        self.assertLess(step_55, step_6)
+        self.assertLess(step_6, step_7)
+        self.assertIn("### `ecr.tf`", text[step_55:step_6])
+        self.assertNotIn("## Step 6.5: Generate `beanstalk.tf`", text)
+        self.assertNotIn("ecs.tf", text)
+        compute = text[step_6:step_7]
+        self.assertIn('image = "${aws_ecr_repository.<app_name>.repository_url}:${coalesce(var.image_tag_<app_sanitized>, "bootstrap")}"', compute)
+        self.assertIn('entryPoint  = ["/cnb/process/<process_type>"]', compute)
+        self.assertNotIn("command = [", compute)
+        self.assertIn('variable "image_tag_<app_sanitized>"', text[: text.index("## Step 3")])
+        beanstalk = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
+        self.assertNotIn("### `ecr.tf`", beanstalk)
+        cnb_rules = beanstalk[beanstalk.index("**CNB variant rules:**") : beanstalk.index("### `pipeline.tf`")]
+        self.assertIn('`ecr:GetAuthorizationToken` on `"Resource": "*"`', cnb_rules)
+        self.assertIn("`ecr:BatchGetImage`", cnb_rules)
+        self.assertNotIn("EB_TARGETS", text + beanstalk)
+        docs = heroku_guide_docs()
+        self.assertIn('`ecr:GetAuthorizationToken` with `"Resource": "*"`', docs)
+        self.assertIn("`ecr:BatchGetImage`", docs)
+        design = (PLUGIN / "skills/heroku-to-aws/references/phases/design/design-mapping.md").read_text()
+        self.assertIn("cnb_architecture_x86", design)
+    def test_cnb_per_app_workflows_use_each_apps_own_eb_application_and_a_production_app_is_manual_only(self) -> None:
+        staging = self.source_cnb_workflow(
+            application="shop-shop-staging", app_label=" (shop-staging)", process_types="web worker")
+        production = self.source_cnb_workflow(
+            application="shop-shop-production", app_label=" (shop-production)", trigger="workflow_dispatch:")
+        for rendered in (staging, production):
+            for token in ("<eb_application_name>", "<eb_app_label>", "<eb_deploy_trigger>"):
+                self.assertNotIn(token, rendered)
+        self.assertIn("name: Build with buildpacks and deploy to Elastic Beanstalk (shop-staging)", staging)
+        self.assertIn("EB_APPLICATION_NAME: shop-shop-staging", staging)
+        self.assertIn("EB_APPLICATION_NAME: shop-shop-production", production)
+        self.assertNotIn("EB_APPLICATION_NAME: shop\n", staging, "a per-app workflow must not name the shared project application")
+        # the production-stage app's workflow does not run on a push
+        self.assertNotIn("push:", production)
+        self.assertIn("workflow_dispatch:", production)
+        # both workflows pass the mandatory artifact checker side by side
+        self.write(".github/workflows/deploy-eb-shop-staging.yml", staging)
+        self.write(".github/workflows/deploy-eb-shop-production.yml", production)
+        self.assertEqual(self.report()["artifact_status"], "ARTIFACTS_OK", self.report())
+
+    def test_cnb_deploy_guidance_and_guide_use_eb_name_resolution_not_project_name(self) -> None:
+        terraform = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
+        cnb = terraform.split("#### CNB variant", 1)[1].split("#### CNB promote variant", 1)[0]
+        self.assertIn("EB_APPLICATION_NAME: <eb_application_name>", cnb)
+        self.assertNotIn("EB_APPLICATION_NAME: <project_name>", cnb)
+        self.assertNotIn("EB_APPLICATION_NAME` is `var.project_name`", cnb)
+        docs = heroku_guide_docs()
+        manual = docs.split("for PROCESS in {{EB_PROCESS_TYPES}}; do", 1)[1].split("\ndone\n", 1)[0]
+        self.assertIn("create-application-version", manual)
+        self.assertIn("--application-name {{EB_APPLICATION}}", manual)
+        self.assertNotIn("--application-name {{project_name}}", manual)
+        self.assertNotIn('--environment-name "{{project_name}}-${PROCESS}"', manual)
+        self.assertIn("--environment-name {{EB_APPLICATION}}-$proc", docs)
+        self.assertNotIn("--environment-name {{project_name}}-$proc", docs)
+
+    def test_per_app_deploy_workflow_renders_and_a_production_app_is_manual_only(self) -> None:
+        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
+        section = text.split("### `.github/workflows/deploy-eb.yml`", 1)[1]
+        template = section.split("```yaml\n", 1)[1].split("\n```", 1)[0]
+
+        def render(app: str, slug: str, trigger: str) -> str:
+            return (template.replace("<eb_application_name>", f"shop-{slug}")
+                    .replace("<space-separated EB environment names of this app from EB name resolution>",
+                             f"shop-{slug}-web shop-{slug}-worker")
+                    .replace("<eb_app_label>", f" ({app})").replace("<eb_deploy_trigger>", trigger))
+
+        push = "push:\n    branches: [main]"
+        manual = "workflow_dispatch:"
+        staging = render("shop-staging", "shop-staging", push)
+        production = render("shop-production", "shop-production", manual)
+        for rendered in (staging, production):
+            self.assertNotIn("<eb_", rendered)
+        self.assertIn("name: Deploy Elastic Beanstalk (shop-staging)", staging)
+        self.assertIn("EB_APPLICATION_NAME: shop-shop-staging", staging)
+        self.assertIn("EB_APPLICATION_NAME: shop-shop-production", production)
+        # a push-triggered staging workflow and a manual-only production workflow, side by side, pass
+        self.write(".github/workflows/deploy-eb-shop-staging.yml", staging)
+        self.write(".github/workflows/deploy-eb-shop-production.yml", production)
+        self.assertEqual(self.report()["artifact_status"], "ARTIFACTS_OK", self.report())
+        # the production app's workflow does not run on a push
+        self.assertNotIn("push:", production)
+        self.assertIn("workflow_dispatch:", production)
+
+    def test_source_deploy_and_promote_pair_passes_as_emitted(self) -> None:
+        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
+        deploy = text.split("### `.github/workflows/deploy-eb.yml`", 1)[1].split("```yaml\n", 1)[1].split("\n```", 1)[0]
+        deploy = deploy.replace("<target_region>", "us-east-1").replace(
+            "<eb_application_name>", "app-staging",
+        ).replace(
+            "<space-separated EB environment names of this app from EB name resolution>",
+            "app-staging-web app-staging-worker",
+        ).replace("<eb_app_label>", "").replace("<eb_deploy_trigger>", "push:\n    branches: [main]")
+        promote = text.split("### `.github/workflows/promote.yml`", 1)[1].split("```yaml\n", 1)[1].split("\n```", 1)[0]
+        promote = promote.replace("<target_region>", "us-east-1").replace(
+            "<staging app's generated EB application name>", "app-staging",
+        ).replace(
+            "<one generated EB environment of the staging app, web if present>", "app-staging-web",
+        ).replace(
+            "<this app's generated EB application name>", "app",
+        ).replace(
+            "<space-separated generated EB environment names for this app>", "app-web app-worker",
+        )
+        self.assertNotIn("<", deploy + promote.replace("Settings -> Environments", ""))
+        self.write(".github/workflows/deploy-eb.yml", deploy)
+        self.write(".github/workflows/promote.yml", promote)
+        report = validator.validate(self.root, require_eb_workflow=True)
+        self.assertEqual(report["artifact_status"], "ARTIFACTS_OK", report)
+        # The fallback variant (no generated staging source) drops the
+        # {{IF promote_pair}} blocks and the staging bindings and must verify too.
+        fallback: list[str] = []
+        skipping = False
+        for line in promote.splitlines():
+            if "{{IF promote_pair}}" in line:
+                skipping = True
+            if not skipping and not line.lstrip().startswith(("STAGING_APP:", "STAGING_ENVIRONMENT:", "STAGING_LABEL:")):
+                fallback.append(line.replace("required: false", "required: true"))
+            if "{{ENDIF}}" in line:
+                skipping = False
+        self.assertNotIn("{{IF", "\n".join(fallback))
+        self.assertNotIn("{{ENDIF", "\n".join(fallback))
+        self.assertNotIn("describe-environments", "\n".join(fallback))
+        self.assertIn("REQUESTED_LABEL: ${{ inputs.version_label }}", "\n".join(fallback))
+        self.write(".github/workflows/promote.yml", "\n".join(fallback) + "\n")
+        report = validator.validate(self.root, require_eb_workflow=True)
+        self.assertEqual(report["artifact_status"], "ARTIFACTS_OK", report)
+
+    GENERATE_TERRAFORM = PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md"
+
+    def _cnb_promote_workflow(self) -> str:
+        text = self.GENERATE_TERRAFORM.read_text()
+        section = text.split("#### CNB promote variant", 1)[1]
+        workflow = section.split("```yaml\n", 1)[1].split("\n```", 1)[0]
+        return workflow.replace("<target_region>", "us-east-1").replace(
+            "<this app's generated EB application name>", "app",
+        )
+
+    def test_cnb_promote_gives_each_environment_its_own_process_label(self) -> None:
+        # A CNB deploy registers `<base>-<process_type>` per environment and each bundle's Entrypoint selects
+        # that process. One label on every production environment would start the web process in the workers.
+        workflow = self._cnb_promote_workflow()
+        self.assertIn('--environment-name "${PRODUCTION_APP}-${PROCESS}" --version-label "${LABEL}-${PROCESS}"', workflow)
+        self.assertNotIn("describe-environments", workflow, "the base label cannot be read back from one staging environment")
+        self.assertNotIn("STAGING_", workflow)
+        self.assertIn("environment: production", workflow)
+        self.assertIn("required: true", workflow)
+        self.assertNotIn("<", workflow.replace("Settings -> Environments", ""))
+        self.write(".github/workflows/promote.yml", workflow)
+        self.write(".github/workflows/deploy-eb.yml", self._deploy_workflow_with_step_before_deploy(""))
+        report = validator.validate(self.root, require_eb_workflow=True)
+        self.assertEqual(report["artifact_status"], "ARTIFACTS_OK", report)
+        # the default file's single-label update is only for apps whose environments share one label
+        default = self.GENERATE_TERRAFORM.read_text().split("### `.github/workflows/promote.yml`", 1)[1].split("#### CNB promote variant", 1)[0]
+        self.assertIn("CNB promote variant", default)
+        self.assertNotIn("production runs the staging image without a rebuild. With the default", default)
+
+    def test_cnb_promote_matches_the_labels_the_cnb_deploy_registers(self) -> None:
+        # Guard the pairing this variant relies on: deploy-eb registers `${VERSION_BASE}-${PROCESS}` and the
+        # base is `${GITHUB_SHA}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}`. That variant lives with the
+        # buildpack build, so this only runs where it exists; the variant text itself is checked above.
+        text = self.GENERATE_TERRAFORM.read_text()
+        variant = text.split("#### CNB promote variant", 1)[1].split("### `pipeline.tf`", 1)[0]
+        self.assertIn("${GITHUB_SHA}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}", variant)
+        if "#### CNB variant (`containerization_method" in text:
+            cnb_deploy = text.split("#### CNB variant (`containerization_method", 1)[1]
+            self.assertIn('--version-label "${VERSION_BASE}-${PROCESS}"', cnb_deploy)
+
+    def test_a_promote_pair_needs_distinct_generated_names(self) -> None:
+        # With one project_name, two apps used to share an application and its environments, so every push
+        # would have deployed to production and skipped the approval. EB name resolution now names each app
+        # of a two-or-more design separately, and the pair rule is stated in terms of those names.
+        text = self.GENERATE_TERRAFORM.read_text()
+        beanstalk = text.split('resource "aws_elastic_beanstalk_application"', 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('name        = "${var.project_name}<eb_app_suffix>"', beanstalk)
+        self.assertNotIn("name        = var.project_name", beanstalk)
+        promote = text.split("### `.github/workflows/promote.yml`", 1)[1]
+        self.assertIn("resolve to different generated names", promote)
+        self.assertIn("**Distinct names.**", promote)
+        self.assertIn("STAGING_APP != PRODUCTION_APP", promote)
+        self.assertIn("EB name resolution (above) gives every", promote)
+        self.assertNotIn("no pair resolves", promote)
+        docs = heroku_guide_docs()
+        self.assertIn("resolve to different generated EB application and environment names", docs)
+        self.assertNotIn("so they do not, and `promote_pair` is false", docs)
+
+    def test_fargate_promote_guide_pins_the_running_staging_task_digest(self) -> None:
+        # A registry tag can move after staging started; the digest must come from
+        # the task ECS is actually running, never from `describe-images imageTag=`.
+        docs = heroku_guide_docs()
+        section = docs.split("### Deploy to Fargate", 1)[1].split("\n### ", 1)[0]
+        recipe = section.split("```bash\n", 1)[1].split("\n```", 1)[0]
+        self.assertIn("aws ecs list-tasks", recipe)
+        self.assertIn("aws ecs describe-tasks", recipe)
+        self.assertIn(".imageDigest", recipe)
+        self.assertIn("@${STAGING_DIGEST}", section)
+        self.assertNotIn("describe-images", recipe)
+        self.assertNotIn("imageTag=", recipe)
+        self.assertNotIn("imageDetails", section)
+        terraform = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
+        promote_notes = terraform.split("### `.github/workflows/promote.yml`", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("imageDigest", promote_notes)
+        self.assertNotIn("imageTag", promote_notes)
+
+    def test_fargate_promote_requires_running_task_and_keeps_production_config(self) -> None:
+        docs = heroku_guide_docs()
+        section = docs.split("### Deploy to Fargate", 1)[1].split("\n### ", 1)[0]
+        blocks = [part.split("\n```", 1)[0] for part in section.split("```bash\n")[1:]]
+        select, build = blocks[0], blocks[1]
+        # The task must be RUNNING with a sha256 digest, and its definition comes
+        # from that same describe-tasks response.
+        self.assertIn("lastStatus", select)
+        self.assertIn("taskDefinitionArn", select)
+        self.assertIn("sha256:", select)
+        self.assertIn("exit 1", select)
+        self.assertEqual(select.count("aws ecs describe-tasks"), 1)
+        self.assertNotIn("describe-services", select)
+        # Production's own task definition is the base; only the image changes.
+        self.assertIn("describe-services --cluster <prod cluster>", build)
+        self.assertIn("describe-task-definition", build)
+        self.assertNotIn("<staging", build)
+        if shutil.which("jq") is None:
+            self.skipTest("jq is required to execute the recipe's task-definition filter")
+        expression = build.split("'", 3)[3].split("'", 1)[0]
+        digest = "sha256:" + "a" * 64
+        production = {
+            "family": "app-production", "taskDefinitionArn": "arn:aws:ecs:r:1:task-definition/app-production:7",
+            "revision": 7, "status": "ACTIVE", "cpu": "512", "taskRoleArn": "arn:aws:iam::1:role/prod-task",
+            "containerDefinitions": [
+                {"name": "web", "image": "repo/app:old", "environment": [{"name": "DATABASE_URL", "value": "prod-db"}],
+                 "secrets": [{"name": "API_KEY", "valueFrom": "arn:aws:secretsmanager:r:1:secret:prod-key"}],
+                 "logConfiguration": {"logDriver": "awslogs", "options": {"awslogs-group": "/prod/web"}}},
+                {"name": "sidecar", "image": "repo/sidecar:1"},
+            ],
+        }
+        result = subprocess.run(
+            ["jq", "--arg", "name", "web", "--arg", "image", f"repo/app@{digest}", expression],
+            input=json.dumps(production), capture_output=True, text=True, check=True,
+        )
+        registered = json.loads(result.stdout)
+        web, sidecar = registered["containerDefinitions"]
+        self.assertEqual(web["image"], f"repo/app@{digest}")
+        self.assertEqual(web["environment"], [{"name": "DATABASE_URL", "value": "prod-db"}])
+        self.assertEqual(web["secrets"], production["containerDefinitions"][0]["secrets"])
+        self.assertEqual(web["logConfiguration"]["options"]["awslogs-group"], "/prod/web")
+        self.assertEqual(sidecar, production["containerDefinitions"][1])
+        self.assertEqual((registered["cpu"], registered["taskRoleArn"]), ("512", "arn:aws:iam::1:role/prod-task"))
+        for read_only in ("taskDefinitionArn", "revision", "status"):
+            self.assertNotIn(read_only, registered)
+
+    def test_promote_guide_documents_oidc_subject_and_reviewer_prerequisite(self) -> None:
+        docs = heroku_guide_docs()
+        section = docs.split("### Promote to Production", 1)[1].split("{{IF eb_deploy_method", 1)[0]
+        self.assertIn('"repo:<org>/<repo>:ref:refs/heads/main"', section)
+        self.assertIn('"repo:<org>/<repo>:environment:production"', section)
+        self.assertIn("sts.amazonaws.com", section)
+        self.assertNotIn(":*", section)
+        self.assertIn("only in public repositories", section)
+        self.assertIn("GitHub Enterprise", section)
+        self.assertIn("workflow_dispatch", section)
+        self.assertIn("CodePipeline", section)
+
+    def test_promote_lookup_and_publish_shapes_are_bounded(self) -> None:
+        deploy = "aws elasticbeanstalk update-environment --environment-name app-web --version-label \"${LABEL}\""
+        accepted = [
+            'LABEL="$(aws elasticbeanstalk describe-environments --environment-names "${STAGING}" --query \'Environments[0].VersionLabel\' --output text)"\n'
+            'echo "label=${LABEL}" >> "$GITHUB_OUTPUT"\n' + deploy,
+            'BUNDLE="$(aws elasticbeanstalk describe-application-versions --application-name app --version-labels "${LABEL}" --query \'ApplicationVersions[0].SourceBundle\' --output json)"\n'
+            'echo "BUNDLE=${BUNDLE}" >> "$GITHUB_ENV"\n' + deploy,
+        ]
+        rejected = [
+            # Not read-only, not Elastic Beanstalk, or more than one command.
+            'LABEL="$(aws elasticbeanstalk update-environment --environment-name app-web --version-label abc)"\n' + deploy,
+            'LABEL="$(aws s3 ls)"\n' + deploy,
+            'LABEL="$(aws elasticbeanstalk describe-environments; kill -TERM $$)"\n' + deploy,
+            'LABEL="$(aws elasticbeanstalk describe-environments && kill -TERM $$)"\n' + deploy,
+            'LABEL="$(aws elasticbeanstalk describe-environments "$(kill -TERM $$)")"\n' + deploy,
+            'LABEL="$(aws elasticbeanstalk describe-environments `kill -TERM $$`)"\n' + deploy,
+            'LABEL="$(aws elasticbeanstalk describe-environments)" ; kill -TERM $$\n' + deploy,
+            'LABEL="$(aws elasticbeanstalk describe-environments "${PATH:=/tmp}")"\n' + deploy,
+            'PATH="$(aws elasticbeanstalk describe-environments --query \'Environments[0].VersionLabel\' --output text)"\n' + deploy,
+            # Publishing may not reach reserved execution-environment names or
+            # arbitrary files, and may not carry substitutions.
+            'echo "PATH=/tmp/unverified" >> "$GITHUB_ENV"\n' + deploy,
+            'echo "LABEL=${LABEL}" >> "$GITHUB_PATH"\n' + deploy,
+            'echo "LABEL=${LABEL}" >> /etc/environment\n' + deploy,
+            'echo "LABEL=$(kill -TERM $$)" >> "$GITHUB_ENV"\n' + deploy,
+            'echo "LABEL=${LABEL}" > "$GITHUB_ENV"\n' + deploy,
+            'echo "LABEL=${LABEL}" >> "$GITHUB_ENV" ; kill -TERM $$\n' + deploy,
+        ]
+        for body, expected in [(b, True) for b in accepted] + [(b, False) for b in rejected]:
+            with self.subTest(body=body):
+                workflow = """env:
+  STAGING: app-staging-web
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+""" + "\n".join("          " + line for line in body.splitlines()) + "\n"
+                self.write(".github/workflows/deploy-eb.yml", workflow)
+                if expected:
+                    self.assertEqual(self.report()["artifact_status"], "ARTIFACTS_OK", self.report())
+                else:
+                    self.assertIn("workflow_run_unverified", self.rules())
+
+    def test_github_env_writes_carry_into_later_deploy_steps(self) -> None:
+        lookup = 'BUCKET="$(aws elasticbeanstalk create-storage-location --query S3Bucket --output text)"'
+        loop = (
+            "for ENVIRONMENT in ${EB_ENVIRONMENTS}; do\n"
+            '  aws elasticbeanstalk update-environment --environment-name "${ENVIRONMENT}" --version-label "${GITHUB_SHA}"\n'
+            "done"
+        )
+
+        def workflow(first: str) -> str:
+            def block(body: str) -> str:
+                return "\n".join("          " + line for line in body.splitlines())
+            return (
+                "env:\n  EB_ENVIRONMENTS: app-web\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n"
+                "      - run: |\n" + block(first) + "\n"
+                "      - run: |\n" + block(loop) + "\n"
+            )
+
+        rejected = {
+            "empty": lookup + '\necho "EB_ENVIRONMENTS=" >> "$GITHUB_ENV"',
+            "unknown": 'echo "EB_ENVIRONMENTS=${MISSING}" >> "$GITHUB_ENV"',
+        }
+        for label, first in rejected.items():
+            with self.subTest(label=label):
+                self.write(".github/workflows/deploy-eb.yml", workflow(first))
+                self.assertIn("workflow_run_unverified", self.rules())
+        # A nonempty reassignment is carried and still verifies.
+        self.write(".github/workflows/deploy-eb.yml", workflow(
+            lookup + '\necho "EB_ENVIRONMENTS=app-web app-worker" >> "$GITHUB_ENV"',
+        ))
+        self.assertEqual(self.report()["artifact_status"], "ARTIFACTS_OK", self.report())
+        # GITHUB_OUTPUT is a separate channel and does not touch the environment.
+        self.write(".github/workflows/deploy-eb.yml", workflow(
+            lookup + '\necho "EB_ENVIRONMENTS=" >> "$GITHUB_OUTPUT"',
+        ))
         self.assertEqual(self.report()["artifact_status"], "ARTIFACTS_OK", self.report())
 
     def test_loop_environment_reassignment_must_remain_provably_nonempty(self) -> None:

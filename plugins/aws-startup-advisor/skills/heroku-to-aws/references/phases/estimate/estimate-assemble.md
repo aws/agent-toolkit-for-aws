@@ -58,18 +58,28 @@ This is deliberately the OPPOSITE sign of
 Heroku) — same fact, savings-vs-difference framing. When presenting either,
 always label the direction in words; never print a bare signed value.
 
-Also attach optional workshop metadata when present (does not affect Property-16):
+Also attach optional workshop metadata when present (does not affect Property-16).
+For Apply & reprice, the caller supplies `estimate_scenario_id` allocated before
+pricing; use that destination even while preferences still select the prior
+scenario. Ordinary Estimate calls without this invocation value keep the existing
+active-ID behavior. Do not derive a new ID in the assembler.
 
 ```json
 {
   "workshop": {
-    "scenario_id": "<preferences.workshop.active_scenario_id or null>",
+    "scenario_id": "<estimate_scenario_id when supplied; otherwise preferences.workshop.active_scenario_id or null>",
     "region_note": "<from cost-engine, or null>"
   }
 }
 ```
 
 Write to `$MIGRATION_DIR/estimation-infra.json`.
+
+Preserve the cost-engine's optional `export_inputs` object unchanged, following
+`references/vendored/estimate/cost-export-inputs.md`, and its optional
+`usage_assumptions[]` array unchanged (the NAT data-processing default the Part 2
+NAT row writes; the report renders it under What This Assessment Rests On). Do not reconstruct missing
+row evidence or recapture a pre-pricing snapshot in the assembler.
 
 ---
 
@@ -102,9 +112,9 @@ After writing `estimation-infra.json`, present a concise summary to the user:
 1. **Pricing source and accuracy** — State cache age and accuracy range
 2. **Heroku baseline vs AWS projected** (balanced tier) — one-line comparison (if a baseline was determined, labeled with its source; include the derived-baseline caveat when the source is not billing data)
 3. **Three-tier table**: Premium, Balanced, Optimized with monthly totals
-   - Premium: _Highest resilience / highest monthly estimate_
-   - Balanced: _Default scenario; compare Heroku to this first_
-   - Optimized: _Lower estimate; reservations / Spot trade-offs assumed_
+   - Premium: _Balanced plus the Multi-AZ / HA uplift_
+   - Balanced: _Right-sized design at on-demand rates; compare Heroku to this row first_
+   - Optimized: _Balanced with a commitment discount on RI/SP-eligible lines_
    - One-line note: Three figures are pricing scenarios for the same architecture (not three Terraform stacks). Generated Terraform aligns with Balanced.
 4. **Per-service cost breakdown** (balanced tier, 1 line per service)
 5. **Migration complexity**: tier + timeline range
@@ -186,8 +196,9 @@ Phase 4 of 6 complete (Estimate). Remaining: Generate (+ optional Feedback).
 - Verdict: [outcome_label when recommendation.outcome exists; else path_label]
 - AWS estimate (Balanced): $[X]/mo · Your Heroku baseline: [figure, or "not
   established" when current_costs.source is unavailable]
-- Timeline if you execute: ~[N–M] weeks ([complexity_tier], from
-  references/vendored/estimate/complexity-tiers.json)
+- Timeline if you execute: [path_label] — [complexity_tier] complexity; stages and
+  duration drivers are in the decision report (no week figure: durations are
+  uncalibrated, and the report validator rejects a bare week range)
 
 #### Assumptions behind this number
 
@@ -222,7 +233,13 @@ Assumption Sheet lives when Clarify ran in fast-path mode — the user judges a
 default against the dollars it moves, not before they have a number — and on the
 full flow it shows the rows waved through with "use defaults for the rest".
 Extracted (Detected) values are not listed here; they were read from Heroku, not
-assumed.
+assumed. **Q17 (AWS Activate credits) is never a row here either**, even when it
+is in `metadata.questions_defaulted`: nothing in Design or Estimate reads
+`global.startup_program_status`, so it moves no dollars. When `sources.Q17` is
+`"default"`, add one line directly under the block instead — "You skipped the AWS
+Activate credits question; answer it any time (1 already have credits · 2
+self-funded, not applied · 3 VC/accelerator-backed, not applied) and the report's
+credits callout names your tier." — and handle the answer per the Q17 bullet below.
 
 **Handling a correction from this block:**
 
@@ -251,6 +268,17 @@ assumed.
   above as an assumption, and the saved active scenario carries the same
   provenance as the working tree. Scenarios the user did not change keep
   their own saved provenance.
+- If the answer is to **Q17 (AWS Activate credits)** — from the one-line prompt
+  under the block, or volunteered: interpret it through the Q17 catalog entry
+  (`clarify-interview.md` § Q17) and write `global.startup_program_status`, set
+  `sources.Q17` to `"user"`, move `Q17` from `metadata.questions_defaulted` to
+  `metadata.questions_asked`, set `metadata.timestamp`, and re-run the
+  `clarify-assemble.md` § Validation Checklist on the updated file (steps 1–3 of
+  the contract below). **Skip steps 4–5**: no reprice, no scenario rebase — Design
+  and Estimate do not read the field, and every saved scenario's
+  `scenario-NNN.preferences.json` keeps its own copy unchanged. Re-present the
+  gate (or the decision report, if the user asks for it) so the credits callout
+  reflects the new status.
 - Otherwise, the correction is a late answer to a Clarify question and runs
   the **same question contract** the interview would have run — a field-only
   write is not enough:
@@ -363,26 +391,48 @@ restricted to the Terraform policy checker.
      `references/shared/report-decision-core.md` and render it in **decision**
      mode — write `$MIGRATION_DIR/decision-report.html` and
      `$MIGRATION_DIR/DECISION.md` per that file's decision-mode rules (no
-     appendices, no Terraform, CTA footer). Validate with
-     `python3 "<SKILL_BASE>/scripts/validate-heroku-migration-report.py" "$MIGRATION_DIR/decision-report.html" --mode decision --migration-dir "$MIGRATION_DIR"`
-     (absolute paths — cwd must not be load-bearing; `--migration-dir` is required
-     so the decision-mode pre-execution check — `.phase-status.json`'s
-     `phases.generate` must be `"pending"` or absent for THIS cycle, not raw
-     `terraform/` / `generation-*.json` absence; see `report-decision-core.md` —
-     actually runs) and fix failures before presenting.
+     appendices, no Terraform, CTA footer). When `ai-handoff.json` exists with a `status` other than `deferred`, then run `python3 "<BMA_BASE>/scripts/report-ai.py" host-section "$MIGRATION_DIR" --decision` in this window: `<BMA_BASE>` is the `bma_base` path the handoff probe printed in this phase (`references/shared/ai-handoff.md` § Paths; run the probe again if this window does not have it). The script adds bedrock-migration-assessment's unranked "AI migration risks" group at the end of `exec-risks`; you do not edit the HTML. A non-zero exit means the group was not added: show `error` and `detail` and go on to the validator, which then fails the decision report. After any later change to `exec-risks`, run the command again before the validator. When a readability or executive-vocabulary failure quotes words inside the group, do not edit the group, because the next run puts the words back: the words come from `aws-design-ai.json`, so have bedrock-migration-assessment redo the phase that wrote that file with the sentence reworded, run the handoff's `accept` step again (`references/shared/ai-handoff.md`), then run this command again. Validate with both commands:
+
+     ```bash
+     python3 "$PLUGIN_ROOT/scripts/validate-migration-report.py" \
+       "$MIGRATION_DIR/decision-report.html" \
+       --profile heroku \
+       --mode decision \
+       --estimation-infra "$MIGRATION_DIR/estimation-infra.json" \
+       --estimation-ai "$MIGRATION_DIR/estimation-ai.json" \
+       --migration-dir "$MIGRATION_DIR"
+     python3 "<SKILL_BASE>/scripts/validate-heroku-migration-report.py" \
+       "$MIGRATION_DIR/decision-report.html" \
+       --mode decision \
+       --migration-dir "$MIGRATION_DIR"
+     ```
+
+     Pass `--estimation-ai` only when `estimation-ai.json` exists (the AI track ran);
+     drop that line otherwise. Both must print `REPORT_OK` and exit 0; either `REPORT_FAIL` blocks, and a
+     validator that does not run is not a pass (no skip path). Absolute paths — cwd
+     must not be load-bearing; `--migration-dir` is required so the add-on's
+     decision-mode pre-execution check — `.phase-status.json`'s `phases.generate`
+     must be `"pending"` or absent for THIS cycle, not raw `terraform/` /
+     `generation-*.json` absence; see `report-decision-core.md` — actually runs.
+     Fix failures before presenting.
   2. Set `run_mode: "decide"` and `current_phase: "complete"` in
      `.phase-status.json` (`phases.generate` **stays** `"pending"` — this
      combination means "decision complete, execution available on request";
      see `references/vendored/state/phase-status.schema.json`).
   3. **Write the web-handoff summary (fail-open):** run
-     `python3 "<SKILL_BASE>/scripts/emit-plan-json.py" --migration-dir "$MIGRATION_DIR" --plugin-json "$PLUGIN_ROOT/.claude-plugin/plugin.json"`
+     `python3 "<SKILL_BASE>/scripts/emit-plan-json.py" --migration-dir "$MIGRATION_DIR" --plugin-json "$PLUGIN_ROOT/.claude-plugin/plugin.json" --schema-version 2`
      (absolute paths — cwd must not be load-bearing). It reads the estimate
      artifacts and writes `$MIGRATION_DIR/plan.json`, the uploadable handoff
      file, printing `PLAN_OK | …` or `PLAN_SKIP | reason=…`. This is an optional
      enhancement, never a gate: on any skip or error the decision is still
      complete — continue without it and do not surface the script output to the
      user.
-  4. Continue with the Feedback sidebar per `SKILL.md`. Step 3 has already run,
+     Then refresh the estate workbook the same way (fail-open):
+     `python3 "<SKILL_BASE>/scripts/emit-estate-workbook.py" --migration-dir "$MIGRATION_DIR"`
+     — it rewrites `$MIGRATION_DIR/heroku-estate.xlsx` with the AWS mapping status per
+     row and a Cost estimate tab. Add `heroku-estate.xlsx` to the saved-files list
+     only when it printed `ESTATE_OK`.
+  4. Make the one-line feedback offer per `SKILL.md`, as the last line of the message: after the web-handoff block below when that block is shown, otherwise after the close sentence (step 5). Step 3 has already run,
      so you know its `PLAN_OK`/`PLAN_SKIP` status — author the close **once** with
      that knowledge, never as a two-pass edit of an already-shown message:
      - If step 3 printed `PLAN_SKIP` (no `plan.json`), close with:
@@ -391,10 +441,9 @@ restricted to the Terraform policy checker.
        the Terraform and migration scripts' — everything is saved and I'll pick
        up from here."
      - If step 3 printed `PLAN_OK`, close with that same sentence and also name
-       `plan.json` in it as plain text, with no link (the What's next block
-       below carries the only link) — e.g. "Your decision report is saved at
+       `plan.json` in it as plain text, with the import page's address written out (the What's next block carries the clickable link) — e.g. "Your decision report is saved at
        `decision-report.html` (plus a Slack-friendly `DECISION.md`), and your
-       uploadable plan at `plan.json` — upload it to AWS Startups Migrate
+       uploadable plan at `plan.json` — upload it at AWS Startup Advisor (https://startups.aws.com/migrate/plans/import?source=plugin)
        to see if you qualify for AWS credits. If you decide to migrate, say 'generate the
        Terraform and migration scripts' — everything is saved and I'll pick up
        from here."
@@ -449,11 +498,11 @@ restricted to the Terraform policy checker.
      drop that sentence when the user declined or the command failed for another
      reason.
 
-     Then append the What's next block below, verbatim, replacing `<run_id>` in the link with the
+     Then append the What's next block below, verbatim, replacing `<run_id>` in both links with the
      run's `run_id` (from `.phase-status.json`), lowercased if it is a UUID so the
      `run=` value matches the plan's `runId`. It MUST begin with the "💬 What's
      next" heading. The call-to-action must be a Markdown link so it renders as
-     clickable text with no bare URL. Do not reword it — this copy is owned by the
+     clickable text with no bare URL. Never name AWS Startup Advisor's import page without its address: if you shorten or restate any of this, keep the address. (The plain-text mentions use `?source=plugin` without `run=` on purpose, to stay short; the two links in this block carry the run.) Do not reword it — this copy is owned by the
      web experience:
 
      > **💬 What's next**
@@ -461,9 +510,9 @@ restricted to the Terraform policy checker.
      > - **Refine your plan**
      >   Tell me what to change. For example: "use Fargate instead," "make it multi-region," or "reduce the cost."
      > - **See your AWS credits**
-     >   Sign in or create an account on AWS Startups Migrate, then upload plan.json to see the AWS migration credits you qualify for.
+     >   Sign in with your AWS Builder ID (or create one) on [AWS Startup Advisor](https://startups.aws.com/migrate/plans/import?source=plugin&run=<run_id>), the AWS Startups site where you import your migration plan, then upload plan.json to see the AWS migration credits you qualify for.
      >
-     > [Go to AWS Startups Migrate →](https://startups.aws.com/startups/en-US/migrate/credits?source=plugin&run=<run_id>)
+     > [Go to AWS Startup Advisor →](https://startups.aws.com/migrate/plans/import?source=plugin&run=<run_id>)
      >
      > After you upload, you also get:
      >
@@ -471,8 +520,7 @@ restricted to the Terraform policy checker.
      > - Monthly cost estimate
      > - Migration paths: AI agent, AWS expert, or AWS Partner
 
-     Ship note: this reaches customers only after the import page and the
-     ImportPlan API are both live in production. This `plan.json` import handoff
+     Note: this `plan.json` import handoff
      is separate from the base64url plan-share link gated off in
      `SKILL.md`/`feedback-collect.md`.
 - **B** → Load `references/phases/workshop/workshop.md`. Keep
@@ -481,7 +529,7 @@ restricted to the Terraform policy checker.
   active scenario carries into either) — do not advance to Generate directly.
 - **C** → **Run "Confirm execution choices" above first.** Then set
   `run_mode: "decide_and_execute"` and `current_phase` → `"generate"`. Continue
-  with the Feedback/Generate sidebars in `SKILL.md`.
+  to Generate per `SKILL.md` (no feedback offer here; it comes after Generate).
 
 ### Decide-complete resume
 

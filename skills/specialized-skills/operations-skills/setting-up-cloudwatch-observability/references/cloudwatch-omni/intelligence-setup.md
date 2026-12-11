@@ -1,14 +1,14 @@
 # Enabling and configuring CloudWatch Omni Intelligence
 
 This reference covers **first-time setup** of the CloudWatch Omni Intelligence
-layer: getting it turned on for a Space, attaching an optional customer-managed
-KMS key, and connecting the integrations that feed it. The Intelligence layer is
-what produces the **context graph** (the service/resource topology) and the insights and
-observations that answer "what changed" and "why".
+layer: turning it on (and off) with `intelligenceEnabled`, attaching an optional
+customer-managed KMS key, and connecting the integrations that feed it. The Intelligence layer is
+what produces the **context graph** (the service/resource topology) and the observations and
+anomalies that answer "what changed" and "why".
  Reading and interpreting that data is day-to-day use and belongs to
-`aws-observability`, not here: triaging insights, observations, or anomalies goes to
+`aws-observability`, not here: triaging observations or anomalies goes to
 `aws-observability` → `references/cloudwatch-omni/intelligence.md`, which also owns the
-public-versus-internal operation split and the fallback when no insight call is available;
+public-versus-internal operation split and the fallback when no observation call is available;
 a pure topology or blast-radius question goes to `aws-observability` →
 `references/cloudwatch-omni/context-graph.md`.
 
@@ -27,8 +27,9 @@ IAM namespace (for example `cloudwatch:PutIntelligenceConfiguration`,
 ## Setup order
 
 Turn the Intelligence layer on in this order. The context graph starts forming
-on its own once a Space exists and telemetry flows; the KMS and integration
-steps are refinements on top of that.
+on its own once a Space exists and telemetry flows; turning Intelligence on is
+what produces observations and anomalies, and the KMS and integration steps are
+refinements on top of that.
 
 1. **A Space must exist first.** The Intelligence layer is scoped to a Space, and
    a Space is scoped to one account and one Region — there is no separate
@@ -42,10 +43,14 @@ steps are refinements on top of that.
    hand; it comes with the Space. (Adding **more** Config-based discovery is the
    `AWS_CONFIG_SLREC` integration below, which is a separate, opt-in step with its
    own extra IAM.)
-3. **Optionally attach a customer-managed KMS key** with
-   `put-intelligence-configuration` (see below). This is the only knob the public
-   configuration surface exposes today. It is optional — without it, intelligence
-   data is encrypted under an AWS-owned key.
+3. **Turn Intelligence on** with
+   `aws cloudwatchomni put-intelligence-configuration --intelligence-enabled` (see
+   [Turning Intelligence on and off](#turning-intelligence-on-and-off)).
+   `intelligenceEnabled` is a boolean and is `false` until you set it, so a new
+   account has Intelligence off.
+4. **Optionally attach a customer-managed KMS key** with
+   `put-intelligence-configuration` (see below). It is optional — without it,
+   intelligence data is encrypted under an AWS-owned key.
 
 **Enablement triage starts with the client.** Before interpreting any `get`/`put-intelligence-configuration`
 result, verify the local AWS CLI / botocore carries the `cloudwatch-omni` model and upgrade it
@@ -53,12 +58,33 @@ if not — a too-old client fails *locally* with an invalid-choice or `UnknownSe
 before any request is sent, which is not evidence the service or feature is off (see
 Troubleshooting).
 
-Note on the "enabled" state: reading insights and observations (`ListInsights`,
-`ListObservations`) is day-to-day use, covered in `aws-observability` →
+Note on the "enabled" state: whether Intelligence is on is the account-level
+`intelligenceEnabled` value you set with `put-intelligence-configuration` and read back
+with `get-intelligence-configuration`. Reading the observations and anomalies it produces
+(`ListObservations`, `ListAnomalies`) is day-to-day use, covered in `aws-observability` →
 `references/cloudwatch-omni/intelligence.md`, not part of the setup surface this file owns.
-It is a different thing from the account-level configuration you set here with
-`put-intelligence-configuration`. This file covers only setup: the context graph, the KMS
+This file covers only setup: turning Intelligence on and off, the context graph, the KMS
 configuration, and the integrations.
+
+## Turning Intelligence on and off
+
+`intelligenceEnabled` is the on/off switch for the Intelligence layer of the calling
+account. It is a boolean, and it is `false` until it is set.
+
+| Action | CLI |
+|---|---|
+| Check whether Intelligence is on | `aws cloudwatchomni get-intelligence-configuration` (read `intelligenceEnabled`) |
+| Turn Intelligence on | `aws cloudwatchomni put-intelligence-configuration --intelligence-enabled` |
+| Turn Intelligence off | `aws cloudwatchomni put-intelligence-configuration --no-intelligence-enabled`. Turning off Omni Intelligence will cause existing observations and anomalies to be not available. Omni Intelligence will take some time to re-establish the baseline for the telemetries before creating any new observations and anomalies. |
+
+- Read the current state first and report it; do not turn Intelligence on or off without
+  the customer's explicit confirmation (it is an account-level change). Before turning it off,
+  tell the customer: Turning off Omni Intelligence will cause existing observations and anomalies to be not available. Omni Intelligence will take some time to re-establish the baseline for the telemetries before creating any new observations and anomalies.
+- `intelligenceEnabled` absent or `false` in the `get` response means Intelligence is off.
+  That is a configuration state, not an error and not a missing feature: the operation
+  answered, so the account can reach it.
+- After turning it on, observations and anomalies need telemetry and some processing time
+  before they appear (see [Verifying setup](#verifying-setup)).
 
 ## Configuring a customer-managed KMS key
 
@@ -73,15 +99,16 @@ reads the current state.
 | Remove the key (revert to AWS-owned) | `aws cloudwatchomni put-intelligence-configuration --remove-kms-key` |
 
 `get-intelligence-configuration` takes no input — the account comes from the
-caller's credentials — and returns the `accountId`, the configured `kmsKeyArn`
-(absent when none is set), and `createdAt`/`updatedAt`. If no configuration has
-ever been written, it returns the default (no key), not an error.
+caller's credentials — and returns the `accountId`, `intelligenceEnabled`, the
+configured `kmsKeyArn` (absent when none is set), and `createdAt`/`updatedAt`. If no
+configuration has ever been written, it returns the default (Intelligence off, no key),
+not an error.
 
 `put-intelligence-configuration` rules:
 
-- Send **exactly one** of `--kms-key-arn` or `--remove-kms-key`. Sending both is
-  a `ValidationException`; the public surface requires one of them (there is no
-  other public field to set).
+- `--kms-key-arn` and `--remove-kms-key` are mutually exclusive: sending both is a
+  `ValidationException`. Turning Intelligence on or off (`--intelligence-enabled` /
+  `--no-intelligence-enabled`) is a separate field of the same operation.
 - `--kms-key-arn` takes a **full key ARN only**, of the form
   `arn:<partition>:kms:<region>:<account-id>:key/<key-id>` (multi-Region keys use
   a `mrk-` key-id prefix). A key **alias** (`alias/...`) or a bare key ID is
@@ -99,7 +126,7 @@ ever been written, it returns the default (no key), not an error.
   configured** key.
 
 > **Revoking or deleting the key makes intelligence data unrecoverable.** The key
-> encrypts the stored insights, observations, and related intelligence data;
+> encrypts the stored observations, anomalies, and related intelligence data;
 > removing the key, disabling it, or deleting it crypto-shreds that data. Before
 > changing or removing a configured key, confirm with the customer that they
 > understand the existing intelligence data becomes permanently unreadable. Treat
@@ -167,26 +194,42 @@ and stop; do not describe a setup flow or substitute one type for another.
 
 ## Verifying setup
 
-- **KMS configuration:** `aws cloudwatchomni get-intelligence-configuration` — a
-  configured customer key appears as `kmsKeyArn`; its absence means the AWS-owned
-  key is in use.
+- **Intelligence on:** `aws cloudwatchomni get-intelligence-configuration` returns
+  `intelligenceEnabled: true`.
+- **KMS configuration:** the same call — a configured customer key appears as
+  `kmsKeyArn`; its absence means the AWS-owned key is in use.
 - **Integrations:** `aws cloudwatchomni list-integrations` (or `get-integration
   --identifier ...` for one) — check the `status`. `ACTIVE` is connected;
   `PENDING_OAUTH` means an OAuth integration (Slack) is still waiting on the
   browser authorization; `ERROR` or `FAILED` means the connection did not complete.
 - **A new Space needs warm-up time.** Even with everything configured, the context
-  graph and insights do not appear instantly — the layer needs telemetry and a few
-  processing cycles before the graph populates and insights form. An empty graph on
+  graph and observations do not appear instantly — the layer needs telemetry and a few
+  processing cycles before the graph populates and observations form. An empty graph on
   a just-created Space is expected for a while; it is not a misconfiguration.
 
 ## Troubleshooting
+
+> **When you answer an `AccessDeniedException` on `get`/`put-intelligence-configuration`,
+> always say both of these, even if not asked:** it is never "the account is not
+> allowlisted" (that is a 404 `UnknownOperationException`), and it is never "Intelligence
+> is off" (these two operations answer whether or not Intelligence is on). Then give the
+> causes that do apply, below.
 
 - **A 404, a 403, or a local client error on these operations.** The 404 / 403 /
   too-old-client model is owned by `aws-observability` →
   `references/cloudwatch-omni/context-graph.md`; read it there rather than re-deriving it
   here. The one setup-specific consequence: a 404 on `get`/`put-intelligence-configuration`
-  is about this account's access to the operation, **not** a separate "intelligence feature"
-  switch you can turn on from this file.
+  is about this account's access to the operation, and turning Intelligence on does not fix
+  it. Intelligence being off is a different, non-error state: `get-intelligence-configuration`
+  succeeds and returns `intelligenceEnabled` `false` (or omits it), and
+  `put-intelligence-configuration --intelligence-enabled` turns it on.
+- **`AccessDeniedException` with an empty message on `ListObservations` / `ListAnomalies`**
+  means Intelligence is off: `get-intelligence-configuration` returns `intelligenceEnabled`
+  `false` (the default until it is set), and `GetContextGraph` still works. Turn it on with
+  `put-intelligence-configuration --intelligence-enabled` after the customer confirms (see
+  [Turning Intelligence on and off](#turning-intelligence-on-and-off)). This does not apply to
+  `get`/`put-intelligence-configuration` themselves, which answer whether or not Intelligence
+  is on.
 - **`AccessDeniedException` and the KMS access check** (the setup-local half of the 403
   above). Beyond a missing `cloudwatch:<Operation>` action or access grant, a
   customer-managed key adds a second cause: the caller needs

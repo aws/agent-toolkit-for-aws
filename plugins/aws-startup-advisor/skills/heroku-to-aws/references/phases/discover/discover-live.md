@@ -34,6 +34,7 @@ For each app in `apps.json` that is in the manifest's `apps_selected`:
 | `id`          | `app_id` (real UUID — live discovery always has this)                                                                           |
 | `region.name` | `region` (preserve the source Heroku region name; use `null` if unavailable)                                                     |
 | `space.name`  | `space` (or `null`)                                                                                                             |
+| `internal_routing` | `internal_routing` (`true` only when the app-info capture says so; `false` otherwise, including apps outside a space)         |
 | `stack.name`  | `stack` (preserve the source name, or `null`); also feeds `heroku_generation`: `heroku-20`/`heroku-22`/`heroku-24` → `"cedar"`; contains `fir` or `cnb` → `"fir"`; else `"unknown"` |
 
 Set `generation_action: "detect_only"`, `discovery_status: "success"`. An app whose
@@ -72,6 +73,7 @@ For each add-on attached to a selected app:
 | `addon_service.name`                              | `provider` — `"heroku"` when the service name starts with `heroku-` (first-party data add-ons), otherwise the service name itself (matches the Terraform fragment's convention) |
 | `name`                                             | `addon_name` — the add-on's actual Heroku-assigned name                                                                                                                         |
 | `plan.price` (`cents`, `unit`)                    | `monthly_price_usd` = `cents / 100` when `unit == "month"` (optional field)                                                                                                     |
+| `attachments[]` (`app.name`)                      | `attached_apps` — the OTHER apps this add-on is attached to (owning app excluded, de-duplicated, sorted). Always write the field: `[]` when the add-on has no cross-app attachments. If the capture carries no `attachments` key at all, write `[]` and add `"add-on attachments not present in capture; shared data stores cannot be detected"` once to `live_metadata.limitations` |
 
 Resource entry: `resource_id: "addon:{app_name}:{addon_service}:{plan}:{addon_name}"`,
 `resource_type: "addon"`, `source: "live"`. `addon_name` is that add-on's `name`
@@ -111,6 +113,16 @@ text, keep the plan-only entry and record a warning):
   describe more than one database for apps with several Postgres add-ons — match
   each block to its resource entry by the add-on name it names, not by app alone.
   The `data_size_gb` value feeds downstream database-migration tool selection.
+  Also set `pg_role`: `"follower"` when a `Following:` line is present, `"fork"`
+  when a `Forked From:` line is present, otherwise `"leader"`; copy the referenced
+  attachment name (e.g. `HEROKU_POSTGRESQL_TEAL`) into `pg_leader` (or `null` for a
+  leader). Also record `pg_attachment_names`: the attachment names in the block's
+  `=== ...` header with the `_URL` suffix removed (e.g. `=== DATABASE_URL, HEROKU_POSTGRESQL_TEAL_URL`
+  → `["DATABASE", "HEROKU_POSTGRESQL_TEAL"]`); Design matches a follower's `pg_leader`
+  against its siblings' `pg_attachment_names` to find the leader. One app commonly owns a
+  leader plus one or more followers — without `pg_role` the Design phase sizes every one
+  of them as a separate database and the data-volume total double-counts. (Advanced-tier add-ons carry the same information
+  in `advanced_pools[]`; `pg_role` there is `"leader"` for the add-on itself.)
 - `redis-<app>.out` → `redis_version`, `maxmemory_policy`; set `ha_enabled: true`
   when the plan tier starts with `premium` or `private`, and
   `encryption_in_transit: true` for those tiers.
@@ -136,11 +148,16 @@ do not copy any part into the inventory, and record a warning.
 Populate `stages` from the per-pipeline capture; if `review_apps_enabled` is not
 derivable, set it `false` and append a note to `live_metadata.capture_warnings`.
 
-**Spaces** (`spaces.json` + `space-<space>.json` + `space-peerings-<space>.json`):
+**Spaces** (`spaces.json` + `space-<space>.json` + `space-peerings-<space>.json` +
+`space-trusted-ips-<space>.json` + `space-vpn-<space>.json`):
 `resource_id: "space:{space_name}"`, `resource_type: "space"`, config per the schema —
 `space_name`, `region`, `shield`, and `peering` filled from the peerings capture
 (`detected: true` with `vpc_id`/`peer_cidr` when an active peering exists; this is
-data Terraform discovery usually cannot see).
+data Terraform discovery usually cannot see); `trusted_ip_ranges` = the CIDR list from
+the trusted-ips capture (`[]` when the space has none, and `[]` with a
+`live_metadata.capture_warnings` note when the capture failed, never omitted);
+`vpn_connections` = one `{ "name", "public_ip" }` per connection from the VPN capture
+(`[]` when none or when the command was skipped, again with a warning note).
 
 All entries: `heroku_app` = owning app name, or `"unassociated"` for spaces and
 pipelines. `source: "live"` on every entry this fragment contributes.

@@ -95,7 +95,7 @@ the child is a `config_source` of that parent: emit no target, contribute its at
 the parent's `aws_config`, and emit one `skipped_config_source` warning naming what it
 contributed.
 
-Twenty-seven of the 33 `config_source` rows in `skip_mappings` are child types, and none of
+Twenty-seven of the 34 `config_source` rows in `skip_mappings` are child types, and none of
 the 19 `noise` rows are. The disposition was always derivable from the type path; only the
 description of what it contributes needed authoring.
 
@@ -139,10 +139,13 @@ would stop Azure Design at roughly the third resource of a real inventory — te
 dense with diagnostic settings, private endpoints, role assignments, action groups, and
 deployment records. So:
 
-- **Benign** — no SKU/tier/capacity property in `config`, **and** no non-zero cost in
-  consumption data → record in `warnings[]` and continue.
-- **Cost-bearing** — has a SKU/tier/capacity property, **or** appears in RDfA/billing
-  consumption with non-zero cost → **choose the best-fit category** from the rubrics on
+- **Benign** — no SKU/tier/capacity property in `config`, **and** either a consumption or
+  billing source was parsed this run and shows no non-zero cost for it, or none was parsed
+  and its provider namespace is configuration or metadata rather than a billable service
+  (the namespace test) → record in `warnings[]` and continue.
+- **Cost-bearing** — has a SKU/tier/capacity property, **or** appears with non-zero cost
+  in a consumption or billing source parsed this run, **or** (with none parsed) its provider
+  namespace names a billable service → **choose the best-fit category** from the rubrics on
   disk, load it, and apply its six criteria like any other pass-2 resource. Record
   `routing_provenance: "model_category"`, emit a `routed_by_model_category` warning naming
   the namespace and the category, and take `confidence: inferred`. This is not a STOP.
@@ -164,9 +167,11 @@ asks for the type to be filed. That should be rare.
 > A model-chosen _category_ is a fact-shaped judgement; the rubric it lands in still supplies
 > the opinion.
 
-The consumption test is mechanical whenever RDfA or billing ran, so a resource that
-costs money is never silently skipped. The namespace test is the fallback for an
-IaC-only run, where there is no consumption data to consult.
+The consumption test is mechanical only when a consumption or billing source was actually
+parsed this run. This skill parses none from an RDfA report (`discover-rdfa.md` § Step 4), so
+an RDfA-only run has no consumption data and uses the namespace test, as an IaC-only run does;
+absence of a SKU field never makes a resource benign by itself, so a resource that may cost
+money is not silently skipped.
 
 ### What a STOP writes
 
