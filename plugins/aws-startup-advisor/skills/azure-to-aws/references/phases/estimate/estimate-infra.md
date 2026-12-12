@@ -230,11 +230,11 @@ distinct places, and conflating them is the mistake to avoid:
 
 | Kind                     | Evidence                                                                                                                        | Needs metrics? |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| **Utilization-based**    | Observed P95 against the bands in `knowledge/estimate/rightsizing-thresholds.json`                                              | **Yes**        |
+| **Utilization-based**    | Observed P95 through the continuous engine in `knowledge/estimate/rightsizing-thresholds.json` (capacity × p95 × headroom, step-capped) | **Yes**        |
 | **Declared-waste-based** | What the IaC itself declares: a plan with zero apps, an `idle` flag, an unattached disk, a worker count above what any app uses | **No**         |
 
 Utilization-based right-sizing is unreachable without a metrics source, and
-`rightsizing-thresholds.json` `_precondition` forbids applying its bands to a
+`rightsizing-thresholds.json` `_precondition` forbids applying the measured rule to a
 declared SKU — a SKU is what was bought, not what is used. Declared-waste
 right-sizing is reachable from Terraform alone.
 
