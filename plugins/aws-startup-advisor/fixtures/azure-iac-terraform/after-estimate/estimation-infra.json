@@ -274,11 +274,11 @@
       "monthly": 0.0,
       "annual": 0.0,
       "basis": "none",
-      "explanation": "The delta is $0 because no size was changed, and there are two independent reasons. First, no utilization data was discovered (Terraform only, no RDfA and no az monitor metrics), so the P95 bands in rightsizing-thresholds.json are unreachable — its _precondition forbids applying them to a declared SKU. Second, the sizing tables therefore mapped every source SKU like-for-like, so the design's aws_config already equals the 1:1 lift on every priced line. This is NOT an uncomputed delta.",
+      "explanation": "The delta is $0 because no size was changed, and there are two independent reasons. First, no utilization data was discovered (Terraform only, no RDfA and no az monitor metrics), so the measured right-sizing engine in rightsizing-thresholds.json is unreachable — its _precondition forbids applying it to a declared SKU. Second, the sizing tables therefore mapped every source SKU like-for-like, so the design's aws_config already equals the 1:1 lift on every priced line. This is NOT an uncomputed delta.",
       "declared_waste_found": [
         "Microsoft.Web/serverfarms/tf:legacy — a P1v3 Windows App Service Plan with zero apps, carried into the design as idle: true. Real waste, worth acting on, but removing it is a Design decision; and its line is excluded from both totals as partial_rate, so it cannot move the delta."
       ],
-      "what_would_change_this": "Utilization data. With a P95 window of at least 14 days, the bands could reduce sizes on measured evidence and this delta would become non-zero."
+      "what_would_change_this": "Utilization data. With a P95 window of at least 14 days on the database (Flexible Server cpu_percent + memory_percent), the continuous right-sizing engine could reduce the RDS class on measured evidence and this delta would become non-zero. VM (EC2) and App Service (Elastic Beanstalk) sizing stays like-for-like regardless — VM right-sizing is deferred (compute.md § 5) and App Service plans carry no utilization metric."
     },
     "per_cluster": [
       {
