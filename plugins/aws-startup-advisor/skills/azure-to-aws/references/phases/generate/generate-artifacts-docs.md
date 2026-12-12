@@ -90,6 +90,14 @@ Required sections, in order:
 
 When `generation-ai.json` exists (the AI track ran on the assessment route), write sections 3 and 6 as the markdown headings `## Cutover sequence (tier order)` and `## Rollback / cutover notes` rather than bold items. The Cutover sequence section states that the AI switch stays at `<rollback_plan.flag_name>=<rollback_plan.default_value>` until the edge tier is cut over and verified, and only then follows the `generation-ai.json` `migration_plan.phases`; the Rollback section gives `<rollback_plan.flag_name>=<rollback_plan.default_value>` as the AI rollback step. Both values come from `generation-ai.json` and are written literally (for example `AI_PROVIDER=source`); `integration-validation.py` checks each section for that text. `integration-validation.py` reads only lines under a markdown heading: a bold item does not count, and a heading whose title names both rollback and cutover counts as Rollback only.
 
+### Durable Functions apps (only when the design has an `AWS Lambda durable functions` entry)
+
+Add a subsection to the guide naming each app in `aws_config.durable_app_azure_ids`. Say its
+orchestrator, activity, timer, and external-event code is ported to the AWS Durable Execution
+SDK (`design-refs/compute.md` § 8 has the mapping), that callers invoke the alias ARN, and repeat
+every `durable_*` warning from the design's `warnings[]`. The Terraform creates the functions; it
+does not port the code.
+
 ## Step 1a: MIGRATION_GUIDE.md — Database migration subsection
 Write this subsection whenever the Azure inventory or `aws-design.json` contains a data
 store of any engine: a relational database, Cosmos DB, Azure Cache for Redis, or anything

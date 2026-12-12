@@ -52,13 +52,15 @@ correct regardless of the surrounding architecture?** Architecture-invariant row
 admissible; everything else is a rubric decision. That is why the table is all
 infrastructure primitives with one exception (`managedClusters` → EKS), and why Azure
 Functions → Lambda is _not_ a fast-path row: a function inside an otherwise
-Fargate-based workload may belong on Fargate, and a durable or long-running function
-hits the eliminator anyway.
+Fargate-based workload may belong on Fargate, a durable function routes to Lambda
+durable functions instead (`compute.md` § 8), and a long-running function hits the
+eliminator anyway.
 
 Note the unit carefully. The rubric row is the **plan**
 (`Microsoft.Web/serverfarms`), not the function app — a site never gets its own entry
 (see § The App Service Plan cost trap). A hosted site's `kind` narrows the plan's
-candidate set to {Lambda, Fargate}; it does not make the site a mapping subject.
+candidate set to {Lambda, AWS Lambda durable functions, Fargate}; it does not make the
+site a mapping subject.
 
 ## Unknown types: two different unknowns
 
@@ -234,6 +236,10 @@ be read; these describe what was decided.
 | `routed_by_child_type_rule`          | a child type folded into its parent by `child_type_rule`. `detail` MUST name the parent and what was contributed                                                                                                                                |
 | `availability_downgrade_from_source` | the source database is zone-redundant / HA but the target is single-AZ, because no availability answer was recorded. `severity: "review"` — the customer silently loses HA they were paying for unless this is said out loud (`database.md` §1) |
 | `cdn_required_by_geography`          | `user_geography` is `multi-region` or `global` and the design added CloudFront that the Azure inventory did not already imply. `detail` MUST name the geography value                                                                           |
+| `durable_entity_no_equivalent`       | a Durable Functions app uses durable entities (`compute.md` § 8). `detail` MUST name the app and the entity                                                                                                            |
+| `durable_execution_limit`            | a Durable Functions orchestration is eternal (`ContinueAsNew`), runs longer than one year, or would exceed 30,000 durable operations or 100 MB per execution (`compute.md` § 8)                                       |
+| `durable_activity_over_timeout`      | a Durable Functions activity runs longer than the Lambda function timeout (`compute.md` § 8)                                                                                                                           |
+| `durable_runtime_unsupported`        | a Durable Functions app's language has no Lambda managed runtime with durable functions, e.g. PowerShell (`compute.md` § 8)                                                                                            |
 | `<hard_blocker key>`                 | a `hard_blockers` row, e.g. `azure_edition_windows_server`; `severity: "blocker"`                                                                                                                                                               |
 
 A cost-bearing unknown and an untranslated type produce a `halt` entry, **not** a
