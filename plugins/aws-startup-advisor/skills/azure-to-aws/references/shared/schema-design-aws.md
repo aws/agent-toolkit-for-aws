@@ -51,6 +51,7 @@ A resource with an AWS target.
   "is_compute_unit": false, // true on the entry that carries a cluster's compute sizing
   "sizing_source": {}, // REQUIRED when is_compute_unit — see § sizing_provenance
   "sizing_provenance": "table", // REQUIRED whenever aws_config carries a size — see § sizing_provenance
+  "declared_reason": "burstable_no_baseline", // OPTIONAL — on a table/model_prior pick a measured engine could have resized; why the source class was kept — see § sizing_provenance
   "hosted_app_azure_ids": [], // REQUIRED on a Microsoft.Web/serverfarms entry — the apps folded into this plan
   "sizing_note": "<optional free text — why this size, and what no sizing table covered>", // beside sizing_source / sizing_provenance
   "rationale": "<one or two sentences a customer can read>"
@@ -223,13 +224,23 @@ number and both stay green. Writing `table` when no row was consulted is the fai
 field is here to prevent — and it is the one failure a reviewer cannot detect from the
 artifact alone.
 
-Two corollaries:
+Three corollaries:
 
 - `sizing_source` records the Azure **input** (`{"sku_name": "S1", "worker_count": 2}`).
   `sizing_provenance` records where the **output** came from. They are different claims
   and neither substitutes for the other.
 - A `model_prior` entry SHOULD carry a `warnings[]` entry naming the type that has no
   sizing row, so the gap is visible in the report and fixable in one place.
+- `declared_reason` is an OPTIONAL key beside `sizing_provenance` on a `table` or
+  `model_prior` pick that a measured engine (`rightsizing-thresholds.json`) could in
+  principle have resized but did not: it records WHY the like-for-like class was kept, and
+  carries `confidence: inferred`. Closed vocabulary (`database.md` § 6 is the authority
+  for the values and where each is stamped): `burstable_no_baseline` and `conservative`
+  are **deliberate holds** — the metrics were eligible, the class was kept on purpose;
+  `insufficient`, `short_window` and `memory_unavailable` are **data gaps** — a metric row
+  was not eligible, so no measured downsize ran. The report groups the two senses
+  differently (`phases/generate/generate-artifacts-report.md` ⟨rightsizing_limitations⟩),
+  so a data-limited size is never reported as a deliberate one.
 
 ## `warnings[]`
 
