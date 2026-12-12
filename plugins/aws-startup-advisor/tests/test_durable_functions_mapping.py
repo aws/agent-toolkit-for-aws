@@ -75,6 +75,9 @@ def test_estimate_prices_durable_from_shared_rows() -> None:
         assert isinstance(pricing[key], (int, float)), key
     assert "no_quantity" in row
     assert "does read the `lambda_durable_functions` rows" in " ".join(text.split())
+    compute = _flat(AZURE / "design-refs" / "compute.md")
+    assert "states no rate" not in compute, "compute.md must not contradict the shared rate fields"
+    assert "prices this line from its three rate fields" in compute
 
 
 def test_generate_emits_durable_config_alias_policy_and_pin() -> None:
@@ -107,3 +110,7 @@ def test_architect_references_name_durable_functions() -> None:
     assert "Lambda durable functions" in lam
     challenger = [ln for ln in _read(ARCHITECT / "challenger.md").splitlines() if ln.startswith("| Step Functions")]
     assert any("Lambda durable functions" in ln for ln in challenger), challenger
+    for path in sorted(ARCHITECT.glob("*.md")):
+        flat = _flat(path)
+        for stale in ("Lambda constraints (15 min", "stateless, <15 min", "15-min execution timeout", "15-minute Lambda"):
+            assert stale not in flat, f"{path.name}: stale Lambda timeout {stale!r}"

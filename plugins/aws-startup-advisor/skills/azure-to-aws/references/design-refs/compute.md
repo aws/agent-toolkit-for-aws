@@ -244,8 +244,9 @@ docs for the chosen runtime. The design's Region check reports this label as `un
 Region was not looked up.
 
 Cite § 8 and criterion 2.2 in the rationale. Pricing is in
-`references/vendored/pricing/aws-infra-pricing.json` (`lambda_durable_functions`); this
-file states no rate.
+`references/vendored/pricing/aws-infra-pricing.json` (`lambda_durable_functions`).
+`estimate-infra.md` prices this line from its three rate fields once a measured execution,
+operation, and data volume exists, the same `no_quantity` gate Lambda itself uses.
 
 ## Status — build step 5
 
