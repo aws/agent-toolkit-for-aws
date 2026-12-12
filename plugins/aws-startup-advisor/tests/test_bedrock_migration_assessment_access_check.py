@@ -28,6 +28,15 @@ def _load(name: str, path: Path):
 
 
 AC = _load("bma_access_check", SCRIPT)
+AR = _load("bma_access_report", BMA / "scripts" / "access_report.py")
+
+
+def test_the_status_labels_cover_exactly_the_check_statuses() -> None:
+    """F7: access_report.ACCESS_STATUS_LABELS must carry one label per access-check SEVERITY status
+    and no extra keys, so the two stay in step. A status with no label renders its raw token to the
+    founder in both reports, and a stale key (the pre-#937 needs_marketplace_perms) hides a status
+    that was renamed (needs_account_access)."""
+    assert set(AR.ACCESS_STATUS_LABELS) == set(AC.SEVERITY)
 
 
 def _resp(model_id: str = "us.anthropic.claude-sonnet-5", region: str = "AVAILABLE", authz: str = "AUTHORIZED",
