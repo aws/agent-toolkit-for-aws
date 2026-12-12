@@ -106,30 +106,49 @@ inline cost-disclosure comment, same convention as `compliance.tf`.
 ## Part 4 — Least-privilege IAM (the enforcement that makes the guardrail real)
 
 A guardrail only protects calls that actually pass it. Scope the application role and
-**force the guardrail**:
+**force the guardrail** with a paired `Allow` + explicit `Deny` on the same actions and
+resources (the AWS-documented pattern for `bedrock:GuardrailIdentifier`):
 
 ```json
-{
-  "Effect": "Allow",
-  "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream", "bedrock:Converse", "bedrock:ConverseStream"],
-  "Resource": ["arn:aws:bedrock:REGION::foundation-model/MODEL_ID", "arn:aws:bedrock:REGION:ACCOUNT:inference-profile/PROFILE_ID"],
-  "Condition": { "StringEquals": { "bedrock:GuardrailIdentifier": "arn:aws:bedrock:REGION:ACCOUNT:guardrail/GUARDRAIL_ID" } }
-}
+[
+  {
+    "Sid": "BedrockInvokeModelScoped",
+    "Effect": "Allow",
+    "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+    "Resource": ["arn:aws:bedrock:REGION::foundation-model/MODEL_ID", "arn:aws:bedrock:REGION:ACCOUNT:inference-profile/PROFILE_ID"],
+    "Condition": { "StringEquals": { "bedrock:GuardrailIdentifier": "arn:aws:bedrock:REGION:ACCOUNT:guardrail/GUARDRAIL_ID" } }
+  },
+  {
+    "Sid": "BedrockInvokeModelDenyWithoutGuardrail",
+    "Effect": "Deny",
+    "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+    "Resource": ["arn:aws:bedrock:REGION::foundation-model/MODEL_ID", "arn:aws:bedrock:REGION:ACCOUNT:inference-profile/PROFILE_ID"],
+    "Condition": { "StringNotEquals": { "bedrock:GuardrailIdentifier": "arn:aws:bedrock:REGION:ACCOUNT:guardrail/GUARDRAIL_ID" } }
+  }
+]
 ```
 
 - Scope `Resource` to the **specific** model/inference-profile ARNs the app uses —
-  never `*`.
-- The `bedrock:GuardrailIdentifier` condition means a call **without** the guardrail
-  is denied — the guardrail cannot be bypassed by omitting it.
+  never `*`. The `Allow` and the `Deny` must list the **same** actions and resources.
+- The explicit `Deny` is what makes the guardrail un-bypassable. The `Allow` alone only
+  grants the guarded call; it does **not** stop a different `bedrock:InvokeModel` grant
+  the role may hold (even `*`) from serving an unguarded call. The `Deny` with
+  `StringNotEquals` refuses the same call whenever the pinned guardrail is absent, so no
+  other permission can get around it — "no matter what other permissions the user might
+  have" (`guardrails-permissions-id.html`).
+- `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` are the IAM actions
+  that also authorize the Converse and ConverseStream operations, so this two-action pair
+  covers all four runtime operations the condition applies to — there are no separate
+  `bedrock:Converse*` IAM actions to list.
 - The condition pins the guardrail's **DRAFT** version (the version-less ARN above —
   `setup_bedrock.sh` creates a DRAFT guardrail). If you publish a numbered version and
-  point the app at it, update the condition value to match (append `:N`) or widen it
-  with `ArnLike` on `arn:aws:bedrock:REGION:ACCOUNT:guardrail/GUARDRAIL_ID:*` for any
+  point the app at it, update **both** condition values to match (append `:N`) or widen
+  them with `ArnLike` on `arn:aws:bedrock:REGION:ACCOUNT:guardrail/GUARDRAIL_ID:*` for any
   version — otherwise the call is denied.
-- The condition key is honoured only on the `bedrock:` inference APIs (InvokeModel,
-  InvokeModelWithResponseStream, Converse, ConverseStream). A `bedrock-mantle`
-  (OpenAI-compatible Responses) route cannot be IAM-forced; apply the guardrail on that
-  path with the `ApplyGuardrail` API in application code (see Part 1's endpoint-tension note).
+- The condition key is honoured only on those `bedrock:` inference operations. A
+  `bedrock-mantle` (OpenAI-compatible Responses) route cannot be IAM-forced; apply the
+  guardrail on that path with the `ApplyGuardrail` API in application code (see Part 1's
+  endpoint-tension note).
 - For regulated accounts, add an SCP denying `bedrock:InvokeModel*` without the
   guardrail condition org-wide (defense-in-depth).
 - Separate the logging-config admin permission (`bedrock:PutModelInvocationLoggingConfiguration`)

@@ -1077,8 +1077,45 @@ def test_guardrail_arn_pins_the_identifier_and_grants_apply() -> None:
     guardrail = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:guardrail/abc123"
     statements = {s["Sid"]: s for s in SHARED_IAM.generate_policy([arn], "us-east-1", ACCOUNT, guardrail_arn=guardrail)["Statement"]}
     assert statements["BedrockInvokeModelScoped"]["Condition"] == {"StringEquals": {"bedrock:GuardrailIdentifier": guardrail}}
+    # Explicit Deny on the same actions/resource with StringNotEquals: the pinned guardrail
+    # cannot be bypassed even by another bedrock:InvokeModel grant (guardrails-permissions-id.html).
+    deny = statements["BedrockInvokeModelDenyWithoutGuardrail"]
+    assert deny["Effect"] == "Deny" and deny["Condition"] == {"StringNotEquals": {"bedrock:GuardrailIdentifier": guardrail}}
+    assert deny["Resource"] == statements["BedrockInvokeModelScoped"]["Resource"]
+    assert deny["Action"] == ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
     assert statements["BedrockApplyGuardrail"]["Resource"] == [guardrail]
     assert statements["BedrockApplyGuardrail"]["Action"] == ["bedrock:ApplyGuardrail", "bedrock:GetGuardrail"]
+
+
+def test_guardrail_leaves_an_unconditionable_target_out_of_the_condition() -> None:
+    # A Converse target (guardrail-capable) and a chat_completions GPT target (the condition
+    # cannot reach the /openai/v1 surface) under one guardrail: the first is pinned with the
+    # StringEquals Allow + StringNotEquals Deny, the second gets an unconditioned Allow so it
+    # is not denied, and both reference the guardrail only in the conditioned/apply statements.
+    haiku = "us.anthropic.claude-haiku-5-5"
+    gpt = "us.openai.gpt-5.6-terra"
+    guardrail = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:guardrail/abc123"
+    statements = {s["Sid"]: s for s in SHARED_IAM.generate_policy(
+        [haiku, gpt], "us-east-1", ACCOUNT, target_apis={haiku: {"converse"}, gpt: {"chat_completions"}},
+        guardrail_arn=guardrail)["Statement"]}
+    conditioned = set(statements["BedrockInvokeModelScoped"]["Resource"])
+    unconditioned = set(statements["BedrockInvokeModelUnguarded"]["Resource"])
+    assert any(haiku in r for r in conditioned) and not any(gpt in r for r in conditioned)
+    assert any(gpt in r for r in unconditioned) and not any(haiku in r for r in unconditioned)
+    assert "Condition" not in statements["BedrockInvokeModelUnguarded"]
+    assert statements["BedrockInvokeModelDenyWithoutGuardrail"]["Resource"] == sorted(conditioned)
+
+
+def test_guardrail_on_an_embedding_only_plan_pins_nothing_but_still_grants_apply() -> None:
+    # Titan embeddings do not support Guardrails, so an embedding-only compliance plan creates
+    # the guardrail (for ApplyGuardrail in app code) but pins no condition and adds no Deny.
+    titan = "amazon.titan-embed-text-v2:0"
+    guardrail = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:guardrail/abc123"
+    statements = {s["Sid"]: s for s in SHARED_IAM.generate_policy(
+        [titan], "us-east-1", ACCOUNT, target_apis={titan: {"invoke"}}, guardrail_arn=guardrail)["Statement"]}
+    assert "BedrockInvokeModelScoped" not in statements and "BedrockInvokeModelDenyWithoutGuardrail" not in statements
+    assert any(titan in r for r in statements["BedrockInvokeModelUnguarded"]["Resource"])
+    assert statements["BedrockApplyGuardrail"]["Resource"] == [guardrail]
 
 
 def test_guardrail_arn_accepts_runtime_substituted_placeholders() -> None:
@@ -1112,8 +1149,10 @@ def test_guardrail_on_a_mantle_only_plan_fails_closed() -> None:
 
 # --------------------------------------------------------------------------- guardrail renderer
 
-def _hipaa_run(tmp_path: Path) -> Path:
-    run = _run(tmp_path, "bma-generate-same-model")
+def _hipaa_run(tmp_path: Path, fixture: str = "bma-generate-tier-range") -> Path:
+    # tier-range carries a Converse route (guardrail-conditionable) and an Anthropic-messages
+    # route (not), so it exercises both the pinned and the unconditioned branches.
+    run = _run(tmp_path, fixture)
     _edit(run / "preferences.json", lambda d: d["design_constraints"]["compliance"].update(value=["hipaa"]))
     return run
 
@@ -1122,12 +1161,53 @@ def test_compliance_run_creates_a_guardrail_and_pins_it_in_the_policy(tmp_path: 
     plan = GEN.build_plan(_hipaa_run(tmp_path))
     assert plan["guardrail"] and plan["guardrail"]["regimes"] == ["hipaa"]
     sids = {s["Sid"]: s for s in plan["iam_policy"]["Statement"]}
+    # the Converse route is guardrail-capable, so its InvokeModel/Converse is pinned to the
+    # guardrail (StringEquals) and an explicit StringNotEquals Deny covers the same resources.
     assert sids["BedrockInvokeModelScoped"]["Condition"]["StringEquals"]["bedrock:GuardrailIdentifier"].endswith(":guardrail/GUARDRAIL_ID")
+    deny = sids["BedrockInvokeModelDenyWithoutGuardrail"]
+    assert deny["Effect"] == "Deny" and deny["Resource"] == sids["BedrockInvokeModelScoped"]["Resource"]
     assert sids["BedrockApplyGuardrail"]["Action"] == ["bedrock:ApplyGuardrail", "bedrock:GetGuardrail"]
     setup = GEN.render_setup(plan)
     assert "aws bedrock create-guardrail" in setup and 'echo "== 3a.' in setup
     assert "s/GUARDRAIL_ID/$GUARDRAIL_ID/g" in setup
+    # setup_bedrock.sh hands the created guardrail's ARN to the routes as BEDROCK_GUARDRAIL_ID.
+    assert "BEDROCK_GUARDRAIL_ID=arn:$PARTITION:bedrock:$REGION:$ACCOUNT_ID:guardrail/$GUARDRAIL_ID" in setup
     assert "US_SOCIAL_SECURITY_NUMBER" in setup and "PROMPT_ATTACK" in setup  # hipaa PII + prompt-attack filter
+
+
+def test_every_conditioned_route_renders_the_pinned_guardrail(tmp_path: Path) -> None:
+    # F1 invariant: every route the IAM policy pins with bedrock:GuardrailIdentifier renders a
+    # call that actually sends that guardrail, and every route left out of the condition does not
+    # (otherwise the policy would deny the generated call, or a route would claim unenforced cover).
+    plan = GEN.build_plan(_hipaa_run(tmp_path))
+    sids = {s["Sid"]: s for s in plan["iam_policy"]["Statement"]}
+    conditioned = set(sids["BedrockInvokeModelScoped"]["Resource"])
+    assert conditioned
+    saw_conditioned = saw_plain = False
+    for route in plan["routes"]:
+        rendered = GEN.render_route(route, plan["guardrail"])
+        compile(rendered, route["route_id"], "exec")  # the guardrailed template is valid Python
+        if any(route["aws_model_id"] in res for res in conditioned):
+            saw_conditioned = True
+            assert "_guardrail_id()" in rendered and "GUARDRAIL_VERSION = 'DRAFT'" in rendered, route["route_id"]
+        else:
+            saw_plain = True
+            assert "_guardrail_id()" not in rendered, route["route_id"]
+    assert saw_conditioned and saw_plain
+
+
+def test_compliance_run_on_compat_only_routes_creates_guardrail_but_pins_nothing(tmp_path: Path) -> None:
+    # bma-generate-same-model is a single chat_completions (OpenAI-compatible) route. The
+    # bedrock:GuardrailIdentifier condition cannot reach the /openai/v1 surface, so the guardrail
+    # is still created (for app-code ApplyGuardrail) but nothing is pinned and no route is denied.
+    plan = GEN.build_plan(_hipaa_run(tmp_path, "bma-generate-same-model"))
+    assert plan["guardrail"]
+    sids = {s["Sid"]: s for s in plan["iam_policy"]["Statement"]}
+    assert "BedrockInvokeModelScoped" not in sids and "BedrockInvokeModelDenyWithoutGuardrail" not in sids
+    assert sids["BedrockInvokeModelUnguarded"]["Resource"] and "Condition" not in sids["BedrockInvokeModelUnguarded"]
+    assert sids["BedrockApplyGuardrail"]["Action"] == ["bedrock:ApplyGuardrail", "bedrock:GetGuardrail"]
+    assert any("left out of the bedrock:GuardrailIdentifier condition" in d for d in plan["disclosures"])
+    assert all("_guardrail_id()" not in GEN.render_route(r, plan["guardrail"]) for r in plan["routes"])
 
 
 def test_compliance_run_emits_valid_guardrail_json_and_parseable_bash(tmp_path: Path) -> None:

@@ -262,9 +262,46 @@ def test_the_security_appendix_phrasing_switches_on_whether_artifacts_exist(tmp_
     assert "will create" in estimate_only and "will pin" in estimate_only
     assert "Generate the migration artifacts for the costed breakdown" in estimate_only
     ctx["generated"] = True
+    ctx["guardrail"] = {"created": True, "pinned": True}  # a conditionable route was generated
     generated = REPORT.render_security(ctx)
     assert "setup_bedrock.sh</code> creates it" in generated and "pins the" in generated
     assert "README's hardening section" in generated
+
+
+def test_an_unknown_compliance_answer_adds_no_security_appendix(tmp_path: Path) -> None:
+    # "unknown" is not a regime (generate-ai.py drops it alongside "none"), so it builds no guardrail
+    # and warrants no security appendix — the report must not imply a posture the run never produced.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["unknown"]
+    assert REPORT._regimes(ctx["data"]["preferences.json"]) == []
+    assert "appendix-security" not in REPORT.sections_for(ctx)
+
+
+def test_a_compat_only_compliance_run_creates_the_guardrail_but_claims_no_pin(tmp_path: Path) -> None:
+    # Guardrail created (bedrock:ApplyGuardrail) but no bedrock:GuardrailIdentifier in the policy:
+    # the appendix must credit the guardrail yet say it is enforced in app code, not pinned by IAM.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    ctx["generated"] = True
+    ctx["guardrail"] = {"created": True, "pinned": False}
+    html = REPORT.render_security(ctx)
+    assert "setup_bedrock.sh</code> creates it" in html            # the guardrail is created
+    assert "does <strong>not</strong> pin" in html and "enforced in application code" in html
+    assert "pins the <code>bedrock:GuardrailIdentifier" not in html  # no false IAM-denial claim
+
+
+def test_a_mantle_only_compliance_run_claims_no_guardrail_and_no_pin(tmp_path: Path) -> None:
+    # Mantle-only generated run: no guardrail was created and nothing is pinned, so the appendix must
+    # not claim setup_bedrock.sh creates a guardrail or that iam-policy.json pins the condition.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    ctx["generated"] = True
+    ctx["guardrail"] = {"created": False, "pinned": False}
+    html = REPORT.render_security(ctx)
+    assert "is <strong>not</strong> generated for this run" in html
+    assert "setup_bedrock.sh</code> creates it" not in html
+    assert "pins the <code>bedrock:GuardrailIdentifier" not in html
+    assert "bedrock:ApplyGuardrail" in html  # the recommended application-code enforcement path
 
 
 def test_the_security_appendix_names_only_the_regimes_pii_widening(tmp_path: Path) -> None:
