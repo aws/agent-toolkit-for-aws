@@ -14,7 +14,7 @@ sub-second cold starts.
 
 Against Nitro Sandboxes (ECS Managed Instances tasks, EKS pods, or EC2 with Firecracker):
 both give a VM boundary per workload. Lambda MicroVMs manages the instances and
-networking; Nitro Sandboxes run on instances you own, which buys instance-type choice,
+networking; Nitro Sandboxes run on instances you own, which buys instance-type choice, and agents can now mount Amazon S3 Files/EFS file systems without VPC configuration,
 bin-packing, Capacity Reservations, and a confidential mode with attestation.
 
 ## Hard limits (verify via MCP — volatile)
