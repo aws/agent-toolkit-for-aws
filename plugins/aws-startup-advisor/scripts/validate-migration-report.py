@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import re
 import sys
@@ -1983,6 +1984,66 @@ def _validate_accessibility(html: str) -> list[str]:
     return errors
 
 
+def _load_access_report():
+    """Load bedrock-migration-assessment's scripts/access_report.py (the shared source of the
+    model-access vocabulary and the gate-vs-table decision). Returns the module, or None when the
+    sibling skill cannot be read. Only reached on a combined run, which always has BMA installed.
+    The three bases mirror integration-validation.py's ENGINE_DIRS so the packaged validator resolves
+    the same module: the plugin layout (skills/bedrock-migration-assessment beside scripts/), the
+    gamma-skillset archive layout (this file is copied into skills/<host>/scripts/ and the assessment
+    ships beside the host at skills/bedrock-migration-assessment), and the plugin-root fallback."""
+    for base in (Path(__file__).resolve().parent.parent / "skills" / "bedrock-migration-assessment",
+                 Path(__file__).resolve().parent.parent.parent / "bedrock-migration-assessment",
+                 Path(__file__).resolve().parent.parent):
+        module_file = base / "scripts" / "access_report.py"
+        if not module_file.is_file():
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location("validate_access_report", module_file)
+            module = importlib.util.module_from_spec(spec)
+            before = sys.dont_write_bytecode
+            sys.dont_write_bytecode = True  # leave no __pycache__ inside the other skill
+            try:
+                spec.loader.exec_module(module)
+            finally:
+                sys.dont_write_bytecode = before
+            return module
+        except (Exception, SystemExit):  # noqa: BLE001
+            return None
+    return None
+
+
+def _validate_access_section(html: str, migration_dir: Path | None) -> list[str]:
+    """In a combined run the host report inherits the assessment's Bedrock model-access go-live
+    gate: integration-validation.py report splices a <section id="exec-access">. Require it, and
+    require it to agree with access-readiness.json — the gate when access was not read, the per-model
+    table when it was (report-integration-validation.md, PR 5 of #933). Not a combined run (no
+    integration-validation.json in --migration-dir) -> nothing to require here."""
+    if migration_dir is None or not (migration_dir / "integration-validation.json").is_file():
+        return []
+    rerun = "run integration-validation.py report again"
+    count = _section_id_counts(html).get("exec-access", 0)
+    if count != 1:
+        return [f'a combined run must render exactly one <section id="exec-access"> (the Bedrock '
+                f"model-access go-live gate); the report has {count}; {rerun}"]
+    access_mod = _load_access_report()
+    if access_mod is None:
+        return ["cannot read bedrock-migration-assessment scripts/access_report.py to check the "
+                "exec-access section; both skills must come from the same plugin release"]
+    state, _data, digest = access_mod.section_state(migration_dir / "access-readiness.json")
+    tag = re.search(r'<section\b[^>]*\bid=["\']exec-access["\'][^>]*>', html, re.IGNORECASE)
+    attrs = dict(re.findall(r'\b(data-[a-z0-9-]+)=["\']([^"\']*)["\']', tag.group(0) if tag else ""))
+    if state == "table":
+        if attrs.get("data-access-read") != "true":
+            return [f"exec-access is the gate but access-readiness.json has model results; {rerun}"]
+        if attrs.get("data-source-sha256") != digest:
+            return [f"exec-access section was rendered from another access-readiness.json; {rerun}"]
+        return []
+    if attrs.get("data-access-read") != "false":
+        return [f"exec-access claims access was read but the run has no usable access-readiness.json; {rerun}"]
+    return []
+
+
 def _validate_integration_section(html: str, migration_dir: Path | None) -> list[str]:
     """The integration-validation section matches integration-validation.json (report-integration-validation.md)."""
     if migration_dir is None:
@@ -2873,6 +2934,7 @@ def validate_report(
     # Catch verbatim copies of the reference fixture into a real run.
     errors.extend(_validate_fixture_bleed(html, migration_dir))
     errors.extend(_validate_integration_section(html, migration_dir))
+    errors.extend(_validate_access_section(html, migration_dir))
     errors.extend(_validate_ai_block(html, migration_dir, mode))
 
     # What-if workshop scenario table — required when ≥2 scenarios were snapshotted.

@@ -35,6 +35,7 @@ def _load(name: str, file: str):
 
 
 readiness = _load("bma_report_readiness", "readiness.py")
+access_report = _load("bma_report_access", "access_report.py")
 
 REPORT = "migration-report.html"
 DECISION_REPORT = "decision-report.html"
@@ -238,21 +239,13 @@ def gather(run_dir: Path) -> dict:
             except OSError as exc:
                 raise ReportError("artifact_unreadable", f"{name}: {exc}")
     # The Access check's result (access-check.py --out access-readiness.json) is an optional check artifact,
-    # not a phase artifact: it drives exec-access when present, well-shaped, AND checked against this exact
-    # design (design_sha256 equal to the design just read above), and is ignored otherwise — a stale result
-    # from an earlier or different design is worse than none, so a mismatch renders the go-live gate too.
-    access = None
-    access_path = run_dir / "access-readiness.json"
-    if access_path.is_file():
-        try:
-            access_raw = access_path.read_bytes()
-            parsed = json.loads(access_raw.decode("utf-8"))
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-            parsed = None
-        if isinstance(parsed, dict) and parsed.get("check") == "access" and parsed.get("ok") is True \
-                and isinstance(parsed.get("targets"), list) and parsed.get("design_sha256") == inputs["aws-design-ai.json"]:
-            access = parsed
-            inputs["access-readiness.json"] = hashlib.sha256(access_raw).hexdigest()
+    # not a phase artifact: it drives exec-access when present, well-shaped, and still for the current design,
+    # and is ignored otherwise so a malformed, absent, or stale-design file renders the go-live gate rather
+    # than failing the report. access_report.section_state is the one reader that decides table-vs-gate, so the
+    # assessment report, the combined-run report, and the validator never disagree.
+    access_state, access, access_digest = access_report.section_state(run_dir / "access-readiness.json")
+    if access_state == "table" and access_digest is not None:
+        inputs["access-readiness.json"] = access_digest
     return {"migration_id": status["migration_id"], "generated": generated, "data": data, "capability_gaps": capability_gaps,
             "access": access, "inputs": dict(sorted(inputs.items(), key=lambda kv: ("/" in kv[0], kv[0])))}
 
@@ -417,20 +410,10 @@ def _gap_risk(gap: dict) -> str:
     return f"Not designed: {e(what)}. {e(gap['detail'])}; keep it on its current provider or plan its move separately."
 
 
-# PROPOSED founder-facing copy (PR 3 of #933). This wording is a proposal pending the Startups-team /
-# brand sign-off noted in the PR; it has not been approved as final. The whole report is already a
-# "draft for review" (see the footer), and this section inherits that framing.
-ACCESS_STATUS_LABELS = {
-    "enabled": "Reachable now",
-    "requested_pending": "Access requested — pending",
-    "not_available_in_region": "Not served in this Region",
-    "model_not_found": "Not found in this Region",
-    "needs_explicit_enable": "Enable on the Bedrock console",
-    "needs_first_use_form": "Enable and submit the use-case form",
-    "needs_mantle": "Verify on the bedrock-mantle endpoint",
-    "needs_account_access": "Account not authorized — contact AWS",
-    "unknown": "Not verified",
-}
+# The status vocabulary and founder-facing copy are the shared SSOT in access_report.py, so this
+# section and the combined-run report (scripts/integration-validation.py) stay in lockstep. That
+# wording is PROPOSED, pending the Startups-team / brand sign-off noted in #933.
+ACCESS_STATUS_LABELS = access_report.ACCESS_STATUS_LABELS
 
 
 def render_access(ctx: dict) -> str:
@@ -438,25 +421,14 @@ def render_access(ctx: dict) -> str:
     access-readiness.json it reports each model's reachability; without it, it is the gate itself,
     telling the reader to verify access before cutover and never implying a model is reachable."""
     access = ctx.get("access")
-    targets = [t for t in (access.get("targets") or []) if isinstance(t, dict)] if access else []
+    targets = access_report.target_rows(access) if access else []
     if not access or not targets:
-        return _section("exec-access",
-                        "<p>Model access has not been verified for this run. A model can be designed and priced "
-                        "and still be unreachable until it is enabled on your account — access is approved "
-                        "separately from quota, and neither implies the other. Before you move any traffic, run "
-                        "the bedrock-migration-assessment Access check for every recommended model and confirm "
-                        "each one is reachable. Until then, treat model access as unconfirmed.</p>")
+        return _section("exec-access", access_report.GATE_BODY)
     rows = [[f"<code>{e(t.get('source_model_id'))}</code>", f"<code>{e(t.get('aws_model_id'))}</code>",
-             e(ACCESS_STATUS_LABELS.get(t.get("status"), t.get("status"))), e(t.get("detail"))] for t in targets]
+             e(access_report.status_label(t.get("status"))), e(t.get("detail"))] for t in targets]
     region = access.get("availability_region") or access.get("design_region")
-    top = ACCESS_STATUS_LABELS.get(access.get("status"), access.get("status"))
-    intro = (f"<p>Checked against the access you captured{f' for {e(region)}' if region else ''}. "
-             f"Overall: {e(top)}. A Reachable-now status means the account has model access; for anything else, "
-             "complete the step shown before you move traffic. The calling role still needs its own permission "
-             "to invoke each model on the endpoint it uses (<code>bedrock:InvokeModel</code>, or "
-             "<code>bedrock-mantle:CreateInference</code> for a Mantle target) — this check reads account-level "
-             "access, not IAM. This reflects the access at capture time, so re-check close to cutover.</p>")
-    return _section("exec-access", intro + _table("Model access readiness",
+    top = access_report.status_label(access.get("status"))
+    return _section("exec-access", access_report.intro(region, top) + _table("Model access readiness",
                     ["Source model", "Bedrock model", "Access status", "What to do"], rows))
 
 
