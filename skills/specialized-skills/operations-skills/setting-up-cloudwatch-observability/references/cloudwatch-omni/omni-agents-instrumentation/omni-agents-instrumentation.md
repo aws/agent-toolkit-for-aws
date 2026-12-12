@@ -572,7 +572,7 @@ Label every deployed stage (prod, staging, a canary) so its traces can be told a
 >
 > 1. The setting for each stage on its platform: `OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=<stage>`, appended to any value already there, in that stage's own config.
 > 2. **The same `OTEL_SERVICE_NAME` in every stage**, written into each stage's config (for AgentCore, in each runtime's `envVars` JSON), so the stages report as one agent.
-> 3. The platform's own step: on **AgentCore**, the `envVars` JSON (or `--env` on `agentcore deploy`), then **`agentcore validate`**; on **Lambda**, next to the ADOT layer's wrapper, **`AWS_LAMBDA_EXEC_WRAPPER=/opt/otel-instrument`** for Python; on ECS, the task definition; on EKS, the Deployment manifest.
+> 3. The platform's own step: on **AgentCore**, the runtime's `envVars` in `agentcore/agentcore.json`, then **`agentcore deploy`**; on **Lambda**, next to the ADOT layer's wrapper, **`AWS_LAMBDA_EXEC_WRAPPER=/opt/otel-instrument`** for Python; on ECS, the task definition; on EKS, the Deployment manifest.
 > 4. That values are compared exactly, so `prod`, `production` and `Prod` are three environments: pick one name per stage and use it everywhere.
 > 5. **Use `deployment.environment.name` only**, not the older `deployment.environment` key, and not both: replace the old key where it's set.
 > 6. That it's a resource attribute in telemetry, not an AWS resource tag, and applies to telemetry sent after the change.
