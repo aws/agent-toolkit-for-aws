@@ -7,7 +7,7 @@ The primary plugin for the Agent Toolkit for AWS. This plugin gives your AI codi
 ### Claude Code
 
 ```
-/plugin install aws-core@claude-plugins-official
+/plugin install aws-core@anthropic-plugin-directory
 /reload-plugins
 ```
 
