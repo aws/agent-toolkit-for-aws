@@ -60,6 +60,10 @@ fresh decision without being touched or archived.
 - `DECISION.md` carries the same callout as one Markdown paragraph (💡 lead, same wording rules, Markdown apply link) directly under the cost line.
 - The Decision gate's "See your AWS credits" web handoff (upload `plan.json` to AWS Startup Advisor) is a different program and stays as is; this callout does not replace it.
 
+## Beanstalk mode in the service mapping (both modes)
+
+Name which Beanstalk mode a formation landed on wherever `exec-services` names Elastic Beanstalk, because the two differ in what the customer operates and how the line is priced: `elastic_beanstalk` renders as "Beanstalk Standard (EC2)" and `elastic_beanstalk_cluster` as "Beanstalk Cluster (Amazon EKS)". Never write a bare "Elastic Beanstalk" for either. A design that mixes them lists both, one row per formation, exactly as a mixed EB/Fargate design already does.
+
 ## Decision CTA and `DECISION.md`
 
 - **`decision-cta` (required, decision mode only):** `<section id="decision-cta">` — "**Ready to execute?** Say \"generate the Terraform and migration scripts\" and I'll produce the full execution pack (Terraform, migration scripts, MIGRATION_GUIDE.md) from this same analysis." Plus the canonical fixed line: "This decision report was generated without execution artifacts; the full migration report replaces it if you proceed." Decision mode renders no "Next steps" list (the one-sentence next action in `decision-summary` stays); full mode renders the decision-summary `<h3>Next steps</h3><ol class="compact">` from `generate-report.md` instead and never renders `decision-cta`.

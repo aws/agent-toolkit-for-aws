@@ -6,9 +6,9 @@ _input:
   - heroku-resource-inventory.json
   - preferences.json
 _knowledge:
-  - { file: knowledge/design/dyno-eb-sizing.json, _when: "inventory has a formation AND (design_constraints.compute_target.default is elastic_beanstalk OR design_constraints.compute_target.value is elastic_beanstalk OR design_constraints.compute_target is absent OR any compute_target override is elastic_beanstalk)" }
-  - { file: knowledge/design/dyno-fargate-sizing.json, _when: "inventory has a formation AND (design_constraints.compute_target.default is ecs-fargate OR design_constraints.compute_target.value is ecs-fargate OR design_constraints.compute_target.default is elastic_beanstalk OR design_constraints.compute_target.value is elastic_beanstalk OR design_constraints.compute_target is absent OR any compute_target override is ecs-fargate)" }
-  - { file: knowledge/design/eks-pod-sizing.json, _when: "inventory has a formation AND (design_constraints.compute_target.default is eks-managed or eks-or-ecs OR design_constraints.compute_target.value is eks-managed or eks-or-ecs)" }
+  - { file: knowledge/design/dyno-eb-sizing.json, _when: "inventory has a formation AND (design_constraints.compute_target.default is exactly elastic_beanstalk OR design_constraints.compute_target.value is exactly elastic_beanstalk OR design_constraints.compute_target is absent OR any compute_target override is exactly elastic_beanstalk). elastic_beanstalk_cluster does NOT load this table: it takes its requests and node type from eks-pod-sizing.json." }
+  - { file: knowledge/design/dyno-fargate-sizing.json, _when: "inventory has a formation AND (design_constraints.compute_target.default is ecs-fargate OR design_constraints.compute_target.value is ecs-fargate OR design_constraints.compute_target.default is exactly elastic_beanstalk OR design_constraints.compute_target.value is exactly elastic_beanstalk OR design_constraints.compute_target is absent OR any compute_target override is ecs-fargate)" }
+  - { file: knowledge/design/eks-pod-sizing.json, _when: "inventory has a formation AND (design_constraints.compute_target.default is eks-managed or eks-or-ecs or elastic_beanstalk_cluster OR design_constraints.compute_target.value is eks-managed or eks-or-ecs or elastic_beanstalk_cluster OR any compute_target override is elastic_beanstalk_cluster). Beanstalk Cluster uses its rows for cpu and memory requests and its node_size_rank for the node type, exactly as the EKS branch does." }
   - { file: knowledge/design/postgres-rds-sizing.json, _when: "inventory has a heroku-postgresql addon" }
   - { file: knowledge/design/redis-elasticache-sizing.json, _when: "inventory has a heroku-redis addon OR a rediscloud addon" }
   - { file: knowledge/design/kafka-msk-sizing.json, _when: "inventory has a heroku-kafka addon" }
@@ -88,9 +88,10 @@ per-formation `overrides[]`; legacy `compute_target.value` is accepted only for
 reused older preferences. The EKS branch (`design-eks`, fired by its `_when` trigger
 when the global compute target selects EKS) is an ALTERNATIVE path, not an addition:
 it maps ALL formations to EKS pods + an `eks_cluster` aggregate instead of the
-EB/Fargate paths. On the EB default path, persistent non-web formations with
-`quantity > 1` route to Fargate to preserve Heroku worker capacity because EB
-SingleInstance cannot horizontally scale that process model.
+EB/Fargate paths. On the Beanstalk **Standard** path, persistent non-web formations with
+`quantity > 1` route to Fargate to preserve Heroku worker capacity, because a Standard
+single-instance environment holds one instance. Beanstalk **Cluster** has no such limit:
+it runs a non-web formation at its dyno count as replicas, so nothing routes off it.
 On the Fargate path, a web formation gets `ecs_mode: "express"` only when its app does not resolve to CNB (`app_containerization_method != "cnb_heroku_builder"`); CNB web formations use a standard ECS service (`ecs_mode_reason: "cnb_image"`) because their image comes from the app's ECR repository and an image-tag variable, which the Express template does not support.
 
 ---

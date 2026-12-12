@@ -97,6 +97,12 @@
         "references/phases/generate/generate-terraform-beanstalk.md"
       ]
     },
+    "generate: terraform-beanstalk-cluster fragment": {
+      "orchestrator": "references/phases/generate/generate.md",
+      "files": [
+        "references/phases/generate/generate-terraform-beanstalk-cluster.md"
+      ]
+    },
     "generate: terraform-dns fragment": {
       "orchestrator": "references/phases/generate/generate.md",
       "files": [

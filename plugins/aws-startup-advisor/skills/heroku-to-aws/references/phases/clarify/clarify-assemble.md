@@ -79,24 +79,25 @@ Write `$MIGRATION_DIR/preferences.json`:
   },
   "design_constraints": {
     "compute_target": {
-      "default": "<Q12c default target: elastic_beanstalk|ecs-fargate|eks-managed|eks-or-ecs>",
+      "default": "<Q12c default target: elastic_beanstalk|elastic_beanstalk_cluster|ecs-fargate|eks-managed|eks-or-ecs>",
       "overrides": [
         {
           "formation": "<heroku_app>:<process_type>",
-          "value": "<elastic_beanstalk|ecs-fargate>",
+          "value": "<elastic_beanstalk|elastic_beanstalk_cluster|ecs-fargate>",
           "reason": "<why this formation differs from the default>",
           "chosen_by": "user|system_forced"
         }
       ],
       "chosen_by": "user|system_recommended|default",
       "recommendation": {
-        "value": "elastic_beanstalk|ecs-fargate|eks-managed|eks-or-ecs|mixed",
+        "value": "elastic_beanstalk|elastic_beanstalk_cluster|ecs-fargate|eks-managed|eks-or-ecs|mixed",
         "confidence": "high|medium|low",
         "reasons": ["<short reason strings>"],
         "scale_note": "<optional: '{N} formations' when Q12c step 4a flipped the recommendation to Fargate; omit otherwise>"
       }
     },
-    "eb_deploy_method": { "value": "<Q12d value; omit when resolved compute plan has no EB formations>", "chosen_by": "user|default" }
+    "eb_deploy_method": { "value": "<Q12d value; omit when the resolved compute plan has no Beanstalk formations of either mode>", "chosen_by": "user|default" },
+    "cluster_process_commands": { "<heroku_app>:<process_type>": "<Q12c Cluster follow-up: start command, or image_default; omit the key when no follow-up was asked>" }
   },
   "commercial": {
     "heroku_contract": {
@@ -146,8 +147,8 @@ Do **not** write a `workshop` object from Clarify. The what-if workshop
 7. `data.database_ha`, `data.redis_ha`, `data.kafka_retention_days` are omitted entirely when those services are not present in the inventory.
 7a. `data.database_sizing_basis` and `data.rightsizing_candidates_shown` are written together, and only when Q6d fired (interview § Q6d). `rightsizing_candidates_shown` lists the `resource_id` of every Postgres add-on shown in the Q6d table; Design 2B step 2a applies the measured basis to those add-ons only. `sources.Q6d` is `"user"` only when the user picked an option; a skipped or fast-pathed Q6d is `"default"` with `database_sizing_basis: "plan"`.
 7b. `commercial.heroku_contract` is written only when Q16 was answered with a contract (interview § Q16); "none" or an invoice-backed inventory omits `commercial` entirely.
-8. `design_constraints.compute_target` uses the structured Q12c shape (`default`, `overrides`, `chosen_by`, `recommendation`). Existing reused preferences with legacy `compute_target.value` may be read by Design for backward compatibility, but newly assembled preferences MUST write the structured shape. `recommendation.scale_note` is optional: Q12c step 4a writes it (`"{N} formations"`) when the non-release formation count is above 40, and it is preserved unchanged when the user takes option 2 (EB override), on reuse (interview Step 0), and in workshop snapshots (`scenarios/scenario-NNN.preferences.json` is a copy of this file). Preferences written before the field existed simply lack it; never synthesize it.
-9. `design_constraints.eb_deploy_method` is required when the resolved compute plan includes at least one Elastic Beanstalk formation; omit it for all-Fargate or all-EKS targets.
+8. `design_constraints.compute_target` uses the structured Q12c shape (`default`, `overrides`, `chosen_by`, `recommendation`). Existing reused preferences with legacy `compute_target.value` may be read by Design for backward compatibility, but newly assembled preferences MUST write the structured shape. `recommendation.scale_note` is optional: Q12c step 4a writes it (`"{N} formations"`) when the non-release formation count is above 40, and it is preserved unchanged when the user takes option 3 (the Standard override), on reuse (interview Step 0), and in workshop snapshots (`scenarios/scenario-NNN.preferences.json` is a copy of this file). Preferences written before the field existed simply lack it; never synthesize it.
+9. `design_constraints.eb_deploy_method` is required when the resolved compute plan includes at least one Beanstalk formation of either mode (`elastic_beanstalk` or `elastic_beanstalk_cluster`); omit it for all-Fargate or all-EKS targets. `"codepipeline"` is valid only when at least one formation resolves to `elastic_beanstalk`: a Cluster environment has no Beanstalk platform for its deploy stage to hand a source tree to, so a Cluster-only plan takes `"github_actions"` or `"manual"`.
 10. Omit `workshop` on Clarify assemble — workshop mode owns that object.
 11. `operational.dockerfile_apps` is written only when `operational.containerization_status` is `"partial"` (Q12b follow-up): a non-empty array of inventory `apps[].app_name` values that already have a Dockerfile, including every `container`-stack app. Omit it for `containerized` and `buildpack_only`. Generate resolves each app's containerization method as `stack == "container"` or listed here → `dockerfile`, otherwise `operational.containerization_method`; an app's resolution is **never** inferred from its stack alone.
 12. `global.startup_program_status` is always written (Q17 fires on both paths) and is one of `"has_credits"`, `"eligible_founders"`, `"eligible_portfolio"`, `"unknown"`. `sources.Q17` is `"user"` only when the founder picked an option; a skipped or "use defaults for the rest" Q17 writes `"unknown"` with `sources.Q17: "default"` and lists `Q17` in `metadata.questions_defaulted`. The report (`references/shared/report-decision-core.md` § Startup credits callout) renders a tier only for `eligible_*` / `has_credits` and neutral wording for `"unknown"`; nothing in Design or Estimate reads this field, so it never moves the number.
@@ -174,16 +175,16 @@ Before handing off to Design:
 - [ ] `global.startup_program_status` is one of `"has_credits"`, `"eligible_founders"`, `"eligible_portfolio"`, `"unknown"`, and `sources.Q17` is present; an `eligible_*` or `has_credits` value only with `sources.Q17` = `"user"`
 - [ ] `operational.containerization_status` is populated
 - [ ] `operational.log_retention_days`, when present (fresh or reused preferences alike), is an integer 1–3653; Generate maps it to the Elastic Beanstalk `RetentionInDays` domain (smallest accepted value >= the preference — `clarify-interview.md` Q13), so a value outside 1–3653 is rejected here, not rounded
-- [ ] `design_constraints.compute_target.default` is one of: `"elastic_beanstalk"`, `"ecs-fargate"`, `"eks-managed"`, `"eks-or-ecs"`
+- [ ] `design_constraints.compute_target.default` is one of: `"elastic_beanstalk"`, `"elastic_beanstalk_cluster"`, `"ecs-fargate"`, `"eks-managed"`, `"eks-or-ecs"`
 - [ ] `design_constraints.compute_target.chosen_by` is one of: `"user"`, `"system_recommended"`, `"default"`
 - [ ] `design_constraints.compute_target.overrides[]` entries, when present, have `formation`, `value`, `reason`, and `chosen_by`
-- [ ] `design_constraints.compute_target.overrides[].value` is one of: `"elastic_beanstalk"`, `"ecs-fargate"`
+- [ ] `design_constraints.compute_target.overrides[].value` is one of: `"elastic_beanstalk"`, `"elastic_beanstalk_cluster"`, `"ecs-fargate"`
 - [ ] `design_constraints.compute_target.overrides[].chosen_by` is one of: `"user"`, `"system_forced"`
-- [ ] `design_constraints.compute_target.recommendation.value` is one of: `"elastic_beanstalk"`, `"ecs-fargate"`, `"eks-managed"`, `"eks-or-ecs"`, `"mixed"`
+- [ ] `design_constraints.compute_target.recommendation.value` is one of: `"elastic_beanstalk"`, `"elastic_beanstalk_cluster"`, `"ecs-fargate"`, `"eks-managed"`, `"eks-or-ecs"`, `"mixed"`
 - [ ] `design_constraints.compute_target.recommendation.confidence` is one of: `"high"`, `"medium"`, `"low"`
 - [ ] `design_constraints.compute_target.recommendation.reasons` is a non-empty array
 - [ ] `design_constraints.compute_target.recommendation.scale_note`, when present, is a string; when present and `chosen_by` is `"system_recommended"`, `compute_target.default` is `"ecs-fargate"` (the accepted recommendation is written, not just described)
-- [ ] If the resolved compute plan includes Elastic Beanstalk → `design_constraints.eb_deploy_method.value` is one of: `"github_actions"`, `"codepipeline"`, `"manual"`
+- [ ] If the resolved compute plan includes a Beanstalk formation of either mode → `design_constraints.eb_deploy_method.value` is one of: `"github_actions"`, `"codepipeline"`, `"manual"`; and when no formation resolves to `elastic_beanstalk`, it is not `"codepipeline"`
 - [ ] If `design_constraints.eb_deploy_method` is present → `design_constraints.eb_deploy_method.chosen_by` is `"user"` or `"default"`
 - [ ] If `operational.containerization_method` is `"cnb_heroku_builder"` → `operational.container_registry` is `"ecr"` (Q12 validation; Generate halts on the combination)
 - [ ] If `operational.containerization_method` is `"cnb_heroku_builder"` and `design_constraints.eb_deploy_method.value` is `"codepipeline"` → no app with an Elastic Beanstalk formation in the resolved compute plan resolves to CNB per app (an EB app resolves to CNB when its inventory `stack` is not `"container"` and it is not listed in `operational.dockerfile_apps[]` — the Q12d / `pipeline.tf` rule). A container-stack or `dockerfile_apps` EB app on CodePipeline beside a buildpack app on Fargate is valid; an actual CNB EB app on CodePipeline is not (Generate halts on it)

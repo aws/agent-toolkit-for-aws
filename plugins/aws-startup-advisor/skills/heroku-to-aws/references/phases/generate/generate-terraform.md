@@ -51,9 +51,20 @@ Generate `$MIGRATION_DIR/terraform/` with the following file organization. Only 
 - `main.tf`, `baseline.tf`, `variables.tf`, `outputs.tf` — ALWAYS emitted (`baseline.tf` is workload-independent; opting out takes two steps — delete the file AND remove its three contact variables — documented in MIGRATION_GUIDE.md Phase 1)
 - `vpc.tf` — Emitted when `vpc_design` is present in `aws-design.json` (either existing or new VPC)
 - `compute.tf` — Emitted when `aws_service` contains "Fargate" or "ALB" entries
+**Beanstalk Cluster and the data-store security groups.** A Cluster environment's replicas
+run on nodes Elastic Beanstalk creates, and the service exposes no pod or node
+security-group option — the only `security-groups` option is on the ALB. So a rule naming
+`aws_security_group.app` never admits them. For every data store the design emits (RDS,
+Aurora, ElastiCache, MSK) add a second ingress rule on each of its ports (6379 for ElastiCache, 9094 and 9092 for MSK) whose `cidr_blocks`
+are the CIDRs of the subnets recorded in the Cluster entries' `aws_config.subnets`.
+Terraform creates those subnets on the `new_vpc` path and reads them on `existing_vpc`, so
+the range resolves at apply time without knowing anything about the environment. Without
+this rule the replicas start, pass no probe, and fail to reach the database with no
+generated error to read.
+
 - `beanstalk.tf` — Emitted when `aws_service` contains "Elastic Beanstalk" entries
-- `ecr.tf` — Emitted when at least one app resolves to the CNB containerization method (Step 5.5 § "Containerization method per app") AND `preferences.operational.container_registry` is `"ecr"` or absent (one repository per CNB app; see Step 5.5 § `ecr.tf`). Independent of the compute target: an all-Fargate plan with CNB apps gets it too. Never emitted for `container_registry: "external"`.
-- `.github/workflows/deploy-eb.yml` (one EB app) or `.github/workflows/deploy-eb-<eb_app_slug>.yml`, one per EB app (two or more; § EB name resolution) — Emitted when `aws_service` contains "Elastic Beanstalk" entries and `preferences.design_constraints.eb_deploy_method.value` is `"github_actions"` or absent (default)
+- `ecr.tf` — Emitted when at least one app resolves to the CNB containerization method (Step 5.5 § "Containerization method per app") **or** has a Beanstalk Cluster service (CI builds its images, whatever the method), AND `preferences.operational.container_registry` is `"ecr"` or absent (one repository per such app; see Step 5.5 § `ecr.tf`). Independent of the compute target: an all-Fargate plan with CNB apps gets it too. Never emitted for `container_registry: "external"`.
+- `.github/workflows/deploy-eb.yml` (one EB app) or `.github/workflows/deploy-eb-<eb_app_slug>.yml`, one per EB app with Standard formations (two or more EB apps; § EB name resolution) — Emitted when `aws_service` contains "Elastic Beanstalk" entries and `preferences.design_constraints.eb_deploy_method.value` is `"github_actions"` or absent (default)
 - `.github/workflows/promote.yml` — Emitted alongside the deploy workflow (same condition; both are required for `github_actions`). The Heroku `pipelines:promote` equivalent: redeploys an existing application version to the production environments behind a GitHub environment approval (see § `promote.yml`)
 - `pipeline.tf` — Emitted only when `aws_service` contains "Elastic Beanstalk" entries and `preferences.design_constraints.eb_deploy_method.value` is `"codepipeline"`
 - `database.tf` — Emitted when `aws_service` contains "RDS" or "Aurora" entries
@@ -70,7 +81,8 @@ Generate `$MIGRATION_DIR/terraform/` with the following file organization. Only 
 | AWS Service in `aws-design.json`   | Target File                                                                                                     |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | Fargate, ALB                       | `compute.tf`                                                                                                    |
-| Elastic Beanstalk                  | `beanstalk.tf`; plus `.github/workflows/deploy-eb.yml` (or one `deploy-eb-<eb_app_slug>.yml` per app with two or more EB apps) and `promote.yml` for `github_actions`, or `pipeline.tf` for `codepipeline` |
+| Elastic Beanstalk                  | `beanstalk.tf`; plus `.github/workflows/deploy-eb.yml` (or one `deploy-eb-<eb_app_slug>.yml` per app with Standard formations when there are two or more EB apps) and `promote.yml` for `github_actions`, or `pipeline.tf` for `codepipeline` |
+| Beanstalk Cluster                  | `generate-terraform-beanstalk-cluster.md`: no Terraform for the environment — the three IAM roles are a documented prerequisite and arrive as `variables.tf` ARNs; plus `.github/workflows/deploy-eb-cluster.yml`, or one `deploy-eb-cluster-<eb_app_slug>.yml` per Cluster app when the design has two or more Beanstalk apps across both modes. **No `beanstalk.tf` and no Cluster environment in Terraform** — the AWS provider cannot express a Cluster environment, so the environment is created by the official GitHub Action. `codepipeline` is not offered for Cluster |
 | RDS PostgreSQL, Aurora PostgreSQL  | `database.tf`                                                                                                   |
 | ElastiCache Valkey (or ElastiCache Redis when `aws_config.engine` is `redis`) | `cache.tf` |
 | Amazon MSK                         | `messaging.tf`                                                                                                  |
@@ -793,6 +805,20 @@ resource "aws_security_group" "database" {
     description     = "PostgreSQL from application compute"
   }
 
+  # {{IF has_beanstalk_cluster}}
+  # Beanstalk Cluster replicas are not in aws_security_group.app: Elastic Beanstalk
+  # creates the EKS nodes and exposes no option for a pod or node security group, so
+  # the only group this skill can name is the ALB's. Admit the node subnets by CIDR
+  # instead — Terraform owns those subnets, so the range is known at apply time.
+  ingress {
+    from_port   = 5432
+    to_port     = 5432
+    protocol    = "tcp"
+    cidr_blocks = [for s in <the Cluster environment's subnets> : s.cidr_block]
+    description = "PostgreSQL from Beanstalk Cluster node subnets"
+  }
+  # {{ENDIF}}
+
   # {{IF migration_approach == "interim_cutover_data_first"}}
   # INTERIM ONLY — Heroku app still on Heroku, reaching this database.
   # Bounded allowlist, never 0.0.0.0/0. Populate interim_heroku_ingress_cidrs in
@@ -846,6 +872,17 @@ resource "aws_security_group" "cache" {
     description     = "Redis from application compute"
   }
 
+  # {{IF has_beanstalk_cluster}}
+  # Beanstalk Cluster replicas are not in aws_security_group.app (see the database group).
+  ingress {
+    from_port   = 6379
+    to_port     = 6379
+    protocol    = "tcp"
+    cidr_blocks = [for s in <the Cluster environment's subnets> : s.cidr_block]
+    description = "Redis from Beanstalk Cluster node subnets"
+  }
+  # {{ENDIF}}
+
   egress {
     from_port   = 0
     to_port     = 0
@@ -877,6 +914,17 @@ resource "aws_security_group" "messaging" {
     description     = "Kafka TLS from application compute"
   }
 
+  # {{IF has_beanstalk_cluster}}
+  # Beanstalk Cluster replicas are not in aws_security_group.app (see the database group).
+  ingress {
+    from_port   = 9094
+    to_port     = 9094
+    protocol    = "tcp"
+    cidr_blocks = [for s in <the Cluster environment's subnets> : s.cidr_block]
+    description = "Kafka TLS from Beanstalk Cluster node subnets"
+  }
+  # {{ENDIF}}
+
   ingress {
     from_port       = 9092
     to_port         = 9092
@@ -884,6 +932,17 @@ resource "aws_security_group" "messaging" {
     security_groups = [aws_security_group.app.id]
     description     = "Kafka plaintext from application compute"
   }
+
+  # {{IF has_beanstalk_cluster}}
+  # Beanstalk Cluster replicas are not in aws_security_group.app (see the database group).
+  ingress {
+    from_port   = 9092
+    to_port     = 9092
+    protocol    = "tcp"
+    cidr_blocks = [for s in <the Cluster environment's subnets> : s.cidr_block]
+    description = "Kafka plaintext from Beanstalk Cluster node subnets"
+  }
+  # {{ENDIF}}
 
   egress {
     from_port   = 0
@@ -1051,13 +1110,19 @@ x86 host or CI (`ubuntu-latest` is amd64) rather than drop the flag. Never emit
 `runtime_platform { cpu_architecture = "ARM64" }` or a Graviton instance type for a CNB
 app, whatever `preferences.workshop.cpu_architecture` says.
 
-### `ecr.tf` — Image repositories (only for apps whose `app_containerization_method == "cnb_heroku_builder"`, `container_registry` `"ecr"`)
+### `ecr.tf` — Image repositories (CNB apps, and apps with a Beanstalk Cluster service; `container_registry` `"ecr"`)
 
 One repository per CNB Heroku app (not per process type: every process type runs the same
-image with a different entrypoint). Emit alongside `compute.tf` and/or `beanstalk.tf`,
-whichever the app's formations land on. Apps that resolve to `"dockerfile"` get no
-repository here (they keep whatever registry they use today). Skip the file when no app
-resolves to CNB.
+image with a different entrypoint), and one per app with a Beanstalk Cluster service, whatever
+its containerization method: Beanstalk does not build a Cluster image, so CI pushes one image
+per process type to that repository under distinct tags. Emit alongside `compute.tf` and/or
+`beanstalk.tf`, whichever the app's formations land on. An app that resolves to `"dockerfile"`
+and has no Cluster service gets no repository here (it keeps whatever registry it uses today).
+Skip the file when no app qualifies.
+
+When `container_registry` is `"external"` and any app has a Cluster service, **halt and inform**:
+the Cluster workflow and guide push to ECR only, so ask the user to choose another compute target
+for it or set `container_registry` to `"ecr"`.
 
 ```hcl
 resource "aws_ecr_repository" "<app_name>" {
@@ -1084,6 +1149,9 @@ output "ecr_repository_url_<app_name>" {
   value = aws_ecr_repository.<app_name>.repository_url
 }
 ```
+
+For an app with a Cluster service, `countNumber` is 30 times its number of Cluster process types, so
+the last 30 runs stay available for rollback.
 
 **Selecting the process type.** A pack-built image's entrypoint is its default process
 (`/cnb/process/web`); anything passed as the container _command_ becomes an argument to

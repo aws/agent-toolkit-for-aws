@@ -32,6 +32,9 @@ _fragments:
   - _id: terraform-beanstalk
     _trigger: { _when: "aws-design.json has a service with aws_service == 'Elastic Beanstalk'" }
     _file: phases/generate/generate-terraform-beanstalk.md
+  - _id: terraform-beanstalk-cluster
+    _trigger: { _when: "aws-design.json has a service with aws_service == 'Beanstalk Cluster'" }
+    _file: phases/generate/generate-terraform-beanstalk-cluster.md
   - _id: terraform-dns
     _trigger: { _when: "preferences.json data.dns_strategy == 'route53' AND at least one heroku-resource-inventory.json domain belongs to a heroku_app whose web formation is Elastic Beanstalk or Fargate in aws-design.json" }
     _file: phases/generate/generate-terraform-dns.md
@@ -105,9 +108,13 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "if EKS is in the design, terraform/eks.tf exists WITH cluster + node group resources, AND a kubernetes/ directory has namespace + deployment manifests"
     _on_failure: _halt_and_inform
-  - _assert: "if Elastic Beanstalk is in the design, terraform/beanstalk.tf exists; if preferences.design_constraints.eb_deploy_method.value is github_actions or absent, .github/workflows/deploy-eb.yml exists (one EB app) or one .github/workflows/deploy-eb-<slug>.yml exists per EB app (two or more), AND .github/workflows/promote.yml exists; if codepipeline, terraform/pipeline.tf exists; if manual, no automated deploy artifact is required"
+  - _assert: "if Elastic Beanstalk is in the design, terraform/beanstalk.tf exists; if preferences.design_constraints.eb_deploy_method.value is github_actions or absent, .github/workflows/deploy-eb.yml exists (exactly one Beanstalk app across both modes) or one .github/workflows/deploy-eb-<slug>.yml exists per app with Standard formations (otherwise), AND .github/workflows/promote.yml exists; if codepipeline, terraform/pipeline.tf exists; if manual, no automated deploy artifact is required"
     _on_failure: _halt_and_inform
   - _assert: "if aws-design.json has a service whose aws_service is 'Fargate' or 'ALB', terraform/compute.tf exists; if one contains 'RDS PostgreSQL' or 'Aurora PostgreSQL', terraform/database.tf exists; if one is 'ElastiCache Valkey' or 'ElastiCache Redis', terraform/cache.tf exists; if one is 'Amazon MSK', terraform/messaging.tf exists. A generation-warnings.json entry does not stand in for any of these files."
+    _on_failure: _halt_and_inform
+  - _assert: "if Beanstalk Cluster is in the design: (a) NO Terraform file declares an aws_iam_role for the cluster, node, observability or image-build role (they are fixed-name account-level roles the console creates; generating them fails on an account that already has them), AND terraform/variables.tf declares required eb_cluster_role_arn, eb_node_role_arn and eb_observability_role_arn string variables with no defaults, AND no Terraform file declares an aws_elastic_beanstalk_environment for a Cluster entry (the provider rejects the Cluster tier); (b) terraform/ecr.tf declares one aws_ecr_repository per Cluster app, and MIGRATION_GUIDE.md carries the role prerequisite before any Cluster deploy step; (c) if preferences.design_constraints.eb_deploy_method.value is github_actions, codepipeline or absent (codepipeline cannot deploy a Cluster environment, so its Cluster formations fall back to the workflow), .github/workflows/deploy-eb-cluster.yml exists when the design has exactly one Beanstalk app across both modes, or one .github/workflows/deploy-eb-cluster-<slug>.yml exists per app with Cluster formations otherwise (an app with both modes gets both workflows), AND MIGRATION_GUIDE.md covers the GitHub OIDC deploy role (secret AWS_ROLE_ARN) that workflow assumes; (d) if manual, no workflow is required and MIGRATION_GUIDE.md carries the Cluster CLI steps, which create each application version from a prebuilt image only"
+    _on_failure: _halt_and_inform
+  - _assert: "if Beanstalk Cluster is in the design, every generated data-store security group (RDS, Aurora, ElastiCache, MSK) carries an ingress rule on its port whose cidr_blocks are the CIDRs of the Cluster entries' subnets — Cluster replicas are not in aws_security_group.app, so without it they cannot reach any generated data store"
     _on_failure: _halt_and_inform
   - _assert: "for every Elastic Beanstalk web service, terraform/variables.tf declares required per-app eb_application_port_<app>_web and eb_health_check_path_<app>_web string variables with no defaults and basic validation, and terraform/beanstalk.tf passes them unchanged to that app's PORT and HealthCheckPath settings; non-web Elastic Beanstalk services do not require these web-only variables"
     _on_failure: _halt_and_inform
