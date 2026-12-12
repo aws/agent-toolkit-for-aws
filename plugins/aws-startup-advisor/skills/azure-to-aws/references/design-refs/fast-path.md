@@ -38,7 +38,8 @@ Three consequences worth stating, because each one looks like an exception and i
 **No compute in the table**, with one exception. `Microsoft.Web/serverfarms`,
 `Microsoft.Compute/virtualMachines`, and `Microsoft.Web/sites` (`kind=functionapp`)
 are all rubric decisions — a function inside an otherwise Fargate-based workload may
-belong on Fargate, and a durable or long-running function hits an eliminator anyway.
+belong on Fargate, a durable function routes to Lambda durable functions instead, and a
+long-running function hits an eliminator anyway.
 `Microsoft.ContainerService/managedClusters` → EKS is the exception because a team
 already running Kubernetes does not stop running Kubernetes; the target is invariant
 in a way the others are not.
@@ -114,7 +115,7 @@ Per resource, in this order. Stop at the first match.
    "Deferred — specialist engagement"` and the row's reason. Check conditional gates
    (the `#sql_on_vm` form) against config, not just the type.
 3. **Eliminators** — hard technical blockers, which live in the category rubric file,
-   not here. Lambda's 15-minute ceiling is physics, not a preference.
+   not here. Lambda's 30-minute ceiling is physics, not a preference.
 4. **`direct_mappings`** → evaluate `condition`; if it fails, try `alternatives[]` in
    order; if one holds, assign that `aws_service` with `confidence: deterministic`.
    If a row carries `route_to_rubric` and its condition holds, fall through to step 5

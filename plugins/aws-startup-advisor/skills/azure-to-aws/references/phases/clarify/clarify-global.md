@@ -104,9 +104,11 @@ design, so an invented window would add false precision to the one output people
 Canonical question: `references/vendored/clarify/clarify-cost-appetite.md`. **Disposition:**
 PROPOSED. **Default:** `balanced` (per the canonical file).
 
-Feeds the aggressiveness slider in `knowledge/estimate/rightsizing-thresholds.json`. With no
-utilization data it changes nothing — say so on the row rather than implying it will (the
-canonical file states this same caveat; repeat it on the sheet, do not drop it).
+Drives the measured right-sizing engine in `knowledge/estimate/rightsizing-thresholds.json`:
+`conservative` → no right-sizing, `balanced` → `step_cap` 2, `aggressive` → down to the
+family minimum. With no utilization data it changes nothing — say so on the row rather than
+implying it will (the canonical file states this same caveat; repeat it on the sheet, do not
+drop it).
 
 ### Q-A5 — Azure baseline spend
 
@@ -149,7 +151,7 @@ in the ordinary case, exactly as before this restructure.
 | `target_region`       | Design's region selection; every downstream cost figure                                          |
 | `user_geography`      | Design's CDN / Route 53 strategy (`networking.md` §2.3), and Q-D1's Catastrophic → Aurora Global |
 | `compliance`          | Estimate complexity + hard-trigger 1; Design catalog/region gate; Generate hardening posture     |
-| `cost_optimization`   | Estimate's aggressiveness slider (`rightsizing-thresholds.json`)                                 |
+| `cost_optimization`   | The measured right-sizing engine (`rightsizing-thresholds.json`): `step_cap` + headroom          |
 | `azure_monthly_spend` | Estimate's migrate-vs-stay comparison                                                            |
 
 ## Status — build step 5

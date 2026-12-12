@@ -1,37 +1,26 @@
 {
-  "_what_this_is": "P95 utilization bands and the aggressiveness slider, used by the 'Right-Sizing' section of every design-refs rubric and by the Estimate phase's right-sized total.",
-  "_precondition": "This file is reachable only for a metric with metric_error false, sample_count greater than zero, and a known window_days value at least confidence_rules.min_window_days. Unknown windows and zero-sample rows are traceability only and fall back to inferred. A sampled p95 of zero remains valid. Never apply these bands to a declared SKU.",
-  "_provenance": "The band boundaries and slider values are the product owner's chosen defaults (plan section 0), not measurements. They are tunable constants and this file is the only place they may be changed.",
+  "_what_this_is": "Every tunable behind azure-to-aws measured right-sizing. The 'Right-sizing' section of design-refs/database.md (Flexible Server -> RDS) reads these when Design picks a class within the service the rubric already chose; the Estimate phase's right-sized total reads the same file. Each value is a judgment call with a one-line rationale so a reviewer can argue the number, not the mechanism.",
 
-  "p95_bands": [
-    {
-      "max_p95_percent": 35,
-      "action": "quarter",
-      "_meaning": "Drop to roughly one quarter of the source's vCPU/memory, floored by the smallest instance that meets the memory requirement."
-    },
-    { "max_p95_percent": 70, "action": "half", "_meaning": "Drop to roughly half." },
-    {
-      "max_p95_percent": 100,
-      "action": "same",
-      "_meaning": "Keep the like-for-like size. A workload at or above 70% P95 has no headroom to give up."
-    }
-  ],
+  "_scope": "This engine currently drives DATABASE right-sizing only. design-refs/compute.md § 5 sizes VMs and scale sets LIKE-FOR-LIKE from vm-ec2-sizing.json and does not run a measured rule: Azure's only VM memory metric is 'Available Memory Bytes', whose P95 is the idle (high-free) tail and cannot safely drive a downsize of a fixed-ratio family. Converging VM right-sizing onto this engine is a follow-up gated on a busy-tail VM memory signal in discovery plus the AMD/Arm/Graviton family ladders and burstable baselines the rule would read.",
 
-  "aggressiveness": {
-    "_what_it_is": "The target post-migration utilization the customer is willing to run at. Higher means smaller instances and less headroom.",
-    "_default": "medium",
-    "levels": {
-      "low": {
-        "target_utilization_percent": 50,
-        "_for": "Regulated or spiky workloads, or a first migration where confidence matters more than cost."
-      },
-      "medium": { "target_utilization_percent": 60, "_for": "The default. Balances saving against burst headroom." },
-      "high": { "target_utilization_percent": 70, "_for": "Cost-sensitive, steady traffic, autoscaling in place." },
-      "aggressive": {
-        "target_utilization_percent": 90,
-        "_for": "Only with autoscaling AND a stated tolerance for saturation. Say out loud that this trades resilience for cost."
-      }
-    }
+  "_converged_from_bands": "The database rubric used to carry a three-band bucketer (<=35% P95 -> quarter, <=70% -> half, else same) nudged by a four-level aggressiveness slider. The bands lost resolution -- a DB at 36% P95 and one at 69% both landed on 'half' -- so the engine was replaced with gcp-to-aws's continuous rule: required capacity = capacity x p95 x headroom_factor, picked against the chosen class family's catalog (flexible-server-rds-sizing.json), anchored to the like-for-like class and bounded below by step_cap. The family-mapping table is unchanged; only the sizing math converged.",
+
+  "_precondition": "The measured rule runs only for a database resource whose cpu_percent AND memory_percent metric rows are BOTH eligible (metric_error false, sample_count > 0, numeric window_days >= confidence_rules.min_window_days) AND whose design_constraints.cost_optimization is balanced or aggressive. Everything else keeps its declared (like-for-like, table) class with confidence inferred and a stated declared_reason. Never apply the measured rule to a declared SKU -- a SKU is what was bought, not what is used. A sampled p95 of zero remains valid.",
+
+  "_provenance": "headroom_factor and step_cap are the product owner's chosen defaults, modelled on gcp-to-aws's rightsizing-thresholds.json so the two skills share one sizing engine and one preference vocabulary. They are tunable constants and this file is the only place they may be changed.",
+
+  "_preference_model": "The single cost knob is design_constraints.cost_optimization (conservative | balanced | aggressive) -- the shared Clarify question Q-A4 (references/vendored/clarify/clarify-cost-appetite.md), byte-identical across skills. conservative -> no right-sizing (declared / like-for-like, confidence inferred, declared_reason conservative). balanced -> step_cap 2. aggressive -> uncapped, down to the family minimum, and flag the load-testing need. The former low/medium/high/aggressive 'aggressiveness slider' is retired: it was an internal four-level block that cost_optimization fed through an undocumented three-to-four mapping, with no user-facing question of its own.",
+
+  "headroom_factor": 1.3,
+  "_headroom_factor_why": "Required capacity is p95 x 1.3: 30% above the sampled P95 absorbs intra-window peaks the percentile hides and leaves room for the post-migration load test. Sizing to the raw p95 would run the target hot from day one.",
+
+  "step_cap": { "balanced": 2, "aggressive": null },
+  "_step_cap_why": "How many catalog positions BELOW the like-for-like anchor a pick may go. Balanced stops two sizes down (about a quarter of the vCPU) because a sampled window can still miss a quarterly peak; Aggressive (null) goes to the family minimum. The cap is a floor on the pick, never a ceiling: the capped class is always at or above the uncapped one and still meets required vCPU and memory, so it can never fall below the requirement. conservative never reaches here -- it gates out to declared.",
+
+  "memory_signal": {
+    "_what_it_is": "How the measured rule turns metrics into a requirement. CPU is uniform: required_vcpu = source_vcpu x (cpu_percent.p95 / 100) x headroom_factor. The memory term differs by resource and is given per key below.",
+    "database": "Flexible Server exposes memory_percent, a true utilization fraction (high = busy), so required_memory_gib = source_memory_gib x (memory_percent.p95 / 100) x headroom_factor -- the same shape as CPU.",
+    "_vm_deferred": "VMs are NOT sized by this engine. Their only memory metric, 'Available Memory Bytes' (discover-rdfa.md Step 3), reports FREE memory and its P95 is the idle tail, so source_memory - available_p95 estimates the ~5th percentile of memory USE and would under-provision a part-time-busy VM below floors.never_below_requirement's reach. VM right-sizing waits on a busy-tail memory signal (a low-percentile or per-interval-minimum capture); until then compute.md § 5 keeps VMs like-for-like."
   },
 
   "confidence_rules": {
@@ -42,10 +31,12 @@
   },
 
   "floors": {
-    "never_below_memory_requirement": "Right-sizing may reduce vCPU aggressively and must NEVER reduce memory below the source's working set. An OOM is not a saving.",
-    "never_below_family_minimum": "The smallest instance in the chosen family, e.g. do not right-size an m6i workload below m6i.large.",
-    "burstable_caution": "Right-sizing a steady workload onto a burstable (t3/t4g) instance to hit a target is only valid if the P95 is genuinely below the baseline credit rate. Otherwise it throttles, and the throttle looks like an application fault."
+    "never_below_requirement": "The pick must meet required_vcpu AND required_memory_gib. Right-sizing may cut vCPU hard, but a class whose memory is below required_memory_gib is never chosen. An OOM is not a saving.",
+    "never_above_anchor": "Measured sizing never picks above the like-for-like anchor (the table's nearest-not-smaller row for the source SKU). When nothing at or below the anchor meets the requirement, the pick IS the anchor, with sizing_note memory_bound (required memory above the anchor's) or cpu_bound.",
+    "never_below_family_minimum": "The pick never goes below the smallest class this skill's table maps to the chosen family, e.g. do not right-size a db.m6g workload below db.m6g.large.",
+    "burstable_caution": "Right-sizing a steady workload onto a burstable (db.t4g / db.t3) class to hit a target is valid only if the CPU P95 is genuinely below the class's baseline credit rate: (source_vcpu x cpu_percent.p95 / 100) <= target_vcpu x baseline_cpu_fraction. baseline_cpu_fraction must come from the sizing catalog; where the catalog does not supply it, a burstable target stays like-for-like rather than being picked on an unchecked baseline.",
+    "storage_never_downsized": "database.md carries allocated storage across at the source size and never shrinks it from utilization: shrinking RDS storage is not an online operation, so a too-small guess is expensive to undo."
   },
 
-  "_what_this_does_not_do": "Right-sizing NEVER revisits the service choice. The six criteria pick a service; this file picks a size within it (plan section 7a.5). If no size in the chosen service fits, that is a finding for the report, not a reason to re-run the rubric."
+  "_what_this_does_not_do": "Right-sizing NEVER revisits the service choice. The six criteria pick a service; this file picks a class within it. If no class in the chosen service fits, that is a finding for the report, not a reason to re-run the rubric."
 }

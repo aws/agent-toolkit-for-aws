@@ -43,6 +43,7 @@ Each gcp-to-aws phase names its `<phase>` in § Phase entry points.
 1. Run `HANDOFF host-answers "$MIGRATION_DIR" "$BMA_DIR" --stop-after <phase>`. It passes this run's `target_region` and `compliance` answers and opens the handoff.
 2. Resume `<BMA_BASE>/SKILL.md` on `$BMA_DIR`. Its Step 0 combined-run rules pick the phase. Relay its questions to the user and its answers back. It stops after `<phase>` and returns control here.
 3. Run `HANDOFF accept "$MIGRATION_DIR" "$BMA_DIR" --through <phase>`. It re-checks the run with the assessment's `readiness.py` and copies the artifacts below into `$MIGRATION_DIR`, with each file's SHA-256 in `ai-handoff.json`. It also copies each `*-usage-profile.json` the assessment measured, unless this run's Discover already wrote one with that name.
+4. _(PROPOSED, pending sign-off — see the PR.)_ When the assessment's Design or Estimate summary offered the early Bedrock model-access request, record it so the assessment offers it once per run: run `HANDOFF access-offer "$BMA_DIR"`, adding `--started` when the user chose to start the request through `bedrock-model-access-for-startups`. It writes `access_offer` into the `host-answers.json` in `$BMA_DIR`, which the assessment reads on later phases to avoid repeating the offer. `bma-handoff.py` only records the offer; it never requests access itself.
 
 ## Phase entry points
 
