@@ -15,10 +15,10 @@ a judgement, so it removes a candidate outright.
 | Candidate          | Eliminated when                                                                                                                                                                                                                                                           |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **AWS App Runner** | **ALWAYS. It is not a candidate for anything.** No longer accepting new customers as of April 2026. Do not offer it, do not mention it as a forward-look, do not put it in a candidate list. ECS Express Mode is the default shape for HTTP web services on the Fargate path (§ 7) |
-| Lambda             | the workload runs longer than **15 minutes** per invocation — a hard ceiling, not a quota                                                                                                                                                                                 |
-| Lambda             | the function is a **Durable Function** (an orchestrator, entity, or activity binding). Durable's state machine has no Lambda equivalent; it maps to Step Functions plus Lambda, which is a re-architecture and therefore a rubric decision, not a like-for-like           |
-| Lambda             | the plan is **not** a consumption plan and `always_on` is true — a warm always-on process is not what Lambda is                                                                                                                                                           |
-| Lambda             | the app needs a **writable local filesystem** beyond `/tmp`, or persistent local state                                                                                                                                                                                    |
+| Lambda (plain and durable) | the workload runs longer than **30 minutes** per invocation (the function timeout maximum; 90 minutes only for async invocations on Lambda Managed Instances), a hard ceiling, not a quota. For durable functions it applies to each step, not to the whole orchestration                                                                                                                                                                                |
+| Lambda (plain)     | the function app uses **Durable Functions** (signals in § 8). Plain Lambda has no checkpoint or replay, so it is not a like-for-like. This eliminates plain Lambda only: the plan routes to **AWS Lambda durable functions** (§ 2.2, § 8), and the timeout row above still applies to each step |
+| Lambda (plain and durable) | the plan is **not** a consumption plan and `always_on` is true — a warm always-on process is not what Lambda is                                                                                                                                                           |
+| Lambda (plain and durable) | the app needs a **writable local filesystem** beyond `/tmp`, or persistent local state                                                                                                                                                                                    |
 | Elastic Beanstalk  | the workload is **Windows Containers**. EB supports Windows Server platforms and Linux Docker, not Windows containers                                                                                                                                                     |
 | Elastic Beanstalk  | more than one **distinct process type** must scale independently. EB scales an environment, not a process within it — this is heroku-to-aws's non-web-formation finding, and it applies identically here                                                                  |
 | Fargate            | the workload needs **GPU**. Fargate has none — route to EC2 and `gpu-hpc.md`                                                                                                                                                                                              |
@@ -42,6 +42,7 @@ What the source workload _is_ decides more than anything the customer could tell
 | Source                                                                                                   | Target                                                                   |
 | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | `Microsoft.ContainerService/managedClusters`                                                             | **EKS** — fast-path row, never reaches this file                         |
+| `Microsoft.Web/serverfarms` whose hosted sites are all functions and any of them uses **Durable Functions** (§ 8), on any plan this table or the sizing table routes to Lambda | **AWS Lambda durable functions**. Checked before the row below |
 | `Microsoft.Web/serverfarms` whose hosted sites are all functions on a **consumption** plan (`Y1`, `FC1`) | **Lambda**                                                               |
 | `Microsoft.Web/serverfarms` hosting web apps                                                             | **Elastic Beanstalk**                                                    |
 | `Microsoft.App/containerApps` / `managedEnvironments`                                                    | **Fargate**                                                              |
@@ -166,6 +167,86 @@ Select `"standard"` (a hand-written `aws_ecs_service` + ALB/NLB) when **any** of
 Express Mode is a shape of Fargate, not a new service: `aws_service` stays `"Fargate"`, sizing and cost come from the same tables, and the entry is still priced as Fargate tasks plus a share of an ALB (`ceil(count / 25)` per VPC and scheme — see the Estimate phase). A design saved before this section existed has no `ecs_mode`; Estimate and Generate read that as `"standard"`. It does **not** displace Elastic Beanstalk for PaaS sources (App Engine, App Service, Heroku web dynos); it applies once Fargate is the selected target or the source is already a container.
 
 Derive `compute_shape` from the inventory: `Microsoft.App/containerApps` with `ingress.external` or `ingress.targetPort` → `http_service`, without ingress → `worker`; `Microsoft.ContainerInstance/containerGroups` with no public port → `worker`; a `DOCKER|` App Service site → `http_service`; `transport: tcp` ingress → `tcp_or_grpc_passthrough`. A `Microsoft.Web/sites/slots` child on a plan routed to Fargate is a blue/green signal (Q-C7). Read `design_constraints.release_strategy` (default `canary`) and, when present, `design_constraints.compute_shape[<service>]`.
+
+## 8. Durable Functions → AWS Lambda durable functions
+
+Azure Durable Functions and AWS Lambda durable functions use the same model: orchestration
+written as ordinary code, progress checkpointed, and the code replayed from the start after
+an interruption with completed work skipped. That makes Lambda durable functions the
+closest target. Step Functions is a rewrite into a state-machine definition, so it is the
+target only when the user asks for it or the orchestration mostly coordinates other AWS
+services rather than running the app's own code; record which reason fired in the rationale.
+
+**Detecting it.** A function app uses Durable Functions when its app code shows any of:
+an `orchestrationTrigger`, `activityTrigger`, or `entityTrigger` binding; a `durableTask`
+section in `host.json`; or a Durable Functions package
+(`Microsoft.Azure.WebJobs.Extensions.DurableTask`,
+`Microsoft.Azure.Functions.Worker.Extensions.DurableTask`, the `durable-functions` npm
+package, `azure-functions-durable` on PyPI, or `durabletask-azure-functions` for Java).
+A `durableClient` binding alone marks the app that starts orchestrations (often an HTTP
+starter); it moves with the durable app it calls. Terraform alone cannot show any of these.
+With no app code, do not assume either way: route by the other criteria and say in the
+rationale that Durable Functions was not ruled out.
+
+**How the parts map.** Orchestrator function → the durable function handler. Activity
+function → a step. Durable timer → a wait. External event (`WaitForExternalEvent`) → a
+callback. Sub-orchestration → an invoke of another durable function. Fan-out / fan-in →
+the SDK's parallel or map operations. The HTTP starter plus status-query URL pattern becomes an
+asynchronous invoke plus a read of the durable execution's status. The orchestration code is ported to the AWS Durable
+Execution SDK, so this is a code change, not a redeploy; it stays far smaller than a
+rewrite into a state-machine definition.
+
+**What does not carry across, as `warnings[]` entries when the app code shows it:**
+
+- **Durable entities** (`entityTrigger`) have no direct counterpart. Name the entity and
+  say its state needs its own home (for example DynamoDB) or a durable function per entity.
+- **Eternal orchestrations** (`ContinueAsNew`) and anything that runs longer than one year:
+  a durable execution runs for at most one year, so the loop must start a new execution.
+- **Very long histories:** one execution holds at most 30,000 durable operations and
+  100 MB of persisted data. An orchestration that fans out past that splits into child
+  executions.
+- **An activity that runs longer than 30 minutes** still hits the per-invocation ceiling
+  in § 1. Move that work to a Fargate task the step starts and waits on.
+
+Use these `warnings[]` codes (vocabulary in `phases/design/design-infra.md` § Warning
+codes): `durable_entity_no_equivalent`, `durable_execution_limit` (eternal orchestrations,
+the one-year cap, or the operation and data caps), `durable_activity_over_timeout`, and
+`durable_runtime_unsupported` (the language below). `detail` names the function app and
+what in its code triggered the warning.
+
+**Language.** Lambda's managed runtimes support durable functions for Node.js, Python,
+Java, and .NET. Durable Functions written in PowerShell have no durable runtime on Lambda:
+keep the target, and add a `durable_runtime_unsupported` warning saying the orchestration
+must be rewritten in a supported language. Confirm
+runtime versions against the supported-runtimes page in the AWS Lambda Developer Guide at
+generation time.
+
+**Output.** `aws_service: "AWS Lambda durable functions"` on the plan's compute entry
+(the plan stays the compute unit, § 3). `aws_config` carries everything a Lambda entry
+carries, plus:
+
+- `durable_app_azure_ids`: the hosted function apps that use Durable Functions. Apps on
+  the same plan that do not are plain functions in the same entry.
+- `durable_config`: `{ "execution_timeout_seconds": <int or null>, "retention_period_days": 14 }`.
+  The execution timeout is the longest orchestration run time the user gave, capped at
+  31,622,400 (one year); an orchestration started by a synchronous invoke must fit in
+  1,800. Leave it `null` when unknown; Generate turns `null` into a variable. Retention is
+  1 to 90 days; 14 is the Lambda default.
+- `runtime`: the source app's language mapped to a Lambda managed runtime that supports
+  durable functions (the list is in `phases/generate/generate-artifacts-infra.md`
+  § Lambda durable functions), at or above the source version.
+
+A `compute_target` preference (§ 2.3) of `lambda` keeps durable apps on Lambda durable
+functions: the plain-Lambda eliminator in § 1 still applies. Elastic Premium plans route
+here too; carry provisioned concurrency only after confirming it in the durable functions
+docs for the chosen runtime. The design's Region check reports this label as `unverified`
+(`no_catalog_row`), so the report shows durable functions availability in the target
+Region was not looked up.
+
+Cite § 8 and criterion 2.2 in the rationale. Pricing is in
+`references/vendored/pricing/aws-infra-pricing.json` (`lambda_durable_functions`).
+`estimate-infra.md` prices this line from its three rate fields once a measured execution,
+operation, and data volume exists, the same `no_quantity` gate Lambda itself uses.
 
 ## Status — build step 5
 
