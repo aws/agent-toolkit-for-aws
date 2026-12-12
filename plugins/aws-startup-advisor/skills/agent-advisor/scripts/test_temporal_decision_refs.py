@@ -125,6 +125,29 @@ def test_sfn_comparison_is_chat_only():
         "generate.md must say the plan has no SFN section")
 
 
+def test_durable_functions_comparison_is_chat_only():
+    # User decision (2026-12-11): Lambda durable functions is an answer when the
+    # user asks, never a plan section or a recommendation; Temporal stays the pick.
+    raw = _text()
+    section = re.split(r"\n## ", raw.split('## If the user asks "why not Lambda durable functions?"', 1)[1], maxsplit=1)[0]
+    section = re.sub(r"\s+", " ", section)
+    assert "does NOT include a Lambda durable functions comparison section" in section
+    assert "the recommendation stays Temporal" in section
+    assert "Do not volunteer this unprompted" in section
+    assert "rewrite cost alone still favors keeping Temporal" in section
+    for fragment in ["Activity → step", "Continue-As-New", "30,000 durable operations",
+                     "Lambda function timeout (30 minutes", "supported-runtimes page",
+                     "https://docs.aws.amazon.com/lambda/latest/dg/durable-functions.html"]:
+        assert fragment in section, f"durable functions chat fact missing: {fragment!r}"
+    framing = re.sub(r"\s+", " ", raw.split("## Framing", 1)[1].split("\n## ", 1)[0])
+    assert "never propose a rewrite to Step Functions, Lambda durable functions, or AgentCore primitives" in framing
+    generate = re.sub(r"\s+", " ", GENERATE_MD.read_text())
+    assert "No Lambda durable functions comparison section" in generate, (
+        "generate.md must say the plan has no durable functions section")
+    report = (GENERATE_MD.parent / "generate-report.md").read_text()
+    assert "durable functions" not in report.lower(), (
+        "the generated plan template must not mention durable functions")
+
 def test_design_points_at_decision_ref():
     # The main flow's design phase must load this file rather than restating rules from memory.
     design_md = (pathlib.Path(__file__).parent.parent

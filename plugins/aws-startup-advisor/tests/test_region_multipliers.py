@@ -170,6 +170,7 @@ _GCP_CACHE_SECTIONS = {
     "DynamoDB (On-Demand)": "DynamoDB",
     "ElastiCache Valkey (On-Demand)": "ElastiCache",
     "S3": "S3",
+    "EBS (block storage)": "EBS gp3",
     "Application Load Balancer": "ALB",
     "Network Load Balancer": "NLB",
     "NAT Gateway": "NAT Gateway",
