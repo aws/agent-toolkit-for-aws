@@ -45,6 +45,7 @@ Generate `$MIGRATION_DIR/terraform/` with only the files needed for domains that
 | `baseline.tf`   | security baseline | Account-wide security baseline: alternate contacts, password policy, S3 PAB, EBS encryption, Access Analyzer, IMDSv2 default, CloudTrail + S3 log bucket, AWS Budget, GuardDuty. Plus a compliance-conditional section (Config + Security Hub + standards) when `design_constraints.compliance.value` contains soc2/pci/hipaa/fedramp. Always emitted; users who want to skip it can delete this file before `terraform apply`. |
 | `vpc.tf`        | networking        | VPC, subnets, NAT, security groups, route tables                                                                                                                                                                                                                                                                                                                                                                                |
 | `security.tf`   | security          | IAM roles, policies, KMS keys, Secrets Manager                                                                                                                                                                                                                                                                                                                                                                                  |
+| `compliance.tf` | compliance posture | Regulated-industry controls driven by the Clarify compliance sub-flow: Config conformance pack, extra Security Hub standards (CIS/NIST), Macie, Inspector, GuardDuty protection plans, CMK/CloudHSM, Backup Vault Lock, VPC endpoints, Network Firewall, WAF managed rules, Shield. Emitted **only** when `design_constraints.compliance.value` contains a real regime (`soc2`/`pci`/`hipaa`/`fedramp`/`gdpr`/`ccpa`); high-cost controls are commented-out. See `references/vendored/compliance/compliance-core.md` Part 4 (Step 1.6 below). Deletable before `terraform apply`. |
 | `storage.tf`    | storage           | S3 buckets, EFS, backup vaults                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `database.tf`   | database          | RDS/Aurora instances, parameter groups                                                                                                                                                                                                                                                                                                                                                                                          |
 | `compute.tf`    | compute           | Fargate/ECS, Lambda, EC2, Elastic Beanstalk                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -244,6 +245,30 @@ Always emitted. The baseline applies account-wide security controls that should 
 
 - Emit `baseline.tf` even when `aws-design.json` contains only AI or billing-only resources (no infrastructure clusters). The baseline is workload-independent.
 - Do NOT probe for existing account resources (CloudTrail trails, Config recorders, Security Hub enrollment). Collision risk is surfaced by the inline comments listed in item 8.
+
+## Step 1.6: Generate compliance.tf (regulated posture)
+
+Emit **only** when the normalized `compliance` array (Step 1.5 item 0) is non-empty — a real
+regime is present. For `[]`/`none`/`unknown`, do **not** create the file. Load
+`references/vendored/compliance/compliance-core.md` and emit `compliance.tf` per its **Part 4**:
+
+- One capability per that file's Part 3 row whose trigger holds, read from `preferences.json` →
+  `design_constraints` (`compliance`, `data_classification`, `key_management`,
+  `audit_log_retention_years`, `network_isolation`). The CQ keys are absent on a run whose Clarify
+  predates the sub-flow — fall back to that file's Part 2 per-regime defaults and note it.
+- **Do not duplicate `baseline.tf`.** CloudTrail, the Config recorder, the GuardDuty detector, and
+  the FSBP/PCI Security Hub subscription stay there. `compliance.tf` adds the Config conformance
+  pack, the CIS/NIST standards, Macie, Inspector, the GuardDuty feature toggles, CMK/CloudHSM,
+  Backup Vault Lock, VPC endpoints, Network Firewall, WAF managed rules, and Shield — each only
+  when triggered.
+- Wrap the body in `########## Compliance Posture ##########` /
+  `########## End Compliance Posture ##########`.
+- Emit high-cost controls (CloudHSM, Network Firewall, Shield Advanced) **commented-out** with a
+  `# UNCOMMENT TO ENABLE — <cost>` header, so no startup silently provisions a $284–3,000/mo
+  resource. Carry the `defense-in-depth` token and a cost-disclosure comment on every control, the
+  same convention as `baseline.tf` (Step 1.5 item 8).
+- `compliance.tf` is workload-independent account/posture configuration and is deletable before
+  `terraform apply`, like `baseline.tf`.
 
 ## Step 2: Generate variables.tf
 

@@ -319,6 +319,17 @@ default genuinely does not exist:
 triggered by answers (e.g., the multi-cloud row's correction to "yes" → `compute: "eks"`, Q8 →
 N/A).
 
+**Compliance follow-up (fires only when Q2 resolves to a real regime).** When the interpreted
+`compliance.value` contains any regime other than `["unknown"]`/`[]` (i.e. soc2, pci, hipaa,
+fedramp, gdpr, and/or ccpa), present the compliance follow-up batch defined in
+`references/vendored/compliance/compliance-core.md` Part 1 — CQ1 data classification, CQ2 key
+management, CQ3 audit-log retention, CQ4 network isolation (and the optional CQ5 attestation) —
+as one additional ≤4-question batch after the essentials, before the Answer Recap. Record each
+answer under `design_constraints` per `references/shared/schema-preferences.md` (the CQ rows).
+These answers drive `compliance.tf`, the Estimate `compliance_posture` cost group, and the
+report's compliance posture block. When `compliance.value` is `["unknown"]` or `[]`, skip this
+batch entirely — never ask the follow-up on an unconfirmed regime.
+
 ## Gate 3 — The Answer Recap (Check Your Answers)
 
 After the last essential batch is answered and interpreted,

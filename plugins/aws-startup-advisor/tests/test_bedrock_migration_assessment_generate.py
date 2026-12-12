@@ -1072,6 +1072,80 @@ def test_iam_cli_names_the_arn_mismatch(tmp_path: Path) -> None:
     assert result.returncode == 1 and json.loads(result.stdout)["reason"] == "inference_profile_arn_invalid"
 
 
+def test_guardrail_arn_pins_the_identifier_and_grants_apply() -> None:
+    arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/us.anthropic.claude-sonnet-5"
+    guardrail = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:guardrail/abc123"
+    statements = {s["Sid"]: s for s in SHARED_IAM.generate_policy([arn], "us-east-1", ACCOUNT, guardrail_arn=guardrail)["Statement"]}
+    assert statements["BedrockInvokeModelScoped"]["Condition"] == {"StringEquals": {"bedrock:GuardrailIdentifier": guardrail}}
+    assert statements["BedrockApplyGuardrail"]["Resource"] == [guardrail]
+    assert statements["BedrockApplyGuardrail"]["Action"] == ["bedrock:ApplyGuardrail", "bedrock:GetGuardrail"]
+
+
+def test_guardrail_arn_accepts_runtime_substituted_placeholders() -> None:
+    arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/us.anthropic.claude-sonnet-5"
+    guardrail = "arn:aws:bedrock:us-east-1:ACCOUNT_ID:guardrail/GUARDRAIL_ID"
+    statements = {s["Sid"]: s for s in SHARED_IAM.generate_policy([arn], "us-east-1", "ACCOUNT_ID", guardrail_arn=guardrail)["Statement"]}
+    assert statements["BedrockInvokeModelScoped"]["Condition"]["StringEquals"]["bedrock:GuardrailIdentifier"] == guardrail
+
+
+def test_no_guardrail_leaves_the_invoke_statement_unconditioned() -> None:
+    arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/us.anthropic.claude-sonnet-5"
+    statements = {s["Sid"]: s for s in SHARED_IAM.generate_policy([arn], "us-east-1", ACCOUNT)["Statement"]}
+    assert "Condition" not in statements["BedrockInvokeModelScoped"]
+    assert "BedrockApplyGuardrail" not in statements
+
+
+def test_malformed_guardrail_arn_fails_closed() -> None:
+    arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/us.anthropic.claude-sonnet-5"
+    with pytest.raises(ValueError, match="not a Bedrock guardrail ARN"):
+        SHARED_IAM.generate_policy([arn], "us-east-1", ACCOUNT, guardrail_arn="not-an-arn")
+
+
+def test_guardrail_on_a_mantle_only_plan_fails_closed() -> None:
+    # A bare Mantle id emits no bedrock-runtime InvokeModel statement to pin the
+    # guardrail condition to, so requesting one fails closed rather than silently
+    # producing an unprotected policy.
+    guardrail = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:guardrail/abc123"
+    with pytest.raises(ValueError, match="mantle-only"):
+        SHARED_IAM.generate_policy(["openai.gpt-5.6-terra"], "us-east-1", ACCOUNT, guardrail_arn=guardrail)
+
+
+# --------------------------------------------------------------------------- guardrail renderer
+
+def _hipaa_run(tmp_path: Path) -> Path:
+    run = _run(tmp_path, "bma-generate-same-model")
+    _edit(run / "preferences.json", lambda d: d["design_constraints"]["compliance"].update(value=["hipaa"]))
+    return run
+
+
+def test_compliance_run_creates_a_guardrail_and_pins_it_in_the_policy(tmp_path: Path) -> None:
+    plan = GEN.build_plan(_hipaa_run(tmp_path))
+    assert plan["guardrail"] and plan["guardrail"]["regimes"] == ["hipaa"]
+    sids = {s["Sid"]: s for s in plan["iam_policy"]["Statement"]}
+    assert sids["BedrockInvokeModelScoped"]["Condition"]["StringEquals"]["bedrock:GuardrailIdentifier"].endswith(":guardrail/GUARDRAIL_ID")
+    assert sids["BedrockApplyGuardrail"]["Action"] == ["bedrock:ApplyGuardrail", "bedrock:GetGuardrail"]
+    setup = GEN.render_setup(plan)
+    assert "aws bedrock create-guardrail" in setup and 'echo "== 3a.' in setup
+    assert "s/GUARDRAIL_ID/$GUARDRAIL_ID/g" in setup
+    assert "US_SOCIAL_SECURITY_NUMBER" in setup and "PROMPT_ATTACK" in setup  # hipaa PII + prompt-attack filter
+
+
+def test_compliance_run_emits_valid_guardrail_json_and_parseable_bash(tmp_path: Path) -> None:
+    plan = GEN.build_plan(_hipaa_run(tmp_path))
+    # the embedded configs are the exact shapes the aws CLI consumes
+    assert plan["guardrail"]["content_policy_config"]["filtersConfig"]
+    assert plan["guardrail"]["sensitive_information_policy_config"]["piiEntitiesConfig"]
+    proc = subprocess.run(["bash", "-n"], input=GEN.render_setup(plan), text=True, capture_output=True)
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_no_compliance_run_renders_no_guardrail(tmp_path: Path) -> None:
+    plan = GEN.build_plan(_run(tmp_path, "bma-generate-same-model"))
+    assert plan["guardrail"] is None
+    setup = GEN.render_setup(plan)
+    assert "create-guardrail" not in setup and "GUARDRAIL_ID" not in setup
+
+
 def test_billing_reads_the_model_inside_a_profile_arn() -> None:
     assert GEN.billing(f"arn:aws-us-gov:bedrock:us-gov-west-1:{ACCOUNT}:inference-profile/us-gov.anthropic.claude-sonnet-5") == "marketplace"
 

@@ -1,0 +1,208 @@
+# AI Security Core — Bedrock security posture (canonical)
+
+> Canonical, **source-cloud-agnostic** security posture for any workload whose AI
+> calls move to Amazon Bedrock. Vendored into each consuming skill as
+> `references/vendored/ai/ai-security-core.md` and kept byte-identical by
+> `tools/sync-vendored.py`; **edit HERE, then run the sync.** Every AWS fact below
+> was verified against the public Amazon Bedrock User Guide and AWS docs on
+> 2026-12-10 (see § Sources).
+>
+> This file is about **security** (data protection, isolation, access control,
+> abuse). It complements — does not duplicate — `ai-migration-guardrails.md`
+> (operational: quotas, lifecycle, AgentCore availability) and
+> `bedrock-endpoint-policy.md` (endpoint selection). When a compliance regime is
+> present, it is driven by `compliance/compliance-core.md`'s CQ answers.
+
+## Why this file exists
+
+Before this file, "AI guardrails" in the plugin meant throughput and lifecycle, not
+security. A migration could move prompts containing PII/PHI to Bedrock with no
+content filtering, no PrivateLink, no invocation logging, and account-wide
+`bedrock:InvokeModel` — fine for a demo, unacceptable for a regulated startup. This
+file makes the Bedrock **security posture** a first-class, Terraform-able, priced
+design output, mapped to the OWASP LLM Top 10.
+
+---
+
+## Part 1 — The posture (fires when the design includes a Bedrock workload)
+
+Severity/trigger columns say when each control is **required** vs **recommended**.
+"Regime" means `compliance/compliance-core.md` reports a real regime; "sensitive"
+means its CQ1 `data_classification` is non-empty.
+
+| # | Control | OWASP LLM | Trigger | AWS mechanism |
+| - | ------- | --------- | ------- | ------------- |
+| 1 | **Bedrock Guardrail** attached to every model call | LLM01/06/09 | Required when `sensitive` or regime; recommended always | A `aws_bedrock_guardrail` with the filters in Part 2; enforce via IAM (Part 4) |
+| 2 | **Sensitive-information filter (PII/PHI)** — block or mask | LLM06 | Required when CQ1 ∋ pii/phi/cardholder | Guardrail `sensitive_information_policy_config` (managed PII types + custom regex) |
+| 3 | **Prompt-attack filter** (jailbreak/injection/leakage) | LLM01 | Required when regime; recommended always | Guardrail content filter `PROMPT_ATTACK` (Standard tier) |
+| 4 | **Contextual grounding/relevance** (RAG hallucination) | LLM09 | Recommended when a knowledge base/RAG is present | Guardrail `contextual_grounding_policy_config` |
+| 5 | **Bedrock VPC interface endpoints (PrivateLink)** | LLM02 (egress) | Required when `network_isolation` ∈ {private_preferred, no_public} | `aws_vpc_endpoint` for `bedrock-runtime` (+ `bedrock`, `bedrock-agent-runtime` if used) |
+| 6 | **Model invocation logging** to KMS-encrypted S3/CloudWatch | audit | Required when regime (retention per CQ3); recommended always | `aws_bedrock_model_invocation_logging_configuration` + KMS + retention |
+| 7 | **Least-privilege IAM** on inference | LLM02/08 | Always | `bedrock:InvokeModel*` scoped to specific model ARNs + `bedrock:GuardrailIdentifier` condition (Part 4) |
+| 8 | **CMK encryption** of guardrails, KB, agent memory, customization | — | Required when CQ2 = cmk/hsm | `kms_key_id` on the Bedrock resources; CMK from `compliance-core` row 6 |
+| 9 | **Agent tool-scoping + human-in-the-loop** on write tools | LLM08 | When `agentic_profile.is_agentic` and write-capable tools | AgentCore Policy (Cedar) — see `ai-migration-guardrails.md` § AgentCore Policy |
+| 10 | **Safety/jailbreak eval** before cutover | — | When regime or `sensitive` | Add a red-team/jailbreak set to the eval harness (Part 6) |
+
+**Endpoint tension (must surface).** Bedrock **Guardrails and model-invocation
+logging are supported only on `bedrock-runtime`, not `bedrock-mantle`** (verified).
+If a workload needs a Mantle-only capability (background inference, server-side
+tools, web search — see `bedrock-endpoint-policy.md`) **and** is regulated or
+handles sensitive data, flag the conflict in design: the security posture (rows
+1–6) cannot be fully applied on the Mantle path. Prefer the `bedrock-runtime` path
+whenever the required API is available there; document the residual risk when it is
+not.
+
+**Data governance statement (include in the report).** Amazon Bedrock does not use
+your prompts or completions to train the base foundation models, and content is
+encrypted in transit and at rest — a genuine differentiator for regulated buyers.
+Still warn: prompts/responses may contain sensitive data that lands in invocation
+logs, so logs must be KMS-encrypted and retention-bounded (row 6).
+
+---
+
+## Part 2 — Guardrail design, keyed to data classification
+
+Build one guardrail per application (or per sensitivity tier) and attach it on every
+`Invoke`/`Converse` call and via the `ApplyGuardrail` API for non-Bedrock paths.
+
+- **Content filters** — enable Hate, Insults, Sexual, Violence, Misconduct, and
+  **Prompt Attack** (jailbreak/injection/leakage; Standard tier). All six categories
+  bill as **one** text unit per 1,000 characters.
+- **Sensitive-information filter** — when CQ1 ∋ pii → enable managed PII entity types
+  relevant to the data (NAME, EMAIL, ADDRESS, SSN, …); phi → add health identifiers;
+  cardholder → CREDIT_DEBIT_CARD_NUMBER/CVV/EXPIRY. Action: **block** for regulated
+  inputs, **mask/anonymize** for responses/summaries. Regex-based custom entities and
+  **word filters are free**.
+- **Denied topics** — when the app has an off-limits domain (e.g., "no investment
+  advice" for a fintech assistant).
+- **Contextual grounding** — enable when a knowledge base/RAG grounds responses;
+  set grounding + relevance thresholds.
+
+Record each enabled policy on the design artifact so Estimate can price it (Part 5)
+and the report can list it.
+
+---
+
+## Part 3 — Terraform emission
+
+The AI-designing skill (bedrock-migration-assessment, or any skill that generates
+Bedrock resources) emits, into its AI migration artifacts, only the triggered rows:
+
+1. `aws_bedrock_guardrail` with the Part 2 policies; `kms_key_id` when CQ2 ≠
+   aws_managed. Output the guardrail id/version.
+2. `aws_bedrock_model_invocation_logging_configuration` → S3 and/or CloudWatch Logs,
+   with a KMS key and a lifecycle/retention matching CQ3. Note it is **account+Region
+   scoped** and **runtime-only**.
+3. `aws_vpc_endpoint` (interface) for `com.amazonaws.<region>.bedrock-runtime` (+
+   `bedrock`, `bedrock-agent-runtime` when agents/KB are used) with a security group
+   and private DNS, when network isolation is required.
+4. IAM policy (Part 4) for the application role.
+
+High-cost or latency-sensitive items (e.g., PrivateLink endpoints per AZ) carry an
+inline cost-disclosure comment, same convention as `compliance.tf`.
+
+---
+
+## Part 4 — Least-privilege IAM (the enforcement that makes the guardrail real)
+
+A guardrail only protects calls that actually pass it. Scope the application role and
+**force the guardrail**:
+
+```json
+{
+  "Effect": "Allow",
+  "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream", "bedrock:Converse", "bedrock:ConverseStream"],
+  "Resource": ["arn:aws:bedrock:REGION::foundation-model/MODEL_ID", "arn:aws:bedrock:REGION:ACCOUNT:inference-profile/PROFILE_ID"],
+  "Condition": { "StringEquals": { "bedrock:GuardrailIdentifier": "arn:aws:bedrock:REGION:ACCOUNT:guardrail/GUARDRAIL_ID" } }
+}
+```
+
+- Scope `Resource` to the **specific** model/inference-profile ARNs the app uses —
+  never `*`.
+- The `bedrock:GuardrailIdentifier` condition means a call **without** the guardrail
+  is denied — the guardrail cannot be bypassed by omitting it.
+- The condition pins the guardrail's **DRAFT** version (the version-less ARN above —
+  `setup_bedrock.sh` creates a DRAFT guardrail). If you publish a numbered version and
+  point the app at it, update the condition value to match (append `:N`) or widen it
+  with `ArnLike` on `arn:aws:bedrock:REGION:ACCOUNT:guardrail/GUARDRAIL_ID:*` for any
+  version — otherwise the call is denied.
+- The condition key is honoured only on the `bedrock:` inference APIs (InvokeModel,
+  InvokeModelWithResponseStream, Converse, ConverseStream). A `bedrock-mantle`
+  (OpenAI-compatible Responses) route cannot be IAM-forced; apply the guardrail on that
+  path with the `ApplyGuardrail` API in application code (see Part 1's endpoint-tension note).
+- For regulated accounts, add an SCP denying `bedrock:InvokeModel*` without the
+  guardrail condition org-wide (defense-in-depth).
+- Separate the logging-config admin permission (`bedrock:PutModelInvocationLoggingConfiguration`)
+  from the inference role.
+
+---
+
+## Part 5 — Pricing (cost it out)
+
+Price from the consuming skill's Bedrock pricing cache (`bedrock-pricing-cache.md`).
+Dimensions:
+
+- **Guardrails** — per **1,000 text units** (1 unit = 1,000 characters), billed **per
+  policy type** and **multiplicative across policy types** (content filters count as
+  one regardless of categories enabled; **word filters and regex PII are free**).
+  Managed rates: content filters ~$0.15, denied topics ~$0.15, sensitive-info
+  (managed PII) ~$0.10, contextual grounding ~$0.10 per 1k text units. **Anchor:** PII
+  redaction on responses for ~2M requests/mo (~1 unit each) ≈ **$200/mo** one
+  direction, ≈ $400/mo both — use this to sanity-check. Record a `usage_assumptions[]`
+  entry for request volume and average text length, like the NAT assumption.
+- **VPC interface endpoints** — $0.01/AZ-hour (~$7.30/mo/AZ) + $0.01/GB processed, per
+  endpoint. Bedrock-runtime endpoint across 2 AZs ≈ $15/mo + data.
+- **Invocation logging** — CloudWatch Logs ingestion/storage and/or S3 storage at the
+  standard cache rates; typically single-digit $/mo at startup volume, more if
+  logging full request/response bodies.
+- **CMK** — $1/key-mo + requests (from the infra cache).
+
+Add these to the AI estimate's security line and show them in the report, labeled
+"Est." Guardrails are the item most likely to surprise at scale — always show the
+volume assumption.
+
+---
+
+## Part 6 — Report + runbook + eval
+
+**Report** — an "AI Security Posture" subsection: guardrail policies enabled, PII
+handling (block/mask), network path (PrivateLink or public + why), logging + KMS +
+retention, IAM least-privilege, and the data-governance statement. Include the
+endpoint-tension note when a Mantle-only need exists.
+
+**Runbook** — ordered steps: create the KMS key → create the guardrail → enable
+invocation logging → create VPC endpoints → attach the IAM policy with the guardrail
+condition → verify a test prompt is filtered (`GUARDRAIL_INTERVENED`) and a PII
+prompt is masked/blocked → run the safety eval.
+
+**Safety eval** — extend the existing quality eval harness with a jailbreak/prompt-
+injection and a PII-leakage probe set; a cutover is not "passing" on quality alone
+when a regime or sensitive data is in scope.
+
+## What a consuming skill supplies
+
+1. **Trigger** — invoke Part 1 when the design includes a Bedrock workload; read the
+   `compliance-core` CQ answers (data classification, key management, network
+   isolation, retention) to set the required controls.
+2. **Design/Generate** — emit Parts 3–4 from the AI generate step; for `gcp-to-aws`
+   and other skills that delegate AI to bedrock-migration-assessment, that skill owns
+   emission and this file is vendored there.
+3. **Estimate** — price Part 5 into the AI estimate.
+4. **Report** — add the Part 6 section.
+
+Identical for every skill that moves AI to Bedrock, regardless of source cloud.
+
+## Sources (verified 2026-12-10)
+
+All under `https://docs.aws.amazon.com/bedrock/latest/userguide/` or `aws.amazon.com`:
+
+- Guardrail components (content/prompt-attack/denied-topics/word/sensitive-info/
+  contextual-grounding) — `guardrails-components.html`
+- Guardrail pricing (per-1k-text-unit, multiplicative, word/regex free) — AWS blogs
+  "Optimizing costs of generative AI applications" and "Best practices for applying
+  Amazon Bedrock Guardrails to code generation workflows"
+- Model invocation logging (S3/CloudWatch, KMS, **runtime-only, not mantle**) —
+  `model-invocation-logging.html`
+- Security Hub CSPM **AI Security Best Practices** standard — `securityhub/latest/userguide/standards-reference.html`
+- GuardDuty **AI Protection** plan — `guardduty/pricing/`
+- Endpoint capability matrix (Guardrails/logging runtime-only) — `bedrock-endpoint-policy.md` § Public comparison

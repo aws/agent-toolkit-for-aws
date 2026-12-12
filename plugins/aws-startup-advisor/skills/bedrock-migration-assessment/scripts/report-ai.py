@@ -74,11 +74,12 @@ USAGE_FILES = ("openai-usage-profile.json", "anthropic-usage-profile.json", "ope
 # exec-access is BMA-specific (the Bedrock model-access go-live section) and is required through the validator's
 # `bedrock` SKILL_PROFILE, not the shared AI_ONLY_REQUIRED_SECTION_IDS, so the cloud-agnostic decision core is untouched.
 SECTIONS = ("decision-summary", "exec-share", "exec-assumptions", "exec-optimization", "exec-risks", "exec-access",
-            "appendix-ai", "appendix-artifacts", "appendix-config", "appendix-glossary")
+            "appendix-ai", "appendix-artifacts", "appendix-security", "appendix-config", "appendix-glossary")
 TITLES = {"decision-summary": "Recommendation", "exec-share": "Leadership brief", "exec-assumptions": "Assumptions",
           "exec-optimization": "Cost optimization", "exec-risks": "Risks", "exec-access": "Bedrock model access",
           "appendix-ai": "Models and workloads",
-          "appendix-artifacts": "Artifacts", "appendix-config": "Your answers", "appendix-glossary": "Glossary"}
+          "appendix-artifacts": "Artifacts", "appendix-security": "AI security posture", "appendix-config": "Your answers",
+          "appendix-glossary": "Glossary"}
 DIGEST_META = re.compile(r'<meta name="bma-report-digest" content="([0-9a-f]*)">')
 SECTION_OPEN = re.compile(r"<section\b[^>]*\bid=([\"'])([^\"']+)\1", re.I)
 TOC_HREF = re.compile(r'<nav class="toc"[^>]*>(.*?)</nav>', re.S)
@@ -94,7 +95,8 @@ SECTION_INPUTS = {"decision-summary": "estimation-ai.json, preferences.json or g
                   "exec-assumptions": "estimation-ai.json or preferences.json", "exec-optimization": "estimation-ai.json",
                   "exec-risks": "aws-design-ai.json or generation-ai.json", "exec-access": "access-readiness.json (the Access check), when it has been run",
                   "appendix-ai": "aws-design-ai.json or estimation-ai.json",
-                  "appendix-artifacts": "generation-ai.json", "appendix-config": "preferences.json", "appendix-glossary": "no artifact"}
+                  "appendix-artifacts": "generation-ai.json", "appendix-security": "preferences.json",
+                  "appendix-config": "preferences.json", "appendix-glossary": "no artifact"}
 GLOSSARY = (("Amazon Bedrock", "The AWS service that runs foundation models through one API, billed per token."),
             ("Inference profile", "A Bedrock model id with a Geo or global prefix (for example us.) that routes requests across Regions."),
             ("Converse", "The Bedrock API that sends the same request shape to every chat model."),
@@ -279,6 +281,16 @@ def _projected(est: dict) -> str:
 def _region(prefs: dict) -> str | None:
     wrapper = (prefs.get("design_constraints") or {}).get("target_region")
     return wrapper.get("value") if isinstance(wrapper, dict) else None
+
+
+# The managed-PII set the guardrail widens per regime, mirroring generate-ai.py _PII_BY_REGIME.
+PII_REGIME_NOTE = {"pci": "cardholder data", "hipaa": "health identifiers (Social Security number, age)"}
+
+
+def _regimes(prefs: dict) -> list[str]:
+    wrapper = (prefs.get("design_constraints") or {}).get("compliance")
+    values = wrapper.get("value") if isinstance(wrapper, dict) else None
+    return [r for r in values if r and r != "none"] if isinstance(values, list) else []
 
 
 def render_decision(ctx: dict) -> str:
@@ -553,15 +565,47 @@ def render_glossary(ctx: dict) -> str:
     return _section("appendix-glossary", glossary_table("Terms used in this report", GLOSSARY))
 
 
+def render_security(ctx: dict) -> str:
+    regimes = _regimes(ctx["data"]["preferences.json"])
+    generated = ctx["generated"]
+    widen = [PII_REGIME_NOTE[r] for r in regimes if r in PII_REGIME_NOTE]
+    pii = "managed-PII masking" + (f", widened for {_and(widen)}" if widen else "")
+    create, pin = ("creates", "pins") if generated else ("will create", "will pin")
+    controls = [
+        f"A Bedrock Guardrail attached to every direct model call: content filters at the High threshold, prompt-attack "
+        f"detection on input, and {pii}. The generated <code>setup_bedrock.sh</code> {create} it before the IAM policy, so the "
+        "policy can require it.",
+        f"Least-privilege IAM: <code>iam-policy.json</code> {pin} the <code>bedrock:GuardrailIdentifier</code> condition on the "
+        "<code>bedrock:InvokeModel</code> / Converse statement, so a call on that path that leaves the guardrail off is denied, and grants "
+        "<code>bedrock:ApplyGuardrail</code> on the guardrail alone. The condition reaches only the <code>bedrock:</code> inference path, "
+        "so a <code>bedrock-mantle</code> (OpenAI-compatible) route is enforced in application code, not by IAM.",
+        "Model-invocation logging to CloudWatch Logs or S3 under a customer-managed KMS key: the logs keep the original request "
+        "and response that Guardrail masking does not redact.",
+        "A <code>bedrock-runtime</code> VPC interface endpoint (PrivateLink) where the regime needs a private data plane.",
+    ]
+    cost = ("Beyond token inference, this posture adds operating cost: Bedrock Guardrails bill per 1,000 text units (word "
+            "filters and regex PII matching are free), plus the per-Availability-Zone cost of any <code>bedrock-runtime</code> "
+            "VPC endpoint, model-invocation logging, and the KMS key. ") + (
+        "The migration README's hardening section gives the rates and the request-volume and text-length assumption behind the "
+        "figure." if generated else
+        "Generate the migration artifacts for the costed breakdown — the rates and the request-volume assumption — in the README.")
+    intro = (f"Your compliance answer ({_and([e(r) for r in regimes])}) calls for hardening the Bedrock integration beyond the "
+             "model swap. These controls follow the data classification; the design added none the regime does not need.")
+    return _section("appendix-security", f"<p>{intro}</p>\n{_ul(controls)}\n<p>{cost}</p>")
+
+
 RENDERERS = {"decision-summary": render_decision, "exec-share": render_share, "exec-assumptions": render_assumptions,
              "exec-optimization": render_optimization, "exec-risks": render_risks, "exec-access": render_access,
              "appendix-ai": render_ai,
-             "appendix-artifacts": render_artifacts, "appendix-config": render_config, "appendix-glossary": render_glossary}
+             "appendix-artifacts": render_artifacts, "appendix-security": render_security, "appendix-config": render_config,
+             "appendix-glossary": render_glossary}
 
 
 def sections_for(ctx: dict) -> list[str]:
     opps = ctx["data"]["estimation-ai.json"]["optimization_opportunities"]
-    return [s for s in SECTIONS if s != "exec-optimization" or opps]
+    regimes = _regimes(ctx["data"]["preferences.json"])
+    drop = ({"exec-optimization"} if not opps else set()) | ({"appendix-security"} if not regimes else set())
+    return [s for s in SECTIONS if s not in drop]
 
 
 def digest(document: str) -> str:

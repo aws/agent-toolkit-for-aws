@@ -69,6 +69,8 @@
 | Service Accounts         | `google_service_account`               | `networking.md`   | IAM Roles          |
 | Secret Manager (secret)  | `google_secret_manager_secret`         | `security.md`     | Secrets Manager    |
 | Secret Manager (version) | `google_secret_manager_secret_version` | `security.md`     | Secrets Manager    |
+| Cloud KMS (key)          | `google_kms_crypto_key`                | `security.md`     | KMS (customer-managed key)        |
+| Cloud KMS (key ring)     | `google_kms_key_ring`                  | `security.md`     | (organizational container — skip) |
 | Cloud Monitoring         | (managed)                              | Not in v1.0 scope | CloudWatch         |
 
 ---
