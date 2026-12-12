@@ -56,7 +56,7 @@ An always-on service is still a better ECS/EKS fit — Instances sessions end at
 
 - Identity: built-in (free), OAuth via enhanced Identity
 - Observability: auto OTEL traces
-- Guardrails: Bedrock Guardrails + Policy (Cedar) for high-risk actions
+- Guardrails: Bedrock Guardrails + Policy (Cedar, plus optional third-party guardrail providers) for high-risk actions
 - Scaling: 5,000 concurrent sessions, 25 TPS launch (adjustable)
 - Tool/Gateway: Gateway for external APIs / MCP; per-user/per-target **rate limits**
   (request RPS/RPM on all targets, token TPM on inference targets, connection CPS)
