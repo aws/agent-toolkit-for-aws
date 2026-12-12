@@ -63,14 +63,51 @@ def _step(text: str, heading: str) -> str:
 
 
 # ------------------------------------------------------------------ item 1: one instance command
-def test_exactly_one_replication_instance_command_with_dual_and_public() -> None:
-    hits = [(p, b) for p, _l, b in _all_blocks() if "aws dms create-replication-instance" in b]
-    assert len(hits) == 1, [str(p.relative_to(REFS)) for p, _ in hits]
-    path, block = hits[0]
-    assert path == REFS / REPLICATION
-    assert "--network-type DUAL" in block and "--publicly-accessible" in block
-    assert "--no-multi-az" in block and "--vpc-security-group-ids" in block
-    assert "--allocated-storage" in block and "--replication-subnet-group-identifier" in block
+def _instance_blocks() -> list[tuple[Path, str]]:
+    return [(p, b) for p, _l, b in _all_blocks() if "aws dms create-replication-instance" in b]
+
+
+def _route_a_and_b() -> tuple[str, str]:
+    hits = _instance_blocks()
+    assert len(hits) == 2, [str(p.relative_to(REFS)) for p, _ in hits]
+    assert all(path == REFS / REPLICATION for path, _ in hits)
+    route_a = [b for _p, b in hits if "--no-publicly-accessible" not in b]
+    route_b = [b for _p, b in hits if "--no-publicly-accessible" in b]
+    assert len(route_a) == 1 and len(route_b) == 1
+    return route_a[0], route_b[0]
+
+
+def test_two_replication_instance_commands_one_per_route_and_the_live_proven_one_is_unchanged() -> None:
+    """Route A (IPv6-only source) is the live-proven recipe. Route B (IPv4-reachable source, NAT gateway) is the private one."""
+    route_a, route_b = _route_a_and_b()
+    assert "--network-type DUAL" in route_a and "--publicly-accessible" in route_a
+    assert "--no-publicly-accessible" in route_b and "--network-type" not in route_b
+    assert "--publicly-accessible" not in route_b
+    for block in (route_a, route_b):
+        assert "--no-multi-az" in block and "--vpc-security-group-ids" in block
+        assert "--allocated-storage" in block and "--replication-subnet-group-identifier" in block
+        assert "--replication-instance-class <instance-class>" in block and "--engine-version <engine-version>" in block
+        assert "delete-replication-instance" in block
+
+
+def test_the_two_instance_commands_differ_only_in_the_access_and_network_lines() -> None:
+    """No drift: after the access and network flags are dropped the two commands are the same text."""
+    route_a, route_b = _route_a_and_b()
+
+    def core(block: str) -> list[str]:
+        return [
+            line for line in block.splitlines()
+            if "publicly-accessible" not in line and "--network-type" not in line and not line.lstrip().startswith("#")
+        ]
+
+    assert core(route_a) == core(route_b)
+
+
+def test_every_instance_command_names_one_public_access_flag() -> None:
+    """The API default is a public instance, so a command without a flag would expose the instance silently."""
+    for _path, block in _instance_blocks():
+        flags = re.findall(r"--(?:no-)?publicly-accessible", block)
+        assert len(flags) == 1, flags
 
 
 def test_no_lowercase_network_type_dual_remains() -> None:

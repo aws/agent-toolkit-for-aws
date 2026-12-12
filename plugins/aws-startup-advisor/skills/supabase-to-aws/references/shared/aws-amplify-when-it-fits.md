@@ -7,7 +7,7 @@
 1. This skill moves the Supabase backend to Aurora PostgreSQL. It does not change where the web app is hosted or how its front end is deployed (Vercel, Netlify, and similar).
 2. AWS Amplify is never the default and never the recommendation. The user decides.
 3. Never start an Amplify migration, never create Amplify resources, and never edit hosting, build, or deployment settings on any platform. This file has no Amplify commands on purpose.
-4. Show the pointer at most once per conversation. Do not record it in `preferences.json` or `.phase-status.json`. An answer to a question the user asks about AWS Amplify is not the pointer. If the conditions hold later in the same conversation, the pointer can still be shown once.
+4. Show the pointer at most once per conversation. It is information, not a recommendation and not the default. An answer to a question the user asks about AWS Amplify is not the pointer. If the conditions hold later in the same conversation, the pointer can still be shown once. Record whether it was shown, and what the user chose, as one plain line in the plan summary ("Record in the plan" below). Do not record it in `preferences.json` or `.phase-status.json`, and do not add a field.
 5. State differences as facts that the pages under "Sources" support. Do not rank AWS Amplify against Supabase or Aurora, and do not describe Supabase as lacking anything.
 6. No migration rule changes. The Assess intake and plan confirmation still come first, Aurora stays private, no static AWS keys, and the cutover gate stands. Those rules describe Aurora. AWS Amplify has its own access model, described on its own pages.
 7. Facts that change. Everything below about AWS Amplify is documented as of the "Pages read" date under "Sources", and plans, limits, versions, Regions, and features can change. Before you answer a question that goes beyond this file, or quote a plan, limit, version, or Region, read the public Amplify user guide (`welcome.html` under "Sources") and the page for that topic, cite it with the date you read it, and tell the user to check their own plan. The "Pages read" date shows how old this file is. If a page cannot be read, say "not confirmed" and point the user to it.
@@ -50,7 +50,26 @@ Show this, adapted to the app, and nothing more:
 
 > AWS Amplify is a separate AWS option for web apps that use Supabase Auth or the Supabase SDK. It provides hosting, a managed PostgreSQL database, sign-in, and a PostgREST-compatible data API in one AWS account. It is a different route from the Aurora migration in this plan, so I will continue with the plan unless you want to look at it first: https://docs.aws.amazon.com/amplify/latest/userguide/welcome.html
 
-Then continue the migration as planned. If the user wants to pause and read the guide, wait. Nothing in the migration state changes. If the user asks where AWS Amplify is available, point to the Regions in the AWS announcement listed under "Sources" and read the current announcement first, because the Region list can grow or change.
+Then continue the migration as planned. If the user wants to pause and read the guide, wait. The migration state files do not change. The outcome goes into the plan summary as one line ("Record in the plan" below). If the user asks where AWS Amplify is available, point to the Regions in the AWS announcement listed under "Sources" and read the current announcement first, because the Region list can grow or change.
+
+## If the user wants AWS Amplify
+
+If the user says they want AWS Amplify instead of Aurora, after the pointer or at any other time, say this plainly, with only the wording adapted:
+
+> This skill does not support a Supabase-to-Amplify migration yet, so I cannot plan or run one. I can continue with the Aurora plan, or you can stop here and use the Amplify guide on your own. Which do you want?
+
+Continue with the Aurora plan only after the user says so. If the user stops, stop. Do not start an Amplify step, do not create Amplify resources, and do not sketch a partial Amplify migration. A question about AWS Amplify is still answered from this file and its sources (rule 7).
+
+## Record in the plan
+
+The plan carries one plain line that says whether the pointer was shown and what the user chose. Write it when `decision-summary.md` is written (Assess A5), and update it if the answer changes before the user confirms the plan. Put it at the end of the `Justification` cell of the `Migration approach` row. The plan report copies that row word for word, so the line appears in the decision table of `migration-plan.html` and `migration-plan.md`. Use one of these lines, and no `|` character in the cell:
+
+- `Another route offered: AWS Amplify (information only). User chose: Aurora migration.`
+- `Another route offered: AWS Amplify (information only). User chose: Amplify.` (the user stopped after the plain statement above)
+- `Another route offered: AWS Amplify (information only). User chose: undecided.`
+- `Another route offered: none.` (the pointer was not shown)
+
+This adds no JSON field and no gate. The scripts and the report template are unchanged.
 
 ## Auth: what differs
 
@@ -81,6 +100,7 @@ Then continue the migration as planned. If the user wants to pause and read the 
 
 ## How it differs from the Aurora route
 
+- Moving data in. As documented on the pages read 2026-12-11, Amplify tables come from SQL migrations, and data is loaded with `aws amplifygen3 db query` or `psql`. A PostgreSQL connection signs in with a token as the role `amplify_admin` (database logins are not superusers), and a session stays open for up to an hour ([Connect to your database](https://docs.aws.amazon.com/amplify/latest/userguide/backend-database-connect.html), [PostgreSQL differences](https://docs.aws.amazon.com/amplify/latest/userguide/backend-postgres.html)). The pages describe no logical replication, change data capture, or DMS path into the backend database. A large database, or one that needs near-zero downtime, therefore stays on the Aurora route. Read the current pages before you say more.
 - Ownership. Amplify creates and runs the backend database for the app. The Aurora cluster in this plan is yours, in your VPC and private.
 - Controls. For the Amplify database, the settings documented per environment are maximum capacity and backup retention, and database logins are not superusers. On Aurora you control parameter groups, instances, Multi-AZ, and replicas.
 - Network. The Amplify backend has no private VPC endpoint. Requests reach it through its URL, and grants and row-level security policies decide what each role can read and change. The backend URL and the publishable key are public by design. Server code can reach private resources in a VPC through a network connector. The plans page lists VPC connectivity on the Pro and Pro Plus plans, not on Basic (documented as of 2026-12-11; check the current plans page and the user's own plan).
@@ -88,7 +108,7 @@ Then continue the migration as planned. If the user wants to pause and read the 
 
 ## Sources
 
-Pages read 2026-12-10. The compare, frameworks, backend, and extensions pages were read again 2026-12-11. Check them again, and update this date, whenever this file changes. A page can change after this date, so for a question about a plan, limit, version, or Region, read the current page first.
+Pages read 2026-12-10. The compare, frameworks, backend, extensions, connect, and PostgreSQL differences pages were read again 2026-12-11. Check them again, and update this date, whenever this file changes. A page can change after this date, so for a question about a plan, limit, version, or Region, read the current page first.
 
 | Topic | Page |
 | ----- | ---- |
@@ -101,6 +121,7 @@ Pages read 2026-12-10. The compare, frameworks, backend, and extensions pages we
 | Data API, keys and roles | https://docs.aws.amazon.com/amplify/latest/userguide/backend-data-api.html and https://docs.aws.amazon.com/amplify/latest/userguide/backend-keys.html |
 | Extensions | https://docs.aws.amazon.com/amplify/latest/userguide/backend-extensions.html |
 | PostgreSQL differences, scheduled jobs | https://docs.aws.amazon.com/amplify/latest/userguide/backend-postgres.html |
+| Connecting to the database (token sign-in, `amplify_admin`, session length) | https://docs.aws.amazon.com/amplify/latest/userguide/backend-database-connect.html |
 | Storage with S3 | https://docs.aws.amazon.com/amplify/latest/userguide/integrations-amazon-s3.html |
 | Server code and Lambda | https://docs.aws.amazon.com/amplify/latest/userguide/backend-server-logic.html |
 | Frameworks | https://docs.aws.amazon.com/amplify/latest/userguide/frameworks.html |

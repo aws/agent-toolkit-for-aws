@@ -47,8 +47,8 @@ Is downtime acceptable?
 **Rule of thumb for online migration path selection:**
 
 - **Source has IPv4** (A record resolves) → Use native PostgreSQL logical replication (preferred — simpler, lower latency, no DMS infrastructure)
-- **Source is IPv6-only** (only AAAA record) → Use DMS with CDC in dual-stack mode (publicly accessible, `--network-type DUAL`). Steps: `references/shared/prerequisites-and-connectivity.md` → "Online Migration from IPv6-Only Supabase Sources"
-- **Fallback for either**: DMS for tables where native replication fails (missing PK, unsupported type, or when built-in validation is needed)
+- **Source is IPv6-only** (only AAAA record) → Use DMS with CDC in dual-stack mode (publicly accessible, `--network-type DUAL`, after the user agrees to the public address). Steps: `references/shared/prerequisites-and-connectivity.md` → "Online Migration from IPv6-Only Supabase Sources"
+- **Fallback for either**: DMS for tables where native replication fails (missing PK, unsupported type, or when built-in validation is needed). For an IPv4-reachable source the DMS instance is private (`--no-publicly-accessible`) behind a NAT gateway, see `references/shared/prerequisites-and-connectivity.md` → "DMS Replication Instance — Network Configuration"
 
 **IMPORTANT — IPv6-only sources (e.g., Supabase without IPv4 add-on):** For online migration from an IPv6-only source, use DMS in dual-stack mode, a bastion `pg_dump`, or native replication with the IPv4 add-on (steps in `references/shared/prerequisites-and-connectivity.md` → "Online Migration from IPv6-Only Supabase Sources"). A direct Aurora subscription to an IPv6-only publisher is not yet validated; see Verification status in that section. Options and indicative costs:
 
@@ -213,14 +213,17 @@ PGPORT=5432
 PGDATABASE=<database-name>
 PGUSER=<username>
 PGPASSWORD=<password-from-secrets-manager>
-PGSSLMODE=require
+PGSSLMODE=verify-full
+PGSSLROOTCERT=<path-to-global-bundle.pem>
 ```
 
 ### Pattern 2: DATABASE_URL (Single Connection String)
 
 ```env
-DATABASE_URL=postgresql://<username>:<password>@<aurora-endpoint>:5432/<database-name>?sslmode=require
+DATABASE_URL=postgresql://<username>:<password>@<aurora-endpoint>:5432/<database-name>?sslmode=verify-full&sslrootcert=<path-to-global-bundle.pem>
 ```
+
+`<path-to-global-bundle.pem>` is the RDS CA bundle. The download, and `sslmode=require` as a short-term fallback only, are in `references/shared/prerequisites-and-connectivity.md` → "TLS to Aurora: `verify-full` is the default". The Aurora Data API needs neither.
 
 ### Pattern 3: MCP Server Connection (agent with MCP servers)
 
@@ -261,7 +264,7 @@ Uses AWS Secrets Manager for credentials — no password in config.
 5. Update application connection config to Aurora endpoint:
 
    ```
-   DATABASE_URL=postgresql://postgres:<pw>@<aurora-endpoint>:5432/<db>?sslmode=require
+   DATABASE_URL=postgresql://postgres:<pw>@<aurora-endpoint>:5432/<db>?sslmode=verify-full&sslrootcert=<path-to-global-bundle.pem>
    ```
 
 6. Restart application

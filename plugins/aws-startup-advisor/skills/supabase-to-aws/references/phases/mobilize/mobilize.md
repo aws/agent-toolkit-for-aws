@@ -66,8 +66,8 @@ dig AAAA db.<project-ref>.supabase.co +short
 
 Result determines online migration path:
 
-- **IPv4 available** → Prefer native logical replication (CREATE PUBLICATION + CREATE SUBSCRIPTION). Aurora connects outbound via NAT gateway to Supabase's IPv4 address.
-- **IPv6 only** → Online: DMS (publicly accessible, dual-stack) with CDC, or native replication once the IPv4 add-on and NAT provide an IPv4 route. Offline: pg_dump via bastion. Steps: `references/shared/prerequisites-and-connectivity.md` § Online Migration from IPv6-Only Supabase Sources.
+- **IPv4 available** → Prefer native logical replication (CREATE PUBLICATION + CREATE SUBSCRIPTION). Aurora connects outbound via NAT gateway to Supabase's IPv4 address. If DMS is needed (tables native replication cannot handle, or built-in validation), the replication instance is private (`--no-publicly-accessible`) in subnets with a NAT route, an AWS-documented option we have not tested (`references/shared/prerequisites-and-connectivity.md` § DMS Replication Instance — Network Configuration).
+- **IPv6 only** → Online: DMS (publicly accessible, dual-stack, after the user agrees to the public address and its reason) with CDC, or native replication once the IPv4 add-on and NAT provide an IPv4 route. Offline: pg_dump via bastion. Steps: `references/shared/prerequisites-and-connectivity.md` § Online Migration from IPv6-Only Supabase Sources.
 
 Also check: Supabase network restrictions (API call), Supabase IPv4 add-on status.
 

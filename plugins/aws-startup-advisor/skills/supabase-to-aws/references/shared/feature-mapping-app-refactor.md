@@ -155,6 +155,7 @@ export function createClient() {
 **After (pg — node-postgres):**
 
 ```typescript
+import { readFileSync } from 'node:fs'
 import { Pool } from 'pg'
 
 const pool = new Pool({
@@ -163,16 +164,21 @@ const pool = new Pool({
   database: process.env.DATABASE_NAME,
   user: process.env.DATABASE_USER,
   password: process.env.DATABASE_PASSWORD,
-  ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : false,
+  ssl: process.env.DATABASE_SSL === 'true'
+    ? { rejectUnauthorized: true, ca: readFileSync(process.env.DATABASE_SSL_CA_PATH!) }  // RDS global-bundle.pem
+    : false,
   max: 10,
 })
 
 export { pool }
 ```
 
+The `ssl` option verifies the Aurora certificate chain and host name (`verify-full`) with the RDS CA bundle, which ships with the app or sits at `DATABASE_SSL_CA_PATH` on the host (download and fallback: `references/shared/prerequisites-and-connectivity.md` → "TLS to Aurora: `verify-full` is the default"). `rejectUnauthorized: false` turns verification off. Use it only as a short-term fallback, never as the default. An app on the Aurora Data API needs no `ssl` option.
+
 **After (Drizzle ORM):**
 
 ```typescript
+import { readFileSync } from 'node:fs'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Pool } from 'pg'
 
@@ -182,7 +188,9 @@ const pool = new Pool({
   database: process.env.DATABASE_NAME,
   user: process.env.DATABASE_USER,
   password: process.env.DATABASE_PASSWORD,
-  ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : false,
+  ssl: process.env.DATABASE_SSL === 'true'
+    ? { rejectUnauthorized: true, ca: readFileSync(process.env.DATABASE_SSL_CA_PATH!) }  // RDS global-bundle.pem
+    : false,
 })
 
 export const db = drizzle(pool)

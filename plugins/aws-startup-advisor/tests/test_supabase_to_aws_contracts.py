@@ -11,6 +11,9 @@ import importlib.util
 import json
 import os
 import re
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -2141,3 +2144,281 @@ def test_documented_as_of_is_followed_by_a_date_or_a_named_date_source() -> None
     for f in SKILL_DIR.rglob("*.md"):
         for match in pattern.finditer(f.read_text(encoding="utf-8")):
             assert match.group(1).startswith(allowed), f"{f.relative_to(SKILL_DIR)}: {match.group(0)!r}"
+
+
+# ---- PR review feedback: DMS public access, scoped bastion policy, routing, secrets, TLS, RLS wording, Amplify record
+PUBLIC_FLAG = re.compile(r"(?<!no-)--publicly-accessible")
+PUBLIC_FLAG_CONDITIONS = ("IPv6-only", "only over IPv6", "connectivity decision", "Route A")
+FENCE_RE = re.compile(r"```(\w*)\n(.*?)```", re.S)
+PLAN_SCRIPTS = SKILL_DIR / "scripts"
+PLAN_FIXTURE = PLUGIN_ROOT / "fixtures" / "supabase-plan-gate" / "after-plan-saved"
+PLAN_INPUTS = ("source-inventory.json", "preferences.json", "cost-estimate.json", "decision-summary.md", ".phase-status.json")
+
+
+def _skill_texts() -> list[tuple[Path, str]]:
+    return [(f, f.read_text(encoding="utf-8")) for f in sorted(SKILL_DIR.rglob("*.md"))]
+
+
+def _public_flag_without_condition(text: str) -> list[str]:
+    """Paragraphs that name `--publicly-accessible` but do not tie it to the IPv6-only route or the connectivity decision.
+    The route A create command is checked by its own tests."""
+    out = []
+    for para in re.split(r"\n\s*\n", text):
+        if PUBLIC_FLAG.search(para) and "aws dms create-replication-instance" not in para:
+            if not any(key in para for key in PUBLIC_FLAG_CONDITIONS):
+                out.append(para.strip())
+    return out
+
+
+def test_dms_public_flag_is_never_unconditional() -> None:
+    """Review item 1: only an IPv6-only source gets the public flag, after the user is asked. An IPv4-reachable source with a NAT gateway gets a private instance."""
+    for path, text in _skill_texts():
+        assert _public_flag_without_condition(text) == [], path.relative_to(SKILL_DIR)
+        for phrase in (
+            "always use `--publicly-accessible`", "must be `--publicly-accessible`", "MUST have outbound internet access",
+            "Option A (simplest)", "(default, more secure)",
+        ):
+            assert phrase not in text, (path.name, phrase)
+    # negative controls: the wording the review found is flagged by the checker
+    old_sentence = "**For Supabase migrations, always use `--publicly-accessible`** because Supabase is an external source. The DMS instance also needs `--network-type DUAL` for IPv6 connectivity to Supabase."
+    old_rule = "   - DMS replication instance: must be `--publicly-accessible` for external sources (Supabase)"
+    assert _public_flag_without_condition(old_sentence) and _public_flag_without_condition(old_rule)
+
+
+def test_dms_private_route_for_an_ipv4_reachable_source_has_no_public_flag() -> None:
+    prereq = _ref("shared/prerequisites-and-connectivity.md")
+    bullets = [line for line in prereq.splitlines() if line.startswith("- **IPv4-reachable source with a NAT gateway: private instance.**")]
+    assert len(bullets) == 1
+    ipv4 = bullets[0]
+    assert "--no-publicly-accessible" in ipv4 and not PUBLIC_FLAG.search(ipv4)
+    assert "we have not tested it" in ipv4 and "ask before falling back to a public instance" in ipv4
+    assert "https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.PublicPrivate.html" in ipv4
+    assert "https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.VPC.html" in ipv4
+    tree = prereq.split("### DMS Replication Instance — Network Configuration")[1].split("**The flag follows the connectivity decision")[0]
+    ipv4_branch = tree.split("Source reachable over IPv4")[1].split("└── NO (source is in the same VPC")[0]
+    assert "--no-publicly-accessible" in ipv4_branch and not PUBLIC_FLAG.search(ipv4_branch)
+    assert "Documented by AWS, not tested by us" in ipv4_branch
+    # the recipe: route B is the private command, with no public flag and no network type
+    recipe = _ref("phases/mobilize/mobilize-replication.md")
+    route_b = recipe.split("**Route B: source reachable over IPv4, NAT gateway in the DMS subnets, private instance.**")[1].split("\n\n- `--publicly-accessible`")[0]
+    assert "--no-publicly-accessible" in route_b and not PUBLIC_FLAG.search(route_b) and "--network-type" not in route_b
+    assert "we have not run this route" in route_b and "tell the user it is untested" in route_b
+    # the other places that used to repeat the unconditional rule
+    rules = _ref("shared/behavioral-rules.md")
+    rule = next(line for line in rules.splitlines() if line.startswith("   - DMS replication instance:"))
+    assert "`--no-publicly-accessible`" in rule and "NAT gateway" in rule and "only after the user agrees" in rule
+    assert "one of the two flags is always passed because the API default is public" in rule
+    assert "--no-publicly-accessible" in _ref("phases/mobilize/mobilize.md") and "--no-publicly-accessible" in _ref("shared/strategy-reference.md")
+    # it is marked as documented by AWS and not tested by us, with the pages and the date
+    assert "Documented by AWS, not tested by us" in ipv4_branch and "read 2026-12-11" in ipv4
+    # the IPv6 verification status table is unchanged (three rows)
+    assert "DMS private replication instance behind a NAT gateway" not in prereq.split("#### Verification status")[1].split("**Test notes")[0]
+
+
+def test_dms_public_instance_for_an_ipv6_only_source_still_asks_the_user_first() -> None:
+    prereq = _ref("shared/prerequisites-and-connectivity.md")
+    bullets = [line for line in prereq.splitlines() if line.startswith("- **IPv6-only source: public instance, user asked first.**")]
+    assert len(bullets) == 1
+    ipv6 = bullets[0]
+    assert "Create the public instance only after the user agrees" in ipv6 and "record the reason" in ipv6
+    assert "Offer the alternative that keeps the instance private" in ipv6
+    assert "https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.IPAddressing.html" in ipv6
+    tree = prereq.split("### DMS Replication Instance — Network Configuration")[1].split("**The flag follows the connectivity decision")[0]
+    assert "Public replication instance: --publicly-accessible --network-type DUAL" in tree
+    assert "The user is asked first and the reason is stated" in tree and "Live-proven route" in tree
+    assert "The flag defaults to" in tree and "always pass --publicly-accessible or --no-publicly-accessible" in tree
+    recipe = _ref("phases/mobilize/mobilize-replication.md")
+    route_a = recipe.split("**Route A: IPv6-only source, public dual-stack instance.**")[1].split("```bash")[0]
+    assert "Create it only after the user agrees" in route_a and "record the reason in the migration notes" in route_a
+    # the canonical private-Aurora sentence is unchanged and the decisions.dms gate text is untouched
+    canonical = "Never enable public database access unless the user explicitly requires it with a valid reason"
+    assert SKILL_MD.read_text(encoding="utf-8").count(canonical) == 3 and canonical in _ref("shared/behavioral-rules.md")
+    assert "The four rules: `decisions.dms` holds all four values and a reason for each" in recipe
+
+
+def test_bastion_role_gets_a_scoped_inline_policy_not_the_managed_policy() -> None:
+    """Review item 2: GetSecretValue (and DescribeSecret) on the one secret ARN."""
+    prereq = _ref("shared/prerequisites-and-connectivity.md")
+    section = prereq.split("### IAM Policy")[1].split("### PostgreSQL Client")[0]
+    assert "put-role-policy" in section and "attach-role-policy" not in section
+    assert '"secretsmanager:GetSecretValue"' in section and '"secretsmanager:DescribeSecret"' in section
+    assert '"Resource": "<aurora-secret-arn>"' in section and '"Resource": "*"' not in section
+    assert "Do not attach the AWS managed policy `SecretsManagerReadWrite`" in section
+    assert "delete-role-policy" in section
+    for url in (
+        "https://docs.aws.amazon.com/service-authorization/latest/reference/list_awssecretsmanager.html",
+        "https://docs.aws.amazon.com/aws-managed-policy/latest/reference/SecretsManagerReadWrite.html",
+    ):
+        assert url in section
+    for path, text in _skill_texts():
+        assert "arn:aws:iam::aws:policy/SecretsManagerReadWrite" not in text, path.name
+
+
+def test_launch_with_aws_routing_is_narrowed_and_amplify_routing_is_named() -> None:
+    """Review item 3: launch-with-aws keeps Supabase for Lovable and Bolt apps and does not migrate it. Other web apps go to aws-amplify."""
+    skill = SKILL_MD.read_text(encoding="utf-8")
+    fm = _frontmatter(skill)
+    assert len(fm["description"]) <= 1020
+    assert "launch-with-aws for Lovable and Bolt apps" in fm["description"] and "aws-amplify for other web apps" in fm["description"]
+    assert "keeping the database on Supabase while hosting on AWS" not in skill
+    bullet = next(line for line in skill.splitlines() if line.startswith("- **Complements `launch-with-aws`"))
+    assert "Lovable or Bolt" in bullet and "does not migrate those services" in bullet
+    assert "route to `aws-amplify`" in bullet and "`aws-core` plugin" in bullet
+    # the skill it points to exists in this repository
+    assert (PLUGIN_ROOT.parent / "aws-core" / "skills" / "aws-amplify" / "SKILL.md").is_file()
+    assert (PLUGIN_ROOT.parent / "aws-core" / "skills" / "launch-with-aws" / "SKILL.md").is_file()
+
+
+def test_storage_download_reads_the_service_role_key_from_the_environment() -> None:
+    """Review item 4: the key is never in the command line, never echoed, and unset afterwards."""
+    platform = _ref("shared/feature-mapping-platform.md")
+    assert "<service-role-key>" not in platform
+    section = platform.split("2. Download files from Supabase Storage API.")[1].split("3. Create matching S3 buckets")[0]
+    assert "never asks for the service role key, never reads or prints it, and never puts it in a command line" in section
+    assert "read -s SUPABASE_SERVICE_ROLE_KEY" in section and "unset SUPABASE_SERVICE_ROLE_KEY" in section
+    assert 'printf \'header = "Authorization: Bearer %s"\\n\' "$SUPABASE_SERVICE_ROLE_KEY" | \\' in section and "curl --config -" in section
+    for _lang, body in FENCE_RE.findall(section):
+        assert "echo $SUPABASE_SERVICE_ROLE_KEY" not in body and 'curl -H "Authorization' not in body
+    for path, text in _skill_texts():
+        for _lang, body in FENCE_RE.findall(text):
+            assert "Bearer <" not in body, path.name
+
+
+def test_aurora_tls_defaults_to_verify_full_with_a_labelled_fallback() -> None:
+    """Review item 5: verify-full with the RDS CA bundle is the default, require is a short-term fallback, Data API and DMS are unchanged."""
+    prereq = _ref("shared/prerequisites-and-connectivity.md")
+    section = prereq.split("### TLS to Aurora: `verify-full` is the default")[1].split("## EC2 Bastion Setup")[0]
+    for needle in (
+        "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/UsingWithRDS.SSL.html",
+        "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.Security.html",
+        "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/data-api.html",
+        "https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem", "Documented as of 2026-12-11",
+        "sslmode=verify-full sslrootcert=global-bundle.pem", "Short-term fallback", "`rds.force_ssl` defaults to 1 on Aurora PostgreSQL 17 and later",
+        "The Aurora Data API needs none of this",
+    ):
+        assert needle in section, needle
+    assert "checks neither the certificate chain nor the host name" in section
+    # DMS endpoints keep the live-proven require and say so
+    dms = prereq.split("### DMS Endpoint SSL Configuration")[1].split("### DMS FK Handling")[0]
+    assert '"SslMode": "require"' in dms and "this recipe keeps it" in dms
+    assert "CHAP_Security.SSL.html" in dms and "We have not run those modes" in dms
+    assert "--ssl-mode require" in _ref("phases/mobilize/mobilize-replication.md")
+    # no default left on require, no verification-off code outside a labelled fallback
+    for _lang, body in FENCE_RE.findall(_ref("shared/strategy-reference.md")):
+        assert "sslmode=require" not in body and "PGSSLMODE=require" not in body
+    assert 'connect_args={"sslmode": "require"}' not in _ref("shared/aurora-pg-best-practices.md")
+    assert "rejectUnauthorized: false" not in _ref("shared/aurora-pg-best-practices.md")
+    assert "(`sslmode=require`)" not in prereq and "(`sslmode=require`)" not in _ref("shared/aurora-pg-best-practices.md")
+    for path, text in _skill_texts():
+        for match in FENCE_RE.finditer(text):
+            body = match.group(2)
+            if "rejectUnauthorized: false" in body or re.search(r"sslmode=require\b", body):
+                nearby = (text[max(0, match.start() - 400) : match.start()] + body).lower()
+                assert "fallback" in nearby, f"{path.name}: verification off or require without a fallback label"
+    troubleshooting = _ref("shared/troubleshooting.md")
+    ssl = troubleshooting.split("### SSL/TLS Connection Failures")[1].split("### pg_hba.conf")[0]
+    assert "Only `verify-ca` and `verify-full` use the RDS CA certificate bundle" in ssl
+    assert "Clients must use `sslmode=require` (or stricter) and require the RDS CA certificate bundle" not in ssl
+    assert ssl.index("sslmode=verify-full") < ssl.index("sslmode=require") and ssl.index("(use this)") < ssl.index("rejectUnauthorized: false")
+    assert "NOT verified. Short-term fallback only" in ssl and "The Aurora Data API needs none of this" in ssl
+    refactor = _ref("shared/feature-mapping-app-refactor.md")
+    assert "rejectUnauthorized: false } : false" not in refactor and refactor.count("rejectUnauthorized: true, ca: readFileSync") == 2
+    cutover = _ref("phases/migrate/migrate-cutover.md")
+    assert "sslmode=verify-full" in cutover and "`sslmode=require` is a short-term fallback only" in cutover
+
+
+def test_missing_auth_uid_policy_fails_at_create_or_restore_not_silently() -> None:
+    """Review item 6: tested on PostgreSQL 14.17 on 2026-12-11. A missing function errors; a NULL-returning replacement gives empty results."""
+    text = _ref("shared/auth-comparison.md")
+    assert "fail silently (return no rows)" not in text.lower()
+    line = next(line for line in text.splitlines() if line.startswith("**MANDATORY**"))
+    for needle in (
+        "does not fail silently", "function auth.uid() does not exist", "restoring a schema that contains it",
+        "returns NULL", "matches no rows", "empty result with no error", "PostgreSQL 14.17 on 2026-12-11, not on Aurora",
+    ):
+        assert needle in line, needle
+
+
+def _stage_plan(tmp_path: Path, justification_suffix: str) -> Path:
+    dst = tmp_path / "plan"
+    dst.mkdir()
+    for name in PLAN_INPUTS:
+        shutil.copy2(PLAN_FIXTURE / name, dst / name)
+    summary = dst / "decision-summary.md"
+    text = summary.read_text(encoding="utf-8")
+    marker = "the rest use DMS. |"
+    assert text.count(marker) == 1
+    summary.write_text(text.replace(marker, "the rest use DMS." + justification_suffix + " |"), encoding="utf-8")
+    return dst
+
+
+AMPLIFY_RECORD_LINES = (
+    "Another route offered: AWS Amplify (information only). User chose: Aurora migration.",
+    "Another route offered: AWS Amplify (information only). User chose: Amplify.",
+    "Another route offered: AWS Amplify (information only). User chose: undecided.",
+    "Another route offered: none.",
+)
+
+
+def test_amplify_plain_statement_and_offer_to_continue_with_aurora() -> None:
+    """Review item 7a: a user who wants Amplify hears that a Supabase-to-Amplify migration is not supported yet, and is offered the Aurora plan."""
+    amplify = _ref("shared/aws-amplify-when-it-fits.md")
+    section = amplify.split("## If the user wants AWS Amplify")[1].split("## Record in the plan")[0]
+    assert "This skill does not support a Supabase-to-Amplify migration yet, so I cannot plan or run one." in section
+    assert "I can continue with the Aurora plan, or you can stop here and use the Amplify guide on your own. Which do you want?" in section
+    assert "Continue with the Aurora plan only after the user says so. If the user stops, stop." in section
+    assert "do not create Amplify resources" in section and "do not sketch a partial Amplify migration" in section
+    skill = SKILL_MD.read_text(encoding="utf-8")
+    assert "say plainly that this skill does not support a Supabase-to-Amplify migration yet and offer to continue with the Aurora plan" in skill
+    # rules that stay: never the default or a recommendation, never starts a migration
+    for phrase in ("never the default and never the recommendation", "Never start an Amplify migration"):
+        assert phrase in amplify, phrase
+
+
+def test_amplify_pointer_and_choice_are_recorded_as_one_plain_line_in_the_plan_summary() -> None:
+    """Review item 7b: no new field, no script change. The line ends the Migration approach justification."""
+    amplify = _ref("shared/aws-amplify-when-it-fits.md")
+    rule4 = next(line for line in amplify.splitlines() if line.startswith("4. Show the pointer at most once per conversation."))
+    assert "not a recommendation and not the default" in rule4 and "is not the pointer" in rule4
+    assert "can still be shown once" in rule4 and "do not add a field" in rule4
+    assert "Do not record it in `preferences.json` or `.phase-status.json`" in rule4
+    section = amplify.split("## Record in the plan")[1].split("## Auth: what differs")[0]
+    for line in AMPLIFY_RECORD_LINES:
+        assert "`" + line + "`" in section, line
+    assert "end of the `Justification` cell of the `Migration approach` row" in section and "no `|` character" in section
+    assert "This adds no JSON field and no gate" in section
+    assert "Record in the plan" in _ref("phases/assess/assess-decisions.md") and "Record in the plan" in _ref("phases/assess/assess-confirm.md")
+    assert "Record in the plan" in SKILL_MD.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("line", AMPLIFY_RECORD_LINES)
+def test_amplify_record_line_renders_and_validates_with_the_unchanged_scripts(tmp_path: Path, line: str) -> None:
+    plan = _stage_plan(tmp_path, " " + line)
+    render = subprocess.run(
+        [sys.executable, str(PLAN_SCRIPTS / "render-supabase-migration-plan.py"), "--mode", "decision", "--migration-dir", str(plan)],
+        capture_output=True, text=True, check=False,
+    )
+    assert render.returncode == 0 and render.stdout.startswith("RENDERED"), render.stdout + render.stderr
+    check = subprocess.run(
+        [sys.executable, str(PLAN_SCRIPTS / "validate-supabase-migration-plan.py"), str(plan / "migration-plan.html"), "--mode", "decision", "--migration-dir", str(plan)],
+        capture_output=True, text=True, check=False,
+    )
+    assert check.returncode == 0 and "REPORT_OK" in check.stdout, check.stdout + check.stderr
+    assert line in (plan / "migration-plan.html").read_text(encoding="utf-8")
+    assert line in (plan / "migration-plan.md").read_text(encoding="utf-8")
+
+
+def test_amplify_has_no_documented_online_path_and_only_public_page_facts_are_stated() -> None:
+    """Large or near-zero-downtime databases stay on Aurora. The claims come from the public Connect and PostgreSQL differences pages."""
+    amplify = _ref("shared/aws-amplify-when-it-fits.md")
+    bullet = next(line for line in amplify.splitlines() if line.startswith("- Moving data in."))
+    for needle in (
+        "As documented on the pages read 2026-12-11", "`amplify_admin`", "not superusers", "up to an hour",
+        "no logical replication, change data capture, or DMS path", "stays on the Aurora route",
+        "https://docs.aws.amazon.com/amplify/latest/userguide/backend-database-connect.html",
+        "https://docs.aws.amazon.com/amplify/latest/userguide/backend-postgres.html",
+    ):
+        assert needle in bullet, needle
+    assert "relay" not in bullet.lower()
+    assert "| https://docs.aws.amazon.com/amplify/latest/userguide/backend-database-connect.html |" in amplify
+

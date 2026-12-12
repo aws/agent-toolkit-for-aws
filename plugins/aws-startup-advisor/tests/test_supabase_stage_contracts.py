@@ -210,8 +210,8 @@ SKILL_MD = SKILL / "SKILL.md"
 RULES_MD = SHARED / "behavioral-rules.md"
 README_MD = SHARED / "README.md"
 ASSESS_CONFIRM = REFS / "phases" / "assess" / "assess-confirm.md"
-# sha256 of the SKILL.md description at the base commit: it must not change.
-DESCRIPTION_SHA256 = "6ba30f14d3503ebe407aac98338cd0f260cdec158eb5c7d173d364f962bf48a7"
+# sha256 of the SKILL.md description after the PR review routing change (launch-with-aws for Lovable and Bolt apps, aws-amplify for other web apps): change it only with a deliberate routing decision.
+DESCRIPTION_SHA256 = "73742f446230af7a5c6a3864fa29d6ff4665e15b6eed85a24064e6a425e532c5"
 GATE = (
     "Set `phases.<stage>` to `completed` only after `<stage>-results.json` is written, "
     "`<stage>-report.html` and `<stage>-report.md` are rendered and validated, "

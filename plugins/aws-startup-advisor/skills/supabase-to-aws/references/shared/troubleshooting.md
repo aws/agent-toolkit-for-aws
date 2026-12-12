@@ -10,7 +10,7 @@ Common errors and resolutions encountered during PostgreSQL migrations to Aurora
 
 **Symptom**: `SSL connection is required` or `SSL error: certificate verify failed` when connecting to Aurora.
 
-**Root Cause**: Aurora enforces SSL by default via the `rds.force_ssl` parameter. Clients must use `sslmode=require` (or stricter) and require the RDS CA certificate bundle.
+**Root Cause**: Either the server requires SSL and the client connected without it, or the client is verifying the server and cannot validate the certificate. `rds.force_ssl` defaults to 1 on Aurora PostgreSQL 17 and later and to 0 on 16 and older ([Securing Aurora PostgreSQL data with SSL/TLS](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.Security.html), read 2026-12-11). Only `verify-ca` and `verify-full` use the RDS CA certificate bundle. `require` encrypts and does not check the CA or the host name, so it needs no bundle and it does not fail with `certificate verify failed`. The default for a client is `verify-full` with the bundle. Use `require` only as a short-term fallback.
 
 **SSL Modes Summary**:
 
@@ -25,29 +25,34 @@ Common errors and resolutions encountered during PostgreSQL migrations to Aurora
 
 **Resolution**:
 
-1. Verify the Aurora parameter group has `rds.force_ssl = 1` (this is the default and recommended setting — do NOT disable it)
-2. Update the connection string to include `sslmode=require` at minimum:
-
-   ```
-   psql "host=<aurora-endpoint> port=5432 dbname=<db> user=postgres sslmode=require"
-   ```
-
-3. For `sslmode=verify-ca` or `sslmode=verify-full` (recommended for production), download the RDS CA bundle and set `sslrootcert`:
+1. Verify the Aurora parameter group has `rds.force_ssl = 1` (the default on Aurora PostgreSQL 17 and later, and the recommended setting on every version — do NOT disable it)
+2. Download the RDS CA bundle and connect with `sslmode=verify-full` and `sslrootcert` (the default for every client):
 
    ```bash
-   wget https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+   curl -fsSo global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
    psql "host=<aurora-endpoint> port=5432 dbname=<db> user=postgres sslmode=verify-full sslrootcert=global-bundle.pem"
    ```
 
-4. For application connection pools, set the SSL option in the pool config:
+   The bundle page is [Using SSL/TLS to encrypt a connection to a DB cluster](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/UsingWithRDS.SSL.html) (read 2026-12-11). Details and the host name note are in `references/shared/prerequisites-and-connectivity.md` → "TLS to Aurora: `verify-full` is the default".
+3. For application connection pools, set the SSL option in the pool config. Lead with the verified setting:
 
    ```javascript
-   // Node.js (pg) — sslmode=require equivalent
-   const pool = new Pool({ ssl: { rejectUnauthorized: false } })
-
-   // Node.js (pg) — sslmode=verify-full equivalent
+   // Node.js (pg): sslmode=verify-full equivalent (use this)
    const pool = new Pool({ ssl: { rejectUnauthorized: true, ca: fs.readFileSync('global-bundle.pem') } })
    ```
+
+4. Short-term fallback only, when the bundle is not available yet. Tell the user that the connection is encrypted and the server is not verified, and switch back before cutover:
+
+   ```bash
+   psql "host=<aurora-endpoint> port=5432 dbname=<db> user=postgres sslmode=require"
+   ```
+
+   ```javascript
+   // Node.js (pg): sslmode=require equivalent. NOT verified. Short-term fallback only
+   const pool = new Pool({ ssl: { rejectUnauthorized: false } })
+   ```
+
+5. The Aurora Data API needs none of this. It has no database connection from your code, so there is no `sslmode` or CA bundle to set.
 
 ### pg_hba.conf / Authentication Errors
 

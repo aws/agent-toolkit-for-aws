@@ -225,14 +225,22 @@ Supabase Storage (`storage.*` schema) provides file storage with bucket manageme
    ORDER BY bucket_id, name;
    ```
 
-2. Download files from Supabase Storage API:
+2. Download files from Supabase Storage API. The agent shows these commands and the user runs them in their own shell. The agent never asks for the service role key, never reads or prints it, and never puts it in a command line. The user sets it as an environment variable first, and removes it when the downloads are done:
 
    ```bash
-   # For each file, download via Supabase Storage API
-   curl -H "Authorization: Bearer <service-role-key>" \
-     "https://<project-ref>.supabase.co/storage/v1/object/<bucket>/<path>" \
+   # The user sets the key in their own shell. The input is hidden and never goes into chat or shell history
+   echo -n "Enter service role key: " && read -s SUPABASE_SERVICE_ROLE_KEY && echo && export SUPABASE_SERVICE_ROLE_KEY
+
+   # For each file, download via Supabase Storage API. The key reaches curl on stdin
+   printf 'header = "Authorization: Bearer %s"\n' "$SUPABASE_SERVICE_ROLE_KEY" | \
+     curl --config - "https://<project-ref>.supabase.co/storage/v1/object/<bucket>/<path>" \
      -o "<local-path>"
+
+   # When the downloads are done
+   unset SUPABASE_SERVICE_ROLE_KEY
    ```
+
+   `-H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY"` also keeps the key out of shell history, but the shell expands it into the `curl` arguments, where other local users can see it in a process listing while `curl` runs. `printf` is a shell builtin, so the form above keeps the key out of the arguments too (checked locally with a dummy value in bash and zsh on 2026-12-11).
 
 3. Create matching S3 buckets and upload files:
 

@@ -21,11 +21,11 @@ Before configuring Supabase for migration, determine whether write access to the
 - **Instance size**: XL or greater recommended for logical replication performance (native or DMS). Note: logical replication is available on all Supabase plans including Free, but XL provides better performance for production migrations.
 - **IPv4 add-on**: NOT required if VPC supports IPv6 — use DMS dual-stack mode instead (free). Only use IPv4 add-on if it is already enabled on the Supabase project. See "IPv6 and Dual-Stack Connectivity" below for details.
 - **External connectivity decision tree**:
-  1. Check if the user's VPC has IPv6 CIDR, subnets with IPv6 allocation, and `::/0` route to IGW
-  2. If YES → use DMS dual-stack mode (`--network-type DUAL`) — no Supabase add-on needed
-  3. If NO → check if Supabase IPv4 add-on is already enabled
-  4. If IPv4 already enabled → use it (no VPC changes needed)
-  5. If neither → enable IPv6 on the VPC (preferred) or enable IPv4 add-on on Supabase (simpler but costs extra)
+  1. Check whether the Supabase host also resolves over IPv4 (`dig A` returns an address, which means the IPv4 add-on is enabled). If it does, go to step 5
+  2. IPv6-only source (`dig AAAA` only): check if the user's VPC has IPv6 CIDR, subnets with IPv6 allocation, and `::/0` route to IGW
+  3. If YES → use DMS dual-stack mode (`--network-type DUAL`) with a publicly accessible replication instance, no Supabase add-on needed. This is the live-proven route. Ask the user first and state the reason (see "DMS Replication Instance — Network Configuration"). The alternative that keeps the replication instance private is the IPv4 add-on with step 5
+  4. If NO → enable IPv6 on the VPC (preferred, free) or enable the IPv4 add-on on Supabase (simpler but costs extra, then step 5)
+  5. IPv4-reachable source (native IPv4 or the IPv4 add-on) → private replication instance (`--no-publicly-accessible`) in subnets whose route table sends `0.0.0.0/0` through a NAT gateway. AWS documents this option. We have not tested it end to end
 - **PostgreSQL user**: Use the `postgres` user for all replication and export operations
 
 ### Replication Parameters (Supabase CLI)
@@ -77,7 +77,7 @@ Gather these before starting:
 - **User**: `postgres`
 - **Password**: Supabase database password (from project settings)
 - **Database**: `postgres` (default Supabase database name)
-- **SSL**: Required (`sslmode=require`)
+- **SSL**: Required. `sslmode=require` encrypts the connection and does not check the certificate. Supabase documents `verify-full` with the CA certificate from the dashboard (Database Settings, SSL Configuration) as the strongest mode ([SSL enforcement](https://supabase.com/docs/guides/platform/ssl-enforcement), read 2026-12-11). Use `verify-full` for `psql` when the user has downloaded that certificate, otherwise `require`. The DMS source endpoint in this skill's recipe uses `require` (see "DMS Endpoint SSL Configuration")
 
 ## Aurora Target Prerequisites
 
@@ -132,19 +132,56 @@ For online migration targets, configure:
 - `max_wal_senders = 10`
 - `shared_preload_libraries = 'pg_stat_statements'`
 
+### TLS to Aurora: `verify-full` is the default
+
+Connect to Aurora over the PostgreSQL protocol (`psql`, `pg_dump`, `pg_restore`, application drivers and pools) with `sslmode=verify-full` and the RDS CA bundle. `sslmode=require` encrypts the connection and checks neither the certificate chain nor the host name, so it does not detect a connection to the wrong server (the mode table is in `references/shared/troubleshooting.md`).
+
+Documented as of 2026-12-11. Check the pages for the current bundles and versions:
+
+- [Using SSL/TLS to encrypt a connection to a DB cluster](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/UsingWithRDS.SSL.html): to verify the server, download a certificate bundle. One bundle, `global-bundle.pem`, covers any commercial AWS Region, and the page lists Region bundles and GovCloud links. It says to register only the root CA certificates in a trust store. The default CA is `rds-ca-rsa2048-g1`.
+- [Securing Aurora PostgreSQL data with SSL/TLS](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.Security.html): `sslmode=verify-ca` and `verify-full` need the RDS CA certificates in the client trust store or named with `sslrootcert`. The libpq and JDBC default `sslmode` is `prefer`, which falls back to no SSL. The certificate includes the DB cluster endpoint as the Common Name. `rds.force_ssl` defaults to 1 on Aurora PostgreSQL 17 and later and to 0 on 16 and older, so set it to 1 yourself on an older version.
+
+```bash
+curl -fsSo global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+psql "host=<aurora-endpoint> port=5432 dbname=<database-name> user=postgres sslmode=verify-full sslrootcert=global-bundle.pem"
+```
+
+Short-term fallback: `sslmode=require` only when the bundle cannot be used yet, for example a first connectivity check from a machine without the file. Tell the user it is a fallback, record it as a not-verified item in the results, and switch to `verify-full` before cutover. If `verify-full` fails with a host name error, read the error and check the endpoint you connect to against the certificate before you fall back, and ask the user first.
+
+The Aurora Data API needs none of this. Calls go to a secure HTTP endpoint through the AWS SDK, with no database connection from your code, so there is no `sslmode` or CA bundle to set ([Using the Amazon RDS Data API](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/data-api.html), read 2026-12-11). The DMS endpoints are separate: see "DMS Endpoint SSL Configuration".
+
 ## EC2 Bastion Setup
 
 If using an EC2 instance as a bastion for psql operations, schema migration, or pg_dump/pg_restore:
 
 ### IAM Policy
 
-Attach `SecretsManagerReadWrite` to the EC2 instance role so it can retrieve the Aurora admin password:
+Give the EC2 instance role read access to the one Aurora secret, and nothing else. Do not attach the AWS managed policy `SecretsManagerReadWrite`: its policy document allows `secretsmanager:*` (read, write and delete on Secrets Manager secrets, [policy page](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/SecretsManagerReadWrite.html), read 2026-12-11), which is far more than one password needs. Attach an inline policy scoped to the secret ARN:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
+    "Resource": "<aurora-secret-arn>"
+  }]
+}
+```
+
+Save it as `bastion-secret-read.json`, then (ask first, and print the delete command with it):
 
 ```bash
-aws iam attach-role-policy \
+aws iam put-role-policy \
   --role-name <ec2-instance-role-name> \
-  --policy-arn arn:aws:iam::aws:policy/SecretsManagerReadWrite
+  --policy-name read-aurora-secret \
+  --policy-document file://bastion-secret-read.json
+
+# Delete command (print it at the consent step)
+# aws iam delete-role-policy --role-name <ec2-instance-role-name> --policy-name read-aurora-secret
 ```
+
+`GetSecretValue` is the action the connection pattern below uses. `DescribeSecret` is optional and returns only metadata, so drop it if the bastion never describes the secret. The action names are from the [Secrets Manager actions list](https://docs.aws.amazon.com/service-authorization/latest/reference/list_awssecretsmanager.html) (read 2026-12-11). If a customer-managed KMS key encrypts the secret, the role also needs `kms:Decrypt` on that key. Take the secret ARN from `describe-db-clusters` (`MasterUserSecret.SecretArn`) or the secret the user created. Remove the policy when the migration ends.
 
 ### PostgreSQL Client
 
@@ -167,18 +204,21 @@ export PGPASSWORD=$(aws secretsmanager get-secret-value \
   --secret-id "<rds-secret-id>" --region <aws-region> \
   --query SecretString --output text | python3 -c "import sys,json; print(json.load(sys.stdin)['password'])")
 
-psql "host=<aurora-endpoint> port=5432 dbname=<database-name> user=postgres sslmode=require"
+curl -fsSo global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+psql "host=<aurora-endpoint> port=5432 dbname=<database-name> user=postgres sslmode=verify-full sslrootcert=global-bundle.pem"
 ```
+
+The bundle download and the `require` fallback are in "TLS to Aurora: `verify-full` is the default" above.
 
 ## DMS Connectivity Prerequisites
 
 If using AWS DMS for migration:
 
 1. **DMS replication instance** must be in a VPC subnet that can reach both Supabase (internet) and Aurora (private)
-2. **Source endpoint** (Supabase): uses public internet — ensure the DMS subnet has a NAT gateway or internet gateway
+2. **Source endpoint** (Supabase): uses public internet — ensure the DMS subnet has a route to the internet: a NAT gateway for a private instance (IPv4-reachable source), or an internet gateway for the public dual-stack instance (IPv6-only source). Which one applies is decided in "DMS Replication Instance — Network Configuration" below
 3. **Target endpoint** (Aurora): uses private networking within the VPC
 4. **Security group** for the DMS replication instance must allow outbound to Supabase on port 5432 and to Aurora on port 5432, and the Aurora security group must allow inbound 5432 from it (recipe: Step 3a in `references/phases/mobilize/mobilize-replication.md`)
-5. **SSL**: Always use `SslMode: require` on BOTH source and target endpoints
+5. **SSL**: Always use SSL on BOTH source and target endpoints. The recipe sets `SslMode: require` (see "DMS Endpoint SSL Configuration")
 6. **Test connections** before creating migration tasks
 
 ### DMS Replication Instance — Network Configuration
@@ -188,18 +228,27 @@ If using AWS DMS for migration:
 ```
 Is the source database external (outside AWS VPC)?
 ├── YES (Supabase, Neon, on-premises via internet)
-│   └── DMS replication instance MUST have outbound internet access:
-│       ├── Option A (simplest): --publicly-accessible flag during creation
-│       │   Instance gets a public IP and can route to external sources directly
-│       └── Option B: Private instance in a subnet with NAT gateway
-│           Instance routes outbound traffic through NAT (more complex, no public IP)
-│       ★ IMPORTANT: --publicly-accessible CANNOT be changed after creation.
-│         If you create without it, you must delete and recreate the instance.
+│   ├── Source reachable only over IPv6 (AAAA record, no IPv4 route)
+│   │   └── Public replication instance: --publicly-accessible --network-type DUAL
+│   │       The user is asked first and the reason is stated (below). Live-proven route
+│   └── Source reachable over IPv4 (native IPv4, or the Supabase IPv4 add-on)
+│       ├── DMS subnets route 0.0.0.0/0 through a NAT gateway
+│       │   └── Private replication instance: --no-publicly-accessible
+│       │       Documented by AWS, not tested by us (below)
+│       └── No NAT gateway in the DMS subnets
+│           └── Offer to create one, with the user's consent and its price. Use a public
+│               instance only if the user requires it and gives a reason
 └── NO (source is in the same VPC or peered VPC)
-    └── --no-publicly-accessible (default, more secure)
+    └── --no-publicly-accessible
+★ IMPORTANT: --publicly-accessible CANNOT be changed after creation. The flag defaults to
+  publicly accessible, so always pass --publicly-accessible or --no-publicly-accessible
+  explicitly. A wrong choice means deleting and recreating the instance.
 ```
 
-**For Supabase migrations, always use `--publicly-accessible`** because Supabase is an external source. The DMS instance also needs `--network-type DUAL` for IPv6 connectivity to Supabase.
+**The flag follows the connectivity decision, not the platform name.** Aurora stays private and a replication instance is no exception to "Never enable public database access unless the user explicitly requires it with a valid reason". The instance has no inbound rules (Step 3a), but a public address still widens the exposure, so it is never the unstated default.
+
+- **IPv6-only source: public instance, user asked first.** Before the create call, tell the user that the instance gets a public address, and why: AWS says DMS disables internet gateway access for the IPv6 endpoints of a private dual-stack instance ([IP addressing and network types](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.IPAddressing.html), read 2026-12-11), and this route reaches an IPv6-only source with `--network-type DUAL`. Offer the alternative that keeps the instance private: the Supabase IPv4 add-on (paid) and the private route below. Create the public instance only after the user agrees, and record the reason in the migration notes. The instance exists for the migration only: delete it with the other DMS resources after cutover (`references/phases/migrate/migrate-cutover.md`, post-cutover cleanup).
+- **IPv4-reachable source with a NAT gateway: private instance.** Use `--no-publicly-accessible`, with the replication subnet group in subnets whose route table sends `0.0.0.0/0` to a NAT gateway (the gateway itself sits in a public subnet). The NAT gateway's Elastic IP is the address the source sees. The pages (read 2026-12-11) say a *private* instance has a private IP address and is meant for sources in a network connected to the VPC, and that a *public* instance can use the NAT gateway's public IP address ([Public and private replication instances](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.PublicPrivate.html)). They say to route outbound traffic through a NAT gateway with an Elastic IP ([Setting up a network for a replication instance](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.VPC.html)). No page walks through a private instance that reaches an external public source, and we have not tested it. State that to the user, run the connection tests (Step 6 of the DMS setup) before the task, and ask before falling back to a public instance. An instance in a private subnet also needs a Secrets Manager VPC endpoint (`mobilize-replication.md`, Step 1b).
 
 The complete replication instance command, with the sizing table and the security group and secrets steps that go with it, is in `references/phases/mobilize/mobilize-replication.md` under "AWS DMS Setup (Fallback Path)", Step 3b. It is kept in that one place so the copies cannot drift apart.
 
@@ -231,6 +280,8 @@ This lookup finds the admin user. It does not give you a secret that DMS can use
 - Target endpoint (Aurora): `"SslMode": "require"` — Aurora supports SSL and it should always be enforced
 
 Include `SslMode` in both endpoint JSON configurations.
+
+`require` is the setting the tested DMS run used, and this recipe keeps it. It encrypts the connection and does not verify the server certificate. The DMS SSL page, read 2026-12-11, lists `verify-ca` and `verify-full` as supported for PostgreSQL endpoints. They need the CA certificate imported into DMS (PEM format) and chosen on the endpoint, and the page names the RDS bundle as the source for an RDS target ([Using SSL with AWS Database Migration Service](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Security.SSL.html)). We have not run those modes, so the skill does not default to them. Tell the user that the DMS endpoints are `require` and that stronger verification is their choice to add and test. The `verify-full` default in "TLS to Aurora" above is for `psql`, `pg_dump` and application connections.
 
 ### DMS FK Handling — MANDATORY for Schemas with Foreign Keys
 
@@ -273,7 +324,7 @@ Does the user's VPC have IPv6 enabled?
     └── If VPC IPv6 setup is not feasible → Enable Supabase IPv4 add-on as last resort
 ```
 
-**DMS replication instance — always create with dual-stack mode** when connecting to Supabase. The create command is in `references/phases/mobilize/mobilize-replication.md` under "AWS DMS Setup (Fallback Path)", Step 3b.
+**DMS replication instance — create with dual-stack mode when the source is IPv6-only.** This instance is publicly accessible, so ask the user first and state the reason ("DMS Replication Instance — Network Configuration" above). When the source is reachable over IPv4 and the DMS subnets have a NAT gateway, create a private instance (`--no-publicly-accessible`, IPv4 network type) instead. The create command is in `references/phases/mobilize/mobilize-replication.md` under "AWS DMS Setup (Fallback Path)", Step 3b.
 
 The `--network-type DUAL` flag enables both IPv4 and IPv6 connectivity. For an existing replication instance, you can modify it to use Dual-stack mode:
 
@@ -299,7 +350,7 @@ Lead the user through these steps for an IPv6-only source:
 0. Test IPv6 from the machine that runs the agent before offering a local `pg_dump`: `curl -6 -sS -m 5 -o /dev/null https://ipv6.google.com` (any HTTP response means IPv6 works; a connection error or timeout means this machine has no IPv6 route), and, for the source itself, `nc -6 -zv -w 5 db.<project-ref>.supabase.co 5432`. With no IPv6 route the offline copy cannot run from this machine. Offer (a) an EC2 bastion with IPv6 reached over SSM, or (b) for a very small database, reading through the Supabase connection (the MCP, read-only) and writing through the Aurora Data API.
 1. Confirm the source is IPv6-only (`dig AAAA` returns an address and `dig A` returns none) and whether the Supabase IPv4 add-on is already enabled.
 2. Pick the online route:
-   - Near-zero downtime: **DMS dual-stack with CDC**. Create the replication instance publicly accessible with `--network-type DUAL` (see "IPv6 and Dual-Stack Connectivity (Preferred for Supabase)" above). About $6/week for the sample `dms.t3.small` instance (compute only; see `references/phases/mobilize/mobilize.md` Decision 0 for the source of the figure).
+   - Near-zero downtime: **DMS dual-stack with CDC**. Create the replication instance publicly accessible with `--network-type DUAL`, after the user agrees to the public address and its reason (see "IPv6 and Dual-Stack Connectivity (Preferred for Supabase)" above). About $6/week for the sample `dms.t3.small` instance (compute only; see `references/phases/mobilize/mobilize.md` Decision 0 for the source of the figure).
    - Seconds of downtime acceptable: **`pg_dump` and `pg_restore` through an EC2 bastion** that has outbound IPv6 (cheapest, about $0.01).
    - IPv4 add-on already enabled, or the user chooses to enable it: **native logical replication** over IPv4 with a NAT gateway (the simplest online option).
 3. Present the options with the cost table in `references/shared/strategy-reference.md` and record the user's choice under `decisions.*`.
@@ -542,7 +593,7 @@ For the connection method decision tree (rdsapi vs pgwire vs pgwire_iam) and MCP
 - Store Aurora admin credentials in AWS Secrets Manager (not in environment variables or config files)
 - Use least-privilege IAM policies — the profile needs `secretsmanager:GetSecretValue` and `rds:DescribeDBClusters` at minimum
 - Ensure the Aurora cluster has encryption at rest enabled (KMS)
-- Enforce SSL/TLS for all database connections (`sslmode=require`)
+- Enforce SSL/TLS for all database connections and verify the server (`sslmode=verify-full` with the RDS CA bundle, see "TLS to Aurora: `verify-full` is the default"; `require` only as a short-term fallback)
 
 ## Connectivity Verification Checklist
 

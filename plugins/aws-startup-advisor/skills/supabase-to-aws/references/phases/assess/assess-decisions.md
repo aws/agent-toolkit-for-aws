@@ -213,4 +213,6 @@ After working through the decisions above, document the results:
 | Rollback strategy | Basic fallback / Fall forward / Dual write / Bidirectional | |
 | Cost estimation scope | Database only / Database + replacement services | |
 
+End the `Justification` cell of the `Migration approach` row with the one-line Amplify record from `references/shared/aws-amplify-when-it-fits.md` ("Record in the plan"): `Another route offered: none.` when the pointer was not shown, or the line with the user's choice when it was.
+
 Present this summary to the customer for review before proceeding to the Mobilize phase.

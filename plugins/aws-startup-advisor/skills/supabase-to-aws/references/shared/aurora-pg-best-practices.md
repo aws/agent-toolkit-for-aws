@@ -254,7 +254,7 @@ Pool sizing guidance:
 - Example: 4 app instances × 20 pool connections = 80 total, well within a db.r7g.large limit
 - Set `idle_timeout` to 30–60 seconds to reclaim unused connections
 - Set `connection_timeout` to 2–5 seconds to fail fast rather than queue indefinitely
-- Enable SSL on all pooled connections (`sslmode=require`)
+- Enable SSL with server verification on all pooled connections (`sslmode=verify-full` with the RDS CA bundle). `sslmode=require` is a short-term fallback only (`references/shared/prerequisites-and-connectivity.md` → "TLS to Aurora: `verify-full` is the default"). The Aurora Data API needs no `sslmode` or CA bundle
 
 ### Connection Pooling by Framework
 
@@ -268,7 +268,10 @@ const pool = new Pool({
   max: 20,                         // Pool size per app instance
   idleTimeoutMillis: 30000,        // Close idle connections after 30s
   connectionTimeoutMillis: 3000,   // Fail if no connection in 3s
-  ssl: { rejectUnauthorized: true }
+  ssl: {
+    rejectUnauthorized: true,      // verify the certificate chain and the host name
+    ca: fs.readFileSync(process.env.PGSSLROOTCERT)  // path to the RDS global-bundle.pem
+  }
 });
 ```
 
@@ -281,7 +284,7 @@ engine = create_engine(
     max_overflow=5,          # Burst above pool_size
     pool_timeout=3,          # Seconds to wait for a connection
     pool_recycle=1800,       # Recycle connections every 30 min
-    connect_args={"sslmode": "require"}
+    connect_args={"sslmode": "verify-full", "sslrootcert": os.environ["PGSSLROOTCERT"]}  # path to the RDS global-bundle.pem
 )
 ```
 

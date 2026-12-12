@@ -21,7 +21,7 @@ Present the recommended path and the reasoning from the A3 decisions: size, down
 
 ## Step 2: Write the decision summary
 
-Fill in the Decision Summary Template at the end of `phases/assess/assess-decisions.md` and save it as `$MIGRATION_DIR/decision-summary.md`.
+Fill in the Decision Summary Template at the end of `phases/assess/assess-decisions.md` and save it as `$MIGRATION_DIR/decision-summary.md`. That includes the one-line record of the AWS Amplify pointer at the end of the `Migration approach` justification (`references/shared/aws-amplify-when-it-fits.md`, "Record in the plan").
 
 ## Step 3: Write the plan pack
 

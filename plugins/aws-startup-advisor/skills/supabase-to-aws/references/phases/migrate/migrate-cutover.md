@@ -492,9 +492,9 @@ Record each item in `migrate-results.json` under `source_cleanup` (`references/s
 
 ### SSL/TLS Certificate Issues
 
-- Aurora requires SSL by default — download the RDS CA certificate bundle
-- Update application connection strings to include `sslmode=require` (or `verify-full` for strict validation)
-- For `verify-full`: set `sslrootcert` to the downloaded RDS CA bundle path
+- Aurora PostgreSQL 17 and later enforce SSL by default (`rds.force_ssl` is 1). On 16 and older it defaults to 0, so set it to 1
+- Download the RDS CA certificate bundle and update application connection strings to `sslmode=verify-full` with `sslrootcert` set to the bundle path (`references/shared/prerequisites-and-connectivity.md` → "TLS to Aurora: `verify-full` is the default")
+- `sslmode=require` is a short-term fallback only: it encrypts and does not verify the server. Record it and switch before the stabilization period ends
 
 ### Extension Compatibility
 

@@ -22,7 +22,7 @@ For feature-by-feature migration steps (GoTrue → Cognito, Storage → S3, Real
 | Role `anon` | N/A — Aurora is not publicly accessible; no PostgREST layer |
 | `service_role` bypass | N/A — use least-privilege DB user |
 
-**MANDATORY**: `auth.uid()` does not exist on Aurora. RLS policies using it fail silently (return no rows). Audit and rewrite before cutover:
+**MANDATORY**: `auth.uid()` does not exist on Aurora. A policy that calls it does not fail silently. PostgreSQL checks the function when the policy is created, so creating the policy, or restoring a schema that contains it, stops with `function auth.uid() does not exist` (tested on a local PostgreSQL 14.17 on 2026-12-11, not on Aurora; both run the PostgreSQL parser). Expect that error during the schema restore and rewrite the policy first. Only a replacement `auth.uid()` that returns NULL lets the policy be created, and then it matches no rows, so every query returns an empty result with no error. Do not create such a stub function to get past the error. Audit and rewrite before cutover:
 
 ```sql
 SELECT schemaname, tablename, policyname, qual, with_check

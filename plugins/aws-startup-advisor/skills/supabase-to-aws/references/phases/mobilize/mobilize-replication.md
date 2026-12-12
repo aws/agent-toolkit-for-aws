@@ -143,7 +143,8 @@ After each create command, record the resource in `mobilize-results.json` under 
 - The recorded Mobilize decisions from the box above. Steps 4 and 5 use the plugin and the foreign key bypass. Decision 5 sets the task template in `references/phases/migrate/migrate.md` Path 3.
 - Two secrets in Secrets Manager, one for the source and one for the target (Step 1).
 - An IAM role that lets DMS read those two secrets (Step 1b).
-- A replication subnet group of dual-stack public subnets (Step 2).
+- The route for the replication instance, from the connectivity decision in `references/shared/prerequisites-and-connectivity.md` ("DMS Replication Instance — Network Configuration"). **Route A**: IPv6-only source, public dual-stack instance, the user is asked first. **Route B**: source reachable over IPv4 with a NAT gateway in the DMS subnets, private instance. Each step below names the route it belongs to.
+- A replication subnet group (Step 2): dual-stack public subnets for route A, private subnets with a NAT route for route B.
 - A security group for the replication instance, and an inbound rule on the Aurora security group (Step 3a).
 - The replication instance (Step 3b), then the source and target endpoints (Steps 4 and 5), then connection tests (Step 6).
 
@@ -245,9 +246,18 @@ Notes from the AWS documentation page above:
 - `GetSecretValue` is the permission DMS needs. The page lists `DescribeSecret` for a secret in another account. The recipe grants it on the same two secrets either way.
 - If a customer-managed KMS key encrypts a secret, add `kms:Decrypt` and `kms:DescribeKey` on that key. The default Secrets Manager key needs no KMS statement.
 - The IAM principal that runs `create-endpoint` and `modify-endpoint` needs `iam:GetRole` and `iam:PassRole` on this role, and `secretsmanager:DescribeSecret` on the secrets. DMS checks both.
-- A replication instance in a private subnet needs a Secrets Manager VPC endpoint and the extra connection attribute `secretsManagerEndpointOverride`. This recipe uses a publicly accessible instance in public subnets, which was not observed to need it.
+- A replication instance in a private subnet needs a Secrets Manager interface VPC endpoint and the extra connection attribute `secretsManagerEndpointOverride=<endpoint DNS name>` on both endpoints, as documented on [Configuring AWS DMS secrets manager VPC Endpoint](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Advanced.Endpoints.secretsmanager.html) (read 2026-12-11). Route B needs it: create the endpoint with the user's consent (its security group allows port 443 from the replication instance security group, and the endpoint is in the instance's subnets), and add the attribute to the `--extra-connection-attributes` of Steps 4 and 5. Route A uses a publicly accessible instance in public subnets, which was not observed to need it.
 
 ### Step 2: Create DMS Subnet Group
+
+Route A uses the dual-stack public subnets below. For route B, pass two or more private subnets in different Availability Zones instead (`<private-subnet-id-1> <private-subnet-id-2>`). Each one must have a route table whose default IPv4 route (the all-addresses destination) targets a NAT gateway. Check it first (read-only). Each row must show that destination and a `nat-` ID:
+
+```bash
+aws ec2 describe-route-tables --filters "Name=association.subnet-id,Values=<private-subnet-id-1>" \
+  --query "RouteTables[*].Routes[?starts_with(NatGatewayId, 'nat-')].[DestinationCidrBlock,NatGatewayId]" --output text
+```
+
+If a subnet has no NAT route, stop and tell the user. Creating a NAT gateway is a paid write that needs the user's consent and a price from the pricing tool, never a figure from memory.
 
 ```bash
 aws dms create-replication-subnet-group \
@@ -308,7 +318,9 @@ aws dms describe-orderable-replication-instances --region <aws-region> \
   --query "OrderableReplicationInstances[].[ReplicationInstanceClass,EngineVersion]" --output text
 ```
 
-Then create the instance. This is the only replication instance command in the skill:
+Then create the instance with the command for your route. These two commands are the only replication instance commands in the skill. They differ only in the public access flag and the network type line. Always pass one of the two public access flags: the API default is a public instance ([CreateReplicationInstance](https://docs.aws.amazon.com/dms/latest/APIReference/API_CreateReplicationInstance.html), read 2026-12-11).
+
+**Route A: IPv6-only source, public dual-stack instance.** This is the route the tested run used. Before the create call, tell the user that the instance gets a public address, why (a private dual-stack instance has no internet gateway access for its IPv6 endpoints, so an IPv6-only source needs the public instance), and that the alternative which keeps it private is the Supabase IPv4 add-on with route B. Create it only after the user agrees, and record the reason in the migration notes.
 
 ```bash
 aws dms create-replication-instance \
@@ -322,10 +334,31 @@ aws dms create-replication-instance \
   --vpc-security-group-ids <dms-sg-id> \
   --replication-subnet-group-identifier dms-subnet-group-<project-name> \
   --region <aws-region>
+
+# Delete command (print it at the consent step)
+# aws dms delete-replication-instance --replication-instance-arn <instance-arn> --region <aws-region>
 ```
 
-- `--publicly-accessible` gives the instance a public address so it can reach an external source. It cannot be changed after creation. Without it, delete and recreate the instance.
-- `--network-type DUAL` enables IPv4 and IPv6. Write the value in uppercase. `modify-replication-instance --network-type DUAL` changes it later (see "IPv6 and Dual-Stack Connectivity" in `references/shared/prerequisites-and-connectivity.md`).
+**Route B: source reachable over IPv4, NAT gateway in the DMS subnets, private instance.** AWS documents NAT gateway outbound routing for replication instances. No AWS page walks through a private instance that reaches an external public source, and we have not run this route, so tell the user it is untested and say that the connection tests in Step 6 decide whether it works. No public address is created.
+
+```bash
+aws dms create-replication-instance \
+  --replication-instance-identifier dms-instance-<project-name> \
+  --replication-instance-class <instance-class> \
+  --engine-version <engine-version> \
+  --allocated-storage <gb> \
+  --no-multi-az \
+  --no-publicly-accessible \
+  --vpc-security-group-ids <dms-sg-id> \
+  --replication-subnet-group-identifier dms-subnet-group-<project-name> \
+  --region <aws-region>
+
+# Delete command (print it at the consent step)
+# aws dms delete-replication-instance --replication-instance-arn <instance-arn> --region <aws-region>
+```
+
+- `--publicly-accessible` (route A) gives the instance a public address so it can reach an IPv6-only source. `--no-publicly-accessible` (route B) keeps a private address. The setting cannot be changed after creation. With the wrong one, delete and recreate the instance. After creation, check `PubliclyAccessible` in the `describe-replication-instances` output against the route you chose.
+- `--network-type DUAL` (route A) enables IPv4 and IPv6. Write the value in uppercase. `modify-replication-instance --network-type DUAL` changes it later (see "IPv6 and Dual-Stack Connectivity" in `references/shared/prerequisites-and-connectivity.md`). Route B leaves the option out for an IPv4 instance. The DMS pages list IPv4 as the supported type and dual-stack for IPv6 use ([Creating a replication instance](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.Creating.html), read 2026-12-11), and they do not state the default, so read `NetworkType` in the describe output.
 - `--engine-version`: choose a version from the check above and record it in the migration notes. The API default is the latest available version, which can change between runs. The skill's steps were exercised on engine version 3.5.4, so use that when it is listed. Other versions have not been exercised. The validation failures table differs by version: DMS creates `awsdms_validation_failures_v2` on a PostgreSQL target from version 3.6.1 on, and `_v1` before that ([AWS DMS data validation](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Validating.html), read 2026-10).
 - `--allocated-storage`: 20 GB is a sample for a small database. Raise it for a heavy full load, because changes that do not fit in memory and the task logs use this disk ([Selecting the best size for a replication instance](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_BestPractices.SizingReplicationInstance.html), read 2026-10).
 
