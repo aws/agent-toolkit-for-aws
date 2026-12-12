@@ -744,7 +744,7 @@ def test_gcp_runs_the_offer_in_its_own_step_0_and_prices_from_the_runs_file() ->
     orchestrator = _text("gcp-to-aws/references/phases/estimate/estimate.md")
     step = orchestrator[orchestrator.index("### Step 0c: Region rates"):orchestrator.index("### Pricing Hierarchy")]
     assert "is a commercial AWS Region, us-east-1 included, and an infrastructure estimate will run (outer Estimate; an inner workshop reprice makes no offer), load `references/vendored/pricing/region-rates.md` and follow it before any sub-estimate file" in step
-    infra = _text("gcp-to-aws/references/phases/estimate/estimate-infra.md")
+    infra = _text("gcp-to-aws/references/phases/estimate/estimate-infra-region-rates.md")
     rule = infra[infra.index("**Target-Region pricing.**"):].split("\n", 1)[0]
     assert "`$MIGRATION_DIR/region-rates.json` has `status` `measured` for that Region" in rule and "pricing-regions.md" in rule
     mapping = _text("gcp-to-aws/references/shared/pricing-regions.md")
@@ -830,6 +830,35 @@ def test_no_surface_still_names_the_removed_region_files_or_says_an_unlisted_reg
             text = path.read_text(encoding="utf-8", errors="ignore")
             hits += [(str(path.relative_to(PLUGIN_ROOT)), form) for form in STALE_FORMS if form in text]
     assert hits == [], hits
+
+
+def test_region_rates_fragment_loads_for_any_non_us_east_1_target_including_non_commercial() -> None:
+    """A non-commercial target (e.g. a GovCloud Region) never gets a measured region-rates.json, because
+    estimate.md Step 0c offers measured rates for commercial Regions only. The load trigger must therefore
+    fire for ANY Region other than us-east-1, not just commercial ones; otherwise such a target falls into
+    the plain us-east-1 branch and loses the widened band and region_factor the base rule records."""
+    pointer = (_text("gcp-to-aws/references/phases/estimate/estimate-infra.md")
+               .split("**Target-Region pricing.**", 1)[1].split("\n", 1)[0])
+    assert "any Region other than us-east-1" in pointer
+    assert "commercial Region other than us-east-1" not in pointer
+    assert "load `estimate-infra-region-rates.md`" in pointer
+
+
+def test_observability_fragment_is_unconditional_on_the_infra_estimate_route() -> None:
+    """Part 2B observability cost depends on per-service custom metrics, alert policies, billing log/trace
+    volume and detected tracing — inputs no resource-type list captures (EKS was also absent). The fragment
+    must load on every infrastructure estimate, never gated to a resource-type set that can record a false $0,
+    so it sits on the main estimate route rather than a conditional one."""
+    part2b = (_text("gcp-to-aws/references/phases/estimate/estimate-infra.md")
+              .split("## Part 2B", 1)[1].split("## Part 2C", 1)[0])
+    assert "Load `estimate-infra-observability.md`" in part2b
+    assert "run it on every infrastructure estimate" in part2b
+    assert "log-, metric-, or trace-emitting resource" not in part2b  # the removed resource-type gate
+    assert "record the `observability` entry as $0" not in part2b  # the removed $0 shortcut
+    routes = json.loads((SKILLS / "gcp-to-aws" / "references" / "phase-load-manifest.json")
+                        .read_text(encoding="utf-8"))["routes"]
+    assert "references/phases/estimate/estimate-infra-observability.md" in routes["estimate (infra route)"]["files"]
+    assert "estimate: observability" not in routes
 
 
 def _region_factor(node):
@@ -930,7 +959,7 @@ def _skill_text(*parts: str) -> str:
 
 def test_gcp_to_aws_prices_a_measured_us_east_1_file_and_records_the_check() -> None:
     """gcp-to-aws prices through its own files, so its rule is pinned here: price_changes rows take the live rate and are recorded."""
-    estimate = _skill_text("gcp-to-aws", "references", "phases", "estimate", "estimate-infra.md")
+    estimate = _skill_text("gcp-to-aws", "references", "phases", "estimate", "estimate-infra-region-rates.md")
     rule = estimate[estimate.index("**Target-Region pricing.**"):].split("\n", 1)[0]
     for needed in ("When the target is us-east-1 and", "has `status` `measured` for it", "a row under `price_changes` is priced at its live rate",
                    "`pricing_source.live_check = { checked_rows, measured_rows, measured_on, price_changes }` (not `region_factor`"):

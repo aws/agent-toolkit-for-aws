@@ -107,7 +107,7 @@ def test_pricing_mode_step_0c_and_gcp_rule_tell_the_estimator_to_apply_factors()
     assert "region_multipliers.factors[<target_region>]" in pm and "pricing_source.region_factor" in pm
     flat = " ".join(pm.split())
     assert "`rows_at_basis` is above zero" in flat and "replaces no measured row" in flat and "applied = false" in flat
-    gcp = (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8")
+    gcp = (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8") + (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra-region-rates.md").read_text(encoding="utf-8")
     assert "**Target-Region pricing.**" in gcp and "pricing_source.region_factor" in gcp and "pricing-regions.md" in gcp
     render = (SKILLS / "render-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8")
     assert ("widens confidence when a row is left at the us-east-1 rate because the Region has no factors, or an applied factor other than 1.00 "
@@ -135,7 +135,7 @@ def test_an_unmultiplied_row_does_not_widen_the_accuracy_band() -> None:
     d = json.loads(PRICING.read_text(encoding="utf-8"))
     for text in (d["_region_warning"], m["_comment"]):
         assert "because the region has no factors" in text and "does not widen it" in text
-    gcp = (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8")
+    gcp = (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8") + (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra-region-rates.md").read_text(encoding="utf-8")
     assert "because the Region is not in the table, or a recorded factor other than 1.00 replaces no measured row (a row of an unmultiplied service does not widen it)" in gcp
     stale = ("when `rows_at_basis` is above zero, or when", "one step when `rows_at_basis` is above zero", "when a row is left at us-east-1 or a factor",
              "when a row is left at the us-east-1 rate or a", "when_row_at_basis")
@@ -219,6 +219,6 @@ def test_gcp_pricing_cache_table_equals_the_shared_factors() -> None:
     rows = re.findall(r"^\| `([a-z0-9-]+)` \| ([0-9.]+) \| ([0-9.]+) \| ([0-9.]+) \| ([0-9.]+) \|$", section, re.M)
     table = {r: {"compute": float(c), "database": float(d), "cache": float(ca), "networking": float(n)} for r, c, d, ca, n in rows}
     assert table == _mult()["factors"]
-    gcp = (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8")
+    gcp = (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8") + (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra-region-rates.md").read_text(encoding="utf-8")
     assert "**Target-Region factors** table of `references/shared/pricing-cache.md`" in gcp
     assert "vendored/pricing/aws-infra-pricing.json" not in gcp
