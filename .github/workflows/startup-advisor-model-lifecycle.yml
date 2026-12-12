@@ -1,0 +1,63 @@
+name: Startup advisor model lifecycle
+
+# The Bedrock lifecycle registry in the Startup advisor plugin is copied by hand from the AWS
+# legacy lifecycle page. A change on that page must not fail unrelated pull requests, so the
+# comparison with the page runs only here, weekly, and is reported in an issue. Pull requests
+# get the checks that need no network through the plugin's `ci` task.
+on:
+  schedule:
+    - cron: "0 14 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  weekly-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the drift report
+        id: report
+        working-directory: plugins/aws-startup-advisor
+        run: |
+          set +e
+          python3 tools/model-lifecycle-sync.py --report > "$RUNNER_TEMP/report.md"
+          status=$?
+          set -e
+          # Exit 2 means the page could not be fetched or parsed, the registry could not be
+          # parsed, or the script failed: there is no report, so fail the job and leave the
+          # drift issue as it is rather than opening, editing or closing it.
+          # Exit 0 is no drift and exit 1 is drift. Anything else, or an empty report, means the
+          # run itself failed.
+          if [ "$status" -ne 0 ] && [ "$status" -ne 1 ] || [ ! -s "$RUNNER_TEMP/report.md" ]; then
+            echo "::error::Could not read the AWS lifecycle page or the registry; drift issue left unchanged."
+            exit 1
+          fi
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open, update or close the drift issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ steps.report.outputs.status }}
+        run: |
+          title="Bedrock model lifecycle drift report"
+          # Only an issue this job opened: the exact title, written by a bot account.
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number,title,author --jq '[.[] | select(.title == "Bedrock model lifecycle drift report" and .author.is_bot)][0].number // empty')
+          if [ "$STATUS" = "0" ]; then
+            if [ -n "$existing" ]; then
+              gh issue close "$existing" --repo "$GITHUB_REPOSITORY" --comment "No drift as of this week's run."
+            fi
+          elif [ -n "$existing" ]; then
+            gh issue edit "$existing" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/report.md"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$RUNNER_TEMP/report.md"
+          fi
