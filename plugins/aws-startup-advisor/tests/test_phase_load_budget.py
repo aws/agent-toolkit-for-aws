@@ -115,6 +115,7 @@ NESTED_UNCONDITIONAL: dict[str, dict[str, list[str]]] = {
             "references/shared/schema-estimate-infra.md",
             "references/shared/handoff-gates.md",
             "references/vendored/estimate/cost-export-inputs.md",
+            "references/phases/estimate/estimate-infra-observability.md",
         ],
         "references/phases/generate/generate-artifacts-report.md": [
             "references/shared/validate-artifacts.md",

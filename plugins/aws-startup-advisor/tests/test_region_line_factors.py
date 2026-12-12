@@ -147,7 +147,7 @@ def test_gcp_pricing_cache_line_table_equals_the_shared_line_factors() -> None:
     table = {r[0]: dict(zip(columns, map(float, r[1:]))) for r in rows}
     expected = {region: {c: lf[c] for c in columns} for region, lf in _mult()["line_factors"].items()}
     assert table == expected
-    gcp = (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8")
+    gcp = (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8") + (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra-region-rates.md").read_text(encoding="utf-8")
     assert "Line factors" in gcp and "region_factor.line_factors" in gcp
 
 
