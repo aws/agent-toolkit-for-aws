@@ -842,6 +842,37 @@ def test_each_host_generate_doc_runs_the_check_and_gates_on_it(host) -> None:
     assert text.index('integration-validation.py" write') < text.index('integration-validation.py" report')
 
 
+# The Generate doc that sequences the main-window report command for each host: gcp-to-aws runs it
+# from generate-report.md Step C, azure-to-aws from generate.md step 7, heroku-to-aws from step 0.
+ACCESS_STEP_DOCS = {
+    "gcp-to-aws": "skills/gcp-to-aws/references/phases/generate/generate-report.md",
+    "azure-to-aws": "skills/azure-to-aws/references/phases/generate/generate.md",
+    "heroku-to-aws": "skills/heroku-to-aws/references/phases/generate/generate.md",
+}
+
+
+@pytest.mark.parametrize("host", HOSTS)
+def test_each_host_generate_runs_the_access_check_before_the_report(host) -> None:
+    """P2: the host Generate sequence itself runs the bedrock-migration-assessment Access check
+    against the host $MIGRATION_DIR before `integration-validation.py report` splices the section,
+    so a run that follows the documented steps reaches the per-model table rather than being stuck
+    on the gate. Documenting the step only in report-integration-validation.md was not enough —
+    the host Generate steps do not load that file."""
+    text = (PLUGIN_ROOT / ACCESS_STEP_DOCS[host]).read_text(encoding="utf-8")
+    assert "access-check.py" in text and "access-readiness.json" in text, host
+    report = re.search(r'integration-validation\.py"? report', text)
+    assert report is not None, host
+    assert text.index("access-check.py") < report.start(), host
+    # It is the combined-report model-access table this step populates, read back by the splice.
+    assert "report-integration-validation.md" in text
+    # F8: the step must ALWAYS run the check — pass the named capture when it exists and drop only
+    # --availability otherwise — never skip it when there is no capture. The always-run form is what
+    # stops a re-accepted design from leaving a stale table; restoring the pre-fix "skip it … shows
+    # the gate" wording must fail here.
+    assert '--availability "$BMA_DIR/model-availability.json"' in text, host
+    assert "shows the gate" not in text, host
+
+
 @pytest.mark.parametrize("host", HOSTS)
 def test_each_host_guide_names_the_ai_switch_in_cutover_and_rollback(host) -> None:
     text = (PLUGIN_ROOT / GUIDE_DOCS[host]).read_text(encoding="utf-8")
@@ -955,3 +986,283 @@ def test_the_script_copied_into_a_skill_reads_the_sibling_skills_catalog(tmp_pat
     _edit_profile(run_dir, lambda d: d["ai_sources"].append(dict(MISTRAL_SOURCE)))
     result = _run(script, "write", run_dir, "--host", "heroku-to-aws")
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+# --------------------------------------------------------------------------- Bedrock model-access section (PR 5 of #933)
+
+
+def _access(run_dir: Path, status: str = "needs_explicit_enable") -> None:
+    """Write an access-readiness.json the way bedrock-migration-assessment's Access check would,
+    recording the sha256 of the current aws-design-ai.json as its design_sha256 so section_state
+    treats it as current (a result for an older design renders the gate)."""
+    _dump(run_dir / "access-readiness.json", {
+        "ok": True, "check": "access", "status": status, "design_sha256": _sha(run_dir / "aws-design-ai.json"),
+        "design_region": "us-east-1", "availability_region": "us-east-1", "availability_read": True,
+        "targets": [{"source_model_id": "gpt-4o", "aws_model_id": "anthropic.claude-sonnet-4-5-20250929-v1:0",
+                     "foundation_model_id": "anthropic.claude-sonnet-4-5-20250929-v1:0", "endpoint": "bedrock-runtime",
+                     "status": status, "detail": "Enable it in the Bedrock Model catalog and run it once."}],
+    })
+
+
+def test_a_combined_report_carries_the_access_gate_when_access_was_not_read(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _write(run_dir)
+    assert _run(SCRIPT, "report", run_dir).returncode == 0
+    html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
+    assert html.count('<section id="exec-access"') == 1 and 'data-access-read="false"' in html
+    assert html.count('href="#exec-access"') == 1
+    assert "Model access has not been verified for this run" in html and "data-source-sha256" not in html.split('id="exec-access"')[1].split("</section>")[0]
+    _ai_blocks(run_dir)
+    shared, local = _validators(run_dir)
+    assert shared.returncode == 0, shared.stdout + shared.stderr
+    assert local.returncode == 0, local.stdout + local.stderr
+
+
+def test_a_combined_report_carries_the_access_table_when_the_check_ran(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _access(run_dir)
+    _write(run_dir)
+    assert _run(SCRIPT, "report", run_dir).returncode == 0
+    html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
+    section = html.split('id="exec-access"')[1].split("</section>")[0]
+    assert html.count('<section id="exec-access"') == 1 and 'data-access-read="true"' in html
+    assert f'data-source-sha256="{_sha(run_dir / "access-readiness.json")}"' in html
+    assert 'data-access-status="needs_explicit_enable"' in html
+    assert "anthropic.claude-sonnet-4-5-20250929-v1:0" in section and "Enable in the Bedrock Model catalog" in section
+    # Section order and TOC order both read integration-validation, then exec-access, then exec-assumptions.
+    assert (html.index('<section id="integration-validation"') < html.index('<section id="exec-access"')
+            < html.index('<section id="exec-assumptions"'))
+    toc = [m.group(1) for m in re.finditer(r'<li><a href="#([a-z-]+)">', html)]
+    assert toc.index("integration-validation") < toc.index("exec-access") < toc.index("exec-assumptions")
+    first = html
+    assert _run(SCRIPT, "report", run_dir).returncode == 0
+    assert (run_dir / "migration-report.html").read_text(encoding="utf-8") == first
+    _ai_blocks(run_dir)
+    shared, local = _validators(run_dir)
+    assert shared.returncode == 0, shared.stdout + shared.stderr
+    assert local.returncode == 0, local.stdout + local.stderr
+
+
+def test_the_validator_catches_a_stale_access_section(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _access(run_dir)
+    _write(run_dir)
+    _run(SCRIPT, "report", run_dir)
+    _access(run_dir, status="unknown")  # change the file after the report was spliced
+    _ai_blocks(run_dir)
+    shared, _ = _validators(run_dir)
+    assert shared.returncode == 1 and "access-readiness.json" in shared.stderr
+    _run(SCRIPT, "report", run_dir)  # re-splice picks up the new file
+    _ai_blocks(run_dir)
+    shared, _ = _validators(run_dir)
+    assert shared.returncode == 0, shared.stderr
+
+
+def test_a_combined_report_missing_the_access_section_fails(tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    _write(run_dir)
+    _run(SCRIPT, "report", run_dir)
+    html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
+    stripped = re.sub(r'<section id="exec-access"[^>]*>.*?</section>\n?', "", html, flags=re.S)
+    (run_dir / "migration-report.html").write_text(stripped, encoding="utf-8")
+    shared, _ = _validators(run_dir)
+    assert shared.returncode == 1 and "exec-access" in shared.stderr
+
+
+@pytest.mark.parametrize("payload", ["{ not json", json.dumps({"check": "quota", "ok": True}),
+                                     json.dumps({"check": "access", "ok": False}),
+                                     json.dumps({"check": "access", "ok": True, "targets": {}})],
+                         ids=["not-json", "wrong-check", "not-ok", "targets-not-list"])
+def test_a_malformed_access_readiness_renders_the_gate_not_a_crash(payload: str, tmp_path: Path) -> None:
+    run_dir = _combined(tmp_path)
+    (run_dir / "access-readiness.json").write_text(payload, encoding="utf-8")
+    _write(run_dir)
+    result = _run(SCRIPT, "report", run_dir)
+    assert result.returncode == 0 and "Traceback" not in result.stderr, result.stderr
+    html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
+    assert html.count('<section id="exec-access"') == 1 and 'data-access-read="false"' in html
+    _ai_blocks(run_dir)
+    shared, _ = _validators(run_dir)
+    assert shared.returncode == 0, shared.stderr
+
+
+def test_the_host_step_regenerates_readiness_so_a_design_change_leaves_no_stale_table(tmp_path: Path) -> None:
+    """F4: because the host step runs access-check.py against $MIGRATION_DIR every time, it rewrites
+    access-readiness.json from the CURRENT aws-design-ai.json. A design re-accepted with different
+    models and no fresh capture must therefore not leave the earlier run's models in the table
+    showing as reachable — the stale rows are replaced by the current models, read as unknown."""
+    run_dir = _combined(tmp_path)
+    old_model = _json(run_dir / "aws-design-ai.json")["ai_architecture"]["bedrock_models"][0]["aws_model_id"]
+    assert _host_access_check(run_dir, with_availability=True).returncode == 0
+    assert json.loads((run_dir / "access-readiness.json").read_text(encoding="utf-8"))["status"] == "enabled"
+
+    new_model = "amazon.nova-pro-v1:0"
+    assert new_model != old_model
+    _edit_copy(run_dir, "aws-design-ai.json",
+               lambda d: d["ai_architecture"]["bedrock_models"][0].__setitem__("aws_model_id", new_model))
+    # The no-capture path after the design change: run the step again without a fresh availability file.
+    assert _host_access_check(run_dir, with_availability=False).returncode == 0
+    readiness = json.loads((run_dir / "access-readiness.json").read_text(encoding="utf-8"))
+    assert [t["aws_model_id"] for t in readiness["targets"]] == [new_model]
+    assert readiness["status"] == "unknown"  # the current model is unverified, not the stale "enabled"
+
+    _write(run_dir)
+    assert _run(SCRIPT, "report", run_dir).returncode == 0
+    section = (run_dir / "migration-report.html").read_text(encoding="utf-8").split('id="exec-access"')[1].split("</section>")[0]
+    assert new_model in section and old_model not in section
+
+
+def test_a_failed_refresh_after_a_design_change_renders_the_gate_not_the_stale_table(tmp_path: Path) -> None:
+    """F6: the host step always runs access-check.py, but a refresh that FAILS after a design change
+    (a malformed capture → availability_invalid, exit 1) leaves the earlier design's
+    access-readiness.json on disk with `--out` untouched. The report must then fall back to the
+    go-live gate, never render the old design's models as reachable, because the file's design_sha256
+    no longer matches the current aws-design-ai.json (access_report.section_state is the one reader
+    that decides this, so the renderer and both validators agree)."""
+    run_dir = _combined(tmp_path)
+    old_model = _json(run_dir / "aws-design-ai.json")["ai_architecture"]["bedrock_models"][0]["aws_model_id"]
+    assert _host_access_check(run_dir, with_availability=True).returncode == 0
+    assert json.loads((run_dir / "access-readiness.json").read_text(encoding="utf-8"))["status"] == "enabled"
+
+    new_model = "amazon.nova-pro-v1:0"
+    assert new_model != old_model
+    _edit_copy(run_dir, "aws-design-ai.json",
+               lambda d: d["ai_architecture"]["bedrock_models"][0].__setitem__("aws_model_id", new_model))
+    # The refresh fails: a malformed capture makes access-check.py exit non-zero and leave --out untouched.
+    (run_dir / "model-availability.json").write_text("{ not json", encoding="utf-8")
+    failed = _run(ACCESS_CHECK, run_dir, "--region", "us-east-1",
+                  "--availability", run_dir / "model-availability.json", "--out", run_dir / "access-readiness.json")
+    assert failed.returncode != 0
+    stale = json.loads((run_dir / "access-readiness.json").read_text(encoding="utf-8"))
+    assert [t["aws_model_id"] for t in stale["targets"]] == [old_model] and stale["status"] == "enabled"
+
+    _write(run_dir)
+    assert _run(SCRIPT, "report", run_dir).returncode == 0
+    html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
+    assert html.count('<section id="exec-access"') == 1 and 'data-access-read="false"' in html
+    section = html.split('id="exec-access"')[1].split("</section>")[0]
+    assert old_model not in section and "Model access has not been verified for this run" in section
+
+    _ai_blocks(run_dir)
+    shared, local = _validators(run_dir)
+    assert shared.returncode == 0, shared.stdout + shared.stderr
+    assert local.returncode == 0, local.stdout + local.stderr
+
+
+def _extracted_gamma(tmp_path: Path, host: str) -> Path:
+    """Build and extract the gamma skillset archive for `host`; return its `skills/` root.
+    In that layout validate-migration-report.py and integration-validation.py run from
+    skills/<host>/scripts/ and bedrock-migration-assessment ships beside the host."""
+    import importlib.util
+    import zipfile
+
+    spec = importlib.util.spec_from_file_location("gamma_builder_pkg", PLUGIN_ROOT / "scripts" / "build-gamma-skillset.py")
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    archive = tmp_path / "candidate.zip"
+    builder.build_archive(PLUGIN_ROOT, host, archive)
+    package = tmp_path / "package"
+    with zipfile.ZipFile(archive) as handle:
+        handle.extractall(package)
+    return package / "skills"
+
+
+def test_the_packaged_validator_accepts_a_combined_report_spliced_in_the_archive_layout(tmp_path: Path) -> None:
+    """P1 regression: in the gamma archive the validator runs from skills/<host>/scripts/ and the
+    assessment sits beside the host at skills/bedrock-migration-assessment. The packaged validator
+    must resolve the sibling access_report.py and accept the exec-access section the packaged
+    integration-validation.py splices — not fail with 'cannot read ... scripts/access_report.py'."""
+    host = "heroku-to-aws"
+    skills = _extracted_gamma(tmp_path, host)
+    host_scripts = skills / host / "scripts"
+    engine_scripts = skills / "bedrock-migration-assessment" / "scripts"
+    write_report = host_scripts / "integration-validation.py"
+    validator = host_scripts / "validate-migration-report.py"
+    report_ai = engine_scripts / "report-ai.py"
+    # The archive layout the reviewer described: sibling assessment, not a nested skills/ dir.
+    assert write_report.is_file() and validator.is_file() and (engine_scripts / "access_report.py").is_file()
+    assert not (skills / host / "skills").exists()
+
+    run_dir = _combined(tmp_path, host)
+    _access(run_dir)
+    assert _run(write_report, "write", run_dir, "--host", host).returncode == 0
+    assert _run(write_report, "report", run_dir).returncode == 0
+    assert _run(report_ai, "host-section", run_dir).returncode == 0
+    html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
+    assert html.count('<section id="exec-access"') == 1 and 'data-access-read="true"' in html
+
+    result = _run(validator, run_dir / "migration-report.html", "--profile", "heroku", "--mode", "full",
+                  "--estimation-infra", run_dir / "estimation-infra.json",
+                  "--estimation-ai", run_dir / "estimation-ai.json", "--migration-dir", run_dir)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "access_report.py" not in result.stderr
+
+
+ACCESS_CHECK = PLUGIN_ROOT / "skills" / "bedrock-migration-assessment" / "scripts" / "access-check.py"
+
+
+def _host_access_check(run_dir: Path, *, with_availability: bool, region: str = "us-east-1") -> subprocess.CompletedProcess[str]:
+    """The documented host step (report-integration-validation.md § How the run directory gets
+    access-readiness.json): run the bedrock-migration-assessment Access check against the host
+    $MIGRATION_DIR, which holds aws-design-ai.json and preferences.json after accept, so it writes
+    access-readiness.json there. With availability, build a capture that reports every designed
+    model reachable, the way `aws bedrock get-foundation-model-availability` would after enabling."""
+    args = [ACCESS_CHECK, run_dir, "--region", region, "--out", run_dir / "access-readiness.json"]
+    if with_availability:
+        design = _json(run_dir / "aws-design-ai.json")
+        availability = {
+            str(model["aws_model_id"]): {
+                "regionAvailability": "AVAILABLE", "authorizationStatus": "AUTHORIZED",
+                "entitlementAvailability": "AVAILABLE", "agreementAvailability": {"status": "AVAILABLE"},
+            }
+            for model in design["ai_architecture"]["bedrock_models"]
+        }
+        capture = run_dir / "model-availability.json"
+        _dump(capture, availability)
+        args[1:1] = ["--availability", capture]
+    return _run(*args)
+
+
+def test_the_host_access_check_step_moves_the_combined_report_to_the_verified_table(tmp_path: Path) -> None:
+    """P2: the documented host step runs the Access check on the host $MIGRATION_DIR, writing
+    access-readiness.json there, so `integration-validation.py report` renders the per-model table
+    (data-access-read="true") instead of the gate. Goes through access-check.py end to end — the
+    file is not written straight into the host directory."""
+    run_dir = _combined(tmp_path)
+    assert not (run_dir / "access-readiness.json").exists()
+    result = _host_access_check(run_dir, with_availability=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    readiness = json.loads((run_dir / "access-readiness.json").read_text(encoding="utf-8"))
+    assert readiness["check"] == "access" and readiness["ok"] is True and readiness["status"] == "enabled"
+
+    _write(run_dir)
+    assert _run(SCRIPT, "report", run_dir).returncode == 0
+    html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
+    assert html.count('<section id="exec-access"') == 1 and 'data-access-read="true"' in html
+    assert f'data-source-sha256="{_sha(run_dir / "access-readiness.json")}"' in html
+    assert 'data-access-status="enabled"' in html
+
+    _ai_blocks(run_dir)
+    shared, local = _validators(run_dir)
+    assert shared.returncode == 0, shared.stdout + shared.stderr
+    assert local.returncode == 0, local.stdout + local.stderr
+
+
+def test_the_host_access_check_step_reaches_the_table_even_without_captured_availability(tmp_path: Path) -> None:
+    """The same host step without an availability file still writes a readiness file with target
+    rows, so the section reaches the table (data-access-read="true") with every model read as
+    "Not verified" (unknown) — not the gate, which only remains when the step is not run at all."""
+    run_dir = _combined(tmp_path)
+    result = _host_access_check(run_dir, with_availability=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads((run_dir / "access-readiness.json").read_text(encoding="utf-8"))["status"] == "unknown"
+
+    _write(run_dir)
+    assert _run(SCRIPT, "report", run_dir).returncode == 0
+    html = (run_dir / "migration-report.html").read_text(encoding="utf-8")
+    assert html.count('<section id="exec-access"') == 1 and 'data-access-read="true"' in html
+    assert 'data-access-status="unknown"' in html
+
+    _ai_blocks(run_dir)
+    shared, _ = _validators(run_dir)
+    assert shared.returncode == 0, shared.stderr
