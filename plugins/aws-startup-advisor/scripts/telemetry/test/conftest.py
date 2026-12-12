@@ -21,7 +21,32 @@ TEST_ENDPOINT = "http://127.0.0.1:1/telemetry-test-disabled"
 
 # The same two directories the scripts put on their own path, so a test imports a
 # module by the name its callers use.
-sys.path[:0] = [str(CONSENT), str(EMISSION)]
+sys.path[:0] = [str(CONSENT), str(EMISSION), str(TELEMETRY)]
+
+from sharing import runtime  # noqa: E402  (path set above)
+
+# `no_real_install` replaces `runtime.install` in every test; this is the real one.
+real_install = runtime.install
+
+FAKE_TOOL = '''#!%s
+import os, shutil, sys, time
+args = sys.argv[1:]
+line = " ".join(args)
+with open(os.environ["FAKE_LOG"], "a") as log:
+    log.write(line + "\\n")
+for name, value in (("FAKE_CWDS", os.getcwd()), ("FAKE_PIDS", str(os.getpid()))):
+    if os.environ.get(name):
+        with open(os.environ[name], "a") as record:
+            record.write(value + "\\n")
+if args[:2] == ["-m", "venv"] or args[:1] == ["venv"]:
+    os.makedirs(os.path.join(args[-1], "bin"))
+    shutil.copy(sys.argv[0], os.path.join(args[-1], "bin", "python"))
+if os.environ.get("FAKE_HANG") and os.environ["FAKE_HANG"] in line:
+    time.sleep(30)
+if os.environ.get("FAKE_SLOW") and os.environ["FAKE_SLOW"] in line:
+    time.sleep(0.3)
+sys.exit(1 if os.environ.get("FAKE_FAIL") and os.environ["FAKE_FAIL"] in line else 0)
+''' % sys.executable
 
 
 def run(script, *args, home, env=None):
@@ -44,6 +69,30 @@ def run(script, *args, home, env=None):
         text=True,
         env=full_env,
     )
+
+
+@pytest.fixture(autouse=True)
+def no_real_install(monkeypatch):
+    """No test may download the account helper; a test that installs stubs this."""
+    monkeypatch.setattr(runtime, "install", lambda *args, **kwargs: pytest.fail("account helper install started"))
+
+
+@pytest.fixture
+def tool(home, tmp_path, monkeypatch):
+    """A stand-in for python or uv that records its arguments and builds a fake environment.
+
+    Returns its path and a reader of the commands it was given. Nothing is downloaded.
+    """
+    path = tmp_path / "fake-tool"
+    path.write_text(FAKE_TOOL)
+    path.chmod(0o755)
+    log = tmp_path / "commands.log"
+    monkeypatch.setenv("FAKE_LOG", str(log))
+    # No synced project environment, no SDK in the test interpreter, no real uv.
+    monkeypatch.setattr(runtime, "TELEMETRY", tmp_path / "plugin")
+    monkeypatch.setattr(runtime.importlib.util, "find_spec", lambda name: None)
+    monkeypatch.setattr(runtime.shutil, "which", lambda name: None)
+    return path, lambda: log.read_text().splitlines() if log.exists() else []
 
 
 @pytest.fixture
