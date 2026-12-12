@@ -1,6 +1,6 @@
 # Part 2B: Observability Cost Estimation (CloudWatch)
 
-> Conditional fragment of `estimate-infra.md` — loaded when the design has a log-, metric-, or trace-emitting resource (see that file's Part 2B pointer). Computes the `observability` entry in `projected_costs.breakdown`.
+> Companion to `estimate-infra.md` (Part 2B), loaded on every infrastructure estimate. Computes the `observability` entry in `projected_costs.breakdown`. (Always loaded — observability cost depends on inputs no resource-type list captures, so it is not gated.)
 
 GCP Cloud Operations includes a larger free tier for logging (50 GB/month), metrics (150M samples), alerting, and profiling. CloudWatch also has an always-free tier (5 GB logs, 10 custom metrics, 10 alarms, 1M API requests/month — see [AWS CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/)), but allowances are smaller. This section estimates costs **above** those free-tier limits so observability is not a surprise post-migration.
 

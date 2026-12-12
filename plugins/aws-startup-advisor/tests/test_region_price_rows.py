@@ -832,6 +832,35 @@ def test_no_surface_still_names_the_removed_region_files_or_says_an_unlisted_reg
     assert hits == [], hits
 
 
+def test_region_rates_fragment_loads_for_any_non_us_east_1_target_including_non_commercial() -> None:
+    """A non-commercial target (e.g. a GovCloud Region) never gets a measured region-rates.json, because
+    estimate.md Step 0c offers measured rates for commercial Regions only. The load trigger must therefore
+    fire for ANY Region other than us-east-1, not just commercial ones; otherwise such a target falls into
+    the plain us-east-1 branch and loses the widened band and region_factor the base rule records."""
+    pointer = (_text("gcp-to-aws/references/phases/estimate/estimate-infra.md")
+               .split("**Target-Region pricing.**", 1)[1].split("\n", 1)[0])
+    assert "any Region other than us-east-1" in pointer
+    assert "commercial Region other than us-east-1" not in pointer
+    assert "load `estimate-infra-region-rates.md`" in pointer
+
+
+def test_observability_fragment_is_unconditional_on_the_infra_estimate_route() -> None:
+    """Part 2B observability cost depends on per-service custom metrics, alert policies, billing log/trace
+    volume and detected tracing — inputs no resource-type list captures (EKS was also absent). The fragment
+    must load on every infrastructure estimate, never gated to a resource-type set that can record a false $0,
+    so it sits on the main estimate route rather than a conditional one."""
+    part2b = (_text("gcp-to-aws/references/phases/estimate/estimate-infra.md")
+              .split("## Part 2B", 1)[1].split("## Part 2C", 1)[0])
+    assert "Load `estimate-infra-observability.md`" in part2b
+    assert "run it on every infrastructure estimate" in part2b
+    assert "log-, metric-, or trace-emitting resource" not in part2b  # the removed resource-type gate
+    assert "record the `observability` entry as $0" not in part2b  # the removed $0 shortcut
+    routes = json.loads((SKILLS / "gcp-to-aws" / "references" / "phase-load-manifest.json")
+                        .read_text(encoding="utf-8"))["routes"]
+    assert "references/phases/estimate/estimate-infra-observability.md" in routes["estimate (infra route)"]["files"]
+    assert "estimate: observability" not in routes
+
+
 def _region_factor(node):
     if isinstance(node, dict):
         if "region_factor" in node:
