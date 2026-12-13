@@ -40,7 +40,8 @@ For event-driven GPU inference, media processing, or rendering, package the Even
 | ---------------------------------------------------------------- | ------------------------------------------------- |
 | Monthly Lambda bill > $500 with predictable traffic              | Evaluate ECS Fargate — likely 40-60% cheaper      |
 | P99 latency >2s due to cold starts on critical path              | Add Provisioned Concurrency OR move to containers |
-| Event Function invocations exceeding the 30-min execution timeout | Move to ECS tasks, split the work with Step Functions, or checkpoint it as steps with [Lambda durable functions](https://docs.aws.amazon.com/lambda/latest/dg/durable-functions.html) (each step still runs within the function timeout) |
+| On-demand Event Functions or synchronous Managed Instances invocations exceeding the 30-min execution timeout | Move to ECS tasks, split the work with Step Functions, or checkpoint it as steps with [Lambda durable functions](https://docs.aws.amazon.com/lambda/latest/dg/durable-functions.html) (each step still runs within the function timeout) |
+| Asynchronous or event source mapping invocations on Managed Instances, including GPU functions | Configure up to 90 minutes per invocation. Split longer jobs or use ECS or AWS Batch. |
 | Team spending >20% of time on Lambda packaging/deployment issues | Consider containers for developer experience      |
 | Node.js HTTP server or streaming responses within the request timeout | Consider Web Functions (30s default, 900s maximum); no WebSocket upgrades or guaranteed process lifetime |
 | WebSockets, HTTP requests exceeding 900s, or a guaranteed long-running process | Use containers; an HTTP-server programming model does not remove these limits |
@@ -53,6 +54,6 @@ Web Function endpoints [remove `Connection` and `Upgrade` headers](https://docs.
 - Lambda compute is covered by AWS Activate credits. During the credits period, don't optimize Lambda cost — optimize developer velocity instead. Over-provision memory, use Provisioned Concurrency liberally, etc.
 - When credits expire, expect Lambda bills to be the first "surprise" because teams never optimized during the free period. Budget 2 weeks for Lambda cost optimization before credits run out.
 
-## ARM64 (Graviton) — Just Do It
+## Choosing a CPU architecture
 
-20% cheaper, often faster. No config change needed for Python/Node.js. Set `arm64` on every function from day one. The only reason not to: native binary dependencies compiled for x86 (rare for startups).
+For on-demand Event Functions, consider `arm64` when the runtime and native dependencies support it. For GPU-backed Managed Instances, match the OCI image and function architecture to the instance types in the capacity provider. For example, G5, G6, and G6e use `x86_64`.
