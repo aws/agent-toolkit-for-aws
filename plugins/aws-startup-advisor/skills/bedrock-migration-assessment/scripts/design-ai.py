@@ -61,6 +61,10 @@ ROW_KEYS = ("source_model_id", "aws_model_id", "capabilities_matched", "capabili
             "migration_path", "quota_risk", "required_client_api")
 CRIS_PREFIX = re.compile(r"^(us|us-gov|eu|apac|jp|au|ca|in|global)\.")
 GDPR_FORBIDDEN_PREFIX = re.compile(r"^(us|us-gov|apac|jp|au|ca|in|global)\.")
+# EU AI Act risk tiers (clarify-ai-only.md AQ1 -> design_constraints.ai_regime).
+AI_ACT_TIERS = ("high_risk", "limited", "minimal", "none")
+# A regional_warnings entry counts as the B3 residency flag when its text mentions residency or single-/in-/cross-region routing.
+RESIDENCY_RE = re.compile(r"residency|cross[- ]region|single[- ]region|in[- ]region", re.I)
 HIGH_VOLUMES = {"high", "very_high"}
 SPEECH_SERVICES = {"speech_to_text": "transcribe", "text_to_speech": "polly"}
 DEFAULTS = {"ai_token_volume": "medium", "ai_vision": "text-only"}
@@ -145,6 +149,10 @@ def _check_preferences(prefs: dict) -> None:
     if "mantle_requirements" in ai and not (isinstance(ai["mantle_requirements"]["value"], list)
                                             and all(isinstance(v, dict) for v in ai["mantle_requirements"]["value"])):
         bad("ai_constraints.mantle_requirements.value must be a list of objects")
+    if "ai_regime" in design:
+        regime = design["ai_regime"]["value"]
+        if not (isinstance(regime, dict) and regime.get("eu_ai_act_tier") in AI_ACT_TIERS and isinstance(regime.get("applies"), bool)):
+            bad("design_constraints.ai_regime.value must be {eu_ai_act_tier: high_risk|limited|minimal|none, applies: boolean}")
 
 
 def _requests_for(row: dict, prefs: dict, profile: dict) -> list[dict]:
@@ -292,6 +300,7 @@ def build_plan(profile: dict, prefs: dict) -> dict:
     constraints = {key: _constraint(prefs, "ai_constraints", key, default) for key, default in DEFAULTS.items()}
     constraints["compliance"] = _constraint(prefs, "design_constraints", "compliance", ["unknown"])
     constraints["target_region"] = _constraint(prefs, "design_constraints", "target_region", "us-east-1")
+    constraints["ai_regime"] = _constraint(prefs, "design_constraints", "ai_regime", {"eu_ai_act_tier": "none", "applies": False})
     volume = constraints["ai_token_volume"]["value"]
     return {
         "ok": True,
@@ -525,6 +534,18 @@ def check_design(design: Any, profile: dict, prefs: dict, schema: dict | None = 
         for row in bedrock_rows:
             if GDPR_FORBIDDEN_PREFIX.match(str(row.get("aws_model_id", ""))):
                 _err(errors, "gdpr_profile", f"{row.get('aws_model_id')}: GDPR allows only eu. profiles or in-Region ids")
+    compliance_vals = plan["constraints"]["compliance"]["value"] or []
+    regime_value = plan["constraints"]["ai_regime"]["value"]
+    ai_act_tier = regime_value.get("eu_ai_act_tier") if isinstance(regime_value, dict) else None
+    if ai_act_tier == "high_risk" or any(r in ("gdpr", "fedramp") for r in compliance_vals):
+        cross_region = sorted({str(r.get("aws_model_id", "")) for r in bedrock_rows
+                               if CRIS_PREFIX.match(str(r.get("aws_model_id", "")))})
+        flagged = any(isinstance(w, dict) and RESIDENCY_RE.search(f"{w.get('service', '')} {w.get('impact', '')}")
+                      for w in design["regional_warnings"])
+        if cross_region and not flagged:
+            _err(errors, "residency_warning_missing", f"{cross_region}: an EU AI Act high-risk tier or a residency regime "
+                 "(gdpr/fedramp) with a cross-region (global or geo) inference profile needs a regional_warnings entry that flags "
+                 "data residency and recommends an in-Region / single-Region profile")
     if "App Runner" in json.dumps(design):
         _err(errors, "app_runner", "\"App Runner\" must not appear in the design")
     return {"ok": not errors, "errors": errors} if errors else {"ok": True, "bedrock_models": len(bedrock_rows), "design_blocks": len(blocks)}

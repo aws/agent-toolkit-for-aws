@@ -370,7 +370,7 @@ def test_clarify_no_longer_asks_or_writes_the_removed_preferences() -> None:
 def test_an_older_preferences_file_with_a_removed_key_is_accepted_and_the_key_is_not_read(key, value) -> None:
     _, profile, prefs = _load(V10_FIXTURE)
     plan = DESIGN.build_plan(profile, _with_value(prefs, key, value))
-    assert key not in plan["constraints"] and set(plan["constraints"]) == {"ai_token_volume", "ai_vision", "compliance", "target_region"}
+    assert key not in plan["constraints"] and set(plan["constraints"]) == {"ai_token_volume", "ai_vision", "compliance", "target_region", "ai_regime"}
     assert DESIGN.REMOVED_PREFERENCES == REMOVED and not set(REMOVED) & (set(DESIGN.DEFAULTS) | set(DESIGN.PREFERENCE_VALUES))
 
 
@@ -670,6 +670,46 @@ def test_check_requires_in_region_disclosure_on_a_cris_row() -> None:
                                                                                   "nearest_available": "bedrock-mantle us-east-1",
                                                                                   "impact": "GPT-5.6 Terra runs on runtime through a CRIS profile only"})))
     assert warned == set()
+
+
+# --------------------------------------------------------------------------- check: EU AI Act residency (B3)
+
+def _regime(tier: str, applies: bool):
+    def mutate(f):
+        f["design_constraints"]["ai_regime"] = {"value": {"eu_ai_act_tier": tier, "applies": applies},
+                                                "chosen_by": "user", "question_id": "AQ1"}
+    return mutate
+
+
+# A regional_warnings entry that RESIDENCY_RE recognizes and that passes the shape check.
+RESIDENCY_WARNING = {"service": "bedrock-runtime", "target_region": "eu-west-1",
+                     "nearest_available": "bedrock-runtime eu-west-1 (eu. inference profile)",
+                     "impact": "a cross-region (global/geo) inference profile routes data out of the chosen Region; "
+                               "use an in-Region / single-Region profile to keep data residency for the EU AI Act"}
+
+
+def test_high_risk_tier_with_a_cross_region_profile_needs_a_residency_warning() -> None:
+    # The fixture has a us. CRIS row and no residency warning; high-risk makes that a finding.
+    assert "residency_warning_missing" in _mutated(MANTLE_FIXTURE, lambda d, p, f: _regime("high_risk", True)(f))
+
+
+def test_a_residency_warning_clears_the_high_risk_cross_region_flag() -> None:
+    codes = _mutated(MANTLE_FIXTURE, lambda d, p, f: (_regime("high_risk", True)(f),
+                                                      d["regional_warnings"].append(dict(RESIDENCY_WARNING))))
+    assert "residency_warning_missing" not in codes
+
+
+def test_a_residency_regime_with_a_cross_region_profile_needs_a_residency_warning() -> None:
+    # fedramp triggers the residency gate without the gdpr-only profile rule.
+    codes = _mutated(MANTLE_FIXTURE, lambda d, p, f: f["design_constraints"]["compliance"].update(value=["fedramp"]))
+    assert "residency_warning_missing" in codes
+
+
+def test_a_non_high_risk_tier_alone_does_not_flag_residency() -> None:
+    # A limited (or minimal) tier with no residency regime leaves the cross-region profile alone.
+    for tier in ("limited", "minimal", "none"):
+        codes = _mutated(MANTLE_FIXTURE, lambda d, p, f, t=tier: _regime(t, t in ("limited",))(f))
+        assert "residency_warning_missing" not in codes, tier
 
 
 # --------------------------------------------------------------------------- check: accepted variants

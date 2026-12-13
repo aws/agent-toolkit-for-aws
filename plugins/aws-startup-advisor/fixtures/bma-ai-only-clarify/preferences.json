@@ -4,7 +4,7 @@
     "clarify_mode": "full",
     "timestamp": "2026-10-30T18:00:00Z",
     "discovery_artifacts": ["ai-workload-profile.json"],
-    "questions_asked": ["Q1", "Q1.5", "Q5", "Q6", "Q7", "Q10.5", "Q11"],
+    "questions_asked": ["Q1", "Q1.5", "AQ1", "Q5", "Q6", "Q7", "Q10.5", "Q11"],
     "questions_defaulted": [],
     "questions_extracted": []
   },
@@ -21,6 +21,13 @@
       "prompt": "Even with infrastructure staying where it is, your prompts and completions will be processed on AWS. Compliance requirements determine which Bedrock regions, models, and configurations are available.",
       "design_consequence": "CloudTrail on Bedrock API calls; encryption at rest for Knowledge Bases and logs",
       "question_id": "Q1.5"
+    },
+    "ai_regime": {
+      "value": { "eu_ai_act_tier": "minimal", "applies": false },
+      "chosen_by": "user",
+      "prompt": "The EU AI Act applies to AI systems placed on the EU market or whose output is used in the EU, graded by risk tier. Which best describes this workload?",
+      "design_consequence": "No extra EU AI Act obligations; re-classification is the user's duty if the use changes",
+      "question_id": "AQ1"
     }
   },
   "ai_constraints": {

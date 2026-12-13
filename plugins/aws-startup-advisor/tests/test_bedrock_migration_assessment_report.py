@@ -333,6 +333,76 @@ def test_the_security_appendix_names_only_the_regimes_pii_widening(tmp_path: Pat
     assert "cardholder data" not in html and "health identifiers" not in html
 
 
+# --------------------------------------------------------------------------- AI regulatory posture (B2)
+
+def _set_ai_regime(run: Path, tier: str, applies: bool) -> None:
+    def change(d):
+        d.setdefault("design_constraints", {})["ai_regime"] = {
+            "value": {"eu_ai_act_tier": tier, "applies": applies}, "chosen_by": "user", "question_id": "AQ1"}
+    _edit(run / "preferences.json", change)
+
+
+def _add_residency_warning(run: Path) -> None:
+    # A high-risk run carries the B3 cross-region residency warning the design gate requires.
+    warning = {"service": "bedrock-runtime", "target_region": "us-east-1",
+               "nearest_available": "bedrock-runtime us-east-1 (single-Region profile)",
+               "impact": "a cross-region inference profile routes data out of the chosen Region; use an in-Region / "
+                         "single-Region profile to keep data residency for the EU AI Act"}
+    _edit(run / "aws-design-ai.json", lambda d: d["regional_warnings"].append(warning))
+
+
+def test_a_high_risk_run_adds_the_ai_regulatory_appendix_that_passes_both_checks(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")  # estimate-only: adding the wrapper re-renders no artifact
+    _set_ai_regime(run, "high_risk", True)
+    _add_residency_warning(run)  # the design gate (B3) requires it for a high-risk cross-region profile
+    code, out = _cli("write", str(run))
+    assert code == 0 and out["ok"] and "appendix-ai-regime" in out["sections"], out
+    code, out = _cli("check", str(run))
+    assert code == 0 and out["ok"], out
+    text = _html(run)
+    assert '<section id="appendix-ai-regime">' in text and ">AI regulatory posture<" in text
+    assert "high-risk" in text and "Art. 14" in text and "conformity-assessment partner" in text
+    assert 'href="#appendix-ai-regime"' in text  # linked from the table of contents
+    proc = subprocess.run([sys.executable, str(PLUGIN_VALIDATOR), str(run / "migration-report.html"), "--mode", "ai_only",
+                           "--estimation-ai", str(run / "estimation-ai.json"), "--migration-dir", str(run)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_a_limited_risk_run_shows_the_ai_disclosure_obligation(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")
+    _set_ai_regime(run, "limited", True)
+    REPORT.write(run, None)
+    text = _html(run)
+    assert '<section id="appendix-ai-regime">' in text and "limited-risk" in text
+    assert "Art. 50" in text and "AI-generated" in text and "TODO" not in text
+
+
+def test_a_minimal_out_of_scope_run_has_no_ai_regulatory_appendix(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")
+    _set_ai_regime(run, "minimal", False)  # applies: false -> EU AI Act out of scope
+    assert "appendix-ai-regime" not in REPORT.plan(run)["sections"]
+    REPORT.write(run, None)
+    assert '<section id="appendix-ai-regime">' not in _html(run)
+
+
+def test_a_fixture_without_an_ai_regime_wrapper_has_no_ai_regulatory_appendix(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-generate-same-model")  # no ai_regime key at all
+    assert "appendix-ai-regime" not in REPORT.plan(run)["sections"]
+
+
+def test_the_system_card_phrasing_switches_on_whether_artifacts_exist(tmp_path: Path) -> None:
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))  # estimate-only: no generation-ai.json
+    ctx["data"]["preferences.json"].setdefault("design_constraints", {})["ai_regime"] = {
+        "value": {"eu_ai_act_tier": "high_risk", "applies": True}, "chosen_by": "user"}
+    assert not ctx["generated"]
+    estimate_only = REPORT.render_ai_regime(ctx)
+    assert "will record" in estimate_only and "generate the migration artifacts" in estimate_only
+    ctx["generated"] = True
+    generated = REPORT.render_ai_regime(ctx)
+    assert "ai-system-card.md</code> in the migration folder records" in generated
+
+
 # --------------------------------------------------------------------------- escaping
 
 def test_untrusted_strings_from_the_artifacts_are_escaped(tmp_path: Path) -> None:

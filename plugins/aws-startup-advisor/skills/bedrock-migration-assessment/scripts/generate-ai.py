@@ -41,6 +41,10 @@ SCHEMA_PATH = SKILL_ROOT / "references" / "contracts" / "generation-ai.schema.js
 OUT = "ai-migration"
 SHARED_FILES = ("test_comparison.py", "setup_bedrock.sh", "iam-policy.json")
 AGENT_FILES = ("README.md", "prompts.json")
+# EU AI Act high-risk artifact (clarify-ai-only.md AQ1 -> design_constraints.ai_regime); agent-written, like README.md.
+SYSTEM_CARD = f"{OUT}/ai-system-card.md"
+# Case-insensitive markers the high-risk system card must cover (ai-security-core.md Part 7).
+SYSTEM_CARD_KEYWORDS = ("intended use", "limitation", "human oversight", "guardrail")
 # Files the generated harness or Python itself may leave in ai-migration/ after Generate.
 TOLERATED_FILES = {"comparison_results.json"}
 TOLERATED_DIRS = {"__pycache__"}
@@ -363,6 +367,20 @@ def build_plan(run_dir: Path) -> dict:
                        "add bedrock:GetInvoke/CancelInvoke/DeleteInvoke on project/default (iam_policy.py --stored-response-ops).")
     integration = profile.get("integration") or {}
     compliance = [c for c in design_plan["constraints"]["compliance"]["value"] or [] if c not in ("none", "unknown")]
+    regime = design_plan["constraints"]["ai_regime"]["value"]
+    ai_act_tier = regime.get("eu_ai_act_tier") if isinstance(regime, dict) else "none"
+    ai_regime_applies = bool(regime.get("applies")) if isinstance(regime, dict) else False
+    high_risk = ai_regime_applies and ai_act_tier == "high_risk"
+    if high_risk:
+        disclosures.append("EU AI Act high-risk: write ai-migration/ai-system-card.md (intended use, data, limitations, human "
+                           "oversight, and the model and guardrail configuration) — it seeds the Art. 11 technical documentation.")
+        disclosures.append("EU AI Act high-risk: document a human-oversight measure (Art. 14) and keep model-invocation logs for "
+                           "at least six months (Art. 19) before go-live.")
+        disclosures.append("EU AI Act high-risk: the conformity assessment (Art. 43) is out of scope — engage your AWS account team "
+                           "and/or an EU AI Act conformity-assessment partner or notified body; this skill does not perform it.")
+    elif ai_regime_applies and ai_act_tier == "limited":
+        disclosures.append("EU AI Act limited-risk: disclose to end users that the content is AI-generated (Art. 50) — add the "
+                           "disclosure to the client code and enable output marking where the target model supports it.")
     has_runtime = any(r["endpoint"] != "bedrock-mantle" for r in routes)
     guardrail = _guardrail_plan(compliance, ready["migration_id"], region) if compliance and has_runtime else None
     # Build the IAM policy now and read back the ARNs it actually conditions with the
@@ -435,7 +453,8 @@ def build_plan(run_dir: Path) -> dict:
         "region": region,
         "routes": routes,
         "not_generated": not_generated,
-        "manifest": {"scaffold": sorted({f for r in routes for f in r["files"]} | set(shared)), "agent": agent, "user": user_files(routes)},
+        "manifest": {"scaffold": sorted({f for r in routes for f in r["files"]} | set(shared)),
+                     "agent": agent + ([SYSTEM_CARD] if high_risk else []), "user": user_files(routes)},
         "fixed": {
             "models_to_migrate": list(dict.fromkeys(r["source_model_id"] for r in rows)),
             "artifacts_by_source": artifacts,
@@ -451,6 +470,7 @@ def build_plan(run_dir: Path) -> dict:
         "quota_flags": [{"route_id": r["route_id"], "aws_model_id": r["aws_model_id"], "quota_risk": r["quota_risk"]}
                         for r in routes if r["quota_risk"] in ("high", "medium")],
         "compliance": compliance,
+        "ai_regime": {"eu_ai_act_tier": ai_act_tier if ai_regime_applies else "none", "applies": ai_regime_applies, "high_risk": high_risk},
         "guardrail": guardrail,
         "capabilities": integration.get("capabilities_summary"),
         "agentic": design.get("agentic_design") is not None,
@@ -1188,6 +1208,15 @@ def check_generation(gen: Any, plan: dict, run_dir: Path, schema: dict | None = 
             _err(errors, "readme_dotenv", "README.md must not load or read .env files")
         if SOURCE_DEFAULT_RE.search(readme):
             _err(errors, "readme_flag_value", "AI_PROVIDER takes source, bedrock or shadow; the default is source")
+    card = texts.get(SYSTEM_CARD)
+    if card is not None:
+        low = card.lower()
+        missing_sections = [k for k in SYSTEM_CARD_KEYWORDS if k not in low]
+        missing_models = sorted({r["aws_model_id"] for r in plan["routes"] if r["aws_model_id"] not in card})
+        if missing_sections or missing_models:
+            _err(errors, "system_card_incomplete", f"ai-system-card.md must name every Bedrock model id {missing_models} and cover "
+                 f"{missing_sections or 'all required sections'} (intended use, data, limitations, human oversight, and the model and "
+                 "guardrail configuration)")
     if f"{OUT}/prompts.json" in texts:
         _check_prompts(texts[f"{OUT}/prompts.json"], {r["route_id"] for r in plan["routes"]}, errors)
     return {"ok": False, "errors": errors} if errors else {"ok": True, "routes": len(plan["routes"]), "files": sorted(expected)}
