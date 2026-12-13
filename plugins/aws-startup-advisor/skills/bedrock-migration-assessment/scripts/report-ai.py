@@ -538,12 +538,12 @@ def render_glossary(ctx: dict) -> str:
     return _section("appendix-glossary", glossary_table("Terms used in this report", GLOSSARY))
 
 
-def _unenforced_routes(design: dict) -> tuple[list[str], list[str]]:
-    """(sdk route names, Titan-embedding route names) on bedrock-runtime whose generated
-    client sends no guardrail — computed the same way generate-ai.py's own guard split and
-    disclosures are, so this section can never drift from what iam-policy.json and the
-    generated route bodies actually do (see _guardrail_exempt / GUARDRAIL_CAPABLE_APIS)."""
-    sdk, embedding = [], []
+def _unenforced_routes(design: dict) -> tuple[list[str], list[str], bool]:
+    """(sdk route names, Titan-embedding route names, whether any bedrock-runtime route IS
+    IAM-enforced) — computed the same way generate-ai.py's own guard split and disclosures
+    are, so this section can never drift from what iam-policy.json and the generated route
+    bodies actually do (see _guardrail_exempt / GUARDRAIL_CAPABLE_APIS)."""
+    sdk, embedding, enforced = [], [], False
     for row in design.get("ai_architecture", {}).get("bedrock_models", []):
         api, mid = row.get("required_client_api"), row.get("aws_model_id", "")
         service, _, _ = generate_ai.endpoint(row.get("migration_path", ""), api, "us-east-1")
@@ -555,7 +555,9 @@ def _unenforced_routes(design: dict) -> tuple[list[str], list[str]]:
             embedding.append(name)
         elif api not in generate_ai.iam_policy.GUARDRAIL_CAPABLE_APIS:
             sdk.append(name)
-    return sorted(set(sdk)), sorted(set(embedding))
+        else:
+            enforced = True
+    return sorted(set(sdk)), sorted(set(embedding)), enforced
 
 
 def render_security(ctx: dict) -> str:
@@ -564,13 +566,21 @@ def render_security(ctx: dict) -> str:
     widen = [PII_REGIME_NOTE[r] for r in regimes if r in PII_REGIME_NOTE]
     pii = "managed-PII masking" + (f", widened for {_and(widen)}" if widen else "")
     create, pin = ("creates", "pins") if generated else ("will create", "will pin")
-    sdk_unenforced, embedding_unenforced = _unenforced_routes(ctx["data"]["aws-design-ai.json"])
-    iam_sentence = (
-        f"Least-privilege IAM: <code>iam-policy.json</code> {pin} the <code>bedrock:GuardrailIdentifier</code> condition on the "
-        "<code>bedrock:InvokeModel</code> / Converse statement for the routes that can carry it (Converse and InvokeModel on "
-        "bedrock-runtime), so a call on that path that leaves the guardrail off is denied, and grants "
-        "<code>bedrock:ApplyGuardrail</code> on the guardrail alone. A <code>bedrock-mantle</code> (OpenAI-compatible) route is "
-        "enforced in application code, not by IAM, because the condition reaches only the <code>bedrock:</code> inference path.")
+    sdk_unenforced, embedding_unenforced, any_enforced = _unenforced_routes(ctx["data"]["aws-design-ai.json"])
+    if any_enforced:
+        iam_sentence = (
+            f"Least-privilege IAM: <code>iam-policy.json</code> {pin} the <code>bedrock:GuardrailIdentifier</code> condition on the "
+            "<code>bedrock:InvokeModel</code> / Converse statement for the routes that can carry it (Converse and InvokeModel on "
+            "bedrock-runtime), so a call on that path that leaves the guardrail off is denied, and grants "
+            "<code>bedrock:ApplyGuardrail</code> on the guardrail alone. A <code>bedrock-mantle</code> (OpenAI-compatible) route is "
+            "enforced in application code, not by IAM, because the condition reaches only the <code>bedrock:</code> inference path.")
+    else:
+        iam_sentence = (
+            f"Least-privilege IAM: no <code>bedrock-runtime</code> route in this plan can carry the "
+            f"<code>bedrock:GuardrailIdentifier</code> condition, so <code>iam-policy.json</code> grants "
+            f"<code>bedrock:InvokeModel</code> / Converse unconditionally for all of them and {pin} the "
+            "<code>bedrock:ApplyGuardrail</code> grant on the guardrail alone for application-code enforcement instead. A "
+            "<code>bedrock-mantle</code> (OpenAI-compatible) route is enforced in application code too, for the same reason.")
     if sdk_unenforced:
         iam_sentence += (f" {_and([e(m) for m in sdk_unenforced])} use{'s' if len(sdk_unenforced) == 1 else ''} Chat Completions, "
                          "Responses, or the Anthropic Messages SDK on bedrock-runtime, which has no "

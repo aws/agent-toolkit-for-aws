@@ -1151,6 +1151,21 @@ def test_the_deny_never_blocks_an_unguarded_route_sharing_a_base_model() -> None
     assert unguarded_arn in sids["BedrockInvokeModelUnguarded"]["Resource"]
 
 
+def test_a_bare_guarded_id_sharing_its_only_arn_with_an_unguarded_profile_fails_closed() -> None:
+    # A bare model id (no profile of its own) resolves to exactly one resource: its base
+    # ARN. If an unguarded profile of that same base model grants that ARN unconditionally,
+    # IAM cannot also require the guardrail on it through the guarded route — raise instead
+    # of silently emitting a policy that leaves the guarded id unenforced.
+    guarded_bare_id = "anthropic.claude-haiku-5-5"
+    unguarded_arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/global.anthropic.claude-haiku-5-5"
+    guardrail = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:guardrail/abc123"
+    with pytest.raises(ValueError, match="guarded.*unguarded"):
+        SHARED_IAM.generate_policy(
+            [guarded_bare_id, unguarded_arn], "us-east-1", ACCOUNT,
+            target_apis={guarded_bare_id: "converse", unguarded_arn: "messages"},
+            guardrail_arn=guardrail)
+
+
 def test_no_guardrail_leaves_the_invoke_statement_unconditioned() -> None:
     arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/us.anthropic.claude-sonnet-5"
     statements = {s["Sid"]: s for s in SHARED_IAM.generate_policy([arn], "us-east-1", ACCOUNT)["Statement"]}

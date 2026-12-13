@@ -33,7 +33,7 @@ Generate `$MIGRATION_DIR/terraform/` with the following file organization. Only 
 | -------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `main.tf`      | core       | Provider config, backend, data sources                                                                                                 |
 | `baseline.tf`  | security   | Account-wide security baseline (contacts, CloudTrail, GuardDuty, budget, IMDSv2 default; compliance-conditional Config + Security Hub) |
-| `compliance.tf`| security   | Deeper regulated-industry posture above `baseline.tf` (Config conformance pack, Macie, Inspector, GuardDuty protection plans, Backup Vault Lock, VPC interface endpoints, Security Hub CIS); emitted only for a `soc2`/`pci`/`hipaa`/`fedramp` regime |
+| `compliance.tf`| security   | Deeper regulated-industry posture above `baseline.tf` (Config conformance pack, Macie, Inspector, GuardDuty protection plans, Backup Vault Lock, VPC interface endpoints, Security Hub CIS/NIST standard — regime-dependent); emitted only for a `soc2`/`pci`/`hipaa`/`fedramp` regime |
 | `variables.tf` | core       | All input variables with types and defaults                                                                                            |
 | `outputs.tf`   | core       | Resource outputs and migration summary                                                                                                 |
 | `vpc.tf`       | networking | VPC, subnets, route tables, internet gateway, NAT, peering                                                                             |

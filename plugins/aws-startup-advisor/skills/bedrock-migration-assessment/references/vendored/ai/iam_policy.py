@@ -585,6 +585,24 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
     guarded_resources = _resources_for(guarded_mids)
     unguarded_resources = _resources_for(unguarded_mids)
 
+    # A bare foundation-model id resolves to exactly one resource (its own ARN, with no
+    # profile ARN of its own to fall back on). If an unguarded row's inference profile
+    # reduces to that same base model, the base ARN is granted unconditionally there —
+    # IAM cannot require the guardrail on one route to an ARN while allowing it
+    # unconditionally on another route to the identical ARN, so this guarded id's
+    # guardrail could never actually be enforced. Profile-routed guarded ids are not
+    # affected: their own profile ARN is never shared with another id's profile ARN, so
+    # it stays off the unguarded set and keeps its Deny coverage.
+    for mid in guarded_mids:
+        mid_resources = set(_resources_for([mid]))
+        if mid_resources and mid_resources <= set(unguarded_resources):
+            raise ValueError(
+                f"model id {mid!r} is requested as guarded, but every resource it needs "
+                f"({sorted(mid_resources)}) is also granted unconditionally to an unguarded "
+                f"row in this same plan, so IAM cannot enforce the guardrail on it. Route "
+                f"this id through its own inference profile, or drop the guardrail "
+                f"requirement for it.")
+
     # Emit unless the ONLY reason there are no resources is that every target is
     # mantle-only. A genuinely empty model list keeps the legacy shape (a statement
     # with an empty Resource) so existing callers and tests see no behaviour change.

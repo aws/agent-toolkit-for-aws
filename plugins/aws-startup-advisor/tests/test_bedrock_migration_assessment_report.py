@@ -279,6 +279,20 @@ def test_the_security_appendix_names_the_routes_iam_cannot_enforce(tmp_path: Pat
     assert "bedrock-mantle</code> (OpenAI-compatible) route is enforced in application code" in html
 
 
+def test_the_security_appendix_says_no_route_is_iam_enforced_when_none_is(tmp_path: Path) -> None:
+    # bma-generate-same-model's one route is chat_completions on bedrock-runtime (not
+    # bedrock-mantle) — unguardable, and the only route in the plan, so no conditioned
+    # bedrock:InvokeModel/Converse statement exists at all. The appendix must not claim
+    # iam-policy.json pins the guardrail condition "for the routes that can carry it" when
+    # there are none.
+    ctx = REPORT.gather(_run(tmp_path, "bma-generate-same-model"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    html = REPORT.render_security(ctx)
+    assert "no <code>bedrock-runtime</code> route in this plan can carry" in html
+    assert "for the routes that can carry it" not in html
+    assert "gpt-4o" in html
+
+
 def test_the_security_appendix_names_only_the_regimes_pii_widening(tmp_path: Path) -> None:
     ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
     ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["soc2"]

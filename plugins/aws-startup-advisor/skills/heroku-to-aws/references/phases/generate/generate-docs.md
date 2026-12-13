@@ -886,7 +886,7 @@ This directory contains all artifacts needed to migrate your Heroku application(
 | `terraform/` | Terraform configurations for all AWS infrastructure |
 | `terraform/main.tf` | Provider configuration and module declarations |
 | `terraform/baseline.tf` | Account-wide security baseline (contacts, CloudTrail, GuardDuty, budget alerts; Config + Security Hub when compliance declared). Opt-out steps in MIGRATION_GUIDE.md Phase 1 |
-| `terraform/compliance.tf` | Deeper regulated-industry posture above the baseline (Config conformance pack, Macie, Inspector, GuardDuty protection plans, Backup Vault Lock, VPC interface endpoints, Security Hub CIS); only for a soc2/pci/hipaa/fedramp regime, high-cost controls commented out, deletable before apply as a costed opt-out |
+| `terraform/compliance.tf` | Deeper regulated-industry posture above the baseline (Config conformance pack, Macie, Inspector, GuardDuty protection plans, Backup Vault Lock, VPC interface endpoints, Security Hub CIS/NIST standard — regime-dependent); only for a soc2/pci/hipaa/fedramp regime, high-cost controls commented out, deletable before apply as a costed opt-out |
 | `terraform/variables.tf` | Input variables (region, VPC, naming, baseline contact emails) |
 | `terraform/outputs.tf` | Output values (endpoints, ARNs, DNS names) |
 {{IF has_beanstalk}}
