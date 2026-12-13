@@ -85,7 +85,7 @@ Do not ignore this field on dispatch or resume.
 The legacy `migration_path: "mantle"` alias with bare proprietary GPT targets resolves to
 `mantle_openai_responses`, so evaluator and rewriter keep the documented Responses default.
 Other explicit `migration_path` values are preserved. With no path, an all-bare proprietary GPT target
-set (including Astra) resolves to `mantle_openai_responses`; runtime targets use `converse`.
+set (including Astra, now including GPT-6.3 Astra as the new flagship successor to GPT-6.2 Astra) resolves to `mantle_openai_responses`; runtime targets use `converse`.
 A mixed legacy target set is `model_unresolvable`: stop before evaluation and request an
 explicit plan instead of guessing. Recompute the same value on every dispatch/resume from
 the same saved inputs; the existing target-model and `assess_design_sha256` checks detect
