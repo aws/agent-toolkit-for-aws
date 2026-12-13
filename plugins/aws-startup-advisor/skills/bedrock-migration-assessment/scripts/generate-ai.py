@@ -513,24 +513,24 @@ CALL_BEDROCK = {
 ''',
 }
 
-# Reads the guardrail ARN setup_bedrock.sh prints (BEDROCK_GUARDRAIL_ID). It is the
-# exact value the IAM policy's bedrock:GuardrailIdentifier condition pins, so a
-# conditioned route that omits it is denied; failing loudly beats a silent deny.
+# Reads the guardrail ARN setup_bedrock.sh prints (BEDROCK_GUARDRAIL_ID), rendered on any
+# route that sends the guardrail. Where the IAM policy also conditions the route, this is
+# the value its bedrock:GuardrailIdentifier condition pins. Failing loudly beats omitting it.
 GUARDRAIL_HELPER = '''def _guardrail_id() -> str:
     arn = os.environ.get("BEDROCK_GUARDRAIL_ID")
     if not arn:
         raise RuntimeError("BEDROCK_GUARDRAIL_ID is not set; setup_bedrock.sh prints it after it creates the guardrail. "
-                           "The IAM policy denies this route's InvokeModel/Converse call unless it carries the pinned guardrail.")
+                           "This route sends the guardrail with its InvokeModel/Converse call, so it needs the id.")
     return arn
 
 
 '''
 
-# Guardrail-aware variants of the native InvokeModel / Converse calls, rendered on a
-# route whose model the IAM policy pins with the bedrock:GuardrailIdentifier condition
-# (compliance regime + a guardrail-capable runtime route). They send the pinned
-# guardrail so the call is not denied; the OpenAI-/Anthropic-compatible and embedding
-# routes cannot carry it and keep their plain templates.
+# Guardrail-aware variants of the native InvokeModel / Converse calls, rendered on any
+# native route that sends the guardrail (compliance regime + a guardrail-capable runtime
+# route), whether or not the IAM policy also pins it. They send the guardrail in-band; the
+# OpenAI-/Anthropic-compatible and embedding routes cannot carry it and keep their plain
+# templates.
 CALL_BEDROCK_GUARDRAIL = {
     "converse": '''def call_bedrock(prompt: str) -> str:
     import boto3
@@ -543,7 +543,7 @@ CALL_BEDROCK_GUARDRAIL = {
     import importlib.util
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "invoke", ROUTE_ID + ".py")
     if not os.path.isfile(path):
-        raise NotImplementedError(f"This route needs a model-specific InvokeModel body: write invoke(client, model_id, prompt, guardrail_identifier=None, guardrail_version=None) -> str in {path} (see README.md), and pass guardrail_identifier / guardrail_version to invoke_model so the pinned guardrail is sent — the IAM policy denies a call that omits it.")
+        raise NotImplementedError(f"This route needs a model-specific InvokeModel body: write invoke(client, model_id, prompt, guardrail_identifier=None, guardrail_version=None) -> str in {path} (see README.md), and pass guardrail_identifier / guardrail_version to invoke_model so this route sends the guardrail.")
     import boto3
     spec = importlib.util.spec_from_file_location(f"invoke_{ROUTE_ID}", path)
     module = importlib.util.module_from_spec(spec)

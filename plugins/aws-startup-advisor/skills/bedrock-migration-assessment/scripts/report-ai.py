@@ -621,13 +621,14 @@ def render_security(ctx: dict) -> str:
             f"A Bedrock Guardrail: content filters at the High threshold, prompt-attack detection on input, and {pii}. "
             "The generated <code>setup_bedrock.sh</code> creates it, and the application applies it with the "
             "<code>bedrock:ApplyGuardrail</code> API — <code>iam-policy.json</code> pins no route, because every runtime model is "
-            "reached through an OpenAI-/Anthropic-compatible surface or shares its foundation-model ARN with one, so the "
-            "<code>bedrock:GuardrailIdentifier</code> condition cannot be applied.")
+            "reached through an OpenAI-/Anthropic-compatible surface, shares its foundation-model ARN with one, or is an embedding "
+            "/ reranking model that cannot carry a guardrail, so the <code>bedrock:GuardrailIdentifier</code> condition cannot be applied.")
         iam_control = (
             "Least-privilege IAM: <code>iam-policy.json</code> scopes the role to the specific model ARNs and grants "
             "<code>bedrock:ApplyGuardrail</code> on the guardrail, but does <strong>not</strong> pin the "
-            "<code>bedrock:GuardrailIdentifier</code> condition: no model ARN can carry it — each is a compat surface, or a native "
-            "model whose only ARN is shared with a compat route — so the guardrail is enforced in application code, not by IAM.")
+            "<code>bedrock:GuardrailIdentifier</code> condition: no model ARN can carry it — each is a compat surface, a native "
+            "model whose only ARN is shared with a compat route, or an embedding / reranking model — so the guardrail is enforced "
+            "in application code, not by IAM.")
     else:
         # Mantle-only: every route is a bedrock-mantle (OpenAI-compatible) target, so no guardrail is generated.
         guardrail_control = (

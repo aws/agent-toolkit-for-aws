@@ -1324,8 +1324,11 @@ def test_an_id_on_both_a_native_and_a_compat_route_sends_the_guardrail_but_is_no
     assert not conditioned  # the shared id is on a compat surface too, so nothing it maps to is conditioned
     # the converse route still SENDS the guardrail (defense in depth) ...
     assert GEN._route_sends_guardrail(conv, guardrail)
-    assert "_guardrail_id()" in GEN.render_route(conv, guardrail)
-    # ... but it is NOT pinned, and the compat route neither sends nor is pinned.
+    rendered = GEN.render_route(conv, guardrail)
+    assert "_guardrail_id()" in rendered
+    # ... but the rendered code must not claim IAM denies the call (F10): it sends, it is not pinned.
+    assert "IAM policy denies" not in rendered and "denies this route" not in rendered
+    # ... and it is NOT pinned, and the compat route neither sends nor is pinned.
     assert not GEN._route_pinned(conv, conditioned, region)
     assert not GEN._route_sends_guardrail(msg, guardrail)
     assert not GEN._route_pinned(msg, conditioned, region)

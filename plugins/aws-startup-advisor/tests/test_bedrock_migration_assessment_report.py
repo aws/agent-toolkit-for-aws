@@ -288,6 +288,7 @@ def test_a_compat_only_compliance_run_creates_the_guardrail_but_claims_no_pin(tm
     assert "setup_bedrock.sh</code> creates it" in html            # the guardrail is created
     assert "does <strong>not</strong> pin" in html and "enforced in application code" in html
     assert "pins the <code>bedrock:GuardrailIdentifier" not in html  # no false IAM-denial claim
+    assert "embedding / reranking model" in html  # F12: the no-pin reason includes embedding routes
 
 
 def test_a_mantle_only_compliance_run_claims_no_guardrail_and_no_pin(tmp_path: Path) -> None:
