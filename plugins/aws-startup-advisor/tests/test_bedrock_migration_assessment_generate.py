@@ -343,6 +343,28 @@ def test_each_route_calls_only_its_api_with_its_model_and_base_url(api, path, mi
         assert json.loads(kwargs["body"]) == {"inputText": "hi"}
 
 
+def test_converse_route_sends_the_guardrail_once_a_guardrail_is_pinned(monkeypatch, tmp_path: Path) -> None:
+    calls = _stubs(monkeypatch)
+    guardrail = {"arn": f"arn:aws:bedrock:us-west-2:{ACCOUNT}:guardrail/GUARDRAIL_ID"}
+    route = _route(required_client_api="converse", migration_path="converse", aws_model_id="us.anthropic.claude-haiku-5-5", base_url=None)
+    module = _load_route(GEN.render_route(route, guardrail), tmp_path, "converse_guarded")
+    with pytest.raises(RuntimeError, match="BEDROCK_GUARDRAIL_ID"):
+        module.call_bedrock("hi")
+    monkeypatch.setenv("BEDROCK_GUARDRAIL_ID", "abc123")
+    module = _load_route(GEN.render_route(route, guardrail), tmp_path, "converse_guarded2")
+    assert module.call_bedrock("hi") == "ok"
+    kwargs = calls.spies["converse"].call_args.kwargs
+    assert kwargs["guardrailConfig"] == {"guardrailIdentifier": "abc123", "guardrailVersion": "DRAFT"}
+
+
+def test_chat_completions_route_stays_unguarded_even_with_a_guardrail_pinned(monkeypatch, tmp_path: Path) -> None:
+    calls = _stubs(monkeypatch)
+    guardrail = {"arn": f"arn:aws:bedrock:us-west-2:{ACCOUNT}:guardrail/GUARDRAIL_ID"}
+    module = _load_route(GEN.render_route(_route(), guardrail), tmp_path)
+    assert module.call_bedrock("hi") == "ok: hi"
+    assert "guardrailConfig" not in calls.spies["chat_completions"].call_args.kwargs
+
+
 @pytest.mark.parametrize("mid", ["stability.sd3-5-large-v1:0", "cohere.embed-english-v3"])
 def test_invoke_without_a_known_body_fails_visibly(mid, monkeypatch, tmp_path: Path) -> None:
     _stubs(monkeypatch)
@@ -1076,16 +1098,18 @@ def test_guardrail_arn_pins_the_identifier_and_grants_apply() -> None:
     arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/us.anthropic.claude-sonnet-5"
     guardrail = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:guardrail/abc123"
     statements = {s["Sid"]: s for s in SHARED_IAM.generate_policy([arn], "us-east-1", ACCOUNT, guardrail_arn=guardrail)["Statement"]}
-    assert statements["BedrockInvokeModelScoped"]["Condition"] == {"StringEquals": {"bedrock:GuardrailIdentifier": guardrail}}
+    assert statements["BedrockInvokeModelScoped"]["Condition"] == {"ArnLike": {"bedrock:GuardrailIdentifier": f"{guardrail}*"}}
     assert statements["BedrockApplyGuardrail"]["Resource"] == [guardrail]
     assert statements["BedrockApplyGuardrail"]["Action"] == ["bedrock:ApplyGuardrail", "bedrock:GetGuardrail"]
+    assert statements["BedrockDenyInvokeWithoutGuardrail"]["Effect"] == "Deny"
+    assert statements["BedrockDenyInvokeWithoutGuardrail"]["Condition"] == {"ArnNotLike": {"bedrock:GuardrailIdentifier": f"{guardrail}*"}}
 
 
 def test_guardrail_arn_accepts_runtime_substituted_placeholders() -> None:
     arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/us.anthropic.claude-sonnet-5"
     guardrail = "arn:aws:bedrock:us-east-1:ACCOUNT_ID:guardrail/GUARDRAIL_ID"
     statements = {s["Sid"]: s for s in SHARED_IAM.generate_policy([arn], "us-east-1", "ACCOUNT_ID", guardrail_arn=guardrail)["Statement"]}
-    assert statements["BedrockInvokeModelScoped"]["Condition"]["StringEquals"]["bedrock:GuardrailIdentifier"] == guardrail
+    assert statements["BedrockInvokeModelScoped"]["Condition"]["ArnLike"]["bedrock:GuardrailIdentifier"] == f"{guardrail}*"
 
 
 def test_no_guardrail_leaves_the_invoke_statement_unconditioned() -> None:
@@ -1119,15 +1143,34 @@ def _hipaa_run(tmp_path: Path) -> Path:
 
 
 def test_compliance_run_creates_a_guardrail_and_pins_it_in_the_policy(tmp_path: Path) -> None:
+    # bma-generate-same-model's only route is chat_completions, which cannot carry
+    # bedrock:GuardrailIdentifier, so the policy leaves it unconditioned (not pinned)
+    # and the run discloses that IAM cannot enforce the guardrail on it.
     plan = GEN.build_plan(_hipaa_run(tmp_path))
     assert plan["guardrail"] and plan["guardrail"]["regimes"] == ["hipaa"]
     sids = {s["Sid"]: s for s in plan["iam_policy"]["Statement"]}
-    assert sids["BedrockInvokeModelScoped"]["Condition"]["StringEquals"]["bedrock:GuardrailIdentifier"].endswith(":guardrail/GUARDRAIL_ID")
+    assert "BedrockInvokeModelScoped" not in sids
+    assert "Condition" not in sids["BedrockInvokeModelUnguarded"]
     assert sids["BedrockApplyGuardrail"]["Action"] == ["bedrock:ApplyGuardrail", "bedrock:GetGuardrail"]
+    assert any(d.startswith(plan["routes"][0]["route_id"] + ":") and "no guardrailIdentifier parameter" in d for d in plan["disclosures"])
     setup = GEN.render_setup(plan)
     assert "aws bedrock create-guardrail" in setup and 'echo "== 3a.' in setup
     assert "s/GUARDRAIL_ID/$GUARDRAIL_ID/g" in setup
+    assert "export BEDROCK_GUARDRAIL_ID=" in setup
     assert "US_SOCIAL_SECURITY_NUMBER" in setup and "PROMPT_ATTACK" in setup  # hipaa PII + prompt-attack filter
+
+
+def test_cq1_data_classification_widens_pii_entities_regardless_of_regime(tmp_path: Path) -> None:
+    # CQ1 (data_classification), not the regime string, is ai-security-core.md's trigger for the
+    # managed-PII widening: a soc2 run with cardholder data must still mask card entities.
+    run = _run(tmp_path, "bma-generate-same-model")
+    _edit(run / "preferences.json", lambda d: d["design_constraints"].update(
+        compliance={"value": ["soc2"], "chosen_by": "user"},
+        data_classification={"value": ["cardholder"], "chosen_by": "user"}))
+    plan = GEN.build_plan(run)
+    assert plan["guardrail"]["regimes"] == ["soc2"]
+    assert "CREDIT_DEBIT_CARD_NUMBER" in plan["guardrail"]["pii_entities"]
+    assert "US_SOCIAL_SECURITY_NUMBER" not in plan["guardrail"]["pii_entities"]
 
 
 def test_compliance_run_emits_valid_guardrail_json_and_parseable_bash(tmp_path: Path) -> None:

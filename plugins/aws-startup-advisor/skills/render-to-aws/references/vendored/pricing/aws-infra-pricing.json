@@ -421,7 +421,7 @@
     "_note": "Units: Lambda-Durable-Execution-Operations is USD per DurableOperation; Written-Bytes is USD per GB written; TimedStorage is USD per GB-month retained. Operation and data volumes are not knowable from a Render Workflow definition; price only what a captured volume supports and say so."
   },
   "compliance_posture": {
-    "_comment": "Additive compliance controls emitted in compliance.tf ONLY when a design carries a real compliance regime (soc2/pci/hipaa/fedramp); priced by references/vendored/compliance/compliance-core.md Part 5. Rates are us-east-1, verified 2026-12-10 against AWS Pricing pages / the AWS Price List API, harvested from gcp-to-aws references/shared/pricing-cache.md section 'Compliance & Security Posture'. Usage-driven rows (Config evaluations, Macie data, Inspector resources, Backup storage, VPC-endpoint data) need a stated usage_assumptions[] entry the way the NAT line does — never a hidden number. Rows flagged _high_cost_opt_in are emitted commented-out in compliance.tf and are EXCLUDED from the monthly total; list them 'Available, not enabled'. Region handling: classified in region_multipliers.unmultiplied — priced at us-east-1 with the mismatch stated (the controls' regional spread was not measured). multi_az_handling varies per control and is noted inline.",
+    "_comment": "Additive compliance controls emitted in compliance.tf ONLY when a design carries a real compliance regime (soc2/pci/hipaa/fedramp/gdpr/ccpa); priced by references/vendored/compliance/compliance-core.md Part 5. config_conformance_pack is narrower: it fires only for soc2/pci/hipaa/fedramp, matching baseline.tf's Config recorder (AWS publishes no Operational-Best-Practices template for gdpr/ccpa) — see compliance-core.md Part 3 row 1. Rates are us-east-1, verified 2026-12-10 against AWS Pricing pages / the AWS Price List API, harvested from gcp-to-aws references/shared/pricing-cache.md section 'Compliance & Security Posture'. Usage-driven rows (Config evaluations, Macie data, Inspector resources, Backup storage, VPC-endpoint data) need a stated usage_assumptions[] entry the way the NAT line does — never a hidden number. Rows flagged _high_cost_opt_in are emitted commented-out in compliance.tf and are EXCLUDED from the monthly total; list them 'Available, not enabled'. Region handling: classified in region_multipliers.unmultiplied — priced at us-east-1 with the mismatch stated (the controls' regional spread was not measured). multi_az_handling varies per control and is noted inline.",
     "config_conformance_pack": {
       "per_rule_evaluation_first_100k": 0.001,
       "per_rule_evaluation_100k_500k": 0.0008,
@@ -442,7 +442,7 @@
       "per_ecr_image_initial": 0.09,
       "per_ecr_image_rescan": 0.01,
       "per_lambda_function_month_standard": 0.3,
-      "per_lambda_function_month_code_scan": 0.8,
+      "per_lambda_function_month_code_scan": 0.6,
       "typical_monthly_low": 5,
       "typical_monthly_high": 40,
       "_note": "Continuous CVE scanning; EC2 rate is an average. Lambda code scan is additive to the standard function rate. 15-day free trial. Usage-driven by resource count."
@@ -470,9 +470,9 @@
       "per_az_month": 7.3,
       "per_gb_processed": 0.01,
       "gateway_endpoint_monthly": 0.0,
-      "typical_monthly_low": 15,
-      "typical_monthly_high": 45,
-      "_note": "~$7.30/mo per AZ per interface endpoint (PrivateLink). S3 and DynamoDB gateway endpoints are free. Typical 2-3 interface endpoints across 2 AZs + light data. per_gb_processed is usage-driven. multi_az_handling: multiplier_x2 (one endpoint per AZ when the design is multi_az)."
+      "typical_monthly_low": 29,
+      "typical_monthly_high": 44,
+      "_note": "~$7.30/mo per AZ per interface endpoint (PrivateLink). S3 and DynamoDB gateway endpoints are free. Typical 2-3 interface endpoints across 2 AZs + light data: 2 endpoints x 2 AZs x $7.30 = $29.20 low, 3 endpoints x 2 AZs x $7.30 = $43.80 high. per_gb_processed is usage-driven. multi_az_handling: multiplier_x2 (one endpoint per AZ when the design is multi_az)."
     },
     "waf_managed_rule_group": {
       "per_group_month": 1.0,

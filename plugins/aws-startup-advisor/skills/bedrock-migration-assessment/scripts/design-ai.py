@@ -292,6 +292,7 @@ def build_plan(profile: dict, prefs: dict) -> dict:
     constraints = {key: _constraint(prefs, "ai_constraints", key, default) for key, default in DEFAULTS.items()}
     constraints["compliance"] = _constraint(prefs, "design_constraints", "compliance", ["unknown"])
     constraints["target_region"] = _constraint(prefs, "design_constraints", "target_region", "us-east-1")
+    constraints["data_classification"] = _constraint(prefs, "design_constraints", "data_classification", [])
     volume = constraints["ai_token_volume"]["value"]
     return {
         "ok": True,
