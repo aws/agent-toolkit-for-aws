@@ -54,8 +54,11 @@ configure any other.
 
 ## Step 3 — Native vs bring-your-own
 
-If they already use a third-party tool for a capability (Tavily/Pinecone/Browserbase/etc),
-present: switch to AgentCore native, or keep existing and connect via Gateway.
+If the user selects Policy and already licenses a supported third-party guardrail provider,
+offer to register that provider in AgentCore with its credentials. Ask which detectors or
+provider profile to use. AgentCore Policy uses the detection results to allow or deny selected actions.
+For external tools and data sources such as Tavily or Pinecone, offer the existing choice of
+switching to the native capability or retaining the integration through Gateway.
 
 ## Step 4 — Volatile facts
 
@@ -75,8 +78,9 @@ share it — consistent with the main skill's `recommendation.md`). Include:
 
 - **Current runtime** and the capabilities requested.
 - **Services to enable** — for each: what it does, why it fits, and (Identity) that it's free.
-- **Native vs bring-your-own** outcome per capability (from Step 3): which go AgentCore-native
-  and which stay third-party fronted via Gateway.
+- **Integration choice** for each capability from Step 3. Identify native services, supported
+  guardrail providers registered with AgentCore Policy, and external tools connected through Gateway.
+  For a selected guardrail provider, name the detectors or profile without recording credentials.
 - **Integration on the current runtime** — concrete setup pointers (IAM/task-role changes, SDK
   calls, endpoints) for the user's runtime; note these services are standalone and require no
   runtime/compute change.
