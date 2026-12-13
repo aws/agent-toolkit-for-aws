@@ -280,9 +280,9 @@ authoring-only residue are documented in `references/security-posture-rules.md`
 - `internal-alb-only/` — internal ALB on HTTP → MUST `POLICY_OK` (HTTP allowed internally).
 - `good-https-redirect/` — the correct pattern → `POLICY_OK`.
 
-These are deliberately non-compliant test data (never deployed). They are excluded from the
-repo-wide `checkov` scan via `.checkov.yaml` `skip-path`; do **not** "harden" them — doing so
-breaks the tests that assert the failure paths.
+These are deliberately non-compliant test data (never deployed); they exist only as this
+checker's regression fixtures. Do **not** "harden" them — doing so breaks the tests that
+assert the failure paths.
 
 The **compliance-conditional** fixtures live in a sibling directory,
 `fixtures/terraform-policy-compliance/` (a `good-*` case with every control present, plus one
