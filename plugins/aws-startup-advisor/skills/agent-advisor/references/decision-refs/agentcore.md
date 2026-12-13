@@ -46,6 +46,9 @@ An always-on service is still a better ECS/EKS fit — Instances sessions end at
 - **Harness** — no-code, config-driven; single agent, greenfield, OpenAI Assistants migration.
 - **Framework on Runtime** — Strands / LangGraph / CrewAI / custom; multi-agent, complex orchestration.
 
+For a Strands agent that needs action-level controls inside its session microVM, deploy it in Strands Box.
+Dogwood policies check file paths, commands, HTTP requests, and MCP tool calls. [AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/12/agentcore-runtime-strands-box/)
+
 ## Six dimensions
 
 - Identity: built-in (free), OAuth via enhanced Identity
