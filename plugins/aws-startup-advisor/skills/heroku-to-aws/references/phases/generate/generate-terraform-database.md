@@ -73,6 +73,9 @@ resource "aws_db_instance" "<app_sanitized>_postgres" {
   max_allocated_storage = <aws_config.storage_gb * 2>
   storage_type          = "gp3"
   storage_encrypted     = true
+  # {{IF compliance.tf emits aws_kms_key.stack}}
+  kms_key_id = aws_kms_key.stack.arn
+  # {{ENDIF}}
 
   db_name  = var.db_name
   username = var.db_username
@@ -206,6 +209,9 @@ resource "aws_rds_cluster" "<app_sanitized>_aurora" {
   preferred_backup_window      = "<rds-windows.json.backup_window>"
   preferred_maintenance_window = "<rds-windows.json.maintenance_window>"
   storage_encrypted            = true
+  # {{IF compliance.tf emits aws_kms_key.stack}}
+  kms_key_id = aws_kms_key.stack.arn
+  # {{ENDIF}}
 
   skip_final_snapshot       = false
   final_snapshot_identifier = "${var.project_name}-${var.environment}-aurora-final"
@@ -369,7 +375,7 @@ resource "aws_iam_role_policy" "rds_proxy_secrets" {
 
 **Database rules:**
 
-- Storage encrypted by default (`storage_encrypted = true`)
+- Storage encrypted by default (`storage_encrypted = true`); `kms_key_id = aws_kms_key.stack.arn` is added when `generate-terraform.md` Step 1.6 emits that key (`global.key_management` is `cmk` or `hsm`) — otherwise AWS-managed encryption applies and the argument is omitted. A same-Region read replica inherits the primary's key automatically and never sets this argument itself.
 - Final snapshot enabled (`skip_final_snapshot = false`)
 - `max_allocated_storage` set to 2× initial for auto-scaling headroom
 - Aurora always has 2 instances (writer + reader) for HA

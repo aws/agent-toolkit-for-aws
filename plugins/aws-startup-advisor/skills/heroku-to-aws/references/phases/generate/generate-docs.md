@@ -232,6 +232,14 @@ migration report's **Compliance posture** section lists each control's monthly
 cost, and any `global.compliance_attestation` you recorded is carried into that
 hand-off.
 
+**Activating the compliance posture** (`compliance-core.md` Part 6), after `terraform apply` succeeds:
+
+1. The Config conformance pack depends on `baseline.tf`'s Config recorder, which this same apply already created — no separate step, but if you applied `compliance.tf` on its own against an existing baseline, re-run `apply` once so the recorder exists first.
+2. Confirm the Security Hub CIS AWS Foundations Benchmark standard (and NIST SP 800-53 for `fedramp`) shows `READY`, not `INCOMPLETE` — `INCOMPLETE` means the Config recorder is not yet active.
+3. Run the first Amazon Macie classification job on the data buckets it targets and review the findings.
+4. **Before locking Backup Vault Lock in compliance mode, confirm the retention value matches your CQ3 answer (`global.audit_log_retention_years`).** Once the vault's lock grace period ends, compliance mode cannot be shortened or removed by anyone, including the account root or AWS Support — get the retention right first.
+5. Engage the human the tool cannot replace: a PCI QSA (`pci`), a HIPAA auditor with a signed AWS BAA (`hipaa`), or your authorizing official and AWS account team (`fedramp`). These controls are the technical substrate for an audit, not a certification.
+
 {{IF has_beanstalk_web}}
 
 Each Elastic Beanstalk web configuration is not ready to plan until you provide

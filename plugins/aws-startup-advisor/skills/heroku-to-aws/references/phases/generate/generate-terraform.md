@@ -345,16 +345,18 @@ Emit `terraform/compliance.tf` **only** when `preferences.global.compliance` con
 
 Build it per Part 4 of `references/vendored/compliance/compliance-core.md`, driven by the regime and the CQ1–CQ4 answers (`global.data_classification`, `global.key_management`, `global.audit_log_retention_years`, `global.network_isolation`). Open with a file-header comment naming the regime(s) and the "delete this file before `apply` as a costed opt-out" note, then emit the triggered controls:
 
-- `aws_config_conformance_pack` — built on the baseline Config recorder (do not re-declare the recorder, its delivery channel, or its S3 bucket).
+- `aws_kms_key.stack` (rotation enabled, alias `alias/${local.name_prefix}-stack`, key policy with an explicit account-root statement; output `kms_key_arn`) — when `global.key_management` is `cmk` or `hsm` (compliance-core Part 3 row 6/7; `hsm` still gets this key, backed by the CloudHSM custom key store below — it does not replace it). `generate-terraform-database.md` and `generate-terraform-cache.md` set `kms_key_id = aws_kms_key.stack.arn` on the RDS/Aurora storage and ElastiCache resources they emit when this key exists; without it those resources keep AWS-managed encryption and no `kms_key_id` argument.
+- `aws_config_conformance_pack` — built on the baseline Config recorder (do not re-declare the recorder, its delivery channel, or its S3 bucket) and `depends_on = [aws_config_configuration_recorder_status.baseline]`, so a single `apply` cannot create the pack before the recorder it needs is running (AWS rejects that ordering).
 - `aws_macie2_account` — when `global.data_classification` is non-empty.
 - `aws_inspector2_enabler` for the account's in-use resource types (EC2, ECR, Lambda).
 - `aws_guardduty_detector_feature` protection plans on the baseline detector (reference it by id; do not re-declare the detector).
 - An `aws_backup_vault` with a compliance-mode `aws_backup_vault_lock_configuration` (WORM) when `global.audit_log_retention_years` ≥ 3.
+- S3 Object Lock (compliance mode) on the CloudTrail and Config log buckets `baseline.tf` emits, when `global.audit_log_retention_years` ≥ 1 and `compliance` contains `pci`, `hipaa`, or `fedramp` (compliance-core Part 3 row 9).
 - `aws_vpc_endpoint` interface endpoints for the in-use AWS services when `global.network_isolation` is `private_preferred` or `no_public`.
-- `aws_securityhub_standards_subscription` for the CIS AWS Foundations Benchmark (additive to the baseline FSBP subscription).
+- `aws_securityhub_standards_subscription`, additive to the baseline's FSBP (and, for `pci`, PCI DSS) subscriptions: CIS AWS Foundations Benchmark for `soc2`, NIST SP 800-53 Rev 5 for `fedramp` (compliance-core Part 3 row 2). `hipaa` gets no additional standard here — Security Hub has none; the Config conformance pack (row 1) covers it.
 - **High-cost opt-in — emit commented out** (excluded from the estimate total, listed "Available, not enabled"): CloudHSM (when `global.key_management` is `hsm`), Network Firewall (for `pci`/`fedramp` with `no_public`), and Shield Advanced.
 
-The customer-managed KMS key (provisioned where the regime requires CMK) and any WAF web ACL are referenced from their own resources, never duplicated here.
+Any WAF web ACL is referenced from its own resource, never duplicated here.
 
 ---
 

@@ -283,7 +283,7 @@ PII_REGIME_NOTE = {"pci": "cardholder data", "hipaa": "health identifiers (Socia
 def _regimes(prefs: dict) -> list[str]:
     wrapper = (prefs.get("design_constraints") or {}).get("compliance")
     values = wrapper.get("value") if isinstance(wrapper, dict) else None
-    return [r for r in values if r and r != "none"] if isinstance(values, list) else []
+    return [r for r in values if r not in (None, "none", "unknown")] if isinstance(values, list) else []
 
 
 def render_decision(ctx: dict) -> str:
