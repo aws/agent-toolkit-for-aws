@@ -61,13 +61,17 @@ An always-on service is still a better ECS/EKS fit — Instances sessions end at
 
 ## Conditional services (relevant but not always)
 
-- AWS Agent Registry (`registry`): centralized discovery and governance for agents, tools, and now also cross-account cost/usage visibility for agents on AgentCore Runtime (preview)
+- AWS Agent Registry (`registry`): centralized discovery and governance for agents, tools,
   skills, MCP servers, and custom resources. Surface when the user needs a shared catalog,
   resource discovery, or approval-based governance, including single-agent workloads; multiple
   agents alone are not a reason to add it. Registry catalogs resources; it does not orchestrate
   their execution. The former AgentCore Registry now uses the dedicated `agent-registry`
   namespace ([migration guide](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-faq.html)).
   Access it via console, CLI, SDK, or MCP; it integrates with AgentCore, Amazon Quick, and Kiro IDE.
+
+For cross-account cost and usage estimates for AgentCore Runtime agents, use the fleet view in AWS Agent Registry.
+For the estimated cost of an individual session, trace, or span, use AgentCore Observability.
+Both cost views are in preview in us-east-1, us-east-2, and us-west-2. [AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/12/agentcore-agent-fleet-cost-visibility/)
 
 ## Tradeoffs
 

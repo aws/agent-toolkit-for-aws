@@ -49,6 +49,8 @@ Also offer AWS Agent Registry when the user requests a shared catalog, resource 
 approval-based governance. Use the service card's conditional-service guidance: a single agent
 can need Registry, while multiple agents alone do not justify it. Load the Registry section
 when selected and keep the recommendation conditional until Step 4 verifies its Region.
+For an existing AgentCore Runtime fleet, cross-account cost estimates are also a Registry use case.
+Verify availability of the cost preview in Step 4. Use Observability for session or trace estimates.
 Recommend only the capabilities listed in this step, even on request; say this skill does not
 configure any other.
 
