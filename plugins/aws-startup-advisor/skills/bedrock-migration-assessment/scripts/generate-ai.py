@@ -48,6 +48,11 @@ ACCOUNT_PLACEHOLDER = "ACCOUNT_ID"
 # setup_bedrock.sh creates the guardrail and sed-substitutes its real id into
 # iam-policy.json before the policy is created, exactly as it does for ACCOUNT_ID.
 GUARDRAIL_ID_PLACEHOLDER = "GUARDRAIL_ID"
+# The generated route .py files are not touched by setup_bedrock.sh's sed substitution
+# (that only rewrites iam-policy.json), so they read the real guardrail id at call time
+# from the environment setup_bedrock.sh tells the operator to export after --execute.
+GUARDRAIL_ID_ENV = "BEDROCK_GUARDRAIL_ID"
+GUARDRAIL_VERSION_ENV = "BEDROCK_GUARDRAIL_VERSION"
 REGION_RE = re.compile(r"^[a-z]{2}(?:-gov)?-[a-z]+-\d$")
 MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$")
 MIGRATION_ID_RE = re.compile(r"^bma-\d{4}-\d{4}$")
@@ -195,14 +200,16 @@ def _partition(region: str) -> str:
     return "aws-us-gov" if "-gov-" in region else "aws-cn" if region.startswith("cn-") else "aws"
 
 
-# Managed Bedrock PII entity types to mask, by regime. The base set applies to every
-# regime; payment and health data widen it. These are Amazon Bedrock managed
-# sensitive-information types (guardrails sensitive-information filter).
+# Managed Bedrock PII entity types to mask, by regime and by CQ1 data_classification
+# (ai-security-core.md Part 1 row 2: "Required when CQ1 ∋ pii/phi/cardholder" — a
+# regime alone is not the trigger). The base set applies whenever a guardrail exists;
+# payment and health data widen it, whichever of the two named it. These are Amazon
+# Bedrock managed sensitive-information types (guardrails sensitive-information filter).
 _PII_BASE = ("EMAIL", "NAME", "PHONE", "ADDRESS")
-_PII_BY_REGIME = {
-    "pci": ("CREDIT_DEBIT_CARD_NUMBER", "CREDIT_DEBIT_CARD_CVV", "CREDIT_DEBIT_CARD_EXPIRY"),
-    "hipaa": ("US_SOCIAL_SECURITY_NUMBER", "AGE"),
-}
+_PII_CARDHOLDER = ("CREDIT_DEBIT_CARD_NUMBER", "CREDIT_DEBIT_CARD_CVV", "CREDIT_DEBIT_CARD_EXPIRY")
+_PII_PHI = ("US_SOCIAL_SECURITY_NUMBER", "AGE")
+_PII_BY_REGIME = {"pci": _PII_CARDHOLDER, "hipaa": _PII_PHI}
+_PII_BY_CLASSIFICATION = {"cardholder": _PII_CARDHOLDER, "phi": _PII_PHI}
 # Six content-filter categories at HIGH. PROMPT_ATTACK (jailbreak / prompt injection) is
 # input-only, so its outputStrength must be NONE (guardrails content-filter rules).
 _CONTENT_FILTERS = [{"type": t, "inputStrength": "HIGH", "outputStrength": "HIGH"}
@@ -210,21 +217,25 @@ _CONTENT_FILTERS = [{"type": t, "inputStrength": "HIGH", "outputStrength": "HIGH
 _CONTENT_FILTERS.append({"type": "PROMPT_ATTACK", "inputStrength": "HIGH", "outputStrength": "NONE"})
 
 
-def _pii_entities(compliance: list[str]) -> list[str]:
+def _pii_entities(compliance: list[str], data_classification: list[str]) -> list[str]:
     entities = set(_PII_BASE)
     for regime in compliance:
         entities.update(_PII_BY_REGIME.get(regime, ()))
+    for classification in data_classification:
+        entities.update(_PII_BY_CLASSIFICATION.get(classification, ()))
     return sorted(entities)
 
 
-def _guardrail_plan(compliance: list[str], migration_id: str, region: str) -> dict:
+def _guardrail_plan(compliance: list[str], data_classification: list[str], migration_id: str, region: str) -> dict:
     """The Bedrock Guardrail setup_bedrock.sh creates when a compliance regime is in
     scope, driven by `compliance`. Content filters (including Prompt Attack) are always
-    on; the managed-PII set widens for pci / hipaa. The application's IAM policy pins
+    on; the managed-PII set widens for pci / hipaa, OR for CQ1 data_classification
+    cardholder / phi regardless of the named regime (ai-security-core.md Part 1 row 2:
+    the trigger is CQ1, a regime is not required). The application's IAM policy pins
     this guardrail with the bedrock:GuardrailIdentifier condition, so a call that omits
     it is denied. Denied-topics and contextual-grounding policies are domain-specific
     and left for the team to add (named in the README)."""
-    entities = _pii_entities(compliance)
+    entities = _pii_entities(compliance, data_classification)
     return {
         "name": f"bedrock-{migration_id}-guardrail",
         "arn": f"arn:{_partition(region)}:bedrock:{region}:{ACCOUNT_PLACEHOLDER}:guardrail/{GUARDRAIL_ID_PLACEHOLDER}",
@@ -311,8 +322,11 @@ def build_plan(run_dir: Path) -> dict:
         sources = sorted({(w["source_service"], w["source_api"] or "") for w in workloads})
         titan_embedding = design_ai.CRIS_PREFIX.sub("", mid).startswith(TITAN_TEXT_EMBEDDING)
         if row["required_client_api"] == "invoke" and not titan_embedding:
+            # The exact signature (3 args, or 5 with a guardrail pinned) is not known until
+            # `guardrail` is computed below; the generated file's own NotImplementedError
+            # names it precisely, so this disclosure points there instead of restating it.
             disclosures.append(f"{rid}: {mid} uses a model-specific InvokeModel body; call_bedrock raises until you write "
-                               f"invoke(client, model_id, prompt) in {OUT}/invoke/{rid}.py.")
+                               f"invoke(...) in {OUT}/invoke/{rid}.py — see that error for the exact signature.")
         if row.get("mantle_selector") == "web_search":
             disclosures.append(f"{rid}: call_bedrock sends the web_search tool with \"external_web_access\": false; "
                                "keep it false unless you grant bedrock-websearch:ExternalWebAccess.")
@@ -366,13 +380,22 @@ def build_plan(run_dir: Path) -> dict:
                        "add bedrock:GetInvoke/CancelInvoke/DeleteInvoke on project/default (iam_policy.py --stored-response-ops).")
     integration = profile.get("integration") or {}
     compliance = [c for c in design_plan["constraints"]["compliance"]["value"] or [] if c not in ("none", "unknown")]
+    data_classification = [c for c in design_plan["constraints"]["data_classification"]["value"] or [] if c]
     has_runtime = any(r["endpoint"] != "bedrock-mantle" for r in routes)
-    guardrail = _guardrail_plan(compliance, ready["migration_id"], region) if compliance and has_runtime else None
+    guardrail = _guardrail_plan(compliance, data_classification, ready["migration_id"], region) if compliance and has_runtime else None
     if compliance and not has_runtime:
         disclosures.append(
             "Compliance is in scope but every route is a bedrock-mantle (OpenAI-compatible) target, so no guardrail "
             "is pinned in the IAM policy: the bedrock:GuardrailIdentifier condition only enforces a guardrail on "
             "bedrock-runtime InvokeModel / Converse. Apply a guardrail on the Mantle path by hand.")
+    if guardrail:
+        unenforced = sorted({r["route_id"] for r in routes
+                             if r["endpoint"] != "bedrock-mantle" and r["required_client_api"] not in iam_policy.GUARDRAIL_CAPABLE_APIS})
+        if unenforced:
+            disclosures.append(
+                f"{', '.join(unenforced)}: Chat Completions, Responses and the Anthropic Messages SDK have no "
+                "guardrailIdentifier parameter, so IAM cannot force this guardrail on these calls; call_bedrock sends "
+                "no guardrail for them. Apply one with the ApplyGuardrail API in application code if you need it enforced here.")
     status_value = ((prefs.get("startup_constraints") or {}).get("startup_program_status") or {}).get("value")
     status_value = status_value if isinstance(status_value, str) else None
     return {
@@ -441,6 +464,15 @@ CALL_BEDROCK = {
         modelId=MODEL_ID, messages=[{"role": "user", "content": [{"text": prompt}]}], inferenceConfig={"maxTokens": MAX_TOKENS})
     return "".join(block.get("text", "") for block in response["output"]["message"]["content"])
 ''',
+    "converse_guarded": '''def call_bedrock(prompt: str) -> str:
+    import boto3
+    if not GUARDRAIL_ID:
+        raise RuntimeError(f"{ROUTE_ID}: {GUARDRAIL_ID_ENV} is not set; IAM denies this call without it (see setup_bedrock.sh --execute).")
+    response = boto3.client("bedrock-runtime", region_name=REGION).converse(
+        modelId=MODEL_ID, messages=[{"role": "user", "content": [{"text": prompt}]}], inferenceConfig={"maxTokens": MAX_TOKENS},
+        guardrailConfig={"guardrailIdentifier": GUARDRAIL_ID, "guardrailVersion": GUARDRAIL_VERSION})
+    return "".join(block.get("text", "") for block in response["output"]["message"]["content"])
+''',
     "invoke_embedding": '''def call_bedrock(prompt: str) -> str:
     import boto3
     response = boto3.client("bedrock-runtime", region_name=REGION).invoke_model(modelId=MODEL_ID, body=json.dumps({"inputText": prompt}))
@@ -456,6 +488,19 @@ CALL_BEDROCK = {
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.invoke(boto3.client("bedrock-runtime", region_name=REGION), MODEL_ID, prompt)
+''',
+    "invoke_guarded": '''def call_bedrock(prompt: str) -> str:
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "invoke", ROUTE_ID + ".py")
+    if not os.path.isfile(path):
+        raise NotImplementedError(f"This route needs a model-specific InvokeModel body: write invoke(client, model_id, prompt, guardrail_identifier, guardrail_version) -> str in {path} (see README.md).")
+    if not GUARDRAIL_ID:
+        raise RuntimeError(f"{ROUTE_ID}: {GUARDRAIL_ID_ENV} is not set; IAM denies this call without it (see setup_bedrock.sh --execute).")
+    import boto3
+    spec = importlib.util.spec_from_file_location(f"invoke_{ROUTE_ID}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.invoke(boto3.client("bedrock-runtime", region_name=REGION), MODEL_ID, prompt, GUARDRAIL_ID, GUARDRAIL_VERSION)
 ''',
 }
 
@@ -520,12 +565,18 @@ def source_body(route: dict) -> str:
     return CALL_SOURCE.get(tuple(route["source_call"]), NO_SOURCE) if route["source_call"] else NO_SOURCE
 
 
-def render_route(route: dict) -> str:
+def render_route(route: dict, guardrail: dict | None = None) -> str:
     api = route["required_client_api"]
+    # IAM pins the guardrail condition on converse/invoke (iam_policy.GUARDRAIL_CAPABLE_APIS);
+    # a call that omits it is denied once a guardrail is in scope, so those two bodies must
+    # send it. Titan embeddings have no output for a guardrail to filter, so they are exempt.
+    guarded = guardrail is not None and api in iam_policy.GUARDRAIL_CAPABLE_APIS and not (api == "invoke" and route["titan_embedding"])
     if api == "invoke" and route["titan_embedding"]:
         body = CALL_BEDROCK["invoke_embedding"]
     elif api == "responses" and route["mantle_selector"] == "web_search":
         body = CALL_BEDROCK["responses_web_search"]
+    elif guarded:
+        body = CALL_BEDROCK[f"{api}_guarded"]
     else:
         body = CALL_BEDROCK[api]
     constants = [
@@ -535,6 +586,12 @@ def render_route(route: dict) -> str:
         ("ENDPOINT_NOTE", route["endpoint_assumption"] or json.dumps(route["mantle_requirement"], sort_keys=True)),
         ("MAX_TOKENS", MAX_TOKENS), ("FLAG", "AI_PROVIDER")]
     lines = [f"{name} = {value!r}" for name, value in constants]
+    if guarded:
+        lines += [
+            f"GUARDRAIL_ID_ENV = {GUARDRAIL_ID_ENV!r}",
+            f"GUARDRAIL_ID = os.environ.get({GUARDRAIL_ID_ENV!r})",
+            f"GUARDRAIL_VERSION = os.environ.get({GUARDRAIL_VERSION_ENV!r}, 'DRAFT')",
+        ]
     source = source_body(route)
     helper = OPENAI_CLIENT if api in OPENAI_COMPATIBLE else ""
     return ROUTE_HEAD + "\n".join(lines) + "\nlog = logging.getLogger(__name__)\n\n\n" + helper + body + "\n\n" + source + "\n\n" + FLAG_SWITCH
@@ -799,6 +856,8 @@ if [ "$EXECUTE" = 1 ]; then
     GUARDRAIL_ID="$(aws bedrock create-guardrail --region "$REGION" --name "$GUARDRAIL_NAME" --blocked-input-messaging "$GUARDRAIL_BLOCKED_INPUT" --blocked-outputs-messaging "$GUARDRAIL_BLOCKED_OUTPUT" --content-policy-config "$GUARDRAIL_CONTENT" --sensitive-information-policy-config "$GUARDRAIL_PII" --query guardrailId --output text)"
     echo "   created guardrail $GUARDRAIL_NAME ($GUARDRAIL_ID). Add denied-topics / contextual-grounding policies for your domain, then publish a version."
   fi
+  echo "   export BEDROCK_GUARDRAIL_ID=$GUARDRAIL_ID in the application's runtime environment; routes/*.py reads it at call time (IAM denies converse/invoke calls that omit it)."
+  echo "   If you publish a numbered version instead of using DRAFT, also export BEDROCK_GUARDRAIL_VERSION=<version>; the IAM condition matches any version."
 else
   run aws bedrock create-guardrail --region "$REGION" --name "$GUARDRAIL_NAME" --blocked-input-messaging "$GUARDRAIL_BLOCKED_INPUT" --blocked-outputs-messaging "$GUARDRAIL_BLOCKED_OUTPUT" --content-policy-config "$GUARDRAIL_CONTENT" --sensitive-information-policy-config "$GUARDRAIL_PII"
 fi
@@ -868,7 +927,7 @@ def render_all(plan: dict) -> dict[str, str]:
     files = {f"{OUT}/test_comparison.py": render_harness(plan), f"{OUT}/setup_bedrock.sh": render_setup(plan),
              f"{OUT}/iam-policy.json": json.dumps(plan["iam_policy"], indent=2) + "\n"}
     for route in plan["routes"]:
-        files[f"{OUT}/routes/{route['route_id']}.py"] = render_route(route)
+        files[f"{OUT}/routes/{route['route_id']}.py"] = render_route(route, plan.get("guardrail"))
         for path in route["files"][1:]:
             files[path] = render_gateway({**route, "file_kind": path.rsplit(".", 1)[1]})
     return files

@@ -96,6 +96,10 @@ WEB_SEARCH_EXTERNAL_ACTION = "bedrock-websearch:ExternalWebAccess"
 # are authorized by bedrock:InvokeModel, so the one statement covers them). See
 # ai-security-core.md Part 4 and the guardrails docs, read 2026-12-10.
 GUARDRAIL_ACTIONS = ("bedrock:ApplyGuardrail", "bedrock:GetGuardrail")
+# APIs whose generated client can actually send guardrailIdentifier/guardrailConfig:
+# boto3's invoke_model and converse both accept it. Chat Completions, Responses and the
+# Anthropic Messages SDK call have no such parameter on this skill's generated clients.
+GUARDRAIL_CAPABLE_APIS = frozenset({"converse", "invoke"})
 # Accepts a runtime-substituted placeholder account (`ACCOUNT_ID`) and guardrail id
 # (`GUARDRAIL_ID`), since setup_bedrock.sh fills both in before the policy is created.
 _GUARDRAIL_ARN_RE = re.compile(r"^arn:(aws|aws-us-gov|aws-cn):bedrock:[a-z0-9-]+:[^:]+:guardrail/\S+$")
@@ -442,15 +446,21 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
     the bedrock-mantle Responses API only, so `web_search` without a Mantle row,
     or `external_web_access` without `web_search`, raises `ValueError`.
     `guardrail_arn` is an Amazon Bedrock guardrail ARN (a runtime-substituted
-    `ACCOUNT_ID` / `GUARDRAIL_ID` placeholder is accepted). When set, the
-    `BedrockInvokeModelScoped` statement gains a `bedrock:GuardrailIdentifier`
-    StringEquals condition — a call that omits the guardrail is DENIED (fail closed;
-    the guardrail cannot be bypassed) — and a `BedrockApplyGuardrail` statement grants
-    `bedrock:ApplyGuardrail` / `GetGuardrail` on the guardrail. A mantle-only plan has
-    no bedrock-runtime statement to pin the condition to and raises `ValueError`; a
-    malformed ARN raises `ValueError`.
+    `ACCOUNT_ID` / `GUARDRAIL_ID` placeholder is accepted). Only a row whose API can
+    actually send a guardrail (`converse`, `invoke` — `GUARDRAIL_CAPABLE_APIS`) is
+    pinned: those ids go on `BedrockInvokeModelScoped` with a `bedrock:GuardrailIdentifier`
+    `ArnLike` condition (matches the DRAFT ARN and any published version) — a call that
+    omits the guardrail is DENIED (fail closed) — plus a `BedrockDenyInvokeWithoutGuardrail`
+    Deny on the same resources so no broader grant elsewhere can bypass it. A row whose API
+    cannot carry a guardrail (`chat_completions`, `responses`, `messages`) goes on a
+    separate, unconditioned `BedrockInvokeModelUnguarded` statement instead of being
+    silently blocked by a condition its client can never satisfy; the caller is
+    responsible for disclosing that gap. Either way, a `BedrockApplyGuardrail` statement
+    grants `bedrock:ApplyGuardrail` / `GetGuardrail` on the guardrail. A mantle-only plan
+    has no bedrock-runtime statement at all to attach the guardrail to and raises
+    `ValueError`; so does a malformed ARN.
 
-    Emits up to seven statements, depending on which endpoints the targets use:
+    Emits up to eight statements, depending on which endpoints the targets use:
     - `bedrock:InvokeModel*` scoped to foundation-model ARNs (plain IDs) and
       inference-profile ARNs (geo-prefixed IDs), for bedrock-runtime targets
     - `bedrock:GetInferenceProfile` scoped to the inference-profile ARNs, when any
@@ -466,8 +476,11 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
     - `bedrock-websearch:InvokeSearch` / `InvokeFetch` (+ `ExternalWebAccess` when
       confirmed) on `*` with the region condition, for a `web_search` Mantle row
     - `bedrock:ApplyGuardrail` / `GetGuardrail` on the guardrail ARN, plus the
-      `bedrock:GuardrailIdentifier` condition on the InvokeModel statement, when
+      `bedrock:GuardrailIdentifier` `ArnLike` condition on the guardrail-capable rows'
+      InvokeModel statement and a matching Deny on those same resources, when
       `guardrail_arn` is set
+    - `bedrock:InvokeModel*` on the rows whose API cannot carry a guardrail, unconditioned,
+      on a separate statement, when `guardrail_arn` is set and such a row exists
 
     A statement is omitted entirely when no target needs it — notably, an
     all-mantle run must not emit an InvokeModel statement with an empty Resource
@@ -521,31 +534,55 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
 
     statements = []
 
-    resources = []
-    for mid in sorted(set(runtime_ids)):
-        if is_inference_profile(mid):
-            resources.append(inference_profile_arn(mid, region, account_id))
-            base_id = _GEO_PREFIX.sub("", mid.rsplit("/", 1)[-1])
-            resources.append(foundation_model_arn(base_id, region))
-            # A runtime Responses / Chat Completions target (any proprietary GPT
-            # CRIS id — GPT-5.6, GPT-6, GPT-5.5, GPT-5.4 — by id form) needs
-            # InvokeModel on the inference-profile ARN AND the default project
-            # ARN; both are required, neither replaces the other. Converse-only
-            # routes, Anthropic ids and every other runtime target keep the
-            # 2-ARN shape above. The row's own API wins over the plan-wide one,
-            # and when the id sits in several rows ANY Responses / Chat row grants
-            # it (never last-row-wins, so row order cannot drop the grant).
-            row_apis = target_apis.get(mid) or {runtime_api}
-            if any(requires_default_project_grant(mid, api) for api in row_apis):
-                resources.append(default_project_arn(region, account_id))
-        else:
-            resources.append(foundation_model_arn(mid, region))
+    # A guardrail can be forced only on a row whose API actually carries it: boto3's
+    # bedrock-runtime InvokeModel and Converse both accept a guardrailIdentifier /
+    # guardrailConfig, but Chat Completions, Responses and the Anthropic Messages SDK
+    # have no equivalent parameter on this skill's generated clients (ai-security-core.md
+    # Part 4). When no guardrail is requested every runtime id is "guarded" so the split
+    # below is a no-op and behaviour is unchanged from before this parameter existed.
+    if guardrail_arn is None:
+        guarded_mids, unguarded_mids = sorted(set(runtime_ids)), []
+    else:
+        # No API info at all (legacy id-only call) defaults to guarded, matching
+        # behaviour before this split existed. A known, non-guardable-only (or mixed)
+        # API set opts a row out instead. Distinct from the project-grant lookup below:
+        # that one treats a bare `runtime_api=None` as a real (if unknown) API to check,
+        # not as "no information" — so it keeps its own, unrelated fallback.
+        def _guard_apis(mid: str) -> set[str]:
+            return target_apis.get(mid) or ({runtime_api} if runtime_api else set())
+        guarded_mids = [mid for mid in sorted(set(runtime_ids)) if not _guard_apis(mid) or _guard_apis(mid) <= GUARDRAIL_CAPABLE_APIS]
+        unguarded_mids = [mid for mid in sorted(set(runtime_ids)) if mid not in guarded_mids]
+
+    def _resources_for(mids: list[str]) -> list[str]:
+        out = []
+        for mid in mids:
+            if is_inference_profile(mid):
+                out.append(inference_profile_arn(mid, region, account_id))
+                base_id = _GEO_PREFIX.sub("", mid.rsplit("/", 1)[-1])
+                out.append(foundation_model_arn(base_id, region))
+                # A runtime Responses / Chat Completions target (any proprietary GPT
+                # CRIS id — GPT-5.6, GPT-6, GPT-5.5, GPT-5.4 — by id form) needs
+                # InvokeModel on the inference-profile ARN AND the default project
+                # ARN; both are required, neither replaces the other. Converse-only
+                # routes, Anthropic ids and every other runtime target keep the
+                # 2-ARN shape above. The row's own API wins over the plan-wide one,
+                # and when the id sits in several rows ANY Responses / Chat row grants
+                # it (never last-row-wins, so row order cannot drop the grant).
+                row_apis = target_apis.get(mid) or {runtime_api}
+                if any(requires_default_project_grant(mid, api) for api in row_apis):
+                    out.append(default_project_arn(region, account_id))
+            else:
+                out.append(foundation_model_arn(mid, region))
+        return out
+
+    guarded_resources = _resources_for(guarded_mids)
+    unguarded_resources = _resources_for(unguarded_mids)
 
     # Emit unless the ONLY reason there are no resources is that every target is
     # mantle-only. A genuinely empty model list keeps the legacy shape (a statement
     # with an empty Resource) so existing callers and tests see no behaviour change.
     runtime_statement = None
-    if resources or not mantle_ids:
+    if guarded_resources or (not mantle_ids and not unguarded_resources):
         runtime_statement = {
             "Sid": "BedrockInvokeModelScoped",
             "Effect": "Allow",
@@ -553,15 +590,52 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
                 "bedrock:InvokeModel",
                 "bedrock:InvokeModelWithResponseStream",
             ],
-            "Resource": sorted(set(resources)),
+            "Resource": sorted(set(guarded_resources)),
         }
         if guardrail_arn is not None:
             # Fail closed: a call that omits this guardrail is denied, so it cannot be
             # bypassed by leaving it off the request. Covers Converse / ConverseStream
-            # too, which bedrock:InvokeModel authorizes.
+            # too, which bedrock:InvokeModel authorizes. ArnLike (not StringEquals) so a
+            # published numbered version matches too, not only the DRAFT guardrail_arn
+            # setup_bedrock.sh creates (ai-security-core.md Part 4).
             runtime_statement["Condition"] = {
-                "StringEquals": {"bedrock:GuardrailIdentifier": guardrail_arn}}
+                "ArnLike": {"bedrock:GuardrailIdentifier": f"{guardrail_arn}*"}}
         statements.append(runtime_statement)
+
+    unguarded_statement = None
+    if unguarded_resources:
+        # These rows cannot carry the guardrail at all, so they are granted the plain,
+        # unconditioned InvokeModel/Converse permission rather than being silently
+        # blocked by a condition their client code can never satisfy. The guardrail
+        # must be enforced in application code (ApplyGuardrail) or by moving the row to
+        # a guardrail-capable API; see the Generate-time disclosure for these ids.
+        unguarded_statement = {
+            "Sid": "BedrockInvokeModelUnguarded",
+            "Effect": "Allow",
+            "Action": [
+                "bedrock:InvokeModel",
+                "bedrock:InvokeModelWithResponseStream",
+            ],
+            "Resource": sorted(set(unguarded_resources)),
+        }
+        statements.append(unguarded_statement)
+
+    if guardrail_arn is not None and runtime_statement is not None and runtime_statement["Resource"]:
+        # Defense in depth (ai-security-core.md Part 4): without this Deny, a broader
+        # InvokeModel/Converse grant elsewhere in the account (or a future statement in
+        # this same policy) could authorize the same models without the guardrail
+        # condition, bypassing the Allow's enforcement. Scoped to exactly the guarded
+        # resources — the unguarded ones above are deliberately left ungated.
+        statements.append({
+            "Sid": "BedrockDenyInvokeWithoutGuardrail",
+            "Effect": "Deny",
+            "Action": [
+                "bedrock:InvokeModel",
+                "bedrock:InvokeModelWithResponseStream",
+            ],
+            "Resource": runtime_statement["Resource"],
+            "Condition": {"ArnNotLike": {"bedrock:GuardrailIdentifier": f"{guardrail_arn}*"}},
+        })
 
     profile_arns = [inference_profile_arn(mid, region, account_id)
                     for mid in runtime_ids if is_inference_profile(mid)]
@@ -645,7 +719,7 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
         })
 
     if guardrail_arn is not None:
-        if runtime_statement is None:
+        if runtime_statement is None and unguarded_statement is None:
             raise ValueError(
                 "guardrail_arn was given but this plan emits no bedrock-runtime "
                 "InvokeModel statement to pin it to (every target is mantle-only); the "
