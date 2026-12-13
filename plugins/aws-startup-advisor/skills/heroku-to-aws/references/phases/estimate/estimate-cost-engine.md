@@ -490,12 +490,12 @@ Add to `projected_costs.breakdown`:
 ```json
 {
   "service": "Compliance & security posture",
-  "low": "<Σ typical_monthly_low over the triggered, uncommented controls>",
-  "mid": "<Σ typical_monthly_low — the known-cost floor, baked into aws_monthly_balanced>",
-  "high": "<Σ typical_monthly_high>",
+  "low": "<Σ each triggered, uncommented control's priced figure — typical_monthly_low for a banded control, the exact formula result for kms_cmk and vpc_interface_endpoint>",
+  "mid": "<same sum — the known-cost floor, baked into aws_monthly_balanced>",
+  "high": "<Σ typical_monthly_high for a banded control; the same formula result (high equals low) for kms_cmk and vpc_interface_endpoint>",
   "accuracy": "±50% (usage-driven — confirm against each service's console estimate)",
   "pricing_source": "cached",
-  "components": {"<compliance_posture key>": "<its typical_monthly_low>"},
+  "components": {"<compliance_posture key>": "<its priced figure, per the rule above>"},
   "volume_source": "heuristic",
   "note": "Regulated-industry controls terraform/compliance.tf provisions for <regime(s)>. Priced at us-east-1 (regional spread not measured). High-cost opt-in controls (CloudHSM, Network Firewall, Shield Advanced) ship commented out and are excluded here. Unchanged across Premium / Balanced / Optimized."
 }

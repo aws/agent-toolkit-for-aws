@@ -572,10 +572,10 @@ convention that a considered line stays visible.
 `pci`, `hipaa`, `fedramp`, `gdpr`, `ccpa`. Absent / `[]` / `["none"]` / `["unknown"]` is
 no regime: emit nothing here, exactly as a non-regulated estate does today. This is the
 same gate Generate uses for `compliance.tf` (`generate-artifacts-infra.md` § Step 1.6);
-the estimate prices what that file provisions — which, for `gdpr`/`ccpa`, is the rows
-whose trigger does not require the Config recorder (Macie, CMK, VPC endpoints, Backup
-Vault Lock), not the Config conformance pack (`compliance-core.md` Part 3 row 1 fires
-only for `soc2`/`pci`/`hipaa`/`fedramp`, matching `baseline.tf`'s Config recorder).
+the estimate prices what that file provisions — which, for `gdpr`/`ccpa`, is every
+`compliance-core.md` Part 3 row whose trigger holds, except row 1 (the Config
+conformance pack, which fires only for `soc2`/`pci`/`hipaa`/`fedramp`, matching
+`baseline.tf`'s Config recorder the pack depends on).
 
 The account baseline controls (the section above) stay **unpriced** because this skill
 has no rate rows for CloudTrail / base GuardDuty / base Config / Security Hub. The

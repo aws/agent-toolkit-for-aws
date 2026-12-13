@@ -409,7 +409,8 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
                     stored_response_ops: list[str] | None = None,
                     mantle_selectors: list[str] | None = None,
                     external_web_access: bool = False,
-                    guardrail_arn: str | None = None) -> dict:
+                    guardrail_arn: str | None = None,
+                    guardrail_exempt_ids: list[str] | None = None) -> dict:
     """Build a scoped IAM policy covering exactly the given model IDs.
 
     `runtime_api` is the plan's selected API (`responses`, `chat_completions`,
@@ -446,8 +447,12 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
     the bedrock-mantle Responses API only, so `web_search` without a Mantle row,
     or `external_web_access` without `web_search`, raises `ValueError`.
     `guardrail_arn` is an Amazon Bedrock guardrail ARN (a runtime-substituted
-    `ACCOUNT_ID` / `GUARDRAIL_ID` placeholder is accepted). Only a row whose API can
-    actually send a guardrail (`converse`, `invoke` — `GUARDRAIL_CAPABLE_APIS`) is
+    `ACCOUNT_ID` / `GUARDRAIL_ID` placeholder is accepted). `guardrail_exempt_ids`
+    names ids that never carry the guardrail regardless of API — a Titan embedding
+    id has no output for a guardrail to filter even though `invoke` is otherwise
+    guardable; an id here is always unguarded, the same as a non-guardable API.
+    Only a row whose API can actually send a guardrail (`converse`, `invoke` —
+    `GUARDRAIL_CAPABLE_APIS`) and that is not listed in `guardrail_exempt_ids` is
     pinned: those ids go on `BedrockInvokeModelScoped` with a `bedrock:GuardrailIdentifier`
     `ArnLike` condition (matches the DRAFT ARN and any published version) — a call that
     omits the guardrail is DENIED (fail closed) — plus a `BedrockDenyInvokeWithoutGuardrail`
@@ -550,7 +555,9 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
         # not as "no information" — so it keeps its own, unrelated fallback.
         def _guard_apis(mid: str) -> set[str]:
             return target_apis.get(mid) or ({runtime_api} if runtime_api else set())
-        guarded_mids = [mid for mid in sorted(set(runtime_ids)) if not _guard_apis(mid) or _guard_apis(mid) <= GUARDRAIL_CAPABLE_APIS]
+        exempt = set(guardrail_exempt_ids or [])
+        guarded_mids = [mid for mid in sorted(set(runtime_ids))
+                        if mid not in exempt and (not _guard_apis(mid) or _guard_apis(mid) <= GUARDRAIL_CAPABLE_APIS)]
         unguarded_mids = [mid for mid in sorted(set(runtime_ids)) if mid not in guarded_mids]
 
     def _resources_for(mids: list[str]) -> list[str]:
@@ -625,17 +632,23 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
         # InvokeModel/Converse grant elsewhere in the account (or a future statement in
         # this same policy) could authorize the same models without the guardrail
         # condition, bypassing the Allow's enforcement. Scoped to exactly the guarded
-        # resources — the unguarded ones above are deliberately left ungated.
-        statements.append({
-            "Sid": "BedrockDenyInvokeWithoutGuardrail",
-            "Effect": "Deny",
-            "Action": [
-                "bedrock:InvokeModel",
-                "bedrock:InvokeModelWithResponseStream",
-            ],
-            "Resource": runtime_statement["Resource"],
-            "Condition": {"ArnNotLike": {"bedrock:GuardrailIdentifier": f"{guardrail_arn}*"}},
-        })
+        # resources — the unguarded ones above are deliberately left ungated. A base
+        # foundation-model ARN that a guarded AND an unguarded inference profile both
+        # reduce to (same base model, different geo prefix) is dropped from the Deny:
+        # it is a real resource the unguarded statement needs, and an explicit Deny
+        # would win over that Allow and block the unguarded route too.
+        deny_resources = sorted(set(runtime_statement["Resource"]) - set(unguarded_resources))
+        if deny_resources:
+            statements.append({
+                "Sid": "BedrockDenyInvokeWithoutGuardrail",
+                "Effect": "Deny",
+                "Action": [
+                    "bedrock:InvokeModel",
+                    "bedrock:InvokeModelWithResponseStream",
+                ],
+                "Resource": deny_resources,
+                "Condition": {"ArnNotLike": {"bedrock:GuardrailIdentifier": f"{guardrail_arn}*"}},
+            })
 
     profile_arns = [inference_profile_arn(mid, region, account_id)
                     for mid in runtime_ids if is_inference_profile(mid)]

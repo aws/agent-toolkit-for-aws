@@ -36,6 +36,7 @@ def _load(name: str, file: str):
 
 readiness = _load("bma_report_readiness", "readiness.py")
 access_report = _load("bma_report_access", "access_report.py")
+generate_ai = _load("bma_report_generate_ai", "generate-ai.py")
 
 REPORT = "migration-report.html"
 DECISION_REPORT = "decision-report.html"
@@ -537,20 +538,53 @@ def render_glossary(ctx: dict) -> str:
     return _section("appendix-glossary", glossary_table("Terms used in this report", GLOSSARY))
 
 
+def _unenforced_routes(design: dict) -> tuple[list[str], list[str]]:
+    """(sdk route names, Titan-embedding route names) on bedrock-runtime whose generated
+    client sends no guardrail — computed the same way generate-ai.py's own guard split and
+    disclosures are, so this section can never drift from what iam-policy.json and the
+    generated route bodies actually do (see _guardrail_exempt / GUARDRAIL_CAPABLE_APIS)."""
+    sdk, embedding = [], []
+    for row in design.get("ai_architecture", {}).get("bedrock_models", []):
+        api, mid = row.get("required_client_api"), row.get("aws_model_id", "")
+        service, _, _ = generate_ai.endpoint(row.get("migration_path", ""), api, "us-east-1")
+        if service == "bedrock-mantle":
+            continue
+        titan = generate_ai.design_ai.CRIS_PREFIX.sub("", mid).startswith(generate_ai.TITAN_TEXT_EMBEDDING)
+        name = row.get("source_model_id") or mid
+        if api == "invoke" and titan:
+            embedding.append(name)
+        elif api not in generate_ai.iam_policy.GUARDRAIL_CAPABLE_APIS:
+            sdk.append(name)
+    return sorted(set(sdk)), sorted(set(embedding))
+
+
 def render_security(ctx: dict) -> str:
     regimes = _regimes(ctx["data"]["preferences.json"])
     generated = ctx["generated"]
     widen = [PII_REGIME_NOTE[r] for r in regimes if r in PII_REGIME_NOTE]
     pii = "managed-PII masking" + (f", widened for {_and(widen)}" if widen else "")
     create, pin = ("creates", "pins") if generated else ("will create", "will pin")
-    controls = [
-        f"A Bedrock Guardrail attached to every direct model call: content filters at the High threshold, prompt-attack "
-        f"detection on input, and {pii}. The generated <code>setup_bedrock.sh</code> {create} it before the IAM policy, so the "
-        "policy can require it.",
+    sdk_unenforced, embedding_unenforced = _unenforced_routes(ctx["data"]["aws-design-ai.json"])
+    iam_sentence = (
         f"Least-privilege IAM: <code>iam-policy.json</code> {pin} the <code>bedrock:GuardrailIdentifier</code> condition on the "
-        "<code>bedrock:InvokeModel</code> / Converse statement, so a call on that path that leaves the guardrail off is denied, and grants "
-        "<code>bedrock:ApplyGuardrail</code> on the guardrail alone. The condition reaches only the <code>bedrock:</code> inference path, "
-        "so a <code>bedrock-mantle</code> (OpenAI-compatible) route is enforced in application code, not by IAM.",
+        "<code>bedrock:InvokeModel</code> / Converse statement for the routes that can carry it (Converse and InvokeModel on "
+        "bedrock-runtime), so a call on that path that leaves the guardrail off is denied, and grants "
+        "<code>bedrock:ApplyGuardrail</code> on the guardrail alone. A <code>bedrock-mantle</code> (OpenAI-compatible) route is "
+        "enforced in application code, not by IAM, because the condition reaches only the <code>bedrock:</code> inference path.")
+    if sdk_unenforced:
+        iam_sentence += (f" {_and([e(m) for m in sdk_unenforced])} use{'s' if len(sdk_unenforced) == 1 else ''} Chat Completions, "
+                         "Responses, or the Anthropic Messages SDK on bedrock-runtime, which has no "
+                         "<code>guardrailIdentifier</code> parameter, so IAM cannot force the guardrail there either — apply it with "
+                         "<code>ApplyGuardrail</code> in application code if you need it enforced on that route.")
+    if embedding_unenforced:
+        iam_sentence += (f" {_and([e(m) for m in embedding_unenforced])} {'is' if len(embedding_unenforced) == 1 else 'are'} a Titan "
+                         "embedding model with no output for a guardrail to filter, so neither IAM nor <code>call_bedrock</code> "
+                         "sends it a guardrail.")
+    controls = [
+        f"A Bedrock Guardrail attached to every direct model call IAM can enforce it on: content filters at the High threshold, "
+        f"prompt-attack detection on input, and {pii}. The generated <code>setup_bedrock.sh</code> {create} it before the IAM "
+        "policy, so the policy can require it.",
+        iam_sentence,
         "Model-invocation logging to CloudWatch Logs or S3 under a customer-managed KMS key: the logs keep the original request "
         "and response that Guardrail masking does not redact.",
         "A <code>bedrock-runtime</code> VPC interface endpoint (PrivateLink) where the regime needs a private data plane.",

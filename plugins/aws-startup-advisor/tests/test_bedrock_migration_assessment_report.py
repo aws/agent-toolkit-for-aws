@@ -267,6 +267,18 @@ def test_the_security_appendix_phrasing_switches_on_whether_artifacts_exist(tmp_
     assert "README's hardening section" in generated
 
 
+def test_the_security_appendix_names_the_routes_iam_cannot_enforce(tmp_path: Path) -> None:
+    # bma-generate-mixed has an unguardable Chat Completions route (gpt-5.5, runtime_openai_cris) and a
+    # Titan embedding route (text-embedding-3-small -> amazon.titan-embed-text-v2:0) alongside a bedrock-mantle
+    # route this section was already right to call out separately.
+    ctx = REPORT.gather(_run(tmp_path, "bma-generate-mixed"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    html = REPORT.render_security(ctx)
+    assert "gpt-5.5" in html and "Chat Completions, Responses, or the Anthropic Messages SDK" in html
+    assert "text-embedding-3-small" in html and "Titan embedding model with no output for a guardrail to filter" in html
+    assert "bedrock-mantle</code> (OpenAI-compatible) route is enforced in application code" in html
+
+
 def test_the_security_appendix_names_only_the_regimes_pii_widening(tmp_path: Path) -> None:
     ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
     ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["soc2"]

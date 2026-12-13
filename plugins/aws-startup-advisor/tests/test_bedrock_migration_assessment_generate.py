@@ -365,6 +365,26 @@ def test_chat_completions_route_stays_unguarded_even_with_a_guardrail_pinned(mon
     assert "guardrailConfig" not in calls.spies["chat_completions"].call_args.kwargs
 
 
+def test_titan_embedding_route_stays_unguarded_even_with_a_guardrail_pinned(monkeypatch, tmp_path: Path) -> None:
+    calls = _stubs(monkeypatch)
+    guardrail = {"arn": f"arn:aws:bedrock:us-west-2:{ACCOUNT}:guardrail/GUARDRAIL_ID"}
+    route = _route(required_client_api="invoke", migration_path="direct", aws_model_id="amazon.titan-embed-text-v2:0", titan_embedding=True, base_url=None)
+    module = _load_route(GEN.render_route(route, guardrail), tmp_path, "titan_embedding")
+    assert module.call_bedrock("hi") == "embedding:1024"
+    assert "guardrailConfig" not in calls.spies["invoke"].call_args.kwargs
+
+
+def test_titan_embedding_route_is_not_pinned_on_the_guarded_policy_statement(monkeypatch, tmp_path: Path) -> None:
+    _stubs(monkeypatch)
+    route = _route(required_client_api="invoke", migration_path="direct", aws_model_id="amazon.titan-embed-text-v2:0", titan_embedding=True, base_url=None)
+    policy = GEN._policy([route], "us-west-2", guardrail_arn=f"arn:aws:bedrock:us-west-2:{ACCOUNT}:guardrail/GUARDRAIL_ID")
+    sids = {s["Sid"]: s for s in policy["Statement"]}
+    embedding_arn = SHARED_IAM.foundation_model_arn("amazon.titan-embed-text-v2:0", "us-west-2")
+    assert "BedrockInvokeModelScoped" not in sids or embedding_arn not in sids["BedrockInvokeModelScoped"]["Resource"]
+    assert embedding_arn in sids["BedrockInvokeModelUnguarded"]["Resource"]
+    assert "BedrockDenyInvokeWithoutGuardrail" not in sids or embedding_arn not in sids["BedrockDenyInvokeWithoutGuardrail"]["Resource"]
+
+
 @pytest.mark.parametrize("mid", ["stability.sd3-5-large-v1:0", "cohere.embed-english-v3"])
 def test_invoke_without_a_known_body_fails_visibly(mid, monkeypatch, tmp_path: Path) -> None:
     _stubs(monkeypatch)
@@ -1112,6 +1132,25 @@ def test_guardrail_arn_accepts_runtime_substituted_placeholders() -> None:
     assert statements["BedrockInvokeModelScoped"]["Condition"]["ArnLike"]["bedrock:GuardrailIdentifier"] == f"{guardrail}*"
 
 
+def test_the_deny_never_blocks_an_unguarded_route_sharing_a_base_model() -> None:
+    # us.anthropic.claude-haiku-5-5 (converse, guarded) and global.anthropic.claude-haiku-5-5
+    # (messages, unguarded) reduce to the same base foundation-model ARN. The Deny must not
+    # cover that shared ARN, or it would also block the unguarded route's Allow.
+    guarded_arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/us.anthropic.claude-haiku-5-5"
+    unguarded_arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/global.anthropic.claude-haiku-5-5"
+    base_arn = SHARED_IAM.foundation_model_arn("anthropic.claude-haiku-5-5", "us-east-1")
+    guardrail = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:guardrail/abc123"
+    policy = SHARED_IAM.generate_policy(
+        [guarded_arn, unguarded_arn], "us-east-1", ACCOUNT,
+        target_apis={guarded_arn: "converse", unguarded_arn: "messages"},
+        guardrail_arn=guardrail)
+    sids = {s["Sid"]: s for s in policy["Statement"]}
+    assert base_arn in sids["BedrockInvokeModelUnguarded"]["Resource"]
+    assert base_arn not in sids["BedrockDenyInvokeWithoutGuardrail"]["Resource"]
+    assert unguarded_arn not in sids["BedrockDenyInvokeWithoutGuardrail"]["Resource"]
+    assert unguarded_arn in sids["BedrockInvokeModelUnguarded"]["Resource"]
+
+
 def test_no_guardrail_leaves_the_invoke_statement_unconditioned() -> None:
     arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/us.anthropic.claude-sonnet-5"
     statements = {s["Sid"]: s for s in SHARED_IAM.generate_policy([arn], "us-east-1", ACCOUNT)["Statement"]}
@@ -1157,6 +1196,10 @@ def test_compliance_run_creates_a_guardrail_and_pins_it_in_the_policy(tmp_path: 
     assert "aws bedrock create-guardrail" in setup and 'echo "== 3a.' in setup
     assert "s/GUARDRAIL_ID/$GUARDRAIL_ID/g" in setup
     assert "export BEDROCK_GUARDRAIL_ID=" in setup
+    # A real shell export, not just the echoed instruction for the app's own environment — step 8
+    # (test_comparison.py --target-only --quick) runs in this same shell right after, with EXECUTE=1,
+    # and a guarded call_bedrock raises if BEDROCK_GUARDRAIL_ID is unset in that shell's environment.
+    assert 'export BEDROCK_GUARDRAIL_ID="$GUARDRAIL_ID"' in setup
     assert "US_SOCIAL_SECURITY_NUMBER" in setup and "PROMPT_ATTACK" in setup  # hipaa PII + prompt-attack filter
 
 
