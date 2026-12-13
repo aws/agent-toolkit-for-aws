@@ -27,6 +27,10 @@ are reported, never selected on.
 | LLM-as-a-judge | `llm_judge` | numeric score from a rubric spec | within tolerance of the gold | accuracy, QWK, Spearman, Pearson, MAE, adjacent | resample |
 | Ordinal rating | `ordinal` | numeric rating on a fixed scale | rounds to the gold tier | accuracy, QWK, Spearman, Pearson, MAE, adjacent | resample |
 
+**Ratings run as `ordinal`.** A gold column of ordered tiers, written as words ("very negative"
+to "very positive") or as numbers, is a rating and runs as `ordinal`, with `LABEL_MAP` for words.
+Getting a certificate is not a reason to switch task types.
+
 **Multi-field input needs `TEXT_FIELDS`.** The default reads a single `text`
 field. Any task whose rows are NOT a single `text` field must name the field(s) to
 join or every prompt goes out empty - most commonly QA, whose input is

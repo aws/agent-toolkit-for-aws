@@ -8,20 +8,18 @@ user's behalf (`spec_execution_flow.md` Step 4).
 | Package | Version | Used by | When needed |
 |---|---|---|---|
 | `pandas` | `2.3.3` | `code_templates/ingest_fn.py`, `code_templates/filter_fn.py`, `scripts/build_training_set.py` (Parquet fallback) | Ingest, filter |
-| `ftfy` | `6.3.1` | `code_templates/clean_fn.py` | Encoding fixes in clean |
+| `ftfy` | `6.3.1` | `code_templates/clean_fn.py` | Encoding fixes in clean; optional, falls back to Unicode NFC normalization without it |
 | `pyarrow` | `25.0.1` | `code_templates/api_codegen_generate.py`, `scripts/build_training_set.py` (Parquet) | CodeGen Job 1 Parquet schema inspection and other Parquet inputs |
-| `scikit-learn` | `1.7.2` | `scripts/cluster_split.py` | `--strategy cluster` only |
-| `sentence-transformers` | `6.3.0` | `scripts/cluster_split.py` | `--strategy cluster` only |
 
 `boto3` and the SageMaker SDK are installed by `../../sdk-getting-started/`; do not
-install them from here.
+install them from here. `scripts/cluster_split.py` is stdlib only.
 
 Install commands (show only the ones the run needs):
 
 ```bash
-pip install pandas==2.3.3 ftfy==6.3.1
+pip install pandas==2.3.3
+pip install ftfy==6.3.1  # optional
 pip install pyarrow==25.0.1
-pip install scikit-learn==1.7.2 sentence-transformers==6.3.0
 ```
 
 ## Updating a pin

@@ -12,7 +12,7 @@
 
 - Add custom domain when you have external API consumers or need stable URLs for partners.
 - Add WAF when you see bot traffic or abuse patterns in logs.
-- Consider REST API **only** if you now need request validation, API keys for usage plans (monetizing your API), or caching.
+- Consider REST API **only** if you now need request validation, API keys for usage plans (monetizing your API), or caching. Usage plans throttle and count requests per API key; they don't charge anyone. To charge API users, load the `monetize-for-startups` skill and follow its mid-task signal rules.
 
 ## Cost Traps
 
@@ -33,7 +33,7 @@
 
 Trigger ANY of these:
 
-- You need to monetize your API with usage plans and API keys for billing
+- You need to monetize your API with usage plans and API keys for billing (usage plans meter and throttle requests; to charge API users, load the `monetize-for-startups` skill and follow its mid-task signal rules)
 - You need WAF integration (bot protection, geo-blocking, rate limiting by IP)
 - You need request body validation at the gateway level (compliance requirement)
 - You have >50 routes and need VTL transforms to avoid Lambda invocations on simple mappings

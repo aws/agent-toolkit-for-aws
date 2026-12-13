@@ -20,8 +20,8 @@ stays `"estimate"` until `workshop-assemble.md`.
 
 When `scenarios/` or `scenarios/index.json` is absent:
 
-1. Compute `inventory_fingerprint` = SHA-256 hex of
-   `$MIGRATION_DIR/heroku-resource-inventory.json` bytes.
+1. Compute `inventory_fingerprint` per `references/vendored/workshop/workshop-invariants.md` § 1,
+   over `$MIGRATION_DIR/heroku-resource-inventory.json`.
 2. Create `scenarios/`.
 3. Copy working-tree artifacts to:
    - `scenarios/scenario-001.preferences.json`
@@ -45,10 +45,7 @@ When `scenarios/` or `scenarios/index.json` is absent:
 
 ### 1. Inventory guard
 
-Recompute inventory fingerprint. If it differs from
-`scenarios/index.json.inventory_fingerprint`, **STOP**:
-
-> Inventory changed since baseline. Re-run Discover before workshop reprice.
+Recompute the fingerprint and apply `references/vendored/workshop/workshop-invariants.md` § 1 (abort on mismatch).
 
 ### 2. Stale Generate guard — already enforced at Entry, not repeated here
 
@@ -141,21 +138,17 @@ Overwrite `$MIGRATION_DIR/estimation-infra.json`. Chat note only:
    fresh estimate's `workshop.scenario_id` to equal it, and require that no
    manifest or artifact copies already exist for this destination. On mismatch,
    stop and rerun the failed reprice; do not patch its stamp or overwrite history.
-2. If `index.json.scenarios.length` would exceed 5, **before deleting**: warn the
-   user with the scenario id and label that will be evicted (oldest non-baseline),
-   then delete that scenario's manifest + three artifact copies and drop it from
-   `index.json.scenarios[]`. Never delete `baseline_scenario_id` unless the user
-   explicitly resets the workshop.
+2. Apply the scenario-store cap and eviction rules in `references/vendored/workshop/workshop-invariants.md` § 4. When § 4
+   requires an eviction, delete that scenario's manifest + three artifact copies and
+   drop it from `index.json.scenarios[]`.
 3. Copy working-tree preferences / aws-design / estimation-infra into
    `scenarios/{id}.*`, preserving the fresh estimate's `export_inputs` unchanged.
-4. Build `preferences_subset`: dot-paths whose values differ from
-   `scenario-001.preferences.json` (workshop knobs only — region, availability,
-   database_ha, redis_ha, compute_target.default, cost_optimization,
-   workshop.cpu_architecture).
+4. Build `preferences_subset` per `references/vendored/workshop/workshop-invariants.md` § 4, over the
+   workshop knobs only — region, availability, database_ha, redis_ha,
+   compute_target.default, cost_optimization, workshop.cpu_architecture.
 5. Write `scenarios/{id}.json` with `source: "workshop"`, label summarizing the
-   subset (e.g. `arm64 + multi-az`), fingerprints, estimation_summary
-   (include all three monthly tiers + `region_note` from estimation-infra if
-   present).
+   subset (e.g. `arm64 + multi-az`), fingerprints, and `estimation_summary` per
+   `references/vendored/workshop/workshop-invariants.md` § 4 (sourced as in Baseline capture step 4).
 6. Update `index.json`: append scenario, set `active_scenario_id`, set
    `preferences.workshop.active_scenario_id` to match; write preferences.
    This selects the destination whose stamp and complete snapshots were checked

@@ -47,9 +47,11 @@ From `$MIGRATION_DIR/preferences.json`:
 The user can then see whether they are overriding their own earlier answer, their own
 earlier correction, or an assumption nobody asked them about.
 
-When patching wrapper objects, preserve `chosen_by`, `prompt`, and
-`design_consequence` (set `chosen_by` to `"user"` on edit). An edited knob also
-takes the correction provenance `workshop-refresh.md` § 3 writes — `"source":
+When patching wrapper objects, keep `default` and any annotation the row already
+carries (such as `forced_by`), and add nothing the row does not declare: the workshop
+knob rows carry no `chosen_by`, `prompt` or `design_consequence`, and the artifact
+validator rejects them. An edited knob takes `disposition: PROPOSED` and the correction
+provenance `workshop-refresh.md` § 3 writes — `"source":
 "user_corrected"` on the row and its key removed from
 `metadata.questions_defaulted[]` — so the default index stops listing a value the
 user chose. Prefer the catalog prompts from `schema-preferences.md` / the canonical
@@ -61,6 +63,13 @@ do not invent placeholder prompts.
 This skill defaults `cpu_architecture` to `x86_64`, not Graviton (see SKILL.md §
 Philosophy) — Azure fleets carry Windows and .NET routinely, and Graviton
 compatibility is the exception here rather than the rule. When presenting the
+Compute target row:
+
+- If `design_constraints.compute_target.forced_by` is set (Q-A1d answered "yes" to
+  multi-cloud portability and forced `eks`), show that row as **not editable** —
+  name the forcing reason and do not offer Elastic Beanstalk or ECS Fargate for it.
+  Portability is an estate-wide decision the sidebar does not reprice.
+
 CPU architecture row:
 
 - If `design_constraints.cpu_architecture.forced_by` is set (a Windows VM or
@@ -87,8 +96,9 @@ Show knob → current value. Invite confirm-or-change per row.
 
 **Region / pricing honesty:**
 
-> Region repricing uses the us-east-1 pricing cache; regional deltas are noted
-> qualitatively.
+> Region repricing applies the pricing file's `region_multipliers` family and line factors
+> when the Region is listed (us-east-1 rates × factor, see `region_note`); a Region
+> without a factor stays on us-east-1 rates with a qualitative note.
 
 Actions (exactly one):
 
@@ -102,8 +112,8 @@ Actions (exactly one):
 1. Region is a non-empty AWS region code.
 2. HA posture is one of the allowed values.
 3. Compute target / cpu_architecture values are recognized when present.
-4. A forced `cpu_architecture` row (`forced_by` set) cannot be overridden to
-   Graviton through the sheet — reject the edit and re-show the row with its
+4. A forced row (`forced_by` set on `cpu_architecture` or `compute_target`) cannot
+   be overridden through the sheet — reject the edit and re-show the row with its
    forcing reason, the same way Clarify itself would.
 5. Do not invent VM-cutover or licensing knobs on this sheet — those are
    one-time migration-runbook decisions from Clarify, not cost-shaping knobs

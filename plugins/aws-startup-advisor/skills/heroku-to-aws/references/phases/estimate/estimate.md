@@ -55,6 +55,8 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "complexity_tier is one of {small, medium, large}"
     _on_failure: _halt_and_inform
+  - _assert: "if ai-workload-profile.json exists and ai-handoff.json has a status other than deferred, estimation-ai.json exists and ai-handoff.json through is estimate or generate (§ Step: AI track); otherwise estimation-ai.json does not exist"
+    _on_failure: _halt_and_inform
 _forbids_files:
   - README.md
   - "*.txt"
@@ -96,6 +98,22 @@ documented below skipping `HANDOFF_OK` entirely: both exist because the phase
 orchestrates a user choice the frontmatter's static routing cannot express.
 Choice **C** ("Generate Terraform and migration scripts") follows
 `_advances_to` normally.
+
+---
+
+## Step: AI track
+
+Run this in the main window, after `estimate-assemble.md` writes `estimation-infra.json` and before its Completion Handoff Gate, so the summary, the workshop offer, and the Decision gate (and its `decision-report.html`, which renders `exec-tco` from both estimates) see the AI estimate. An inner workshop reprice does not run it. The AI estimate shares no state with the infrastructure estimate. Take the first line that matches:
+
+1. `ai-workload-profile.json` does not exist: there is no AI track. When `estimation-ai.json` or another AI file is on disk, follow § AI files no handoff recorded in `references/shared/ai-handoff.md` first.
+2. `ai-handoff.json` does not exist: load `references/shared/ai-handoff.md` and follow its § Runs without a handoff record, then take the first line that matches again.
+3. `ai-handoff.json` has no `infrastructure_moves` field and its `status` is not `deferred`: an earlier version wrote it. Load `references/shared/ai-handoff.md` and follow its § Records from an earlier version, then take the first line that matches again.
+4. `ai-handoff.json` has `status` `deferred`: when its `reason` is `bma_absent`, run `references/shared/ai-handoff.md` Step 1 first, and take the first line that matches again when it no longer defers (the user installed the assessment). Otherwise skip the AI track, and name the deferral and its `reason` in the Estimate summary. When `estimation-ai.json` or another AI file is on disk, follow § AI files no handoff recorded in `references/shared/ai-handoff.md` first.
+5. Otherwise: load `references/shared/ai-handoff.md` and run its Step 4 with `<phase>` `estimate`. bedrock-migration-assessment runs its Estimate on the AI workloads, and `accept` copies its `estimation-ai.json` here.
+
+**After the what-if workshop.** An inner reprice does not run this step, but a scenario can change the region, compliance, or credits answer the handoff passed. When the workshop exits (`workshop-assemble.md`) and line 5 applies, run `HANDOFF accept "$MIGRATION_DIR" "$BMA_DIR" --through estimate` from `references/shared/ai-handoff.md` before the Decision gate renders anything. It changes nothing when the answers are unchanged. On `host_answers_stale`, follow that row (AI Clarify, then this phase's Step 4) so `exec-tco` never pairs a repriced infrastructure estimate with an AI estimate made for the old answers.
+
+The Estimate summary adds one line for the AI track: the projected Bedrock monthly cost from `estimation-ai.json` `cost_comparison.projected_bedrock_monthly`, or the deferral and its reason.
 
 ---
 

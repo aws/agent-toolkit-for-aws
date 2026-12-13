@@ -33,7 +33,7 @@ Reads:
   <dir>/.phase-status.json              run_id, owning_skill
   <dir>/estimation-infra.json           projected_costs.aws_monthly_balanced, current_costs.*
   <dir>/estimation-billing.json         cost_comparison.aws_monthly_mid / .gcp_monthly, aws_projection.services[]
-  <dir>/estimation-ai.json              cost_comparison.projected_bedrock_monthly, current_costs.gcp_monthly_ai_spend
+  <dir>/estimation-ai.json              cost_comparison.projected_bedrock_monthly (its source baseline is not read)
   <dir>/aws-design*.json, preferences.json, usage profiles and selected scenario snapshots (v2 only)
   <PLUGIN_ROOT>/.claude-plugin/plugin.json   version
 
@@ -397,12 +397,12 @@ def _service_rows(projected: object) -> list[tuple[str, str | None, dict]]:
 def _render_service_items(data: dict) -> list[dict]:
     """Per-service line items for a Render infra estimate. Render leaves
     projected_costs.breakdown empty and records its priced lines under
-    scenarios.capacity_preserving.lines[] (the scenario aws_monthly_balanced equals).
+    scenarios.balanced.lines[] (the right-sized scenario aws_monthly_balanced equals).
     Lines are summed per `aws_service` label; null, zero, and out-of-bounds amounts are
     skipped, so unpriced lines (the known-cost floor) never appear as a cost. The list is
     returned only when it reconciles to the scenario's known-cost figure, else omitted."""
     scenarios = data.get("scenarios")
-    scenario = scenarios.get("capacity_preserving") if isinstance(scenarios, dict) else None
+    scenario = scenarios.get("balanced") if isinstance(scenarios, dict) else None
     lines = scenario.get("lines") if isinstance(scenario, dict) else None
     if not isinstance(lines, list):
         return []

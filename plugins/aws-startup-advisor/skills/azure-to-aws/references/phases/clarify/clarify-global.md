@@ -76,8 +76,8 @@ Canonical question: `references/vendored/clarify/clarify-multicloud.md`. On this
 skill, a "yes" answer's early exit routes to EKS and skips **Q-C1** (compute target)
 in `clarify-compute.md` — any App-Service-Plan compute that would otherwise default
 to Elastic Beanstalk routes to EKS instead, overriding Q-C1's normal default. Record
-the resolved value as `design_constraints.compute_target: { value: "eks", chosen_by:
-"user", forced_by: "multi_cloud_required" }` so Q-C1 can detect the early exit and
+the resolved value as `design_constraints.compute_target: { value: "eks", forced_by:
+"multi_cloud_required" }` so Q-C1 can detect the early exit and
 skip its own row entirely rather than emitting a second, conflicting compute-target
 row.
 
@@ -86,9 +86,11 @@ row.
 **Disposition:** DETECTED from the resource groups and name patterns present.
 **Default:** every environment found.
 
-Under an obfuscated RDfA report the `prod_` / `nonprod_` prefixes give this directly. From
-Terraform it is a name-pattern heuristic (`-dev`, `-prod`, `d-`, `t-`, `s-`), so treat it as
-a strong hint and show what was inferred rather than asserting it.
+Under an obfuscated RDfA report the `prod_` / `nonprod_` prefixes give this directly.
+An `obfuscated_<guid>` token carries no environment signal, so leave the environment
+unknown rather than guessing. From Terraform it is a name-pattern heuristic (`-dev`,
+`-prod`, `d-`, `t-`, `s-`), so treat it as a strong hint and show what was inferred rather
+than asserting it.
 
 ### Q-A3 — Migration window
 
@@ -135,7 +137,7 @@ absent from the report, which is worth stating rather than leaving the reader to
 `cpu_architecture` and `compute_target` are **not** here — they belong to
 `clarify-compute.md`'s Q-C3 and Q-C1. **This fragment writes `design_constraints
 .compute_target` itself ONLY when Q-A1d (multi-cloud) resolves to "yes"** — in that case it
-writes `{ "value": "eks", "chosen_by": "user", "forced_by": "multi_cloud_required" }` and
+writes `{ "value": "eks", "forced_by": "multi_cloud_required" }` and
 Q-C1 in `clarify-compute.md` becomes N/A. When multi-cloud resolves to "no" (the default),
 this fragment writes **no** `compute_target` key at all — Q-C1 is the sole owner of that row
 in the ordinary case, exactly as before this restructure.

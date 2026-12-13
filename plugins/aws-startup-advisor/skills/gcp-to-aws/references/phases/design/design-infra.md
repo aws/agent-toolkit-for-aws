@@ -103,6 +103,10 @@ For each SECONDARY resource:
 2. Apply fast-path (most secondaries have deterministic mappings)
 3. If rubric needed: apply the **BigQuery specialist gate** (Pass 2 step 0) first when `gcp_type` starts with `google_bigquery_`; otherwise apply the same 6-criteria approach as Pass 2
 
+### Finalize measured sizing (every EC2 and RDS mapping)
+
+After Pass 1, Pass 2 and Step 3 have run, run `$PLUGIN_ROOT/skills/gcp-to-aws/scripts/size-from-utilization.py` once against `gcp-resource-inventory.json` and `preferences.json` (command and rule in `design-refs/compute.md` § Measured sizing; Cloud SQL half in `design-refs/database.md` § Measured sizing) and copy each decision onto its mapping: `aws_config.instance_type` or `instance_class` (plus `allocated_storage` ← the decision's `storage.allocated_gib`, `iops`, `throughput_mbps`, `rds_proxy` for RDS — `allocated_storage` is the one storage key Estimate prices), `sizing_provenance`, `like_for_like`, and `declared_reason` / `sizing_note` / `sized_from` when present; append the decision's `warnings[]` to the design's `warnings[]`. For an EC2 mapping whose `graviton.target_architecture` is `x86_64`, take all of those fields from the decision's `x86_equivalent` block (the full x86 decision), not from the top-level Graviton decision, so `instance_type`, `like_for_like` and `sized_from` all name x86 sizes. Every `google_compute_instance` → EC2 and `google_sql_database_instance` → RDS mapping leaves Design with `sizing_provenance` set, `"declared"` when the inventory carries no `utilization` at all. This step sets fields on the mapping; it never changes `aws_service`, `confidence`, or the Q6 topology.
+
 ### Finalize `ecs_mode` (every Fargate mapping — fast-path and rubric alike)
 
 After Pass 1, Pass 2, and Step 3 have run for a cluster, and after sizing (`aws_config.cpu` / `memory_mb`) and the Graviton block are set, walk **every** mapping in the cluster with `aws_service: "Fargate"` — `google_cloud_run_service` and `google_cloud_run_v2_service` from the `Always` direct path, Cloud Functions or App Engine routed to Fargate by the rubric, GKE workloads under `kubernetes: "ecs-fargate"` — and apply `design-refs/compute.md` § ECS Fargate Mode to set `aws_config.ecs_mode` (`"express"` | `"standard"`) and `aws_config.ecs_mode_reason`. This step runs regardless of whether `compute.md` was loaded for a rubric decision: a v2-only Cloud Run inventory never enters Pass 2, so this is the only place its mode is decided. No Fargate mapping leaves Design without `ecs_mode`; Estimate and Generate read it, and both treat a design saved without the key (pre-dating this step) as `"standard"`. Deterministic service selection is unchanged — this step sets a field on the mapping, it never changes `aws_service` or `confidence`.
@@ -115,9 +119,13 @@ If `aws_service` is **`Deferred — specialist engagement`**, **do not** validat
 
 For each mapped AWS service, verify:
 
-1. **Regional Availability**: Is the service available in the target region (e.g., `us-east-1`)?
-   - Use `aws___get_regional_availability` to check regional support
-   - If unavailable: add warning, suggest fallback region
+1. **Regional Availability**: run `references/vendored/region/region-availability.md` once the
+   design is final. It looks the services up by their exact catalog names, derives a status per
+   service from the raw answers, and writes `region-availability.json`. Do not call
+   `aws___get_regional_availability` here with names of your own: the tool rejects any spelling that
+   is not exactly the catalog's, and a cfn-only answer is not confirmation. A `blocked` verdict is
+   not "informational": tell the user and stop at the offer in that procedure's Step 5, because
+   Generate does not run on it.
 
 2. **Feature Parity**: Do required features exist in AWS service?
    - Match GCP features from `preferences.json` design_constraints
@@ -128,7 +136,8 @@ For each mapped AWS service, verify:
    - Check best practices and gotchas via `aws___search_documentation`
    - Add to warnings if applicable
 
-**If AWS MCP Server unavailable:**
+**If AWS MCP Server unavailable:** the regional-availability check still runs, and records
+every service as `unverified` with reason `mcp_unavailable` (never `ok`). For the other checks:
 
 - Set `validation_status: "skipped"` in output
 - Note in summary: "Architecture validation unavailable (non-critical)"
@@ -222,8 +231,9 @@ application replica requirement.
 Before returning control to `design.md`, require:
 
 - `aws-design.json` exists and passes the Output Validation Checklist above.
+- When `services[]` is non-empty: `region-availability.json` exists, validates against its contract, and is current (its `target_region` equals `preferences.json` `design_constraints.target_region.value` and its `services[].aws_service` values are exactly the distinct `aws_service` strings of `services[]`). When `services[]` is empty: no `region-availability.json` exists.
 
-If this gate fails: STOP and output: "design-infra did not produce a valid `aws-design.json`; do not complete Phase 3."
+If this gate fails: STOP and output: "design-infra did not produce a valid `aws-design.json` and `region-availability.json`; do not complete Phase 3."
 
 ## Present Summary
 

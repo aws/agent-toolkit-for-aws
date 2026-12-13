@@ -22,6 +22,7 @@ if this skill needs one, add the copy **and** a row in the table below.
 
 | Vendored path                      | Canonical source                                 |
 | ---------------------------------- | ------------------------------------------------ |
+| `ai/ai-capability-catalog.json`    | `skills/shared/ai/ai-capability-catalog.json`    |
 | `ai/ai-anthropic-to-bedrock.md`    | `skills/shared/ai/ai-anthropic-to-bedrock.md`    |
 | `ai/ai-gemini-to-bedrock.md`       | `skills/shared/ai/ai-gemini-to-bedrock.md`       |
 | `ai/ai-migration-guardrails.md`    | `skills/shared/ai/ai-migration-guardrails.md`    |
@@ -43,3 +44,6 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `ai/source-provider-pricing.md`    | `skills/shared/ai/source-provider-pricing.md`    |
 | `ai/token-volume-tiers.json`       | `skills/shared/ai/token-volume-tiers.json`       |
 | `state/phase-status.schema.json`   | `skills/shared/state/phase-status.schema.json`   |
+| `usage/openai_capture.py`          | `skills/shared/usage/openai_capture.py`          |
+| `usage/anthropic_capture.py`       | `skills/shared/usage/anthropic_capture.py`       |
+| `usage/openrouter_capture.py`      | `skills/shared/usage/openrouter_capture.py`      |

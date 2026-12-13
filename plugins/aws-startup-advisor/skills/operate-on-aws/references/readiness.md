@@ -158,8 +158,8 @@ These are the calls SET UP and CONNECT make (`references/connecting.md`), and no
 |---|---|
 | Create the access role and its one inline permission | `iam:CreateRole`, `iam:GetRole`, `iam:PutRolePolicy` |
 | Attach `AIDevOpsAgentAccessPolicy` to it | `iam:AttachRolePolicy` |
-| Let DevOps Agent use the role | `iam:PassRole` |
-| DevOps Agent's own service-linked role, created with the first Agent Space | `iam:CreateServiceLinkedRole` |
+| Let Ops Agent use the role | `iam:PassRole` |
+| Ops Agent's own service-linked role, created with the first Agent Space | `iam:CreateServiceLinkedRole` |
 | Find and create the Agent Space, and connect the AWS account | `aidevops:ListAgentSpaces`, `aidevops:GetAgentSpace`, `aidevops:CreateAgentSpace`, `aidevops:AssociateService`, `aidevops:ListAssociations` |
 | Tag the space as created by AWS Startup Advisor (optional: without it the space is created untagged) | `aidevops:TagResource` |
 | Read back what is already done, when checking again after a fix | `iam:ListAttachedRolePolicies`, `iam:GetRolePolicy`, `aidevops:ListTagsForResource` |
@@ -221,7 +221,7 @@ iam:AttachRolePolicy        implicitDeny
 aidevops:CreateAgentSpace   allowed
 ```
 
-That is the diagnosis to act on: **they can use DevOps Agent, they just cannot do the one-time IAM
+That is the diagnosis to act on: **they can use Ops Agent, they just cannot do the one-time IAM
 setup.** Those are different problems with different fixes, and conflating them sends a founder to the
 wrong place.
 
@@ -241,8 +241,8 @@ wrong place.
 - **Anything else** (`explicitDeny`, or `implicitDeny` with no such key missing) → tell them, in plain English,
   before the setup question:
 
-> "Your AWS sign-in can't finish DevOps Agent setup: it isn't allowed to create the access role
-> DevOps Agent uses. Only setup needs this, once."
+> "Your AWS sign-in can't finish Ops Agent setup: it isn't allowed to create the access role
+> Ops Agent uses. Only setup needs this, once."
 
 Name what is missing in words first, then the action names. Never report a generic "permissions problem".
 
@@ -326,7 +326,7 @@ setup question covers it when it is part of setup (SKILL.md CONFIRM):
 - **No one at hand with IAM rights**: give them the administrator note and stop. Do not ask the setup
   question until the check passes.
 
-The policy is only for setup. Once setup is done they can remove it; using DevOps Agent afterwards does not
+The policy is only for setup. Once setup is done they can remove it; using Ops Agent afterwards does not
 need it.
 
 ### The note for their AWS administrator
@@ -334,10 +334,10 @@ need it.
 Do **not** route them to the console — a console cannot grant permissions the sign-in does not have. Give
 them this to send, filled in, with the policy above:
 
-> "I'm setting up AWS DevOps Agent in AWS account `<ACCOUNT_ID>` for incident investigation. My sign-in
+> "I'm setting up AWS Ops Agent in AWS account `<ACCOUNT_ID>` for incident investigation. My sign-in
 > `<CALLER ARN>` can't create the access role it needs. Could you add the attached setup-only policy to it
 > (for IAM Identity Center, as an inline policy on my permission set)? It allows only the setup steps:
-> creating the `DevOpsAgentRole-*` role with AWS's `AIDevOpsAgentAccessPolicy`, and creating the DevOps
+> creating the `DevOpsAgentRole-*` role with AWS's `AIDevOpsAgentAccessPolicy`, and creating the Ops
 > Agent workspace. It isn't administrator access, and it can be removed once setup is done."
 
 If they would rather the administrator create the role, offer the shorter alternative: role name
@@ -435,7 +435,7 @@ without any credentials at all.
 
 ## Detecting whether an Agent Space exists
 
-You can just look — this is not something to ask about. Check **every** region DevOps Agent runs in, the
+You can just look — this is not something to ask about. Check **every** region Ops Agent runs in, the
 user's region first if it is one of them, and keep a failed lookup separate from an empty one:
 
 ```bash
@@ -443,7 +443,7 @@ supported="us-east-1 us-east-2 us-west-2 ca-central-1 sa-east-1 ap-south-1 ap-so
            ap-southeast-2 ap-northeast-1 ap-northeast-2 eu-central-1 eu-west-1 eu-west-2 eu-west-3 eu-north-1"
 mine=<their-region>
 case " $supported " in
-  *" $mine "*) regions="$mine ${supported/$mine/}" ;;   # theirs first, if DevOps Agent runs there
+  *" $mine "*) regions="$mine ${supported/$mine/}" ;;   # theirs first, if Ops Agent runs there
   *)           regions="$supported" ;;                 # otherwise skip it: no space can live there
 esac
 for r in $(echo "$regions"); do   # works in bash and zsh
@@ -460,7 +460,7 @@ The list is the regions in
 [Supported Regions](https://docs.aws.amazon.com/devopsagent/latest/userguide/about-aws-devops-agent-supported-regions.html)
 (15 as of October 2026). AWS adds regions over time, so check that page if a region seems missing. One region is never enough: an empty answer from one says
 nothing about the others, and the founder's default region is often not where their space was created.
-A default region DevOps Agent does not run in is skipped, not checked — a space there is impossible, and
+A default region Ops Agent does not run in is skipped, not checked — a space there is impossible, and
 a space in a supported region still monitors workloads in every region.
 
 Read the result in this order. `FOUND` is decided by whether the list has entries, not by what the

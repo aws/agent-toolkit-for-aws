@@ -2,12 +2,12 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:awslabs:startups:migration:ai-workload-profile",
   "title": "AI workload profile (provider-neutral observation contract)",
-  "description": "Provider-neutral ai-workload-profile.json observation contract. Render application discovery produces version 1.0 profiles; bedrock-migration-assessment consumes versions 1.0 and 1.1. The optional mantle_signals[] array records the code-detectable Mantle-only selectors (background_inference, web_search, server_side_tools, projects, workspaces) with evidence; it is valid at every schema_version. Structural validity does NOT imply an implemented detector, adapter, route, model mapping, or runtime-supported identity.",
+  "description": "Provider-neutral ai-workload-profile.json observation contract. Render application discovery produces version 1.0 profiles; bedrock-migration-assessment consumes versions 1.0, 1.1 and 1.2. The optional mantle_signals[] array records the code-detectable Mantle-only selectors (background_inference, web_search, server_side_tools, projects, workspaces) with evidence; it is valid at every schema_version. Structural validity does NOT imply an implemented detector, adapter, route, model mapping, or runtime-supported identity.",
   "type": "object",
   "required": ["schema_version", "ai_sources", "gateways"],
   "additionalProperties": false,
   "properties": {
-    "schema_version": {"description": "1.1 adds the optional integration, workloads, agentic_profile and tool_manifest fields; a 1.0 profile must not carry them.", "enum": ["1.0", "1.1"]},
+    "schema_version": {"description": "1.1 adds the optional integration, workloads, agentic_profile and tool_manifest fields; a 1.0 profile must not carry them. 1.2 adds the optional workloads[].gateway; a 1.0 or 1.1 profile must not carry it.", "enum": ["1.0", "1.1", "1.2"]},
     "ai_sources": {
       "description": "Retained AI sources. Semantic uniqueness is the provider and source_service pair; duplicate or overlapping pairs are invalid, while one provider through distinct services is valid. Projects verbatim (provider, source_service, model_families, model_evidence, models) into ai-migration-scenario.schema.json's aiSource.",
       "type": "array",
@@ -22,7 +22,7 @@
     },
     "integration": {"$ref": "#/definitions/integration"},
     "workloads": {
-      "description": "One entry per distinct (provider, source_service, model, sdk_method, structured_output) call pattern.",
+      "description": "One entry per distinct (provider, source_service, model, sdk_method, structured_output, gateway) call pattern.",
       "type": "array",
       "uniqueItems": true,
       "items": {"$ref": "#/definitions/workload"}
@@ -102,7 +102,8 @@
         "capability": {"$ref": "#/definitions/extensibleIdentity"},
         "capability_confidence": {"enum": ["high", "medium", "low"]},
         "structured_output": {"type": "boolean"},
-        "call_sites": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/callSite"}}
+        "call_sites": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/callSite"}},
+        "gateway": {"description": "The gateways[].product this call goes through; absent for a direct call. Schema 1.2 only.", "$ref": "#/definitions/gatewayIdentity"}
       }
     },
     "agent": {

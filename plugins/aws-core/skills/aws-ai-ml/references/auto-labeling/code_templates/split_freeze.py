@@ -19,8 +19,8 @@ from sagemaker.core import Attribution, set_attribution
 
 set_attribution(Attribution.SAGEMAKER_AGENT_PLUGIN)
 
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators.seed import split_state
 from sagemaker.ai_registry.data_preparer.exceptions import DataPreparerOperatorError
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators.seed import split_state
 
 # Cell 2: Run the action
 try:

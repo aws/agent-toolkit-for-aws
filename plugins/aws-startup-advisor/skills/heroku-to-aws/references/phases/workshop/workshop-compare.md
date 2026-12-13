@@ -26,8 +26,9 @@ For each entry in `index.scenarios[]` (stable order: baseline first, then by
    - Compute ← `design_constraints.compute_target.default` (or legacy `.value`)
    - Arch ← `workshop.cpu_architecture` or `x86_64`
 3. From `estimation_summary`: Premium / Balanced / Optimized $/mo and
-   `complexity_tier` (all three tiers — pitch compares Graviton Optimized vs
-   Multi-AZ Premium, not Balanced alone).
+   `complexity_tier` (all three tiers — pitch compares the commitment-priced
+   Optimized figure and the Multi-AZ Premium figure against Balanced, not
+   Balanced alone; an arm64 choice changes Balanced, not the tier rule).
 4. Mark the row active when `scenario_id == index.active_scenario_id`.
 
 ## Step 3: Present
@@ -43,8 +44,9 @@ Under the table:
 
 - One line of knob deltas for the active scenario vs baseline
   (`preferences_subset` from the active manifest).
-- If any scenario has a non-null `region_note`, quote it once (note: regional
-  deltas are qualitative; rates are cache-based).
+- If any scenario has a non-null `region_note`, quote it once. A listed Region
+  is us-east-1 rates × the family and line factors; an unlisted Region stays on us-east-1
+  rates with the mismatch stated.
 - `estimation_summary.calculator_url` is always `null` — no shareable calculator
   link is produced.
 - Remind: discovery inventory is frozen; Generate uses the **active** working-tree

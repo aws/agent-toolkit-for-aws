@@ -1,0 +1,11 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadNotificationTopic",
+      "Effect": "Allow",
+      "Action": "sns:GetTopicAttributes",
+      "Resource": "arn:[PARTITION]:sns:[REGION]:[ACCOUNT_ID]:[SNS_TOPIC_NAME]"
+    }
+  ]
+}

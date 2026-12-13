@@ -97,7 +97,16 @@ decision-refs/temporal.md ("If the user asks") — do not add it to the plan.
 **Skip this step entirely for `migrate`** (execution artifacts belong to the downstream plugins).
 For Build paths:
 
-- AgentCore + Harness → write a minimal `harness.json` skeleton with the selected services.
+- AgentCore + Harness → write a minimal `harness.yaml` + `system-prompt.md` pair in the
+  AgentCore CLI harness format (the one `agentcore add harness` scaffolds in
+  `app/<name>/`, and the same format as the POC phase's 3-H step 1 in
+  `references/phases/poc/poc.md`): `name`, `model.bedrockModelConfig.modelId`, the system
+  prompt in `system-prompt.md`, and only the selected services that have a `harness.yaml`
+  field, mapped as in 3-H step 1 (Memory → `memory.managedMemoryConfiguration`, Gateway → a
+  commented-out `TODO` remote MCP tool). `identity`, `observability`, `evaluations` and
+  `optimization` (in every unit's `agentcore_services`) and the other services are not
+  `harness.yaml` keys, and writing one makes `agentcore build` fail; name them in the plan,
+  not in the file. The CLI does not read a `harness.json`; do not write one.
   Include the exact `invocation_model_id` only when `live_verification.status == "passed"`;
   otherwise use `TODO: verify model id` and state that account access is unverified.
 - AgentCore + Framework / other runtimes → write a minimal framework starter note (entrypoint

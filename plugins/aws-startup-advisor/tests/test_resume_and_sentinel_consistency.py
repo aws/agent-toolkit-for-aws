@@ -28,34 +28,33 @@ AZURE_OPENAI = PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "phases"
 
 
 def test_gcp_discover_checks_anthropic_row_status_not_bare_existence() -> None:
+    # The usage sub-files now run the capture script, whose manifest carries `result`; the resume rule and the route
+    # output gate read it instead of per-row status, and the retry_pending carve-out is gone (the script deletes the key).
     text = GCP_DISCOVER.read_text(encoding="utf-8")
-    assert "status: \"ok\"" in text or "status == \"ok\"" in text, (
-        "gcp-to-aws discover.md no longer checks captures[] row status for "
-        "the Anthropic resume/route-output-gate (regressed to bare manifest "
-        "existence)"
+    resume = text[text.index("**Resuming a usage source.**"):text.index("**1e.")]
+    for needle in ("`complete` → execute from the sub-file's Step 3", "`key_invalid_mid_run` or `all_usage_failed` → consent was given",
+                   "No `result` key"):
+        assert needle in resume, f"gcp-to-aws discover.md resume rule lost: {needle}"
+    assert '`result: "complete"` -> require that source\'s usage profile' in text, (
+        "gcp-to-aws discover.md's route output gate no longer requires the usage profile only for a complete capture "
+        "(regressed to bare manifest existence)"
     )
-    assert "retry_pending" in text, (
-        "gcp-to-aws discover.md lost the retry_pending carve-out reference "
-        "for the Anthropic resume check"
-    )
+    assert "retry_pending" not in text, "gcp-to-aws discover.md still references the removed retry_pending carve-out"
 
 
 def test_azure_discover_checks_anthropic_row_status_not_bare_existence() -> None:
     text = AZURE_DISCOVER.read_text(encoding="utf-8")
-    assert "status: \"ok\"" in text, (
-        "azure-to-aws discover.md no longer checks captures[] row status for "
-        "the Anthropic resume gate (regressed to bare manifest existence)"
+    reentry = text[text.index("**Re-entry by capture manifest"):text.index("### OpenAI usage-API consent + capture")]
+    for needle in ('`result: "complete"` and the usage profile exists', '`result: "complete"` and no usage profile',
+                   '`result: "key_invalid_mid_run"` or `"all_usage_failed"`', "No `result` key"):
+        assert needle in reentry, f"azure-to-aws discover.md re-entry rule lost: {needle}"
+    assert "retry_pending" not in text, "azure-to-aws discover.md still references the removed retry_pending carve-out"
+    # The _postconditions assert must still distinguish a failed capture from a successful one.
+    assert "records result 'key_invalid_mid_run' or 'all_usage_failed'" in text, (
+        "azure-to-aws discover.md's usage postcondition no longer distinguishes a failed capture from a successful one"
     )
-    assert "retry_pending" in text, (
-        "azure-to-aws discover.md lost the retry_pending carve-out reference "
-        "for the Anthropic resume check"
-    )
-    # The _postconditions assert for Anthropic must no longer rely purely on
-    # the generic templated OpenAI-mirroring text without the row-status caveat.
-    assert "captures[] rows are ALL" in text, (
-        "azure-to-aws discover.md's Anthropic postcondition no longer "
-        "distinguishes an all-failed manifest from a successful capture"
-    )
+    assert "A manifest whose result is 'complete' requires the profile" in text
+    assert "substituting the Anthropic step, anthropic-capture/manifest.json, and anthropic-usage-profile.json" in text
 
 
 def test_azure_openai_discover_now_appends_workload_row() -> None:

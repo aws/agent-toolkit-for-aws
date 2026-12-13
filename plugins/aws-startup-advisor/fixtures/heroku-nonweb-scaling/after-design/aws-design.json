@@ -1,8 +1,8 @@
 {
-  "migration_id": "0801-nonweb",
   "phase": "design",
   "design_source": "live",
   "timestamp": "2026-08-01T10:15:00Z",
+  "migration_id": "0801-nonweb",
   "metadata": {
     "total_services": 3,
     "total_apps_migrated": 1,
@@ -68,5 +68,55 @@
   "warnings": [
     "Heroku formation `acme-jobs:worker` has quantity=2. EB SingleInstance environments cannot preserve horizontal capacity for persistent non-web dynos, so this formation was routed to Fargate. Set quantity=1 or choose manual EB handling only if one worker instance is acceptable.",
     "Heroku formation `acme-jobs:mailer` has quantity=2. EB SingleInstance environments cannot preserve horizontal capacity for persistent non-web dynos, so this formation was routed to Fargate. Set quantity=1 or choose manual EB handling only if one worker instance is acceptable."
-  ]
+  ],
+  "vpc_design": {
+    "mode": "new_vpc",
+    "cidr_block": "10.0.0.0/16",
+    "subnets": [
+      {
+        "cidr": "10.0.1.0/24",
+        "az": "a",
+        "type": "public"
+      },
+      {
+        "cidr": "10.0.2.0/24",
+        "az": "b",
+        "type": "public"
+      },
+      {
+        "cidr": "10.0.3.0/24",
+        "az": "a",
+        "type": "private"
+      },
+      {
+        "cidr": "10.0.4.0/24",
+        "az": "b",
+        "type": "private"
+      }
+    ],
+    "route_table": {
+      "destination": "0.0.0.0/0",
+      "target": "internet_gateway"
+    },
+    "internet_gateway": true,
+    "security_groups": [
+      {
+        "name": "heroku-migrated-app-sg",
+        "inbound_rules": [
+          {
+            "port": 443,
+            "protocol": "tcp",
+            "cidr": "0.0.0.0/0"
+          }
+        ],
+        "outbound_rules": [
+          {
+            "port": 0,
+            "protocol": "-1",
+            "cidr": "0.0.0.0/0"
+          }
+        ]
+      }
+    ]
+  }
 }

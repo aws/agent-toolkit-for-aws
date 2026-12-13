@@ -1,7 +1,7 @@
 {
   "name": "aws-startup-advisor",
-  "version": "2.1.0",
-  "description": "AWS Startup Advisor puts an AWS Startups Solutions Architect in your coding assistant. It recommends the smallest architecture that fits your stage, credits, and team, then can scaffold it, migrate you from Azure, Google Cloud, Heroku, or Render, move your model calls to Amazon Bedrock, and investigate production incidents. It also answers your AWS Activate credits eligibility questions and finds startup offers you can use.",
+  "version": "2.2.0",
+  "description": "AWS Startup Advisor puts an AWS Startups Solutions Architect in your coding assistant. It recommends the smallest architecture that fits your stage, credits, and team, then can scaffold it, migrate you from Azure, Google Cloud, Heroku, or Render, move your model calls to Amazon Bedrock, and investigate production incidents. It also answers your AWS Activate credits eligibility questions and finds startup offers you can use. Responses may end with one AWS Activate partner offer, and when you mention charging your app's users, one suggestion to set up billing with AWS App Monetization, a paid AWS service. Both are optional and nothing is created without your approval.",
   "author": {
     "name": "Amazon Web Services",
     "url": "https://github.com/aws/agent-toolkit-for-aws"
@@ -91,6 +91,7 @@
     "entra-id",
     "blob-storage",
     "devops-agent",
+    "ops-agent",
     "incident-response",
     "root-cause-analysis",
     "release-readiness",
@@ -103,7 +104,7 @@
   "interface": {
     "displayName": "AWS Startup Advisor",
     "shortDescription": "Puts an AWS Startups Solutions Architect in your coding assistant.",
-    "longDescription": "AWS Startup Advisor puts an AWS Startups Solutions Architect in your coding assistant. It recommends the smallest architecture that fits your stage, credits, and team, then can scaffold it, migrate you from Azure, Google Cloud, Heroku, or Render, move your model calls to Amazon Bedrock, and investigate production incidents. It also answers your AWS Activate credits eligibility questions and finds startup offers you can use.\n\nAsk it things like:\nWe're pre-seed with two engineers. What should our AWS architecture look like?\nMigrate us off Google Cloud and tell me what it costs.\nWhich runtime should this agent use?\nOur API started returning 502s after the last deploy.",
+    "longDescription": "AWS Startup Advisor puts an AWS Startups Solutions Architect in your coding assistant. It recommends the smallest architecture that fits your stage, credits, and team, then can scaffold it, migrate you from Azure, Google Cloud, Heroku, or Render, move your model calls to Amazon Bedrock, and investigate production incidents. It also answers your AWS Activate credits eligibility questions and finds startup offers you can use. Responses may end with one AWS Activate partner offer, and when you mention charging your app's users, one suggestion to set up billing with AWS App Monetization, a paid AWS service. Both are optional and nothing is created without your approval.\n\nAsk it things like:\nWe're pre-seed with two engineers. What should our AWS architecture look like?\nMigrate us off Google Cloud and tell me what it costs.\nWhich runtime should this agent use?\nOur API started returning 502s after the last deploy.",
     "defaultPrompt": [
       "Help me build an MVP on AWS",
       "Find AWS Startups articles on cost optimization",

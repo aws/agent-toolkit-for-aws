@@ -1,6 +1,6 @@
 {
   "_comment": "Shared AWS infrastructure pricing rates (us-east-1, USD) for the estimate phase. Rates evolve on AWS's cadence, independent of the cost algorithm, so they live here as DATA and the estimate procedure does a lookup, not a guess. Each service carries its rates + a multi_az_handling key; the cost FORMULAS live in the estimate phase's prose (the algorithm is not data). Consumed by the heroku-to-aws and azure-to-aws skills; intended to be shared with gcp-to-aws, which still has its own markdown cache. AI-model / DynamoDB / Redshift / Athena / SageMaker rates are NOT here (they remain in the gcp-to-aws pricing cache). Lambda WAS on that exclusion list and no longer is — azure-to-aws maps consumption-plan Function Apps to Lambda, so the rates were harvested here from gcp's cache.",
-  "_region_warning": "EVERY rate in this file is _meta.region (us-east-1) and there is no multiplier. A design targeting another region is being priced with us-east-1 numbers: eu-west-1 and eu-central-1 run roughly 5-12% higher for compute and RDS, and some services differ more. This file cannot fix that on its own — the consuming estimate MUST compare the design's target region against _meta.region and, when they differ, state the mismatch next to every total and widen the accuracy band. Pricing is cache-only — there is no live pricing lookup to reprice against, so the mismatch is stated rather than corrected. Silently presenting us-east-1 figures as a eu-west-1 estimate is the failure this key exists to prevent.",
+  "_region_warning": "EVERY rate in this file is _meta.region (us-east-1). For a design targeting another region, apply region_multipliers.line_factors[<region>][<line>] to each key named in region_multipliers.lines and region_multipliers.factors[<region>][<family>] to every other line of that family, and say so next to every total (region and factors applied). Widen the accuracy band only when an applied factor is other than 1.00. For a region not in region_multipliers, price at us-east-1, state the mismatch next to every total, and widen the accuracy band \u2014 never present us-east-1 figures as another region's estimate.",
   "_meta": {
     "last_updated": "2026-11-09",
     "region": "us-east-1",
@@ -27,6 +27,20 @@
   "alb": {
     "monthly_fixed": 16.43,
     "per_lcu_hour": 0.008
+  },
+  "waf": {
+    "_comment": "AWS WAF (WAFv2, REGIONAL scope) rates (us-east-1). Verified 2026-12-01 via the AWS Pricing MCP server (get_pricing, us-east-1, OnDemand), service code awswaf: USE1-WebACLV2 $5.00/month, USE1-RuleV2 $1.00/month, USE1-RequestV2-Tier0 $0.0000006/request. Shield Standard is included at no charge.",
+    "web_acl_monthly": 5.0,
+    "rule_monthly": 1.0,
+    "per_million_requests": 0.6,
+    "multi_az_handling": "intrinsic",
+    "_note": "A managed rule group counts as one rule. The shared ACL heroku-to-aws emits has 3 rules (three AWS managed rule groups); a Trusted-IP-restricted ACL has 4 (plus block-outside-trusted-ranges). Bot Control, Fraud Control, CAPTCHA and Shield Advanced are not priced here and are never emitted by default."
+  },
+  "waf_pricing_from_2027_02_01": {
+    "effective": "2027-02-01",
+    "_comment": "AWS WAF pricing changes for usage from 2027-02-01 (aws.amazon.com/waf/pricing, read 2026-12-01 via the AWS Knowledge MCP server): web ACL, rule and rule-group charges are removed; billing becomes $0.01 per hour per protected resource (a web ACL association, about $7.30/month per ALB) plus $0.60 per million base requests, same in every Region. Through 2027-01-31 the `waf` block above applies. At the first pricing refresh on or after 2027-02-01 replace `waf.web_acl_monthly` and `waf.rule_monthly` with `protected_resource_hourly` 0.01 and re-derive the estimate rows (one ALB with a three-rule ACL moves from $8.00 to $7.30 fixed).",
+    "protected_resource_hourly": 0.01,
+    "per_million_requests": 0.6
   },
   "nlb": {
     "monthly_fixed": 16.43,
@@ -441,5 +455,84 @@
     "aws_batch": "AWS Batch has no Price List service code (service-code search for 'batch' returned none on 2026-11-14) and AWS documents no additional charge for Batch itself. The EC2/Fargate/Lambda capacity it launches is priced on its own lines.",
     "elastic_beanstalk": "Elastic Beanstalk has no Price List service code (service-code search for 'beanstalk' returned none on 2026-11-14) and AWS documents no additional charge for the service itself. Its EC2 instances, EBS root volumes, load balancer and data transfer are priced on their own lines (ec2, ebs, alb).",
     "cicd_ephemeral_stack": "A preview environment is delivery behavior, not an AWS resource. The resources it creates are priced on their own lines; lifetime-dependent cost is a consideration, not a standalone rate."
+  },
+  "region_multipliers": {
+    "_comment": "Multiply a us-east-1 rate in this file by the family factor for the design's target_region, or by the line factor when the rate's key is named in `lines`. Derived 2026-12-01 from the AWS Price List API (aws pricing get-products) on a fixed basket: compute = Fargate vCPU-hour and EC2 t3.medium Linux; database = RDS PostgreSQL db.t4g.medium Multi-AZ; cache = ElastiCache Valkey cache.t4g.small; networking = NAT Gateway hour and ALB hour. Family factors are basket means rounded to 0.01. Line factors are measured on the line itself (tools/region-line-rates.py through the AWS Price List API; `_line_evidence` holds the raw rates and a test recomputes the factors from it), because storage, I/O and per-GB rates do not move with the instance-hour basket: in ap-southeast-1 Aurora storage is x1.10 against a database factor of 1.57. Both carry the file's +/-5-10% band plus a few points, so widen accuracy_confidence one step when a factor other than 1.00 is applied. A region not listed is priced at us-east-1 rates with the mismatch stated (the _region_warning rule).",
+    "basis_region": "us-east-1",
+    "families": {
+      "compute": "fargate, ec2, eks node_rates_monthly, lambda",
+      "database": "rds_postgresql, aurora_postgresql, rds_proxy, dms",
+      "cache": "elasticache, elasticache_serverless",
+      "networking": "nat_gateway, alb, nlb, route53, cloud_map"
+    },
+    "unmultiplied": "cloudwatch, secrets_manager, sqs, sns, ecr, efs, step_functions, eventbridge_scheduler, ssm_parameter_store, cognito, waf, waf_pricing_from_2027_02_01, msk, lambda_durable_functions, ses, eventbridge, amazon_mq, opensearch, cloudfront: price at us-east-1 and state the mismatch. For cloudwatch, secrets_manager, sqs, sns, ecr, efs, step_functions, eventbridge_scheduler, ssm_parameter_store, cognito, waf and waf_pricing_from_2027_02_01 the regional spread is small or the service is global (the 2027 WAF rates are the same in every Region). For msk, lambda_durable_functions, ses, eventbridge, amazon_mq, opensearch and cloudfront the regional spread was not measured. s3 and ebs are not here: their storage rates are in `lines` and take a measured line factor.",
+    "factors": {
+      "us-east-1": {"compute": 1.0, "database": 1.0, "cache": 1.0, "networking": 1.0},
+      "us-east-2": {"compute": 1.0, "database": 1.0, "cache": 1.0, "networking": 1.0},
+      "us-west-2": {"compute": 1.0, "database": 1.0, "cache": 1.0, "networking": 1.0},
+      "eu-west-1": {"compute": 1.05, "database": 1.07, "cache": 1.06, "networking": 1.09},
+      "eu-west-2": {"compute": 1.14, "database": 1.12, "cache": 1.12, "networking": 1.14},
+      "eu-central-1": {"compute": 1.15, "database": 1.16, "cache": 1.12, "networking": 1.18},
+      "eu-north-1": {"compute": 1.07, "database": 1.01, "cache": 1.22, "networking": 1.04},
+      "ap-southeast-1": {"compute": 1.26, "database": 1.57, "cache": 1.5, "networking": 1.22},
+      "ap-southeast-2": {"compute": 1.23, "database": 1.57, "cache": 1.5, "networking": 1.22},
+      "ap-south-1": {"compute": 1.06, "database": 1.29, "cache": 1.28, "networking": 1.15},
+      "ap-northeast-1": {"compute": 1.28, "database": 1.57, "cache": 1.53, "networking": 1.23},
+      "ca-central-1": {"compute": 1.11, "database": 1.09, "cache": 1.09, "networking": 1.11},
+      "sa-east-1": {"compute": 1.67, "database": 2.13, "cache": 1.91, "networking": 1.79}
+    },
+    "_evidence": {
+      "us-east-1": {"fargate_vcpu": 0.04048, "ec2_t3_medium": 0.0416, "rds_pg_t4g_medium_multiaz": 0.129, "elasticache_t4g_small_valkey": 0.0256, "nat_hour": 0.045, "alb_hour": 0.0225},
+      "us-east-2": {"fargate_vcpu": 0.04048, "ec2_t3_medium": 0.0416, "rds_pg_t4g_medium_multiaz": 0.129, "elasticache_t4g_small_valkey": 0.0256, "nat_hour": 0.045, "alb_hour": 0.0225},
+      "us-west-2": {"fargate_vcpu": 0.04048, "ec2_t3_medium": 0.0416, "rds_pg_t4g_medium_multiaz": 0.129, "elasticache_t4g_small_valkey": 0.0256, "nat_hour": 0.045, "alb_hour": 0.0225},
+      "eu-west-1": {"fargate_vcpu": 0.04048, "ec2_t3_medium": 0.0456, "rds_pg_t4g_medium_multiaz": 0.138, "elasticache_t4g_small_valkey": 0.0272, "nat_hour": 0.048, "alb_hour": 0.0252},
+      "eu-west-2": {"fargate_vcpu": 0.04656, "ec2_t3_medium": 0.0472, "rds_pg_t4g_medium_multiaz": 0.145, "elasticache_t4g_small_valkey": 0.0288, "nat_hour": 0.05, "alb_hour": 0.02646},
+      "eu-central-1": {"fargate_vcpu": 0.04656, "ec2_t3_medium": 0.048, "rds_pg_t4g_medium_multiaz": 0.149, "elasticache_t4g_small_valkey": 0.0288, "nat_hour": 0.052, "alb_hour": 0.027},
+      "eu-north-1": {"fargate_vcpu": 0.0445, "ec2_t3_medium": 0.0432, "rds_pg_t4g_medium_multiaz": 0.13, "elasticache_t4g_small_valkey": 0.0312, "nat_hour": 0.046, "alb_hour": 0.02394},
+      "ap-southeast-1": {"fargate_vcpu": 0.05056, "ec2_t3_medium": 0.0528, "rds_pg_t4g_medium_multiaz": 0.203, "elasticache_t4g_small_valkey": 0.0384, "nat_hour": 0.059, "alb_hour": 0.0252},
+      "ap-southeast-2": {"fargate_vcpu": 0.04856, "ec2_t3_medium": 0.0528, "rds_pg_t4g_medium_multiaz": 0.203, "elasticache_t4g_small_valkey": 0.0384, "nat_hour": 0.059, "alb_hour": 0.0252},
+      "ap-south-1": {"fargate_vcpu": 0.04256, "ec2_t3_medium": 0.0448, "rds_pg_t4g_medium_multiaz": 0.167, "elasticache_t4g_small_valkey": 0.0328, "nat_hour": 0.056, "alb_hour": 0.0239},
+      "ap-northeast-1": {"fargate_vcpu": 0.05056, "ec2_t3_medium": 0.0544, "rds_pg_t4g_medium_multiaz": 0.202, "elasticache_t4g_small_valkey": 0.0392, "nat_hour": 0.062, "alb_hour": 0.0243},
+      "ca-central-1": {"fargate_vcpu": 0.04456, "ec2_t3_medium": 0.0464, "rds_pg_t4g_medium_multiaz": 0.141, "elasticache_t4g_small_valkey": 0.028, "nat_hour": 0.05, "alb_hour": 0.02475},
+      "sa-east-1": {"fargate_vcpu": 0.0696, "ec2_t3_medium": 0.0672, "rds_pg_t4g_medium_multiaz": 0.275, "elasticache_t4g_small_valkey": 0.0488, "nat_hour": 0.093, "alb_hour": 0.034}
+    },
+    "lines": {
+      "ebs_gp3": ["ebs.gp3_per_gb_month"],
+      "rds_postgresql_storage": ["rds_postgresql.storage_per_gb_month"],
+      "aurora_postgresql_storage": ["aurora_postgresql.storage_per_gb_month"],
+      "aurora_postgresql_io": ["aurora_postgresql.io_per_million"],
+      "nat_gateway_per_gb": ["nat_gateway.per_gb_processed"],
+      "s3_standard_storage": ["fast_path_services.s3.storage_per_gb_month", "fast_path_services.s3.monthly_baseline_est"]
+    },
+    "line_factors": {
+      "us-east-1": {"ebs_gp3": 1.0, "rds_postgresql_storage": 1.0, "aurora_postgresql_storage": 1.0, "aurora_postgresql_io": 1.0, "nat_gateway_per_gb": 1.0, "s3_standard_storage": 1.0},
+      "us-east-2": {"ebs_gp3": 1.0, "rds_postgresql_storage": 1.0, "aurora_postgresql_storage": 1.0, "aurora_postgresql_io": 1.0, "nat_gateway_per_gb": 1.0, "s3_standard_storage": 1.0},
+      "us-west-2": {"ebs_gp3": 1.0, "rds_postgresql_storage": 1.0, "aurora_postgresql_storage": 1.0, "aurora_postgresql_io": 1.0, "nat_gateway_per_gb": 1.0, "s3_standard_storage": 1.0},
+      "eu-west-1": {"ebs_gp3": 1.1, "rds_postgresql_storage": 1.1, "aurora_postgresql_storage": 1.1, "aurora_postgresql_io": 1.1, "nat_gateway_per_gb": 1.07, "s3_standard_storage": 1.0},
+      "eu-west-2": {"ebs_gp3": 1.16, "rds_postgresql_storage": 1.16, "aurora_postgresql_storage": 1.0, "aurora_postgresql_io": 1.0, "nat_gateway_per_gb": 1.11, "s3_standard_storage": 1.04},
+      "eu-central-1": {"ebs_gp3": 1.19, "rds_postgresql_storage": 1.19, "aurora_postgresql_storage": 1.19, "aurora_postgresql_io": 1.1, "nat_gateway_per_gb": 1.16, "s3_standard_storage": 1.07},
+      "eu-north-1": {"ebs_gp3": 1.04, "rds_postgresql_storage": 1.04, "aurora_postgresql_storage": 1.1, "aurora_postgresql_io": 1.05, "nat_gateway_per_gb": 1.02, "s3_standard_storage": 1.0},
+      "ap-southeast-1": {"ebs_gp3": 1.2, "rds_postgresql_storage": 1.2, "aurora_postgresql_storage": 1.1, "aurora_postgresql_io": 1.1, "nat_gateway_per_gb": 1.31, "s3_standard_storage": 1.09},
+      "ap-southeast-2": {"ebs_gp3": 1.2, "rds_postgresql_storage": 1.2, "aurora_postgresql_storage": 1.1, "aurora_postgresql_io": 1.1, "nat_gateway_per_gb": 1.31, "s3_standard_storage": 1.09},
+      "ap-south-1": {"ebs_gp3": 1.14, "rds_postgresql_storage": 1.14, "aurora_postgresql_storage": 1.1, "aurora_postgresql_io": 1.1, "nat_gateway_per_gb": 1.24, "s3_standard_storage": 1.09},
+      "ap-northeast-1": {"ebs_gp3": 1.2, "rds_postgresql_storage": 1.2, "aurora_postgresql_storage": 1.2, "aurora_postgresql_io": 1.2, "nat_gateway_per_gb": 1.38, "s3_standard_storage": 1.09},
+      "ca-central-1": {"ebs_gp3": 1.1, "rds_postgresql_storage": 1.1, "aurora_postgresql_storage": 1.1, "aurora_postgresql_io": 1.1, "nat_gateway_per_gb": 1.11, "s3_standard_storage": 1.09},
+      "sa-east-1": {"ebs_gp3": 1.9, "rds_postgresql_storage": 1.9, "aurora_postgresql_storage": 1.9, "aurora_postgresql_io": 1.4, "nat_gateway_per_gb": 2.07, "s3_standard_storage": 1.76}
+    },
+    "_line_evidence": {
+      "us-east-1": {"ebs_gp3": 0.08, "rds_postgresql_storage": 0.23, "aurora_postgresql_storage": 0.1, "aurora_postgresql_io": 0.2, "nat_gateway_per_gb": 0.045, "s3_standard_storage": 0.023},
+      "us-east-2": {"ebs_gp3": 0.08, "rds_postgresql_storage": 0.23, "aurora_postgresql_storage": 0.1, "aurora_postgresql_io": 0.2, "nat_gateway_per_gb": 0.045, "s3_standard_storage": 0.023},
+      "us-west-2": {"ebs_gp3": 0.08, "rds_postgresql_storage": 0.23, "aurora_postgresql_storage": 0.1, "aurora_postgresql_io": 0.2, "nat_gateway_per_gb": 0.045, "s3_standard_storage": 0.023},
+      "eu-west-1": {"ebs_gp3": 0.088, "rds_postgresql_storage": 0.254, "aurora_postgresql_storage": 0.11, "aurora_postgresql_io": 0.22, "nat_gateway_per_gb": 0.048, "s3_standard_storage": 0.023},
+      "eu-west-2": {"ebs_gp3": 0.0928, "rds_postgresql_storage": 0.266, "aurora_postgresql_storage": 0.1, "aurora_postgresql_io": 0.2, "nat_gateway_per_gb": 0.05, "s3_standard_storage": 0.024},
+      "eu-central-1": {"ebs_gp3": 0.0952, "rds_postgresql_storage": 0.274, "aurora_postgresql_storage": 0.119, "aurora_postgresql_io": 0.22, "nat_gateway_per_gb": 0.052, "s3_standard_storage": 0.0245},
+      "eu-north-1": {"ebs_gp3": 0.0836, "rds_postgresql_storage": 0.24, "aurora_postgresql_storage": 0.11, "aurora_postgresql_io": 0.21, "nat_gateway_per_gb": 0.046, "s3_standard_storage": 0.023},
+      "ap-southeast-1": {"ebs_gp3": 0.096, "rds_postgresql_storage": 0.276, "aurora_postgresql_storage": 0.11, "aurora_postgresql_io": 0.22, "nat_gateway_per_gb": 0.059, "s3_standard_storage": 0.025},
+      "ap-southeast-2": {"ebs_gp3": 0.096, "rds_postgresql_storage": 0.276, "aurora_postgresql_storage": 0.11, "aurora_postgresql_io": 0.22, "nat_gateway_per_gb": 0.059, "s3_standard_storage": 0.025},
+      "ap-south-1": {"ebs_gp3": 0.0912, "rds_postgresql_storage": 0.262, "aurora_postgresql_storage": 0.11, "aurora_postgresql_io": 0.22, "nat_gateway_per_gb": 0.056, "s3_standard_storage": 0.025},
+      "ap-northeast-1": {"ebs_gp3": 0.096, "rds_postgresql_storage": 0.276, "aurora_postgresql_storage": 0.12, "aurora_postgresql_io": 0.24, "nat_gateway_per_gb": 0.062, "s3_standard_storage": 0.025},
+      "ca-central-1": {"ebs_gp3": 0.088, "rds_postgresql_storage": 0.254, "aurora_postgresql_storage": 0.11, "aurora_postgresql_io": 0.22, "nat_gateway_per_gb": 0.05, "s3_standard_storage": 0.025},
+      "sa-east-1": {"ebs_gp3": 0.152, "rds_postgresql_storage": 0.438, "aurora_postgresql_storage": 0.19, "aurora_postgresql_io": 0.28, "nat_gateway_per_gb": 0.093, "s3_standard_storage": 0.0405}
+    }
   }
 }

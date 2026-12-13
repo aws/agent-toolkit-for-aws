@@ -25,7 +25,7 @@ def test_file_exists():
 def test_tier1_eliminations_present():
     text = _text()
     for runtime, reason_fragment in [
-        ("Lambda classic", "15-min cap"),
+        ("Lambda classic", "30-min cap"),
         ("AgentCore Runtime", "8-hour max execution"),
         ("Lambda MicroVMs", "resident-polling cost"),
     ]:

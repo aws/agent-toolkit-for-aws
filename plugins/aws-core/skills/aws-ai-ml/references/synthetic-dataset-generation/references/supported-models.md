@@ -1,15 +1,18 @@
 # Supported Models
 
 `SampleGenerationModelConfig.ModelId` and each
-`SampleVerificationModelConfigs[].ModelId` take the ID from the table below,
-and every model in it works for both. The service rejects any other ID. No API
-lists this allowlist, and it changes as models are added or retired, so if the
-service rejects an ID the user asked for, report the validation error instead
-of guessing a different ID.
+`SampleVerificationModelConfigs[].ModelId` take an ID from the table below.
+The two roles have separate allow-lists: Mistral 7B Instruct
+(`mistral.mistral-7b-instruct-v0:2`) is accepted for generation only. The
+service rejects an ID outside its role's list: CreateJob fails with a
+`ValidationException` that names the role's field and lists that role's
+allowed IDs, and no job is created. No API lists these allow-lists, and they
+change as models are added or retired, so if the service rejects an ID the
+user asked for, report the validation error instead of guessing a different
+ID.
 
 | Model | ID | Code generation |
 |---|---|---|
-| Claude Sonnet 4 | `us.anthropic.claude-sonnet-4-20250514-v1:0` | Yes |
 | Claude Sonnet 4.5 | `us.anthropic.claude-sonnet-4-5-20250929-v1:0` | Yes |
 | Claude Sonnet 4.6 | `us.anthropic.claude-sonnet-4-6` | Yes |
 | Claude Sonnet 5 | `us.anthropic.claude-sonnet-5` | Yes |

@@ -28,7 +28,7 @@ HANDOFF_FILES = [
 ]
 
 UPFRONT_NOTICE = PLUGIN_ROOT / "skills" / "shared" / "migration" / "upfront-credits.md"
-LLM_SKILL = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "SKILL.md"
+LLM_ASSESS = PLUGIN_ROOT / "skills" / "llm-to-bedrock" / "references" / "assess.md"  # llm-to-bedrock Phase A, moved out of SKILL.md
 PLUGIN_README = PLUGIN_ROOT / "README.md"
 UPFRONT_DISCOVER_FILES = {
     "gcp": PLUGIN_ROOT / "skills" / "gcp-to-aws" / "references" / "phases" / "discover" / "discover.md",
@@ -59,8 +59,13 @@ def test_migration_credit_notice_is_vendored_and_qualified() -> None:
     assert APPROVED_CREDIT_COPY in text
     assert all(unsupported not in text for unsupported in SUPERSEDED_CREDIT_COPY)
     assert "plan.json" in text and "migrate/credits" in text
-    assert "from a supported platform" in text
-    assert "except that a mixed infrastructure and AI Azure assessment does not yet" in text
+    # Some runs (AI-only, mixed infrastructure plus AI on Azure) write no plan.json, so the
+    # notice promises the file only when the run reports producing it, without naming platforms.
+    assert "If this assessment produces a `plan.json` file" in text
+    assert "Azure" not in text
+    # Same product name as the closing What's next block.
+    assert "Startups Migrate" not in text
+    assert "[AWS Startup Advisor](" in text
     # Name no platform the writer does not import (Render is gated off).
     assert "Render" not in text
     assert "upload below" not in text.lower()
@@ -96,17 +101,20 @@ def test_readme_uses_qualification_based_migration_credit_copy() -> None:
     assert "GCP, Heroku, and Render currently write importable plans" not in text
 
 
-def test_llm_a1_preinitializes_provider_state_in_the_selected_directory() -> None:
-    llm_text = LLM_SKILL.read_text(encoding="utf-8")
+def test_llm_a1_runs_assess_through_bma_without_writing_provider_state() -> None:
+    llm_text = LLM_ASSESS.read_text(encoding="utf-8")
     a1 = llm_text[
         llm_text.index("### A1 — Run Discover, Clarify, Design, and Estimate"):
         llm_text.index("### A2 — Confirm Assess is complete")
     ]
-    assert "Never create provider state in another path" in a1
-    assert "`GCP_TO_AWS` or `AZURE_TO_AWS`" in a1
-    assert "skip the provider's resume/Fresh prompt" in a1
-    assert "`initiated_by` to `LLM_TO_BEDROCK`" in a1
-    assert "genuinely unused" in a1
+    # #389 stage 3b: Assess runs through bedrock-migration-assessment only, in its own run dir
+    assert "$BMA_BASE/SKILL.md" in a1
+    assert "$REPO/.migration/bma-MMDD-HHMM/" in a1
+    assert "is not reused" in a1
+    # the old gcp/azure preinitialization is gone: llm-to-bedrock writes no provider state
+    assert "$ASSESS_BASE" not in a1
+    assert "`initiated_by` to `LLM_TO_BEDROCK`" not in a1
+    assert "`GCP_TO_AWS` or `AZURE_TO_AWS`" not in a1
     # the LLM-only offer is gone until this flow can write plan.json
     assert "upfront-credits-llm" not in a1
     assert ".llm-upfront-credits-offered" not in llm_text
@@ -444,3 +452,27 @@ def test_the_address_rule_comes_before_the_verbatim_instruction() -> None:
         block = text.index("**💬 What's next**", verbatim)
         assert rule < verbatim < block, f.name
         assert RULE_TEXT not in text[verbatim:block], f.name
+
+
+def test_agent_advisor_uses_one_host_identifier_for_the_provider_state_and_the_assessment() -> None:
+    plan_dir = AGENT_ADVISOR_MIGRATION_PLAN.parent
+    advisor_text = AGENT_ADVISOR_MIGRATION_PLAN.read_text(encoding="utf-8")
+    track_text = (plan_dir / "migration-plan-ai-track.md").read_text(encoding="utf-8")
+    assert '"initiated_by": "AGENT_ADVISOR"' in advisor_text
+    assert "host identifier `AGENT_ADVISOR`" in track_text
+
+
+def test_migration_credit_amount_lives_only_in_the_upfront_notice() -> None:
+    # The dollar amount has one source. The closing handoff says "the AWS migration credits you qualify for"
+    # because the site decides the amount; a second copy of "$1,500" would drift.
+    skills = PLUGIN_ROOT / "skills"
+    allowed = {UPFRONT_NOTICE} | {
+        p for p in skills.glob("*-to-aws/references/vendored/migration/upfront-credits.md")
+    }
+    assert len(allowed) == 5, f"expected the notice plus 4 vendored copies, found {len(allowed)}"
+    offenders = [
+        str(f.relative_to(PLUGIN_ROOT))
+        for f in skills.rglob("*.md")
+        if f not in allowed and "$1,500 in AWS" in f.read_text(encoding="utf-8")
+    ]
+    assert not offenders, f"AWS credit amount restated outside upfront-credits.md: {offenders}"

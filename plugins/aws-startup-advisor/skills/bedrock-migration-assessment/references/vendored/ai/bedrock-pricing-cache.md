@@ -188,7 +188,7 @@ Active image generation models on Bedrock. Priced **per image** (not per token).
 
 Image editing services (inpaint, erase, upscale, etc.) are priced at $0.03–$0.60/operation. See [Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) for full list.
 
-> **Cost comparison note:** DALL-E 3 (OpenAI) charges $0.04–$0.12/image depending on resolution. Google Imagen charges per character of prompt. When comparing, use per-image cost directly — do not convert Stability AI prices to per-token equivalents.
+> **Cost comparison note:** DALL-E 3 (OpenAI) charges $0.04–$0.12/image depending on resolution. Google Imagen charges per generated image (`source-provider-pricing.md`, Google Imagen). When comparing, use per-image cost directly — do not convert Stability AI prices to per-token equivalents.
 
 ### Anthropic Claude — batch & prompt cache (Standard, US East N. Virginia)
 

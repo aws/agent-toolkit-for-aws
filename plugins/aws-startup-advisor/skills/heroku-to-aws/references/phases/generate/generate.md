@@ -7,10 +7,21 @@ _input:
   - estimation-infra.json
   - preferences.json
   - heroku-resource-inventory.json
+_knowledge:
+  - { file: references/phases/generate/generate-docs-phase2-template.md, _when: "aws-design.json has a service with aws_service containing 'RDS PostgreSQL' or 'Aurora PostgreSQL', OR aws_service == 'ElastiCache Valkey' OR aws_service == 'ElastiCache Redis' OR aws_service == 'Amazon MSK' (has_data_store); rendered into MIGRATION_GUIDE.md by the docs fragment" }
 _fragments:
   - _id: terraform
     _trigger: { _always: true }
     _file: phases/generate/generate-terraform.md
+  - _id: terraform-beanstalk
+    _trigger: { _when: "aws-design.json has a service with aws_service == 'Elastic Beanstalk'" }
+    _file: phases/generate/generate-terraform-beanstalk.md
+  - _id: terraform-dns
+    _trigger: { _when: "preferences.json data.dns_strategy == 'route53' AND at least one heroku-resource-inventory.json domain belongs to a heroku_app whose web formation is Elastic Beanstalk or Fargate in aws-design.json" }
+    _file: phases/generate/generate-terraform-dns.md
+  - _id: docs-data
+    _trigger: { _when: "aws-design.json has a service with aws_service containing 'RDS PostgreSQL' or 'Aurora PostgreSQL', OR aws_service == 'ElastiCache Valkey' OR aws_service == 'ElastiCache Redis' OR aws_service == 'Amazon MSK'" }
+    _file: phases/generate/generate-docs-data.md
   - _id: docs
     _trigger: { _always: true }
     _file: phases/generate/generate-docs.md
@@ -46,8 +57,12 @@ _preconditions:
     _on_failure: _halt_and_inform
   - _check_file_exists: [aws-design.json, estimation-infra.json, preferences.json, heroku-resource-inventory.json]
     _on_failure: _unrecoverable
+  - _assert: "region-availability.json, when present and current, has region_verdict ok or unverified. Current means its target_region equals preferences.json `global.target_region` and its services[].aws_service values are exactly the distinct `aws_service` strings of aws-design.json `services[]`; a file that is not current describes another design (Region or services changed since it was written): ignore it, tell the user the Region check is out of date for this design and that re-running Design refreshes it, and continue. A blocked verdict on a current file stops Generate (Terraform for a service the Region does not offer cannot apply): tell the user which services, and offer another Region (re-run Design) or removing them. An absent file means Design ran before the check existed; say the Region was not checked and continue."
+    _on_failure: _halt_and_inform
   - _validate_json: [aws-design.json, estimation-infra.json, preferences.json, heroku-resource-inventory.json]
     _on_failure: _unrecoverable
+  - _assert: "Tier-basis check: estimation-infra.json projected_costs._premium_basis and projected_costs._optimized_basis are both present. If either is absent the file predates the current Premium / Optimized definitions: tell the user its Premium and Optimized figures were produced under the earlier tier definitions and offer to re-run Estimate first (a user-confirmed re-run, never a silent repair; set phases.estimate and phases.generate back to pending only if they accept). If they decline, continue, and the report's reading guide states the earlier-definitions notice (report-decision-core.md, How to read cost tiers) instead of the new derivations."
+    _on_failure: _halt_and_inform
   - _assert: "preferences.json metadata.questions_deferred_to_generate is absent or an empty array — every Generate-time question Clarify defaulted (Q4 maintenance window, Q6c DB migration method, Q12d EB deploy method) was asked at the Decision gate's 'Confirm execution choices' step (estimate-assemble.md). A non-empty array means MIGRATION_GUIDE.md / Terraform is about to be written against an answer the user never gave; return to that step."
     _on_failure: _halt_and_inform
   - _assert: "When the design contains RDS PostgreSQL or Aurora PostgreSQL, rds-windows.json exists with the validated backup_window and maintenance_window prepared from current confirmed preferences by the main-window Decision gate. If absent or invalid, return to that gate before dispatch; the worker must not compute these using its policy-only shell."
@@ -73,7 +88,7 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "if preferences.json data.dns_strategy (the field Clarify Q10 writes; there is no global.dns_strategy) is 'route53' and at least one heroku-resource-inventory.json resource_type 'domain' resource belongs to a heroku_app whose web formation is an Elastic Beanstalk or Fargate service in aws-design.json, then terraform/dns.tf exists and declares hosted_zone_ids (map, one zone per hostname), heroku_dns_targets, heroku_apex_ips, and cutover_weight variables, a per-hostname local.aws_targets map (no shared scalar target), weighted apex_heroku/apex_aws records, and an aws_acm_certificate_validation resource, and no terraform file declares var.acm_certificate_arn; otherwise — including every EKS design and every domain whose app has no EB/Fargate web service — terraform/dns.tf does not exist and such domains are listed in generation-warnings.json"
     _on_failure: _halt_and_inform
-  - _assert: "migration-report.html has decision-summary, exec-costs, cost-optimization, next-steps, and draft-for-review footer; if scenarios/index.json has ≥2 scenarios, also what-if-scenarios"
+  - _assert: "migration-report.html has decision-summary (with Migrate if / Stay entirely if and a Next steps ordered list), exec-share, exec-services, exec-costs, exec-optimization, developer-workflow, exec-timeline, exec-risks, exec-assumptions, appendix-services, appendix-costs, appendix-optimization, appendix-artifacts, appendix-config, appendix-security, appendix-assumptions, appendix-glossary, the GCP visual-shell selectors including .share-card, and a draft-for-review footer; the security appendix names What it does and Threat mitigated; the configuration appendix has Question, Your choice, Source and Design consequence columns; if scenarios/index.json has ≥2 scenarios, also what-if-scenarios"
     _on_failure: _halt_and_inform
   - _assert: "report-validation-status.json exists and its report_status is 'REPORT_OK', stamped by the main-window 'Finish Generate' report-validation step (described below, run BEFORE this gate); a REPORT_FAIL, a missing/not_run stamp (validator could not run), or a missing file blocks completion. This gate is READ-ONLY: do not run the validator or edit the report/stamp here."
     _on_failure: _halt_and_inform
@@ -90,6 +105,10 @@ _postconditions:
   - _assert: "every designed service is accounted for (generated or listed in generation-warnings.json)"
     _on_failure: _halt_and_inform
   - _assert: "no placeholder {{VARIABLE}} tokens remain in Terraform .tf files (those belong in variables.tf as var.* references)"
+    _on_failure: _halt_and_inform
+  - _assert: "if aws-design.json and ai-workload-profile.json exist and ai-handoff.json does not have status deferred (a combined run; a missing ai-handoff.json counts, and fails the AI track), integration-validation.json exists with verdict `passed`, written by the main-window 'Finish Generate' integration check (step 0, run BEFORE this gate); otherwise integration-validation.json does not exist. This gate is READ-ONLY: do not run the check or edit the file here."
+    _on_failure: _halt_and_inform
+  - _assert: "if ai-workload-profile.json exists and ai-handoff.json has a status other than deferred, generation-ai.json exists, ai-handoff.json through is generate, and every ai-migration/ file it lists is on disk (§ Step: AI track); otherwise generation-ai.json does not exist"
     _on_failure: _halt_and_inform
 _forbids_files:
   - heroku-resource-inventory.json
@@ -152,11 +171,11 @@ FORBIDDEN — Do NOT include ANY of:
 exceptions. Running the tf-best-practices policy checker against the generated `terraform/` and
 applying its `fix_hint`s is part of _producing_ the artifacts: the assembler does this after all
 Terraform-producing fragments (Generate is dispatched at `_exec._agent: rwx`, which grants exactly
-the scoped shell the checker needs — nothing else). Running the report validator over
-`migration-report.html` is a separate, main-window exception: the dispatched worker's shell is
-scoped to the policy checker only (it cannot run the report validator), so that check is part of
-_finishing_ the artifacts and happens in the "Finish Generate" step below, after the worker
-returns. Design/estimate decisions stay final.
+the scoped shell the checker needs — nothing else). Running the integration check and the report
+validator over `migration-report.html` is a separate, main-window exception: the dispatched
+worker's shell is scoped to the policy checker only (it cannot run either script), so those checks
+are part of _finishing_ the artifacts and happen in the "Finish Generate" step below, after the
+worker returns. Design/estimate decisions stay final.
 
 ---
 
@@ -166,6 +185,26 @@ This is **leftover Generate work**, before the read-only gate. The dispatched
 `_exec._agent: rwx` worker has a shell scoped to the Terraform policy checker;
 the interpreter runs the additional checks in the MAIN window **after the worker
 returns and before `_postconditions`**.
+
+0. Run the integration check (**required, blocking**), then let its script update the report:
+
+   ```bash
+   python3 "$PLUGIN_ROOT/scripts/integration-validation.py" write "$MIGRATION_DIR" --host heroku-to-aws
+   python3 "$PLUGIN_ROOT/scripts/integration-validation.py" report "$MIGRATION_DIR"
+   ```
+
+   `write` prints JSON whose `mode` says whether this is a combined run (`combined`: an
+   infrastructure design, an AI profile and an AI handoff that is not `deferred`). Only a combined
+   run gets `integration-validation.json`; every other mode writes nothing and removes a stale
+   file. `report` then inserts, replaces or removes the integration check section of
+   `migration-report.html` (`references/vendored/report/report-integration-validation.md`). The
+   script makes that edit; you do not edit the HTML yourself, here or in the steps below. Run
+   `report` whenever `write` exits `0` or `1`, so the report shows the result the validators in
+   step 2 compare against. `write` exit `1` (verdict `failed`): show each `failures[]` entry's
+   `file` and `fix`, finish steps 1 to 3, then emit `GATE_FAIL` naming
+   `integration-validation.json`; do **NOT** edit the AI copies or the file to pass. Any other
+   non-zero exit from either command: show `error` and `message`; the check did not run, so the
+   gate fails on a combined run.
 
 1. Run the read-only generated-artifact checker (**required, blocking**):
 
@@ -191,22 +230,39 @@ returns and before `_postconditions`**.
    assumed pass. The checker output is already the report; do not rewrite it as
    a success summary.
 
-2. Run the report validator (**required, blocking**):
+2. Run both report validators (**required, blocking** — the shared structure/content
+   gate under the heroku profile, then the heroku add-on):
 
-   ```
+   ```bash
+   python3 "$PLUGIN_ROOT/scripts/validate-migration-report.py" \
+     "$MIGRATION_DIR/migration-report.html" \
+     --profile heroku \
+     --estimation-infra "$MIGRATION_DIR/estimation-infra.json" \
+     --estimation-ai "$MIGRATION_DIR/estimation-ai.json" \
+     --migration-dir "$MIGRATION_DIR"
    python3 "<SKILL_BASE>/scripts/validate-heroku-migration-report.py" \
-     "$MIGRATION_DIR/migration-report.html" --migration-dir "$MIGRATION_DIR"
+     "$MIGRATION_DIR/migration-report.html" \
+     --migration-dir "$MIGRATION_DIR"
    ```
 
-3. `REPORT_OK` → **stamp the durable result** so the gate reads an artifact, not conversation
-   memory: write `$MIGRATION_DIR/report-validation-status.json` as
-   `{"report_status": "REPORT_OK"}`, then continue to the gate. `REPORT_FAIL` → write
-   `{"report_status": "REPORT_FAIL", "errors": [ … ]}` and **emit `GATE_FAIL`, pasting the
-   validator's `errors[]` verbatim** so the user knows exactly what failed (missing scope id,
-   empty `cost-optimization`, a banned `badge-verdict-*` pill class, a `<th>` without `scope`,
-   missing `<html lang>`, etc.). This step does **not** edit the HTML.
+   Pass `--estimation-ai` only when `estimation-ai.json` exists (the AI track ran); drop
+   that line otherwise. With it, the shared validator requires the combined `exec-tco`
+   run rate; the heroku add-on reads the AI artifacts from `--migration-dir` itself.
 
-4. If the validator cannot run at all (no shell on the host), do **not** write
+   Both commands must print `REPORT_OK` and exit 0. Either `REPORT_FAIL` blocks; a
+   validator that does not run (non-0/1 exit, missing `python3`, missing
+   `$PLUGIN_ROOT/scripts/validate-migration-report.py`) is not a pass. There is no skip path.
+
+3. Both `REPORT_OK` → **stamp the durable result** so the gate reads an artifact, not
+   conversation memory: write `$MIGRATION_DIR/report-validation-status.json` as
+   `{"report_status": "REPORT_OK"}`, then continue to the gate. Any `REPORT_FAIL` → write
+   `{"report_status": "REPORT_FAIL", "errors": [ … ]}` with the `errors[]` of whichever
+   validator failed, and **emit `GATE_FAIL`, pasting those errors verbatim** so the user
+   knows exactly what failed (missing section id, a bare week range, empty
+   `appendix-optimization`, a banned `badge-verdict-*` pill class, a `<th>` without `scope`, a
+   cost-figure mismatch, etc.). This step does **not** edit the HTML.
+
+4. If either validator cannot run at all (no shell on the host), do **not** write
    `report_status: "REPORT_OK"` — leave the stamp absent (or `not_run`) so the gate fails closed.
 
 Then the `_postconditions` gate runs (read-only): the section-id `_assert` plus the
@@ -221,3 +277,15 @@ worker, so the pasted error list is what makes the next attempt actionable.
 
 `report-validation-status.json` is a temp status sidecar (like the policy sidecar) — not a
 `_produces` artifact; it exists only to carry the validator result across the worker→gate boundary.
+
+## Step: AI track
+
+Run this in the main window, after the consent guard and before the interpreter dispatches the Generate worker, so the report fragment sees the AI artifacts. The AI generate shares no state with the infrastructure generate. Take the first line that matches:
+
+1. `ai-workload-profile.json` does not exist: there is no AI track. When `generation-ai.json` or another AI file is on disk, follow § AI files no handoff recorded in `references/shared/ai-handoff.md` first.
+2. `ai-handoff.json` does not exist: load `references/shared/ai-handoff.md` and follow its § Runs without a handoff record, then take the first line that matches again.
+3. `ai-handoff.json` has no `infrastructure_moves` field and its `status` is not `deferred`: an earlier version wrote it. Load `references/shared/ai-handoff.md` and follow its § Records from an earlier version, then take the first line that matches again.
+4. `ai-handoff.json` has `status` `deferred`: when its `reason` is `bma_absent`, run `references/shared/ai-handoff.md` Step 1 first, and take the first line that matches again when it no longer defers (the user installed the assessment). Otherwise skip the AI track, and name the deferral and its `reason` in the Generate summary. When `generation-ai.json` or another AI file is on disk, follow § AI files no handoff recorded in `references/shared/ai-handoff.md` first.
+5. Otherwise: load `references/shared/ai-handoff.md` and run its Step 4 with `<phase>` `generate`. bedrock-migration-assessment runs its Generate on the AI workloads, and `accept` copies `generation-ai.json` and every `ai-migration/` file it lists here.
+
+`accept` also writes the assessment's AI answers into `preferences.json` again; that main-window write is the one exception to `_forbids_files`. Generate itself still writes no AI model, price, adapter, or Terraform: the AI migration files are the assessment's, copied as they are.

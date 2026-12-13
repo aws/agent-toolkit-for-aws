@@ -35,9 +35,10 @@ fields here.
 
 **Region / pricing honesty (always show under the table):**
 
-> Region repricing uses the us-east-1 pricing cache (see any `region_note` on the
-> estimate for qualitative regional notes). Arch, HA, and compute knobs reprice from
-> cache/design tables.
+> Region repricing applies the pricing file's `region_multipliers` family and line factors
+> when the Region is listed (us-east-1 rates × factor, see the `region_note` on the
+> estimate); a Region without a factor stays on us-east-1 rates with a qualitative
+> note. Arch, HA, and compute knobs reprice from cache/design tables.
 
 Actions (exactly one):
 

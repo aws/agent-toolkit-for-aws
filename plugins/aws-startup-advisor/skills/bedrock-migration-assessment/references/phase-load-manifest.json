@@ -1,0 +1,80 @@
+{
+  "_what_this_is": "Per-route list of the instruction files a run of the named route loads unconditionally, read by tools/phase-load-budget.py (mise lint:phase-load-budget). Paths are relative to this skill's directory. `orchestrator` is the file that loads the route's phase file (SKILL.md for every phase here). Each route lists the phase file and the Markdown it always reads (its artifact schema, and the pricing and lifecycle rules Design and Estimate apply before every choice). Design lists the eight ALWAYS_GUIDES that scripts/design-ai.py returns in guides[] on every run, so they are on its route. Loads that depend on the run (the per-provider usage readers, any provider-specific guides[] entries beyond those eight, the static region table used only when the MCP call fails) are separate routes or are left out. SKILL.md itself and JSON data files are not listed. A listed path that does not exist fails the lint.",
+  "budget_lines": 800,
+  "budget_source": "This skill's SKILL.md declares no budget of its own; 800 is the plugin's per-phase figure from gcp-to-aws, azure-to-aws and heroku-to-aws SKILL.md \u00a7 Context Budget ('Each phase should load no more than ~800 lines of instructions').",
+  "routes": {
+    "discover (supplied profile)": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/phases/discover/discover.md"
+      ]
+    },
+    "discover: code scan": {
+      "orchestrator": "references/phases/discover/discover.md",
+      "files": [
+        "references/phases/discover/discover-app-code.md"
+      ]
+    },
+    "discover: openai usage": {
+      "orchestrator": "references/phases/discover/discover.md",
+      "files": [
+        "references/phases/discover/discover-openai-api.md"
+      ]
+    },
+    "discover: anthropic usage": {
+      "orchestrator": "references/phases/discover/discover.md",
+      "files": [
+        "references/phases/discover/discover-anthropic-api.md"
+      ]
+    },
+    "discover: openrouter usage": {
+      "orchestrator": "references/phases/discover/discover.md",
+      "files": [
+        "references/phases/discover/discover-openrouter-api.md"
+      ]
+    },
+    "clarify": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/phases/clarify/clarify-ai-only.md",
+        "references/shared/schema-preferences.md"
+      ]
+    },
+    "design": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/phases/design/design-ai.md",
+        "references/vendored/ai/schema-design-aws-ai.md",
+        "references/vendored/ai/bedrock-pricing-cache.md",
+        "references/vendored/ai/ai-model-lifecycle.md",
+        "references/vendored/ai/bedrock-endpoint-policy.md",
+        "references/vendored/ai/bedrock-quotas.md",
+        "references/vendored/ai/ai-migration-guardrails.md",
+        "references/vendored/ai/ai-anthropic-to-bedrock.md",
+        "references/vendored/ai/source-provider-pricing.md"
+      ]
+    },
+    "estimate": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/phases/estimate/estimate-ai.md",
+        "references/vendored/ai/schema-estimate-ai.md",
+        "references/vendored/ai/bedrock-pricing-cache.md",
+        "references/vendored/ai/ai-model-lifecycle.md"
+      ]
+    },
+    "generate": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/phases/generate/generate-ai.md",
+        "references/vendored/ai/schema-generate-ai.md"
+      ]
+    },
+    "report": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/phases/report/report-ai.md"
+      ]
+    }
+  }
+}

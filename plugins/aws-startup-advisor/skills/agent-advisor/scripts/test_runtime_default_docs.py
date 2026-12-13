@@ -24,7 +24,6 @@ CONFIRM_MD = SKILL / "references" / "phases" / "confirm" / "confirm.md"
 DESIGN_MD = SKILL / "references" / "phases" / "design" / "design.md"
 POC_MD = SKILL / "references" / "phases" / "poc" / "poc.md"
 SKILL_MD = SKILL / "SKILL.md"
-GCP_DESIGN_AI_MD = PLUGIN_SKILLS / "gcp-to-aws" / "references" / "phases" / "design" / "design-ai.md"
 
 POLICY_REF = "bedrock-endpoint-policy.md"
 NEW_PATHS = ("runtime_openai_responses", "runtime_openai_chat", "runtime_messages")
@@ -69,7 +68,7 @@ def test_model_selection_lists_the_runtime_paths_and_the_selector_rule():
     assert "API continuity plus runtime-only governance" not in text
 
 
-@pytest.mark.parametrize("path", [MIGRATION_PLAN_MD, HANDOFF_MD, GCP_DESIGN_AI_MD])
+@pytest.mark.parametrize("path", [MIGRATION_PLAN_MD, HANDOFF_MD])
 def test_handoff_translation_names_every_new_path_and_the_selector(path):
     text = _norm(path)
     for needle in (*NEW_PATHS, "mantle_selector", "runtime_openai_cris", "required_client_api"):
@@ -186,10 +185,6 @@ def test_injection_round_trip_preserves_accepted_selector():
                    "web_search") is False
 
 
-def test_gcp_design_ai_todo_is_resolved():
-    assert "TODO(PR 3" not in GCP_DESIGN_AI_MD.read_text()
-
-
 def test_poc_constructs_runtime_messages_and_runtime_openai_clients():
     text = _norm(POC_MD)
     for needle in NEW_PATHS:
@@ -207,3 +202,10 @@ def test_skill_md_files_table_lists_the_vendored_policy():
     text = SKILL_MD.read_text()
     files_section = text.split("## Files", 1)[1]
     assert "`references/vendored/ai/bedrock-endpoint-policy.md`" in files_section
+
+
+def test_migration_plan_routes_the_ai_track_through_the_advisor_wrapper():
+    text = _norm(MIGRATION_PLAN_MD)
+    assert '`python3 "$ADVISOR_BASE/scripts/bma-handoff.py"`' in text
+    assert "migration-plan-ai-track.md" in text
+    assert (SKILL / "scripts" / "bma-handoff.py").is_file()

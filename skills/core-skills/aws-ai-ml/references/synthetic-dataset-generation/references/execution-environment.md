@@ -33,8 +33,10 @@ faker, numpy, pandas
 collections.abc
 ```
 
-Any module not listed above is unavailable at run time. A spec that requires
-one cannot be implemented as written.
+Any module not listed above is unavailable at run time, with one exception:
+`os` also imports in the service, although the list omits it. A spec that
+requires another module cannot be implemented as written. `pyarrow` is
+refused, but `pandas.read_parquet` reads a parquet file.
 
 ## Consequences for Spec Authoring
 
@@ -54,4 +56,37 @@ sections.
   must happen *before* the data is uploaded, not as part of the spec.
 
 - **Multi-file corpora work.** `glob` is present, so a spec's Input Data
-  Preparation can walk a directory of input files.
+  Preparation can walk a directory of input files (see *Input Data Arrives as
+  a Path*).
+
+## Input Data Arrives as a Path
+
+`prepare_batch(batch_size, generator_llm, input_data)` receives the job's
+input data as a local path string, not as loaded records. The spec's Input
+Data Preparation says how to open and parse it, for example reading a JSONL
+file line by line.
+
+`input_data` is the path of one staged file that the service picks, never
+the directory. The service stages every input file under one directory,
+keeps the S3 sub-prefixes of `InputDataS3Uri` as subdirectories, and puts
+the job's own `generation.py` and `verifiers.py` in the same directory. So
+when the job's input is a folder of several files, name every file in the
+spec and have the code find each one by name or extension in the directory
+that holds `input_data` (a recursive `glob` sees the subdirectories); do
+not rely on which file the path names, and skip the two code files.
+
+In a `CodeArtifacts` job the listed input types arrive byte for byte (a
+`.sqlite` or `.db` file as the raw database file), except PDF and DOCX
+files: each arrives as its extracted UTF-8 text under the same name, and
+one with fewer than 100 extractable characters fails the whole job
+(`PdfExtractionError` or `DocxExtractionError`).
+
+## Restricted Builtins
+
+The generated code runs under RestrictedPython, which rejects `eval`,
+`exec`, and `compile`. A spec must not ask for a value to be computed by
+evaluating an expression string, such as a formula; state the computation
+as explicit arithmetic over parsed numbers.
+
+RestrictedPython also rejects `nonlocal` statements, so a nested function
+cannot assign to a variable of the function around it.

@@ -35,14 +35,14 @@ sample = DataPreparer.generate(DatasetJobConfig(
         "DatasetSpecification": {"SpecS3Uri": "s3://my-bucket/input/task_description.txt"},
         "NumSamples": 5,
     },
-    output_data_config={"OutputS3Uri": "s3://my-bucket/output/sdg/"},
+    output_data_config={"S3OutputPath": "s3://my-bucket/output/sdg/"},
 ))
 print(sample.arn)     # Hub content ARN — feed to dataset quality or ModelTrainer
 print(sample.source)  # S3 URI of the generated JSONL
 ```
 
 When the SageMakerConfig or caller-level defaults supply `RoleArn` and
-`OutputDataConfig.OutputS3Uri`, the submission further collapses to:
+`OutputDataConfig.S3OutputPath`, the submission further collapses to:
 
 ```python
 DataPreparer.generate(DatasetJobConfig(
@@ -83,8 +83,18 @@ generation/verification logic.
 ## Contextual data (CDG)
 
 Set `generation_config["InputDataS3Uri"]` to a file or folder prefix. Max
-1000 files, 10 MB each. Supported formats: csv, db, doc, docx, html, json,
-jsonl, md, parquet, pdf, sql, sqlite, txt. Omit for NCDG (non-contextual).
+1000 files, 100 MB each. Supported formats: csv, db, doc, docx, html, json,
+jsonl, md, parquet, pdf, sql, sqlite, txt. One file of any other type under
+the prefix, a `.py` file included, fails the whole job in
+`Validating` within seconds, with a message that names the file and the
+allowed types; fix the prefix rather than resubmitting it unchanged. Omit
+for NCDG (non-contextual). How the files reach `prepare_batch` is in
+[Input Data Arrives as a Path](execution-environment.md#input-data-arrives-as-a-path).
+
+**Warning:** job latency grows with the size of the contextual data. Larger
+files, or more of them, make the job take longer to finish. Tell the user
+this before submitting a **Contextual Data Generation (CDG)** job so a long
+run does not catch them off guard.
 
 ## Parameter constraints (enforced client-side by the dynamic Pydantic model)
 
@@ -92,7 +102,7 @@ jsonl, md, parquet, pdf, sql, sqlite, txt. Omit for NCDG (non-contextual).
 |---|---|
 | `DatasetName` | Alphanumeric + hyphens, 1–63 chars, must start/end with alphanumeric |
 | `NumSamples` | Integer, 1–50000 |
-| `OutputDataConfig.OutputS3Uri` | Valid S3 URI, must end with `/`. Bucket must match SageMaker region. |
+| `OutputDataConfig.S3OutputPath` | Valid S3 URI, must end with `/`. Bucket must match SageMaker region. |
 | `DatasetSpecification.SpecS3Uri` | Valid S3 URI pointing to a `.txt` or `.md` spec file. No trailing `/`. |
 | `GenerationConfig.InputDataS3Uri` | Optional. File or folder URI. |
 | `DatasetSpecification.CodeArtifacts.{GenerationCodeS3Uri,VerifiersCodeS3Uri}` | Filenames must be exactly `generation.py` / `verifiers.py`. |
@@ -108,7 +118,7 @@ it:
 1. Polls `DescribeJob` every 30 s (`describe_interval`).
 2. Drains new CloudWatch log events every 10 s (`poll`) and prints them inline.
 3. Polls the service's streaming `verified_samples.jsonl` under
-   `{OutputS3Uri}/{JobName}-{service-timestamp}/job_metadata/` every 30 s to
+   `{S3OutputPath}/{JobName}-{service-timestamp}/job_metadata/` every 30 s to
    surface a `Samples: X / Y (Z%)` progress line in the status panel. The
    lock-on match uses strict `{JobName}-{service-ISO-timestamp}/` path
    matching so it cannot drift to a concurrent or past job's output.
