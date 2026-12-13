@@ -915,7 +915,7 @@ COMPLIANCE_NOTES = {
 # Created first so its id is sed-substituted into iam-policy.json (the GuardrailIdentifier
 # condition) before the policy is created — a call that omits the guardrail is then denied.
 # Idempotent: reuses an existing guardrail of the same name. Dry-run-safe via `run`.
-GUARDRAIL_SETUP = '''echo "== 3a. Bedrock Guardrail (created first; its id is pinned into the IAM policy below, so a call without the guardrail is denied)"
+GUARDRAIL_SETUP = '''echo "== 3a. Bedrock Guardrail (created first; its id is pinned into the IAM policy below for the routes it conditions, so a call on one of those without the guardrail is denied)"
 GUARDRAIL_ID="GUARDRAIL_ID"
 if [ "$EXECUTE" = 1 ]; then
   GUARDRAIL_ID="$(aws bedrock list-guardrails --region "$REGION" --query "guardrails[?name=='$GUARDRAIL_NAME'].id | [0]" --output text 2>/dev/null || true)"

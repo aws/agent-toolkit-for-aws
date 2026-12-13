@@ -1228,6 +1228,9 @@ def test_compliance_run_on_compat_only_routes_creates_guardrail_but_pins_nothing
     assert sids["BedrockApplyGuardrail"]["Action"] == ["bedrock:ApplyGuardrail", "bedrock:GetGuardrail"]
     assert any("left out of the bedrock:GuardrailIdentifier condition" in d for d in plan["disclosures"])
     assert all("_guardrail_id()" not in GEN.render_route(r, plan["guardrail"]) for r in plan["routes"])
+    # F13: the setup heading must scope the deny to conditioned routes, not claim it unconditionally
+    setup = GEN.render_setup(plan)
+    assert "for the routes it conditions" in setup and "below, so a call without the guardrail is denied" not in setup
 
 
 def test_compliance_run_emits_valid_guardrail_json_and_parseable_bash(tmp_path: Path) -> None:
