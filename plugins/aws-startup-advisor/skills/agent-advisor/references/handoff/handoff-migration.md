@@ -33,8 +33,8 @@ Migration Plan Step 2 writes the same per-unit `mantle_selector` and `mantle_req
 `migration-plan-injection.json` `units[]`, so the downstream engine reads them from the saved
 artifact rather than from conversation context.
 
-The summary also carries this translation table so that `gcp-to-aws` Design and
-`llm-to-bedrock` write `migration_path` / `required_client_api` / `mantle_selector` /
+The summary also carries this translation table so that
+`llm-to-bedrock` writes `migration_path` / `required_client_api` / `mantle_selector` /
 `mantle_requirement` / `endpoint_assumption` without re-deciding the endpoint (the vocabulary is
 `references/vendored/ai/bedrock-endpoint-policy.md`; the advisor contract is the recorded
 requirement that Design Step 0.8 would otherwise read from Clarify's
@@ -47,6 +47,9 @@ requirement that Design Step 0.8 would otherwise read from Clarify's
 - `mantle_openai_responses` / `mantle_openai_chat` / `mantle_messages` → the same `migration_path`, `required_client_api` `responses` / `chat_completions` / `messages`, `bedrock_models[].mantle_selector` and `bedrock_models[].mantle_requirement` copied verbatim (an advisor Mantle contract without a selector or without a `mantle_requirement` is a mismatch — return to Model Recommend)
 - any other path (`runtime_converse` on a Claude or open-weight model, `runtime_invoke`) → `migration_path` equal to the advisor `api_path`, no `mantle_selector`
 - every `runtime_*` unit → the row records `bedrock_models[].endpoint_assumption` verbatim per `schema-design-aws-ai.md`, with the advisor `unit_id` as `<workload_id>`; no `mantle_requirement`
+
+The migration plan's Design runs in bedrock-migration-assessment, which does not read this table;
+`migration-plan.md` Step 3.5 checks its model choices against the advisor's afterwards.
 
 ## Step 2 — Check downstream availability
 

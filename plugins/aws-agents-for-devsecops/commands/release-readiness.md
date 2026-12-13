@@ -5,21 +5,21 @@ argument-hint: [PR/MR URL or repo name]
 
 Read and follow the `analyzing-release-readiness` skill for full execution details.
 
-**IMPORTANT: NEVER use `gh` CLI, `glab` CLI, `curl`, or any external tool to fetch PR/MR details. All required fields (repository, prNumber/mergeRequestIid, hostname) MUST be parsed directly from the URL string. The DevOps Agent fetches the content itself.**
+**IMPORTANT: NEVER use `gh` CLI, `glab` CLI, `curl`, or any external tool to fetch PR/MR details. All required fields (repository, prNumber/mergeRequestIid, hostname) MUST be parsed directly from the URL string. The Ops Agent fetches the content itself.**
 
 ## Step 0 — Choose your execution path (DO THIS FIRST)
 
 Check your available tools. Do you have ALL of these tools?
 
-- `aws_devops_agent__create_code_change_risk_analysis`
-- `aws_devops_agent__get_task`
-- `aws_devops_agent__list_journal_records`
-- `aws_devops_agent__get_code_change_risk_analysis_report`
+- `aws_ops_agent__create_code_change_risk_analysis`
+- `aws_ops_agent__get_task`
+- `aws_ops_agent__list_journal_records`
+- `aws_ops_agent__get_code_change_risk_analysis_report`
 
 These tools are NOT deferred/lazy-loaded — if they do not appear in your tool list, they are unavailable. Do NOT search for them via ToolSearch.
 
 - **YES (all present)** → Use the "Remote Server" path below
-- **NO** → Tell the user: "Remote server not configured." Then prompt the user with instructions from the `setup-devops-agent` skill if they intend to set up the connection. If not, mention that you are "proceeding with the AWS CLI fallback." Then use the Fallback (CLI) path below.
+- **NO** → Tell the user: "Remote server not configured." Then prompt the user with instructions from the `setup-ops-agent` skill if they intend to set up the connection. If not, mention that you are "proceeding with the AWS CLI fallback." Then use the Fallback (CLI) path below.
 
 ---
 
@@ -33,10 +33,10 @@ These tools are NOT deferred/lazy-loaded — if they do not appear in your tool 
 
 ## Remote Server path (see skill: "Core workflow")
 
-1. Call `aws_devops_agent__create_code_change_risk_analysis(content={...}, review_depth=...)`, with `review_depth` set to `"static-analysis"` or `"verification-testing"` from the user's answer.
-2. Poll `aws_devops_agent__get_task(task_id=TASK_ID)` every 30s.
-3. Stream progress via `aws_devops_agent__list_journal_records(execution_id=EXEC_ID, order="ASC")`.
-4. On `COMPLETED`: call `aws_devops_agent__get_code_change_risk_analysis_report(execution_id=EXEC_ID)`, save to file, and run the auto-fix flow from the skill.
+1. Call `aws_ops_agent__create_code_change_risk_analysis(content={...}, review_depth=...)`, with `review_depth` set to `"static-analysis"` or `"verification-testing"` from the user's answer.
+2. Poll `aws_ops_agent__get_task(task_id=TASK_ID)` every 30s.
+3. Stream progress via `aws_ops_agent__list_journal_records(execution_id=EXEC_ID, order="ASC")`.
+4. On `COMPLETED`: call `aws_ops_agent__get_code_change_risk_analysis_report(execution_id=EXEC_ID)`, save to file, and run the auto-fix flow from the skill.
 
 ## Fallback (CLI) path
 

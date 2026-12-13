@@ -107,9 +107,14 @@ def test_default_v1_ignores_retention_and_v2_copies_selected_rows(tmp_path):
     assert upgraded["cost"]["awsMonthly"] == 30.3
     rows = upgraded["cost"]["awsServiceItems"]
     assert [row["monthlyCost"] for row in rows] == [10.1, 20.2]
-    assert [row["estimateInput"]["source"]["resourceIds"] for row in rows] == [["run:web"], ["run:worker"]]
-    assert rows[0]["estimateInput"]["source"]["costPointer"] == "/projected_costs/breakdown/web~1service~01/monthly"
-    assert rows[0]["estimateInput"]["upfrontCost"] == "0"
+    # Each row gets the entry retained under its own pointer; the pointer, the resource
+    # ids and the pricing basis are checked locally and are not exported.
+    assert ["run:web" in rows[0]["estimateInput"]["configurationSummary"],
+            "run:worker" in rows[1]["estimateInput"]["configurationSummary"]] == [True, True]
+    assert rows[0]["estimateInput"] == {
+        "regionCode": "us-east-1", "upfrontCost": "0",
+        "configurationSummary": "Synthetic run:web: 0.25 vCPU, 0.5 GiB memory, 100 task-hours/month."}
+    assert all(set(row["estimateInput"]) == {"regionCode", "upfrontCost", "configurationSummary"} for row in rows)
     for row in rows:
         del row["estimateInput"]
     upgraded["schemaVersion"] = 1
@@ -141,7 +146,8 @@ def test_changed_pricing_input_or_run_omits_stale_context(tmp_path, change):
     assert all("estimateInput" not in row for row in result["cost"]["awsServiceItems"])
 
 
-@pytest.mark.parametrize("change", ["amount", "id", "cross_resource_config", "source", "null", "unknown_field"])
+@pytest.mark.parametrize("change", ["amount", "id", "cross_resource_config", "source", "source_shape", "pricing_basis",
+                                    "null", "unknown_field"])
 def test_invalid_retained_row_does_not_reject_other_rows(tmp_path, change):
     run = seed(tmp_path / "run")
     data = read(run, "estimation-infra.json")
@@ -154,6 +160,10 @@ def test_invalid_retained_row_does_not_reject_other_rows(tmp_path, change):
         entry["configurationPointers"] = ["/services/1/aws_config"]
     elif change == "source":
         entry["estimateInput"]["source"]["estimateFile"] = "estimation-ai.json"
+    elif change == "source_shape":
+        entry["estimateInput"]["source"]["resourceIds"] = []
+    elif change == "pricing_basis":
+        entry["estimateInput"]["pricingBasis"] = " "
     elif change == "null":
         entry["estimateInput"]["upfrontCost"] = None
     else:
@@ -161,7 +171,7 @@ def test_invalid_retained_row_does_not_reject_other_rows(tmp_path, change):
     save(run, "estimation-infra.json", data)
     rows = plan(run)["cost"]["awsServiceItems"]
     assert "estimateInput" not in rows[0]
-    assert rows[1]["estimateInput"]["source"]["resourceIds"] == ["run:worker"]
+    assert "run:worker" in rows[1]["estimateInput"]["configurationSummary"]
 
 
 def test_missing_upfront_is_not_zero_and_text_normalizes(tmp_path):
@@ -174,6 +184,22 @@ def test_missing_upfront_is_not_zero_and_text_normalizes(tmp_path):
     context = plan(run)["cost"]["awsServiceItems"][0]["estimateInput"]
     assert "upfrontCost" not in context
     assert context["description"] == "First\nSecond\nThird"
+
+
+def test_exported_inputs_leave_out_the_pricing_basis_and_the_source(tmp_path):
+    run = seed(tmp_path / "run")
+    data = read(run, "estimation-infra.json")
+    first_entry(data)["estimateInput"]["description"] = "Synthetic rationale."
+    save(run, "estimation-infra.json", data)
+    assert all(key in entry["estimateInput"] for entry in data["export_inputs"]["rows"].values()
+               for key in ("pricingBasis", "source"))
+    rows = plan(run)["cost"]["awsServiceItems"]
+    assert [sorted(row["estimateInput"]) for row in rows] == [
+        ["configurationSummary", "description", "regionCode", "upfrontCost"],
+        ["configurationSummary", "regionCode", "upfrontCost"]]
+    assert rows[0]["estimateInput"]["description"] == "Synthetic rationale."
+    text = json.dumps(plan(run))
+    assert all(word not in text for word in ("pricingBasis", "costPointer", "estimateFile", "resourceIds", "scenarioId"))
 
 
 @pytest.mark.parametrize("field", ["regionCode", "pricingBasis", "configurationSummary"])
@@ -215,7 +241,7 @@ def test_selected_scenario_requires_matching_snapshots(tmp_path):
     for name in ("preferences.json", "aws-design.json", "estimation-infra.json"):
         shutil.copyfile(run / name, run / "scenarios" / f"scenario-002.{name}")
     rows = plan(run)["cost"]["awsServiceItems"]
-    assert all(row["estimateInput"]["source"]["scenarioId"] == "scenario-002" for row in rows)
+    assert all("estimateInput" in row for row in rows)
     saved = read(run, "scenarios/scenario-002.aws-design.json")
     saved["services"][0]["aws_config"]["cpu"] = 4
     save(run, "scenarios/scenario-002.aws-design.json", saved)
@@ -244,7 +270,7 @@ def test_mixed_workshop_needs_ai_snapshots_too(tmp_path):
     assert "estimateInput" not in rows[2]
     for name in ("aws-design-ai.json", "estimation-ai.json"):
         shutil.copyfile(run / name, run / "scenarios" / f"scenario-002.{name}")
-    assert plan(run)["cost"]["awsServiceItems"][2]["estimateInput"]["source"]["scenarioId"] == "scenario-002"
+    assert "estimateInput" in plan(run)["cost"]["awsServiceItems"][2]
 
 
 def test_full_decimal_sum_preserves_v1_and_omits_stale_ai_context(tmp_path):
@@ -260,7 +286,8 @@ def test_full_decimal_sum_preserves_v1_and_omits_stale_ai_context(tmp_path):
     assert result["cost"]["awsMonthly"] == 0.3
     assert result["cost"]["awsMonthlyBasis"] == "INFRA_PLUS_AI_SUM"
     assert len(result["cost"]["awsServiceItems"]) == 2
-    assert result["cost"]["awsServiceItems"][1]["estimateInput"]["source"]["estimateFile"] == "estimation-ai.json"
+    assert result["cost"]["awsServiceItems"][1]["estimateInput"]["configurationSummary"].startswith(
+        "Synthetic complete aggregate")
     save(run, "ai-workload-profile.json", {"monthly_input_tokens": 2000})
     assert "estimateInput" not in plan(run)["cost"]["awsServiceItems"][1]
 
@@ -282,14 +309,18 @@ def test_billing_context_follows_original_index_without_configuration_guess(tmp_
             "aws_projection": {"services": [{"aws_target": "Total", "aws_mid": 10.1},
                                            {"aws_target": "Amazon S3", "aws_mid": 10.1}]},
             "export_inputs": {"snapshot": writer().capture_inputs(run, "estimation-billing.json"), "rows": {
-                "/aws_projection/services/1/aws_mid": {"monthlyCost": 10.1, "estimateInput": {}},
+                "/aws_projection/services/1/aws_mid": {
+                    "monthlyCost": 10.1, "estimateInput": {"description": "Synthetic billing row."}},
             }}}
     save(run, "estimation-billing.json", data)
     result = plan(run)
     assert result["cost"]["awsMonthlyBasis"] == "BILLING_MID"
-    assert result["cost"]["awsServiceItems"][0]["estimateInput"] == {
-        "source": {"estimateFile": "estimation-billing.json", "costPointer": "/aws_projection/services/1/aws_mid"},
-    }
+    assert result["cost"]["awsServiceItems"][0]["estimateInput"] == {"description": "Synthetic billing row."}
+    # An entry that retains none of the exported members leaves its row without inputs.
+    data["export_inputs"]["rows"]["/aws_projection/services/1/aws_mid"]["estimateInput"] = {
+        "pricingBasis": "Synthetic basis only.", "source": {"costPointer": "/aws_projection/services/1/aws_mid"}}
+    save(run, "estimation-billing.json", data)
+    assert "estimateInput" not in plan(run)["cost"]["awsServiceItems"][0]
 
 
 def test_cli_capture_does_not_touch_plan_and_export_is_opt_in(tmp_path):
@@ -338,6 +369,17 @@ def test_status_line_reports_written_version_and_rows_with_inputs(tmp_path):
     assert cli(run, "--schema-version", "2").endswith("| schema=2 | inputs=1/2")
 
 
+@pytest.mark.parametrize("field", ["regionCode", "upfrontCost", "configurationSummary"])
+def test_status_line_counts_only_rows_with_every_input_the_import_needs(tmp_path, field):
+    run = seed(tmp_path / "run")
+    estimate = read(run, "estimation-infra.json")
+    del first_entry(estimate)["estimateInput"][field]
+    save(run, "estimation-infra.json", estimate)
+    # The row keeps the inputs it has; it is not counted, so the line shows the gap.
+    assert field not in plan(run)["cost"]["awsServiceItems"][0]["estimateInput"]
+    assert cli(run, "--schema-version", "2").endswith("| schema=2 | inputs=1/2")
+
+
 def test_status_line_names_a_fallback_to_version_one(tmp_path):
     run = seed(tmp_path / "run")
     estimate = read(run, "estimation-infra.json")
@@ -372,3 +414,248 @@ def test_azure_run_retains_inputs_and_tracks_its_inventory(tmp_path):
     stale = plan(run)
     assert stale["schemaVersion"] == 2
     assert all("estimateInput" not in row for row in stale["cost"]["awsServiceItems"])
+
+
+def add_supporting(run):
+    """Add the documented `supporting` group: a bare number and an object child."""
+    estimate = read(run, "estimation-infra.json")
+    costs = estimate["projected_costs"]
+    costs["aws_monthly_balanced"] = 31.25
+    costs["breakdown"]["supporting"] = {
+        "secrets_manager": 0.45,
+        "ecr": {"monthly": 0.5, "components": {"storage": 0.5}},
+        "note": "not a price",
+    }
+    for pointer, amount in [("/projected_costs/breakdown/supporting/secrets_manager", 0.45),
+                            ("/projected_costs/breakdown/supporting/ecr/monthly", 0.5)]:
+        estimate["export_inputs"]["rows"][pointer] = {
+            "monthlyCost": amount,
+            "estimateInput": {
+                "regionCode": "us-east-1", "upfrontCost": "0",
+                "pricingBasis": "Synthetic explicitly recorded on-demand price; no prepaid commitment.",
+                "configurationSummary": "Synthetic supporting service with an explicit monthly quantity.",
+            },
+        }
+    save(run, "estimation-infra.json", estimate)
+
+
+def test_supporting_services_are_rows_so_the_rows_add_up_to_the_total(tmp_path):
+    run = seed(tmp_path / "run")
+    add_supporting(run)
+    for version in (1, 2):
+        cost = plan(run, version)["cost"]
+        rows = cost["awsServiceItems"]
+        assert [(row["serviceName"], row["monthlyCost"]) for row in rows] == [
+            ("ECS Fargate", 10.1), ("ECS Fargate", 20.2), ("secrets_manager", 0.45), ("ecr", 0.5)]
+        assert round(sum(row["monthlyCost"] for row in rows), 2) == cost["awsMonthly"] == 31.25
+    rows = plan(run)["cost"]["awsServiceItems"]
+    assert all(row["estimateInput"]["configurationSummary"].startswith("Synthetic supporting") for row in rows[2:])
+    assert cli(run, "--schema-version", "2").endswith("| schema=2 | inputs=4/4")
+
+
+def test_retention_guidance_names_the_supporting_child_pointers():
+    # Estimate retains inputs by pointer; a supporting row without one has no CSV.
+    text = (PLUGIN / "skills/shared/estimate/cost-export-inputs.md").read_text(encoding="utf-8")
+    assert "`/projected_costs/breakdown/supporting/<child>`" in text
+    assert "`/projected_costs/breakdown/supporting/<child>/<field>`" in text
+
+
+def test_supporting_with_its_own_figure_stays_one_row(tmp_path):
+    run = seed(tmp_path / "run")
+    estimate = read(run, "estimation-infra.json")
+    estimate["projected_costs"]["breakdown"]["supporting"] = {"monthly": 0.95, "secrets_manager": 0.45}
+    save(run, "estimation-infra.json", estimate)
+    rows = plan(run, 1)["cost"]["awsServiceItems"]
+    assert [(row["serviceName"], row["monthlyCost"]) for row in rows][2:] == [("supporting", 0.95)]
+
+
+def test_supporting_with_an_unusable_figure_of_its_own_is_read_per_child(tmp_path):
+    run = seed(tmp_path / "run")
+    estimate = read(run, "estimation-infra.json")
+    estimate["projected_costs"]["aws_monthly_balanced"] = 30.75
+    estimate["projected_costs"]["breakdown"]["supporting"] = {"monthly": None, "secrets_manager": 0.45}
+    save(run, "estimation-infra.json", estimate)
+    rows = plan(run, 1)["cost"]["awsServiceItems"]
+    assert [(row["serviceName"], row["monthlyCost"]) for row in rows][2:] == [("secrets_manager", 0.45)]
+    assert "rows_sum" not in cli(run, "--schema-version", "2")
+
+
+@pytest.mark.parametrize("mark", [{"excluded_from_total": True}, {"exclusion_reason": "no_rate"}])
+def test_excluded_supporting_group_has_no_rows(tmp_path, mark):
+    run = seed(tmp_path / "run")
+    estimate = read(run, "estimation-infra.json")
+    estimate["projected_costs"]["breakdown"]["supporting"] = {**mark, "secrets_manager": 0.45}
+    save(run, "estimation-infra.json", estimate)
+    assert len(plan(run, 1)["cost"]["awsServiceItems"]) == 2
+    assert "rows_sum" not in cli(run, "--schema-version", "2")
+
+
+def test_other_nested_groups_are_still_ignored(tmp_path):
+    run = seed(tmp_path / "run")
+    estimate = read(run, "estimation-infra.json")
+    estimate["projected_costs"]["breakdown"]["extras"] = {"secrets_manager": 0.45}
+    save(run, "estimation-infra.json", estimate)
+    assert len(plan(run, 1)["cost"]["awsServiceItems"]) == 2
+
+
+def test_status_line_names_rows_that_do_not_add_up_to_the_total(tmp_path):
+    run = seed(tmp_path / "run")
+    assert "rows_sum" not in cli(run, "--schema-version", "2")
+    estimate = read(run, "estimation-infra.json")
+    estimate["projected_costs"]["aws_monthly_balanced"] = 30.75
+    estimate["projected_costs"]["breakdown"]["extras"] = {"secrets_manager": 0.45}
+    save(run, "estimation-infra.json", estimate)
+    assert cli(run, "--schema-version", "2").endswith("| inputs=2/2 | rows_sum=30.3!=aws_monthly=30.75")
+
+
+def heroku_gate(preferences):
+    """Confirm execution choices: the defaults are confirmed, so no answer changes."""
+    preferences["metadata"]["timestamp"] = "synthetic-after"
+    preferences["metadata"]["questions_asked"] += preferences["metadata"]["questions_deferred_to_generate"]
+    preferences["metadata"]["questions_deferred_to_generate"] = []
+    preferences["sources"].update({"Q4": "user", "Q6c": "user", "Q12d": "user"})
+    preferences["design_constraints"]["eb_deploy_method"]["chosen_by"] = "user"
+
+
+def heroku_gate_other_answers(preferences):
+    """The same step, and a late credits answer, with every answer changed."""
+    heroku_gate(preferences)
+    preferences["global"]["maintenance_window"] = {"day": "sunday", "hour_utc": 4}
+    preferences["data"]["migration_method"] = "dms"
+    preferences["design_constraints"]["eb_deploy_method"]["value"] = "manual"
+    preferences["global"]["startup_program_status"] = "has_credits"
+    preferences["sources"]["Q17"] = "user"
+
+
+def heroku_late_credits_answer(preferences):
+    """Decision gate, late answer to the credits question: no reprice."""
+    preferences["global"]["startup_program_status"] = "eligible_founders"
+    preferences["sources"]["Q17"] = "user"
+    preferences["metadata"]["questions_defaulted"].remove("Q17")
+    preferences["metadata"]["questions_asked"].append("Q17")
+    preferences["metadata"]["timestamp"] = "synthetic-after"
+
+
+def heroku_gate_trims_defaults_applied(preferences):
+    """The same step by a model that also drops the answered questions from the defaults list."""
+    heroku_gate(preferences)
+    preferences["defaults_applied"] = ["Q1", "Q17"]
+
+
+def azure_gate(preferences):
+    """Step 3b: the deferred database cutover default is confirmed unchanged."""
+    preferences["metadata"]["deferred_to_generate"] = []
+    preferences["data"]["db_cutover"].update({"deferred_to_generate": False, "source": "user_confirmed_at_generate"})
+
+
+def azure_gate_other_answer(preferences):
+    """Step 3b with a stated database size and the other cutover method."""
+    azure_gate(preferences)
+    preferences["data"]["db_cutover"].update({"value": "dump_restore", "user_stated_size_gib": 80})
+
+
+def azure_gate_trims_defaulted_list(preferences):
+    """Step 3b on a file whose defaulted list still names the deferred row."""
+    azure_gate(preferences)
+    preferences["metadata"]["questions_defaulted"] = []
+
+
+def gcp_gate(preferences):
+    preferences["metadata"]["timestamp"] = "synthetic-after"
+    preferences["metadata"]["questions_asked"].append("Q7")
+
+
+HEROKU_SHAPE = {
+    "metadata": {"timestamp": "synthetic-before", "questions_asked": ["Q2"], "questions_defaulted": ["Q1", "Q17"],
+                 "questions_skipped_extracted": ["Q7"], "questions_deferred_to_generate": ["Q4", "Q6c", "Q12d"]},
+    "global": {"target_region": "us-east-1", "maintenance_window": "flexible", "startup_program_status": "unknown"},
+    "data": {"migration_method": "pg_dump_restore", "estimated_db_size_gb": 64},
+    "design_constraints": {"compute_target": {"default": "elastic_beanstalk", "chosen_by": "system_recommended"},
+                           "eb_deploy_method": {"value": "github_actions", "chosen_by": "default"}},
+    "sources": {"Q1": "default", "Q2": "user", "Q4": "default", "Q6c": "default", "Q12d": "default", "Q17": "default"},
+    "defaults_applied": ["Q1", "Q4", "Q6c", "Q12d", "Q17"],
+}
+HEROKU_COVERED = [
+    ("global", "target_region"), ("data", "estimated_db_size_gb"), ("design_constraints", "compute_target", "default"),
+    ("design_constraints", "compute_target", "chosen_by"), ("metadata", "questions_skipped_extracted"),
+    ("data", "defaults_applied"),
+]
+AZURE_SHAPE = {
+    "metadata": {"questions_defaulted": ["data.availability"], "deferred_to_generate": ["data.db_cutover"]},
+    "global": {"target_region": {"disposition": "DETECTED", "value": "us-east-1", "source": "synthetic"}},
+    "data": {"availability": {"disposition": "PROPOSED", "value": "single-az"},
+             "db_cutover": {"disposition": "PROPOSED", "value": "dms", "default": "dms", "deferred_to_generate": True,
+                            "largest_relational_db_gib": 128, "size_coverage": "complete"}},
+}
+AZURE_COVERED = [
+    ("data", "availability", "value"), ("global", "target_region", "value"), ("global", "target_region", "source"),
+    ("data", "availability", "deferred_to_generate"), ("data", "availability", "user_stated_size_gib"),
+    ("data", "db_cutover", "largest_relational_db_gib"), ("data", "db_cutover", "default"),
+]
+GCP_SHAPE = {
+    "metadata": {"timestamp": "synthetic-before", "questions_asked": ["Q2"], "questions_defaulted": ["Q7"]},
+    "design_constraints": {"target_region": {"value": "us-east-1", "chosen_by": "extracted"},
+                           "cutover_strategy": {"value": "flexible", "chosen_by": "default"}},
+}
+GCP_COVERED = [
+    ("design_constraints", "target_region", "value"), ("design_constraints", "cutover_strategy", "value"),
+    ("design_constraints", "cutover_strategy", "chosen_by"),
+]
+GATE_CASES = {
+    "heroku-defaults-confirmed": ("HEROKU_TO_AWS", HEROKU_SHAPE, heroku_gate, HEROKU_COVERED),
+    "heroku-other-answers": ("HEROKU_TO_AWS", HEROKU_SHAPE, heroku_gate_other_answers, HEROKU_COVERED),
+    "heroku-late-credits-answer": ("HEROKU_TO_AWS", HEROKU_SHAPE, heroku_late_credits_answer, HEROKU_COVERED),
+    "heroku-defaults-applied-trimmed": ("HEROKU_TO_AWS", HEROKU_SHAPE, heroku_gate_trims_defaults_applied, HEROKU_COVERED),
+    "azure-default-confirmed": ("AZURE_TO_AWS", AZURE_SHAPE, azure_gate, AZURE_COVERED),
+    "azure-other-answer": ("AZURE_TO_AWS", AZURE_SHAPE, azure_gate_other_answer, AZURE_COVERED),
+    "azure-defaulted-list-trimmed": ("AZURE_TO_AWS", AZURE_SHAPE, azure_gate_trims_defaulted_list, AZURE_COVERED),
+    "gcp-bookkeeping": ("GCP_TO_AWS", GCP_SHAPE, gcp_gate, GCP_COVERED),
+}
+
+
+@pytest.mark.parametrize("case", list(GATE_CASES))
+def test_gate_writes_after_pricing_keep_inputs_and_any_other_change_drops_them(tmp_path, case):
+    skill, preferences, gate, covered = GATE_CASES[case]
+    run = seed(tmp_path / "run")
+    save(run, ".phase-status.json", {"run_id": RUN_ID, "owning_skill": skill})
+    save(run, "preferences.json", preferences)
+    estimate = read(run, "estimation-infra.json")
+    estimate["export_inputs"]["snapshot"] = writer().capture_inputs(run, "estimation-infra.json")
+    save(run, "estimation-infra.json", estimate)
+    after_gate = copy.deepcopy(preferences)
+    gate(after_gate)
+    save(run, "preferences.json", after_gate)
+    assert cli(run, "--schema-version", "2").endswith("| schema=2 | inputs=2/2")
+    # Every other key stays covered: a priced answer, or the same key name at another path.
+    for *parents, key in covered:
+        changed = copy.deepcopy(after_gate)
+        holder = changed
+        for parent in parents:
+            holder = holder[parent]
+        holder[key] = "synthetic-change"
+        save(run, "preferences.json", changed)
+        assert cli(run, "--schema-version", "2").endswith("| schema=2 | inputs=0/2"), (*parents, key)
+
+
+def test_snapshot_from_an_earlier_emitter_is_checked_by_its_own_rule(tmp_path):
+    run = seed(tmp_path / "run")
+    save(run, ".phase-status.json", {"run_id": RUN_ID, "owning_skill": "HEROKU_TO_AWS"})
+    save(run, "preferences.json", HEROKU_SHAPE)
+    module = writer()
+    estimate = read(run, "estimation-infra.json")
+    estimate["export_inputs"]["snapshot"] = module.capture_inputs(
+        run, "estimation-infra.json", module.WORKSHOP_SCENARIO_STATE)
+    save(run, "estimation-infra.json", estimate)
+    assert estimate["export_inputs"]["snapshot"] != module.capture_inputs(run, "estimation-infra.json")
+    assert cli(run, "--schema-version", "2").endswith("| schema=2 | inputs=2/2")
+    # That snapshot covered the whole file, so the gate's writes still make it stale.
+    after_gate = copy.deepcopy(HEROKU_SHAPE)
+    heroku_gate(after_gate)
+    save(run, "preferences.json", after_gate)
+    assert cli(run, "--schema-version", "2").endswith("| schema=2 | inputs=0/2")
+
+
+def test_retention_guidance_names_every_excluded_preference_key():
+    text = (PLUGIN / "skills/shared/estimate/cost-export-inputs.md").read_text(encoding="utf-8")
+    for path in writer().PREFERENCE_EXCLUSIONS:
+        assert f"`{'.'.join(path)}`" in text

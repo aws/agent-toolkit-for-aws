@@ -18,11 +18,8 @@ from sagemaker.core import Attribution, set_attribution
 
 set_attribution(Attribution.SAGEMAKER_AGENT_PLUGIN)
 
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators.spec import (
-    adopt_job_pick,
-    ship_adopted_spec,
-)
 from sagemaker.ai_registry.data_preparer.exceptions import DataPreparerOperatorError
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators.spec import adopt_job_pick, ship_adopted_spec
 
 # Cell 2: Run the action
 try:

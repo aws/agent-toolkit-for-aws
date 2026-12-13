@@ -199,11 +199,18 @@ what will exist afterwards:
 4. **Create the destination log group, set its retention, then create the telemetry pipeline —
    in that order.** All three are AWS-side, and the order is load-bearing:
 
-   - **The log group must exist before the pipeline is created; creating the pipeline does not
-     create it.** A pipeline only materialises its log group when telemetry **first arrives**,
-     which may be long after setup or never, so nothing downstream can assume it is there.
-     Create it explicitly — the caller needs `logs:CreateLogGroup`, and a denial on that
-     permission is a setup failure attributable to the log group, not to the pipeline.
+   - **The log group must exist when the pipeline is created or updated; the pipeline does not
+     create it.** The pipeline creates log streams in the group, not the group itself, and
+     creating or updating a pipeline against a missing group fails, so the pipeline never
+     becomes Active. The Omni web UI creates the group when the customer finishes the pipeline
+     step; with the CLI or API, create it explicitly — the caller needs `logs:CreateLogGroup`,
+     and a denial on that permission is a setup failure attributable to the log group, not to
+     the pipeline.
+   - **Decide on encryption at rest when the group is created.** The group is encrypted under
+     an AWS-owned key by default; a customer-managed KMS key is the optional extra (see the
+     encryption note below). If the customer wants one, associating it at create keeps every
+     record under it, and the key policy has to let CloudWatch Logs use it. Send them to the
+     CloudWatch Logs documentation for the procedure rather than stating one here.
    - **Then set retention on it.** Retention is unbounded unless set, so treat setting it as
      part of this step rather than an afterthought. Writing retention against a group that does
      not exist yet fails with `ResourceNotFoundException` — which is the symptom of doing this
@@ -277,6 +284,13 @@ authorises **ingestion**; the Space's access grants decide **who can query** the
 once it lands. A question about the connector's trust is not answered with the Space's
 grants, and vice versa.
 
+Setting this up in the Omni web UI needs a **Space Admin** grant on the Space. A role without it
+can see the connection but cannot do any of the setup actions: create or delete connections,
+enable or disable topology or enrichment, manage pipelines, or create, update or delete the
+telemetry manifest. When a customer cannot find or finish the setup, check their grant first.
+The AWS CLI and API are not gated by Space grants; the caller's IAM permissions on the
+Observability Admin operations decide there.
+
 ## Order, and why it cannot move
 
 - **The Omni resources come first.** This is the "telemetry in" step of
@@ -342,10 +356,11 @@ Two things make a correct setup look slow, and both are expected:
 When telemetry genuinely is not arriving, work through these causes rather than guessing:
 
 1. The pipeline never reached active — check `aws observabilityadmin get-telemetry-pipeline`.
-2. **The destination log group was never created.** A pipeline can be active and still deliver
-   nothing, because creating it does not create its log group — the group is only materialised
-   when telemetry first arrives. A setup driven by hand rather than through the console flow is
-   the usual way this happens, so check the group named in the pipeline's configuration exists
+   A destination log group that did not exist when the pipeline was created or updated is one
+   reason, so check that first.
+2. **The destination log group was deleted after the pipeline became Active.** That leaves an
+   Active pipeline with nowhere to write, so check the group named in the pipeline's
+   configuration still exists
    (`aws logs describe-log-groups --log-group-name-prefix <name>`) before looking further.
 3. Remediation was not run, so the diagnostic setting was never applied to resources that
    existed before setup.

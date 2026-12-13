@@ -1,3 +1,17 @@
+---
+_assemble: artifacts-docs
+_of_phase: generate
+_reads:
+  - plan-infra (fragment contribution, when estimation-infra.json exists)
+  - plan-billing (fragment contribution, when estimation-billing.json exists)
+  - artifacts-infra (fragment contribution, when estimation-infra.json and aws-design.json exist)
+  - artifacts-scripts (fragment contribution, when estimation-infra.json and aws-design.json exist)
+  - startup-programs (fragment contribution, when preferences.json has a startup-program or AI-spend answer)
+  - artifacts-billing (fragment contribution, when estimation-billing.json and aws-design-billing.json exist)
+_produces:
+  - MIGRATION_GUIDE.md
+  - README.md
+---
 # Generate Phase: Documentation Generation
 
 > Loaded by generate.md LAST, after all other artifact generation sub-files complete.
@@ -58,7 +72,7 @@ The MIGRATION_GUIDE.md follows this structure:
 - **Enable root MFA (ACCT.05).** Operators must complete root MFA setup before first console sign-in. The plugin does not manage MFA devices.
 - **Restrict use of the root user (ACCT.02).** Store root credentials in a password manager; use only for account recovery or the small handful of tasks that require root. Do not use for daily work.
 - **Remove any root access keys.** Root access keys should not exist; if any are present, delete them before any migration work.
-- **Plan for day-to-day access via IAM Identity Center (ACCT.03, ACCT.04, ACCT.13).** Creating IAM Identity Center users, group-based permission sets, and short-lived credentials is out of scope for this plan and is covered by the landing-zone spec.
+- **Plan for day-to-day access via IAM Identity Center (ACCT.03, ACCT.04, ACCT.13).** Creating IAM Identity Center users, group-based permission sets, and short-lived credentials is out of scope for this plan; set them up from the IAM Identity Center console before the team starts applying Terraform. The control IDs are from the AWS Startup Security Baseline (docs.aws.amazon.com/prescriptive-guidance/latest/aws-startup-security-baseline/).
 
 Include these checklists:
 
@@ -82,6 +96,8 @@ Generate the following sections:
 
 Post-Infrastructure Tasks checklist: verify resources, check security groups, validate IAM roles.
 For each `warnings[]` entry in `aws-design.json` about an Elastic Beanstalk platform branch (a retired or undeclared language version), add a numbered step naming the service, the source version, the branch the Terraform selects, and that the team must test the application on that runtime before cutover.
+
+**Sizing basis subsection** (only when any `aws-design.json` mapping carries `sizing_provenance`): one table with columns Resource, Source size, AWS size, Sizing basis, Note. `Sizing basis` is `Measured (30-day p95 × 1.3)` or `Declared (<declared_reason>)`; `Note` carries `sizing_note` (`memory_bound`, `memory_saturated`, `burst`, `burstable_baseline_exceeded`) or the like-for-like size when the pick differs from it. Below the table, the same Known limitations lines `generate-artifacts-report.md` Appendix I requires (one per `insufficient`, `memory_unavailable`, `burst`, `idle`, `skipped_group_member`, `user_exempt`, `conservative`, `memory_bound`, `memory_saturated`, `burstable_baseline_exceeded` resource, plus one per `rds_proxy: true` database saying the proxy is recommended but not priced or generated, each with the action that unlocks measured sizing, e.g. "install the Ops Agent on these N VMs"), and a load-test step before cutover for every measured resource. When no mapping carries `utilization`-based sizing, one line says right-sizing requires live discovery with Cloud Monitoring read access.
 
 **Section 3: Data Migration** — **Include ONLY if `scripts/02-migrate-data.sh`,
 `scripts/03-migrate-containers.sh`, or `scripts/04-migrate-secrets.sh` exist.**
@@ -181,6 +197,8 @@ Generate the following section:
 - Deploy Provider Adapter: review adapter file, update TODO markers, deploy with application
 - Run A/B Comparison: `python ai-migration/test_comparison.py --quick`, review results, verify quality >= 90%
 - Gradual Rollout: shadow mode, 10% traffic, scale to 100%, disable Vertex AI after 48 hours stable
+
+When `aws-design.json` also exists (a combined run), write the Execute Cutover and Rollback Procedure subsections as the markdown headings `### Execute Cutover` and `### Rollback Procedure` rather than bold labels or bullets. The Execute Cutover subsection states that the AI switch stays at `<rollback_plan.flag_name>=<rollback_plan.default_value>` until the infrastructure cutover passes its validation steps, and only then follows the `generation-ai.json` `migration_plan.phases`; the Rollback Procedure subsection gives `<rollback_plan.flag_name>=<rollback_plan.default_value>` as the AI rollback step. Both values come from `generation-ai.json` and are written literally (for example `AI_PROVIDER=source`); `integration-validation.py` checks each section for that text. `integration-validation.py` reads only lines under a markdown heading: a bold item does not count, and a heading whose title names both rollback and cutover counts as Rollback only.
 
 #### IF billing-only track ran (generation-billing.json exists)
 
@@ -356,10 +374,10 @@ Table from estimation artifacts with: Current GCP Monthly, Projected AWS Monthly
 
 **How to read cost tiers** (required when infra estimates include Premium / Balanced / Optimized):
 
-- The three AWS monthly totals are **scenarios** for the **same** architecture, ordered **high → mid → low** estimate.
-- **Premium** — _Highest resilience / highest monthly estimate in this model_
-- **Balanced** — _Default scenario; compare GCP to this first_
-- **Optimized** — _Lower monthly estimate; reservations / Spot / storage trade-offs assumed_
+- The three AWS monthly totals are **pricing scenarios** for the **same** architecture, ordered **high → mid → low** estimate — never different builds.
+- **Premium** — _Balanced plus the Multi-AZ / HA uplift_
+- **Balanced** — _Right-sized design at on-demand rates; compare GCP to this row first_
+- **Optimized** — _Balanced with a commitment discount on RI/SP-eligible lines_
 - **Terraform:** The `terraform/` directory (when present) implements **one** stack, aligned with the **Balanced** scenario. **Premium** and **Optimized** are not separate generated folders — see `terraform/README.md` and the `migration_summary` output in `outputs.tf`.
 
 Include a compact three-tier row or table if the executive report does, matching figures from `estimation-infra.json`.
@@ -373,7 +391,7 @@ operations, support, migration labor, and other ownership costs are excluded.
 |                | GCP monthly                                       | AWS Balanced monthly                             |
 | -------------- | ------------------------------------------------- | ------------------------------------------------ |
 | Infrastructure | from `current_costs.gcp_monthly`                  | from `projected_costs.aws_monthly_balanced`      |
-| AI / ML        | from `current_costs.gcp_monthly_ai_spend`         | from `cost_comparison.projected_bedrock_monthly` |
+| AI / ML        | from `current_costs.monthly_ai_spend`             | from `cost_comparison.projected_bedrock_monthly` |
 | **Combined**   | sum only when every source baseline is comparable | sum                                              |
 
 Note BigQuery/deferred services excluded if applicable. If any GCP source
@@ -415,7 +433,7 @@ End with: `Generated by GCP to AWS Migration Advisor`
 
 ### Populate from artifacts
 
-- **Artifact catalog**: List all files actually generated (check for directory/file existence)
+- **Artifact catalog**: List all files actually generated (check for directory/file existence). Also list the main-window outputs whose step applies to this run, named as written after this guide: `validation-report.json` and `artifact-validation-status.json` (infra route) and `integration-validation.json` (combined run). The HTML report is optional output, so list it with its condition, as `migration-report.html` (only when the HTML Report step writes it): Generate does not write it when artifact validation fails, and removes or renames it when the report validator fails
 - **Architecture overview**: Extract from `aws-design.json`, `aws-design-ai.json`, or `aws-design-billing.json`
 - **Cost summary**: Extract from `estimation-infra.json`, `estimation-ai.json`, or `estimation-billing.json`; include **How to read cost tiers** when three infra tiers exist; state **Balanced** as primary vs GCP and Terraform alignment per `terraform/README.md` when present
 - **Key decisions**: Extract from design artifact `rationale` fields and map `confidence` to user-facing labels per `design-refs/fast-path.md` → **User-facing vocabulary**
@@ -425,7 +443,7 @@ End with: `Generated by GCP to AWS Migration Advisor`
 
 After generating documentation, verify:
 
-1. **All file references are valid**: Every file path mentioned in MIGRATION_GUIDE.md exists in the artifact directory
+1. **All file references are valid**: Every file path mentioned in MIGRATION_GUIDE.md exists in the artifact directory. Timing note: `validation-report.json`, `artifact-validation-status.json`, `integration-validation.json` and `migration-report.html` are exempt: they are named as written after this guide, because the main window writes them after the worker returns
 1. **Commands are syntactically correct**: All bash commands use correct syntax
 1. **No unresolved placeholders**: All `[placeholder]` values are replaced with actual data from artifacts
 1. **Conditional sections match**: Only sections for tracks that actually ran are included
@@ -444,7 +462,7 @@ Before reporting completion, enforce artifact output gate:
 - `MIGRATION_GUIDE.md` exists.
 - `README.md` exists.
 - Conditional sections in docs match tracks that actually ran (infra/ai/billing).
-- Referenced artifact paths in docs exist.
+- Referenced artifact paths in docs exist (`validation-report.json`, `artifact-validation-status.json`, `integration-validation.json` and `migration-report.html` are exempt: they are named as written after this guide, because the main window writes them after the worker returns).
 
 If this gate fails: STOP and output: "generate-artifacts-docs did not produce complete documentation artifacts."
 

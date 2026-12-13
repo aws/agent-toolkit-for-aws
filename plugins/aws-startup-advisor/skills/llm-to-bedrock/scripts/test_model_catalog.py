@@ -25,6 +25,15 @@ def test_the_vendored_catalogs_are_the_shared_ones():
         assert (model_catalog.MODELS_DIR / name).read_bytes() == (SHARED_MODELS / name).read_bytes(), name
 
 
+def test_model_access_probe_copy_matches_the_shared_canonical():
+    # The per-model access-probe is canonical in skills/shared/ai/model_access_probe.py and
+    # vendored byte-identically into this skill's scripts/ so preflight_bedrock imports it as a
+    # sibling. Edit the canonical, copy it here in the same change (as for iam_policy/model_catalog).
+    shared = SKILL.parent / "shared" / "ai" / "model_access_probe.py"
+    local = SKILL / "scripts" / "model_access_probe.py"
+    assert local.read_bytes() == shared.read_bytes(), "scripts/model_access_probe.py drifted from skills/shared/ai"
+
+
 def test_prefixes_cover_every_catalog_profile_and_the_old_list():
     assert {"us", "eu", "apac", "au", "jp", "in", "us-gov", "global", "ca"} <= model_catalog.profile_prefixes()
 
@@ -85,7 +94,7 @@ def test_scripts_load_by_path_without_their_directory_on_sys_path(tmp_path):
     import sys
     code = (
         "import importlib.util, sys\n"
-        "for name in ('iam_policy', 'preflight_bedrock', 'bedrock_pricing', 'model_identity'):\n"
+        "for name in ('iam_policy', 'model_access_probe', 'preflight_bedrock', 'bedrock_pricing', 'model_identity'):\n"
         f"    spec = importlib.util.spec_from_file_location(name, r'{Path(__file__).parent}/' + name + '.py')\n"
         "    module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)\n"
         "print('ok')\n"

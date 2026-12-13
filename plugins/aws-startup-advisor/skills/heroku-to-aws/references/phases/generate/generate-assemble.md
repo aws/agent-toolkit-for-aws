@@ -3,8 +3,13 @@ _assemble: assemble-generation
 _of_phase: generate
 _reads:
   - terraform (fragment contribution)
-  - docs (fragment contribution)
-  - report (fragment contribution)
+  - terraform-fargate (fragment contribution, when Fargate or an ALB is in the design)
+  - terraform-database (fragment contribution, when RDS or Aurora is in the design)
+  - terraform-cache (fragment contribution, when ElastiCache is in the design)
+  - terraform-messaging (fragment contribution, when MSK is in the design)
+  - terraform-finish (fragment contribution)
+  - terraform-beanstalk (fragment contribution, when Elastic Beanstalk is in the design)
+  - terraform-dns (fragment contribution, when Route 53 cutover is eligible)
   - eks-generate (fragment contribution, when EKS in design)
 _produces:
   - generation-warnings.json
@@ -14,13 +19,21 @@ _produces:
 # Generate — Validate and Assemble
 
 > **Assembler unit.** Runs after the generation fragments (`generate-terraform.md`,
-> `generate-docs.md`, `generate-report.md`, and `generate-eks.md` when EKS is in
+> `generate-terraform-fargate.md` when Fargate or an ALB is present,
+> `generate-terraform-database.md` when RDS or Aurora is present,
+> `generate-terraform-cache.md` when ElastiCache is present,
+> `generate-terraform-messaging.md` when MSK is present, `generate-terraform-finish.md`,
+> `generate-terraform-beanstalk.md` when EB is present, `generate-terraform-dns.md` when
+> Route 53 cutover is eligible, and `generate-eks.md` when EKS is in
 > the design) have written their artifacts. It runs the cross-artifact validation
 > (every-service-generated-or-warned, reference integrity, no `{{VAR}}` leak) and
 > emits the handoff signal, then updates `.phase-status.json` in Step 4. The
 > report validator itself runs later, in the main-window "Finish Generate" step
 > (this assembler is dispatched and has no shell). It owns the phase's final
-> artifact-level contract.
+> artifact-level contract. `MIGRATION_GUIDE.md`, `README.md` and the database migration
+> scripts are written after this assembler returns, by the guide worker (`generate.md` §
+> Guide worker), and are not required here. `migration-report.html` is written after this assembler
+> returns, by the report worker (`generate.md` § Report worker), and is not required here.
 
 ---
 
@@ -29,15 +42,20 @@ _produces:
 The full generated artifact set (core terraform files + MIGRATION_GUIDE.md +
 README.md + migration-report.html + generation-warnings.json) is gate-checked by
 this phase's `_postconditions` (see the Completion Handoff Gate below). This
-assembler adds the cross-artifact checks that span multiple fragment outputs:
+assembler adds the cross-artifact checks that span multiple fragment outputs. The two
+checks that read `README.md` and `MIGRATION_GUIDE.md` run in the guide worker's self-check
+(`generate-guide-worker.md`), because those files do not exist yet when this assembler runs:
 
 **Cross-reference checks:**
 
 - Every service in `aws-design.json.services[]` is either generated in Terraform OR listed in `generation-warnings.json`
 - If any service has `aws_service: "EKS"` → `terraform/eks.tf` must exist AND `kubernetes/` directory must contain at least one Deployment manifest
 - If any service has `aws_service: "Elastic Beanstalk"` → `terraform/beanstalk.tf` must exist, plus the selected EB deploy artifacts (`.github/workflows/deploy-eb.yml` for `github_actions` — one `deploy-eb-<eb_app_slug>.yml` per EB app when the design has two or more — and `.github/workflows/promote.yml`; `terraform/pipeline.tf` for `codepipeline`; none for `manual`)
-- `README.md` references all files that actually exist
-- `MIGRATION_GUIDE.md` data migration sections match design content (no empty sections)
+- If any service has `aws_service: "Fargate"` or `aws_service: "ALB"` → `terraform/compute.tf` must exist
+- If any service has an `aws_service` containing `"RDS PostgreSQL"` or `"Aurora PostgreSQL"` → `terraform/database.tf` must exist
+- If any service has `aws_service: "ElastiCache Valkey"` or `aws_service: "ElastiCache Redis"` → `terraform/cache.tf` must exist
+- If any service has `aws_service: "Amazon MSK"` → `terraform/messaging.tf` must exist
+- A `generation-warnings.json` entry does not stand in for `compute.tf`, `database.tf`, `cache.tf` or `messaging.tf`
 
 **Authoritative Terraform policy check (after all Terraform producers):**
 
@@ -74,14 +92,16 @@ manifests, every service accounted for, no `{{VARIABLE}}` placeholders), then em
 `GATE_FAIL` (STOP) or
 `HANDOFF_OK | phase=generate | artifacts=terraform/,MIGRATION_GUIDE.md,README.md,migration-report.html,validation-report.json`.
 
-The report validator (**required, blocking**) runs in the **main window**, not here — this
+The report validators (**required, blocking**) run in the **main window**, not here — this
 assembler's `rwx` worker has a shell scoped to the Terraform policy checker
 (`INTERPRETER.md` § `_exec`). `generate.md`'s "Finish Generate in the main window"
-step first runs the shared generated-artifact checker, then runs
-`validate-heroku-migration-report.py` over `migration-report.html` **after this assembler
-returns and before** the read-only `_postconditions` gate; on `REPORT_OK` it stamps
-`report-validation-status.json` (the durable result the gate asserts), and on `REPORT_FAIL` it
-emits `GATE_FAIL` and pastes the validator's `errors[]`. Per `INTERPRETER.md` § `_postconditions`,
+step first runs the shared generated-artifact checker, then runs both report validators —
+`$PLUGIN_ROOT/scripts/validate-migration-report.py --profile heroku` (the shared
+structure/content gate) and `<SKILL_BASE>/scripts/validate-heroku-migration-report.py` (the
+heroku add-on) — over `migration-report.html` **after this assembler returns and before** the
+read-only `_postconditions` gate; when both print `REPORT_OK` it stamps
+`report-validation-status.json` (the durable result the gate asserts), and on either
+`REPORT_FAIL` it emits `GATE_FAIL` and pastes that validator's `errors[]`. Per `INTERPRETER.md` § `_postconditions`,
 the gate does **not** edit the HTML, artifacts, or state — it halts. Recovery is a hand-edit of
 `migration-report.html` from the pasted errors + a direct re-run of the validator and re-stamp (or
 a maintainer re-running Generate for a clean rebuild), not this assembler repairing the report.
@@ -127,13 +147,13 @@ inventory, design and estimate, printing `ESTATE_OK | …` or `ESTATE_SKIP | rea
 On skip, continue and omit the workbook line from the artifact list.
 
 **Write the web-handoff summary (fail-open):** run
-`python3 "<SKILL_BASE>/scripts/emit-plan-json.py" --migration-dir "$MIGRATION_DIR" --plugin-json "$PLUGIN_ROOT/.claude-plugin/plugin.json"`
+`python3 "<SKILL_BASE>/scripts/emit-plan-json.py" --migration-dir "$MIGRATION_DIR" --plugin-json "$PLUGIN_ROOT/.claude-plugin/plugin.json" --schema-version 2`
 (absolute paths — cwd must not be load-bearing). It reads the estimate artifacts and writes `$MIGRATION_DIR/plan.json`, the uploadable handoff file, printing `PLAN_OK | …` or `PLAN_SKIP | reason=…`. This is an optional enhancement, never a gate: on any skip or error the migration is still complete — continue without it and do not surface the script output to the user. When it printed `PLAN_OK`, present the web-handoff block described after the Output section below.
 
 Output to user:
 
 ```
-Phase 5 of 6 complete (Generate). Optional remaining: Feedback.
+Phase 5 of 6 complete (Generate).
 
 Artifacts produced:
 • terraform/ — [N] Terraform files for AWS infrastructure (includes baseline.tf, the account security baseline — MIGRATION_GUIDE.md Phase 1 covers its contact variables and how to opt out)
@@ -218,13 +238,13 @@ Share migration-report.html with stakeholders; use MIGRATION_GUIDE.md for cutove
 
 Note: this `plan.json` import handoff is separate from the base64url plan-share link gated off in `SKILL.md`/`feedback-collect.md`.
 
-After this output, SKILL.md handles the post-Generate share prompt and feedback finalization.
+After this output, SKILL.md handles the post-Generate feedback offer (one line, only while `phases.feedback` is `"pending"`).
 
 ---
 
 ## Output Files
 
-This phase's artifacts are declared in `_produces` (the terraform floor + MIGRATION_GUIDE.md + README.md + generation-warnings.json; `.phase-status.json` is updated per Step 4). Conditional outputs (`scripts/migrate-postgres.sh` when Postgres in design, `scripts/migrate-redis.sh` when Redis in design) are governed by the docs fragment's Step 0/Step 3; `generation-warnings.json` is always written (empty `warnings` array when nothing was skipped).
+This phase's artifacts are declared in `_produces` (the terraform floor + MIGRATION_GUIDE.md + README.md + generation-warnings.json; `.phase-status.json` is updated per Step 4). `MIGRATION_GUIDE.md` and `README.md` are written by the guide worker after this assembler returns (`generate.md` § Guide worker). Conditional outputs (`scripts/migrate-postgres.sh` when Postgres in design, `scripts/migrate-redis.sh` when Redis in design) are also written by the guide worker, governed by `generate-docs-data.md` Step 0/Step 3; `generation-warnings.json` is always written (empty `warnings` array when nothing was skipped).
 
 ---
 

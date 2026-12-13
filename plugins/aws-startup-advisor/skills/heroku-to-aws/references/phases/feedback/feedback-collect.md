@@ -2,14 +2,13 @@
 _fragment: collect
 _of_phase: feedback
 _contributes:
-  - trace.json (anonymized migration trace)
-  - feedback.json (survey URL, share-link state, trace_included flag)
+  - feedback.json (survey URL, share-link state)
 ---
 
 # Feedback Phase: Collect
 
-> Self-contained feedback-collection sub-file. Detects the IDE + plugin version,
-> builds an anonymized trace, presents the survey link, and writes
+> Self-contained feedback-collection sub-file. Collects the four link values,
+> presents the link to the three-question feedback form, and writes
 > `feedback.json`. (Share-link generation is spec'd in Step 3 but GATED OFF until
 > the landing page ships.) The final output gate + phase completion are owned by
 > the assembler (`feedback-assemble.md`).
@@ -18,73 +17,38 @@ _contributes:
 
 ---
 
-## Step 0: Detect IDE Type and Plugin Version
+## Step 0: Collect the Four Link Values
 
-Detect IDE and plugin version for the survey URL (hidden fields — user never sees them).
+The survey link carries four values as query parameters, so the answers can be grouped by where they came from. They are the only data the link carries. Do not add any other parameter, and do not put app names, add-on names, file paths, costs, or anything the user typed into the link.
 
-- **Claude Code**: `CLAUDE_CODE` env var set → `ide = claude-code`
-- **Cursor**: `CURSOR_TRACE_ID` env var set → `ide = cursor`
-- **Kiro**: Kiro agent context → `ide = kiro`
-- **Fallback**: `ide = unknown`
+- `ide`:
+  - **Claude Code**: `CLAUDE_CODE` env var set → `ide = claude-code`
+  - **Cursor**: `CURSOR_TRACE_ID` env var set → `ide = cursor`
+  - **Kiro**: Kiro agent context → `ide = kiro`
+  - **Fallback**: `ide = unknown`
+- `version`: read plugin version from nearest `plugin.json` → `version`. Fallback: `0.0.0`.
+- `skill`: always `heroku-to-aws`.
+- `phase`: the last completed backbone phase in `.phase-status.json`: `generate` when `phases.generate` is `"completed"`, otherwise the latest of `estimate`, `design`, `clarify`, `discover` marked `"completed"`.
 
-Read plugin version from nearest `plugin.json` → `version`. Fallback: `0.0.0`.
-Sanitize both values to Pulse-safe chars: `[a-zA-Z0-9._~-]`.
+Sanitize every value to Pulse-safe chars: `[a-zA-Z0-9._~-]`.
 
-Store as `$IDE_TYPE` and `$PLUGIN_VERSION`.
-
----
-
-## Step 1: Build Trace
-
-Build an anonymized trace from `$MIGRATION_DIR/` artifacts. Never include resource names, file paths, account IDs, or secrets.
-
-```json
-{
-  "migration_id": "<from .phase-status.json>",
-  "skill": "heroku-to-aws",
-  "phases_completed": ["<completed phases>"],
-  "discovery": {
-    "total_apps": "<metadata.total_apps_discovered>",
-    "total_resources": "<resources array length>",
-    "resource_type_counts": { "<type>": "<count>" },
-    "discovery_sources": "<metadata.discovery_sources>",
-    "confidence": "<metadata.confidence>"
-  },
-  "preferences": {
-    "questions_asked_count": "<user-sourced count>",
-    "questions_defaulted_count": "<default-sourced count>"
-  },
-  "design": {
-    "total_services": "<metadata.total_services>",
-    "deferred_count": "<deferred array length>",
-    "warnings_count": "<warnings array length>"
-  },
-  "estimation": {
-    "pricing_source": "<pricing_source>",
-    "projected_monthly": "<total projected cost>"
-  },
-  "artifacts": {
-    "terraform_file_count": "<file count in terraform/>"
-  }
-}
-```
-
-Only include sections for artifacts that exist. Write to `$MIGRATION_DIR/trace.json`.
-If trace building fails: set `trace_included = false`, skip to Step 3.
+Store as `$IDE_TYPE`, `$PLUGIN_VERSION`, and `$LAST_PHASE`.
 
 ---
 
-## Step 2: Show Trace and Provide Survey Link
+## Step 1: Give the User the Link
 
-Display pretty-printed `trace.json`, then single-line minified version for copy-paste, then:
+Do not ask feedback questions in chat, and do not build, display, or ask the user to paste a usage trace. Output only this, with the three variables replaced by the values from Step 0:
 
 ```
-Open the feedback form in your browser:
-https://pulse.amazon/survey/MY0ZY7UA?ide=$IDE_TYPE&version=$PLUGIN_VERSION
+Here is the form. It has three optional questions:
 
-Answer the 5 quick questions, then paste the trace into the
-"Migration trace (optional)" field and submit.
+https://pulse.amazon/survey/ELMYRYSZ?ide=$IDE_TYPE&version=$PLUGIN_VERSION&skill=heroku-to-aws&phase=$LAST_PHASE
+
+The link tells us only your editor, the plugin version, the skill name, and the last phase you completed.
 ```
+
+Then continue to Step 4 (Step 3 is gated off; this file has no Step 2).
 
 ---
 
@@ -141,17 +105,16 @@ Write `$MIGRATION_DIR/feedback.json`:
 {
   "timestamp": "<ISO 8601>",
   "skill": "heroku-to-aws",
-  "survey_url": "https://pulse.amazon/survey/MY0ZY7UA?ide=$IDE_TYPE&version=$PLUGIN_VERSION",
+  "survey_url": "https://pulse.amazon/survey/ELMYRYSZ?ide=$IDE_TYPE&version=$PLUGIN_VERSION&skill=heroku-to-aws&phase=$LAST_PHASE",
   "phases_completed_at_feedback": ["<completed phases>"],
-  "trace_included": true,
   "share_link_presented": false,
   "share_link_generated_at": null,
   "share_sidebar": null
 }
 ```
 
-- If trace failed: `"trace_included": false`
 - If share link generated: `"share_link_presented": true`, populate `share_link_generated_at` and `share_sidebar`
 
-When `feedback.json` (and `trace.json`, if `trace_included`) are written, control passes to
+The file records that the link was shown; it never holds the user's answers, which exist
+only in the form. When `feedback.json` is written, control passes to
 the assembler (`feedback-assemble.md`) for the output gate and phase completion.

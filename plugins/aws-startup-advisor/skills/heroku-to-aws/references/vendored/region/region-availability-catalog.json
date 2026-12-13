@@ -1,0 +1,189 @@
+{
+  "_what_this_is": "Maps the `aws_service` strings the four migration skills write into aws-design.json to the exact names that get_regional_availability accepts. The tool rejects any name that is not spelled exactly as its catalog spells it (it fails the whole call with 'values in filter parameter do not exist'), so these are verified names, not conventional ones. Procedure: references/vendored/region/region-availability.md.",
+  "_verified": "Every `product` and `cfn` name below was accepted by get_regional_availability (aws-knowledge-mcp-server) on 2026-12-03, in ap-southeast-1 and ap-southeast-6, which is also where the response shape and the status vocabulary were read. A name not in this file is never guessed at runtime. The `batch`, `memorydb` and `ebs` rows were added on 2026-12-04, after main's render-to-aws Generate acceptance fixture (#842, `fixtures/render-generate/after-generate/aws-design.json`) introduced those spellings; their product names were accepted by the same tool on that date, in ap-southeast-1 only.",
+  "_status_vocabulary": "The tool documents isAvailableIn, isNotAvailableIn and isPlannedIn. Responses also contain isBeingPlannedIn and isNotExpandingIn, and 'Not Found' (the name is accepted but this granularity has no row for it). 'Not Found' is no answer, never 'not available': AWS Fargate returns it in ap-southeast-1.",
+  "_why_two_granularities": "A cfn signal says the CloudFormation resource type exists. It returns isAvailableIn in every Region tried, including ap-southeast-6 where product 'Amazon DocumentDB' is isBeingPlannedIn and 'FSx Open ZFS' is isBeingPlannedIn, so it cannot confirm a feature and is recorded as a weak signal. Only a product signal can make a row 'available' or 'blocked'.",
+  "_conflicts": "Sibling product names for one service can disagree: in ap-southeast-6 'Amazon DocumentDB' is isBeingPlannedIn and 'Amazon DocumentDB (with MongoDB compatibility)' is isAvailableIn. Such a row is `unverified` with reason `conflicting_signals`. List only the product names that mean the service as the design uses it, and let a disagreement surface.",
+  "_regionless": "Services with no Region (global services). A design that uses one gets status `not_applicable`, never a lookup.",
+  "services": {
+    "elastic_beanstalk": {
+      "aliases": ["Elastic Beanstalk", "Elastic Beanstalk Cluster Mode"],
+      "product": ["AWS Elastic Beanstalk"],
+      "cfn": ["AWS::ElasticBeanstalk::Environment"]
+    },
+    "fargate": {
+      "aliases": ["Fargate", "ECS Fargate", "ECS Express Mode", "ECS on Fargate", "ECS on Fargate service", "ECS on Fargate task"],
+      "product": ["AWS Fargate"],
+      "cfn": ["AWS::ECS::Service", "AWS::ECS::Cluster", "AWS::ECS::ExpressGatewayService"]
+    },
+    "alb": {
+      "aliases": ["ALB", "Application Load Balancer", "NLB", "Network Load Balancer"],
+      "product": ["Elastic Load Balancing (ELB)"],
+      "cfn": ["AWS::ElasticLoadBalancingV2::LoadBalancer"]
+    },
+    "eks": {
+      "aliases": ["EKS", "Amazon EKS"],
+      "product": [],
+      "cfn": ["AWS::EKS::Cluster"]
+    },
+    "rds_postgresql": {
+      "aliases": ["RDS PostgreSQL", "RDS MySQL", "RDS Proxy", "Amazon RDS for PostgreSQL"],
+      "product": ["Amazon RDS"],
+      "cfn": ["AWS::RDS::DBInstance"]
+    },
+    "aurora": {
+      "aliases": ["Aurora PostgreSQL", "Aurora MySQL", "Aurora Serverless v2", "Amazon Aurora PostgreSQL"],
+      "product": ["Amazon Aurora"],
+      "cfn": ["AWS::RDS::DBCluster"]
+    },
+    "elasticache": {
+      "aliases": ["ElastiCache Valkey", "ElastiCache Redis", "ElastiCache Memcached", "ElastiCache", "Amazon ElastiCache for Valkey node-based", "Amazon ElastiCache for Valkey serverless"],
+      "product": ["Amazon ElastiCache"],
+      "cfn": ["AWS::ElastiCache::ReplicationGroup", "AWS::ElastiCache::ServerlessCache"]
+    },
+    "msk": {
+      "aliases": ["Amazon MSK", "MSK"],
+      "product": ["Amazon Managed Streaming for Apache Kafka (MSK)"],
+      "cfn": ["AWS::MSK::Cluster"]
+    },
+    "documentdb": {
+      "aliases": ["DocumentDB", "Amazon DocumentDB"],
+      "product": ["Amazon DocumentDB", "Amazon DocumentDB (with MongoDB compatibility)"],
+      "cfn": ["AWS::DocDB::DBCluster"]
+    },
+    "fsx": {
+      "aliases": ["FSx for Windows File Server", "FSx for Lustre", "FSx for OpenZFS"],
+      "product": ["Amazon FSx for Lustre", "FSx Windows and Lustre", "FSx Open ZFS"],
+      "cfn": ["AWS::FSx::FileSystem"]
+    },
+    "lambda": {
+      "aliases": ["Lambda", "AWS Lambda"],
+      "product": ["AWS Lambda"],
+      "cfn": ["AWS::Lambda::Function"]
+    },
+    "ec2": {
+      "aliases": ["EC2", "Amazon EC2", "Self-managed PostgreSQL on Amazon EC2", "Self-managed Valkey on Amazon EC2"],
+      "product": ["Amazon EC2"],
+      "cfn": ["AWS::EC2::Instance"]
+    },
+    "s3": {
+      "aliases": ["S3", "Amazon S3"],
+      "product": ["Amazon Simple Storage Service (S3)"],
+      "cfn": ["AWS::S3::Bucket"]
+    },
+    "sqs": {
+      "aliases": ["SQS", "Amazon SQS"],
+      "product": ["Amazon Simple Queue Service (SQS)"],
+      "cfn": ["AWS::SQS::Queue"]
+    },
+    "efs": {
+      "aliases": ["EFS", "Amazon EFS"],
+      "product": ["Amazon EFS"],
+      "cfn": []
+    },
+    "kms": {
+      "aliases": ["KMS", "AWS KMS"],
+      "product": ["AWS Key Management Service (KMS)"],
+      "cfn": ["AWS::KMS::Key"]
+    },
+    "bedrock": {
+      "aliases": ["Amazon Bedrock", "Bedrock"],
+      "product": ["Amazon Bedrock"],
+      "cfn": []
+    },
+    "secrets_manager": {
+      "aliases": ["Secrets Manager", "AWS Secrets Manager"],
+      "product": [],
+      "cfn": ["AWS::SecretsManager::Secret"]
+    },
+    "cloudwatch_logs": {
+      "aliases": ["CloudWatch Logs", "CloudWatch"],
+      "product": [],
+      "cfn": ["AWS::Logs::LogGroup", "AWS::CloudWatch::Alarm"]
+    },
+    "vpc": {
+      "aliases": ["VPC", "VPC subnet", "VPC route table", "NAT Gateway", "Subnet", "Route Table", "IGW"],
+      "product": [],
+      "cfn": ["AWS::EC2::VPC", "AWS::EC2::Subnet", "AWS::EC2::RouteTable", "AWS::EC2::NatGateway"]
+    },
+    "eventbridge_scheduler": {
+      "aliases": ["EventBridge Scheduler", "EventBridge"],
+      "product": [],
+      "cfn": ["AWS::Scheduler::Schedule"]
+    },
+    "sns": {
+      "aliases": ["SNS", "Amazon SNS"],
+      "product": [],
+      "cfn": ["AWS::SNS::Topic"]
+    },
+    "ecr": {
+      "aliases": ["ECR", "Amazon ECR"],
+      "product": [],
+      "cfn": ["AWS::ECR::Repository"]
+    },
+    "acm": {
+      "aliases": ["ACM", "AWS Certificate Manager"],
+      "product": [],
+      "cfn": ["AWS::CertificateManager::Certificate"]
+    },
+    "cognito": {
+      "aliases": ["Cognito", "Amazon Cognito"],
+      "product": ["Amazon Cognito user pools"],
+      "cfn": ["AWS::Cognito::UserPool"]
+    },
+    "dynamodb": {
+      "aliases": ["DynamoDB", "Amazon DynamoDB"],
+      "product": [],
+      "cfn": ["AWS::DynamoDB::Table"]
+    },
+    "step_functions": {
+      "aliases": ["Step Functions", "AWS Step Functions Standard", "AWS Step Functions Express"],
+      "product": [],
+      "cfn": ["AWS::StepFunctions::StateMachine"]
+    },
+    "batch": {
+      "aliases": ["Batch", "AWS Batch"],
+      "product": ["AWS Batch"],
+      "cfn": []
+    },
+    "memorydb": {
+      "aliases": ["MemoryDB", "Amazon MemoryDB"],
+      "product": ["Amazon MemoryDB"],
+      "cfn": []
+    },
+    "ebs": {
+      "aliases": ["EBS", "Amazon EBS"],
+      "product": ["Amazon Elastic Block Store (EBS)"],
+      "cfn": []
+    }
+  },
+  "regionless": {
+    "aliases": ["IAM", "IAM Role", "IAM Role/Policy", "Security Group", "Route 53", "CloudFront", "WAF", "Systems Manager Session Manager"],
+    "note": "IAM and Route 53 are global; CloudFront is a global edge service; Security Groups live inside the VPC row. Systems Manager Session Manager has no product row and no verified name, so it is listed here only so a design that uses it is not reported as an unverified service; it is the one entry here that is a judgment, not a global service, and a test pins that it stays the only one."
+  },
+  "excluded": {
+    "aliases": [
+      "Deferred — specialist engagement",
+      "Amazon Textract",
+      "Amazon Rekognition",
+      "SageMaker",
+      "AWS Certificate Manager + external DNS",
+      "AWS Secrets Manager + AWS Systems Manager Parameter Store",
+      "Amazon ECR + CI/CD immutable digest promotion",
+      "Amazon EventBridge Scheduler + ECS on Fargate RunTask",
+      "Amazon S3 + Amazon CloudFront",
+      "AWS account and VPC environment strategy",
+      "AWS deployment environment stack",
+      "AWS Certificate Manager + Amazon Route 53",
+      "Amazon EventBridge Scheduler + AWS Batch",
+      "Amazon EventBridge Scheduler + AWS Lambda",
+      "AWS Lambda durable functions",
+      "Amazon S3-backed file access",
+      "Independent per-service builds",
+      "Plaintext environment variables",
+      "Shared unisolated resources",
+      "Single flat default VPC"
+    ],
+    "note": "Never looked up. A deferred row has no AWS target, and Textract, Rekognition and SageMaker are not accepted by the lookup under those names (verified 2026-12-03). The render-to-aws entries are a bundle of several services or a strategy descriptor, so no single catalog name stands for them, and naming one component would check only part of what the design selected. All are reported `no_catalog_row` so the gap is visible. The spellings render-to-aws's Generate acceptance fixture (#842) uses for a strategy or a bundle (for example `Plaintext environment variables` or `Amazon EventBridge Scheduler + AWS Batch`) are listed here for the same reason, as is `AWS Lambda durable functions`, a feature whose Region availability can differ from `AWS Lambda` and so must not borrow its row."
+  }
+}

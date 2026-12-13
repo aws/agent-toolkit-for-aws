@@ -29,11 +29,14 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `estimate/estimation-infra.schema.json` | `skills/shared/estimate/estimation-infra.schema.json` |
 | `estimate/pricing-mode.md`              | `skills/shared/estimate/pricing-mode.md`              |
 | `estimate/ri-sp-eligibility.md`         | `skills/shared/estimate/ri-sp-eligibility.md`         |
+| `estimate/commitment-discount-ranges.json` | `skills/shared/estimate/commitment-discount-ranges.json` |
 | `migration/upfront-credits.md`          | `skills/shared/migration/upfront-credits.md`          |
+| `migration/aws-sign-in-nudge.md` | `skills/shared/migration/aws-sign-in-nudge.md` |
 | `pricing/aws-infra-pricing.json`        | `skills/shared/pricing/aws-infra-pricing.json`        |
+| `pricing/region-rates-lookup.py` | `skills/shared/pricing/region-rates-lookup.py` |
+| `pricing/region-rates.md` | `skills/shared/pricing/region-rates.md` |
 | `workshop/workshop-invariants.md`       | `skills/shared/workshop/workshop-invariants.md`       |
 | `ai/ai-anthropic-to-bedrock.md`         | `skills/shared/ai/ai-anthropic-to-bedrock.md`         |
-| `ai/ai-capability-catalog.json`         | `skills/shared/ai/ai-capability-catalog.json`         |
 | `ai/ai-migration-guardrails.md`         | `skills/shared/ai/ai-migration-guardrails.md`         |
 | `ai/ai-model-lifecycle.md`              | `skills/shared/ai/ai-model-lifecycle.md`              |
 | `ai/ai-openai-to-bedrock.md`            | `skills/shared/ai/ai-openai-to-bedrock.md`            |
@@ -43,9 +46,7 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `ai/bedrock-endpoint-policy.md`         | `skills/shared/ai/bedrock-endpoint-policy.md`         |
 | `ai/bedrock-pricing.json`               | `skills/shared/ai/bedrock-pricing.json`               |
 | `ai/bedrock-pricing-cache.md`           | `skills/shared/ai/bedrock-pricing-cache.md`           |
-| `ai/bedrock-quotas.md`                  | `skills/shared/ai/bedrock-quotas.md`                  |
 | `ai/design-ref-agentic-to-agentcore.md` | `skills/shared/ai/design-ref-agentic-to-agentcore.md` |
-| `ai/design-ref-harness.md`              | `skills/shared/ai/design-ref-harness.md`              |
 | `ai/sdk-capability-map.json`            | `skills/shared/ai/sdk-capability-map.json`            |
 | `ai/schema-design-aws-ai.md`            | `skills/shared/ai/schema-design-aws-ai.md`            |
 | `ai/schema-estimate-ai.md`              | `skills/shared/ai/schema-estimate-ai.md`              |
@@ -55,3 +56,12 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `clarify/clarify-cost-appetite.md`      | `skills/shared/clarify/clarify-cost-appetite.md`      |
 | `clarify/clarify-multicloud.md`         | `skills/shared/clarify/clarify-multicloud.md`         |
 | `clarify/clarify-region.md`             | `skills/shared/clarify/clarify-region.md`             |
+| `report/report-decision-core.md`        | `skills/shared/report/report-decision-core.md`        |
+| `report/report-appendix-skeleton.md`    | `skills/shared/report/report-appendix-skeleton.md`    |
+| `report/report-integration-validation.md` | `skills/shared/report/report-integration-validation.md` |
+| `design/graviton-core.md`             | `skills/shared/design/graviton-core.md`             |
+| `region/region-availability.md`       | `skills/shared/region/region-availability.md`       |
+| `region/region-availability-catalog.json`| `skills/shared/region/region-availability-catalog.json`|
+| `usage/openai_capture.py`            | `skills/shared/usage/openai_capture.py`            |
+| `usage/anthropic_capture.py`         | `skills/shared/usage/anthropic_capture.py`         |
+| `usage/openrouter_capture.py`        | `skills/shared/usage/openrouter_capture.py`        |

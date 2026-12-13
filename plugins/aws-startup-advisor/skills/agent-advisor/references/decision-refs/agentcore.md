@@ -19,7 +19,7 @@ collaboration, and workloads that must pick an instance type (Instances).
 |              | microVMs (default)              | Instances (capacity provider)                                                    |
 | ------------ | ------------------------------- | -------------------------------------------------------------------------------- |
 | Session cap  | 8h (`maxLifetime` ≤ 28,800s)    | 14 days (`maxLifetime` ≤ 1,209,600s)                                             |
-| Compute      | ≤ 2 vCPU / 8 GB, no GPU         | broad EC2 choice incl. GPU, ARM64/x86_64                                         |
+| Compute      | ≤ 8 vCPU / 32 GB (V2), no GPU   | broad EC2 choice incl. GPU, ARM64/x86_64                                         |
 | Host model   | one agent per microVM           | multiple agents share host + filesystem (`/tmp/agentcore-session/<session-id>/`) |
 | Billing      | consumption; $0 during I/O wait | EC2 in YOUR account (Savings Plans / ODCRs apply) + AgentCore management fee     |
 | Idle         | scale to zero                   | session stop/restart (hibernate)                                                 |
@@ -32,7 +32,13 @@ An always-on service is still a better ECS/EKS fit — Instances sessions end at
 ## Hard limits (verify via MCP — volatile)
 
 - microVMs session cap: 8h; Instances session cap: 14 days (not indefinite)
-- microVMs compute cap: 2 vCPU / 8 GB (Instances lifts this via EC2 instance choice)
+- microVMs compute cap: 8 vCPU / 32 GB per session on the V2 runtime, the default for new
+  runtimes in supported Regions since 2026-11-12 (elsewhere set `platformVersion: V2`) ([announcement](https://aws.amazon.com/about-aws/whats-new/2026/11/new-agentcore-runtime-default/)).
+  Existing runtimes stay on V1 (2 vCPU / 8 GB) until moved with `platformVersion: V2`.
+  Instances lifts the cap further via EC2 instance choice.
+- microVMs architecture: x86_64 or ARM64 on V2, container images up to 10 GB, and S3 or
+  S3 Files mounts without VPC configuration ([announcement](https://aws.amazon.com/about-aws/whats-new/2026/11/agentcore-runtime-x86-support/)).
+  An x86-only dependency is no longer a reason to leave microVMs.
 - Instances launch regions: limited set at launch (2026-08) — verify current list
 - AWS Agent Registry GA Regions (2026-10-28 snapshot, 9 Regions): `us-east-1`, `us-west-2`,
   `ap-northeast-1`, `ap-southeast-2`, `eu-west-1`, `eu-west-2`, `eu-central-1`, `us-east-2`, `ca-central-1`
@@ -71,7 +77,7 @@ An always-on service is still a better ECS/EKS fit — Instances sessions end at
 
 ## Tradeoffs
 
-microVMs: 2 vCPU / 8 GB ceiling; no process-level suspend (Session Storage persists
+microVMs: 8 vCPU / 32 GB ceiling (V2); no process-level suspend (Session Storage persists
 files only). Instances: pricing shifts from consumption to EC2 + management fee (idle
 instances cost money unless stopped); 14-day session ceiling; Linux only at launch;
 capacity provider is immutable after creation except its description.

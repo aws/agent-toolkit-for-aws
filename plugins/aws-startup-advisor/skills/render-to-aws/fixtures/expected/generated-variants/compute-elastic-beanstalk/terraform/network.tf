@@ -37,6 +37,8 @@ resource "aws_eip" "nat" {
   tags = { Name = "${local.name_prefix}-nat" }
 }
 
+# NAT Gateway: ~$32.85/mo per gateway + $0.045 per GB processed (us-east-1).
+# S3 and ECR image-layer traffic bypasses it through the S3 gateway endpoint below.
 resource "aws_nat_gateway" "main" {
   allocation_id = aws_eip.nat.id
   subnet_id     = aws_subnet.public[0].id
@@ -77,6 +79,15 @@ resource "aws_route_table_association" "private" {
   count          = 2
   subnet_id      = aws_subnet.private[count.index].id
   route_table_id = aws_route_table.private.id
+}
+
+# Free. Keeps S3 and ECR image-layer pulls off the NAT gateway's per-GB meter.
+resource "aws_vpc_endpoint" "s3" {
+  vpc_id            = aws_vpc.main.id
+  service_name      = "com.amazonaws.${var.aws_region}.s3"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = [aws_route_table.private.id]
+  tags              = { Name = "${local.name_prefix}-s3-endpoint" }
 }
 
 resource "aws_security_group" "alb" {

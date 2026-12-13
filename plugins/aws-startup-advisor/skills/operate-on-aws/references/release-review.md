@@ -1,6 +1,6 @@
 # Release-readiness review
 
-The pre-production half of AWS DevOps Agent. It reviews a change before it merges: cross-repository
+The pre-production half of AWS Ops Agent. It reviews a change before it merges: cross-repository
 dependency risk, access-control correctness, compliance with standards you define, and — if enabled — it
 builds, runs, and tests the change in an AWS-managed verification environment.
 
@@ -13,9 +13,9 @@ team. Reviews take 8–10 minutes.
 additional charge there today. Do not quote the standard agent-hour rate for this capability. Do say that
 preview pricing will not last, so they know a decision is coming.
 
-**Your code is cloned out of your account.** If automated verification testing is enabled, DevOps Agent
+**Your code is cloned out of your account.** If automated verification testing is enabled, Ops Agent
 *"creates an AWS-managed verification environment and clones your code into it"*, then installs
-dependencies and builds it. This is the one DevOps Agent capability that moves source code outside the
+dependencies and builds it. This is the one Ops Agent capability that moves source code outside the
 customer's own account — production investigations do not. Say so plainly and unprompted. Many founders
 care, and finding out later is far worse than being told.
 

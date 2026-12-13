@@ -118,7 +118,9 @@ def _cli_lines(uri: str) -> Iterator[str]:
     except FileNotFoundError:
         raise RuntimeError(f"neither boto3 nor the aws CLI is available to read {uri}") from None
     stderr: list = []
-    drain = threading.Thread(target=lambda: stderr.append(process.stderr.read()), daemon=True)  # type: ignore[union-attr]
+    drain = threading.Thread(
+        target=lambda: stderr.append(process.stderr.read()), daemon=True  # type: ignore[union-attr]
+    )
     drain.start()
     ended = False
     try:
@@ -521,7 +523,7 @@ def rows_for_category(
     """
     if level not in LEVELS:
         raise ValueError(f"level must be one of {LEVELS}, got {level!r}")
-    matches: list = []
+    matches: list[Any] = []
     total = 0
     columns = resolve_columns(record_path, framing, column, suffix)
     for row in iter_jsonl(record_path):

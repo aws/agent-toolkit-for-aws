@@ -21,7 +21,7 @@ skill runtime.
 
 When `scenarios/` or `scenarios/index.json` is absent:
 
-1. `inventory_fingerprint` = SHA-256 hex of `gcp-resource-inventory.json` bytes.
+1. `inventory_fingerprint` per `references/vendored/workshop/workshop-invariants.md` § 1, over `gcp-resource-inventory.json`.
 2. Create `scenarios/`.
 3. Copy working-tree artifacts:
    - `scenarios/scenario-001.preferences.json`
@@ -42,13 +42,11 @@ When `scenarios/` or `scenarios/index.json` is absent:
 
 ### 1. Inventory guard
 
-If fingerprint ≠ `index.inventory_fingerprint`, **STOP**:
-
-> Inventory changed since baseline. Re-run Discover before workshop reprice.
+Recompute the fingerprint and apply `references/vendored/workshop/workshop-invariants.md` § 1 (abort on mismatch).
 
 ### 2. Stale Generate guard
 
-If generate completed, require re-entry confirm and reset generate to `pending`.
+Apply the Estimate re-entry guard in `references/vendored/workshop/workshop-invariants.md` § 2.
 
 ### 3. Patch preferences
 
@@ -76,18 +74,16 @@ unaffected application replica requirements. Chat note after Estimate:
 ### 6. Snapshot
 
 1. Next id `scenario-00N`.
-2. If length would exceed 5, **warn and name** oldest non-baseline before delete.
+2. Apply the scenario-store cap and eviction rules in `references/vendored/workshop/workshop-invariants.md` § 4.
 3. Copy prefs / design / estimation into `scenarios/{id}.*`.
    Include every contributing track's design and estimate, with `export_inputs`
    unchanged, so a mixed export can verify the same selected scenario for all rows.
-4. `preferences_subset`: differing knob paths vs baseline.
+4. `preferences_subset` per `references/vendored/workshop/workshop-invariants.md` § 4.
 5. Label: summarize the subset; if `workshop.graviton_note` is set, append
    `(caveat: <graviton_note>)` to the scenario `label` and copy the note into
    the manifest as `graviton_note`.
-6. When the inner estimate wrote `recommendation.outcome` (v2 decision
-   fields), copy it into the manifest as
-   `estimation_summary.recommendation_outcome`; omit/null otherwise — this
-   feeds the compare view's Outcome column and flip callout.
+6. `estimation_summary.recommendation_outcome` per `references/vendored/workshop/workshop-invariants.md` § 4 (copied
+   from `recommendation.outcome` when the inner estimate wrote v2 decision fields).
 7. Update `index.active_scenario_id` and `preferences.workshop.active_scenario_id`;
    preserve `index.baseline_scenario_id`, fingerprint, and `max_scenarios: 5`.
 

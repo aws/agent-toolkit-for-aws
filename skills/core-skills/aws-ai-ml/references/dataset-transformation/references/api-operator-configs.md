@@ -43,7 +43,7 @@ the Notes column and the defaults below.
 | `SchemaFilter`      | `ExpectedFormat` (same enum), `EmitEvidence` (bool)                                                                                                                                                                                                 | —                                                                                 | Same format enum as SchemaConversion. `ExpectedFormat` optional (falls back to dataset's resolved format).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `TextQualityFilter` | `FilterType` (enum), `TextField`, `RowIdField`, `Action` (enum: `drop`), `EmitEvidence` (bool) + filter-specific ratio/length params                                                                                                                | `FilterType`                                                                      | `FilterType` ∈ {`Urls`, `Alphanumeric`, `WordRepetition`, `CharRepetition`, `Mojibake`, `CharacterLength`, `AverageLineLength`}. `Action` must be `drop`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `LanguageFilter`    | `TextField` (str), `Languages` (array of lowercase lid.176 codes), `MinScore` (num 0–1), `RowIdField` (str), `EmitEvidence` (bool, default `false`)                                                                                                 | `TextField`                                                                       | Drops rows outside the language policy. No `Action` key. Cloud API only, one flat text field. **Not validated client-side:** unknown keys and bad values fail the job when it runs, not pre-submit. See "LanguageFilter" below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `PiiRedaction`      | `MessagesField` (str) or `TextField` (str), `DefaultAction` (enum: `tag`, `redact`, `drop`; default `tag`), `ActionMap` (object: uppercase PII entity type → `tag` / `redact` / `drop`), `RowIdField` (str), `EmitEvidence` (bool, default `false`) | exactly one of `MessagesField` / `TextField`                                      | Detects PII with a Bedrock model and tags, redacts, or drops the rows it finds it in. Cloud API only; a per-job record limit ("PiiRedaction" → Limits). **Not validated client-side:** unknown keys and bad values fail the job when it runs, not pre-submit. See "PiiRedaction" below.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `PiiRedaction`      | `MessagesField` (str) or `TextField` (str), `DefaultAction` (enum: `tag`, `redact`, `drop`; default `tag`), `ActionMap` (object: uppercase PII entity type → `tag` / `redact` / `drop`), `RowIdField` (str), `EmitEvidence` (bool, default `false`) | exactly one of `MessagesField` / `TextField`                                      | Detects PII with a Bedrock model and tags, redacts, or drops the rows it finds it in. Cloud API only. **Not validated client-side:** unknown keys and bad values fail the job when it runs, not pre-submit. See "PiiRedaction" below.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 ## CodeGen / BYOC (capability path, not the routing decision)
 
@@ -122,11 +122,8 @@ model and **drops** the rows that fail the policy:
 **Execution.** There is no local LanguageFilter: the model exists only in the service,
 so a language filter always takes the API lane (see
 `routing-and-guardrails.md`). It runs alone in its job (one operation per job; chain
-other steps as separate jobs). Size: above `API_CEILING`, disclose that the
-whole-file run is outside this reference's validation evidence and recommend
-sharding or sampling below the ceiling. A whole-file API run is allowed only as
-clearly labeled best effort after explicit confirmation. The service
-sets its own LanguageFilter input cap independently; an
+other steps as separate jobs). Size: the service
+sets its own LanguageFilter input cap; an
 input it rejects for size fails the job with "Total input size N bytes exceeds
 the maximum supported ... for LanguageFilter."
 Expect a slower start than the other built-ins,
@@ -213,47 +210,28 @@ This section is the home of the `PiiRedaction` contract; other files point here.
 - Under an all-`tag` policy these rows are kept unchanged and reported as unverified.
 - Tell the user before a redact or drop run: the output can lose rows that hold no PII.
 
-**Limits** (use a known record count before submitting)
+**Limits**
 
 - Service limits may change. When a job fails with a limit message that differs
   from this list, trust the service's message and adjust to it.
-- Records: at most 10,000 per dataset. Reuse a count supplied by the user, a
-  `dataset-quality` report, or a prior transformation report. For a local input
-  at or below `LOCAL_CAP`, Step 2 may obtain the count with the appropriate
-  parser. For an S3/Hub input or a larger local input without a known count, do
-  not stream, download, or parse the dataset client-side merely to count it;
-  disclose the service cap and let the service validate it. When a known count
-  is above the limit, the way through is to split the dataset with a separate
-  `Split` job into equal parts small enough that every part is at most
-  10,000 records (`Split` divides by `Ratios`, so use N equal ratios with N = ceil(records / 9,000)
-  to leave room for rounding), run one PiiRedaction job per part, and combine the redacted parts
-  with `Merge` jobs if the user wants one dataset back. That is several jobs, each billed per row:
-  before submitting any of them, tell the user how many jobs it takes and that every part costs a
-  model call per row, and ask the user to choose between the split, sampling the dataset down to
-  the limit (the output then holds just the sample), and stopping. A single job over the limit
-  fails: "PiiRedaction supports at most 10000 records per dataset. Split the input into smaller
-  datasets." For a show-only request for one complete inline artifact, that single artifact must
-  contain the per-part `PiiRedaction` operator configured on the bound field; include the split
-  staging in the same artifact, but never return a Split-only artifact with redaction only in prose.
 - Row size: the 40,000-character limit above. It is applied when the job runs (fail closed), not
   checked before submitting: warn the user that over-long rows are dropped under redact or drop.
-- Deadline: 6 hours per job. Reaching it fails the job and publishes no output, under any policy.
 - Request budget: one per job. Exhausting it fails the job under a `redact` / `drop` policy;
   under all-`tag` the rows it could not check stay in the output as unverified.
-- Input size: above `API_CEILING`, disclose that the whole-file run is outside
-  this reference's validation evidence and recommend sharding or sampling below
-  the ceiling. A whole-file API run is allowed only as clearly labeled best
-  effort after explicit confirmation (`routing-and-guardrails.md`, step 1).
-  The service sets its own PiiRedaction
-  input cap independently; an input over it fails the job with "Total input size
+- Input size: the service sets its own PiiRedaction
+  input cap; an input over it fails the job with "Total input size
   N bytes exceeds the maximum supported ... for PiiRedaction."
+- Too large: when the service rejects the job for its size or record count, report its message and
+  ask the user to choose: split the input (a `Split` job, one `PiiRedaction` job per part, then
+  `Merge`) or stop. Say how many jobs a split takes.
 
 **Execution** — API lane
 
 - There is no local PiiRedaction: detection runs only in the service, so a PII
   step always takes the API lane (see `routing-and-guardrails.md`).
 - It runs alone in its job (one operation per job; chain other steps as separate jobs).
-- Each row is a model call of a few seconds, so expect a long run even on small inputs. Submit
+- Each row is a Bedrock model call of a few seconds, so the run is long even on small inputs and
+  its cost grows with the row count; tell the user both before submitting. Submit
   with `transform(wait=False)` (a PiiRedaction job always meets the long-running case in
   `api-execution-flow.md` → "wait handling"), tell the user the job ARN and when it was submitted,
   and on a later turn check its status with `DataPreparer.attach(job_arn, wait=False)`
@@ -306,3 +284,5 @@ This section is the home of the `PiiRedaction` contract; other files point here.
   emit `"DefaultAction": "redact"`; do not silently fall back to `tag` or
   `drop`. If the user chose entity-specific redaction instead, emit those
   uppercase entity names in `ActionMap` with value `"redact"`.
+
+<!-- markdownlint-disable-file MD036 -->

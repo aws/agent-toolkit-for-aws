@@ -9,13 +9,8 @@
     "questions_asked": [
       "Q1",
       "Q1.5",
-      "Q2",
-      "Q4",
       "Q6",
       "Q7",
-      "Q8",
-      "Q9",
-      "Q10",
       "Q10.5",
       "Q11"
     ],
@@ -53,13 +48,6 @@
       "design_consequence": "Swap SDK calls to Bedrock SDK; evaluate AgentCore (Harness) if planning agentic",
       "question_id": "Q1"
     },
-    "ai_priority": {
-      "value": "balanced",
-      "chosen_by": "user",
-      "prompt": "What matters most for your AI application?",
-      "design_consequence": "balanced drives Bedrock model selection",
-      "question_id": "Q2"
-    },
     "ai_monthly_spend": {
       "value": "$500-$2K",
       "chosen_by": "default",
@@ -67,13 +55,6 @@
       "design_consequence": "$500-$2K band sets token volume and model tier assumptions",
       "question_id": "Q3",
       "source": "default:Q3"
-    },
-    "cross_cloud": {
-      "value": "latency-acceptable",
-      "chosen_by": "user",
-      "prompt": "Cross-cloud API call concerns",
-      "design_consequence": "Standard endpoint; region by cost",
-      "question_id": "Q4"
     },
     "ai_model_baseline": {
       "value": "auto",
@@ -96,27 +77,6 @@
       "prompt": "Monthly AI usage volume",
       "design_consequence": "medium sets throughput and caching analysis",
       "question_id": "Q7"
-    },
-    "ai_latency": {
-      "value": "important",
-      "chosen_by": "user",
-      "prompt": "Response speed importance",
-      "design_consequence": "Sonnet 5 with streaming; standard on-demand",
-      "question_id": "Q8"
-    },
-    "ai_complexity": {
-      "value": "moderate",
-      "chosen_by": "user",
-      "prompt": "AI task complexity",
-      "design_consequence": "Sonnet 5 recommended; Haiku may suffice with prompt engineering",
-      "question_id": "Q9"
-    },
-    "ai_critical_feature": {
-      "value": "none",
-      "chosen_by": "user",
-      "prompt": "Specialized features needed",
-      "design_consequence": "Default recommendation from Q2 priority stands",
-      "question_id": "Q10"
     },
     "mantle_requirements": {
       "value": [

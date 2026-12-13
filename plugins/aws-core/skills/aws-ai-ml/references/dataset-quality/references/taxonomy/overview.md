@@ -16,7 +16,7 @@ procedures this workflow points to are the parent's own.
 Use it when the user wants to know what tasks, subject areas, or quality tiers their data covers,
 whether coverage matches the use case, where the gaps and imbalances are, or how to slice the data
 by category before filtering or generating more. It is not a labeling tool for a user-defined label
-set (that is auto-labeling) and not a failure taxonomy for eval predictions (that is error-analysis).
+set (that is auto-labeling) and not a failure taxonomy for eval predictions (that is gap-analysis).
 
 ## Principles
 
@@ -51,7 +51,7 @@ set (that is auto-labeling) and not a failure taxonomy for eval predictions (tha
 | 1 | Locate the dataset and make sure it is registered |
 | 2 | Pick the text column (or no binding for recognized nested formats) |
 | 3 | Choose framings and confirm the cost drivers |
-| 4 | Gather job name and output S3 URI; settle the execution role and the SDK state |
+| 4 | Gather job name and output S3 URI; settle the execution role, MLflow and the SDK state; note the project tag |
 | 5 | Confirm, then generate the notebook or script from `code_templates/taxonomy.py` |
 | 6 | Run and monitor the job |
 | 7 | Present the taxonomy |
@@ -158,7 +158,7 @@ Collect any missing values one at a time, confirming rather than re-asking anyth
 1. **Job name** — alphanumeric and hyphens, starting with a letter or digit; the SDK appends a timestamp (shortening a long name to fit), and the code stops before submitting on any other character.
 2. **Output S3 URI** — reuse the upstream `OUTPUT_S3_URI` when chaining from another run.
 3. **VPC** — not a question. Running the job in the user's own VPC is not offered.
-4. **MLflow** — not a question. Logging the job to SageMaker managed MLflow is not offered.
+4. **MLflow** — resolved before the plan, as `../quality-job.md` Step 11 item 7 says; `[MLFLOW_CONFIG]` carries the three-key dict, or `None` when the user skipped.
 5. **Execution role** — settled before the plan, never left open. With none given, the SDK takes the
    session identity as the job's role (or the SageMaker config `RoleArn` default, when set), so read
    that role (`aws sts get-caller-identity`; in an assumed-role session it is the segment after
@@ -167,7 +167,7 @@ Collect any missing values one at a time, confirming rather than re-asking anyth
    - It does: the identity is itself a SageMaker execution role. Leave `[ROLE_ARN]` unset; the plan
      names it, "the session's execution role, [role name]".
    - It does not (an Admin role, a federated or assumed-role session, any other role): the job would
-     fail about a minute after submit ("Unable to register credentials"). List the roles whose trust
+     fail about a minute after submit ("Unable to assume the role ARN"). List the roles whose trust
      policy names `sagemaker.amazonaws.com` (`aws iam list-roles` returns each with its
      `AssumeRolePolicyDocument`); one qualifies, its ARN goes in the plan; several, the user picks and
      never you; none, ask for an ARN as that page's "Resolve" does. A named role is checked the same way.
@@ -177,6 +177,7 @@ Collect any missing values one at a time, confirming rather than re-asking anyth
    install; otherwise setup installs. The check installs nothing;
    the install itself waits for the Step 5 answer. The plan's Setup line states the result, so the plan
    the user approves is complete and nothing is discovered after "Go".
+7. **Project tag** — not a question. When a SageMaker Project is active in the conversation, `[PROJECT_ID]` is its `ProjectId` and the job carries the `sagemaker:project-id` tag; otherwise `None`, no tag and no question. The resolution and the offer are `../quality-job.md` Step 11b.
 
 ⏸ Wait for each answer.
 
@@ -213,6 +214,8 @@ into the plan so that the confirmation is the only question asked. Then the wait
 > - Framings: [list]
 > - Region: us-east-1, output: [S3 URI]
 > - Job name: [name from Step 4]; execution role: [the ARN settled in Step 4, or "the session's execution role, [role name]"]
+> - MLflow: [the app, experiment and run names Step 4 item 4 settled, or "skipped for this job"]
+> - Project tag: [only when a SageMaker Project is active: "the job is tagged `sagemaker:project-id` = [ProjectId]"; without one, leave this line out]
 > - Setup: [from Step 4: "installs the SDK into your Python environment", or "the SDK is installed, nothing to install"]
 > - Cost: about [N × framings; twice that for a recognized nested format] embedding calls plus labeling calls, billed through Bedrock
 > - Delivery: [the user's or the caller's own words when they said: notebook you run yourself / script I run; otherwise "a notebook you run yourself (say so here if you would rather I run it as a script)"]
@@ -227,6 +230,7 @@ otherwise the notebook default, which the user changes in the confirmation answe
 run it", "execute it" choose the script). Do not ask a separate delivery question after the
 confirmation. Script mode combines the cells into `<project-dir>/scripts/taxonomy.py`
 and offers the same three run options the parent offers (`quality-job-submit.md` Delivery Mode).
+Keep every file written for the user; never delete one (`../quality-job-submit.md`, Delivery Mode).
 
 **Generation rules.**
 
@@ -257,6 +261,12 @@ and offers the same three run options the parent offers (`quality-job-submit.md`
 | `[JOB_BASE_NAME]` | Job name from Step 4 (alphanumeric and hyphens) |
 | `[ROLE_ARN]` | `None` unquoted only when Step 4 found the session identity is itself a SageMaker execution role, otherwise the ARN Step 4 settled in quotes; the slot itself is unquoted so both substitute correctly |
 | `[PROJECT_SCRIPTS_DIR]` | Path to `<project-dir>/scripts/` where the helper script was copied |
+| `[PROJECT_DIR]` | the project directory whose `run-log.jsonl` records the job, relative or absolute, inside the template's quotes (`../../../directory-management/overview.md` "Run Log"); e.g. `my-project` |
+| `[RUN_LOG_STEP]` | the plan step's name in kebab-case; outside a plan, the task's name; inside the template's quotes; e.g. `evaluate-dataset` |
+| `[RUN_LOG_ITERATION]` | the iteration integer, unquoted; `0` for setup and the baseline; e.g. `0` |
+| `[PROJECT_ID]` | a Python literal: the active SageMaker Project's `ProjectId`, quoted, when one is active in the conversation (the project tag of `../quality-job.md` Step 11b); `None` unquoted otherwise, and the job carries no tag; e.g. `None` or `"p-abc123def456"` |
+| `[MLFLOW_CONFIG]` | a Python literal: `None` unquoted when the user chose to skip MLflow for this job, else the dict with exactly the three keys `MlflowResourceArn` (the app's ARN), `MlflowExperimentName` and `MlflowRunName` (Step 4); e.g. `None` or `{"MlflowResourceArn": "arn:aws:sagemaker:us-west-2:123456789012:mlflow-app/app-abc123", "MlflowExperimentName": "my-use-case", "MlflowRunName": "dq-my-project"}` |
+| `[RUN_LOG_WRITER_DIR]` | the absolute path of directory-management's `scripts/` directory in the installed skill, inside the template's quotes; the template imports the run-log writer `run_log.py` from it; e.g. `/home/me/.kiro/skills/aws-ai-ml/references/directory-management/scripts` |
 | `[WAIT]` | `True` unquoted (notebook, and the script's run-and-wait option), or `False` unquoted for the script's start-but-don't-wait option; it is the only line the run option changes |
 
 Notebook mode: append to an existing project notebook when one exists, otherwise create
@@ -317,7 +327,9 @@ Step 8's second sentence. The tree lines are filled only when the
 user asks for the trees: the helper script builds them on request (Step 8) by streaming the row-level
 object from S3 line by line, never downloading it; the rows never enter the conversation. Then show them largest branches first, trimmed to what fits; the full tree is in the HTML
 report. For recognized nested formats there is one tree per normalized column per framing; present both
-and name the column each time. Then offer all six, in the reply that gives the result, never one alone: see rows in a category, see low-confidence rows,
+and name the column each time. When the trees were not built, say once that the reply rests on the
+aggregate: "These counts come from the job's aggregate results; I haven't looked at the rows or built
+the category trees." Then offer all six, in the reply that gives the result, never one alone: see rows in a category, see low-confidence rows,
 compare coverage against the use case, filter or split by category (dataset-transformation),
 generate more data for thin categories (synthetic-dataset-generation), or run a quality scorecard
 on a category (the parent overview's quality evaluation).

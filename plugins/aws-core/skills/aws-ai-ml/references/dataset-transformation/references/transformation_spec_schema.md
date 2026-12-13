@@ -6,9 +6,9 @@ local-lane run whose result is registered in the named Hub:
 `{"input":"s3://bucket/raw.csv","output":"s3://bucket/result/","hub_arn":"arn:aws:sagemaker:us-west-2:123456789012:hub/my-hub","operations":[{"instruction":"Ingest CSV"},{"instruction":"Clean and deduplicate"},{"instruction":"Transform to SFT"},{"instruction":"Split 80/10/10"}]}`.
 
 - `input` — S3 URI, local path, SageMaker Hub dataset ARN, or an array for
-  merge. Preserve a Hub/DataSet ARN in the spec. API built-in and direct-BYOC
-  paths use it directly; the local lane resolves its backing S3 location, and
-  CodeGen resolves one exact backing S3 object for schema reconciliation.
+  merge. Preserve a Hub/DataSet ARN in the spec. API built-in, direct-BYOC and
+  CodeGen paths use it directly (CodeGen also reads its backing S3 object for
+  schema reconciliation); the local lane resolves its backing S3 location.
 - `output` — final S3 URI or local path for the local lane; the API lane
   requires an S3 prefix. For a local-lane run whose final operation is `split`,
   this must be a directory/prefix ending in `/`; the run writes

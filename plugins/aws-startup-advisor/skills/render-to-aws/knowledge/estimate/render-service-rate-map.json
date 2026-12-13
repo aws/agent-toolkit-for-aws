@@ -53,6 +53,7 @@
     "selected serving endpoint": {"topology": "The ALB, CloudFront or Beanstalk endpoint already priced on its own line."},
     "external DNS": {"topology": "DNS stays with the customer's provider; no AWS resource."},
     "pg_dump and pg_restore": {"topology": "A migration method run by the customer; no AWS resource."},
-    "logical replication": {"topology": "A migration method run by the customer; no AWS resource."}
+    "logical replication": {"topology": "A migration method run by the customer; no AWS resource."},
+    "AWS WAF web ACL": {"pricing": "waf"}
   }
 }

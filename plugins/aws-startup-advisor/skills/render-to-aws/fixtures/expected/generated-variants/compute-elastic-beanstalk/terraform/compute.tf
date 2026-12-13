@@ -238,3 +238,55 @@ resource "aws_elastic_beanstalk_environment" "web" {
 
   tags = { SourceResourceId = "rr-web" }
 }
+
+# WAF web ACL — tf-best-practices § Internet-facing ALB: three AWS managed rule groups in block mode.
+# WAF: $5.00/mo per web ACL + $1.00/mo per rule (each managed rule group counts as one)
+# + $0.60 per million requests. Shield Standard is included at no charge.
+resource "aws_wafv2_web_acl" "web" {
+  name  = "${local.name_prefix}-web-acl"
+  scope = "REGIONAL"
+
+  default_action {
+    allow {}
+  }
+
+  dynamic "rule" {
+    for_each = {
+      common        = { priority = 10, group = "AWSManagedRulesCommonRuleSet" }
+      known_bad     = { priority = 20, group = "AWSManagedRulesKnownBadInputsRuleSet" }
+      ip_reputation = { priority = 30, group = "AWSManagedRulesAmazonIpReputationList" }
+    }
+    content {
+      name     = rule.key
+      priority = rule.value.priority
+
+      override_action {
+        none {}
+      }
+
+      statement {
+        managed_rule_group_statement {
+          name        = rule.value.group
+          vendor_name = "AWS"
+        }
+      }
+
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = rule.key
+        sampled_requests_enabled   = true
+      }
+    }
+  }
+
+  visibility_config {
+    cloudwatch_metrics_enabled = true
+    metric_name                = "${local.name_prefix}-web-acl"
+    sampled_requests_enabled   = true
+  }
+}
+
+resource "aws_wafv2_web_acl_association" "web" {
+  resource_arn = aws_elastic_beanstalk_environment.web.load_balancers[0]
+  web_acl_arn  = aws_wafv2_web_acl.web.arn
+}

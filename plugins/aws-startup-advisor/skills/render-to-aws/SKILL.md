@@ -5,7 +5,7 @@ description: "Migrate Render workloads to AWS through consented read-only discov
 
 # Render-to-AWS Migration Skill
 
-Use this skill for a full Render-to-AWS migration assessment and optional execution pack. The skill is self-contained: `<SKILL_BASE>` is the directory containing this file, and every runtime or reference path resolves beneath it.
+Use this skill for a full Render-to-AWS migration assessment and optional execution pack. `<SKILL_BASE>` is the directory containing this file, and every reference path and every `uv`-run tool resolves beneath it. Two plugin-root scripts are the exception: Generate runs the shared `$PLUGIN_ROOT/scripts/validate-artifacts.py` (artifact pre-check) and `$PLUGIN_ROOT/scripts/validate-migration-report.py` (report structure gate) with plain `python3`, where `$PLUGIN_ROOT` is the `aws-startup-advisor` plugin directory two levels above `<SKILL_BASE>` (`$SKILL_BASE/../..`). They are stdlib-only and need no `uv` environment. A skills-only install (`npx skills add --skill render-to-aws`) carries this skill's tree but not the plugin's top-level `scripts/`; without them Generate cannot complete the report gate and fails closed, exactly as for a missing `python3`.
 
 ## Interpreter and entry point
 
@@ -29,7 +29,7 @@ uv run --project "$SKILL_BASE/scripts" --frozen python -c 'import yaml,jsonschem
 
 If either probe fails, warn once, naming which failed (`uv` missing or frozen environment unavailable). The warning links <https://docs.astral.sh/uv/getting-started/installation/> and tells the user to install `uv`, confirm the preflight command above succeeds, and rerun the same request. Then continue only script-free work and stop at the first step that would invoke a script. Do not fall back to an ambient Python environment. User-described estates or figures are not a substitute for the normalizer, which owns resource identities. Script arguments, outputs, status tokens, and exit behavior are defined in `references/shared/script-abis.md`.
 
-Steps that need `uv`: Discover Steps 1 to 3 (capture, local producers, normalizer), Generate's main-window Blueprint semantic revalidation (`blueprint_validate` through `capture-render-cli.py`, run before the Generate worker when Blueprint evidence is absent or stale), and Generate stage 7 (report validation). Clarify, Design, Estimate, Workshop, Feedback, the dispatched workers, and Generate stages 1 to 6 do not. A Discover phase that has not completed halts after Step 0 (Discover Step 0b), before any attempt ID, consent prompt, manifest invalidation, or capture, whether or not artifacts already exist, and leaves Discover `in_progress`. A resumed run whose Discover is already complete continues without `uv` until it reaches a step listed above.
+Steps that need `uv`: Discover Steps 1 to 3 (capture, local producers, normalizer), Generate's main-window Blueprint semantic revalidation (`blueprint_validate` through `capture-render-cli.py`, run before the Generate worker when Blueprint evidence is absent or stale), and Generate stage 7 (the render-local report pass; the shared structural pass runs with `python3`). Clarify, Design, Estimate, Workshop, Feedback, the dispatched workers, and Generate stages 1 to 6 do not. A Discover phase that has not completed halts after Step 0 (Discover Step 0b), before any attempt ID, consent prompt, manifest invalidation, or capture, whether or not artifacts already exist, and leaves Discover `in_progress`. A resumed run whose Discover is already complete continues without `uv` until it reaches a step listed above.
 
 ## Discovery boundary
 
@@ -44,7 +44,7 @@ After Estimate, keep `current_phase: "estimate"` while the optional workshop is 
 - Done for now: set `run_mode: "decide"`, leave Generate pending, and set `current_phase: "complete"`.
 - Generate artifacts: set `run_mode: "decide_and_execute"` and `current_phase: "generate"` before loading Generate.
 
-A warm start in the decide-complete tuple offers Generate but never starts it automatically. Offer Feedback exactly once, after the post-Estimate Done/Generate decision resolves and before Generate starts. Feedback decline is handled here by setting only `phases.feedback: "completed"` without loading Feedback or creating files. Feedback acceptance loads its trigger-mapped sidebar; collection failure also resolves only `phases.feedback` and preserves `current_phase`, `run_mode`, recommendations, and generated files. A completed feedback status means the one offer is resolved, so never offer it again after Generate or on warm start. Feedback never gates or advances the backbone.
+A warm start in the decide-complete tuple offers Generate but never starts it automatically. Offer Feedback exactly once, as one line in the message that ends the run: the closing message when the post-Estimate decision resolves to Done, or the Generate completion message when it resolves to Generate. Never offer it between the decision and Generate. Word the offer as "Would you answer three optional questions about this assessment? It is a short form in your browser. [Yes] [No]"; any reply that is not a yes is a decline. Feedback decline is handled here by setting only `phases.feedback: "completed"` without loading Feedback or creating files. Feedback acceptance loads its trigger-mapped sidebar; collection failure also resolves only `phases.feedback` and preserves `current_phase`, `run_mode`, recommendations, and generated files. A completed feedback status means the one offer is resolved, so never offer it again, including after a later Generate or on warm start. Feedback never gates or advances the backbone.
 
 Workshop re-entry follows `references/vendored/workshop/workshop-invariants.md`: confirm before resetting downstream state, never delete generated files, clear stale `run_mode`, return to the decision gate, and keep the frozen inventory unchanged.
 
@@ -64,6 +64,8 @@ Before loading Clarify, every time you are about to (the turn that emits `HANDOF
 5. Return here and load Clarify with this skill's own `$MIGRATION_DIR`, never the `bma-` directory. A `bma-` directory under `.migration/` is not an infrastructure run: the single-run check does not count it and Resume latest never selects it (`INTERPRETER.md` § State discipline).
 
 Do not copy `aws-design-ai.json` into this skill's design, estimate, or Terraform.
+
+`references/phase-load-manifest.json` lists the instruction files each phase route loads unconditionally, and `mise run lint:phase-load-budget` measures them against the plugin's ~800-line per-phase budget on every CI run (warn-only).
 
 ## Failure discipline
 

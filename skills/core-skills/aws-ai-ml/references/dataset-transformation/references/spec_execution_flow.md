@@ -27,11 +27,11 @@ When executing a Transformation Spec, the workflow runs in two phases: **Generat
    a. Infer the operation type from the `instruction` field.
    b. For script-based operations (dedup, split): identify the pre-built script and determine parameters.
    c. For LLM-generated operations (ingest, merge, clean, filter, schema_transform): generate the Python function using reference code as guidance and save it to `<project-dir>/scripts/run_NNN/`.
-4. **Dependency pre-check** — After all scripts are generated, verify the full set of required Python dependencies are importable in the agent's environment. Do a plain `import` check for everything used by pre-built scripts (e.g., `pandas`, `ftfy`) and LLM-generated code (by inspecting the imports of the generated files). If the spec contains a `hub_arn` field, additionally verify the V3 SageMaker SDK is available for dataset registration in Step 9 by importing `sagemaker.ai_registry.dataset.DataSet`.
+4. **Dependency pre-check** — After all scripts are generated, verify the full set of required Python dependencies are importable in the agent's environment. Do a plain `import` check for everything used by pre-built scripts (e.g., `pandas`) and LLM-generated code (by inspecting the imports of the generated files). `ftfy` is optional (the clean template falls back to Unicode NFC normalization without it), so it is not part of this pre-check. If the spec contains a `hub_arn` field, additionally verify the V3 SageMaker SDK is available for dataset registration in Step 9 by importing `sagemaker.ai_registry.dataset.DataSet`.
 
    **The agent verifies imports but does NOT install missing packages.** If any dependency is missing, stop and present the user with the install commands to run manually, then wait for confirmation before re-verifying.
 
-   For standard packages, show only the pinned install commands from `dependencies.md` (e.g., `pip install pandas==2.3.3 ftfy==6.3.1`). Never show an unpinned `pip install <package>`.
+   For standard packages, show only the pinned install commands from `dependencies.md` (e.g., `pip install pandas==2.3.3`). Never show an unpinned `pip install <package>`.
 
    For the V3 SageMaker SDK (when `hub_arn` is set), stop and route to the
    upstream `sdk-getting-started` workflow. Do not copy its implementation,
@@ -197,8 +197,8 @@ Infer the operation type from the `instruction` field using these keyword patter
 | clean, normalize, fix text, whitespace, encoding                                                                          | `clean`                 | LLM-generated                                                               | `references/op_clean.md`                                |
 | deduplicate, dedup, remove duplicates                                                                                     | `dedup`                 | Script (`scripts/dedup_filter.py`)                                          | `references/op_dedup.md`                                |
 | filter, remove records, quality score, curate                                                                             | `filter`                | LLM-generated                                                               | `references/op_filter.md`                               |
-| filter by language, keep only `<language>` rows, drop non-`<language>` rows                                               | (none — not a local op) | LanguageFilter on the API; follow the above-`API_CEILING` validation-gap path | `references/api-operator-configs.md` → "LanguageFilter" |
-| redact PII, remove PII, mask personal data, drop rows with PII (not dropping a named column, which is `schema_transform`) | (none — not a local op) | PiiRedaction on the API; follow the above-`API_CEILING` validation-gap path   | `references/api-operator-configs.md` → "PiiRedaction"   |
+| filter by language, keep only `<language>` rows, drop non-`<language>` rows                                               | (none — not a local op) | LanguageFilter on the API                                                     | `references/api-operator-configs.md` → "LanguageFilter" |
+| redact PII, remove PII, mask personal data, drop rows with PII (not dropping a named column, which is `schema_transform`) | (none — not a local op) | PiiRedaction on the API                                                       | `references/api-operator-configs.md` → "PiiRedaction"   |
 | split, train/test, partition, divide                                                                                      | `split`                 | Script (`scripts/dataset_split.py`)                                         | `references/op_split.md`                                |
 
 When keywords are ambiguous, use the full instruction context to disambiguate.

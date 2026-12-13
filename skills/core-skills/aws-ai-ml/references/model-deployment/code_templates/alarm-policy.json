@@ -1,0 +1,33 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadMetricAvailability",
+      "Effect": "Allow",
+      "Action": "cloudwatch:ListMetrics",
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadAlarms",
+      "Effect": "Allow",
+      "Action": "cloudwatch:DescribeAlarms",
+      "Resource": "arn:[PARTITION]:cloudwatch:[REGION]:[ACCOUNT_ID]:alarm:[ALARM_NAME]"
+    },
+    {
+      "Sid": "PutAlarm",
+      "Effect": "Allow",
+      "Action": "cloudwatch:PutMetricAlarm",
+      "Resource": "arn:[PARTITION]:cloudwatch:[REGION]:[ACCOUNT_ID]:alarm:[ALARM_NAME]",
+      "Condition": {
+        "ForAllValues:StringEquals": {
+          "cloudwatch:AlarmActions": [
+            "[SNS_TOPIC_ARN]"
+          ]
+        },
+        "Null": {
+          "cloudwatch:AlarmActions": "false"
+        }
+      }
+    }
+  ]
+}

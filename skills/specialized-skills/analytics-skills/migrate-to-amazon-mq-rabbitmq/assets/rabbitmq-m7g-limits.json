@@ -1,0 +1,451 @@
+{
+  "source": {
+    "default_limits": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-resource-limits-configuration.html",
+    "maximum_limits": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-resource-hard-limit.html",
+    "sizing_guidelines": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-sizing-guidelines.html",
+    "instance_types": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rmq-broker-instance-types.html"
+  },
+  "field_sources": {
+    "cluster_nodes": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-broker-architecture.html",
+    "disk_gb_per_node": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rmq-broker-instance-types.html and https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/best-practices-configurable-storage.html",
+    "storage_step_gb": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rmq-broker-instance-types.html (\"The storage size must be a multiple of 5 GB\")",
+    "disk_alarm_free_gib": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rmq-broker-instance-types.html",
+    "production_floor": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rabbitmq-sizing-guidelines.html",
+    "memory_high_watermark_gib": "https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/rmq-broker-instance-types.html (Memory alarm table)"
+  },
+  "verified": "2026-11-06",
+  "engine": "RabbitMQ 4.2, m7g, quorum queues",
+  "instance_order": [
+    "mq.m7g.medium",
+    "mq.m7g.large",
+    "mq.m7g.xlarge",
+    "mq.m7g.2xlarge",
+    "mq.m7g.4xlarge",
+    "mq.m7g.8xlarge",
+    "mq.m7g.12xlarge",
+    "mq.m7g.16xlarge"
+  ],
+  "production_floor": "mq.m7g.large",
+  "cluster_nodes": 3,
+  "fields": "connections, channels and shovels are per node; queues, exchanges and vhosts are per broker; consumers_per_channel and max_message_bytes are per channel / per message",
+  "default": {
+    "SINGLE_INSTANCE": {
+      "mq.m7g.medium": {
+        "connections": 100,
+        "channels": 500,
+        "consumers_per_channel": 10,
+        "queues": 500,
+        "vhosts": 10,
+        "shovels": 30,
+        "exchanges": 500,
+        "max_message_bytes": 524288
+      },
+      "mq.m7g.large": {
+        "connections": 1500,
+        "channels": 4500,
+        "consumers_per_channel": 10,
+        "queues": 1000,
+        "vhosts": 50,
+        "shovels": 50,
+        "exchanges": 1000,
+        "max_message_bytes": 524288
+      },
+      "mq.m7g.xlarge": {
+        "connections": 3000,
+        "channels": 9000,
+        "consumers_per_channel": 10,
+        "queues": 2000,
+        "vhosts": 100,
+        "shovels": 100,
+        "exchanges": 2000,
+        "max_message_bytes": 524288
+      },
+      "mq.m7g.2xlarge": {
+        "connections": 6000,
+        "channels": 18000,
+        "consumers_per_channel": 10,
+        "queues": 4000,
+        "vhosts": 150,
+        "shovels": 200,
+        "exchanges": 4000,
+        "max_message_bytes": 524288
+      },
+      "mq.m7g.4xlarge": {
+        "connections": 12000,
+        "channels": 36000,
+        "consumers_per_channel": 10,
+        "queues": 8000,
+        "vhosts": 200,
+        "shovels": 400,
+        "exchanges": 8000,
+        "max_message_bytes": 524288
+      },
+      "mq.m7g.8xlarge": {
+        "connections": 24000,
+        "channels": 72000,
+        "consumers_per_channel": 10,
+        "queues": 16000,
+        "vhosts": 250,
+        "shovels": 800,
+        "exchanges": 16000,
+        "max_message_bytes": 524288
+      },
+      "mq.m7g.12xlarge": {
+        "connections": 36000,
+        "channels": 108000,
+        "consumers_per_channel": 10,
+        "queues": 24000,
+        "vhosts": 300,
+        "shovels": 1200,
+        "exchanges": 24000,
+        "max_message_bytes": 524288
+      },
+      "mq.m7g.16xlarge": {
+        "connections": 48000,
+        "channels": 144000,
+        "consumers_per_channel": 10,
+        "queues": 32000,
+        "vhosts": 350,
+        "shovels": 1600,
+        "exchanges": 32000,
+        "max_message_bytes": 524288
+      }
+    },
+    "CLUSTER_MULTI_AZ": {
+      "mq.m7g.medium": {
+        "connections": 100,
+        "channels": 300,
+        "consumers_per_channel": 10,
+        "queues": 100,
+        "vhosts": 10,
+        "shovels": 10,
+        "exchanges": 100,
+        "max_message_bytes": 524288
+      },
+      "mq.m7g.large": {
+        "connections": 500,
+        "channels": 1500,
+        "consumers_per_channel": 10,
+        "queues": 1000,
+        "vhosts": 50,
+        "shovels": 30,
+        "exchanges": 1000,
+        "max_message_bytes": 524288
+      },
+      "mq.m7g.xlarge": {
+        "connections": 1000,
+        "channels": 3000,
+        "consumers_per_channel": 10,
+        "queues": 2000,
+        "vhosts": 100,
+        "shovels": 60,
+        "exchanges": 2000,
+        "max_message_bytes": 524288
+      },
+      "mq.m7g.2xlarge": {
+        "connections": 2000,
+        "channels": 6000,
+        "consumers_per_channel": 10,
+        "queues": 4000,
+        "vhosts": 150,
+        "shovels": 120,
+        "exchanges": 4000,
+        "max_message_bytes": 524288
+      },
+      "mq.m7g.4xlarge": {
+        "connections": 4000,
+        "channels": 12000,
+        "consumers_per_channel": 10,
+        "queues": 8000,
+        "vhosts": 200,
+        "shovels": 240,
+        "exchanges": 8000,
+        "max_message_bytes": 524288
+      },
+      "mq.m7g.8xlarge": {
+        "connections": 8000,
+        "channels": 24000,
+        "consumers_per_channel": 10,
+        "queues": 16000,
+        "vhosts": 250,
+        "shovels": 480,
+        "exchanges": 16000,
+        "max_message_bytes": 524288
+      },
+      "mq.m7g.12xlarge": {
+        "connections": 12000,
+        "channels": 36000,
+        "consumers_per_channel": 10,
+        "queues": 24000,
+        "vhosts": 300,
+        "shovels": 720,
+        "exchanges": 24000,
+        "max_message_bytes": 524288
+      },
+      "mq.m7g.16xlarge": {
+        "connections": 16000,
+        "channels": 48000,
+        "consumers_per_channel": 10,
+        "queues": 32000,
+        "vhosts": 350,
+        "shovels": 960,
+        "exchanges": 32000,
+        "max_message_bytes": 524288
+      }
+    }
+  },
+  "maximum": {
+    "SINGLE_INSTANCE": {
+      "mq.m7g.medium": {
+        "connections": 300,
+        "channels": 900,
+        "consumers_per_channel": 1000,
+        "queues": 2500,
+        "vhosts": 10,
+        "shovels": 150,
+        "exchanges": 12500,
+        "max_message_bytes": 134217728
+      },
+      "mq.m7g.large": {
+        "connections": 5000,
+        "channels": 15000,
+        "consumers_per_channel": 1000,
+        "queues": 20000,
+        "vhosts": 1500,
+        "shovels": 250,
+        "exchanges": 100000,
+        "max_message_bytes": 134217728
+      },
+      "mq.m7g.xlarge": {
+        "connections": 10000,
+        "channels": 30000,
+        "consumers_per_channel": 1000,
+        "queues": 30000,
+        "vhosts": 1500,
+        "shovels": 500,
+        "exchanges": 150000,
+        "max_message_bytes": 134217728
+      },
+      "mq.m7g.2xlarge": {
+        "connections": 20000,
+        "channels": 60000,
+        "consumers_per_channel": 1000,
+        "queues": 40000,
+        "vhosts": 1500,
+        "shovels": 1000,
+        "exchanges": 200000,
+        "max_message_bytes": 134217728
+      },
+      "mq.m7g.4xlarge": {
+        "connections": 40000,
+        "channels": 120000,
+        "consumers_per_channel": 1000,
+        "queues": 60000,
+        "vhosts": 1500,
+        "shovels": 2000,
+        "exchanges": 300000,
+        "max_message_bytes": 134217728
+      },
+      "mq.m7g.8xlarge": {
+        "connections": 80000,
+        "channels": 240000,
+        "consumers_per_channel": 1000,
+        "queues": 80000,
+        "vhosts": 1500,
+        "shovels": 4000,
+        "exchanges": 400000,
+        "max_message_bytes": 134217728
+      },
+      "mq.m7g.12xlarge": {
+        "connections": 120000,
+        "channels": 360000,
+        "consumers_per_channel": 1000,
+        "queues": 100000,
+        "vhosts": 1500,
+        "shovels": 6000,
+        "exchanges": 500000,
+        "max_message_bytes": 134217728
+      },
+      "mq.m7g.16xlarge": {
+        "connections": 160000,
+        "channels": 480000,
+        "consumers_per_channel": 1000,
+        "queues": 120000,
+        "vhosts": 1500,
+        "shovels": 8000,
+        "exchanges": 600000,
+        "max_message_bytes": 134217728
+      }
+    },
+    "CLUSTER_MULTI_AZ": {
+      "mq.m7g.medium": {
+        "connections": 300,
+        "channels": 900,
+        "consumers_per_channel": 1000,
+        "queues": 500,
+        "vhosts": 10,
+        "shovels": 50,
+        "exchanges": 500,
+        "max_message_bytes": 134217728
+      },
+      "mq.m7g.large": {
+        "connections": 5000,
+        "channels": 15000,
+        "consumers_per_channel": 1000,
+        "queues": 10000,
+        "vhosts": 1500,
+        "shovels": 150,
+        "exchanges": 50000,
+        "max_message_bytes": 134217728
+      },
+      "mq.m7g.xlarge": {
+        "connections": 10000,
+        "channels": 30000,
+        "consumers_per_channel": 1000,
+        "queues": 15000,
+        "vhosts": 1500,
+        "shovels": 300,
+        "exchanges": 75000,
+        "max_message_bytes": 134217728
+      },
+      "mq.m7g.2xlarge": {
+        "connections": 20000,
+        "channels": 60000,
+        "consumers_per_channel": 1000,
+        "queues": 20000,
+        "vhosts": 1500,
+        "shovels": 600,
+        "exchanges": 100000,
+        "max_message_bytes": 134217728
+      },
+      "mq.m7g.4xlarge": {
+        "connections": 40000,
+        "channels": 120000,
+        "consumers_per_channel": 1000,
+        "queues": 30000,
+        "vhosts": 1500,
+        "shovels": 1200,
+        "exchanges": 150000,
+        "max_message_bytes": 134217728
+      },
+      "mq.m7g.8xlarge": {
+        "connections": 80000,
+        "channels": 240000,
+        "consumers_per_channel": 1000,
+        "queues": 40000,
+        "vhosts": 1500,
+        "shovels": 2400,
+        "exchanges": 200000,
+        "max_message_bytes": 134217728
+      },
+      "mq.m7g.12xlarge": {
+        "connections": 120000,
+        "channels": 360000,
+        "consumers_per_channel": 1000,
+        "queues": 50000,
+        "vhosts": 1500,
+        "shovels": 3600,
+        "exchanges": 250000,
+        "max_message_bytes": 134217728
+      },
+      "mq.m7g.16xlarge": {
+        "connections": 160000,
+        "channels": 480000,
+        "consumers_per_channel": 1000,
+        "queues": 60000,
+        "vhosts": 1500,
+        "shovels": 4800,
+        "exchanges": 300000,
+        "max_message_bytes": 134217728
+      }
+    }
+  },
+  "disk_verified": "2026-11-06",
+  "disk_gb_per_node": {
+    "CLUSTER_MULTI_AZ": {
+      "mq.m7g.medium": {
+        "default": 5,
+        "max": 25
+      },
+      "mq.m7g.large": {
+        "default": 15,
+        "max": 75
+      },
+      "mq.m7g.xlarge": {
+        "default": 25,
+        "max": 125
+      },
+      "mq.m7g.2xlarge": {
+        "default": 45,
+        "max": 180
+      },
+      "mq.m7g.4xlarge": {
+        "default": 90,
+        "max": 250
+      },
+      "mq.m7g.8xlarge": {
+        "default": 175,
+        "max": 400
+      },
+      "mq.m7g.12xlarge": {
+        "default": 260,
+        "max": 500
+      },
+      "mq.m7g.16xlarge": {
+        "default": 345,
+        "max": 500
+      }
+    },
+    "SINGLE_INSTANCE": {
+      "mq.m7g.medium": {
+        "default": 200,
+        "max": 200
+      },
+      "mq.m7g.large": {
+        "default": 200,
+        "max": 200
+      },
+      "mq.m7g.xlarge": {
+        "default": 200,
+        "max": 200
+      },
+      "mq.m7g.2xlarge": {
+        "default": 200,
+        "max": 200
+      },
+      "mq.m7g.4xlarge": {
+        "default": 200,
+        "max": 200
+      },
+      "mq.m7g.8xlarge": {
+        "default": 200,
+        "max": 200
+      },
+      "mq.m7g.12xlarge": {
+        "default": 200,
+        "max": 200
+      },
+      "mq.m7g.16xlarge": {
+        "default": 200,
+        "max": 200
+      }
+    }
+  },
+  "storage_step_gb": 5,
+  "disk_alarm_free_gib": {
+    "CLUSTER_MULTI_AZ": 2,
+    "SINGLE_INSTANCE": 10
+  },
+  "memory_high_watermark_gib": {
+    "mq.m7g.medium": 1.8,
+    "mq.m7g.large": 4.3,
+    "mq.m7g.xlarge": 9.3,
+    "mq.m7g.2xlarge": 19.3,
+    "mq.m7g.4xlarge": 39.4,
+    "mq.m7g.8xlarge": 79.7,
+    "mq.m7g.12xlarge": 119.8,
+    "mq.m7g.16xlarge": 160.1
+  },
+  "memory_verified": "2026-11-09",
+  "storage_notes": "Configurable StorageSize (multiples of 5 GB up to the max) applies only to RabbitMQ 4.2 and later CLUSTER_MULTI_AZ brokers on m7g. m7g single-instance brokers have a fixed 200 GB disk. Quorum queues keep a copy of every message on each node. RabbitMQ blocks publishers when free disk on a node falls below the disk alarm limit."
+}

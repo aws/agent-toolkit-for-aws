@@ -16,6 +16,7 @@ These take <1 hour combined and prevent company-ending events:
 | Database backups enabled               | Data loss = start over                                         | 5 min (usually default)  |
 | Budget alert at ceiling + 50%          | Surprise bill eats runway                                      | 10 min                   |
 | TLS on all public endpoints            | API Gateway/CloudFront/ALB default to HTTPS — don't disable it | 0 min                    |
+| GuardDuty with AI Protection           | Stolen keys running Bedrock models = surprise bill             | 5 min (paid service)     |
 
 ### Tier 2: First Paying Customer
 
@@ -31,7 +32,6 @@ These take <1 hour combined and prevent company-ending events:
 
 | Control                       | Why Now                                          | Effort                     |
 | ----------------------------- | ------------------------------------------------ | -------------------------- |
-| GuardDuty                     | Threat detection, SOC2 expects it                | 5 min to enable, $15-30/mo |
 | Security Hub                  | Centralized findings, auditor-friendly           | 15 min, cost varies        |
 | Config rules                  | Drift detection, compliance evidence             | Hours to tune properly     |
 | VPC Flow Logs                 | Network audit trail                              | 5 min, $0.50/GB            |
@@ -102,7 +102,7 @@ When reviewing infrastructure code (CDK, Terraform, CloudFormation):
 | IAM Identity Center      | $0                                | First hire                           |
 | CloudTrail (default)     | $0 (first copy free)              | Day 1 (already on)                   |
 | AWS-managed encryption   | $0                                | Day 1 (already on for most services) |
-| GuardDuty                | $15-30/mo typical for startups    | First enterprise customer            |
+| GuardDuty                | Paid (first-use 30-day trial)     | Day 1, with AI Protection            |
 | Security Hub             | $5-20/mo typical                  | SOC2 prep                            |
 | Config rules (basic set) | $10-50/mo                         | SOC2 prep                            |
 | VPC Flow Logs            | $0.50/GB stored                   | Enterprise customer requirement      |

@@ -7,11 +7,21 @@
       "Name": "vm-web-01",
       "Location": "eastus",
       "Size": "Standard_D4s_v5",
+      "OSType": "Windows",
+      "OSName": "Windows Server 2022 Datacenter",
+      "ImageReference": "MicrosoftWindowsServer",
+      "ImageOffer": "WindowsServer",
+      "ImageSku": "2022-datacenter-azure-edition",
+      "CPU": 4,
+      "Memory": 16,
+      "Set": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/virtualMachineScaleSets/vmss-web",
+      "AvailabilitySet": "false",
+      "CreatedTime": "2025-01-15 12:30",
       "OSDisk": "Premium_LRS",
       "OSDiskSizeGB": 128,
       "PowerState": "VM running",
       "Zones": 1,
-      "HybridBenefit": false
+      "HybridBenefit": "AHUB for Windows"
     }
   ],
   "AKS": [
@@ -76,6 +86,121 @@
       "MaxPodsPerNode": 30
     }
   ],
+  "AppServicePlan": [
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Web/serverfarms/asp-web",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-app",
+      "Name": "asp-web",
+      "Location": "eastus",
+      "Size": "S1",
+      "Tier": "Standard",
+      "CurrentInstances": 2,
+      "MaxInstances": 5,
+      "AutoscaleEnabled": true,
+      "ZoneRedundant": false,
+      "AppPlanOS": "Linux",
+      "Spot": false,
+      "Apps": 1
+    }
+  ],
+  "PostgreSQLflexible": [
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-data/providers/Microsoft.DBforPostgreSQL/flexibleServers/pg-web",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-data",
+      "Name": "pg-web",
+      "Location": "eastus",
+      "SKU": "Standard_D2s_v3",
+      "Tier": "GeneralPurpose",
+      "StorageSizeGB": 64,
+      "Version": "16",
+      "HighAvailability": "ZoneRedundant",
+      "Zone": "1",
+      "BackupRetentionDays": 7,
+      "ReplicaCapacity": 0
+    }
+  ],
+  "StorageAcc": [
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-data/providers/Microsoft.Storage/storageAccounts/stwebprod",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-data",
+      "Name": "stwebprod",
+      "Location": "eastus",
+      "SKU": "Standard_GRS",
+      "Kind": "StorageV2",
+      "Tier": "Standard",
+      "AccessTier": "Hot",
+      "HierarchicalNamespace": false
+    }
+  ],
+  "VMDisk": [
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/disks/vm-web-01_OsDisk_1",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-app",
+      "Name": "vm-web-01_OsDisk_1",
+      "Location": "eastus",
+      "State": "Attached",
+      "AssociatedResource": "vm-web-01",
+      "SKU": "Premium_LRS",
+      "Tier": "Premium",
+      "Size": 128,
+      "OSType": "Windows",
+      "DiskIOPS": 5000,
+      "DiskMBps": 200,
+      "CreatedTime": "2025-01-15 12:30"
+    },
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/disks/vm-web-01_DataDisk_0",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-app",
+      "Name": "vm-web-01_DataDisk_0",
+      "Location": "eastus",
+      "State": "Attached",
+      "AssociatedResource": "vm-web-01",
+      "SKU": "Premium_LRS",
+      "Tier": "Premium",
+      "Size": 256,
+      "OSType": null,
+      "DiskIOPS": 5000,
+      "DiskMBps": 200,
+      "CreatedTime": "2025-01-15 12:31"
+    },
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-data/providers/Microsoft.Compute/disks/orphan-disk",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-data",
+      "Name": "orphan-disk",
+      "Location": "eastus",
+      "State": "Unattached",
+      "AssociatedResource": null,
+      "SKU": "StandardSSD_LRS",
+      "Tier": "StandardSSD",
+      "Size": 128,
+      "OSType": null,
+      "DiskIOPS": 500,
+      "DiskMBps": 60,
+      "CreatedTime": "2025-02-01 09:00"
+    },
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-data/providers/Microsoft.Compute/disks/old-vm_OsDisk_1",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-data",
+      "Name": "old-vm_OsDisk_1",
+      "Location": "eastus",
+      "State": "Unattached",
+      "AssociatedResource": null,
+      "SKU": "Premium_LRS",
+      "Tier": "Premium",
+      "Size": 64,
+      "OSType": "Linux",
+      "DiskIOPS": 240,
+      "DiskMBps": 50,
+      "CreatedTime": "2024-11-03 08:15"
+    }
+  ],
   "RedisCache": [
     {
       "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-data/providers/Microsoft.Cache/Redis/redis-basic",
@@ -83,7 +208,9 @@
       "ResourceGroup": "rg-data",
       "Name": "redis-basic",
       "Location": "eastus",
-      "Family": "C1"
+      "Sku": "Basic",
+      "Family": "C",
+      "Capacity": 1
     },
     {
       "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-data/providers/Microsoft.Cache/redisEnterprise/redis-ent",
@@ -91,7 +218,9 @@
       "ResourceGroup": "rg-data",
       "Name": "redis-ent",
       "Location": "eastus",
-      "Family": "enterprise"
+      "Sku": "Enterprise_E5",
+      "Family": "enterprise",
+      "Capacity": 2
     }
   ],
   "SQLMIDB": [
@@ -130,7 +259,13 @@
       "Sku": "GP_Gen5_2",
       "Tier": "GeneralPurpose",
       "Capacity": 2,
-      "MaxSizeBytes": 268435456000
+      "Type": "vcore",
+      "ComputeTier": "Provisioned",
+      "StorageAccountType": "GRS",
+      "ZoneRedundant": false,
+      "License": "LicenseIncluded",
+      "DataMaxSizeGB": 250,
+      "ElasticPoolID": "None"
     }
   ]
 }
