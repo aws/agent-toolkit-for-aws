@@ -1112,6 +1112,25 @@ def test_guardrail_arn_accepts_runtime_substituted_placeholders() -> None:
     assert statements["BedrockInvokeModelScoped"]["Condition"]["ArnLike"]["bedrock:GuardrailIdentifier"] == f"{guardrail}*"
 
 
+def test_the_deny_never_blocks_an_unguarded_route_sharing_a_base_model() -> None:
+    # us.anthropic.claude-haiku-5-5 (converse, guarded) and global.anthropic.claude-haiku-5-5
+    # (messages, unguarded) reduce to the same base foundation-model ARN. The Deny must not
+    # cover that shared ARN, or it would also block the unguarded route's Allow.
+    guarded_arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/us.anthropic.claude-haiku-5-5"
+    unguarded_arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/global.anthropic.claude-haiku-5-5"
+    base_arn = SHARED_IAM.foundation_model_arn("anthropic.claude-haiku-5-5", "us-east-1")
+    guardrail = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:guardrail/abc123"
+    policy = SHARED_IAM.generate_policy(
+        [guarded_arn, unguarded_arn], "us-east-1", ACCOUNT,
+        target_apis={guarded_arn: "converse", unguarded_arn: "messages"},
+        guardrail_arn=guardrail)
+    sids = {s["Sid"]: s for s in policy["Statement"]}
+    assert base_arn in sids["BedrockInvokeModelUnguarded"]["Resource"]
+    assert base_arn not in sids["BedrockDenyInvokeWithoutGuardrail"]["Resource"]
+    assert unguarded_arn not in sids["BedrockDenyInvokeWithoutGuardrail"]["Resource"]
+    assert unguarded_arn in sids["BedrockInvokeModelUnguarded"]["Resource"]
+
+
 def test_no_guardrail_leaves_the_invoke_statement_unconditioned() -> None:
     arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/us.anthropic.claude-sonnet-5"
     statements = {s["Sid"]: s for s in SHARED_IAM.generate_policy([arn], "us-east-1", ACCOUNT)["Statement"]}

@@ -625,17 +625,24 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
         # InvokeModel/Converse grant elsewhere in the account (or a future statement in
         # this same policy) could authorize the same models without the guardrail
         # condition, bypassing the Allow's enforcement. Scoped to exactly the guarded
-        # resources — the unguarded ones above are deliberately left ungated.
-        statements.append({
-            "Sid": "BedrockDenyInvokeWithoutGuardrail",
-            "Effect": "Deny",
-            "Action": [
-                "bedrock:InvokeModel",
-                "bedrock:InvokeModelWithResponseStream",
-            ],
-            "Resource": runtime_statement["Resource"],
-            "Condition": {"ArnNotLike": {"bedrock:GuardrailIdentifier": f"{guardrail_arn}*"}},
-        })
+        # resources — the unguarded ones above are deliberately left ungated. A guarded
+        # and an unguarded id can still reduce to the same base foundation-model ARN
+        # (e.g. one reached via a `us.` inference profile through converse, the other
+        # via a `global.` profile through messages), so subtract what the unguarded
+        # statement already grants or this Deny would also block that legitimately
+        # unguarded route — an explicit Deny always wins over an Allow.
+        deny_resources = sorted(set(runtime_statement["Resource"]) - set(unguarded_resources))
+        if deny_resources:
+            statements.append({
+                "Sid": "BedrockDenyInvokeWithoutGuardrail",
+                "Effect": "Deny",
+                "Action": [
+                    "bedrock:InvokeModel",
+                    "bedrock:InvokeModelWithResponseStream",
+                ],
+                "Resource": deny_resources,
+                "Condition": {"ArnNotLike": {"bedrock:GuardrailIdentifier": f"{guardrail_arn}*"}},
+            })
 
     profile_arns = [inference_profile_arn(mid, region, account_id)
                     for mid in runtime_ids if is_inference_profile(mid)]
