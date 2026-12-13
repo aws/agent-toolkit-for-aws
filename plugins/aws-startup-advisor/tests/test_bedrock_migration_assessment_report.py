@@ -304,6 +304,24 @@ def test_a_mantle_only_compliance_run_claims_no_guardrail_and_no_pin(tmp_path: P
     assert "bedrock:ApplyGuardrail" in html  # the recommended application-code enforcement path
 
 
+def test_a_mixed_compliance_run_names_the_routes_the_guardrail_does_not_cover(tmp_path: Path) -> None:
+    # A mixed plan pins its native routes but leaves compat/embedding routes unconditioned
+    # (BedrockInvokeModelUnguarded). The appendix must not claim every call is covered — it names
+    # those routes, matching the Generate disclosures, so the posture is not overstated (F8).
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    ctx["generated"] = True
+    ctx["guardrail"] = {"created": True, "pinned": True, "mixed": True}
+    html = REPORT.render_security(ctx)
+    assert "attached to every direct model call" not in html  # no longer overstates coverage
+    assert "pinned on every native" in html and "setup_bedrock.sh</code> creates it" in html
+    assert "OpenAI-/Anthropic-compatible surfaces and embedding or reranking models" in html
+    assert "enforced in application code, not by IAM" in html
+    # a fully-native pinned plan (no unconditioned statement) still says every call is covered
+    ctx["guardrail"] = {"created": True, "pinned": True}
+    assert "attached to every direct model call" in REPORT.render_security(ctx)
+
+
 def test_the_security_appendix_names_only_the_regimes_pii_widening(tmp_path: Path) -> None:
     ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
     ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["soc2"]

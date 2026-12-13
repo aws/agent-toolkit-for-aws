@@ -212,11 +212,13 @@ def _guardrail_posture(run_dir: Path, generated: bool, inputs: dict) -> dict:
     """What the generated iam-policy.json actually does, so the security appendix describes the
     artifact rather than an assumed posture. A guardrail is `created` when the policy grants
     `bedrock:ApplyGuardrail`, and `pinned` when it carries the `bedrock:GuardrailIdentifier`
-    condition. A compliance run whose only runtime routes are OpenAI-/Anthropic-compatible
-    creates the guardrail but pins nothing (the condition cannot reach that surface); a
-    Mantle-only run creates neither. Before Generate there is no artifact, so both are False."""
+    condition. `mixed` is True when the policy pins some routes but also has an unconditioned
+    `BedrockInvokeModelUnguarded` statement — the appendix then must not claim every call is
+    covered. A compliance run whose only runtime routes are OpenAI-/Anthropic-compatible creates
+    the guardrail but pins nothing (the condition cannot reach that surface); a Mantle-only run
+    creates neither. Before Generate there is no artifact, so all are False."""
     if not generated:
-        return {"created": False, "pinned": False}
+        return {"created": False, "pinned": False, "mixed": False}
     key = next((k for k in inputs if k == "iam-policy.json" or k.endswith("/iam-policy.json")), None)
     path = run_dir / key if key else run_dir / "ai-migration" / "iam-policy.json"
     try:
@@ -226,7 +228,8 @@ def _guardrail_posture(run_dir: Path, generated: bool, inputs: dict) -> dict:
     if key and hashlib.sha256(raw).hexdigest() != inputs[key]:
         raise ReportError("artifact_changed", "iam-policy.json changed while the report was being rendered; run the command again")
     text = raw.decode("utf-8", "replace")
-    return {"created": "bedrock:ApplyGuardrail" in text, "pinned": "bedrock:GuardrailIdentifier" in text}
+    return {"created": "bedrock:ApplyGuardrail" in text, "pinned": "bedrock:GuardrailIdentifier" in text,
+            "mixed": "BedrockInvokeModelUnguarded" in text}
 
 
 def gather(run_dir: Path) -> dict:
@@ -578,6 +581,23 @@ def render_security(ctx: dict) -> str:
             "<code>bedrock:InvokeModel</code> / Converse statement, so a call on that path that leaves the guardrail off is denied, and will grant "
             "<code>bedrock:ApplyGuardrail</code> on the guardrail alone. The condition reaches only the <code>bedrock:</code> inference path, "
             "so a <code>bedrock-mantle</code> (OpenAI-compatible) route is enforced in application code, not by IAM.")
+    elif posture["pinned"] and posture.get("mixed"):
+        # Mixed plan: some routes are pinned, but others (OpenAI-/Anthropic-compatible surfaces,
+        # embedding/reranking models) are in BedrockInvokeModelUnguarded and carry no guardrail. The
+        # appendix must not claim every call is covered — it names the left-out routes, matching the
+        # Generate disclosures, so the posture is not overstated.
+        guardrail_control = (
+            f"A Bedrock Guardrail pinned on every native <code>bedrock:InvokeModel</code> / Converse call: content filters at the "
+            f"High threshold, prompt-attack detection on input, and {pii}. The generated <code>setup_bedrock.sh</code> creates it "
+            "before the IAM policy, so the policy can require it. Routes that cannot carry a guardrail in-band — "
+            "OpenAI-/Anthropic-compatible surfaces and embedding or reranking models — are left out of the condition and apply it "
+            "in application code with the <code>bedrock:ApplyGuardrail</code> API instead.")
+        iam_control = (
+            "Least-privilege IAM: <code>iam-policy.json</code> pins the <code>bedrock:GuardrailIdentifier</code> condition on the "
+            "<code>bedrock:InvokeModel</code> / Converse statement for those native routes, so a call on that path that leaves the "
+            "guardrail off is denied, and grants <code>bedrock:ApplyGuardrail</code> on the guardrail alone. The condition reaches only "
+            "the native <code>bedrock:</code> inference path, so the OpenAI-/Anthropic-compatible and embedding routes above are "
+            "enforced in application code, not by IAM.")
     elif posture["pinned"]:
         guardrail_control = (
             f"A Bedrock Guardrail attached to every direct model call: content filters at the High threshold, prompt-attack "

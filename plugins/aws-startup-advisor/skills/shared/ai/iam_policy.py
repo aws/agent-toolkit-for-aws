@@ -622,10 +622,18 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
             # OpenAI-/Anthropic-compatible surfaces and embeddings — are invoked with
             # bedrock:InvokeModel but cannot carry the GuardrailIdentifier condition, so
             # they get a plain Allow and the guardrail is applied in application code.
-            conditioned = [arn for mid in sorted(set(runtime_ids))
-                           if guardrail_conditionable(mid, _apis_for(mid)) for arn in resource_by_id[mid]]
-            unconditioned = [arn for mid in sorted(set(runtime_ids))
-                             if not guardrail_conditionable(mid, _apis_for(mid)) for arn in resource_by_id[mid]]
+            # Decide per ARN, not per id. An inference-profile id and the bare/other-prefix
+            # form of the same model share one foundation-model ARN (resource_by_id lists it
+            # for both). If `us.<model>` on Converse is conditionable and `global.<model>` (or
+            # the bare id) on a compat surface is not, that shared ARN must NOT land in the
+            # StringNotEquals Deny — the compat route sends no guardrail, and the Deny would
+            # refuse it. So a shared ARN is treated as unconditioned; the conditionable id keeps
+            # the guardrail enforced through its OWN inference-profile ARN, which is not shared.
+            uncond_ids = [mid for mid in sorted(set(runtime_ids)) if not guardrail_conditionable(mid, _apis_for(mid))]
+            unconditioned = [arn for mid in uncond_ids for arn in resource_by_id[mid]]
+            shared = set(unconditioned)
+            conditioned = [arn for mid in sorted(set(runtime_ids)) if guardrail_conditionable(mid, _apis_for(mid))
+                           for arn in resource_by_id[mid] if arn not in shared]
             if conditioned:
                 # Fail closed: the conditioned Allow runs only when the pinned guardrail
                 # is present, and the paired explicit Deny blocks the same InvokeModel /

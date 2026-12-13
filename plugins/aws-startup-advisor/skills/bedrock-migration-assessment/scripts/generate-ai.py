@@ -310,9 +310,6 @@ def build_plan(run_dir: Path) -> dict:
         kind = route_kind(row["required_client_api"], gateways, openrouter_path)
         sources = sorted({(w["source_service"], w["source_api"] or "") for w in workloads})
         titan_embedding = design_ai.CRIS_PREFIX.sub("", mid).startswith(TITAN_TEXT_EMBEDDING)
-        if row["required_client_api"] == "invoke" and not titan_embedding:
-            disclosures.append(f"{rid}: {mid} uses a model-specific InvokeModel body; call_bedrock raises until you write "
-                               f"invoke(client, model_id, prompt) in {OUT}/invoke/{rid}.py.")
         if row.get("mantle_selector") == "web_search":
             disclosures.append(f"{rid}: call_bedrock sends the web_search tool with \"external_web_access\": false; "
                                "keep it false unless you grant bedrock-websearch:ExternalWebAccess.")
@@ -368,6 +365,12 @@ def build_plan(run_dir: Path) -> dict:
     compliance = [c for c in design_plan["constraints"]["compliance"]["value"] or [] if c not in ("none", "unknown")]
     has_runtime = any(r["endpoint"] != "bedrock-mantle" for r in routes)
     guardrail = _guardrail_plan(compliance, ready["migration_id"], region) if compliance and has_runtime else None
+    # The APIs each aws_model_id is called on across every route — the same per-id view
+    # iam_policy.generate_policy uses to decide the bedrock:GuardrailIdentifier condition.
+    # _route_guardrailed reads it so one id on both a native (Converse/InvokeModel) and a
+    # compat (Messages/Responses) route is treated as iam_policy treats it — unconditioned,
+    # its guardrail applied in app code — instead of rendering a guardrail the policy omits.
+    apis_by_id = iam_policy.target_apis_by_id([(r["aws_model_id"], r["required_client_api"]) for r in routes])
     if compliance and not has_runtime:
         disclosures.append(
             "Compliance is in scope but every route is a bedrock-mantle (OpenAI-compatible) target, so no guardrail "
@@ -379,7 +382,7 @@ def build_plan(run_dir: Path) -> dict:
         # or bedrock-mantle surface (not a native InvokeModel/Converse). iam_policy leaves
         # these out of the condition, so the route sends no guardrail and the posture is
         # applied in application code with ApplyGuardrail.
-        left_out = [r for r in routes if not _route_guardrailed(r, guardrail)]
+        left_out = [r for r in routes if not _route_guardrailed(r, guardrail, apis_by_id)]
         unsupported = sorted(r["route_id"] for r in left_out if not iam_policy.model_supports_guardrail(r["aws_model_id"]))
         compat = sorted(r["route_id"] for r in left_out if iam_policy.model_supports_guardrail(r["aws_model_id"]))
         if unsupported:
@@ -391,6 +394,20 @@ def build_plan(run_dir: Path) -> dict:
                                "not a native InvokeModel / Converse (an OpenAI- or Anthropic-compatible or bedrock-mantle "
                                "endpoint); iam-policy.json allows it unconditioned and the route sends no guardrail. Apply the "
                                "guardrail in application code with the ApplyGuardrail API (README hardening section).")
+    # An invoke route other than a Titan embedding has no body the plan knows; call_bedrock
+    # loads invoke() from ai-migration/invoke/<route_id>.py. A guardrailed invoke route's
+    # call_bedrock passes guardrail_identifier / guardrail_version, so its body must take and
+    # forward them — a body written to the plain three-argument signature would raise TypeError.
+    for r in routes:
+        if r["required_client_api"] == "invoke" and not r["titan_embedding"]:
+            if _route_guardrailed(r, guardrail, apis_by_id):
+                disclosures.append(f"{r['route_id']}: {r['aws_model_id']} uses a model-specific InvokeModel body; call_bedrock raises until "
+                                   f"you write invoke(client, model_id, prompt, guardrail_identifier=None, guardrail_version=None) in "
+                                   f"{OUT}/invoke/{r['route_id']}.py and forward guardrail_identifier / guardrail_version to invoke_model, "
+                                   "so the pinned guardrail is sent — the IAM policy denies a call that omits it.")
+            else:
+                disclosures.append(f"{r['route_id']}: {r['aws_model_id']} uses a model-specific InvokeModel body; call_bedrock raises until "
+                                   f"you write invoke(client, model_id, prompt) in {OUT}/invoke/{r['route_id']}.py.")
     status_value = ((prefs.get("startup_constraints") or {}).get("startup_program_status") or {}).get("value")
     status_value = status_value if isinstance(status_value, str) else None
     return {
@@ -577,22 +594,23 @@ def source_body(route: dict) -> str:
     return CALL_SOURCE.get(tuple(route["source_call"]), NO_SOURCE) if route["source_call"] else NO_SOURCE
 
 
-def _route_guardrailed(route: dict, guardrail: dict | None) -> bool:
-    """True when this route's call carries the pinned guardrail: a guardrail is in scope
-    and the route is a native Converse / InvokeModel call on a guardrail-supporting model
-    (iam_policy.GUARDRAIL_CONDITION_APIS, not a Titan embedding). Mirrors the
-    bedrock:GuardrailIdentifier condition iam_policy pins, so a conditioned route always
-    renders the identifier and an OpenAI-/Anthropic-compatible or embedding route never
-    does (its guardrail is applied in application code)."""
+def _route_guardrailed(route: dict, guardrail: dict | None, apis_by_id: dict[str, set[str]] | None = None) -> bool:
+    """True when this route's call carries the pinned guardrail: a guardrail is in scope and
+    iam_policy pins the model with the bedrock:GuardrailIdentifier condition. That decision is
+    per MODEL ID, not per route: iam_policy conditions an id only when EVERY API it is called on
+    is a native Converse / InvokeModel (iam_policy.guardrail_conditionable), so an id also reached
+    through an OpenAI-/Anthropic-compatible surface is left unconditioned and sends no guardrail
+    even on its Converse route. `apis_by_id` carries that per-id view; without it (a standalone
+    render) the route's own API is used. Either way an embedding is never guardrailed."""
+    apis = (apis_by_id or {}).get(route["aws_model_id"]) or {route["required_client_api"]}
     return (guardrail is not None
-            and route["required_client_api"] in iam_policy.GUARDRAIL_CONDITION_APIS
             and not route["titan_embedding"]
-            and iam_policy.model_supports_guardrail(route["aws_model_id"]))
+            and iam_policy.guardrail_conditionable(route["aws_model_id"], apis))
 
 
-def render_route(route: dict, guardrail: dict | None = None) -> str:
+def render_route(route: dict, guardrail: dict | None = None, apis_by_id: dict[str, set[str]] | None = None) -> str:
     api = route["required_client_api"]
-    guardrailed = _route_guardrailed(route, guardrail)
+    guardrailed = _route_guardrailed(route, guardrail, apis_by_id)
     if api == "invoke" and route["titan_embedding"]:
         body = CALL_BEDROCK["invoke_embedding"]
     elif api == "responses" and route["mantle_selector"] == "web_search":
@@ -953,8 +971,11 @@ def render_gateway(route: dict) -> str:
 def render_all(plan: dict) -> dict[str, str]:
     files = {f"{OUT}/test_comparison.py": render_harness(plan), f"{OUT}/setup_bedrock.sh": render_setup(plan),
              f"{OUT}/iam-policy.json": json.dumps(plan["iam_policy"], indent=2) + "\n"}
+    # Same per-id API view build_plan and iam_policy use, so a route renders the guardrail
+    # exactly when the policy pins the id (one id on a native and a compat route renders none).
+    apis_by_id = iam_policy.target_apis_by_id([(r["aws_model_id"], r["required_client_api"]) for r in plan["routes"]])
     for route in plan["routes"]:
-        files[f"{OUT}/routes/{route['route_id']}.py"] = render_route(route, plan.get("guardrail"))
+        files[f"{OUT}/routes/{route['route_id']}.py"] = render_route(route, plan.get("guardrail"), apis_by_id)
         for path in route["files"][1:]:
             files[path] = render_gateway({**route, "file_kind": path.rsplit(".", 1)[1]})
     return files
