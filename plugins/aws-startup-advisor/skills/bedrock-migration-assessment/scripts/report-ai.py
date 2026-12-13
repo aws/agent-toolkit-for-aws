@@ -582,21 +582,24 @@ def render_security(ctx: dict) -> str:
             "<code>bedrock:ApplyGuardrail</code> on the guardrail alone. The condition reaches only the <code>bedrock:</code> inference path, "
             "so a <code>bedrock-mantle</code> (OpenAI-compatible) route is enforced in application code, not by IAM.")
     elif posture["pinned"] and posture.get("mixed"):
-        # Mixed plan: some routes are pinned, but others (OpenAI-/Anthropic-compatible surfaces,
-        # embedding/reranking models) are in BedrockInvokeModelUnguarded and carry no guardrail. The
-        # appendix must not claim every call is covered — it names the left-out routes, matching the
-        # Generate disclosures, so the posture is not overstated.
+        # Mixed plan: iam-policy.json conditions some ARNs but also has a BedrockInvokeModelUnguarded
+        # statement, so some routes are pinned (fail-closed) and some are not. The unconditioned set
+        # can hold compat surfaces, embedding/reranking models, AND native routes whose foundation-
+        # model ARN is shared with a compat route (sent in-band, not IAM-pinned). The appendix must
+        # not claim every native call is pinned — it credits only the conditioned routes and says the
+        # rest are enforced in app code, matching the Generate disclosures, so nothing is overstated.
         guardrail_control = (
-            f"A Bedrock Guardrail pinned on every native <code>bedrock:InvokeModel</code> / Converse call: content filters at the "
-            f"High threshold, prompt-attack detection on input, and {pii}. The generated <code>setup_bedrock.sh</code> creates it "
-            "before the IAM policy, so the policy can require it. Routes that cannot carry a guardrail in-band — "
-            "OpenAI-/Anthropic-compatible surfaces and embedding or reranking models — are left out of the condition and apply it "
-            "in application code with the <code>bedrock:ApplyGuardrail</code> API instead.")
+            f"A Bedrock Guardrail pinned on the native <code>bedrock:InvokeModel</code> / Converse calls that "
+            f"<code>iam-policy.json</code> conditions: content filters at the High threshold, prompt-attack detection on input, "
+            f"and {pii}. The generated <code>setup_bedrock.sh</code> creates it before the IAM policy, so the policy can require it. "
+            "Routes the condition does not reach — OpenAI-/Anthropic-compatible surfaces, embedding or reranking models, and any "
+            "native route whose foundation-model ARN is shared with a compat route — apply it in application code with the "
+            "<code>bedrock:ApplyGuardrail</code> API instead.")
         iam_control = (
             "Least-privilege IAM: <code>iam-policy.json</code> pins the <code>bedrock:GuardrailIdentifier</code> condition on the "
-            "<code>bedrock:InvokeModel</code> / Converse statement for those native routes, so a call on that path that leaves the "
-            "guardrail off is denied, and grants <code>bedrock:ApplyGuardrail</code> on the guardrail alone. The condition reaches only "
-            "the native <code>bedrock:</code> inference path, so the OpenAI-/Anthropic-compatible and embedding routes above are "
+            "<code>bedrock:InvokeModel</code> / Converse statement for the routes it conditions, so a call on that path that leaves "
+            "the guardrail off is denied, and grants <code>bedrock:ApplyGuardrail</code> on the guardrail alone. The routes it leaves "
+            "unconditioned — compat surfaces, embeddings, and any native model also reached through a compat surface — are "
             "enforced in application code, not by IAM.")
     elif posture["pinned"]:
         guardrail_control = (
@@ -609,18 +612,22 @@ def render_security(ctx: dict) -> str:
             "<code>bedrock:ApplyGuardrail</code> on the guardrail alone. The condition reaches only the <code>bedrock:</code> inference path, "
             "so a <code>bedrock-mantle</code> (OpenAI-compatible) route is enforced in application code, not by IAM.")
     elif posture["created"]:
-        # The guardrail exists, but every runtime route is an OpenAI-/Anthropic-compatible surface the
-        # bedrock:GuardrailIdentifier condition cannot reach, so IAM does not pin it.
+        # The guardrail exists, but iam-policy.json pins no route: every runtime model is reached
+        # through an OpenAI-/Anthropic-compatible surface, or is a native model whose only
+        # foundation-model ARN is shared with such a route, so the bedrock:GuardrailIdentifier
+        # condition cannot be applied to any ARN. A native route among them still sends the guardrail
+        # in-band, but IAM enforces none of them.
         guardrail_control = (
             f"A Bedrock Guardrail: content filters at the High threshold, prompt-attack detection on input, and {pii}. "
             "The generated <code>setup_bedrock.sh</code> creates it, and the application applies it with the "
-            "<code>bedrock:ApplyGuardrail</code> API — every runtime route here calls an OpenAI-/Anthropic-compatible surface, which "
-            "cannot carry a guardrail in-band.")
+            "<code>bedrock:ApplyGuardrail</code> API — <code>iam-policy.json</code> pins no route, because every runtime model is "
+            "reached through an OpenAI-/Anthropic-compatible surface or shares its foundation-model ARN with one, so the "
+            "<code>bedrock:GuardrailIdentifier</code> condition cannot be applied.")
         iam_control = (
             "Least-privilege IAM: <code>iam-policy.json</code> scopes the role to the specific model ARNs and grants "
             "<code>bedrock:ApplyGuardrail</code> on the guardrail, but does <strong>not</strong> pin the "
-            "<code>bedrock:GuardrailIdentifier</code> condition: no route makes a native <code>bedrock:InvokeModel</code> / Converse "
-            "call for the condition to force, so the guardrail is enforced in application code, not by IAM.")
+            "<code>bedrock:GuardrailIdentifier</code> condition: no model ARN can carry it — each is a compat surface, or a native "
+            "model whose only ARN is shared with a compat route — so the guardrail is enforced in application code, not by IAM.")
     else:
         # Mantle-only: every route is a bedrock-mantle (OpenAI-compatible) target, so no guardrail is generated.
         guardrail_control = (

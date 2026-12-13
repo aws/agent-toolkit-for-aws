@@ -1266,8 +1266,7 @@ def test_a_guardrailed_invoke_route_needs_a_five_arg_body_and_forwards_the_guard
     calls = _stubs(monkeypatch)
     run = _run(tmp_path, "bma-generate-mixed")
     plan, route = _guardrailed_invoke_plan(run)
-    apis = GEN.iam_policy.target_apis_by_id([(r["aws_model_id"], r["required_client_api"]) for r in plan["routes"]])
-    assert GEN._route_guardrailed(route, plan["guardrail"], apis)
+    assert GEN._route_sends_guardrail(route, plan["guardrail"])
     GEN.scaffold(run, plan)
     monkeypatch.setenv("BEDROCK_GUARDRAIL_ID", f"arn:aws:bedrock:us-west-2:{ACCOUNT}:guardrail/gr-xyz")
     module = _module(f"bma_guardrailed_invoke_{route['route_id']}", run / route["files"][0])
@@ -1309,21 +1308,45 @@ def test_a_guardrailed_invoke_disclosure_states_the_five_arg_signature(tmp_path:
     assert "forward guardrail_identifier / guardrail_version to invoke_model" in disc
 
 
-def test_an_id_on_both_a_native_and_a_compat_route_renders_no_guardrail() -> None:
-    # F7: iam_policy leaves a model id unconditioned when it is also reached through a compat surface
-    # (its apis are not all native), so even its Converse route must send no guardrail — the policy
-    # would not pin it. render_route reads the same per-id api view, so the two decisions agree.
+def test_an_id_on_both_a_native_and_a_compat_route_sends_the_guardrail_but_is_not_pinned() -> None:
+    # F9: when one model id is on both a native (Converse) and a compat (Messages) route, iam_policy
+    # leaves the id's shared foundation-model ARN unconditioned, so the policy does NOT pin the
+    # converse route. But the converse call can carry a guardrail, so render_route still sends it
+    # (defense in depth). Sends (rendering) and pinned (the fail-closed IAM claim) are now separate:
+    # the policy itself — conditioned_arns — is the single source of truth for the latter.
     mid = "us.anthropic.claude-sonnet-5"
+    region = "us-west-2"
     conv = _route(route_id="c", required_client_api="converse", migration_path="converse", aws_model_id=mid, base_url=None)
     msg = _route(route_id="m", required_client_api="messages", migration_path="runtime_messages", aws_model_id=mid,
                  base_url="https://bedrock-runtime.us-west-2.amazonaws.com/anthropic")
     guardrail = {"arn": f"arn:aws:bedrock:us-west-2:{ACCOUNT}:guardrail/x"}
-    both = GEN.iam_policy.target_apis_by_id([(r["aws_model_id"], r["required_client_api"]) for r in (conv, msg)])
-    assert not GEN._route_guardrailed(conv, guardrail, both)
-    assert "_guardrail_id()" not in GEN.render_route(conv, guardrail, both)
-    native_only = GEN.iam_policy.target_apis_by_id([(conv["aws_model_id"], conv["required_client_api"])])
-    assert GEN._route_guardrailed(conv, guardrail, native_only)
-    assert "_guardrail_id()" in GEN.render_route(conv, guardrail, native_only)
+    conditioned = GEN.iam_policy.conditioned_arns(GEN._policy([conv, msg], region, guardrail["arn"]))
+    assert not conditioned  # the shared id is on a compat surface too, so nothing it maps to is conditioned
+    # the converse route still SENDS the guardrail (defense in depth) ...
+    assert GEN._route_sends_guardrail(conv, guardrail)
+    assert "_guardrail_id()" in GEN.render_route(conv, guardrail)
+    # ... but it is NOT pinned, and the compat route neither sends nor is pinned.
+    assert not GEN._route_pinned(conv, conditioned, region)
+    assert not GEN._route_sends_guardrail(msg, guardrail)
+    assert not GEN._route_pinned(msg, conditioned, region)
+
+
+def test_a_native_route_is_pinned_through_its_own_profile_arn_even_when_the_base_arn_is_shared() -> None:
+    # F9 complement: us.<model> on Converse (native) and global.<model> on Messages (compat) share one
+    # foundation-model ARN, which stays unconditioned. The native route is still pinned — through its
+    # OWN inference-profile ARN, which is not shared — so render sends the guardrail and IAM enforces it.
+    base, region = "anthropic.claude-sonnet-5", "us-west-2"
+    conv = _route(route_id="c", required_client_api="converse", migration_path="converse",
+                  aws_model_id=f"us.{base}", base_url=None)
+    msg = _route(route_id="m", required_client_api="messages", migration_path="runtime_messages",
+                 aws_model_id=f"global.{base}", base_url="https://bedrock-runtime.us-west-2.amazonaws.com/anthropic")
+    guardrail = {"arn": f"arn:aws:bedrock:us-west-2:{ACCOUNT}:guardrail/x"}
+    conditioned = GEN.iam_policy.conditioned_arns(GEN._policy([conv, msg], region, guardrail["arn"]))
+    assert conditioned == {GEN.iam_policy.inference_profile_arn(f"us.{base}", region, GEN.ACCOUNT_PLACEHOLDER)}
+    assert GEN.iam_policy.foundation_model_arn(base, region) not in conditioned  # the shared base ARN stays out
+    assert GEN._route_sends_guardrail(conv, guardrail) and GEN._route_pinned(conv, conditioned, region)
+    assert "_guardrail_id()" in GEN.render_route(conv, guardrail)
+    assert not GEN._route_sends_guardrail(msg, guardrail) and not GEN._route_pinned(msg, conditioned, region)
 
 
 def test_billing_reads_the_model_inside_a_profile_arn() -> None:

@@ -441,6 +441,37 @@ def validated_target_pairs(rows: list[dict], validated_mapping: list[str] | dict
     return pairs
 
 
+def guardrail_candidate_arns(model_id: str, region: str, account_id: str) -> list[str]:
+    """The inference-target ARNs a guardrail condition can pin for one runtime model id:
+    its inference-profile ARN (for a geo-prefixed / CRIS id) and the foundation-model ARN
+    its base id resolves to. This mirrors the InvokeModel Resource `generate_policy` builds
+    for the id, minus the default-project ARN a runtime GPT CRIS Responses row also needs —
+    that ARN is never guardrail-conditioned (its routes are compat surfaces), so leaving it
+    out cannot change the intersection below. Intersect this with `conditioned_arns(policy)`
+    to learn whether the policy actually pins (fail-closed) a route on this model, instead of
+    re-deriving the per-ARN decision `generate_policy` already made."""
+    if is_inference_profile(model_id):
+        base_id = _GEO_PREFIX.sub("", model_id.rsplit("/", 1)[-1])
+        return [inference_profile_arn(model_id, region, account_id), foundation_model_arn(base_id, region)]
+    return [foundation_model_arn(model_id, region)]
+
+
+def conditioned_arns(policy: dict) -> set[str]:
+    """The inference-target ARNs `policy` pins with the bedrock:GuardrailIdentifier
+    condition — the Resource of the conditioned `BedrockInvokeModelScoped` Allow (which the
+    paired `...DenyWithoutGuardrail` repeats). Empty when the policy pins no guardrail (none
+    set, or every target is a compat / embedding / shared-ARN route left unconditioned). The
+    single source of truth for whether a call is IAM-enforced: a route is pinned iff one of
+    its `guardrail_candidate_arns` is in this set. (The unconditioned `BedrockInvokeModelScoped`
+    Allow a guardrail-less policy emits carries no such condition, so it never matches.)"""
+    for stmt in policy.get("Statement", []):
+        if stmt.get("Sid") != "BedrockInvokeModelScoped":
+            continue
+        if "bedrock:GuardrailIdentifier" in stmt.get("Condition", {}).get("StringEquals", {}):
+            return set(stmt.get("Resource", []))
+    return set()
+
+
 def generate_policy(model_ids: list[str], region: str, account_id: str,
                     runtime_api: str | None = None,
                     migration_path: str | None = None,

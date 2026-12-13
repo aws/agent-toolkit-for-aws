@@ -314,8 +314,10 @@ def test_a_mixed_compliance_run_names_the_routes_the_guardrail_does_not_cover(tm
     ctx["guardrail"] = {"created": True, "pinned": True, "mixed": True}
     html = REPORT.render_security(ctx)
     assert "attached to every direct model call" not in html  # no longer overstates coverage
-    assert "pinned on every native" in html and "setup_bedrock.sh</code> creates it" in html
-    assert "OpenAI-/Anthropic-compatible surfaces and embedding or reranking models" in html
+    assert "pinned on every native" not in html  # F9: not every native call is pinned
+    assert "pinned on the native <code>bedrock:InvokeModel</code> / Converse calls that" in html
+    assert "setup_bedrock.sh</code> creates it" in html
+    assert "any native route whose foundation-model ARN is shared with a compat route" in html
     assert "enforced in application code, not by IAM" in html
     # a fully-native pinned plan (no unconditioned statement) still says every call is covered
     ctx["guardrail"] = {"created": True, "pinned": True}
