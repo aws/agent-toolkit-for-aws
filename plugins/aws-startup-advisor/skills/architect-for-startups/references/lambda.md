@@ -1,6 +1,6 @@
 # Lambda — Startup-Specific Guidance
 
-**Scope:** Unless a row explicitly names Web Functions, the pricing, tuning, language, and ARM64 guidance below describes **Lambda Event Functions**, the existing event-invocation model. Note: Lambda Event Functions on Lambda Managed Instances now also support GPU (G-series) instances for workloads like ML inference, media processing, and rendering.
+**Scope:** Unless a row explicitly names Web Functions, the pricing, tuning, language, and ARM64 guidance below describes **Lambda Event Functions**, the existing event-invocation model.
 
 [Lambda Web Functions](https://docs.aws.amazon.com/lambda/latest/dg/web-functions.html) run Node.js HTTP servers directly and support native response streaming. Their [request timeout](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-revisions.html) defaults to 30 seconds and is configurable up to 900 seconds. They have their own deployment configuration and pricing; do not apply Event Function cost estimates or tuning settings to them. Check current runtime and Region availability before choosing them.
 
@@ -8,11 +8,13 @@
 
 **Pre-seed to Series A**: Lambda should be your default compute unless you have a reason not to use it.
 
-- Zero cost at idle — you only pay when code runs. A startup with 10K requests/day pays ~$0.20/month.
+- On-demand Event Functions have zero compute cost at idle — you only pay when code runs. A startup with 10K requests/day pays ~$0.20/month.
 - No infrastructure to manage during the "build fast, validate hypothesis" phase.
 - AWS free tier: 1M requests + 400K GB-seconds/month — most early startups never exceed this.
 
 **The inflection point**: Lambda becomes expensive relative to containers at ~$300-500/month in Lambda spend with predictable, sustained traffic. At that point, a single Fargate task running 24/7 is cheaper.
+
+For event-driven GPU inference, media processing, or rendering, package the Event Function as an OCI image and deploy it on a G-series Lambda Managed Instances capacity provider. Budget for the underlying EC2 capacity, the management fee, and Lambda requests. Check G-series quota and Region availability before choosing this option. [AWS announcement](https://aws.amazon.com/blogs/aws/aws-lambda-now-supports-gpu-instances-for-event-functions-on-lambda-managed-instances/)
 
 ## Startup Cost Traps
 
