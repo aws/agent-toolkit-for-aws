@@ -1,6 +1,6 @@
 # Lambda — Startup-Specific Guidance
 
-**Scope:** Unless a row explicitly names Web Functions, the pricing, tuning, language, and ARM64 guidance below describes **Lambda Event Functions**, the existing event-invocation model.
+**Scope:** Unless a row explicitly names Web Functions, the pricing, tuning, language, and CPU architecture guidance below describes **Lambda Event Functions**, the existing event-invocation model.
 
 [Lambda Web Functions](https://docs.aws.amazon.com/lambda/latest/dg/web-functions.html) run Node.js HTTP servers directly and support native response streaming. Their [request timeout](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-revisions.html) defaults to 30 seconds and is configurable up to 900 seconds. They have their own deployment configuration and pricing; do not apply Event Function cost estimates or tuning settings to them. Check current runtime and Region availability before choosing them.
 
@@ -40,8 +40,8 @@ For event-driven GPU inference, media processing, or rendering, package the Even
 | ---------------------------------------------------------------- | ------------------------------------------------- |
 | Monthly Lambda bill > $500 with predictable traffic              | Evaluate ECS Fargate — likely 40-60% cheaper      |
 | P99 latency >2s due to cold starts on critical path              | Add Provisioned Concurrency OR move to containers |
-| On-demand Event Functions or synchronous Managed Instances invocations exceeding the 30-min execution timeout | Move to ECS tasks, split the work with Step Functions, or checkpoint it as steps with [Lambda durable functions](https://docs.aws.amazon.com/lambda/latest/dg/durable-functions.html) (each step still runs within the function timeout) |
-| Asynchronous or event source mapping invocations on Managed Instances, including GPU functions | Configure up to 90 minutes per invocation. Split longer jobs or use ECS or AWS Batch. |
+| On-demand Event Functions, or Managed Instances invocations that are synchronous or come from Amazon MQ or Amazon DocumentDB, exceeding the 30-min execution timeout | Move to ECS tasks, split the work with Step Functions, or checkpoint it as steps with [Lambda durable functions](https://docs.aws.amazon.com/lambda/latest/dg/durable-functions.html) (each step still runs within the function timeout) |
+| Asynchronous or event source mapping invocations on Managed Instances, including GPU functions, that need more than 30 minutes (except Amazon MQ and Amazon DocumentDB sources) | Configure up to 90 minutes per invocation. Split longer jobs or use ECS or AWS Batch. |
 | Team spending >20% of time on Lambda packaging/deployment issues | Consider containers for developer experience      |
 | Node.js HTTP server or streaming responses within the request timeout | Consider Web Functions (30s default, 900s maximum); no WebSocket upgrades or guaranteed process lifetime |
 | WebSockets, HTTP requests exceeding 900s, or a guaranteed long-running process | Use containers; an HTTP-server programming model does not remove these limits |
