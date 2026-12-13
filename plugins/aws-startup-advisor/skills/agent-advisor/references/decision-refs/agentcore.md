@@ -50,7 +50,9 @@ An always-on service is still a better ECS/EKS fit — Instances sessions end at
 
 - Identity: built-in (free), OAuth via enhanced Identity
 - Observability: auto OTEL traces
-- Guardrails: Bedrock Guardrails + Policy (Cedar, plus optional third-party guardrail providers) for high-risk actions
+- Guardrails: Bedrock Guardrails + Policy (Cedar) for high-risk actions
+  AgentCore Policy can also use detection results from a supported third-party provider to allow or deny selected actions.
+  Teams bring their provider license and credentials. Available in AgentCore Policy Regions outside AWS GovCloud. [AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/12/agentcore-policy-3-p-guardrails/)
 - Scaling: 5,000 concurrent sessions, 25 TPS launch (adjustable)
 - Tool/Gateway: Gateway for external APIs / MCP; per-user/per-target **rate limits**
   (request RPS/RPM on all targets, token TPM on inference targets, connection CPS)
