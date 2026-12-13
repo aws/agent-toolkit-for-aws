@@ -39,6 +39,11 @@ An always-on service is still a better ECS/EKS fit — Instances sessions end at
   ([Region expansion announcement](https://aws.amazon.com/about-aws/whats-new/2026/10/aws-agent-registry-four-regions/)).
   Verify Registry availability in its intended Region before recommending it; Runtime
   availability does not establish Registry availability. See `freshness.md`.
+- AgentCore Policy third-party guardrail providers (2026-12 snapshot): Check Point Lakera Guard,
+  Netskope AI Guardrails, Rubrik Agent Cloud, SentinelOne Prompt Security, Zscaler AI Guard;
+  CrowdStrike announced as coming soon. Available in AgentCore Policy Regions except AWS GovCloud
+  ([AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/12/agentcore-policy-3-p-guardrails/)).
+  Verify the provider and the intended Region before recommending one.
 - FedRAMP: authorization in progress (WIP) — verify current status; NOT a hard block
 
 ## Deployment models
@@ -52,7 +57,7 @@ An always-on service is still a better ECS/EKS fit — Instances sessions end at
 - Observability: auto OTEL traces
 - Guardrails: Bedrock Guardrails + Policy (Cedar) for high-risk actions
   AgentCore Policy can also use detection results from a supported third-party provider to allow or deny selected actions.
-  Teams bring their provider license and credentials. Available in AgentCore Policy Regions outside AWS GovCloud. [AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/12/agentcore-policy-3-p-guardrails/)
+  Teams bring their provider license and credentials. Supported providers and Regions are under Hard limits.
 - Scaling: 5,000 concurrent sessions, 25 TPS launch (adjustable)
 - Tool/Gateway: Gateway for external APIs / MCP; per-user/per-target **rate limits**
   (request RPS/RPM on all targets, token TPM on inference targets, connection CPS)
