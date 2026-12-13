@@ -14,7 +14,7 @@ sub-second cold starts.
 
 Against Nitro Sandboxes (ECS Managed Instances tasks, EKS pods, or EC2 with Firecracker):
 both give a VM boundary per workload. Lambda MicroVMs manages the instances and
-networking; Nitro Sandboxes run on instances you own, which buys instance-type choice, and agents can now mount Amazon S3 Files/EFS file systems without VPC configuration,
+networking; Nitro Sandboxes run on instances you own, which buys instance-type choice,
 bin-packing, Capacity Reservations, and a confidential mode with attestation.
 
 ## Hard limits (verify via MCP — volatile)
@@ -43,6 +43,10 @@ Hooks: /ready, /launch, /resume, /suspend, /terminate. Hook failure/timeout term
 
 Not agent-purpose-built (no /invocations contract, no built-in services). 5 TPS
 launch cap is the decisive weakness for high-volume platforms.
+
+## Shared file storage
+
+Lambda MicroVMs can mount Amazon S3 Files or Amazon EFS file systems in the same AWS Region without configuring VPC access. Outside-VPC access is off by default. Enable it on the file system and grant the agent’s IAM role access. [AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-s3-files-mount-agents-outside-vpc/)
 
 ## Serving & security notes
 
