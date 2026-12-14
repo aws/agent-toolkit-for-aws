@@ -262,35 +262,67 @@ def test_the_security_appendix_phrasing_switches_on_whether_artifacts_exist(tmp_
     assert "will create" in estimate_only and "will pin" in estimate_only
     assert "Generate the migration artifacts for the costed breakdown" in estimate_only
     ctx["generated"] = True
+    ctx["guardrail"] = {"created": True, "pinned": True}  # a conditionable route was generated
     generated = REPORT.render_security(ctx)
     assert "setup_bedrock.sh</code> creates it" in generated and "pins the" in generated
     assert "README's hardening section" in generated
 
 
-def test_the_security_appendix_names_the_routes_iam_cannot_enforce(tmp_path: Path) -> None:
-    # bma-generate-mixed has an unguardable Chat Completions route (gpt-5.5, runtime_openai_cris) and a
-    # Titan embedding route (text-embedding-3-small -> amazon.titan-embed-text-v2:0) alongside a bedrock-mantle
-    # route this section was already right to call out separately.
-    ctx = REPORT.gather(_run(tmp_path, "bma-generate-mixed"))
-    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
-    html = REPORT.render_security(ctx)
-    assert "gpt-5.5" in html and "Chat Completions, Responses, or the Anthropic Messages SDK" in html
-    assert "text-embedding-3-small" in html and "Titan embedding model with no output for a guardrail to filter" in html
-    assert "bedrock-mantle</code> (OpenAI-compatible) route is enforced in application code" in html
+def test_an_unknown_compliance_answer_adds_no_security_appendix(tmp_path: Path) -> None:
+    # "unknown" is not a regime (generate-ai.py drops it alongside "none"), so it builds no guardrail
+    # and warrants no security appendix — the report must not imply a posture the run never produced.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["unknown"]
+    assert REPORT._regimes(ctx["data"]["preferences.json"]) == []
+    assert "appendix-security" not in REPORT.sections_for(ctx)
 
 
-def test_the_security_appendix_says_no_route_is_iam_enforced_when_none_is(tmp_path: Path) -> None:
-    # bma-generate-same-model's one route is chat_completions on bedrock-runtime (not
-    # bedrock-mantle) — unguardable, and the only route in the plan, so no conditioned
-    # bedrock:InvokeModel/Converse statement exists at all. The appendix must not claim
-    # iam-policy.json pins the guardrail condition "for the routes that can carry it" when
-    # there are none.
-    ctx = REPORT.gather(_run(tmp_path, "bma-generate-same-model"))
+def test_a_compat_only_compliance_run_creates_the_guardrail_but_claims_no_pin(tmp_path: Path) -> None:
+    # Guardrail created (bedrock:ApplyGuardrail) but no bedrock:GuardrailIdentifier in the policy:
+    # the appendix must credit the guardrail yet say it is enforced in app code, not pinned by IAM.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
     ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    ctx["generated"] = True
+    ctx["guardrail"] = {"created": True, "pinned": False}
     html = REPORT.render_security(ctx)
-    assert "no <code>bedrock-runtime</code> route in this plan can carry" in html
-    assert "for the routes that can carry it" not in html
-    assert "gpt-4o" in html
+    assert "setup_bedrock.sh</code> creates it" in html            # the guardrail is created
+    assert "does <strong>not</strong> pin" in html and "enforced in application code" in html
+    assert "pins the <code>bedrock:GuardrailIdentifier" not in html  # no false IAM-denial claim
+    assert "embedding / reranking model" in html  # F12: the no-pin reason includes embedding routes
+
+
+def test_a_mantle_only_compliance_run_claims_no_guardrail_and_no_pin(tmp_path: Path) -> None:
+    # Mantle-only generated run: no guardrail was created and nothing is pinned, so the appendix must
+    # not claim setup_bedrock.sh creates a guardrail or that iam-policy.json pins the condition.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    ctx["generated"] = True
+    ctx["guardrail"] = {"created": False, "pinned": False}
+    html = REPORT.render_security(ctx)
+    assert "is <strong>not</strong> generated for this run" in html
+    assert "setup_bedrock.sh</code> creates it" not in html
+    assert "pins the <code>bedrock:GuardrailIdentifier" not in html
+    assert "bedrock:ApplyGuardrail" in html  # the recommended application-code enforcement path
+
+
+def test_a_mixed_compliance_run_names_the_routes_the_guardrail_does_not_cover(tmp_path: Path) -> None:
+    # A mixed plan pins its native routes but leaves compat/embedding routes unconditioned
+    # (BedrockInvokeModelUnguarded). The appendix must not claim every call is covered — it names
+    # those routes, matching the Generate disclosures, so the posture is not overstated (F8).
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    ctx["generated"] = True
+    ctx["guardrail"] = {"created": True, "pinned": True, "mixed": True}
+    html = REPORT.render_security(ctx)
+    assert "attached to every direct model call" not in html  # no longer overstates coverage
+    assert "pinned on every native" not in html  # F9: not every native call is pinned
+    assert "pinned on the native <code>bedrock:InvokeModel</code> / Converse calls that" in html
+    assert "setup_bedrock.sh</code> creates it" in html
+    assert "any native route whose foundation-model ARN is shared with a compat route" in html
+    assert "enforced in application code, not by IAM" in html
+    # a fully-native pinned plan (no unconditioned statement) still says every call is covered
+    ctx["guardrail"] = {"created": True, "pinned": True}
+    assert "attached to every direct model call" in REPORT.render_security(ctx)
 
 
 def test_the_security_appendix_names_only_the_regimes_pii_widening(tmp_path: Path) -> None:
