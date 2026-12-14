@@ -104,6 +104,21 @@ User choices (caller applies its own run-state policy on each):
    python3 "<tf-best-practices>/scripts/validate-terraform-policy.py" "$TERRAFORM_DIR" --json "$VERDICT_PATH"
    ```
 
+   **Compliance signal (caller-supplied).** When the caller declared a compliance regime set — the
+   same normalized, lowercased token set it passed as the `compliance` authoring context (e.g.
+   `soc2,pci,hipaa,fedramp`; `none`/`unknown`/absent already dropped) — forward it as
+   `--compliance <tokens>` so the gate also verifies the compliance-conditional controls the caller
+   emitted (see SKILL.md Part 2 `--compliance` and `references/security-posture-rules.md`
+   § _Caller-context signals_):
+
+   ```bash
+   python3 "<tf-best-practices>/scripts/validate-terraform-policy.py" "$TERRAFORM_DIR" --json "$VERDICT_PATH" --compliance <tokens>
+   ```
+
+   When the set is **empty/absent**, omit the flag entirely — the invocation is then byte-identical
+   to the no-signal command above and no compliance rule fires. This protocol only forwards the
+   caller's signal; it never reads a source-cloud artifact to derive it.
+
 2. On non-zero exit, parse the verdict's `violations[]` (each carries `file`, `line`, `rule`,
    `fix_hint`) and enter Stage D Fix-and-Retry targeting policy violations.
 3. On success (`POLICY_OK`), advance to Stage E.

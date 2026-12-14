@@ -191,7 +191,12 @@ and steps 6–9 run in the MAIN window — the worker cannot invoke skills or ru
    gcp-to-aws's `generate.md` owns validation inline in its main window:
    - Invoke the `tf-best-practices` skill for the post-writing validation context, passing
      `$MIGRATION_DIR/terraform` — the DIR only (the caller owns the report, just as gcp
-     passes only the terraform DIR to the skill). Treat it as a black box: run the
+     passes only the terraform DIR to the skill) — plus the **declared compliance regime set**
+     as the validation-context `compliance` signal (the same normalized array from Step 3.0:
+     `preferences.json` → `design_constraints.compliance`, lowercased, `none`/`unknown`/absent
+     dropped), so the skill forwards it to the policy gate as `--compliance <tokens>` and the
+     gate verifies the compliance-conditional controls Step 3.0 emitted; when the set is empty,
+     pass nothing and the gate invocation is unchanged. Treat it as a black box: run the
      fmt/init/validate stages where available, and the zero-dependency policy checker,
      which **runs regardless of the offline path** (a provider-registry outage skips
      `terraform validate` but never the policy gate).
