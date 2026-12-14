@@ -739,6 +739,18 @@ def test_a_fedramp_design_on_an_in_boundary_us_gov_profile_needs_no_residency_wa
     assert "residency_warning_missing" not in _mutated(MANTLE_FIXTURE, mutate)
 
 
+def test_fedramp_plus_high_risk_flags_an_eu_profile_outside_the_govcloud_boundary() -> None:
+    # Two active regimes with disjoint boundaries: an EU AI Act high-risk tier keeps data in `eu.`,
+    # FedRAMP keeps it in `us-gov.`. Their boundaries do not overlap, so an `eu.` profile is
+    # in-boundary for neither and must be flagged — the gate exempts a prefix only when it sits
+    # inside EVERY active regime's boundary (the intersection), not just one of them.
+    def mutate(d, p, f):
+        _rename_runtime_id(d, "eu.openai.gpt-5.5")
+        _regime("high_risk", True)(f)
+        f["design_constraints"]["compliance"]["value"] = ["fedramp"]
+    assert "residency_warning_missing" in _mutated(MANTLE_FIXTURE, mutate)
+
+
 def test_a_cross_region_note_without_residency_wording_does_not_satisfy_the_gate() -> None:
     # An off-topic "cross-region" note (e.g. quota headroom) must NOT clear the residency gate —
     # only wording that names "residency" or "single-Region" does (RESIDENCY_RE).

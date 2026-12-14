@@ -558,11 +558,18 @@ def check_design(design: Any, profile: dict, prefs: dict, schema: dict | None = 
         # routes data out of the boundary and must be flagged. This is why a GDPR run on `eu.`
         # profiles — the only cross-Region form the gdpr_profile rule above allows — does not
         # also need a residency warning.
-        in_boundary = set()
+        #
+        # Each active residency regime constrains the data to its OWN boundary, so a profile is
+        # exempt only when its prefix sits inside EVERY active regime's boundary (the intersection,
+        # not the union). An `eu.` profile satisfies an EU regime but is still out-of-boundary for
+        # FedRAMP (GovCloud), so `fedramp` + an EU AI Act high-risk tier (or `fedramp` + `gdpr`)
+        # flags `eu.` — the two boundaries do not overlap, so nothing cross-Region is exempt.
+        boundaries = []
         if ai_act_tier == "high_risk" or "gdpr" in compliance_vals:
-            in_boundary.add("eu")
+            boundaries.append({"eu"})
         if "fedramp" in compliance_vals:
-            in_boundary.add("us-gov")
+            boundaries.append({"us-gov"})
+        in_boundary = set.intersection(*boundaries) if boundaries else set()
         cross_region = sorted({mid for r in bedrock_rows
                                if (m := CRIS_PREFIX.match(mid := str(r.get("aws_model_id", ""))))
                                and m.group(1) not in in_boundary})
