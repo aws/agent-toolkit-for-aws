@@ -19,9 +19,14 @@ VALIDATOR = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = VALIDATOR
 spec.loader.exec_module(VALIDATOR)
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gcp_discover_app_code_source  # noqa: E402
+
 SCAN = (DISCOVER / "discover-app-code.md").read_text(encoding="utf-8")
 CONTROLLER = (DISCOVER / "discover.md").read_text(encoding="utf-8")
-GCP = (PLUGIN_ROOT / "skills/gcp-to-aws/references/phases/discover/discover-app-code.md").read_text(encoding="utf-8")
+# gcp's app-code discovery moves Steps 5-8 into discover-app-code-ai.md, loaded past the AI gate.
+# Read the reassembled route text so the model-pattern and signal-row contracts still see them.
+GCP = gcp_discover_app_code_source.read_text()
 
 
 def _section(text: str, heading: str) -> str:

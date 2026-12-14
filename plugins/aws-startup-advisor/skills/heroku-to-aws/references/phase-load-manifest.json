@@ -57,6 +57,12 @@
         "references/vendored/estimate/ri-sp-eligibility.md"
       ]
     },
+    "estimate: compliance posture": {
+      "orchestrator": "references/phases/estimate/estimate-cost-engine.md",
+      "files": [
+        "references/phases/estimate/estimate-cost-engine-compliance.md"
+      ]
+    },
     "feedback (always-on)": {
       "orchestrator": "references/phases/feedback/feedback.md",
       "files": [

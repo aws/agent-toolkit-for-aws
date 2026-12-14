@@ -17,6 +17,13 @@
         "references/shared/handoff-gates.md"
       ]
     },
+    "discover: app-code AI profile": {
+      "orchestrator": "references/phases/discover/discover-app-code.md",
+      "files": [
+        "references/phases/discover/discover-app-code-ai.md",
+        "references/shared/schema-discover-ai.md"
+      ]
+    },
     "discover: openai usage": {
       "orchestrator": "references/phases/discover/discover.md",
       "files": [
