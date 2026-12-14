@@ -33,6 +33,8 @@ published Blueprint schema.
 | `clarify/clarify-cost-appetite.md`      | `skills/shared/clarify/clarify-cost-appetite.md`      |
 | `clarify/clarify-multicloud.md`         | `skills/shared/clarify/clarify-multicloud.md`         |
 | `clarify/clarify-region.md`             | `skills/shared/clarify/clarify-region.md`             |
+| `ai/ai-security-core.md`                | `skills/shared/ai/ai-security-core.md`                |
+| `compliance/compliance-core.md`         | `skills/shared/compliance/compliance-core.md`         |
 | `dsl/INTERPRETER.md`                    | `skills/shared/dsl/INTERPRETER.md`                    |
 | `state/phase-status.schema.json`        | `skills/shared/state/phase-status.schema.json`        |
 | `estimate/complexity-tiers.json`        | `skills/shared/estimate/complexity-tiers.json`        |

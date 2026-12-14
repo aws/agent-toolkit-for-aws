@@ -364,7 +364,7 @@ resource "aws_s3_bucket_object_lock_configuration" "records" {
   rule {
     default_retention {
       mode  = "COMPLIANCE"
-      years = var.records_retention_years # = max(CQ3 with regime_default resolved, 6) for fintech
+      years = var.records_retention_years # fintech: max(resolved CQ3, 6); healthcare: resolved CQ3
     }
   }
 }
@@ -372,8 +372,11 @@ resource "aws_s3_bucket_object_lock_configuration" "records" {
 # Declare these in variables.tf (the emitter's variables.tf step) — the WORM block above
 # references both, so `terraform validate` fails without them. records_retention_years
 # carries NO default: an irreversible lock must be set explicitly, like the contact
-# emails. Write the computed max(CQ3, 6) records floor (e.g. fintech 6) into
-# terraform.tfvars.example as the recommended value, not as a Terraform default.
+# emails. Write the PER-VERTICAL floor into terraform.tfvars.example as the recommended
+# value (not as a Terraform default): fintech = max(resolved CQ3, 6) — the SEC 17a-4 /
+# FINRA 4511 minimum; healthcare = the resolved CQ3 (21 CFR Part 11 sets no fixed floor).
+# The validation below only guards a positive integer, so the shared preset stays correct
+# for every vertical; the per-vertical floor is enforced in the computed value above.
 variable "records_bucket_name" {
   description = "WORM records/transaction/audit bucket name (SEC 17a-4 / 21 CFR Part 11)"
   type        = string
@@ -384,21 +387,26 @@ variable "records_bucket_name" {
 }
 
 variable "records_retention_years" {
-  description = "WORM retention (years) — CQ3 / vertical Part 2b floor. No default: COMPLIANCE-mode Object Lock is IRREVERSIBLE; set explicitly after the MIGRATION_GUIDE.md confirm-before-lock gate."
+  description = "WORM retention (years) — per-vertical floor (fintech max(CQ3,6), healthcare resolved CQ3), written into terraform.tfvars.example. No default: COMPLIANCE-mode Object Lock is IRREVERSIBLE; set explicitly after the MIGRATION_GUIDE.md confirm-before-lock gate."
   type        = number
   validation {
-    condition     = var.records_retention_years >= 6
-    error_message = "Set records_retention_years to the max(CQ3, 6) records floor (at least the SEC 17a-4 / FINRA 4511 minimum of 6 years) in terraform.tfvars — confirm with your compliance owner first; the lock cannot be shortened."
+    condition     = var.records_retention_years >= 1
+    error_message = "records_retention_years must be a positive whole number of years. Use the per-vertical floor written into terraform.tfvars.example (fintech: max(CQ3, 6) — the SEC 17a-4 / FINRA 4511 minimum of 6 years; healthcare: the resolved CQ3) and confirm it with your compliance owner first; a COMPLIANCE-mode lock cannot be shortened."
   }
 }
 ```
 
 `years` comes from CQ3 / the Part 2b vertical default; never hard-code it into the
-resource. `records_retention_years` is declared with **no Terraform default** (the
-computed floor goes into `terraform.tfvars.example`, not the variable block) so an
-irreversible lock is never applied implicitly. A COMPLIANCE lock differs from Backup
-Vault Lock's **grace period** — there is no governance-mode escape, so the runbook gate
-(Part 6) requires confirming `records_retention_years` before the first `apply`.
+resource. The validation guards only `>= 1` (a positive integer) so the shared preset is
+correct for every vertical that uses it — **fintech's 6-year SEC 17a-4 floor and
+healthcare's resolved CQ3 are applied when Step 1.6 computes the
+`terraform.tfvars.example` value**, not by this condition; a hard `>= 6` here would reject
+a valid healthcare run whose CQ3 is 1 or 3. `records_retention_years` is declared with
+**no Terraform default** (the computed floor goes into `terraform.tfvars.example`, not the
+variable block) so an irreversible lock is never applied implicitly. A COMPLIANCE lock
+differs from Backup Vault Lock's **grace period** — there is no governance-mode escape, so
+the runbook gate (Part 6) requires confirming `records_retention_years` before the first
+`apply`.
 
 ---
 
@@ -546,7 +554,16 @@ frameworks (Part 3b):
    cannot be shortened or removed by anyone — including the account root — until each
    object's retain-until date, and `object_lock_enabled` cannot be turned on after the
    bucket exists. Apply the WORM resources only after this confirmation.
-7. **Engage the humans the tool cannot replace**: a PCI QSA (`pci`), a HIPAA auditor
+7. **FIPS endpoints (only when emitted — govtech).** `use_fips_endpoint = true` is set on
+   the single `provider "aws"` block in `main.tf`, not in `compliance.tf`. Deleting
+   `compliance.tf` does **not** turn FIPS off — the provider edit lives in `main.tf`; to
+   disable it, remove that line from `main.tf` and re-run `terraform apply`.
+8. **Data-minimization expiration (only when emitted — edtech).** The S3 lifecycle
+   `expiration` on minors'-data buckets ships **commented-out** because it **deletes
+   objects**. Before uncommenting, confirm the retention window and exactly which buckets
+   hold minors' data with your compliance/legal owner, then set the expiration-days
+   variable; while it stays commented, nothing is scheduled for deletion.
+9. **Engage the humans the tool cannot replace**: a PCI QSA (`pci`), a HIPAA auditor
    with a signed AWS BAA (`hipaa`), or your authorizing official and AWS account
    team (`fedramp`), plus the vertical's HUMAN-REQUIRED items above. State plainly which
    activities are theirs, not the skill's.

@@ -71,6 +71,8 @@ Build a generation manifest: read all resources from `aws-design.json` clusters,
 
 **BigQuery / specialist-deferred:** If `aws_service` is **`Deferred — specialist engagement`**, **do not** generate Terraform for that resource (no Glue, Athena, Redshift, or EMR modules from the plugin). Optionally add **`terraform/README-BIGQUERY-DEFERRED.md`** with the checklist in `references/shared/bq-assess-next-step.md` → Terraform note: first assess BigQuery with `bq-assess`, then engage the **AWS account team** and/or a **data analytics migration partner** for what it does not cover, before implementing analytics infrastructure.
 
+**Unmapped resources:** If `aws_service` is **`Unmapped — manual review required`** (design-infra.md's no-automated-target fallback), **do not** generate Terraform for that resource — mirroring the BigQuery specialist gate above, since the string names no real AWS service. Add a `terraform/README.md` note listing it (GCP type + address) and inviting the user to name the intended AWS service.
+
 ## Step 1: Generate main.tf
 
 **Requirements:**
@@ -284,10 +286,16 @@ regime is present. For `[]`/`none`/`unknown`, do **not** create the file. Load
     confirm-before-lock gate.
   - **CloudTrail data events** (fintech, healthcare) on the records buckets — emit a **separate,
     data-events-only** `aws_cloudtrail` in `compliance.tf` (`include_management_events = false`,
-    with the S3 data-event selectors scoped to the records buckets). Do **not** add selectors to
-    the `aws_cloudtrail.baseline` trail `baseline.tf` defines (Step 1.5 item 5, management-events
-    only): a resource may be declared once, and a selector that references the records bucket would
-    break `terraform validate` the moment a user deletes `compliance.tf` as this step allows.
+    with the S3 data-event selectors scoped to the records buckets). Give it its **own dedicated
+    log bucket in `compliance.tf`** — an `aws_s3_bucket` (e.g. `records_trail_logs`) with PAB, SSE,
+    versioning, and an `aws_s3_bucket_policy` allowing `cloudtrail.amazonaws.com` scoped by
+    `aws:SourceArn` to this trail's ARN — and set the trail's `s3_bucket_name` to it. Do **not**
+    reuse `aws_s3_bucket.cloudtrail_logs` from `baseline.tf`: its policy is scoped by `aws:SourceArn`
+    to the baseline trail only (Step 1.5 item 5), and pointing a second trail at it both fails at
+    apply and makes `compliance.tf` depend on `baseline.tf`. A dedicated bucket keeps `compliance.tf`
+    self-contained and deletable. Do **not** add selectors to the `aws_cloudtrail.baseline` trail
+    (management-events only): a resource may be declared once, and a selector referencing the records
+    bucket would break `terraform validate` the moment a user deletes `compliance.tf`.
   - **FIPS endpoints** (govtech) — set `use_fips_endpoint = true` **conditionally on the single
     `provider "aws"` block in `main.tf`** (Step 1), gated on the vertical/regime. Do **not** emit a
     second `provider "aws"` in `compliance.tf` — a duplicate provider configuration fails

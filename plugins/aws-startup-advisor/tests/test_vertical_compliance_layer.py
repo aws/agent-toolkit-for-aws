@@ -198,6 +198,27 @@ def test_worm_block_declares_its_variables_so_terraform_validates() -> None:
     assert "terraform.tfvars.example" in emitter
 
 
+def test_worm_floor_is_per_vertical_and_validation_is_not_a_hard_six() -> None:
+    # The WORM preset is shared by fintech AND healthcare. Fintech carries the SEC 17a-4 6-year
+    # floor; healthcare's window is the resolved CQ3 (which can be 1 or 3). A hard `>= 6` in the
+    # shared validation would reject a valid healthcare run at `terraform plan`, so the HCL must
+    # validate only `>= 1` and apply the per-vertical floor in the computed tfvars value.
+    worm = _read(SHARED_CORE)
+    worm = worm[worm.index("### WORM retention preset"):worm.index("## Part 4 — Terraform emission")]
+    rr = worm[worm.index('variable "records_retention_years"'):]
+    rr = rr[:rr.index("```", 0)]
+    assert re.search(r"condition\s*=\s*var\.records_retention_years\s*>=\s*1\b", rr), \
+        "records_retention_years validation must be >= 1 (a hard >= 6 breaks healthcare)"
+    assert ">= 6" not in rr, "the shared WORM validation must not hard-code a 6-year floor"
+    # Both verticals are spelled out: fintech max(CQ3, 6), healthcare resolved CQ3.
+    flat = " ".join(worm.split())
+    assert "fintech: max(resolved CQ3, 6)" in flat or "fintech = max(resolved CQ3, 6)" in flat
+    assert "healthcare: resolved CQ3" in flat or "healthcare = the resolved CQ3" in flat
+    # The gcp emitter writes the per-vertical floor (fintech 6 / healthcare resolved CQ3) into tfvars.
+    emitter = _flat(GCP_GEN_INFRA)
+    assert "`max(CQ3, 6)` for fintech / the resolved CQ3 for healthcare" in emitter
+
+
 def test_worm_runbook_gate_is_ordered_before_apply() -> None:
     flat = _flat(SHARED_CORE)
     assert "WORM gate (only when the WORM retention preset is emitted" in flat

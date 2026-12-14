@@ -404,6 +404,20 @@ def test_host_answers_pass_only_region_and_compliance_and_open_the_handoff(tree:
                       "status": "in_progress", "artifacts": {}, "infrastructure_moves": True}
 
 
+def test_host_answers_also_pass_data_classification_when_recorded(tree: Path, tmp_path: Path) -> None:
+    gcp = _gcp_run(tmp_path, infra=True)
+    prefs = _gcp_prefs(gcp)
+    prefs["design_constraints"]["data_classification"] = {"value": ["cardholder"], "chosen_by": "user", "prompt": "p",
+                                                           "design_consequence": "c", "source": "user:CQ1"}
+    (gcp / "preferences.json").write_text(json.dumps(prefs))
+    bma = _bma_run(tmp_path)
+    code, out = _open(tree, gcp, bma, "clarify")
+    assert code == 0
+    host = json.loads((bma / "host-answers.json").read_text())
+    assert host["design_constraints"]["data_classification"] == {"value": ["cardholder"], "chosen_by": "user", "prompt": "p",
+                                                                  "design_consequence": "c", "source": "host:gcp-to-aws"}
+
+
 def test_host_answers_for_an_ai_only_run_answer_nothing(tree: Path, tmp_path: Path) -> None:
     gcp = _gcp_run(tmp_path, infra=False)
     bma = _bma_run(tmp_path)

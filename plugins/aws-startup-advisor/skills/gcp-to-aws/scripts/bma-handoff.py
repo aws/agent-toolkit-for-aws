@@ -37,7 +37,7 @@ GOOD_PROFILE = {"schema_version": "1.0", "gateways": [], "ai_sources": [{
     "models": ["gpt-4o"], "model_observations": [{"normalized_model": "gpt-4o", "raw_model": "gpt-4o", "model_family": "gpt",
                                                   "evidence": [{"provenance": "code", "confidence": "high"}]}]}]}
 LEGACY_PROFILE = {"metadata": {}, "summary": {"ai_source": "openai"}, "models": []}
-HOST_FIELDS = ("target_region", "compliance")
+HOST_FIELDS = ("target_region", "compliance", "data_classification")
 AI_TYPE_PREFIX = "google_vertex_ai"
 NEUTRAL_PROFILE = "ai-workload-profile.neutral.json"
 PHASE_ORDER = ("clarify", "design", "estimate", "generate")
