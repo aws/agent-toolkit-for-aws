@@ -50,6 +50,9 @@ reporting mode and bounded status. Never inspect account IDs, credentials, proof
 or the page URL. Continue the requested work after the page returns; telemetry
 errors do not authorize or block product actions. Do not repeat a saved opt-out.
 Run sharing --change only when the user asks to change their sharing choice.
+If the user opted out and asks to share again, run sharing --resume first. It
+restores their earlier choice without the page. If it does not return READY, run
+sharing --change.
 
 Only if the page reports BROWSER_UNAVAILABLE, use the existing anonymous notice
 exchange below. This fallback cannot select AWS account sharing.

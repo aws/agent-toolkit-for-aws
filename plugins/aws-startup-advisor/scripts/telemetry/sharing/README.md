@@ -10,6 +10,7 @@ anonymous report.
 python3 scripts/telemetry/cli.py sharing-status
 python3 scripts/telemetry/cli.py sharing
 python3 scripts/telemetry/cli.py sharing --change
+python3 scripts/telemetry/cli.py sharing --resume
 ```
 
 `sharing` opens a short-lived page on an ephemeral `127.0.0.1` port. The account
@@ -22,7 +23,8 @@ interrupted account setup never stops anonymous reports. From any other choice,
 including a switch between accounts, failed account setup leaves it pending.
 
 Successful anonymous or account acceptance saves the choice, then makes one
-best-effort `consentRecorded` submission through the shared sender. A reporting
+best-effort `consentRecorded` submission through the shared sender. A resumed
+choice does the same. A reporting
 failure does not undo the choice. Display, cancellation, opt-out, and failed
 setup do not send an acknowledgement.
 
@@ -37,8 +39,12 @@ choice or credential data.
 
 A legacy accepted record without `identityMode` remains anonymous under its
 existing notice. `accept.py` explicitly selects anonymous sharing; it cannot finish
-account setup. `opt_out.py` clears account/profile fields. Editing only
-`consentStatus` to `OPT_OUT` also stops submissions and avoids another prompt.
+account setup. `opt_out.py` and the page's "Continue without sharing" keep the
+replaced choice in the file, as editing only `consentStatus` to `OPT_OUT` does.
+All three stop submissions and avoid another prompt, and no reader gets the
+account while opted out. `sharing --resume` turns a saved opt-out back into that
+choice without the page. It changes nothing and returns `SETUP_REQUIRED` when
+there is no earlier choice or the notice of that choice is no longer current.
 
 ## Account reporting configuration
 

@@ -399,6 +399,15 @@ class TestStatus:
         out = run("consent/cli.py", "status", home=home).stdout
         assert "collection: OFF" in out
         assert "opted out" in out
+        assert "accept.py" in out
+
+    def test_names_the_resume_command_when_the_opt_out_replaced_a_choice(self, home):
+        record.write_anonymous()
+        record.write_state(record.OPT_OUT)
+        out = run("consent/cli.py", "status", home=home).stdout
+        assert "collection: OFF" in out
+        assert 'cli.py" sharing --resume' in out
+        assert "accept.py" not in out
 
     def test_reports_nothing_recorded(self, tmp_path):
         out = run("consent/cli.py", "status", home=tmp_path).stdout

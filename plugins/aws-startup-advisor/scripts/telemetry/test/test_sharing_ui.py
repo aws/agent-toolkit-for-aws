@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import record
 import client
-from conftest import real_install
+from conftest import real_install, run
 from sharing import policy, runtime, ui
 
 
@@ -599,3 +599,48 @@ def test_browser_launcher_output_is_private_and_hanging_launcher_is_bounded(home
     assert time.monotonic() - started < .75
     captured = capfd.readouterr()
     assert "synthetic-private-capability" not in captured.out + captured.err
+
+
+def test_resume_restores_account_sharing_without_the_page_and_acknowledges_once(home, monkeypatch, account_policy):
+    accepted = record.complete_account(record.begin_account("work", 3), "123456789012")
+    with page() as server:
+        assert request(server, "/choice", {"choice": "OPT_OUT"})[1]["reasonCode"] == "OPT_OUT"
+    assert ui.status_result() == {"status": "SKIPPED", "reasonCode": "OPT_OUT"}
+    sent = []
+    monkeypatch.setattr(client, "send_consent_recorded", lambda: sent.append(1))
+    monkeypatch.setattr(ui, "SharingServer", lambda *args, **kwargs: pytest.fail("the page opened"))
+    assert ui.resume_sharing() == {"reportingMode": "AWS_ACCOUNT", "status": "READY"}
+    assert record.reporting_state() == accepted
+    assert ui.resume_sharing() == {"reportingMode": "AWS_ACCOUNT", "status": "READY"}  # nothing left to resume
+    assert sent == [1]
+
+
+@pytest.mark.parametrize("current_version", (4, None))
+def test_resume_changes_nothing_when_the_account_notice_is_no_longer_current(
+        home, monkeypatch, account_policy, current_version):
+    record.complete_account(record.begin_account("work", 3), "123456789012")
+    record.write_state(record.OPT_OUT)
+    changed = {**account_policy, "noticeVersion": current_version} if current_version else None
+    monkeypatch.setattr(policy, "account_policy", lambda: changed)
+    monkeypatch.setattr(client, "send_consent_recorded", lambda: pytest.fail("acknowledged"))
+    assert ui.resume_sharing() == {"status": "SETUP_REQUIRED", "reasonCode": "CHOICE_REQUIRED"}
+    assert ui.status_result() == {"status": "SKIPPED", "reasonCode": "OPT_OUT"}
+
+
+def test_resume_without_an_earlier_choice_asks_for_the_page(home, monkeypatch):
+    monkeypatch.setattr(client, "send_consent_recorded", lambda: pytest.fail("acknowledged"))
+    assert ui.resume_sharing() == {"status": "SETUP_REQUIRED", "reasonCode": "CHOICE_REQUIRED"}  # no record
+    record.write_state(record.OPT_OUT)
+    assert ui.resume_sharing() == {"status": "SETUP_REQUIRED", "reasonCode": "CHOICE_REQUIRED"}
+    assert ui.status_result() == {"status": "SKIPPED", "reasonCode": "OPT_OUT"}
+
+
+def test_resume_command_restores_anonymous_sharing_and_sends_one_acknowledgement(home, collector):
+    accepted = record.write_anonymous()
+    record.write_state(record.OPT_OUT)
+    result = run("cli.py", "sharing", "--resume", home=home, env={client.ENDPOINT_ENV: collector.url})
+    assert json.loads(result.stdout) == {"reportingMode": "ANONYMOUS", "status": "READY"}
+    assert record.reporting_state() == accepted
+    bodies = [json.loads(row["body"]) for row in collector.received]
+    assert [body["installId"] for body in bodies] == [accepted["installId"]]
+    assert "consentRecorded" in bodies[0]["pluginTelemetryEvent"]
