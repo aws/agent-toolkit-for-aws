@@ -206,6 +206,14 @@ PROSE_SELECTED = {
     "NAT Gateway": ("nat_gateway", {"monthly_fixed", "per_gb_processed"}),
     # tf-best-practices § Internet-facing ALB puts one REGIONAL web ACL on every public ALB; estimate-infra.md prices it as a component of the web line.
     "AWS WAF web ACL": ("waf", {"web_acl_monthly", "rule_monthly", "per_million_requests"}),
+    # Compliance posture (regime-gated): estimate-infra.md § Compliance posture attaches these as components to scenario lines
+    # only when global.compliance holds a real regime; the non-regime golden never emits them, so the scan cannot see them.
+    "AWS Config conformance pack": ("compliance_posture.config_conformance_pack", {"typical_monthly_low", "typical_monthly_high"}),
+    "Amazon Macie": ("compliance_posture.macie", {"typical_monthly_low", "typical_monthly_high"}),
+    "Amazon Inspector": ("compliance_posture.inspector", {"typical_monthly_low", "typical_monthly_high"}),
+    "Amazon GuardDuty protection plans": ("compliance_posture.guardduty_protection_plans", {"typical_monthly_low", "typical_monthly_high"}),
+    "AWS Backup Vault Lock": ("compliance_posture.backup_vault_lock", {"typical_monthly_low", "typical_monthly_high"}),
+    "Amazon VPC interface endpoints": ("compliance_posture.vpc_interface_endpoint", {"per_az_month", "typical_monthly_low", "typical_monthly_high"}),
 }
 
 

@@ -70,6 +70,8 @@ Build a generation manifest: read all resources from `aws-design.json` clusters,
 
 **BigQuery / specialist-deferred:** If `aws_service` is **`Deferred — specialist engagement`**, **do not** generate Terraform for that resource (no Glue, Athena, Redshift, or EMR modules from the plugin). Optionally add **`terraform/README-BIGQUERY-DEFERRED.md`** with the checklist in `references/shared/bq-assess-next-step.md` → Terraform note: first assess BigQuery with `bq-assess`, then engage the **AWS account team** and/or a **data analytics migration partner** for what it does not cover, before implementing analytics infrastructure.
 
+**Unmapped resources:** If `aws_service` is **`Unmapped — manual review required`** (design-infra.md's no-automated-target fallback), **do not** generate Terraform for that resource — mirroring the BigQuery specialist gate above, since the string names no real AWS service. Add a `terraform/README.md` note listing it (GCP type + address) and inviting the user to name the intended AWS service.
+
 ## Step 1: Generate main.tf
 
 **Requirements:**
