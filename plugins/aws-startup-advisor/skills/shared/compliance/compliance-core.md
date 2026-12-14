@@ -387,8 +387,8 @@ variable "records_retention_years" {
   description = "WORM retention (years) — CQ3 / vertical Part 2b floor. No default: COMPLIANCE-mode Object Lock is IRREVERSIBLE; set explicitly after the MIGRATION_GUIDE.md confirm-before-lock gate."
   type        = number
   validation {
-    condition     = var.records_retention_years >= 1
-    error_message = "Set records_retention_years to the CQ3 / vertical floor (fintech 6 yr) in terraform.tfvars — confirm with your compliance owner first; the lock cannot be shortened."
+    condition     = var.records_retention_years >= 6
+    error_message = "Set records_retention_years to the max(CQ3, 6) records floor (at least the SEC 17a-4 / FINRA 4511 minimum of 6 years) in terraform.tfvars — confirm with your compliance owner first; the lock cannot be shortened."
   }
 }
 ```
