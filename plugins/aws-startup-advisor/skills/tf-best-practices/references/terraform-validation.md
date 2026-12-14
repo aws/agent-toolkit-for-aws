@@ -107,7 +107,10 @@ User choices (caller applies its own run-state policy on each):
    **Compliance signal (caller-supplied).** When the caller declared a compliance regime set — the
    same normalized, lowercased token set it passed as the `compliance` authoring context (e.g.
    `soc2,pci,hipaa,fedramp`; `none`/`unknown`/absent already dropped) — forward it as
-   `--compliance <tokens>` so the gate also verifies the compliance-conditional controls the caller
+   `--compliance <tokens>`, where `<tokens>` is **one comma-separated argument**
+   (`--compliance pci,hipaa`). A space- or semicolon-separated value (`"pci hipaa"`, `pci;soc2`)
+   is parsed as a single unrecognized token — the gate warns, exits 0, and runs no compliance
+   rule. So the gate also verifies the compliance-conditional controls the caller
    emitted (see SKILL.md Part 2 `--compliance` and `references/security-posture-rules.md`
    § _Caller-context signals_):
 

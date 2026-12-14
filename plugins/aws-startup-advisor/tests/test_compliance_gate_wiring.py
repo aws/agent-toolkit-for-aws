@@ -43,7 +43,7 @@ WIRED = {
     ),
     "azure-to-aws": (
         AZURE,
-        "design_constraints.compliance",
+        "design_constraints.compliance.value",
         "when the set is empty, pass nothing and the gate invocation is unchanged",
     ),
     "heroku-to-aws": (
@@ -100,10 +100,20 @@ def test_each_wired_skill_passes_the_compliance_signal_to_the_gate() -> None:
 
 
 def test_each_wired_skill_names_its_authoritative_regime_source() -> None:
-    """Each caller reads the regimes from the exact artifact field its own clarify flow wrote."""
+    """Each caller reads the regimes from the exact artifact field its own clarify flow wrote.
+
+    Match the backtick-quoted token, not a bare substring: a bare `source in text` still passes
+    after a field rename (`design_constraints.compliance.value` → `.values`,
+    `global.compliance` → `global.compliance_x`), and azure's `design_constraints.compliance`
+    is a prefix of gcp's `.value` form. The closing backtick anchors the token so a rename
+    breaks the assertion."""
     for skill, (doc, source, _clause) in WIRED.items():
         text = _norm(doc)
-        assert source in text, f"{skill} must name its persisted regime source {source!r}"
+        token = f"`{source}`"
+        assert token in text, (
+            f"{skill} must name its persisted regime source as the backtick-quoted token "
+            f"{token!r} (a bare substring would survive a field rename)"
+        )
 
 
 def test_each_wired_skill_no_regime_path_is_byte_identical() -> None:

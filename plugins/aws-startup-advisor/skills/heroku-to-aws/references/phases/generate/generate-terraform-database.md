@@ -381,3 +381,19 @@ resource "aws_iam_role_policy" "rds_proxy_secrets" {
 - Aurora always has 2 instances (writer + reader) for HA
 - RDS Proxy emitted ONLY when `aws_config.rds_proxy == true` (connection pooling was enabled on source)
 - Credentials stored in Secrets Manager (not inline)
+
+**Compliance-conditional (when `preferences.global.compliance` contains `pci`, `hipaa`, or `fedramp`):**
+Step 0's authoring posture requires these, and the policy gate checks them, so the emitted
+`aws_secretsmanager_secret.db_credentials` must carry them by construction — a template copied as-is
+would otherwise fail `compliance_customer_managed_kms` and `compliance_secret_rotation`:
+
+- **Customer-managed KMS on the secret.** Set `kms_key_id = aws_kms_key.stack.arn` on
+  `aws_secretsmanager_secret.db_credentials` (the same stack CMK `generate-terraform.md` Step 1.6
+  emits for these regimes). Without it the secret falls back to the AWS-managed
+  `aws/secretsmanager` key, which these regimes do not accept (`compliance_customer_managed_kms`).
+- **Rotation companion.** Emit an `aws_secretsmanager_secret_rotation.db_credentials` with
+  `secret_id = aws_secretsmanager_secret.db_credentials.id` and a `rotation_rules { automatically_after_days = 30 }`,
+  wired to a rotation Lambda (`rotation_lambda_arn`). Without it `compliance_secret_rotation` fires
+  (it gates on `soc2` too). `secret_rotation` is additionally required under `soc2`.
+
+With no gating regime declared, emit neither — the secret above is unchanged.
