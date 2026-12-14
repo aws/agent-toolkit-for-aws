@@ -48,9 +48,10 @@ step that runs it. Everything that reads customer rows prints `client-read:`.
 >    stop at Confirm and approve the run); do not ask again before it. If the user asks for one
 >    script, write it: it runs the steps in order through the labeling-round template, prints each
 >    step's result, halts on the first failure and stops at each later pause. Through the corpus
->    run, only an opt-in option or a billed run the summary did not price needs its own yes; the
->    later pauses (Step 7a's review choice, the re-refine offer, registration, Step 8b's deletion)
->    still wait for their answer.
+>    run, only an opt-in option, a billed run the summary did not price, or the corpus run itself
+>    (Step 7 STOP) needs its own yes; the
+>    later pauses (Step 7a's review choice, the re-refine offer, registration, Step 8b's hand-off
+>    cleanup) still wait for their answer.
 
 ## Step 0 - Gather inputs (cascading fallback)
 
@@ -85,6 +86,11 @@ steps read it; each says `client-read:` with the row count), but nothing in this
 quotes a row of either file to the user. The labeled corpus stays behind the API too:
 the corpus run downloads the job's summary, held-out report and review rows, never its
 `labels.jsonl`, and the deliverable is the labeled DataSet ARN (Step 7).
+
+**Read the first row before you present a plan.** When the user asks what you plan before
+anything runs, still run this read first (it starts no job and reads one row of each input), and
+put its `proposed_text_fields`, `proposed_label_field` and `task_shape` in the plan for the user to
+confirm.
 
 Resolve a non-local corpus (`s3://` / `DataSet` ARN) with the `hub_ops` template's `resolve`
 action (`code_templates/hub_ops.py`; `[ACTION]` `resolve`, `[REF]` the `s3://` URI or ARN,
@@ -127,9 +133,9 @@ Labeling runs on the synthetic data generation service via the SageMaker Python 
 that carries `DatasetOptions`). Every template and script imports it, from Step 0's inspect cell
 on, so `sdk-getting-started` has run in this session before that cell (`overview.md`, SDK
 environment prerequisite), and every `python` command in this loop runs with the Python
-`sdk-getting-started` installed into. If an import fails, that is a hard STOP: the SDK is not
-installed yet; it is not a capability limitation to report and stop on, and "the SDK is not
-available in this environment" is a misdiagnosis. Activate `sdk-getting-started` and run its
+`sdk-getting-started` installed into. If an import fails, that is a hard STOP: the SDK
+is not installed yet; it is not a capability limitation to report and stop on, and "the
+SDK is not available in this environment" is a misdiagnosis. Activate `sdk-getting-started` and run its
 install to COMPLETION (its setup doc owns the recipe; do not improvise a partial `pip install`),
 then rerun; if the import still fails after completing `sdk-getting-started`, STOP and report
 the install error: do not label another way. Never switch to direct Bedrock, a hand-written
@@ -234,10 +240,10 @@ it compares shared words, not meaning, so a clean lexical result is a weaker
 ## Step 1 - Split
 
 Split the labeled seed into **dev / val / test** partitions with
-`cluster_split.py`, owned by `dataset-transformation` (flags, dependencies and
-fallbacks: `dataset-transformation/references/op_split.md` → "Shared Cluster Splitter").
-Invoke it by its skill-root path, below. The split is cluster-aware, stratified and
-seeded, so each partition is representative and reproducible. The **test partition is
+`cluster_split.py`, owned by `dataset-transformation` (flags:
+`dataset-transformation/references/op_split.md` → "Shared Seed Splitter").
+Invoke it by its skill-root path, below. The split is label-stratified and seeded, so
+each partition is representative and reproducible. The **test partition is
 reserved**: never shown to the labeler or the refiner, and the only thing the final F1
 is measured on.
 
@@ -250,13 +256,14 @@ is measured on.
 > and `StratifyField` the gold field, on a `hub_ops` `dt-view` of the seed (`[ARN]` for a
 > DataSet, `[S3_URI]` and `[NAME]` for an object; nothing is read) so the job's output
 > does not land as a version of the seed. Do not send `Method=cluster`: run live, the
-> DataSets it registers point at files that do not exist. Above `API_CEILING` refuse.
+> DataSets it registers point at files that do not exist. Never download a remote seed to split it by hand;
+> download first only when the user asks to split locally.
 
 ```bash
-python <skill-root>/references/dataset-transformation/scripts/cluster_split.py --labeled <seed.jsonl> --gt-field <gold field> --text-fields <fields> --out-dir <proj>/splits
+python <skill-root>/references/dataset-transformation/scripts/cluster_split.py --labeled <seed.jsonl> --gt-field <gold field> --out-dir <proj>/splits
 ```
 
-`<gold field>` is the seed's gold column: `gt_label` for classification, otherwise the task's own (`references/input-output-contract.md`, Inputs). `<fields>` is the comma-separated list of input fields the spec labels from, the same list the labeling runs get as `TEXT_FIELDS`. Without it, a seed whose input fields are not among `cluster_split.py`'s defaults is clustered on each row's whole JSON, gold label included.
+`<gold field>` is the seed's gold column: `gt_label` for classification, otherwise the task's own (`references/input-output-contract.md`, Inputs).
 
 After an API `Split`, download each split DataSet to `<proj>/splits/{dev,val,test}.jsonl`
 (the `hub_ops` `resolve` action with `[REF]` the ARN, `[OUT]` the path and `DOWNLOAD = True`; the seed is small), since
@@ -270,6 +277,8 @@ freeze and the guard read local files. Then freeze the split, the only split the
 | `[TEXT_FIELDS]` | `<fields>` |
 | `[LABEL_FIELD]` | `<gold field>` |
 | `MOVE_NEAR_DUPLICATES` | `True` only after the user chose it (below) |
+
+`<fields>` is the comma-separated list of input fields the spec labels from, the same list the labeling rounds get as `[TEXT_FIELDS]`.
 
 It records each split's ids and file hash in `<proj>/splits/split_state.json` and
 refuses splits that share an id or a near-duplicate text; `--move-near-duplicates` moves
@@ -295,8 +304,6 @@ and so does any step when a split file
 changed after the freeze. Every read of a test row is a run-log entry (kind
 `analysis`, status `test-read`) with its step. Never re-split: dev and val edits go
 through the `split_freeze` template's `rehash` action (Step 3a).
-
-The validated split is the `cluster` strategy. Read `info.strategy` in `<proj>/splits/manifest.json`: `label` means the split fell back to label-only stratification, and `info.fallback_reason` says why (usually that `sentence-transformers` and `scikit-learn` are not installed; `overview.md`, Prerequisites). Say so in the HARD RULE #2 summary. Installing the two packages changes the user's environment, so it is the user's call.
 
 ## Step 1b - Induce rules if the spec is weak (optional, A/B-gated)
 
@@ -557,6 +564,11 @@ After `adopt-job` (the in-job search), do not rerun the select cell: run
 
 ## Step 7 - Apply to the full corpus with confidence
 
+> **STOP - the corpus run needs its own yes.** A yes to the dev/val rounds does not cover
+> it: it labels every remaining row and is the run's biggest spend. Give its own cost line,
+> separate from the dev/val cost, say it is billed and cannot be undone, and get a fresh
+> explicit yes. No earlier yes covers it.
+
 Hand off to `references/apply-and-confidence.md`: the **corpus run** is one labeling
 job over the whole corpus with the hardened spec, the jury, the reserved test split
 as gold and the accuracy target. The job labels every row, votes the jury, scores
@@ -610,8 +622,13 @@ the target, the coverage `RowsAccepted / RowsLabeled`), how many rows went to re
 
 The corpus job registers `DATASET_NAME` and `REVIEW_DATASET_NAME` itself, and Hub
 adds a version to a name that exists. So before CreateJob the submitter stops when
-either name is taken (nothing uploaded or submitted): ask the user whether to pick
-another name or add a version on purpose, and only then re-run with `APPEND`. ⏸
+either name is taken (nothing uploaded or submitted).
+
+> **STOP - `APPEND` is the user's choice.** On this refusal ask the user to choose
+> between a new name and a new version on the existing DataSet. Say that either choice
+> re-submits the billed corpus run, and that a new version cannot be undone. MUST NOT set
+> `APPEND = True` yourself, because it adds a version to a DataSet the user may share. Re-run
+> with `APPEND` only after the user chooses. ⏸
 
 The job scores each test row against the corpus row with the same id when the test
 row's text fields are that row's (whitespace aside). A test row whose id is not a
@@ -694,7 +711,8 @@ These steps are their own pages, so a refine-only session does not load them:
 - **Step 7a** (offer the review of the routed rows, hand the review set to human-in-the-loop) and
   **Step 7b** (fold every returned export, required and checked): `references/full-loop-review.md`.
   A corpus run that routed rows goes there before Step 8.
-- **Step 8** (the run report), **Step 8b** (register the labeled dataset in the Hub), **Step 8c**
+- **Step 8** (the run report), **Step 8b** (register the labeled dataset in the Hub, then the
+  hand-off cleanup of the scratch DataSets), **Step 8c**
   (the reproducible delivery artifact) and **Step 9** (planning run-report integration):
   `references/full-loop-delivery.md`. Every run ends with Step 8.
 

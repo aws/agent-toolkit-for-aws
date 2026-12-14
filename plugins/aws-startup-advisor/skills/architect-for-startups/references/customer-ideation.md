@@ -24,7 +24,7 @@ Standard AWS discovery asks 40+ questions. Startups need a focused subset that r
 
 - Eliminate: EKS, self-managed databases, custom networking
 - If they're already running containers locally → ECS Express Mode. Don't push them to Lambda and force a rewrite of what already works.
-- If they're non-technical founders or have no container experience → Lambda or Amplify. Lowest operational surface area.
+- If they're non-technical founders or have no container experience → Lambda, or AWS Amplify for a web app that passes the [AWS Amplify gate](vendored/amplify/amplify-gate.md). Lowest operational surface area.
 
 **If team is experienced engineers (previous startups, cloud-native background):**
 

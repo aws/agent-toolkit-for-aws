@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture one exact read-only Render CLI 2.35.0 category."""
+"""Capture one exact read-only Render CLI category (2.35.x; the table was verified at 2.35.0)."""
 
 from __future__ import annotations
 
@@ -27,7 +27,14 @@ from render_common.classifier import safe_literal, sanitize_config
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 CONTRACT_PATH = SKILL_ROOT / "references/shared/render-cli-contracts.json"
 INDEX_SCHEMA_PATH = SKILL_ROOT / "references/shared/schema-ownership-index.json"
-EXPECTED_VERSION = "2.35.0"
+EXPECTED_VERSION = "2.35.0"  # contract version: the release the category table was verified against
+SUPPORTED_MINOR = EXPECTED_VERSION.rsplit(".", 1)[0]  # any patch release of this minor is accepted; shapes are validated after capture
+
+
+def _version_supported(observed: str) -> bool:
+    """True for the tested release and every patch release of its major.minor."""
+    parts = observed.split(".")
+    return len(parts) == 3 and all(p.isdigit() for p in parts) and ".".join(parts[:2]) == SUPPORTED_MINOR
 DEFAULT_TIMEOUT = 30
 DEFAULT_MAX_BYTES = 10 * 1024 * 1024
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
@@ -519,14 +526,18 @@ def capture(args: argparse.Namespace) -> dict[str, Any]:
     if args.category != "version":
         version_data = _run([executable, "--version"], min(args.timeout_seconds, 10), 4096, env)
         match = VERSION_RE.search(version_data.strip())
-        if match is None or match.group(1).decode() != EXPECTED_VERSION:
+        if match is None or not _version_supported(match.group(1).decode()):
             raise CaptureError("unsupported_version")
+        observed_version = match.group(1).decode()
+    else:
+        observed_version = None
     data = _run(argv, args.timeout_seconds, args.max_bytes, env)
     if expected_shape == "version_text":
         match = VERSION_RE.search(data.strip())
-        if match is None or match.group(1).decode() != EXPECTED_VERSION:
+        if match is None or not _version_supported(match.group(1).decode()):
             raise CaptureError("unsupported_version")
-        raw_shape, projected = "version_text", {"version": EXPECTED_VERSION}
+        observed_version = match.group(1).decode()
+        raw_shape, projected = "version_text", {"version": observed_version}
     elif expected_shape == "json_stream_metadata":
         values = _parse_stream(data, args.limit)
         raw_shape, projected = "json_stream", _project_log_metadata(values)
@@ -539,7 +550,8 @@ def capture(args: argparse.Namespace) -> dict[str, Any]:
         _validate_ownership(projected, args.category, args.workspace_id, args.resource_id, ownership_index)
     return {
         "schema_version": "1.0",
-        "transport": "render_cli_2.35.0",
+        "transport": f"render_cli_{EXPECTED_VERSION}",
+        "cli_version_observed": observed_version,
         "category": args.category,
         "captured_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "attempt_id": args.attempt_id,

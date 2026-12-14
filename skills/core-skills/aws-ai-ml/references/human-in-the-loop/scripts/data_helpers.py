@@ -346,7 +346,7 @@ def read_records(path: str, expected_bucket_owner: Optional[str] = None) -> List
         bucket, key = parts[0], (parts[1] if len(parts) > 1 else "")
         owner = (
             str(expected_bucket_owner) if expected_bucket_owner else _caller_account()
-        )  # a HIL log value may be a number
+        )  # a run log value may be a number
         s3 = boto3.client("s3")
         if not key or key.endswith("/"):
             key = _folder_jsonl_key(s3, bucket, key, owner, path)  # type: ignore[assignment]

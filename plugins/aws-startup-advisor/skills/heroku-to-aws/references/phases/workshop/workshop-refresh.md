@@ -60,9 +60,9 @@ been reset if it needed to be.
 
 That guard does NOT delete anything Generate wrote — a previous execution
 pack (`terraform/`, `generation-*.json`, etc.) is left on disk untouched,
-since files under `terraform/` may carry customer edits (`generate-terraform.md`
-tells users to fill in `terraform.tfvars` and hand-edit `baseline.tf`/
-`variables.tf`) that no filename-based rule can safely distinguish from
+since files under `terraform/` may carry customer edits (`generate-terraform-finish.md`
+tells users to fill in `terraform.tfvars`, and `generate-terraform.md` to hand-edit
+`baseline.tf`/`variables.tf`) that no filename-based rule can safely distinguish from
 still-pristine generated output. The Decision gate's `--mode decision`
 validator determines "pre-execution" from `.phase-status.json`'s
 `phases.generate` value, not from whether those files exist — so a stale

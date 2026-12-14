@@ -650,7 +650,7 @@ _SCORING_ANSWERS = {
     "system": {"ops_preference": "minimal", "existing_cluster": "none",
                "multi_cloud": "no", "platform_fit": "none"},
     "units": {
-        "solo": {"workload_class": "agent_session", "session_duration": "15min_to_8hr",
+        "solo": {"workload_class": "agent_session", "session_duration": "30min_to_8hr",
                  "traffic_pattern": "steady", "session_state": "stateful",
                  "isolation": "nice_to_have", "memory_needs": "session_only",
                  "multi_agent": "no", "framework": "langgraph", "idle_resume": "none",

@@ -10,8 +10,9 @@ Two pieces, both pinned here:
 - `--profile heroku` (`SKILL_PROFILES`) swaps in heroku's required-section set per mode
   (the default decision set plus `exec-share` and `developer-workflow`; the full set adds
   the always-rendered optimization pair, `appendix-artifacts` and `appendix-glossary`),
-  declares exactly three PaaS omissions (`appendix-steps`, `appendix-security-gap`,
-  `appendix-ai`) and skips nothing: the "Stay entirely if" heading, the optimization
+  declares exactly two PaaS omissions (`appendix-steps`, `appendix-security-gap`), leaves
+  `appendix-ai` and `exec-tco` conditional (the heroku add-on requires them when the AI
+  track's artifacts exist), and skips nothing: the "Stay entirely if" heading, the optimization
   section IDs, the appendix-config provenance columns, the glossary table and the
   bare-week-range readability rule all fire under the profile. Without `--profile`
   nothing changes.
@@ -210,7 +211,9 @@ def test_profile_full_mode_required_set() -> None:
     for sid in ("appendix-steps", "appendix-security-gap", "appendix-ai", "cost-optimization", "next-steps", "decision-cta"):
         assert sid not in ids, sid
     # Every PaaS-justified omission is declared with a reason, and nothing else is.
-    assert set(profile["not_required"]) == {"appendix-steps", "appendix-security-gap", "appendix-ai"}
+    assert set(profile["not_required"]) == {"appendix-steps", "appendix-security-gap"}
+    for mode_ids in profile["required_sections"].values():
+        assert "appendix-ai" not in mode_ids and "exec-tco" not in mode_ids
     for reason in profile["not_required"].values():
         assert reason
     # Every vocabulary skip was converged: the default checks run in full.

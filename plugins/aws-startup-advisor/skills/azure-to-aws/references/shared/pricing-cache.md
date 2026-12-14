@@ -21,8 +21,8 @@ Anthropic models that require a cross-Region inference profile — see the Geo v
 > `references/vendored/pricing/aws-infra-pricing.json` (the file the `pricing-coverage`
 > gate enforces).
 >
-> Prices vary by region and change over time; use for estimation only. There is no live pricing
-> lookup — on a cache miss apply `pricing-fallback.md` (`estimated` or `unavailable`).
+> Prices vary by region and change over time; use for estimation only. No live lookup resolves
+> a cache miss — apply `pricing-fallback.md` (`estimated` or `unavailable`).
 > **Staleness warning:** if today is more than 30 days after **Last updated**, treat source-provider
 > prices as potentially stale; set `pricing_source: "cached_stale"` in `estimation-ai.json` and
 > note it.

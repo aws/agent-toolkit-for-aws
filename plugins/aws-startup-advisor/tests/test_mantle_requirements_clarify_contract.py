@@ -88,7 +88,7 @@ def test_every_clarify_file_asks_the_mantle_only_requirements(path: Path) -> Non
 
 def test_q10_5_interpret_line_names_the_full_vocabulary() -> None:
     bma = _question_sections(BMA_CLARIFY_AI_ONLY)
-    assert list(bma).index("Q10.5") == list(bma).index("Q10") + 1
+    assert list(bma).index("Q10.5") == list(bma).index("Q7") + 1 and "Q10" not in bma
     assert list(bma).index("Q11") == list(bma).index("Q10.5") + 1
     interpret = _interpret_lines(bma["Q10.5"])
     assert len(interpret) == 1

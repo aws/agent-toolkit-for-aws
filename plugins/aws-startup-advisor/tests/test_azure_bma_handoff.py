@@ -11,6 +11,9 @@ from pathlib import Path
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from deep_payloads import DEEP_JSON, PRINT_DEEP_JSON  # noqa: E402
+
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SKILLS = PLUGIN_ROOT / "skills"
 FIXTURES = PLUGIN_ROOT / "fixtures"
@@ -18,7 +21,6 @@ SCRIPT = SKILLS / "azure-to-aws" / "scripts" / "bma-handoff.py"
 RUN_ID = "7c1d2e3f-8a9b-4c0d-9e1f-2a3b4c5d6e7f"
 BMA_FILES = ("ai-workload-profile.json", "preferences.json", "aws-design-ai.json", "estimation-ai.json", "openai-usage-profile.json")
 SUB = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ai/providers/Microsoft.CognitiveServices/accounts/oai"
-DEEP_JSON = b"[" * 200000  # nested deep enough that json.loads raises RecursionError
 
 
 @pytest.fixture
@@ -184,7 +186,7 @@ def _readiness_finds_missing_runs(base: Path) -> None:
     _validator_accepts_azure_legacy,
     lambda b: (b / "scripts" / "validate-ai-profile.py").write_text('import sys; sys.stdout.buffer.write(b"\\xff\\xfe{}")\n'),
     lambda b: (b / "scripts" / "validate-ai-profile.py").write_text('print("validated")\n'),
-    lambda b: (b / "scripts" / "validate-ai-profile.py").write_text('print("[" * 200000)\n'),
+    lambda b: (b / "scripts" / "validate-ai-profile.py").write_text(PRINT_DEEP_JSON),
     _readiness_finds_missing_runs,
 ], ids=["no-readiness", "no-estimate-phase", "no-generate-phase", "no-generate-script", "renamed-skill", "skill-md-not-utf8", "validator-accepts-anything",
         "validator-accepts-azure-legacy", "validator-prints-invalid-bytes", "validator-prints-non-json",
@@ -632,7 +634,8 @@ def test_convert_refuses_to_change_an_openai_source_a_gateway_routes_to(upstream
 
 
 @pytest.mark.parametrize("bad", [b"not json", b"\xff\xfe{}", DEEP_JSON, json.dumps({"schema_version": "1.0", "ai_sources": [], "gateways": [],
-                                                                         "summary": {}}).encode()])
+                                                                         "summary": {}}).encode()],
+                         ids=["not-json", "not-utf8", "too-deep", "validator-rejects"])
 def test_convert_rejects_a_scan_the_validator_rejects(bad, tree: Path, tmp_path: Path) -> None:
     legacy = _legacy_dir(tmp_path) / "ai-workload-profile.json"
     legacy.write_text(json.dumps(_legacy([], infrastructure=[_live_deployment("chat", "gpt-4o")])))
@@ -809,7 +812,7 @@ def test_host_answers_never_write_through_a_symlink(tree: Path, tmp_path: Path) 
     assert json.loads((azure / "ai-handoff.json").read_text())["status"] == "converted"
 
 
-@pytest.mark.parametrize("held", [b"{not json", b"\xff\xfe{}", b"[]", DEEP_JSON])
+@pytest.mark.parametrize("held", [b"{not json", b"\xff\xfe{}", b"[]", DEEP_JSON], ids=["not-json", "not-utf8", "list", "too-deep"])
 def test_host_answers_replace_an_unreadable_host_answers_file(held, tree: Path, tmp_path: Path) -> None:
     azure = _azure_run(tmp_path, infra=True)
     _azure_prefs(azure)
@@ -930,7 +933,7 @@ def test_accept_fails_closed_when_readiness_reports_a_wrong_hash(tree: Path, tmp
     assert not (azure / "aws-design-ai.json").exists() and not (azure / "estimation-ai.json").exists()
 
 
-@pytest.mark.parametrize("output", ['import sys; sys.stdout.buffer.write(b"\\xff\\xfe{}")\n', 'print("ready")\n', 'print("[" * 200000)\n'],
+@pytest.mark.parametrize("output", ['import sys; sys.stdout.buffer.write(b"\\xff\\xfe{}")\n', 'print("ready")\n', PRINT_DEEP_JSON],
                          ids=["not-utf8", "not-json", "too-deep"])
 def test_accept_fails_closed_when_readiness_prints_garbage(output, tree: Path, tmp_path: Path) -> None:
     azure = _azure_run(tmp_path, infra=True)
@@ -1293,7 +1296,8 @@ def test_delegating_after_a_deferral_clears_the_deferral(tree: Path, tmp_path: P
     assert not (azure / "ai-handoff.json").exists()
 
 
-@pytest.mark.parametrize("record", [b"[]", b'"converted"', b"{not json", b"\xff\xfe{}", DEEP_JSON])
+@pytest.mark.parametrize("record", [b"[]", b'"converted"', b"{not json", b"\xff\xfe{}", DEEP_JSON],
+                         ids=["list", "string", "not-json", "not-utf8", "too-deep"])
 @pytest.mark.parametrize(("args", "want"), [((), "delegate"), (("--infra-only",), "defer")])
 def test_rerouting_replaces_a_handoff_record_that_is_not_an_object(record, args, want, tree: Path, tmp_path: Path) -> None:
     azure = _azure_run(tmp_path, infra=True)

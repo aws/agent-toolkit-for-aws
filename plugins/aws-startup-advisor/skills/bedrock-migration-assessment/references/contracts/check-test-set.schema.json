@@ -1,0 +1,171 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "check-test-set.json",
+  "description": "The test set the bedrock-migration-assessment model checks run. An agent drafts the cases from the application's call sites and any logs the user supplies; no model is called until a person has approved exactly these cases.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "approval": {
+      "$ref": "#/definitions/approval"
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/case"
+      }
+    }
+  },
+  "definitions": {
+    "nonEmpty": {
+      "type": "string",
+      "minLength": 1
+    },
+    "approval": {
+      "type": "object",
+      "required": [
+        "approved_by",
+        "approved_at",
+        "cases_sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "approved_by": {
+          "$ref": "#/definitions/nonEmpty"
+        },
+        "approved_at": {
+          "$ref": "#/definitions/nonEmpty"
+        },
+        "cases_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "case": {
+      "type": "object",
+      "required": [
+        "id",
+        "workload_id",
+        "origin",
+        "request",
+        "grader"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+        },
+        "workload_id": {
+          "$ref": "#/definitions/nonEmpty"
+        },
+        "origin": {
+          "description": "call_site: drafted from the prompt at a call site. log: a real request the user supplied. generated: written by the agent to cover a case.",
+          "enum": [
+            "call_site",
+            "log",
+            "generated"
+          ]
+        },
+        "note": {
+          "type": "string"
+        },
+        "request": {
+          "$ref": "#/definitions/request"
+        },
+        "grader": {
+          "$ref": "#/definitions/grader"
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "required": [
+        "messages"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "system": {
+          "type": "string"
+        },
+        "messages": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "role",
+              "content"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "role": {
+                "enum": [
+                  "user",
+                  "assistant"
+                ]
+              },
+              "content": {
+                "$ref": "#/definitions/nonEmpty"
+              }
+            }
+          }
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "response_format": {
+          "type": "object"
+        },
+        "max_output_tokens": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "grader": {
+      "description": "Mechanical only. none means the case is never scored and its answers are shown side by side.",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "exact",
+            "contains",
+            "regex",
+            "json_valid",
+            "json_fields",
+            "tool_called",
+            "none"
+          ]
+        },
+        "value": {
+          "type": "string"
+        },
+        "fields": {
+          "type": "object"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

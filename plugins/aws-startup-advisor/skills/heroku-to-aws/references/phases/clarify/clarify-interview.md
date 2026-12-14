@@ -425,7 +425,7 @@ Re-prompt Q9b until valid input is provided.
 
 #### Q4 — Maintenance Window
 
-> _**Generate-time question.** Not asked in Clarify on either path — the default below is written and `Q4` is listed in `metadata.questions_deferred_to_generate`. Asked for real at the Decision gate's **[C] Generate** (`estimate-assemble.md` § Confirm execution choices). Only `generate-terraform.md` reads `maintenance_window`._
+> _**Generate-time question.** Not asked in Clarify on either path — the default below is written and `Q4` is listed in `metadata.questions_deferred_to_generate`. Asked for real at the Decision gate's **[C] Generate** (`estimate-assemble.md` § Confirm execution choices). Only `generate-terraform-database.md` and `generate-terraform-cache.md` read `maintenance_window`._
 >
 > When should AWS perform maintenance operations (patches, minor upgrades)?
 >

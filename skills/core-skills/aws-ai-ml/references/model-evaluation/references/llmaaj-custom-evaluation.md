@@ -4,7 +4,9 @@ This file describes the process for collecting and validating custom metric defi
 
 ## Step 1: Collect Custom Metrics
 
-Ask the user to provide their custom metrics as JSON — either by pasting it directly or pointing to a file. The JSON must be an array of metric definitions following the Bedrock format.
+**If `specs/metric_plan.md` has a `## Judge metrics` section, build the JSON from it — don't ask the user to supply metrics that were already planned.** Each entry gives the metric name, what it measures, the input variables, the rating scale (levels + definitions), and the acceptable boundary. Map those onto the Bedrock format below (measures + input variables → `instructions`; rating scale → `ratingScale`), draft the JSON, then show it to the user to confirm or refine the wording.
+
+Otherwise, ask the user to provide their custom metrics as JSON — either by pasting it directly or pointing to a file. The JSON must be an array of metric definitions following the Bedrock format.
 
 > "Please share your custom metrics JSON. You can paste it here or point me to a file."
 
@@ -49,17 +51,20 @@ Multiple custom metrics go in the same array (max 10 per job).
 
 Once you have the custom metrics JSON (from the user or co-created), write it to a file called `custom_metrics.json` in the project root directory (`[PROJECT_DIR]/custom_metrics.json`). This ensures it can be reliably loaded by both notebooks (via `Path("[PROJECT_DIR]") / "custom_metrics.json"`) and scripts regardless of working directory.
 
-Then validate it by running the validation script:
+Then validate it with the SDK check, in the `sdk-getting-started` environment, with the
+region that reference resolved exported as `AWS_REGION`:
 
 ```bash
-python scripts/validate_custom_metrics.py custom_metrics.json
+AWS_REGION=[REGION] python scripts/validate_custom_metrics.py custom_metrics.json
 
 ```
 
-If validation fails, show the errors to the user and iterate until it passes.
-
-⏸ Do not proceed until validation passes.
+The script prints one line per violation from `LLMAsJudgeEvaluator.validate_custom_metrics`,
+the same check the evaluator runs when it starts the job. With no region in the shell it stops
+with `Error: no AWS region is configured` instead of validating in a region of its own. If
+validation fails, show the errors to the user and iterate until it passes. Do not proceed until
+validation passes.
 
 ## After Collection
 
-Once custom metrics are validated, return to the main workflow (Step 7) to check if the user also wants built-in metrics.
+Once custom metrics are validated, return to the main workflow (Step 6) to check if the user also wants built-in metrics.

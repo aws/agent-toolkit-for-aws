@@ -190,7 +190,9 @@ def summarise(
                     "non_numeric_values"
                 ] = seen_other  # mixed criterion: say so rather than hide it
         elif s["labels"]:
-            dist = dict(sorted(s["labels"].items(), key=lambda kv: (-kv[1], kv[0])))
+            dist = dict(
+                sorted(s["labels"].items(), key=lambda kv: (-kv[1], kv[0]))  # type: ignore[operator]
+            )
             out[cid] = {
                 "kind": "label",
                 "count": sum(dist.values()),

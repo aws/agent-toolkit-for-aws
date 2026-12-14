@@ -1,3 +1,14 @@
+---
+_fragment: artifacts-infra
+_of_phase: generate
+_contributes:
+  - terraform/README.md
+  - terraform/main.tf
+  - terraform/variables.tf
+  - terraform/outputs.tf
+  - terraform/baseline.tf
+  - { file: "terraform/[domain].tf", _when: "the domain has resources in aws-design.json" }
+---
 # Generate Phase: Infrastructure Artifact Generation
 
 > Loaded by generate.md when generation-infra.json and aws-design.json exist.
@@ -34,6 +45,7 @@ Generate `$MIGRATION_DIR/terraform/` with only the files needed for domains that
 | `baseline.tf`   | security baseline | Account-wide security baseline: alternate contacts, password policy, S3 PAB, EBS encryption, Access Analyzer, IMDSv2 default, CloudTrail + S3 log bucket, AWS Budget, GuardDuty. Plus a compliance-conditional section (Config + Security Hub + standards) when `design_constraints.compliance.value` contains soc2/pci/hipaa/fedramp. Always emitted; users who want to skip it can delete this file before `terraform apply`. |
 | `vpc.tf`        | networking        | VPC, subnets, NAT, security groups, route tables                                                                                                                                                                                                                                                                                                                                                                                |
 | `security.tf`   | security          | IAM roles, policies, KMS keys, Secrets Manager                                                                                                                                                                                                                                                                                                                                                                                  |
+| `compliance.tf` | compliance posture | Regulated-industry controls driven by the Clarify compliance sub-flow: Config conformance pack, extra Security Hub standards (CIS/NIST), Macie, Inspector, GuardDuty protection plans, CMK/CloudHSM, Backup Vault Lock, VPC endpoints, Network Firewall, WAF managed rules, Shield. Emitted **only** when `design_constraints.compliance.value` contains a real regime (`soc2`/`pci`/`hipaa`/`fedramp`/`gdpr`/`ccpa`); high-cost controls are commented-out. See `references/vendored/compliance/compliance-core.md` Part 4 (Step 1.6 below). Deletable before `terraform apply`. |
 | `storage.tf`    | storage           | S3 buckets, EFS, backup vaults                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `database.tf`   | database          | RDS/Aurora instances, parameter groups                                                                                                                                                                                                                                                                                                                                                                                          |
 | `compute.tf`    | compute           | Fargate/ECS, Lambda, EC2, Elastic Beanstalk                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -233,6 +245,30 @@ Always emitted. The baseline applies account-wide security controls that should 
 
 - Emit `baseline.tf` even when `aws-design.json` contains only AI or billing-only resources (no infrastructure clusters). The baseline is workload-independent.
 - Do NOT probe for existing account resources (CloudTrail trails, Config recorders, Security Hub enrollment). Collision risk is surfaced by the inline comments listed in item 8.
+
+## Step 1.6: Generate compliance.tf (regulated posture)
+
+Emit **only** when the normalized `compliance` array (Step 1.5 item 0) is non-empty — a real
+regime is present. For `[]`/`none`/`unknown`, do **not** create the file. Load
+`references/vendored/compliance/compliance-core.md` and emit `compliance.tf` per its **Part 4**:
+
+- One capability per that file's Part 3 row whose trigger holds, read from `preferences.json` →
+  `design_constraints` (`compliance`, `data_classification`, `key_management`,
+  `audit_log_retention_years`, `network_isolation`). The CQ keys are absent on a run whose Clarify
+  predates the sub-flow — fall back to that file's Part 2 per-regime defaults and note it.
+- **Do not duplicate `baseline.tf`.** CloudTrail, the Config recorder, the GuardDuty detector, and
+  the FSBP/PCI Security Hub subscription stay there. `compliance.tf` adds the Config conformance
+  pack, the CIS/NIST standards, Macie, Inspector, the GuardDuty feature toggles, CMK/CloudHSM,
+  Backup Vault Lock, VPC endpoints, Network Firewall, WAF managed rules, and Shield — each only
+  when triggered.
+- Wrap the body in `########## Compliance Posture ##########` /
+  `########## End Compliance Posture ##########`.
+- Emit high-cost controls (CloudHSM, Network Firewall, Shield Advanced) **commented-out** with a
+  `# UNCOMMENT TO ENABLE — <cost>` header, so no startup silently provisions a $284–3,000/mo
+  resource. Carry the `defense-in-depth` token and a cost-disclosure comment on every control, the
+  same convention as `baseline.tf` (Step 1.5 item 8).
+- `compliance.tf` is workload-independent account/posture configuration and is deletable before
+  `terraform apply`, like `baseline.tf`.
 
 ## Step 2: Generate variables.tf
 
@@ -450,7 +486,7 @@ output "migration_summary" {
 
 Verify these quality rules before reporting completion:
 
-**Security posture (owned by the `tf-best-practices` skill; the Step 6 policy gate re-verifies the statically-checkable subset):**
+**Security posture (owned by the `tf-best-practices` skill; the main-window policy gate (`generate.md` § Terraform validation) re-verifies the statically-checkable subset):**
 
 - [ ] Generated Terraform satisfies the authoring posture the `tf-best-practices` skill returned at Step 3.0, for the `compliance` context passed. (The skill defines the rules; do not re-enumerate them here.)
 
@@ -484,46 +520,15 @@ Verify these quality rules before reporting completion:
 - [ ] `baseline.tf` does NOT mention "Trusted Advisor" anywhere (Trusted Advisor is docs-action only and out of scope).
 - [ ] Security Hub subscribes to FSBP (always when the compliance-conditional section is emitted) and PCI DSS (only when `compliance` contains `pci`). No other standards subscriptions.
 
-## Step 6: Validate generated Terraform (fmt / init / validate / policy)
+## Step 6: Validation is the orchestrator's job (main window) — not this fragment
 
-After the Step 5 self-check, validate `$MIGRATION_DIR/terraform` and write
-`$MIGRATION_DIR/validation-report.json`.
-
-**Invoke the `tf-best-practices` skill for the post-writing validation context** — tell it the
-`terraform/` directory has been written and pass `$MIGRATION_DIR/terraform` as the target dir.
-Treat it as a **black box**: follow the validation protocol and policy verdict it returns (exit
-codes, `violations[]` shape). Do **not** reach into its internal files — it evolves
-independently.
-
-> The authoring posture was already applied at **Step 3.0**, so the generated Terraform should
-> pass by construction; this step re-verifies the statically checkable subset and produces the
-> machine-readable verdict.
-
-This phase is the **caller** in that protocol. `tf-best-practices` is a read-only verdict
-producer — it reports whether the Terraform passes. This phase owns everything the skill does
-NOT: pass `$MIGRATION_DIR/terraform` as the target dir, run the fmt/init/validate stages, apply
-the fix-and-retry edits to the reported `violations[]` sites (budget 3), run the retry/skip/abort
-prompt, and write `validation-report.json`.
-
-Caller responsibilities specific to this phase (not owned by the skill):
-
-- Record the skill's policy verdict into `validation-report.json` as `policy_status`
-  (+ `policy_violations` on failure). The verdict is recorded independently of the fmt/init/
-  validate outcome, so a policy failure is never masked by `passed_degraded_offline`.
-- An unresolved `POLICY_FAIL` that the user does not `skip`/`abort` sets top-level
-  `status: "policy_failed"` and blocks Phase Completion (see below).
-
-After writing the report, run its deterministic record validator:
-
-```bash
-python3 "$PLUGIN_ROOT/skills/tf-best-practices/scripts/validate-terraform-report.py" \
-  "$MIGRATION_DIR/validation-report.json"
-```
-
-A nonzero result blocks completion. Correct the report to reflect the actual
-commands and outcomes, and fix/recheck any failed Terraform stage; never invent
-a successful check to satisfy the report schema. A skipped or failed Terraform
-validation is not a successful infrastructure validation.
+This fragment runs in the file-only `rw` worker, which cannot invoke skills or run
+`terraform`/`python`. So it emits `terraform/` **only**: it does NOT invoke the
+`tf-best-practices` post-writing validation, does NOT run fmt/init/validate, and does NOT
+write `validation-report.json`. The main window (`generate.md`) owns Terraform validation,
+the policy gate, the fix-and-retry loop, the retry/skip/abort prompt and the
+`$MIGRATION_DIR/validation-report.json` write after the worker returns. See `generate.md`
+§ Terraform validation.
 
 ## Phase Completion
 
@@ -535,9 +540,6 @@ Before reporting completion, enforce artifact output gate:
 - At minimum: `terraform/main.tf`, `terraform/variables.tf`, and `terraform/outputs.tf` exist.
 - At least one domain file exists among: `vpc.tf`, `security.tf`, `storage.tf`, `database.tf`, `compute.tf`, `monitoring.tf`.
 - `terraform/baseline.tf` MUST exist (baseline is always emitted).
-- `validation-report.json` MUST exist with `policy_status: "POLICY_OK"` (per Step 6). A
-  `POLICY_FAIL` that was not resolved blocks completion unless the user explicitly chose
-  `skip`/`abort` in the Step 6 retry loop.
 
 If this gate fails: STOP and output: "generate-artifacts-infra did not produce required Terraform artifacts; do not complete Generate Stage 2."
 
@@ -548,9 +550,7 @@ Generated terraform artifacts:
 - terraform/variables.tf
 - terraform/outputs.tf
 - terraform/[domain].tf (for each domain with resources)
-- validation-report.json (status: <validation_status>)
 
 Total: [N] Terraform files
-Validation: <validation_status> (attempts=<N>, errors_fixed=<N>)
 TODO markers: [N] items requiring manual configuration
 ```

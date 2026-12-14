@@ -7,10 +7,19 @@ INPUT_DATASET_ARN = "[INPUT_DATASET_ARN]"
 INPUT_SOURCE = "[INPUT_S3_URI]"
 DATASET_NAME = "[DATASET_NAME]"
 OUTPUT_S3_PATH = "[OUTPUT_S3_URI]"
+ROLE_ARN = "[ROLE_ARN]"  # validated in the sdk-getting-started preflight
 USER_TRANSFORMATION_CODE_S3_URI = "[USER_TRANSFORMATION_CODE_S3_URI]"
 TRANSFORMER_LOCAL_PATH = "[PROJECT_DIR]/scripts/transformer.py"
 WAIT = False  # Full-dataset custom code is long-running; submit in the background.
 JOB_ARN = ""  # Set to the saved ARN when re-attaching after a restart.
+
+# Run log: the direct-BYOC job's launch and result are appended to the project's
+# run log (<project-dir>/run-log.jsonl) through directory-management's run_log.py
+# writer. This is a single, non-iterative run: iteration is 0.
+PROJECT_DIR = "[PROJECT_DIR]"            # the project directory whose run-log.jsonl records this job, relative or absolute
+RUN_LOG_STEP = "[RUN_LOG_STEP]"          # the plan step's name in kebab-case; outside a plan, the task's name
+RUN_LOG_ITERATION = [RUN_LOG_ITERATION]  # the iteration integer; 0 for setup and a non-iterative run
+RUN_LOG_WRITER_DIR = "[RUN_LOG_WRITER_DIR]"  # the absolute path of directory-management's scripts/ directory in the installed skill
 
 # Cell 2: Ensure the editable transformer directory exists # NOTEBOOK_ONLY_SECTION
 from pathlib import Path
@@ -40,6 +49,14 @@ from sagemaker.core.s3 import S3Uploader
 
 set_attribution(Attribution.SAGEMAKER_AGENT_PLUGIN)
 os.environ["SAGEMAKER_PYSDK_CREATED_BY"] = Attribution.SAGEMAKER_AGENT_PLUGIN.value
+
+# The project's run-log writer (directory-management); Cells 6 and 7 record the
+# job's launch and result through it.
+import sys
+
+if RUN_LOG_WRITER_DIR not in sys.path:
+    sys.path.insert(0, RUN_LOG_WRITER_DIR)
+from run_log import record_job
 
 input_dataset_arn = None
 if not JOB_ARN:
@@ -96,6 +113,7 @@ if not JOB_ARN:
         input_dataset = DataSet.create(
             name=DATASET_NAME,
             source=INPUT_SOURCE,
+            role=ROLE_ARN,
             wait=True,
         )
         print(f"Registered input dataset: {input_dataset.arn}")
@@ -135,13 +153,16 @@ if not JOB_ARN:
     byoc_job_name = f"{_prefix}{_suffix}"
 
     try:
-        job = DataPreparer().transform(
+        job = DataPreparer(role=ROLE_ARN).transform(
             byoc_config,
             job_name=byoc_job_name,
             wait=False,
             logs=False,
         )
         JOB_ARN = job.job_arn
+        record_job(PROJECT_DIR, step=RUN_LOG_STEP, iteration=RUN_LOG_ITERATION,
+                   status="launched", arn=job.job_arn,
+                   job_name=byoc_job_name, output_s3_uri=OUTPUT_S3_PATH)
         submitted_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         print(
             f"Submitted direct BYOC in the background at {submitted_at}. "
@@ -159,6 +180,8 @@ current_job_name = JOB_ARN.rstrip("/").rsplit("/", 1)[-1]
 job = DataPreparer.attach(JOB_ARN, wait=False)
 job_status = job.job_status
 if job_status in {"Failed", "Stopped"}:
+    record_job(PROJECT_DIR, step=RUN_LOG_STEP, iteration=RUN_LOG_ITERATION,
+               status="stopped" if job_status == "Stopped" else "failed", arn=JOB_ARN)
     raise RuntimeError(
         f"Direct BYOC ended with {job_status}: {job.failure_reason}"
     )
@@ -168,16 +191,26 @@ if WAIT or job_status == "Completed":
         outputs = DataPreparer.attach(JOB_ARN, wait=True)
         job_status = "Completed"
     except DataPreparerJobFailedError as error:
+        record_job(PROJECT_DIR, step=RUN_LOG_STEP, iteration=RUN_LOG_ITERATION,
+                   status="failed", arn=JOB_ARN)
         raise RuntimeError(
             f"Direct BYOC ended with Failed: {error.failure_reason}"
         ) from error
     except DataPreparerJobStoppedError as error:
+        record_job(PROJECT_DIR, step=RUN_LOG_STEP, iteration=RUN_LOG_ITERATION,
+                   status="stopped", arn=JOB_ARN)
         raise RuntimeError(f"Direct BYOC ended with Stopped: {error}") from error
     except DataPreparerJobTimeoutError as error:
+        # The job is still running; the launch is already recorded, so leave the
+        # result unrecorded and re-attach later.
         raise RuntimeError(
             "Direct BYOC did not complete before the waiter timeout. "
             f"Re-attach with job_arn: {error.job_arn}"
         ) from error
+    record_job(PROJECT_DIR, step=RUN_LOG_STEP, iteration=RUN_LOG_ITERATION,
+               status="completed", arn=JOB_ARN,
+               output_dataset_arn=outputs[0].arn if len(outputs) == 1
+               else [ds.arn for ds in outputs])
 print(f"Job: {current_job_name}  status={job_status}")
 if outputs is not None:
     for ds in outputs:

@@ -16,7 +16,7 @@ runs user code.
 "Migrate Temporal to AWS" is NOT a platform exit. The ask is: find an AWS home for
 the Workers (and the work they execute), optionally move Activity-level LLM calls to
 Bedrock. **Workflow orchestration code is untouched by design — never propose a
-rewrite to Step Functions or AgentCore primitives.**
+rewrite to Step Functions, Lambda durable functions, or AgentCore primitives.**
 
 Key architectural fact: **the polling tier and the execution tier are different
 decisions.** A Worker is a long-poll daemon; Workflow code MUST execute inside it
@@ -51,7 +51,7 @@ scoring script.
 
 ### Eliminations
 
-- **Lambda classic**: 15-min cap + freeze model is incompatible with a long-poll
+- **Lambda classic**: 30-min cap + freeze model is incompatible with a long-poll
   loop → OUT.
 - **AgentCore Runtime**: 8-hour max execution → OUT as Worker host. (Its correct
   role is the execution tier for agent-session Activities — Tier 2.)
@@ -93,8 +93,8 @@ Classify each Activity (scan + user confirmation), then map:
 | ---------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Light-IO (single LLM/API call, DB read-write)              | IO-bound, seconds–minutes                        | **in-process** — delegation adds hops for nothing. In-process does NOT waive Temporal hygiene: idempotency, Activity timeout/retry options, cancellation handling, heartbeats for external calls                                                                                                      |
 | Agent-session (LLM loop + tools + memory, tens of minutes) | stateful session, isolation, independent scaling | **run `scoring.py`** via the adapter table below (§ Tier 2 adapter — agent-session Activity classes); typical winner AgentCore Runtime (microVMs ≤8h; Instances up to 14d for longer Activities) — DAF pattern; community reference github.com/koukish/async-agent-architecture-sample (not official) |
-| Short-tool (convert, scrape, validate)                     | stateless, seconds, spiky                        | **Lambda** (<15 min)                                                                                                                                                                                                                                                                                  |
-| Heavy (batch, fine-tune, >15 min, high CPU/GPU)            | long, resource-dense                             | **ECS task / AWS Batch**; GPU → EC2                                                                                                                                                                                                                                                                   |
+| Short-tool (convert, scrape, validate)                     | stateless, seconds, spiky                        | **Lambda** (<30 min)                                                                                                                                                                                                                                                                                  |
+| Heavy (batch, fine-tune, >30 min, high CPU/GPU)            | long, resource-dense                             | **ECS task / AWS Batch**; GPU → EC2                                                                                                                                                                                                                                                                   |
 
 ## Tier 2 adapter — agent-session Activity classes
 
@@ -102,7 +102,7 @@ For agent-session Activities, build the scoring.py input via this adapter (unlis
 
 | scoring.py dimension                                    | Fill from Temporal context                                                                                                                                                                                                                                                                                                                  |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session_duration`                                      | max expected runtime of this Activity (`under_15min` / `15min_to_8hr` / `over_8hr`)                                                                                                                                                                                                                                                         |
+| `session_duration`                                      | max expected runtime of this Activity (`under_30min` / `30min_to_8hr` / `over_8hr`)                                                                                                                                                                                                                                                         |
 | `traffic_pattern`                                       | Activity start pattern from workflow schedule/volume (`bursty` / `steady` / `idle`)                                                                                                                                                                                                                                                         |
 | `launch_concurrency`                                    | expected concurrent Activity starts (`high` / `moderate` / `low`)                                                                                                                                                                                                                                                                           |
 | `session_state`                                         | agent loop holds conversation/tool state → `stateful`; waits for human signal → `hitl`                                                                                                                                                                                                                                                      |
@@ -225,3 +225,33 @@ duration vs the 1-year Standard cap; workflows as ordinary code with
 time-skipping unit tests; SFN per-transition pricing is far cheaper per step
 but that is an engine-fee-only comparison — the rewrite cost and capability
 loss dominate. Do not volunteer this unprompted.
+
+## If the user asks "why not Lambda durable functions?"
+
+The generated plan does NOT include a Lambda durable functions comparison section
+either, and the recommendation stays Temporal. If the user raises it in
+conversation, answer briefly from these facts and move on. Do not volunteer this
+unprompted.
+
+- **What it is:** durable execution built into Lambda. The workflow is ordinary
+  code with checkpointed steps, replayed after an interruption with completed steps
+  skipped, so its code must be deterministic, as Temporal Workflow code is. There is
+  no separate orchestration service or Worker fleet to operate, and no compute
+  charge while it waits.
+- **If asked how the concepts map:** Workflow → durable function handler;
+  Activity → step; timer → wait; signal → callback; child Workflow → invoke. For a
+  team set on leaving Temporal it is a nearer AWS option than Step Functions,
+  because the code stays code, but it is still a rewrite of every Workflow against
+  a new SDK.
+- **Facts that rule it out (any one is enough):** an Activity runs longer than the
+  Lambda function timeout (30 minutes; 90 minutes for async invocations on Lambda
+  Managed Instances); a Workflow runs longer than one year or relies on
+  Continue-As-New to run indefinitely; one execution would exceed 30,000 durable
+  operations or 100 MB of persisted data (fixed quotas); the Workflows depend on
+  Queries; the Temporal SDK language has no durable execution SDK (check the Lambda
+  durable functions supported-runtimes page at answer time); or the team needs
+  Temporal's portability across clouds or on premises.
+- **When none of those apply,** the rewrite cost alone still favors keeping
+  Temporal, which is why the plan does.
+- **Sources:** `https://docs.aws.amazon.com/lambda/latest/dg/durable-functions.html`,
+  `https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html`.

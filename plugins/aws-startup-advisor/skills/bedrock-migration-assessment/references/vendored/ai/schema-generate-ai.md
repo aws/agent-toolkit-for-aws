@@ -121,7 +121,7 @@ a free-form string, not an enum, and this contract does not special-case the val
 validates it against the companion JSON Schema (`scripts/contracts/generation-ai.schema.json`)
 before the phase completes.
 
-gcp-to-aws and azure-to-aws run that phase in combined mode and copy `generation-ai.json` and its
-`ai-migration/` files (`skills/gcp-to-aws/references/shared/ai-handoff.md`,
-`skills/azure-to-aws/references/shared/ai-handoff.md`); `scripts/artifact-contracts.json` maps
-both skills' `generation-ai.json` to the companion JSON Schema.
+gcp-to-aws, azure-to-aws and heroku-to-aws run that phase in combined mode and copy
+`generation-ai.json` and its `ai-migration/` files (`skills/gcp-to-aws/references/shared/ai-handoff.md`,
+`skills/azure-to-aws/references/shared/ai-handoff.md`, `skills/heroku-to-aws/references/shared/ai-handoff.md`); `scripts/artifact-contracts.json` maps
+each of those skills' `generation-ai.json` to the companion JSON Schema.

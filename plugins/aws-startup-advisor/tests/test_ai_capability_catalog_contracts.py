@@ -1,12 +1,4 @@
-"""Contract tests for the target-only ai-capability-catalog.json reference data file.
-
-Pins the schema's self-validity, the canonical data file's structural and semantic
-correctness (no duplicate provider/gateway identity, every gateway upstream_providers[]
-entry exists in providers[]), the byte-identity of every vendored copy, and a set of
-negative mutations the schema (or the semantic check) must reject. Target-only: this is
-a static reference catalog, not a per-run produced artifact — implemented_adapter/route
-are null/unknown everywhere and no adapter or route is claimed to exist.
-"""
+"""Contract tests for ai-capability-catalog.json, the catalog bedrock-migration-assessment enforces at run time."""
 from __future__ import annotations
 
 import copy
@@ -24,7 +16,9 @@ VALIDATOR_PATH = PLUGIN_ROOT / "scripts" / "validate-artifacts.py"
 
 VENDORED_COPIES = [
     PLUGIN_ROOT / "skills" / "gcp-to-aws" / "references" / "vendored" / "ai" / "ai-capability-catalog.json",
+    PLUGIN_ROOT / "skills" / "bedrock-migration-assessment" / "references" / "vendored" / "ai" / "ai-capability-catalog.json",
 ]
+SKILLS = PLUGIN_ROOT / "skills"
 
 
 def _load_module(name: str, path: Path):
@@ -99,14 +93,46 @@ def test_canonical_catalog_satisfies_semantic_invariants() -> None:
     _assert_catalog_semantics(_load(CATALOG_DATA))
 
 
-def test_canonical_catalog_never_claims_an_implemented_adapter_or_route() -> None:
-    """Target-only invariant: implemented_adapter/route are null on every entry,
-    regardless of a provider's or gateway's status."""
+def _skill_dir(adapter: str) -> Path:
+    return SKILLS / adapter.replace("_", "-")
+
+
+def test_every_adapter_route_and_implemented_host_names_a_skill_and_entry_on_disk() -> None:
     catalog = _load(CATALOG_DATA)
-    for provider in catalog["providers"]:
-        assert provider["implemented_adapter"] is None
-    for gateway in catalog["gateways"]:
-        assert gateway["route"] is None
+    for entry in catalog["providers"] + catalog["gateways"]:
+        adapter = entry.get("implemented_adapter", entry.get("route"))
+        assert adapter is not None and (_skill_dir(adapter) / "SKILL.md").is_file(), entry["identity"]
+    for host in catalog["hosts"]:
+        if host["status"] == "implemented":
+            assert (SKILLS / host["skill"] / host["entry"]).is_file(), host["skill"]
+        else:
+            assert host["entry"] is None, host["skill"]
+
+
+def test_hosts_cover_every_skill_that_reaches_the_engine() -> None:
+    hosts = {h["skill"]: (h["mode"], h["initiated_by"], h["status"]) for h in _load(CATALOG_DATA)["hosts"]}
+    assert hosts == {
+        "bedrock-migration-assessment": ("direct", None, "implemented"),
+        "gcp-to-aws": ("combined", "GCP_TO_AWS", "implemented"),
+        "azure-to-aws": ("combined", "AZURE_TO_AWS", "implemented"),
+        "agent-advisor": ("combined", "AGENT_ADVISOR", "implemented"),
+        "llm-to-bedrock": ("consumer", None, "implemented"),
+        "heroku-to-aws": ("combined", "HEROKU_TO_AWS", "implemented"),
+    }
+
+
+def test_every_combined_host_tells_the_agent_resuming_cannot_fix_an_unsupported_host() -> None:
+    for host in _load(CATALOG_DATA)["hosts"]:
+        doc = SKILLS / host["skill"] / "references" / "shared" / "ai-handoff.md"
+        if host["mode"] != "combined" or not doc.is_file():
+            continue
+        row = next(line for line in doc.read_text(encoding="utf-8").splitlines() if line.startswith("| `assessment_not_ready` |"))
+        assert "`host_not_supported` or `catalog_invalid`, resuming cannot help" in row, host["skill"]
+
+
+def test_google_keeps_vertex_ai_and_the_gemini_api_distinct() -> None:
+    google = next(p for p in _load(CATALOG_DATA)["providers"] if p["identity"] == "google")
+    assert google["source_services"] == ["vertex_ai", "gemini_api"]
 
 
 # --------------------------------------------------------------------------- vendored-copy byte-identity
@@ -140,6 +166,18 @@ def test_openrouter_as_a_direct_provider_identity_is_rejected() -> None:
 def test_invalid_status_enum_value_is_rejected() -> None:
     catalog = _base_catalog()
     catalog["providers"][0]["status"] = "maybe"
+    assert _catalog_findings(catalog) != []
+
+
+def test_missing_hosts_or_a_malformed_host_is_rejected() -> None:
+    catalog = _base_catalog()
+    del catalog["hosts"]
+    assert _catalog_findings(catalog) != []
+    catalog = _base_catalog()
+    catalog["hosts"][0]["mode"] = "embedded"
+    assert _catalog_findings(catalog) != []
+    catalog = _base_catalog()
+    catalog["schema_version"] = 1
     assert _catalog_findings(catalog) != []
 
 

@@ -14,6 +14,12 @@
     "integration-validation.json": {
       "json_schema": "scripts/contracts/integration-validation.schema.json"
     },
+    "region-rates.json": {
+      "json_schema": "scripts/contracts/region-rates.schema.json"
+    },
+    "region-availability.json": {
+      "json_schema": "scripts/contracts/region-availability.schema.json"
+    },
     "ai-workload-profile.json": {
       "json_schema": "scripts/contracts/ai-workload-profile.schema.json"
     },
@@ -36,7 +42,7 @@
         "root_heading": "gcp-resource-inventory.json",
         "sections": {
           "Live discovery extensions": "",
-          "@L128": "resources[]"
+          "@L133": "resources[]"
         },
         "ignore_headings": [
           "gcp-resource-clusters.json"
@@ -45,7 +51,7 @@
           "resources[].config"
         ],
         "_open_paths_why": "schema-discover-iac.md documents one sample config; per-resource-type config shapes are not published, so config keys cannot be judged unknown.",
-        "_sections_why": "@L128 is the single-resource 'Example:' block under the inventory heading; it documents one resources[] item, not the root. 'Live discovery extensions' documents root-level additions (metadata, resources[], live_metadata), so it merges into the root.",
+        "_sections_why": "@L133 is the single-resource 'Example:' block under the inventory heading; it documents one resources[] item, not the root. 'Live discovery extensions' documents root-level additions (metadata, resources[], live_metadata), so it merges into the root.",
         "extra_shapes": [
           {
             "shape": "skills/gcp-to-aws/references/shared/schema-graviton.md",
@@ -178,11 +184,22 @@
             "shape": "skills/heroku-to-aws/references/shared/schema-workshop-scenarios.md",
             "heading": "preferences.json",
             "path": "workshop"
+          },
+          {
+            "shape": "skills/heroku-to-aws/references/shared/ai-handoff.md",
+            "heading": "preferences.json after accept",
+            "path": ""
           }
         ]
       },
       "estimation-infra.json": {
         "json_schema": "skills/shared/estimate/estimation-infra.schema.json"
+      },
+      "estimation-ai.json": {
+        "json_schema": "scripts/contracts/estimation-ai.schema.json"
+      },
+      "generation-ai.json": {
+        "json_schema": "scripts/contracts/generation-ai.schema.json"
       },
       "scenarios/index.json": {
         "shape": "skills/heroku-to-aws/references/shared/schema-workshop-scenarios.md",
@@ -212,11 +229,24 @@
             "shape": "skills/heroku-to-aws/references/shared/schema-workshop-scenarios.md",
             "heading": "preferences.json",
             "path": "workshop"
+          },
+          {
+            "shape": "skills/heroku-to-aws/references/shared/ai-handoff.md",
+            "heading": "preferences.json after accept",
+            "path": ""
           }
         ]
       },
       "scenarios/scenario-NNN.estimation-infra.json": {
         "json_schema": "skills/shared/estimate/estimation-infra.schema.json"
+      },
+      "aws-design.json": {
+        "json_schema": "skills/heroku-to-aws/references/shared/schema-heroku-aws-design.json",
+        "_why": "design.md _postconditions assert the shape in prose only; this schema makes services[], deferred[] and vpc_design machine-checked so a fragment that invents an aws-design key (or drops one) fails here instead of in Generate."
+      },
+      "scenarios/scenario-NNN.aws-design.json": {
+        "json_schema": "skills/heroku-to-aws/references/shared/schema-heroku-aws-design.json",
+        "_why": "Workshop scenarios re-emit the design with the same shape."
       }
     },
     "azure-to-aws": {

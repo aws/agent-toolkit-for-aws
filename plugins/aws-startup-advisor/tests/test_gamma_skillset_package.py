@@ -282,7 +282,7 @@ def test_gcp_startup_gate_runs_from_documented_command_in_unrelated_cwd(packages
     assert helper.read_bytes() == (PLUGIN_ROOT / "scripts" / helper.name).read_bytes()
     invocation = f'python3 "<SKILL_BASE>/scripts/{helper.name}"'
     for relative in (
-        "references/phases/generate/generate-startup-programs.md",
+        "references/phases/generate/generate.md",
         "references/shared/validate-artifacts.md",
         "references/shared/report-decision-core.md",
     ):

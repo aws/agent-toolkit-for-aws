@@ -75,7 +75,7 @@ def test_hard_constraint_no_match():
             {"field": "session_duration", "value": "over_8hr", "reason": "8hr cap"}]},
     ]
     eliminated = scoring._apply_hard_constraints(
-        {"session_duration": "15min_to_8hr", "compliance": ["none"]}, profiles)
+        {"session_duration": "30min_to_8hr", "compliance": ["none"]}, profiles)
     assert eliminated == {}
 
 
@@ -155,15 +155,15 @@ def test_incomplete_run_materialized_evidence_cannot_finalize_elimination(record
 
 def test_changed_lambda_value_cannot_apply_stale_elimination():
     profiles = [{**_minimal("lambda"), "hard_constraints": [{
-        "field": "session_duration", "value": "15min_to_8hr", "reason": "15m cap",
+        "field": "session_duration", "value": "30min_to_8hr", "reason": "30m cap",
         "verification_required": True, "verification_key": "lambda.timeout",
-        "verification_expected_value": "15m", "verification_sources": [_AWS_DOCS_SOURCE],
+        "verification_expected_value": "30m", "verification_sources": [_AWS_DOCS_SOURCE],
     }]}]
     result = scoring.score(
-        {"entry_point": "build_scratch", "answers": {"session_duration": "15min_to_8hr"}},
+        {"entry_point": "build_scratch", "answers": {"session_duration": "30min_to_8hr"}},
         profiles=profiles,
         run_evidence=_run_evidence({"lambda.timeout": {
-            "status": "verified", "source": _AWS_DOCS_SOURCE, "value": "30m",
+            "status": "verified", "source": _AWS_DOCS_SOURCE, "value": "60m",
         }}),
     )
     assert result["eliminated"] == {}
@@ -221,11 +221,11 @@ def test_score_units_ignores_seed_evidence_and_uses_run_artifact(tmp_path, capsy
         "entry_point": "build_scratch",
         "system": {"current_run_verifications": {"lambda.timeout": {
             "status": "verified", "verified_this_run": True,
-            "source": _AWS_DOCS_SOURCE, "value": "15m",
+            "source": _AWS_DOCS_SOURCE, "value": "30m",
         }}},
         "primary_unit": "primary-agent",
         "units": {"primary-agent": {
-            "workload_class": "agent_session", "session_duration": "15min_to_8hr",
+            "workload_class": "agent_session", "session_duration": "30min_to_8hr",
         }},
     }))
 
@@ -236,7 +236,7 @@ def test_score_units_ignores_seed_evidence_and_uses_run_artifact(tmp_path, capsy
 
     (tmp_path / score_units.RUN_EVIDENCE_FILENAME).write_text(json.dumps(
         _run_evidence({"lambda.timeout": {
-            "status": "verified", "source": _AWS_DOCS_SOURCE, "value": "15m",
+            "status": "verified", "source": _AWS_DOCS_SOURCE, "value": "30m",
         }}, run_id=tmp_path.name)
     ))
     assert score_units.main([str(answers_path)]) == 0
@@ -259,12 +259,12 @@ def test_score_units_rejects_evidence_from_another_run(tmp_path):
 def test_compute_scores_uses_affinity_and_neutral_default():
     profiles = [
         {**_minimal("agentcore"), "affinities": {
-            "session_duration": {"15min_to_8hr": 5},
+            "session_duration": {"30min_to_8hr": 5},
             "traffic_pattern": {"bursty": 5}}},
         {**_minimal("ecs"), "affinities": {
-            "session_duration": {"15min_to_8hr": 3}}},
+            "session_duration": {"30min_to_8hr": 3}}},
     ]
-    answers = {"session_duration": "15min_to_8hr", "traffic_pattern": "bursty"}
+    answers = {"session_duration": "30min_to_8hr", "traffic_pattern": "bursty"}
     scores = scoring._compute_scores(answers, profiles, eliminated={})
     # agentcore: 5 + 5 + neutral(2) for each remaining dim
     # ecs: 3 + neutral(2) for each remaining dim
@@ -375,7 +375,7 @@ def test_services_no_duplicate_memory():
 
 def test_model_selection_never_changes_verdict():
     # Independence invariant: model_* answers must not affect the runtime verdict/scores.
-    base = {"session_duration": "15min_to_8hr", "traffic_pattern": "bursty",
+    base = {"session_duration": "30min_to_8hr", "traffic_pattern": "bursty",
             "session_state": "hitl", "ops_preference": "minimal"}
     profiles = scoring.load_profiles()
     ref = scoring.score({"entry_point": "build_scratch", "answers": base}, profiles=profiles)
@@ -388,7 +388,7 @@ def test_model_selection_never_changes_verdict():
 
 
 def test_assumptions_lists_unknown_dimensions():
-    assumptions = scoring._collect_assumptions({"session_duration": "under_15min"})
+    assumptions = scoring._collect_assumptions({"session_duration": "under_30min"})
     assert "session_duration defaulted to unknown" not in assumptions
     assert "traffic_pattern defaulted to unknown" in assumptions
 
@@ -423,25 +423,25 @@ def test_score_end_to_end_with_fixture_profiles(tmp_path):
     _write_profile(tmp_path, {
         **_minimal("agentcore"),
         "deployment_models": ["harness", "framework_on_runtime"],
-        "affinities": {"session_duration": {"15min_to_8hr": 5},
+        "affinities": {"session_duration": {"30min_to_8hr": 5},
                        "traffic_pattern": {"bursty": 5}},
     })
     _write_profile(tmp_path, {
         **_minimal("lambda"),
         "hard_constraints": [{"field": "session_duration",
-                              "value": "15min_to_8hr",
-                              "reason": "Lambda has 15-minute timeout"}],
+                              "value": "30min_to_8hr",
+                              "reason": "Lambda has 30-minute timeout"}],
     })
     profiles = scoring.load_profiles(tmp_path)
     result = scoring.score({
         "entry_point": "build_scratch",
-        "answers": {"session_duration": "15min_to_8hr",
+        "answers": {"session_duration": "30min_to_8hr",
                     "traffic_pattern": "bursty", "multi_agent": "no",
                     "framework": "none"}},
         profiles=profiles)
 
     assert result["verdict"] == "agentcore"
-    assert result["eliminated"] == {"lambda": "Lambda has 15-minute timeout"}
+    assert result["eliminated"] == {"lambda": "Lambda has 30-minute timeout"}
     assert result["deployment_model"] == "harness"
     assert result["agentcore_services"][0] == "identity"
     assert "co_recommend" not in result
@@ -487,12 +487,12 @@ def _high_launch_microvms_evidence():
         "agentcore.max_compute": {
             "status": "verified",
             "source": _AGENTCORE_COMPUTE_SOURCE,
-            "value": "2vCPU/8GB",
+            "value": "8vCPU/32GB",
         },
         "lambda.timeout": {
             "status": "verified",
             "source": _AWS_DOCS_SOURCE,
-            "value": "15m",
+            "value": "30m",
         },
     })
 
@@ -548,7 +548,7 @@ def test_golden_over_8hr_verified_evidence_finalizes_lambda_family_only():
             "lambda_microvms.session_cap": {"status": "verified",
                                             "source": _MICROVMS_SOURCE, "value": "8h"},
             "lambda.timeout": {"status": "verified",
-                               "source": _AWS_DOCS_SOURCE, "value": "15m"},
+                               "source": _AWS_DOCS_SOURCE, "value": "30m"},
         }),
     )
     assert "agentcore" not in result["eliminated"]
@@ -561,7 +561,7 @@ def test_golden_over_8hr_verified_evidence_finalizes_lambda_family_only():
 def test_golden_microvms_wins_process_level_resume():
     result = scoring.score({
         "entry_point": "build_deploy",
-        "answers": {"session_duration": "15min_to_8hr", "idle_resume": "process_level",
+        "answers": {"session_duration": "30min_to_8hr", "idle_resume": "process_level",
                     "session_state": "hitl", "ops_preference": "moderate"}},
         profiles=_real_profiles())
     assert result["verdict"] == "lambda_microvms"
@@ -572,7 +572,7 @@ def test_golden_microvms_wins_heavy_non_gpu():
     # Lambda MicroVMs' heavy-compute affinity keeps it the winner here.
     result = scoring.score({
         "entry_point": "build_deploy",
-        "answers": {"compute_tier": "heavy_non_gpu", "session_duration": "15min_to_8hr"}},
+        "answers": {"compute_tier": "heavy_non_gpu", "session_duration": "30min_to_8hr"}},
         profiles=_real_profiles())
     assert "agentcore" not in result["eliminated"]
     assert result["verdict"] == "lambda_microvms"
@@ -581,7 +581,7 @@ def test_golden_microvms_wins_heavy_non_gpu():
 def test_golden_agentic_io_wait_favors_agentcore():
     result = scoring.score({
         "entry_point": "build_scratch",
-        "answers": {"session_duration": "15min_to_8hr", "traffic_pattern": "bursty",
+        "answers": {"session_duration": "30min_to_8hr", "traffic_pattern": "bursty",
                     "session_state": "hitl", "ops_preference": "minimal",
                     "multi_agent": "no", "framework": "none"}},
         profiles=_real_profiles())
@@ -592,7 +592,7 @@ def test_golden_agentic_io_wait_favors_agentcore():
 def test_golden_microvms_high_launch_requires_capacity_verification():
     result = scoring.score(
         {"entry_point": "build_deploy", "answers": {
-            "compute_tier": "heavy_non_gpu", "session_duration": "15min_to_8hr",
+            "compute_tier": "heavy_non_gpu", "session_duration": "30min_to_8hr",
             "launch_concurrency": "high",
         }},
         profiles=_real_profiles(),
@@ -619,7 +619,7 @@ def test_golden_microvms_high_launch_rejects_wrong_capacity_evidence(record):
     evidence["verifications"]["lambda_microvms.launch_tps"] = record
     result = scoring.score(
         {"entry_point": "build_deploy", "answers": {
-            "compute_tier": "heavy_non_gpu", "session_duration": "15min_to_8hr",
+            "compute_tier": "heavy_non_gpu", "session_duration": "30min_to_8hr",
             "launch_concurrency": "high",
         }},
         profiles=_real_profiles(),
@@ -645,7 +645,7 @@ def test_golden_microvms_high_launch_emits_verified_warning():
     }
     result = scoring.score(
         {"entry_point": "build_deploy", "answers": {
-            "compute_tier": "heavy_non_gpu", "session_duration": "15min_to_8hr",
+            "compute_tier": "heavy_non_gpu", "session_duration": "30min_to_8hr",
             "launch_concurrency": "high",
         }},
         profiles=_real_profiles(),
@@ -842,13 +842,13 @@ def test_unknown_scale_scores_neutral_on_every_runtime():
     # Existing runs and seeds carry no expected_scale; they must score exactly as before.
     for profile in scoring.load_profiles():
         assert profile["affinities"]["expected_scale"]["unknown"] == scoring.NEUTRAL_SCORE
-    answers = {"session_duration": "15min_to_8hr", "traffic_pattern": "steady"}
+    answers = {"session_duration": "30min_to_8hr", "traffic_pattern": "steady"}
     assert scoring.score({"answers": answers})["scores"] == scoring.score(
         {"answers": {**answers, "expected_scale": "unknown"}})["scores"]
 
 
 def _scale_gain(scale):
-    answers = {"session_duration": "15min_to_8hr"}
+    answers = {"session_duration": "30min_to_8hr"}
     before = scoring.score({"answers": answers})["scores"]
     after = scoring.score({"answers": {**answers, "expected_scale": scale}})["scores"]
     return {runtime: after[runtime] - before[runtime] for runtime in before}
@@ -870,7 +870,7 @@ def test_growing_scale_sits_between_prototype_and_high():
             > gain["ecs"] > gain["eks"])
 
 
-_STEADY_AGENT = {"session_duration": "15min_to_8hr", "traffic_pattern": "steady",
+_STEADY_AGENT = {"session_duration": "30min_to_8hr", "traffic_pattern": "steady",
                  "ops_preference": "moderate", "existing_cluster": "none"}
 
 
@@ -982,7 +982,7 @@ def test_single_agent_parity_brings_agentcore_into_the_recommendation(answers, v
     assert (result["verdict"], result.get("co_recommend")) == (verdict, co_recommend)
 
 
-_PROTOTYPE = {"multi_agent": "no", "session_duration": "under_15min", "traffic_pattern": "bursty",
+_PROTOTYPE = {"multi_agent": "no", "session_duration": "under_30min", "traffic_pattern": "bursty",
               "ops_preference": "minimal", "session_state": "stateless", "memory_needs": "none",
               "isolation": "not_needed", "framework": "strands", "existing_cluster": "none",
               "compute_tier": "light"}
@@ -1063,7 +1063,7 @@ def test_consolidation_reads_the_effective_runtime_entry(tmp_path, capsys):
     # Gen's review on #622: a Lambda unit consolidated with a MicroVMs unit onto MicroVMs must not
     # keep its Lambda-relative isolation trigger, which MicroVMs rewards as much as AgentCore.
     lambda_unit = {**_PROTOTYPE, "isolation": "unknown"}
-    microvms_unit = {"multi_agent": "no", "session_duration": "15min_to_8hr", "traffic_pattern": "idle",
+    microvms_unit = {"multi_agent": "no", "session_duration": "30min_to_8hr", "traffic_pattern": "idle",
                      "idle_resume": "process_level", "compute_tier": "heavy_non_gpu"}
     answers = {"entry_point": "build_scratch", "primary_unit": "a", "system": {},
                "units": {"a": {"workload_class": "agent_session", **lambda_unit},
@@ -1093,7 +1093,7 @@ def test_design_reads_the_entry_for_the_effective_runtime():
 # --- Nitro Sandboxes: EKS pods can run in their own Nitro-enforced VM ---
 
 NITRO_EKS_BASE = {
-    "session_duration": "15min_to_8hr", "traffic_pattern": "steady", "platform_fit": "eks",
+    "session_duration": "30min_to_8hr", "traffic_pattern": "steady", "platform_fit": "eks",
     "session_state": "stateless", "ops_preference": "full_control", "memory_needs": "none",
     "multi_agent": "unknown", "framework": "custom", "existing_cluster": "eks",
     "multi_cloud": "no", "idle_resume": "none", "compute_tier": "heavy_non_gpu",
@@ -1205,3 +1205,110 @@ def test_compute_type_overrides_and_conditional_affinities_compose():
     eks = scoring._effective_affinities(profiles["eks"], gpu_high)
     assert eks["isolation"]["required"] == 2
     assert eks["expected_scale"] == profiles["eks"]["affinities"]["expected_scale"]
+
+
+# --- re:Invent 2026 runtime facts: Lambda 30-minute timeout, AgentCore V2 compute ---
+
+def test_legacy_session_duration_values_map_to_current_buckets():
+    for legacy, current in [("under_15min", "under_30min"), ("15min_to_8hr", "30min_to_8hr")]:
+        old = scoring.score({"answers": {"session_duration": legacy}}, profiles=_real_profiles())
+        new = scoring.score({"answers": {"session_duration": current}}, profiles=_real_profiles())
+        assert old["scores"] == new["scores"]
+        assert old["verdict"] == new["verdict"]
+        assert any(a.startswith(f"session_duration legacy value {legacy} read as {current}")
+                   for a in old["assumptions_used"])
+
+
+def test_current_session_duration_values_add_no_legacy_note():
+    result = scoring.score({"answers": {"session_duration": "under_30min"}}, profiles=_real_profiles())
+    assert not any("legacy value" in a for a in result["assumptions_used"])
+
+
+def test_session_duration_legal_values_use_30_minute_cutoff():
+    assert scoring.LEGAL_VALUES["session_duration"] == [
+        "under_30min", "30min_to_8hr", "over_8hr", "unknown"]
+
+
+def test_lambda_profile_states_30_minute_timeout():
+    lam = next(p for p in _real_profiles() if p["id"] == "lambda")
+    duration_constraints = [c for c in lam["hard_constraints"] if c["field"] == "session_duration"]
+    assert {c["value"] for c in duration_constraints} == {"30min_to_8hr", "over_8hr"}
+    for c in duration_constraints:
+        assert c["verification_expected_value"] == "30m"
+        assert "30-minute" in c["reason"]
+    assert lam["volatile_facts"][0]["value"] == "30m"
+
+
+def test_twenty_minute_run_keeps_lambda_eligible():
+    result = scoring.score({"answers": {"session_duration": "under_30min"}}, profiles=_real_profiles())
+    assert "lambda" not in result["eliminated"]
+    assert not any(d["runtime"] == "lambda" and d["field"] == "session_duration"
+                   for d in result["deferred_verification_requirements"])
+
+
+def test_medium_compute_stays_on_agentcore_microvms():
+    # medium covers more than 6 vCPU / 10 GB up to 8 vCPU / 32 GB (AgentCore Runtime V2), so a
+    # 7 vCPU session keeps the microVMs compute type instead of moving to Instances.
+    answers = {"compute_tier": "medium", "session_duration": "30min_to_8hr",
+               "session_state": "hitl", "memory_needs": "cross_session"}
+    result = scoring.score({"answers": answers}, profiles=_real_profiles())
+    assert result["verdict"] == "agentcore"
+    assert result["agentcore_compute_type"] == "microvms"
+
+
+def test_agentcore_microvms_compute_cap_fact_is_v2():
+    ac = next(p for p in _real_profiles() if p["id"] == "agentcore")
+    cap = next(f for f in ac["volatile_facts"] if f["key"] == "microvms_compute_cap")
+    assert cap["value"].startswith("8vCPU/32GB")
+
+
+def test_heavy_non_gpu_routes_agentcore_to_instances_after_v2_cutoff():
+    # heavy_non_gpu now means > 8 vCPU, above the microVMs V2 cap, so an AgentCore win uses Instances.
+    assert scoring._agentcore_needs_instances({"compute_tier": "heavy_non_gpu"})
+    assert not scoring._agentcore_needs_instances({"compute_tier": "light"})
+    assert not scoring._agentcore_needs_instances({"compute_tier": "medium"})
+
+
+def test_legacy_15min_to_8hr_note_asks_to_reconfirm():
+    result = scoring.score({"answers": {"session_duration": "15min_to_8hr"}}, profiles=_real_profiles())
+    note = next(a for a in result["assumptions_used"] if "legacy value" in a)
+    assert "re-confirm" in note
+
+
+def test_seed_schema_still_accepts_legacy_session_duration():
+    schema = json.loads(
+        (pathlib.Path(scoring.__file__).parent / "schemas" / "seed.json").read_text())
+    enum = schema["definitions"]["unitDims"]["properties"]["session_duration"]["enum"]
+    for value in ("under_30min", "30min_to_8hr", "under_15min", "15min_to_8hr"):
+        assert value in enum
+
+
+_SHORT_STATELESS_BURSTY = {
+    "session_duration": "under_30min", "traffic_pattern": "bursty", "session_state": "stateless",
+    "memory_needs": "none", "isolation": "not_needed", "ops_preference": "minimal",
+    "idle_resume": "none",
+}
+
+
+@pytest.mark.parametrize("tier", ["medium", "heavy_non_gpu", "gpu"])
+@pytest.mark.parametrize("platform_fit", ["unknown", "lambda"])
+def test_compute_above_lambda_ceiling_never_yields_lambda(tier, platform_fit):
+    # Above 10,240 MB / about 6 vCPU, or needing a GPU, Lambda cannot run the session, however
+    # Lambda-shaped the rest of the answers are.
+    answers = {**_SHORT_STATELESS_BURSTY, "compute_tier": tier, "platform_fit": platform_fit}
+    result = scoring.score({"answers": answers}, profiles=_real_profiles())
+    assert "lambda" in result["eliminated"]
+    assert result["verdict"] != "lambda"
+    assert "lambda" not in result.get("co_recommend", [])
+
+
+def test_light_compute_within_lambda_ceiling_keeps_lambda():
+    result = scoring.score({"answers": {**_SHORT_STATELESS_BURSTY, "compute_tier": "light"}},
+                           profiles=_real_profiles())
+    assert "lambda" not in result["eliminated"]
+    assert result["verdict"] == "lambda"
+
+
+def test_every_runtime_scores_medium_compute():
+    for profile in _real_profiles():
+        assert "medium" in profile["affinities"]["compute_tier"], profile["id"]

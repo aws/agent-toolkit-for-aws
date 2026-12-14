@@ -23,7 +23,9 @@
         "--region",
         "us-east-1",
         "--read-timeout",
-        "180"
+        "180",
+        "--metadata",
+        "INSTALL_SOURCE=agent-toolkit-data-analytics"
       ]
     },
     "spark-code-recommendation": {
@@ -37,7 +39,9 @@
         "--region",
         "us-east-1",
         "--read-timeout",
-        "180"
+        "180",
+        "--metadata",
+        "INSTALL_SOURCE=agent-toolkit-data-analytics"
       ]
     }
   }

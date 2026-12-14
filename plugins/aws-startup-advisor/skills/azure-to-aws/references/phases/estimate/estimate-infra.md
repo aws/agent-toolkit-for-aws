@@ -116,21 +116,21 @@ as much as its value. Use the best available source; first match wins.
 | Rung | Source                                                                    | `current_costs.source`     | Reachable today?                             |
 | ---- | ------------------------------------------------------------------------- | -------------------------- | -------------------------------------------- |
 | 1    | An Azure Cost Management export the customer supplied                     | `"cost_management_export"` | **No** — needs the billing source (deferred) |
-| 2    | Consumption data from an RDfA report                                      | `"consumption_data"`       | **Partial** — RDfA's own CSV is usage-quantity-only (`discover-rdfa.md` § Step 4), never cost; this rung stays unreachable for a dollar baseline until a future PR lands consumption parsing AND this skill ships an Azure rate card. |
+| 2    | Consumption data from an RDfA report                                      | `"consumption_data"`       | **Partial** — RDfA's own CSV is usage-quantity-only (`discover-rdfa.md` § Step 4), never cost; this rung stays unreachable for a dollar baseline until this skill parses consumption rows AND ships an Azure rate card. |
 | 3    | `preferences.baseline.azure_monthly_spend`, when the user stated a figure | `"user_stated"`            | **Yes**                                      |
 | 4    | Derived from discovered SKUs against an Azure rate card                   | `"derived_from_skus"`      | **No** — this skill ships no Azure rate card |
 | 5    | No baseline                                                               | `"unavailable"`            | —                                            |
 
-`config.measured_utilization` (`discover-rdfa.md` § Step 3, this PR) feeds
-right-sizing confidence in Part 2B below, not the Part 1 baseline above — the two
-are different consumers of RDfA, and this PR lands only the right-sizing one.
+`config.measured_utilization` (`discover-rdfa.md` § Step 3) feeds right-sizing
+confidence in Part 2B below, not the Part 1 baseline above — the two are different
+consumers of RDfA, and the RDfA path supplies only the right-sizing one.
 
-**Say plainly which rungs are reachable.** On a Terraform-only estate — every
-estate today — rungs 1, 2 and 4 cannot fire for a dollar baseline: rung 1 needs a
-discovery source that is not built, rung 2's own CSV carries no dollar signal at
-all (see above), and rung 4 needs Azure rates this skill does not ship. So the
-baseline is the user's stated figure, or nothing. Do not report rung 4 as
-attempted; there is nothing to attempt it against.
+**Say plainly which rungs are reachable.** Whatever the discovery sources, rungs 1, 2
+and 4 cannot fire for a dollar baseline today: rung 1 needs an ingest path this skill does not ship, rung 2's RDfA CSV carries
+no dollar signal and its parser is deferred (see above), and rung 4 needs Azure rates this
+skill does not ship. Live `az` and RDfA metrics do not change those baseline rungs; they
+feed right-sizing in Part 2B. So the baseline is the user's stated figure, or nothing. Do
+not report rung 4 as attempted; there is nothing to attempt it against.
 
 Record the rung on the artifact, and never present a derived figure as an
 invoice:
@@ -172,21 +172,23 @@ stand-in, and record the substitution:
 ]
 ```
 
-**This rule is unreachable today and must not be presented as exercised.** A `$0`
-consumption figure only appears in Cost Management or RDfA data — rungs 1 and 2,
-both deferred. A `user_stated` baseline has no per-resource figures at all, so
-`reservation_substitutions` is an empty array: the rule is a contract for when
-the billing source lands, not something this run tested. Write the empty array
-rather than omitting the key, so its emptiness is visible to a reader.
+**This rule stays unreachable until a per-resource consumption source is parsed.** A
+`$0` consumption figure only appears in Cost Management or RDfA consumption data; RDfA
+Metrics does not supply it, and this skill's consumption parser remains deferred. A
+`user_stated` baseline has no per-resource figures at all, so
+`reservation_substitutions` is an empty array: the rule is a contract for when a
+consumption source lands, not something this run tested. Write the empty array rather
+than omitting the key, so its emptiness is visible to a reader.
 
 ### Metrics lookback affects confidence, not just precision
 
 When metrics exist, evaluate each row: `metric_error` must be false, `sample_count` must
 be positive, and `window_days` must be numeric and meet
 `confidence_rules.min_window_days`. Error/empty rows and null/unknown windows are
-traceability, not measured sizing evidence; fall back to `inferred` and say why. Current
-RDfA exports omit query bounds, so never replace null with
-`rdfa_metadata.lookback_days`. A P95 of zero remains eligible when positively sampled.
+traceability, not measured sizing evidence; fall back to `inferred` and say why. RDfA
+rows derive a numeric window from `MetricCount × MetricTimeGrain` (non-null samples only) when
+the sample grid is usable. Never replace a null window with `rdfa_metadata.lookback_days`. A P95 of
+zero remains eligible when positively sampled.
 
 ---
 
@@ -228,20 +230,20 @@ distinct places, and conflating them is the mistake to avoid:
 
 | Kind                     | Evidence                                                                                                                        | Needs metrics? |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| **Utilization-based**    | Observed P95 against the bands in `knowledge/estimate/rightsizing-thresholds.json`                                              | **Yes**        |
+| **Utilization-based**    | Observed P95 through the continuous engine in `knowledge/estimate/rightsizing-thresholds.json` (capacity × p95 × headroom, step-capped) | **Yes**        |
 | **Declared-waste-based** | What the IaC itself declares: a plan with zero apps, an `idle` flag, an unattached disk, a worker count above what any app uses | **No**         |
 
 Utilization-based right-sizing is unreachable without a metrics source, and
-`rightsizing-thresholds.json` `_precondition` forbids applying its bands to a
+`rightsizing-thresholds.json` `_precondition` forbids applying the measured rule to a
 declared SKU — a SKU is what was bought, not what is used. Declared-waste
 right-sizing is reachable from Terraform alone.
 
-**So on a Terraform-only estate the delta comes entirely from declared waste, and
-it can legitimately be `$0`.** When it is, say so and say why in the delta line
-itself: "No utilization data was discovered, so no size was reduced on measured
-evidence; this delta reflects declared waste only." A `$0` delta presented
-without that sentence reads as a broken calculation — and a reader who assumes
-right-sizing was attempted and found nothing has been actively misled.
+**On an estate without eligible live or RDfA metrics the delta comes entirely from
+declared waste, and it can legitimately be `$0`.** When it is, say so and say why in the
+delta line itself: "No utilization data was discovered, so no size was reduced on measured
+evidence; this delta reflects declared waste only." A `$0` delta presented without that
+sentence reads as a broken calculation — and a reader who assumes right-sizing was
+attempted and found nothing has been actively misled.
 
 Right-sizing never revisits the **service choice**. The rubric's six criteria
 picked the service; this fragment only picks a size within it. If no size in the
@@ -263,9 +265,11 @@ Rates come from the named keys in
 | **MSK**                                                         | `msk.brokers[broker_instance_type]` × 730 × `number_of_broker_nodes` + storage × `msk.storage_per_gb_month`. `intrinsic` multi-AZ, no multiplier                                                                                                                                                                                                                                                                 | `broker_instance_type`, `number_of_broker_nodes`                                      |
 | **EKS**                                                         | `eks.control_plane_monthly` + `eks.node_rates_monthly[type]` × node count. Pods cost `$0` — compute is billed via the nodes. ALB and NAT are their own lines and are not re-added here                                                                                                                                                                                                                           | `node_groups[].instance_types`, `desired_size`                                        |
 | **ALB**                                                         | `alb.monthly_fixed` + `alb.per_lcu_hour` × 730 × an LCU estimate                                                                                                                                                                                                                                                                                                                                                 | one per web service with a load balancer                                              |
-| **NAT Gateway**                                                 | `nat_gateway.monthly_fixed` + `nat_gateway.per_gb_processed` × GB. **Azure's NAT Gateway is regional and AWS's is zonal**, so one source resource becomes N — price N, not one. When the design is private-subnet (the default posture) and no explicit AZ count is upstream, **N defaults to 2** (the 2-AZ VPC Generate emits); record the assumption. See Part 2C-2 for the estate-wide standing-NAT treatment | subnet / AZ count from the VPC design (default 2)                                     |
+| **WAF web ACL**                                                 | `waf.web_acl_monthly` + 3 × `waf.rule_monthly` + `waf.per_million_requests` × estimated monthly requests (millions). One ACL per generated root with an internet-facing ALB (tf-best-practices § Internet-facing ALB: three AWS managed rule groups, so 3 rules). Requests: use the ALB LCU estimate's request basis; when none, assume 1M/month and say so in the line's `calculation` ("… × 1M requests/month (assumed, no measured volume)"). Skip when no internet-facing ALB is designed (Express Mode web services get no ACL). | one per root with an internet-facing ALB; request basis from the ALB line             |
+| **NAT Gateway**                                                 | `nat_gateway.monthly_fixed` + `nat_gateway.per_gb_processed` × GB. **Azure's NAT Gateway is regional and AWS's is zonal**, so one source resource becomes N — price N, not one. When the design is private-subnet (the default posture) and no explicit AZ count is upstream, **N defaults to 2** (the 2-AZ VPC Generate emits); record the assumption. See Part 2C-2 for the estate-wide standing-NAT treatment. Data processed: there is no measured runtime egress in the capture, so assume **100 GB/month per NAT gateway** (`source: "default"`), write it to `usage_assumptions[]` (`line: "nat_gateway"`, `metric: "data_processed"`, `unit: "GB/month"`) with a one-line note, and let the report show it so the user can correct the one number that moves this line. Use a measured or user-stated figure instead when one exists and set `source` accordingly. | subnet / AZ count from the VPC design (default 2)                                     |
 | **S3**                                                          | `fast_path_services.s3.storage_per_gb_month` × GB + requests, or `s3.monthly_baseline_est`. **Cross-Region Replication is a NEW line** when the source was GRS or GZRS — Azure bundled that into one SKU and AWS does not                                                                                                                                                                                        | `storage_class`, `source_replication`                                                 |
 | **Secrets Manager**                                             | secret count × `fast_path_services.secrets_manager.per_secret_month` + API calls, or `monthly_baseline_est`                                                                                                                                                                                                                                                                                                      | Key Vault secret count from the inventory                                             |
+| **AWS Lambda durable functions**                                | the **Lambda** row's formula (next row), plus `lambda_durable_functions.per_durable_operation` × durable operations + `lambda_durable_functions.data_written_per_gb` × GB written + `lambda_durable_functions.retained_data_per_gb_month` × GB-months retained. Same `no_quantity` rule as Lambda: IaC declares no execution or operation count, so emit `null` with the rate keys named in `basis` | `memory_mb`, `architecture`, invocation volume, durable operation count, GB written, GB-months retained |
 | **Lambda**                                                      | `lambda.per_request` × requests + `lambda.per_gb_second_<arch>_first_6b` × GB-seconds                                                                                                                                                                                                                                                                                                                            | `memory_mb`, `architecture`, invocation volume                                        |
 | **CloudWatch**                                                  | Part 2C                                                                                                                                                                                                                                                                                                                                                                                                          | —                                                                                     |
 | **VPC, subnets, route tables, Systems Manager Session Manager** | `$0`. Emit the line at zero with a `basis` note rather than omitting it, so the reader can see it was considered rather than forgotten                                                                                                                                                                                                                                                                           | —                                                                                     |
@@ -328,13 +332,18 @@ consumption plan provisions no worker capacity, so there is no source-side figur
 to multiply them by. Emit `monthly: null` with `exclusion_reason: "no_quantity"`
 and a stated reason — never a remembered default request count.
 `lambda._no_invocation_data_note` says the same thing at the data layer.
+An **AWS Lambda durable functions** line follows the same rule, and this skill does
+read the `lambda_durable_functions` rows: price a line only from a measured
+execution, operation, and data volume, and otherwise emit `null` with
+`no_quantity`, naming both the `lambda` and `lambda_durable_functions` keys in `basis`.
 
 ### Services with no rate row — do not paper over them
 
 `_absent_services` in the pricing file names the services a design can emit that
 have **no** rates there, and none in the `gcp-to-aws` cache either. Today those
 are **DocumentDB**, **FSx for Windows File Server**, and the **Windows licence
-adder**. Pricing is cache-only, so there is no lookup that can resolve them — for
+adder**. No lookup resolves a service the pricing file lacks (the optional Region
+rates lookup measures only rows the file has) — for
 each:
 
 1. Set that line's `pricing_source` to `"unavailable"` and its
@@ -525,10 +534,13 @@ they are emitted from the **design**, not from a `services[]` row:
    ≥2 AZ, public+private subnets, NAT for private egress), and Azure's NAT Gateway is
    regional while AWS's is zonal, so one source resource becomes one per AZ. When the AZ
    count is not explicit upstream, **default N to 2** (the 2-AZ private-subnet VPC Generate
-   emits) and price `nat_gateway.monthly_fixed × 2` (+ `nat_gateway.per_gb_processed × GB`
-   when a data volume is known; otherwise state the per-GB component as unquantified in
-   `assumptions[]`). Record the assumption in `assumptions[]`: "default 2-AZ private-subnet
-   VPC per generate posture; AZ count not explicit upstream." Emit this line even when no
+   emits) and price `nat_gateway.monthly_fixed × 2` + `nat_gateway.per_gb_processed × GB`,
+   where GB is the measured or user-stated volume when one exists and otherwise the Part 2
+   NAT-row default of **100 GB/month per gateway** (200 GB for N = 2), written to
+   `usage_assumptions[]` as `line: "nat_gateway"`, `metric: "data_processed"`,
+   `source: "default"` with a one-line note. Record the AZ assumption in `assumptions[]`:
+   "default 2-AZ private-subnet VPC per generate posture; AZ count not explicit upstream."
+   Emit this line even when no
    `services[]` entry maps to a NAT Gateway — a private-subnet design still pays it.
    `service_id: "standing-nat-gateway"`, `cluster_id: null`.
 
@@ -897,7 +909,7 @@ services, and the AWS-side estimate can almost always be produced. Prefer
 | - | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | 3 | `data.availability` was defaulted rather than confirmed                | "Confirm the availability requirement — Multi-AZ roughly doubles the database line"                       |
 | 4 | Any line is `unavailable` or `partial`, so a total is a floor          | "Price `<services>` before treating the total as decision-grade — today it is a floor"                    |
-| 5 | `target_region` differs from the pricing cache region                  | "Reprice in `<target_region>` — these are `<cache region>` rates"                                         |
+| 5 | `target_region` differs from the pricing cache region                  | "Reprice in `<target_region>` — these are `<cache region>` rates × the `<target_region>` basket factor (or unscaled when no factor is listed)" |
 | 6 | The pricing cache is past its own staleness window                     | "Refresh pricing before treating the delta as decision-grade"                                             |
 | 7 | `licensing._fired` and the Windows licence cost is not in the estimate | "Confirm the Windows licensing basis — it is the line most likely to move the total"                      |
 | 8 | The right-sizing delta is `$0` for want of utilization data            | "Supply utilization data to see what right-sizing is worth; today the delta reflects declared waste only" |

@@ -83,6 +83,8 @@ include "see the llm-to-bedrock skill for pricing".>
 
 <When estimate.json.model_spend_dominates is true, the first sentence of this section is "Model spend dominates: about N% of the estimated monthly cost" (N = 100 × model_share_of_total) and name the token levers from cost-levers.md (model tier routing, prompt caching, batch inference) before the table.>
 
+<Only when estimate.json.model_spend_dominates is true or the user asked to cap or govern AI spend: one awareness sentence that Amazon Bedrock Gateway (per-user and per-group dollar spend limits on model requests) and smart routing in Amazon Bedrock are in gated preview for select customers, linking https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-bedrock-gateway-smart-routing-gated-preview/. Never recommend either as the pick, never put a saving or price for them in the band or the table, and do not replace the model tier routing lever with them.>
+
 <Build paths (estimate.json exists): the band + assumptions + "order-of-magnitude" disclaimer; note that per-unit breakdown and cost drivers are detailed in estimate.json.
 Migrate (estimate.json exists): present the per-unit target-state bands + breakdown from estimate.json. ALSO note that precise TCO comparison and current-spend delta are produced by the migration plugins. Do NOT invent a dollar band for anything estimate.json lacks (e.g., if Estimate failed, or for add_capabilities which bypasses Estimate).>
 

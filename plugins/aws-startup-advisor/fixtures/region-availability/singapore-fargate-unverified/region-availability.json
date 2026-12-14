@@ -1,0 +1,117 @@
+{
+  "schema_version": "1.0",
+  "target_region": "ap-southeast-1",
+  "checked_on": "2026-12-03",
+  "source": "aws_mcp_get_regional_availability",
+  "region_verdict": "unverified",
+  "blocked_services": [],
+  "unverified_services": [
+    "Fargate",
+    "VPC"
+  ],
+  "services": [
+    {
+      "aws_service": "Fargate",
+      "catalog_key": "fargate",
+      "status": "unverified",
+      "reason": "only_weak_signals",
+      "product_available": 0,
+      "product_negative": 0,
+      "weak_available": 3,
+      "signals": [
+        {
+          "granularity": "product",
+          "name": "AWS Fargate",
+          "raw_status": "Not Found"
+        },
+        {
+          "granularity": "cfn",
+          "name": "AWS::ECS::Service",
+          "raw_status": "isAvailableIn"
+        },
+        {
+          "granularity": "cfn",
+          "name": "AWS::ECS::Cluster",
+          "raw_status": "isAvailableIn"
+        },
+        {
+          "granularity": "cfn",
+          "name": "AWS::ECS::ExpressGatewayService",
+          "raw_status": "isAvailableIn"
+        }
+      ]
+    },
+    {
+      "aws_service": "ALB",
+      "catalog_key": "alb",
+      "status": "available",
+      "reason": "product_available",
+      "product_available": 1,
+      "product_negative": 0,
+      "weak_available": 1,
+      "signals": [
+        {
+          "granularity": "product",
+          "name": "Elastic Load Balancing (ELB)",
+          "raw_status": "isAvailableIn"
+        },
+        {
+          "granularity": "cfn",
+          "name": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+          "raw_status": "isAvailableIn"
+        }
+      ]
+    },
+    {
+      "aws_service": "Aurora PostgreSQL",
+      "catalog_key": "aurora",
+      "status": "available",
+      "reason": "product_available",
+      "product_available": 1,
+      "product_negative": 0,
+      "weak_available": 1,
+      "signals": [
+        {
+          "granularity": "product",
+          "name": "Amazon Aurora",
+          "raw_status": "isAvailableIn"
+        },
+        {
+          "granularity": "cfn",
+          "name": "AWS::RDS::DBCluster",
+          "raw_status": "isAvailableIn"
+        }
+      ]
+    },
+    {
+      "aws_service": "VPC",
+      "catalog_key": "vpc",
+      "status": "unverified",
+      "reason": "only_weak_signals",
+      "product_available": 0,
+      "product_negative": 0,
+      "weak_available": 2,
+      "signals": [
+        {
+          "granularity": "cfn",
+          "name": "AWS::EC2::VPC",
+          "raw_status": "isAvailableIn"
+        },
+        {
+          "granularity": "cfn",
+          "name": "AWS::EC2::NatGateway",
+          "raw_status": "isAvailableIn"
+        }
+      ]
+    },
+    {
+      "aws_service": "IAM Role/Policy",
+      "status": "not_applicable",
+      "reason": "regionless",
+      "product_available": 0,
+      "product_negative": 0,
+      "weak_available": 0,
+      "signals": []
+    }
+  ]
+}
