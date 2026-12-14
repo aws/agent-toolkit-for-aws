@@ -126,6 +126,18 @@ An ESSENTIAL row has no default **on purpose**, and the phase does not complete 
 one is answered. Do not invent a default to get past the gate; do not treat silence as an
 answer.
 
+**Compliance follow-up (fires only when Q-A1c resolves to a real regime).** When the interpreted
+`compliance.value` contains any regime other than `["unknown"]`/`[]` (i.e. soc2, pci, hipaa,
+fedramp, gdpr, and/or ccpa), present the compliance follow-up batch defined in
+`references/vendored/compliance/compliance-core.md` Part 1 — CQ1 data classification, CQ2 key
+management, CQ3 audit-log retention, CQ4 network isolation (and the optional CQ5 attestation) —
+as one additional ≤4-question batch after the Gate 2 essentials, before Gate 3. Record each
+answer under `design_constraints` per `references/shared/schema-preferences.md` (the CQ rows),
+using this skill's `disposition`/`value`/`default` wrapper (not compliance-core's example
+wrapper). These answers drive `compliance.tf`, the Estimate `compliance_posture` cost group, and
+the report's compliance posture block. When `compliance.value` is `["unknown"]` or `[]`, skip
+this batch entirely — never ask the follow-up on an unconfirmed regime.
+
 ### Gate 3 — The recap
 
 Echo back what was recorded, ESSENTIAL rows first, then anything the user corrected. This is

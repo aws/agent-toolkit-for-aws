@@ -67,6 +67,19 @@ had to carry a permanent `compliance: null` special case as a result. Now that t
 question fires, `estimate-infra.md`'s Part 7 hard-trigger-1 first clause is no longer
 permanently true — it evaluates normally against the recorded `compliance` array.
 
+**Compliance follow-up sub-flow (fires only when Q-A1c selects a real regime).** When
+`compliance` resolves to one or more real regimes (not `[]`/`["unknown"]`), run
+`references/vendored/compliance/compliance-core.md` Part 1 — the source-cloud-agnostic follow-up
+questions CQ1 (data classification), CQ2 (key management), CQ3 (audit-log retention), CQ4
+(network isolation), CQ5 (attestation, optional). `clarify-assemble.md` presents them as one
+batch after the essentials; they are ESSENTIAL-when-fired but defaultable to that file's Part 2
+per-regime defaults. Record each under `design_constraints` (`data_classification`,
+`key_management`, `audit_log_retention_years`, `network_isolation`, `compliance_attestation`) per
+`references/shared/schema-preferences.md`. They drive the compliance service matrix (Config
+conformance pack, Macie, Inspector, GuardDuty plans, CMK, Backup Vault Lock, VPC endpoints, …)
+that Generate emits (`compliance.tf`) and Estimate prices. Skip the sub-flow entirely for
+`[]`/`["unknown"]` — no regime, no extra controls.
+
 ### Q-A1d — Multi-cloud portability
 
 **Disposition:** PROPOSED when compute resources are present; N/A otherwise.

@@ -167,7 +167,7 @@ holds. Everything here is additive to `baseline.tf`.
 
 | # | Capability | Trigger | AWS service → Terraform | Pricing dimension |
 | - | ---------- | ------- | ----------------------- | ----------------- |
-| 1 | **Config conformance pack** | any regime | AWS Config `aws_config_conformance_pack` with the regime's Operational-Best-Practices template (NIST 800-53 Rev 5 → `fedramp`; PCI DSS → `pci`; HIPAA → `hipaa`; CIS → `soc2`) | $0.0010/rule-evaluation (first 100k/mo), tiers down — see cache |
+| 1 | **Config conformance pack** | `soc2`/`pci`/`hipaa`/`fedramp` (AWS publishes no Operational-Best-Practices template for `gdpr`/`ccpa`, and `baseline.tf`'s Config recorder — which the pack depends on — is itself gated to these four; see Part 4 rule 2 and the baseline callout above) | AWS Config `aws_config_conformance_pack` with the regime's Operational-Best-Practices template (NIST 800-53 Rev 5 → `fedramp`; PCI DSS → `pci`; HIPAA → `hipaa`; CIS → `soc2`) | $0.0010/rule-evaluation (first 100k/mo), tiers down — see cache |
 | 2 | **Security Hub CSPM standard** | regime with a managed standard | `aws_securityhub_standards_subscription` — PCI DSS **v4.0.1** (`pci`), CIS AWS Foundations Benchmark (`soc2`), NIST SP 800-53 Rev 5 (`fedramp`). FSBP already in `baseline.tf`. **No HIPAA standard exists** → use the Config conformance pack (row 1) instead | $0.0010/check (first 100k/mo); pay once per check across standards |
 | 3 | **Macie (sensitive data discovery)** | `data_classification` ∋ pii/phi/cardholder | `aws_macie2_account` + `aws_macie2_classification_job` on data buckets | bucket monitoring + GB inspected — usage-driven, see cache |
 | 4 | **Inspector (vuln management)** | `pci` or `fedramp`, or any regime with EC2/ECR/Lambda present | `aws_inspector2_enabler` for `["EC2","ECR","LAMBDA"]` present in the design | per-resource, usage-driven — see cache |
@@ -240,7 +240,7 @@ as its own line in the report so a founder sees exactly what the regime adds. Ru
   | `pci`  | ~$25–80/mo (+ PCI standard, Macie on cardholder buckets, Inspector, WAF rules) + Network Firewall $284+/mo/AZ **only if enabled** |
   | `hipaa`| ~$30–90/mo (+ HIPAA Config pack, Macie on PHI, CMK, 6-yr retention + Backup Vault Lock) |
   | `fedramp` | ~$40–120/mo baseline **+ CloudHSM ~$2,300/mo (2 HSMs) and Network Firewall if enabled** — flag that FedRAMP realistically needs specialist engagement |
-  | `gdpr` | ~$10–40/mo (Config pack + Macie on PII + EU-region pinning, no extra service cost) |
+  | `gdpr` | ~$40–130/mo (Part 2 defaults gdpr to `pii`/`cmk`/`private_preferred`, so this is Macie on PII + GuardDuty protection plans + KMS CMK + VPC interface endpoints + EU-region pinning — no Config conformance pack: Part 3 row 1 fires only for `soc2`/`pci`/`hipaa`/`fedramp`) |
   | `ccpa` | ~$5–20/mo (retention + logging; no mandated extra services) |
 
 These are **estimates, labeled "Est."** like every other figure, with the standard
