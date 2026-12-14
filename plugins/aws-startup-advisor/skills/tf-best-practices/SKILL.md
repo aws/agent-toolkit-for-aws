@@ -127,6 +127,12 @@ require exit 0. The checker enforces the shared v2 completion contract. Its
 | `1`  | `POLICY_FAIL` | violations present | read `violations[]`, edit the named `.tf` sites, re-run (caller's retry budget) |
 | `2`  | (usage error) | bad path / IO      | surface to user; do not treat as pass                                           |
 
+The `POLICY_OK`/`POLICY_FAIL` line carries a `checks=` list naming the checks that ran; the
+compliance checks appear there **only** when the declared regime set intersects their trigger,
+so an empty or regime-free run lists none of them. An unrecognized compliance regime also prints
+a `POLICY_WARN | unrecognized compliance regime(s): …` line to stderr — advisory only, it does
+not change the exit code.
+
 ### Verdict shape (`--json`)
 
 ```json
@@ -263,7 +269,8 @@ authoring-only residue are documented in `references/security-posture-rules.md`
 - **`compliance_vpc_flow_logs`** (`pci`/`hipaa`/`fedramp`) — a stack that manages an `aws_vpc`
   must emit an `aws_flow_log`. No managed `aws_vpc` ⇒ fail open.
 - **`compliance_s3_access_logging`** (`pci`/`hipaa`/`fedramp`) — a stack with any `aws_s3_bucket`
-  must emit at least one `aws_s3_bucket_logging`. Per-bucket coverage stays authoring-only.
+  must wire up S3 access logging: a standalone `aws_s3_bucket_logging` resource **or** an inline
+  `logging {}` block on a bucket. Per-bucket coverage stays authoring-only.
 - **`compliance_customer_managed_kms`** (`pci`/`hipaa`/`fedramp`) — each `aws_secretsmanager_secret`
   must set `kms_key_id` (absent ⇒ AWS-managed key ⇒ fires, per secret). Any present value
   (incl. a variable) satisfies it, so an external CMK never false-fires.

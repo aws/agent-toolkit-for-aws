@@ -57,8 +57,9 @@ it never fires on a variable-driven or externally-managed construct it cannot se
     VPC (aws_vpc present) but has no aws_flow_log. Fail-open when no aws_vpc (the VPC
     is externally managed / data-source / variable — not visible here).
   - compliance_s3_access_logging (regime ∋ pci|hipaa|fedramp): when the stack creates
-    an aws_s3_bucket but has no aws_s3_bucket_logging anywhere. Per-bucket coverage
-    (which bucket is the app bucket vs the log sink) is authoring-only — not checked.
+    an aws_s3_bucket but wires up access logging nowhere — neither a standalone
+    aws_s3_bucket_logging resource NOR an inline logging {} block on a bucket. Per-bucket
+    coverage (which bucket is the app bucket vs the log sink) is authoring-only — not checked.
   - compliance_customer_managed_kms (regime ∋ pci|hipaa|fedramp): per
     aws_secretsmanager_secret that literally omits kms_key_id (so it falls back to the
     AWS-managed key). A present kms_key_id of ANY value (ARN, resource ref, or var)

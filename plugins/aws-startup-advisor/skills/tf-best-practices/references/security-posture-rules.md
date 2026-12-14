@@ -550,7 +550,7 @@ positive. When `--compliance` is absent/empty, none of these run.
 | `rule`                            | Regime trigger            | Fires when…                                                                                                            | Fail-open (does **not** fire) when…                                                                                                   |
 | --------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `compliance_vpc_flow_logs`        | `pci`/`hipaa`/`fedramp`   | the stack manages an `aws_vpc` **and** no `aws_flow_log` exists anywhere                                               | no managed `aws_vpc` (VPC is a data source / variable — not visible)                                                                  |
-| `compliance_s3_access_logging`    | `pci`/`hipaa`/`fedramp`   | the stack creates an `aws_s3_bucket` **and** no `aws_s3_bucket_logging` exists anywhere                                | no `aws_s3_bucket`. **Per-bucket coverage stays authoring-only** — distinguishing the app bucket from the log sink would risk a false positive |
+| `compliance_s3_access_logging`    | `pci`/`hipaa`/`fedramp`   | the stack creates an `aws_s3_bucket` **and** access logging is wired up nowhere — neither a standalone `aws_s3_bucket_logging` nor an inline `logging {}` block on a bucket | no `aws_s3_bucket`. **Per-bucket coverage stays authoring-only** — distinguishing the app bucket from the log sink would risk a false positive |
 | `compliance_customer_managed_kms` | `pci`/`hipaa`/`fedramp`   | an `aws_secretsmanager_secret` literally omits `kms_key_id` (falls back to the AWS-managed key). Fires **per secret**  | `kms_key_id` is present with **any** value (ARN, resource ref, or `var.x`) — the value is not inspected, so an external/variable CMK is accepted |
 | `compliance_secret_rotation`      | `soc2`/`pci`/`hipaa`/`fedramp` | the stack has an `aws_secretsmanager_secret` **and** no `aws_secretsmanager_secret_rotation` exists anywhere      | no `aws_secretsmanager_secret`. **Per-secret pairing stays authoring-only** — matching each rotation's `secret_id` would risk a false positive on a variable-driven id |
 
@@ -558,7 +558,7 @@ positive. When `--compliance` is absent/empty, none of these run.
 positive on a hard completion gate):
 
 - **Per-bucket** S3-logging coverage and **per-secret** rotation pairing — the gate requires the
-  control to exist at all (≥1 `aws_s3_bucket_logging` / ≥1 `aws_secretsmanager_secret_rotation`),
+  control to exist at all (≥1 `aws_s3_bucket_logging` **or** an inline `logging {}` block / ≥1 `aws_secretsmanager_secret_rotation`),
   but "every application bucket is logged" and "every secret has its own rotation" need a
   resource-to-resource correlation the static reader deliberately does not attempt.
 - **Whether a referenced KMS key is truly customer-managed** — the gate requires a secret to
