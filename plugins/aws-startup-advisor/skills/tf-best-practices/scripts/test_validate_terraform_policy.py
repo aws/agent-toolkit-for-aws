@@ -1436,3 +1436,97 @@ def test_normalize_compliance_unit() -> None:
     assert norm("PCI, HIPAA ") == frozenset({"pci", "hipaa"})
     assert norm("soc2,none,fedramp") == frozenset({"soc2", "fedramp"})
     assert norm("gdpr,ccpa") == frozenset({"gdpr", "ccpa"})
+    # An unrecognized token is kept (so main() can warn about it) but, being outside
+    # every trigger set, it fires and advertises nothing.
+    assert norm("pci-dss") == frozenset({"pci-dss"})
+    assert norm("pci-dss") & VALIDATOR._RECOGNIZED_REGIMES == frozenset()
+
+
+def test_unrecognized_compliance_token_warns_but_does_not_fail() -> None:
+    """A regime token outside soc2/pci/hipaa/fedramp/gdpr/ccpa (a typo, or a value
+    that was not comma-split like `soc2;pci` / `pci hipaa`) fires no rule, so the
+    checker warns on stderr and leaves the exit code to the real verdict — it must
+    not become stricter than the generator, which lowercases a user-specified Q2
+    array without validating it. The checks= line advertises no compliance check."""
+    for token in ("pci-dss", "soc2;pci", "pci hipaa"):
+        code, out = run_policy_validator(BAD_COMPLIANCE_MISSING_FLOW_LOG, compliance=token)
+        assert code == 0, f"token={token!r}: {out}"
+        assert "POLICY_OK" in out, f"token={token!r}: {out}"
+        assert "POLICY_WARN" in out, f"token={token!r}: {out}"
+        assert "unrecognized compliance regime" in out, f"token={token!r}: {out}"
+        # No compliance control ran, so none is advertised.
+        assert "compliance_vpc_flow_logs" not in out, f"token={token!r}: {out}"
+        assert "compliance_secret_rotation" not in out, f"token={token!r}: {out}"
+
+
+def test_compliance_checks_line_advertises_only_intersecting_rules() -> None:
+    """The checks= line names a compliance rule only when the declared regime
+    intersects its trigger set, so it never claims a control that did not run."""
+    # soc2 alone gates rotation only.
+    code, out = run_policy_validator(GOOD_COMPLIANCE_CONTROLS, compliance="soc2")
+    assert code == 0, out
+    assert "compliance_secret_rotation" in out
+    for rule in (
+        "compliance_vpc_flow_logs",
+        "compliance_s3_access_logging",
+        "compliance_customer_managed_kms",
+    ):
+        assert rule not in out, out
+    # pci gates all four.
+    code, out = run_policy_validator(GOOD_COMPLIANCE_CONTROLS, compliance="pci")
+    assert code == 0, out
+    for rule in (
+        "compliance_vpc_flow_logs",
+        "compliance_s3_access_logging",
+        "compliance_customer_managed_kms",
+        "compliance_secret_rotation",
+    ):
+        assert rule in out, out
+    # gdpr/ccpa gate nothing statically → no compliance rule advertised.
+    code, out = run_policy_validator(GOOD_COMPLIANCE_CONTROLS, compliance="gdpr,ccpa")
+    assert code == 0, out
+    assert "compliance_" not in out, out
+
+
+def test_compliance_s3_logging_inline_block_satisfies_rule() -> None:
+    """A bucket that wires access logging through its own inline `logging {
+    target_bucket = ... }` block (deprecated, but accepted by the pinned provider)
+    satisfies the S3 access-logging rule just as a standalone aws_s3_bucket_logging
+    does — failing it would contradict the fail-open-on-ambiguity contract."""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "storage.tf").write_text(
+            '''
+resource "aws_s3_bucket" "logs" {
+  bucket = "example-access-logs"
+}
+resource "aws_s3_bucket" "app" {
+  bucket = "example-app-bucket"
+  logging {
+    target_bucket = aws_s3_bucket.logs.id
+    target_prefix = "app/"
+  }
+}
+'''
+        )
+        code, out = run_policy_validator(Path(tmp), compliance="hipaa")
+    assert code == 0, out
+    assert "POLICY_OK" in out, out
+
+
+def test_compliance_s3_logging_commented_inline_block_still_fails() -> None:
+    """An inline logging block that appears only inside a comment is not real
+    config, so the rule still fires — the lexer-backed block reader ignores it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "storage.tf").write_text(
+            '''
+resource "aws_s3_bucket" "app" {
+  bucket = "example-app-bucket"
+  # logging {
+  #   target_bucket = "some-log-bucket"
+  # }
+}
+'''
+        )
+        code, out = run_policy_validator(Path(tmp), compliance="hipaa")
+    assert code == 1, out
+    assert "compliance_s3_access_logging" in out, out

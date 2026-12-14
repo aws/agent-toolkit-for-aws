@@ -1141,6 +1141,26 @@ _S3_LOGGING_REGIMES = frozenset({"pci", "hipaa", "fedramp"})
 _KMS_REGIMES = frozenset({"pci", "hipaa", "fedramp"})
 _SECRET_ROTATION_REGIMES = frozenset({"soc2", "pci", "hipaa", "fedramp"})
 
+# The regimes this skill's clarify flow records (compliance-core.md Q2). A token
+# outside this set is a typo or an unsupported framework (e.g. `pci-dss`, or a
+# `soc2;pci` / `pci hipaa` value that was not comma-split): it fires no rule here,
+# so the checker warns about it rather than silently claiming enforcement.
+_RECOGNIZED_REGIMES = frozenset(
+    {"soc2", "pci", "hipaa", "fedramp", "gdpr", "ccpa"}
+)
+
+# Rule name → trigger set, in output order. main() advertises a compliance check
+# on the `checks=` line only when the declared regime set intersects its trigger
+# set, so the line never claims a control that did not run (soc2 alone advertises
+# only compliance_secret_rotation; gdpr/ccpa, or an unrecognized token, advertise
+# none). The trigger sets are the same ones each check function guards on.
+_COMPLIANCE_CHECK_TRIGGERS: tuple[tuple[str, frozenset[str]], ...] = (
+    ("compliance_vpc_flow_logs", _FLOW_LOG_REGIMES),
+    ("compliance_s3_access_logging", _S3_LOGGING_REGIMES),
+    ("compliance_customer_managed_kms", _KMS_REGIMES),
+    ("compliance_secret_rotation", _SECRET_ROTATION_REGIMES),
+)
+
 
 def _normalize_compliance(raw: str | None) -> frozenset[str]:
     """Parse the --compliance value into a normalized regime set.
@@ -1222,17 +1242,29 @@ def check_compliance_s3_access_logging(
     """pci/hipaa/fedramp: a stack with S3 buckets must emit S3 access logging.
 
     Gating evidence is a managed `aws_s3_bucket`. Fires once when a gating regime
-    is declared, a bucket exists, and no aws_s3_bucket_logging exists anywhere.
-    Per-bucket coverage (which bucket is the application bucket vs the dedicated
-    access-log sink) is NOT checked — distinguishing them statically would risk
-    false positives, so it stays authoring-only; the gate only requires that
-    access logging is wired up at all.
+    is declared, a bucket exists, and access logging is wired up nowhere — neither
+    as a standalone `aws_s3_bucket_logging` resource NOR as an inline `logging {
+    target_bucket = ... }` block on a bucket (deprecated, but still accepted by the
+    pinned provider `~> 5.80`). Per-bucket coverage (which bucket is the application
+    bucket vs the dedicated access-log sink) is NOT checked — distinguishing them
+    statically would risk false positives, so it stays authoring-only; the gate only
+    requires that access logging is wired up at all.
     """
     if not (compliance & _S3_LOGGING_REGIMES):
         return []
     if not _resource_present(tf_files, "aws_s3_bucket"):
         return []
     if _resource_present(tf_files, "aws_s3_bucket_logging"):
+        return []
+    # A bucket that configures access logging with its own inline `logging` block
+    # does have access logging, so the deprecated-but-valid form satisfies the gate
+    # just as the standalone resource does — failing it here would contradict the
+    # fail-open-on-ambiguity contract.
+    if any(
+        _own_blocks(body, "logging")
+        for _, content in tf_files
+        for _name, body, _line in _extract_blocks(content, "aws_s3_bucket")
+    ):
         return []
     rel_path, line = _first_resource_site(tf_files, "aws_s3_bucket")
     return [
@@ -1395,6 +1427,20 @@ def main() -> int:
         return 2
 
     compliance = _normalize_compliance(args.compliance)
+    # Warn (do not fail) on a token outside the recognized regime set: it fires no
+    # rule here, so silently dropping it would let the checks= line below omit it
+    # without explanation. The exit code is left to the actual rule verdict, so the
+    # gate is never stricter than the generator, which lowercases a user-specified
+    # Q2 array without validating it.
+    unrecognized = sorted(compliance - _RECOGNIZED_REGIMES)
+    if unrecognized:
+        print(
+            "POLICY_WARN | unrecognized compliance regime(s): "
+            f"{', '.join(unrecognized)} | recognized: "
+            f"{', '.join(sorted(_RECOGNIZED_REGIMES))} | no compliance rule fires "
+            "for them",
+            file=sys.stderr,
+        )
     ok, violations = validate(terraform_dir, compliance)
 
     if args.json is not None:
@@ -1414,13 +1460,15 @@ def main() -> int:
         "no_wildcard_iam,rds_encryption,elasticache_encryption,"
         "elasticache_cluster_encryption"
     )
-    # Only advertise the compliance checks when a regime was actually declared, so
-    # the no-signal output line is unchanged from before this flag existed.
-    if compliance:
-        checks += (
-            ",compliance_vpc_flow_logs,compliance_s3_access_logging,"
-            "compliance_customer_managed_kms,compliance_secret_rotation"
-        )
+    # Advertise a compliance check only when the declared regime set intersects its
+    # trigger set, so the line reflects what actually ran: no signal leaves it
+    # unchanged from before this flag existed, and a non-gating or unrecognized
+    # regime (gdpr/ccpa, `pci-dss`, …) adds nothing rather than overclaiming.
+    advertised = [
+        rule for rule, triggers in _COMPLIANCE_CHECK_TRIGGERS if compliance & triggers
+    ]
+    if advertised:
+        checks += "," + ",".join(advertised)
 
     if ok:
         print(f"POLICY_OK | checks={checks}")
