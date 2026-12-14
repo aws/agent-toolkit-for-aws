@@ -26,9 +26,20 @@ resource "aws_s3_bucket" "tfstate" {
 }
 
 # --- Dedicated S3 server-access-log sink. Itself exempt from access logging (it is the
-#     log target); per-bucket coverage is authoring-only, so the gate accepts the sink. ---
+#     log target); per-bucket coverage is authoring-only, so the gate accepts the sink.
+#     SSE-S3 (AES256), not SSE-KMS: S3 server access logging requires the destination to
+#     use SSE-S3, and the destination must have no Object Lock default retention. ---
 resource "aws_s3_bucket" "s3_access_logs" {
   bucket = "example-s3-access-logs"
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "s3_access_logs" {
+  bucket = aws_s3_bucket.s3_access_logs.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
 }
 
 resource "aws_s3_bucket_policy" "s3_access_logs" {

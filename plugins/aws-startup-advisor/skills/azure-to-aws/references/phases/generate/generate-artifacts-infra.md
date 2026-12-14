@@ -203,12 +203,19 @@ as no frameworks. `["unknown"]` does not add Config or Security Hub.
    - `aws_s3_bucket.config_logs` plus public-access block, SSE, versioning, lifecycle, and a
      bucket policy for `config.amazonaws.com`
    - `aws_s3_bucket.s3_access_logs` — a dedicated S3 server-access-log sink — plus public-access
-     block, SSE, versioning, lifecycle, and a bucket policy granting `logging.s3.amazonaws.com`
+     block, SSE-S3 (`aws_s3_bucket_server_side_encryption_configuration` with
+     `sse_algorithm = "AES256"` — **not** `aws:kms`: S3 server access logging requires the
+     destination bucket to use SSE-S3, and a KMS-encrypted destination can reject the
+     log-delivery writes), no Object Lock default retention, versioning, lifecycle, and a bucket
+     policy granting `logging.s3.amazonaws.com`
      `s3:PutObject` scoped by `aws:SourceAccount = data.aws_caller_identity.current.account_id`.
      The sink is itself exempt from access logging (it is the log target); the policy gate's
      `compliance_s3_access_logging` rule accepts this because per-bucket coverage is authoring-only.
-   - `aws_s3_bucket_logging.cloudtrail_logs` and `aws_s3_bucket_logging.config_logs`, each with
-     `target_bucket = aws_s3_bucket.s3_access_logs.id` and a distinct `target_prefix`.
+   - `aws_s3_bucket_logging.cloudtrail_logs`, `aws_s3_bucket_logging.config_logs`, and
+     `aws_s3_bucket_logging.tfstate` — each with
+     `target_bucket = aws_s3_bucket.s3_access_logs.id` and a distinct `target_prefix`, so every
+     baseline bucket (CloudTrail, Config, remote state) is logged, matching the posture's "every
+     bucket the stack creates".
      **Required:** a regulated run (`pci`/`hipaa`/`fedramp`) whose only buckets are these
      account-baseline buckets would otherwise emit `aws_s3_bucket` with no access logging anywhere
      and fail the `compliance_s3_access_logging` gate on output that followed every instruction.

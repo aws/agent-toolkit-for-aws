@@ -32,6 +32,23 @@ AZURE = SKILLS / "azure-to-aws/references/phases/generate/generate.md"
 HEROKU = SKILLS / "heroku-to-aws/references/phases/generate/generate-assemble.md"
 RENDER = SKILLS / "render-to-aws/references/phases/generate/generate-assemble.md"
 
+# The three baseline specs that must emit S3 access logging for the account-baseline buckets
+# under a gating regime (pci/hipaa/fedramp), to a dedicated SSE-S3 sink. The
+# good-compliance-baseline-buckets gate fixture mirrors this shape; these pins tie the specs to
+# it, so deleting the sink/logging bullets fails a wiring assertion, not only a line-count pin.
+BASELINE_SPECS = {
+    "gcp-to-aws": SKILLS / "gcp-to-aws/references/phases/generate/generate-artifacts-infra.md",
+    "azure-to-aws": SKILLS / "azure-to-aws/references/phases/generate/generate-artifacts-infra.md",
+    "heroku-to-aws": SKILLS / "heroku-to-aws/references/phases/generate/generate-terraform.md",
+}
+# Every baseline bucket is logged — the posture row's "every bucket the stack creates".
+_BASELINE_LOGGING_TOKENS = (
+    "aws_s3_bucket.s3_access_logs",
+    "aws_s3_bucket_logging.cloudtrail_logs",
+    "aws_s3_bucket_logging.config_logs",
+    "aws_s3_bucket_logging.tfstate",
+)
+
 # Each wired caller: its doc, the authoritative persisted regime source it must name, and the
 # exact byte-identical no-regime clause. The clause is pinned verbatim (not a bare "unchanged"
 # substring, which already occurs elsewhere in gcp's generate.md) so deleting the wiring fails.
@@ -122,6 +139,20 @@ def test_each_wired_skill_no_regime_path_is_byte_identical() -> None:
     for skill, (doc, _source, clause) in WIRED.items():
         text = _norm(doc)
         assert _norm_str(clause) in text, f"{skill} lost its byte-identical no-regime clause"
+
+
+def test_each_baseline_spec_emits_s3_access_logging_for_the_baseline_buckets() -> None:
+    """The gate only checks that *some* S3 access logging exists, so nothing tied the three
+    baseline specs to the good-compliance-baseline-buckets fixture — deleting the sink/logging
+    bullets left the suites green but for line-count pins. Pin each spec to the sink + the
+    per-baseline-bucket logging it must emit (CloudTrail, Config, remote state), matching the
+    fixture and the posture row's "every bucket the stack creates"."""
+    for skill, path in BASELINE_SPECS.items():
+        text = _norm(path)
+        for token in _BASELINE_LOGGING_TOKENS:
+            assert f"`{token}`" in text, f"{skill} baseline spec must name `{token}`"
+        # The sink must be SSE-S3 (AES256), not SSE-KMS — S3 access logging requires it.
+        assert "AES256" in text, f"{skill} baseline sink must specify SSE-S3 (AES256)"
 
 
 def test_render_direct_gate_is_not_wired() -> None:
