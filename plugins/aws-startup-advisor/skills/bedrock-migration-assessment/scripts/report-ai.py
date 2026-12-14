@@ -409,6 +409,12 @@ def render_assumptions(ctx: dict) -> str:
     note = (est.get("migration_cost_considerations") or {}).get("note")
     if note:
         items.append(e(note))
+    # Surface the Clarify caveats (Q1.5 compliance / AQ1 EU AI Act not confirmed by the user) that
+    # clarify-ai-only.md writes to metadata.report_caveats so the report honors the promise to show
+    # them; without this they were written and never rendered.
+    for caveat in (prefs.get("metadata") or {}).get("report_caveats") or []:
+        if isinstance(caveat, str) and caveat.strip():
+            items.append(e(caveat))
     return _section("exec-assumptions", _ul(items))
 
 
@@ -673,32 +679,47 @@ def render_security(ctx: dict) -> str:
 # EU AI Act posture (Part 7 of ai-security-core.md). Rendered only when design_constraints.ai_regime applies.
 # No untrusted data reaches this section, so the literals carry their own intentional <code>/<strong> markup.
 def render_ai_regime(ctx: dict) -> str:
-    regime = _ai_regime(ctx["data"]["preferences.json"])
+    prefs = ctx["data"]["preferences.json"]
+    regime = _ai_regime(prefs)
     tier, generated = regime["eu_ai_act_tier"], ctx["generated"]
+    # A security posture (guardrail + invocation logging) is set up only when a compliance regime
+    # was selected (Q1.5) — the same signal that keeps the security appendix. When it was not, a
+    # high-risk run has no logging destination to extend, so the retention obligation becomes a
+    # step the user must take rather than a description of a posture that does not exist.
+    has_posture = bool(_regimes(prefs))
     intro = ("Your EU AI Act answer classifies this workload, so the report carries the obligations below. This is a "
              "regulatory posture scaffolded on the NIST AI RMF (Govern, Map, Measure, Manage) and ISO/IEC 42001, not legal "
              "advice: you remain responsible for the classification and any conformity assessment.")
     if tier == "high_risk":
         card = ("<code>ai-system-card.md</code> in the migration folder records" if generated
                 else "an <code>ai-system-card.md</code> artifact (generate the migration artifacts) will record")
-        controls = [
+        logging_control = (
             "Logging retention: the Bedrock model-invocation logs are kept for the AI Act record-keeping window — at least "
             "six months (Art. 19), longer where sectoral law requires — on the KMS-encrypted, IAM-restricted destination of "
-            "the security posture.",
+            "the security posture." if has_posture else
+            "Logging retention: no compliance regime was selected, so the migration configures no invocation-logging posture. "
+            "Enable Bedrock model-invocation logging to a KMS-encrypted, IAM-restricted destination and keep the logs for at "
+            "least six months (Art. 19), longer where sectoral law requires — this is a step you must take.")
+        controls = [
+            logging_control,
             "Human oversight (Art. 14): a reviewer who can interpret the output, override it, and halt the system must be "
             "documented and operational before go-live. Bedrock does not provide this; it is an application control.",
             "Risk-management system (Art. 9): maintain a continuous identify, evaluate, mitigate and monitor process over the "
             "lifecycle, evidenced by the safety eval and the invocation logs.",
             f"System card: {card} the intended purpose, the data processed, known limitations, the oversight measure, and the "
             "model and guardrail configuration — the seed of the Art. 11 technical documentation, not a substitute for it.",
-            "Conformity assessment (Art. 43): outside this assessment. Engage your AWS account team and/or an EU AI Act "
-            "conformity-assessment partner or notified body; this skill does not perform it.",
+            "Conformity assessment (Art. 43): outside this assessment, and the procedure depends on the use — most high-risk "
+            "uses (Annex III points 2–8) take the internal-control route (Annex VI, no notified body), while biometrics "
+            "(point 1) may require a notified body. Check which applies and engage your AWS account team and/or an EU AI Act "
+            "conformity-assessment partner; this skill does not perform it.",
         ]
         body = f'<p>{e(intro)} This workload is <strong>high-risk</strong>.</p>\n{_ul(controls)}'
     elif tier == "limited":
         controls = [
-            "Transparency (Art. 50): end users must be told the content is AI-generated. Surface the disclosure in the "
-            "product interface; the migration README carries it as a step for the client code.",
+            "AI-interaction notice (Art. 50(1)): tell people they are interacting with an AI system, unless it is obvious "
+            "from the context. This is separate from the AI-generated-content disclosure below.",
+            "Transparency (Art. 50(2)/(4)): end users must be told the content is AI-generated. Surface the disclosure in "
+            "the product interface; the migration README carries it as a step for the client code.",
             "Output marking: where the target model supports a machine-readable watermark or provenance metadata, enable it; "
             "where it does not, the disclosure stays a product-interface obligation on the application.",
         ]

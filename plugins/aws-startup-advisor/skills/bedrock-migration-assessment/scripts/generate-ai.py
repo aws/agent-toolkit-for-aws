@@ -365,6 +365,11 @@ def build_plan(run_dir: Path) -> dict:
         disclosures.append("Estimate has no projected Bedrock figure, so setup_bedrock.sh creates no budget until you export BUDGET_USD.")
     disclosures.append("Generate does not scan code: if the app keeps client.responses.retrieve/cancel/delete on a runtime Responses route, "
                        "add bedrock:GetInvoke/CancelInvoke/DeleteInvoke on project/default (iam_policy.py --stored-response-ops).")
+    # ai-security-core.md row 11 (OWASP LLM10): recommended on every workload and free, so it is
+    # surfaced ungated alongside the budget the migration always emits.
+    disclosures.append("Cap tokens and request rate per principal (per API key or tenant) in the application to bound "
+                       "denial-of-wallet and unbounded consumption (OWASP LLM10); the AWS Budgets budget and Cost Anomaly "
+                       "Detection monitor setup_bedrock.sh creates back it. Free and recommended on every workload.")
     integration = profile.get("integration") or {}
     compliance = [c for c in design_plan["constraints"]["compliance"]["value"] or [] if c not in ("none", "unknown")]
     regime = design_plan["constraints"]["ai_regime"]["value"]
@@ -374,13 +379,21 @@ def build_plan(run_dir: Path) -> dict:
     if high_risk:
         disclosures.append("EU AI Act high-risk: write ai-migration/ai-system-card.md (intended use, data, limitations, human "
                            "oversight, and the model and guardrail configuration) — it seeds the Art. 11 technical documentation.")
-        disclosures.append("EU AI Act high-risk: document a human-oversight measure (Art. 14) and keep model-invocation logs for "
-                           "at least six months (Art. 19) before go-live.")
-        disclosures.append("EU AI Act high-risk: the conformity assessment (Art. 43) is out of scope — engage your AWS account team "
-                           "and/or an EU AI Act conformity-assessment partner or notified body; this skill does not perform it.")
+        # Whether invocation logging already exists depends on Q1.5: the posture (guardrail +
+        # logging) is set up only for a real compliance regime. With none selected, the six-month
+        # retention becomes a step the user must take, not an extension of a destination that exists.
+        log_step = ("keep the security posture's model-invocation logs for at least six months (Art. 19)" if compliance else
+                    "enable Bedrock model-invocation logging to a KMS-encrypted, IAM-restricted destination and keep it at least "
+                    "six months (Art. 19) — no compliance regime was selected, so the migration sets up no logging posture")
+        disclosures.append(f"EU AI Act high-risk: document a human-oversight measure (Art. 14) and {log_step} before go-live.")
+        disclosures.append("EU AI Act high-risk: the conformity assessment (Art. 43) is out of scope — most high-risk uses (Annex III "
+                           "points 2-8) use internal control (Annex VI, no notified body) while biometrics (point 1) may need a notified "
+                           "body, so check which procedure applies and engage your AWS account team and/or an EU AI Act "
+                           "conformity-assessment partner; this skill does not perform it.")
     elif ai_regime_applies and ai_act_tier == "limited":
-        disclosures.append("EU AI Act limited-risk: disclose to end users that the content is AI-generated (Art. 50) — add the "
-                           "disclosure to the client code and enable output marking where the target model supports it.")
+        disclosures.append("EU AI Act limited-risk: tell people they are interacting with an AI system (Art. 50(1)) and disclose to end "
+                           "users that the content is AI-generated (Art. 50(2)/(4)) — add both to the client code and enable output "
+                           "marking where the target model supports it.")
     has_runtime = any(r["endpoint"] != "bedrock-mantle" for r in routes)
     guardrail = _guardrail_plan(compliance, ready["migration_id"], region) if compliance and has_runtime else None
     # Build the IAM policy now and read back the ARNs it actually conditions with the

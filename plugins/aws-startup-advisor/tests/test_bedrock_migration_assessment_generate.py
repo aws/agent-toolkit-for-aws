@@ -1445,6 +1445,20 @@ def test_check_requires_a_complete_system_card_on_a_high_risk_run(tmp_path: Path
     assert "system_card_incomplete" in {e["code"] for e in GEN.check_generation(gen, plan, run)["errors"]}
 
 
+def test_the_per_principal_budget_disclosure_is_always_present(tmp_path: Path) -> None:
+    # ai-security-core.md row 11 (OWASP LLM10) is recommended on every workload and free, so it is
+    # emitted ungated and reaches the README on every run.
+    plan = GEN.build_plan(_run(tmp_path, "bma-generate-same-model"))
+    assert any("per principal" in d and "LLM10" in d for d in plan["disclosures"])
+
+
+def test_high_risk_logging_disclosure_is_a_user_step_without_a_posture(tmp_path: Path) -> None:
+    # The fixture's Q1.5 is none, so no logging posture is set up and enabling it is a user step —
+    # not an extension of a destination that does not exist.
+    plan = GEN.build_plan(_regime_run(tmp_path, "high_risk", True, residency=True))
+    assert any("enable Bedrock model-invocation logging" in d for d in plan["disclosures"])
+
+
 def test_billing_reads_the_model_inside_a_profile_arn() -> None:
     assert GEN.billing(f"arn:aws-us-gov:bedrock:us-gov-west-1:{ACCOUNT}:inference-profile/us-gov.anthropic.claude-sonnet-5") == "marketplace"
 

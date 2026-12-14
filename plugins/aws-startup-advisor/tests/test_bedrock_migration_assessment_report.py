@@ -403,6 +403,43 @@ def test_the_system_card_phrasing_switches_on_whether_artifacts_exist(tmp_path: 
     assert "ai-system-card.md</code> in the migration folder records" in generated
 
 
+def _regime_ctx(tmp_path: Path, compliance: list[str]):
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    prefs = ctx["data"]["preferences.json"]
+    prefs.setdefault("design_constraints", {})["ai_regime"] = {
+        "value": {"eu_ai_act_tier": "high_risk", "applies": True}, "chosen_by": "user"}
+    prefs["design_constraints"]["compliance"] = {"value": compliance, "chosen_by": "user"}
+    return ctx
+
+
+def test_high_risk_logging_control_is_a_user_step_when_no_posture_is_designed(tmp_path: Path) -> None:
+    # Q1.5 none -> no security posture, so the retention obligation is a step the user takes,
+    # not a description of a KMS-encrypted destination that does not exist.
+    text = REPORT.render_ai_regime(_regime_ctx(tmp_path, ["none"]))
+    assert "step you must take" in text and "security posture" not in text and "Art. 19" in text
+
+
+def test_high_risk_logging_control_uses_the_posture_when_a_regime_applies(tmp_path: Path) -> None:
+    text = REPORT.render_ai_regime(_regime_ctx(tmp_path, ["hipaa"]))
+    assert "KMS-encrypted, IAM-restricted destination of the security posture" in text
+
+
+def test_report_caveats_surface_under_assumptions(tmp_path: Path) -> None:
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"].setdefault("metadata", {})["report_caveats"] = [
+        "EU AI Act applicability was not confirmed by the user"]
+    assert "EU AI Act applicability was not confirmed by the user" in REPORT.render_assumptions(ctx)
+
+
+def test_a_minimal_in_scope_run_shows_the_reclassification_note(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")
+    _set_ai_regime(run, "minimal", True)  # applies: true -> in EU scope, minimal risk
+    assert "appendix-ai-regime" in REPORT.plan(run)["sections"]
+    REPORT.write(run, None)
+    text = _html(run)
+    assert '<section id="appendix-ai-regime">' in text and "minimal-risk" in text and "Re-classifying" in text
+
+
 # --------------------------------------------------------------------------- escaping
 
 def test_untrusted_strings_from_the_artifacts_are_escaped(tmp_path: Path) -> None:

@@ -241,18 +241,26 @@ the provider stays responsible for its own classification and conformity assessm
   and guardrail configuration (model ids, the guardrail policy set, invocation logging and KMS).
   It is the seed of the Art. 11 / Annex IV technical documentation, not a substitute for it.
 - **Conformity-assessment handoff.** The EU AI Act conformity assessment (Art. 43) and the
-  technical documentation it requires are outside this assessment. Add a specialist handoff,
-  modeled on the deferred-service pattern: direct the user to **engage their AWS account team
-  and/or an EU AI Act conformity-assessment partner or notified body**. Do not imply this
-  skill performs the assessment or that it is self-serve.
+  technical documentation it requires are outside this assessment. The applicable **procedure
+  depends on the use**: most high-risk uses (Annex III points 2–8) follow **internal control**
+  (Annex VI), which does **not** involve a notified body, while **biometrics** (Annex III
+  point 1) may require one (Art. 43(1)). Add a specialist handoff, modeled on the
+  deferred-service pattern: tell the user to **check which procedure applies** and to **engage
+  their AWS account team and/or an EU AI Act conformity-assessment partner (a notified body only
+  where the biometric procedure applies)**. Do not imply this skill performs the assessment or
+  that it is self-serve.
 
 ### Limited-risk (`eu_ai_act_tier: "limited"`)
 
-- **Transparency / AI disclosure (Art. 50).** Surface a user-facing disclosure requirement —
-  end users must be told the content is AI-generated — in the report, and emit it as a
-  client-code TODO in the migration README. Where the target model supports **output marking**
-  (a machine-readable watermark or provenance metadata), recommend enabling it; where it does
-  not, the disclosure stays a UI/UX obligation on the application.
+- **AI-interaction notice (Art. 50(1)).** Where end users interact directly with the system,
+  they must be told they are dealing with an AI system unless it is obvious from the context.
+  Surface this in the report and emit it as a client-code TODO — it is distinct from, and
+  additional to, the AI-generated-content disclosure below.
+- **Transparency / AI-content disclosure (Art. 50(2)/(4)).** Surface a user-facing disclosure
+  requirement — end users must be told the content is AI-generated — in the report, and emit it
+  as a client-code TODO in the migration README. Where the target model supports **output
+  marking** (a machine-readable watermark or provenance metadata), recommend enabling it; where
+  it does not, the disclosure stays a UI/UX obligation on the application.
 
 ### Minimal-risk (`eu_ai_act_tier: "minimal"`)
 
@@ -298,8 +306,9 @@ All under `https://docs.aws.amazon.com/bedrock/latest/userguide/` or `aws.amazon
 
 - **EU AI Act** — Regulation (EU) 2024/1689: Art. 9 (risk-management system), Art. 11 +
   Annex IV (technical documentation), Art. 12 and Art. 19 (record-keeping / automatically
-  generated logs and their retention), Art. 14 (human oversight), Art. 43 (conformity
-  assessment), Art. 50 (transparency / AI-generated-content disclosure) —
+  generated logs and their retention), Art. 14 (human oversight), Art. 43 + Annex VI
+  (conformity assessment — internal control, no notified body for Annex III points 2–8),
+  Art. 50(1) (AI-interaction notice) and Art. 50(2)/(4) (AI-generated-content disclosure) —
   `https://eur-lex.europa.eu/eli/reg/2024/1689/oj`
 - **NIST AI Risk Management Framework 1.0** (Govern / Map / Measure / Manage) —
   `https://www.nist.gov/itl/ai-risk-management-framework`
