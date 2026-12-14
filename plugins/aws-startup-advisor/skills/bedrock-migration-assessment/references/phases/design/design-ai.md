@@ -53,6 +53,8 @@ Read `constraints.target_region` and `constraints.compliance`.
 
 Every constraint that changed a model or Region is recorded in `regional_warnings[]` or in the row's `capability_gaps[]`, and the summary names each regime that shaped the design.
 
+**AI-security posture.** From the applied regime(s) — and any data-sensitivity signal in `constraints` — derive the Bedrock security posture per `references/vendored/ai/ai-security-core.md`: the Guardrail policy set (content filters, denied topics, managed-PII, contextual grounding), model-invocation logging with a customer-managed KMS key, network isolation via `bedrock-runtime` VPC interface endpoints, and least-privilege IAM that pins `bedrock:GuardrailIdentifier`. This posture is not a model or Region filter, so it adds no `regional_warnings[]` and no new design field; name it in the Step 8 summary, and Generate writes the concrete setup steps and their cost into the migration README. When compliance is `none`, `unknown`, or absent, recommend the baseline posture (a Guardrail for prompt-injection and PII plus invocation logging) as optional hardening rather than a requirement.
+
 ## Step 2: Choose a target per row
 
 Apply `bedrock-pricing-cache.md`'s target policy and the lifecycle restrictions in `ai-model-lifecycle.md` before every choice. A `restricted (…)` model is never chosen unless the user asks for that frontier model by name, and then its data-retention opt-in is stated in the same sentence.
@@ -146,5 +148,6 @@ In under 25 lines:
 2. A table per row: source model, Bedrock target, how it was chosen (`selection_basis`, in words), endpoint (`bedrock-mantle (<selector>, <source>)` or `bedrock-runtime`), price comparison, assessment. Under the table, name each target that was chosen by rule and not tested, with the other candidates to compare.
 3. The integration pattern and migration complexity.
 4. Capability gaps, including every disclosed Mantle requirement, every `not_designed[]` source, and every `capability_gaps[]` entry from Step 0.
-5. The compliance regimes applied, or the caveat when compliance was not confirmed.
+5. The compliance regimes applied, or the caveat when compliance was not confirmed, and the AI-security posture they imply (Guardrails, invocation logging + KMS, VPC endpoints, IAM `GuardrailIdentifier`) — noting the concrete setup steps and their cost land in the Generate migration README.
 6. That Estimate runs next.
+7. _(PROPOSED copy, pending sign-off — present this as a proposal, not an approved step.)_ An offer to start Bedrock model access now, because access is granted separately from quota and approval is not immediate: run the read-only Access check (§ Checks in `SKILL.md`; `references/checks/access-check.md`) on these targets to see which are reachable, and for any that is not, hand off to `bedrock-model-access-for-startups` to begin the request (and, for an Anthropic Claude model earlier than Opus 4.7, the one-time First-Time-Use form). This skill only reads availability — it never requests access and never submits an agreement. In a combined run (a `host-answers.json` is in the run directory), make this offer once: skip it when `host-answers.json` already records `access_offer.offered`, and when it is made the host records it (its Clarify/Estimate step runs `bma-handoff.py access-offer`).

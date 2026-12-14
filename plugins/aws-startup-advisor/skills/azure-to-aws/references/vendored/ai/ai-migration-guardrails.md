@@ -8,6 +8,14 @@
 
 Shared warnings and constraints for all agentic migration paths. Loaded once by `design-ai.md` when `agentic_profile.is_agentic == true`. Path-specific design references (Harness, Strands, retarget) should NOT duplicate these — reference this file instead.
 
+> **AI security posture (distinct from these operational constraints).** This file covers
+> *operational* concerns — quotas, model lifecycle, AgentCore availability. For the Bedrock
+> **security** posture — Guardrails (PII / prompt-attack filters), PrivateLink / VPC endpoints,
+> model-invocation logging + KMS, least-privilege IAM with `bedrock:GuardrailIdentifier`
+> enforcement, and the safety eval — load `references/vendored/ai/ai-security-core.md`. It fires
+> whenever the design includes a Bedrock workload (agentic or not) and is driven by the
+> `compliance/compliance-core.md` data-classification answer. Do not duplicate its rows here.
+
 ---
 
 ## AgentCore Regional Availability
