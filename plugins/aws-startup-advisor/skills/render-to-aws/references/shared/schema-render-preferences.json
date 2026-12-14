@@ -9,7 +9,7 @@
     "phase": {"const": "clarify"},
     "inventory_fingerprint": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "questions": {"type": "array", "items": {"$ref": "#/$defs/question"}},
-    "global": {"type": "object", "required": ["aws_region", "availability", "compliance", "cost_posture", "cpu_architecture"], "additionalProperties": true, "properties": {"aws_region": {"type": "string"}, "availability": {"type": "string"}, "compliance": {"type": "array", "items": {"type": "string"}}, "cost_posture": {"type": "string"}, "cpu_architecture": {"enum": ["x86_64", "arm64"]}}},
+    "global": {"type": "object", "required": ["aws_region", "availability", "compliance", "cost_posture", "cpu_architecture"], "additionalProperties": true, "properties": {"aws_region": {"type": "string"}, "availability": {"type": "string"}, "compliance": {"type": "array", "items": {"type": "string"}}, "cost_posture": {"type": "string"}, "cpu_architecture": {"enum": ["x86_64", "arm64"]}, "data_classification": {"type": "array", "items": {"type": "string"}}, "key_management": {"type": "string"}, "audit_log_retention_years": {"type": "integer"}, "network_isolation": {"type": "string"}, "compliance_attestation": {"type": ["string", "null"]}}},
     "ai_track": {"type": ["object", "null"], "oneOf": [{"type": "null"}, {"$ref": "#/$defs/aiTrack"}]}
   },
   "$defs": {

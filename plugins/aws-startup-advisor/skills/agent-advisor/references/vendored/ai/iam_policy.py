@@ -467,7 +467,7 @@ def conditioned_arns(policy: dict) -> set[str]:
     for stmt in policy.get("Statement", []):
         if stmt.get("Sid") != "BedrockInvokeModelScoped":
             continue
-        if "bedrock:GuardrailIdentifier" in stmt.get("Condition", {}).get("StringEquals", {}):
+        if "bedrock:GuardrailIdentifier" in stmt.get("Condition", {}).get("ArnLike", {}):
             return set(stmt.get("Resource", []))
     return set()
 
@@ -521,14 +521,16 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
     (`guardrail_conditionable`, keyed on `target_apis` / `runtime_api`): the
     guardrail-capable ones (native Converse / InvokeModel on a guardrail-supporting
     model) go into `BedrockInvokeModelScoped` with a `bedrock:GuardrailIdentifier`
-    StringEquals condition AND a paired `BedrockInvokeModelDenyWithoutGuardrail` Deny
-    (StringNotEquals) — fail closed, the guardrail cannot be bypassed even by another
-    grant — while OpenAI-/Anthropic-compatible surfaces and embeddings go into an
-    unconditioned `BedrockInvokeModelUnguarded` Allow (the guardrail is applied in
-    application code with ApplyGuardrail). Either way a `BedrockApplyGuardrail`
-    statement grants `bedrock:ApplyGuardrail` / `GetGuardrail` on the guardrail. A
-    mantle-only plan has no bedrock-runtime statement to pin to and raises
-    `ValueError`; a malformed ARN raises `ValueError`.
+    ArnLike condition (matches the DRAFT ARN and any published version) AND a paired
+    `BedrockInvokeModelDenyWithoutGuardrail` Deny (ArnNotLike) — fail closed, the
+    guardrail cannot be bypassed even by another grant — while OpenAI-/Anthropic-
+    compatible surfaces and embeddings go into an unconditioned
+    `BedrockInvokeModelUnguarded` Allow (the guardrail is applied in application code
+    with ApplyGuardrail). Either way a `BedrockApplyGuardrail` statement grants
+    `bedrock:ApplyGuardrail` / `GetGuardrail` on the guardrail. A mantle-only plan has
+    no bedrock-runtime statement to pin to and raises `ValueError`; a malformed ARN
+    raises `ValueError`; so does a conditionable id whose every resource is shared
+    with an unconditioned row, since IAM could never enforce it.
 
     Emits up to seven statements, depending on which endpoints the targets use:
     - `bedrock:InvokeModel*` scoped to foundation-model ARNs (plain IDs) and
@@ -546,8 +548,8 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
     - `bedrock-websearch:InvokeSearch` / `InvokeFetch` (+ `ExternalWebAccess` when
       confirmed) on `*` with the region condition, for a `web_search` Mantle row
     - `bedrock:ApplyGuardrail` / `GetGuardrail` on the guardrail ARN, plus the
-      `bedrock:GuardrailIdentifier` StringEquals condition on the conditioned
-      InvokeModel statement and a paired StringNotEquals Deny, when `guardrail_arn` is
+      `bedrock:GuardrailIdentifier` ArnLike condition on the conditioned
+      InvokeModel statement and a paired ArnNotLike Deny, when `guardrail_arn` is
       set; targets whose call cannot carry the guardrail get an unconditioned
       `BedrockInvokeModelUnguarded` Allow instead
 
@@ -657,14 +659,29 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
             # form of the same model share one foundation-model ARN (resource_by_id lists it
             # for both). If `us.<model>` on Converse is conditionable and `global.<model>` (or
             # the bare id) on a compat surface is not, that shared ARN must NOT land in the
-            # StringNotEquals Deny — the compat route sends no guardrail, and the Deny would
+            # ArnNotLike Deny — the compat route sends no guardrail, and the Deny would
             # refuse it. So a shared ARN is treated as unconditioned; the conditionable id keeps
             # the guardrail enforced through its OWN inference-profile ARN, which is not shared.
             uncond_ids = [mid for mid in sorted(set(runtime_ids)) if not guardrail_conditionable(mid, _apis_for(mid))]
             unconditioned = [arn for mid in uncond_ids for arn in resource_by_id[mid]]
             shared = set(unconditioned)
-            conditioned = [arn for mid in sorted(set(runtime_ids)) if guardrail_conditionable(mid, _apis_for(mid))
-                           for arn in resource_by_id[mid] if arn not in shared]
+            cond_ids = [mid for mid in sorted(set(runtime_ids)) if guardrail_conditionable(mid, _apis_for(mid))]
+            conditioned = [arn for mid in cond_ids for arn in resource_by_id[mid] if arn not in shared]
+            # A conditionable id whose every resource is shared with an unconditioned row
+            # (e.g. a bare foundation-model id requested as guarded, while the same base
+            # model is also reached unguarded through another id's inference profile) would
+            # otherwise silently lose all InvokeModel access — it has no resource left to put
+            # on either statement. IAM cannot enforce the guardrail on an ARN another route
+            # must call without one, so fail fast here instead of generating a policy that
+            # locks the id out at runtime with no explanation.
+            for mid in cond_ids:
+                if resource_by_id[mid] and not (set(resource_by_id[mid]) - shared):
+                    raise ValueError(
+                        f"model id {mid!r} is requested as guarded, but every resource it needs "
+                        f"({sorted(resource_by_id[mid])}) is also granted unconditionally to an "
+                        f"unguarded row in this same plan, so IAM cannot enforce the guardrail on "
+                        f"it. Route this id through its own inference profile, or drop the "
+                        f"guardrail requirement for it.")
             if conditioned:
                 # Fail closed: the conditioned Allow runs only when the pinned guardrail
                 # is present, and the paired explicit Deny blocks the same InvokeModel /
@@ -680,7 +697,10 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
                         "bedrock:InvokeModelWithResponseStream",
                     ],
                     "Resource": sorted(set(conditioned)),
-                    "Condition": {"StringEquals": {"bedrock:GuardrailIdentifier": guardrail_arn}},
+                    # ArnLike (not StringEquals) so the condition matches the DRAFT guardrail
+                    # ARN and any published version — a StringEquals pin to the unversioned
+                    # ARN enforces DRAFT only (guardrails-permissions-id.html, read 2026-12-11).
+                    "Condition": {"ArnLike": {"bedrock:GuardrailIdentifier": f"{guardrail_arn}*"}},
                 }
                 statements.append(runtime_statement)
                 statements.append({
@@ -691,7 +711,7 @@ def generate_policy(model_ids: list[str], region: str, account_id: str,
                         "bedrock:InvokeModelWithResponseStream",
                     ],
                     "Resource": sorted(set(conditioned)),
-                    "Condition": {"StringNotEquals": {"bedrock:GuardrailIdentifier": guardrail_arn}},
+                    "Condition": {"ArnNotLike": {"bedrock:GuardrailIdentifier": f"{guardrail_arn}*"}},
                 })
             if unconditioned:
                 unguarded = {

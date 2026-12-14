@@ -73,6 +73,11 @@ licensing exposure and found none" is a different statement from silence.
   },
   "design_constraints": {
     "compliance": { "disposition": "ESSENTIAL", "value": [], "default": null },
+    "data_classification": { "disposition": "PROPOSED", "value": null, "default": null }, // CQ1: pii/phi/cardholder/other_regulated[] — written only when `compliance` has a real regime (vendored/compliance/compliance-core.md Part 1), defaulted per Part 2; drives Macie, Bedrock Guardrail PII filters, CMK bias
+    "key_management": { "disposition": "PROPOSED", "value": null, "default": null }, // CQ2: aws_managed|cmk|hsm — regime-only; KMS CMK vs CloudHSM and whether data stores reference a CMK (compliance-core rows 6–7)
+    "audit_log_retention_years": { "disposition": "PROPOSED", "value": null, "default": null }, // CQ3: regime_default|1|3|6|7 — regime-only; raises CloudTrail/Config retention, adds S3 Object Lock + Backup Vault Lock when ≥3y (rows 8–9)
+    "network_isolation": { "disposition": "PROPOSED", "value": null, "default": null }, // CQ4: public_ok|private_preferred|no_public — regime-only; VPC endpoints/PrivateLink, Network Firewall for pci/fedramp no_public (rows 10–11)
+    "compliance_attestation": { "disposition": "PROPOSED", "value": null, "default": null }, // CQ5: free-text, optional — report hand-off only, never blocks
     "cpu_architecture": { "disposition": "PROPOSED", "value": "x86_64", "default": "x86_64" },
     "compute_target": { "disposition": "PROPOSED", "value": null, "default": "elastic_beanstalk" },
     "cost_optimization": { "disposition": "PROPOSED", "value": null, "default": "balanced" },
@@ -243,6 +248,14 @@ than `user_corrected`.
   `[]` = explicit none (alias `["none"]` accepted from the AI-only path); `["unknown"]` =
   unconfirmed; named frameworks are strings like `"soc2"`. Never a scalar `"none"`. Never
   `null` once the row has been answered. Design, Estimate, and Generate all read this array.
+- **The compliance follow-up rows (`data_classification`, `key_management`,
+  `audit_log_retention_years`, `network_isolation`, `compliance_attestation`) are written only
+  when `design_constraints.compliance` holds a real regime** (not `[]`/`["unknown"]`). Clarify
+  fires `vendored/compliance/compliance-core.md` Part 1 (CQ1–CQ5) batched after the essentials
+  and defaults any skipped answer per that file's Part 2 per-regime table; absent a regime the
+  rows are omitted (no regime, no extra controls). They drive the `compliance.tf` the Generate
+  phase emits, the Estimate `compliance_posture` cost group, and the report's compliance posture
+  block.
 
 ## Status — build step 5 (infra categories)
 
