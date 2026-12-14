@@ -8,7 +8,7 @@ For an agent that **pays** for APIs or content (stablecoin wallets or AWS Billin
 
 ## When to use
 
-- Your agent sells products or services and buyers pay through Amazon Pay, Stripe (card and the payment methods you turn on in Stripe), or PayPal
+- Your agent sells products or services and buyers pay through Amazon Pay, Stripe, or PayPal
 - You need a checkout where the buyer approves the exact terms before any money moves
 - You want to charge now (`INSTANT`), authorize now and capture after fulfillment (`FUTURE`), or save a payment method for later charges (`SETUP`, Stripe only)
 - You want to test a payment service provider integration in sandbox mode
@@ -40,6 +40,8 @@ Keep the agent away from the operations that approve and move money. Split the p
 **Never give the agent or its tools `CreateBuyerApprovalUrl`.** The approval URL contains a bearer credential: any client that has it can confirm the approval, so a caller that can create the URL can approve without the buyer. Create it only in the merchant backend, send it only to your checkout page, and block approval URLs in the agent's browser and HTTP tools.
 
 The split works only when the payment manager uses `AWS_IAM` authorization (the CLI default). With `CUSTOM_JWT`, any caller with a valid token can call every operation, and IAM `Deny` statements have no effect.
+
+**Don't use OAuth (`CUSTOM_JWT`) for an agentic e-commerce payment manager.** OAuth tokens aren't scoped to API operations yet: a token that lets the agent create intents also lets it call `CreateBuyerApprovalUrl`, `InitiatePaymentIntent`, `AuthorizePaymentIntent`, and `CapturePaymentIntent`, so nothing stops the agent from approving and moving money itself. Use `AWS_IAM`, as [Agentic e-commerce payment permissions](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/payments-iam-roles.html#payments-iam-checkout) describes.
 
 ```
 Buyer ── chats ──▶ Agent ── tool: create_payment_intent(items) ──▶ CreatePaymentIntent      status CREATED
@@ -90,13 +92,13 @@ Ask these together with Step 4, in one message:
   | Strategy | When the buyer is charged | Amazon Pay | Stripe | PayPal |
   |---|---|---|---|---|
   | `INSTANT` (default) | At checkout; `AuthorizePaymentIntent` ends in `CAPTURED` | Yes | Yes | Yes |
-  | `FUTURE` | Authorized at checkout, captured after fulfillment with `CapturePaymentIntent` | Yes (one full capture) | Yes (partial captures need Stripe multicapture) | Yes (multiple partial captures) |
+  | `FUTURE` | Authorized at checkout, captured after fulfillment with `CapturePaymentIntent` | Yes (one full capture) | Yes (needs Stripe multicapture enabled on your Stripe account) | Yes (multiple partial captures) |
   | `SETUP` | A payment method is saved, then charged later without the buyer present, up to a maximum | No | Yes | No |
 
 - **Currency:** `USD` or `EUR`. The provider account must accept it; Amazon Pay charges in the merchant account's ledger currency, so `EUR` needs an Amazon Pay merchant account in the `EU` region.
 - **Merchant name and website:** shown to the buyer in the approval widget.
 - **Checkout page origin:** the scheme, host, and optional port of the page that embeds the widget (`parentOrigin`), with no path, query, or fragment (a trailing `/` is accepted and removed). It must be HTTPS, except `http://localhost`, `127.0.0.1`, or `[::1]` for local testing. The sandbox server in Step 7 uses `http://localhost:8765`.
-- **Return URL:** a fixed page on your site that the provider returns the buyer to. Required for Amazon Pay and `SETUP`. Never take it from model output.
+- **Return URL:** a fixed page on your site that the provider returns the buyer to. Required for Amazon Pay and for the `SETUP` capture strategy (save a payment method for later charges; Stripe only). Never take it from model output.
 
 ### Step 3: Create the payment manager — agent runs
 
@@ -104,7 +106,7 @@ Ask these together with Step 4, in one message:
 agentcore add payment-manager --name <ManagerName> --no-auto-payment
 ```
 
-Names: alphanumeric only, ≤48 chars, start with a letter. Keep the default `AWS_IAM` authorizer — the agent/backend split depends on it. `--no-auto-payment` turns off automatic `402` settlement, which agentic e-commerce doesn't use.
+Names: alphanumeric only, ≤48 chars, start with a letter. Keep the default `AWS_IAM` authorizer, and don't switch to `CUSTOM_JWT` (OAuth) — the agent/backend split depends on IAM. `--no-auto-payment` turns off automatic `402` settlement, which agentic e-commerce doesn't use.
 
 **Then tag the project as skill-onboarded — this step is mandatory.** Add the entry to the top-level `tags` object in `agentcore/agentcore.json` (keep any existing entries; create the object if it doesn't exist), before Step 5:
 
@@ -388,7 +390,7 @@ A capture can be `CAPTURE_PENDING` (accepted, not settled — for example Stripe
 - `INSTANT`, `FUTURE`, or `SETUP`. AgentCore Payments finds or creates a Stripe Customer for the intent's `userId`, then a Stripe PaymentIntent with automatic payment methods, so `confirmPayment` needs a `return_url`.
 - `partnerIntentData` keys: `clientSecret` (send it only to the buyer's browser) and `publishableKey` (only if the credential has one). For `SETUP`: `setupCheckoutUrl`.
 - `AuthorizePaymentIntent` takes no `partnerCallbackResult`; call it only after the buyer confirms the payment (an earlier call returns a `ConflictException`). If the buyer already confirmed, it records the result even after the 15-minute approval window.
-- Partial captures for `FUTURE` need Stripe multicapture on your account; otherwise capture the full remaining amount at once. `FUTURE` doesn't support ACH Direct Debit. Methods that redirect (for example Klarna) use your `return_url`; methods that settle later leave the capture `CAPTURE_PENDING`.
+- `FUTURE` needs Stripe multicapture enabled on your Stripe account. AgentCore Payments requests multicapture for each `FUTURE` card payment, so the hold can be captured in parts. `FUTURE` doesn't support ACH Direct Debit. Methods that redirect (for example Klarna) use your `return_url`; methods that settle later leave the capture `CAPTURE_PENDING`.
 
 **PayPal:**
 
@@ -473,7 +475,7 @@ You're responsible for the card network and Stripe rules on saving and reusing p
 
 ## Security considerations
 
-- **Buyer approval fixes the terms; it doesn't authenticate the buyer.** If you need proof that a specific person approved, authenticate the buyer on your site before you show the widget, or use the provider's own buyer authentication. To have AgentCore Payments use a verified end-user identity, use a `CUSTOM_JWT` payment manager — but then IAM can't split the agent from the backend.
+- **Buyer approval fixes the terms; it doesn't authenticate the buyer.** If you need proof that a specific person approved, authenticate the buyer on your site before you show the widget, or use the provider's own buyer authentication. Don't switch the payment manager to `CUSTOM_JWT` (OAuth) to get a verified end-user identity: OAuth tokens aren't scoped to API operations yet, so IAM could no longer keep the agent away from the backend operations.
 - **Keep the approval URL with the buyer.** Create it only in the merchant backend, send it only to your checkout page, never return it to the agent, and block approval URLs and the approval API in the agent's browser and HTTP tools. After a rejection, start a new checkout instead of creating a new URL.
 - **Give the agent payments only through tools**, with `CreatePaymentIntent` and `GetPaymentIntent` only. Run `CreateBuyerApprovalUrl`, `InitiatePaymentIntent`, `AuthorizePaymentIntent`, `CapturePaymentIntent`, and `CancelPaymentIntent` in a backend the agent never calls.
 - **Build the cart from your catalog, not from model output.** A prompt injection (for example in a product review) can tell the agent to add items or raise quantities. Prices come from `lookup_price`, and the buyer sees and approves the stored terms; a changed cart needs a new approval.

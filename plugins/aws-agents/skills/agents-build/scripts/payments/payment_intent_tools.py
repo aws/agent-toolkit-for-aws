@@ -195,6 +195,8 @@ def payment_tools_for(user_id, conversation_id):
         if not isinstance(value, str) or not value.strip() or value != value.strip():
             raise ValueError(f"payment_tools_for() needs the signed-in buyer's {name}")
 
+    # The agent framework calls these two functions when the model chooses a tool; register them as the
+    # agentic-commerce reference's Step 6 shows. Nothing in this file or the merchant backend calls them.
     def create_payment_intent(items: list) -> str:
         """Create a payment intent for the buyer's cart and return its ID and checkout link.
 
