@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate Agent Plugins v1.0.0 conformance for plugins/.
+"""Validate Agent Plugins v1.0.0 and v1.1.0 conformance for plugins/.
 
 Checks:
   1. No symlinks anywhere under plugins/.
@@ -9,6 +9,9 @@ Checks:
   3. Rules the schemas cannot express: path containment against the resolved
      plugin root (§4.1), placeholder restrictions (§9.2), and MCP url and
      header rules (§7.2.1).
+     Each plugin is checked against the version its plugin.json `$schema`
+     names; mcp.json and hooks.json must name the same version. hooks.json
+     (spec 1.1.0 §7.3) is only valid in a 1.1.0 plugin.
   4. Every skill in plugins/*/skills/ passes the Agent Skills field, length,
      and naming rules.
 
@@ -30,11 +33,22 @@ import jsonschema
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCHEMA_DIR = REPO_ROOT / "tools" / "schemas" / "1.0.0"
+SCHEMAS_ROOT = REPO_ROOT / "tools" / "schemas"
+SCHEMA_DIR = SCHEMAS_ROOT / "1.0.0"
 
 AP_VERSION = "1.0.0"
 PLUGIN_SCHEMA_ID = f"https://agent-plugins.org/schemas/{AP_VERSION}/plugin.schema.json"
 MCP_SCHEMA_ID = f"https://agent-plugins.org/schemas/{AP_VERSION}/mcp.schema.json"
+
+# Agent Plugins versions with vendored schemas under tools/schemas/<version>/.
+# 1.1.0 adds portable hooks (root hooks.json); clients such as Kiro CLI 3.9.0+
+# load hooks.json only when plugin.json targets 1.1.0.
+SUPPORTED_VERSIONS = ("1.0.0", "1.1.0")
+HOOKS_MIN_VERSION = "1.1.0"
+
+
+def schema_id(version: str, component: str) -> str:
+    return f"https://agent-plugins.org/schemas/{version}/{component}.schema.json"
 
 ALLOWED_SKILL_FIELDS = {
     "name", "description", "license", "allowed-tools", "metadata", "compatibility",
@@ -51,8 +65,16 @@ def error(msg: str) -> None:
     print(f"  ERROR: {msg}", file=sys.stderr)
 
 
-def load_schema(name: str) -> dict:
-    return json.loads((SCHEMA_DIR / name).read_text())
+def load_schema(name: str, version: str = AP_VERSION) -> dict:
+    return json.loads((SCHEMAS_ROOT / version / name).read_text())
+
+
+def manifest_version(manifest: dict) -> str | None:
+    """Return the supported Agent Plugins version plugin.json's $schema names."""
+    for version in SUPPORTED_VERSIONS:
+        if manifest.get("$schema") == schema_id(version, "plugin"):
+            return version
+    return None
 
 
 def validate_against_schema(doc: dict, schema: dict, label: str) -> None:
@@ -96,7 +118,7 @@ def check_containment(rel_path: str, label: str, plugin_dir: Path) -> None:
         error(f"{label}: path resolves outside the plugin root ({rel_path!r} -> {target})")
 
 
-def validate_plugin_dir(plugin_dir: Path, plugin_schema: dict, mcp_schema: dict) -> None:
+def validate_plugin_dir(plugin_dir: Path, schemas: dict[str, dict[str, dict]]) -> None:
     rel = plugin_dir.relative_to(REPO_ROOT)
     print(f"Validating plugin: {rel}")
 
@@ -110,10 +132,16 @@ def validate_plugin_dir(plugin_dir: Path, plugin_schema: dict, mcp_schema: dict)
         error(f"{rel}/plugin.json: invalid JSON: {e}")
         return
 
-    validate_against_schema(manifest, plugin_schema, f"{rel}/plugin.json")
+    version = manifest_version(manifest)
+    if version is None:
+        allowed = ", ".join(schema_id(v, "plugin") for v in SUPPORTED_VERSIONS)
+        error(f"{rel}/plugin.json: $schema must be one of {allowed}")
+        version = AP_VERSION
+    plugin_schema = schemas[version]["plugin"]
+    mcp_schema = schemas[version]["mcp"]
+    mcp_schema_id = schema_id(version, "mcp")
 
-    if manifest.get("$schema") != PLUGIN_SCHEMA_ID:
-        error(f"{rel}/plugin.json: $schema must be {PLUGIN_SCHEMA_ID}")
+    validate_against_schema(manifest, plugin_schema, f"{rel}/plugin.json")
     if manifest.get("name") != plugin_dir.name:
         error(f"{rel}/plugin.json: name {manifest.get('name')!r} != directory {plugin_dir.name!r}")
 
@@ -144,14 +172,61 @@ def validate_plugin_dir(plugin_dir: Path, plugin_schema: dict, mcp_schema: dict)
             error(f"{rel}/mcp.json: invalid JSON: {e}")
         else:
             validate_against_schema(mcp, mcp_schema, f"{rel}/mcp.json")
-            if mcp.get("$schema") != MCP_SCHEMA_ID:
-                error(f"{rel}/mcp.json: $schema must be {MCP_SCHEMA_ID}")
+            if mcp.get("$schema") != mcp_schema_id:
+                error(f"{rel}/mcp.json: $schema must be {mcp_schema_id} (same version as plugin.json)")
             for srv_name, srv in (mcp.get("mcpServers") or {}).items():
                 validate_server(srv_name, srv, f"{rel}/mcp.json", plugin_dir)
+
+    hooks_path = plugin_dir / "hooks.json"
+    if hooks_path.exists():
+        validate_hooks(hooks_path, version, schemas, plugin_dir)
 
     skills_dir = plugin_dir / "skills"
     if skills_dir.exists() and not skills_dir.is_dir():
         error(f"{rel}: skills exists but is not a directory (spec §6.2)")
+
+
+def validate_hooks(hooks_path: Path, version: str, schemas: dict, plugin_dir: Path) -> None:
+    """Spec 1.1.0 §7.3: root hooks.json, same version as plugin.json, closed
+    handler objects whose command is one executable token and whose
+    plugin-relative paths stay inside the plugin root."""
+    label = str(hooks_path.relative_to(REPO_ROOT))
+    if "hooks" not in schemas[version]:
+        error(f"{label}: hooks.json requires plugin.json to target Agent Plugins {HOOKS_MIN_VERSION} or later")
+        return
+    try:
+        hooks = json.loads(hooks_path.read_text())
+    except json.JSONDecodeError as e:
+        error(f"{label}: invalid JSON: {e}")
+        return
+    validate_against_schema(hooks, schemas[version]["hooks"], label)
+    expected = schema_id(version, "hooks")
+    if hooks.get("$schema") != expected:
+        error(f"{label}: $schema must be {expected} (same version as plugin.json)")
+    for event, handlers in (hooks.get("hooks") or {}).items():
+        for i, handler in enumerate(handlers if isinstance(handlers, list) else []):
+            if not isinstance(handler, dict):
+                continue
+            hlabel = f"{label} hooks.{event}[{i}]"
+            command = handler.get("command")
+            if isinstance(command, str):
+                if "${" in command:
+                    error(f"{hlabel}.command: placeholders are not expanded in command (spec §7.3.1)")
+                elif any(c.isspace() for c in command):
+                    error(f"{hlabel}.command: must be one executable token, not a shell string (spec §7.3.1)")
+                elif "/" in command or "\\" in command:
+                    check_containment(command, f"{hlabel}.command", plugin_dir)
+            for j, arg in enumerate(handler.get("args") or []):
+                if not isinstance(arg, str):
+                    continue
+                for name in PLACEHOLDER_RE.findall(arg):
+                    if name not in RESERVED:
+                        error(f"{hlabel}.args[{j}]: unsupported placeholder ${{{name}}} (spec §9.2)")
+                if arg.startswith("${PLUGIN_ROOT}/"):
+                    target = "./" + arg[len("${PLUGIN_ROOT}/"):]
+                    check_containment(target, f"{hlabel}.args[{j}]", plugin_dir)
+                    if not (plugin_dir / target[2:]).exists():
+                        error(f"{hlabel}.args[{j}]: points at missing {target}")
 
 
 PLACEHOLDER_RE = re.compile(r"\$\{([^}]*)\}")
@@ -336,8 +411,14 @@ def reject_symlinks() -> None:
 
 
 def main() -> None:
-    plugin_schema = load_schema("plugin.schema.json")
-    mcp_schema = load_schema("mcp.schema.json")
+    schemas: dict[str, dict[str, dict]] = {}
+    for version in SUPPORTED_VERSIONS:
+        schemas[version] = {
+            "plugin": load_schema("plugin.schema.json", version),
+            "mcp": load_schema("mcp.schema.json", version),
+        }
+        if (SCHEMAS_ROOT / version / "hooks.schema.json").exists():
+            schemas[version]["hooks"] = load_schema("hooks.schema.json", version)
 
     reject_symlinks()
 
@@ -345,7 +426,7 @@ def main() -> None:
     for plugin_dir in sorted(p for p in plugins_dir.iterdir() if p.is_dir()):
         # One malformed plugin must not stop the others from being checked.
         try:
-            validate_plugin_dir(plugin_dir, plugin_schema, mcp_schema)
+            validate_plugin_dir(plugin_dir, schemas)
         except Exception as e:  # noqa: BLE001 - report and keep going
             error(f"{plugin_dir.relative_to(REPO_ROOT)}: validator raised {type(e).__name__}: {e}")
 
@@ -359,7 +440,7 @@ def main() -> None:
     if errors:
         print(f"\nSpec validation failed with {len(errors)} error(s).", file=sys.stderr)
         sys.exit(1)
-    print("\nAll Agent Plugins v1.0.0 checks passed.")
+    print(f"\nAll Agent Plugins v{', v'.join(SUPPORTED_VERSIONS)} checks passed.")
 
 
 if __name__ == "__main__":
