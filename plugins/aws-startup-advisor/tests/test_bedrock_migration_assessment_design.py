@@ -370,7 +370,7 @@ def test_clarify_no_longer_asks_or_writes_the_removed_preferences() -> None:
 def test_an_older_preferences_file_with_a_removed_key_is_accepted_and_the_key_is_not_read(key, value) -> None:
     _, profile, prefs = _load(V10_FIXTURE)
     plan = DESIGN.build_plan(profile, _with_value(prefs, key, value))
-    assert key not in plan["constraints"] and set(plan["constraints"]) == {"ai_token_volume", "ai_vision", "compliance", "target_region", "data_classification"}
+    assert key not in plan["constraints"] and set(plan["constraints"]) == {"ai_token_volume", "ai_vision", "compliance", "target_region", "ai_regime", "data_classification"}
     assert DESIGN.REMOVED_PREFERENCES == REMOVED and not set(REMOVED) & (set(DESIGN.DEFAULTS) | set(DESIGN.PREFERENCE_VALUES))
 
 
@@ -670,6 +670,118 @@ def test_check_requires_in_region_disclosure_on_a_cris_row() -> None:
                                                                                   "nearest_available": "bedrock-mantle us-east-1",
                                                                                   "impact": "GPT-5.6 Terra runs on runtime through a CRIS profile only"})))
     assert warned == set()
+
+
+# --------------------------------------------------------------------------- check: EU AI Act residency (B3)
+
+def _regime(tier: str, applies: bool):
+    def mutate(f):
+        f["design_constraints"]["ai_regime"] = {"value": {"eu_ai_act_tier": tier, "applies": applies},
+                                                "chosen_by": "user", "question_id": "AQ1"}
+    return mutate
+
+
+# A regional_warnings entry that RESIDENCY_RE recognizes and that passes the shape check.
+RESIDENCY_WARNING = {"service": "bedrock-runtime", "target_region": "eu-west-1",
+                     "nearest_available": "bedrock-runtime eu-west-1 (eu. inference profile)",
+                     "impact": "a cross-region (global/geo) inference profile routes data out of the chosen Region; "
+                               "use an in-Region / single-Region profile to keep data residency for the EU AI Act"}
+
+
+def test_high_risk_tier_with_a_cross_region_profile_needs_a_residency_warning() -> None:
+    # The fixture has a us. CRIS row and no residency warning; high-risk makes that a finding.
+    assert "residency_warning_missing" in _mutated(MANTLE_FIXTURE, lambda d, p, f: _regime("high_risk", True)(f))
+
+
+def test_a_residency_warning_clears_the_high_risk_cross_region_flag() -> None:
+    codes = _mutated(MANTLE_FIXTURE, lambda d, p, f: (_regime("high_risk", True)(f),
+                                                      d["regional_warnings"].append(dict(RESIDENCY_WARNING))))
+    assert "residency_warning_missing" not in codes
+
+
+def test_a_residency_regime_with_a_cross_region_profile_needs_a_residency_warning() -> None:
+    # fedramp triggers the residency gate without the gdpr-only profile rule.
+    codes = _mutated(MANTLE_FIXTURE, lambda d, p, f: f["design_constraints"]["compliance"].update(value=["fedramp"]))
+    assert "residency_warning_missing" in codes
+
+
+def test_a_non_high_risk_tier_alone_does_not_flag_residency() -> None:
+    # A limited (or minimal) tier with no residency regime leaves the cross-region profile alone.
+    for tier in ("limited", "minimal", "none"):
+        codes = _mutated(MANTLE_FIXTURE, lambda d, p, f, t=tier: _regime(t, t in ("limited",))(f))
+        assert "residency_warning_missing" not in codes, tier
+
+
+def _rename_runtime_id(d: dict, new_id: str) -> None:
+    d["metadata"]["bedrock_models_selected"] = [new_id if m == RUNTIME_ID else m
+                                                for m in d["metadata"]["bedrock_models_selected"]]
+    for block in d["design_blocks"]:
+        if block.get("target_bedrock_model") == RUNTIME_ID:
+            block["target_bedrock_model"] = new_id
+    _row(d, RUNTIME_ID)["aws_model_id"] = new_id
+
+
+def test_a_gdpr_design_on_an_in_boundary_eu_profile_needs_no_residency_warning() -> None:
+    # `eu.` is inside the GDPR residency boundary, so an eu. cross-Region profile both satisfies
+    # the gdpr_profile rule AND needs no extra residency warning — the gate exempts in-boundary geos.
+    def mutate(d, p, f):
+        _rename_runtime_id(d, "eu.openai.gpt-5.5")
+        f["design_constraints"]["compliance"]["value"] = ["gdpr"]
+    codes = _mutated(MANTLE_FIXTURE, mutate)
+    assert "residency_warning_missing" not in codes and "gdpr_profile" not in codes, codes
+
+
+def test_a_fedramp_design_on_an_in_boundary_us_gov_profile_needs_no_residency_warning() -> None:
+    # us-gov. is inside the FedRAMP (GovCloud) boundary, so it is exempt from the residency gate.
+    def mutate(d, p, f):
+        _rename_runtime_id(d, "us-gov.openai.gpt-5.5")
+        f["design_constraints"]["compliance"]["value"] = ["fedramp"]
+    assert "residency_warning_missing" not in _mutated(MANTLE_FIXTURE, mutate)
+
+
+def test_fedramp_plus_high_risk_flags_an_eu_profile_outside_the_govcloud_boundary() -> None:
+    # Two active regimes with disjoint boundaries: an EU AI Act high-risk tier keeps data in `eu.`,
+    # FedRAMP keeps it in `us-gov.`. Their boundaries do not overlap, so an `eu.` profile is
+    # in-boundary for neither and must be flagged — the gate exempts a prefix only when it sits
+    # inside EVERY active regime's boundary (the intersection), not just one of them.
+    def mutate(d, p, f):
+        _rename_runtime_id(d, "eu.openai.gpt-5.5")
+        _regime("high_risk", True)(f)
+        f["design_constraints"]["compliance"]["value"] = ["fedramp"]
+    assert "residency_warning_missing" in _mutated(MANTLE_FIXTURE, mutate)
+
+
+def test_a_cross_region_note_without_residency_wording_does_not_satisfy_the_gate() -> None:
+    # An off-topic "cross-region" note (e.g. quota headroom) must NOT clear the residency gate —
+    # only wording that names "residency" or "single-Region" does (RESIDENCY_RE).
+    off_topic = {"service": "bedrock-runtime", "target_region": "us-east-1", "nearest_available": "n/a",
+                 "impact": "the us. cross-region inference profile was chosen for quota headroom"}
+    codes = _mutated(MANTLE_FIXTURE, lambda d, p, f: (_regime("high_risk", True)(f),
+                                                      d["regional_warnings"].append(off_topic)))
+    assert "residency_warning_missing" in codes
+
+
+@pytest.mark.parametrize("regime", [
+    {"eu_ai_act_tier": "high_risk", "applies": False},
+    {"eu_ai_act_tier": "limited", "applies": False},
+    {"eu_ai_act_tier": "none", "applies": True}])
+def test_plan_rejects_a_contradictory_ai_regime_pair(regime) -> None:
+    _, profile, prefs = _load(V10_FIXTURE)
+    prefs = copy.deepcopy(prefs)
+    prefs["design_constraints"]["ai_regime"] = {"value": regime, "chosen_by": "user", "question_id": "AQ1"}
+    with pytest.raises(DESIGN.DesignInputError) as err:
+        DESIGN.build_plan(profile, prefs)
+    assert err.value.code == "preferences_invalid" and "ai_regime" in err.value.detail
+
+
+@pytest.mark.parametrize("applies", [True, False])
+def test_plan_accepts_either_applies_for_a_minimal_tier(applies) -> None:
+    # The schema allows minimal with applies true (deployed in the EU) or false (not) — both valid.
+    _, profile, prefs = _load(V10_FIXTURE)
+    prefs = copy.deepcopy(prefs)
+    prefs["design_constraints"]["ai_regime"] = {"value": {"eu_ai_act_tier": "minimal", "applies": applies},
+                                                "chosen_by": "user", "question_id": "AQ1"}
+    assert DESIGN.build_plan(profile, prefs)["ok"] is True
 
 
 # --------------------------------------------------------------------------- check: accepted variants
