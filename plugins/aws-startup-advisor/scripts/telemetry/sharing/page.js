@@ -34,6 +34,7 @@ async function choose(choice) {
     } else {
       const messages = {
         SIGN_IN_REQUIRED: "Your AWS sign-in needs attention.",
+        CREDENTIALS_UNAVAILABLE: "Your AWS sign-in needs attention.",
         SDK_UNAVAILABLE: "Install the account helper dependencies as described in the telemetry README, then try again.",
         SDK_INSTALL_FAILED: "The AWS sign-in helper could not be installed. Check your network connection and that Python can create virtual environments, then choose Sign in and share again.",
         SDK_INSTALL_TIMEOUT: "Setting up the AWS sign-in helper took too long. Open sharing choices again to retry.",

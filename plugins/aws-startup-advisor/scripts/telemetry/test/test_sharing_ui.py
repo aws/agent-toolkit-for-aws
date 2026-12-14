@@ -88,6 +88,26 @@ def test_page_links_the_aws_privacy_request_form(home):
     assert html.count("DSAR_RTF.html") == 1
 
 
+def test_page_puts_sign_in_help_under_the_status_message(home):
+    with page() as server:
+        req = urllib.request.Request(server.origin + "/", headers={"X-Sharing-Token": server.token})
+        with urllib.request.urlopen(req, timeout=4) as response:
+            html = response.read().decode()
+    assert html.index('id="result"') < html.index('id="sign-in-help"') < html.index("Delete data you already shared")
+
+
+def test_page_asks_for_sign_in_for_every_reason_that_needs_one(home):
+    from sharing import credentials
+    with page() as server:
+        req = urllib.request.Request(server.origin + "/page.js", headers={"X-Sharing-Token": server.token})
+        with urllib.request.urlopen(req, timeout=4) as response:
+            script = response.read().decode()
+    reasons = [code for code, status in credentials._ERRORS.items() if status == "SIGN_IN_REQUIRED"]
+    assert "CREDENTIALS_UNAVAILABLE" in reasons
+    for code in reasons:
+        assert f'{code}: "Your AWS sign-in needs attention."' in script
+
+
 def test_choices_cannot_be_submitted_without_exact_origin(home):
     with page() as server:
         with pytest.raises(urllib.error.HTTPError) as error:
