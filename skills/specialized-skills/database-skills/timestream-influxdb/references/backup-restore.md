@@ -48,11 +48,11 @@ aws timestream-influxdb create-db-backup \
 
 - `--db-resource-id` takes the resource **ID** returned by `get-db-instance` or `get-db-cluster`, not its name.
 - `--name` must have 3–40 characters, start with a letter, and contain letters, digits, and single hyphens. It must be unique within the account and Region.
-- The guides describe automatic deletion only when retention is set. Read `expiresAfter` from `get-db-backup` before telling the user when the backup expires.
-- Apply the same `created_by` and `generation_model` tags the skill requires on clusters and instances, appending any tags the user supplies.
-- If the call returns a conflict because the resource is `UPDATING`, `MAINTENANCE`, or otherwise transitioning, poll `get-db-instance` or `get-db-cluster` until `AVAILABLE`, then retry.
+- The guides describe automatic deletion only when retention is set. Read `expiresAfter` from `get-db-backup` before telling the user when the backup expires. A `CONTINUOUS` backup does not return `expiresAfter`; its restore window is bounded by the configuration's `retentionDays`.
+- `--tags` is a map: pass the skill's required `created_by` and `generation_model` tags in the `key=value` form shown above, adding any tags the user supplies to the same list.
+- If the call returns a conflict because the resource is `UPDATING`, `MAINTENANCE`, or otherwise transitioning, or because an update action is still in progress, poll `get-db-instance` or `get-db-cluster` until `AVAILABLE`, then retry.
 - The resource stays available while the backup runs. A backup can take up to about an hour to start. The first backup is a full copy; later backups are incremental.
-- Status flows `IN_PROGRESS` → `COMPLETED` or `FAILED`; a backup being deleted shows `DELETING` and then `DELETED`. Only a `COMPLETED` backup can be restored. Poll `get-db-backup --identifier <backup-id>` and report the actual status. Never describe an `IN_PROGRESS` backup as complete or restorable.
+- Status flows `IN_PROGRESS` → `COMPLETED` or `FAILED`; a backup being deleted shows `DELETING` and then `DELETED`. Only a `COMPLETED` backup can be restored. A live `CONTINUOUS` backup also reports `COMPLETED`. Poll `get-db-backup --identifier <backup-id>` and report the actual status. Never describe an `IN_PROGRESS` backup as complete or restorable.
 
 ## Configure Automated Backups
 
@@ -86,8 +86,10 @@ aws timestream-influxdb update-db-instance \
   --region <region>
 ```
 
-- Send every configuration the user wants to keep. To turn one off, send it with `"enabled": false` rather than assuming that omitting it removes it.
-- After the update, wait until the resource returns to `AVAILABLE`. Then read `dbBackupConfigurations` from `get-db-cluster` or `get-db-instance` and confirm each type, `retentionDays`, `enabled`, and `nextAutomatedBackupTime`.
+- Updates merge per type. Each entry you send creates or replaces the configuration for its type, and types you omit keep their current settings. To turn a type off, send it with `"enabled": false`; omitting it leaves it as it is.
+- Before updating, read the current `dbBackupConfigurations` from `get-db-cluster` or `get-db-instance`, and disable any enabled type the user no longer wants.
+- If every entry you send matches the current configuration, the update is rejected with a `ValidationException`. Send only the types that change.
+- After the update, wait until the resource returns to `AVAILABLE`. A further update can still be rejected for a short time because the previous update action is in progress; wait and retry. Then read `dbBackupConfigurations` from `get-db-cluster` or `get-db-instance` and confirm each type, `retentionDays`, `enabled`, and `nextAutomatedBackupTime`.
 
 ## Restore from a Backup
 
@@ -105,7 +107,8 @@ aws timestream-influxdb restore-from-db-backup \
 ```
 
 - The new resource inherits its configuration from the backup. You can override a subset, as listed by the API model: subnets, security groups, public accessibility, log delivery, maintenance schedule, port, network type, deployment type, backup configurations, and KMS key.
-- **Point-in-time restore:** add `--restore-to-time <unix-epoch-seconds>` with a `CONTINUOUS` backup ID. The time must fall within the retention window and be at least 15 minutes in the past, because data written in the last 15 minutes might not be included. Scheduled and on-demand backups do not support point-in-time restore.
+- **Point-in-time restore:** add `--restore-to-time <unix-epoch-seconds>` with a `CONTINUOUS` backup ID. The time must be at least 15 minutes in the past, because data written in the last 15 minutes might not be included. It must also be no earlier than the later of the retention-window start and the continuous backup's `createdAt`, so enabling `CONTINUOUS` after an incident cannot recover the state before it. Scheduled and on-demand backups do not support point-in-time restore.
+- After `CONTINUOUS` is first enabled, the continuous DbBackup can take up to about an hour to appear in `list-db-backups`. Point-in-time restore is unavailable until it appears; check `list-db-backups` rather than assuming it exists.
 
 **`REPLACE_EXISTING` (destructive):**
 

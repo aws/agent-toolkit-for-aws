@@ -67,6 +67,14 @@ aws timestream-influxdb update-db-cluster \
   --region us-west-2
 ```
 
+Confirm the change took effect: poll `get-db-cluster` until the cluster returns to `AVAILABLE` and its `dbParameterGroupIdentifier` is the new group, then read `pluginRepositoryUrl` and `pluginRepositorySecretArn` from the group under the cluster's edition (`InfluxDBv3Core` or `InfluxDBv3Enterprise`):
+
+```bash
+aws timestream-influxdb get-db-parameter-group \
+  --identifier <returned-parameter-group-id> \
+  --region us-west-2
+```
+
 Use only repository path and trigger syntax verified from the custom-plugin documentation and installed CLI help. The following pattern applies only when those sources confirm the `gh:` path form and `INFLUXDB3_AUTH_TOKEN`:
 
 ```bash

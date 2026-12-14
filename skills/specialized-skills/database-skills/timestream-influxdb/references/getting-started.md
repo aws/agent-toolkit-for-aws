@@ -43,7 +43,7 @@ aws timestream-influxdb create-db-instance \
   --vpc-security-group-ids sg-abc \
   --db-parameter-group-identifier <param-group-id> \
   --organization my-org --bucket my-bucket \
-  --tags Key=created_by,Value=timestream-skill Key=generation_model,Value={your-model-id}
+  --tags created_by=timestream-skill,generation_model={your-model-id}
 rm -f "$V2_ADMIN_INPUT"
 ```
 
@@ -73,7 +73,7 @@ aws timestream-influxdb create-db-cluster \
   --vpc-security-group-ids sg-abc \
   --db-parameter-group-identifier <param-group-id> \
   --organization my-org --bucket my-bucket \
-  --tags Key=created_by,Value=timestream-skill Key=generation_model,Value={your-model-id}
+  --tags created_by=timestream-skill,generation_model={your-model-id}
 rm -f "$V2_ADMIN_INPUT"
 ```
 
@@ -104,7 +104,7 @@ aws timestream-influxdb create-db-cluster \
   --db-parameter-group-identifier InfluxDBV3Core \
   --vpc-subnet-ids subnet-abc subnet-def \
   --vpc-security-group-ids sg-abc \
-  --tags Key=created_by,Value=timestream-skill Key=generation_model,Value={your-model-id}
+  --tags created_by=timestream-skill,generation_model={your-model-id}
 
 # Recommended arguments for production after verifying CreateDbCluster support:
 #   --kms-key-id <kms-key-arn>

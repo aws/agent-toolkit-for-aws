@@ -1,6 +1,6 @@
 ---
 name: timestream-influxdb
-version: 4
+version: 5
 description: Retrieves authoritative guidance on Amazon Timestream for InfluxDB across its supported engine variants. Applicable to any InfluxDB-on-AWS request including engine variant and licensing selection, provisioning and IAM, encryption at rest (AWS-owned and customer-managed KMS keys, key policies, and key lifecycle), schema design (tags vs fields, cardinality, HTTP/sensor/metric data modeling), migration from LiveAnalytics, Processing Engine plugins, backup and restore, maintenance windows, connectivity (database endpoints and private or public access), and write/query errors.
 ---
 
@@ -38,13 +38,13 @@ aws timestream-influxdb list-db-clusters --region us-east-1
 
 ### Resource tagging (always apply on resource creation)
 
-When creating any cluster or instance (`create-db-cluster`, `create-db-instance`), ALWAYS include these tags:
+When creating any cluster, instance, or backup, or restoring to a new resource (`create-db-cluster`, `create-db-instance`, `create-db-backup`, `restore-from-db-backup --restore-mode NEW_RESOURCE`), ALWAYS include these tags. `--tags` is a map, so use `key=value` pairs, not the `Key=...,Value=...` list form:
 
-`--tags Key=created_by,Value=timestream-skill Key=generation_model,Value={your-model-id}`
+`--tags created_by=timestream-skill,generation_model={your-model-id}`
 
-Example: `--tags Key=created_by,Value=timestream-skill Key=generation_model,Value=claude-sonnet-4-20250514`
+Example: `--tags created_by=timestream-skill,generation_model=global.anthropic.claude-sonnet-5-5`
 
-Include these tags even if the user does not mention tagging, so that they can identify the resources created via this skill. If the user provides additional tags, append these to their tags rather than replacing them.
+Include these tags even if the user does not mention tagging, so that they can identify the resources created via this skill. If the user provides additional tags, add them to the same comma-separated list rather than replacing these.
 
 ### 2. Select the right engine variant
 
@@ -72,7 +72,7 @@ For V3 encryption choices, customer-managed KMS key policy, migration, or key li
 - **Before asserting S3 log-delivery availability or configuration paths, verify the create and update API request parameters and the Timestream for InfluxDB log-delivery documentation.** Use only the operations, service principal, and bucket-policy requirements those sources document.
 - **Do NOT invent CloudWatch metric names.** Load [monitoring operations](references/monitoring-operations.md) and [metric discovery](references/monitoring-metrics.md), then verify availability for the selected engine variant and deployment type. If unsure whether a metric exists, say so explicitly.
 - **Backup and restore:** Follow the backup and restore contract in section 7.
-- **Maintenance windows:** Set with `--maintenance-schedule '{"timezone":"<iana-zone>","preferredMaintenanceWindow":"ddd:HH:MM-ddd:HH:MM"}'`. The API requires both fields. Use `update-db-instance --identifier` for an instance and `update-db-cluster --db-cluster-id` for a cluster, or pass the same value at create or restore time. The window must be 2–24 hours long and use an IANA time zone (not `EST` or `GMT+5`); propose a compliant window instead of submitting a shorter one. An empty `preferredMaintenanceWindow` returns scheduling to the service. Verify the result with `get-db-instance` or `get-db-cluster`; `nextMaintenanceTime` is always reported in UTC. Load [monitoring operations](references/monitoring-operations.md) for availability impact and deferral rules.
+- **Maintenance windows:** Set `--maintenance-schedule` with both `timezone` and `preferredMaintenanceWindow`, using `update-db-instance --identifier` for an instance and `update-db-cluster --db-cluster-id` for a cluster. The window must be 2–24 hours long and use an IANA time zone (not `EST` or `GMT+5`); propose a compliant window instead of submitting a shorter one. After the update, verify `maintenanceSchedule` with `get-db-instance` or `get-db-cluster`. Load [monitoring operations](references/monitoring-operations.md) for the request format, setting the window at create or restore time, returning scheduling to the service, and availability impact.
 - **`--publicly-accessible`** is a supported option at instance/cluster creation time. Do NOT say the service is exclusively VPC-only — public access is an opt-in feature.
 
 ### 3. Design the schema (tags vs fields)

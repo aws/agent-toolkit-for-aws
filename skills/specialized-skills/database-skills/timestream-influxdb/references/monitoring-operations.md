@@ -10,12 +10,12 @@ Before naming or configuring a metric, retrieve the service monitoring documenta
 
 ```bash
 aws cloudwatch list-metrics \
-  --namespace AWS/TimestreamInfluxDB \
+  --namespace AWS/Timestream/InfluxDB \
   --region <region>
 
 aws cloudwatch list-metrics \
-  --namespace AWS/TimestreamInfluxDB \
-  --dimensions Name=<verified-resource-dimension>,Value=<resource-id> \
+  --namespace AWS/Timestream/InfluxDB \
+  --dimensions Name=<DbClusterName-or-DbInstanceName>,Value=<resource-name> \
   --region <region>
 ```
 
@@ -27,15 +27,17 @@ Follow [metric discovery](monitoring-metrics.md) to verify the exact metric name
 aws cloudwatch put-metric-alarm \
   --alarm-name <alarm-name> \
   --metric-name <verified-metric-name> \
-  --namespace AWS/TimestreamInfluxDB \
+  --namespace AWS/Timestream/InfluxDB \
   --statistic <verified-statistic> \
   --period <period-seconds> \
   --threshold <workload-derived-threshold> \
   --comparison-operator <comparison-operator> \
   --evaluation-periods <evaluation-periods> \
-  --dimensions Name=<verified-resource-dimension>,Value=<resource-id> \
+  --dimensions <every-dimension-returned-by-list-metrics> \
   --alarm-actions <sns-topic-arn>
 ```
+
+Pass every dimension the metric carries, with resource names as values. An InfluxDB 3 cluster node metric needs both `Name=DbClusterName,Value=<cluster-name>` and `Name=DbInstanceName,Value=<node-name>`, so alarm on each node, or use a metric math or Metrics Insights query to cover all nodes. For an InfluxDB 2 Read Replica cluster, the documentation shows replica metrics, including `ReplicaLag`, under `DbClusterName` and `DbReaderInstanceName`.
 
 Derive thresholds from the metric's documented semantics, resource capacity, workload baseline, and operational objectives. For a signal not exposed through CloudWatch, use only an alternative monitoring surface documented for the selected engine variant and deployment.
 
