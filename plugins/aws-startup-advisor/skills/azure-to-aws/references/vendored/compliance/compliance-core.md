@@ -240,7 +240,7 @@ as its own line in the report so a founder sees exactly what the regime adds. Ru
   | `pci`  | ~$25–80/mo (+ PCI standard, Macie on cardholder buckets, Inspector, WAF rules) + Network Firewall $284+/mo/AZ **only if enabled** |
   | `hipaa`| ~$30–90/mo (+ HIPAA Config pack, Macie on PHI, CMK, 6-yr retention + Backup Vault Lock) |
   | `fedramp` | ~$40–120/mo baseline **+ CloudHSM ~$2,300/mo (2 HSMs) and Network Firewall if enabled** — flag that FedRAMP realistically needs specialist engagement |
-  | `gdpr` | ~$10–40/mo (Config pack + Macie on PII + EU-region pinning, no extra service cost) |
+  | `gdpr` | ~$40–130/mo (Part 2 defaults gdpr to `pii`/`cmk`/`private_preferred`, so this is Macie on PII + GuardDuty protection plans + KMS CMK + VPC interface endpoints + EU-region pinning — no Config conformance pack: Part 3 row 1 fires only for `soc2`/`pci`/`hipaa`/`fedramp`) |
   | `ccpa` | ~$5–20/mo (retention + logging; no mandated extra services) |
 
 These are **estimates, labeled "Est."** like every other figure, with the standard
