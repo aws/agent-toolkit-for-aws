@@ -223,6 +223,116 @@ def test_the_digest_covers_the_document_with_its_own_value_blanked(tmp_path: Pat
     assert meta == hashlib.sha256(blank.encode("utf-8")).hexdigest()
 
 
+# --------------------------------------------------------------------------- AI security posture (compliance)
+
+def _set_compliance(run: Path, regimes: list[str]) -> None:
+    _edit(run / "preferences.json", lambda d: d["design_constraints"]["compliance"].update(value=regimes))
+
+
+def test_a_compliance_run_adds_the_security_appendix_that_passes_both_checks(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")  # estimate-only: flipping compliance here needs no guardrail re-render
+    _set_compliance(run, ["pci", "hipaa"])
+    code, out = _cli("write", str(run))
+    assert code == 0 and out["ok"] and "appendix-security" in out["sections"], out
+    code, out = _cli("check", str(run))
+    assert code == 0 and out["ok"], out
+    text = _html(run)
+    assert '<section id="appendix-security">' in text and ">AI security posture<" in text
+    assert "bedrock:GuardrailIdentifier" in text and "bedrock:ApplyGuardrail" in text
+    assert "cardholder data" in text and "health identifiers" in text  # pci + hipaa managed-PII widening
+    assert 'href="#appendix-security"' in text  # linked from the table of contents
+    proc = subprocess.run([sys.executable, str(PLUGIN_VALIDATOR), str(run / "migration-report.html"), "--mode", "ai_only",
+                           "--estimation-ai", str(run / "estimation-ai.json"), "--migration-dir", str(run)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_no_compliance_run_has_no_security_appendix(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-generate-same-model")  # compliance is ["none"]
+    assert "appendix-security" not in REPORT.plan(run)["sections"]
+    REPORT.write(run, None)
+    assert '<section id="appendix-security">' not in _html(run)
+
+
+def test_the_security_appendix_phrasing_switches_on_whether_artifacts_exist(tmp_path: Path) -> None:
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))  # estimate-only: no generation-ai.json
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    assert not ctx["generated"]
+    estimate_only = REPORT.render_security(ctx)
+    assert "will create" in estimate_only and "will pin" in estimate_only
+    assert "Generate the migration artifacts for the costed breakdown" in estimate_only
+    ctx["generated"] = True
+    ctx["guardrail"] = {"created": True, "pinned": True}  # a conditionable route was generated
+    generated = REPORT.render_security(ctx)
+    assert "setup_bedrock.sh</code> creates it" in generated and "pins the" in generated
+    assert "README's hardening section" in generated
+
+
+def test_an_unknown_compliance_answer_adds_no_security_appendix(tmp_path: Path) -> None:
+    # "unknown" is not a regime (generate-ai.py drops it alongside "none"), so it builds no guardrail
+    # and warrants no security appendix — the report must not imply a posture the run never produced.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["unknown"]
+    assert REPORT._regimes(ctx["data"]["preferences.json"]) == []
+    assert "appendix-security" not in REPORT.sections_for(ctx)
+
+
+def test_a_compat_only_compliance_run_creates_the_guardrail_but_claims_no_pin(tmp_path: Path) -> None:
+    # Guardrail created (bedrock:ApplyGuardrail) but no bedrock:GuardrailIdentifier in the policy:
+    # the appendix must credit the guardrail yet say it is enforced in app code, not pinned by IAM.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    ctx["generated"] = True
+    ctx["guardrail"] = {"created": True, "pinned": False}
+    html = REPORT.render_security(ctx)
+    assert "setup_bedrock.sh</code> creates it" in html            # the guardrail is created
+    assert "does <strong>not</strong> pin" in html and "enforced in application code" in html
+    assert "pins the <code>bedrock:GuardrailIdentifier" not in html  # no false IAM-denial claim
+    assert "embedding / reranking model" in html  # F12: the no-pin reason includes embedding routes
+
+
+def test_a_mantle_only_compliance_run_claims_no_guardrail_and_no_pin(tmp_path: Path) -> None:
+    # Mantle-only generated run: no guardrail was created and nothing is pinned, so the appendix must
+    # not claim setup_bedrock.sh creates a guardrail or that iam-policy.json pins the condition.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    ctx["generated"] = True
+    ctx["guardrail"] = {"created": False, "pinned": False}
+    html = REPORT.render_security(ctx)
+    assert "is <strong>not</strong> generated for this run" in html
+    assert "setup_bedrock.sh</code> creates it" not in html
+    assert "pins the <code>bedrock:GuardrailIdentifier" not in html
+    assert "bedrock:ApplyGuardrail" in html  # the recommended application-code enforcement path
+
+
+def test_a_mixed_compliance_run_names_the_routes_the_guardrail_does_not_cover(tmp_path: Path) -> None:
+    # A mixed plan pins its native routes but leaves compat/embedding routes unconditioned
+    # (BedrockInvokeModelUnguarded). The appendix must not claim every call is covered — it names
+    # those routes, matching the Generate disclosures, so the posture is not overstated (F8).
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    ctx["generated"] = True
+    ctx["guardrail"] = {"created": True, "pinned": True, "mixed": True}
+    html = REPORT.render_security(ctx)
+    assert "attached to every direct model call" not in html  # no longer overstates coverage
+    assert "pinned on every native" not in html  # F9: not every native call is pinned
+    assert "pinned on the native <code>bedrock:InvokeModel</code> / Converse calls that" in html
+    assert "setup_bedrock.sh</code> creates it" in html
+    assert "any native route whose foundation-model ARN is shared with a compat route" in html
+    assert "enforced in application code, not by IAM" in html
+    # a fully-native pinned plan (no unconditioned statement) still says every call is covered
+    ctx["guardrail"] = {"created": True, "pinned": True}
+    assert "attached to every direct model call" in REPORT.render_security(ctx)
+
+
+def test_the_security_appendix_names_only_the_regimes_pii_widening(tmp_path: Path) -> None:
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["soc2"]
+    html = REPORT.render_security(ctx)
+    assert "managed-PII masking." in html  # soc2 does not widen the managed-PII set
+    assert "cardholder data" not in html and "health identifiers" not in html
+
+
 # --------------------------------------------------------------------------- escaping
 
 def test_untrusted_strings_from_the_artifacts_are_escaped(tmp_path: Path) -> None:
