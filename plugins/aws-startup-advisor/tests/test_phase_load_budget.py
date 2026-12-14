@@ -115,6 +115,7 @@ NESTED_UNCONDITIONAL: dict[str, dict[str, list[str]]] = {
             "references/shared/schema-estimate-infra.md",
             "references/shared/handoff-gates.md",
             "references/vendored/estimate/cost-export-inputs.md",
+            "references/phases/estimate/estimate-infra-observability.md",
         ],
         "references/phases/generate/generate-artifacts-report.md": [
             "references/shared/validate-artifacts.md",
@@ -321,10 +322,6 @@ CONDITIONAL_LOADS: dict[tuple[str, str], dict] = {
     ("gcp-to-aws", "references/phases/generate/generate-artifacts-infra.md"): {
         "children": ["references/vendored/compliance/compliance-core.md"],
         "reason": "compliance.tf is emitted, and compliance-core.md loaded, only when the normalized compliance array holds a real regime (Step 1.5); a []/none/unknown run creates no file and reads neither.",
-    },
-    ("bedrock-migration-assessment", "references/vendored/ai/ai-migration-guardrails.md"): {
-        "children": ["references/vendored/ai/ai-security-core.md"],
-        "reason": "design-ai.md loads ai-migration-guardrails.md only when agentic_profile.is_agentic (its line 9); ai-security-core.md loads with it, so a non-agentic run reads neither.",
     },
 }
 

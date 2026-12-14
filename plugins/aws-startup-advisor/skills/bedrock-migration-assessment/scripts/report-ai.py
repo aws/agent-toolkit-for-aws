@@ -35,6 +35,7 @@ def _load(name: str, file: str):
 
 
 readiness = _load("bma_report_readiness", "readiness.py")
+access_report = _load("bma_report_access", "access_report.py")
 
 REPORT = "migration-report.html"
 DECISION_REPORT = "decision-report.html"
@@ -207,6 +208,30 @@ def _read(run_dir: Path, name: str) -> tuple[Any, bytes]:
         raise ReportError("artifact_unreadable", f"{name}: {exc}")
 
 
+def _guardrail_posture(run_dir: Path, generated: bool, inputs: dict) -> dict:
+    """What the generated iam-policy.json actually does, so the security appendix describes the
+    artifact rather than an assumed posture. A guardrail is `created` when the policy grants
+    `bedrock:ApplyGuardrail`, and `pinned` when it carries the `bedrock:GuardrailIdentifier`
+    condition. `mixed` is True when the policy pins some routes but also has an unconditioned
+    `BedrockInvokeModelUnguarded` statement — the appendix then must not claim every call is
+    covered. A compliance run whose only runtime routes are OpenAI-/Anthropic-compatible creates
+    the guardrail but pins nothing (the condition cannot reach that surface); a Mantle-only run
+    creates neither. Before Generate there is no artifact, so all are False."""
+    if not generated:
+        return {"created": False, "pinned": False, "mixed": False}
+    key = next((k for k in inputs if k == "iam-policy.json" or k.endswith("/iam-policy.json")), None)
+    path = run_dir / key if key else run_dir / "ai-migration" / "iam-policy.json"
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise ReportError("artifact_unreadable", f"iam-policy.json: {exc}")
+    if key and hashlib.sha256(raw).hexdigest() != inputs[key]:
+        raise ReportError("artifact_changed", "iam-policy.json changed while the report was being rendered; run the command again")
+    text = raw.decode("utf-8", "replace")
+    return {"created": "bedrock:ApplyGuardrail" in text, "pinned": "bedrock:GuardrailIdentifier" in text,
+            "mixed": "BedrockInvokeModelUnguarded" in text}
+
+
 def gather(run_dir: Path) -> dict:
     """Check the run, then read every input the report renders from, with its SHA-256."""
     try:
@@ -240,23 +265,16 @@ def gather(run_dir: Path) -> dict:
             except OSError as exc:
                 raise ReportError("artifact_unreadable", f"{name}: {exc}")
     # The Access check's result (access-check.py --out access-readiness.json) is an optional check artifact,
-    # not a phase artifact: it drives exec-access when present, well-shaped, AND checked against this exact
-    # design (design_sha256 equal to the design just read above), and is ignored otherwise — a stale result
-    # from an earlier or different design is worse than none, so a mismatch renders the go-live gate too.
-    access = None
-    access_path = run_dir / "access-readiness.json"
-    if access_path.is_file():
-        try:
-            access_raw = access_path.read_bytes()
-            parsed = json.loads(access_raw.decode("utf-8"))
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-            parsed = None
-        if isinstance(parsed, dict) and parsed.get("check") == "access" and parsed.get("ok") is True \
-                and isinstance(parsed.get("targets"), list) and parsed.get("design_sha256") == inputs["aws-design-ai.json"]:
-            access = parsed
-            inputs["access-readiness.json"] = hashlib.sha256(access_raw).hexdigest()
+    # not a phase artifact: it drives exec-access when present, well-shaped, and still for the current design,
+    # and is ignored otherwise so a malformed, absent, or stale-design file renders the go-live gate rather
+    # than failing the report. access_report.section_state is the one reader that decides table-vs-gate, so the
+    # assessment report, the combined-run report, and the validator never disagree.
+    access_state, access, access_digest = access_report.section_state(run_dir / "access-readiness.json")
+    if access_state == "table" and access_digest is not None:
+        inputs["access-readiness.json"] = access_digest
     return {"migration_id": status["migration_id"], "generated": generated, "data": data, "capability_gaps": capability_gaps,
-            "access": access, "inputs": dict(sorted(inputs.items(), key=lambda kv: ("/" in kv[0], kv[0])))}
+            "access": access, "guardrail": _guardrail_posture(run_dir, generated, inputs),
+            "inputs": dict(sorted(inputs.items(), key=lambda kv: ("/" in kv[0], kv[0])))}
 
 
 def _current(est: dict) -> tuple[str, str]:
@@ -290,7 +308,9 @@ PII_REGIME_NOTE = {"pci": "cardholder data", "hipaa": "health identifiers (Socia
 def _regimes(prefs: dict) -> list[str]:
     wrapper = (prefs.get("design_constraints") or {}).get("compliance")
     values = wrapper.get("value") if isinstance(wrapper, dict) else None
-    return [r for r in values if r and r != "none"] if isinstance(values, list) else []
+    # "none" and "unknown" are not regimes (generate-ai.py build_plan drops both before it
+    # builds the guardrail), so neither triggers the security appendix.
+    return [r for r in values if r and r not in ("none", "unknown")] if isinstance(values, list) else []
 
 
 def render_decision(ctx: dict) -> str:
@@ -429,20 +449,10 @@ def _gap_risk(gap: dict) -> str:
     return f"Not designed: {e(what)}. {e(gap['detail'])}; keep it on its current provider or plan its move separately."
 
 
-# PROPOSED founder-facing copy (PR 3 of #933). This wording is a proposal pending the Startups-team /
-# brand sign-off noted in the PR; it has not been approved as final. The whole report is already a
-# "draft for review" (see the footer), and this section inherits that framing.
-ACCESS_STATUS_LABELS = {
-    "enabled": "Reachable now",
-    "requested_pending": "Access requested — pending",
-    "not_available_in_region": "Not served in this Region",
-    "model_not_found": "Not found in this Region",
-    "needs_explicit_enable": "Enable on the Bedrock console",
-    "needs_first_use_form": "Enable and submit the use-case form",
-    "needs_mantle": "Verify on the bedrock-mantle endpoint",
-    "needs_account_access": "Account not authorized — contact AWS",
-    "unknown": "Not verified",
-}
+# The status vocabulary and founder-facing copy are the shared SSOT in access_report.py, so this
+# section and the combined-run report (scripts/integration-validation.py) stay in lockstep. That
+# wording is PROPOSED, pending the Startups-team / brand sign-off noted in #933.
+ACCESS_STATUS_LABELS = access_report.ACCESS_STATUS_LABELS
 
 
 def render_access(ctx: dict) -> str:
@@ -450,25 +460,14 @@ def render_access(ctx: dict) -> str:
     access-readiness.json it reports each model's reachability; without it, it is the gate itself,
     telling the reader to verify access before cutover and never implying a model is reachable."""
     access = ctx.get("access")
-    targets = [t for t in (access.get("targets") or []) if isinstance(t, dict)] if access else []
+    targets = access_report.target_rows(access) if access else []
     if not access or not targets:
-        return _section("exec-access",
-                        "<p>Model access has not been verified for this run. A model can be designed and priced "
-                        "and still be unreachable until it is enabled on your account — access is approved "
-                        "separately from quota, and neither implies the other. Before you move any traffic, run "
-                        "the bedrock-migration-assessment Access check for every recommended model and confirm "
-                        "each one is reachable. Until then, treat model access as unconfirmed.</p>")
+        return _section("exec-access", access_report.GATE_BODY)
     rows = [[f"<code>{e(t.get('source_model_id'))}</code>", f"<code>{e(t.get('aws_model_id'))}</code>",
-             e(ACCESS_STATUS_LABELS.get(t.get("status"), t.get("status"))), e(t.get("detail"))] for t in targets]
+             e(access_report.status_label(t.get("status"))), e(t.get("detail"))] for t in targets]
     region = access.get("availability_region") or access.get("design_region")
-    top = ACCESS_STATUS_LABELS.get(access.get("status"), access.get("status"))
-    intro = (f"<p>Checked against the access you captured{f' for {e(region)}' if region else ''}. "
-             f"Overall: {e(top)}. A Reachable-now status means the account has model access; for anything else, "
-             "complete the step shown before you move traffic. The calling role still needs its own permission "
-             "to invoke each model on the endpoint it uses (<code>bedrock:InvokeModel</code>, or "
-             "<code>bedrock-mantle:CreateInference</code> for a Mantle target) — this check reads account-level "
-             "access, not IAM. This reflects the access at capture time, so re-check close to cutover.</p>")
-    return _section("exec-access", intro + _table("Model access readiness",
+    top = access_report.status_label(access.get("status"))
+    return _section("exec-access", access_report.intro(region, top) + _table("Model access readiness",
                     ["Source model", "Bedrock model", "Access status", "What to do"], rows))
 
 
@@ -568,17 +567,82 @@ def render_glossary(ctx: dict) -> str:
 def render_security(ctx: dict) -> str:
     regimes = _regimes(ctx["data"]["preferences.json"])
     generated = ctx["generated"]
+    posture = ctx.get("guardrail") or {"created": False, "pinned": False}
     widen = [PII_REGIME_NOTE[r] for r in regimes if r in PII_REGIME_NOTE]
     pii = "managed-PII masking" + (f", widened for {_and(widen)}" if widen else "")
-    create, pin = ("creates", "pins") if generated else ("will create", "will pin")
+    if not generated:
+        # Before Generate there is no artifact to read, so describe the posture the run will produce.
+        guardrail_control = (
+            f"A Bedrock Guardrail attached to every direct model call: content filters at the High threshold, prompt-attack "
+            f"detection on input, and {pii}. The generated <code>setup_bedrock.sh</code> will create it before the IAM policy, so the "
+            "policy can require it.")
+        iam_control = (
+            "Least-privilege IAM: <code>iam-policy.json</code> will pin the <code>bedrock:GuardrailIdentifier</code> condition on the "
+            "<code>bedrock:InvokeModel</code> / Converse statement, so a call on that path that leaves the guardrail off is denied, and will grant "
+            "<code>bedrock:ApplyGuardrail</code> on the guardrail alone. The condition reaches only the <code>bedrock:</code> inference path, "
+            "so a <code>bedrock-mantle</code> (OpenAI-compatible) route is enforced in application code, not by IAM.")
+    elif posture["pinned"] and posture.get("mixed"):
+        # Mixed plan: iam-policy.json conditions some ARNs but also has a BedrockInvokeModelUnguarded
+        # statement, so some routes are pinned (fail-closed) and some are not. The unconditioned set
+        # can hold compat surfaces, embedding/reranking models, AND native routes whose foundation-
+        # model ARN is shared with a compat route (sent in-band, not IAM-pinned). The appendix must
+        # not claim every native call is pinned — it credits only the conditioned routes and says the
+        # rest are enforced in app code, matching the Generate disclosures, so nothing is overstated.
+        guardrail_control = (
+            f"A Bedrock Guardrail pinned on the native <code>bedrock:InvokeModel</code> / Converse calls that "
+            f"<code>iam-policy.json</code> conditions: content filters at the High threshold, prompt-attack detection on input, "
+            f"and {pii}. The generated <code>setup_bedrock.sh</code> creates it before the IAM policy, so the policy can require it. "
+            "Routes the condition does not reach — OpenAI-/Anthropic-compatible surfaces, embedding or reranking models, and any "
+            "native route whose foundation-model ARN is shared with a compat route — apply it in application code with the "
+            "<code>bedrock:ApplyGuardrail</code> API instead.")
+        iam_control = (
+            "Least-privilege IAM: <code>iam-policy.json</code> pins the <code>bedrock:GuardrailIdentifier</code> condition on the "
+            "<code>bedrock:InvokeModel</code> / Converse statement for the routes it conditions, so a call on that path that leaves "
+            "the guardrail off is denied, and grants <code>bedrock:ApplyGuardrail</code> on the guardrail alone. The routes it leaves "
+            "unconditioned — compat surfaces, embeddings, and any native model also reached through a compat surface — are "
+            "enforced in application code, not by IAM.")
+    elif posture["pinned"]:
+        guardrail_control = (
+            f"A Bedrock Guardrail attached to every direct model call: content filters at the High threshold, prompt-attack "
+            f"detection on input, and {pii}. The generated <code>setup_bedrock.sh</code> creates it before the IAM policy, so the "
+            "policy can require it.")
+        iam_control = (
+            "Least-privilege IAM: <code>iam-policy.json</code> pins the <code>bedrock:GuardrailIdentifier</code> condition on the "
+            "<code>bedrock:InvokeModel</code> / Converse statement, so a call on that path that leaves the guardrail off is denied, and grants "
+            "<code>bedrock:ApplyGuardrail</code> on the guardrail alone. The condition reaches only the <code>bedrock:</code> inference path, "
+            "so a <code>bedrock-mantle</code> (OpenAI-compatible) route is enforced in application code, not by IAM.")
+    elif posture["created"]:
+        # The guardrail exists, but iam-policy.json pins no route: every runtime model is reached
+        # through an OpenAI-/Anthropic-compatible surface, or is a native model whose only
+        # foundation-model ARN is shared with such a route, so the bedrock:GuardrailIdentifier
+        # condition cannot be applied to any ARN. A native route among them still sends the guardrail
+        # in-band, but IAM enforces none of them.
+        guardrail_control = (
+            f"A Bedrock Guardrail: content filters at the High threshold, prompt-attack detection on input, and {pii}. "
+            "The generated <code>setup_bedrock.sh</code> creates it, and the application applies it with the "
+            "<code>bedrock:ApplyGuardrail</code> API — <code>iam-policy.json</code> pins no route, because every runtime model is "
+            "reached through an OpenAI-/Anthropic-compatible surface, shares its foundation-model ARN with one, or is an embedding "
+            "/ reranking model that cannot carry a guardrail, so the <code>bedrock:GuardrailIdentifier</code> condition cannot be applied.")
+        iam_control = (
+            "Least-privilege IAM: <code>iam-policy.json</code> scopes the role to the specific model ARNs and grants "
+            "<code>bedrock:ApplyGuardrail</code> on the guardrail, but does <strong>not</strong> pin the "
+            "<code>bedrock:GuardrailIdentifier</code> condition: no model ARN can carry it — each is a compat surface, a native "
+            "model whose only ARN is shared with a compat route, or an embedding / reranking model — so the guardrail is enforced "
+            "in application code, not by IAM.")
+    else:
+        # Mantle-only: every route is a bedrock-mantle (OpenAI-compatible) target, so no guardrail is generated.
+        guardrail_control = (
+            f"A Bedrock Guardrail (content filters at the High threshold, prompt-attack detection on input, and {pii}) is "
+            "<strong>not</strong> generated for this run: every route uses the <code>bedrock-mantle</code> (OpenAI-compatible) path, "
+            "which cannot carry a guardrail in-band. Create one and apply it in application code with the "
+            "<code>bedrock:ApplyGuardrail</code> API.")
+        iam_control = (
+            "Least-privilege IAM: <code>iam-policy.json</code> scopes the role to the specific model ARNs. The "
+            "<code>bedrock-mantle</code> path cannot be IAM-forced, so there is no <code>bedrock:GuardrailIdentifier</code> condition "
+            "to pin; enforce the guardrail in application code.")
     controls = [
-        f"A Bedrock Guardrail attached to every direct model call: content filters at the High threshold, prompt-attack "
-        f"detection on input, and {pii}. The generated <code>setup_bedrock.sh</code> {create} it before the IAM policy, so the "
-        "policy can require it.",
-        f"Least-privilege IAM: <code>iam-policy.json</code> {pin} the <code>bedrock:GuardrailIdentifier</code> condition on the "
-        "<code>bedrock:InvokeModel</code> / Converse statement, so a call on that path that leaves the guardrail off is denied, and grants "
-        "<code>bedrock:ApplyGuardrail</code> on the guardrail alone. The condition reaches only the <code>bedrock:</code> inference path, "
-        "so a <code>bedrock-mantle</code> (OpenAI-compatible) route is enforced in application code, not by IAM.",
+        guardrail_control,
+        iam_control,
         "Model-invocation logging to CloudWatch Logs or S3 under a customer-managed KMS key: the logs keep the original request "
         "and response that Guardrail masking does not redact.",
         "A <code>bedrock-runtime</code> VPC interface endpoint (PrivateLink) where the regime needs a private data plane.",

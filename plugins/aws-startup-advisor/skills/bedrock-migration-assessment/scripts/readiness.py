@@ -75,14 +75,22 @@ def _wrappers_ok(given: Any, fields: tuple[str, ...]) -> bool:
     return isinstance(given, dict) and not set(given) - set(fields) and all(isinstance(v, dict) and "value" in v for v in given.values())
 
 
+def _access_offer_ok(value: Any) -> bool:
+    # Optional, PROPOSED (PR 5 of #933): records whether the host offered the early Bedrock model-access
+    # request in this combined run, and whether it was started — the one-offer-per-run marker BMA reads.
+    return value is None or (isinstance(value, dict) and not set(value) - {"offered", "started"}
+                             and isinstance(value.get("offered"), bool) and isinstance(value.get("started", False), bool))
+
+
 def _host_shape_ok(host: Any) -> bool:
     return isinstance(host, dict) and isinstance(host.get("host_skill"), str) and _wrappers_ok(host.get("design_constraints"), HOST_FIELDS) \
         and host.get("stop_after") in HOST_STOPS and isinstance(host.get("infrastructure_moves"), bool) \
-        and _wrappers_ok(host.get("startup_constraints", {}), HOST_STARTUP_FIELDS)
+        and _wrappers_ok(host.get("startup_constraints", {}), HOST_STARTUP_FIELDS) and _access_offer_ok(host.get("access_offer"))
 
 
 HOST_SHAPE = (f"host-answers.json must name host_skill, stop_after, infrastructure_moves, only {', '.join(HOST_FIELDS)} wrappers "
-              f"in design_constraints and only a {', '.join(HOST_STARTUP_FIELDS)} wrapper in startup_constraints")
+              f"in design_constraints, only a {', '.join(HOST_STARTUP_FIELDS)} wrapper in startup_constraints, and an optional "
+              "access_offer {offered, started} object")
 
 
 def _host_answers(run_dir: Path, prefs: dict) -> None:

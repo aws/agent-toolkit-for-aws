@@ -273,20 +273,35 @@ regime is present. For `[]`/`none`/`unknown`, do **not** create the file. Load
   `compliance.tf` (compliance-core.md Part 4 item 6):
   - **WORM retention preset** (fintech, healthcare) on the records/transaction/audit buckets —
     `aws_s3_bucket` with `object_lock_enabled = true` + `aws_s3_bucket_object_lock_configuration`
-    (`mode = "COMPLIANCE"`, `years` = CQ3 / the Part 2b vertical default, never hard-coded). Emit it
+    (`mode = "COMPLIANCE"`, `years` = `max(CQ3, 6)` for fintech / the resolved CQ3 for healthcare,
+    never hard-coded). Emit it
     **LIVE** (not commented-out), with the irreversibility caution and the `records_retention_years`
     variable shown in compliance-core.md Part 3b. Declare both WORM variables
     (`records_bucket_name`, `records_retention_years`) in `variables.tf` per that block —
-    `records_retention_years` with **no default** — and write the computed CQ3 / Part 2b floor
+    `records_retention_years` with **no default** — and write the computed `max(CQ3, 6)` floor
     (e.g. fintech `6`) into `terraform.tfvars.example`, so `terraform validate` passes and the lock
     is never applied implicitly. The runbook (Step for `MIGRATION_GUIDE.md`) carries the
     confirm-before-lock gate.
-  - **CloudTrail data-event selectors** (fintech, healthcare) on those buckets — add S3 data-event
-    selectors to the trail `baseline.tf` already defines; do not emit a second trail.
-  - **FIPS endpoints** (govtech) — `use_fips_endpoint = true` on the `aws` provider.
+  - **CloudTrail data events** (fintech, healthcare) on the records buckets — emit a **separate,
+    data-events-only** `aws_cloudtrail` in `compliance.tf` (`include_management_events = false`,
+    with the S3 data-event selectors scoped to the records buckets). Do **not** add selectors to
+    the `aws_cloudtrail.baseline` trail `baseline.tf` defines (Step 1.5 item 5, management-events
+    only): a resource may be declared once, and a selector that references the records bucket would
+    break `terraform validate` the moment a user deletes `compliance.tf` as this step allows.
+  - **FIPS endpoints** (govtech) — set `use_fips_endpoint = true` **conditionally on the single
+    `provider "aws"` block in `main.tf`** (Step 1), gated on the vertical/regime. Do **not** emit a
+    second `provider "aws"` in `compliance.tf` — a duplicate provider configuration fails
+    `terraform validate`. This is the one Part 3b control that edits `main.tf` rather than adding to
+    `compliance.tf`; note it in the runbook so a user deleting `compliance.tf` knows FIPS stays on.
   - **Data-minimization lifecycle** (edtech) — a short S3 lifecycle `expiration` on minors'-data
-    buckets. The minors'-PII Bedrock guardrail lives on the AI path (ai-security-core.md row 2 via
-    the AI handoff), not here — compliance-core.md Part 3b edtech references it.
+    buckets, emitted **commented-out** (an `expiration` deletes objects): a `# UNCOMMENT TO ENABLE
+    — DELETES OBJECTS` header, a `MIGRATION_GUIDE.md` confirm step, and an expiration-days variable
+    with no default (compliance-core.md Part 4 item 6). The minors'-PII Bedrock guardrail is
+    **report/runbook guidance**, not an automatic emission: the AI handoff carries only
+    `target_region` and `compliance` (not `vertical`/`data_classification`), so the PII guardrail
+    block (ai-security-core.md row 2) fires on its own only when a real regime drives it — for
+    pure-edtech with no regime, the report flags enabling it as a manual step. See
+    compliance-core.md Part 3b edtech.
   - **HUMAN-REQUIRED** Part 3b items emit **nothing** — they are flagged in the report/runbook only.
 - **Evidence artifact.** Whenever `compliance.tf` is emitted, also write
   `$MIGRATION_DIR/terraform/compliance-evidence.json` and `compliance-evidence.csv` per

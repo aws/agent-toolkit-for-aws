@@ -195,7 +195,7 @@ holds. Everything here is additive to `baseline.tf`.
 
 | # | Capability | Trigger | AWS service → Terraform | Pricing dimension |
 | - | ---------- | ------- | ----------------------- | ----------------- |
-| 1 | **Config conformance pack** | any regime | AWS Config `aws_config_conformance_pack` with the regime's Operational-Best-Practices template (NIST 800-53 Rev 5 → `fedramp`; PCI DSS → `pci`; HIPAA → `hipaa`; CIS → `soc2`) | $0.0010/rule-evaluation (first 100k/mo), tiers down — see cache |
+| 1 | **Config conformance pack** | `soc2`/`pci`/`hipaa`/`fedramp` (AWS publishes no Operational-Best-Practices template for `gdpr`/`ccpa`, and `baseline.tf`'s Config recorder — which the pack depends on — is itself gated to these four; see Part 4 rule 2 and the baseline callout above) | AWS Config `aws_config_conformance_pack` with the regime's Operational-Best-Practices template (NIST 800-53 Rev 5 → `fedramp`; PCI DSS → `pci`; HIPAA → `hipaa`; CIS → `soc2`) | $0.0010/rule-evaluation (first 100k/mo), tiers down — see cache |
 | 2 | **Security Hub CSPM standard** | regime with a managed standard | `aws_securityhub_standards_subscription` — PCI DSS **v4.0.1** (`pci`), CIS AWS Foundations Benchmark (`soc2`), NIST SP 800-53 Rev 5 (`fedramp`). FSBP already in `baseline.tf`. **No HIPAA standard exists** → use the Config conformance pack (row 1) instead | $0.0010/check (first 100k/mo); pay once per check across standards |
 | 3 | **Macie (sensitive data discovery)** | `data_classification` ∋ pii/phi/cardholder | `aws_macie2_account` + `aws_macie2_classification_job` on data buckets | bucket monitoring + GB inspected — usage-driven, see cache |
 | 4 | **Inspector (vuln management)** | `pci` or `fedramp`, or any regime with EC2/ECR/Lambda present | `aws_inspector2_enabler` for `["EC2","ECR","LAMBDA"]` present in the design | per-resource, usage-driven — see cache |
@@ -254,12 +254,19 @@ report/runbook which is which (Part 6 / Part 7):
 - **Frameworks:** SEC 17a-4, FINRA 4511, SOX, GLBA, DORA.
 - **EMITTABLE:**
   - **WORM records retention** — S3 Object Lock **COMPLIANCE**-mode on the
-    records/transaction-log buckets, 6–7 years (the **WORM retention preset** below;
-    `years` = CQ3, floored to the fintech Part 2b default of 6). Serves SEC 17a-4 /
-    FINRA 4511.
-  - **CloudTrail data events** on those buckets — `aws_cloudtrail` S3 data-event
-    selectors (the trail itself is already in `baseline.tf`; this adds the data-event
-    selectors), so object-level access to records is audited. Priced row: CloudTrail
+    records/transaction-log buckets (the **WORM retention preset** below). The lock
+    window is `max(audit_log_retention_years, 6)` — `audit_log_retention_years` is CQ3
+    with `regime_default` already resolved to a number, and `6` is the SEC 17a-4 /
+    FINRA 4511 records floor that applies **even when the user picked a shorter CQ3** for
+    general audit logs. This is a hard regulatory floor on the *records* buckets, distinct
+    from Part 2b's skipped-only bias of CQ3 to 6 (which only sets the *audit-log*
+    default). Serves SEC 17a-4 / FINRA 4511.
+  - **CloudTrail data events** on those buckets — a **separate, data-events-only**
+    `aws_cloudtrail` (`include_management_events = false`) in `compliance.tf` with S3
+    data-event selectors scoped to the records buckets, so object-level access is audited.
+    Do **not** add selectors to the baseline trail (management-events only): a resource is
+    declared once, and a selector referencing the records bucket would break
+    `terraform validate` once a user deletes `compliance.tf`. Priced row: CloudTrail
     data events (Part 5 / cache).
   - **Immutable backup** — AWS Backup Vault Lock (compliance mode), already Part 3
     row 8; the fintech 6-yr retention raises its lock window.
@@ -309,14 +316,23 @@ report/runbook which is which (Part 6 / Part 7):
 
 - **Frameworks:** FERPA, COPPA.
 - **EMITTABLE:**
-  - **Minors' PII guardrail** — via CQ1 (Part 2b adds `"pii"` for `edtech`). When an
-    AI workload is present, this keys the Bedrock Guardrails **sensitive-information
-    (PII) block** in `ai/ai-security-core.md` **row 2** — **reference** that row; do
-    **not** modify `ai-security-core.md`. The PII block applies to minors' data in
-    prompts/completions.
+  - **Minors' PII guardrail** — Part 2b adds `"pii"` to `data_classification` for
+    `edtech`. This is **report/runbook guidance**, not an automatic emission: the AI
+    handoff (`bma-handoff.py`) carries only `target_region` and `compliance`, so neither
+    the vertical nor a CQ1 `data_classification` answer reaches the Bedrock guardrail.
+    The Bedrock Guardrails **sensitive-information (PII) block** in
+    `ai/ai-security-core.md` **row 2** fires on its own only when a **real compliance
+    regime** is present to drive it. For pure-edtech (no Q2 regime, the common case), the
+    report must flag enabling that PII block over minors' data as a **manual step** — do
+    **not** claim it is applied automatically, and do **not** modify `ai-security-core.md`.
   - **Data-minimization retention preset** — a short S3 lifecycle `expiration` on the
-    minors'-data buckets (collect-and-keep-least), emitted in `compliance.tf` when a
-    regime is present; otherwise surfaced as a report recommendation.
+    minors'-data buckets (collect-and-keep-least). An `expiration` rule **permanently
+    deletes objects**, so — unlike the WORM preset, which is emitted LIVE — it is emitted
+    **commented-out** in `compliance.tf` (the CloudHSM / Network Firewall treatment) with
+    a loud data-loss caution and a `MIGRATION_GUIDE.md` confirm step, and its
+    expiration-days variable carries **no default**. The founder opts in only after
+    confirming the window with their compliance/legal owner. When no regime is present,
+    surface it as a report recommendation only — never auto-emit a destructive lifecycle.
 - **HUMAN-REQUIRED (the tool cannot do these):** the COPPA **verifiable parental
   consent** workflow (app-layer); the FERPA **directory-information** disclosure
   policy. Consent and disclosure policy are product/legal decisions, not infrastructure.
@@ -348,7 +364,7 @@ resource "aws_s3_bucket_object_lock_configuration" "records" {
   rule {
     default_retention {
       mode  = "COMPLIANCE"
-      years = var.records_retention_years # = CQ3, floored to the vertical Part 2b default (fintech 6)
+      years = var.records_retention_years # = max(CQ3 with regime_default resolved, 6) for fintech
     }
   }
 }
@@ -356,7 +372,7 @@ resource "aws_s3_bucket_object_lock_configuration" "records" {
 # Declare these in variables.tf (the emitter's variables.tf step) — the WORM block above
 # references both, so `terraform validate` fails without them. records_retention_years
 # carries NO default: an irreversible lock must be set explicitly, like the contact
-# emails. Write the computed CQ3 / Part 2b floor (e.g. fintech 6) into
+# emails. Write the computed max(CQ3, 6) records floor (e.g. fintech 6) into
 # terraform.tfvars.example as the recommended value, not as a Terraform default.
 variable "records_bucket_name" {
   description = "WORM records/transaction/audit bucket name (SEC 17a-4 / 21 CFR Part 11)"
@@ -413,13 +429,17 @@ dividers, only when Part 1's firing rule holds. Rules:
    triggered Part 3b **EMITTABLE** control into the same `compliance.tf`, additively:
    - The **WORM retention preset** on records/transaction/audit buckets (fintech,
      healthcare) — emit it **LIVE** (not commented-out), with the irreversibility
-     caution shown in Part 3b; `years` from CQ3 / the Part 2b default, never hard-coded.
+     caution shown in Part 3b; `years` = `max(CQ3, 6)` for fintech (the SEC 17a-4 records
+     floor), the resolved CQ3 for healthcare — never hard-coded.
    - **CloudTrail data-event selectors** on those buckets (fintech, healthcare) — add
      S3 data-event selectors to the trail `baseline.tf` already defines; do not emit a
      second trail.
    - **FIPS endpoints** (govtech) — `use_fips_endpoint = true` on the `aws` provider.
    - **Data-minimization lifecycle** (edtech) — a short S3 lifecycle `expiration` on
-     minors'-data buckets.
+     minors'-data buckets, emitted **commented-out** (like the high-cost controls in
+     item 4) because `expiration` permanently deletes objects: a `# UNCOMMENT TO ENABLE
+     — DELETES OBJECTS` header, a `MIGRATION_GUIDE.md` confirm step, and an
+     expiration-days variable with no default.
    - Macie scope tightening (healthcare), CMK (healthcare via CQ2), VPC
      endpoints/Network Firewall (govtech via CQ4) reuse their Part 3 rows (3, 6, 10,
      11) — no new resource kind. Carry the `defense-in-depth` token and cost-disclosure
@@ -462,7 +482,7 @@ as its own line in the report so a founder sees exactly what the regime adds. Ru
   | `pci`  | ~$25–80/mo (+ PCI standard, Macie on cardholder buckets, Inspector, WAF rules) + Network Firewall $284+/mo/AZ **only if enabled** |
   | `hipaa`| ~$30–90/mo (+ HIPAA Config pack, Macie on PHI, CMK, 6-yr retention + Backup Vault Lock) |
   | `fedramp` | ~$40–120/mo baseline **+ CloudHSM ~$2,300/mo (2 HSMs) and Network Firewall if enabled** — flag that FedRAMP realistically needs specialist engagement |
-  | `gdpr` | ~$10–40/mo (Config pack + Macie on PII + EU-region pinning, no extra service cost) |
+  | `gdpr` | ~$40–130/mo (Part 2 defaults gdpr to `pii`/`cmk`/`private_preferred`, so this is Macie on PII + GuardDuty protection plans + KMS CMK + VPC interface endpoints + EU-region pinning — no Config conformance pack: Part 3 row 1 fires only for `soc2`/`pci`/`hipaa`/`fedramp`) |
   | `ccpa` | ~$5–20/mo (retention + logging; no mandated extra services) |
 
 When `vertical ≠ general`, the vertical layer adds little to the monthly total on top

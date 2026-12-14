@@ -269,9 +269,17 @@ def test_generate_infra_emits_worm_evidence_and_vertical_controls() -> None:
     # Step 1.6 vertical emission.
     assert "WORM retention preset** (fintech, healthcare)" in flat
     assert "Emit it\n    **LIVE**".replace("\n    ", " ") in flat or "Emit it **LIVE**" in flat
-    assert "CloudTrail data-event selectors** (fintech, healthcare)" in flat
-    assert "use_fips_endpoint = true` on the `aws` provider" in flat
+    # CloudTrail data events ride a SEPARATE data-events-only trail (not selectors on the baseline
+    # trail), so compliance.tf stays deletable without breaking `terraform validate`.
+    assert "CloudTrail data events** (fintech, healthcare)" in flat
+    assert "**separate, data-events-only** `aws_cloudtrail` in `compliance.tf`" in flat
+    assert "include_management_events = false" in flat
+    # FIPS is a conditional edit to the single provider in main.tf, not a second provider block.
+    assert "use_fips_endpoint = true`" in flat
+    assert "the single `provider \"aws\"` block in `main.tf`" in flat
     assert "Data-minimization lifecycle** (edtech)" in flat
+    # The destructive minors'-data lifecycle is emitted commented-out, not live.
+    assert "emitted **commented-out**" in flat
     # Evidence artifact emission, both files, Part 8.
     assert "compliance-evidence.json`" in flat and "compliance-evidence.csv`" in flat
     assert "compliance-core.md **Part 8**" in flat

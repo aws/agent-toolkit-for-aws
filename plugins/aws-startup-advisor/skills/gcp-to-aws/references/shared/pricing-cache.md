@@ -701,9 +701,11 @@ under "Available, not enabled".
 
 ### CloudTrail data events (vertical: fintech / healthcare — audit trail on records buckets)
 
-The Part 3b WORM audit trail (SEC 17a-4 / 21 CFR Part 11) adds S3 **data-event** selectors
-to the trail `baseline.tf` already defines, so object-level access to the
-records/transaction/audit buckets is logged. This is the one new priced row the vertical
+The Part 3b WORM audit trail (SEC 17a-4 / 21 CFR Part 11) emits a **separate,
+data-events-only** `aws_cloudtrail` (`include_management_events = false`) in `compliance.tf`
+with S3 **data-event** selectors scoped to the records/transaction/audit buckets, so
+object-level access to them is logged (a separate trail keeps `compliance.tf` deletable —
+the baseline trail stays management-events only). This is the one new priced row the vertical
 layer adds; the WORM Object Lock itself is S3 storage only.
 
 | Metric                | Rate                               | Notes                                                                   |
