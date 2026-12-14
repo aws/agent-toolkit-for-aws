@@ -722,7 +722,7 @@ under "Available, not enabled".
 | ---------------------------- | ------------------------ | ------------------------------------------ |
 | EC2 instance scanning        | ~$1.25 per instance-mo   | Averaged; continuous CVE scanning          |
 | ECR image scanning           | $0.09 initial + $0.01 rescan | Per image                              |
-| Lambda standard / code scan  | ~$0.30 / +$0.80 per fn-mo | 15-day free trial                         |
+| Lambda standard / code scan  | ~$0.30 / +$0.60 per fn-mo | 15-day free trial                         |
 | Small-startup typical        | ~$5–40/mo                | Usage-driven by resource count             |
 
 ### GuardDuty protection plans (base detector priced under Security Baseline)
@@ -761,7 +761,7 @@ under "Available, not enabled".
 | Endpoint per AZ   | $0.01 per AZ-hour    | ~$7.30/mo per AZ per endpoint                        |
 | Data processed    | $0.01 per GB         |                                                     |
 | Gateway endpoints | $0.00                | S3 and DynamoDB gateway endpoints are free           |
-| Typical           | ~$15–45/mo           | 2–3 interface endpoints across 2 AZs + light data    |
+| Typical           | ~$29–44/mo           | 2–3 interface endpoints across 2 AZs + light data    |
 
 ### AWS Network Firewall (segmentation — high cost, opt-in)
 

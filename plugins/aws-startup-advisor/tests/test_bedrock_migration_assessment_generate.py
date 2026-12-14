@@ -1076,11 +1076,13 @@ def test_guardrail_arn_pins_the_identifier_and_grants_apply() -> None:
     arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/us.anthropic.claude-sonnet-5"
     guardrail = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:guardrail/abc123"
     statements = {s["Sid"]: s for s in SHARED_IAM.generate_policy([arn], "us-east-1", ACCOUNT, guardrail_arn=guardrail)["Statement"]}
-    assert statements["BedrockInvokeModelScoped"]["Condition"] == {"StringEquals": {"bedrock:GuardrailIdentifier": guardrail}}
-    # Explicit Deny on the same actions/resource with StringNotEquals: the pinned guardrail
+    assert statements["BedrockInvokeModelScoped"]["Condition"] == {"ArnLike": {"bedrock:GuardrailIdentifier": f"{guardrail}*"}}
+    # Explicit Deny on the same actions/resource with ArnNotLike: the pinned guardrail
     # cannot be bypassed even by another bedrock:InvokeModel grant (guardrails-permissions-id.html).
+    # ArnLike/ArnNotLike (not StringEquals/StringNotEquals) so the condition matches the DRAFT
+    # guardrail ARN and any published version, not the DRAFT version only.
     deny = statements["BedrockInvokeModelDenyWithoutGuardrail"]
-    assert deny["Effect"] == "Deny" and deny["Condition"] == {"StringNotEquals": {"bedrock:GuardrailIdentifier": guardrail}}
+    assert deny["Effect"] == "Deny" and deny["Condition"] == {"ArnNotLike": {"bedrock:GuardrailIdentifier": f"{guardrail}*"}}
     assert deny["Resource"] == statements["BedrockInvokeModelScoped"]["Resource"]
     assert deny["Action"] == ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
     assert statements["BedrockApplyGuardrail"]["Resource"] == [guardrail]
@@ -1090,7 +1092,7 @@ def test_guardrail_arn_pins_the_identifier_and_grants_apply() -> None:
 def test_guardrail_leaves_an_unconditionable_target_out_of_the_condition() -> None:
     # A Converse target (guardrail-capable) and a chat_completions GPT target (the condition
     # cannot reach the /openai/v1 surface) under one guardrail: the first is pinned with the
-    # StringEquals Allow + StringNotEquals Deny, the second gets an unconditioned Allow so it
+    # ArnLike Allow + ArnNotLike Deny, the second gets an unconditioned Allow so it
     # is not denied, and both reference the guardrail only in the conditioned/apply statements.
     haiku = "us.anthropic.claude-haiku-5-5"
     gpt = "us.openai.gpt-5.6-terra"
@@ -1122,7 +1124,7 @@ def test_guardrail_arn_accepts_runtime_substituted_placeholders() -> None:
     arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/us.anthropic.claude-sonnet-5"
     guardrail = "arn:aws:bedrock:us-east-1:ACCOUNT_ID:guardrail/GUARDRAIL_ID"
     statements = {s["Sid"]: s for s in SHARED_IAM.generate_policy([arn], "us-east-1", "ACCOUNT_ID", guardrail_arn=guardrail)["Statement"]}
-    assert statements["BedrockInvokeModelScoped"]["Condition"]["StringEquals"]["bedrock:GuardrailIdentifier"] == guardrail
+    assert statements["BedrockInvokeModelScoped"]["Condition"]["ArnLike"]["bedrock:GuardrailIdentifier"] == f"{guardrail}*"
 
 
 def test_no_guardrail_leaves_the_invoke_statement_unconditioned() -> None:
@@ -1149,7 +1151,7 @@ def test_guardrail_on_a_mantle_only_plan_fails_closed() -> None:
 
 def test_a_foundation_model_arn_shared_by_a_native_and_a_compat_route_stays_out_of_the_deny() -> None:
     # F7: us.<model> on Converse (conditionable) and global.<model> on Anthropic-messages (not) strip
-    # to one shared foundation-model ARN. That ARN must NOT be in the StringNotEquals Deny — the compat
+    # to one shared foundation-model ARN. That ARN must NOT be in the ArnNotLike Deny — the compat
     # route carries no guardrail and the Deny would refuse it — so it is allowed unconditioned, while the
     # Converse route stays guardrail-enforced through its own (unshared) inference-profile ARN.
     region, guardrail = "us-east-1", f"arn:aws:bedrock:us-east-1:{ACCOUNT}:guardrail/gr1"
@@ -1164,7 +1166,22 @@ def test_a_foundation_model_arn_shared_by_a_native_and_a_compat_route_stays_out_
     assert fm in sids["BedrockInvokeModelUnguarded"]["Resource"]  # compat route allowed without a guardrail
     # the Converse route is still fail-closed through its own inference-profile ARN
     assert conv_profile in sids["BedrockInvokeModelScoped"]["Resource"] and conv_profile in deny["Resource"]
-    assert deny["Condition"] == {"StringNotEquals": {"bedrock:GuardrailIdentifier": guardrail}}
+    assert deny["Condition"] == {"ArnNotLike": {"bedrock:GuardrailIdentifier": f"{guardrail}*"}}
+
+
+def test_a_bare_guarded_id_sharing_its_only_arn_with_an_unguarded_profile_fails_closed() -> None:
+    # A bare model id (no profile of its own) resolves to exactly one resource: its base
+    # ARN. If an unguarded profile of that same base model grants that ARN unconditionally,
+    # IAM cannot also require the guardrail on it through the guarded route — raise instead
+    # of silently emitting a policy that leaves the guarded id unenforced.
+    guarded_bare_id = "anthropic.claude-haiku-5-5"
+    unguarded_arn = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:inference-profile/global.anthropic.claude-haiku-5-5"
+    guardrail = f"arn:aws:bedrock:us-east-1:{ACCOUNT}:guardrail/abc123"
+    with pytest.raises(ValueError, match="guarded.*unguarded"):
+        SHARED_IAM.generate_policy(
+            [guarded_bare_id, unguarded_arn], "us-east-1", ACCOUNT,
+            target_apis={guarded_bare_id: "converse", unguarded_arn: "messages"},
+            guardrail_arn=guardrail)
 
 
 # --------------------------------------------------------------------------- guardrail renderer
@@ -1182,8 +1199,8 @@ def test_compliance_run_creates_a_guardrail_and_pins_it_in_the_policy(tmp_path: 
     assert plan["guardrail"] and plan["guardrail"]["regimes"] == ["hipaa"]
     sids = {s["Sid"]: s for s in plan["iam_policy"]["Statement"]}
     # the Converse route is guardrail-capable, so its InvokeModel/Converse is pinned to the
-    # guardrail (StringEquals) and an explicit StringNotEquals Deny covers the same resources.
-    assert sids["BedrockInvokeModelScoped"]["Condition"]["StringEquals"]["bedrock:GuardrailIdentifier"].endswith(":guardrail/GUARDRAIL_ID")
+    # guardrail (ArnLike) and an explicit ArnNotLike Deny covers the same resources.
+    assert sids["BedrockInvokeModelScoped"]["Condition"]["ArnLike"]["bedrock:GuardrailIdentifier"].endswith(":guardrail/GUARDRAIL_ID*")
     deny = sids["BedrockInvokeModelDenyWithoutGuardrail"]
     assert deny["Effect"] == "Deny" and deny["Resource"] == sids["BedrockInvokeModelScoped"]["Resource"]
     assert sids["BedrockApplyGuardrail"]["Action"] == ["bedrock:ApplyGuardrail", "bedrock:GetGuardrail"]

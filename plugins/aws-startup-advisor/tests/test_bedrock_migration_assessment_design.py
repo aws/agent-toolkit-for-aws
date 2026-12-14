@@ -370,7 +370,7 @@ def test_clarify_no_longer_asks_or_writes_the_removed_preferences() -> None:
 def test_an_older_preferences_file_with_a_removed_key_is_accepted_and_the_key_is_not_read(key, value) -> None:
     _, profile, prefs = _load(V10_FIXTURE)
     plan = DESIGN.build_plan(profile, _with_value(prefs, key, value))
-    assert key not in plan["constraints"] and set(plan["constraints"]) == {"ai_token_volume", "ai_vision", "compliance", "target_region", "ai_regime"}
+    assert key not in plan["constraints"] and set(plan["constraints"]) == {"ai_token_volume", "ai_vision", "compliance", "target_region", "ai_regime", "data_classification"}
     assert DESIGN.REMOVED_PREFERENCES == REMOVED and not set(REMOVED) & (set(DESIGN.DEFAULTS) | set(DESIGN.PREFERENCE_VALUES))
 
 

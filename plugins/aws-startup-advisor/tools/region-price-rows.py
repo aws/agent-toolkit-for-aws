@@ -151,6 +151,7 @@ NOT_MEASURED = {
     "efs.elastic_throughput": "no Price List row matched the query yet",
     "ecr.image_signing_per_request": "no Price List row matched the query yet",
     "fast_path_services (except s3)": "SES, EventBridge, Amazon MQ, OpenSearch, CloudFront are not mapped yet",
+    "compliance_posture": "regime-gated additive controls, classified region_multipliers.unmultiplied: priced at us-east-1 as usage-driven typical bands and opt-in controls, not per-Region Price List rows",
 }
 
 # A commercial Region, defined once: a three-part code that does not start with "cn-". It is the lookup script's own
