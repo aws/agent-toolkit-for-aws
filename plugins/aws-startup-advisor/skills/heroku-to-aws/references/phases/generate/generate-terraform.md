@@ -33,6 +33,7 @@ Generate `$MIGRATION_DIR/terraform/` with the following file organization. Only 
 | -------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `main.tf`      | core       | Provider config, backend, data sources                                                                                                 |
 | `baseline.tf`  | security   | Account-wide security baseline (contacts, CloudTrail, GuardDuty, budget, IMDSv2 default; compliance-conditional Config + Security Hub) |
+| `compliance.tf`| security   | Deeper regulated-industry posture above `baseline.tf` (Config conformance pack, Macie, Inspector, GuardDuty protection plans, Backup Vault Lock, VPC interface endpoints, Security Hub CIS/NIST standard — regime-dependent); emitted only for a `soc2`/`pci`/`hipaa`/`fedramp` regime |
 | `variables.tf` | core       | All input variables with types and defaults                                                                                            |
 | `outputs.tf`   | core       | Resource outputs and migration summary                                                                                                 |
 | `vpc.tf`       | networking | VPC, subnets, route tables, internet gateway, NAT, peering                                                                             |
@@ -49,6 +50,7 @@ Generate `$MIGRATION_DIR/terraform/` with the following file organization. Only 
 **File emission rules:**
 
 - `main.tf`, `baseline.tf`, `variables.tf`, `outputs.tf` — ALWAYS emitted (`baseline.tf` is workload-independent; opting out takes two steps — delete the file AND remove its three contact variables — documented in MIGRATION_GUIDE.md Phase 1)
+- `compliance.tf` — Emitted only when `preferences.global.compliance` contains `soc2`, `pci`, `hipaa`, or `fedramp` (Step 1.6); the deeper regulated-industry posture above the baseline, deletable before `apply` as a costed opt-out (MIGRATION_GUIDE.md Phase 1)
 - `vpc.tf` — Emitted when `vpc_design` is present in `aws-design.json` (either existing or new VPC)
 - `compute.tf` — Emitted when `aws_service` contains "Fargate" or "ALB" entries
 - `beanstalk.tf` — Emitted when `aws_service` contains "Elastic Beanstalk" entries
@@ -334,6 +336,27 @@ Fargate and Elastic Beanstalk do not emit launch templates in this skill and are
 
 - Emit `baseline.tf` for every design, including EB-only, Fargate-only, and EKS designs. The baseline is workload-independent.
 - Do NOT probe for existing account resources (CloudTrail trails, Config recorders, Security Hub enrollment). Collision risk is surfaced by the inline comments listed in item 8.
+
+---
+
+## Step 1.6: Generate `compliance.tf` (regulated estates only)
+
+Emit `terraform/compliance.tf` **only** when `preferences.global.compliance` contains a deep-posture regime — `soc2`, `pci`, `hipaa`, or `fedramp`. `none`, `unknown`, or a list that is only `gdpr`/`ccpa` emits no file: this is the same gate Step 1.5 item 6, the Estimate compliance posture, and Clarify CQ1–CQ4 use (`gdpr`/`ccpa` alone change only the baseline retention resolved above). This is the regulated-industry posture **above** the account baseline — `baseline.tf` keeps the account-wide Config recorder, Security Hub account + FSBP, and GuardDuty detector; `compliance.tf` adds the regime's deeper controls and never re-declares a baseline resource.
+
+Build it per Part 4 of `references/vendored/compliance/compliance-core.md`, driven by the regime and the CQ1–CQ4 answers (`global.data_classification`, `global.key_management`, `global.audit_log_retention_years`, `global.network_isolation`). Open with a file-header comment naming the regime(s) and the "delete this file before `apply` as a costed opt-out" note, then emit the triggered controls:
+
+- `aws_kms_key.stack` (rotation enabled, alias `alias/${local.name_prefix}-stack`, key policy with an explicit account-root statement; output `kms_key_arn`) — when `global.key_management` is `cmk` or `hsm` (compliance-core Part 3 row 6/7; `hsm` still gets this key, backed by the CloudHSM custom key store below — it does not replace it). `generate-terraform-database.md` and `generate-terraform-cache.md` set `kms_key_id = aws_kms_key.stack.arn` on the RDS/Aurora storage and ElastiCache resources they emit when this key exists; without it those resources keep AWS-managed encryption and no `kms_key_id` argument.
+- `aws_config_conformance_pack` — built on the baseline Config recorder (do not re-declare the recorder, its delivery channel, or its S3 bucket) and `depends_on = [aws_config_configuration_recorder_status.baseline]`, so a single `apply` cannot create the pack before the recorder it needs is running (AWS rejects that ordering).
+- `aws_macie2_account` — when `global.data_classification` contains `pii`, `phi`, or `cardholder` (compliance-core Part 3 row 3; `other_regulated` alone does not trigger Macie).
+- `aws_inspector2_enabler` for the account's in-use resource types (EC2, ECR, Lambda).
+- `aws_guardduty_detector_feature` protection plans on the baseline detector (reference it by id; do not re-declare the detector).
+- An `aws_backup_vault` with a compliance-mode `aws_backup_vault_lock_configuration` (WORM) when `global.audit_log_retention_years` ≥ 3, or `compliance` contains `hipaa` or `fedramp` regardless of the retention value (compliance-core Part 3 row 8).
+- S3 Object Lock (compliance mode) on the CloudTrail and Config log buckets `baseline.tf` emits, when `global.audit_log_retention_years` ≥ 1 and `compliance` contains `pci`, `hipaa`, or `fedramp` (compliance-core Part 3 row 9).
+- `aws_vpc_endpoint` interface endpoints for the in-use AWS services when `global.network_isolation` is `private_preferred` or `no_public`.
+- `aws_securityhub_standards_subscription`, additive to the baseline's FSBP (and, for `pci`, PCI DSS) subscriptions: CIS AWS Foundations Benchmark for `soc2`, NIST SP 800-53 Rev 5 for `fedramp` (compliance-core Part 3 row 2). `hipaa` gets no additional standard here — Security Hub has none; the Config conformance pack (row 1) covers it.
+- **High-cost opt-in — emit commented out** (excluded from the estimate total, listed "Available, not enabled"): CloudHSM (when `global.key_management` is `hsm`), Network Firewall (for `pci`/`fedramp` with `no_public`), and Shield Advanced.
+
+Any WAF web ACL is referenced from its own resource, never duplicated here.
 
 ---
 
