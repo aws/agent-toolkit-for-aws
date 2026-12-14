@@ -24,6 +24,65 @@ compliance gate on their infrastructure migration. Promoting GCP's question
 into this shared file and wiring it into Azure's `clarify-global.md` closes
 that gap without inventing new wording.
 
+## CQ0 — Vertical / industry sector (asked **before** Q2)
+
+A skill that also vendors `compliance/compliance-core.md` presents this one terse
+question **before** Q2, so its answer can _suggest_ — never confirm — the likely
+regime. It is **ESSENTIAL-when-asked but defaultable**: a skip records
+`vertical: "general"`, which adds no vertical controls, so downstream is identical to
+a run that never asked. A skill that does not vendor `compliance-core.md` omits CQ0
+entirely; Q2's behaviour and default are unchanged either way.
+
+> What industry or sector does this workload primarily serve?
+>
+> 1. General SaaS / consumer / developer tools
+> 2. Financial services / fintech
+> 3. Healthcare / life sciences
+> 4. Government / public sector / defense
+> 5. Education / children's services
+> 6. Other / prefer not to say
+
+| Answer | `vertical` | Regime the assembler **pre-highlights** at Q2 (a hint, never auto-confirmed) |
+| ------ | ---------- | ---------------------------------------------------------------------------- |
+| 1 General SaaS / consumer / dev tools | `general` | none — no highlight |
+| 2 Financial services / fintech        | `fintech`   | **PCI DSS** if the workload handles cardholder data, plus a **SOX / GLBA** note |
+| 3 Healthcare / life sciences          | `healthcare`| **HIPAA** |
+| 4 Government / public sector / defense | `govtech`  | **FedRAMP** |
+| 5 Education / children's services      | `edtech`    | no formal regime, but **FERPA / COPPA** may apply |
+| 6 Other / prefer not to say            | `general` | none — no highlight |
+
+### Interpret
+
+```
+1 -> vertical: "general"    — no vertical controls; downstream identical to today
+2 -> vertical: "fintech"    — suggest PCI (if cardholder data) + SOX/GLBA note at Q2
+3 -> vertical: "healthcare" — suggest HIPAA at Q2
+4 -> vertical: "govtech"    — suggest FedRAMP at Q2
+5 -> vertical: "edtech"     — no regime to suggest; surface FERPA/COPPA as app-layer
+6 -> vertical: "general"    — explicit decline; chosen_by "user", no suggestion
+```
+
+**Regime-suggestion discipline (critical).** CQ0's answer **pre-highlights** the
+matching Q2 option(s) and adds the note above; it **never** auto-selects or
+auto-confirms Q2. Q2 remains the always-fires ESSENTIAL question the user answers
+explicitly — the firing discipline below is unchanged. A fintech workload that says
+it stores no cardholder data, or a founder who picks "None" at Q2 despite the
+highlight, gets no regime. The highlight is a prompt, not a decision.
+
+**When `vertical ≠ general`**, `compliance-core.md` fires two additive layers: its
+**Part 3b** vertical → framework → control matrix (on top of the Part 3 regime
+matrix), and its **Part 2b** per-vertical bias of any CQ1–CQ4 answer the user skips.
+`vertical: "general"` fires neither. The vertical never gates Region and never
+emits a control on its own — a regime (Q2) or a CQ answer still has to hold.
+
+**Write to `preferences.json`** under `design_constraints.vertical` as one wrapper
+object (`value`/`chosen_by`/`prompt`/`design_consequence`), per the consuming skill's
+preferences schema. `value` is one of `general`/`fintech`/`healthcare`/`govtech`/`edtech`.
+
+**Default:** `vertical: "general"` — reachable only via an explicit skip
+("use defaults for the rest"); record `chosen_by: "default"` with a `source` naming
+this question. Never infer a vertical from discovery — industry is not in Terraform.
+
 ## The question
 
 > Compliance requirements determine which AWS services, regions, and configurations are
@@ -86,7 +145,12 @@ Each skill's `clarify-global.md` (or equivalent) supplies:
    supplements (does not replace) the impact table above.
 2. **Cross-check with other answers** — e.g. GCP's flow cross-checks a GDPR
    answer against the region-geography question jointly.
-3. **Compliance follow-up (optional, reusable).** A skill that also vendors
+3. **Vertical question (optional, reusable).** A skill that also vendors
+   `compliance/compliance-core.md` presents **CQ0** before Q2 and uses its
+   answer to pre-highlight the matching Q2 option(s) (never to auto-confirm
+   Q2). It records `design_constraints.vertical`; a skip defaults to
+   `general`. A skill that does not vendor `compliance-core.md` omits CQ0.
+4. **Compliance follow-up (optional, reusable).** A skill that also vendors
    `compliance/compliance-core.md` presents its CQ1–CQ4 data-handling
    follow-up (data classification, key management, audit-log retention,
    network isolation) **only when this question resolves to a real regime**
@@ -94,4 +158,6 @@ Each skill's `clarify-global.md` (or equivalent) supplies:
    `compliance.tf`, its Estimate `compliance_posture` cost group, and the
    report's compliance posture block. A skill that does not vendor
    `compliance-core.md` simply omits the follow-up — this question's
-   behaviour and default are unchanged either way.
+   behaviour and default are unchanged either way. When `vertical ≠ general`,
+   `compliance-core.md` Part 2b biases any CQ1–CQ4 answer the user skips and
+   Part 3b adds the vertical control matrix.

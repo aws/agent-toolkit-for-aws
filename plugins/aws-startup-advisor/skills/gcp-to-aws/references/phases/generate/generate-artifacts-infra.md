@@ -45,7 +45,8 @@ Generate `$MIGRATION_DIR/terraform/` with only the files needed for domains that
 | `baseline.tf`   | security baseline | Account-wide security baseline: alternate contacts, password policy, S3 PAB, EBS encryption, Access Analyzer, IMDSv2 default, CloudTrail + S3 log bucket, AWS Budget, GuardDuty. Plus a compliance-conditional section (Config + Security Hub + standards) when `design_constraints.compliance.value` contains soc2/pci/hipaa/fedramp. Always emitted; users who want to skip it can delete this file before `terraform apply`. |
 | `vpc.tf`        | networking        | VPC, subnets, NAT, security groups, route tables                                                                                                                                                                                                                                                                                                                                                                                |
 | `security.tf`   | security          | IAM roles, policies, KMS keys, Secrets Manager                                                                                                                                                                                                                                                                                                                                                                                  |
-| `compliance.tf` | compliance posture | Regulated-industry controls driven by the Clarify compliance sub-flow: Config conformance pack, extra Security Hub standards (CIS/NIST), Macie, Inspector, GuardDuty protection plans, CMK/CloudHSM, Backup Vault Lock, VPC endpoints, Network Firewall, WAF managed rules, Shield. Emitted **only** when `design_constraints.compliance.value` contains a real regime (`soc2`/`pci`/`hipaa`/`fedramp`/`gdpr`/`ccpa`); high-cost controls are commented-out. See `references/vendored/compliance/compliance-core.md` Part 4 (Step 1.6 below). Deletable before `terraform apply`. |
+| `compliance.tf` | compliance posture | Regulated-industry controls driven by the Clarify compliance sub-flow: Config conformance pack, extra Security Hub standards (CIS/NIST), Macie, Inspector, GuardDuty protection plans, CMK/CloudHSM, Backup Vault Lock, VPC endpoints, Network Firewall, WAF managed rules, Shield. Plus, when `design_constraints.vertical` ≠ `general`, the Part 3b vertical controls (WORM records-retention preset, CloudTrail data-event selectors, FIPS endpoints, data-minimization lifecycle). Emitted **only** when `design_constraints.compliance.value` contains a real regime (`soc2`/`pci`/`hipaa`/`fedramp`/`gdpr`/`ccpa`); high-cost controls are commented-out (the WORM preset is emitted **live**). See `references/vendored/compliance/compliance-core.md` Part 4 (Step 1.6 below). Deletable before `terraform apply`. |
+| `compliance-evidence.json` (+ `.csv`) | compliance evidence | Machine-readable attestation artifact: one row per emitted compliance control → the framework clause it serves → the CQ0/CQ answer that drove it → its Terraform resource address, plus the HUMAN-REQUIRED items flagged as not-emitted. Serialization of the report posture; emitted alongside `compliance.tf` (same condition). An auditor deliverable (fills the Audit-Manager gap). Not Terraform — ignored by `terraform apply`. See `references/vendored/compliance/compliance-core.md` Part 8 (Step 1.6 below). |
 | `storage.tf`    | storage           | S3 buckets, EFS, backup vaults                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `database.tf`   | database          | RDS/Aurora instances, parameter groups                                                                                                                                                                                                                                                                                                                                                                                          |
 | `compute.tf`    | compute           | Fargate/ECS, Lambda, EC2, Elastic Beanstalk                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -267,8 +268,35 @@ regime is present. For `[]`/`none`/`unknown`, do **not** create the file. Load
   `# UNCOMMENT TO ENABLE — <cost>` header, so no startup silently provisions a $284–3,000/mo
   resource. Carry the `defense-in-depth` token and a cost-disclosure comment on every control, the
   same convention as `baseline.tf` (Step 1.5 item 8).
+- **Vertical controls (`design_constraints.vertical` ≠ `general`).** Read `vertical` from
+  `preferences.json` and emit the triggered Part 3b **EMITTABLE** controls additively into the same
+  `compliance.tf` (compliance-core.md Part 4 item 6):
+  - **WORM retention preset** (fintech, healthcare) on the records/transaction/audit buckets —
+    `aws_s3_bucket` with `object_lock_enabled = true` + `aws_s3_bucket_object_lock_configuration`
+    (`mode = "COMPLIANCE"`, `years` = CQ3 / the Part 2b vertical default, never hard-coded). Emit it
+    **LIVE** (not commented-out), with the irreversibility caution and the `records_retention_years`
+    variable shown in compliance-core.md Part 3b. Declare both WORM variables
+    (`records_bucket_name`, `records_retention_years`) in `variables.tf` per that block —
+    `records_retention_years` with **no default** — and write the computed CQ3 / Part 2b floor
+    (e.g. fintech `6`) into `terraform.tfvars.example`, so `terraform validate` passes and the lock
+    is never applied implicitly. The runbook (Step for `MIGRATION_GUIDE.md`) carries the
+    confirm-before-lock gate.
+  - **CloudTrail data-event selectors** (fintech, healthcare) on those buckets — add S3 data-event
+    selectors to the trail `baseline.tf` already defines; do not emit a second trail.
+  - **FIPS endpoints** (govtech) — `use_fips_endpoint = true` on the `aws` provider.
+  - **Data-minimization lifecycle** (edtech) — a short S3 lifecycle `expiration` on minors'-data
+    buckets. The minors'-PII Bedrock guardrail lives on the AI path (ai-security-core.md row 2 via
+    the AI handoff), not here — compliance-core.md Part 3b edtech references it.
+  - **HUMAN-REQUIRED** Part 3b items emit **nothing** — they are flagged in the report/runbook only.
+- **Evidence artifact.** Whenever `compliance.tf` is emitted, also write
+  `$MIGRATION_DIR/terraform/compliance-evidence.json` and `compliance-evidence.csv` per
+  compliance-core.md **Part 8** — one row per emitted control → framework clause → driving
+  CQ0/CQ answer → Terraform resource address, plus the HUMAN-REQUIRED items as `emitted: false`.
+  Include Part 3b (vertical) rows when `vertical ≠ general`. Every `emitted: true` row's
+  `terraform_resource` must name a resource `compliance.tf`/`baseline.tf` actually contains.
 - `compliance.tf` is workload-independent account/posture configuration and is deletable before
-  `terraform apply`, like `baseline.tf`.
+  `terraform apply`, like `baseline.tf`. `compliance-evidence.json`/`.csv` are not Terraform and
+  are ignored by `terraform apply`.
 
 ## Step 2: Generate variables.tf
 

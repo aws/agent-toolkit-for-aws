@@ -51,19 +51,19 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 
 - Discover 2,932 lines (3.67x)
 
-- Clarify 1,762 lines (2.2x)
+- Clarify 1,775 lines (2.22x)
 
 - Design 899 lines (1.12x)
 
-- Estimate 3,299 lines (4.12x)
+- Estimate 3,312 lines (4.14x)
 
 - Generate 1,649 lines (2.06x)
 
-- Generate worker 2,554 lines (3.19x)
+- Generate worker 2,582 lines (3.23x)
 
-- Generate report worker 2,175 lines (2.72x)
+- Generate report worker 2,182 lines (2.73x)
 
-Generate runs in three windows on an infra run. Its first figure is the main window: generate.md, the DSL interpreter, telemetry, handoff gates, and the report dispatch unit (generate-report.md) with the two validation files whose commands run there. The second is the `rw` worker that writes the plans, Terraform, scripts and docs: it reads generate.md, the three infra fragments, migration-complexity.md and the docs assembler (`generate: rw worker (infra run)`). The third is the `rw` worker that writes the HTML report: it reads the dispatch unit, the report file, validate-artifacts.md, both decision-core files and the appendix skeleton (`generate: report worker`). An infra run pays all three: 6,378 lines across three turns. The scripts fragment loads the script 02, 03 and 04 templates only when it detects data, container or secrets resources, so they are measured on their own routes (381, 118 and 61 lines) and add to the second window when present, up to 3,114 lines with all three. On a host with no sub-agent tool both workers' work runs inline, so one window loads all three routes, each file once: 5,785 lines (7.23x), or up to 6,345 with all three script templates. When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
+Generate runs in three windows on an infra run. Its first figure is the main window: generate.md, the DSL interpreter, telemetry, handoff gates, and the report dispatch unit (generate-report.md) with the two validation files whose commands run there. The second is the `rw` worker that writes the plans, Terraform, scripts and docs: it reads generate.md, the three infra fragments, migration-complexity.md and the docs assembler (`generate: rw worker (infra run)`). The third is the `rw` worker that writes the HTML report: it reads the dispatch unit, the report file, validate-artifacts.md, both decision-core files and the appendix skeleton (`generate: report worker`). An infra run pays all three: 6,413 lines across three turns. The scripts fragment loads the script 02, 03 and 04 templates only when it detects data, container or secrets resources, so they are measured on their own routes (381, 118 and 61 lines) and add to the second window when present, up to 3,142 lines with all three. On a host with no sub-agent tool both workers' work runs inline, so one window loads all three routes, each file once: 5,820 lines (7.28x), or up to 6,380 with all three script templates. When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
 
 **AI workloads:** this skill does not load AI design references. When Discover writes
 `ai-workload-profile.json`, the bedrock-migration-assessment skill runs the AI Clarify, Design,

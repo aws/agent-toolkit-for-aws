@@ -158,6 +158,34 @@ remain owned by `clarify-compliance.md` + Q1 — do not re-decide Region here.
 
 ---
 
+## Part 2b — Per-vertical default bias (fires when `vertical ≠ general`)
+
+CQ0 in `clarify-compliance.md` records `design_constraints.vertical` (one of
+`general`/`fintech`/`healthcare`/`govtech`/`edtech`). When it is a real vertical and a
+CQ1–CQ4 answer is **skipped** (absent or "not sure"), bias that field's default per the
+table, then take the **strongest** value per field across the Part 2 per-regime default
+and this vertical bias — the same merge rule as Part 2 (HSM > CMK > AWS-managed; longest
+retention; `no_public` > `private_preferred` > `public_ok`; the union of
+`data_classification` entries). A CQ answer the **user gave** always wins over both
+defaults. Record `chosen_by: "default"` with `source: "default:vertical-<vertical>"`.
+
+| `vertical`   | Biases a **skipped**… | to | Why |
+| ------------ | --------------------- | -- | --- |
+| `fintech`    | CQ3 `audit_log_retention_years` | **`6`** (≥ 6 years) | SEC 17a-4 / FINRA 4511 records retention |
+| `healthcare` | CQ2 `key_management` | **`cmk`** | HITRUST / 42 CFR Part 2 key-custody expectations (realizes Part 3b's "CMK bias (via CQ2)" when the regime is not already `hipaa`) |
+| `govtech`    | CQ4 `network_isolation` | **`no_public`** | CJIS / DoD IL private data-plane |
+| `edtech`     | CQ1 `data_classification` | add **`"pii"`** | FERPA / COPPA minors' personal data |
+
+Only the field named on a row is biased; every other skipped field keeps its Part 2
+per-regime default (or the baseline-only behaviour when no regime is present). A vertical
+bias changes **only the recorded default** — it never emits a control by itself. A biased
+value takes effect through the same Part 3 / Part 3b triggers as a user-given answer (e.g.
+govtech's biased `no_public` adds VPC endpoints only where Part 3 row 10's trigger holds),
+and Part 3b's Terraform controls still ride on `compliance.tf`, which is emitted only when
+a real regime is present (Part 4).
+
+---
+
 ## Part 3 — Service matrix (the core)
 
 Each capability lists its **trigger**, the **AWS service + Terraform resource**, the
@@ -193,6 +221,171 @@ Practices** standard. Cross-reference it; do not duplicate its rows here.
 
 ---
 
+## Part 3b — Vertical → framework → control matrix (fires when `vertical ≠ general`)
+
+An **orthogonal** layer on top of Part 3. The horizontal regime model (Part 2/Part 3)
+decides SOC 2/PCI/HIPAA/FedRAMP/GDPR/CCPA posture; this adds the **industry-specific**
+frameworks and controls a vertical implies, keyed off `design_constraints.vertical`
+(CQ0). It fires only when `vertical ≠ general`, and it is **additive** — it never
+removes or weakens a Part 3 row.
+
+**Emission gate (important).** Part 3b's **EMITTABLE** controls ride on the existing
+`compliance.tf`, which the Generate phase emits **only when a real regime (Q2) is
+present** (Part 4). CQ0 suggests exactly the regime each vertical usually needs
+(fintech → PCI, healthcare → HIPAA, govtech → FedRAMP), so the common path has a
+regime and the vertical controls emit. When a vertical is set but Q2 has **no** regime
+(a founder who declined the suggestion, or the edtech case where FERPA/COPPA are not
+Q2 regimes), no `compliance.tf` is produced, so the vertical's contribution is limited
+to: (1) the Part 2b CQ biases (which shape the baseline and any AI guardrails), (2) the
+**HUMAN-REQUIRED** items flagged in the report/runbook, and (3) the report's vertical
+framework mapping. The tool never manufactures a regime the user did not confirm.
+
+Each control is one of two kinds, and the split is load-bearing — be explicit in the
+report/runbook which is which (Part 6 / Part 7):
+
+- **EMITTABLE** — a concrete Terraform resource/attribute `compliance.tf` emits (or a
+  Region/provider setting), priced in the `compliance_posture` group where it costs.
+- **HUMAN-REQUIRED** — an obligation the tool **cannot** satisfy: a process, an
+  attestation, an app-layer workflow, or a personnel/identity decision. The tool
+  **flags** it and says plainly it is the customer's to do; it emits nothing for it.
+
+### Fintech
+
+- **Frameworks:** SEC 17a-4, FINRA 4511, SOX, GLBA, DORA.
+- **EMITTABLE:**
+  - **WORM records retention** — S3 Object Lock **COMPLIANCE**-mode on the
+    records/transaction-log buckets, 6–7 years (the **WORM retention preset** below;
+    `years` = CQ3, floored to the fintech Part 2b default of 6). Serves SEC 17a-4 /
+    FINRA 4511.
+  - **CloudTrail data events** on those buckets — `aws_cloudtrail` S3 data-event
+    selectors (the trail itself is already in `baseline.tf`; this adds the data-event
+    selectors), so object-level access to records is audited. Priced row: CloudTrail
+    data events (Part 5 / cache).
+  - **Immutable backup** — AWS Backup Vault Lock (compliance mode), already Part 3
+    row 8; the fintech 6-yr retention raises its lock window.
+  - **DORA resiliency note** — record a multi-AZ expectation for the data tier in the
+    report (DORA ICT operational resilience); it shapes the availability posture, it
+    does not emit a new resource.
+- **HUMAN-REQUIRED (the tool cannot do these):** SOX IT general-control **owners** and
+  **segregation-of-duties** review; the DORA **ICT third-party register**. IAM can
+  scope *what* a principal may do; it cannot assign a human control owner or certify
+  duty separation.
+
+### Healthcare / life sciences
+
+- **Frameworks:** HITRUST CSF, 42 CFR Part 2, FDA 21 CFR Part 11.
+- **EMITTABLE:**
+  - **21 CFR Part 11 audit trail** — CloudTrail **data events** + **immutable S3**
+    (the WORM retention preset) on the records/audit buckets, so every electronic
+    record change is logged and the record store is tamper-evident.
+  - **Stricter Macie scope** — target the Part 3 row 3 Macie classification job at the
+    **42 CFR Part 2 (SUD)** data buckets specifically, so substance-use-disorder
+    records get discovery coverage.
+  - **CMK bias** — via CQ2 (Part 2b biases a skipped CQ2 to `cmk` for `healthcare`),
+    which drives Part 3 row 6.
+- **HUMAN-REQUIRED (the tool cannot do these):** a **HITRUST assessor** engagement; the
+  21 CFR Part 11 **e-signature** workflow (app-layer — electronic signatures are an
+  application concern, not infrastructure); the signed **AWS BAA** (already in the
+  HIPAA caveat, Part 7).
+
+### Government / public sector / defense (govtech)
+
+- **Frameworks:** CJIS, ITAR / EAR, StateRAMP, DoD Impact Levels (IL).
+- **EMITTABLE:**
+  - **GovCloud Region pin** — already owned by Q1 + `clarify-compliance.md` for
+    `fedramp`; this layer only restates it in the report (it does not re-decide
+    Region).
+  - **FIPS 140-2/3 endpoints** — set `use_fips_endpoint = true` on the AWS provider so
+    service calls use FIPS-validated endpoints.
+  - **VPC-only data plane** — via CQ4 (Part 2b biases a skipped CQ4 to `no_public` for
+    `govtech`), which drives Part 3 rows 10 (VPC endpoints) and 11 (Network Firewall).
+- **HUMAN-REQUIRED (the tool cannot do these — state this explicitly):** ITAR / CJIS
+  **nationality-gated / screened-personnel** access. IAM scopes **WHAT** a principal
+  may do; it has **no notion of WHO is a U.S. person** or who passed a background
+  screen — that gate lives in your identity provider and HR process, not in Terraform.
+  Also the **authorizing official** (ATO) decision.
+
+### Education / children's services (edtech)
+
+- **Frameworks:** FERPA, COPPA.
+- **EMITTABLE:**
+  - **Minors' PII guardrail** — via CQ1 (Part 2b adds `"pii"` for `edtech`). When an
+    AI workload is present, this keys the Bedrock Guardrails **sensitive-information
+    (PII) block** in `ai/ai-security-core.md` **row 2** — **reference** that row; do
+    **not** modify `ai-security-core.md`. The PII block applies to minors' data in
+    prompts/completions.
+  - **Data-minimization retention preset** — a short S3 lifecycle `expiration` on the
+    minors'-data buckets (collect-and-keep-least), emitted in `compliance.tf` when a
+    regime is present; otherwise surfaced as a report recommendation.
+- **HUMAN-REQUIRED (the tool cannot do these):** the COPPA **verifiable parental
+  consent** workflow (app-layer); the FERPA **directory-information** disclosure
+  policy. Consent and disclosure policy are product/legal decisions, not infrastructure.
+
+### WORM retention preset (SEC 17a-4 / 21 CFR Part 11)
+
+Fintech records retention and the healthcare 21 CFR Part 11 audit trail both need
+**immutable, time-bounded** retention. This one named preset serves both. Apply it to
+the **records / transaction / audit** buckets (NOT the CloudTrail/Config *log* buckets —
+those are Part 3 row 9). Emit it **LIVE** (not commented-out, unlike CloudHSM/Network
+Firewall/Shield), with the **same loud irreversibility caution** the Backup Vault Lock
+carries:
+
+```hcl
+# defense-in-depth — SEC 17a-4 / FINRA 4511 (fintech) or 21 CFR Part 11 (healthcare)
+# WORM records retention. Cost: S3 storage only (no premium for Object Lock).
+# ⚠ IRREVERSIBLE: a COMPLIANCE-mode retention lock CANNOT be shortened or removed by
+#   anyone — including the AWS account root — until each object's retain-until date.
+#   `object_lock_enabled` must be set when the bucket is CREATED; it cannot be turned
+#   on later. Confirm the retention value with your compliance owner BEFORE apply
+#   (MIGRATION_GUIDE.md gate).
+resource "aws_s3_bucket" "records" {
+  bucket              = var.records_bucket_name
+  object_lock_enabled = true
+}
+
+resource "aws_s3_bucket_object_lock_configuration" "records" {
+  bucket = aws_s3_bucket.records.id
+  rule {
+    default_retention {
+      mode  = "COMPLIANCE"
+      years = var.records_retention_years # = CQ3, floored to the vertical Part 2b default (fintech 6)
+    }
+  }
+}
+
+# Declare these in variables.tf (the emitter's variables.tf step) — the WORM block above
+# references both, so `terraform validate` fails without them. records_retention_years
+# carries NO default: an irreversible lock must be set explicitly, like the contact
+# emails. Write the computed CQ3 / Part 2b floor (e.g. fintech 6) into
+# terraform.tfvars.example as the recommended value, not as a Terraform default.
+variable "records_bucket_name" {
+  description = "WORM records/transaction/audit bucket name (SEC 17a-4 / 21 CFR Part 11)"
+  type        = string
+  validation {
+    condition     = !strcontains(var.records_bucket_name, "TODO") && length(var.records_bucket_name) > 0
+    error_message = "Set records_bucket_name in terraform.tfvars (see MIGRATION_GUIDE.md fill-in checklist)."
+  }
+}
+
+variable "records_retention_years" {
+  description = "WORM retention (years) — CQ3 / vertical Part 2b floor. No default: COMPLIANCE-mode Object Lock is IRREVERSIBLE; set explicitly after the MIGRATION_GUIDE.md confirm-before-lock gate."
+  type        = number
+  validation {
+    condition     = var.records_retention_years >= 1
+    error_message = "Set records_retention_years to the CQ3 / vertical floor (fintech 6 yr) in terraform.tfvars — confirm with your compliance owner first; the lock cannot be shortened."
+  }
+}
+```
+
+`years` comes from CQ3 / the Part 2b vertical default; never hard-code it into the
+resource. `records_retention_years` is declared with **no Terraform default** (the
+computed floor goes into `terraform.tfvars.example`, not the variable block) so an
+irreversible lock is never applied implicitly. A COMPLIANCE lock differs from Backup
+Vault Lock's **grace period** — there is no governance-mode escape, so the runbook gate
+(Part 6) requires confirming `records_retention_years` before the first `apply`.
+
+---
+
 ## Part 4 — Terraform emission
 
 The consuming skill's Generate phase emits a **`compliance.tf`**
@@ -216,6 +409,28 @@ dividers, only when Part 1's firing rule holds. Rules:
    explain when to enable them.
 5. `compliance.tf` is deletable like `baseline.tf`: a user who wants to skip the
    posture can delete the file before `terraform apply`.
+6. **Vertical controls (Part 3b), when `vertical ≠ general`.** Emit one row per
+   triggered Part 3b **EMITTABLE** control into the same `compliance.tf`, additively:
+   - The **WORM retention preset** on records/transaction/audit buckets (fintech,
+     healthcare) — emit it **LIVE** (not commented-out), with the irreversibility
+     caution shown in Part 3b; `years` from CQ3 / the Part 2b default, never hard-coded.
+   - **CloudTrail data-event selectors** on those buckets (fintech, healthcare) — add
+     S3 data-event selectors to the trail `baseline.tf` already defines; do not emit a
+     second trail.
+   - **FIPS endpoints** (govtech) — `use_fips_endpoint = true` on the `aws` provider.
+   - **Data-minimization lifecycle** (edtech) — a short S3 lifecycle `expiration` on
+     minors'-data buckets.
+   - Macie scope tightening (healthcare), CMK (healthcare via CQ2), VPC
+     endpoints/Network Firewall (govtech via CQ4) reuse their Part 3 rows (3, 6, 10,
+     11) — no new resource kind. Carry the `defense-in-depth` token and cost-disclosure
+     comment on each, per item 3. **HUMAN-REQUIRED** Part 3b items emit **nothing** —
+     they are flagged in the report/runbook only (Part 6/Part 7).
+7. **Evidence artifact.** Alongside `compliance.tf`, emit `compliance-evidence.json`
+   (+ its CSV view) per **Part 8** — one row per emitted control mapped to the
+   framework clause it serves, the CQ/vertical answer that drove it, and the Terraform
+   resource address. It is the machine-readable serialization of the Part 6 report
+   posture, produced in the same step because that is where the resource addresses are
+   known.
 
 ---
 
@@ -229,6 +444,13 @@ as its own line in the report so a founder sees exactly what the regime adds. Ru
 - Usage-driven controls (Macie, Inspector, GuardDuty plans, Guardrails) use a
   **stated assumption** in `usage_assumptions[]` (data volume, event counts) exactly
   like the existing NAT-gateway assumption — never a hidden number.
+- **CloudTrail data events** (Part 3b fintech/healthcare — audit trail on the
+  records/transaction buckets) is the one new priced row the vertical layer adds.
+  Price it from the cache's **CloudTrail data events** row and state the event count in
+  `usage_assumptions[]` (`line: "cloudtrail_data_events"`,
+  `metric: "data_events"`, `unit: "events/month"`, `source: "default"`) — never a
+  hidden number. All other vertical controls reuse free or existing rows (WORM = S3
+  storage only; FIPS endpoints, CMK, Macie-scope, VPC endpoints = already priced).
 - Commented-out high-cost controls (CloudHSM, Network Firewall, Shield) are **not**
   in the monthly total; list them in a separate **"Available, not enabled"** note
   with their cost, so the founder can opt in with eyes open.
@@ -242,6 +464,12 @@ as its own line in the report so a founder sees exactly what the regime adds. Ru
   | `fedramp` | ~$40–120/mo baseline **+ CloudHSM ~$2,300/mo (2 HSMs) and Network Firewall if enabled** — flag that FedRAMP realistically needs specialist engagement |
   | `gdpr` | ~$10–40/mo (Config pack + Macie on PII + EU-region pinning, no extra service cost) |
   | `ccpa` | ~$5–20/mo (retention + logging; no mandated extra services) |
+
+When `vertical ≠ general`, the vertical layer adds little to the monthly total on top
+of the regime band above: the **WORM retention preset** is S3 storage only, FIPS
+endpoints / CMK / VPC endpoints are already counted, and the only genuinely new meter
+is **CloudTrail data events** (fintech/healthcare), typically a few dollars a month at
+startup object-access volumes — stated in `usage_assumptions[]`.
 
 These are **estimates, labeled "Est."** like every other figure, with the standard
 ±5–10% infra band.
@@ -259,6 +487,29 @@ report (and decision report) that states, per selected regime:
 - A prominent **non-certification caveat** (see Part 7).
 - The CQ5 attestation hand-off line when provided.
 
+**Vertical sub-section (only when `vertical ≠ general`).** Append a **"Vertical: `<vertical>`"**
+block. The vertical's **framework mapping** and **HUMAN-REQUIRED** items are advisory prose
+and render whether or not a regime is present; the **EMITTABLE** rows and the evidence
+pointer render only when `compliance.tf` was generated (Part 4). It lists, for the vertical's
+frameworks (Part 3b):
+
+- Each **EMITTABLE** control mapped to the framework clause it serves and the CQ0/CQ
+  answer that drove it (e.g. "WORM records retention → SEC 17a-4 → CQ3 = 6 yr") — **only
+  when `compliance.tf` was generated**. When no regime is present (no `compliance.tf` — the
+  common edtech case, since CQ0 suggests no Q2 regime), say plainly that **no Terraform
+  compliance posture was emitted because no regime was confirmed** and show the frameworks
+  and the data-minimization recommendation as guidance only.
+- Each **HUMAN-REQUIRED** item under a clear **"The tool cannot do these — your team
+  must"** heading (SOX control owners; HITRUST assessor; 21 CFR Part 11 e-signatures;
+  ITAR/CJIS screened-personnel access; COPPA parental consent; FERPA directory-info
+  policy — whichever the vertical implies), stated plainly as the customer's, not the
+  skill's, **in both cases**. For govtech, state explicitly that **IAM scopes what a
+  principal may do, not who is a U.S. person or screened** — that gate is the customer's
+  IdP/HR process.
+- A one-line pointer to the machine-readable **`compliance-evidence.json`** (Part 8) an
+  auditor can consume — only when `compliance.tf` was generated (no regime ⇒ no evidence
+  file, since there are no emitted controls to attest).
+
 **Runbook** — add ordered steps to `MIGRATION_GUIDE.md`:
 
 1. Apply `baseline.tf` then `compliance.tf` (order matters — the conformance pack
@@ -269,9 +520,16 @@ report (and decision report) that states, per selected regime:
 4. Validate CMK key policies and that data stores reference the CMK (not the default
    AWS-managed key).
 5. Confirm Backup Vault Lock is in **compliance mode** and the retention matches CQ3.
-6. **Engage the humans the tool cannot replace**: a PCI QSA (`pci`), a HIPAA auditor
+6. **WORM gate (only when the WORM retention preset is emitted — fintech/healthcare).**
+   **Before the first `apply`**, confirm `records_retention_years` with your compliance
+   owner. A COMPLIANCE-mode Object Lock is **irreversible**: once applied, the retention
+   cannot be shortened or removed by anyone — including the account root — until each
+   object's retain-until date, and `object_lock_enabled` cannot be turned on after the
+   bucket exists. Apply the WORM resources only after this confirmation.
+7. **Engage the humans the tool cannot replace**: a PCI QSA (`pci`), a HIPAA auditor
    with a signed AWS BAA (`hipaa`), or your authorizing official and AWS account
-   team (`fedramp`). State plainly which activities are theirs, not the skill's.
+   team (`fedramp`), plus the vertical's HUMAN-REQUIRED items above. State plainly which
+   activities are theirs, not the skill's.
 
 ---
 
@@ -284,25 +542,97 @@ report (and decision report) that states, per selected regime:
 - **Humans required.** HIPAA needs a signed AWS BAA and a qualified auditor; PCI
   needs a QSA; FedRAMP needs an authorizing official and is realistically a
   specialist engagement, not a self-serve migration.
-- **`["unknown"]` compliance adds nothing.** Only an explicit regime fires this file.
+- **Vertical human-required work the tool cannot do (`vertical ≠ general`).** The tool
+  emits infrastructure; it cannot perform a vertical's process, attestation, or
+  identity obligations, and must say so:
+  - **fintech** — SOX IT general-control owners and segregation-of-duties review; the
+    DORA ICT third-party register.
+  - **healthcare** — a HITRUST assessor; the FDA 21 CFR Part 11 e-signature workflow
+    (app-layer); the signed AWS BAA.
+  - **govtech** — ITAR/CJIS nationality-gated / screened-personnel access. **IAM
+    scopes WHAT a principal may do; it has no notion of WHO is a U.S. person or who
+    passed a background screen** — that gate is the customer's identity provider and HR
+    process, never Terraform. Plus the authorizing official (ATO).
+  - **edtech** — the COPPA verifiable parental-consent workflow (app-layer); the FERPA
+    directory-information disclosure policy.
+- **`["unknown"]` compliance adds nothing.** Only an explicit regime fires this file,
+  and only `vertical ≠ general` fires Part 2b/Part 3b.
 - **Regions are owned by Q1 + `clarify-compliance.md`**, not this file.
+
+---
+
+## Part 8 — Evidence / attestation artifact
+
+During Generate, emit a machine-readable **`compliance-evidence.json`** (plus a flat
+**CSV** view, `compliance-evidence.csv`) alongside `compliance.tf`. It is the
+**serialization of the Part 6 report posture** — not new logic — and the deliverable an
+auditor consumes (it fills the gap left by AWS Audit Manager being closed to new
+customers; see Part 3 "Dropped on purpose"). Emit it in the same step that writes
+`compliance.tf`, because that is where each control's Terraform resource address is
+known. Emit it whenever `compliance.tf` is emitted (a real regime is present); include
+vertical (Part 3b) rows when `vertical ≠ general`.
+
+**One row per EMITTABLE control** (HUMAN-REQUIRED items are listed separately, flagged
+as not-emitted). Shape:
+
+```json
+{
+  "schema": "compliance-evidence/v1",
+  "generated_for": { "compliance": ["pci"], "vertical": "fintech" },
+  "controls": [
+    {
+      "control": "WORM records retention",
+      "layer": "vertical",
+      "framework_clause": "SEC 17a-4 / FINRA 4511 (records retention)",
+      "driven_by": "CQ3 audit_log_retention_years = 6 (vertical:fintech default)",
+      "terraform_resource": "aws_s3_bucket_object_lock_configuration.records",
+      "emitted": true
+    }
+  ],
+  "human_required": [
+    { "item": "SOX IT general-control owners + segregation-of-duties review",
+      "framework_clause": "SOX ITGC", "owner": "customer", "emitted": false }
+  ]
+}
+```
+
+Rules:
+
+- `layer` is `"regime"` (a Part 3 row) or `"vertical"` (a Part 3b row).
+- `framework_clause` names the regime/framework requirement the control serves;
+  `driven_by` names the Q2/CQ0/CQ1–CQ4 answer (and whether it was user-given or a
+  default) that triggered it; `terraform_resource` is the resource **address** in
+  `compliance.tf` (or `baseline.tf` for a control that lives there, e.g. the trail the
+  data-event selectors attach to).
+- `human_required[]` carries the Part 3b/Part 7 items the tool cannot emit, each with
+  `emitted: false` and `owner: "customer"`, so the auditor sees the boundary.
+- The CSV view is the same rows flattened to
+  `layer,control,framework_clause,driven_by,terraform_resource,emitted`.
+- Every `emitted: true` control's `terraform_resource` must resolve to a resource the
+  generated Terraform actually contains — the artifact never claims a control that was
+  not emitted.
 
 ## What a consuming skill supplies
 
-1. **Firing** — call Part 1 from the Clarify assembler when Q2 has a real regime;
-   write the four CQ answers to `preferences.json` per the skill's
-   preferences schema.
-2. **Design** — carry the CQ answers into the design artifact so Generate can read
-   them (no new mapping logic; this is posture, not resource mapping).
-3. **Generate** — emit `compliance.tf` per Part 4 from the skill's
-   infra-generation step, and the report/runbook content per Part 6.
+1. **Firing** — present **CQ0** (vertical) before Q2 from the Clarify assembler
+   (`clarify-compliance.md`), and call Part 1 when Q2 has a real regime; write
+   `design_constraints.vertical` and the four CQ answers to `preferences.json` per the
+   skill's preferences schema. When `vertical ≠ general`, apply Part 2b to any skipped
+   CQ.
+2. **Design** — carry the CQ answers **and `vertical`** into the design artifact so
+   Generate can read them (no new mapping logic; this is posture, not resource mapping).
+3. **Generate** — emit `compliance.tf` per Part 4 (including the Part 3b vertical
+   controls and the WORM retention preset) and the evidence artifact per Part 8 from
+   the skill's infra-generation step, and the report/runbook content per Part 6.
 4. **Estimate** — price Part 3 from the skill's pricing cache and add the
    posture cost group per Part 5. The skill's cache must carry the rows Part 3 names
    (Config conformance pack, Macie, Inspector, GuardDuty plans, CloudHSM, Backup,
-   VPC endpoint, Network Firewall, Shield); copy them from the reference cache block
+   VPC endpoint, Network Firewall, Shield) **plus the CloudTrail data-events row**
+   Part 3b fintech/healthcare use; copy them from the reference cache block
    in this file's sibling PR if absent.
 5. **AI** — when the skill designs or hands off an AI workload, wire
-   `ai/ai-security-core.md` alongside this file.
+   `ai/ai-security-core.md` alongside this file (edtech's minors'-PII guardrail is its
+   row 2 — reference it, do not modify it here).
 
 This contract is identical for `gcp-to-aws`, `azure-to-aws`, `heroku-to-aws`, and
 `render-to-aws` — the posture is target-cloud (AWS) logic and does not depend on the
@@ -324,3 +654,21 @@ All under `https://docs.aws.amazon.com/` or `https://aws.amazon.com/`:
   `aws-backup/latest/devguide/logicallyairgappedvault.html`
 - Network Firewall pricing ($0.395/endpoint-hr + $0.065/GB) — `network-firewall/pricing/`
 - Shield Advanced ($3,000/mo per org + usage) — `waf/latest/developerguide/ddos-advanced-summary-deciding.html`
+- S3 Object Lock (WORM) COMPLIANCE vs GOVERNANCE mode; no per-object premium, S3 storage
+  only — `AmazonS3/latest/userguide/object-lock.html`, `AmazonS3/latest/userguide/object-lock-overview.html`
+- CloudTrail data events pricing ($0.10 per 100K) + S3 data-event selectors —
+  `awscloudtrail/latest/userguide/logging-data-events-with-cloudtrail.html`, `cloudtrail/pricing/`
+- AWS FIPS 140-2/3 endpoints (`use_fips_endpoint`) — `general/latest/gr/aws_fips.html`
+
+**Vertical frameworks (Part 3b) — authoritative references, verified 2026-12-10.** The
+skill emits infrastructure toward these; it does not certify them.
+
+- SEC Rule 17a-4(f) electronic records (WORM) — `sec.gov` 17 CFR 240.17a-4; FINRA Rule
+  4511 (books-and-records retention).
+- SOX IT general controls; GLBA Safeguards Rule (16 CFR Part 314); EU DORA (Regulation
+  (EU) 2022/2554) ICT risk + third-party register.
+- HITRUST CSF; 42 CFR Part 2 (confidentiality of SUD records); FDA 21 CFR Part 11
+  (electronic records / electronic signatures).
+- CJIS Security Policy; ITAR (22 CFR 120–130) / EAR (15 CFR 730–774); StateRAMP; DoD
+  Cloud Computing SRG Impact Levels. AWS GovCloud (US) — `aws.amazon.com/govcloud-us/`.
+- FERPA (20 U.S.C. § 1232g); COPPA (16 CFR Part 312, verifiable parental consent).

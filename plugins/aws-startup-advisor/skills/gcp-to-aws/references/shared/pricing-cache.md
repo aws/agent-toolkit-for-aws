@@ -31,7 +31,7 @@ Bedrock Models section)
 
 - **Compute** family: Fargate, EC2, EKS node rates, Lambda, Elastic Beanstalk (the platform fee is $0; the profile totals are the underlying EC2 and load-balancer rows). **Database**: RDS PostgreSQL, RDS MySQL (same database factor; the basket measured RDS PostgreSQL), Aurora, RDS Proxy, DMS. **Cache**: ElastiCache (node and serverless). **Networking**: NAT Gateway, ALB, NLB, Route 53, Cloud Map.
 - **Line factors** (`region_multipliers.line_factors`, measured on the line with `tools/region-line-rates.py`): Aurora storage and I/O, RDS storage, EBS gp3 storage, NAT Gateway per GB processed, and S3 Standard storage take the factor in the second table below instead of their family factor, because storage, I/O and per-GB rates do not move with the instance-hour basket (in `ap-southeast-1`, Aurora storage is ×1.10 against a database factor of 1.57). Aurora MySQL storage and I/O and RDS MySQL storage have no measurement row of their own and use the Aurora PostgreSQL and RDS PostgreSQL line factors; spot-checked equal for RDS MySQL gp3 storage in `ap-southeast-1` and `sa-east-1`, and for Aurora MySQL storage and I/O in `sa-east-1`, not measured in the other Regions. Hourly rates (instance, NAT hour, ALB hour) keep their family factor. The us-east-1 EBS gp3 rate is in § EBS (block storage); where a design prices EBS (the root or data volume of an EC2-backed target), apply the EBS gp3 column here to that rate.
-- **Unmultiplied** (priced at us-east-1 with the mismatch stated): S3 requests (PUT and GET), Standard-IA, Glacier and the retrieval rows (only S3 Standard storage has a line factor, and `estimate-infra.md` prices the request estimate from the same cache), CloudWatch, CloudWatch Container Insights, Secrets Manager, KMS, SQS, SNS, ECR, EFS, Step Functions, EventBridge Scheduler, SSM Parameter Store, Cognito, WAF, and every Security Baseline row below — their regional spread is small or the service is global. DynamoDB, VPC, X-Ray, Redshift Serverless, Athena, SageMaker, MSK, Lambda durable functions, SES, EventBridge, Amazon MQ, OpenSearch and CloudFront stay at us-east-1 too; say that their regional spread was not measured.
+- **Unmultiplied** (priced at us-east-1 with the mismatch stated): S3 requests (PUT and GET), Standard-IA, Glacier and the retrieval rows (only S3 Standard storage has a line factor, and `estimate-infra.md` prices the request estimate from the same cache), CloudWatch, CloudWatch Container Insights, Secrets Manager, KMS, SQS, SNS, ECR, EFS, Step Functions, EventBridge Scheduler, SSM Parameter Store, Cognito, WAF, and every Security Baseline row below — their regional spread is small or the service is global. DynamoDB, VPC, X-Ray, Redshift Serverless, Athena, SageMaker, MSK, Lambda durable functions, SES, EventBridge, Amazon MQ, OpenSearch and CloudFront stay at us-east-1 too; say that their regional spread was not measured. The **Compliance & Security Posture** rows are unmultiplied on the same basis as the Security Baseline rows — in particular the **CloudTrail data events** row (vertical: fintech/healthcare) is a per-event meter whose regional spread is small, so it is priced at us-east-1 with the mismatch stated.
 - A row no rule reaches (the run has no measured rate for it, the Region is not in the table, and the row is not in the Line factors table) is priced at us-east-1, the band widened and the mismatch stated next to every total. `region_factor.applied` is false only when no row of the estimate was priced by a measured rate or a factor.
 - Applying any factor other than 1.00 widens `accuracy_confidence` one step: the factors carry the file's ±5–10% band plus a few points.
 
@@ -698,6 +698,19 @@ stated `usage_assumptions[]` entry** (data volume / event counts) the same way t
 line does — never a hidden number. **High-cost rows (CloudHSM, Network Firewall, Shield
 Advanced) are emitted commented-out and excluded from the monthly total** — list them
 under "Available, not enabled".
+
+### CloudTrail data events (vertical: fintech / healthcare — audit trail on records buckets)
+
+The Part 3b WORM audit trail (SEC 17a-4 / 21 CFR Part 11) adds S3 **data-event** selectors
+to the trail `baseline.tf` already defines, so object-level access to the
+records/transaction/audit buckets is logged. This is the one new priced row the vertical
+layer adds; the WORM Object Lock itself is S3 storage only.
+
+| Metric                | Rate                               | Notes                                                                   |
+| --------------------- | ---------------------------------- | ----------------------------------------------------------------------- |
+| S3 data events        | $0.10 per 100K events              | First copy of each data event; same $0.10/100K as § CloudTrail Data events |
+| Small-startup typical | ~$1–10/mo                          | Usage-driven by object-access volume — state the event count in `usage_assumptions[]` (`line: "cloudtrail_data_events"`, `metric: "data_events"`, `unit: "events/month"`, `source: "default"`) |
+| Region treatment      | priced at us-east-1 (unmultiplied) | A per-event meter; its regional spread is small, like the other CloudTrail rows — see § Target-Region factors, "Unmultiplied" |
 
 ### AWS Config conformance pack
 
