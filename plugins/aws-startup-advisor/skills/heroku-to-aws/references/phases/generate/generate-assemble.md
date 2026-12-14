@@ -55,6 +55,7 @@ checks that read `README.md` and `MIGRATION_GUIDE.md` run in the guide worker's 
 - If any service has an `aws_service` containing `"RDS PostgreSQL"` or `"Aurora PostgreSQL"` → `terraform/database.tf` must exist
 - If any service has `aws_service: "ElastiCache Valkey"` or `aws_service: "ElastiCache Redis"` → `terraform/cache.tf` must exist
 - If any service has `aws_service: "Amazon MSK"` → `terraform/messaging.tf` must exist
+- If `preferences.global.compliance` contains `soc2`, `pci`, `hipaa`, or `fedramp` → `terraform/compliance.tf` must exist (the deep-posture file from generate-terraform Step 1.6); when compliance is `none`/`unknown`/empty or only `gdpr`/`ccpa`, it must not be present
 - A `generation-warnings.json` entry does not stand in for `compute.tf`, `database.tf`, `cache.tf` or `messaging.tf`
 
 **Authoritative Terraform policy check (after all Terraform producers):**
