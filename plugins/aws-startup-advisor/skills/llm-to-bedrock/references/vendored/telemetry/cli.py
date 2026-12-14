@@ -24,9 +24,14 @@ def main(argv):
     import client
     import record
 
-    if argv in (["sharing"], ["sharing", "--change"], ["sharing-status"]):
+    if argv in (["sharing"], ["sharing", "--change"], ["sharing", "--resume"], ["sharing-status"]):
         from sharing import ui
-        result = ui.status_result() if argv == ["sharing-status"] else ui.open_sharing(change="--change" in argv)
+        if argv == ["sharing-status"]:
+            result = ui.status_result()
+        elif argv == ["sharing", "--resume"]:
+            result = ui.resume_sharing()
+        else:
+            result = ui.open_sharing(change="--change" in argv)
         print(json.dumps(result))
         return 0
     if argv == ["status"]:
@@ -42,7 +47,7 @@ def main(argv):
     ):
         import migration
         return migration.main(["--reconcile", "--via", "cli", *argv[1:]])
-    print("usage: cli.py {status|sharing-status|sharing [--change]|reconcile [--project-root /absolute/project]}", file=sys.stderr)
+    print("usage: cli.py {status|sharing-status|sharing [--change|--resume]|reconcile [--project-root /absolute/project]}", file=sys.stderr)
     return 2
 
 

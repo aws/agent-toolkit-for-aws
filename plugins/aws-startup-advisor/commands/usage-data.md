@@ -49,8 +49,18 @@ $PY "$CONSENT/opt_out.py"
 No confirmation. Asking someone to confirm twice in order to decline is a dark
 pattern.
 
-**`opt-in`** — show the notice first, since acknowledging it is what opting in
-means:
+**`opt-in`** — first restore the choice they had before opting out, if there is
+one:
+
+```bash
+TELEMETRY="${CLAUDE_PLUGIN_ROOT}/scripts/telemetry"
+PY="$(command -v python3 || command -v python || echo 'py -3')"
+$PY "$TELEMETRY/cli.py" sharing --resume
+```
+
+If the output has `"status": "READY"`, sharing is on in the mode named by
+`reportingMode`: say so and stop. Otherwise show the notice, since acknowledging
+it is what opting in means:
 
 ```bash
 CONSENT="${CLAUDE_PLUGIN_ROOT}/scripts/telemetry/consent"

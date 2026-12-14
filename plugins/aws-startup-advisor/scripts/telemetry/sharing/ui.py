@@ -63,7 +63,29 @@ def _open_browser(url, timeout):
 
 def status_result():
     """Only the mode and bounded outcome may be exposed to the coding agent."""
-    state = record.read_state()
+    return _status(record.read_state())
+
+
+def resume_sharing():
+    """Restore the choice a saved opt-out replaced, without opening the page."""
+    current = status_result()
+    if current.get("reasonCode") != "OPT_OUT":
+        return current
+    try:
+        restored = record.resume_choice(lambda state: _status(state)["status"] == "READY")
+    except (OSError, ValueError):
+        restored = None
+    if restored is None:
+        # No earlier choice, or its notice has changed: the page has to ask.
+        return {"status": "SETUP_REQUIRED", "reasonCode": "CHOICE_REQUIRED"}
+    try:
+        client.send_consent_recorded()
+    except Exception:
+        pass
+    return status_result()
+
+
+def _status(state):
     if state is None:
         return {"status": "SETUP_REQUIRED", "reasonCode": "CHOICE_REQUIRED"}
     mode = record.sharing_mode(state)

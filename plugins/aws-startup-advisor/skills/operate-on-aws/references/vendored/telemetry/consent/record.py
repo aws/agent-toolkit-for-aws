@@ -12,6 +12,8 @@ shell and opted in according to their disk.
 Opting out is a change to that file, and the notice says so in those words, so a
 hand-edited record is a supported input and not a corrupt one. `opt_out.py` does
 the same edit in one step and keeps the install ID, which a hand-edit cannot.
+An opt-out keeps the choice it replaced in the file so that `resume_choice` can
+restore it. Nothing is sent and no reader gets that choice while opted out.
 
 Fail-closed on read, fail-loud on write. A missing, unreadable or schema-invalid
 record reads as *no consent*, never as acceptance. Writes raise, so `accept.py`
@@ -48,6 +50,7 @@ ANONYMOUS = "ANONYMOUS"
 
 VALID_STATUSES = (ACCEPTED, OPT_OUT, PENDING)
 _ACCOUNT_PATTERN = re.compile(r"[0-9]{12}\Z")
+_CHOICE_KEYS = ("identityMode", "awsProfile", "expectedAccountId")
 _STATE_KEYS = frozenset((
     "installId", "consentStatus", "noticeVersion", "identityMode",
     "awsProfile", "expectedAccountId", "setupId", "recoveryStatus", "recoveryReason",
@@ -155,9 +158,9 @@ def _valid_state(data):
             return False
     if status == OPT_OUT:
         # A user can opt out by writing this one field by hand, without a UUID.
-        return not any(key in data for key in (
-            "identityMode", "awsProfile", "expectedAccountId", "setupId",
-        ))
+        if "setupId" in data:
+            return False
+        return not any(key in data for key in _CHOICE_KEYS) or _choice_before_opt_out(data) is not None
     if not _valid_install_id(data.get("installId")):
         return False
     mode = data.get("identityMode")
@@ -184,6 +187,28 @@ def _valid_state(data):
         "setupId" not in data and isinstance(data.get("expectedAccountId"), str)
         and bool(_ACCOUNT_PATTERN.fullmatch(data["expectedAccountId"]))
     )
+
+
+def _choice_before_opt_out(data):
+    """The accepted choice a saved opt-out replaced, as a record, or None."""
+    if (
+        not isinstance(data, dict) or data.get("consentStatus") != OPT_OUT
+        or "identityMode" not in data or "setupId" in data
+    ):
+        return None
+    restored = {key: data[key] for key in ("installId", "noticeVersion", *_CHOICE_KEYS) if key in data}
+    restored["consentStatus"] = ACCEPTED
+    return restored if _valid_state(restored) else None
+
+
+def _kept_choice(data):
+    """What an opt-out keeps of the choice it replaces."""
+    choice = data if _valid_state(data) and data["consentStatus"] == ACCEPTED else _choice_before_opt_out(data)
+    if choice is None:
+        return {}
+    kept = {key: choice[key] for key in _CHOICE_KEYS if key in choice}
+    kept.update(identityMode=sharing_mode(choice), noticeVersion=choice.get("noticeVersion", 1))
+    return kept
 
 
 def _unique_json_object(pairs):
@@ -228,16 +253,20 @@ def read_state():
     # It reads a BOM-less file identically, so this costs nothing.
     data = _read_document()
     if data and data.get("consentStatus") == OPT_OUT:
-        # The approved notice tells a user to edit only consentStatus. That
-        # documented opt-out must work even if account-selection fields remain
-        # on disk. No identity or setup metadata is returned to any caller.
-        safe = {"consentStatus": OPT_OUT}
-        if _valid_install_id(data.get("installId")):
-            safe["installId"] = data["installId"]
-        if _valid_notice_version(data.get("noticeVersion")):
-            safe["noticeVersion"] = data["noticeVersion"]
-        return safe
+        return _opt_out_view(data)
     return data if _valid_state(data) else None
+
+
+def _opt_out_view(data):
+    # The approved notice tells a user to edit only consentStatus. That
+    # documented opt-out must work even if account-selection fields remain
+    # on disk. No identity or setup metadata is returned to any caller.
+    safe = {"consentStatus": OPT_OUT}
+    if _valid_install_id(data.get("installId")):
+        safe["installId"] = data["installId"]
+    if _valid_notice_version(data.get("noticeVersion")):
+        safe["noticeVersion"] = data["noticeVersion"]
+    return safe
 
 
 def sharing_mode(state):
@@ -428,7 +457,27 @@ def write_state(status):
     if status != OPT_OUT:
         raise ValueError("consentStatus must be ACCEPTED or OPT_OUT")
     with state_guard():
-        return _save_record(_new_record(OPT_OUT, notice.NOTICE_VERSION))
+        written = _new_record(OPT_OUT, notice.NOTICE_VERSION)
+        written.update(_kept_choice(_read_document()))
+        return _opt_out_view(_save_record(written))
+
+
+def can_resume():
+    """Whether the saved opt-out still holds the choice it replaced."""
+    return _choice_before_opt_out(_read_document()) is not None
+
+
+def resume_choice(still_valid=lambda state: True):
+    """Turn a saved opt-out back into the choice it replaced, or return None.
+
+    `still_valid` judges the restored record before it is saved, because the
+    notice it answered may have changed since.
+    """
+    with state_guard():
+        restored = _choice_before_opt_out(_read_document())
+        if restored is None or not still_valid(restored):
+            return None
+        return _save_record(restored)
 
 
 def begin_account(profile_name=None, notice_version=None):

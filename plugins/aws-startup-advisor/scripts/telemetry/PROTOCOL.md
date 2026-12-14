@@ -73,7 +73,10 @@ session. A background hook never opens the page or starts login. Telemetry statu
 does not authorize discovery, deployment, or other product actions.
 
 When the user explicitly asks to change their choice or account, run the same
-command with `sharing --change`. A saved opt-out is otherwise silent. Account
+command with `sharing --change`. A saved opt-out is otherwise silent. When a user
+who opted out asks to share again, run it with `sharing --resume` first. It
+restores the choice they had before opting out, without the page, and returns
+`READY`. On any other result, run `sharing --change`. Account
 reporting is available only when the release's bundled configuration enables it
 for the matching reporting service. Do not change that configuration
 or substitute an endpoint to enable reporting.
