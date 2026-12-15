@@ -453,13 +453,16 @@ These are the remaining legitimate reasons to keep a workload on OpenAI's own AP
 | Assistants API with file search, vector stores, code interpreter            | No direct equivalent — see the decision tree in the mapping guide |
 | A model not in the catalog above (GPT-4o, o-series, `*-Pro`, GPT-5/5.1/5.2) | No same-model target; cross-family or upgrade required            |
 
-**Data handling:** OpenAI models on Bedrock run under OpenAI's third-party terms. The provider-agnostic
-data-retention posture — the four retention modes, ZDR (mode `none`), abuse-detection retention, that retained
-content stays inside the AWS boundary and is **not** shared with the provider, and that prompts/completions do not
-train the base models — lives in `ai-security-core.md` § Data-retention posture (ZDR), which also documents the
-**OpenAI ZDR** and **OpenAI Private Safety Processing (PSP)** trusted-access programs that can make `none` (or a
-customer-managed review path) available for supported OpenAI models. Do not restate those mechanics here. The
-authoritative list of which OpenAI models require retention is `abuse-detection.html`.
+**Data handling:** OpenAI models on Bedrock run under OpenAI's third-party terms. Classifier-flagged traffic for
+OpenAI models (except the open-weight `gpt-oss` family) is retained up to 30 days for automated abuse detection;
+retained inputs/outputs are stored and processed within the AWS boundary, are **not** shared with OpenAI, and
+prompts/completions are not used to train the models. Calls run under the customer's IAM policies, inside their VPC,
+logged to CloudTrail, and in-region inference keeps data in-region. **ZDR (retention mode `none`) is not the default
+for OpenAI models:** it becomes available only after **OpenAI ZDR** enrollment (preview; per Region/endpoint at org
+scope); **OpenAI Private Safety Processing (PSP)** (preview) instead keeps review inside a customer-managed S3 bucket
+with your own KMS key under the `default` mode; and **GPT-6 Cyber cannot use ZDR at all**. `abuse-detection.html` is
+the authoritative list of which OpenAI models require retention. For the full provider-agnostic retention-mode
+taxonomy and the account/project/Region/endpoint scope, see `ai-security-core.md` § Data-retention posture (ZDR).
 
 **Codex on Bedrock: the agent, not a model.** OpenAI's Codex coding agent can send its model requests to Bedrock
 with the GPT-5.6 models (Sol, Terra, Luna): runtime CRIS ids such as `us.openai.gpt-5.6-sol`, or the bare mantle id
