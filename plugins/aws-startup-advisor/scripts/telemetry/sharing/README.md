@@ -20,8 +20,12 @@ python3 scripts/telemetry/cli.py sharing --resume
 conversation, or the saved status as JSON when there is nothing to ask. It opens
 no page and starts no listener. The
 text comes from `consent/notice.py` and, for the account notice, from
-`policy.json`, so every display is the same bytes. Its last line is a reference
-computed from that text. `sharing --choose` saves an account or anonymous answer
+`policy.json`, so every display is the same bytes. After the notice come a marker
+line and one JSON object for the agent: the question, its options, the same
+question as plain text for a host without a question tool, and a reference
+computed from the notice, the question and the notice versions. The agent asks
+with the host's question tool where there is one, so the user picks an option
+instead of typing. `sharing --choose` saves an account or anonymous answer
 only with the reference of the current notice, so an answer cannot be saved
 against a notice that was never printed or has changed since. The account number
 stays in the preference file. Command output contains only the sharing mode, a

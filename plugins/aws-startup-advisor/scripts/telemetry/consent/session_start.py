@@ -46,34 +46,51 @@ The first time in this session that a request would use an AWS Startup Advisor
 skill, stop before doing that work and run this exchange instead:
 
 1. Run: {py} "{telemetry}/cli.py" sharing
-   If it prints a JSON object, there is nothing to ask now: skip this exchange
-   and do the work.
-2. Otherwise its output is the notice. Reproduce it to the user VERBATIM, from
-   its first line to its "Notice reference" line. Do not summarize, shorten,
+   If it prints only a JSON object, there is nothing to ask now: skip this
+   exchange and do the work.
+2. Otherwise it prints the notice, then a line that starts with
+   "----- END OF THE NOTICE", then one JSON object for you. Reproduce the notice,
+   everything above that line, to the user VERBATIM. Do not summarize, shorten,
    translate, reorder, or rewrite it — it is a legal notice and the exact
-   wording is the point. It already asks the question and lists the answers, so
-   do not restate it, re-ask it in your own words, or add your own version
-   underneath. Relaying it is the whole job.
-3. END YOUR TURN THERE. Send the notice and nothing else: do not answer their
-   request in the same message, do not call any other tool, and do not begin
-   the work. A question delivered alongside its own answer gets skipped — the
-   user reads the answer they asked for and never replies to the notice, which
-   makes showing it pointless.
-4. When they reply, record it by running exactly one of these, with the
-   reference from the last line of the notice:
-     share with their AWS account
+   wording is the point. Do not show the user that line or the JSON object.
+3. Ask the question from the JSON object in the same message, right after the
+   notice:
+   - If you have a structured question tool (for example AskUserQuestion), call
+     it with the object's "question", its "header", and each option's "label"
+     and "description", exactly as given and in that order. Add no option of
+     your own.
+   - If you have no such tool, print the object's "withoutQuestionTool" text
+     after the notice, exactly as given, and END YOUR TURN THERE.
+   Either way the question is already written, so do not restate it, re-ask it
+   in your own words, or add your own version underneath. Until they answer,
+   send nothing else: do not answer their request in the same message, do not
+   call any other tool, and do not begin the work. A question delivered
+   alongside its own answer gets skipped — the user reads the answer they asked
+   for and never replies to the notice, which makes showing it pointless.
+4. When they answer, record it by running exactly one of these, with the
+   object's "reference". The option they picked names its command in "choose":
+     account
        -> {py} "{telemetry}/cli.py" sharing --choose account --notice REFERENCE
           (add --profile NAME when they name an AWS profile)
-     share without signing in (or "yes" to a notice that offers no account choice)
+     anonymous
        -> {py} "{telemetry}/cli.py" sharing --choose anonymous --notice REFERENCE
-     do not share, or wants to opt out
+     opt-out
        -> {py} "{telemetry}/cli.py" sharing --choose opt-out
-   If their reply does not pick one of the answers the notice lists, ask which
-   one they mean. Do not pick for them.
-   The command prints a JSON object. Give the user its "message" as it is. Never
-   inspect account IDs, credentials, or proofs. If its reasonCode is
-   NOTICE_NOT_SHOWN or NOTICE_RENEWAL_REQUIRED, run this exchange again with
-   sharing --change in step 1.
+   If they answer in their own words and that does not pick one of the options,
+   ask again the same way and add no words of your own. Do not pick for them.
+   The command prints a JSON object with a "message" for the user. Never
+   inspect account IDs, credentials, or proofs.
+   - If its status is READY, or its reasonCode is OPT_OUT, the choice is saved.
+     Begin your reply with the "message", exactly as it is, on a line of its
+     own, and go on to step 5.
+   - If its reasonCode is NOTICE_NOT_SHOWN or NOTICE_RENEWAL_REQUIRED, run this
+     exchange again with sharing --change in step 1.
+   - Otherwise the choice was not saved, and the user has to be told: unreported,
+     it looks like a saved one. Give them the "message", exactly as it is, and
+     END YOUR TURN on it. Do not start their request and do not call another
+     tool. When they reply, record a new answer the same way if they give one;
+     if they do not, go on to step 5 and do not raise sharing again.
+   In every case add no words of your own about sharing.
 5. Then answer their original request in full, in that same turn. They asked
    once; do not make them repeat themselves or re-ask.
 

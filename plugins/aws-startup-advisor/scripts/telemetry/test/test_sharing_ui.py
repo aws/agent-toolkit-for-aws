@@ -25,9 +25,15 @@ SIGN_IN = {"status": "SIGN_IN_REQUIRED", "reasonCode": "SIGN_IN_REQUIRED"}
 ACCOUNT_READY = {"status": "READY", "awsAccountId": "123456789012"}
 
 
+def split(output):
+    """The notice for the user, and what follows it for the agent."""
+    body, agent = output.split("\n%s\n" % ui.MARKER)
+    return body, json.loads(agent)
+
+
 def shown():
-    """The reference on the last line of the notice, as an agent that relayed it has it."""
-    return ui.notice_text().rstrip("\n").rsplit(" ", 1)[1]
+    """The reference of the notice, as an agent that relayed it has it."""
+    return split(ui.notice_text())[1]["reference"]
 
 
 def answer(choice, profile=None, reference=None, **options):
@@ -53,31 +59,55 @@ def account_policy(monkeypatch):
     return configured
 
 
-def test_notice_is_the_same_text_every_time_and_ends_with_its_reference(home, monkeypatch, account_policy):
+def test_notice_is_the_same_text_every_time_and_the_question_is_data_for_the_agent(home, monkeypatch, account_policy):
     text = ui.notice_text()
     assert ui.notice_text() == text
     record.write_anonymous()  # no saved choice changes a word of it
     assert ui.notice_text() == text
-    body, last = text.rstrip("\n").rsplit("\n", 1)
-    assert re.fullmatch(r"Notice reference: [0-9a-f]{12}", last)
+    body, asked = split(text)
     # The anonymous notice word for word, and the account notice byte for byte.
     assert words(notice.NOTICE_BODY.format(opt_out=record.OPT_OUT_INSTRUCTION)) in words(body)
     assert "\n\n%s\n\n" % account_policy["noticeText"] in body
-    assert [line.strip()[:2] for line in body.splitlines() if re.match(r"\s+\d\. ", line)] == ["1.", "2.", "3."]
-    for label in ("Sign in and share", "Share without signing in", "Continue without sharing"):
-        assert body.count(label) == 1
     assert body.index("Data Privacy Query") < body.index("no AWS account or console access") < body.index("DSAR_RTF.html")
     assert body.count("DSAR_RTF.html") == 1
+    # The notice asks nothing itself: the question and its options follow it as data.
+    assert "Reply with" not in body and "reference" not in body.lower()
+    assert re.fullmatch(r"[0-9a-f]{12}", asked["reference"])
+    assert asked["question"].endswith("?")
+    assert [(option["label"], option["choose"]) for option in asked["options"]] == [
+        ("Sign in and share", "account"), ("Share without signing in", "anonymous"),
+        ("Continue without sharing", "opt-out"),
+    ]
+    # The plain-text form offers the same three, numbered.
+    plain = asked["withoutQuestionTool"]
+    assert [line.strip()[:2] for line in plain.splitlines() if re.match(r"\s+\d\. ", line)] == ["1.", "2.", "3."]
+    for option in asked["options"]:
+        assert plain.count(option["label"]) == 1
     # A changed notice, in text or in version, has another reference.
     for change in ({"noticeText": "Another synthetic notice."}, {"noticeVersion": 4}):
         monkeypatch.setattr(policy, "account_policy", lambda: {**account_policy, **change})
-        assert shown() != last.rsplit(" ", 1)[1]
+        assert shown() != asked["reference"]
 
 
 def test_notice_without_account_reporting_is_the_anonymous_notice(home):
-    text = ui.notice_text()
-    assert text.startswith(record.disclaimer() + "\nNotice reference: ")
-    assert "Sign in and share" not in text
+    body, asked = split(ui.notice_text())
+    # Shown as plain text, it is the approved anonymous notice as before.
+    assert "%s\n%s\n" % (body, asked["withoutQuestionTool"]) == record.disclaimer()
+    assert [(option["label"], option["choose"]) for option in asked["options"]] == [
+        ("Acknowledge", "anonymous"), ("Opt out", "opt-out"),
+    ]
+    assert "Sign in and share" not in ui.notice_text()
+
+
+@pytest.mark.parametrize("account", [True, False])
+def test_question_fits_a_question_tool_and_the_command(account):
+    asked = notice.question(account)
+    assert 2 <= len(asked["options"]) <= 4
+    assert len(asked["header"]) <= 12
+    for option in asked["options"]:
+        assert option["label"] and option["description"]
+        assert option["choose"] in ui.CHOICES
+    assert len({option["label"] for option in asked["options"]}) == len(asked["options"])
 
 
 def test_notice_is_shown_only_when_there_is_something_to_ask(home):
@@ -685,7 +715,7 @@ def test_commands_show_the_notice_as_it_is_and_save_the_answer(home, collector):
     env = {client.ENDPOINT_ENV: collector.url}
     shown_text = run("cli.py", "sharing", home=home, env=env).stdout
     assert shown_text == ui.notice_text()
-    reference = shown_text.rstrip("\n").rsplit(" ", 1)[1]
+    reference = split(shown_text)[1]["reference"]
     done = run("cli.py", "sharing", "--choose", "anonymous", "--notice", reference, home=home, env=env)
     assert json.loads(done.stdout) == {
         "status": "READY", "reportingMode": "ANONYMOUS", "message": "Anonymous sharing is saved.",

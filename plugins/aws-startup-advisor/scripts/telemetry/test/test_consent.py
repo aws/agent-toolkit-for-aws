@@ -433,6 +433,12 @@ class TestSessionStartHook:
         for form in ("\n", " --choose account --notice REFERENCE", " --choose anonymous --notice REFERENCE",
                      " --choose opt-out"):
             assert command + form in result.stdout
+        # It names the line that ends the notice as the command prints it, and both ways to ask.
+        sys.path.insert(0, str(CONSENT.parent))
+        from sharing import ui
+        assert ui.MARKER.startswith("----- END OF THE NOTICE")
+        for phrase in ('"----- END OF THE NOTICE"', "AskUserQuestion", '"withoutQuestionTool"', '"reference"'):
+            assert phrase in result.stdout
         # The two forms it names without a path are ones the command takes.
         for form in ("--change", "--resume"):
             assert "sharing %s" % form in result.stdout

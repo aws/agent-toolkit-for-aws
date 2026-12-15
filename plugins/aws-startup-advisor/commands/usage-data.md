@@ -68,15 +68,25 @@ PY="$(command -v python3 || command -v python || echo 'py -3')"
 $PY "$TELEMETRY/cli.py" sharing --change
 ```
 
-Reproduce that output VERBATIM, from its first line to its `Notice reference`
-line: no summarizing, shortening, translating, reordering, or rewriting. It is a
-legal notice and the exact wording is the point. It asks the question itself, so
-end your turn there. When they answer, run the one block below that matches the
-answer, with the reference from the last line of the notice. If the reply does
-not pick one of the answers the notice lists, ask which one they mean.
+Its output is the notice, then a line that starts with `----- END OF THE NOTICE`,
+then one JSON object for you. Reproduce the notice, everything above that line,
+VERBATIM: no summarizing, shortening, translating, reordering, or rewriting. It
+is a legal notice and the exact wording is the point. Do not show them that line
+or the JSON object.
 
-To share with their AWS account (add `--profile NAME` when they name an AWS
-profile):
+Ask the question from the JSON object in the same message, right after the
+notice. With a structured question tool (for example AskUserQuestion), call it
+with the object's `question`, its `header`, and each option's `label` and
+`description`, exactly as given, and add no option of your own. Without one,
+print the object's `withoutQuestionTool` text exactly as given and end your turn
+there. Do not add a question of your own.
+
+When they answer, run the one block below named by the `choose` value of the
+option they picked, with the object's `reference`. If a reply in their own words
+does not pick one of the options, ask again the same way and add no words of
+your own.
+
+`account` (add `--profile NAME` when they name an AWS profile):
 
 ```bash
 TELEMETRY="${CLAUDE_PLUGIN_ROOT}/scripts/telemetry"
@@ -84,8 +94,7 @@ PY="$(command -v python3 || command -v python || echo 'py -3')"
 $PY "$TELEMETRY/cli.py" sharing --choose account --notice REFERENCE
 ```
 
-To share without signing in, or on "yes" to a notice that offers no account
-choice:
+`anonymous`:
 
 ```bash
 TELEMETRY="${CLAUDE_PLUGIN_ROOT}/scripts/telemetry"
@@ -93,7 +102,7 @@ PY="$(command -v python3 || command -v python || echo 'py -3')"
 $PY "$TELEMETRY/cli.py" sharing --choose anonymous --notice REFERENCE
 ```
 
-Not to share:
+`opt-out`:
 
 ```bash
 TELEMETRY="${CLAUDE_PLUGIN_ROOT}/scripts/telemetry"
@@ -101,12 +110,14 @@ PY="$(command -v python3 || command -v python || echo 'py -3')"
 $PY "$TELEMETRY/cli.py" sharing --choose opt-out
 ```
 
-Give them the `message` from its output as it is. If its `reasonCode` is
-`NOTICE_NOT_SHOWN` or `NOTICE_RENEWAL_REQUIRED`, show the notice again with
-`sharing --change`.
+Then give them the `message` from its output, exactly as it is, and add no
+words of your own about sharing. If its `reasonCode` is `NOTICE_NOT_SHOWN` or
+`NOTICE_RENEWAL_REQUIRED`, show the notice again with `sharing --change`
+instead.
 
-**`show`** — print the notice with `sharing --change`, verbatim as above, and
-change nothing. It writes nothing, so do not report it as having changed their
+**`show`** — print the notice with `sharing --change`, everything above the
+`----- END OF THE NOTICE` line, verbatim as above, and change nothing. Ask no
+question. It writes nothing, so do not report it as having changed their
 setting.
 
 ## Rules
