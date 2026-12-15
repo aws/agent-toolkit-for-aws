@@ -376,8 +376,8 @@ as step 2 says. Substitute this skill's absolute directory in each command.
    ```
 
    Add `--profile <name>` to `account` when they name an AWS profile. If a reply picks none of the
-   options, ask again once, the same way, with no words of your own; if the next reply picks none either,
-   record nothing. The output has a
+   options and is not a request to move on, ask again once, the same way, with no words of your own; if
+   the next reply picks none either, record nothing. The output has a
    `message` for the user. When its status is `READY` or its reason code is `OPT_OUT`, the choice is
    saved: begin your reply with the `message`, exactly as it is, and continue the requested work. When
    its reason code is `NOTICE_NOT_SHOWN` or `NOTICE_RENEWAL_REQUIRED`, show the notice again with

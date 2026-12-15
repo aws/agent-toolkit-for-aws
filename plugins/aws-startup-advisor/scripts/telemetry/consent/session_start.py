@@ -79,9 +79,9 @@ skill, stop before doing that work and run this exchange instead:
      opt-out
        -> {py} "{telemetry}/cli.py" sharing --choose opt-out
    A typed reply picks the option whose "reply" or "label" it gives. If it
-   picks none, ask again once, the same way, with no words of your own; if the
-   next reply picks none either, record nothing and go on to step 5. Do not
-   pick for them.
+   picks none and is not a request to get on with the work (see Rules), ask
+   again once, the same way, with no words of your own; if the next reply picks
+   none either, record nothing and go on to step 5. Do not pick for them.
    The command prints a JSON object with a "message" for the user. Never
    inspect account IDs, credentials, or proofs.
    - If its status is READY, or its reasonCode is OPT_OUT, the choice is saved.

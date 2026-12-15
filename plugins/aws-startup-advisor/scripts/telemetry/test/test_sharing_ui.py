@@ -110,10 +110,18 @@ def test_question_fits_a_question_tool_and_the_command(account):
     for option in asked["options"]:
         assert option["label"] and option["description"]
         assert option["choose"] in ui.CHOICES
-        # The typed reply that picks it is one the plain-text question asks for.
-        assert option["reply"] in asked["withoutQuestionTool"]
     for key in ("label", "reply"):
         assert len({option[key] for option in asked["options"]}) == len(asked["options"])
+    # A typed reply records the choice the plain-text question gives it.
+    recorded = {option["reply"]: option["choose"] for option in asked["options"]}
+    plain = asked["withoutQuestionTool"]
+    if account:
+        assert recorded == {"1": "account", "2": "anonymous", "3": "opt-out"}
+        for option in asked["options"]:
+            assert re.search(r"^\s+%s\. %s" % (option["reply"], re.escape(option["label"])), plain, re.M)
+    else:
+        assert recorded == {"yes": "anonymous", "opt out": "opt-out"}
+        assert 'Reply "yes" to acknowledge, or "opt out"' in words(plain)
 
 
 @pytest.mark.parametrize("name,changed", [
@@ -127,6 +135,8 @@ def test_question_fits_a_question_tool_and_the_command(account):
     ("CHOICES", (("Another label", "d", "account", "1"),) + notice.CHOICES[1:]),
     ("CHOICES", (("Sign in and share", "Another description", "account", "1"),) + notice.CHOICES[1:]),
     ("CHOICES", (notice.CHOICES[1], notice.CHOICES[0], notice.CHOICES[2])),
+    ("CHOICES", (notice.CHOICES[0][:2] + ("anonymous", "1"),) + notice.CHOICES[1:]),
+    ("CHOICES", (notice.CHOICES[0][:3] + ("one",),) + notice.CHOICES[1:]),
     ("CHOICE_PROMPT", "Another prompt:"),
     ("CHOICE_OPTIONS", ("1. Another option", "2. b", "3. c")),
 ])
@@ -135,6 +145,21 @@ def test_reference_names_every_word_the_user_is_shown_or_offered(home, monkeypat
     monkeypatch.setattr(notice, name, changed)
     assert shown() != reference
     # An answer to what was shown before the change is not saved.
+    assert answer("ANONYMOUS", reference=reference)["reasonCode"] == "NOTICE_NOT_SHOWN"
+    assert record.read_state() is None
+
+
+@pytest.mark.parametrize("name,changed", [
+    ("NOTICE_BODY", "Another notice. You can opt-out by {opt_out}."),
+    ("ACKNOWLEDGE_QUESTION", "Another question?"),
+    ("ACKNOWLEDGE_CHOICES", (("Agree", "d", "anonymous", "yes"), notice.ACKNOWLEDGE_CHOICES[1])),
+    ("ACKNOWLEDGE_CHOICES", (notice.ACKNOWLEDGE_CHOICES[0][:3] + ("ok",), notice.ACKNOWLEDGE_CHOICES[1])),
+    ("ACKNOWLEDGE_PROMPT", "Another prompt?"),
+])
+def test_reference_of_the_anonymous_notice_names_its_words_too(home, monkeypatch, name, changed):
+    reference = shown()
+    monkeypatch.setattr(notice, name, changed)
+    assert shown() != reference
     assert answer("ANONYMOUS", reference=reference)["reasonCode"] == "NOTICE_NOT_SHOWN"
     assert record.read_state() is None
 
@@ -159,8 +184,9 @@ def test_every_instruction_text_names_what_the_command_prints(home):
     for name, wrapped in texts.items():
         text = " ".join(wrapped.split())  # the texts are wrapped, and phrases straddle the breaks
         assert policy.NOTICE_END in text, name
+        # Named as fields, in quotes or backticks, not as ordinary words.
         for key in ("question", "header", "label", "description", "choose", "reply", "reference", "withoutQuestionTool"):
-            assert key in text, (name, key)
+            assert '"%s"' % key in text or "`%s`" % key in text, (name, key)
         assert "AskUserQuestion" in text, name
         for choice in ui.CHOICES:
             assert "sharing --choose %s" % choice in text, (name, choice)
