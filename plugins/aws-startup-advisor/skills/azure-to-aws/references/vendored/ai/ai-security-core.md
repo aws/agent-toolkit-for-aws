@@ -5,7 +5,8 @@
 > `references/vendored/ai/ai-security-core.md` and kept byte-identical by
 > `tools/sync-vendored.py`; **edit HERE, then run the sync.** Every AWS fact below
 > was verified against the public Amazon Bedrock User Guide and AWS docs on
-> 2026-12-10 (see § Sources).
+> 2026-12-10, except the Part 1 **Data-retention posture (ZDR)** facts, verified
+> against the AWS Knowledge MCP server on 2026-12-15 (see § Sources).
 >
 > This file is about **security** (data protection, isolation, access control,
 > abuse). It complements — does not duplicate — `ai-migration-guardrails.md`
@@ -68,6 +69,53 @@ already emits — the AWS Budgets budget and the Cost Anomaly Detection monitor
 `setup_bedrock.sh` creates on the Bedrock spend (Part 5 / the Bedrock cost budget). It costs
 nothing beyond what is already generated, so recommend it on every workload; name it in the
 report alongside the budget line.
+
+### Data-retention posture (ZDR)
+
+Bedrock data retention is the **provider-side data-handling contract** for a model call —
+distinct from row 6, which keeps your **own** invocation logs. It is a **mode**, not an on/off
+toggle; the mode plus the model's own policy decide whether a workload runs under **zero data
+retention (ZDR)**. The **authoritative per-model list of what requires retention is the Bedrock
+User Guide's `abuse-detection.html`** — read it when a workload's data classification makes
+retention a gating concern; do not hard-code per-model lists here.
+
+**The four modes** (`data-retention.html`):
+
+| Mode | What it means |
+| ---- | ------------- |
+| `none` | **Zero data retention (ZDR).** No durable storage of inputs/outputs; nothing shared with the model provider (except where legally required, e.g. CSAM reporting). On the OpenAI-compatible Responses API, `store` defaults to false and `store=true` is rejected, and background mode is unavailable. A model that **requires** retention is blocked under `none` unless a trusted access program makes `none` available for it. |
+| `default` | The model's own policy. AWS may retain classifier-flagged content for up to ~30 days for automated abuse detection, stored and processed **within the AWS boundary** and not shared with the provider. `store=false` on one request is **not** ZDR — it does not change the account/project mode. |
+| `aws_review` | AWS retains content for automated or human review **within the AWS boundary**; the provider never receives it. **Required** by Covered Models whose provider mandates human review. |
+| `provider_data_share` | Legacy. Despite the name, Bedrock does **not** share content with providers; use `aws_review` for new configurations. |
+
+**Scope.** The mode is set at **account** or **project** level, **per Region**, and separately
+**per endpoint** (`bedrock-runtime` vs `bedrock-mantle`). A Region with no mode configured
+**inherits** the model default. Bedrock **Projects** isolate workloads that need different
+retention postures (a project's mode applies only in its Region). A model that supports `none` is
+ZDR-able regardless of provider.
+
+**Covered Models.** A **Covered Model** requires `aws_review` and cannot run under `none` — its
+provider mandates human review inside the AWS boundary (up to 30-day retention). Today these are
+**Claude Fable 5 / 5.1 / 5.2** (5.1 / 5.2 need no provider sharing); Claude models **before** Fable 5
+do **not** require retention. This is why the design never *defaults* to a `restricted (Covered
+Model; aws_review …)` target (`ai-model-lifecycle.md`, `bedrock-pricing-cache.md`): it is unusable
+under ZDR.
+
+**Trusted access programs (the exceptions)** make an otherwise-blocked configuration usable:
+
+- **OpenAI ZDR** (preview) — makes `none` available for supported OpenAI models; enroll once per Region/endpoint at org scope.
+- **OpenAI Private Safety Processing (PSP)** (preview) — a customer-managed S3 bucket with your own KMS key, automated review only, under the `default` mode.
+- **Enterprise Frontier Safeguards (EFS)** — until it ships, eligible customers can use **Claude Fable 5.2** with ZDR for internal use through at least **2027-06-30**.
+
+Cross-Region inference moves the boundary: for a retention-requiring model under a cross-Region
+(geo or global) inference profile, content is stored in the **destination** Region that processes
+the request — flag it against a GDPR or data-residency requirement, the same concern as the design
+phase's cross-region residency rule.
+
+This subsection **discloses** the posture; it is not a model filter, a user requirement, or any
+Terraform/SCP emission. Name the chosen target's retention requirement (none-capable vs
+`aws_review`-required) in the design summary and in the Part 6 report so a buyer sees it before
+cutover.
 
 ---
 
@@ -196,7 +244,9 @@ volume assumption.
 
 **Report** — an "AI Security Posture" subsection: guardrail policies enabled, PII
 handling (block/mask), network path (PrivateLink or public + why), logging + KMS +
-retention, IAM least-privilege, and the data-governance statement. Include the
+retention, IAM least-privilege, the data-governance statement, and the **data-retention
+posture** (each target's retention mode — ZDR/`none` vs `aws_review`-required — and any
+trusted-program exception, per § Data-retention posture (ZDR)). Include the
 endpoint-tension note when a Mantle-only need exists.
 
 **Runbook** — ordered steps: create the KMS key → create the guardrail → enable
@@ -301,6 +351,18 @@ All under `https://docs.aws.amazon.com/bedrock/latest/userguide/` or `aws.amazon
 - GuardDuty **AI Protection** plan — `guardduty/pricing/`
 - Endpoint capability matrix (Guardrails/logging runtime-only) — `bedrock-endpoint-policy.md` § Public comparison
 - OWASP Top 10 for LLM Applications 2025, **LLM10 Unbounded Consumption** (row 11) — `https://genai.owasp.org/llm-top-10/`
+
+## Sources — Data-retention / ZDR (Part 1 § Data-retention posture, verified 2026-12-15)
+
+Verified against the AWS Knowledge MCP server on 2026-12-15. The `*.html` pages are under
+`https://docs.aws.amazon.com/bedrock/latest/userguide/`:
+
+- Data-retention modes (`none` / `default` / `aws_review` / `provider_data_share`), account/project/Region/endpoint scope, and the `inherit` default — `data-retention.html`
+- **Authoritative per-model list of what requires retention** (Covered Models; Claude Fable 5 / 5.1 / 5.2 require `aws_review`; Claude models before Fable 5 do not) — `abuse-detection.html`
+- OpenAI ZDR trusted-access program (makes `none` available for supported OpenAI models) — `openai-zdr.html`
+- OpenAI Private Safety Processing (customer-managed S3 + KMS, `default` mode) — `openai-private-safety-processing.html`
+- Org-wide ZDR enforcement with SCPs + Bedrock Projects — AWS Security Blog, "enforce-zero-data-retention-on-amazon-bedrock-with-bedrock-projects-and-service-control-policies"
+- Claude Fable 5.1 / 5.2 launch blogs; Amazon Bedrock model data-use re:Post
 
 ## Sources — EU AI Act and AI governance (Part 7, verified 2026-12-12)
 
