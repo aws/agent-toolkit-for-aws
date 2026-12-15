@@ -259,7 +259,7 @@ Cite specific values and configuration, relevant phase/replica comparisons, and 
 
 ### Tuning path
 
-Give an ordered list, at most four, by predicted gain on the objective: **lever or next diagnostic check** (lever class) — predicted change in X and in the objective, with numbers and basis; trade-off; restart or availability cost. *Re-check:* signal and success criterion. Then one line: `Not recommended: <lever> — <reason>.` State the likely next limiter only when supported.
+Give an ordered list, at most four, by predicted gain on the objective: **lever or next diagnostic check** (lever class) — predicted change in X and in the objective, with numbers and basis; trade-off; restart or availability cost. *Re-check:* signal and success criterion. Then one line: `"Not recommended: <lever> — <reason>."` State the likely next limiter only when supported.
 
 ### Watch next
 

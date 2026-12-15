@@ -10,7 +10,7 @@
 
 **Applies to:** OpenRouter usage (`gateway_type: llm_router`) detected in applications hosted on any source cloud → Amazon Bedrock
 
-This file is loaded by `design-ai.md` when a workload routes through OpenRouter — detected by `discover-app-code.md` (the OpenRouter transport) and, when the user consents, enriched by `discover-openrouter-api.md` (real per-model spend from the OpenRouter usage API). It explains how to turn OpenRouter's **per-upstream-model** usage into one coordinated Bedrock target, then defers the actual model selection to the per-provider shared guides.
+This file is loaded by bedrock-migration-assessment's `design-ai.md` when a row's `fronted_by` lists OpenRouter — detected by that skill's `discover-app-code.md` (the OpenRouter transport) and, when the user consents, enriched by its `discover-openrouter-api.md` (real per-model spend from the OpenRouter usage API). It explains how to turn OpenRouter's **per-upstream-model** usage into one coordinated Bedrock target, then defers the actual model selection to the per-provider shared guides.
 
 **This guide maps the gateway, not the models.** OpenRouter is not itself a Bedrock target. Each upstream model behind OpenRouter maps to Bedrock through the provider guide for its family:
 
@@ -40,7 +40,7 @@ OpenRouter identifies models with a **namespaced id** of the form `provider/mode
 - **Provider segment** (before the `/`) picks which per-provider guide above does the mapping.
 - **Model segment** (after the `/`) picks the row within that guide.
 
-When `discover-openrouter-api.md` captured real usage, each upstream model carries its own `requests`, token counts, and `monthly_cost_usd` over the window, plus a `cost_provenance` classification. These are the exact fields and enum values the producer writes — do not invent others, and do not derive a BYOK-vs-credits volume or token split from the enum (`llm-to-bedrock/SKILL.md` forbids it; the producer records no such ratio):
+When `discover-openrouter-api.md` captured real usage, each upstream model carries its own `requests`, token counts, and `monthly_cost_usd` over the window, plus a `cost_provenance` classification. These are the exact fields and enum values the producer writes — do not invent others, and do not derive a BYOK-vs-credits volume or token split from the enum (`llm-to-bedrock/references/usage-profile.md` forbids it; the producer records no such ratio):
 
 | `cost_provenance` | Meaning | How to read it |
 | ----------------- | ------- | -------------- |

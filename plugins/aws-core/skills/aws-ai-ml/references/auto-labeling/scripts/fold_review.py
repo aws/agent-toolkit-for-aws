@@ -137,7 +137,6 @@ provenance and a gold value are merged. It exits 1 and writes nothing when such 
 row has no labeled row with its id or that row's input fields differ from the seed
 row's, and 2 when the seed has no row to merge or --labels has no --pred-field column.
 """
-
 import argparse
 import json
 import logging

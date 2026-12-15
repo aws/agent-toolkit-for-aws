@@ -340,17 +340,6 @@ def test_pricing_and_selection_share_the_verified_profile_region_matrix():
     assert mr.load_openai_catalog()["models"]["anthropic_claude_opus_5_5"]["inference_profiles"] == expected
 
 
-@pytest.mark.parametrize("cloud", ["gcp-to-aws", "azure-to-aws"])
-def test_long_context_estimates_do_not_apply_the_legacy_claude_surcharge(cloud):
-    text = (SKILLS / cloud / "references/phases/estimate/estimate-ai.md").read_text()
-    assert "**Long-context surcharge:**" not in text
-    rule = text.split("**Long-context pricing:**", 1)[1].split("\n\n", 1)[0]
-    assert "no long-context surcharge" in rule
-    assert "same per-token rates throughout its 1M context" in rule
-    assert "Global $4/$20" in rule and "GovCloud $4.80/$24" in rule
-    assert "instead of guessing" in rule
-
-
 @pytest.mark.parametrize("region,prefix,monthly", [
     ("us-east-1", "global.", 1040),
     ("us-east-1", "us.", 1144),
@@ -420,41 +409,15 @@ def test_london_runtime_preflight_iam_and_price_agree_on_the_selected_path(monke
     assert "runtime-in-region" in price["note"]
 
 
-@pytest.mark.parametrize("cloud", ["gcp-to-aws", "azure-to-aws"])
-def test_assessment_eligibility_precedes_same_model_shortcuts(cloud):
-    text = (SKILLS / cloud / "references/phases/design/design-ai.md").read_text()
-    selection = text.split("## Part 1:", 1)[1]
-    gate = selection.split("**New-target eligibility", 1)[1].split("\n\n", 1)[0]
-    assert "references/vendored/ai/bedrock-pricing-cache.md" in gate
-    assert "references/vendored/ai/ai-anthropic-to-bedrock.md" in gate
-    assert "Opus 4.8" in gate and "Opus 5.5" in gate
-    assert "model_change: true" in gate
-    assert "source model IDs" in gate and "historical pricing" in gate
-    assert "Opus 4.6 Batch" in gate
-    assert selection.index("**New-target eligibility") < selection.lower().index(
-        "same-model availability"
-    )
-    assert "same-model availability among eligible targets" in selection.lower()
-    assessment = selection.split("**Stay-or-migrate", 1)[1].split(
-        "**Quota risk", 1
-    )[0]
-    assert "selected target is the same eligible source model" in assessment.lower()
-    assert "model_change: false" in assessment
-
-
-@pytest.mark.parametrize("cloud", ["gcp-to-aws", "azure-to-aws"])
-def test_assessment_same_model_pricing_keeps_opus_flat_and_gpt_tiers_scoped(cloud):
-    text = (SKILLS / cloud / "references/phases/design/design-ai.md").read_text()
-    assessment = text.split("**Stay-or-migrate", 1)[1].split("**Quota risk", 1)[0]
-    assert "**GPT-5.6/GPT-6 only:**" in assessment
-    assert "2.0x input" in assessment and "1.5x output" in assessment
-    assert "**Opus 5.5:**" in assessment
-    assert "flat" in assessment and "full 1M" in assessment
-    assert "do not apply the GPT multiplier" in assessment
-    assert _script("model_identity").same_model(
-        "anthropic", "claude-opus-5-5", "global." + MODEL
-    )
-    rates = _script("bedrock_pricing").lookup("us-east-1", "global." + MODEL)
-    assert rates["available"]
-    cost = 400 * rates["input_per_1k_usd"] + 20 * rates["output_per_1k_usd"]
-    assert cost == pytest.approx(2.00)
+def test_gcp_runs_the_assessment_skill_whose_rules_keep_the_same_pricing_and_eligibility():
+    bma = SKILLS / "bedrock-migration-assessment"
+    estimate = (bma / "references/phases/estimate/estimate-ai.md").read_text()
+    rule = next(line for line in estimate.splitlines() if line.startswith("- Long context:"))
+    assert "Opus 5.5 has no long-context surcharge" in rule and "same context tier" in rule
+    design = (bma / "references/phases/design/design-ai.md").read_text()
+    assert "The same model on Bedrock, when it is eligible" in design
+    assert "`model_change`:** `false` only when the target is the source model itself" in design
+    tiers = (bma / "references/vendored/ai/ai-openai-to-bedrock.md").read_text()
+    assert "2.0x input, 1.5x output" in tiers
+    handoff = (SKILLS / "gcp-to-aws/references/shared/ai-handoff.md").read_text()
+    assert "<BMA_BASE>/SKILL.md" in handoff

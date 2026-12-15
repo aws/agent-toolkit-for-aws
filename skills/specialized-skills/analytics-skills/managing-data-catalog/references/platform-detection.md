@@ -79,7 +79,7 @@ request implies a next action, name the specific assets it would touch.
 | Column documentation | `ColumnBusinessMetadataForm` | column `Comment` via `UpdateTable`; custom forms per column | column `Comment` |
 | Business glossary and terms | `CreateGlossary`, `CreateGlossaryTerm`, `CreateAssetRevision` (`glossaryTerms` list) | `CreateGlossary`, `CreateGlossaryTerm`, `AssociateGlossaryTerms` | **none** |
 | Custom metadata forms | `CreateFormType` (Smithy model) | `PutFormType` (`Schema` string), `PutAssetType` | **none** |
-| Catalog skill assets (`amazon::Skill`) | **none** | `PutAsset`, `PutAttachment` | **none** |
+| Reference links (`amazon::ReferenceLink`) | **none** | `PutAsset`, `PutAttachment` | **none** |
 | AI metadata generation | `StartMetadataGenerationRun` + accept / reject | **none** | **none** |
 | Listings, publish / unpublish | `CreateListingChangeSet`, `GetListing`, `DeleteListing` | **none** | **none** |
 | Data products | `CreateDataProduct` | **none** | **none** |
@@ -88,7 +88,7 @@ request implies a next action, name the specific assets it would touch.
 
 The asymmetry runs both ways. Glue lacks publishing, data products,
 subscriptions and metadata generation. The SageMaker Catalog has no equivalent
-of a Glue **skill asset** at all.
+of a Glue **reference link** at all.
 
 ## Gate, do not improvise
 
@@ -113,15 +113,14 @@ capability is discovery-related, part 3 is usually documentation (a description,
 column comments and glossary terms so the table surfaces in `glue search-assets`),
 and part 4 is that access remains a separately granted decision.
 
-## Three lookups that answer "nothing" rather than "not for you"
+## Two lookups that answer "nothing" rather than "not for you"
 
 Each of these returns an empty result on a working surface, which reads as an
-absent capability. All three are measured, on Glue:
+absent capability. Both are measured:
 
 | You call | It answers | The truth |
 |---|---|---|
-| `glue list-asset-types` | an **empty list** | Built-in asset types are not listed. `put-asset --asset-type-id "amazon::Skill"` works anyway; only custom types appear here |
-| `glue search-assets --filter-clause 'type = amazon::Skill'` | an **empty list** | The stored value is the short form, `Skill`. Filter on that |
+| `glue search-assets --filter-clause 'type = amazon::ReferenceLink'` | an **empty list** | The stored value is the short form, `ReferenceLink`. Filter on that |
 | `datazone get-user-profile --user-identifier <role ARN>` | denied, or a not-found | Use `datazone search-user-profiles --user-type DATAZONE_IAM_USER --search-text <role name>` |
 
 ## Resolving "my project" on the SageMaker Catalog

@@ -13,6 +13,9 @@ from typing import Any
 spec = importlib.util.spec_from_file_location("bma_design_validator", Path(__file__).with_name("validate-ai-profile.py"))
 validator = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(validator)
+spec = importlib.util.spec_from_file_location("bma_design_catalog", Path(__file__).with_name("capability_catalog.py"))
+catalog_reader = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(catalog_reader)
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 DESIGN_SCHEMA_PATH = SKILL_ROOT / "references" / "contracts" / "aws-design-ai.schema.json"
@@ -58,20 +61,25 @@ ROW_KEYS = ("source_model_id", "aws_model_id", "capabilities_matched", "capabili
             "migration_path", "quota_risk", "required_client_api")
 CRIS_PREFIX = re.compile(r"^(us|us-gov|eu|apac|jp|au|ca|in|global)\.")
 GDPR_FORBIDDEN_PREFIX = re.compile(r"^(us|us-gov|apac|jp|au|ca|in|global)\.")
+# EU AI Act risk tiers (clarify-ai-only.md AQ1 -> design_constraints.ai_regime).
+AI_ACT_TIERS = ("high_risk", "limited", "minimal", "none")
+# A regional_warnings entry counts as the B3 residency flag only when its text names data
+# residency or an in-/single-Region recommendation — the words design-ai.md tells the model to
+# use. "cross-region" alone is not enough: an unrelated note ("the us. cross-region profile was
+# chosen for quota headroom") must not satisfy the gate.
+RESIDENCY_RE = re.compile(r"residency|single[- ]region", re.I)
 HIGH_VOLUMES = {"high", "very_high"}
 SPEECH_SERVICES = {"speech_to_text": "transcribe", "text_to_speech": "polly"}
-DEFAULTS = {"ai_priority": "balanced", "ai_latency": "important", "ai_complexity": "moderate", "ai_token_volume": "medium",
-            "ai_vision": "text-only", "ai_critical_feature": "none", "cross_cloud": "latency-acceptable"}
+DEFAULTS = {"ai_token_volume": "medium", "ai_vision": "text-only"}
+# Written by Clarify before Q2, Q4, Q8, Q9 and Q10 were removed. Accepted in an older preferences.json and never read.
+REMOVED_PREFERENCES = ("ai_priority", "cross_cloud", "ai_latency", "ai_complexity", "ai_critical_feature")
+# design-ai.md Step 2: how a row's target was chosen. Every value but same_model means the choice was not tested.
+SELECTION_BASES = ("same_model", "same_vendor_tier", "guide_nearest_price", "capability", "user_named")
 TIERS_PATH = SKILL_ROOT / "references" / "vendored" / "ai" / "token-volume-tiers.json"
-# The values clarify-ai-only.md Q2, Q6-Q10 write; Q7's come from token-volume-tiers.json.
+# The values clarify-ai-only.md Q6 and Q7 write; Q7's come from token-volume-tiers.json.
 PREFERENCE_VALUES = {
-    "ai_priority": ("quality", "speed", "cost", "balanced"),
-    "ai_latency": ("critical", "important", "flexible"),
-    "ai_complexity": ("simple", "moderate", "complex"),
     "ai_token_volume": tuple(t["value"] for t in json.loads(TIERS_PATH.read_text(encoding="utf-8"))["tiers"]),
     "ai_vision": ("text-only", "vision", "audio"),
-    "ai_critical_feature": ("function_calling", "ultra_long_context", "extended_thinking", "prompt_caching", "rag",
-                            "agentic", "realtime_speed", "image_generation", "speech", "none"),
 }
 ASSUMPTION_PREFIX = "No Mantle-only requirement was recorded for "
 ASSUMPTION = ("No Mantle-only requirement was recorded for {ids}; bedrock-runtime selected. If this workload needs "
@@ -144,6 +152,20 @@ def _check_preferences(prefs: dict) -> None:
     if "mantle_requirements" in ai and not (isinstance(ai["mantle_requirements"]["value"], list)
                                             and all(isinstance(v, dict) for v in ai["mantle_requirements"]["value"])):
         bad("ai_constraints.mantle_requirements.value must be a list of objects")
+    if "ai_regime" in design:
+        regime = design["ai_regime"]["value"]
+        if not (isinstance(regime, dict) and regime.get("eu_ai_act_tier") in AI_ACT_TIERS and isinstance(regime.get("applies"), bool)):
+            bad("design_constraints.ai_regime.value must be {eu_ai_act_tier: high_risk|limited|minimal|none, applies: boolean}")
+        # applies must track scope (schema-preferences.md): high_risk and limited are in-scope
+        # tiers (applies: true); none is out of scope (applies: false); minimal may be either (a
+        # minimal-risk system deployed in the EU, or not). Reject a contradictory pair here so the
+        # residency gate below, Generate and the report all read one consistent value — otherwise
+        # {high_risk, applies: false} would pass and still trip the gate, and {none, applies: true}
+        # would render a "minimal-risk" appendix for an out-of-scope workload.
+        tier, applies = regime["eu_ai_act_tier"], regime["applies"]
+        if (tier in ("high_risk", "limited") and not applies) or (tier == "none" and applies):
+            bad(f"design_constraints.ai_regime.value: eu_ai_act_tier {tier!r} contradicts applies {applies!r} "
+                "(high_risk and limited need applies: true, none needs applies: false)")
 
 
 def _requests_for(row: dict, prefs: dict, profile: dict) -> list[dict]:
@@ -191,14 +213,26 @@ def _lane(row: dict, requests: list[dict]) -> dict:
     return {"lane": "no_mantle_path"}
 
 
-def _rows(profile: dict) -> list[dict]:
-    gateways_by_source: dict[tuple[str, str], list[str]] = {}
+def _catalog() -> dict:
+    try:
+        return catalog_reader.load()
+    except catalog_reader.CatalogInvalid as exc:
+        raise DesignInputError(exc.code, exc.detail)
+
+
+def _fronting(profile: dict) -> dict[tuple[str, str, str], set[str]]:
+    fronted: dict[tuple[str, str, str], set[str]] = {}
     for gateway in profile["gateways"]:
         for upstream in gateway["upstreams"]:
-            matches = [s for s in profile["ai_sources"] if s["provider"] == upstream["provider"]
-                       and s["source_service"] == upstream.get("source_service", s["source_service"])]
-            for s in matches[:1]:
-                gateways_by_source.setdefault((s["provider"], s["source_service"]), []).append(gateway["product"])
+            source = next(s for s in profile["ai_sources"] if s["provider"] == upstream["provider"]
+                          and s["source_service"] == upstream.get("source_service", s["source_service"]))
+            for family in upstream["model_families"]:
+                for model in family["models"]:
+                    fronted.setdefault((source["provider"], source["source_service"], model), set()).add(gateway["product"])
+    return fronted
+
+
+def _candidate_rows(profile: dict) -> list[dict]:
     rows = []
     if profile.get("workloads"):
         for w in profile["workloads"]:
@@ -208,17 +242,46 @@ def _rows(profile: dict) -> list[dict]:
                          "capability_confidence": w["capability_confidence"] if capability == w["capability"] else "low",
                          "source_api": source_api(w["sdk_method"]), "call_sites": w["call_sites"]})
     else:
+        shared = [(s["source_service"], m) for s in profile["ai_sources"] for m in s["models"]]
         for s in profile["ai_sources"]:
             for model in s["models"]:
-                rows.append({"workload_id": f"{s['source_service']}.{_escape_model(model)}".lower(), "model_id": model,
+                suffix = f".{s['provider']}" if shared.count((s["source_service"], model)) > 1 else ""
+                rows.append({"workload_id": f"{s['source_service']}.{_escape_model(model)}{suffix}".lower(), "model_id": model,
                              "provider": s["provider"], "source_service": s["source_service"], "sdk_method": None,
                              "capability": "unknown", "capability_confidence": "low", "source_api": None, "call_sites": []})
+    fronted = _fronting(profile)
+    gateway_of = {w["workload_id"]: w.get("gateway") for w in profile.get("workloads", [])}
+    per_workload = profile["schema_version"] == "1.2" and bool(gateway_of)
     for row in rows:
-        row["fronted_by"] = sorted(set(gateways_by_source.get((row["provider"], row["source_service"]), [])))
+        if per_workload:
+            row["fronted_by"] = [gateway_of[row["workload_id"]]] if gateway_of[row["workload_id"]] else []
+        else:
+            row["fronted_by"] = sorted(fronted.get((row["provider"], row["source_service"], row["model_id"]), set()))
         row["confidence_warning"] = (
             f"{row['workload_id']}: the capability was not established from code; review the target manually before cutover."
             if row["capability_confidence"] == "low" else None)
     return rows
+
+
+def _rows(profile: dict, catalog: dict | None = None) -> list[dict]:
+    blocked = catalog_reader.undesigned(profile, catalog if catalog is not None else _catalog())
+    return [r for r in _candidate_rows(profile) if (r["provider"], r["source_service"], r["model_id"]) not in blocked]
+
+
+def _affected(gap: dict, row: dict) -> bool:
+    if gap["gateway"]:
+        return gap["gateway"] in row["fronted_by"] and gap["provider"] in (None, row["provider"]) \
+            and gap["source_service"] in (None, row["source_service"])
+    return (row["provider"], row["source_service"]) == (gap["provider"], gap["source_service"]) and row["model_id"] in gap["models"]
+
+
+def _gaps(profile: dict, catalog: dict) -> list[dict]:
+    candidates = _candidate_rows(profile)
+    kept = {r["workload_id"] for r in _rows(profile, catalog)}
+    found = catalog_reader.gaps(profile, catalog)
+    for gap in found:
+        gap["workload_ids"] = [r["workload_id"] for r in candidates if _affected(gap, r) and (gap["gateway"] is None or r["workload_id"] in kept)]
+    return found
 
 
 def check_preferences(prefs: dict) -> dict:
@@ -230,7 +293,10 @@ def check_preferences(prefs: dict) -> dict:
 
 def build_plan(profile: dict, prefs: dict) -> dict:
     check_preferences(prefs)
-    rows = _rows(profile)
+    catalog = _catalog()
+    rows = _rows(profile, catalog)
+    capability_gaps = _gaps(profile, catalog)
+    gapped = {(g["provider"], g["source_service"]) for g in capability_gaps if not g["gateway"] and not g["models"]}
     for row in rows:
         requests = _requests_for(row, prefs, profile)
         row["mantle_requests"] = requests
@@ -247,6 +313,8 @@ def build_plan(profile: dict, prefs: dict) -> dict:
     constraints = {key: _constraint(prefs, "ai_constraints", key, default) for key, default in DEFAULTS.items()}
     constraints["compliance"] = _constraint(prefs, "design_constraints", "compliance", ["unknown"])
     constraints["target_region"] = _constraint(prefs, "design_constraints", "target_region", "us-east-1")
+    constraints["data_classification"] = _constraint(prefs, "design_constraints", "data_classification", [])
+    constraints["ai_regime"] = _constraint(prefs, "design_constraints", "ai_regime", {"eu_ai_act_tier": "none", "applies": False})
     volume = constraints["ai_token_volume"]["value"]
     return {
         "ok": True,
@@ -259,7 +327,9 @@ def build_plan(profile: dict, prefs: dict) -> dict:
         "quota_risk_floor": "high" if volume in HIGH_VOLUMES else None,
         "rows": rows,
         "not_designed": [{"provider": s["provider"], "source_service": s["source_service"], "reason": "model not observed"}
-                         for s in profile["ai_sources"] if s["model_evidence"] == "not_observed"],
+                         for s in profile["ai_sources"] if s["model_evidence"] == "not_observed"
+                         and (s["provider"], s["source_service"]) not in gapped],
+        "capability_gaps": capability_gaps,
     }
 
 
@@ -288,6 +358,14 @@ def _row_shape_errors(rows: list) -> list[dict]:
             _err(errors, "row_bad_type", f"{label}.mantle_requirement must be an object")
         if "model_change" in row and not isinstance(row["model_change"], bool):
             _err(errors, "row_bad_model_change", f"{label}.model_change must be a boolean")
+        basis = row.get("selection_basis")
+        if "selection_basis" in row and not (isinstance(basis, str) and basis in SELECTION_BASES):
+            _err(errors, "row_bad_selection_basis", f"{label}.selection_basis {basis!r} must be one of {', '.join(SELECTION_BASES)}")
+        elif row.get("model_change") is True and "selection_basis" not in row:
+            _err(errors, "row_missing_selection_basis", f"{label}: a row that changes the model must say how the target was chosen "
+                 f"(selection_basis: {', '.join(b for b in SELECTION_BASES if b != 'same_model')})")
+        elif isinstance(row.get("model_change"), bool) and "selection_basis" in row and (basis == "same_model") == row["model_change"]:
+            _err(errors, "row_selection_basis_mismatch", f"{label}: selection_basis {basis!r} contradicts model_change {row['model_change']}")
     return errors
 
 
@@ -334,6 +412,14 @@ def check_design(design: Any, profile: dict, prefs: dict, schema: dict | None = 
         _err(errors, "projection_mismatch", "metadata.ai_sources and metadata.gateways must equal the profile's verbatim")
 
     blocks = design["design_blocks"]
+    kept = {r["workload_id"] for r in rows}
+    refused = {w: g for g in plan["capability_gaps"] if not g["gateway"] for w in g["workload_ids"] if w not in kept}
+    designed = [b["workload_id"] for b in blocks if b["workload_id"] in refused]
+    if designed:
+        for workload_id in designed:
+            _err(errors, "unsupported_source_designed", f"{workload_id}: {refused[workload_id]['detail']} ({refused[workload_id]['kind']}); "
+                 "remove its design block and bedrock_models row, and name it in the summary as a capability gap")
+        return {"ok": False, "errors": errors}
     if [b["workload_id"] for b in blocks] != [r["workload_id"] for r in rows]:
         _err(errors, "design_blocks_mismatch", f"design_blocks must list {[r['workload_id'] for r in rows]} in that order")
         return {"ok": False, "errors": errors}
@@ -388,6 +474,7 @@ def check_design(design: Any, profile: dict, prefs: dict, schema: dict | None = 
         pairs.append((block, plan_row, row))
     for block, plan_row, row in pairs:
         _check_endpoint(block, plan_row, row, assigned[id(row)], design, errors)
+        _check_gateway_disclosed(block, row, plan["capability_gaps"], errors)
     for row in bedrock_rows:
         if id(row) not in assigned:
             _err(errors, "row_without_block", f"{row.get('source_model_id')}->{row.get('aws_model_id')}: no design_blocks row uses this row")
@@ -461,6 +548,37 @@ def check_design(design: Any, profile: dict, prefs: dict, schema: dict | None = 
         for row in bedrock_rows:
             if GDPR_FORBIDDEN_PREFIX.match(str(row.get("aws_model_id", ""))):
                 _err(errors, "gdpr_profile", f"{row.get('aws_model_id')}: GDPR allows only eu. profiles or in-Region ids")
+    compliance_vals = plan["constraints"]["compliance"]["value"] or []
+    regime_value = plan["constraints"]["ai_regime"]["value"]
+    ai_act_tier = regime_value.get("eu_ai_act_tier") if isinstance(regime_value, dict) else None
+    if ai_act_tier == "high_risk" or any(r in ("gdpr", "fedramp") for r in compliance_vals):
+        # A geo (CRIS) profile already inside the regime's residency boundary needs no "move
+        # in-Region" warning: `eu.` under an EU regime (GDPR or EU AI Act high-risk), `us-gov.`
+        # under FedRAMP (GovCloud). Only an out-of-boundary profile (`global.`, `us.`, `apac.`, …)
+        # routes data out of the boundary and must be flagged. This is why a GDPR run on `eu.`
+        # profiles — the only cross-Region form the gdpr_profile rule above allows — does not
+        # also need a residency warning.
+        #
+        # Each active residency regime constrains the data to its OWN boundary, so a profile is
+        # exempt only when its prefix sits inside EVERY active regime's boundary (the intersection,
+        # not the union). An `eu.` profile satisfies an EU regime but is still out-of-boundary for
+        # FedRAMP (GovCloud), so `fedramp` + an EU AI Act high-risk tier (or `fedramp` + `gdpr`)
+        # flags `eu.` — the two boundaries do not overlap, so nothing cross-Region is exempt.
+        boundaries = []
+        if ai_act_tier == "high_risk" or "gdpr" in compliance_vals:
+            boundaries.append({"eu"})
+        if "fedramp" in compliance_vals:
+            boundaries.append({"us-gov"})
+        in_boundary = set.intersection(*boundaries) if boundaries else set()
+        cross_region = sorted({mid for r in bedrock_rows
+                               if (m := CRIS_PREFIX.match(mid := str(r.get("aws_model_id", ""))))
+                               and m.group(1) not in in_boundary})
+        flagged = any(isinstance(w, dict) and RESIDENCY_RE.search(f"{w.get('service', '')} {w.get('impact', '')}")
+                      for w in design["regional_warnings"])
+        if cross_region and not flagged:
+            _err(errors, "residency_warning_missing", f"{cross_region}: an EU AI Act high-risk tier or a residency regime "
+                 "(gdpr/fedramp) with an out-of-boundary cross-region (global or another geography's) inference profile needs a "
+                 "regional_warnings entry that flags data residency and recommends an in-Region / single-Region profile")
     if "App Runner" in json.dumps(design):
         _err(errors, "app_runner", "\"App Runner\" must not appear in the design")
     return {"ok": not errors, "errors": errors} if errors else {"ok": True, "bedrock_models": len(bedrock_rows), "design_blocks": len(blocks)}
@@ -545,6 +663,13 @@ def _check_endpoint(block: dict, plan_row: dict, row: dict, row_workloads: list[
                 _err(errors, "in_region_unhonored", f"{label}: in_region_processing on a CRIS id needs a regional_warnings entry")
         elif req["selector"] not in gaps:
             _err(errors, "selector_not_disclosed", f"{label}: the recorded {req['selector']} requirement stays on bedrock-runtime; name it in capability_gaps")
+
+
+def _check_gateway_disclosed(block: dict, row: dict, capability_gaps: list[dict], errors: list) -> None:
+    gaps = " ".join(str(g) for g in row.get("capability_gaps") or [])
+    for gap in capability_gaps:
+        if gap["gateway"] and block["workload_id"] in gap["workload_ids"] and gap["gateway"] not in gaps:
+            _err(errors, "gateway_not_disclosed", f"{block['workload_id']}: {gap['detail']} ({gap['kind']}); name {gap['gateway']} in capability_gaps")
 
 
 def _read_json(path: Path, code: str) -> Any:

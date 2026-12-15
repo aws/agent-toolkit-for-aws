@@ -1,0 +1,54 @@
+{
+  "phase": "estimate",
+  "timestamp": "2026-11-30T18:20:00Z",
+  "pricing_source": "unavailable",
+  "accuracy_confidence": "not estimated",
+  "current_costs": {
+    "source": "unavailable",
+    "monthly_ai_spend": null,
+    "services": []
+  },
+  "token_volume": {},
+  "model_comparison": [],
+  "recommended_model": {},
+  "backup_model": {},
+  "cost_comparison": {
+    "current_source_monthly": null,
+    "projected_bedrock_monthly": null,
+    "monthly_difference": null,
+    "annual_difference": null,
+    "percent_change": null
+  },
+  "migration_cost_considerations": {
+    "categories": [],
+    "complexity_factors": [
+      "Amazon Textract is priced per page; not estimated.",
+      "Amazon Rekognition is priced per image; not estimated."
+    ],
+    "note": "These AWS AI services are not token priced, and this estimate does not price them."
+  },
+  "roi_analysis": {},
+  "optimization_opportunities": [],
+  "optimized_projection": {},
+  "recommendation": {
+    "path": "migrate_phased",
+    "path_label": "Move each AI service on its own",
+    "migrate_if": "Textract and Rekognition cover the fields and labels the app uses, at a price you have checked on the AWS pricing pages.",
+    "stay_if": "A required Document Intelligence or Vision feature has no Textract or Rekognition equivalent.",
+    "confidence": "low",
+    "rationale": "The AWS cost of these services is not estimated; price them from the AWS pricing pages before committing."
+  },
+  "cost_by_source": [],
+  "services_not_estimated": [
+    {
+      "workload_id": "wl_2438dd",
+      "target_aws_service": "textract",
+      "reason": "not_token_priced"
+    },
+    {
+      "workload_id": "wl_0a231d",
+      "target_aws_service": "rekognition",
+      "reason": "not_token_priced"
+    }
+  ]
+}

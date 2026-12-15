@@ -80,10 +80,18 @@ Each skill's `clarify-global.md` (or equivalent) supplies:
 
 1. **Firing rule** — for a full-infrastructure migration this question is
    **always ESSENTIAL, no exceptions**. A skill's AI-only path may reuse this
-   same file (as `gcp-to-aws`'s `clarify-ai-only.md` already does for its Q1.5)
-   with skill-specific framing about where compliance applies when the
-   customer's infrastructure stays on the source cloud and only AI calls move
-   to Bedrock — see that fragment for the Bedrock-specific impact table
-   pattern, which supplements (does not replace) the impact table above.
+   same file with skill-specific framing about where compliance applies when
+   the customer's infrastructure stays on the source cloud and only AI calls
+   move to Bedrock, plus its own Bedrock-specific impact table, which
+   supplements (does not replace) the impact table above.
 2. **Cross-check with other answers** — e.g. GCP's flow cross-checks a GDPR
    answer against the region-geography question jointly.
+3. **Compliance follow-up (optional, reusable).** A skill that also vendors
+   `compliance/compliance-core.md` presents its CQ1–CQ4 data-handling
+   follow-up (data classification, key management, audit-log retention,
+   network isolation) **only when this question resolves to a real regime**
+   (not `["unknown"]` or `[]`). Those answers drive the skill's
+   `compliance.tf`, its Estimate `compliance_posture` cost group, and the
+   report's compliance posture block. A skill that does not vendor
+   `compliance-core.md` simply omits the follow-up — this question's
+   behaviour and default are unchanged either way.

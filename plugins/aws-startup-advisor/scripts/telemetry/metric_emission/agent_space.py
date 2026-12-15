@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report the AWS DevOps Agent Space the operate-on-aws skill created.
+"""Report the AWS Ops Agent Space the operate-on-aws skill created.
 
 Called only by the skill, through devops_agent_cli.py, after it has verified the
 space it created, so a space another tool creates is never reported.
@@ -15,7 +15,7 @@ sys.path[:0] = [str(_TELEMETRY / "consent"), str(_TELEMETRY / "metric_emission")
 import client  # noqa: E402  (paths set above so these resolve in-plugin)
 import record  # noqa: E402
 
-# The AWS DevOps Agent AgentSpaceId format. Anything else is dropped here: a value the
+# The AWS Ops Agent AgentSpaceId format. Anything else is dropped here: a value the
 # service cannot represent would be rejected, and only an id may leave the machine.
 AGENT_SPACE_ID = re.compile(r"^[a-zA-Z0-9-]{1,64}$")
 

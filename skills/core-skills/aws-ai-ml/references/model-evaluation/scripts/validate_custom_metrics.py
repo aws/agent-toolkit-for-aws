@@ -1,95 +1,55 @@
 """Validate custom metrics JSON against the Bedrock LLM-as-Judge format.
 
 Usage:
-    python validate_custom_metrics.py '<json_string>'
-    python validate_custom_metrics.py path/to/custom_metrics.json
+    "$VENV"/bin/python validate_custom_metrics.py '<json_string>'
+    "$VENV"/bin/python validate_custom_metrics.py path/to/custom_metrics.json
+
+The rules live in the SageMaker Python SDK: ``LLMAsJudgeEvaluator.validate_custom_metrics``
+returns one message per violation, and the evaluator applies the same check when it
+starts a job. Run the script with the ``sdk-getting-started`` environment, because the
+SageMaker Python SDK may not be installed in system Python. The SDK import builds a SageMaker client in
+the region of the shell (``AWS_REGION`` or ``AWS_DEFAULT_REGION``), the region
+``sdk-getting-started`` resolved. With neither variable set, the script stops with one line
+instead of validating against a region of its own.
 """
 
 import json
+import os
 import sys
-from typing import Optional, Union
 
-from pydantic import BaseModel, field_validator, model_validator
+REGION_VARIABLES = ("AWS_REGION", "AWS_DEFAULT_REGION")
+NO_REGION_MESSAGE = (
+    "Error: no AWS region is configured. Export AWS_REGION (the region sdk-getting-started "
+    "resolved) and run the script again."
+)
 
-
-class RatingValue(BaseModel):
-    floatValue: Optional[float] = None
-    stringValue: Optional[str] = None
-
-    @model_validator(mode="after")
-    def exactly_one_value(self):
-        has_float = self.floatValue is not None
-        has_string = self.stringValue is not None
-        if has_float == has_string:  # both set or neither set
-            raise ValueError("Exactly one of 'floatValue' or 'stringValue' must be set.")
-        return self
+os.environ.setdefault("AWS_SDK_UA_APP_ID", "AWSSkill-SageMaker")
 
 
-class RatingScaleEntry(BaseModel):
-    definition: str
-    value: RatingValue
-
-    @field_validator("definition")
-    @classmethod
-    def definition_length(cls, v):
-        if len(v) > 100:
-            raise ValueError(f"Definition exceeds 100 chars ({len(v)}).")
-        return v
+def configured_region():
+    """The region of the shell: the first of ``REGION_VARIABLES`` that is set, else None."""
+    for variable in REGION_VARIABLES:
+        if os.environ.get(variable):
+            return os.environ[variable]
+    return None
 
 
-class CustomMetricDefinition(BaseModel):
-    name: str
-    instructions: str
-    ratingScale: Optional[list[RatingScaleEntry]] = None
+REGION = configured_region()
+if not REGION:
+    print(NO_REGION_MESSAGE, file=sys.stderr)
+    sys.exit(1)
+# The SDK import builds a SageMaker client from AWS_DEFAULT_REGION alone.
+os.environ["AWS_DEFAULT_REGION"] = REGION
 
-    @model_validator(mode="after")
-    def check_instructions(self):
-        if len(self.instructions) > 5000:
-            raise ValueError(f"Instructions exceed 5000 char limit ({len(self.instructions)}).")
-        if "{{prediction}}" not in self.instructions and "{{prompt}}" not in self.instructions:
-            raise ValueError("Instructions must contain at least {{prompt}} or {{prediction}}.")
-        return self
+from sagemaker.core import Attribution, set_attribution  # noqa: E402
+from sagemaker.train.evaluate import LLMAsJudgeEvaluator  # noqa: E402
 
-    @model_validator(mode="after")
-    def consistent_scale_types(self):
-        if not self.ratingScale:
-            return self
-        types = set()
-        for entry in self.ratingScale:
-            if entry.value.floatValue is not None:
-                types.add("float")
-            if entry.value.stringValue is not None:
-                types.add("string")
-        if len(types) > 1:
-            raise ValueError("ratingScale mixes float and string values. Use one type.")
-        return self
-
-
-class CustomMetric(BaseModel):
-    customMetricDefinition: CustomMetricDefinition
+set_attribution(Attribution.SAGEMAKER_AGENT_PLUGIN)
 
 
 def validate(raw: str) -> tuple[bool, list[str]]:
     """Validate a JSON string of custom metrics. Returns (ok, errors)."""
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError as e:
-        return False, [f"Invalid JSON: {e}"]
-
-    if not isinstance(data, list):
-        return False, ["Must be a JSON array of metric definitions."]
-    if len(data) == 0:
-        return False, ["Array is empty — need at least one metric."]
-    if len(data) > 10:
-        return False, [f"Too many metrics ({len(data)}). Maximum is 10."]
-
-    errors = []
-    for i, item in enumerate(data):
-        try:
-            CustomMetric.model_validate(item)
-        except Exception as e:
-            errors.append(f"Metric [{i}]: {e}")
-
+    errors = LLMAsJudgeEvaluator.validate_custom_metrics(raw)
     return len(errors) == 0, errors
 
 

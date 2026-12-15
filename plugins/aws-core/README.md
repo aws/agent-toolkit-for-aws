@@ -50,10 +50,12 @@ This plugin includes the following default skills:
 | containers | Run containerized workloads on AWS |
 | storage | Store and manage data with AWS storage services |
 | aws-cdk-blocks | Start an app with AWS CDK Blocks (formerly AWS Blocks), or add it to an existing project |
+| aws-amplify | Deploy and host websites and web apps with AWS Amplify, with a backend, sign-in and data |
 | aws-emulator | Run AWS service APIs locally with AWS Emulator and check whether an app works on it |
 | aws-database | Route any AWS database task to the right service and skill |
 | aws-well-architected-review | Review a workload against the Well-Architected Framework across all six pillars |
 | aws-investigation | Investigate an AWS account from evidence: deployed artifacts, multi-service logs, and data |
+| aws-app-monetization | Set up pricing, plans, metering and billing for an app with paying end users using AWS App Monetization |
 
 ### Rules files
 

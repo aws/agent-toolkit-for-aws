@@ -1,7 +1,7 @@
 # Compliant fixture — the ECS Exec task-role grant heroku-to-aws emits in security.tf
-# (the `heroku run bash` equivalent). MUST pass (POLICY_OK): AWS defines no resource-level
-# permissions for the four ssmmessages channel actions, so Resource "*" is the only
-# possible shape and no_wildcard_iam exempts a statement that lists ONLY those actions.
+# (the `heroku run bash` equivalent). MUST pass (POLICY_OK): three of the four ssmmessages
+# channel actions have no resource type in AWS (OpenDataChannel takes the session type),
+# and no_wildcard_iam exempts a statement that lists ONLY those four actions as one shape.
 resource "aws_iam_role" "ecs_task" {
   name = "${var.project_name}-${var.environment}-ecs-task"
 

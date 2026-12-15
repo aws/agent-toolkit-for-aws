@@ -54,7 +54,7 @@ Write `optimization_opportunities[]` only for levers that fit this workload. Eve
 | `type`                       | `potential_savings_percent`          | `commitment`                     | When                                                                                   |
 | ---------------------------- | ------------------------------------ | -------------------------------- | -------------------------------------------------------------------------------------- |
 | `prompt_caching`             | up to 90% on cached input tokens     | `none`                           | Repeated system prompts or long shared context, on a model and API that cache          |
-| `batch_api`                  | 50% of on-demand                     | `none`                           | `ai_latency` is `flexible` and the model's batch rate is confirmed in the pricing cache |
+| `batch_api`                  | 50% of on-demand                     | `none`                           | The model's batch rate is confirmed in the pricing cache. State it as a saving for work that can wait for its results |
 | `model_tiering`              | 60-87%                               | `none`                           | High volume with a premium model selected                                              |
 | `multi_model_routing`        | 60-87%                               | `none`                           | The design has a `tiered_strategy`                                                     |
 | `intelligent_prompt_routing` | up to 30%                            | `none`                           | `router_available` is true (a Claude or Llama target) and routing latency is acceptable |
@@ -68,11 +68,10 @@ Provisioned Throughput has no 1-year or 3-year term. These levers have no upfron
 | Condition                                                                                   | `recommendation.path` |
 | ------------------------------------------------------------------------------------------- | --------------------- |
 | Design's `honest_assessment` is `recommend_stay`                                             | `stay`                |
-| Bedrock costs more, `ai_priority` is `cost`, and no non-cost reason justifies the move       | `stay`                |
 | Some workloads favor the move and some do not                                                | `migrate_phased`      |
 | Otherwise (cheaper, same model, or more expensive with a justifying non-cost reason)        | `migrate_optimized`   |
 
-Write `path`, `path_label`, `migrate_if`, `stay_if`, `confidence`, and a `rationale` that cites the figures from Step 0. A `tier` basis or a missing price lowers `confidence`; say why.
+Write `path`, `path_label`, `migrate_if`, `stay_if`, `confidence`, and a `rationale` that cites the figures from Step 0, as whole dollars a month (`$3 to $572`, cents only below $2). A `tier` basis or a missing price lowers `confidence`; say why.
 
 ## Step 5: Write and check
 
@@ -93,4 +92,6 @@ In under 25 lines, labeling every dollar figure as an estimated monthly cost:
 3. A model comparison table: model, estimated monthly cost, vs source, capabilities match.
 4. The recommended model, and the cost increase with its non-cost justification when Bedrock costs more.
 5. The top two or three optimizations, with Provisioned Throughput's terms when it is listed.
-6. The recommendation. SKILL.md Step 4 then asks whether to generate the migration artifacts.
+6. When Design named an AI-security posture, its expected monthly cost as a **separate operational line** (not part of the inference comparison): Bedrock Guardrails at the `bedrock-pricing-cache.md` per-1k-text-unit rates against the request volume and average text length you state as the assumption, plus `bedrock-runtime` VPC endpoints, model-invocation logging, and the KMS key. Label it estimated and point to the migration README's hardening section for the breakdown — this is what the posture adds beyond token inference, surfaced so the bill holds no surprise.
+7. The recommendation. SKILL.md Step 4 then asks whether to generate the migration artifacts.
+8. _(PROPOSED copy, pending sign-off — present this as a proposal, not an approved step.)_ If the Access check has not already been run at Design, the same offer: run the read-only Access check (§ Checks in `SKILL.md`; `references/checks/access-check.md`) on the recommended models to see which are reachable. Hand off to `bedrock-model-access-for-startups` only for the statuses a startup request addresses — `needs_explicit_enable` and `needs_first_use_form` (the latter also needs the Anthropic one-time use-case form for a Claude model earlier than Opus 4.7). For any other non-reachable status (`not_available_in_region`, `model_not_found`, `needs_mantle`, `needs_account_access`, `requested_pending`, `unknown`), follow the Access check's "After the check" guidance instead — a request cannot fix those (`needs_account_access` is an account-level hold that points to AWS Sales, not a startup request). This skill only reads availability — it never requests access and never submits an agreement. In a combined run (a `host-answers.json` is in the run directory), make this offer once: skip it when `host-answers.json` already records `access_offer.offered`, and when it is made the host records it with `bma-handoff.py access-offer`.

@@ -28,31 +28,18 @@ from sagemaker.core import Attribution, set_attribution
 
 set_attribution(Attribution.SAGEMAKER_AGENT_PLUGIN)
 
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators import (
-    DEFAULT_CORRECT_TOLERANCE,
-    GOLDEN_REVIEW_FIELD,
-    job_tolerance,
-    print_client_reads,
-    read_jsonl,
-    report_client_read,
-)
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators.inspect import (
-    taxonomy as taxonomy_gate,
-)
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators.job import (
-    request as labeling_request,
-)
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators.score import scorers as scoring
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators.seed import split as split_state
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators.spec.select import (
-    select as select_spec,
-)
 from sagemaker.ai_registry.data_preparer.exceptions import DataPreparerOperatorError
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators import DEFAULT_CORRECT_TOLERANCE, GOLDEN_REVIEW_FIELD, job_tolerance, print_client_reads, read_jsonl, report_client_read
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators.job import request as labeling_request
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators.score import scorers as scoring
+
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators.spec.select import select as select_spec
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators.seed import split as split_state
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators.inspect import taxonomy as taxonomy_gate
 
 if RUN_LOG_SCRIPTS not in sys.path:
     sys.path.insert(0, RUN_LOG_SCRIPTS)
 import run_log  # the project's run-log writer (directory-management)
-
 
 def _guard_project(path):
     """PROJECT_DIR when it (or `path`'s own folder) has a frozen split, else the nearest project

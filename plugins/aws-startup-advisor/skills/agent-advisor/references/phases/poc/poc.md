@@ -190,33 +190,40 @@ on the effective runtime:
 2. **Prerequisites** — AWS account + credentials, target region, **Bedrock model access for the
    resolved model id ONLY when the unit is model-bearing** (a model-less non-agent unit —
    `model_recommendation: null` — has NO Bedrock prerequisite; omit it), plus the runtime's
-   tooling: `uv` + `agentcore` CLI for AgentCore; Docker + AWS CLI + Terraform for ECS / Fargate /
-   Lambda / Lambda MicroVMs / Batch; Docker + AWS CLI + **`kubectl` + an existing EKS cluster (no
-   Terraform)** for EKS. Only list the tools the effective runtime actually needs. Mark any
-   `TODO: verify` items.
+   tooling: Node.js 20.12+ and the AgentCore CLI (`npm install -g @aws/agentcore`) for AgentCore,
+   plus `uv` when the runtime is a direct code deploy (the 3a–3e hello-agent); Docker + AWS CLI +
+   Terraform for ECS / Fargate / Lambda / Lambda MicroVMs / Batch; Docker + AWS CLI + **`kubectl` +
+   an existing EKS cluster (no Terraform)** for EKS. Only list the tools the effective runtime
+   actually needs. Mark any `TODO: verify` items.
 3. **What gets created** — the AWS resources THIS runtime's shape provisions (from
-   `poc-shapes.md`): AgentCore Runtime + confirmed services for AgentCore; the resources in the
+   `poc-shapes.md`): AgentCore Runtime (or Harness) + confirmed services for AgentCore, all in
+   the project's CloudFormation stack `AgentCore-<project>-<target>`, plus the account-wide CDK
+   bootstrap stack (`CDKToolkit`) if this account/region has none yet — `agentcore deploy`
+   creates it, and teardown does not remove it; the resources in the
    shape's Terraform create-allowlist for ECS/Fargate/Lambda/Lambda MicroVMs/Batch; for EKS, the
    Kubernetes objects `kubectl apply` creates in the `agent-advisor-poc-<run_id>` namespace (no
    cluster, no Terraform-managed AWS resources) — so the user knows the blast radius and that it
    is billable.
 4. **Staged steps** — numbered, each with a **verification** and, where relevant, a **rollback**.
    Match the stages to the POC variant:
-   - **Harness (3-H):** Stage 1 review generated `harness.json` + system prompt → values match
-     intent. Stage 2 (Gateway) point at your existing API/MCP endpoint → endpoint reachable.
+   - **Harness (3-H):** Stage 1 review generated `harness.yaml` + `system-prompt.md` → values
+     match intent. Stage 2 (Gateway) point at your existing API/MCP endpoint → endpoint reachable.
      Stage 3 `./deploy.sh` → `agentcore status` shows deployed/READY. Stage 4 smoke test via
-     `agentcore invoke` (pass the target flag when the aws-target is not named `default`).
+     `agentcore invoke --harness <name> --prompt "<prompt>"` (add `--target <name>` when the
+     aws-target is not named `default`).
      Stage 5 (Memory) validate cross-session recall — recall needs a stable actor identity
      across invocations and long-term extraction is asynchronous; allow a few minutes.
    - **Framework migration (3-F):** Stage 1 review the migrated files (diff vs your original
      code — the changes come from the migration plan) → changes match aws-design-ai.json.
      Stage 2 run the compile check locally (`python -m py_compile` on each .py) → all pass.
      Stage 3 (optional, needs deps + AWS creds) run the entrypoint server locally and POST
-     `/invocations` → model responds. Stage 4 `./deploy.sh` → `/ping` returns healthy.
-     Stage 5 smoke test: POST `/invocations` with a real prompt → model responds.
-   - **Hello-agent (3a–3e):** Stage 1 review `agent.py` + config → values match intent.
-     Stage 2 `./deploy.sh` → `/ping` returns healthy. Stage 3 smoke test: POST
-     `/invocations` → model responds. Stage 4 (Memory, if enabled) validate recall.
+     `/invocations` → model responds. Stage 4 `./deploy.sh` → `agentcore status` shows the
+     runtime deployed/READY. Stage 5 smoke test: `agentcore invoke --runtime <name> --payload
+     '{"prompt": "..."}'` (the CLI POSTs it to `/invocations`) with a real prompt → model responds.
+   - **Hello-agent (3a–3e):** Stage 1 review `agent.py` + `pyproject.toml` → values match intent.
+     Stage 2 `./deploy.sh` → `agentcore status` shows the runtime deployed/READY. Stage 3 smoke
+     test: `agentcore invoke --runtime <name> --payload '{"prompt": "..."}'` → model responds.
+     Stage 4 (Memory, if enabled) validate recall.
      For every non-AgentCore runtime below, Stage 1 reviews the generated code + the shape's IaC
      against `poc-shapes.md`'s create-allowlist, and Stage 2 runs the local compile/build check
      (`python -m py_compile`; `docker build` where the shape has a Dockerfile). The deploy and
@@ -240,13 +247,17 @@ on the effective runtime:
      created. Stage 4 smoke: `aws batch submit-job` then poll to SUCCEEDED.
    - **temporal_worker_poll:** Stage 3 `./deploy.sh`; Stage 4 the connectivity-and-pickup smoke
      worker on the isolated `poc-smoke-<run_id>` queue → the target result comes back.
-   - Rollback — match the runtime: **AgentCore code/3-F** → `agentcore destroy` (`TODO: verify`);
-     **AgentCore Harness** → no CLI destroy, delete the CDK CloudFormation stack
-     (`aws cloudformation delete-stack`); **ecs / fargate / lambda / lambda_microvms / batch** →
+   - Rollback — match the runtime: **AgentCore (code, 3-F, and Harness alike)** → from the project
+     directory `deploy.sh` created, `agentcore remove all --yes` (empties `agentcore.json`; code
+     under `app/` is kept) then `agentcore deploy --yes` (with nothing declared, deploy deletes
+     that project's `AgentCore-<project>-<target>` stack — only what this project deployed; it
+     does not touch the shared `CDKToolkit` bootstrap stack). Both commands are destructive — the
+     `--yes` skips their confirmation prompt, so show the user the project name and target first;
+     **ecs / fargate / lambda / lambda_microvms / batch** →
      `terraform destroy` against the shape's `.tf` (plus deleting the ECR repo if the shape created
      one); **eks** → `kubectl delete -f k8s/` (deletes exactly what `kubectl apply` created — the
      `agent-advisor-poc-<run_id>` namespace; NOT `terraform destroy`), per `poc-shapes.md`. Never
-     tell a non-AgentCore plan to run `agentcore destroy`.
+     tell a non-AgentCore plan to run `agentcore remove` / `agentcore deploy`.
 5. **Cost note** — POC-scale is small but non-zero; point to recommendation §10, no dollar figures.
 6. **Open placeholders** — the `TODO: verify` items (model id / CLI flags / teardown) to confirm
    against AWS docs before deploying.
@@ -313,7 +324,10 @@ the raw verdict):
   ecs shape with no separate authoring. The
   deploy.sh guardrails template from 3d applies to every runtime (typed
   `deploy` confirmation, cost warning, env-var parameterization, no
-  credentials). Steps 2 (model id) and 2.5 (plan.md) already ran and their
+  credentials). The budget guard is **not** part of that shared set: it is
+  emitted only by the 3d AgentCore code/container `deploy.sh` and the 3-F
+  reuse of it; the other runtimes' scripts create no budget and their READMEs
+  do not name `BUDGET_EMAIL`. Steps 2 (model id) and 2.5 (plan.md) already ran and their
   outputs feed the shape. A plan-backed 3-F migration on a container runtime
   ships the user's migrated app in the Dockerfile instead of the hello agent
   — 3-F's file-selection logic applies before containerization.
@@ -337,25 +351,56 @@ what the migration plan prescribes, never silently fall back to the generic code
 The Harness model is **declarative**: the agent is a configuration (model + system prompt +
 tools/Gateway + Memory), not custom serving code. Generate:
 
-1. **`poc/harness.json`** — the deployable agent declaration itself (NOT a side artifact):
-   model id from Step 2, a one-line system prompt, the confirmed `agentcore_services` from
-   `confirm.json`, session limits from the AgentCore card. Mark external wiring (Gateway
-   targets, KB sources) as `TODO`.
-2. **`poc/deploy.sh`** — same guardrails as 3d (cost warning + typed `deploy` confirmation),
-   but the commands are the **Harness CLI flow**, which is DIFFERENT from the code path:
-   Harness deploys via the Node-based `@aws/agentcore` CLI (`agentcore create` / `agentcore
-   deploy` with an `agentcore.json` project config) — NOT via the Python starter-toolkit's
-   `configure --entrypoint agent.py` + `launch` (that toolkit only supports the
-   code/container path). The exact Harness CLI commands are **volatile**: verify via the
-   AWS MCP Server (freshness rule); if not verified this run, write the command block with
-   `# TODO: verify Harness CLI commands against AWS docs` and say so in the README.
+1. **`poc/harness.yaml` + `poc/system-prompt.md`** — the deployable agent declaration itself
+   (NOT a side artifact), in the AgentCore CLI's harness format (`app/<name>/harness.yaml` in a
+   CLI project): `name`, `model.bedrockModelConfig.modelId` = the model id from Step 2,
+   `tools: []`, `allowedTools: ["*"]`, session limits from the AgentCore card
+   (`maxIterations`, `timeoutSeconds`); the one-line system prompt goes in `system-prompt.md`.
+   Write a confirmed `agentcore_services` entry from `confirm.json` only where `harness.yaml`
+   has a field for it:
+   - `memory` → `memory: { managedMemoryConfiguration: {} }`; when Memory is not confirmed,
+     `memory: { disabled: {} }` (the scaffold turns managed memory on).
+   - `gateway` → a commented-out `TODO` `remote_mcp` entry under `tools:` for the Gateway's MCP
+     URL, which does not exist until a Gateway is deployed (`harness.yaml` has no Gateway block).
+   - Every other service, including the four every unit carries (`identity`, `observability`,
+     `evaluations`, `optimization`), is **not a `harness.yaml` key**. The CLI's schema rejects
+     unknown keys, and `agentcore build` and `agentcore deploy` then fail with `Invalid
+     harness.yaml ... Unrecognized key`. Do not write them into the file; list them in the README.
+
+   Mark other external wiring (Gateway targets, KB sources) as `TODO` in the README.
+2. **`poc/deploy.sh`** — same guardrails as 3d (cost warning + typed `deploy` confirmation;
+   no budget guard, so the Harness README must not name `BUDGET_EMAIL`),
+   but the commands are the **Harness CLI flow**, which is DIFFERENT from the code path. The
+   AgentCore CLI (`@aws/agentcore`) keeps the project in `agentcore/agentcore.json` and deploys
+   it as a CloudFormation stack:
+   1. `agentcore create --name "$PROJECT_NAME"` — creates an empty project in
+      `./$PROJECT_NAME` (letters and digits only, starts with a letter, at most 23 characters).
+      `PROJECT_NAME` defaults to the run-unique name from 3d (**Project name**), never a bare
+      `PocAgent`. Skip this step when `./$PROJECT_NAME` already holds `agentcore/agentcore.json`.
+   2. `cd "$PROJECT_NAME"`. When `agentcore/agentcore.json` already lists the harness in
+      `harnesses[]` (a re-run), the region is fixed by the first run: `agentcore deploy` uses
+      the `default` target in `agentcore/aws-targets.json` and ignores `AWS_REGION`. As in the
+      3d template, compare that target's `region` with `AWS_REGION` when the file has a
+      `default` target, and on a mismatch stop before deploying with an error that names both
+      regions. Otherwise (not listed yet), `agentcore add harness --name "$HARNESS_NAME" --model
+      '{"provider":"bedrock","modelId":"<MODEL_ID>"}'` — registers the harness and scaffolds
+      `app/$HARNESS_NAME/` (harness names: letters, digits, underscores; start with a letter;
+      project + target + harness name must fit the 40-character Harness name limit).
+   3. Copy the reviewed `../harness.yaml` and `../system-prompt.md` over the scaffolded files in
+      `app/$HARNESS_NAME/` (keep `name:` equal to `$HARNESS_NAME`).
+   4. `agentcore deploy` (add `--target <name>` for a non-`default` aws-target).
+
+   Do NOT use the retired Python starter toolkit's `configure` / `launch` commands; they do not
+   exist in this CLI. Commands and flags here are checked against `@aws/agentcore` 1.0–1.3; if
+   `agentcore --version` reports another major version, confirm them with `agentcore <command>
+   --help` (or the AWS MCP Server, freshness rule) before writing the script, and say so in the
+   README.
 3. **`poc/README.md`** — per 3e, plus one line stating this is a declarative Harness
-   deployment: "no agent serving code to maintain; the agent is defined by harness.json."
+   deployment: "no agent serving code to maintain; the agent is defined by harness.yaml."
 4. **No `agent.py`, no Dockerfile** — if a smoke-test client is useful, a short
-   `poc/invoke_test.sh` (curl/CLI invoke) is enough. For the Harness CLI that is
-   `agentcore invoke "<prompt>"` run from the project directory `agentcore create`
-   actually generated (don't hardcode a guessed directory name), passing the target flag
-   when the aws-target is not named `default`.
+   `poc/invoke_test.sh` is enough: `agentcore invoke --harness "$HARNESS_NAME" --prompt
+   "<prompt>"` run from `./$PROJECT_NAME` (the directory `agentcore create` made), adding
+   `--target <name>` when the aws-target is not named `default`.
 
 Then skip 3a–3d and continue at Step 4 (Mode B) or Step 5.
 
@@ -433,8 +478,11 @@ compile is a defect — this step is not optional. **Clean up compile byproducts
 
 - `Dockerfile`: build from the repo's manifest (e.g. Poetry install), CMD = the entrypoint
   server from 3-F.3.
-- `deploy.sh`: the 3d template, with `--entrypoint` pointing at the 3-F.3 server file (NOT
-  `agent.py`) and any build step the manifest requires.
+- `deploy.sh`: the 3d template, but copy the migrated app (including its `Dockerfile`) into
+  `app/$AGENT_NAME/` instead of `agent.py` + `pyproject.toml`. A file named `Dockerfile` in that
+  folder makes the CLI deploy the runtime as a container build (built in AWS CodeBuild; no local
+  Docker needed), so the image's CMD — the 3-F.3 server, NOT `agent.py` — is what runs. Add any
+  build step the manifest requires to the Dockerfile.
 - `README.md`: per 3e, PLUS, prominently: (a) "This is the migrated version of YOUR app
   (from `<repo>`), generated as a disposable deployment-proof — your original repo was not
   modified"; (b) the list of applied changes and any deferred/drifted ones; (c) "For the
@@ -511,7 +559,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/ping":
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(b'{"status":"healthy"}')
+            self.wfile.write(b'{"status":"Healthy"}')
         else:
             self.send_response(404)
             self.end_headers()
@@ -541,22 +589,54 @@ if __name__ == "__main__":
     HTTPServer(("0.0.0.0", port), Handler).serve_forever()
 ```
 
-### 3b. `requirements.txt`
+### 3b. `pyproject.toml`
 
-- `boto3` (bedrock-runtime), plus the minimal web server deps for the entrypoint contract.
-- Pin nothing exotic; keep it a starter.
+- The AgentCore CLI reads a direct code deploy's dependencies ONLY from `[project].dependencies`
+  in `pyproject.toml` (`requirements.txt` is ignored), and AgentCore starts the code with
+  `opentelemetry-instrument`, so `aws-opentelemetry-distro` is required — without it the runtime
+  does not start. `agent.py` itself needs only `boto3` (bedrock-runtime); its server is the
+  standard library.
+- `[tool.agentcore] entrypoint = "agent.py"` tells the CLI to run `agent.py` instead of its
+  default `main.py`.
+- Pin nothing exotic; keep it a starter. Take the `aws-opentelemetry-distro` range from the
+  `app/<runtime>/README.md` that `agentcore add runtime` writes if it differs from this one.
+
+```toml
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "poc-agent"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "boto3",
+    "aws-opentelemetry-distro ~= 0.21.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]
+
+[tool.agentcore]
+entrypoint = "agent.py"
+```
 
 ### 3c. Deployment config
 
-- Keep `agent.py` as the entrypoint; add a short note that AgentCore runs the container and
-  expects the `/invocations` + `/ping` contract. (Harness deployments never reach this
-  section — they follow 3-H, where `harness.json` IS the deploy artifact.)
+- Keep `agent.py` as the entrypoint (via `[tool.agentcore]` above); add a short note that
+  AgentCore runs it on its managed Python runtime (direct code deploy — no `Dockerfile` in the
+  runtime folder) and expects the `/invocations` + `/ping` contract on port 8080. The CLI
+  records the runtime in `agentcore/agentcore.json` (`build: CodeZip`, `entrypoint`,
+  `codeLocation: app/<runtime>`) and updates it from the code on each deploy. (Harness
+  deployments never reach this section — they follow 3-H, where `harness.yaml` IS the deploy
+  artifact.)
 
 ### 3d. `deploy.sh` — one-command deploy (generated, NOT executed)
 
 - **Compute-type guard (read design.json first):** when the unit's
-  `agentcore_compute_type` is `"instances"`, the standard `agentcore configure`/`launch`
-  flow below builds the **microVMs** shape — which cannot honor the very property
+  `agentcore_compute_type` is `"instances"`, the standard `agentcore create` / `add runtime` /
+  `deploy` flow below builds the **microVMs** shape — which cannot honor the very property
   (>8h session / GPU / instance type) that routed this unit to Instances. Do NOT
   silently ship it as the answer. Ship it as a **functional** POC with an explicit
   banner in deploy.sh and the POC report: "validates agent logic on microVMs; the
@@ -565,15 +645,59 @@ if __name__ == "__main__":
   block naming the capacity-provider setup (create capacity provider → create runtime
   with compute type Instances → same invoke path). Verify current capacity-provider
   CLI/API usage via the AWS MCP Server before writing that block (freshness rule).
-- A bash script that runs `agentcore configure` then
-  `agentcore launch --auto-update-on-conflict` (the project's standard launch invocation).
+- A bash script that uses the AgentCore CLI (`@aws/agentcore`): `agentcore create --name`
+  makes an empty project in `./<project>`, `agentcore add runtime --name --language python
+  --environment-variables` registers the runtime and its folder `app/<runtime>/`, the script
+  copies `agent.py` + `pyproject.toml` into that folder, and `agentcore deploy` builds and
+  deploys the project's CloudFormation stack. Re-running the script finishes an interrupted
+  first run and redeploys the same project with the model and region of its first run (see
+  **Re-runs** below).
+  Do NOT use the retired Python starter toolkit's `configure` / `launch` commands; they do not
+  exist in this CLI.
 - **Guardrails baked into the script**: at the top, echo a clear warning that running it creates
   real AWS resources in the user's account and may incur cost; require an explicit
   `read -p "Type 'deploy' to continue: "` confirmation before any `agentcore` call.
 - Parameterize region + model id via env vars; do NOT embed credentials.
-- **The exact `agentcore` CLI flags are volatile** — verify current `configure`/`launch` usage
-  via the AWS MCP Server (freshness rule). If not verified this run, keep the
-  `# TODO: verify current agentcore CLI flags against AWS docs` comment above the commands.
+- **Names:** project names are letters and digits only, start with a letter, at most 23
+  characters (`^[A-Za-z][A-Za-z0-9]{0,22}$`); runtime and harness names are letters, digits,
+  and underscores and start with a letter. No hyphens in any of them. The CLI also checks the
+  deployed name `<project>_<target>_<name>`: at most 48 characters for a runtime and 40 for a
+  harness, so with the `default` target a 23-character project leaves 16 characters for the
+  runtime name and 8 for the harness name.
+- **Project name (one CLI project, so one stack, per POC unit and run):** the CLI deploys each
+  project as the CloudFormation stack `AgentCore-<project>-<target>`, so two POCs with the same
+  project name in one account and region overwrite each other's runtime, and either one's
+  teardown deletes the other. Write the default into the generated script in place of
+  `PocAgent<RUN_TAG>`: `PocAgent` + the run id with every non-alphanumeric character removed
+  (run id `0630-1430` → `PocAgent06301430`); in a multi-unit POC, append a short
+  alphanumeric unit suffix (up to 4 characters from the unit id, distinct per unit, e.g.
+  `PocAgent06301430Chat`). Cut the result to 23 characters, keeping the unit suffix. Every
+  `poc/<unit-id>/deploy.sh` of one run gets a different default; a bare `PocAgent` is never
+  the default.
+- **Re-runs:** the script creates the project and registers the runtime as separate steps,
+  each skipped when already done (`agentcore/agentcore.json` exists; the runtime is in its
+  `runtimes[]`), so a re-run after an interrupted first run finishes it. The model and region
+  are fixed by the first run: the runtime's environment variables live in `agentcore.json`
+  (`envVars`), and the first deploy records the `default` target's region in
+  `agentcore/aws-targets.json`. When a re-run asks for a different `BEDROCK_MODEL_ID` or
+  `AWS_REGION`, the script stops before deploying and prints the recorded values; it never
+  deploys values other than the ones it printed.
+- **Generated project tree:** `agentcore create` runs inside `poc/` (or `poc/<unit-id>/`), so the
+  CLI project lives at `poc/<project>/` with its own `.git/`, `agentcore/cdk/node_modules/`
+  and, after a deploy, `agentcore/cdk/cdk.out/`. These are CLI output, not POC artifacts: the
+  POC report (`poc-report.md`, `POC_FILES`) and the Step 5 file list skip them and show only
+  `agentcore/agentcore.json`, `agentcore/aws-targets.json` and `app/<name>/` from the project.
+- **Budget guard before the first billable call** (this 3d script and its 3-F reuse only; no
+  other runtime shape emits it): when `BUDGET_EMAIL` is set, create a
+  notification-only monthly cost budget (`BUDGET_LIMIT`, default `50` USD, 80% ACTUAL alert
+  to that address) named after the project before `agentcore create`; when it is not set,
+  print one warning line that no budget exists and continue. Idempotent: a `DuplicateRecordException`
+  from `create-budget` is not an error. Notification-only budgets are free
+  (aws.amazon.com/aws-cost-management/aws-budgets/pricing/, read 2026-11-29).
+- The commands and flags in the template are checked against `@aws/agentcore` 1.0–1.3. If
+  `agentcore --version` reports another major version, confirm them with `agentcore <command>
+  --help` (or the AWS MCP Server, freshness rule) before writing the script, and say so in the
+  README.
 
 Use this template:
 
@@ -589,12 +713,68 @@ read -r -p "Type 'deploy' to continue: " CONFIRM
 
 export AWS_REGION="${AWS_REGION:-us-east-1}"
 export BEDROCK_MODEL_ID="${BEDROCK_MODEL_ID:-<MODEL_ID>}"
+PROJECT_NAME="${PROJECT_NAME:-PocAgent<RUN_TAG>}"   # run-unique (3d Project name): letters and digits, max 23
+AGENT_NAME="${AGENT_NAME:-poc_agent}"      # letters, digits, underscores
+[[ "$PROJECT_NAME" =~ ^[A-Za-z][A-Za-z0-9]{0,22}$ ]] || { echo "ERROR: PROJECT_NAME must be letters and digits, start with a letter, at most 23 characters."; exit 1; }
 
-# TODO: verify current agentcore CLI flags against AWS docs (AWS MCP Server)
-agentcore configure --entrypoint agent.py --name "${AGENT_NAME:-poc-agent}"
-agentcore launch --auto-update-on-conflict --env AWS_REGION="$AWS_REGION" --env BEDROCK_MODEL_ID="$BEDROCK_MODEL_ID"
+cd "$(dirname "$0")"
+PROJECT_SPEC="$PROJECT_NAME"/agentcore/agentcore.json   # the CLI project file
+if [ -e "$PROJECT_NAME" ] && [ ! -f "$PROJECT_SPEC" ]; then
+  echo "ERROR: ./$PROJECT_NAME exists but is not an AgentCore CLI project. Move it away or set PROJECT_NAME."; exit 1
+fi
+# Re-run: the model and region are fixed by the first run (envVars in agentcore.json, the
+# default target in aws-targets.json). Stop rather than deploy values the banner did not print.
+RUNTIME_STATE=new
+if [ -f "$PROJECT_SPEC" ]; then
+  RUNTIME_STATE="$(cd "$PROJECT_NAME" && node -e '
+    const fs = require("fs");
+    const read = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
+    const rt = (read("agentcore/agentcore.json").runtimes || []).find((r) => r.name === process.argv[1]);
+    if (!rt) { console.log("new"); process.exit(0); }
+    const env = Object.fromEntries((rt.envVars || []).map((v) => [v.name, v.value]));
+    const targets = fs.existsSync("agentcore/aws-targets.json") ? read("agentcore/aws-targets.json") : [];
+    const region = (targets.find((t) => t.name === "default") || {}).region || env.AWS_REGION;
+    if (env.BEDROCK_MODEL_ID !== process.env.BEDROCK_MODEL_ID || region !== process.env.AWS_REGION) {
+      console.error(`ERROR: this project is set up for model ${env.BEDROCK_MODEL_ID} in ${region}, not ${process.env.BEDROCK_MODEL_ID} in ${process.env.AWS_REGION}. Nothing was deployed.`);
+      console.error("Re-run with BEDROCK_MODEL_ID and AWS_REGION set to those values, or tear this project down and re-run with a new PROJECT_NAME.");
+      process.exit(1);
+    }
+    console.log("registered");
+  ' "$AGENT_NAME")"
+fi
 
-echo "Deployed. Test with the curl in README.md. Tear down with: agentcore destroy  # TODO: verify"
+# Budget guard: a notification-only monthly cost budget (free) so the first surprise is an email, not an invoice.
+if [ -n "${BUDGET_EMAIL:-}" ]; then
+  ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+  BUDGET_NAME="$PROJECT_NAME-monthly"
+  BUDGET_LIMIT="${BUDGET_LIMIT:-50}"
+  BUDGET_ERR="$(mktemp)"
+  if aws budgets create-budget --account-id "$ACCOUNT_ID" \
+      --budget "{\"BudgetName\":\"$BUDGET_NAME\",\"BudgetType\":\"COST\",\"TimeUnit\":\"MONTHLY\",\"BudgetLimit\":{\"Amount\":\"$BUDGET_LIMIT\",\"Unit\":\"USD\"}}" \
+      --notifications-with-subscribers "[{\"Notification\":{\"NotificationType\":\"ACTUAL\",\"ComparisonOperator\":\"GREATER_THAN\",\"Threshold\":80,\"ThresholdType\":\"PERCENTAGE\"},\"Subscribers\":[{\"SubscriptionType\":\"EMAIL\",\"Address\":\"$BUDGET_EMAIL\"}]}]" 2>"$BUDGET_ERR"; then
+    echo "Budget $BUDGET_NAME: alerts $BUDGET_EMAIL at 80% of \$$BUDGET_LIMIT/month."
+  elif grep -q DuplicateRecordException "$BUDGET_ERR"; then
+    echo "Budget $BUDGET_NAME already exists; keeping it."
+  else
+    cat "$BUDGET_ERR"; echo "Could not create the budget; continuing without one."
+  fi
+  rm -f "$BUDGET_ERR"
+else
+  echo "WARNING: BUDGET_EMAIL is not set, so no cost budget guards this deployment. Set BUDGET_EMAIL (and optionally BUDGET_LIMIT, USD) to get an alert at 80% of the monthly limit."
+fi
+
+# Each step is skipped when an earlier run already did it, so a re-run finishes an interrupted one.
+[ -f "$PROJECT_SPEC" ] || agentcore create --name "$PROJECT_NAME"
+cd "$PROJECT_NAME"
+if [ "$RUNTIME_STATE" != registered ]; then
+  agentcore add runtime --name "$AGENT_NAME" --language python \
+    --environment-variables "{\"AWS_REGION\":\"$AWS_REGION\",\"BEDROCK_MODEL_ID\":\"$BEDROCK_MODEL_ID\"}"
+fi
+cp ../agent.py ../pyproject.toml "app/$AGENT_NAME/"
+agentcore deploy
+
+echo "Deployed. Test, from the directory that contains deploy.sh: cd $PROJECT_NAME && agentcore invoke --runtime $AGENT_NAME --payload '{\"prompt\": \"Say hello\"}'"
+echo "Tear down (deletes only this project's stack), from the directory that contains deploy.sh: cd $PROJECT_NAME && agentcore remove all --yes && agentcore deploy --yes"
 ```
 
 ### 3e. `README.md` — the POC runbook
@@ -604,34 +784,47 @@ and may incur charges."** Then:
 
 - **Follow the plan:** point to `../plan.md` as the staged deployment plan — the README is the
   runbook for the artifacts; `plan.md` is the sequence to follow.
-- **Prerequisites:** AWS credentials configured, target region, `uv`, the `agentcore` CLI
-  installed, model access enabled for the resolved Bedrock model.
+- **Prerequisites:** AWS credentials configured, target region, Node.js 20.12+ with the
+  AgentCore CLI installed (`npm install -g @aws/agentcore`; uninstall the Python
+  `bedrock-agentcore-starter-toolkit` first if present — both install an `agentcore` command),
+  `uv` (direct code deploy), model access enabled for the resolved Bedrock model.
 - **Deploy:** `./deploy.sh` (one command).
-- **Test after deploy:** a sample `curl`/CLI call to `/invocations` with a prompt, and the
-  expected shape of the response.
-- **Tear down:** how to remove the POC (the `agentcore` destroy/delete path) so the user doesn't
-  leave resources running — mark the exact command `TODO: verify` if not MCP-checked.
+- **Test after deploy:** from the project directory (`./<project>`, which `agentcore create`
+  made next to `deploy.sh`; from the directory that contains `deploy.sh`, `cd <project>`
+  first, as the script's closing lines do), `agentcore invoke --runtime <runtime>
+  --payload '{"prompt": "Say hello"}'` (the CLI sends it to `/invocations`), and the expected
+  shape of the response (`{"response": "..."}`).
+- **Tear down:** so the user doesn't leave resources running — from the project directory
+  (`./<project>`, as above),
+  `agentcore remove all --yes` (empties `agentcore.json`; code under `app/` is kept) then
+  `agentcore deploy --yes` (deletes this project's `AgentCore-<project>-<target>` stack and
+  nothing else). Say plainly that this is destructive and permanent for the deployed runtime,
+  and that the account-wide `CDKToolkit` bootstrap stack, if `agentcore deploy` created it, is
+  left in place because other CDK projects may use it.
 - **Cost note:** POC-scale resources are small but non-zero; point to the recommendation doc's
-  cost-magnitude section, no dollar figures here.
+  cost-magnitude section, no dollar figures here. Only when this POC's `deploy.sh` is the 3d
+  script (or its 3-F reuse) that reads them: name the `BUDGET_EMAIL` / `BUDGET_LIMIT`
+  variables and say that without `BUDGET_EMAIL` no budget is created. A Harness, ECS, EKS,
+  Lambda or Batch README names neither variable, because its script creates no budget.
 
 ## Step 4 — Mode B: assisted build (ONLY if chosen at Gate 2b)
 
 Execute the generated deployment in the user's account. **Safety contract — every point is
 mandatory; no step may be skipped or reordered:**
 
-0. **Deployment-model fidelity gate.** Before touching any tooling, restate what is about to
-   be deployed and confirm it matches `confirm.json.deployment_model` and the Step 3 branch
-   taken: a Harness POC deploys the declarative `harness.json` via the Harness CLI (3-H);
-   a framework-migration POC (3-F) deploys the user's migrated app container with the 3-F.3
-   entrypoint server as the entrypoint — NOT `agent.py`; a hello-agent POC deploys
-   `agent.py` as a container. **If the locally available tooling cannot deploy the confirmed
-   model** (e.g. only the Python starter toolkit — code path — is installed, but the user
-   chose Harness), STOP and tell the user explicitly: "Your confirmed deployment model is
-   `<X>`, but the installed CLI only supports `<Y>` — deploying `<Y>` would contradict the
-   recommendation." Offer: (a) install/use the correct CLI, or (b) knowingly deploy the
-   other model as a loop-proof POC, clearly labeled as NOT the recommended deployment model
-   in plan.md, the README, and the final brief. Never silently substitute one deployment
-   model for the other.
+0. **Deployment-model fidelity gate.** Before touching any tooling, restate what is about to be
+   deployed and confirm it matches `confirm.json.deployment_model` and the Step 3 branch taken: a
+   Harness POC deploys the declarative `harness.yaml` via the Harness CLI (3-H); a
+   framework-migration POC (3-F) deploys the user's migrated app container with the 3-F.3
+   entrypoint server as the entrypoint — NOT `agent.py`; a hello-agent POC deploys `agent.py` as a
+   direct code deploy. **If the locally available tooling cannot deploy the confirmed model** (e.g.
+   the `agentcore` on PATH is the retired Python starter toolkit, which has no Harness support and
+   none of the `create` / `add` / `deploy` commands `deploy.sh` uses — `agentcore --version` tells
+   them apart), STOP and tell the user explicitly: "Your confirmed deployment model is `<X>`, but
+   the installed CLI only supports `<Y>` — deploying `<Y>` would contradict the recommendation."
+   Offer: (a) install/use the correct CLI, or (b) knowingly deploy the other model as a loop-proof
+   POC, clearly labeled as NOT the recommended deployment model in plan.md, the README, and the
+   final brief. Never silently substitute one deployment model for the other.
 
 1. **Identity gate.** Run `aws sts get-caller-identity`. On failure: instruct
    `aws configure` / `aws sso login` (suggest `! aws sso login` to run it in-session) and
@@ -640,8 +833,9 @@ mandatory; no step may be skipped or reordered:**
    the intended (non-production) account?" Record the confirmed region and profile once;
    pass them explicitly (`--region`, `--profile`) on every subsequent AWS command.
 2. **Command boundary.** Execute ONLY the commands present in the generated `deploy.sh`
-   (e.g. `agentcore configure`, `agentcore launch`) plus read-only verification calls
-   (`/ping`, `aws sts get-caller-identity`, describe/list). Anything else — ad-hoc resource
+   (e.g. `agentcore create`, `agentcore add runtime` / `agentcore add harness`, `agentcore
+   deploy`) plus read-only verification calls (`agentcore status`, `/ping` on runtimes that
+   expose it, `aws sts get-caller-identity`, describe/list). Anything else — ad-hoc resource
    creation, VPC/network changes, modifying or deleting resources this run did not create —
    is out of bounds.
 3. **Per-step confirmation.** Before each resource-creating or billable command: show the
@@ -650,14 +844,22 @@ mandatory; no step may be skipped or reordered:**
    `$RUN_DIR/poc/created-resources.json` BEFORE running its create command
    (`{"type": ..., "name": ..., "region": ..., "status": "pending"}`), then update
    `"status": "created"` after — a crash between create and record must not orphan an
-   untracked resource. On the code path, all resource names carry the run id suffix (e.g.
-   `poc-agent-<run_id>`) for idempotency and safe teardown matching. On the Harness path,
-   the CLI names resources itself (project/agent name + generated suffix) — do not promise
-   run-id suffixes; instead record the actual names/ARNs (and the CloudFormation stack name)
-   in the ledger after deploy, and make those the teardown match keys.
+   untracked resource. On the non-AgentCore paths, all resource names carry the run id suffix
+   (e.g. `poc-agent-<run_id>`) for idempotency and safe teardown matching. On the AgentCore
+   paths (code and Harness), the run id goes in the CLI project name instead: the 3d
+   **Project name** default, `PocAgent` + the run id with non-alphanumerics removed (+ a unit
+   suffix in a multi-unit POC), at most 23 characters (run id `0630-1430` →
+   `PocAgent06301430`), so the project's `AgentCore-<project>-<target>` stack is unique to this
+   run and unit; the CLI derives
+   the deployed resource names itself — do not promise run-id suffixes on them; record the
+   actual names/ARNs and the stack name in the ledger after deploy, and make those the
+   teardown match keys.
 5. **Teardown script.** Regenerate `$RUN_DIR/poc/cleanup.sh` from the ledger after every
    step. It deletes only ledger-listed resources, verifies each deletion, and reports
-   leftovers instead of exiting silently.
+   leftovers instead of exiting silently. For an AgentCore project that means running
+   `agentcore remove all --yes` then `agentcore deploy --yes` inside THIS run's project
+   directory (it deletes only that project's ledger-listed stack), then confirming
+   `aws cloudformation describe-stacks --stack-name <stack>` reports the stack gone.
 6. **Stop on failure.** Any failed step halts the flow: report what exists (from the
    ledger), point at `cleanup.sh`, and ask the user how to proceed. No automatic retry, no
    automatic rollback without confirmation.
@@ -671,10 +873,12 @@ mandatory; no step may be skipped or reordered:**
    already covered by point 5; this point extends the same discipline to the other
    artifacts.)
 
-After the deploy succeeds: run the smoke test from plan.md Stage 4 — POST `/invocations` on
-the code path, or `agentcore invoke` on the Harness path (pass the target flag when the
-aws-target is not named `default`) — show the result, then show the teardown instructions
-(`cleanup.sh`) as the LAST message — the user decides whether the POC stays up.
+After the deploy succeeds: run the smoke test from plan.md Stage 4 — `agentcore invoke
+--runtime <name> --payload '{"prompt": "..."}'` on the AgentCore code path (the CLI POSTs it to
+`/invocations`), or `agentcore invoke --harness <name> --prompt "<prompt>"` on the Harness path
+(add `--target <name>` when the aws-target is not named `default`) — show the result, then show
+the teardown instructions (`cleanup.sh`) as the LAST message — the user decides whether the POC
+stays up.
 
 ## Step 4.5 — Generate the HTML POC report (both modes)
 
@@ -686,7 +890,8 @@ warning and continue to Step 5.
 ## Step 5 — In-chat brief
 
 Point the user first to the **deployment plan** at `$RUN_DIR/plan.md` (idea → **plan** → deploy),
-then to the POC files at `$RUN_DIR/poc/`. List the files and state plainly:
+then to the POC files at `$RUN_DIR/poc/`. List the files (the same `POC_FILES` set as the POC
+report, so never the CLI project's generated trees) and state plainly:
 
 - The flow is **idea → plan → deploy**: `plan.md` is the staged how-to; `poc/` is the generated
   artifacts; deployment is the user's own action.

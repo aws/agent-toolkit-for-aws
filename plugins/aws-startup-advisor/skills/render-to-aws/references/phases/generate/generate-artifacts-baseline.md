@@ -6,10 +6,11 @@ _contributes:
   - terraform/monitoring.tf
   - terraform/kms.tf
   - terraform/backup.tf
+  - terraform/compliance.tf
 ---
 # Generate account baseline and operational resources
 
-Emit `baseline.tf` always. Emit `monitoring.tf`, `kms.tf` and `backup.tf` only when their gate below fires, so a stack without those resources does not grow. These files are not design mappings: they add no row to `generation-warnings.json`, change no `accounting` count, and need no new warning code. They are exempt from per-mapping classification.
+Emit `baseline.tf` always. Emit `monitoring.tf`, `kms.tf`, `backup.tf` and `compliance.tf` only when their gate below fires, so a stack without those resources does not grow. These files are not design mappings: they add no row to `generation-warnings.json`, change no `accounting` count, and need no new warning code. They are exempt from per-mapping classification.
 
 Constraints for every file here: no source secret values, no unexpanded placeholder tokens, no `Action = "*"` or `Resource = "*"` in IAM policy documents, deterministic names built from `local.name_prefix`, and only `Component` tags (the provider `default_tags` in `main.tf` supply the rest). Use only resources available in the pinned AWS provider.
 
@@ -20,7 +21,7 @@ Account-wide controls that do not depend on the design. Do not probe for an exis
 Read compliance from `preferences.json` → `global.compliance` (array). Treat `[]`, absent, `["none"]` and `["unknown"]` as no frameworks.
 
 1. **Retention.** `cloudtrail_retention_days` is the maximum across declared frameworks, default 90: `soc2` 365, `pci` 365, `gdpr` 365, `fedramp` 1095, `hipaa` 2190.
-2. **Budget.** When `cost.budget_guardrail` in `preferences.json` is a number, `limit_amount` is that number. Otherwise (the default `no_budget_limit`) use the documented default `max(50, ceil(aws_monthly_balanced * 1.2))` with `aws_monthly_balanced` from `estimation-infra.json` → `projected_costs`. If the key is missing use 50 and say so in a comment. The comment above `limit_amount` shows the formula with the actual estimate.
+2. **Budget.** When `cost.budget_guardrail` in `preferences.json` is a number, `limit_amount` is that number. Otherwise (the default `no_budget_limit`) use the documented default `max(50, ceil(aws_monthly_balanced * 1.2))` with `aws_monthly_balanced` from `estimation-infra.json` → `projected_costs`. If the key is missing use 50 and say so in a comment. The comment above `limit_amount` shows the formula with the actual estimate. `aws_monthly_balanced` is the right-sized design the Terraform implements.
 3. **Header and locals.** A header comment names the resolved retention. A `locals` block holds `cloudtrail_retention_days` and `baseline_tags = { Component = "security-baseline" }`.
 4. **Declarations owned by this file.** Shared declarations come first, outside every marker pair, because other files use them: `variable "operations_email"` (also used by `monitoring.tf`). `data.aws_partition.current` is declared once in `terraform/main.tf` by `artifacts-infra`; this file, `backup.tf` and `monitoring.tf` reference it and never redeclare it. Everything else this file owns goes inside the `########## Account Baseline ##########` / `########## End Account Baseline ##########` markers, which wrap the `locals` block and items 5 and 6: `variable "billing_email"`, `variable "security_email"` (required, no defaults), `data.aws_caller_identity.current` and the `locals` block. All variables have no defaults. Append the three email rows to `terraform.tfvars.example` with `.invalid` placeholder addresses. Do not edit `variables.tf` or `main.tf`.
 5. **Always-on resources**, in this order:
@@ -57,7 +58,7 @@ CloudWatch alarm actions cannot publish to a topic encrypted with the AWS manage
 
 ## kms.tf (gated)
 
-Emit only when `global.compliance` contains `hipaa`, `pci` or `fedramp`, or an `aws_config` in `aws-design.json` sets `customer_managed_key: true` or `kms: "customer_managed"`. Emit exactly one stack key, `aws_kms_key.stack`, with rotation enabled, an alias `alias/${local.name_prefix}-stack`, and a key policy with an explicit account-root statement. Also emit the output `kms_key_arn` (the key ARN) in `kms.tf`, so compute can grant `kms:Decrypt` on it. No other file declares a customer-managed key for stack data, and the gate for this file is the gate every generation fragment uses to decide between this key and AWS-managed encryption. When `monitoring.tf` emits the alerts topic, also add the CloudWatch statement from the monitoring section to this key policy (declare any data source the key needs in `kms.tf` itself). Then use `aws_kms_key.stack` on the SNS topic. `kms.tf` does not edit resources owned by other files. `data.tf` (see `generate-infra-data.md`) and `storage.tf` reference `aws_kms_key.stack` for the RDS or Aurora storage, Performance Insights and managed master secret, ElastiCache, and EFS file system they emit. Without `kms.tf` those resources use AWS-managed encryption and carry no `kms_key_id` argument.
+Emit only when `global.key_management` (set by `clarify-governance.md`, defaulting per compliance-core Part 2 to `cmk` for `soc2`/`pci`/`hipaa`/`gdpr` and `hsm` for `fedramp`) is `cmk` or `hsm` — not `aws_managed` or `none` — or an `aws_config` in `aws-design.json` sets `customer_managed_key: true` or `kms: "customer_managed"` as a resource-level override independent of the global default. Emit exactly one stack key, `aws_kms_key.stack`, with rotation enabled, an alias `alias/${local.name_prefix}-stack`, and a key policy with an explicit account-root statement; when `global.key_management` is `hsm`, the key is still emitted (compliance-core Part 3 row 7: CloudHSM backs a KMS custom key store, it does not replace the key) and a header comment notes that the regime's recommended approach is CloudHSM-backed keys, pointing at the commented-out `aws_cloudhsm_v2_cluster` block in `compliance.tf`. Also emit the output `kms_key_arn` (the key ARN) in `kms.tf`, so compute can grant `kms:Decrypt` on it. No other file declares a customer-managed key for stack data, and the gate for this file is the gate every generation fragment uses to decide between this key and AWS-managed encryption. When `monitoring.tf` emits the alerts topic, also add the CloudWatch statement from the monitoring section to this key policy (declare any data source the key needs in `kms.tf` itself). Then use `aws_kms_key.stack` on the SNS topic. `kms.tf` does not edit resources owned by other files. `data.tf` (see `generate-infra-data.md`) and `storage.tf` reference `aws_kms_key.stack` for the RDS or Aurora storage, Performance Insights and managed master secret, ElastiCache, and EFS file system they emit. Without `kms.tf` those resources use AWS-managed encryption and carry no `kms_key_id` argument.
 
 ## RDS backup and point-in-time recovery
 
@@ -68,5 +69,23 @@ Verify only. Generated RDS blocks keep `backup_retention_period` at 7 or higher 
 Emit only when an `Amazon EFS` mapping exists. Emit `aws_backup_vault` (the customer-managed key when `kms.tf` is emitted), `aws_backup_plan` with a daily rule, an `aws_iam_role` trusted by `backup.amazonaws.com` with `AWSBackupServiceRolePolicyForBackup` attached through a partition-aware ARN, and `aws_backup_selection` of the EFS file system ARN. Do not also emit `aws_efs_backup_policy`.
 
 `delete_after` is the resolved integer written as a literal: 35 when no framework is declared, otherwise `max(35, min(cloudtrail_retention_days, 365))`. Never reference `local.cloudtrail_retention_days`. Account Baseline opt-out removes that local, and a reference would fail validation.
+
+## compliance.tf (gated)
+
+Emit only when `global.compliance` contains `soc2`, `pci`, `hipaa` or `fedramp` — the same regime gate as the `baseline.tf` Compliance-Conditional block; `gdpr` and `ccpa` alone do not emit it. This file is the deeper regulated-industry posture above the account baseline, and the Estimate phase prices exactly what it provisions (`estimate-infra.md` § Compliance posture). Build it per Part 4 of `references/vendored/compliance/compliance-core.md` — that file is the HCL method; do not restate it here. Emit these **triggered, uncommented** controls, each a `compliance_posture` cost the estimate carries:
+
+- **Config conformance pack** (`aws_config_conformance_pack`) built on the baseline configuration recorder (§ baseline.tf item 6; same gate), with the regime's managed-rule pack.
+- **Amazon Macie** (`aws_macie2_account` plus a classification job) over the regulated data stores.
+- **Amazon Inspector** (`aws_inspector2_enabler` for EC2, ECR and Lambda).
+- **GuardDuty protection plans** (`aws_guardduty_detector_feature` on the baseline detector — S3, Malware and RDS protection as the regime requires); never a second `aws_guardduty_detector`.
+- **Backup Vault Lock** — an immutable vault (`aws_backup_vault` with `aws_backup_vault_lock_configuration` in compliance mode), a plan, and a selection of the regulated data stores. This WORM vault is distinct from the EFS operational vault `backup.tf` emits.
+- **VPC interface endpoints** (`aws_vpc_endpoint`, interface type) for the AWS services the private workloads call, only when `global.network_isolation` is `private_preferred` or `no_public`.
+- **Security Hub CIS standard** (`aws_securityhub_standards_subscription`) in addition to the FSBP and PCI standards the baseline subscribes, riding on the baseline `aws_securityhub_account`.
+
+Two regime requirements are emitted elsewhere and never duplicated here: the customer-managed stack key is `aws_kms_key.stack` from `kms.tf` (the regime fires that file's gate), and the WAF web ACL with its three managed rule groups is the one the network-and-delivery fragment attaches to each associable ALB. `compliance.tf` declares no KMS key and no WAF ACL.
+
+Emit the **high-cost opt-in** controls commented-out, each with a one-line note of its indicative monthly cost so enabling it is a deliberate, costed choice: CloudHSM (`aws_cloudhsm_v2_cluster`), Network Firewall (`aws_networkfirewall_firewall`) and Shield Advanced (`aws_shield_protection`). The estimate does not price them; keeping them commented or deleting them changes no estimate figure.
+
+`compliance.tf` is workload-independent account and posture configuration; it references the baseline recorder and detector and the VPC by address, so deleting the whole file before `terraform apply` leaves a stack that still passes `terraform validate`.
 
 A stack with no EFS, no RDS, no alarms to create and compliance `none` emits `baseline.tf` only.

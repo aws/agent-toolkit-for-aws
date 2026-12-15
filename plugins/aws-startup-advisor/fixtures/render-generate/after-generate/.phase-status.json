@@ -1,0 +1,17 @@
+{
+  "migration_id": "1021-1200",
+  "run_id": "9b2f4c6e-1d3a-4f5b-8c7d-0e1f2a3b4c5d",
+  "owning_skill": "RENDER_TO_AWS",
+  "last_updated": "2026-10-21T12:30:00Z",
+  "current_phase": "complete",
+  "run_mode": "decide_and_execute",
+  "phases": {
+    "discover": "completed",
+    "clarify": "completed",
+    "design": "completed",
+    "estimate": "completed",
+    "workshop": "completed",
+    "generate": "completed",
+    "feedback": "completed"
+  }
+}

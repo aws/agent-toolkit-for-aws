@@ -120,6 +120,15 @@ def null_line_errors(line: dict, scenario: dict, kinds: set[str]) -> list[str]:
     """Why a line's amount is (il)legally null. A null needs a stated reason and an unpriced_line_ids entry;
     a priced component's line may be null only for `no_quantity`, never for a missing rate it does have."""
     problems: list[str] = []
+    components = line.get("unpriced_components", [])
+    if not isinstance(components, list):
+        problems.append("unpriced_components must be an array")
+        components = []
+    for component in components:
+        if not isinstance(component, dict) or component.get("exclusion_reason") != "no_quantity" or component.get("evidence_sufficient") is not False or not component.get("component"):
+            problems.append("each unpriced component needs a name, no_quantity, and evidence_sufficient=false")
+    if components and not scenario.get("is_floor", False):
+        problems.append("a line with unpriced_components must make the scenario a known-cost floor")
     is_null = line["monthly_amount"] is None
     reason = line.get("exclusion_reason")
     if not is_null:
@@ -195,6 +204,16 @@ PROSE_SELECTED = {
     "Application Load Balancer": ("alb", {"monthly_fixed", "per_lcu_hour"}),
     "CloudFront": ("fast_path_services.cloudfront", {"per_gb_first_10tb"}),
     "NAT Gateway": ("nat_gateway", {"monthly_fixed", "per_gb_processed"}),
+    # tf-best-practices § Internet-facing ALB puts one REGIONAL web ACL on every public ALB; estimate-infra.md prices it as a component of the web line.
+    "AWS WAF web ACL": ("waf", {"web_acl_monthly", "rule_monthly", "per_million_requests"}),
+    # Compliance posture (regime-gated): estimate-infra.md § Compliance posture attaches these as components to scenario lines
+    # only when global.compliance holds a real regime; the non-regime golden never emits them, so the scan cannot see them.
+    "AWS Config conformance pack": ("compliance_posture.config_conformance_pack", {"typical_monthly_low", "typical_monthly_high"}),
+    "Amazon Macie": ("compliance_posture.macie", {"typical_monthly_low", "typical_monthly_high"}),
+    "Amazon Inspector": ("compliance_posture.inspector", {"typical_monthly_low", "typical_monthly_high"}),
+    "Amazon GuardDuty protection plans": ("compliance_posture.guardduty_protection_plans", {"typical_monthly_low", "typical_monthly_high"}),
+    "AWS Backup Vault Lock": ("compliance_posture.backup_vault_lock", {"typical_monthly_low", "typical_monthly_high"}),
+    "Amazon VPC interface endpoints": ("compliance_posture.vpc_interface_endpoint", {"per_az_month", "typical_monthly_low", "typical_monthly_high"}),
 }
 
 

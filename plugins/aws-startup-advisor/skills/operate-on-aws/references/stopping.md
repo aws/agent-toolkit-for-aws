@@ -1,4 +1,4 @@
-# Pausing and stopping AWS DevOps Agent
+# Pausing and stopping AWS Ops Agent (formerly DevOps Agent)
 
 Cover this **in the DISCLOSE notice, before anything is created** — not only when they ask. A founder deciding
 whether to enable a metered agent needs to know the exit before they take the entrance.
@@ -45,7 +45,7 @@ Turn off what starts tasks first, then cancel what is running, so nothing starts
    pick. List again afterwards and confirm nothing is running. Anything still running is a pause not done.
 6. **Report.** List exactly what was turned off, disconnected and cancelled. That list is what resuming
    turns back on. Say that anything they start themselves still bills, and that usage shows in the AWS
-   DevOps Agent console.
+   Ops Agent console.
 
 Do not disable the Operator App to pause. It only turns off sign-in to the web app; investigations, reviews
 and scheduled evaluations keep running and billing.

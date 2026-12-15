@@ -1,12 +1,14 @@
 # MLflow Tracking Requirements
 
 Shared requirements for logging a SageMaker Dataset Service job (synthetic data
-generation **or** data quality evaluation) to SageMaker managed MLflow. Read this
-only when the user has opted into MLflow tracking; the default (no MLflow) path
-does not need it.
+generation **or** data quality evaluation) to SageMaker managed MLflow. MLflow
+tracking defaults to on. Read this once an MLflow app ARN is resolved — by
+default, or when the user supplies, auto-discovers, or creates one — so the
+execution-role permissions can be validated against it; the opt-out path (the
+user declines MLflow tracking) does not need it.
 
 When MLflow is configured, the job logs its parameters and metrics into the
-user's **MLflow app**. Collect the user's **MLflow app ARN**, then validate
+user's **MLflow app**. Using the resolved **MLflow app ARN**, validate
 against the following.
 
 ## Requirements

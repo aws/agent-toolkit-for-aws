@@ -59,10 +59,10 @@ For resources not covered by fast-path:
    - `google_compute_network` → networking
    - etc.
 
-   **Catch-all for unknown types**: If resource type not found in `index.md`:
-   - Check resource name pattern (e.g., "scheduler" → orchestration, "log" → monitoring, "metric" → monitoring)
-   - If pattern match: use that category
-   - If no pattern match: **STOP**. Output: "Unknown GCP resource type: [type]. Not in fast-path.md or index.md. Cannot auto-map. Please file an issue with this resource type."
+   **Catch-all for unknown types (never hard-stops):** If the resource type is not found in `index.md`:
+   - Check the resource name pattern (e.g., "scheduler" → orchestration, "log"/"metric" → monitoring). Use that category **only when a `design-refs/<category>.md` rubric file exists**.
+   - Otherwise (no pattern match, or the matched category has no rubric file), emit an **Unmapped placeholder** and continue — do **not** STOP, do **not** ask the user to file an issue mid-run. Set `aws_service` = **`Unmapped — manual review required`**, `human_expertise_required` = **`true`**, `confidence` = **`inferred`**, and `aws_config` with `no_automated_aws_target: true` and `unmapped_reason: "<gcp_type> not in fast-path.md or index.md"`. Set `rubric_applied` = `["Unknown-type fallback — no automated AWS service target; flagged for manual review"]` and a non-empty `rationale` naming the type. Add one `warnings[]` entry naming the `<gcp_type>` and `<gcp_address>`.
+   - This mirrors the BigQuery specialist gate: Estimate prices it as `pricing_source: "unavailable"` (excluded from totals), Generate emits a commented TODO stub, and Present Summary step 5 surfaces it. The run always completes — an unknown type is never a hard stop. If the type is common, the fix is to add it to `fast-path.md` / `index.md`, not to block the migration.
 
 5. Load rubric from corresponding `design-refs/*.md` file (e.g., `compute.md`, `database.md`)
 
@@ -103,21 +103,31 @@ For each SECONDARY resource:
 2. Apply fast-path (most secondaries have deterministic mappings)
 3. If rubric needed: apply the **BigQuery specialist gate** (Pass 2 step 0) first when `gcp_type` starts with `google_bigquery_`; otherwise apply the same 6-criteria approach as Pass 2
 
+### Finalize measured sizing (every EC2 and RDS mapping)
+
+After Pass 1, Pass 2 and Step 3 have run, run `$PLUGIN_ROOT/skills/gcp-to-aws/scripts/size-from-utilization.py` once against `gcp-resource-inventory.json` and `preferences.json` (command and rule in `design-refs/compute.md` § Measured sizing; Cloud SQL half in `design-refs/database.md` § Measured sizing) and copy each decision onto its mapping: `aws_config.instance_type` or `instance_class` (plus `allocated_storage` ← the decision's `storage.allocated_gib`, `iops`, `throughput_mbps`, `rds_proxy` for RDS — `allocated_storage` is the one storage key Estimate prices), `sizing_provenance`, `like_for_like`, and `declared_reason` / `sizing_note` / `sized_from` when present; append the decision's `warnings[]` to the design's `warnings[]`. For an EC2 mapping whose `graviton.target_architecture` is `x86_64`, take all of those fields from the decision's `x86_equivalent` block (the full x86 decision), not from the top-level Graviton decision, so `instance_type`, `like_for_like` and `sized_from` all name x86 sizes. Every `google_compute_instance` → EC2 and `google_sql_database_instance` → RDS mapping leaves Design with `sizing_provenance` set, `"declared"` when the inventory carries no `utilization` at all. This step sets fields on the mapping; it never changes `aws_service`, `confidence`, or the Q6 topology.
+
+For each `google_compute_instance` mapped to **EC2**, also set `aws_config.root_volume` from the boot disk per `design-refs/compute.md` § Boot disk → EC2 root volume (`knowledge/design/disk-ebs-sizing.json`). A VM mapped to Fargate/Lambda gets no `root_volume` (ephemeral storage); an EKS node gets none **yet** either — `estimate-infra.md` has no EKS worker-node pricing row, so a `root_volume` there would be data no line consumes. `root_volume` is `aws_config` on the compute row, never a separate `services[]`/cluster resource.
+
 ### Finalize `ecs_mode` (every Fargate mapping — fast-path and rubric alike)
 
 After Pass 1, Pass 2, and Step 3 have run for a cluster, and after sizing (`aws_config.cpu` / `memory_mb`) and the Graviton block are set, walk **every** mapping in the cluster with `aws_service: "Fargate"` — `google_cloud_run_service` and `google_cloud_run_v2_service` from the `Always` direct path, Cloud Functions or App Engine routed to Fargate by the rubric, GKE workloads under `kubernetes: "ecs-fargate"` — and apply `design-refs/compute.md` § ECS Fargate Mode to set `aws_config.ecs_mode` (`"express"` | `"standard"`) and `aws_config.ecs_mode_reason`. This step runs regardless of whether `compute.md` was loaded for a rubric decision: a v2-only Cloud Run inventory never enters Pass 2, so this is the only place its mode is decided. No Fargate mapping leaves Design without `ecs_mode`; Estimate and Generate read it, and both treat a design saved without the key (pre-dating this step) as `"standard"`. Deterministic service selection is unchanged — this step sets a field on the mapping, it never changes `aws_service` or `confidence`.
 
 ## Step 3.5: Validate AWS Architecture (using AWS MCP Server)
 
-If `aws_service` is **`Deferred — specialist engagement`**, **do not** validate against concrete AWS analytics SKUs; add a `warnings[]` entry that specialist engagement is required.
+If `aws_service` is **`Deferred — specialist engagement`** or **`Unmapped — manual review required`**, **do not** validate it against concrete AWS SKUs (it names no real service); add a `warnings[]` entry (specialist engagement / manual review required). Such a string is not in the region catalog, so `references/vendored/region/region-availability.md` records it as `unverified` (`no_catalog_row`) with no lookup — non-blocking, and the design still completes.
 
 **Validation checks** (if AWS MCP Server available):
 
 For each mapped AWS service, verify:
 
-1. **Regional Availability**: Is the service available in the target region (e.g., `us-east-1`)?
-   - Use `aws___get_regional_availability` to check regional support
-   - If unavailable: add warning, suggest fallback region
+1. **Regional Availability**: run `references/vendored/region/region-availability.md` once the
+   design is final. It looks the services up by their exact catalog names, derives a status per
+   service from the raw answers, and writes `region-availability.json`. Do not call
+   `aws___get_regional_availability` here with names of your own: the tool rejects any spelling that
+   is not exactly the catalog's, and a cfn-only answer is not confirmation. A `blocked` verdict is
+   not "informational": tell the user and stop at the offer in that procedure's Step 5, because
+   Generate does not run on it.
 
 2. **Feature Parity**: Do required features exist in AWS service?
    - Match GCP features from `preferences.json` design_constraints
@@ -128,7 +138,8 @@ For each mapped AWS service, verify:
    - Check best practices and gotchas via `aws___search_documentation`
    - Add to warnings if applicable
 
-**If AWS MCP Server unavailable:**
+**If AWS MCP Server unavailable:** the regional-availability check still runs, and records
+every service as `unverified` with reason `mcp_unavailable` (never `ok`). For the other checks:
 
 - Set `validation_status: "skipped"` in output
 - Note in summary: "Architecture validation unavailable (non-critical)"
@@ -171,7 +182,8 @@ application replica requirement.
           "gcp_config": {
             "machine_type": "n2-standard-2",
             "zone": "us-central1-a",
-            "boot_disk_size_gb": 100
+            "boot_disk_size_gb": 100,
+            "boot_disk_type": "pd-balanced"
           },
           "aws_service": "Fargate",
           "aws_config": {
@@ -198,6 +210,25 @@ application replica requirement.
   "warnings": [
     "service X not fully supported in us-east-1; fallback to us-west-2"
   ]
+```
+
+This VM mapped to **Fargate**, so it carries no `root_volume` (ephemeral storage). Had the rubric chosen **EC2**, the same boot disk would add an `aws_config.root_volume` (`design-refs/compute.md` § Boot disk → EC2 root volume):
+
+```json
+{
+  "aws_service": "EC2",
+  "aws_config": {
+    "instance_type": "m7g.large",
+    "region": "us-east-1",
+    "root_volume": {
+      "volume_type": "gp3",
+      "size_gib": 100,
+      "size_source": "declared",
+      "source_disk_type": "pd-balanced",
+      "baseline_iops": 3000,
+      "baseline_throughput_mib_s": 125
+    }
+  }
 }
 ```
 
@@ -209,6 +240,7 @@ application replica requirement.
 - Every resource has `gcp_address`, `gcp_type`, `gcp_config`, `aws_service`, `aws_config`
 - Every resource has `human_expertise_required` (boolean) — `true` for all `google_bigquery_*` resources (specialist gate); `false` for others unless a rubric explicitly requires it
 - Every `google_bigquery_*` resource has `aws_service` exactly **`Deferred — specialist engagement`** (not Athena, Redshift, Glue, etc.)
+- Any resource whose GCP type is not in `fast-path.md` or `index.md` and matches no category with a rubric file has `aws_service` exactly **`Unmapped — manual review required`** with `human_expertise_required: true`, `aws_config.no_automated_aws_target: true`, and a matching `warnings[]` entry — Design never STOPs on an unknown type
 - Every `google_sql_database_instance` resource has `aws_service` ∈ {`RDS PostgreSQL`, `RDS MySQL`, `Aurora PostgreSQL`, `Aurora MySQL`} with non-empty `rationale` citing Q6 availability value. If `availability` is `single-az` or `multi-az`, `aws_service` MUST be RDS (not Aurora). If `multi-az-ha` or `multi-region`, MUST be Aurora.
 - All `confidence` values are either `"deterministic"` or `"inferred"`
 - All `rationale` fields are non-empty
@@ -222,8 +254,9 @@ application replica requirement.
 Before returning control to `design.md`, require:
 
 - `aws-design.json` exists and passes the Output Validation Checklist above.
+- When `services[]` is non-empty: `region-availability.json` exists, validates against its contract, and is current (its `target_region` equals `preferences.json` `design_constraints.target_region.value` and its `services[].aws_service` values are exactly the distinct `aws_service` strings of `services[]`). When `services[]` is empty: no `region-availability.json` exists.
 
-If this gate fails: STOP and output: "design-infra did not produce a valid `aws-design.json`; do not complete Phase 3."
+If this gate fails: STOP and output: "design-infra did not produce a valid `aws-design.json` and `region-availability.json`; do not complete Phase 3."
 
 ## Present Summary
 
@@ -233,5 +266,6 @@ After writing `aws-design.json`, present a concise summary to the user:
 2. Per-cluster table: GCP resource → AWS service (one line each). For how each mapping was chosen, use **plain English** from `design-refs/fast-path.md` → **User-facing vocabulary** — **Standard pairing** (`deterministic`), **Tailored to your setup** (`inferred`), or **Estimated from billing only** (`billing_inferred`). Lead with the bold phrase; include the JSON value in parentheses only if the user is technical.
 3. Any warnings (regional fallbacks; call out **Tailored to your setup** rows that deserve extra review)
 4. If any resource has **`Deferred — specialist engagement`**: state **prominently** that **no AWS analytics target was chosen**. Direct the user to **their AWS account team and/or a data analytics migration partner**. Do **not** recommend Athena, Redshift, Glue, or EMR in the chat summary.
+5. If any resource has **`Unmapped — manual review required`**: list each one (GCP type + address) **prominently** under a "Needs manual review" line, state that no automated AWS target was chosen and that it was **excluded from the cost estimate**, and invite the user to name the intended AWS service (answer in chat and re-run Design, or proceed and map it by hand). These do **not** block completion.
 
 Keep it under 20 lines. The user can ask for details or re-read `aws-design.json` at any time.

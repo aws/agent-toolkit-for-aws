@@ -477,18 +477,25 @@ aws xray update-trace-segment-destination --destination CloudWatchLogs --region 
 
 Allow ~10 minutes before traces appear after running this.
 
-**Action 2:** Read `agentcore/agentcore.json`. If the runtime does not already have `AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT` in `envVars`, add it:
+**Action 2:** Read `agentcore/agentcore.json` and make two independent changes to the runtime's `envVars`:
+
+- If `AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT` is not there yet, add it.
+- Label the runtime's stage with `OTEL_RESOURCE_ATTRIBUTES` (see "Tag each stage with its environment" below), whether or not the opt-out was already set.
 
 ```json
 "runtimes": [
   {
     "name": "...",
     "envVars": [
-      { "name": "AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT", "value": "true" }
+      { "name": "AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT", "value": "true" },
+      { "name": "OTEL_SERVICE_NAME", "value": "<agent name, the same in every stage>" },
+      { "name": "OTEL_RESOURCE_ATTRIBUTES", "value": "deployment.environment.name=<stage>" }
     ]
   }
 ]
 ```
+
+If the runtime already sets `OTEL_RESOURCE_ATTRIBUTES`, append `,deployment.environment.name=<stage>` to its value rather than adding a second entry. With the AgentCore starter toolkit, pass the same value as `--env OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=<stage>` on `agentcore deploy`, next to the `--env` values the deploy command already passes. When each stage has its own runtime, set the same `OTEL_SERVICE_NAME` in every stage's `envVars`, so the stages report as one agent and differ only by environment.
 
 Then run `agentcore validate` to confirm the config is valid.
 
@@ -500,6 +507,7 @@ Documented for Python and Node.js. Set on the function config, alongside the ADO
 
 ```
 AGENT_OBSERVABILITY_ENABLED=true
+OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=<stage>
 OTEL_EXPORTER_OTLP_TRACES_HEADERS=x-aws-log-group=<your-custom-log-group>,x-aws-log-stream=<your-custom-log-stream>
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 OTEL_TRACES_EXPORTER=otlp
@@ -507,6 +515,8 @@ OTEL_AWS_APPLICATION_SIGNALS_ENABLED=false
 OTEL_LOGS_EXPORTER=none
 OTEL_METRICS_EXPORTER=none
 ```
+
+`<stage>` is this function's deployment stage (see "Tag each stage with its environment" below). If the function already sets `OTEL_RESOURCE_ATTRIBUTES`, append `,deployment.environment.name=<stage>` to its value instead of replacing it, so its other attributes are kept. If each stage is a separate function with its own name (for example `orders-agent-prod` and `orders-agent-staging`), also set `OTEL_SERVICE_NAME` to the one name every stage shares; otherwise each function reports as a different agent.
 
 `OTEL_AWS_APPLICATION_SIGNALS_ENABLED=false` disables Application Signals in the OpenTelemetry Lambda layer; logs and metrics are off in this trace-only flow.
 
@@ -553,6 +563,30 @@ OTEL_LOGS_EXPORTER=none
 Python agents also need `OTEL_PYTHON_DISTRO=aws_distro` and `OTEL_PYTHON_CONFIGURATOR=aws_configurator`, and launch with `opentelemetry-instrument python <entrypoint>.py` (container `CMD ["opentelemetry-instrument", "python", "main.py"]`). `AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT=true` keeps model payloads and tool request/response data on spans — the value and meaning are verbatim from the AgentCore observability doc; do not "correct" it from the variable name.
 
 ⚠️ Without `OTEL_EXPORTER_OTLP_TRACES_HEADERS`, traces go to the shared `aws/spans` log group. Setting `x-aws-log-group` and `x-aws-log-stream` routes them to your custom log group and stream instead — custom routing requires ADOT 0.20.0 or later and a CloudWatch Logs resource policy allowing `xray.amazonaws.com` to call `logs:PutLogEvents` on that log group.
+
+### Tag each stage with its environment
+
+Label every deployed stage (prod, staging, a canary) so its traces can be told apart and filtered by environment, in queries and in online evaluation.
+
+> **When you tag an agent's stages, tell the user ALL of these, one by one:**
+>
+> 1. The setting for each stage on its platform: `OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=<stage>`, appended to any value already there, in that stage's own config.
+> 2. **The same `OTEL_SERVICE_NAME` in every stage**, written into each stage's config (for AgentCore, in each runtime's `envVars` JSON), so the stages report as one agent.
+> 3. The platform's own step: on **AgentCore**, the `envVars` JSON (or `--env` on `agentcore deploy`), then **`agentcore validate`**; on **Lambda**, next to the ADOT layer's wrapper, **`AWS_LAMBDA_EXEC_WRAPPER=/opt/otel-instrument`** for Python; on ECS, the task definition; on EKS, the Deployment manifest.
+> 4. That values are compared exactly, so `prod`, `production` and `Prod` are three environments: pick one name per stage and use it everywhere.
+> 5. **Use `deployment.environment.name` only**, not the older `deployment.environment` key, and not both: replace the old key where it's set.
+> 6. That it's a resource attribute in telemetry, not an AWS resource tag, and applies to telemetry sent after the change.
+
+- **Set `deployment.environment.name` as a resource attribute**, through `OTEL_RESOURCE_ATTRIBUTES`, in each stage's own deployment config: the per-stage runtime's `envVars` on AgentCore, the function configuration on Lambda, the task definition on ECS, the Deployment manifest on EKS, or the process environment on EC2. Do not set it in code or in a value shared by every stage, or every stage reports the same environment.
+- **Keep one service name across stages.** `service.name` (or `OTEL_SERVICE_NAME`) names the agent; the environment is what differs between stages.
+- **Pick stable stage names and use them everywhere.** Values are compared exactly, so `prod`, `production` and `Prod` are three environments. Do not put a version or date in the value.
+- **Use `deployment.environment.name`, not the older `deployment.environment` key.** CloudWatch Omni's environment filters and environment-scoped queries read only `deployment.environment.name`.
+- **Keep it on the resource.** An online-evaluation config can select an environment only by the resource attribute, so a value set only on individual spans cannot be scored separately.
+- **It is not an AWS resource tag.** Tagging the runtime, function or task in AWS does not label its traces; only the telemetry's resource attribute does.
+- **It applies to telemetry sent after the change.** Spans sent before keep the label they had, or none.
+- **AgentCore Runtime without a value of its own** reports `bedrock-agentcore:default`. That is the platform's label, not one of your stages.
+
+To confirm, deploy one stage, send it a request, and list the environment values on the agent's spans (the **aws-observability** skill covers querying traces by environment). Each stage should show its own value.
 
 ### IAM permissions
 

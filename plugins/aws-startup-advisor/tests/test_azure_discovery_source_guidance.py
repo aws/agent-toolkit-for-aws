@@ -11,7 +11,7 @@ from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SKILL = PLUGIN_ROOT / "skills" / "azure-to-aws" / "SKILL.md"
-README = PLUGIN_ROOT / "README.md"
+README = PLUGIN_ROOT / "docs" / "skills.md"
 
 
 def test_skill_summary_names_rdfa_and_not_billing_exports() -> None:
@@ -27,7 +27,7 @@ def test_skill_summary_names_rdfa_and_not_billing_exports() -> None:
     assert "billing exports are not implemented" in defaults
 
 
-def test_plugin_readme_names_rdfa_for_azure_only() -> None:
+def test_plugin_skill_reference_names_rdfa_for_azure_only() -> None:
     text = README.read_text(encoding="utf-8")
     azure_row = next(
         line for line in text.splitlines() if line.startswith("| 4 | `azure-to-aws` |")

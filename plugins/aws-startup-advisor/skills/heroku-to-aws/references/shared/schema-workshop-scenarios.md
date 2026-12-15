@@ -22,7 +22,8 @@ $MIGRATION_DIR/
 ```
 
 Max **5** scenarios. When a sixth would be added, **warn and name** the oldest
-non-baseline scenario (id + label) that will be evicted, then delete its files
+non-baseline scenario that is not the active one (id + label; `workshop-invariants.md`
+§ 4) that will be evicted, then delete its files
 and drop it from `index.json.scenarios[]`. Never delete `baseline_scenario_id`
 unless the user explicitly resets the workshop.
 

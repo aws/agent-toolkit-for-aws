@@ -14,8 +14,8 @@ Every key in `design_constraints`, `ai_constraints`, and `startup_constraints` (
 | `chosen_by`          | string | yes      | `"user"` \| `"default"` \| `"extracted"` \| `"derived"`                                                                                                                  |
 | `prompt`             | string | yes      | Question shown to the user, or a short detection label when skipped                                                                                                      |
 | `design_consequence` | string | yes      | One sentence: how this choice shaped the AWS design, estimate, or plan                                                                                                   |
-| `question_id`        | string | no       | AI-only catalog ID (`Q1`–`Q11`, `Q1.5`, `Q10.5`) when mapped; omit for derived values                                                                                    |
-| `source`             | string | no       | Raw provenance signal. Required when `chosen_by` is `"extracted"` (prefix `ai-profile:`) or `"default"` (`"default:<Qid>"`). Omit for `"user"` and `"derived"`, except a host answer in combined mode, which keeps `host:<host_skill>` whatever its `chosen_by` (see below). |
+| `question_id`        | string | no       | AI-only catalog ID (`Q1`–`Q11`, `Q1.5`, `Q10.5`, `AQ1`) when mapped; omit for derived values                                                                              |
+| `source`             | string | no       | Raw provenance signal. Required when `chosen_by` is `"extracted"` (prefix `ai-profile:`) or `"default"` (`"default:<Qid>"`). Q3 and Q7 answered by measured usage are `"extracted"` with the artifact-file prefix `migration-preview.json:measured_usage` instead. Omit for `"user"` and `"derived"`, except a host answer in combined mode, which keeps `host:<host_skill>` whatever its `chosen_by` (see below). |
 
 **Do not write null values.** Omit keys that produce no constraint.
 
@@ -83,7 +83,7 @@ Use the **Impact** row for the selected answer from `clarify-ai-only.md` when th
 
 `metadata.report_caveats` is present only when a caveat was added (Q1.5 or Q10.5 default).
 
-In combined mode (`clarify-ai-only.md` § Combined mode), `metadata.questions_from_host` lists `"Q1.5"` when the host answered compliance, and each host answer in `design_constraints` carries `source: "host:<host_skill>"` with any `chosen_by` and no `question_id`.
+In combined mode (`clarify-ai-only.md` § Combined mode), `metadata.questions_from_host` lists `"Q1.5"` when the host answered compliance and `"Q11"` when the host answered credits, and each host answer in `design_constraints` or `startup_constraints` carries `source: "host:<host_skill>"` with any `chosen_by` and no `question_id`.
 
 ---
 
@@ -91,22 +91,22 @@ In combined mode (`clarify-ai-only.md` § Combined mode), `metadata.questions_fr
 
 | Key                      | Section               | `question_id` | Default `prompt` (user-asked)                                 | `design_consequence` template                                                                     |
 | ------------------------ | --------------------- | ------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `target_region`          | `design_constraints`  | —             | Derived from compliance and cross-cloud answers               | Bedrock resources deploy in `[value]`; model availability is checked for this region              |
+| `target_region`          | `design_constraints`  | —             | Derived from the compliance answer                            | Bedrock resources deploy in `[value]`; model availability is checked for this region              |
 | `compliance`             | `design_constraints`  | Q1.5          | Do you have any compliance or regulatory requirements?        | `[value]` gates Bedrock models, regions, and logging. `["unknown"]` requires a report caveat      |
+| `ai_regime`              | `design_constraints`  | AQ1           | EU AI Act applicability and risk tier                         | `[value]` sets the EU AI Act obligations surfaced in the report and generated artifacts (high-risk: logging retention + human oversight + system card + conformity-assessment handoff; limited: user disclosure; minimal/none: none) |
 | `ai_framework`           | `ai_constraints`      | Q1            | Which AI framework or orchestration layer are you using?      | `[value]` determines migration effort (gateway config vs SDK swap vs agent framework migration)   |
-| `ai_priority`            | `ai_constraints`      | Q2            | What matters most for your AI application?                    | `[value]` drives Bedrock model selection (quality vs cost vs latency)                             |
 | `ai_monthly_spend`       | `ai_constraints`      | Q3            | Monthly AI spend with your current AI providers?              | `[value]` band sets token volume and model tier assumptions                                       |
-| `cross_cloud`            | `ai_constraints`      | Q4            | Cross-cloud API call concerns                                 | `[value]` selects endpoint type (public, VPC endpoint, PrivateLink) and rollout approach          |
 | `ai_model_baseline`      | `ai_constraints`      | Q5            | Current model in use?                                         | `[value]` is the quality/latency baseline for Bedrock comparison                                  |
 | `ai_vision`              | `ai_constraints`      | Q6            | What input types must the model accept?                       | `[value]` requires vision- or audio-capable Bedrock models when not text-only                     |
 | `ai_token_volume`        | `ai_constraints`      | Q7            | Monthly AI usage volume                                       | `[value]` sets on-demand vs provisioned throughput and caching analysis                           |
-| `ai_latency`             | `ai_constraints`      | Q8            | Response speed importance                                     | `[value]` adds latency success criteria and model filtering                                       |
-| `ai_complexity`          | `ai_constraints`      | Q9            | AI task complexity                                            | `[value]` affects recommended model size and agentic path                                         |
-| `ai_critical_feature`    | `ai_constraints`      | Q10           | Specialized features needed                                   | `[value]` gates the model shortlist and capability validation                                     |
 | `mantle_requirements`    | `ai_constraints`      | Q10.5         | Mantle-only requirements (asynchronous inference, provider-run tools, Projects/Workspaces, single-Region processing) | `[value]` entries with a selector route that workload to `bedrock-mantle`; no entry keeps `bedrock-runtime` with an explicit assumption |
 | `startup_program_status` | `startup_constraints` | Q11           | Have you applied for AWS Activate credits?                    | `[value]` picks Generate's one-line Activate credits note                                         |
 
 ---
+
+`ai_priority`, `cross_cloud`, `ai_latency`, `ai_complexity` and `ai_critical_feature` are no longer written: Clarify's Q2, Q4, Q8, Q9 and Q10 were removed when Design began choosing models by rule. A file that still has them is valid, and no phase reads them. `ai_monthly_spend` is present only when spend was measured or the user stated it.
+
+`ai_regime` (AQ1) has an **object** `value`: `{ "eu_ai_act_tier": "high_risk" | "limited" | "minimal" | "none", "applies": <boolean> }`. `applies` is `true` only when the EU AI Act is in scope (a high-risk or limited-risk tier, or a minimal-risk system the user says is deployed in the EU); it is `false` for `none` and for the default "not sure / N/A". Design, Estimate, Generate and the report read it from `design_constraints.ai_regime`; a `preferences.json` without the key is treated as `{eu_ai_act_tier: "none", applies: false}` and carries no EU AI Act obligations. An explicit "not sure / N/A" (AQ1 option 4) and an AQ1 skip/default both record `{eu_ai_act_tier: "none", applies: false}` — option 4 with `chosen_by: "user"`, a skip/default with `chosen_by: "default"`, `source: "default:AQ1"` — and both append the caveat "EU AI Act applicability was not confirmed by the user" to `metadata.report_caveats[]`, which the report surfaces under Assumptions.
 
 ## Validation (Clarify Step 3 self-check)
 

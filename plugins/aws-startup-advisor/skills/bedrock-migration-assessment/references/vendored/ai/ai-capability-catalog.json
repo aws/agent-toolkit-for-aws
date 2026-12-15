@@ -1,0 +1,87 @@
+{
+  "schema_version": 2,
+  "catalog_version": 3,
+  "verified_at": "2026-12-01",
+  "providers": [
+    {
+      "identity": "anthropic",
+      "aliases": ["claude"],
+      "source_services": ["anthropic_api"],
+      "model_families": ["claude"],
+      "status": "supported",
+      "implemented_adapter": "bedrock_migration_assessment"
+    },
+    {
+      "identity": "openai",
+      "aliases": ["chatgpt", "gpt"],
+      "source_services": ["openai_api", "azure_openai"],
+      "model_families": ["gpt", "o_series", "embedding", "dall", "whisper", "tts"],
+      "status": "supported",
+      "implemented_adapter": "bedrock_migration_assessment"
+    },
+    {
+      "identity": "google",
+      "aliases": ["gemini"],
+      "source_services": ["vertex_ai", "gemini_api"],
+      "model_families": ["gemini", "embedding", "imagen"],
+      "status": "supported",
+      "implemented_adapter": "bedrock_migration_assessment",
+      "note": "vertex_ai and gemini_api stay distinct source services: the same Gemini models reach Bedrock the same way, but the source bills and authenticates differently."
+    }
+  ],
+  "gateways": [
+    {
+      "identity": "openrouter",
+      "aliases": ["openrouter"],
+      "product": "openrouter",
+      "upstream_providers": ["anthropic", "openai", "google"],
+      "status": "supported",
+      "route": "bedrock_migration_assessment"
+    }
+  ],
+  "hosts": [
+    {
+      "skill": "bedrock-migration-assessment",
+      "mode": "direct",
+      "initiated_by": null,
+      "entry": "SKILL.md",
+      "status": "implemented"
+    },
+    {
+      "skill": "gcp-to-aws",
+      "mode": "combined",
+      "initiated_by": "GCP_TO_AWS",
+      "entry": "scripts/bma-handoff.py",
+      "status": "implemented"
+    },
+    {
+      "skill": "azure-to-aws",
+      "mode": "combined",
+      "initiated_by": "AZURE_TO_AWS",
+      "entry": "scripts/bma-handoff.py",
+      "status": "implemented"
+    },
+    {
+      "skill": "agent-advisor",
+      "mode": "combined",
+      "initiated_by": "AGENT_ADVISOR",
+      "entry": "scripts/bma-handoff.py",
+      "status": "implemented"
+    },
+    {
+      "skill": "llm-to-bedrock",
+      "mode": "consumer",
+      "initiated_by": null,
+      "entry": "SKILL.md",
+      "status": "implemented",
+      "note": "Reads finished runs through bedrock-migration-assessment's scripts/readiness.py; it never starts a combined run."
+    },
+    {
+      "skill": "heroku-to-aws",
+      "mode": "combined",
+      "initiated_by": "HEROKU_TO_AWS",
+      "entry": "scripts/bma-handoff.py",
+      "status": "implemented"
+    }
+  ]
+}

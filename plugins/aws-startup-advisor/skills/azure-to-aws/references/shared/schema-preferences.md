@@ -58,7 +58,8 @@ licensing exposure and found none" is a different statement from silence.
     "clarify_mode": "wizard", // "fast_path" | "wizard" — which Clarify flow produced this file
     "fast_path_eligible": false, // copied from azure-resource-inventory.json metadata.clarify_fast_path.eligible
     "questions_defaulted": [], // dotted row keys that took their documented default without being asked, e.g. "design_constraints.compute_target"; array rows use index notation — "app_service_plans[0].isolation_split", "clusters[1].pattern_id"
-    "deferred_to_generate": ["data.db_cutover"] // execution-only rows carrying a default here and asked for real at the Decision gate's [C] (estimate-assemble.md § Step 3b); Generate must not run while any of these is still unconfirmed. DISJOINT from questions_defaulted — a row is in exactly one list
+    "deferred_to_generate": ["data.db_cutover"], // execution-only rows carrying a default here and asked for real at the Decision gate's [C] (estimate-assemble.md § Step 3b); Generate must not run while any of these is still unconfirmed. DISJOINT from questions_defaulted — a row is in exactly one list
+    "ai_preferences_source": {} // ONLY after the AI handoff: bma-handoff.py accept records the assessment run its AI and startup answers came from (references/shared/ai-handoff.md)
   },
   "global": {
     "target_region": { "disposition": "DETECTED", "value": "eu-west-1", "default": "eu-west-1" },
@@ -72,6 +73,11 @@ licensing exposure and found none" is a different statement from silence.
   },
   "design_constraints": {
     "compliance": { "disposition": "ESSENTIAL", "value": [], "default": null },
+    "data_classification": { "disposition": "PROPOSED", "value": null, "default": null }, // CQ1: pii/phi/cardholder/other_regulated[] — written only when `compliance` has a real regime (vendored/compliance/compliance-core.md Part 1), defaulted per Part 2; drives Macie, Bedrock Guardrail PII filters, CMK bias
+    "key_management": { "disposition": "PROPOSED", "value": null, "default": null }, // CQ2: aws_managed|cmk|hsm — regime-only; KMS CMK vs CloudHSM and whether data stores reference a CMK (compliance-core rows 6–7)
+    "audit_log_retention_years": { "disposition": "PROPOSED", "value": null, "default": null }, // CQ3: regime_default|1|3|6|7 — regime-only; raises CloudTrail/Config retention, adds S3 Object Lock + Backup Vault Lock when ≥3y (rows 8–9)
+    "network_isolation": { "disposition": "PROPOSED", "value": null, "default": null }, // CQ4: public_ok|private_preferred|no_public — regime-only; VPC endpoints/PrivateLink, Network Firewall for pci/fedramp no_public (rows 10–11)
+    "compliance_attestation": { "disposition": "PROPOSED", "value": null, "default": null }, // CQ5: free-text, optional — report hand-off only, never blocks
     "cpu_architecture": { "disposition": "PROPOSED", "value": "x86_64", "default": "x86_64" },
     "compute_target": { "disposition": "PROPOSED", "value": null, "default": "elastic_beanstalk" },
     "cost_optimization": { "disposition": "PROPOSED", "value": null, "default": "balanced" },
@@ -104,7 +110,13 @@ licensing exposure and found none" is a different statement from silence.
     "redis_modules": { "disposition": "DETECTED", "value": false, "default": false }
   },
   "baseline": {
-    "azure_monthly_spend": { "disposition": "ESSENTIAL", "value": null, "default": null }
+    "azure_monthly_spend": {
+      "disposition": "ESSENTIAL",
+      "value": null,
+      "default": null,
+      "currency": "USD", // clarify-global.md Q-A5 records currency and period beside the figure
+      "period": "month"
+    }
   },
   "identity": {
     "disposition": "PROPOSED",
@@ -123,11 +135,21 @@ licensing exposure and found none" is a different statement from silence.
     },
     "sql_model": { "disposition": "N/A", "value": null, "default": null },
     "ahub_in_use": { "disposition": "DETECTED", "value": false, "default": false },
-    "blockers": [{ "azure_id": "<azure_id>", "code": "azure_edition_windows_server" }]
+    "blockers": [
+      {
+        "azure_id": "<azure_id>",
+        "code": "azure_edition_windows_server",
+        "severity": "blocker", // clarify-assemble.md § clarify_status requires "blocker" on every entry
+        "message": "<what the user must change before replication can start>"
+      }
+    ]
   },
   "app_service_plans": [
     {
       "plan_azure_id": "<azure_id>",
+      "plan_name_expression": "asp-${var.prefix}-web", // clarify-compute.md Q-C2: carried so the sheet can render the plan
+      "sku_name": "S1",
+      "worker_count": 2,
       "hosted_app_count": 5,
       "isolation_split": { "disposition": "PROPOSED", "value": false, "default": false }
     }
@@ -135,6 +157,8 @@ licensing exposure and found none" is a different statement from silence.
   "clusters": [
     {
       "cluster_id": "<slug>",
+      "confirmed": false, // pattern confirmation written by the assembler (clarify.md § Orientation)
+      "pattern_status": "catalog_absent", // copied from azure-resource-clusters.json — catalog_absent until patterns.md exists
       "pattern_id": {
         "disposition": "DETECTED",
         "value": "unclassified",
@@ -142,7 +166,9 @@ licensing exposure and found none" is a different statement from silence.
       }
     }
   ],
-  "workshop": {}
+  "workshop": {},
+  "ai_constraints": {}, // ONLY after the AI handoff: bedrock-migration-assessment's AI answers, in that skill's wrapper shape
+  "startup_constraints": {} // ONLY after the AI handoff: bedrock-migration-assessment's startup-program answers
 }
 ```
 
@@ -222,10 +248,25 @@ than `user_corrected`.
   `[]` = explicit none (alias `["none"]` accepted from the AI-only path); `["unknown"]` =
   unconfirmed; named frameworks are strings like `"soc2"`. Never a scalar `"none"`. Never
   `null` once the row has been answered. Design, Estimate, and Generate all read this array.
+- **The compliance follow-up rows (`data_classification`, `key_management`,
+  `audit_log_retention_years`, `network_isolation`, `compliance_attestation`) are written only
+  when `design_constraints.compliance` holds a real regime** (not `[]`/`["unknown"]`). Clarify
+  fires `vendored/compliance/compliance-core.md` Part 1 (CQ1–CQ5) batched after the essentials
+  and defaults any skipped answer per that file's Part 2 per-regime table; absent a regime the
+  rows are omitted (no regime, no extra controls). They drive the `compliance.tf` the Generate
+  phase emits, the Estimate `compliance_posture` cost group, and the report's compliance posture
+  block.
 
 ## Status — build step 5 (infra categories)
 
-The shape above is the real contract and Design is written against it. The AI route
-is implemented in `clarify-ai.md` and `design-ai.md`; this schema does not yet list
-those AI keys. `clusters[]` pattern confirmation waits on `patterns.md`, which is
+The shape above is the real contract and Design is written against it. It has no AI
+keys: when `ai-workload-profile.json` exists, bedrock-migration-assessment asks the AI and
+startup-program questions, and `bma-handoff.py accept --through clarify` merges its
+`ai_constraints` and `startup_constraints` into this file and records where they came from in
+`metadata.ai_preferences_source` (`references/shared/ai-handoff.md`). An AI-only run has no
+infrastructure rows, so its file takes the assessment's AI-only shape
+(`metadata.migration_type: "ai-only"`, wrapper-object rows): the assessment writes it on the
+delegate route, with that record added, and `clarify.md` § Step: AI handoff writes it on the
+`traditional_ml` route with only `metadata` and the `design_constraints.target_region` and
+`design_constraints.compliance` rows. `clusters[]` pattern confirmation waits on `patterns.md`, which is
 not on disk.

@@ -43,6 +43,16 @@ analysis before the spec exists.
 
 **Determine the entry type:**
 
+- **The user asked for the exploratory analysis alone** ("just explore it",
+  "only the free-form analysis", "no spec or metrics, just look for
+  issues") → record `intent = exploratory-only`. This entry is taken only
+  when the user asked for exploration alone; the agent never infers it from
+  a request that looks complete or from the absence of a spec. The job runs
+  one operation, `exploratory_analysis`. Do not ask the question below, do not
+  ask for a spec or a use-case spec, do not offer built-in metrics, and do not
+  run the local pass: continue to Step 8 (BYOD entries) or Step 9 (Dataset ARN
+  entries), skip Step 10, and at Step 11 skip the dashboard question. This
+  holds on an SDG-generated dataset too.
 - **Caller already has a finished spec** (a spec file or S3 URI is in the
   request, or another capability hands one in) → record `intent = byo-spec` and
   follow `references/bring-your-own-spec.md`. Skip Steps 7–11 — that page
@@ -128,6 +138,8 @@ Read `references/format-metric-mapping.md` to check which metrics are available 
 
 ### Step 10: Decide the evaluation
 
+Skip Steps 10 to 10.4 when `intent = exploratory-only` (Step 7) and continue at Step 11.
+
 Branch on the entity and the Step 7 intent. Do not present a menu of
 metric families — the families are implementation; the user's
 question is whether the data is good for their use.
@@ -171,7 +183,7 @@ to Step 10.2 (curated built-ins by use case) with no `spec_eval` operation in
 the request. On this path 10.2a is mandatory: parse `data_spec.md` /
 `use_case_spec.md` if present, otherwise ask the quality-priorities
 question (10.2a item 3), and recommend a curated subset framed to the
-answer. "Standard checks" is not a request for all 10 default metrics — do not
+answer. "Standard checks" is not a request for all 9 default metrics — do not
 present the full default set as the recommendation (the user may
 still choose it). Both readings, proposing the qualities and declining the
 spec, apply to the user's answer to the Step 7 question, never to the
@@ -184,7 +196,7 @@ the format from Step 9:
 `references/format-metric-mapping.md`):
 
 > "Would you also like the default built-in metrics for your format —
-> length, diversity, uniqueness, toxicity? They're fast and have no
+> length, diversity, uniqueness? They're fast and have no
 > model cost."
 
 ⏸ Wait for user. Yes → Step 10.2 with the format's default deterministic
@@ -212,7 +224,7 @@ opt-ins (Step 10.2/10.4) — never bundle them into either offer.
 
 **Judged metrics go in the spec.** There are no built-in judged metrics.
 If the user asks for the built-in judge or judged
-metrics (relevance, accuracy, harmful content, difficulty, …), write those
+metrics (relevance, accuracy, harmful or toxic content, difficulty, …), write those
 requirements into the spec instead (Step 10.1) and tell the user that is
 how this workflow judges them. On the SDG as-is path this converts the run
 to SDG-distill mode — say so and confirm first.
@@ -227,7 +239,7 @@ to SDG-distill mode — say so and confirm first.
 
 This step runs on every spec path from Step 10 except SDG as-is (which carries the entity's `SpecS3Uri` directly).
 
-Read `references/spec-authoring.md` and follow it completely. Enter in **SDG-distill mode** when Step 10 chose distill; otherwise in standard mode. Its Step 3b, the built-in overlap check, is a numbered step for every requirement before the draft is shown: a requirement a deterministic built-in measures (a word or character count, a language, duplicates, toxicity) gets the cheaper-path question, "Want to use it, or keep it in the spec?", before it is written into the spec, never after. Return here when the spec is confirmed and saved to S3.
+Read `references/spec-authoring.md` and follow it completely. Enter in **SDG-distill mode** when Step 10 chose distill; otherwise in standard mode. Its Step 3b, the built-in overlap check, is a numbered step for every requirement before the draft is shown: a requirement a deterministic built-in measures (a word or character count, a language, duplicates) gets the cheaper-path question, "Want to use it, or keep it in the spec?", before it is written into the spec, never after. Return here when the spec is confirmed and saved to S3.
 
 Carry forward from spec authoring:
 
@@ -251,28 +263,28 @@ When a spec is in the plan: if the format has a default set in `references/forma
 Built-in metrics are the fallback when there is no spec, not the way to honor spec requirements — anything the user wants checked against their own definition belongs in the spec (Step 10.1). Before presenting metrics on this path, check for prior context that can inform a smart recommendation:
 
 1. **Check for `data_spec.md`** in the project directory (from SDG or earlier in the workflow). Parse:
-   - Quality standards (e.g., "no toxic content" → `toxicity`)
+   - Quality standards (e.g., "no repetition" → `uniqueness`; "no toxic content" → a spec criterion, below)
    - Generation constraints (e.g., "diverse topics" → `keyword_topic_counts`, `data_balance`; "max 150 words" → `word_count`)
 
 2. **If no `data_spec.md`**, check for `use_case_spec.md`. Parse success tenets and quality criteria for similar mappings.
 
-3. **If neither exists**, ask the user what aspects of their dataset's quality matter most. The question must surface four values, in the agent's own words and in whatever form the host renders: safety and toxicity (harmful content), diversity and coverage (variety in topics, vocabulary and formatting), data hygiene (repetition, encoding issues, formatting problems), and the full default set (all of these). Say that the user can also name specific metrics directly. Ask once and wait for the answer.
+3. **If neither exists**, ask the user what aspects of their dataset's quality matter most. The question must surface three values, in the agent's own words and in whatever form the host renders: diversity and coverage (variety in topics, vocabulary and formatting), data hygiene (repetition, encoding issues, formatting problems), and the full default set (all of these). Say that the user can also name specific metrics directly. Ask once and wait for the answer.
 
 #### Step 10.2b: Present metric suggestion
 
 **If context was found (data_spec.md or use_case_spec.md):**
 
-Recommend a **curated subset** of metrics — only those that directly map to the user's stated quality standards and constraints. Do NOT include metrics that have no clear connection to the parsed context. The recommendation should be noticeably smaller than the full default set (typically 3-8 metrics, not all 10).
+Recommend a **curated subset** of metrics — only those that directly map to the user's stated quality standards and constraints. Do NOT include metrics that have no clear connection to the parsed context. The recommendation should be noticeably smaller than the full default set (typically 3-8 metrics, not all 9).
 
 Mapping examples:
 
-- "no toxic content" / "safety" → `toxicity`
+- "no toxic content" / "safety" / "harmful content" → no built-in metric; it is a judged requirement, so offer to write it as a spec criterion (Step 10.1, "Judged metrics go in the spec" above)
 - "diverse topics" / "variety" → `ngram_diversity`, `uniqueness`, `compression_ratio`, `keyword_topic_coverage`
 - "concise responses" / "max N words" → `word_count`, `character_count`
 - "no repetition" / "unique" → `uniqueness`, `compression_ratio`, `ngram_diversity`
 - "duplicates" / "near-duplicates" / "audit before removing" → `exact_dedup`, `fuzzy_dedup` (per-row decisions; read the results with `references/deduplication/references/result-interpretation.md`)
 - "English only" / "single language" / "multilingual mix" → `language_detection`, with the target codes as `languages` when the user names them (per-row language; would-be-rejected share)
-- "no personal data" / "PII" / "privacy" / "emails or phone numbers" → `pii_detection` (share of rows with PII and the entity types found, on a sample)
+- "no personal data" / "PII" / "privacy" / "emails or phone numbers" → `pii_detection` (share of rows with PII and the entity types found; the job's report says how many rows it checked (`references/on-request-metrics.md`, PII Detection))
 
 Present the curated recommendation with per-metric justification:
 
@@ -280,9 +292,9 @@ Present the curated recommendation with per-metric justification:
 >
 > **Deterministic:** [curated list with brief reason per metric]
 >
-> These are targeted to your stated quality standards. Want to add more, adjust, or run the full default set (10 metrics) instead?"
+> These are targeted to your stated quality standards. Want to add more, adjust, or run the full default set (9 metrics) instead?"
 
-🚨 Do NOT recommend the full 10-metric default set and then justify it after the fact. If the recommendation looks like the defaults, you haven't done the filtering work. A good recommendation is a focused subset that the user couldn't have arrived at without the context parsing.
+🚨 Do NOT recommend the full 9-metric default set and then justify it after the fact. If the recommendation looks like the defaults, you haven't done the filtering work. A good recommendation is a focused subset that the user couldn't have arrived at without the context parsing.
 
 **If the quality-priorities question was asked (no `data_spec.md` or `use_case_spec.md`; 10.2a item 3):**
 
@@ -323,7 +335,7 @@ This step applies when:
 
 **Skip this step entirely if:**
 
-- The user kept the **default columns** — the dataset quality evaluation job auto-binds (still bind `language_detection` and `pii_detection`, which always need one explicit column)
+- The user kept the **default columns** — the dataset quality evaluation job auto-binds (still bind `language_detection`, which always needs one explicit column, and `pii_detection`, which always needs an explicit View)
 - The format is recognized nested with NO additional flat keys (only `messages`) — only default binding is available
 
 #### Discover available columns
@@ -360,11 +372,9 @@ Present suggestions but let the user confirm or override.
 
 Group the user's selected metrics by operand type and batch the binding questions:
 
-**Single-operand text metrics** (word_count, character_count, compression_ratio, uniqueness, ngram_diversity, mif_score, toxicity, language_detection, plain_text_ratio, format_distribution, content_structures, exact_dedup, fuzzy_dedup, taxonomy): name the count of text metrics the user selected and ask which column or columns they evaluate, in the agent's own words and in whatever form the host renders. The question must surface the two answers and their difference: one column, on which every selected metric runs, or several columns, on each of which every selected metric runs separately (fan-out). Never bind `exact_dedup` to a column the format check's `service_note` names as holding only numbers, because it fails the whole job there (`format-check.md`, "When the output has a `service_note`").
+**Single-operand text metrics** (word_count, character_count, compression_ratio, uniqueness, ngram_diversity, mif_score, language_detection, plain_text_ratio, format_distribution, content_structures, exact_dedup, fuzzy_dedup, taxonomy): name the count of text metrics the user selected and ask which column or columns they evaluate, in the agent's own words and in whatever form the host renders. The question must surface the two answers and their difference: one column, on which every selected metric runs, or several columns, on each of which every selected metric runs separately (fan-out). Never bind `exact_dedup` to a column the format check's `service_note` names as holding only numbers, because it fails the whole job there (`format-check.md`, "When the output has a `service_note`").
 
-**PII detection** (`pii_detection`): unless the user already named it, list the dataset's candidate columns from the schema detected in Step 9 and ask the user to pick the one to scan, either a chat column holding each row's turn list (bound with Role `Messages`) or a flat text column (Role `Text`). Exactly one per run; fan out to another column with a second entry.
-
-If the user picks multiple columns, generate separate metric entries for each column (fan-out).
+**PII detection** (`pii_detection`): unless the user already named it, list the dataset's candidate columns from the schema detected in Step 9 and ask the user to pick what to scan: one chat column holding each row's turn list (bound with Role `Messages`), or one or more flat text columns (Role `Text`). A job includes `pii_detection` at most once, so put every chosen text column in its one View; they are checked together at no extra Bedrock cost. Before submitting, compare the dataset with the full-scan limits (0.5 GB and 300,000 records; `on-request-metrics.md` → PII Detection, **Limits**). When it is over either, say so and offer a sample (`DownSampleRecordCount`, up to 300,000), a split into smaller datasets (dataset-transformation's split, `dataset-transformation/references/op_split.md`), or leaving PII out; set `DownSampleRecordCount` only when the user chooses a sample.
 
 **MANY-arity balance metrics** (data_balance, data_balance_ratio, field_balance, field_balance_ratio — `Label` role):
 > "Which columns are your categorical labels? You can pick multiple — they'll be evaluated together."
@@ -394,7 +404,7 @@ Fan-out (a separate entry per column) applies only to `Text`-role metrics, which
 
 #### Fan-out option
 
-Applies to `Text`-role metrics only. If the user selects one and the dataset has both a prompt-like and completion-like column:
+Applies to `Text`-role metrics only, except `pii_detection`, whose chosen text columns all go in its one View. If the user selects one and the dataset has both a prompt-like and completion-like column:
 > "Want to run [metric] on both [prompt column] and [completion column] (separate scores for each), or just one?"
 
 - Both → generate two separate metric entries (fan-out)
@@ -421,18 +431,27 @@ Collect any missing parameters one at a time:
 
 1. **Job name** — A base name (letters, digits, hyphens). The SDK appends a timestamp and cuts the base to about 37 characters, so keep the distinguishing part early. Suggest one based on context.
 2. **Output S3 URI** — where to store the quality report. Cell 3 computes a default from `session.default_bucket()`, but when chaining from an SDG or dataset-transformation (DT) run **in this session**, **reuse the same `OUTPUT_S3_URI`** the upstream primitive used — do not recompute independently. Check conversation context or the upstream notebook's Cell 3 for the value. This ensures all pipeline outputs are co-located under a single prefix and covered by one IAM policy. When the user arrived with a bare Dataset ARN (no upstream run in this session), do not write into the dataset's own output prefix — propose the default and confirm it in the plan summary. The generated `DatasetJobConfig` MUST include `output_data_config={"S3OutputPath": OUTPUT_S3_URI}` — do not rely on the SDK fallback, which may resolve to a different path.
-3. **Role ARN** — settled before the plan, never left to submit time. With none named, the SDK takes the session identity as the job's role (or the SageMaker config `RoleArn` default, when set), so read that role (`aws sts get-caller-identity`; in an assumed-role session it is the segment after `assumed-role/`) and check it the way `../../sdk-getting-started/references/execution-role-setup.md` "Validate" does: `aws iam get-role`, and the trust policy must name `sagemaker.amazonaws.com`. If it does, the identity is itself a SageMaker execution role: `[ROLE_ARN]` stays `None` and the plan says so ("the session's execution role, [role name]"), which Cell 5 prints. If it does not (an Admin role, a federated or assumed-role session, any other role), the job would fail about a minute after submit ("Unable to register credentials for customer role"): list the roles whose trust policy names `sagemaker.amazonaws.com` (`aws iam list-roles` returns each with its `AssumeRolePolicyDocument`); one qualifies, its ARN is `[ROLE_ARN]` and the plan names it; several, the user picks and never you; none, ask for an ARN as that page's "Resolve" does. A role the user named is checked the same way and used. The same role registers the dataset in Cell 7 (`references/dataset-import.md`, "The call"). A role found wanting after the plan is confirmed is a plan change: restate the plan and ask again.
+3. **Role ARN** — settled before the plan, never left to submit time. With none named, the SDK takes the session identity as the job's role (or the SageMaker config `RoleArn` default, when set), so read that role (`aws sts get-caller-identity`; in an assumed-role session it is the segment after `assumed-role/`) and check it the way `../../sdk-getting-started/references/execution-role-setup.md` "Validate" does: `aws iam get-role`, and the trust policy must name `sagemaker.amazonaws.com`. If it does, the identity is itself a SageMaker execution role: `[ROLE_ARN]` stays `None` and the plan says so ("the session's execution role, [role name]"), which Cell 5 prints. If it does not (an Admin role, a federated or assumed-role session, any other role), the job would fail about a minute after submit ("Unable to assume the role ARN"): list the roles whose trust policy names `sagemaker.amazonaws.com` (`aws iam list-roles` returns each with its `AssumeRolePolicyDocument`); one qualifies, its ARN is `[ROLE_ARN]` and the plan names it; several, the user picks and never you; none, ask for an ARN as that page's "Resolve" does. A role the user named is checked the same way and used. The same role registers the dataset in Cell 7 (`references/dataset-import.md`, "The call"). A role found wanting after the plan is confirmed is a plan change: restate the plan and ask again.
 4. **AWS Region** — not a question. The region was settled at Step 8 (the region check): the job runs in the dataset's region, which Cell 3 prints. Leave `REGION = ""` in Cell 3 unless the dataset's region differs from the session's; then fill it with the dataset's region. Cell 3 checks the same list and stops the notebook before any upload, registration or submit when the region is not on it.
 5. **Hub** (for BYOD import only) — not a question. The dataset is registered in the account's SageMaker AI Registry, the hub the SDK's `DataSet.create` uses; the SDK creates it when the account has none (`references/dataset-import.md`, "Where it registers"). There is no hub to choose.
 6. **VPC config** — not a question. Running the job in the user's own VPC is not offered: do not pass `vpc_config`; the job runs on service-managed networking.
-7. **MLflow tracking config** — not a question. Logging the job to SageMaker managed MLflow is not offered: do not pass `mlflow_config`.
+7. **MLflow tracking** — resolved before the plan, never left to submit time; the plan's confirmation states the result. The job logs to a SageMaker managed MLflow app unless the user chooses to skip it for this job.
+   - **An active SageMaker Project** (when the projects capability is installed): the job logs to the project's app (`../../projects/overview.md`, its "Cross-skill MLflow contract" paragraph); no discovery call.
+   - **Otherwise discover:** follow `../../manage-mlflow/references/app-discovery-workflow.md`, its status filter included, with `aws sagemaker list-mlflow-apps` in the job's region. With exactly one usable app, recommend it and confirm; with several, ask the user to choose. The user decides.
+   - **No app:** ask the user to choose among three choices, each described: create an app (`../../manage-mlflow/references/app-creation-workflow.md`; it provisions a serverless MLflow app that is billed while it exists, and it is reversible with `aws sagemaker delete-mlflow-app`; the new app is usable once `aws sagemaker describe-mlflow-app` reports `Created`), give the ARN of an app the user already has, or skip MLflow for this job. The agent never skips on its own and never recommends skipping.
+   - **Before the first job, the app's status:** use the status the discovery list returned: `Created`, `Updating`, `Updated` and `UpdateFailed` are usable. Run `aws sagemaker describe-mlflow-app` only for an app still `Creating`, polling every 15 seconds for up to 10 minutes, and for an ARN the user gave that the list did not show; any other status resolves another app as above; a failed call submits nothing and is reported to the user.
+   - **The template value:** `[MLFLOW_CONFIG]` is the dict with exactly the three keys `MlflowResourceArn` (the app's ARN), `MlflowExperimentName` (the project's or the use case's experiment name) and `MlflowRunName` (the job name), or `None` when the user chose to skip. The template sets `mlflow_config` only from a dict and refuses one missing a key. A job whose role lacks the MLflow permission fails after submit; the policy to add is the statement of `../../synthetic-dataset-generation/references/mlflow-config-requirements.md` with the app's ARN substituted.
 
-8. **Report visualization** *(optional)* — Ask the user whether they want an interactive dashboard of the quality report generated when the evaluation completes; the default is yes.
+8. **Report visualization** *(optional)* — Ask the user whether they want an interactive dashboard of the quality report generated when the evaluation completes; the default is yes. Not asked when `intent = exploratory-only`: that run writes no metrics, so there is no report to chart.
 
    - **If yes (default):** after the results are presented (Step 13), generate the dashboard per `references/report-visualization.md` without asking again.
    - **If no:** skip — the user can still ask later (Step 13).
 
 9. **SDK state** — not a question. Before Step 12, check whether the SDK is installed as `../../sdk-getting-started/references/sagemaker-python-sdk-setup.md` says, with the Python the SDK was installed into (on a venv setup, `./.venv/bin/python`): installed means nothing to install; otherwise setup installs. The check installs nothing; the install itself waits for the Step 12 confirmation. The result makes the plan's setup sentence (`references/quality-job-submit.md`, the notice before the question) a fact, so the plan the user approves is complete and nothing is discovered after "Go".
+
+#### Step 11b: The project tag
+
+Not a question. When the projects capability is installed and a SageMaker Project is active in the conversation (how the id is known: `../../projects/overview.md`, its "Determining the Active ProjectId" section), fill `[PROJECT_ID]` with that `ProjectId`, quoted: the job carries the `sagemaker:project-id` tag, and the dataset Cell 7 registers carries it too when the installed SDK's `DataSet.create` takes `tags`, which associates both to the project (`../../projects/references/resource-association.md`, its "Cross-Skill Contract" section). Never ask the user for a project id. When no project is active and the projects capability is installed, the agent makes that capability's offer as one line of the Step 12 confirmation, as `../../projects/overview.md` (its "Offering a project" section) describes, and the user decides. Otherwise `[PROJECT_ID]` is `None` and nothing is said: the request then carries no `tags` keyword.
 
 If values are available from conversation context, an upstream SDG/DT manifest scanned in Step 0, or already configured in `SageMakerConfig` (Cell 3 displays them), confirm them rather than re-asking.
 
