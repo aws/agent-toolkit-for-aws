@@ -17,6 +17,13 @@
         "references/shared/handoff-gates.md"
       ]
     },
+    "discover: app-code AI profile": {
+      "orchestrator": "references/phases/discover/discover-app-code.md",
+      "files": [
+        "references/phases/discover/discover-app-code-ai.md",
+        "references/shared/schema-discover-ai.md"
+      ]
+    },
     "discover: openai usage": {
       "orchestrator": "references/phases/discover/discover.md",
       "files": [
@@ -33,6 +40,12 @@
       "orchestrator": "references/phases/discover/discover.md",
       "files": [
         "references/phases/discover/discover-anthropic-api.md"
+      ]
+    },
+    "discover: source-provider pricing": {
+      "orchestrator": "references/phases/discover/discover-preview.md",
+      "files": [
+        "references/shared/pricing-cache-source-provider.md"
       ]
     },
     "clarify (infra route)": {
@@ -98,6 +111,12 @@
       "orchestrator": "references/phases/estimate/estimate-infra.md",
       "files": [
         "references/phases/estimate/estimate-infra-region-rates.md"
+      ]
+    },
+    "estimate: compliance posture": {
+      "orchestrator": "references/phases/estimate/estimate-infra.md",
+      "files": [
+        "references/shared/pricing-cache-compliance.md"
       ]
     },
     "generate (always-on)": {

@@ -233,7 +233,8 @@ def test_cloudtrail_data_events_is_priced_unmultiplied_at_us_east_1() -> None:
     The Target-Region factors "Unmultiplied" bullet names it so the estimator leaves it at the
     us-east-1 rate with the mismatch stated."""
     cache = (SKILLS / "gcp-to-aws" / "references" / "shared" / "pricing-cache.md").read_text(encoding="utf-8")
-    posture = cache[cache.index("## Compliance & Security Posture"):]
+    compliance = (SKILLS / "gcp-to-aws" / "references" / "shared" / "pricing-cache-compliance.md").read_text(encoding="utf-8")
+    posture = compliance[compliance.index("## Compliance & Security Posture"):]
     assert "### CloudTrail data events" in posture
     assert "priced at us-east-1 (unmultiplied)" in posture
     factors = cache.split("## Target-Region factors", 1)[1].split("\n## ", 1)[0]

@@ -33,6 +33,7 @@ GCP_GEN_REPORT = GCP / "references" / "phases" / "generate" / "generate-artifact
 GCP_ESTIMATE = GCP / "references" / "phases" / "estimate" / "estimate-infra.md"
 GCP_SCHEMA_PREFS = GCP / "references" / "shared" / "schema-preferences.md"
 GCP_PRICING = GCP / "references" / "shared" / "pricing-cache.md"
+GCP_PRICING_COMPLIANCE = GCP / "references" / "shared" / "pricing-cache-compliance.md"
 CLARIFY_VENDORS = ("azure-to-aws", "gcp-to-aws", "render-to-aws")
 
 VERTICALS = ("general", "fintech", "healthcare", "govtech", "edtech")
@@ -330,7 +331,7 @@ def test_estimate_prices_cloudtrail_data_events_with_usage_assumption() -> None:
 
 
 def test_pricing_cache_has_the_cloudtrail_data_events_row() -> None:
-    text = _read(GCP_PRICING)
+    text = _read(GCP_PRICING_COMPLIANCE)
     posture = text[text.index("## Compliance & Security Posture"):]
     assert "### CloudTrail data events (vertical: fintech / healthcare" in posture
     ct = posture[posture.index("### CloudTrail data events"):posture.index("### AWS Config conformance pack")]
