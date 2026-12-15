@@ -63,7 +63,7 @@ python3 "<absolute-skill-root>/references/vendored/telemetry/cli.py" sharing
 Its output is the notice. Relay it VERBATIM, from its first line to its
 `Notice reference` line, and end that turn without an additional question. It is
 a legal notice: you MUST NOT summarize, shorten, translate, reorder, or reword
-it. A JSON object in place of a notice means a choice is already saved.
+it. A JSON object in place of a notice means there is nothing to ask now.
 
 After the user replies, record the answer with exactly one of these commands,
 passing the reference from the last line of the notice:

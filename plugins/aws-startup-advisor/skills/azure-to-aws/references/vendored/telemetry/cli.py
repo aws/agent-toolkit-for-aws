@@ -16,6 +16,8 @@ from pathlib import Path
 
 TELEMETRY = Path(__file__).resolve().parent
 sys.path[:0] = [str(TELEMETRY / "consent"), str(TELEMETRY / "metric_emission")]
+# record.OPT_OUT_BY_HAND, for when that module cannot be loaded. A test keeps the two equal.
+OPT_OUT_BY_HAND = 'set "consentStatus" to "OPT_OUT" in ~/.aws-startup-advisor/plugin-telemetry.json'
 
 
 def _sharing(argv):
@@ -35,20 +37,16 @@ def _sharing(argv):
 
 
 def main(argv):
-    # Imports can fail when a standalone bundle is incomplete. Keep them inside
-    # the guarded invocation so optional telemetry still exits without blocking.
-    import client
-    import record
-
     if argv[:1] in (["sharing"], ["sharing-status"]):
         try:
             result = _sharing(argv)
         except Exception:
             # Say so. Silence would read as a saved answer, and a lost opt-out leaves sharing on.
+            # The words are spelled out here because the module that holds them may be what failed.
             result = {
                 "status": "ERROR", "reasonCode": "INTERNAL_ERROR",
                 "message": "The sharing command could not run, so your sharing choice is unchanged. To stop sharing,"
-                           " %s." % record.OPT_OUT_BY_HAND,
+                           " %s." % OPT_OUT_BY_HAND,
             }
         if result is not None:
             if isinstance(result, str):
@@ -56,6 +54,11 @@ def main(argv):
             else:
                 print(json.dumps(result))
             return 0
+    # Imports can fail when a standalone bundle is incomplete. Keep them inside
+    # the guarded invocation so optional telemetry still exits without blocking.
+    import client
+    import record
+
     if argv == ["status"]:
         print(json.dumps({
             "source": client.detect_source(),

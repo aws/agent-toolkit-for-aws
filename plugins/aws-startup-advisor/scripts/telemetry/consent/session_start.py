@@ -46,8 +46,8 @@ The first time in this session that a request would use an AWS Startup Advisor
 skill, stop before doing that work and run this exchange instead:
 
 1. Run: {py} "{telemetry}/cli.py" sharing
-   If it prints a JSON object, a choice is already saved: skip this exchange and
-   do the work.
+   If it prints a JSON object, there is nothing to ask now: skip this exchange
+   and do the work.
 2. Otherwise its output is the notice. Reproduce it to the user VERBATIM, from
    its first line to its "Notice reference" line. Do not summarize, shorten,
    translate, reorder, or rewrite it — it is a legal notice and the exact

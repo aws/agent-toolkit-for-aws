@@ -462,31 +462,44 @@ def test_malformed_profile_is_refused_before_any_install(home, monkeypatch, acco
 
 
 @pytest.mark.skipif(os.name != "posix", reason="the account helper installs on POSIX only")
-def test_interrupted_command_stops_the_install_and_starts_no_fallback(home, monkeypatch, account_policy, tool, tmp_path):
+@pytest.mark.parametrize("other_way", [True, False])
+def test_interrupted_command_stops_the_install_and_starts_no_fallback(
+    home, monkeypatch, account_policy, tool, tmp_path, other_way,
+):
     path, commands = tool
     anonymous = record.write_anonymous()
-    # The real installer, with both ways to build and a download that never ends.
+    # The real installer and a download that never ends, with or without a second way to build.
     monkeypatch.setattr(runtime, "install", real_install)
     monkeypatch.setattr(runtime, "worker_python", lambda: None)
     monkeypatch.setattr(runtime, "_base_python", lambda: str(path))
-    monkeypatch.setattr(runtime.shutil, "which", lambda name: str(path) if name == "uv" else None)
+    monkeypatch.setattr(runtime.shutil, "which", lambda name: str(path) if name == "uv" and other_way else None)
     monkeypatch.setenv("FAKE_HANG", "-m pip install")
     monkeypatch.setenv("FAKE_PIDS", str(tmp_path / "pids"))
-    before = signal.getsignal(signal.SIGTERM)
+    # A signal that arrives after the command has finished must not end the test run.
+    late = []
+    before = signal.signal(signal.SIGTERM, lambda *args: late.append(1))
+    finished = threading.Event()
 
     def host_ends_the_command():
         waited = time.monotonic() + 10
         while not any("pip install" in line for line in commands()) and time.monotonic() < waited:
-            time.sleep(0.05)
+            if finished.wait(0.05):
+                return
         os.kill(os.getpid(), signal.SIGTERM)
 
-    threading.Thread(target=host_ends_the_command, daemon=True).start()
-    assert answer("AWS_ACCOUNT", timeout=30) == {
-        "status": "ERROR", "reasonCode": "SDK_INSTALL_STOPPED", "currentChoice": "ANONYMOUS",
-    }
+    try:
+        ours = signal.getsignal(signal.SIGTERM)
+        threading.Thread(target=host_ends_the_command, daemon=True).start()
+        result = answer("AWS_ACCOUNT", timeout=30)
+        finished.set()
+        assert signal.getsignal(signal.SIGTERM) is ours  # put back as it was
+    finally:
+        finished.set()
+        signal.signal(signal.SIGTERM, before)
+    assert result == {"status": "ERROR", "reasonCode": "SDK_INSTALL_STOPPED", "currentChoice": "ANONYMOUS"}
+    assert late == []
     assert record.read_state() == anonymous
-    assert signal.getsignal(signal.SIGTERM) is before
-    # The download was stopped, and the other way to build was never tried.
+    # The download was stopped, and no other way to build was tried.
     assert commands() == [
         "-m venv %s" % runtime.environment_dir(),
         "-m pip install --quiet --no-input --disable-pip-version-check"
@@ -495,6 +508,25 @@ def test_interrupted_command_stops_the_install_and_starts_no_fallback(home, monk
     for pid in (tmp_path / "pids").read_text().split():
         with pytest.raises(ProcessLookupError):
             os.kill(int(pid), 0)
+
+
+def test_signal_the_caller_ignores_stays_ignored_during_the_install(home, monkeypatch, account_policy):
+    seen = []
+
+    def install(timeout, started, stopped):
+        seen.append((signal.getsignal(signal.SIGINT), callable(signal.getsignal(signal.SIGTERM))))
+        return {"status": "ERROR", "reasonCode": "SDK_INSTALL_FAILED"}
+
+    monkeypatch.setattr(runtime, "worker_python", lambda: None)
+    monkeypatch.setattr(runtime, "can_install", lambda: True)
+    monkeypatch.setattr(runtime, "install", install)
+    before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        assert answer("AWS_ACCOUNT")["reasonCode"] == "SDK_INSTALL_FAILED"
+        assert signal.getsignal(signal.SIGINT) is signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGINT, before)
+    assert seen == [(signal.SIG_IGN, True)]
 
 
 def test_recovery_and_notice_change_prompt_next_interactive_invocation(home, account_policy):
@@ -586,25 +618,67 @@ def test_commands_never_print_the_account(home, monkeypatch, account_policy, cap
 
 
 @pytest.mark.parametrize("arguments", [["--choose", "opt-out"], ["--resume"], []])
-def test_command_that_cannot_run_says_so_and_how_to_stop_sharing(home, monkeypatch, capsys, arguments):
+@pytest.mark.parametrize("broken_at", ["command", "import"])
+def test_command_that_cannot_run_says_so_and_how_to_stop_sharing(home, monkeypatch, capsys, arguments, broken_at):
     accepted = record.write_anonymous()
+    cli = command_line()
+    assert cli.OPT_OUT_BY_HAND == record.OPT_OUT_BY_HAND
 
     def broken(*args, **kwargs):
         raise RuntimeError("synthetic failure outside the choice")
 
-    for name in ("choose", "resume_sharing", "show_sharing"):
-        monkeypatch.setattr(ui, name, broken)
-    assert command_line().main(["sharing", *arguments]) == 0
+    if broken_at == "command":
+        for name in ("choose", "resume_sharing", "show_sharing"):
+            monkeypatch.setattr(ui, name, broken)
+    else:
+        monkeypatch.setattr(cli, "_sharing", broken)  # as when a module of the bundle is missing
+    assert cli.main(["sharing", *arguments]) == 0
     result = json.loads(capsys.readouterr().out)
     assert (result["status"], result["reasonCode"]) == ("ERROR", "INTERNAL_ERROR")
     assert record.OPT_OUT_BY_HAND in result["message"]
     assert record.read_state() == accepted
 
 
-@pytest.mark.parametrize("code", ["NOTICE_NOT_SHOWN", "NOTICE_RENEWAL_REQUIRED"])
-def test_refused_notice_message_is_for_the_user_not_the_agent(code):
-    assert "not saved" in ui._OUTCOME[code]
-    assert "sharing --" not in ui._OUTCOME[code]
+def test_opt_out_from_a_bundle_missing_a_module_is_not_silent(home, tmp_path):
+    import shutil
+    accepted = record.write_anonymous()
+    copy = tmp_path / "telemetry"
+    shutil.copytree(str(TELEMETRY), str(copy), ignore=shutil.ignore_patterns("test", ".venv", "__pycache__", ".pytest_cache"))
+    (copy / "consent" / "record.py").unlink()
+    done = run(str(copy / "cli.py"), "sharing", "--choose", "opt-out", home=home)
+    assert done.returncode == 0
+    result = json.loads(done.stdout)
+    assert result["reasonCode"] == "INTERNAL_ERROR"
+    assert record.OPT_OUT_BY_HAND in result["message"]
+    assert record.read_state() == accepted
+
+
+@pytest.mark.parametrize("error,code", [(record.StateBusyError("held"), "CHOICE_BUSY"), (OSError("read-only"), "CHOICE_NOT_SAVED")])
+def test_resume_that_cannot_write_reports_why(home, monkeypatch, error, code):
+    record.write_anonymous()
+    record.write_state(record.OPT_OUT)
+
+    def fail(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(record, "resume_choice", fail)
+    assert ui.resume_sharing() == {"status": "ERROR", "reasonCode": code}
+
+
+def test_refused_notice_message_is_for_the_user_not_the_agent(home, monkeypatch, account_policy):
+    from sharing import credentials
+
+    def prepare(*args, **kwargs):
+        monkeypatch.setattr(policy, "account_policy", lambda: {**account_policy, "noticeVersion": 4})
+        return dict(ACCOUNT_READY)
+
+    refused = ui.choose("ANONYMOUS", None, "000000000000")
+    monkeypatch.setattr(credentials, "prepare_account", prepare)
+    renewed = ui.choose("AWS_ACCOUNT", None, shown())
+    assert (refused["reasonCode"], renewed["reasonCode"]) == ("NOTICE_NOT_SHOWN", "NOTICE_RENEWAL_REQUIRED")
+    for result in (refused, renewed):
+        assert "not saved" in result["message"]
+        assert "sharing --" not in result["message"]
 
 
 def test_commands_show_the_notice_as_it_is_and_save_the_answer(home, collector):

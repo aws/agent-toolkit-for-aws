@@ -109,9 +109,11 @@ def resume_sharing():
         restored = record.resume_choice(
             lambda state: _status(state)["status"] == "READY", timeout=ACCOUNT_SAVE_SECONDS,
         )
-    except OSError:
+    except record.StateBusyError:
         # A report in flight held the record. Nothing changed, and it can be tried again.
         return {"status": "ERROR", "reasonCode": "CHOICE_BUSY"}
+    except OSError:
+        return {"status": "ERROR", "reasonCode": "CHOICE_NOT_SAVED"}
     except ValueError:
         restored = None
     if restored is None:
@@ -185,14 +187,16 @@ def _install(timeout):
     previous = {}
     for number in (signal.SIGINT, signal.SIGTERM):
         try:
-            previous[number] = signal.signal(number, end)
+            if signal.getsignal(number) is not signal.SIG_IGN:  # one the caller ignores stays ignored
+                previous[number] = signal.signal(number, end)
         except ValueError:
             pass  # not the main thread, where a signal cannot arrive either
     try:
         return runtime.install(timeout, steps.append, lambda: bool(stopped))
     finally:
         for number, handler in previous.items():
-            signal.signal(number, handler)
+            if handler is not None:  # None is a handler Python did not install and cannot put back
+                signal.signal(number, handler)
 
 
 def _message(result):
