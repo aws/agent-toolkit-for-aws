@@ -51,6 +51,9 @@ GENERATE = RENDER / "references" / "phases" / "generate"
 ASSEMBLE = GENERATE / "generate-assemble.md"
 BASELINE = GENERATE / "generate-artifacts-baseline.md"
 NET_STORAGE_DELIVERY = GENERATE / "generate-artifacts-infra-network-storage-delivery.md"
+REPORT = GENERATE / "generate-artifacts-report.md"
+# The committed report fixture is a no-regime run (global.compliance == ["none"]).
+REPORT_FIXTURE_NONE = RENDER / "fixtures" / "expected" / "generated" / "migration-report.html"
 
 # The exact no-regime gate invocation render has always run. The wiring must keep this
 # byte-identical and only APPEND `--compliance` when a regime is declared.
@@ -305,3 +308,44 @@ def test_delivery_doc_instructs_cmk_and_rotation_on_secrets() -> None:
         "automatically_after_days = 30",
     ):
         assert token in text, f"{token} missing from delivery.tf secret-hardening guidance"
+
+
+# --------------------------------------------------------------------------- #
+# Report: the compliance posture block covers the four controls + the Part 7 caveat
+# --------------------------------------------------------------------------- #
+
+def test_report_doc_posture_block_covers_the_four_gate_controls() -> None:
+    """The report's Compliance posture block (shown only for a declared regime with a
+    generated compliance.tf) now enumerates the four gate-enforced controls and closes
+    with the non-certification caveat, for parity with gcp/azure/heroku."""
+    text = REPORT.read_text(encoding="utf-8")
+    # Gated on a real regime AND a generated compliance.tf (fail-open: omitted otherwise).
+    assert "Compliance posture" in text
+    assert "global.compliance" in text and "compliance.tf` was generated" in text
+    # The four gate-enforced controls are named in the enumeration.
+    assert "VPC flow logs and S3 access logging from `compliance.tf`" in text
+    assert "`kms_key_id`" in text and "`aws_secretsmanager_secret_rotation` from `delivery.tf`" in text
+    # Honest cost handling — no fabricated monthly figure for the gate controls.
+    assert "usage-driven" in text and "never a fabricated fixed monthly number" in text
+    # Available-not-enabled list + the Part 7 non-certification caveat.
+    assert "Available, not enabled" in text
+    assert "non-certification caveat" in text
+
+
+def test_report_doc_none_or_unknown_caveat_points_back_to_clarify() -> None:
+    """The always-on none/unknown-compliance caveat names the gate controls as absent and
+    tells the reader to re-run Clarify if a regime applies (parity with the other skills)."""
+    text = REPORT.read_text(encoding="utf-8")
+    assert "none of the four gate-enforced controls" in text
+    assert "re-run Clarify or add the controls manually" in text
+
+
+def test_no_regime_report_fixture_has_no_posture_block() -> None:
+    """The committed no-regime report renders none of the posture block — the fail-open
+    invariant at the report surface (byte-identical report for non-compliance runs)."""
+    html = REPORT_FIXTURE_NONE.read_text(encoding="utf-8")
+    assert "compliance add-on" in html.lower() and "was not generated" in html.lower()
+    assert "Compliance posture" not in html
+    assert "non-certification" not in html.lower()
+    # "certificate" (ACM) is fine; "certification" (the compliance caveat) must be absent.
+    assert "certification" not in html.lower()
