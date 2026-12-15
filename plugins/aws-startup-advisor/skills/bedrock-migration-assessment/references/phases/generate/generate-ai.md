@@ -38,9 +38,10 @@ On success the JSON has:
   | `gateway_config`   | The gateway stays. Its model mapping points at Bedrock.                                                              |
 
 - `not_generated[]`: workloads that target another AWS service (Transcribe, Polly). They get no artifact; name each in the summary.
-- `manifest`: `scaffold` lists the files Step 1 writes, and `agent` lists the two files you write in Step 2.
+- `manifest`: `scaffold` lists the files Step 1 writes, and `agent` lists the files you write in Step 2 (README.md and prompts.json, plus `ai-migration/ai-system-card.md` on an EU AI Act high-risk run).
 - `fixed`: the values `generation-ai.json` must carry verbatim (Step 3).
 - `budget`, `iam_policy`, `quota_flags`, `compliance`: what `setup_bedrock.sh` uses.
+- `ai_regime`: the EU AI Act tier from Clarify (`{eu_ai_act_tier, applies, high_risk}`). On `high_risk` you also write the system card (Step 2) and the README carries the AI Act disclosures from `disclosures[]`.
 - `confidence_ceiling`: Estimate's confidence. Generate's confidence is never higher.
 - `credits_line` and `disclosures[]`: for the README and the summary.
 
@@ -80,7 +81,11 @@ Write `$MIGRATION_DIR/ai-migration/README.md` for the person doing the migration
    - **Invocation logging + KMS.** Enable Bedrock model-invocation logging to CloudWatch Logs and/or S3 with a customer-managed KMS key, and restrict the log destination's IAM — logs retain original request/response content, which Guardrail masking does not redact.
    - **Network isolation.** Reach Bedrock over `bedrock-runtime` VPC interface endpoints (PrivateLink) when the regime requires a private data plane; note the per-AZ endpoint cost from the infra pricing cache.
    - **Safety eval.** Before cutover, run `prompts.json` through the guardrail and confirm it blocks the disallowed categories while the expected traits still pass.
-6. Every entry in `disclosures[]`, every `not_generated[]` workload, and `credits_line`.
+6. **AI-regime obligations** — when `ai_regime.applies` is true, add this per `references/vendored/ai/ai-security-core.md` Part 7, keyed to `ai_regime.eu_ai_act_tier`, and to nothing more:
+   - **`high_risk`.** Also write `$MIGRATION_DIR/ai-migration/ai-system-card.md` — it is listed in `manifest.agent`, so the check expects it. Cover the intended use and users, the data the system processes, its known limitations, the human-oversight measure, and the model and guardrail configuration, and name every Bedrock model id from the routes. In the README, add a human-oversight and risk-management note and a conformity-assessment handoff: route it to the user's AWS account team or an AWS Partner, never a self-serve step, and say the EU AI Act retention window extends invocation logging (ai-security-core.md Part 1 row 6). Cite the EU AI Act, the NIST AI RMF, and ISO/IEC 42001 as ai-security-core.md Part 7 does; do not assert conformity on the user's behalf.
+   - **`limited`.** Add a user-facing AI-disclosure step for the client code and an output-marking note, matching the `disclosures[]` entry; write no system card.
+   - **`minimal` / `none`.** No obligations. Note once that re-classification, if the use changes, is the user's duty.
+7. Every entry in `disclosures[]`, every `not_generated[]` workload, and `credits_line`.
 
 Credentials come from Bedrock tokens (`aws-bedrock-token-generator`) or the default AWS credential chain. Never tell the user to put a key in a file, and never show a key, a `.env` file, or a dotenv loader. Dependencies to name: `openai>=2.45.0,<3` and `aws-bedrock-token-generator>=1,<2` for OpenAI-compatible routes, `anthropic` for Messages routes, `boto3` for Converse and InvokeModel.
 
