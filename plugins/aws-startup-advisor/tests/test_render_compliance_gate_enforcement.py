@@ -34,6 +34,7 @@ What this test pins:
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import sys
@@ -106,7 +107,7 @@ _FLOW_LOGS = """
 # VPC Flow Logs: ~$0.50/GB ingested. Enabled for compliance. defense-in-depth
 resource "aws_cloudwatch_log_group" "vpc_flow_logs" {
   name              = "/aws/vpc/${local.name_prefix}-flow-logs"
-  retention_in_days = 365
+  retention_in_days = 2192 # hipaa: next CloudWatch-allowed value >= 2190 (2190 is invalid)
 }
 
 resource "aws_iam_role" "vpc_flow_logs" {
@@ -146,6 +147,16 @@ _S3_LOGGING = """
 resource "aws_s3_bucket" "access_logs" {
   bucket_prefix = "${local.name_prefix}-s3-access-"
   force_destroy = false
+}
+
+# SSE-S3 (AES256) — a server-access-log destination must not use SSE-KMS.
+resource "aws_s3_bucket_server_side_encryption_configuration" "access_logs" {
+  bucket = aws_s3_bucket.access_logs.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
 }
 
 resource "aws_s3_bucket_logging" "tfstate" {
@@ -296,6 +307,50 @@ def test_baseline_doc_instructs_flow_logs_and_s3_logging() -> None:
         "compliance_s3_access_logging",
     ):
         assert token in text, f"{token} missing from compliance.tf emission guidance"
+
+
+# CloudWatch Logs accepts only these retention_in_days values (0 == never expire).
+_CLOUDWATCH_RETENTION_ALLOWED = {
+    0, 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827,
+    2192, 2557, 2922, 3288, 3653,
+}
+
+
+def test_flow_log_retention_literals_are_cloudwatch_allowed() -> None:
+    """The flow-logs log group must use CloudWatch-allowed retention literals (2190/1095 are
+    NOT allowed and fail terraform validate); the doc names the rounded-up values per regime."""
+    text = BASELINE.read_text(encoding="utf-8")
+    # The three regimes that trigger flow logs get a valid literal, not the raw retention.
+    assert "`365` for `pci`" in text
+    assert "`2192` for `hipaa`" in text
+    assert "`1096` for `fedramp`" in text
+    for value in (365, 2192, 1096):
+        assert value in _CLOUDWATCH_RETENTION_ALLOWED
+    for invalid in (2190, 1095):
+        assert invalid not in _CLOUDWATCH_RETENTION_ALLOWED  # the raw cloudtrail values
+    # The overlay's log group uses an allowed value.
+    retentions = [int(v) for v in re.findall(r"retention_in_days\s*=\s*(\d+)", _FLOW_LOGS)]
+    assert retentions and all(v in _CLOUDWATCH_RETENTION_ALLOWED for v in retentions)
+
+
+def test_s3_access_log_sink_is_sse_s3_not_kms() -> None:
+    """A server-access-log destination must be SSE-S3 (AES256); SSE-KMS can make logs
+    undeliverable. The doc pins AES256 and forbids the stack CMK on the sink."""
+    text = BASELINE.read_text(encoding="utf-8")
+    sink_clause = text[text.index("access-log sink"):text.index("access-log sink") + 500]
+    assert "AES256" in sink_clause
+    assert "never `aws:kms`" in sink_clause or 'never `aws:kms`/`aws_kms_key.stack`' in sink_clause
+    # The overlay sink carries SSE-S3.
+    assert 'sse_algorithm = "AES256"' in _S3_LOGGING
+
+
+def test_kms_gate_fires_for_pci_hipaa_fedramp_regardless_of_key_management() -> None:
+    """The owning kms.tf gate must emit the stack key for pci/hipaa/fedramp so the per-secret
+    kms_key_id never references an undeclared aws_kms_key.stack when CQ2 is aws_managed."""
+    text = BASELINE.read_text(encoding="utf-8")
+    gate = text[text.index("## kms.tf"):text.index("## RDS backup")]
+    assert "`global.compliance` contains `pci`, `hipaa` or `fedramp`" in gate
+    assert "even when a user answered CQ2 `aws_managed`" in gate
 
 
 def test_delivery_doc_instructs_cmk_and_rotation_on_secrets() -> None:
