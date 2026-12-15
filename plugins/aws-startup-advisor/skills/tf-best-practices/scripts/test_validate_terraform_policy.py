@@ -12,6 +12,13 @@ from pathlib import Path
 PLUGIN_SKILL_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = PLUGIN_SKILL_ROOT / "scripts" / "validate-terraform-policy.py"
 FIXTURES = PLUGIN_SKILL_ROOT / "fixtures" / "terraform-policy"
+# Compliance-conditional fixtures live in their OWN directory, NOT in
+# terraform-policy/: the baseline good/bad-prefix invariant test runs every
+# terraform-policy/ fixture WITHOUT --compliance, under which the compliance rules
+# must not fire — so a "bad because a compliance control is missing" fixture would
+# (correctly) read POLICY_OK there and break that test. These are exercised only
+# with an explicit --compliance signal, via the dedicated tests below.
+COMPLIANCE_FIXTURES = PLUGIN_SKILL_ROOT / "fixtures" / "terraform-policy-compliance"
 GOOD_FIXTURE = FIXTURES / "good-https-redirect"
 BAD_HTTP_FORWARD = FIXTURES / "bad-http-forward"
 INTERNAL_ALB = FIXTURES / "internal-alb-only"
@@ -61,12 +68,27 @@ def _load_validator_module():
 VALIDATOR = _load_validator_module()
 
 
-def run_policy_validator(terraform_dir: Path, json_out: Path | None = None) -> tuple[int, str]:
+def run_policy_validator(
+    terraform_dir: Path,
+    json_out: Path | None = None,
+    compliance: str | None = None,
+) -> tuple[int, str]:
     cmd = [sys.executable, str(SCRIPT), str(terraform_dir)]
     if json_out is not None:
         cmd += ["--json", str(json_out)]
+    if compliance is not None:
+        cmd += ["--compliance", compliance]
     result = subprocess.run(cmd, capture_output=True, text=True)  # nosec B603
     return result.returncode, result.stdout + result.stderr
+
+
+def _rules_for(terraform_dir: Path, compliance: str | None = None) -> set[str]:
+    """Run the checker and return the set of rule ids in the JSON verdict."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out_path = Path(tmp) / "verdict.json"
+        run_policy_validator(terraform_dir, json_out=out_path, compliance=compliance)
+        report = json.loads(out_path.read_text())
+    return {v["rule"] for v in report["violations"]}
 
 
 def test_good_https_redirect_passes() -> None:
@@ -1138,3 +1160,373 @@ resource "aws_iam_role_policy" "session_manager" {{
             code, out = run_policy_validator(terraform_dir)
         assert code == 1, (actions, out)
         assert "no_wildcard_iam" in out
+
+
+# ---------------------------------------------------------------------------
+# Compliance-conditional gate rules (--compliance signal). The checker must
+# behave EXACTLY as before when the signal is absent/empty (backward compat),
+# and fire each rule only on unambiguous evidence that a required control is
+# missing while a gating regime is declared.
+# ---------------------------------------------------------------------------
+
+GOOD_COMPLIANCE_CONTROLS = COMPLIANCE_FIXTURES / "good-compliance-controls-present"
+BAD_COMPLIANCE_MISSING_FLOW_LOG = COMPLIANCE_FIXTURES / "bad-compliance-missing-flow-log"
+BAD_COMPLIANCE_MISSING_S3_LOGGING = COMPLIANCE_FIXTURES / "bad-compliance-missing-s3-logging"
+BAD_COMPLIANCE_MISSING_KMS = COMPLIANCE_FIXTURES / "bad-compliance-missing-kms"
+BAD_COMPLIANCE_MISSING_ROTATION = COMPLIANCE_FIXTURES / "bad-compliance-missing-rotation"
+
+# Each bad compliance fixture is shaped so that, under any gating regime, EXACTLY
+# one compliance rule fires (the others' triggering resources are absent or their
+# control is present), so the rule id can be asserted precisely.
+_BAD_COMPLIANCE_CASES = [
+    (BAD_COMPLIANCE_MISSING_FLOW_LOG, "pci", "compliance_vpc_flow_logs"),
+    (BAD_COMPLIANCE_MISSING_S3_LOGGING, "hipaa", "compliance_s3_access_logging"),
+    (BAD_COMPLIANCE_MISSING_KMS, "fedramp", "compliance_customer_managed_kms"),
+    (BAD_COMPLIANCE_MISSING_ROTATION, "soc2", "compliance_secret_rotation"),
+]
+
+_ALL_GATING_REGIMES = "soc2,pci,hipaa,fedramp"
+
+
+def test_compliance_controls_present_passes() -> None:
+    # Regime declared AND every statically-checkable control present -> POLICY_OK.
+    code, out = run_policy_validator(
+        GOOD_COMPLIANCE_CONTROLS, compliance=_ALL_GATING_REGIMES
+    )
+    assert code == 0, out
+    assert "POLICY_OK" in out
+
+
+def test_compliance_vpc_flow_logs_missing_fails() -> None:
+    code, out = run_policy_validator(BAD_COMPLIANCE_MISSING_FLOW_LOG, compliance="pci")
+    assert code == 1, out
+    assert "compliance_vpc_flow_logs" in out
+    assert _rules_for(BAD_COMPLIANCE_MISSING_FLOW_LOG, "pci") == {
+        "compliance_vpc_flow_logs"
+    }
+
+
+def test_compliance_s3_access_logging_missing_fails() -> None:
+    code, out = run_policy_validator(BAD_COMPLIANCE_MISSING_S3_LOGGING, compliance="hipaa")
+    assert code == 1, out
+    assert "compliance_s3_access_logging" in out
+    assert _rules_for(BAD_COMPLIANCE_MISSING_S3_LOGGING, "hipaa") == {
+        "compliance_s3_access_logging"
+    }
+
+
+def test_compliance_customer_managed_kms_missing_fails() -> None:
+    code, out = run_policy_validator(BAD_COMPLIANCE_MISSING_KMS, compliance="fedramp")
+    assert code == 1, out
+    assert "compliance_customer_managed_kms" in out
+    # A rotation companion IS present, so the rotation rule must NOT also fire.
+    assert _rules_for(BAD_COMPLIANCE_MISSING_KMS, "fedramp") == {
+        "compliance_customer_managed_kms"
+    }
+
+
+def test_compliance_secret_rotation_missing_fails() -> None:
+    code, out = run_policy_validator(BAD_COMPLIANCE_MISSING_ROTATION, compliance="soc2")
+    assert code == 1, out
+    assert "compliance_secret_rotation" in out
+    # The secret references a CMK, so the KMS rule must NOT also fire.
+    assert _rules_for(BAD_COMPLIANCE_MISSING_ROTATION, "soc2") == {
+        "compliance_secret_rotation"
+    }
+
+
+def test_compliance_no_signal_leaves_every_bad_fixture_passing() -> None:
+    """Backward compatibility (hard requirement): with NO --compliance flag, a
+    stack missing a compliance control is POLICY_OK — the checker behaves exactly
+    as it did before this signal existed."""
+    for fixture, _regime, _rule in _BAD_COMPLIANCE_CASES:
+        code, out = run_policy_validator(fixture)  # no compliance signal
+        assert code == 0, f"{fixture.name} must pass with no signal: {out}"
+        assert "POLICY_OK" in out, f"{fixture.name}: {out}"
+        # And the output line must not advertise the compliance checks.
+        assert "compliance_vpc_flow_logs" not in out, f"{fixture.name}: {out}"
+
+
+def test_compliance_empty_signal_values_are_a_no_op() -> None:
+    """`--compliance ''`, `none`, `unknown` (and whitespace) normalize to the empty
+    set — same as no flag — so no compliance rule fires."""
+    for value in ("", "none", "unknown", "none,unknown", "  ,  "):
+        code, out = run_policy_validator(BAD_COMPLIANCE_MISSING_FLOW_LOG, compliance=value)
+        assert code == 0, f"value={value!r}: {out}"
+        assert "POLICY_OK" in out, f"value={value!r}: {out}"
+
+
+def test_compliance_non_gating_frameworks_fire_nothing() -> None:
+    """gdpr / ccpa are accepted but intersect no trigger set, so no statically
+    checkable control fires even when the triggering resources are present."""
+    for fixture, _regime, _rule in _BAD_COMPLIANCE_CASES:
+        code, out = run_policy_validator(fixture, compliance="gdpr,ccpa")
+        assert code == 0, f"{fixture.name} gdpr,ccpa: {out}"
+        assert "POLICY_OK" in out, f"{fixture.name}: {out}"
+
+
+def test_soc2_alone_triggers_only_secret_rotation() -> None:
+    """soc2 gates rotation only — the pci/hipaa/fedramp-only controls (flow logs,
+    S3 logging, KMS) must NOT fire under a soc2-only declaration."""
+    # A managed VPC with no flow log would fire under pci, but not under soc2.
+    code, out = run_policy_validator(BAD_COMPLIANCE_MISSING_FLOW_LOG, compliance="soc2")
+    assert code == 0, out
+    assert "POLICY_OK" in out
+    # S3 bucket with no logging: same — not a soc2 control.
+    code, out = run_policy_validator(BAD_COMPLIANCE_MISSING_S3_LOGGING, compliance="soc2")
+    assert code == 0, out
+    assert "POLICY_OK" in out
+
+
+def test_compliance_kms_fail_open_on_variable_or_external_cmk() -> None:
+    """A secret whose kms_key_id references a variable / external ARN satisfies the
+    KMS rule — the value is not inspected, so an out-of-stack CMK never false-fires.
+    This is why the gate does not separately require an in-stack aws_kms_key."""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "secrets.tf").write_text(
+            '''
+resource "aws_secretsmanager_secret" "db" {
+  name       = "x"
+  kms_key_id = var.external_kms_arn
+}
+resource "aws_secretsmanager_secret_rotation" "db" {
+  secret_id           = aws_secretsmanager_secret.db.id
+  rotation_lambda_arn = "arn:aws:lambda:us-east-1:111122223333:function:rot"
+  rotation_rules { automatically_after_days = 30 }
+}
+variable "external_kms_arn" { type = string }
+'''
+        )
+        code, out = run_policy_validator(Path(tmp), compliance="pci")
+    assert code == 0, out
+    assert "POLICY_OK" in out
+
+
+def test_compliance_flow_log_fail_open_on_external_vpc() -> None:
+    """No managed aws_vpc (the VPC is an external data source / variable) means the
+    flow-log rule cannot see a VPC it owns, so it fails open rather than demand a
+    flow log for a VPC the stack did not create."""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "net.tf").write_text(
+            '''
+data "aws_vpc" "existing" {
+  id = var.vpc_id
+}
+resource "aws_subnet" "s" {
+  vpc_id     = data.aws_vpc.existing.id
+  cidr_block = "10.0.1.0/24"
+}
+variable "vpc_id" { type = string }
+'''
+        )
+        code, out = run_policy_validator(Path(tmp), compliance="hipaa")
+    assert code == 0, out
+    assert "POLICY_OK" in out
+
+
+def test_compliance_s3_logging_fail_open_when_no_bucket() -> None:
+    """A stack with no aws_s3_bucket has nothing to log — the rule fails open even
+    under a gating regime."""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "main.tf").write_text(
+            'resource "aws_vpc" "v" {\n  cidr_block = "10.0.0.0/16"\n}\n'
+            'resource "aws_flow_log" "f" {\n  vpc_id = aws_vpc.v.id\n'
+            '  traffic_type = "ALL"\n}\n'
+        )
+        code, out = run_policy_validator(Path(tmp), compliance="pci")
+    assert code == 0, out
+    assert "POLICY_OK" in out
+
+
+def test_compliance_kms_fires_per_secret_missing_kms_key_id() -> None:
+    """Two secrets, one with kms_key_id and one without: only the bare one fires,
+    and it fires per-resource (not once for the whole stack)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "secrets.tf").write_text(
+            '''
+resource "aws_kms_key" "secrets" {
+  description = "cmk"
+}
+resource "aws_secretsmanager_secret" "with_cmk" {
+  name       = "a"
+  kms_key_id = aws_kms_key.secrets.arn
+}
+resource "aws_secretsmanager_secret" "without_cmk" {
+  name = "b"
+}
+resource "aws_secretsmanager_secret_rotation" "a" {
+  secret_id           = aws_secretsmanager_secret.with_cmk.id
+  rotation_lambda_arn = "arn:aws:lambda:us-east-1:111122223333:function:rot"
+  rotation_rules { automatically_after_days = 30 }
+}
+'''
+        )
+        out_path = Path(tmp) / "verdict.json"
+        code, _ = run_policy_validator(Path(tmp), json_out=out_path, compliance="pci")
+        report = json.loads(out_path.read_text())
+    assert code == 1
+    kms = [v for v in report["violations"] if v["rule"] == "compliance_customer_managed_kms"]
+    assert len(kms) == 1, report["violations"]
+    assert "without_cmk" in kms[0]["summary"]
+
+
+def test_compliance_commented_out_control_does_not_satisfy_rule() -> None:
+    """A control that appears only inside a comment is not emitted, so the rule
+    still fires (the lexer-backed resource reader ignores commented-out blocks)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "net.tf").write_text(
+            '''
+resource "aws_vpc" "v" {
+  cidr_block = "10.0.0.0/16"
+}
+# resource "aws_flow_log" "f" {
+#   vpc_id       = aws_vpc.v.id
+#   traffic_type = "ALL"
+# }
+'''
+        )
+        code, out = run_policy_validator(Path(tmp), compliance="fedramp")
+    assert code == 1, out
+    assert "compliance_vpc_flow_logs" in out
+
+
+def test_compliance_verdict_shape_matches_baseline_rules() -> None:
+    """A compliance violation carries the same shape as every other violation:
+    check/rule/file/line/severity/summary/fix_hint."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out_path = Path(tmp) / "verdict.json"
+        run_policy_validator(
+            BAD_COMPLIANCE_MISSING_ROTATION, json_out=out_path, compliance="soc2"
+        )
+        report = json.loads(out_path.read_text())
+    assert report["policy_status"] == "POLICY_FAIL"
+    v = report["violations"][0]
+    assert set(v) == {"check", "rule", "file", "line", "severity", "summary", "fix_hint"}
+    assert v["check"] == "policy"
+    assert v["severity"] == "error"
+    assert v["fix_hint"]
+
+
+def test_every_compliance_fixture_matches_its_good_bad_prefix() -> None:
+    """Invariant for the compliance fixture set: under the full gating regime set,
+    `good-*` must be POLICY_OK and `bad-*` must be POLICY_FAIL. Mirrors the
+    baseline prefix invariant, but with the --compliance signal supplied (these
+    fixtures are meaningless without it)."""
+    fixture_dirs = sorted(d for d in COMPLIANCE_FIXTURES.iterdir() if d.is_dir())
+    # Exact, not >=: catch deletions. Update deliberately when adding/removing one.
+    assert len(fixture_dirs) == 5, (
+        f"compliance fixture count changed: {[d.name for d in fixture_dirs]}"
+    )
+    for fixture in fixture_dirs:
+        code, out = run_policy_validator(fixture, compliance=_ALL_GATING_REGIMES)
+        if fixture.name.startswith("bad-"):
+            assert code == 1, f"{fixture.name} must FAIL with a regime: {out}"
+            assert "POLICY_FAIL" in out, f"{fixture.name}: {out}"
+        else:
+            assert code == 0, f"{fixture.name} must pass with a regime: {out}"
+            assert "POLICY_OK" in out, f"{fixture.name}: {out}"
+
+
+def test_normalize_compliance_unit() -> None:
+    norm = VALIDATOR._normalize_compliance
+    assert norm(None) == frozenset()
+    assert norm("") == frozenset()
+    assert norm("none") == frozenset()
+    assert norm("none,unknown") == frozenset()
+    assert norm("PCI, HIPAA ") == frozenset({"pci", "hipaa"})
+    assert norm("soc2,none,fedramp") == frozenset({"soc2", "fedramp"})
+    assert norm("gdpr,ccpa") == frozenset({"gdpr", "ccpa"})
+    # An unrecognized token is kept (so main() can warn about it) but, being outside
+    # every trigger set, it fires and advertises nothing.
+    assert norm("pci-dss") == frozenset({"pci-dss"})
+    assert norm("pci-dss") & VALIDATOR._RECOGNIZED_REGIMES == frozenset()
+
+
+def test_unrecognized_compliance_token_warns_but_does_not_fail() -> None:
+    """A regime token outside soc2/pci/hipaa/fedramp/gdpr/ccpa (a typo, or a value
+    that was not comma-split like `soc2;pci` / `pci hipaa`) fires no rule, so the
+    checker warns on stderr and leaves the exit code to the real verdict — it must
+    not become stricter than the generator, which lowercases a user-specified Q2
+    array without validating it. The checks= line advertises no compliance check."""
+    for token in ("pci-dss", "soc2;pci", "pci hipaa"):
+        code, out = run_policy_validator(BAD_COMPLIANCE_MISSING_FLOW_LOG, compliance=token)
+        assert code == 0, f"token={token!r}: {out}"
+        assert "POLICY_OK" in out, f"token={token!r}: {out}"
+        assert "POLICY_WARN" in out, f"token={token!r}: {out}"
+        assert "unrecognized compliance regime" in out, f"token={token!r}: {out}"
+        # No compliance control ran, so none is advertised.
+        assert "compliance_vpc_flow_logs" not in out, f"token={token!r}: {out}"
+        assert "compliance_secret_rotation" not in out, f"token={token!r}: {out}"
+
+
+def test_compliance_checks_line_advertises_only_intersecting_rules() -> None:
+    """The checks= line names a compliance rule only when the declared regime
+    intersects its trigger set, so it never claims a control that did not run."""
+    # soc2 alone gates rotation only.
+    code, out = run_policy_validator(GOOD_COMPLIANCE_CONTROLS, compliance="soc2")
+    assert code == 0, out
+    assert "compliance_secret_rotation" in out
+    for rule in (
+        "compliance_vpc_flow_logs",
+        "compliance_s3_access_logging",
+        "compliance_customer_managed_kms",
+    ):
+        assert rule not in out, out
+    # pci gates all four.
+    code, out = run_policy_validator(GOOD_COMPLIANCE_CONTROLS, compliance="pci")
+    assert code == 0, out
+    for rule in (
+        "compliance_vpc_flow_logs",
+        "compliance_s3_access_logging",
+        "compliance_customer_managed_kms",
+        "compliance_secret_rotation",
+    ):
+        assert rule in out, out
+    # gdpr/ccpa gate nothing statically → no compliance rule advertised.
+    code, out = run_policy_validator(GOOD_COMPLIANCE_CONTROLS, compliance="gdpr,ccpa")
+    assert code == 0, out
+    assert "compliance_" not in out, out
+
+
+def test_compliance_s3_logging_inline_block_satisfies_rule() -> None:
+    """A bucket that wires access logging through its own inline `logging {
+    target_bucket = ... }` block (deprecated, but accepted by the pinned provider)
+    satisfies the S3 access-logging rule just as a standalone aws_s3_bucket_logging
+    does — failing it would contradict the fail-open-on-ambiguity contract."""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "storage.tf").write_text(
+            '''
+resource "aws_s3_bucket" "logs" {
+  bucket = "example-access-logs"
+}
+resource "aws_s3_bucket" "app" {
+  bucket = "example-app-bucket"
+  logging {
+    target_bucket = aws_s3_bucket.logs.id
+    target_prefix = "app/"
+  }
+}
+'''
+        )
+        code, out = run_policy_validator(Path(tmp), compliance="hipaa")
+    assert code == 0, out
+    assert "POLICY_OK" in out, out
+
+
+def test_compliance_s3_logging_commented_inline_block_still_fails() -> None:
+    """An inline logging block that appears only inside a comment is not real
+    config, so the rule still fires — the lexer-backed block reader ignores it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "storage.tf").write_text(
+            '''
+resource "aws_s3_bucket" "app" {
+  bucket = "example-app-bucket"
+  # logging {
+  #   target_bucket = "some-log-bucket"
+  # }
+}
+'''
+        )
+        code, out = run_policy_validator(Path(tmp), compliance="hipaa")
+    assert code == 1, out
+    assert "compliance_s3_access_logging" in out, out

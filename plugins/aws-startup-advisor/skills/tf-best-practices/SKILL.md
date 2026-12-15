@@ -75,7 +75,12 @@ caller-context signals the caller passes in.
 >   Bedrock grants scoped to model/profile ARNs, backups, baseline monitoring, one account-wide cost
 >   budget per root.
 > - **Compliance-conditional** (emitted when the caller declares `soc2`/`pci`/`hipaa`/`fedramp`):
->   VPC flow logs, S3 access logging, secret rotation, customer-managed KMS.
+>   VPC flow logs, S3 access logging, secret rotation, customer-managed KMS. When the caller
+>   passes that declared regime set to the Part 2 gate (the `--compliance` signal), the gate now
+>   **statically verifies** these too — see § _Compliance-conditional rules_ below and
+>   `security-posture-rules.md` § _Gate-enforced compliance rules_. The residue the gate cannot
+>   check (per-bucket/per-secret coverage, true customer-managed-ness, cost comments) stays
+>   authoring-only.
 >
 > Still the **caller's** own generation concern (candidates to migrate here later): the
 > account-hardening `baseline.tf` layer (CloudTrail, GuardDuty, Config, Security Hub).
@@ -87,7 +92,7 @@ the plugin root (`$PLUGIN_ROOT/skills/tf-best-practices/scripts/...`), the same 
 plugin uses for its other scripts:
 
 ```bash
-python3 "$PLUGIN_ROOT/skills/tf-best-practices/scripts/validate-terraform-policy.py" "$TERRAFORM_DIR" --json "$VERDICT_PATH"
+python3 "$PLUGIN_ROOT/skills/tf-best-practices/scripts/validate-terraform-policy.py" "$TERRAFORM_DIR" --json "$VERDICT_PATH" [--compliance soc2,pci,hipaa,fedramp]
 ```
 
 - `$TERRAFORM_DIR` — **required, caller-supplied**: the generated `terraform/` directory
@@ -95,6 +100,12 @@ python3 "$PLUGIN_ROOT/skills/tf-best-practices/scripts/validate-terraform-policy
   always passes the path it wrote Terraform to.
 - `--json $VERDICT_PATH` — optional; writes a machine-readable verdict the caller can merge
   into its own `validation-report.json`.
+- `--compliance <regimes>` — optional caller-context signal: the declared compliance regime
+  set, comma-separated (`soc2,pci,hipaa,fedramp`; any subset). Gates the
+  compliance-conditional rules below. **When absent or empty the checker behaves exactly as
+  before** — no compliance rule fires — so passing it is fully backward compatible. The caller
+  supplies the same normalized set it used to decide what to emit (see
+  `references/security-posture-rules.md` § _Caller-context signals_).
 
 The policy check is one stage of a larger validation flow (`fmt → init → validate → policy`).
 The full protocol — including offline-fallback behavior and how the policy verdict maps into a
@@ -116,6 +127,12 @@ require exit 0. The checker enforces the shared v2 completion contract. Its
 | `1`  | `POLICY_FAIL` | violations present | read `violations[]`, edit the named `.tf` sites, re-run (caller's retry budget) |
 | `2`  | (usage error) | bad path / IO      | surface to user; do not treat as pass                                           |
 
+The `POLICY_OK`/`POLICY_FAIL` line carries a `checks=` list naming the checks that ran; the
+compliance checks appear there **only** when the declared regime set intersects their trigger,
+so an empty or regime-free run lists none of them. An unrecognized compliance regime also prints
+a `POLICY_WARN | unrecognized compliance regime(s): …` line to stderr — advisory only, it does
+not change the exit code.
+
 ### Verdict shape (`--json`)
 
 ```json
@@ -125,7 +142,7 @@ require exit 0. The checker enforces the shared v2 completion contract. Its
   "violations": [
     {
       "check": "policy",
-      "rule": "alb_https_listener | alb_http_redirect | no_tf_files",
+      "rule": "alb_https_listener | alb_http_redirect | no_tf_files | ...compliance_* (see below)",
       "file": "compute.tf",
       "line": 7,
       "severity": "error",
@@ -241,6 +258,26 @@ for the caller, so a false positive would block a real migration).
 > for nested blocks, so a valid HTTPS listener written with a nested `forward { ... }`
 > block is **not** a false failure.
 
+### Compliance-conditional rules (only when `--compliance` is passed)
+
+These run **only** when the caller passes a declared regime via `--compliance` (see Part 2
+above). With no signal they do not run and the verdict is unchanged. Each is fail-open on
+ambiguity, like the baseline rules. Full triggers, fail-open conditions, and the deliberately
+authoring-only residue are documented in `references/security-posture-rules.md`
+§ _Gate-enforced compliance rules_.
+
+- **`compliance_vpc_flow_logs`** (`pci`/`hipaa`/`fedramp`) — a stack that manages an `aws_vpc`
+  must emit an `aws_flow_log`. No managed `aws_vpc` ⇒ fail open.
+- **`compliance_s3_access_logging`** (`pci`/`hipaa`/`fedramp`) — a stack with any `aws_s3_bucket`
+  must wire up S3 access logging: a standalone `aws_s3_bucket_logging` resource **or** an inline
+  `logging {}` block on a bucket. Per-bucket coverage stays authoring-only.
+- **`compliance_customer_managed_kms`** (`pci`/`hipaa`/`fedramp`) — each `aws_secretsmanager_secret`
+  must set `kms_key_id` (absent ⇒ AWS-managed key ⇒ fires, per secret). Any present value
+  (incl. a variable) satisfies it, so an external CMK never false-fires.
+- **`compliance_secret_rotation`** (`soc2`/`pci`/`hipaa`/`fedramp`) — a stack with any
+  `aws_secretsmanager_secret` must emit at least one `aws_secretsmanager_secret_rotation`.
+  Per-secret pairing stays authoring-only.
+
 ## Fixtures (also the checker's regression suite)
 
 `fixtures/terraform-policy/` holds **intentionally-shaped** Terraform used by
@@ -250,9 +287,18 @@ for the caller, so a false positive would block a real migration).
 - `internal-alb-only/` — internal ALB on HTTP → MUST `POLICY_OK` (HTTP allowed internally).
 - `good-https-redirect/` — the correct pattern → `POLICY_OK`.
 
-These are deliberately non-compliant test data (never deployed). They are excluded from the
-repo-wide `checkov` scan via `.checkov.yaml` `skip-path`; do **not** "harden" them — doing so
-breaks the tests that assert the failure paths.
+These are deliberately non-compliant test data (never deployed); they exist only as this
+checker's regression fixtures. Do **not** "harden" them — doing so breaks the tests that
+assert the failure paths.
+
+The **compliance-conditional** fixtures live in a sibling directory,
+`fixtures/terraform-policy-compliance/` (a `good-*` case with every control present, plus one
+`bad-*` case per compliance rule with that single control missing). They are kept separate
+because the baseline good/bad-prefix invariant runs every `terraform-policy/` fixture **without**
+`--compliance` — under which the compliance rules must not fire — so a "bad because a compliance
+control is missing" fixture would read `POLICY_OK` there. The compliance fixtures are exercised
+only with an explicit `--compliance` signal (which also proves the no-signal path leaves them
+passing).
 
 ## Verification
 

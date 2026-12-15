@@ -1372,6 +1372,93 @@ def test_a_native_route_is_pinned_through_its_own_profile_arn_even_when_the_base
     assert not GEN._route_sends_guardrail(msg, guardrail) and not GEN._route_pinned(msg, conditioned, region)
 
 
+# --------------------------------------------------------------------------- EU AI Act regime (B2)
+
+def _regime_run(tmp_path: Path, tier: str, applies: bool, residency: bool = False) -> Path:
+    run = _run(tmp_path, "bma-generate-same-model")
+
+    def set_regime(d):
+        d.setdefault("design_constraints", {})["ai_regime"] = {
+            "value": {"eu_ai_act_tier": tier, "applies": applies}, "chosen_by": "user", "question_id": "AQ1"}
+    _edit(run / "preferences.json", set_regime)
+    if residency:  # a high-risk cross-region profile carries the B3 residency warning the design gate requires
+        warning = {"service": "bedrock-runtime", "target_region": "us-east-1",
+                   "nearest_available": "bedrock-runtime us-east-1 (single-Region profile)",
+                   "impact": "a cross-region inference profile routes data out of the chosen Region; use an in-Region / "
+                             "single-Region profile to keep data residency for the EU AI Act"}
+        _edit(run / "aws-design-ai.json", lambda d: d["regional_warnings"].append(warning))
+    return run
+
+
+def test_high_risk_plan_adds_the_system_card_and_the_act_disclosures(tmp_path: Path) -> None:
+    plan = GEN.build_plan(_regime_run(tmp_path, "high_risk", True, residency=True))
+    assert plan["ai_regime"] == {"eu_ai_act_tier": "high_risk", "applies": True, "high_risk": True}
+    assert GEN.SYSTEM_CARD in plan["manifest"]["agent"]
+    assert sum("EU AI Act high-risk" in d for d in plan["disclosures"]) == 3
+    assert any("Art. 43" in d and "conformity-assessment partner" in d for d in plan["disclosures"])
+
+
+def test_limited_risk_plan_discloses_transparency_without_a_system_card(tmp_path: Path) -> None:
+    plan = GEN.build_plan(_regime_run(tmp_path, "limited", True))
+    assert plan["ai_regime"] == {"eu_ai_act_tier": "limited", "applies": True, "high_risk": False}
+    assert GEN.SYSTEM_CARD not in plan["manifest"]["agent"]
+    assert any("limited-risk" in d and "Art. 50" in d for d in plan["disclosures"])
+
+
+def test_a_minimal_or_absent_regime_adds_no_act_obligation(tmp_path: Path) -> None:
+    plain = GEN.build_plan(_run(tmp_path / "plain", "bma-generate-same-model"))  # no wrapper at all
+    assert plain["ai_regime"] == {"eu_ai_act_tier": "none", "applies": False, "high_risk": False}
+    assert GEN.SYSTEM_CARD not in plain["manifest"]["agent"]
+    assert not any("EU AI Act" in d for d in plain["disclosures"])
+    minimal = GEN.build_plan(_regime_run(tmp_path / "minimal", "minimal", False))
+    assert not any("EU AI Act" in d for d in minimal["disclosures"])
+
+
+_CARD = ("# AI system card\n\nModel: {model}\n\nIntended use: internal summarization of product text.\n"
+         "Data: product copy, no PII.\nLimitations: may hallucinate; English-focused.\n"
+         "Human oversight: a named reviewer can interpret, override and halt the system.\n"
+         "Guardrail: a Bedrock Guardrail is attached on every call; invocation logging is on.\n")
+
+
+def test_check_requires_a_complete_system_card_on_a_high_risk_run(tmp_path: Path) -> None:
+    run = _regime_run(tmp_path, "high_risk", True, residency=True)
+    plan = GEN.build_plan(run)
+    gen = json.loads((run / "generation-ai.json").read_text())
+    model = plan["routes"][0]["aws_model_id"]
+    # keep the fixture's agent files, re-scaffold, then vary only the system card
+    agent = {name: (run / "ai-migration" / name).read_text() for name in GEN.AGENT_FILES}
+    GEN.scaffold(run, plan)
+    for name, text in agent.items():
+        (run / "ai-migration" / name).write_text(text)
+    card = run / GEN.SYSTEM_CARD
+    # 1) a high-risk plan expects the card; absent -> artifact_missing
+    assert "artifact_missing" in {e["code"] for e in GEN.check_generation(gen, plan, run)["errors"]}
+    # 2) a complete card -> ok
+    card.write_text(_CARD.format(model=model))
+    assert GEN.check_generation(gen, plan, run)["ok"], GEN.check_generation(gen, plan, run)
+    # 3) a required section dropped -> system_card_incomplete
+    card.write_text(_CARD.format(model=model).replace(
+        "Human oversight: a named reviewer can interpret, override and halt the system.\n", ""))
+    assert "system_card_incomplete" in {e["code"] for e in GEN.check_generation(gen, plan, run)["errors"]}
+    # 4) the model id not named -> system_card_incomplete
+    card.write_text(_CARD.format(model="some-other-model"))
+    assert "system_card_incomplete" in {e["code"] for e in GEN.check_generation(gen, plan, run)["errors"]}
+
+
+def test_the_per_principal_budget_disclosure_is_always_present(tmp_path: Path) -> None:
+    # ai-security-core.md row 11 (OWASP LLM10) is recommended on every workload and free, so it is
+    # emitted ungated and reaches the README on every run.
+    plan = GEN.build_plan(_run(tmp_path, "bma-generate-same-model"))
+    assert any("per principal" in d and "LLM10" in d for d in plan["disclosures"])
+
+
+def test_high_risk_logging_disclosure_is_a_user_step_without_a_posture(tmp_path: Path) -> None:
+    # The fixture's Q1.5 is none, so no logging posture is set up and enabling it is a user step —
+    # not an extension of a destination that does not exist.
+    plan = GEN.build_plan(_regime_run(tmp_path, "high_risk", True, residency=True))
+    assert any("enable Bedrock model-invocation logging" in d for d in plan["disclosures"])
+
+
 def test_billing_reads_the_model_inside_a_profile_arn() -> None:
     assert GEN.billing(f"arn:aws-us-gov:bedrock:us-gov-west-1:{ACCOUNT}:inference-profile/us-gov.anthropic.claude-sonnet-5") == "marketplace"
 
