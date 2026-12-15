@@ -283,7 +283,7 @@ and conformity assessment.
 This Part maps the posture controls (Parts 1–7) to the **NIST AI Risk Management Framework 1.0**
 functions and the **ISO/IEC 42001:2023** AI-management-system clauses — the same authoring-level
 crosswalk `compliance/compliance-core.md` draws from a regime to its AWS controls. It is governance
-**guidance** for the report and the high-risk system card, not a new emitted Terraform resource and
+**guidance** for the report and the migration README, not a new emitted Terraform resource and
 not a certification. A control still fires only on its own Part 1 / Part 7 trigger; this mapping adds
 no obligation on its own. When no regime or AI-regime applies, Part 1's optional-hardening framing
 is unchanged and this crosswalk is descriptive only.
@@ -318,10 +318,12 @@ The two frameworks, briefly:
 | AI-interaction + AI-content disclosure (Art. 50) | Part 7 limited | Govern, Map | A.8 |
 | Conformity-assessment handoff (Art. 43) | Part 7 high-risk | Govern | Clauses 4–5, external audit |
 
-**Surface it** in the report's AI-security-posture and AI-regulatory-posture sections, and in the
-high-risk system card, so a reader can trace each Bedrock control to the NIST function and the ISO
-clause it serves. It is a mapping, not an attestation: an ISO/IEC 42001 certification and a NIST AI
-RMF profile are organizational programs outside this assessment.
+**Surface it** where the controls are enumerated for the reader: the report's AI-security-posture
+section and the migration README's hardening section, each rendered control named with the NIST
+function and the ISO clause it serves. (The AI-regulatory-posture section and the high-risk system
+card carry the EU AI Act obligations of Part 7, not this per-control crosswalk.) It is a mapping,
+not an attestation: an ISO/IEC 42001 certification and a NIST AI RMF profile are organizational
+programs outside this assessment.
 
 ## What a consuming skill supplies
 
@@ -339,9 +341,10 @@ RMF profile are organizational programs outside this assessment.
    migration artifact. Row 11 (per-principal token budget) is recommended on every workload,
    free, tied to the Bedrock budget the migration already emits. For high-risk, the cross-region
    residency obligation restates the design-time residency gate (`design-ai.md` Step 1) as posture.
-6. **Framework mapping (Part 8)** — when a regime or AI-regime applies, name in the report (and the
-   high-risk system card) the NIST AI RMF function(s) and the ISO/IEC 42001 clause(s) each surfaced
-   control maps to, per the Part 8 crosswalk. It is guidance, not a new resource or an attestation.
+6. **Framework mapping (Part 8)** — when a regime or AI-regime applies, name in the report's
+   AI-security-posture section and the migration README the NIST AI RMF function(s) and the
+   ISO/IEC 42001 clause(s) each rendered control maps to, per the Part 8 crosswalk. It is guidance,
+   not a new resource or an attestation.
 
 Identical for every skill that moves AI to Bedrock, regardless of source cloud.
 

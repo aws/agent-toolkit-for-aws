@@ -135,6 +135,20 @@ def test_part_8_is_guidance_not_a_resource_or_a_certification() -> None:
     assert "adds no obligation on its own" in " ".join(part8.split())
 
 
+def test_part_8_surface_list_names_only_the_surfaces_that_render_the_crosswalk() -> None:
+    # F1 (PR #981): every surface Part 8 names must actually carry the per-control mapping. The
+    # security appendix and the README do; the AI-regulatory appendix and the system card carry the
+    # Part 7 obligations, not this crosswalk — so they must not be named as crosswalk surfaces.
+    part8 = _part_8()
+    surface = " ".join(part8[part8.index("**Surface it**"):].split())
+    assert "AI-security-posture section" in surface and "README" in surface
+    assert "not this per-control crosswalk" in surface  # regulatory appendix / system card disclaimed
+    # consuming item 6 agrees: it names the report's security posture and the README, not the card
+    core = _security_core()
+    item6 = " ".join(core[core.index("6. **Framework mapping (Part 8)**"):core.index("Identical for every skill")].split())
+    assert "AI-security-posture section" in item6 and "README" in item6 and "system card" not in item6
+
+
 def test_high_risk_names_cross_region_residency_and_its_mitigation() -> None:
     text = _security_core()
     part7 = text[text.index("## Part 7"):text.index("## Part 8")]
