@@ -673,7 +673,13 @@ def render_security(ctx: dict) -> str:
         "Generate the migration artifacts for the costed breakdown — the rates and the request-volume assumption — in the README.")
     intro = (f"Your compliance answer ({_and([e(r) for r in regimes])}) calls for hardening the Bedrock integration beyond the "
              "model swap. These controls follow the data classification; the design added none the regime does not need.")
-    return _section("appendix-security", f"<p>{intro}</p>\n{_ul(controls)}\n<p>{cost}</p>")
+    mapping = ("Framework mapping: each control above maps to NIST AI RMF functions and ISO/IEC 42001 clauses — the Bedrock "
+               "Guardrail to Manage and Measure (ISO/IEC 42001 clause 8 and Annex A.6.2); least-privilege IAM to Govern and Manage "
+               "(clause 8); model-invocation logging under a customer-managed KMS key to Measure and Govern (clause 9.1 and Annex "
+               "A.6.2); and the <code>bedrock-runtime</code> VPC endpoint to Manage (clause 8 and Annex A.6.2). It is governance "
+               "guidance, not an ISO/IEC 42001 certification or a NIST AI RMF profile, which are organizational programs beyond "
+               "this assessment.")
+    return _section("appendix-security", f"<p>{intro}</p>\n{_ul(controls)}\n<p>{cost}</p>\n<p>{mapping}</p>")
 
 
 # EU AI Act posture (Part 7 of ai-security-core.md). Rendered only when design_constraints.ai_regime applies.
@@ -688,8 +694,9 @@ def render_ai_regime(ctx: dict) -> str:
     # step the user must take rather than a description of a posture that does not exist.
     has_posture = bool(_regimes(prefs))
     intro = ("Your EU AI Act answer classifies this workload, so the report carries the obligations below. This is a "
-             "regulatory posture scaffolded on the NIST AI RMF (Govern, Map, Measure, Manage) and ISO/IEC 42001, not legal "
-             "advice: you remain responsible for the classification and any conformity assessment.")
+             "regulatory posture informed by the NIST AI RMF (Govern, Map, Measure, Manage) and the ISO/IEC 42001 "
+             "management-system clauses, not legal advice: you remain responsible for "
+             "the classification and any conformity assessment.")
     if tier == "high_risk":
         card = ("<code>ai-system-card.md</code> in the migration folder records" if generated
                 else "an <code>ai-system-card.md</code> artifact (generate the migration artifacts) will record")
@@ -702,6 +709,10 @@ def render_ai_regime(ctx: dict) -> str:
             "least six months (Art. 19), longer where sectoral law requires — this is a step you must take.")
         controls = [
             logging_control,
+            "Data residency (Map / Manage): Bedrock cross-region inference can route a request to another AWS Region. Where the "
+            "design selects an out-of-boundary cross-region inference profile, pin an in-Region model id or an in-boundary geo "
+            "inference profile — or disable cross-region inference — so processing stays in one Region. The design flags this in "
+            "its regional warnings when it occurs, and the AI Act record-keeping window (Art. 19) favors single-Region processing.",
             "Human oversight (Art. 14): a reviewer who can interpret the output, override it, and halt the system must be "
             "documented and operational before go-live. Bedrock does not provide this; it is an application control.",
             "Risk-management system (Art. 9): maintain a continuous identify, evaluate, mitigate and monitor process over the "
