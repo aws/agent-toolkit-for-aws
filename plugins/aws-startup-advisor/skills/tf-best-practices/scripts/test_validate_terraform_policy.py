@@ -1170,6 +1170,7 @@ resource "aws_iam_role_policy" "session_manager" {{
 # ---------------------------------------------------------------------------
 
 GOOD_COMPLIANCE_CONTROLS = COMPLIANCE_FIXTURES / "good-compliance-controls-present"
+GOOD_COMPLIANCE_BASELINE_BUCKETS = COMPLIANCE_FIXTURES / "good-compliance-baseline-buckets"
 BAD_COMPLIANCE_MISSING_FLOW_LOG = COMPLIANCE_FIXTURES / "bad-compliance-missing-flow-log"
 BAD_COMPLIANCE_MISSING_S3_LOGGING = COMPLIANCE_FIXTURES / "bad-compliance-missing-s3-logging"
 BAD_COMPLIANCE_MISSING_KMS = COMPLIANCE_FIXTURES / "bad-compliance-missing-kms"
@@ -1195,6 +1196,32 @@ def test_compliance_controls_present_passes() -> None:
     )
     assert code == 0, out
     assert "POLICY_OK" in out
+
+
+def test_compliance_baseline_only_buckets_pass_under_every_regime() -> None:
+    """Generator-shaped invariant (the real thing the doc wiring promises): the account-baseline
+    buckets a gcp/azure/heroku run emits — with the S3 access logging the baseline specs now
+    require — are POLICY_OK under every gating regime, including a regulated baseline-only
+    migration with no application bucket. Before the baseline specs emitted
+    `aws_s3_bucket_logging`, this stack false-failed `compliance_s3_access_logging` on output
+    that followed every instruction."""
+    # pci/hipaa/fedramp (the s3-logging gating set) and soc2 all pass — no violations.
+    for regime in ("pci", "hipaa", "fedramp", "soc2", _ALL_GATING_REGIMES):
+        code, out = run_policy_validator(
+            GOOD_COMPLIANCE_BASELINE_BUCKETS, compliance=regime
+        )
+        assert code == 0, f"regime={regime}: {out}"
+        assert "POLICY_OK" in out, f"regime={regime}: {out}"
+        assert _rules_for(GOOD_COMPLIANCE_BASELINE_BUCKETS, regime) == set(), (
+            f"regime={regime} must fire no compliance rule: {out}"
+        )
+    # No flag and non-gating frameworks are likewise clean.
+    for regime in (None, "gdpr,ccpa"):
+        code, out = run_policy_validator(
+            GOOD_COMPLIANCE_BASELINE_BUCKETS, compliance=regime
+        )
+        assert code == 0, f"regime={regime}: {out}"
+        assert "POLICY_OK" in out, f"regime={regime}: {out}"
 
 
 def test_compliance_vpc_flow_logs_missing_fails() -> None:
@@ -1414,7 +1441,7 @@ def test_every_compliance_fixture_matches_its_good_bad_prefix() -> None:
     fixtures are meaningless without it)."""
     fixture_dirs = sorted(d for d in COMPLIANCE_FIXTURES.iterdir() if d.is_dir())
     # Exact, not >=: catch deletions. Update deliberately when adding/removing one.
-    assert len(fixture_dirs) == 5, (
+    assert len(fixture_dirs) == 6, (
         f"compliance fixture count changed: {[d.name for d in fixture_dirs]}"
     )
     for fixture in fixture_dirs:

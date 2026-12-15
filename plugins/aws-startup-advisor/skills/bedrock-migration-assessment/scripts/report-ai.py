@@ -75,12 +75,12 @@ USAGE_FILES = ("openai-usage-profile.json", "anthropic-usage-profile.json", "ope
 # exec-access is BMA-specific (the Bedrock model-access go-live section) and is required through the validator's
 # `bedrock` SKILL_PROFILE, not the shared AI_ONLY_REQUIRED_SECTION_IDS, so the cloud-agnostic decision core is untouched.
 SECTIONS = ("decision-summary", "exec-share", "exec-assumptions", "exec-optimization", "exec-risks", "exec-access",
-            "appendix-ai", "appendix-artifacts", "appendix-security", "appendix-config", "appendix-glossary")
+            "appendix-ai", "appendix-artifacts", "appendix-security", "appendix-ai-regime", "appendix-config", "appendix-glossary")
 TITLES = {"decision-summary": "Recommendation", "exec-share": "Leadership brief", "exec-assumptions": "Assumptions",
           "exec-optimization": "Cost optimization", "exec-risks": "Risks", "exec-access": "Bedrock model access",
           "appendix-ai": "Models and workloads",
-          "appendix-artifacts": "Artifacts", "appendix-security": "AI security posture", "appendix-config": "Your answers",
-          "appendix-glossary": "Glossary"}
+          "appendix-artifacts": "Artifacts", "appendix-security": "AI security posture", "appendix-ai-regime": "AI regulatory posture",
+          "appendix-config": "Your answers", "appendix-glossary": "Glossary"}
 DIGEST_META = re.compile(r'<meta name="bma-report-digest" content="([0-9a-f]*)">')
 SECTION_OPEN = re.compile(r"<section\b[^>]*\bid=([\"'])([^\"']+)\1", re.I)
 TOC_HREF = re.compile(r'<nav class="toc"[^>]*>(.*?)</nav>', re.S)
@@ -97,6 +97,7 @@ SECTION_INPUTS = {"decision-summary": "estimation-ai.json, preferences.json or g
                   "exec-risks": "aws-design-ai.json or generation-ai.json", "exec-access": "access-readiness.json (the Access check), when it has been run",
                   "appendix-ai": "aws-design-ai.json or estimation-ai.json",
                   "appendix-artifacts": "generation-ai.json", "appendix-security": "preferences.json",
+                  "appendix-ai-regime": "preferences.json",
                   "appendix-config": "preferences.json", "appendix-glossary": "no artifact"}
 GLOSSARY = (("Amazon Bedrock", "The AWS service that runs foundation models through one API, billed per token."),
             ("Inference profile", "A Bedrock model id with a Geo or global prefix (for example us.) that routes requests across Regions."),
@@ -313,6 +314,17 @@ def _regimes(prefs: dict) -> list[str]:
     return [r for r in values if r and r not in ("none", "unknown")] if isinstance(values, list) else []
 
 
+def _ai_regime(prefs: dict) -> dict:
+    """design_constraints.ai_regime, normalized. An absent or malformed wrapper is out of scope."""
+    wrapper = (prefs.get("design_constraints") or {}).get("ai_regime")
+    value = wrapper.get("value") if isinstance(wrapper, dict) else None
+    if not isinstance(value, dict):
+        return {"eu_ai_act_tier": "none", "applies": False}
+    tier = value.get("eu_ai_act_tier")
+    return {"eu_ai_act_tier": tier if tier in ("high_risk", "limited", "minimal", "none") else "none",
+            "applies": bool(value.get("applies"))}
+
+
 def render_decision(ctx: dict) -> str:
     est, gen = ctx["data"]["estimation-ai.json"], ctx["data"].get("generation-ai.json")
     rec = est["recommendation"]
@@ -397,6 +409,12 @@ def render_assumptions(ctx: dict) -> str:
     note = (est.get("migration_cost_considerations") or {}).get("note")
     if note:
         items.append(e(note))
+    # Surface the Clarify caveats (Q1.5 compliance / AQ1 EU AI Act not confirmed by the user) that
+    # clarify-ai-only.md writes to metadata.report_caveats so the report honors the promise to show
+    # them; without this they were written and never rendered.
+    for caveat in (prefs.get("metadata") or {}).get("report_caveats") or []:
+        if isinstance(caveat, str) and caveat.strip():
+            items.append(e(caveat))
     return _section("exec-assumptions", _ul(items))
 
 
@@ -658,17 +676,74 @@ def render_security(ctx: dict) -> str:
     return _section("appendix-security", f"<p>{intro}</p>\n{_ul(controls)}\n<p>{cost}</p>")
 
 
+# EU AI Act posture (Part 7 of ai-security-core.md). Rendered only when design_constraints.ai_regime applies.
+# No untrusted data reaches this section, so the literals carry their own intentional <code>/<strong> markup.
+def render_ai_regime(ctx: dict) -> str:
+    prefs = ctx["data"]["preferences.json"]
+    regime = _ai_regime(prefs)
+    tier, generated = regime["eu_ai_act_tier"], ctx["generated"]
+    # A security posture (guardrail + invocation logging) is set up only when a compliance regime
+    # was selected (Q1.5) — the same signal that keeps the security appendix. When it was not, a
+    # high-risk run has no logging destination to extend, so the retention obligation becomes a
+    # step the user must take rather than a description of a posture that does not exist.
+    has_posture = bool(_regimes(prefs))
+    intro = ("Your EU AI Act answer classifies this workload, so the report carries the obligations below. This is a "
+             "regulatory posture scaffolded on the NIST AI RMF (Govern, Map, Measure, Manage) and ISO/IEC 42001, not legal "
+             "advice: you remain responsible for the classification and any conformity assessment.")
+    if tier == "high_risk":
+        card = ("<code>ai-system-card.md</code> in the migration folder records" if generated
+                else "an <code>ai-system-card.md</code> artifact (generate the migration artifacts) will record")
+        logging_control = (
+            "Logging retention: the Bedrock model-invocation logs are kept for the AI Act record-keeping window — at least "
+            "six months (Art. 19), longer where sectoral law requires — on the KMS-encrypted, IAM-restricted destination of "
+            "the security posture." if has_posture else
+            "Logging retention: no compliance regime was selected, so the migration configures no invocation-logging posture. "
+            "Enable Bedrock model-invocation logging to a KMS-encrypted, IAM-restricted destination and keep the logs for at "
+            "least six months (Art. 19), longer where sectoral law requires — this is a step you must take.")
+        controls = [
+            logging_control,
+            "Human oversight (Art. 14): a reviewer who can interpret the output, override it, and halt the system must be "
+            "documented and operational before go-live. Bedrock does not provide this; it is an application control.",
+            "Risk-management system (Art. 9): maintain a continuous identify, evaluate, mitigate and monitor process over the "
+            "lifecycle, evidenced by the safety eval and the invocation logs.",
+            f"System card: {card} the intended purpose, the data processed, known limitations, the oversight measure, and the "
+            "model and guardrail configuration — the seed of the Art. 11 technical documentation, not a substitute for it.",
+            "Conformity assessment (Art. 43): outside this assessment, and the procedure depends on the use — most high-risk "
+            "uses (Annex III points 2–8) take the internal-control route (Annex VI, no notified body), while biometrics "
+            "(point 1) may require a notified body. Check which applies and engage your AWS account team and/or an EU AI Act "
+            "conformity-assessment partner; this skill does not perform it.",
+        ]
+        body = f'<p>{e(intro)} This workload is <strong>high-risk</strong>.</p>\n{_ul(controls)}'
+    elif tier == "limited":
+        controls = [
+            "AI-interaction notice (Art. 50(1)): tell people they are interacting with an AI system, unless it is obvious "
+            "from the context. This is separate from the AI-generated-content disclosure below.",
+            "Transparency (Art. 50(2)/(4)): end users must be told the content is AI-generated. Surface the disclosure in "
+            "the product interface; the migration README carries it as a step for the client code.",
+            "Output marking: where the target model supports a machine-readable watermark or provenance metadata, enable it; "
+            "where it does not, the disclosure stays a product-interface obligation on the application.",
+        ]
+        body = f'<p>{e(intro)} This workload is <strong>limited-risk</strong>.</p>\n{_ul(controls)}'
+    else:
+        body = (f'<p>{e(intro)} This workload is <strong>minimal-risk</strong>: no extra EU AI Act obligations apply. '
+                "Re-classifying is your duty if the use changes — a new regulated decision, biometric use, or EU market "
+                "placement can move it into a higher tier.</p>")
+    return _section("appendix-ai-regime", body)
+
+
 RENDERERS = {"decision-summary": render_decision, "exec-share": render_share, "exec-assumptions": render_assumptions,
              "exec-optimization": render_optimization, "exec-risks": render_risks, "exec-access": render_access,
              "appendix-ai": render_ai,
-             "appendix-artifacts": render_artifacts, "appendix-security": render_security, "appendix-config": render_config,
-             "appendix-glossary": render_glossary}
+             "appendix-artifacts": render_artifacts, "appendix-security": render_security, "appendix-ai-regime": render_ai_regime,
+             "appendix-config": render_config, "appendix-glossary": render_glossary}
 
 
 def sections_for(ctx: dict) -> list[str]:
     opps = ctx["data"]["estimation-ai.json"]["optimization_opportunities"]
-    regimes = _regimes(ctx["data"]["preferences.json"])
-    drop = ({"exec-optimization"} if not opps else set()) | ({"appendix-security"} if not regimes else set())
+    prefs = ctx["data"]["preferences.json"]
+    regimes = _regimes(prefs)
+    drop = ({"exec-optimization"} if not opps else set()) | ({"appendix-security"} if not regimes else set()) \
+        | ({"appendix-ai-regime"} if not _ai_regime(prefs)["applies"] else set())
     return [s for s in SECTIONS if s not in drop]
 
 

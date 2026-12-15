@@ -12,7 +12,7 @@ Produces the same `preferences.json` output but with `design_constraints` limite
 
 These rules apply only when `$MIGRATION_DIR/host-answers.json` exists (`SKILL.md` § Combined mode), on the Step 1.5 fast path as well as in Step 2. Everything else in this file is unchanged.
 
-- **Host answers.** For each wrapper in the file's `design_constraints`, copy it into `preferences.json` `design_constraints` as written. The host writes each one with `source: "host:<host_skill>"` and no `question_id`, because its question numbers are not this file's. A `compliance` wrapper replaces Q1.5: do not ask it, do not add the Q1.5 caveat, and record `"Q1.5"` in `metadata.questions_from_host` (create the array), not in the other three lists. A `target_region` wrapper replaces the derivation in Step 3. "Use defaults for the rest" never changes a host answer.
+- **Host answers.** For each wrapper in the file's `design_constraints`, copy it into `preferences.json` `design_constraints` as written. The host writes each one with `source: "host:<host_skill>"` and no `question_id`, because its question numbers are not this file's. A `compliance` wrapper replaces Q1.5: do not ask it, do not add the Q1.5 caveat, and record `"Q1.5"` in `metadata.questions_from_host` (create the array), not in the other three lists. A `target_region` wrapper replaces the derivation in Step 3. AQ1 has no host wrapper in this slice: `readiness.py` `HOST_FIELDS` accepts only `target_region`, `compliance` and `data_classification`, so AQ1 is always asked in combined mode (a host that wrote an `ai_regime` wrapper would fail `host_answers_invalid`). "Use defaults for the rest" never changes a host answer.
 - **Step 1.** When `infrastructure_moves` is `true`, replace the two lines under the heading with: "[host_skill] is moving your infrastructure. These questions cover the AI calls."
 - **Q11.** When the file has `startup_constraints` with a `startup_program_status` wrapper, the host already asked about credits: copy the wrapper into `preferences.json` `startup_constraints` as written, do not ask it, and record `"Q11"` in `metadata.questions_from_host`, not in the other three lists. Otherwise Q11 is still asked.
 - **Step 4.** When `stop_after` is `clarify`, follow `SKILL.md` § Combined mode after the status update instead of continuing to Design.
@@ -64,7 +64,7 @@ Read `$MIGRATION_DIR/migration-preview.json`. Use the first line that matches:
 
 1. The file is missing, `eligible_for_clarify_fast_path` is not `true`, or the validator summary does not report `models_extractable: true`: continue to Step 1.75, then Step 2.
 2. Otherwise (the preview found nothing in `fast_path_blocked_by`): say "Your AI migration looks straightforward: one model to move to Bedrock. I need only a few answers." Run Step 1.75, then ask one batch instead of Step 2's two:
-   - Always: Q1.5 and Q11. Neither is dropped, except when a host answered it (§ Combined mode).
+   - Always: Q1.5, AQ1 and Q11. None is dropped, except when a host answered it (§ Combined mode).
    - Q7, unless measured usage answers it (its _Skip when_ rule). Q3 is never asked.
    - Q1 when `ai_framework_detected` is `null`, and Q6 when `ai_vision_detected` is `null`.
    - Q5 is extracted, because line 1 already required `models_extractable: true`.
@@ -123,7 +123,7 @@ Show the **Models** row under "Detected" only when the validator summary reports
 
 Design chooses each Bedrock model by rule, so this file asks only what the code and the measured usage cannot show. Q2, Q4, Q8, Q9 and Q10 were removed and their numbers are not reused. Questions are presented in two batches with a save after the first. When the two batches together have five questions or fewer left to ask, which is the usual case, present them as one batch under the Batch 1 intro, say "a few questions" in place of "two short sections of questions", and skip the draft save. The user can skip individual questions (defaults applied), say **"use defaults for the rest"** to apply defaults for all remaining questions and proceed immediately, or answer normally.
 
-### Batch 1 — AI Strategy & Setup (Q1–Q5 + Q1.5)
+### Batch 1 — AI Strategy & Setup (Q1–Q5 + Q1.5 + AQ1)
 
 Present with this intro:
 
@@ -204,6 +204,28 @@ Compliance gates Bedrock regions, models, and logging **even though your infrast
 Interpret → `design_constraints.compliance` array (same format as the full flow). An explicit user answer of 1 records `["none"]` with `chosen_by: "user"`. **Skip/default records `["unknown"]`** (never a silent "none" — full-flow Q2 semantics: behaves like "none" for service selection) with `chosen_by: "default"`, `source: "default:Q1.5"` — and append the caveat "Compliance requirements were not confirmed by the user" to `metadata.report_caveats[]` (create the array if absent) so downstream reports surface it.
 
 When Q10.5 sub-question d is asked in the same batch, present the two together under one heading, "Limits on where and how your data is processed", and record each answer under its own question.
+
+## AQ1 — EU AI Act applicability and risk tier
+
+Fires on every AI-only run: a Bedrock workload is always present, and the EU AI Act classifies the **use**, not the model. Ask it after Q1.5, grouped under compliance. Never auto-confirm — the user picks the tier explicitly, the same discipline as Q1.5.
+
+> The EU AI Act applies to AI systems placed on the EU market or whose output is used in the EU, graded by risk tier. Which best describes this workload?
+>
+> 1\) **High-risk** — it informs a regulated decision: credit scoring, hiring or worker management, biometric identification, medical or safety, or access to essential public or private services
+> 2\) **Limited-risk** — users interact with it directly (a chatbot or content generator) but it makes no regulated decision
+> 3\) **Minimal-risk** — deployed in or serving the EU but low-stakes: internal tooling or simple assistance, with no regulated decision and no direct end-user interaction that would need an AI disclosure
+> 4\) **Not sure / N/A**
+
+| Answer         | Obligation impact (surfaced in the report and generated artifacts)                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| High-risk      | Model-invocation-logging retention set to the AI Act record-keeping window; a human-oversight and risk-management note in the report; an `ai-system-card.md` migration artifact; a conformity-assessment specialist handoff |
+| Limited-risk   | A user-facing "content is AI-generated" disclosure requirement in the report and a client-code TODO; output marking where the model supports it                                                                     |
+| Minimal-risk   | No extra obligations; re-classification is the user's duty if the use changes                                                                                                                                       |
+| Not sure / N/A | Treated as out of scope (`none`); nothing is added, and the report carries the AQ1 caveat                                                                                                                           |
+
+**Suggest, never assume, high-risk.** When a signal that already exists in this run points at a regulated or EU deployment — `design_constraints.compliance` includes `gdpr` or `fedramp`, `design_constraints.target_region` is an EU Region (`eu-…`), or (in combined mode) the host's data classification is non-empty — present high-risk (option 1) as the suggested answer and say why. Raise the tier from no other signal, and never infer an industry or use case the user did not state (there is no `vertical` field): the user still chooses explicitly.
+
+Interpret → `design_constraints.ai_regime`, an object `value` `{ "eu_ai_act_tier", "applies" }`: 1 → `{ "eu_ai_act_tier": "high_risk", "applies": true }`, 2 → `{ "eu_ai_act_tier": "limited", "applies": true }`, 3 → `{ "eu_ai_act_tier": "minimal", "applies": true }` (options 1–3 are the in-scope tiers the AQ1 framing grades, so each is `applies: true`), 4 → `{ "eu_ai_act_tier": "none", "applies": false }`. Record `chosen_by: "user"` on an explicit answer. **An explicit option 4 and a skip/default both record `{ "eu_ai_act_tier": "none", "applies": false }`** — option 4 with `chosen_by: "user"`, a skip/default with `chosen_by: "default"`, `source: "default:AQ1"` — and both append the caveat "EU AI Act applicability was not confirmed by the user" to `metadata.report_caveats[]` (create the array if absent), which the report surfaces under Assumptions. Design rejects a contradictory `{ tier, applies }` pair (`high_risk`/`limited` need `applies: true`, `none` needs `false`; `minimal` may be either), so keep the pairing above.
 
 ## Q3 — Monthly AI spend with your current AI providers?
 
@@ -372,6 +394,7 @@ Write `$MIGRATION_DIR/preferences.json`:
 | `questions_extracted`      | `metadata.questions_extracted`               | Array of Q IDs skipped via auto-detect                                                                                                                                                                                                          |
 | `target_region`            | `design_constraints.target_region`           | Derived, precedence: Q1.5 compliance (fedramp → us-gov-west-1, gdpr → eu-west-1, hipaa → us-east-1) > fallback us-east-1. `chosen_by: "derived"`; prompt names the rule applied |
 | `compliance`               | `design_constraints.compliance`              | From Q1.5 — gates Bedrock regions/models                                                                                                                                                                                                        |
+| `ai_regime`                | `design_constraints.ai_regime`               | From AQ1 — object value `{eu_ai_act_tier, applies}`; sets the EU AI Act obligations                                                                                                                                                              |
 | `startup_program_status`   | `startup_constraints.startup_program_status` | From Q11                                                                                                                                                                                                                                        |
 | `ai_framework`             | `ai_constraints.ai_framework`                | From Q1                                                                                                                                                                                                                                         |
 | `ai_monthly_spend`         | `ai_constraints.ai_monthly_spend`            | From Q3, only when measured or stated; otherwise absent                                                                                                                                                                                                                                         |

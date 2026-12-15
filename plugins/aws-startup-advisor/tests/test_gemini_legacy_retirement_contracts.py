@@ -33,7 +33,9 @@ GEMINI_GUIDE = SKILLS / "shared" / "ai" / "ai-gemini-to-bedrock.md"
 GCP_REFS = SKILLS / "gcp-to-aws" / "references"
 ESTIMATE_AI = GCP_REFS / "phases" / "estimate" / "estimate-ai.md"
 SCHEMA_PREFERENCES = GCP_REFS / "shared" / "schema-preferences.md"
-GCP_PRICING_CACHE = GCP_REFS / "shared" / "pricing-cache.md"
+# gcp's source-provider rates (Gemini/OpenAI/Anthropic) and the retirement note live in a
+# file split out of pricing-cache.md so a non-AI estimate does not load them.
+GCP_SOURCE_PROVIDER = GCP_REFS / "shared" / "pricing-cache-source-provider.md"
 
 # Any way a doc names a retired generation: an id (`gemini-2.5-flash`, `gemini-2.0-flash-lite`),
 # a product name ("Gemini 2.5 Pro", "Gemini 2.0 Flash Lite"), or the shorthand used inside
@@ -215,7 +217,7 @@ def test_gemini_guide_legacy_rows_and_cost_note_carry_the_api_date_baselines() -
 
 
 def test_gcp_pricing_cache_marks_retired_rows_and_selects_the_baseline_by_api_and_date() -> None:
-    text = GCP_PRICING_CACHE.read_text(encoding="utf-8")
+    text = GCP_SOURCE_PROVIDER.read_text(encoding="utf-8")
     gemini = _section(text, "### Gemini (Standard Tier)", "### OpenAI (Standard Tier)")
     for model in ("Gemini 2.5 Pro ", "Gemini 2.5 Flash ", "Gemini 2.5 Flash-Lite", "Gemini 2.0 Flash ", "Gemini 2.0 Flash Lite"):
         rows = [ln for ln in gemini.splitlines() if ln.startswith("|") and model in ln]
@@ -278,6 +280,6 @@ def test_assessment_discover_marks_an_unconfirmed_gemini_service_the_way_the_pri
     discover = (SKILLS / "bedrock-migration-assessment" / "references" / "phases" / "discover" / "discover-app-code.md").read_text(encoding="utf-8")
     rule = discover[discover.index("**google-genai mode.**"):].split("\n", 1)[0]
     assert "use `gemini_api`" in rule and "the service could not be confirmed" in rule
-    for path in (SKILLS / "shared" / "ai" / "source-provider-pricing.md", GCP_PRICING_CACHE):
+    for path in (SKILLS / "shared" / "ai" / "source-provider-pricing.md", GCP_SOURCE_PROVIDER):
         note = next(ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.startswith("> **Gemini 2.5 retirement"))
         assert "`gemini_api` source whose evidence `detail` says the service could not be confirmed is `unknown`" in note, path

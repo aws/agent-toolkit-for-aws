@@ -703,7 +703,7 @@ def test_assembler_does_not_wait_for_the_report() -> None:
 
 # The always-on route is not a whole window: Design guarantees one of the two VPC modes, so every run also loads
 # one VPC step file. The manifest says so next to the route, with the two line counts.
-VPC_STEP_FILES = {"generate-terraform-vpc-existing.md": 34, "generate-terraform-vpc-new.md": 137}
+VPC_STEP_FILES = {"generate-terraform-vpc-existing.md": 34, "generate-terraform-vpc-new.md": 148}
 
 
 def test_manifest_says_the_always_on_route_leaves_out_the_one_vpc_file_every_run_loads() -> None:
@@ -711,7 +711,7 @@ def test_manifest_says_the_always_on_route_leaves_out_the_one_vpc_file_every_run
     assert (
         "The always-on Generate route is the part of the `rwx` worker window that every design loads: generate.md, "
         "the `_always` fragments and the assembler. Every run also loads exactly one of the two VPC step files (34 or "
-        "137 lines); they have their own routes because the tool does not evaluate `_when`."
+        "148 lines); they have their own routes because the tool does not evaluate `_when`."
     ) in manifest["_what_this_is"]
     assert "is the `rwx` worker window:" not in manifest["_what_this_is"]
     for name, lines in VPC_STEP_FILES.items():
