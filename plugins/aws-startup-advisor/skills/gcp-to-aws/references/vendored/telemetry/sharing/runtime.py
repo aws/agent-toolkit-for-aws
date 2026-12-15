@@ -1,6 +1,6 @@
 """Where the account helper's SDK environment lives, and how it is installed.
 
-Nothing here reads credentials or imports the SDK. Only the sharing page
+Nothing here reads credentials or imports the SDK. Only the account choice
 installs, after the user chooses account sharing. Hooks only look for the
 environment and never download anything.
 """
@@ -50,7 +50,7 @@ def worker_python():
     """The interpreter that can run the account worker, or None.
 
     An explicitly synced project environment comes first, then the one the
-    sharing page installed, then this interpreter if it already has the SDK.
+    account choice installed, then this interpreter if it already has the SDK.
     """
     synced = _python_in(TELEMETRY / "auth/.venv")
     if synced.is_file():
@@ -144,15 +144,17 @@ def _run(command, deadline, started, stopped, lock, directory):
     try:
         if stopped():
             return "SDK_INSTALL_STOPPED"  # stopped between the check above and `started`
-        return None if process.wait(timeout=remaining) == 0 else "SDK_INSTALL_FAILED"
+        if process.wait(timeout=remaining) == 0:
+            return None
+        return "SDK_INSTALL_STOPPED" if stopped() else "SDK_INSTALL_FAILED"  # a stopped step also exits non-zero
     except subprocess.TimeoutExpired:
         return "SDK_INSTALL_TIMEOUT"
     finally:
         stop(process)
 
 
-def _lock(path, deadline):
-    """Exclude another installer, in this process or another, until the deadline."""
+def _lock(path, deadline, stopped=lambda: False):
+    """Exclude another installer, in this process or another, until the deadline or a stop."""
     import fcntl
 
     descriptor = os.open(str(path), os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -161,7 +163,7 @@ def _lock(path, deadline):
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return descriptor
         except OSError:
-            if time.monotonic() >= deadline:
+            if stopped() or time.monotonic() >= deadline:
                 os.close(descriptor)
                 return None
             time.sleep(0.1)
@@ -192,9 +194,9 @@ def install(timeout, started=lambda process: None, stopped=lambda: False):
         strategies = _strategies(target)
         deadline = time.monotonic() + timeout
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        lock = _lock(target.parent / LOCK_NAME, deadline)
+        lock = _lock(target.parent / LOCK_NAME, deadline, stopped)
         if lock is None:
-            return error("SDK_INSTALL_TIMEOUT")
+            return error("SDK_INSTALL_STOPPED" if stopped() else "SDK_INSTALL_TIMEOUT")
         if installed_python() is not None:
             return {"status": "READY"}  # another installer finished while this one waited
         check = [str(_python_in(target)), "-c", "import botocore, rfc8785"]

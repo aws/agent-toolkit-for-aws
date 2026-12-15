@@ -1,4 +1,4 @@
-"""The account helper environment: where it is found and how the page installs it.
+"""The account helper environment: where it is found and how the account choice installs it.
 
 Every installer here is a local fake. No test downloads anything.
 """
@@ -185,6 +185,22 @@ def test_install_lock_outlives_a_caller_killed_while_a_step_is_writing(home, too
     os.close(freed)
 
 
+def test_stop_ends_the_wait_for_another_installers_lock(home, tool, monkeypatch):
+    path, commands = tool
+    monkeypatch.setattr(runtime, "_base_python", lambda: str(path))
+    lock = home / ".aws-startup-advisor" / runtime.LOCK_NAME
+    lock.parent.mkdir(mode=0o700)
+    held = runtime._lock(lock, time.monotonic() + 5)
+    try:
+        started = time.monotonic()
+        stopped = lambda: time.monotonic() - started > 0.3  # the command is told to stop while it waits
+        assert install(30, stopped=stopped) == {"status": "ERROR", "reasonCode": "SDK_INSTALL_STOPPED"}
+        assert time.monotonic() - started < 3
+        assert commands() == []
+    finally:
+        os.close(held)
+
+
 def test_finished_step_is_never_signalled(home, monkeypatch):
     step = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True)
     step.wait(timeout=10)
@@ -193,9 +209,9 @@ def test_finished_step_is_never_signalled(home, monkeypatch):
     runtime.stop(step)
 
 
-def test_page_on_an_older_python_installs_with_any_newer_one_on_the_path(home, tool, monkeypatch):
+def test_command_on_an_older_python_installs_with_any_newer_one_on_the_path(home, tool, monkeypatch):
     path, commands = tool
-    # The page runs on Python 3.9, and the only newer interpreter is later than any this code names.
+    # The command runs on Python 3.9, and the only newer interpreter is later than any this code names.
     monkeypatch.setattr(runtime, "sys", SimpleNamespace(version_info=(3, 9, 6), executable=sys.executable))
     monkeypatch.setattr(runtime.shutil, "which", lambda name: str(path) if name == "python3.14" else None)
 

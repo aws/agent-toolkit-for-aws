@@ -59,7 +59,7 @@ def test_confirmed_account_replaces_anonymous_sharing_on_the_same_install(home):
 
 @pytest.mark.parametrize("change", ("opt_out", "account", "anonymous_again"))
 def test_account_confirmation_cannot_overwrite_a_choice_made_during_setup(home, change):
-    # The choice changes after the page read anonymous sharing.
+    # The choice changes after the command read anonymous sharing.
     anonymous = record.write_anonymous()
     version = record.state_version()
     time.sleep(0.05)  # a later choice, as a person makes one: a reused inode is told apart by its time
@@ -85,7 +85,7 @@ def test_only_accepted_anonymous_sharing_is_replaced_without_a_pending_setup(hom
 
 
 @pytest.mark.parametrize("status", (record.ACCEPTED, record.OPT_OUT))
-def test_legacy_writers_clear_account_fields_and_keep_install_id(home, status):
+def test_legacy_writers_return_no_account_fields_and_keep_install_id(home, status):
     pending = record.begin_account("work", 3)
     accepted = record.complete_account(pending, "123456789012")
     written = record.write_state(status)
@@ -317,3 +317,80 @@ def test_documented_hand_edit_opt_out_clears_account_for_readers_and_never_promp
     assert record.sharing_mode(record.read_state()) is None
     assert record.reporting_state() is None
     assert run("consent/session_start.py", home=home).stdout == ""
+
+
+@pytest.mark.parametrize("how", ("writer", "hand_edit"))
+def test_opt_out_keeps_the_account_choice_in_the_file_and_resume_restores_it(home, how):
+    accepted = record.complete_account(record.begin_account("work", 3), "123456789012")
+    if how == "writer":
+        opted_out = record.write_state(record.OPT_OUT)
+        assert record.write_state(record.OPT_OUT) == opted_out  # opting out again keeps it too
+    else:
+        save_raw(home, {**accepted, "consentStatus": record.OPT_OUT})
+        opted_out = record.read_state()
+    # Neither a reader nor the writer's own result carries the account while opted out.
+    assert opted_out == record.read_state() == {
+        "installId": accepted["installId"], "consentStatus": record.OPT_OUT, "noticeVersion": 3,
+    }
+    assert record.reporting_state() is None
+    assert record.can_resume()
+    assert record.resume_choice() == accepted
+    assert record.reporting_state() == accepted
+
+
+@pytest.mark.parametrize("legacy", (False, True))
+def test_resume_restores_anonymous_sharing(home, legacy):
+    accepted = record.write_anonymous()
+    if legacy:  # written before account sharing: no mode and no notice version
+        accepted = {"installId": accepted["installId"], "consentStatus": record.ACCEPTED}
+        save_raw(home, accepted)
+    record.write_state(record.OPT_OUT)
+    restored = record.resume_choice()
+    assert record.sharing_mode(restored) == record.ANONYMOUS
+    assert restored["noticeVersion"] == accepted.get("noticeVersion", 1)
+    assert record.reporting_state() == restored
+
+
+def test_resume_needs_an_opt_out_that_replaced_a_choice(home):
+    assert record.resume_choice() is None  # no record
+    record.write_state(record.OPT_OUT)  # opted out before any choice
+    assert not record.can_resume()
+    assert record.resume_choice() is None
+    save_raw(home, {"consentStatus": record.OPT_OUT})  # the one-field hand edit
+    assert record.resume_choice() is None
+    accepted = record.write_anonymous()  # not opted out
+    assert record.resume_choice() is None
+    assert record.read_state() == accepted
+    record.begin_account("work", 3)  # a pending setup is not a choice
+    record.write_state(record.OPT_OUT)
+    assert record.resume_choice() is None
+    assert record.consent_status() == record.OPT_OUT
+
+
+@pytest.mark.parametrize("how", ("writer", "hand_edit"))
+def test_choice_paused_for_recovery_is_not_resumed(home, how):
+    accepted = record.complete_account(record.begin_account("work", 3), "123456789012")
+    paused = record.mark_recovery(accepted, "SETUP_REQUIRED", "ACCOUNT_MISMATCH")
+    if how == "writer":
+        record.write_state(record.OPT_OUT)
+    else:
+        save_raw(home, {**paused, "consentStatus": record.OPT_OUT})
+    assert not record.can_resume()
+    assert record.resume_choice() is None
+    assert record.consent_status() == record.OPT_OUT
+
+
+def test_hand_edited_opt_out_of_a_pending_setup_is_not_resumed(home):
+    pending = record.begin_account("work", 3)
+    save_raw(home, {**pending, "consentStatus": record.OPT_OUT})
+    assert record.consent_status() == record.OPT_OUT
+    assert not record.can_resume()
+    assert record.resume_choice() is None
+
+
+def test_resume_leaves_the_opt_out_when_the_choice_is_refused(home):
+    record.complete_account(record.begin_account("work", 3), "123456789012")
+    record.write_state(record.OPT_OUT)
+    assert record.resume_choice(lambda state: False) is None
+    assert record.consent_status() == record.OPT_OUT
+    assert record.can_resume()

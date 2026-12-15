@@ -7,7 +7,7 @@
 `show` exists so the user reads the notice as *tool output* rather than as model
 prose: tool output reaches the terminal byte for byte, and a paraphrased legal
 notice is not the notice. It is read-only and mints no install ID — printing the
-text is not acknowledgement. Only `accept.py` and `opt_out.py` write.
+text is not acknowledgement. Here only `accept.py` and `opt_out.py` write.
 
 `status` always exits 0: "not recorded" is a state, not an error.
 """
@@ -48,11 +48,17 @@ def status_report():
         )
 
     if status == record.OPT_OUT:
+        turn_on = (
+            'To turn it back on with the choice you had before, run: python3 "%s/cli.py" sharing --resume'
+            % CONSENT_DIR.parent
+            if record.can_resume() else
+            'To turn it back on, run: python3 "%s/cli.py" sharing --change\n'
+            "and answer the notice it prints." % CONSENT_DIR.parent
+        )
         return (
             "Usage data collection: OFF. You opted out, and nothing is sent.\n"
             "Recorded at: %s\n"
-            'To turn it back on, run: python3 "%s/accept.py"'
-            % (record.state_path(), CONSENT_DIR)
+            "%s" % (record.state_path(), turn_on)
         )
 
     # Also what a corrupt record reports: the gate treats the two identically.

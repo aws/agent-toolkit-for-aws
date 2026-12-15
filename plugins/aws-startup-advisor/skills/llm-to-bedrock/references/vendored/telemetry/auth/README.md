@@ -16,7 +16,7 @@ The helper uses Python 3.10+ and the dependencies in this directory's
 Python 3.8+. Botocore's CRT extra supports existing AWS CLI login-session
 profiles as well as the normal SDK credential chain.
 
-`requirements.lock` is `uv.lock` exported with hashes for the sharing page's
+`requirements.lock` is `uv.lock` exported with hashes for the account choice's
 installer. After changing `uv.lock`, regenerate it from this directory:
 
 ```sh
@@ -67,8 +67,8 @@ try:
 except AccountReportingError as error:
     result_for_adapter = error.as_result()
 else:
-    # Pass this result only to the local user interface, never the agent.
-    result_for_page = {"status": "READY", "awsAccountId": account.account_id}
+    # Keep this result local: save the account, never print it to the agent.
+    local_result = {"status": "READY", "awsAccountId": account.account_id}
 ```
 
 This check does not record telemetry consent or authorize a product action.

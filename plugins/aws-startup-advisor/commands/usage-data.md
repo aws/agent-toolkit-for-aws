@@ -49,32 +49,71 @@ $PY "$CONSENT/opt_out.py"
 No confirmation. Asking someone to confirm twice in order to decline is a dark
 pattern.
 
-**`opt-in`** — show the notice first, since acknowledging it is what opting in
-means:
+**`opt-in`** — first restore the choice they had before opting out, if there is
+one:
 
 ```bash
-CONSENT="${CLAUDE_PLUGIN_ROOT}/scripts/telemetry/consent"
+TELEMETRY="${CLAUDE_PLUGIN_ROOT}/scripts/telemetry"
 PY="$(command -v python3 || command -v python || echo 'py -3')"
-$PY "$CONSENT/cli.py" show
+$PY "$TELEMETRY/cli.py" sharing --resume
 ```
 
-Reproduce that output VERBATIM: no summarizing, shortening, translating,
-reordering, or rewriting. It is a legal notice and the exact wording is the
-point. Then ask them to confirm, and only if they do:
+If the output has `"status": "READY"`, sharing is on in the mode named by
+`reportingMode`: say so and stop. Otherwise show the notice, since answering it
+is what opting in means:
 
 ```bash
-CONSENT="${CLAUDE_PLUGIN_ROOT}/scripts/telemetry/consent"
+TELEMETRY="${CLAUDE_PLUGIN_ROOT}/scripts/telemetry"
 PY="$(command -v python3 || command -v python || echo 'py -3')"
-$PY "$CONSENT/accept.py"
+$PY "$TELEMETRY/cli.py" sharing --change
 ```
 
-**`show`** — print the notice, verbatim as above, and change nothing. It writes
-nothing, so do not report it as having changed their setting.
+Reproduce that output VERBATIM, from its first line to its `Notice reference`
+line: no summarizing, shortening, translating, reordering, or rewriting. It is a
+legal notice and the exact wording is the point. It asks the question itself, so
+end your turn there. When they answer, run the one block below that matches the
+answer, with the reference from the last line of the notice. If the reply does
+not pick one of the answers the notice lists, ask which one they mean.
+
+To share with their AWS account (add `--profile NAME` when they name an AWS
+profile):
+
+```bash
+TELEMETRY="${CLAUDE_PLUGIN_ROOT}/scripts/telemetry"
+PY="$(command -v python3 || command -v python || echo 'py -3')"
+$PY "$TELEMETRY/cli.py" sharing --choose account --notice REFERENCE
+```
+
+To share without signing in, or on "yes" to a notice that offers no account
+choice:
+
+```bash
+TELEMETRY="${CLAUDE_PLUGIN_ROOT}/scripts/telemetry"
+PY="$(command -v python3 || command -v python || echo 'py -3')"
+$PY "$TELEMETRY/cli.py" sharing --choose anonymous --notice REFERENCE
+```
+
+Not to share:
+
+```bash
+TELEMETRY="${CLAUDE_PLUGIN_ROOT}/scripts/telemetry"
+PY="$(command -v python3 || command -v python || echo 'py -3')"
+$PY "$TELEMETRY/cli.py" sharing --choose opt-out
+```
+
+Give them the `message` from its output as it is. If its `reasonCode` is
+`NOTICE_NOT_SHOWN` or `NOTICE_RENEWAL_REQUIRED`, show the notice again with
+`sharing --change`.
+
+**`show`** — print the notice with `sharing --change`, verbatim as above, and
+change nothing. It writes nothing, so do not report it as having changed their
+setting.
 
 ## Rules
 
-- Never run `accept.py` unless the user asked to opt in or acknowledged
-  the notice in this conversation. Printing the notice is not acknowledgement.
+- Never run `sharing --choose account` or `sharing --choose anonymous` unless the
+  user chose that answer in this conversation. Printing the notice is not an
+  answer.
 - If a script exits non-zero, relay its stderr as-is. It says exactly what was
   not saved; guessing is worse.
 - Opting out disables nothing. Every skill works identically either way. Say so

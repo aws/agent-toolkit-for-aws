@@ -1,14 +1,8 @@
-"""Short-lived loopback sharing page; account details never reach agent stdout."""
+"""The sharing notice and the user's answer to it; account details never reach agent stdout."""
 
-import hmac
-import http.server
-import json
-import os
-import secrets
+import hashlib
 import signal
-import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 
@@ -20,50 +14,119 @@ import notice
 import record
 from sharing import policy, runtime
 
-MAX_BODY = 4096
-# Left of the page's time for the account check that follows an install.
+# Under the two minutes a host commonly gives one command.
+CHOICE_SECONDS = 100.0
+# Left of that time for the account check that follows an install.
 ACCOUNT_CHECK_SECONDS = 5.0
 ACCOUNT_SAVE_SECONDS = 3.0
 
+# The answers `cli.py sharing --choose` takes.
+CHOICES = {"account": record.AWS_ACCOUNT, "anonymous": record.ANONYMOUS, "opt-out": record.OPT_OUT}
 
-def _open_browser(url, timeout):
-    """Browser helpers cannot print the page capability or outlive launch budget."""
-    process = None
-    try:
-        options = {"start_new_session": True} if os.name == "posix" else {
-            "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP,
-        }
-        process = subprocess.Popen(
-            [sys.executable, str(Path(__file__).with_name("browser.py")), url],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            **options,
-        )
-        return process.wait(timeout=max(0, min(3.0, timeout))) == 0
-    except subprocess.TimeoutExpired:
-        if os.name == "posix":
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except OSError:
-                process.kill()
-        else:
-            try:
-                subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, timeout=.2, check=False)
-            except (OSError, subprocess.TimeoutExpired):
-                process.kill()
-        try:
-            process.wait(timeout=.1)
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-        return False
-    except OSError:
-        return False
+SIGN_IN_HELP = (
+    " Sign in with your existing AWS tool, then choose Sign in and share again. For an"
+    " IAM Identity Center profile, use `aws sso login --profile <your-profile>`. AWS"
+    " sign-in instructions: https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html"
+)
+_SAVED = {
+    record.AWS_ACCOUNT: "Sharing with your AWS account is saved. The account ID is in %s." % record.DISPLAY_STATE_PATH,
+    record.ANONYMOUS: "Anonymous sharing is saved.",
+}
+_OUTCOME = {
+    "OPT_OUT": "No usage data will be sent.",
+    "SIGN_IN_REQUIRED": "Your AWS sign-in needs attention.",
+    "CREDENTIALS_UNAVAILABLE": "Your AWS sign-in needs attention.",
+    "SDK_UNAVAILABLE": "Install the account helper dependencies as described in the telemetry README, then try again.",
+    "SDK_INSTALL_FAILED": "The AWS sign-in helper could not be installed. Check your network connection and that"
+                          " Python can create virtual environments, then choose Sign in and share again.",
+    "SDK_INSTALL_TIMEOUT": "Setting up the AWS sign-in helper took too long. Choose Sign in and share again to retry.",
+    "PYTHON_VERSION_UNSUPPORTED": "Account sharing needs macOS or Linux with Python 3.10 or newer.",
+    "ACCOUNT_REPORTING_DISABLED": "Account sharing is not available in this version.",
+    "CHOICE_BUSY": "Your choice could not be saved while a report was being sent. Choose Sign in and share again.",
+    "CHOICE_CHANGED": "Your choice changed during setup. Ask to change your sharing choice to continue.",
+    "CHOICE_EXPIRED": "Setup took too long. Choose Sign in and share again to retry.",
+    "CHOICE_NOT_SAVED": "Your choice could not be saved.",
+    "OPT_OUT_NOT_SAVED": "Your opt-out could not be saved. Your previous sharing choice is unchanged, so sharing may"
+                         " continue. Try again, or %s." % record.OPT_OUT_BY_HAND,
+    "INTERNAL_ERROR": "Your choice could not be saved.",
+    "NOTICE_NOT_SHOWN": "Your choice was not saved, because the notice has to be shown again first.",
+    "NOTICE_RENEWAL_REQUIRED": "Your choice was not saved, because the notice changed during setup.",
+    "SDK_INSTALL_STOPPED": "Setting up the AWS sign-in helper was interrupted. Choose Sign in and share again to retry.",
+}
+_UNCHECKED = "Your account could not be checked. You can retry or choose another sharing mode."
+_KEPT = {
+    record.ANONYMOUS: " Anonymous sharing is still on.",
+    record.AWS_ACCOUNT: " Sharing with your current AWS account is still on.",
+    None: " Nothing is shared until you choose.",
+}
 
 
 def status_result():
     """Only the mode and bounded outcome may be exposed to the coding agent."""
-    state = record.read_state()
+    return _status(record.read_state())
+
+
+def notice_text():
+    """The notice as the user must see it, ending with the reference of that exact text."""
+    configured = policy.account_policy()
+    return "%s\nNotice reference: %s\n" % (_notice_body(configured), _reference(configured))
+
+
+def show_sharing(change=False):
+    """The notice to relay, or the saved status when there is nothing to ask."""
+    current = status_result()
+    if not change and current["status"] in ("READY", "SKIPPED"):
+        return current
+    return notice_text()
+
+
+def choose(mode, profile=None, reference=None, timeout=CHOICE_SECONDS):
+    """Save the user's answer to the notice. Returns a bounded outcome and a message for them."""
+    try:
+        result = _choose(mode, profile, reference, time.monotonic() + timeout)
+    except Exception as error:
+        if mode == record.OPT_OUT:
+            # A lost opt-out is the one failure that leaves sharing on, so it has its own words.
+            code = "OPT_OUT_NOT_SAVED"
+        else:
+            code = "CHOICE_NOT_SAVED" if isinstance(error, (OSError, ValueError, KeyError, TypeError)) else "INTERNAL_ERROR"
+        result = {"status": "ERROR", "reasonCode": code}
+    if result["status"] == "READY":
+        # The choice is saved before reporting, so a failed report cannot undo acceptance.
+        try:
+            client.send_consent_recorded()
+        except Exception:
+            pass
+    return {**result, "message": _message(result)}
+
+
+def resume_sharing():
+    """Restore the choice a saved opt-out replaced, without showing the notice again."""
+    current = status_result()
+    if current.get("reasonCode") != "OPT_OUT":
+        return current
+    try:
+        restored = record.resume_choice(
+            lambda state: _status(state)["status"] == "READY", timeout=ACCOUNT_SAVE_SECONDS,
+        )
+    except record.StateBusyError:
+        # A report in flight held the record. Nothing changed, and it can be tried again.
+        return {"status": "ERROR", "reasonCode": "CHOICE_BUSY"}
+    except OSError:
+        return {"status": "ERROR", "reasonCode": "CHOICE_NOT_SAVED"}
+    except ValueError:
+        restored = None
+    if restored is None:
+        # No earlier choice, or its notice has changed: the notice has to ask.
+        return {"status": "SETUP_REQUIRED", "reasonCode": "CHOICE_REQUIRED"}
+    try:
+        client.send_consent_recorded()
+    except Exception:
+        pass
+    return status_result()
+
+
+def _status(state):
     if state is None:
         return {"status": "SETUP_REQUIRED", "reasonCode": "CHOICE_REQUIRED"}
     mode = record.sharing_mode(state)
@@ -85,11 +148,17 @@ def status_result():
     return {**result, "status": "READY"}
 
 
-def _account_setup():
-    """What choosing account sharing needs on this computer."""
-    if runtime.worker_python() is not None:
-        return "READY"
-    return "INSTALL" if runtime.can_install() else "UNSUPPORTED"
+def _notice_body(configured):
+    return notice.render_sharing(record.OPT_OUT_INSTRUCTION, configured["noticeText"] if configured else None)
+
+
+def _reference(configured):
+    # Names the exact text and its versions, so an answer cannot be saved against
+    # a notice that was never printed or has changed since.
+    named = "%s\n%s\n%s" % (
+        _notice_body(configured), notice.NOTICE_VERSION, configured["noticeVersion"] if configured else "",
+    )
+    return hashlib.sha256(named.encode("utf-8")).hexdigest()[:12]
 
 
 def _anonymous(state):
@@ -97,7 +166,7 @@ def _anonymous(state):
 
 
 def _failed(result):
-    """A failed account setup for the local page, with the choice now in force."""
+    """A failed account setup, with the choice now in force."""
     state = record.read_state()
     accepted = bool(state) and state["consentStatus"] == record.ACCEPTED
     return {
@@ -106,231 +175,93 @@ def _failed(result):
     }
 
 
-class SharingServer(http.server.ThreadingHTTPServer):
-    """One local interaction, with an ephemeral CSRF token and a fixed origin."""
+def _install(timeout):
+    """Install the account helper, ending it at once if this command is told to stop."""
+    steps, stopped = [], []
 
-    daemon_threads = True
-    block_on_close = False
+    def end(signum, frame):
+        stopped.append(signum)
+        for step in steps:
+            runtime.stop(step)
 
-    def __init__(self, timeout=120.0):
-        super().__init__(("127.0.0.1", 0), SharingHandler)
-        self.token = secrets.token_urlsafe(32)
-        self.origin = "http://127.0.0.1:%d" % self.server_port
-        self.deadline = time.monotonic() + timeout
-        self.finished = threading.Event()
-        self.result = {"status": "SKIPPED", "reasonCode": "CHOICE_CANCELLED"}
-        self.choice_lock = threading.Lock()
-        self.account_policy = policy.account_policy()
-        self.notice_served = False
-        self.choice_saved = False
-        self.installers = []
-        self.closing = threading.Event()
-
-    def handle_error(self, request, client_address):
-        pass  # Raw request/provider errors must not reach agent-visible stderr.
-
-    def view(self):
-        configured = self.account_policy
-        with self.choice_lock:
-            self.notice_served = True
-        state = record.read_state() or {}
-        return {
-            "anonymousNotice": notice.NOTICE_BODY.format(opt_out=record.OPT_OUT_INSTRUCTION),
-            "accountAvailable": configured is not None,
-            "accountSetup": _account_setup() if configured is not None else None,
-            "accountNotice": configured["noticeText"] if configured else None,
-            "selectedAccount": state.get("expectedAccountId"),
-            "selectedProfile": state.get("awsProfile"),
-            **status_result(),
-        }
-
-    def choose(self, body):
-        # Serialize decisions within this page. An account lookup runs outside
-        # this lock so a user can opt out while a provider is still responding.
-        mode = body.get("choice")
-        with self.choice_lock:
-            if self.choice_saved or time.monotonic() >= self.deadline:
-                return {"status": "SKIPPED", "reasonCode": "CHOICE_EXPIRED"}
-            if mode == "OPT_OUT":
-                record.write_state(record.OPT_OUT)
-                result = {"status": "SKIPPED", "reasonCode": "OPT_OUT"}
-            elif mode == "ANONYMOUS":
-                if not self.notice_served:
-                    return {"status": "ERROR", "reasonCode": "NOTICE_NOT_SHOWN"}
-                record.write_anonymous()
-                result = {"status": "READY", "reportingMode": "ANONYMOUS"}
-            elif mode == "AWS_ACCOUNT":
-                configured = self.account_policy
-                if configured is None:
-                    return {"status": "ERROR", "reasonCode": "ACCOUNT_REPORTING_DISABLED"}
-                if not self.notice_served:
-                    return {"status": "ERROR", "reasonCode": "NOTICE_NOT_SHOWN"}
-                if policy.account_policy() != configured:
-                    return {"status": "SETUP_REQUIRED", "reasonCode": "NOTICE_RENEWAL_REQUIRED"}
-                # Accepted anonymous sharing stays in force until the account is
-                # confirmed. Any other choice is cleared now, as a switch must be.
-                before = record.read_state()
-                if _anonymous(before):
-                    if body.get("awsProfile") is not None and not record.valid_profile(body["awsProfile"]):
-                        raise ValueError("INVALID_PROFILE")
-                    pending, version = None, record.state_version()
-                else:
-                    pending, version = record.begin_account(body.get("awsProfile"), configured["noticeVersion"]), None
-                result = None
-            else:
-                return {"status": "ERROR", "reasonCode": "INVALID_CHOICE"}
-            if result is not None:
-                self.result = result
-                self.choice_saved = True
-
-        if result is not None:
-            return self.finish_choice(result)
-
-        # This is the only UI path that loads the credential adapter.
-        from sharing import credentials
-        if runtime.worker_python() is None:
-            # A choice saved on this page, or the page closing, ends the install.
-            installed = runtime.install(
-                self.deadline - time.monotonic() - ACCOUNT_CHECK_SECONDS, self.installers.append,
-                lambda: self.choice_saved or self.closing.is_set(),
-            )
-            if installed["status"] != "READY":
-                return _failed(installed)
-        remaining = min(3.0, self.deadline - time.monotonic())
-        if remaining <= 0:
-            return {"status": "SKIPPED", "reasonCode": "CHOICE_EXPIRED"}
-        prepared = credentials.prepare_account(body.get("awsProfile"), timeout=remaining)
-        with self.choice_lock:
-            if self.choice_saved or time.monotonic() >= self.deadline:
-                return {"status": "SKIPPED", "reasonCode": "CHOICE_EXPIRED"}
-            if prepared.get("status") != "READY":
-                return _failed(prepared)
-            if policy.account_policy() != configured:
-                return {"status": "SETUP_REQUIRED", "reasonCode": "NOTICE_RENEWAL_REQUIRED"}
-            if pending is None:
-                try:
-                    # Long enough for an anonymous report in flight to finish.
-                    saved = record.accept_account(
-                        before, version, prepared["awsAccountId"], body.get("awsProfile"),
-                        configured["noticeVersion"], timeout=ACCOUNT_SAVE_SECONDS,
-                    )
-                except record.StateBusyError:
-                    return _failed({"status": "ERROR", "reasonCode": "CHOICE_BUSY"})
-            else:
-                saved = record.complete_account(pending, prepared["awsAccountId"])
-            if not saved:
-                return {"status": "SETUP_REQUIRED", "reasonCode": "CHOICE_CHANGED"}
-            self.result = {"status": "READY", "reportingMode": "AWS_ACCOUNT"}
-            self.choice_saved = True
-        # Private local browser response, never returned by open_sharing.
-        return self.finish_choice({**self.result, "awsAccountId": prepared["awsAccountId"]})
-
-    def finish_choice(self, response):
-        # The choice is saved before reporting. Claim it under choice_lock, but
-        # leave that lock free during transport. Duplicate clicks cannot send a
-        # second acknowledgement, and a failed report cannot undo acceptance.
+    previous = {}
+    for number in (signal.SIGINT, signal.SIGTERM):
         try:
-            if self.result["status"] == "READY":
-                client.send_consent_recorded()
-        except Exception:
-            pass
-        finally:
-            # Normal completion follows the attempt; the page deadline still
-            # bounds open_sharing if acknowledgement takes too long.
-            self.finished.set()
-        return response
-
-
-class SharingHandler(http.server.BaseHTTPRequestHandler):
-    def setup(self):
-        super().setup()
-        self.connection.settimeout(2.0)
-
-    def log_message(self, *args):
-        pass
-
-    def reply(self, code, body, content_type="application/json"):
-        if not isinstance(body, bytes):
-            body = json.dumps(body).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
-        self.end_headers()
-        self.wfile.write(body)
-
-    def allowed(self, private=False, mutation=False):
-        if self.headers.get("Host") != self.server.origin[len("http://"):]:
-            return False
-        if mutation and self.headers.get("Origin") != self.server.origin:
-            return False
-        if self.headers.get("Origin") not in (None, self.server.origin):
-            return False
-        if private:
-            value = self.headers.get("X-Sharing-Token", "")
-            if not hmac.compare_digest(value, self.server.token):
-                return False
-        return time.monotonic() < self.server.deadline
-
-    def do_GET(self):
-        if not self.allowed(private=self.path == "/state"):
-            self.reply(403, {"status": "ERROR", "reasonCode": "REQUEST_DENIED"})
-            return
-        if self.path == "/state":
-            self.reply(200, self.server.view())
-        elif self.path in ("/", "/page.js"):
-            filename = "page.html" if self.path == "/" else "page.js"
-            mime = "text/html; charset=utf-8" if self.path == "/" else "text/javascript; charset=utf-8"
-            self.reply(200, Path(__file__).with_name(filename).read_bytes(), mime)
-        else:
-            self.reply(404, {"status": "ERROR", "reasonCode": "NOT_FOUND"})
-
-    def do_POST(self):
-        if self.path != "/choice" or not self.allowed(private=True, mutation=True):
-            self.reply(403, {"status": "ERROR", "reasonCode": "REQUEST_DENIED"})
-            return
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= MAX_BODY or self.headers.get("Content-Type") != "application/json":
-                raise ValueError("invalid request")
-            body = json.loads(self.rfile.read(length).decode("utf-8"))
-            if not isinstance(body, dict) or set(body) - {"choice", "awsProfile"}:
-                raise ValueError("invalid choice")
-            self.reply(200, self.server.choose(body))
-        except (OSError, ValueError, KeyError, TypeError):
-            self.reply(400, {"status": "ERROR", "reasonCode": "CHOICE_NOT_SAVED"})
-        except Exception:
-            self.reply(500, {"status": "ERROR", "reasonCode": "INTERNAL_ERROR"})
-
-
-def open_sharing(change=False, timeout=120.0, opener=None):
-    """Open locally, returning bounded output even if no browser is available."""
-    current = status_result()
-    if not change and current["status"] in ("READY", "SKIPPED"):
-        return current
-    server = SharingServer(timeout=timeout)
-    thread = threading.Thread(target=lambda: server.serve_forever(poll_interval=.05), daemon=True)
-    thread.start()
+            if signal.getsignal(number) is not signal.SIG_IGN:  # one the caller ignores stays ignored
+                previous[number] = signal.signal(number, end)
+        except ValueError:
+            pass  # not the main thread, where a signal cannot arrive either
     try:
-        # A fragment is not sent in HTTP requests or server logs. Never print
-        # this URL: the page and its account details belong to the local user.
-        try:
-            url = server.origin + "/#" + server.token
-            opened = opener(url) if opener else _open_browser(url, server.deadline - time.monotonic())
-        except Exception:
-            opened = False
-        if not opened:
-            return {"status": "SKIPPED", "reasonCode": "BROWSER_UNAVAILABLE"}
-        server.finished.wait(max(0, server.deadline - time.monotonic()))
-        return server.result
+        return runtime.install(timeout, steps.append, lambda: bool(stopped))
     finally:
-        server.closing.set()
-        for installer in list(server.installers):
-            runtime.stop(installer)
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=1.0)
+        for number, handler in previous.items():
+            if handler is not None:  # None is a handler Python did not install and cannot put back
+                signal.signal(number, handler)
+
+
+def _message(result):
+    if result["status"] == "READY":
+        return _SAVED[result["reportingMode"]]
+    text = _OUTCOME.get(result.get("reasonCode"), _UNCHECKED)
+    if "currentChoice" in result:
+        text += _KEPT.get(result["currentChoice"], "")
+    return text + (SIGN_IN_HELP if result["status"] == "SIGN_IN_REQUIRED" else "")
+
+
+def _choose(mode, profile, reference, deadline):
+    if mode == record.OPT_OUT:
+        # Long enough for a report in flight to finish, so declining is not refused for it.
+        record.write_state(record.OPT_OUT, timeout=ACCOUNT_SAVE_SECONDS)
+        return {"status": "SKIPPED", "reasonCode": "OPT_OUT"}
+    if mode not in (record.ANONYMOUS, record.AWS_ACCOUNT):
+        return {"status": "ERROR", "reasonCode": "INVALID_CHOICE"}
+    configured = policy.account_policy()
+    if mode == record.AWS_ACCOUNT and configured is None:
+        return {"status": "ERROR", "reasonCode": "ACCOUNT_REPORTING_DISABLED"}
+    if reference != _reference(configured):
+        return {"status": "ERROR", "reasonCode": "NOTICE_NOT_SHOWN"}
+    if mode == record.ANONYMOUS:
+        record.write_anonymous()
+        return {"status": "READY", "reportingMode": record.ANONYMOUS}
+
+    if runtime.worker_python() is None and not runtime.can_install():
+        return _failed({"status": "ERROR", "reasonCode": "PYTHON_VERSION_UNSUPPORTED"})
+
+    # Accepted anonymous sharing stays in force until the account is confirmed.
+    # Any other choice is cleared now, as a switch must be.
+    before = record.read_state()
+    if _anonymous(before):
+        if profile is not None and not record.valid_profile(profile):
+            raise ValueError("INVALID_PROFILE")
+        pending, version = None, record.state_version()
+    else:
+        pending, version = record.begin_account(profile, configured["noticeVersion"]), None
+
+    # This is the only path here that loads the credential adapter.
+    from sharing import credentials
+    if runtime.worker_python() is None:
+        installed = _install(deadline - time.monotonic() - ACCOUNT_CHECK_SECONDS)
+        if installed["status"] != "READY":
+            return _failed(installed)
+    remaining = min(3.0, deadline - time.monotonic())
+    if remaining <= 0:
+        return {"status": "SKIPPED", "reasonCode": "CHOICE_EXPIRED"}
+    prepared = credentials.prepare_account(profile, timeout=remaining)
+    if prepared.get("status") != "READY":
+        return _failed(prepared)
+    if policy.account_policy() != configured:
+        return {"status": "SETUP_REQUIRED", "reasonCode": "NOTICE_RENEWAL_REQUIRED"}
+    if pending is None:
+        try:
+            # Long enough for an anonymous report in flight to finish.
+            saved = record.accept_account(
+                before, version, prepared["awsAccountId"], profile,
+                configured["noticeVersion"], timeout=ACCOUNT_SAVE_SECONDS,
+            )
+        except record.StateBusyError:
+            return _failed({"status": "ERROR", "reasonCode": "CHOICE_BUSY"})
+    else:
+        saved = record.complete_account(pending, prepared["awsAccountId"])
+    if not saved:
+        return {"status": "SETUP_REQUIRED", "reasonCode": "CHOICE_CHANGED"}
+    return {"status": "READY", "reportingMode": record.AWS_ACCOUNT}

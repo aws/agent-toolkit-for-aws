@@ -27,7 +27,7 @@ cli.py             read-only host/consent status and explicit reconciliation
 PROTOCOL.md        CLI-host workflow using the existing notice exchange
 sync_bundles.py    generate/check standalone migration-skill bundles
 auth/             optional AWS account lookup and proof preparation (Python 3.10+)
-sharing/          local three-choice page, release policy, and bounded account worker
+sharing/          the three-choice notice, release policy, and bounded account worker
 ```
 
 Two directories, two jobs: `consent/` decides, `metric_emission/` sends. Every

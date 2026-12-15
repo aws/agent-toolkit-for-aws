@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""The approved usage-data notice. Text only — no state, no filesystem, no imports
-but textwrap, so legal can review this file without reading any logic.
+"""The approved usage-data notice and the words around it. Text only — no state, no
+filesystem, no imports but textwrap, so legal can review this file without reading
+any logic.
 
 Do not rephrase, reorder or trim NOTICE_BODY. Line breaks are the only formatting
 liberty, and they are applied at print time rather than written here.
@@ -40,6 +41,38 @@ ACKNOWLEDGE_PROMPT = (
 
 # TODO(StartupEngBlend-3621): confirm both substitutions with legal.
 
+# Shown when the release offers sharing with an AWS account. The account notice
+# itself is not here: it ships in sharing/policy.json and is printed as it is.
+ANONYMOUS_HEADING = "Anonymous usage data"
+ACCOUNT_HEADING = "Reporting with your AWS account"
+DELETION_HEADING = "Delete data you already shared"
+DELETION_BODY = (
+    "Choosing not to share stops future reports from this computer. It does not "
+    "delete data already sent.",
+    "If you have an AWS account, open an AWS Support case "
+    "(https://console.aws.amazon.com/support/home): Account and Billing Support > "
+    "General Info and Getting Started > Data Privacy Query. Say it is for AWS "
+    "Startup Advisor usage data. Include the installId from "
+    "~/.aws-startup-advisor/plugin-telemetry.json, which every report carries. For "
+    "reports shared with your AWS account, also include that account ID.",
+    "If you have no AWS account or console access, use the AWS data request form "
+    "(https://pages.awscloud.com/DSAR_RTF.html).",
+)
+CHOICE_PROMPT = (
+    "Choose how you share usage data. You can continue your work with any choice, "
+    "and nothing is shared until you answer. Reply with one of:"
+)
+CHOICE_OPTIONS = (
+    "1. Sign in and share. This uses your default AWS credentials, or the AWS\n"
+    "     profile you name.",
+    "2. Share without signing in",
+    "3. Continue without sharing",
+)
+FIRST_TIME_NOTE = (
+    "The first time, option 1 downloads the AWS sign-in helper into "
+    "~/.aws-startup-advisor. It can take a minute."
+)
+
 # 79, not 80, so a terminal reserving a cell for the cursor does not re-wrap.
 WRAP_WIDTH = 79
 
@@ -61,3 +94,26 @@ def render(opt_out):
     """
     body = _wrap(NOTICE_BODY.format(opt_out=opt_out))
     return "%s\n\n%s\n\n%s\n" % (NOTICE_TITLE, body, _wrap(ACKNOWLEDGE_PROMPT))
+
+
+def render_sharing(opt_out, account_notice=None):
+    """The notice with its choices, as the user must see it.
+
+    Without `account_notice` this is `render`, unchanged. With it, the account
+    notice is printed exactly as given, since it is approved text from the release.
+    """
+    if account_notice is None:
+        return render(opt_out)
+    parts = [
+        NOTICE_TITLE,
+        ANONYMOUS_HEADING,
+        _wrap(NOTICE_BODY.format(opt_out=opt_out)),
+        ACCOUNT_HEADING,
+        account_notice.strip("\n"),
+        DELETION_HEADING,
+        *[_wrap(paragraph) for paragraph in DELETION_BODY],
+        _wrap(CHOICE_PROMPT),
+        "\n".join("  " + option for option in CHOICE_OPTIONS),
+        _wrap(FIRST_TIME_NOTE),
+    ]
+    return "\n\n".join(parts) + "\n"

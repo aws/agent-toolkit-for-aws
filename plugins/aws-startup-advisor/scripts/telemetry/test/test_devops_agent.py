@@ -109,7 +109,6 @@ class TestBundle:
             "auth/uv.lock", "auth/requirements.lock", "auth/README.md", "sharing/__init__.py", "sharing/README.md",
             "sharing/policy.py", "sharing/policy.json", "sharing/credentials.py", "sharing/runtime.py",
             "sharing/worker.py", "sharing/ui.py",
-            "sharing/page.html", "sharing/page.js", "sharing/browser.py",
         }
 
 

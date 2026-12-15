@@ -6,7 +6,8 @@
 The command the notice names, and the only way to opt out — there is no
 environment variable, because the record file is the single source of truth.
 Writes {"installId": "<uuid>", "consentStatus": "OPT_OUT"}.
-The shared atomic writer clears the account, profile, mode, and pending setup.
+The shared atomic writer clears a pending setup and keeps the choice being
+replaced in the file, so `cli.py sharing --resume` can restore it later.
 
 Recording the opt-out is also what stops the session-start hook raising the notice
 again, so it has to be written down as deliberately as an acknowledgement. An
