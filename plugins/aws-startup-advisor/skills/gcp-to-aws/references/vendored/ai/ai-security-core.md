@@ -113,9 +113,10 @@ the request — flag it against a GDPR or data-residency requirement, the same c
 phase's cross-region residency rule.
 
 This subsection **discloses** the posture; it is not a model filter, a user requirement, or any
-Terraform/SCP emission. Name the chosen target's retention requirement (none-capable vs
-`aws_review`-required) in the design summary and in the Part 6 report so a buyer sees it before
-cutover.
+Terraform/SCP emission. Name the chosen target's retention requirement — `aws_review`-required
+for a Covered Model, otherwise model-specific and authoritative in `abuse-detection.html` (do not
+assume ZDR/`none`; e.g. most OpenAI models reach `none` only via OpenAI ZDR enrollment) — in the
+design summary and in the Part 6 report so a buyer sees it before cutover.
 
 ---
 
@@ -245,7 +246,8 @@ volume assumption.
 **Report** — an "AI Security Posture" subsection: guardrail policies enabled, PII
 handling (block/mask), network path (PrivateLink or public + why), logging + KMS +
 retention, IAM least-privilege, the data-governance statement, and the **data-retention
-posture** (each target's retention mode — ZDR/`none` vs `aws_review`-required — and any
+posture** (each target's retention mode — `aws_review`-required for a Covered Model, otherwise
+model-specific per `abuse-detection.html` and not assumed ZDR/`none` — and any
 trusted-program exception, per § Data-retention posture (ZDR)). Include the
 endpoint-tension note when a Mantle-only need exists.
 
