@@ -673,11 +673,12 @@ def render_security(ctx: dict) -> str:
         "Generate the migration artifacts for the costed breakdown — the rates and the request-volume assumption — in the README.")
     intro = (f"Your compliance answer ({_and([e(r) for r in regimes])}) calls for hardening the Bedrock integration beyond the "
              "model swap. These controls follow the data classification; the design added none the regime does not need.")
-    mapping = ("Framework mapping: these controls map to the NIST AI RMF functions (Govern, Map, Measure, Manage) and the "
-               "ISO/IEC 42001 management-system clauses — the Guardrail and per-principal budget to Manage, invocation logging "
-               "and the safety eval to Measure, and least-privilege IAM to Govern — as the crosswalk in Part 8 of the AI security "
-               "posture sets out. It is governance guidance, not an ISO/IEC 42001 certification or a NIST AI RMF profile, which are "
-               "organizational programs beyond this assessment.")
+    mapping = ("Framework mapping: each control above maps to NIST AI RMF functions and ISO/IEC 42001 clauses — the Bedrock "
+               "Guardrail to Manage and Measure (ISO/IEC 42001 clause 8 and Annex A.6.2); least-privilege IAM to Govern and Manage "
+               "(clause 8); model-invocation logging under a customer-managed KMS key to Measure and Govern (clause 9.1 and Annex "
+               "A.6.2); and the <code>bedrock-runtime</code> VPC endpoint to Manage (clause 8 and Annex A.6.2). It is governance "
+               "guidance, not an ISO/IEC 42001 certification or a NIST AI RMF profile, which are organizational programs beyond "
+               "this assessment.")
     return _section("appendix-security", f"<p>{intro}</p>\n{_ul(controls)}\n<p>{cost}</p>\n<p>{mapping}</p>")
 
 
@@ -693,8 +694,8 @@ def render_ai_regime(ctx: dict) -> str:
     # step the user must take rather than a description of a posture that does not exist.
     has_posture = bool(_regimes(prefs))
     intro = ("Your EU AI Act answer classifies this workload, so the report carries the obligations below. This is a "
-             "regulatory posture mapped to the NIST AI RMF (Govern, Map, Measure, Manage) and the ISO/IEC 42001 "
-             "management-system clauses (the Part 8 framework crosswalk), not legal advice: you remain responsible for "
+             "regulatory posture informed by the NIST AI RMF (Govern, Map, Measure, Manage) and the ISO/IEC 42001 "
+             "management-system clauses, not legal advice: you remain responsible for "
              "the classification and any conformity assessment.")
     if tier == "high_risk":
         card = ("<code>ai-system-card.md</code> in the migration folder records" if generated

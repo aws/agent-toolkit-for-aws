@@ -449,8 +449,15 @@ def test_the_security_appendix_names_the_nist_iso_framework_mapping(tmp_path: Pa
     ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
     html = REPORT.render_security(ctx)
     assert "Framework mapping" in html and "NIST AI RMF" in html and "ISO/IEC 42001" in html
-    for fn in ("Govern", "Map", "Measure", "Manage"):
+    for fn in ("Govern", "Measure", "Manage"):
         assert fn in html, fn
+    # F1: the mapping is built from the controls actually rendered, each paired with an ISO/IEC
+    # 42001 clause — and it must not point the reader at a Part 8 crosswalk file they do not have.
+    for control in ("Guardrail", "least-privilege IAM", "model-invocation logging", "VPC endpoint"):
+        assert control in html, control
+    for clause in ("clause 8", "clause 9.1", "Annex A.6.2"):
+        assert clause in html, clause
+    assert "Part 8" not in html and "crosswalk" not in html
     assert "not an ISO/IEC 42001 certification" in html  # a mapping, not an attestation
 
 
@@ -466,8 +473,10 @@ def test_a_high_risk_run_names_the_cross_region_residency_obligation(tmp_path: P
     text = REPORT.render_ai_regime(_regime_ctx(tmp_path, ["hipaa"]))
     assert "cross-region inference" in text and ("residency" in text or "single-Region" in text)
     assert "in-Region" in text or "disable cross-region inference" in text
-    # the regulatory posture intro now points at the Part 8 NIST/ISO crosswalk, not a bare "scaffold"
-    assert "mapped to the NIST AI RMF" in text and "ISO/IEC 42001" in text
+    # the regulatory posture intro names the NIST/ISO frameworks without pointing the reader at a
+    # Part 8 crosswalk file they do not have (F1)
+    assert "informed by the NIST AI RMF" in text and "ISO/IEC 42001" in text
+    assert "Part 8" not in text and "crosswalk" not in text
 
 
 def test_a_limited_risk_run_omits_the_residency_obligation(tmp_path: Path) -> None:

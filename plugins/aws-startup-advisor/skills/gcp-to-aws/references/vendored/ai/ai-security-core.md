@@ -306,7 +306,8 @@ The two frameworks, briefly:
 | Contextual grounding / relevance | Part 1 row 4 | Measure | A.6.2 |
 | Network isolation (Bedrock VPC endpoints) | Part 1 row 5 | Manage | A.6.2, 8 |
 | Model-invocation logging + KMS | Part 1 row 6 | Measure, Govern | 9.1, A.6.2 (event logging) |
-| Least-privilege IAM / `GuardrailIdentifier` | Part 1 rows 7–8 / Part 4 | Govern, Manage | 8, A.4 |
+| Least-privilege IAM / `GuardrailIdentifier` | Part 1 row 7 / Part 4 | Govern, Manage | 8 |
+| CMK encryption of guardrails, KB, agent memory, customization | Part 1 row 8 | Manage | 8, A.7 |
 | Agent tool-scoping + human-in-the-loop | Part 1 row 9 | Manage, Govern | A.9 |
 | Safety / jailbreak eval | Part 1 row 10 / Part 6 | Measure | 9.1, A.6.2 (verification & validation) |
 | Per-principal token budget + throttle (OWASP LLM10) | Part 1 row 11 | Manage | 8 |
