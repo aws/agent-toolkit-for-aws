@@ -67,12 +67,12 @@ AI_ACT_TIERS = ("high_risk", "limited", "minimal", "none")
 DATA_RETENTION_MODES = ("none", "default", "aws_review", "unknown")
 # Per-row (and rolled-up) retention posture. design-ai.md Step 1; schema-design-aws-ai.md.
 RETENTION_POSTURES = ("zdr_enforced", "aws_review_required", "excluded_retention_required", "trusted_program_exception")
-# The stable floor of retention-requiring (Covered) model ids the ZDR filter enforces, mirroring
-# ai-model-lifecycle.md § Data-retention eligibility (allowed_modes), verified 2026-12-15: these are
-# NOT none-capable, so a data_retention_mode=none design must never mark them zdr_enforced. The
-# broader "OpenAI models are none-capable only after the ZDR opt-in" nuance is the agent's per that
-# section, not the validator's — this set is the hard floor. Match on the CRIS-prefix-stripped id.
-# UPDATE this set whenever that section's retention-requiring list changes.
+# Retention-requiring model ids the ZDR filter enforces, mirroring ai-model-lifecycle.md
+# § Data-retention eligibility (allowed_modes), verified 2026-12-15: these are NOT none-capable, so a
+# data_retention_mode=none design must never mark them zdr_enforced. Match on the CRIS-stripped id.
+# UPDATE these when that section's retention-requiring list changes.
+# Covered Models (Anthropic human-review / no-ZDR): usable under none only via EFS/EDC
+# (trusted_program_exception); GPT-6 Cyber never (excluded_retention_required).
 COVERED_MODEL_IDS = frozenset({
     "anthropic.claude-fable-5", "anthropic.claude-fable-5-1", "anthropic.claude-fable-5-2",
     "openai.gpt-6-cyber",
@@ -83,6 +83,20 @@ COVERED_MODEL_PREFIXES = ("anthropic.claude-mythos",)  # gated-preview Covered M
 def _is_covered_model(aws_model_id: Any) -> bool:
     base = CRIS_PREFIX.sub("", str(aws_model_id or ""))
     return base in COVERED_MODEL_IDS or base.startswith(COVERED_MODEL_PREFIXES)
+
+
+def _needs_zdr_optin(aws_model_id: Any) -> bool:
+    """A general OpenAI model: retains by default, none-capable ONLY after the OpenAI ZDR opt-in
+    (abuse-detection.html). The gpt-oss open-weight models are excluded from retention entirely."""
+    base = CRIS_PREFIX.sub("", str(aws_model_id or ""))
+    return base.startswith("openai.") and "gpt-oss" not in base
+
+
+def _requires_retention(aws_model_id: Any) -> bool:
+    """True when the target is not none-capable on its own: a Covered Model, or a general OpenAI
+    model that needs the ZDR opt-in. Such a row can never be a plain zdr_enforced under mode none —
+    it is trusted_program_exception (named program) or excluded_retention_required."""
+    return _is_covered_model(aws_model_id) or _needs_zdr_optin(aws_model_id)
 # A regional_warnings entry counts as the B3 residency flag only when its text names data
 # residency or an in-/single-Region recommendation — the words design-ai.md tells the model to
 # use. "cross-region" alone is not enough: an unrelated note ("the us. cross-region profile was
@@ -704,13 +718,15 @@ def _check_gateway_disclosed(block: dict, row: dict, capability_gaps: list[dict]
 def _check_retention(design: dict, bedrock_rows: list[dict], mode: str, errors: list) -> None:
     """Enforce the ZDR eligibility gate (ai-model-lifecycle.md § Data-retention eligibility).
     FAIL CLOSED: an unread or `unknown` mode is never ZDR, so no row or rollup may assert it. Under
-    mode `none`, a Covered Model can never be zdr_enforced, and a workload whose only viable model
-    requires retention is excluded_retention_required (recommend_stay + a named retention gap). The
-    Covered-Model floor (COVERED_MODEL_IDS) is the validator's hard check; the fuller
-    none-capability matrix (e.g. OpenAI models only none-capable after the ZDR opt-in) is the
-    agent's per that section."""
+    mode `none`, a retention-requiring target (a Covered Model, or a general OpenAI model that is
+    none-capable only after the OpenAI ZDR opt-in — `_requires_retention`) can never be a plain
+    zdr_enforced: it is trusted_program_exception (naming the program) or excluded_retention_required
+    (recommend_stay + a named retention gap). Only a genuinely none-capable target (gpt-oss, a
+    pre-Fable Claude model, Nova/Titan, …) is zdr_enforced."""
     top = design["ai_architecture"].get("retention_posture")
     zdr_values = ("zdr_enforced", "trusted_program_exception", "excluded_retention_required")
+    # A trusted_program_exception must name a real program, not merely "retention".
+    program_tokens = ("zdr", "psp", "efs", "edc", "trusted access", "trusted-access")
     if mode == "none":
         for row in bedrock_rows:
             label = f"{row.get('source_model_id')}->{row.get('aws_model_id')}"
@@ -719,9 +735,10 @@ def _check_retention(design: dict, bedrock_rows: list[dict], mode: str, errors: 
                 _err(errors, "retention_posture_required", f"{label}: data_retention_mode is none, so retention_posture must be "
                      "zdr_enforced, trusted_program_exception, or excluded_retention_required")
                 continue
-            if posture == "zdr_enforced" and _is_covered_model(row.get("aws_model_id")):
-                _err(errors, "retention_zdr_on_covered", f"{label}: a Covered Model cannot run under zero data retention; mark it "
-                     "excluded_retention_required (recommend_stay) or trusted_program_exception, never zdr_enforced")
+            if posture == "zdr_enforced" and _requires_retention(row.get("aws_model_id")):
+                _err(errors, "retention_zdr_on_covered", f"{label}: this target is not none-capable on its own (a Covered Model, or a "
+                     "general OpenAI model that reaches none only via the OpenAI ZDR opt-in); mark it trusted_program_exception "
+                     "(name the program) or excluded_retention_required (recommend_stay), never zdr_enforced")
             gaps = " ".join(str(g) for g in row.get("capability_gaps") or []).lower()
             if posture == "excluded_retention_required":
                 if row.get("honest_assessment") != "recommend_stay":
@@ -729,8 +746,9 @@ def _check_retention(design: dict, bedrock_rows: list[dict], mode: str, errors: 
                          "(its only viable model cannot meet the required mode none)")
                 if "retention" not in gaps:
                     _err(errors, "retention_gap_undisclosed", f"{label}: name the retention block in capability_gaps")
-            if posture == "trusted_program_exception" and not any(k in gaps for k in ("trusted", "program", "zdr", "efs", "psp", "retention")):
-                _err(errors, "retention_exception_undisclosed", f"{label}: name the trusted program (ZDR/PSP/EFS) in capability_gaps")
+            if posture == "trusted_program_exception" and not any(k in gaps for k in program_tokens):
+                _err(errors, "retention_exception_undisclosed", f"{label}: name the trusted program (OpenAI ZDR / PSP / EFS / EDC) "
+                     "in capability_gaps — the word 'retention' alone is not a program")
         order = ("excluded_retention_required", "trusted_program_exception", "zdr_enforced")
         expected = next((p for p in order if any(r.get("retention_posture") == p for r in bedrock_rows)), None)
         if top != expected:

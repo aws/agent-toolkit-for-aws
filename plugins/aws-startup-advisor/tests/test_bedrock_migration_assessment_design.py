@@ -633,9 +633,28 @@ def test_retention_mode_none_requires_a_posture_on_every_row() -> None:
     assert "retention_posture_required" in _retention_codes("none", [_ret_row("us.openai.gpt-5.5", None)])
 
 
-def test_retention_zdr_enforced_passes_for_a_none_capable_target() -> None:
-    rows = [_ret_row("us.openai.gpt-5.5", "zdr_enforced")]
+@pytest.mark.parametrize("none_capable", ["openai.gpt-oss-120b", "openai.gpt-oss-20b",
+                                          "anthropic.claude-opus-4-6", "amazon.nova-2-lite",
+                                          "amazon.titan-embed-text-v2:0"])
+def test_retention_zdr_enforced_passes_for_a_none_capable_target(none_capable) -> None:
+    # gpt-oss, pre-Fable Claude, Nova/Titan are none-capable on their own — no opt-in, no floor.
+    assert DESIGN._requires_retention(none_capable) is False
+    rows = [_ret_row(none_capable, "zdr_enforced")]
     assert _retention_codes("none", rows, top="zdr_enforced") == set()
+
+
+@pytest.mark.parametrize("openai_id", ["openai.gpt-5.5", "us.openai.gpt-5.5", "openai.gpt-6-sol", "global.openai.gpt-6-luna"])
+def test_retention_general_openai_is_not_none_capable_without_the_optin(openai_id) -> None:
+    # abuse-detection.html: general OpenAI reaches none ONLY via the OpenAI ZDR opt-in, so a plain
+    # zdr_enforced is rejected; recorded as trusted_program_exception naming OpenAI ZDR it passes.
+    assert DESIGN._needs_zdr_optin(openai_id) is True and DESIGN._requires_retention(openai_id) is True
+    assert "retention_zdr_on_covered" in _retention_codes("none", [_ret_row(openai_id, "zdr_enforced")], top="zdr_enforced")
+    good = [_ret_row(openai_id, "trusted_program_exception", capability_gaps=["usable via the OpenAI ZDR trusted-access program"])]
+    assert _retention_codes("none", good, top="trusted_program_exception") == set()
+
+
+def test_retention_gpt_oss_is_excluded_from_the_optin_requirement() -> None:
+    assert DESIGN._needs_zdr_optin("openai.gpt-oss-120b") is False
 
 
 @pytest.mark.parametrize("covered", ["anthropic.claude-fable-5", "anthropic.claude-fable-5-2",
@@ -655,30 +674,48 @@ def test_retention_excluded_row_must_recommend_stay_and_name_the_gap() -> None:
 
 
 def test_retention_trusted_program_exception_must_name_the_program() -> None:
-    bad = [_ret_row("anthropic.claude-fable-5", "trusted_program_exception")]
-    assert "retention_exception_undisclosed" in _retention_codes("none", bad, top="trusted_program_exception")
+    for gaps in ([], ["retention"], ["retention applies to this Covered Model"]):  # bare "retention" is not a program
+        bad = [_ret_row("anthropic.claude-fable-5", "trusted_program_exception", capability_gaps=gaps)]
+        assert "retention_exception_undisclosed" in _retention_codes("none", bad, top="trusted_program_exception"), gaps
     good = [_ret_row("anthropic.claude-fable-5", "trusted_program_exception",
                      capability_gaps=["kept via the EFS trusted-access program"])]
     assert _retention_codes("none", good, top="trusted_program_exception") == set()
 
 
 def test_retention_rollup_is_the_strongest_row_posture() -> None:
-    rows = [_ret_row("us.openai.gpt-5.5", "zdr_enforced"),
+    rows = [_ret_row("amazon.nova-2-lite", "zdr_enforced"),
             _ret_row("anthropic.claude-fable-5", "trusted_program_exception",
                      capability_gaps=["trusted-access program (EFS)"])]
     assert "retention_rollup" in _retention_codes("none", rows, top="zdr_enforced")
     assert _retention_codes("none", rows, top="trusted_program_exception") == set()
 
 
-def test_retention_mode_none_passes_on_a_none_capable_design() -> None:
+@pytest.mark.parametrize("mode", ["default", "aws_review", "unknown"])
+def test_retention_non_none_covered_row_may_be_null_or_aws_review(mode) -> None:
+    # Under a non-none mode the field is informational: a Covered/retaining row may be left null or
+    # recorded aws_review_required; neither is a ZDR assertion, so both pass (fail-closed holds).
+    assert _retention_codes(mode, [_ret_row("anthropic.claude-fable-5", None)], top=None) == set()
+    rows = [_ret_row("anthropic.claude-fable-5", "aws_review_required")]
+    assert _retention_codes(mode, rows, top="aws_review_required") == set()
+
+
+def test_retention_mode_none_passes_on_a_design_using_the_openai_zdr_program() -> None:
+    # MANTLE_FIXTURE's OpenAI rows cannot be plain zdr_enforced; under the OpenAI ZDR program they
+    # are trusted_program_exception. Any genuinely none-capable row stays zdr_enforced; rollup is the
+    # strongest present (trusted_program_exception > zdr_enforced).
     def mutate(d, p, f):
         f["design_constraints"]["data_retention_mode"] = {"value": "none", "chosen_by": "user"}
         for row in d["ai_architecture"]["bedrock_models"]:
-            row["retention_posture"] = "zdr_enforced"
-        d["ai_architecture"]["retention_posture"] = "zdr_enforced"
+            if DESIGN._requires_retention(row["aws_model_id"]):
+                row["retention_posture"] = "trusted_program_exception"
+                row["capability_gaps"] = (row.get("capability_gaps") or []) + ["usable via the OpenAI ZDR trusted-access program"]
+            else:
+                row["retention_posture"] = "zdr_enforced"
+        d["ai_architecture"]["retention_posture"] = "trusted_program_exception"
     assert not (_mutated(MANTLE_FIXTURE, mutate) & {
         "retention_posture_required", "retention_zdr_on_covered", "retention_rollup",
-        "retention_posture_unrequested", "retention_excluded_assessment", "retention_gap_undisclosed"})
+        "retention_posture_unrequested", "retention_excluded_assessment", "retention_gap_undisclosed",
+        "retention_exception_undisclosed"})
 
 
 def test_retention_fixtures_omit_the_mode_and_need_no_posture() -> None:

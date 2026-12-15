@@ -179,8 +179,8 @@ Enforcement has three parts:
    gate who may opt in or out with the `bedrock:TrustedAccessProgramOptIn` condition key. A row the
    design keeps on such an exception is `trusted_program_exception`, never `zdr_enforced`.
 
-Name each target's `retention_posture` (Design Step 4) in the Part 6 report so a buyer sees the mode,
-any exception, and any excluded model before cutover.
+Surface each target's `retention_posture` (Design Step 4) in the Design Step 8 summary and the
+Generate README so a buyer sees the mode, any exception, and any excluded model before cutover.
 
 ---
 
@@ -311,8 +311,10 @@ volume assumption.
 handling (block/mask), network path (PrivateLink or public + why), logging + KMS +
 retention, IAM least-privilege, the data-governance statement, and the **data-retention
 posture** (each target's retention mode — ZDR/`none` vs `aws_review`-required — and any
-trusted-program exception, per § Data-retention posture (ZDR)). Include the
-endpoint-tension note when a Mantle-only need exists.
+trusted-program exception, per § Data-retention posture (ZDR)). The retention posture is
+surfaced today in the Design Step 8 summary and the Generate README; rendering it in this
+HTML subsection is a follow-up. Include the endpoint-tension note when a Mantle-only need
+exists.
 
 **Runbook** — ordered steps: create the KMS key → create the guardrail → enable
 invocation logging → create VPC endpoints → attach the IAM policy with the guardrail

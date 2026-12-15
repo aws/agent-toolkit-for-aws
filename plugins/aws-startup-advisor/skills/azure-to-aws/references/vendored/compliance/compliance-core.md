@@ -159,8 +159,8 @@ do not restate it here.
   `unknown`, never an inferred `none`, even under `gdpr`/`hipaa`.
 
 Drives: the Design retention filter and the per-row `retention_posture`
-(`ai/ai-security-core.md` § ZDR enforcement; `design-ai`), and the report's
-data-retention posture line (Part 6).
+(`ai/ai-security-core.md` § ZDR enforcement; `design-ai`), surfaced in the
+Design Step 8 summary and the Generate README.
 
 **Write to `preferences.json`** under `design_constraints`, one wrapper object per
 answer (`value`/`chosen_by`/`prompt`/`design_consequence`), per the consuming
@@ -294,7 +294,8 @@ report (and decision report) that states, per selected regime:
 - When an AI workload is present, the **data-retention posture** from CQ6 (the
   chosen `data_retention_mode` and each target's ZDR eligibility), per
   `ai/ai-security-core.md` § Data-retention posture (ZDR) — including the caveat
-  when the mode was left `unknown`.
+  when the mode was left `unknown`. This is surfaced today in the Design Step 8
+  summary and the Generate README; rendering it in this report section is a follow-up.
 
 **Runbook** — add ordered steps to `MIGRATION_GUIDE.md`:
 
