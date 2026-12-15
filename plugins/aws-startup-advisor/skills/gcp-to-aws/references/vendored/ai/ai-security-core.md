@@ -42,6 +42,7 @@ means its CQ1 `data_classification` is non-empty.
 | 8 | **CMK encryption** of guardrails, KB, agent memory, customization | — | Required when CQ2 = cmk/hsm | `kms_key_id` on the Bedrock resources; CMK from `compliance-core` row 6 |
 | 9 | **Agent tool-scoping + human-in-the-loop** on write tools | LLM08 | When `agentic_profile.is_agentic` and write-capable tools | AgentCore Policy (Cedar) — see `ai-migration-guardrails.md` § AgentCore Policy |
 | 10 | **Safety/jailbreak eval** before cutover | — | When regime or `sensitive` | Add a red-team/jailbreak set to the eval harness (Part 6) |
+| 11 | **Per-principal token budget + request throttle** | LLM10 | Recommended always | An app-enforced per-principal (per API key / tenant) token budget and request rate limit, backed by the AWS Budgets budget and Cost Anomaly Detection monitor the AI migration already emits (`setup_bedrock.sh`) — caps denial-of-wallet and DoS from unbounded consumption |
 
 **Endpoint tension (must surface).** Bedrock **Guardrails and model-invocation
 logging are supported only on `bedrock-runtime`, not `bedrock-mantle`** (verified).
@@ -57,6 +58,16 @@ your prompts or completions to train the base foundation models, and content is
 encrypted in transit and at rest — a genuine differentiator for regulated buyers.
 Still warn: prompts/responses may contain sensitive data that lands in invocation
 logs, so logs must be KMS-encrypted and retention-bounded (row 6).
+
+**Unbounded consumption (row 11, free).** OWASP LLM10 is wallet-drain and denial of
+service: a leaked key, a runaway loop, or an abusive tenant can run up unbounded Bedrock
+spend or exhaust a shared quota. There is no single Bedrock toggle for it, so treat it as a
+security control, not only a cost one: cap tokens and request rate **per principal** (per API
+key or tenant) in the application, and lean on the detective guardrail the AI migration
+already emits — the AWS Budgets budget and the Cost Anomaly Detection monitor
+`setup_bedrock.sh` creates on the Bedrock spend (Part 5 / the Bedrock cost budget). It costs
+nothing beyond what is already generated, so recommend it on every workload; name it in the
+report alongside the budget line.
 
 ---
 
@@ -197,6 +208,66 @@ prompt is masked/blocked → run the safety eval.
 injection and a PII-leakage probe set; a cutover is not "passing" on quality alone
 when a regime or sensitive data is in scope.
 
+---
+
+## Part 7 — AI-regime obligations (EU AI Act)
+
+Fires when the design includes a Bedrock workload **and** `design_constraints.ai_regime`
+(`clarify-ai-only.md` AQ1) reports `applies: true`. The wrapper's `value` is
+`{ eu_ai_act_tier, applies }`. When `applies` is `false` (no EU scope, or the user was
+unsure), this Part adds nothing. When it applies, the obligations below layer on top of
+Parts 1–6 by `eu_ai_act_tier`. They are a **regulatory posture**, scaffolded on the NIST AI
+RMF functions (Govern, Map, Measure, Manage) and ISO/IEC 42001, and are not legal advice:
+the provider stays responsible for its own classification and conformity assessment.
+
+### High-risk (`eu_ai_act_tier: "high_risk"`)
+
+- **Logging retention (extends Part 1 row 6).** Set the model-invocation-logging retention
+  to the AI Act record-keeping window: keep the automatically generated logs for **at least
+  six months** (EU AI Act Art. 19), longer where sectoral law requires, and never shorter
+  than the CQ3 compliance retention. The log destination stays KMS-encrypted with restricted
+  IAM, as row 6 requires (Guardrail masking does not redact the logged content).
+- **Human oversight (Govern / Manage; Art. 14).** Add a report note that a human-oversight
+  measure — a reviewer who can interpret the output, override it, and halt the system — must
+  be documented and operational before the high-risk use goes live. Bedrock does not provide
+  this; it is an application control.
+- **Risk-management system (Govern; Art. 9).** Add a report note that a continuous
+  risk-management system (identify, evaluate, mitigate, monitor over the lifecycle) must be
+  maintained, and point at the safety eval (Part 6) and invocation logging (row 6) as its
+  evidence base.
+- **System card (Map / Measure).** GENERATE `ai-system-card.md` as a migration artifact (see
+  § What a consuming skill supplies). It records the intended purpose, the data the system
+  processes, known limitations and residual risks, the human-oversight measure, and the model
+  and guardrail configuration (model ids, the guardrail policy set, invocation logging and KMS).
+  It is the seed of the Art. 11 / Annex IV technical documentation, not a substitute for it.
+- **Conformity-assessment handoff.** The EU AI Act conformity assessment (Art. 43) and the
+  technical documentation it requires are outside this assessment. The applicable **procedure
+  depends on the use**: most high-risk uses (Annex III points 2–8) follow **internal control**
+  (Annex VI), which does **not** involve a notified body, while **biometrics** (Annex III
+  point 1) may require one (Art. 43(1)). Add a specialist handoff, modeled on the
+  deferred-service pattern: tell the user to **check which procedure applies** and to **engage
+  their AWS account team and/or an EU AI Act conformity-assessment partner (a notified body only
+  where the biometric procedure applies)**. Do not imply this skill performs the assessment or
+  that it is self-serve.
+
+### Limited-risk (`eu_ai_act_tier: "limited"`)
+
+- **AI-interaction notice (Art. 50(1)).** Where end users interact directly with the system,
+  they must be told they are dealing with an AI system unless it is obvious from the context.
+  Surface this in the report and emit it as a client-code TODO — it is distinct from, and
+  additional to, the AI-generated-content disclosure below.
+- **Transparency / AI-content disclosure (Art. 50(2)/(4)).** Surface a user-facing disclosure
+  requirement — end users must be told the content is AI-generated — in the report, and emit it
+  as a client-code TODO in the migration README. Where the target model supports **output
+  marking** (a machine-readable watermark or provenance metadata), recommend enabling it; where
+  it does not, the disclosure stays a UI/UX obligation on the application.
+
+### Minimal-risk (`eu_ai_act_tier: "minimal"`)
+
+- No extra obligations. Note in the report that the classification was minimal-risk and that
+  **re-classifying is the user's duty if the use changes** — a new regulated decision,
+  biometric use, or EU market placement can move the system into a higher tier.
+
 ## What a consuming skill supplies
 
 1. **Trigger** — invoke Part 1 when the design includes a Bedrock workload; read the
@@ -206,7 +277,12 @@ when a regime or sensitive data is in scope.
    and other skills that delegate AI to bedrock-migration-assessment, that skill owns
    emission and this file is vendored there.
 3. **Estimate** — price Part 5 into the AI estimate.
-4. **Report** — add the Part 6 section.
+4. **Report** — add the Part 6 section, and the Part 7 AI-regulatory-posture section when
+   `ai_regime` applies.
+5. **AI regime (Part 7)** — read `design_constraints.ai_regime`; when it applies, add the
+   tier's obligations to the report and, for high-risk, generate the `ai-system-card.md`
+   migration artifact. Row 11 (per-principal token budget) is recommended on every workload,
+   free, tied to the Bedrock budget the migration already emits.
 
 Identical for every skill that moves AI to Bedrock, regardless of source cloud.
 
@@ -224,3 +300,16 @@ All under `https://docs.aws.amazon.com/bedrock/latest/userguide/` or `aws.amazon
 - Security Hub CSPM **AI Security Best Practices** standard — `securityhub/latest/userguide/standards-reference.html`
 - GuardDuty **AI Protection** plan — `guardduty/pricing/`
 - Endpoint capability matrix (Guardrails/logging runtime-only) — `bedrock-endpoint-policy.md` § Public comparison
+- OWASP Top 10 for LLM Applications 2025, **LLM10 Unbounded Consumption** (row 11) — `https://genai.owasp.org/llm-top-10/`
+
+## Sources — EU AI Act and AI governance (Part 7, verified 2026-12-12)
+
+- **EU AI Act** — Regulation (EU) 2024/1689: Art. 9 (risk-management system), Art. 11 +
+  Annex IV (technical documentation), Art. 12 and Art. 19 (record-keeping / automatically
+  generated logs and their retention), Art. 14 (human oversight), Art. 43 + Annex VI
+  (conformity assessment — internal control, no notified body for Annex III points 2–8),
+  Art. 50(1) (AI-interaction notice) and Art. 50(2)/(4) (AI-generated-content disclosure) —
+  `https://eur-lex.europa.eu/eli/reg/2024/1689/oj`
+- **NIST AI Risk Management Framework 1.0** (Govern / Map / Measure / Manage) —
+  `https://www.nist.gov/itl/ai-risk-management-framework`
+- **ISO/IEC 42001:2023** AI management system — `https://www.iso.org/standard/81230.html`

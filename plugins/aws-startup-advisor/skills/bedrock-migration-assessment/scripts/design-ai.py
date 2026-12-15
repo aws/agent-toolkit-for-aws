@@ -61,6 +61,13 @@ ROW_KEYS = ("source_model_id", "aws_model_id", "capabilities_matched", "capabili
             "migration_path", "quota_risk", "required_client_api")
 CRIS_PREFIX = re.compile(r"^(us|us-gov|eu|apac|jp|au|ca|in|global)\.")
 GDPR_FORBIDDEN_PREFIX = re.compile(r"^(us|us-gov|apac|jp|au|ca|in|global)\.")
+# EU AI Act risk tiers (clarify-ai-only.md AQ1 -> design_constraints.ai_regime).
+AI_ACT_TIERS = ("high_risk", "limited", "minimal", "none")
+# A regional_warnings entry counts as the B3 residency flag only when its text names data
+# residency or an in-/single-Region recommendation — the words design-ai.md tells the model to
+# use. "cross-region" alone is not enough: an unrelated note ("the us. cross-region profile was
+# chosen for quota headroom") must not satisfy the gate.
+RESIDENCY_RE = re.compile(r"residency|single[- ]region", re.I)
 HIGH_VOLUMES = {"high", "very_high"}
 SPEECH_SERVICES = {"speech_to_text": "transcribe", "text_to_speech": "polly"}
 DEFAULTS = {"ai_token_volume": "medium", "ai_vision": "text-only"}
@@ -145,6 +152,20 @@ def _check_preferences(prefs: dict) -> None:
     if "mantle_requirements" in ai and not (isinstance(ai["mantle_requirements"]["value"], list)
                                             and all(isinstance(v, dict) for v in ai["mantle_requirements"]["value"])):
         bad("ai_constraints.mantle_requirements.value must be a list of objects")
+    if "ai_regime" in design:
+        regime = design["ai_regime"]["value"]
+        if not (isinstance(regime, dict) and regime.get("eu_ai_act_tier") in AI_ACT_TIERS and isinstance(regime.get("applies"), bool)):
+            bad("design_constraints.ai_regime.value must be {eu_ai_act_tier: high_risk|limited|minimal|none, applies: boolean}")
+        # applies must track scope (schema-preferences.md): high_risk and limited are in-scope
+        # tiers (applies: true); none is out of scope (applies: false); minimal may be either (a
+        # minimal-risk system deployed in the EU, or not). Reject a contradictory pair here so the
+        # residency gate below, Generate and the report all read one consistent value — otherwise
+        # {high_risk, applies: false} would pass and still trip the gate, and {none, applies: true}
+        # would render a "minimal-risk" appendix for an out-of-scope workload.
+        tier, applies = regime["eu_ai_act_tier"], regime["applies"]
+        if (tier in ("high_risk", "limited") and not applies) or (tier == "none" and applies):
+            bad(f"design_constraints.ai_regime.value: eu_ai_act_tier {tier!r} contradicts applies {applies!r} "
+                "(high_risk and limited need applies: true, none needs applies: false)")
 
 
 def _requests_for(row: dict, prefs: dict, profile: dict) -> list[dict]:
@@ -293,6 +314,7 @@ def build_plan(profile: dict, prefs: dict) -> dict:
     constraints["compliance"] = _constraint(prefs, "design_constraints", "compliance", ["unknown"])
     constraints["target_region"] = _constraint(prefs, "design_constraints", "target_region", "us-east-1")
     constraints["data_classification"] = _constraint(prefs, "design_constraints", "data_classification", [])
+    constraints["ai_regime"] = _constraint(prefs, "design_constraints", "ai_regime", {"eu_ai_act_tier": "none", "applies": False})
     volume = constraints["ai_token_volume"]["value"]
     return {
         "ok": True,
@@ -526,6 +548,37 @@ def check_design(design: Any, profile: dict, prefs: dict, schema: dict | None = 
         for row in bedrock_rows:
             if GDPR_FORBIDDEN_PREFIX.match(str(row.get("aws_model_id", ""))):
                 _err(errors, "gdpr_profile", f"{row.get('aws_model_id')}: GDPR allows only eu. profiles or in-Region ids")
+    compliance_vals = plan["constraints"]["compliance"]["value"] or []
+    regime_value = plan["constraints"]["ai_regime"]["value"]
+    ai_act_tier = regime_value.get("eu_ai_act_tier") if isinstance(regime_value, dict) else None
+    if ai_act_tier == "high_risk" or any(r in ("gdpr", "fedramp") for r in compliance_vals):
+        # A geo (CRIS) profile already inside the regime's residency boundary needs no "move
+        # in-Region" warning: `eu.` under an EU regime (GDPR or EU AI Act high-risk), `us-gov.`
+        # under FedRAMP (GovCloud). Only an out-of-boundary profile (`global.`, `us.`, `apac.`, …)
+        # routes data out of the boundary and must be flagged. This is why a GDPR run on `eu.`
+        # profiles — the only cross-Region form the gdpr_profile rule above allows — does not
+        # also need a residency warning.
+        #
+        # Each active residency regime constrains the data to its OWN boundary, so a profile is
+        # exempt only when its prefix sits inside EVERY active regime's boundary (the intersection,
+        # not the union). An `eu.` profile satisfies an EU regime but is still out-of-boundary for
+        # FedRAMP (GovCloud), so `fedramp` + an EU AI Act high-risk tier (or `fedramp` + `gdpr`)
+        # flags `eu.` — the two boundaries do not overlap, so nothing cross-Region is exempt.
+        boundaries = []
+        if ai_act_tier == "high_risk" or "gdpr" in compliance_vals:
+            boundaries.append({"eu"})
+        if "fedramp" in compliance_vals:
+            boundaries.append({"us-gov"})
+        in_boundary = set.intersection(*boundaries) if boundaries else set()
+        cross_region = sorted({mid for r in bedrock_rows
+                               if (m := CRIS_PREFIX.match(mid := str(r.get("aws_model_id", ""))))
+                               and m.group(1) not in in_boundary})
+        flagged = any(isinstance(w, dict) and RESIDENCY_RE.search(f"{w.get('service', '')} {w.get('impact', '')}")
+                      for w in design["regional_warnings"])
+        if cross_region and not flagged:
+            _err(errors, "residency_warning_missing", f"{cross_region}: an EU AI Act high-risk tier or a residency regime "
+                 "(gdpr/fedramp) with an out-of-boundary cross-region (global or another geography's) inference profile needs a "
+                 "regional_warnings entry that flags data residency and recommends an in-Region / single-Region profile")
     if "App Runner" in json.dumps(design):
         _err(errors, "app_runner", "\"App Runner\" must not appear in the design")
     return {"ok": not errors, "errors": errors} if errors else {"ok": True, "bedrock_models": len(bedrock_rows), "design_blocks": len(blocks)}
