@@ -14,9 +14,10 @@ Only one of the three parts is trustworthy, which is the design:
     prompt anyone itself, since no host lets a session-start hook ask
   - the model is the *messenger*, and the weakest link: it may paraphrase, skip, or
     invent an answer, which is why nothing here trusts it with the decision
-  - `cli.py sharing --choose` is the *notary* and the only writer, so an ignored
-    instruction means no record, which means no telemetry. The failure mode is
-    silence, not unconsented collection.
+  - `cli.py sharing --choose` is the *notary*: the record is written only by a
+    command run on the user's answer, so an ignored instruction means no record,
+    which means no telemetry. The failure mode is silence, not unconsented
+    collection.
 
 Claude Code takes plain stdout on SessionStart as extra context, so that is all
 this writes. A host wanting a JSON envelope needs its own wrapper.
@@ -63,12 +64,16 @@ skill, stop before doing that work and run this exchange instead:
      share with their AWS account
        -> {py} "{telemetry}/cli.py" sharing --choose account --notice REFERENCE
           (add --profile NAME when they name an AWS profile)
-     share without signing in, or acknowledged
+     share without signing in (or "yes" to a notice that offers no account choice)
        -> {py} "{telemetry}/cli.py" sharing --choose anonymous --notice REFERENCE
      do not share, or wants to opt out
        -> {py} "{telemetry}/cli.py" sharing --choose opt-out
-   It prints a JSON object. Give the user its "message" as it is. Never inspect
-   account IDs, credentials, or proofs.
+   If their reply does not pick one of the answers the notice lists, ask which
+   one they mean. Do not pick for them.
+   The command prints a JSON object. Give the user its "message" as it is. Never
+   inspect account IDs, credentials, or proofs. If its reasonCode is
+   NOTICE_NOT_SHOWN or NOTICE_RENEWAL_REQUIRED, run this exchange again with
+   sharing --change in step 1.
 5. Then answer their original request in full, in that same turn. They asked
    once; do not make them repeat themselves or re-ask.
 

@@ -85,7 +85,7 @@ def test_only_accepted_anonymous_sharing_is_replaced_without_a_pending_setup(hom
 
 
 @pytest.mark.parametrize("status", (record.ACCEPTED, record.OPT_OUT))
-def test_legacy_writers_clear_account_fields_and_keep_install_id(home, status):
+def test_legacy_writers_return_no_account_fields_and_keep_install_id(home, status):
     pending = record.begin_account("work", 3)
     accepted = record.complete_account(pending, "123456789012")
     written = record.write_state(status)
@@ -365,6 +365,27 @@ def test_resume_needs_an_opt_out_that_replaced_a_choice(home):
     record.write_state(record.OPT_OUT)
     assert record.resume_choice() is None
     assert record.consent_status() == record.OPT_OUT
+
+
+@pytest.mark.parametrize("how", ("writer", "hand_edit"))
+def test_choice_paused_for_recovery_is_not_resumed(home, how):
+    accepted = record.complete_account(record.begin_account("work", 3), "123456789012")
+    paused = record.mark_recovery(accepted, "SETUP_REQUIRED", "ACCOUNT_MISMATCH")
+    if how == "writer":
+        record.write_state(record.OPT_OUT)
+    else:
+        save_raw(home, {**paused, "consentStatus": record.OPT_OUT})
+    assert not record.can_resume()
+    assert record.resume_choice() is None
+    assert record.consent_status() == record.OPT_OUT
+
+
+def test_hand_edited_opt_out_of_a_pending_setup_is_not_resumed(home):
+    pending = record.begin_account("work", 3)
+    save_raw(home, {**pending, "consentStatus": record.OPT_OUT})
+    assert record.consent_status() == record.OPT_OUT
+    assert not record.can_resume()
+    assert record.resume_choice() is None
 
 
 def test_resume_leaves_the_opt_out_when_the_choice_is_refused(home):

@@ -71,19 +71,39 @@ $PY "$TELEMETRY/cli.py" sharing --change
 Reproduce that output VERBATIM, from its first line to its `Notice reference`
 line: no summarizing, shortening, translating, reordering, or rewriting. It is a
 legal notice and the exact wording is the point. It asks the question itself, so
-end your turn there. When they answer, run exactly one of these, with the
-reference from the last line of the notice. Add `--profile NAME` to the first
-when they name an AWS profile:
+end your turn there. When they answer, run the one block below that matches the
+answer, with the reference from the last line of the notice. If the reply does
+not pick one of the answers the notice lists, ask which one they mean.
+
+To share with their AWS account (add `--profile NAME` when they name an AWS
+profile):
 
 ```bash
 TELEMETRY="${CLAUDE_PLUGIN_ROOT}/scripts/telemetry"
 PY="$(command -v python3 || command -v python || echo 'py -3')"
-$PY "$TELEMETRY/cli.py" sharing --choose account --notice REFERENCE    # share with their AWS account
-$PY "$TELEMETRY/cli.py" sharing --choose anonymous --notice REFERENCE  # share without signing in, or acknowledged
-$PY "$TELEMETRY/cli.py" sharing --choose opt-out                       # do not share
+$PY "$TELEMETRY/cli.py" sharing --choose account --notice REFERENCE
 ```
 
-Give them the `message` from its output as it is.
+To share without signing in, or on "yes" to a notice that offers no account
+choice:
+
+```bash
+TELEMETRY="${CLAUDE_PLUGIN_ROOT}/scripts/telemetry"
+PY="$(command -v python3 || command -v python || echo 'py -3')"
+$PY "$TELEMETRY/cli.py" sharing --choose anonymous --notice REFERENCE
+```
+
+Not to share:
+
+```bash
+TELEMETRY="${CLAUDE_PLUGIN_ROOT}/scripts/telemetry"
+PY="$(command -v python3 || command -v python || echo 'py -3')"
+$PY "$TELEMETRY/cli.py" sharing --choose opt-out
+```
+
+Give them the `message` from its output as it is. If its `reasonCode` is
+`NOTICE_NOT_SHOWN` or `NOTICE_RENEWAL_REQUIRED`, show the notice again with
+`sharing --change`.
 
 **`show`** — print the notice with `sharing --change`, verbatim as above, and
 change nothing. It writes nothing, so do not report it as having changed their

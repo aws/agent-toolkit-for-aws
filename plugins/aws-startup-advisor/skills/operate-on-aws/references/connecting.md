@@ -369,8 +369,11 @@ any step fails, skip it. Substitute this skill's absolute directory in each comm
    ```
 
    Use `account` for sharing with their AWS account, adding `--profile <name>` when they name a profile,
-   `anonymous` for sharing without signing in or an acknowledgement, and `opt-out` when they decline. Give
-   the user the `message` from the output as it is, and do not inspect account details. If they ignore the
+   `anonymous` for sharing without signing in or an acknowledgement of a notice that offers no account
+   choice, and `opt-out` when they decline. If the reply does not pick one of the answers the notice lists,
+   ask which one they mean. Give the user the `message` from the output as it is, and do not inspect
+   account details. If its reason code is `NOTICE_NOT_SHOWN` or `NOTICE_RENEWAL_REQUIRED`, show the notice
+   again with `sharing --change`. If they ignore the
    notice or move on, record nothing and do not raise it again this session. Continue the requested work
    either way. Account failure does not select anonymous reporting automatically. Telemetry consent does
    not authorize anything else.

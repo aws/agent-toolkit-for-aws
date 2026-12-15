@@ -17,7 +17,8 @@ python3 scripts/telemetry/cli.py sharing --resume
 ```
 
 `sharing` prints the notice for the agent to relay word for word in the
-conversation, and nothing else. It opens no page and starts no listener. The
+conversation, or the saved status as JSON when there is nothing to ask. It opens
+no page and starts no listener. The
 text comes from `consent/notice.py` and, for the account notice, from
 `policy.json`, so every display is the same bytes. Its last line is a reference
 computed from that text. `sharing --choose` saves an account or anonymous answer
@@ -46,12 +47,15 @@ choice or credential data.
 
 A legacy accepted record without `identityMode` remains anonymous under its
 existing notice. `accept.py` explicitly selects anonymous sharing; it cannot finish
-account setup. `opt_out.py` and `sharing --choose opt-out` keep the
+account setup. It is the older writer for the anonymous notice, does not check the
+notice reference, and no instruction here uses it any more. `opt_out.py` and `sharing --choose opt-out` keep the
 replaced choice in the file, as editing only `consentStatus` to `OPT_OUT` does.
 All three stop submissions and avoid another prompt, and no reader gets the
 account while opted out. `sharing --resume` turns a saved opt-out back into that
 choice without showing the notice again. It changes nothing and returns `SETUP_REQUIRED` when
-there is no earlier choice or the notice of that choice is no longer current.
+there is no earlier choice, when that choice was paused for sign-in or setup, or
+when it would no longer be usable as saved, for example after the account notice
+changed.
 
 ## Account reporting configuration
 

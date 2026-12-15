@@ -1,6 +1,7 @@
 """The sharing notice and the user's answer to it; account details never reach agent stdout."""
 
 import hashlib
+import signal
 import sys
 import time
 from pathlib import Path
@@ -46,11 +47,11 @@ _OUTCOME = {
     "CHOICE_EXPIRED": "Setup took too long. Choose Sign in and share again to retry.",
     "CHOICE_NOT_SAVED": "Your choice could not be saved.",
     "OPT_OUT_NOT_SAVED": "Your opt-out could not be saved. Your previous sharing choice is unchanged, so sharing may"
-                         " continue. Try again, or set %s." % record.OPT_OUT_INSTRUCTION.replace("setting ", "", 1),
+                         " continue. Try again, or %s." % record.OPT_OUT_BY_HAND,
     "INTERNAL_ERROR": "Your choice could not be saved.",
-    "NOTICE_NOT_SHOWN": "The notice has to be shown first. Run sharing --change, relay its output, and pass the"
-                        " reference from its last line with --notice.",
-    "NOTICE_RENEWAL_REQUIRED": "The notice changed during setup. Run sharing --change to show it again.",
+    "NOTICE_NOT_SHOWN": "Your choice was not saved, because the notice has to be shown again first.",
+    "NOTICE_RENEWAL_REQUIRED": "Your choice was not saved, because the notice changed during setup.",
+    "SDK_INSTALL_STOPPED": "Setting up the AWS sign-in helper was interrupted. Choose Sign in and share again to retry.",
 }
 _UNCHECKED = "Your account could not be checked. You can retry or choose another sharing mode."
 _KEPT = {
@@ -83,11 +84,13 @@ def choose(mode, profile=None, reference=None, timeout=CHOICE_SECONDS):
     """Save the user's answer to the notice. Returns a bounded outcome and a message for them."""
     try:
         result = _choose(mode, profile, reference, time.monotonic() + timeout)
-    except (OSError, ValueError, KeyError, TypeError):
-        # A lost opt-out is the one failure that leaves sharing on, so it has its own words.
-        result = {"status": "ERROR", "reasonCode": "OPT_OUT_NOT_SAVED" if mode == record.OPT_OUT else "CHOICE_NOT_SAVED"}
-    except Exception:
-        result = {"status": "ERROR", "reasonCode": "INTERNAL_ERROR"}
+    except Exception as error:
+        if mode == record.OPT_OUT:
+            # A lost opt-out is the one failure that leaves sharing on, so it has its own words.
+            code = "OPT_OUT_NOT_SAVED"
+        else:
+            code = "CHOICE_NOT_SAVED" if isinstance(error, (OSError, ValueError, KeyError, TypeError)) else "INTERNAL_ERROR"
+        result = {"status": "ERROR", "reasonCode": code}
     if result["status"] == "READY":
         # The choice is saved before reporting, so a failed report cannot undo acceptance.
         try:
@@ -103,8 +106,13 @@ def resume_sharing():
     if current.get("reasonCode") != "OPT_OUT":
         return current
     try:
-        restored = record.resume_choice(lambda state: _status(state)["status"] == "READY")
-    except (OSError, ValueError):
+        restored = record.resume_choice(
+            lambda state: _status(state)["status"] == "READY", timeout=ACCOUNT_SAVE_SECONDS,
+        )
+    except OSError:
+        # A report in flight held the record. Nothing changed, and it can be tried again.
+        return {"status": "ERROR", "reasonCode": "CHOICE_BUSY"}
+    except ValueError:
         restored = None
     if restored is None:
         # No earlier choice, or its notice has changed: the notice has to ask.
@@ -165,6 +173,28 @@ def _failed(result):
     }
 
 
+def _install(timeout):
+    """Install the account helper, ending it at once if this command is told to stop."""
+    steps, stopped = [], []
+
+    def end(signum, frame):
+        stopped.append(signum)
+        for step in steps:
+            runtime.stop(step)
+
+    previous = {}
+    for number in (signal.SIGINT, signal.SIGTERM):
+        try:
+            previous[number] = signal.signal(number, end)
+        except ValueError:
+            pass  # not the main thread, where a signal cannot arrive either
+    try:
+        return runtime.install(timeout, steps.append, lambda: bool(stopped))
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
 def _message(result):
     if result["status"] == "READY":
         return _SAVED[result["reportingMode"]]
@@ -176,7 +206,8 @@ def _message(result):
 
 def _choose(mode, profile, reference, deadline):
     if mode == record.OPT_OUT:
-        record.write_state(record.OPT_OUT)
+        # Long enough for a report in flight to finish, so declining is not refused for it.
+        record.write_state(record.OPT_OUT, timeout=ACCOUNT_SAVE_SECONDS)
         return {"status": "SKIPPED", "reasonCode": "OPT_OUT"}
     if mode not in (record.ANONYMOUS, record.AWS_ACCOUNT):
         return {"status": "ERROR", "reasonCode": "INVALID_CHOICE"}
@@ -205,7 +236,7 @@ def _choose(mode, profile, reference, deadline):
     # This is the only path here that loads the credential adapter.
     from sharing import credentials
     if runtime.worker_python() is None:
-        installed = runtime.install(deadline - time.monotonic() - ACCOUNT_CHECK_SECONDS)
+        installed = _install(deadline - time.monotonic() - ACCOUNT_CHECK_SECONDS)
         if installed["status"] != "READY":
             return _failed(installed)
     remaining = min(3.0, deadline - time.monotonic())

@@ -78,12 +78,15 @@ Use `account` for sharing with their AWS account, and add `--profile <name>` whe
 they name an AWS profile. Use `anonymous` for sharing without signing in, or for
 an acknowledgement of a notice that offers no account choice. Use `opt-out` when
 they decline. You MUST NOT run any of them before the user has answered, and you
-MUST NOT pick an answer for them. If they ignore the notice or ask to proceed,
+MUST NOT pick an answer for them: if the reply does not pick one of the answers
+the notice lists, ask which one they mean. If they ignore the notice or ask to proceed,
 record nothing, continue without telemetry, and do not repeat the notice in this
 session.
 
 The command returns the sharing mode, a status, a bounded reason code and a
-`message`. Give the user the `message` as it is. You MUST NOT inspect the AWS
+`message`. Give the user the `message` as it is. If the reason code is
+`NOTICE_NOT_SHOWN` or `NOTICE_RENEWAL_REQUIRED`, show the notice again with
+`sharing --change` and record the new answer. You MUST NOT inspect the AWS
 account, credentials, or proof. Account setup, anonymous reporting, and no
 reporting use the same atomic writer. No answer or a failed setup permits no new
 account-linked report, and a failure to save the choice is not consent.
@@ -93,7 +96,8 @@ a timeout, a failed setup, or declined sharing. Do not offer setup again in that
 session. A background hook never shows the notice or starts login. Telemetry
 status does not authorize discovery, deployment, or other product actions.
 
-When the user explicitly asks to change their choice or account, show the notice
+When the user asks to stop sharing, run `sharing --choose opt-out`. It needs no
+notice. When the user explicitly asks to change their choice or account, show the notice
 with `sharing --change` and record the answer the same way. A saved opt-out is
 otherwise silent. When a user who opted out asks to share again, run
 `sharing --resume` first. It restores the choice they had before opting out,

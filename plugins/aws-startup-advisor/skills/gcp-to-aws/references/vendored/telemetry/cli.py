@@ -41,7 +41,15 @@ def main(argv):
     import record
 
     if argv[:1] in (["sharing"], ["sharing-status"]):
-        result = _sharing(argv)
+        try:
+            result = _sharing(argv)
+        except Exception:
+            # Say so. Silence would read as a saved answer, and a lost opt-out leaves sharing on.
+            result = {
+                "status": "ERROR", "reasonCode": "INTERNAL_ERROR",
+                "message": "The sharing command could not run, so your sharing choice is unchanged. To stop sharing,"
+                           " %s." % record.OPT_OUT_BY_HAND,
+            }
         if result is not None:
             if isinstance(result, str):
                 sys.stdout.write(result)  # the notice: plain text, relayed as it is

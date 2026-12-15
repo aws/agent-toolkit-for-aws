@@ -193,7 +193,7 @@ def test_finished_step_is_never_signalled(home, monkeypatch):
     runtime.stop(step)
 
 
-def test_page_on_an_older_python_installs_with_any_newer_one_on_the_path(home, tool, monkeypatch):
+def test_command_on_an_older_python_installs_with_any_newer_one_on_the_path(home, tool, monkeypatch):
     path, commands = tool
     # The command runs on Python 3.9, and the only newer interpreter is later than any this code names.
     monkeypatch.setattr(runtime, "sys", SimpleNamespace(version_info=(3, 9, 6), executable=sys.executable))

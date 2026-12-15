@@ -399,7 +399,9 @@ class TestStatus:
         out = run("consent/cli.py", "status", home=home).stdout
         assert "collection: OFF" in out
         assert "opted out" in out
-        assert "accept.py" in out
+        # Turning it back on goes through the notice, not straight to a writer.
+        assert 'cli.py" sharing --change' in out
+        assert "accept.py" not in out
 
     def test_names_the_resume_command_when_the_opt_out_replaced_a_choice(self, home):
         record.write_anonymous()
@@ -431,6 +433,10 @@ class TestSessionStartHook:
         for form in ("\n", " --choose account --notice REFERENCE", " --choose anonymous --notice REFERENCE",
                      " --choose opt-out"):
             assert command + form in result.stdout
+        # The two forms it names without a path are ones the command takes.
+        for form in ("--change", "--resume"):
+            assert "sharing %s" % form in result.stdout
+            assert run("cli.py", "sharing", form, home=tmp_path).returncode == 0
 
     @pytest.mark.parametrize(
         "phrase",

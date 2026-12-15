@@ -64,7 +64,7 @@ def _error(code):
 
 
 def _command():
-    # A synced or page-installed environment takes precedence. There is no
+    # A synced or installed environment takes precedence. There is no
     # network bootstrap in a hook and no search through AWS profiles here.
     python = runtime.worker_python()
     return [python, str(WORKER)] if python else None

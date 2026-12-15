@@ -81,6 +81,8 @@ OPT_OUT_INSTRUCTION = 'setting "consentStatus" to "%s" in %s' % (
     OPT_OUT,
     DISPLAY_STATE_PATH,
 )
+# The same edit as an instruction, for a command that could not save an opt-out.
+OPT_OUT_BY_HAND = 'set "consentStatus" to "%s" in %s' % (OPT_OUT, DISPLAY_STATE_PATH)
 
 # The one-step equivalent, for a human reading script output rather than the
 # notice. It preserves the install ID, which a hand-edit cannot. `py -3` on
@@ -191,9 +193,11 @@ def _valid_state(data):
 
 def _choice_before_opt_out(data):
     """The accepted choice a saved opt-out replaced, as a record, or None."""
+    # A pending setup was never a choice, and one paused for recovery has to be
+    # made again rather than resumed.
     if (
         not isinstance(data, dict) or data.get("consentStatus") != OPT_OUT
-        or "identityMode" not in data or "setupId" in data
+        or "identityMode" not in data or "setupId" in data or "recoveryStatus" in data
     ):
         return None
     restored = {key: data[key] for key in ("installId", "noticeVersion", *_CHOICE_KEYS) if key in data}
@@ -203,7 +207,10 @@ def _choice_before_opt_out(data):
 
 def _kept_choice(data):
     """What an opt-out keeps of the choice it replaces."""
-    choice = data if _valid_state(data) and data["consentStatus"] == ACCEPTED else _choice_before_opt_out(data)
+    if _valid_state(data) and data["consentStatus"] == ACCEPTED:
+        choice = None if "recoveryStatus" in data else data
+    else:
+        choice = _choice_before_opt_out(data)
     if choice is None:
         return {}
     kept = {key: choice[key] for key in _CHOICE_KEYS if key in choice}
@@ -450,13 +457,13 @@ def write_anonymous(notice_version=None):
         return _save_record(written)
 
 
-def write_state(status):
+def write_state(status, *, timeout=0.25):
     """Legacy commands explicitly choose anonymous sharing or opt out."""
     if status == ACCEPTED:
         return write_anonymous()
     if status != OPT_OUT:
         raise ValueError("consentStatus must be ACCEPTED or OPT_OUT")
-    with state_guard():
+    with state_guard(timeout):
         written = _new_record(OPT_OUT, notice.NOTICE_VERSION)
         written.update(_kept_choice(_read_document()))
         return _opt_out_view(_save_record(written))
@@ -467,13 +474,13 @@ def can_resume():
     return _choice_before_opt_out(_read_document()) is not None
 
 
-def resume_choice(still_valid=lambda state: True):
+def resume_choice(still_valid=lambda state: True, *, timeout=0.25):
     """Turn a saved opt-out back into the choice it replaced, or return None.
 
     `still_valid` judges the restored record before it is saved, because the
     notice it answered may have changed since.
     """
-    with state_guard():
+    with state_guard(timeout):
         restored = _choice_before_opt_out(_read_document())
         if restored is None or not still_valid(restored):
             return None

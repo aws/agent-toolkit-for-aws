@@ -52,7 +52,8 @@ def status_report():
             'To turn it back on with the choice you had before, run: python3 "%s/cli.py" sharing --resume'
             % CONSENT_DIR.parent
             if record.can_resume() else
-            'To turn it back on, run: python3 "%s/accept.py"' % CONSENT_DIR
+            'To turn it back on, run: python3 "%s/cli.py" sharing --change\n'
+            "and answer the notice it prints." % CONSENT_DIR.parent
         )
         return (
             "Usage data collection: OFF. You opted out, and nothing is sent.\n"

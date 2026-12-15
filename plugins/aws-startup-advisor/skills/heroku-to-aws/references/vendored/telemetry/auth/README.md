@@ -67,8 +67,8 @@ try:
 except AccountReportingError as error:
     result_for_adapter = error.as_result()
 else:
-    # Pass this result only to the local user interface, never the agent.
-    result_for_page = {"status": "READY", "awsAccountId": account.account_id}
+    # Keep this result local: save the account, never print it to the agent.
+    local_result = {"status": "READY", "awsAccountId": account.account_id}
 ```
 
 This check does not record telemetry consent or authorize a product action.
