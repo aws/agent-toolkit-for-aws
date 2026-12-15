@@ -14,7 +14,7 @@
 
 **The inflection point**: Lambda becomes expensive relative to containers at ~$300-500/month in Lambda spend with predictable, sustained traffic. At that point, a single Fargate task running 24/7 is cheaper.
 
-For event-driven GPU inference, media processing, or rendering, package the Event Function as an OCI image and deploy it on a G-series Lambda Managed Instances capacity provider. Budget for the underlying EC2 capacity, the management fee, and Lambda requests. Check G-series quota and Region availability before choosing this option. [AWS announcement](https://aws.amazon.com/blogs/aws/aws-lambda-now-supports-gpu-instances-for-event-functions-on-lambda-managed-instances/)
+For event-driven GPU inference, media processing, or rendering, package the Event Function as an OCI image and deploy it on a G-series Lambda Managed Instances capacity provider. Budget for the underlying EC2 capacity, the management fee, and Lambda requests. A published GPU function version keeps one execution environment, and its GPU instance, running by default, so it bills with no traffic; set the minimum to 0 to [scale to zero](https://docs.aws.amazon.com/lambda/latest/dg/lambda-managed-instances-scaling.html) if cold starts are acceptable. Check G-series quota and Region availability before choosing this option. [AWS announcement](https://aws.amazon.com/blogs/aws/aws-lambda-now-supports-gpu-instances-for-event-functions-on-lambda-managed-instances/)
 
 ## Startup Cost Traps
 
