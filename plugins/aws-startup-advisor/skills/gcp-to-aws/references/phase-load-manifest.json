@@ -35,6 +35,12 @@
         "references/phases/discover/discover-anthropic-api.md"
       ]
     },
+    "discover: source-provider pricing": {
+      "orchestrator": "references/phases/discover/discover-preview.md",
+      "files": [
+        "references/shared/pricing-cache-source-provider.md"
+      ]
+    },
     "clarify (infra route)": {
       "orchestrator": "references/phases/clarify/clarify.md",
       "files": [
@@ -98,6 +104,12 @@
       "orchestrator": "references/phases/estimate/estimate-infra.md",
       "files": [
         "references/phases/estimate/estimate-infra-region-rates.md"
+      ]
+    },
+    "estimate: compliance posture": {
+      "orchestrator": "references/phases/estimate/estimate-infra.md",
+      "files": [
+        "references/shared/pricing-cache-compliance.md"
       ]
     },
     "generate (always-on)": {
