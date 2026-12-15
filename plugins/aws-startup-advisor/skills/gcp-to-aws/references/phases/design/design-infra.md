@@ -59,10 +59,10 @@ For resources not covered by fast-path:
    - `google_compute_network` → networking
    - etc.
 
-   **Catch-all for unknown types**: If resource type not found in `index.md`:
-   - Check resource name pattern (e.g., "scheduler" → orchestration, "log" → monitoring, "metric" → monitoring)
-   - If pattern match: use that category
-   - If no pattern match: **STOP**. Output: "Unknown GCP resource type: [type]. Not in fast-path.md or index.md. Cannot auto-map. Please file an issue with this resource type."
+   **Catch-all for unknown types (never hard-stops):** If the resource type is not found in `index.md`:
+   - Check the resource name pattern (e.g., "scheduler" → orchestration, "log"/"metric" → monitoring). Use that category **only when a `design-refs/<category>.md` rubric file exists**.
+   - Otherwise (no pattern match, or the matched category has no rubric file), emit an **Unmapped placeholder** and continue — do **not** STOP, do **not** ask the user to file an issue mid-run. Set `aws_service` = **`Unmapped — manual review required`**, `human_expertise_required` = **`true`**, `confidence` = **`inferred`**, and `aws_config` with `no_automated_aws_target: true` and `unmapped_reason: "<gcp_type> not in fast-path.md or index.md"`. Set `rubric_applied` = `["Unknown-type fallback — no automated AWS service target; flagged for manual review"]` and a non-empty `rationale` naming the type. Add one `warnings[]` entry naming the `<gcp_type>` and `<gcp_address>`.
+   - This mirrors the BigQuery specialist gate: Estimate prices it as `pricing_source: "unavailable"` (excluded from totals), Generate emits a commented TODO stub, and Present Summary step 5 surfaces it. The run always completes — an unknown type is never a hard stop. If the type is common, the fix is to add it to `fast-path.md` / `index.md`, not to block the migration.
 
 5. Load rubric from corresponding `design-refs/*.md` file (e.g., `compute.md`, `database.md`)
 
@@ -115,7 +115,7 @@ After Pass 1, Pass 2, and Step 3 have run for a cluster, and after sizing (`aws_
 
 ## Step 3.5: Validate AWS Architecture (using AWS MCP Server)
 
-If `aws_service` is **`Deferred — specialist engagement`**, **do not** validate against concrete AWS analytics SKUs; add a `warnings[]` entry that specialist engagement is required.
+If `aws_service` is **`Deferred — specialist engagement`** or **`Unmapped — manual review required`**, **do not** validate it against concrete AWS SKUs (it names no real service); add a `warnings[]` entry (specialist engagement / manual review required). Such a string is not in the region catalog, so `references/vendored/region/region-availability.md` records it as `unverified` (`no_catalog_row`) with no lookup — non-blocking, and the design still completes.
 
 **Validation checks** (if AWS MCP Server available):
 
@@ -240,6 +240,7 @@ This VM mapped to **Fargate**, so it carries no `root_volume` (ephemeral storage
 - Every resource has `gcp_address`, `gcp_type`, `gcp_config`, `aws_service`, `aws_config`
 - Every resource has `human_expertise_required` (boolean) — `true` for all `google_bigquery_*` resources (specialist gate); `false` for others unless a rubric explicitly requires it
 - Every `google_bigquery_*` resource has `aws_service` exactly **`Deferred — specialist engagement`** (not Athena, Redshift, Glue, etc.)
+- Any resource whose GCP type is not in `fast-path.md` or `index.md` and matches no category with a rubric file has `aws_service` exactly **`Unmapped — manual review required`** with `human_expertise_required: true`, `aws_config.no_automated_aws_target: true`, and a matching `warnings[]` entry — Design never STOPs on an unknown type
 - Every `google_sql_database_instance` resource has `aws_service` ∈ {`RDS PostgreSQL`, `RDS MySQL`, `Aurora PostgreSQL`, `Aurora MySQL`} with non-empty `rationale` citing Q6 availability value. If `availability` is `single-az` or `multi-az`, `aws_service` MUST be RDS (not Aurora). If `multi-az-ha` or `multi-region`, MUST be Aurora.
 - All `confidence` values are either `"deterministic"` or `"inferred"`
 - All `rationale` fields are non-empty
@@ -265,5 +266,6 @@ After writing `aws-design.json`, present a concise summary to the user:
 2. Per-cluster table: GCP resource → AWS service (one line each). For how each mapping was chosen, use **plain English** from `design-refs/fast-path.md` → **User-facing vocabulary** — **Standard pairing** (`deterministic`), **Tailored to your setup** (`inferred`), or **Estimated from billing only** (`billing_inferred`). Lead with the bold phrase; include the JSON value in parentheses only if the user is technical.
 3. Any warnings (regional fallbacks; call out **Tailored to your setup** rows that deserve extra review)
 4. If any resource has **`Deferred — specialist engagement`**: state **prominently** that **no AWS analytics target was chosen**. Direct the user to **their AWS account team and/or a data analytics migration partner**. Do **not** recommend Athena, Redshift, Glue, or EMR in the chat summary.
+5. If any resource has **`Unmapped — manual review required`**: list each one (GCP type + address) **prominently** under a "Needs manual review" line, state that no automated AWS target was chosen and that it was **excluded from the cost estimate**, and invite the user to name the intended AWS service (answer in chat and re-run Design, or proceed and map it by hand). These do **not** block completion.
 
 Keep it under 20 lines. The user can ask for details or re-read `aws-design.json` at any time.

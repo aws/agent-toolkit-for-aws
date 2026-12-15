@@ -73,6 +73,9 @@ resource "aws_db_instance" "<app_sanitized>_postgres" {
   max_allocated_storage = <aws_config.storage_gb * 2>
   storage_type          = "gp3"
   storage_encrypted     = true
+  # {{IF compliance.tf emits aws_kms_key.stack}}
+  kms_key_id = aws_kms_key.stack.arn
+  # {{ENDIF}}
 
   db_name  = var.db_name
   username = var.db_username
@@ -206,6 +209,9 @@ resource "aws_rds_cluster" "<app_sanitized>_aurora" {
   preferred_backup_window      = "<rds-windows.json.backup_window>"
   preferred_maintenance_window = "<rds-windows.json.maintenance_window>"
   storage_encrypted            = true
+  # {{IF compliance.tf emits aws_kms_key.stack}}
+  kms_key_id = aws_kms_key.stack.arn
+  # {{ENDIF}}
 
   skip_final_snapshot       = false
   final_snapshot_identifier = "${var.project_name}-${var.environment}-aurora-final"
@@ -369,9 +375,32 @@ resource "aws_iam_role_policy" "rds_proxy_secrets" {
 
 **Database rules:**
 
-- Storage encrypted by default (`storage_encrypted = true`)
+- Storage encrypted by default (`storage_encrypted = true`); `kms_key_id = aws_kms_key.stack.arn` is added when `generate-terraform.md` Step 1.6 emits that key (`global.key_management` is `cmk` or `hsm`) — otherwise AWS-managed encryption applies and the argument is omitted. A same-Region read replica inherits the primary's key automatically and never sets this argument itself.
 - Final snapshot enabled (`skip_final_snapshot = false`)
 - `max_allocated_storage` set to 2× initial for auto-scaling headroom
 - Aurora always has 2 instances (writer + reader) for HA
 - RDS Proxy emitted ONLY when `aws_config.rds_proxy == true` (connection pooling was enabled on source)
 - Credentials stored in Secrets Manager (not inline)
+
+**Compliance-conditional.** Step 0's authoring posture requires these, and the policy gate checks
+them, so the emitted `aws_secretsmanager_secret.db_credentials` must carry them by construction — a
+template copied as-is would otherwise fail `compliance_secret_rotation` (and, for
+`pci`/`hipaa`/`fedramp`, `compliance_customer_managed_kms`). The two controls have **different
+regime gates** — do not fold them under one `pci`/`hipaa`/`fedramp` condition:
+
+- **Rotation companion — when `global.compliance` contains `soc2`, `pci`, `hipaa`, or `fedramp`.**
+  Emit `aws_secretsmanager_secret_rotation.db_credentials` with
+  `secret_id = aws_secretsmanager_secret.db_credentials.id` and a `rotation_rules { automatically_after_days = 30 }`,
+  wired to a rotation Lambda (`rotation_lambda_arn`). `compliance_secret_rotation` gates on `soc2`
+  as well as pci/hipaa/fedramp, so a **soc2-only** run must emit it too — gating this on
+  pci/hipaa/fedramp alone leaves a soc2 run failing the gate.
+- **Customer-managed KMS on the secret — when `global.compliance` contains `pci`, `hipaa`, or
+  `fedramp`.** Set `kms_key_id` on `aws_secretsmanager_secret.db_credentials` to a **declared**
+  customer-managed key. When Step 1.6 emitted `aws_kms_key.stack` (`global.key_management` is `cmk`
+  or `hsm`), reference `aws_kms_key.stack.arn`. When it did **not** (`key_management = aws_managed`,
+  the default), emit a dedicated `aws_kms_key.db_credentials` here and reference its `.arn` — never
+  reference `aws_kms_key.stack` unconditionally, or an `aws_managed` run fails `terraform validate`
+  with "Reference to undeclared resource". Without a CMK the secret falls back to the AWS-managed
+  `aws/secretsmanager` key, which these regimes do not accept (`compliance_customer_managed_kms`).
+
+With no gating regime declared, emit neither — the secret above is unchanged.

@@ -12,7 +12,8 @@ from pathlib import Path
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 
 PRICING_CACHE_FILES = [
-    PLUGIN_ROOT / "skills" / "gcp-to-aws" / "references" / "shared" / "pricing-cache.md",
+    # gcp's source-provider (OpenAI) rows are split out of pricing-cache.md into this file.
+    PLUGIN_ROOT / "skills" / "gcp-to-aws" / "references" / "shared" / "pricing-cache-source-provider.md",
     PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "shared" / "pricing-cache.md",
 ]
 

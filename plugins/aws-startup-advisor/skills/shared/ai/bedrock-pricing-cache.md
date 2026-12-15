@@ -610,3 +610,33 @@ Per 1M tokens.
 _On-demand inference for **custom Nova** models matches **base Nova** inference pricing per AWS._
 
 ---
+
+## Amazon Bedrock Guardrails
+
+Billed **per 1,000 text units** (1 text unit = 1,000 characters), **per policy type**, and
+**multiplicative across the policy types enabled** on a guardrail: a single `ApplyGuardrail`
+or guarded `Converse`/`InvokeModel` call is metered on every managed policy that is turned on.
+**Word filters and regex-based (custom) PII are free.** Rates are US commercial regions.
+
+| Policy type (managed)                        | Price per 1K text units | Notes                                                               |
+| -------------------------------------------- | ----------------------- | ------------------------------------------------------------------- |
+| Content filters (hate/insults/violence/etc.) | $0.15                   | One charge regardless of how many categories are enabled            |
+| Denied topics                                | $0.15                   | Per 1K text units                                                   |
+| Sensitive information — managed PII          | $0.10                   | Managed PII entities; **regex-based PII and word filters are free** |
+| Contextual grounding + relevance             | $0.10                   | Per 1K text units                                                   |
+
+**Sizing anchor:** PII redaction applied to responses for ~2M requests/month at ~1 text unit
+each ≈ **$200/mo** one direction (output only), ≈ **$400/mo** if applied to both input and output.
+Guardrails are the AI-security item most likely to surprise at scale — always record a
+`usage_assumptions[]` entry stating request volume and average text length (the NAT-gateway
+convention), and show the assumption in the report.
+
+**Other AI-security posture costs** (not Bedrock-metered — price these from the infra cache
+`pricing-cache.md`): VPC interface endpoints for `bedrock-runtime` (~$7.30/mo per AZ + $0.01/GB),
+model-invocation logging (CloudWatch Logs / S3 at standard rates), and the KMS CMK ($1/key-mo +
+requests). See `ai-security-core.md` Part 5 for how these roll into the AI estimate's security line.
+
+**Source:** Amazon Bedrock pricing page — Guardrails section; rates mirror the MCP-verified values
+in `ai-security-core.md` Part 5. Re-verify before quoting to a customer.
+
+---

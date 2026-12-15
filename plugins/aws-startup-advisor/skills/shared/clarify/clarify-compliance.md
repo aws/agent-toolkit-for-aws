@@ -86,3 +86,12 @@ Each skill's `clarify-global.md` (or equivalent) supplies:
    supplements (does not replace) the impact table above.
 2. **Cross-check with other answers** — e.g. GCP's flow cross-checks a GDPR
    answer against the region-geography question jointly.
+3. **Compliance follow-up (optional, reusable).** A skill that also vendors
+   `compliance/compliance-core.md` presents its CQ1–CQ4 data-handling
+   follow-up (data classification, key management, audit-log retention,
+   network isolation) **only when this question resolves to a real regime**
+   (not `["unknown"]` or `[]`). Those answers drive the skill's
+   `compliance.tf`, its Estimate `compliance_posture` cost group, and the
+   report's compliance posture block. A skill that does not vendor
+   `compliance-core.md` simply omits the follow-up — this question's
+   behaviour and default are unchanged either way.

@@ -8,6 +8,14 @@
 
 Shared warnings and constraints for all agentic migration paths. Loaded once by `design-ai.md` when `agentic_profile.is_agentic == true`. Path-specific design references (Harness, Strands, retarget) should NOT duplicate these — reference this file instead.
 
+> **AI security posture (distinct from these operational constraints).** This file covers
+> *operational* concerns — quotas, model lifecycle, AgentCore availability. For the Bedrock
+> **security** posture — Guardrails (PII / prompt-attack filters), PrivateLink / VPC endpoints,
+> model-invocation logging + KMS, least-privilege IAM with `bedrock:GuardrailIdentifier`
+> enforcement, and the safety eval — load `references/vendored/ai/ai-security-core.md`. It fires
+> whenever the design includes a Bedrock workload (agentic or not) and is driven by the
+> `compliance/compliance-core.md` data-classification answer. Do not duplicate its rows here.
+
 ---
 
 ## AgentCore Regional Availability
@@ -92,6 +100,8 @@ Compare costs against measured source spend or verified source rates.
 ### Other models on Mantle
 
 For non-OpenAI models served through Mantle, verify current quota dimensions and any shared-account limits in the [Mantle documentation](https://docs.aws.amazon.com/bedrock/latest/userguide/bedrock-mantle.html) before advising on throughput. Do not carry the OpenAI TPM-only model over to other providers without checking, and do not assume previously documented shared-RPM behavior still applies.
+
+> **Throughput limits are not an abuse control.** The quotas above cap aggregate throughput; they do not stop a single leaked key, runaway loop, or abusive tenant from draining spend or exhausting a shared quota. For that, add a **per-principal token budget and request throttle** in the application and lean on the emitted Bedrock budget / Cost Anomaly monitor — the OWASP LLM10 (unbounded consumption) control, `references/vendored/ai/ai-security-core.md` Part 1 row 11. It is a security control, not only a throughput one.
 
 ---
 

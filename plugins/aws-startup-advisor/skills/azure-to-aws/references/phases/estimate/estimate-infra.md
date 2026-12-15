@@ -564,6 +564,18 @@ convention that a considered line stays visible.
 
 ---
 
+## Part 2C-3: Compliance posture (regulated estates only)
+
+**Only when `preferences.design_constraints.compliance` resolves to a real regime** —
+its `value` (or its `default` when the row is still proposed) contains one or more of
+`soc2`, `pci`, `hipaa`, `fedramp`, `gdpr`, `ccpa` — load `estimate-infra-compliance.md`
+and emit the single estate-wide `compliance-posture` breakdown line it describes (priced
+from the design like Part 2C and Part 2C-2, included in both totals). Absent / `[]` /
+`["none"]` / `["unknown"]` is no regime: emit nothing here, exactly as a non-regulated
+estate does today.
+
+---
+
 ## Part 2D: Totals
 
 ```

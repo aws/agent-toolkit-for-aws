@@ -109,6 +109,19 @@ fragment supplies no override to the canonical file's disposition, options, or d
 it exactly as written there — always ESSENTIAL, never skipped, never silently defaulted to
 "none."
 
+**Compliance follow-up sub-flow (fires only when Q2 selects a real regime).** When
+`compliance` resolves to one or more real regimes (not `[]`/`none`/`unknown`), run
+`references/vendored/compliance/compliance-core.md` Part 1 — the source-cloud-agnostic follow-up
+questions CQ1 (data classification), CQ2 (key management), CQ3 (audit-log retention), CQ4
+(network isolation), CQ5 (attestation, optional). The assembler presents them batched after Q2;
+they are ESSENTIAL-when-fired but defaultable to that file's Part 2 per-regime defaults. Record
+each under `design_constraints` (`data_classification`, `key_management`,
+`audit_log_retention_years`, `network_isolation`, `compliance_attestation`) per
+`references/shared/schema-preferences.md`. They drive the compliance service matrix (Config
+conformance pack, Macie, Inspector, GuardDuty plans, CMK, Backup Vault Lock, VPC endpoints, …)
+that Generate emits (`compliance.tf`) and Estimate prices. Skip the sub-flow entirely for
+`[]`/`none`/`unknown` — no regime, no extra controls.
+
 ### Q3 — Approximately how much are you spending on GCP per month in total? — GCP-specific
 
 **Auto-extract signal:** If `billing-profile.json` exists **with non-empty `services[]`**,
@@ -368,7 +381,7 @@ Azure's fragment: whether it is a question at all depends on which compute is pr
 | ------------------- | ------------------------------------------------------------------------------------- |
 | `target_region`     | Design's region selection; every downstream cost figure                               |
 | `user_geography`    | Design's CDN / Route 53 strategy, and the availability question's Catastrophic branch |
-| `compliance`        | Design's service catalog, region gate, and security-baseline defaults                 |
+| `compliance`        | Design's service catalog, region gate, security-baseline defaults, and (when a real regime) the compliance-core follow-up sub-flow (CQ1–CQ5) + service matrix / `compliance.tf` |
 | `availability`      | `clarify-database.md`'s RDS-vs-Aurora family selection (post-rubric override)         |
 | `compute`           | `clarify-compute.md`'s Q7b/Q8 early-exit check                                        |
 | `cutover_strategy`  | Generate's migration runbook shape, and the zero-downtime HOLD and the copy-tool choice         |

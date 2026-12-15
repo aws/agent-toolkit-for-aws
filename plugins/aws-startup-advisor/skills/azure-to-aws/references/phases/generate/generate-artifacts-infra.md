@@ -65,6 +65,7 @@ have services in `aws-design.json`:
 | `storage.tf`               | storage    | S3, EFS/FSx                                                         |
 | `messaging.tf`             | messaging  | SQS, SNS, Kinesis/MSK                                               |
 | `security.tf`              | security   | IAM roles, KMS keys, Secrets Manager references                     |
+| `compliance.tf`            | compliance posture | Regulated-industry controls driven by the Clarify compliance sub-flow: Config conformance pack, extra Security Hub standards (CIS/NIST), Macie, Inspector, GuardDuty protection plans, CMK/CloudHSM, Backup Vault Lock, VPC endpoints, Network Firewall, WAF managed rules, Shield. Emitted **only** when `design_constraints.compliance` has a real regime (`soc2`/`pci`/`hipaa`/`fedramp`/`gdpr`/`ccpa`); high-cost controls are commented-out. See `references/vendored/compliance/compliance-core.md` Part 4 (Step 1.6). Deletable before `terraform apply`. |
 | `README.md`                | core       | cost-tier vs Terraform note (one stack, Balanced-aligned)           |
 
 ## Step 0: Build the generation manifest
@@ -201,6 +202,24 @@ as no frameworks. `["unknown"]` does not add Config or Security Hub.
    - `aws_config_delivery_channel.baseline` and `aws_config_configuration_recorder_status.baseline`
    - `aws_s3_bucket.config_logs` plus public-access block, SSE, versioning, lifecycle, and a
      bucket policy for `config.amazonaws.com`
+   - `aws_s3_bucket.s3_access_logs` — a dedicated S3 server-access-log sink — plus public-access
+     block, SSE-S3 (`aws_s3_bucket_server_side_encryption_configuration` with
+     `sse_algorithm = "AES256"` — **not** `aws:kms`: S3 server access logging requires the
+     destination bucket to use SSE-S3, and a KMS-encrypted destination can reject the
+     log-delivery writes), no Object Lock default retention, versioning, lifecycle, and a bucket
+     policy granting `logging.s3.amazonaws.com`
+     `s3:PutObject` scoped by `aws:SourceAccount = data.aws_caller_identity.current.account_id`.
+     The sink is itself exempt from access logging (it is the log target); the policy gate's
+     `compliance_s3_access_logging` rule accepts this because per-bucket coverage is authoring-only.
+   - `aws_s3_bucket_logging.cloudtrail_logs`, `aws_s3_bucket_logging.config_logs`, and
+     `aws_s3_bucket_logging.tfstate` — each with
+     `target_bucket = aws_s3_bucket.s3_access_logs.id` and a distinct `target_prefix`, so every
+     baseline bucket (CloudTrail, Config, remote state) is logged, matching the posture's "every
+     bucket the stack creates".
+     **Required:** a regulated run (`pci`/`hipaa`/`fedramp`) whose only buckets are these
+     account-baseline buckets would otherwise emit `aws_s3_bucket` with no access logging anywhere
+     and fail the `compliance_s3_access_logging` gate on output that followed every instruction.
+     Emitting these keeps the regulated baseline-only stack `POLICY_OK`.
    - `aws_securityhub_account.baseline`
    - `aws_securityhub_standards_subscription.fsbp` always in this section
    - `aws_securityhub_standards_subscription.pci_dss` only when compliance contains `pci`
@@ -264,6 +283,32 @@ The emitter keeps the procedure valid by construction: the Remote State section 
 self-contained and is always the last section of the file, after the compliance-conditional
 section when one exists (items 6–7), and the three contact variables are referenced only
 inside `baseline.tf` (Step 2) — never from `security.tf`, a domain file, or an output.
+
+## Step 1.6: Generate compliance.tf (regulated posture)
+
+Emit **only** when `preferences.json` → `design_constraints.compliance` contains a real regime
+(`soc2`/`pci`/`hipaa`/`fedramp`/`gdpr`/`ccpa`). For `[]`/`["none"]`/`["unknown"]`, do **not**
+create the file. Load `references/vendored/compliance/compliance-core.md` and emit `compliance.tf`
+per its **Part 4**:
+
+- One capability per that file's Part 3 row whose trigger holds, read from `preferences.json` →
+  `design_constraints` (`compliance`, `data_classification`, `key_management`,
+  `audit_log_retention_years`, `network_isolation`). The CQ keys are absent on a run whose Clarify
+  predates the follow-up sub-flow — fall back to that file's Part 2 per-regime defaults and note it.
+- **Do not duplicate `baseline.tf`.** CloudTrail, GuardDuty (detector), the Config recorder, and
+  the FSBP/PCI Security Hub subscription stay in the Step 1.5 compliance-conditional section
+  (items 6–7). `compliance.tf` adds the Config conformance pack, the CIS/NIST standards, Macie,
+  Inspector, the GuardDuty feature toggles, CMK/CloudHSM, Backup Vault Lock, VPC endpoints, Network
+  Firewall, WAF managed rules, and Shield — each only when triggered.
+- Wrap the body in `########## Compliance Posture ##########` /
+  `########## End Compliance Posture ##########`.
+- Emit high-cost controls (CloudHSM, Network Firewall, Shield Advanced) **commented-out** with a
+  `# UNCOMMENT TO ENABLE — <cost>` header, so no startup silently provisions a $284–3,000/mo
+  resource. Carry the `defense-in-depth` token and a cost-disclosure comment on every control, the
+  same convention `baseline.tf` uses.
+- `compliance.tf` is workload-independent account/posture configuration with no remote-state or
+  root dependency, so it is freely deletable before `terraform apply` (unlike `baseline.tf`, which
+  takes the Step 1.5 opt-out procedure).
 
 ## Step 2: variables.tf + tfvars.example + .gitignore
 

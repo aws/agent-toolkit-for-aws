@@ -67,8 +67,9 @@ def test_contract_copy_matches_the_canonical_schema() -> None:
 
 def test_source_provider_pricing_matches_gcp_to_aws_pricing_cache() -> None:
     shared = (PLUGIN_ROOT / "skills/shared/ai/source-provider-pricing.md").read_text(encoding="utf-8")
-    gcp = (PLUGIN_ROOT / "skills/gcp-to-aws/references/shared/pricing-cache.md").read_text(encoding="utf-8")
-    section = gcp[gcp.index("## Source Provider Pricing"):gcp.index("## Security Baseline")].rstrip()
+    # gcp carries the section in a dedicated file split out of pricing-cache.md (loaded only for AI comparison).
+    gcp = (PLUGIN_ROOT / "skills/gcp-to-aws/references/shared/pricing-cache-source-provider.md").read_text(encoding="utf-8")
+    section = gcp[gcp.index("## Source Provider Pricing"):].rstrip()
     assert shared[shared.index("## Source Provider Pricing"):].rstrip() == section
 
 
