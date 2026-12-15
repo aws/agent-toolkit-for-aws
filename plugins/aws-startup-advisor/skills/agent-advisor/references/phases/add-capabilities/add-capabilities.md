@@ -52,13 +52,14 @@ when selected and keep the recommendation conditional until Step 4 verifies its 
 Recommend only the capabilities listed in this step, even on request; say this skill does not
 configure any other.
 
-## Step 3 — Native vs bring-your-own
+## Step 3 — Integration choice
 
 If the user selects Policy and already licenses a third-party guardrail provider, check the
 provider against the service card's supported list and ask for the intended Region if it is
-unknown. Offer to register the provider in AgentCore with its credentials only when both are
-supported (not AWS GovCloud); otherwise keep Bedrock Guardrails and Cedar policies and say why.
-Ask which detectors or provider profile to use. AgentCore Policy uses the detection results to
+unknown. Offer to register the provider in AgentCore with its credentials only when the provider
+is listed and AgentCore Policy is available in that Region, excluding AWS GovCloud; otherwise
+keep Bedrock Guardrails and Cedar policies and say why. If the user registers the provider, ask
+which detectors or provider profile to use. AgentCore Policy uses the detection results to
 allow or deny selected actions.
 For external tools and data sources such as Tavily or Pinecone, offer the existing choice of
 switching to the native capability or retaining the integration through Gateway.
@@ -73,8 +74,8 @@ If Registry is selected, apply freshness.md's AWS Agent Registry availability pr
 including identifying its intended Region and handling unavailable or unverified Regions.
 This check also applies when the existing runtime is ECS, EKS, Lambda, or another runtime;
 this branch does not pass through Design's Region check.
-If a third-party guardrail provider is chosen in Step 3, verify its provider support and Region
-availability the same way.
+If a third-party guardrail provider is chosen in Step 3, verify the supported provider list and
+whether AgentCore Policy third-party guardrails are available in the intended Region the same way.
 
 ## Step 5 — Output
 
