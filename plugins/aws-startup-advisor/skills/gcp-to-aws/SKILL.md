@@ -55,7 +55,7 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 
 - Design 899 lines (1.12x)
 
-- Estimate 3,082 lines (3.85x)
+- Estimate 2,863 lines (3.58x)
 
 - Generate 1,655 lines (2.07x)
 
@@ -275,7 +275,7 @@ Replace `MMDD-HHMM` with the actual migration ID, generate the `last_updated` IS
 - Provides `aws___search_documentation`, `aws___read_documentation`, `aws___list_regions`, `aws___get_regional_availability`, `aws___retrieve_skill` tools
 - Used during Design for regional availability checks and documentation lookups.
 - With the user signed in to AWS (optional, offered once at Estimate for a commercial target Region, us-east-1 included), also uses `aws___run_script` and `aws___get_tasks` to read that Region's current prices from the AWS Price List, or for us-east-1 to check the cached rates against it (`references/vendored/pricing/region-rates.md`). It needs `pricing:GetProducts`, reads public prices only, and the estimate continues on the cached rates and Region factors when the user declines or is not signed in.
-- Primary pricing sources: `references/shared/pricing-cache.md` (cached 2026 infrastructure and source-provider rates, ±5-10%) and `references/vendored/ai/bedrock-pricing-cache.md` (provider-neutral Bedrock rates, ±15-25%). Rates come from these caches; the measured Region rates above are the only live price lookup.
+- Primary pricing sources: `references/shared/pricing-cache.md` (cached 2026 infrastructure rates, ±5-10%; the source-provider and compliance-posture rows are split into `pricing-cache-source-provider.md` and `pricing-cache-compliance.md`, loaded only for an AI comparison or a regulated estate) and `references/vendored/ai/bedrock-pricing-cache.md` (provider-neutral Bedrock rates, ±15-25%). Rates come from these caches; the measured Region rates above are the only live price lookup.
 
 ---
 
@@ -364,7 +364,9 @@ gcp-to-aws/
 │       ├── validate-artifacts.md               # Pre-report validation (Generate Step 0; read-only)
 │       ├── validate-migration-report.md          # Post-write HTML completeness (Generate Step 4; also decision-report.html via --mode decision)
 │       ├── migration-complexity.md             # Complexity tier definitions (small/medium/large) for timeline scaling
-│       ├── pricing-cache.md                    # Cached AWS infrastructure + source provider pricing
+│       ├── pricing-cache.md                    # Cached AWS infrastructure pricing (always loaded at Estimate)
+│       ├── pricing-cache-source-provider.md    # Source-provider rates (Gemini/OpenAI/Anthropic); loaded only for AI comparison
+│       ├── pricing-cache-compliance.md         # Compliance & security posture rates; loaded only for a regulated estate
 │       ├── gcp-infra-pricing-cache.md          # Cached source-side GCP infrastructure pricing
 │       ├── graviton.md                         # GCP layer of the Graviton core: GCP→Graviton mapping, measured right-sizing, policy + per-phase rules over references/vendored/design/graviton-core.md (conditional load)
 │       └── schema-graviton.md                  # graviton_profile + cpu_architecture + architecture_comparison schemas
