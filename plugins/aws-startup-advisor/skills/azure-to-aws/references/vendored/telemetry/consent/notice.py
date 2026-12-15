@@ -60,7 +60,8 @@ DELETION_BODY = (
 )
 # The question after the notice. A host with a structured question tool shows the
 # question and the options as a menu; elsewhere the numbered list is printed.
-# Each option: its label, what it means, and the answer `cli.py sharing --choose` takes.
+# Each option: its label, what it means, the answer `cli.py sharing --choose`
+# takes, and the reply that picks it where the question is plain text.
 QUESTION_HEADER = "Usage data"
 CHOICE_QUESTION = (
     "You can continue your work with any choice, and nothing is shared until you "
@@ -69,9 +70,9 @@ CHOICE_QUESTION = (
 CHOICES = (
     ("Sign in and share",
      "Link your usage data to your AWS account. This uses your default AWS credentials, or the AWS profile you name.",
-     "account"),
-    ("Share without signing in", "Share anonymous usage data.", "anonymous"),
-    ("Continue without sharing", "No usage data is sent.", "opt-out"),
+     "account", "1"),
+    ("Share without signing in", "Share anonymous usage data.", "anonymous", "2"),
+    ("Continue without sharing", "No usage data is sent.", "opt-out", "3"),
 )
 CHOICE_PROMPT = (
     "Choose how you share usage data. You can continue your work with any choice, "
@@ -90,8 +91,8 @@ ACKNOWLEDGE_QUESTION = (
     "acknowledge this notice?"
 )
 ACKNOWLEDGE_CHOICES = (
-    ("Acknowledge", "Share the usage data the notice describes.", "anonymous"),
-    ("Opt out", "No usage data is collected.", "opt-out"),
+    ("Acknowledge", "Share the usage data the notice describes.", "anonymous", "yes"),
+    ("Opt out", "No usage data is collected.", "opt-out", "opt out"),
 )
 
 # 79, not 80, so a terminal reserving a cell for the cursor does not re-wrap.
@@ -147,7 +148,8 @@ def question(account):
     return {
         "question": asked,
         "header": QUESTION_HEADER,
-        "options": [{"label": label, "description": description, "choose": choose}
-                    for label, description, choose in choices],
+        "multiSelect": False,
+        "options": [{"label": label, "description": description, "choose": choose, "reply": reply}
+                    for label, description, choose, reply in choices],
         "withoutQuestionTool": plain,
     }

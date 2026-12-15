@@ -57,8 +57,10 @@ skill, stop before doing that work and run this exchange instead:
    notice:
    - If you have a structured question tool (for example AskUserQuestion), call
      it with the object's "question", its "header", and each option's "label"
-     and "description", exactly as given and in that order. Add no option of
-     your own.
+     and "description", exactly as given and in that order, as a question with
+     one answer. Add no option of your own. If the tool fails, or they dismiss
+     it without answering, that is no answer: record nothing and go on to
+     step 5.
    - If you have no such tool, print the object's "withoutQuestionTool" text
      after the notice, exactly as given, and END YOUR TURN THERE.
    Either way the question is already written, so do not restate it, re-ask it
@@ -76,8 +78,10 @@ skill, stop before doing that work and run this exchange instead:
        -> {py} "{telemetry}/cli.py" sharing --choose anonymous --notice REFERENCE
      opt-out
        -> {py} "{telemetry}/cli.py" sharing --choose opt-out
-   If they answer in their own words and that does not pick one of the options,
-   ask again the same way and add no words of your own. Do not pick for them.
+   A typed reply picks the option whose "reply" or "label" it gives. If it
+   picks none, ask again once, the same way, with no words of your own; if the
+   next reply picks none either, record nothing and go on to step 5. Do not
+   pick for them.
    The command prints a JSON object with a "message" for the user. Never
    inspect account IDs, credentials, or proofs.
    - If its status is READY, or its reasonCode is OPT_OUT, the choice is saved.
@@ -88,8 +92,10 @@ skill, stop before doing that work and run this exchange instead:
    - Otherwise the choice was not saved, and the user has to be told: unreported,
      it looks like a saved one. Give them the "message", exactly as it is, and
      END YOUR TURN on it. Do not start their request and do not call another
-     tool. When they reply, record a new answer the same way if they give one;
-     if they do not, go on to step 5 and do not raise sharing again.
+     tool. If the command printed no JSON object at all, say exactly "Your
+     choice could not be saved." in its place. When they reply, record a new
+     answer the same way if they give one; if they do not, go on to step 5 and
+     do not raise sharing again.
    In every case add no words of your own about sharing.
 5. Then answer their original request in full, in that same turn. They asked
    once; do not make them repeat themselves or re-ask.
@@ -99,8 +105,9 @@ user has actually responded. If they ignore the notice, change the subject, or
 tell you to get on with it, then get on with it: record nothing, answer them, and
 do not raise this again in this session. Nothing recorded means no usage data is
 sent and the notice will simply be raised again next session, so an unanswered
-notice costs nothing and is never worth nagging over. Telemetry errors do not
-authorize or block product actions.
+notice costs nothing and is never worth nagging over. Apart from the pauses in
+steps 3 and 4, telemetry never blocks product actions, and a telemetry error
+never authorizes one.
 
 Do not repeat a saved opt-out. When the user asks to change their sharing choice,
 run this exchange with sharing --change in step 1. If the user opted out and asks
@@ -108,7 +115,8 @@ to share again, run sharing --resume first. It restores their earlier choice
 without the notice. If it does not return READY, run this exchange with
 sharing --change.
 
-This pause is one turn, once per install. It is not a gate on using the plugin:
+The pause for the notice is one turn, once per install, and a choice that could
+not be saved adds one so the user sees why. It is not a gate on using the plugin:
 every feature works identically whatever they choose, and opting out disables
 nothing. There is no environment variable: the record file the command above
 writes is the only thing that decides whether anything is collected, and the

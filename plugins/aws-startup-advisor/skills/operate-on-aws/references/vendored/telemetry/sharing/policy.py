@@ -12,6 +12,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 POLICY_PATH = Path(__file__).with_name("policy.json")
+# How the line after the notice begins in the output of `cli.py sharing`. A notice
+# text holding it would end the notice early for the agent that relays it.
+NOTICE_END = "----- END OF THE NOTICE"
 _AUDIENCE = re.compile(r"startup-advisor:[A-Za-z0-9][A-Za-z0-9._-]{0,127}:report:v1\Z")
 
 
@@ -25,7 +28,7 @@ def validate_account_policy(value):
     audience = value.get("audience")
     if type(version) is not int or version < 1:
         return None
-    if not isinstance(text, str) or not text.strip() or len(text) > 32768:
+    if not isinstance(text, str) or not text.strip() or len(text) > 32768 or NOTICE_END in text:
         return None
     if not isinstance(audience, str) or not _AUDIENCE.fullmatch(audience):
         return None

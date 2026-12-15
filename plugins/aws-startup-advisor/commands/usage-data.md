@@ -77,14 +77,17 @@ or the JSON object.
 Ask the question from the JSON object in the same message, right after the
 notice. With a structured question tool (for example AskUserQuestion), call it
 with the object's `question`, its `header`, and each option's `label` and
-`description`, exactly as given, and add no option of your own. Without one,
+`description`, exactly as given and in that order, as a question with one
+answer, and add no option of your own. If the tool fails or they dismiss it
+without answering, that is no answer: change nothing. Without such a tool,
 print the object's `withoutQuestionTool` text exactly as given and end your turn
 there. Do not add a question of your own.
 
 When they answer, run the one block below named by the `choose` value of the
-option they picked, with the object's `reference`. If a reply in their own words
-does not pick one of the options, ask again the same way and add no words of
-your own.
+option they picked, with the object's `reference`. A typed reply picks the
+option whose `reply` or `label` it gives. If it picks none, ask again once, the
+same way, with no words of your own; if the next reply picks none either,
+change nothing.
 
 `account` (add `--profile NAME` when they name an AWS profile):
 
@@ -111,7 +114,8 @@ $PY "$TELEMETRY/cli.py" sharing --choose opt-out
 ```
 
 Then give them the `message` from its output, exactly as it is, and add no
-words of your own about sharing. If its `reasonCode` is `NOTICE_NOT_SHOWN` or
+words of your own about sharing. If it printed no JSON object at all, say
+exactly "Your choice could not be saved." in its place. If its `reasonCode` is `NOTICE_NOT_SHOWN` or
 `NOTICE_RENEWAL_REQUIRED`, show the notice again with `sharing --change`
 instead.
 

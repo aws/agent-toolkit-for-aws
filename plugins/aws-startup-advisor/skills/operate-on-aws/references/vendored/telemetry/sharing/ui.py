@@ -24,7 +24,7 @@ ACCOUNT_SAVE_SECONDS = 3.0
 # The answers `cli.py sharing --choose` takes.
 CHOICES = {"account": record.AWS_ACCOUNT, "anonymous": record.ANONYMOUS, "opt-out": record.OPT_OUT}
 # Ends the notice in the output of `cli.py sharing`. What follows is one JSON object for the agent.
-MARKER = "----- END OF THE NOTICE. The line below is for the agent, not for the user. -----"
+MARKER = policy.NOTICE_END + ". The line below is for the agent, not for the user. -----"
 
 SIGN_IN_HELP = (
     " Sign in with your existing AWS tool, then choose Sign in and share again. For an"

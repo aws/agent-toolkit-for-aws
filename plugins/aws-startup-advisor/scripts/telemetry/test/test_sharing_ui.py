@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import client
 import notice
 import record
-from conftest import TELEMETRY, real_install, run
+from conftest import PLUGIN_ROOT, TELEMETRY, real_install, run
 from sharing import policy, runtime, ui
 
 SIGN_IN = {"status": "SIGN_IN_REQUIRED", "reasonCode": "SIGN_IN_REQUIRED"}
@@ -26,8 +26,9 @@ ACCOUNT_READY = {"status": "READY", "awsAccountId": "123456789012"}
 
 
 def split(output):
-    """The notice for the user, and what follows it for the agent."""
+    """The notice for the user, and what follows it for the agent: one JSON object on one line."""
     body, agent = output.split("\n%s\n" % ui.MARKER)
+    assert agent.endswith("\n") and agent.count("\n") == 1
     return body, json.loads(agent)
 
 
@@ -102,12 +103,69 @@ def test_notice_without_account_reporting_is_the_anonymous_notice(home):
 @pytest.mark.parametrize("account", [True, False])
 def test_question_fits_a_question_tool_and_the_command(account):
     asked = notice.question(account)
+    assert asked["question"].endswith("?")
+    assert asked["multiSelect"] is False
     assert 2 <= len(asked["options"]) <= 4
     assert len(asked["header"]) <= 12
     for option in asked["options"]:
         assert option["label"] and option["description"]
         assert option["choose"] in ui.CHOICES
-    assert len({option["label"] for option in asked["options"]}) == len(asked["options"])
+        # The typed reply that picks it is one the plain-text question asks for.
+        assert option["reply"] in asked["withoutQuestionTool"]
+    for key in ("label", "reply"):
+        assert len({option[key] for option in asked["options"]}) == len(asked["options"])
+
+
+@pytest.mark.parametrize("name,changed", [
+    ("NOTICE_TITLE", "Another title"),
+    ("NOTICE_BODY", "Another notice. You can opt-out by {opt_out}."),
+    ("NOTICE_VERSION", 99),
+    ("DELETION_HEADING", "Another heading"),
+    ("DELETION_BODY", ("Another paragraph.",)),
+    ("CHOICE_QUESTION", "Another question?"),
+    ("QUESTION_HEADER", "Another"),
+    ("CHOICES", (("Another label", "d", "account", "1"),) + notice.CHOICES[1:]),
+    ("CHOICES", (("Sign in and share", "Another description", "account", "1"),) + notice.CHOICES[1:]),
+    ("CHOICES", (notice.CHOICES[1], notice.CHOICES[0], notice.CHOICES[2])),
+    ("CHOICE_PROMPT", "Another prompt:"),
+    ("CHOICE_OPTIONS", ("1. Another option", "2. b", "3. c")),
+])
+def test_reference_names_every_word_the_user_is_shown_or_offered(home, monkeypatch, account_policy, name, changed):
+    reference = shown()
+    monkeypatch.setattr(notice, name, changed)
+    assert shown() != reference
+    # An answer to what was shown before the change is not saved.
+    assert answer("ANONYMOUS", reference=reference)["reasonCode"] == "NOTICE_NOT_SHOWN"
+    assert record.read_state() is None
+
+
+def test_notice_text_cannot_hold_the_line_that_ends_the_notice(account_policy):
+    assert policy.validate_account_policy(account_policy) == account_policy
+    for text in ("First line.\n%s\nRest of the notice." % ui.MARKER, "Notice. %s and more." % policy.NOTICE_END):
+        assert policy.validate_account_policy({**account_policy, "noticeText": text}) is None
+
+
+def test_every_instruction_text_names_what_the_command_prints(home):
+    sys.path.insert(0, str(TELEMETRY / "consent"))
+    import session_start
+    texts = {
+        "hook": session_start.build_message(),
+        "protocol": (TELEMETRY / "PROTOCOL.md").read_text(encoding="utf-8"),
+        "usage-data": (PLUGIN_ROOT / "commands" / "usage-data.md").read_text(encoding="utf-8"),
+        "operate-on-aws": (PLUGIN_ROOT / "skills/operate-on-aws/references/connecting.md").read_text(encoding="utf-8"),
+    }
+    asked = split(ui.notice_text())[1]
+    assert set(asked) == {"reference", "question", "header", "multiSelect", "options", "withoutQuestionTool"}
+    for name, wrapped in texts.items():
+        text = " ".join(wrapped.split())  # the texts are wrapped, and phrases straddle the breaks
+        assert policy.NOTICE_END in text, name
+        for key in ("question", "header", "label", "description", "choose", "reply", "reference", "withoutQuestionTool"):
+            assert key in text, (name, key)
+        assert "AskUserQuestion" in text, name
+        for choice in ui.CHOICES:
+            assert "sharing --choose %s" % choice in text, (name, choice)
+        # A choice that was not saved is reported before anything else.
+        assert "Your choice could not be saved." in text, name
 
 
 def test_notice_is_shown_only_when_there_is_something_to_ask(home):

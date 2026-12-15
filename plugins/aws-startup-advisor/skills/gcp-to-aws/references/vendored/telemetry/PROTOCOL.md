@@ -69,12 +69,15 @@ object. A JSON object alone means there is nothing to ask now.
 Ask the question from the JSON object in the same message, right after the
 notice. With a structured question tool (for example `AskUserQuestion`), call it
 with the object's `question`, its `header`, and each option's `label` and
-`description`, exactly as given, and add no option of your own. Without one,
+`description`, exactly as given and in that order, as a question with one
+answer, and add no option of your own. If the tool fails or the user dismisses
+it without answering, that is no answer. Without such a tool,
 print the object's `withoutQuestionTool` text exactly as given and end that
 turn. Either way, do not add a question of your own.
 
 After the user answers, record the answer with exactly one of these commands,
-passing the object's `reference`. Each option names its command in `choose`:
+passing the object's `reference`. Each option names its command in `choose`, and
+a typed reply picks the option whose `reply` or `label` it gives:
 
 ```sh
 python3 "<absolute-skill-root>/references/vendored/telemetry/cli.py" sharing --choose account --notice <reference>
@@ -84,8 +87,9 @@ python3 "<absolute-skill-root>/references/vendored/telemetry/cli.py" sharing --c
 
 Add `--profile <name>` to `account` when they name an AWS profile. You MUST NOT
 run any of them before the user has answered, and you MUST NOT pick an answer
-for them: if a reply in their own words does not pick one of the options, ask
-again the same way and add no words of your own. If they ignore the notice or ask to proceed,
+for them: if a reply picks none of the options, ask again once, the same way,
+with no words of your own. If the next reply picks none either, or they ignore
+the notice or ask to proceed,
 record nothing, continue without telemetry, and do not repeat the notice in this
 session.
 
@@ -97,7 +101,8 @@ code is `NOTICE_NOT_SHOWN` or `NOTICE_RENEWAL_REQUIRED`, show the notice again
 with `sharing --change` and record the new answer. On any other result the
 choice was not saved, and unreported it looks like a saved one: give the user
 the `message`, exactly as it is, and end that turn on it, before the requested
-work and before any other tool call. When they reply, record a new answer the
+work and before any other tool call. If the command printed no JSON object at
+all, say exactly "Your choice could not be saved." in its place. When they reply, record a new answer the
 same way if they give one; otherwise continue the requested work and do not
 raise sharing again. In every case add no words of your own about sharing. You
 MUST NOT inspect the AWS account, credentials, or proof. Account setup, anonymous reporting, and no
@@ -135,8 +140,10 @@ only when the user asks to stop sharing.
 
 This is the same notice and writer the plugin's hooks use. Telemetry consent
 does not authorize cloud discovery, deployment, or other migration actions.
-The first unanswered notice deliberately uses one turn. Failures and declines
-do not block migration, and an ignored notice is not asked again in that session.
+The first unanswered notice deliberately uses one turn, and a choice that could
+not be saved uses one more so that the user sees its message. Beyond those,
+failures and declines do not block migration, and an ignored notice is not asked
+again in that session.
 
 ## Reconcile persisted state
 

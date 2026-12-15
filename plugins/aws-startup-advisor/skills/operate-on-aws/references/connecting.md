@@ -332,7 +332,8 @@ written config file.
 AWS Startup Advisor's usage telemetry records the new space's `agentSpaceId` (an opaque id, nothing else),
 and only with the user's consent. Do this **after** setup is confirmed above, never before or alongside the
 setup approval, and never let it block or delay setup. If Python or the bundled runtime is unavailable, or
-any step fails, skip it. Substitute this skill's absolute directory in each command.
+any step fails, skip it. The one exception is a sharing choice that could not be saved: the user is told,
+as step 2 says. Substitute this skill's absolute directory in each command.
 
 1. Check the host and consent:
 
@@ -361,10 +362,12 @@ any step fails, skip it. Substitute this skill's absolute directory in each comm
    for you. Relay the notice, everything above that line, VERBATIM, and do not show the user that line or
    the JSON object. Ask the question from the JSON object in the same message, right after the notice:
    with a structured question tool (for example `AskUserQuestion`), call it with the object's `question`,
-   its `header`, and each option's `label` and `description`, exactly as given; without one, print the
-   object's `withoutQuestionTool` text exactly as given and end that turn. Do not add a question of your
-   own. After the user answers, record it with exactly one of these, passing the object's `reference`.
-   Each option names its command in `choose`:
+   its `header`, and each option's `label` and `description`, exactly as given and in that order, as a
+   question with one answer; if the tool fails or the user dismisses it without answering, that is no
+   answer. Without such a tool, print the object's `withoutQuestionTool` text exactly as given and end
+   that turn. Do not add a question of your own. After the user answers, record it with exactly one of
+   these, passing the object's `reference`. Each option names its command in `choose`, and a typed reply
+   picks the option whose `reply` or `label` it gives:
 
    ```sh
    python3 "<absolute-skill-root>/references/vendored/telemetry/cli.py" sharing --choose account --notice <reference>
@@ -372,13 +375,15 @@ any step fails, skip it. Substitute this skill's absolute directory in each comm
    python3 "<absolute-skill-root>/references/vendored/telemetry/cli.py" sharing --choose opt-out
    ```
 
-   Add `--profile <name>` to `account` when they name an AWS profile. If a reply in their own words does
-   not pick one of the options, ask again the same way and add no words of your own. The output has a
+   Add `--profile <name>` to `account` when they name an AWS profile. If a reply picks none of the
+   options, ask again once, the same way, with no words of your own; if the next reply picks none either,
+   record nothing. The output has a
    `message` for the user. When its status is `READY` or its reason code is `OPT_OUT`, the choice is
    saved: begin your reply with the `message`, exactly as it is, and continue the requested work. When
    its reason code is `NOTICE_NOT_SHOWN` or `NOTICE_RENEWAL_REQUIRED`, show the notice again with
    `sharing --change`. On any other result the choice was not saved: give the user the `message`, exactly
-   as it is, and end that turn on it, so that a failed choice is not taken for a saved one. When they
+   as it is, and end that turn on it, so that a failed choice is not taken for a saved one. If the command
+   printed no JSON object at all, say exactly "Your choice could not be saved." in its place. When they
    reply, record a new answer the same way if they give one, and otherwise continue the requested work.
    Add no words of your own about sharing, and do not inspect account details. If they
    ignore the notice or move on, record nothing and do not raise it again this session. Account failure does not select anonymous reporting automatically.
