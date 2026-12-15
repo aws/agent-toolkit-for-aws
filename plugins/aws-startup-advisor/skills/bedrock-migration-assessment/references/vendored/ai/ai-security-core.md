@@ -94,28 +94,93 @@ retention a gating concern; do not hard-code per-model lists here.
 retention postures (a project's mode applies only in its Region). A model that supports `none` is
 ZDR-able regardless of provider.
 
-**Covered Models.** A **Covered Model** requires `aws_review` and cannot run under `none` — its
-provider mandates human review inside the AWS boundary (up to 30-day retention). Today these are
-**Claude Fable 5 / 5.1 / 5.2** (5.1 / 5.2 need no provider sharing); Claude models **before** Fable 5
-do **not** require retention. This is why the design never *defaults* to a `restricted (Covered
-Model; aws_review …)` target (`ai-model-lifecycle.md`, `bedrock-pricing-cache.md`): it is unusable
-under ZDR.
+**Covered Models.** A **Covered Model** requires retention and cannot run under `none` — its
+provider mandates review inside the AWS boundary (up to 30-day retention); the provider never
+receives the retained content under any mode, so there is **no per-version "provider sharing"
+distinction**. The authoritative list is `abuse-detection.html`; as verified December 15, 2026 it is
+**all OpenAI models** except the open-weight gpt-oss family (retention by default, `none`-capable
+only after the OpenAI ZDR opt-in), **OpenAI GPT-6 Cyber** (retention required, ZDR never available),
+and the Anthropic **Claude Fable 5 / 5.1 / 5.2** and **Claude Mythos** Covered Models (`aws_review`
+plus human review). Claude models **before** Fable 5 and the gpt-oss models do **not** require
+retention. Structured per-model `allowed_modes` live in `ai-model-lifecycle.md` § Data-retention
+eligibility; this is why the design never _defaults_ to a Covered-Model target — it is unusable under
+ZDR without a trusted-program exception.
 
 **Trusted access programs (the exceptions)** make an otherwise-blocked configuration usable:
 
-- **OpenAI ZDR** (preview) — makes `none` available for supported OpenAI models; enroll once per Region/endpoint at org scope.
-- **OpenAI Private Safety Processing (PSP)** (preview) — a customer-managed S3 bucket with your own KMS key, automated review only, under the `default` mode.
-- **Enterprise Frontier Safeguards (EFS)** — until it ships, eligible customers can use **Claude Fable 5.2** with ZDR for internal use through at least **2027-06-30**.
+- **OpenAI ZDR** (preview) — makes `none` available for supported OpenAI models. Opt in **once at organization scope** from the management account; then set mode `none` in each Region the org uses. Supported models then run under the ZDR-enforcement SCP below with no exception.
+- **OpenAI Private Safety Processing (PSP)** (preview) — a customer-managed S3 bucket with your own KMS key, automated review only, under the `default` mode. Because PSP uses `default`, a `none`-only SCP must carry an exception for the enrolled accounts.
+- **Enterprise Frontier Safeguards (EFS) / Enterprise Data Controls (EDC)** — the trusted programs for the Anthropic Claude Covered Models (Fable, Mythos). EFS stores retained data in your own S3 bucket + KMS; EDC in Amazon-managed storage. Until they ship, eligible customers can use current **Claude Fable** models (e.g. Fable 5.2) with ZDR for internal use through at least **2027-06-30**.
 
 Cross-Region inference moves the boundary: for a retention-requiring model under a cross-Region
 (geo or global) inference profile, content is stored in the **destination** Region that processes
 the request — flag it against a GDPR or data-residency requirement, the same concern as the design
 phase's cross-region residency rule.
 
-This subsection **discloses** the posture; it is not a model filter, a user requirement, or any
-Terraform/SCP emission. Name the chosen target's retention requirement (none-capable vs
-`aws_review`-required) in the design summary and in the Part 6 report so a buyer sees it before
-cutover.
+When no ZDR requirement is set (`data_retention_mode` is `default` / `aws_review` / `unknown`), this
+subsection **discloses** the posture only: name each target's retention requirement (none-capable vs
+`aws_review`-required) in the design summary and the Part 6 report so a buyer sees it before cutover.
+
+**ZDR enforcement (when `data_retention_mode: none` is required).** When the customer requires ZDR
+(compliance CQ6 / Clarify AQ2), retention becomes a hard requirement: Design excludes Covered Models
+that no trusted program covers (`design-ai.md` Step 1), sets each row's `retention_posture`, and
+Generate emits the org-wide control as a **reviewable artifact** — this skill never applies it.
+Enforcement has three parts:
+
+1. **Set the mode to `none`** in every Region the org uses — at account scope, and on each Bedrock
+   **Project** (a create always sets a mode, defaulting to `inherit`, so set it explicitly). Do this
+   **before** attaching the SCP, which does not change modes already set:
+
+   ```bash
+   aws bedrock put-account-data-retention --region <region> --mode none
+   aws bedrock update-project --project-identifier <proj> --data-retention mode=none
+   ```
+
+2. **Attach the SCP** that denies any call setting a mode other than `none` on either endpoint
+   (`bedrock` and `bedrock-mantle`). The `Null` conditions limit it to calls that set a mode, so
+   project renames still work. SCPs do not affect the management account — use IAM policies there.
+   Source: `openai-zdr.html` § Control access to ZDR (the current two-statement form; the AWS
+   Security Blog's single-statement version is **stale** — it predates `aws_review`, omits the
+   `bedrock-mantle` endpoint and the `CreateProject` / `UpdateProject` actions, and has no `Null`
+   guard).
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Sid": "RequireNoneOnBedrockRuntime",
+         "Effect": "Deny",
+         "Action": ["bedrock:PutAccountDataRetention", "bedrock:CreateProject", "bedrock:UpdateProject"],
+         "Resource": "*",
+         "Condition": {
+           "StringNotEquals": { "bedrock:DataRetentionMode": "none" },
+           "Null": { "bedrock:DataRetentionMode": "false" }
+         }
+       },
+       {
+         "Sid": "RequireNoneOnBedrockMantle",
+         "Effect": "Deny",
+         "Action": ["bedrock-mantle:PutAccountDataRetention", "bedrock-mantle:CreateProject", "bedrock-mantle:UpdateProject"],
+         "Resource": "*",
+         "Condition": {
+           "StringNotEquals": { "bedrock-mantle:DataRetentionMode": "none" },
+           "Null": { "bedrock-mantle:DataRetentionMode": "false" }
+         }
+       }
+     ]
+   }
+   ```
+
+3. **Trusted-program exceptions.** Under this SCP, models that require retention stay unavailable,
+   including GPT-6 Cyber. OpenAI models that OpenAI ZDR supports work **without** an SCP change once
+   the org opts in (ZDR makes `none` available for them). PSP and the Claude EFS/EDC programs use a
+   retaining mode, so to use their models add an exception for the **enrolled accounts** only, and
+   gate who may opt in or out with the `bedrock:TrustedAccessProgramOptIn` condition key. A row the
+   design keeps on such an exception is `trusted_program_exception`, never `zdr_enforced`.
+
+Name each target's `retention_posture` (Design Step 4) in the Part 6 report so a buyer sees the mode,
+any exception, and any excluded model before cutover.
 
 ---
 
@@ -357,11 +422,13 @@ All under `https://docs.aws.amazon.com/bedrock/latest/userguide/` or `aws.amazon
 Verified against the AWS Knowledge MCP server on 2026-12-15. The `*.html` pages are under
 `https://docs.aws.amazon.com/bedrock/latest/userguide/`:
 
-- Data-retention modes (`none` / `default` / `aws_review` / `provider_data_share`), account/project/Region/endpoint scope, and the `inherit` default — `data-retention.html`
-- **Authoritative per-model list of what requires retention** (Covered Models; Claude Fable 5 / 5.1 / 5.2 require `aws_review`; Claude models before Fable 5 do not) — `abuse-detection.html`
-- OpenAI ZDR trusted-access program (makes `none` available for supported OpenAI models) — `openai-zdr.html`
-- OpenAI Private Safety Processing (customer-managed S3 + KMS, `default` mode) — `openai-private-safety-processing.html`
-- Org-wide ZDR enforcement with SCPs + Bedrock Projects — AWS Security Blog, "enforce-zero-data-retention-on-amazon-bedrock-with-bedrock-projects-and-service-control-policies"
+- Data-retention modes (`none` / `default` / `aws_review` / `provider_data_share`), account/project/Region/endpoint scope, the `inherit` default, and the "Enforcing retention policy with IAM" SCPs — `data-retention.html`
+- **Authoritative per-model list of what requires retention** (Covered Models: all OpenAI models except gpt-oss; GPT-6 Cyber requires retention with ZDR never available; Claude Fable 5 / 5.1 / 5.2 and Claude Mythos require `aws_review`; Claude models before Fable 5 and the gpt-oss models do not) — `abuse-detection.html`
+- **The ZDR-enforcement SCP** (the current two-statement, `Null`-guarded form covering `bedrock` and `bedrock-mantle`) and org-scope opt-in + per-Region `none` — `openai-zdr.html` § Control access to ZDR
+- OpenAI Private Safety Processing (customer-managed S3 + KMS, `default` mode; needs an SCP exception under a `none`-only policy) — `openai-private-safety-processing.html`
+- Enterprise Frontier Safeguards (EFS) / Enterprise Data Controls (EDC) for the Anthropic Claude Covered Models, and the `bedrock:TrustedAccessProgramOptIn` condition key — `anthropic-efs-enterprise-data-controls.html`
+- Claude Mythos 5 / 5.2 model cards (same underlying model as Fable; Cyber / Life Sciences Verification programs) — `model-card-anthropic-claude-mythos-5.html`, `model-card-anthropic-claude-mythos-5-2.html`
+- **Stale (do not cite for the SCP):** AWS Security Blog "enforce-zero-data-retention-on-amazon-bedrock-with-bedrock-projects-and-service-control-policies" — its single-statement policy predates `aws_review`, omits `bedrock-mantle`, `CreateProject` / `UpdateProject`, and the `Null` guard; superseded by `openai-zdr.html` / `data-retention.html`
 - Claude Fable 5.1 / 5.2 launch blogs; Amazon Bedrock model data-use re:Post
 
 ## Sources — EU AI Act and AI governance (Part 7, verified 2026-12-12)

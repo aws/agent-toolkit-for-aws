@@ -64,7 +64,7 @@ Read `$MIGRATION_DIR/migration-preview.json`. Use the first line that matches:
 
 1. The file is missing, `eligible_for_clarify_fast_path` is not `true`, or the validator summary does not report `models_extractable: true`: continue to Step 1.75, then Step 2.
 2. Otherwise (the preview found nothing in `fast_path_blocked_by`): say "Your AI migration looks straightforward: one model to move to Bedrock. I need only a few answers." Run Step 1.75, then ask one batch instead of Step 2's two:
-   - Always: Q1.5, AQ1 and Q11. None is dropped, except when a host answered it (§ Combined mode).
+   - Always: Q1.5, AQ1, AQ2 and Q11. None is dropped, except when a host answered it (§ Combined mode).
    - Q7, unless measured usage answers it (its _Skip when_ rule). Q3 is never asked.
    - Q1 when `ai_framework_detected` is `null`, and Q6 when `ai_vision_detected` is `null`.
    - Q5 is extracted, because line 1 already required `models_extractable: true`.
@@ -123,7 +123,7 @@ Show the **Models** row under "Detected" only when the validator summary reports
 
 Design chooses each Bedrock model by rule, so this file asks only what the code and the measured usage cannot show. Q2, Q4, Q8, Q9 and Q10 were removed and their numbers are not reused. Questions are presented in two batches with a save after the first. When the two batches together have five questions or fewer left to ask, which is the usual case, present them as one batch under the Batch 1 intro, say "a few questions" in place of "two short sections of questions", and skip the draft save. The user can skip individual questions (defaults applied), say **"use defaults for the rest"** to apply defaults for all remaining questions and proceed immediately, or answer normally.
 
-### Batch 1 — AI Strategy & Setup (Q1–Q5 + Q1.5 + AQ1)
+### Batch 1 — AI Strategy & Setup (Q1–Q5 + Q1.5 + AQ1 + AQ2)
 
 Present with this intro:
 
@@ -226,6 +226,28 @@ Fires on every AI-only run: a Bedrock workload is always present, and the EU AI 
 **Suggest, never assume, high-risk.** When a signal that already exists in this run points at a regulated or EU deployment — `design_constraints.compliance` includes `gdpr` or `fedramp`, `design_constraints.target_region` is an EU Region (`eu-…`), or (in combined mode) the host's data classification is non-empty — present high-risk (option 1) as the suggested answer and say why. Raise the tier from no other signal, and never infer an industry or use case the user did not state (there is no `vertical` field): the user still chooses explicitly.
 
 Interpret → `design_constraints.ai_regime`, an object `value` `{ "eu_ai_act_tier", "applies" }`: 1 → `{ "eu_ai_act_tier": "high_risk", "applies": true }`, 2 → `{ "eu_ai_act_tier": "limited", "applies": true }`, 3 → `{ "eu_ai_act_tier": "minimal", "applies": true }` (options 1–3 are the in-scope tiers the AQ1 framing grades, so each is `applies: true`), 4 → `{ "eu_ai_act_tier": "none", "applies": false }`. Record `chosen_by: "user"` on an explicit answer. **An explicit option 4 and a skip/default both record `{ "eu_ai_act_tier": "none", "applies": false }`** — option 4 with `chosen_by: "user"`, a skip/default with `chosen_by: "default"`, `source: "default:AQ1"` — and both append the caveat "EU AI Act applicability was not confirmed by the user" to `metadata.report_caveats[]` (create the array if absent), which the report surfaces under Assumptions. Design rejects a contradictory `{ tier, applies }` pair (`high_risk`/`limited` need `applies: true`, `none` needs `false`; `minimal` may be either), so keep the pairing above.
+
+## AQ2 — Provider data-retention mode (Zero Data Retention)
+
+Fires on every AI-only run: a Bedrock workload is always present, and provider data retention is the **third eligibility gate** beside model access and quota (`references/vendored/ai/ai-security-core.md` § Data-retention posture (ZDR)). Ask it after AQ1, grouped under compliance, and always ask it in combined mode too (`data_retention_mode` is not a host field, so a host wrapper for it would fail `host_answers_invalid`). It is distinct from Q1.5/CCPA log retention: this governs whether the provider retains your prompts and completions **at all**, not how long your own logs live. Never auto-confirm — the user picks explicitly, the same discipline as AQ1.
+
+> Amazon Bedrock retains model inputs and outputs by a per-account/project data-retention **mode**. Which do you require for this workload?
+>
+> 1\) **Zero data retention (`none`)** — no durable storage, nothing shared with the provider; a model that _requires_ retention (a Covered Model) is unavailable under `none` unless a trusted-access program excepts it
+> 2\) **Default** — the model's own policy; AWS may retain classifier-flagged content for up to ~30 days for abuse detection, inside the AWS boundary (`store=false` on a request is **not** ZDR)
+> 3\) **AWS review (`aws_review`)** — AWS retains for automated or human review inside the AWS boundary, never shared with the provider; required by Covered Models (Claude Fable 5 / 5.1 / 5.2)
+> 4\) **Not sure / N/A**
+
+| Answer | Design impact |
+| ------ | ------------- |
+| `none` (ZDR) | Design excludes any target that cannot run under `none` (a Covered Model) unless a trusted program excepts it (annotated, not excluded); each row gets a `retention_posture`, and a workload whose only viable model requires retention becomes a capability gap (`recommend_stay`) |
+| Default | Retention acceptable; a Covered-Model target is allowed and disclosed as `aws_review_required` |
+| AWS review | As default; the required posture is explicitly `aws_review` |
+| Not sure / N/A | Treated as `unknown`: nothing is excluded, ZDR is never asserted, and the report carries the AQ2 caveat |
+
+**Suggest, never assume, ZDR.** When `design_constraints.compliance` includes `gdpr` or `hipaa`, present ZDR (option 1) as the suggested answer and say why; the user still chooses, and a skip still records `unknown` — never a silent `none`.
+
+Interpret → `design_constraints.data_retention_mode`: 1 → `"none"`, 2 → `"default"`, 3 → `"aws_review"`, 4 → `"unknown"`. Record `chosen_by: "user"` on an explicit answer. **An explicit option 4 and a skip/default both record `"unknown"`** — option 4 with `chosen_by: "user"`, a skip/default with `chosen_by: "default"`, `source: "default:AQ2"` — and both append the caveat "Provider data-retention mode was not confirmed by the user" to `metadata.report_caveats[]` (create the array if absent), which the report surfaces under Assumptions. **Fail closed:** Design never treats an unread or `unknown` mode as `none`, so a skipped AQ2 never yields a ZDR claim.
 
 ## Q3 — Monthly AI spend with your current AI providers?
 

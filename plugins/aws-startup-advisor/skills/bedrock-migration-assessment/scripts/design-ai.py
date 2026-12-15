@@ -63,6 +63,26 @@ CRIS_PREFIX = re.compile(r"^(us|us-gov|eu|apac|jp|au|ca|in|global)\.")
 GDPR_FORBIDDEN_PREFIX = re.compile(r"^(us|us-gov|apac|jp|au|ca|in|global)\.")
 # EU AI Act risk tiers (clarify-ai-only.md AQ1 -> design_constraints.ai_regime).
 AI_ACT_TIERS = ("high_risk", "limited", "minimal", "none")
+# clarify-ai-only.md AQ2 -> design_constraints.data_retention_mode: the ZDR eligibility gate.
+DATA_RETENTION_MODES = ("none", "default", "aws_review", "unknown")
+# Per-row (and rolled-up) retention posture. design-ai.md Step 1; schema-design-aws-ai.md.
+RETENTION_POSTURES = ("zdr_enforced", "aws_review_required", "excluded_retention_required", "trusted_program_exception")
+# The stable floor of retention-requiring (Covered) model ids the ZDR filter enforces, mirroring
+# ai-model-lifecycle.md § Data-retention eligibility (allowed_modes), verified 2026-12-15: these are
+# NOT none-capable, so a data_retention_mode=none design must never mark them zdr_enforced. The
+# broader "OpenAI models are none-capable only after the ZDR opt-in" nuance is the agent's per that
+# section, not the validator's — this set is the hard floor. Match on the CRIS-prefix-stripped id.
+# UPDATE this set whenever that section's retention-requiring list changes.
+COVERED_MODEL_IDS = frozenset({
+    "anthropic.claude-fable-5", "anthropic.claude-fable-5-1", "anthropic.claude-fable-5-2",
+    "openai.gpt-6-cyber",
+})
+COVERED_MODEL_PREFIXES = ("anthropic.claude-mythos",)  # gated-preview Covered Model family
+
+
+def _is_covered_model(aws_model_id: Any) -> bool:
+    base = CRIS_PREFIX.sub("", str(aws_model_id or ""))
+    return base in COVERED_MODEL_IDS or base.startswith(COVERED_MODEL_PREFIXES)
 # A regional_warnings entry counts as the B3 residency flag only when its text names data
 # residency or an in-/single-Region recommendation — the words design-ai.md tells the model to
 # use. "cross-region" alone is not enough: an unrelated note ("the us. cross-region profile was
@@ -166,6 +186,10 @@ def _check_preferences(prefs: dict) -> None:
         if (tier in ("high_risk", "limited") and not applies) or (tier == "none" and applies):
             bad(f"design_constraints.ai_regime.value: eu_ai_act_tier {tier!r} contradicts applies {applies!r} "
                 "(high_risk and limited need applies: true, none needs applies: false)")
+    if "data_retention_mode" in design:
+        mode = design["data_retention_mode"]["value"]
+        if mode not in DATA_RETENTION_MODES:
+            bad(f"design_constraints.data_retention_mode.value {mode!r} must be one of {', '.join(DATA_RETENTION_MODES)}")
 
 
 def _requests_for(row: dict, prefs: dict, profile: dict) -> list[dict]:
@@ -315,6 +339,7 @@ def build_plan(profile: dict, prefs: dict) -> dict:
     constraints["target_region"] = _constraint(prefs, "design_constraints", "target_region", "us-east-1")
     constraints["data_classification"] = _constraint(prefs, "design_constraints", "data_classification", [])
     constraints["ai_regime"] = _constraint(prefs, "design_constraints", "ai_regime", {"eu_ai_act_tier": "none", "applies": False})
+    constraints["data_retention_mode"] = _constraint(prefs, "design_constraints", "data_retention_mode", "unknown")
     volume = constraints["ai_token_volume"]["value"]
     return {
         "ok": True,
@@ -366,6 +391,8 @@ def _row_shape_errors(rows: list) -> list[dict]:
                  f"(selection_basis: {', '.join(b for b in SELECTION_BASES if b != 'same_model')})")
         elif isinstance(row.get("model_change"), bool) and "selection_basis" in row and (basis == "same_model") == row["model_change"]:
             _err(errors, "row_selection_basis_mismatch", f"{label}: selection_basis {basis!r} contradicts model_change {row['model_change']}")
+        if "retention_posture" in row and row.get("retention_posture") not in RETENTION_POSTURES:
+            _err(errors, "row_bad_retention_posture", f"{label}.retention_posture {row.get('retention_posture')!r} must be one of {', '.join(RETENTION_POSTURES)}")
     return errors
 
 
@@ -579,6 +606,8 @@ def check_design(design: Any, profile: dict, prefs: dict, schema: dict | None = 
             _err(errors, "residency_warning_missing", f"{cross_region}: an EU AI Act high-risk tier or a residency regime "
                  "(gdpr/fedramp) with an out-of-boundary cross-region (global or another geography's) inference profile needs a "
                  "regional_warnings entry that flags data residency and recommends an in-Region / single-Region profile")
+    retention_mode = plan["constraints"]["data_retention_mode"]["value"]
+    _check_retention(design, bedrock_rows, retention_mode if retention_mode in DATA_RETENTION_MODES else "unknown", errors)
     if "App Runner" in json.dumps(design):
         _err(errors, "app_runner", "\"App Runner\" must not appear in the design")
     return {"ok": not errors, "errors": errors} if errors else {"ok": True, "bedrock_models": len(bedrock_rows), "design_blocks": len(blocks)}
@@ -670,6 +699,53 @@ def _check_gateway_disclosed(block: dict, row: dict, capability_gaps: list[dict]
     for gap in capability_gaps:
         if gap["gateway"] and block["workload_id"] in gap["workload_ids"] and gap["gateway"] not in gaps:
             _err(errors, "gateway_not_disclosed", f"{block['workload_id']}: {gap['detail']} ({gap['kind']}); name {gap['gateway']} in capability_gaps")
+
+
+def _check_retention(design: dict, bedrock_rows: list[dict], mode: str, errors: list) -> None:
+    """Enforce the ZDR eligibility gate (ai-model-lifecycle.md § Data-retention eligibility).
+    FAIL CLOSED: an unread or `unknown` mode is never ZDR, so no row or rollup may assert it. Under
+    mode `none`, a Covered Model can never be zdr_enforced, and a workload whose only viable model
+    requires retention is excluded_retention_required (recommend_stay + a named retention gap). The
+    Covered-Model floor (COVERED_MODEL_IDS) is the validator's hard check; the fuller
+    none-capability matrix (e.g. OpenAI models only none-capable after the ZDR opt-in) is the
+    agent's per that section."""
+    top = design["ai_architecture"].get("retention_posture")
+    zdr_values = ("zdr_enforced", "trusted_program_exception", "excluded_retention_required")
+    if mode == "none":
+        for row in bedrock_rows:
+            label = f"{row.get('source_model_id')}->{row.get('aws_model_id')}"
+            posture = row.get("retention_posture")
+            if posture not in zdr_values:
+                _err(errors, "retention_posture_required", f"{label}: data_retention_mode is none, so retention_posture must be "
+                     "zdr_enforced, trusted_program_exception, or excluded_retention_required")
+                continue
+            if posture == "zdr_enforced" and _is_covered_model(row.get("aws_model_id")):
+                _err(errors, "retention_zdr_on_covered", f"{label}: a Covered Model cannot run under zero data retention; mark it "
+                     "excluded_retention_required (recommend_stay) or trusted_program_exception, never zdr_enforced")
+            gaps = " ".join(str(g) for g in row.get("capability_gaps") or []).lower()
+            if posture == "excluded_retention_required":
+                if row.get("honest_assessment") != "recommend_stay":
+                    _err(errors, "retention_excluded_assessment", f"{label}: an excluded_retention_required row is recommend_stay "
+                         "(its only viable model cannot meet the required mode none)")
+                if "retention" not in gaps:
+                    _err(errors, "retention_gap_undisclosed", f"{label}: name the retention block in capability_gaps")
+            if posture == "trusted_program_exception" and not any(k in gaps for k in ("trusted", "program", "zdr", "efs", "psp", "retention")):
+                _err(errors, "retention_exception_undisclosed", f"{label}: name the trusted program (ZDR/PSP/EFS) in capability_gaps")
+        order = ("excluded_retention_required", "trusted_program_exception", "zdr_enforced")
+        expected = next((p for p in order if any(r.get("retention_posture") == p for r in bedrock_rows)), None)
+        if top != expected:
+            _err(errors, "retention_rollup", f"ai_architecture.retention_posture must be {expected!r} (the strongest row posture under mode none)")
+    else:
+        for row in bedrock_rows:
+            posture = row.get("retention_posture")
+            if posture in zdr_values:
+                _err(errors, "retention_posture_unrequested", f"{row.get('source_model_id')}->{row.get('aws_model_id')}: "
+                     f"data_retention_mode is {mode!r}, not none, so retention_posture cannot be {posture!r} "
+                     "(ZDR is never asserted on an unread or non-none mode)")
+        if top in zdr_values:
+            _err(errors, "retention_rollup", f"ai_architecture.retention_posture {top!r} asserts ZDR, but data_retention_mode is {mode!r}, not none")
+        elif any(r.get("retention_posture") == "aws_review_required" for r in bedrock_rows) and top != "aws_review_required":
+            _err(errors, "retention_rollup", "ai_architecture.retention_posture must be aws_review_required when a row discloses it")
 
 
 def _read_json(path: Path, code: str) -> Any:
