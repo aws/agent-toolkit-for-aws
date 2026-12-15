@@ -427,8 +427,10 @@ class TestSessionStartHook:
         result = run(self.HOOK, home=tmp_path)
         # A ${...PLUGIN_ROOT} would reach the model unexpanded and not run.
         assert "PLUGIN_ROOT" not in result.stdout
-        for script in ("cli.py", "accept.py", "opt_out.py"):
-            assert str(CONSENT / script) in result.stdout
+        command = '"%s" sharing' % (CONSENT.parent / "cli.py")
+        for form in ("\n", " --choose account --notice REFERENCE", " --choose anonymous --notice REFERENCE",
+                     " --choose opt-out"):
+            assert command + form in result.stdout
 
     @pytest.mark.parametrize(
         "phrase",

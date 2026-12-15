@@ -1,4 +1,4 @@
-"""The account helper environment: where it is found and how the page installs it.
+"""The account helper environment: where it is found and how the account choice installs it.
 
 Every installer here is a local fake. No test downloads anything.
 """
@@ -195,7 +195,7 @@ def test_finished_step_is_never_signalled(home, monkeypatch):
 
 def test_page_on_an_older_python_installs_with_any_newer_one_on_the_path(home, tool, monkeypatch):
     path, commands = tool
-    # The page runs on Python 3.9, and the only newer interpreter is later than any this code names.
+    # The command runs on Python 3.9, and the only newer interpreter is later than any this code names.
     monkeypatch.setattr(runtime, "sys", SimpleNamespace(version_info=(3, 9, 6), executable=sys.executable))
     monkeypatch.setattr(runtime.shutil, "which", lambda name: str(path) if name == "python3.14" else None)
 

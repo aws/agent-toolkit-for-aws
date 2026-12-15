@@ -1,6 +1,6 @@
 """Where the account helper's SDK environment lives, and how it is installed.
 
-Nothing here reads credentials or imports the SDK. Only the sharing page
+Nothing here reads credentials or imports the SDK. Only the account choice
 installs, after the user chooses account sharing. Hooks only look for the
 environment and never download anything.
 """
@@ -50,7 +50,7 @@ def worker_python():
     """The interpreter that can run the account worker, or None.
 
     An explicitly synced project environment comes first, then the one the
-    sharing page installed, then this interpreter if it already has the SDK.
+    account choice installed, then this interpreter if it already has the SDK.
     """
     synced = _python_in(TELEMETRY / "auth/.venv")
     if synced.is_file():

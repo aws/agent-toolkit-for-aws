@@ -1,7 +1,7 @@
 """Read trusted release configuration. Account sharing is disabled by default.
 
 This file is shipped with the runtime, not selected by an environment variable
-or supplied by the sharing page. Enabling account reporting requires approved
+or supplied on the command line. Enabling account reporting requires approved
 notice text and the corresponding reporting service deployment.
 """
 

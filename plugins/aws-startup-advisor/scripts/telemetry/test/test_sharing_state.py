@@ -59,7 +59,7 @@ def test_confirmed_account_replaces_anonymous_sharing_on_the_same_install(home):
 
 @pytest.mark.parametrize("change", ("opt_out", "account", "anonymous_again"))
 def test_account_confirmation_cannot_overwrite_a_choice_made_during_setup(home, change):
-    # The choice changes after the page read anonymous sharing.
+    # The choice changes after the command read anonymous sharing.
     anonymous = record.write_anonymous()
     version = record.state_version()
     time.sleep(0.05)  # a later choice, as a person makes one: a reused inode is told apart by its time

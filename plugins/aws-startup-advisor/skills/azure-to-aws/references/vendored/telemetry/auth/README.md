@@ -16,7 +16,7 @@ The helper uses Python 3.10+ and the dependencies in this directory's
 Python 3.8+. Botocore's CRT extra supports existing AWS CLI login-session
 profiles as well as the normal SDK credential chain.
 
-`requirements.lock` is `uv.lock` exported with hashes for the sharing page's
+`requirements.lock` is `uv.lock` exported with hashes for the account choice's
 installer. After changing `uv.lock`, regenerate it from this directory:
 
 ```sh

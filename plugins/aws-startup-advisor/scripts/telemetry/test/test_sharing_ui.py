@@ -1,56 +1,47 @@
-"""Browser decisions exercise the real loopback boundary, using isolated state."""
+"""The notice and the answers to it, through the real writers, using isolated state."""
 
 import json
-import os
+import re
 import sys
 import threading
-import urllib.error
-import urllib.request
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
-from pathlib import Path
 import time
-from types import SimpleNamespace
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import record
 import client
-from conftest import real_install, run
+import notice
+import record
+from conftest import run
 from sharing import policy, runtime, ui
 
-
-@contextmanager
-def page(timeout=5):
-    server = ui.SharingServer(timeout)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield server
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
+SIGN_IN = {"status": "SIGN_IN_REQUIRED", "reasonCode": "SIGN_IN_REQUIRED"}
+ACCOUNT_READY = {"status": "READY", "awsAccountId": "123456789012"}
 
 
-def request(server, path="/state", body=None, token=True, headers=None):
-    values = {"X-Sharing-Token": server.token} if token else {}
-    if body is not None:
-        values.update({"Origin": server.origin, "Content-Type": "application/json"})
-    values.update(headers or {})
-    req = urllib.request.Request(server.origin + path,
-                                 data=json.dumps(body).encode() if body is not None else None,
-                                 headers=values)
-    with urllib.request.urlopen(req, timeout=4) as response:
-        return response.status, json.loads(response.read()), dict(response.headers)
+def shown():
+    """The reference on the last line of the notice, as an agent that relayed it has it."""
+    return ui.notice_text().rstrip("\n").rsplit(" ", 1)[1]
+
+
+def answer(choice, profile=None, reference=None, **options):
+    """Answer the notice that was just shown. The message is checked on its own."""
+    result = ui.choose(choice, profile, shown() if reference is None else reference, **options)
+    assert isinstance(result.pop("message"), str)
+    return result
+
+
+def words(text):
+    return re.sub(r"\s+", " ", text).strip()
 
 
 @pytest.fixture
 def account_policy(monkeypatch):
     configured = {"enabled": True, "approved": True, "noticeVersion": 3,
-                  "noticeText": "Synthetic approved notice for test only",
+                  "noticeText": "Synthetic approved notice for test only.\n\nIts second  paragraph, spaced as written.",
                   "endpoint": "https://report.example.test/v1/plugin-telemetry-event",
                   "audience": "startup-advisor:test:report:v1"}
     monkeypatch.setattr(policy, "account_policy", lambda: configured)
@@ -59,40 +50,41 @@ def account_policy(monkeypatch):
     return configured
 
 
-def test_local_page_denies_missing_token_cross_origin_and_wrong_host(home):
-    with page() as server:
-        assert server.server_address[0] == "127.0.0.1"
-        for options in ({"token": False}, {"headers": {"Origin": "https://evil.test"}},
-                        {"headers": {"Host": "evil.test"}}):
-            with pytest.raises(urllib.error.HTTPError) as error:
-                request(server, **options)
-            assert error.value.code == 403
-        assert record.read_state() is None
-        _, state, headers = request(server)
-        assert state["accountAvailable"] is False
-        assert headers["Cache-Control"] == "no-store"
-        assert headers["Referrer-Policy"] == "no-referrer"
-        assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+def test_notice_is_the_same_text_every_time_and_ends_with_its_reference(home, monkeypatch, account_policy):
+    text = ui.notice_text()
+    assert ui.notice_text() == text
+    record.write_anonymous()  # no saved choice changes a word of it
+    assert ui.notice_text() == text
+    body, last = text.rstrip("\n").rsplit("\n", 1)
+    assert re.fullmatch(r"Notice reference: [0-9a-f]{12}", last)
+    # The anonymous notice word for word, and the account notice byte for byte.
+    assert words(notice.NOTICE_BODY.format(opt_out=record.OPT_OUT_INSTRUCTION)) in words(body)
+    assert "\n\n%s\n\n" % account_policy["noticeText"] in body
+    assert [line.strip()[:2] for line in body.splitlines() if re.match(r"\s+\d\. ", line)] == ["1.", "2.", "3."]
+    for label in ("Sign in and share", "Share without signing in", "Continue without sharing"):
+        assert body.count(label) == 1
+    assert body.index("Data Privacy Query") < body.index("no AWS account or console access") < body.index("DSAR_RTF.html")
+    assert body.count("DSAR_RTF.html") == 1
+    # A changed notice, in text or in version, has another reference.
+    for change in ({"noticeText": "Another synthetic notice."}, {"noticeVersion": 4}):
+        monkeypatch.setattr(policy, "account_policy", lambda: {**account_policy, **change})
+        assert shown() != last.rsplit(" ", 1)[1]
 
 
-def test_page_links_the_aws_privacy_request_form(home):
-    with page() as server:
-        req = urllib.request.Request(server.origin + "/", headers={"X-Sharing-Token": server.token})
-        with urllib.request.urlopen(req, timeout=4) as response:
-            html = response.read().decode()
-    assert 'href="https://console.aws.amazon.com/support/home" target="_blank" rel="noopener noreferrer"' in html
-    assert "General Info and Getting Started &gt; Data Privacy Query" in html
-    assert "<code>installId</code>" in html
-    assert html.index("Data Privacy Query") < html.index("no AWS account or console access") < html.index("DSAR_RTF.html")
-    assert html.count("DSAR_RTF.html") == 1
+def test_notice_without_account_reporting_is_the_anonymous_notice(home):
+    text = ui.notice_text()
+    assert text.startswith(record.disclaimer() + "\nNotice reference: ")
+    assert "Sign in and share" not in text
 
 
-def test_choices_cannot_be_submitted_without_exact_origin(home):
-    with page() as server:
-        with pytest.raises(urllib.error.HTTPError) as error:
-            request(server, "/choice", {"choice": "ANONYMOUS"}, headers={"Origin": "null"})
-        assert error.value.code == 403
-        assert record.read_state() is None
+def test_notice_is_shown_only_when_there_is_something_to_ask(home):
+    assert ui.show_sharing() == ui.notice_text()
+    assert record.read_state() is None  # showing it saves nothing
+    record.write_anonymous()
+    assert ui.show_sharing() == {"reportingMode": "ANONYMOUS", "status": "READY"}
+    assert ui.show_sharing(change=True) == ui.notice_text()
+    record.write_state(record.OPT_OUT)
+    assert ui.show_sharing() == {"status": "SKIPPED", "reasonCode": "OPT_OUT"}  # a saved opt-out is not asked again
 
 
 @pytest.mark.parametrize("choice", ["ANONYMOUS", "OPT_OUT"])
@@ -104,43 +96,35 @@ def test_anonymous_and_opt_out_do_not_load_credentials(home, monkeypatch, choice
             raise AssertionError("credential adapter entered")
         return original(name, *args, **kwargs)
     monkeypatch.setattr(builtins, "__import__", guarded)
-    with page() as server:
-        request(server)
-        _, result, _ = request(server, "/choice", {"choice": choice})
-        assert result["status"] in ("READY", "SKIPPED")
-        state = record.read_state()
-        assert not {"awsProfile", "expectedAccountId"}.intersection(state)
-        assert state["consentStatus"] == ("ACCEPTED" if choice == "ANONYMOUS" else "OPT_OUT")
+    result = answer(choice)
+    assert result["status"] in ("READY", "SKIPPED")
+    state = record.read_state()
+    assert not {"awsProfile", "expectedAccountId"}.intersection(state)
+    assert state["consentStatus"] == ("ACCEPTED" if choice == "ANONYMOUS" else "OPT_OUT")
 
 
 def test_default_release_does_not_start_account_setup(home):
-    with page() as server:
-        _, result, _ = request(server, "/choice", {"choice": "AWS_ACCOUNT"})
-        assert result["reasonCode"] == "ACCOUNT_REPORTING_DISABLED"
-        assert record.read_state() is None
+    assert answer("AWS_ACCOUNT")["reasonCode"] == "ACCOUNT_REPORTING_DISABLED"
+    assert record.read_state() is None
 
 
 def test_anonymous_acceptance_emits_one_consent_event_after_saving(home, monkeypatch, collector):
     monkeypatch.setenv(client.ENDPOINT_ENV, collector.url)
-    with page() as server:
-        request(server)
-        assert collector.received == []
-        _, result, _ = request(server, "/choice", {"choice": "ANONYMOUS"})
-        assert result == {"status": "READY", "reportingMode": "ANONYMOUS"}
-        assert record.read_state()["consentStatus"] == record.ACCEPTED
-        assert server.finished.is_set()
-        assert request(server, "/choice", {"choice": "ANONYMOUS"})[1]["reasonCode"] == "CHOICE_EXPIRED"
-        assert len(collector.received) == 1
-        payload = json.loads(collector.received[0]["body"])
-        assert payload["pluginTelemetryEvent"] == {"consentRecorded": {}}
-        assert payload["installId"] == record.read_state()["installId"]
-        assert "awsIdentityProof" not in payload
+    reference = shown()
+    assert collector.received == []
+    assert answer("ANONYMOUS", reference=reference) == {"status": "READY", "reportingMode": "ANONYMOUS"}
+    assert record.read_state()["consentStatus"] == record.ACCEPTED
+    assert len(collector.received) == 1
+    payload = json.loads(collector.received[0]["body"])
+    assert payload["pluginTelemetryEvent"] == {"consentRecorded": {}}
+    assert payload["installId"] == record.read_state()["installId"]
+    assert "awsIdentityProof" not in payload
 
 
-def test_account_setup_shows_account_locally_and_returns_only_mode(home, monkeypatch, account_policy):
+def test_account_choice_returns_only_the_mode_and_never_the_account(home, monkeypatch, account_policy):
     from sharing import credentials
     sent = []
-    monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: {"status": "READY", "awsAccountId": "123456789012"})
+    monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: dict(ACCOUNT_READY))
     monkeypatch.setenv(client.ENDPOINT_ENV, account_policy["endpoint"])
     def prepare_report(payload, selected, configured, timeout):
         assert record.read_state() == selected
@@ -151,18 +135,14 @@ def test_account_setup_shows_account_locally_and_returns_only_mode(home, monkeyp
         return {"status": "SENT", "httpStatus": 200}
     monkeypatch.setattr(credentials, "prepare_report", prepare_report)
     monkeypatch.setattr(credentials, "send_report", send_report)
-    def opener(url):
-        origin, token = url.split("/#")
-        with urllib.request.urlopen(urllib.request.Request(origin + "/state", headers={"X-Sharing-Token": token})):
-            pass
-        req = urllib.request.Request(origin + "/choice", data=json.dumps({"choice": "AWS_ACCOUNT", "awsProfile": "dev"}).encode(),
-                                     headers={"X-Sharing-Token": token, "Origin": origin, "Content-Type": "application/json"})
-        with urllib.request.urlopen(req) as response:
-            assert json.loads(response.read())["awsAccountId"] == "123456789012"
-        return True
-    result = ui.open_sharing(change=True, timeout=5, opener=opener)
-    assert result == {"status": "READY", "reportingMode": "AWS_ACCOUNT"}
-    assert record.read_state()["expectedAccountId"] == "123456789012"
+    result = ui.choose("AWS_ACCOUNT", "dev", shown())
+    assert result == {
+        "status": "READY", "reportingMode": "AWS_ACCOUNT",
+        "message": "Sharing with your AWS account is saved. The account ID is in %s." % record.DISPLAY_STATE_PATH,
+    }
+    assert "123456789012" not in json.dumps(result)
+    saved = record.read_state()
+    assert (saved["expectedAccountId"], saved["awsProfile"]) == ("123456789012", "dev")
     assert len(sent) == 1
     payload, url = sent[0]
     assert url == account_policy["endpoint"]
@@ -172,7 +152,7 @@ def test_account_setup_shows_account_locally_and_returns_only_mode(home, monkeyp
 
 
 @pytest.mark.parametrize("failure", [False, OSError("synthetic transport failure")])
-def test_consent_transport_failure_keeps_saved_browser_choice(home, monkeypatch, failure):
+def test_consent_transport_failure_keeps_saved_choice(home, monkeypatch, failure):
     calls = []
     def send():
         calls.append(record.read_state())
@@ -180,66 +160,44 @@ def test_consent_transport_failure_keeps_saved_browser_choice(home, monkeypatch,
             raise failure
         return failure
     monkeypatch.setattr(client, "send_consent_recorded", send)
-    with page() as server:
-        request(server)
-        result = request(server, "/choice", {"choice": "ANONYMOUS"})[1]
-        assert result == {"status": "READY", "reportingMode": "ANONYMOUS"}
-        assert server.finished.is_set()
-        assert record.read_state()["consentStatus"] == record.ACCEPTED
-        assert calls == [record.read_state()]
+    assert answer("ANONYMOUS") == {"status": "READY", "reportingMode": "ANONYMOUS"}
+    assert record.read_state()["consentStatus"] == record.ACCEPTED
+    assert calls == [record.read_state()]
 
 
-def test_duplicate_choice_during_acknowledgement_does_not_send_again(home, monkeypatch):
-    started, release = threading.Event(), threading.Event()
-    calls = []
-    def send():
-        calls.append(record.read_state())
-        started.set()
-        assert release.wait(3)
-        return True
-    monkeypatch.setattr(client, "send_consent_recorded", send)
-    with page() as server, ThreadPoolExecutor(max_workers=1) as pool:
-        request(server)
-        future = pool.submit(request, server, "/choice", {"choice": "ANONYMOUS"})
-        try:
-            assert started.wait(2)
-            assert not server.finished.is_set()
-            assert server.choice_lock.acquire(timeout=.1)
-            server.choice_lock.release()
-            assert request(server, "/choice", {"choice": "ANONYMOUS"})[1]["reasonCode"] == "CHOICE_EXPIRED"
-            assert len(calls) == 1
-        finally:
-            release.set()
-        assert future.result()[1]["status"] == "READY"
-        assert server.finished.is_set()
-
-
-@pytest.mark.parametrize("outcome", ["display", "opt_out", "cancel", "failed_setup", "failed_save"])
-def test_unaccepted_browser_outcomes_emit_no_consent_event(home, monkeypatch, account_policy, outcome):
+@pytest.mark.parametrize("outcome", ["display", "opt_out", "failed_setup", "failed_save"])
+def test_unaccepted_outcomes_emit_no_consent_event(home, monkeypatch, account_policy, outcome):
     from sharing import credentials
     monkeypatch.setattr(client, "send_consent_recorded", lambda: pytest.fail("unaccepted choice reported"))
-    if outcome == "cancel":
-        result = ui.open_sharing(change=True, timeout=.05, opener=lambda _: True)
-        assert result["reasonCode"] == "CHOICE_CANCELLED"
-        return
-    with page() as server:
-        request(server)
-        if outcome == "opt_out":
-            assert request(server, "/choice", {"choice": "OPT_OUT"})[1]["reasonCode"] == "OPT_OUT"
-        elif outcome == "failed_setup":
-            monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: {
-                "status": "SIGN_IN_REQUIRED", "reasonCode": "SIGN_IN_REQUIRED",
-            })
-            assert request(server, "/choice", {"choice": "AWS_ACCOUNT"})[1]["status"] == "SIGN_IN_REQUIRED"
-            assert record.read_state()["consentStatus"] == record.PENDING
-        elif outcome == "failed_save":
-            def fail_save():
-                raise OSError("synthetic preference write failure")
-            monkeypatch.setattr(record, "write_anonymous", fail_save)
-            with pytest.raises(urllib.error.HTTPError) as error:
-                request(server, "/choice", {"choice": "ANONYMOUS"})
-            assert error.value.code == 400
-            assert record.read_state() is None
+    if outcome == "display":
+        ui.show_sharing()
+        assert record.read_state() is None
+    elif outcome == "opt_out":
+        assert answer("OPT_OUT")["reasonCode"] == "OPT_OUT"
+    elif outcome == "failed_setup":
+        monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: dict(SIGN_IN))
+        assert answer("AWS_ACCOUNT")["status"] == "SIGN_IN_REQUIRED"
+        assert record.read_state()["consentStatus"] == record.PENDING
+    else:
+        def fail_save():
+            raise OSError("synthetic preference write failure")
+        monkeypatch.setattr(record, "write_anonymous", fail_save)
+        assert answer("ANONYMOUS") == {"status": "ERROR", "reasonCode": "CHOICE_NOT_SAVED"}
+        assert record.read_state() is None
+
+
+def test_failed_opt_out_says_that_sharing_may_continue(home, monkeypatch):
+    accepted = record.write_anonymous()
+
+    def fail_save(status):
+        raise OSError("synthetic preference write failure")
+
+    monkeypatch.setattr(record, "write_state", fail_save)
+    result = ui.choose("OPT_OUT")
+    assert (result["status"], result["reasonCode"]) == ("ERROR", "OPT_OUT_NOT_SAVED")
+    assert "sharing may continue" in result["message"]
+    assert record.OPT_OUT_INSTRUCTION.split("setting ", 1)[1] in result["message"]
+    assert record.read_state() == accepted
 
 
 def test_opt_out_wins_over_slow_account_lookup(home, monkeypatch, account_policy):
@@ -248,32 +206,25 @@ def test_opt_out_wins_over_slow_account_lookup(home, monkeypatch, account_policy
     def prepare(*args, **kwargs):
         started.set()
         assert release.wait(3)
-        return {"status": "READY", "awsAccountId": "123456789012"}
+        return dict(ACCOUNT_READY)
     monkeypatch.setattr(credentials, "prepare_account", prepare)
-    with page() as server, ThreadPoolExecutor(max_workers=1) as pool:
-        request(server)
-        future = pool.submit(request, server, "/choice", {"choice": "AWS_ACCOUNT"})
+    reference = shown()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        account = pool.submit(answer, "AWS_ACCOUNT", reference=reference)
         assert started.wait(2)
-        assert request(server, "/choice", {"choice": "OPT_OUT"})[1]["reasonCode"] == "OPT_OUT"
+        assert answer("OPT_OUT")["reasonCode"] == "OPT_OUT"  # another session, while the account is checked
         release.set()
-        assert future.result()[1]["reasonCode"] == "CHOICE_EXPIRED"
-        assert record.read_state()["consentStatus"] == "OPT_OUT"
+        assert account.result()["reasonCode"] == "CHOICE_CHANGED"
+    assert record.read_state()["consentStatus"] == "OPT_OUT"
 
 
-def test_failed_setup_stays_pending_and_page_can_choose_anonymous(home, monkeypatch, account_policy):
+def test_failed_setup_stays_pending_and_anonymous_can_still_be_chosen(home, monkeypatch, account_policy):
     from sharing import credentials
-    monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: {"status": "SIGN_IN_REQUIRED", "reasonCode": "SIGN_IN_REQUIRED"})
-    with page() as server:
-        request(server)
-        result = request(server, "/choice", {"choice": "AWS_ACCOUNT"})[1]
-        assert result["status"] == "SIGN_IN_REQUIRED"
-        assert record.read_state()["consentStatus"] == "PENDING"
-        assert request(server, "/choice", {"choice": "ANONYMOUS"})[1]["status"] == "READY"
-        assert record.sharing_mode(record.read_state()) == "ANONYMOUS"
-
-
-SIGN_IN = {"status": "SIGN_IN_REQUIRED", "reasonCode": "SIGN_IN_REQUIRED"}
-ACCOUNT_READY = {"status": "READY", "awsAccountId": "123456789012"}
+    monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: dict(SIGN_IN))
+    assert answer("AWS_ACCOUNT")["status"] == "SIGN_IN_REQUIRED"
+    assert record.read_state()["consentStatus"] == "PENDING"
+    assert answer("ANONYMOUS")["status"] == "READY"
+    assert record.sharing_mode(record.read_state()) == "ANONYMOUS"
 
 
 def test_failed_account_setup_never_interrupts_anonymous_sharing(home, monkeypatch, account_policy):
@@ -282,13 +233,10 @@ def test_failed_account_setup_never_interrupts_anonymous_sharing(home, monkeypat
 
     def prepare(*args, **kwargs):
         assert record.read_state() == anonymous  # still in force while the account is checked
-        return SIGN_IN
+        return dict(SIGN_IN)
 
     monkeypatch.setattr(credentials, "prepare_account", prepare)
-    with page() as server:
-        request(server)
-        result = request(server, "/choice", {"choice": "AWS_ACCOUNT"})[1]
-    assert result == {**SIGN_IN, "currentChoice": "ANONYMOUS"}
+    assert answer("AWS_ACCOUNT") == {**SIGN_IN, "currentChoice": "ANONYMOUS"}
     assert record.read_state() == anonymous
     assert record.is_accepted()
 
@@ -300,13 +248,13 @@ def test_two_account_attempts_in_flight_leave_anonymous_sharing_on(home, monkeyp
 
     def prepare(*args, **kwargs):
         both_checking.wait()
-        return SIGN_IN
+        return dict(SIGN_IN)
 
     monkeypatch.setattr(credentials, "prepare_account", prepare)
-    with page() as server, ThreadPoolExecutor(max_workers=2) as pool:
-        request(server)
-        attempts = [pool.submit(request, server, "/choice", {"choice": "AWS_ACCOUNT"}) for _ in range(2)]
-        results = [attempt.result()[1] for attempt in attempts]
+    reference = shown()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = [pool.submit(answer, "AWS_ACCOUNT", reference=reference) for _ in range(2)]
+        results = [attempt.result() for attempt in attempts]
     assert results == [{**SIGN_IN, "currentChoice": "ANONYMOUS"}] * 2
     assert record.read_state() == anonymous
 
@@ -314,11 +262,8 @@ def test_two_account_attempts_in_flight_leave_anonymous_sharing_on(home, monkeyp
 def test_failed_switch_to_another_account_stops_reporting_under_the_old_one(home, monkeypatch, account_policy):
     from sharing import credentials
     record.complete_account(record.begin_account("dev", 3), "123456789012")
-    monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: SIGN_IN)
-    with page() as server:
-        request(server)
-        result = request(server, "/choice", {"choice": "AWS_ACCOUNT", "awsProfile": "other"})[1]
-    assert result == {**SIGN_IN, "currentChoice": None}
+    monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: dict(SIGN_IN))
+    assert answer("AWS_ACCOUNT", "other") == {**SIGN_IN, "currentChoice": None}
     assert record.read_state()["consentStatus"] == record.PENDING
     assert "expectedAccountId" not in record.read_state()
 
@@ -335,16 +280,16 @@ def helper_missing(monkeypatch, install):
     """The computer has no account helper yet; `install` stands in for the download."""
     installed = []
 
-    def run(timeout, started, stopped):
-        assert timeout > 0 and not stopped()
-        result = install(started)
+    def run_install(timeout, *callbacks):
+        assert timeout > 0
+        result = install()
         if result["status"] == "READY":
             installed.append(True)
         return result
 
     monkeypatch.setattr(runtime, "worker_python", lambda: sys.executable if installed else None)
     monkeypatch.setattr(runtime, "can_install", lambda: True)
-    monkeypatch.setattr(runtime, "install", run)
+    monkeypatch.setattr(runtime, "install", run_install)
 
 
 @pytest.mark.parametrize("previous,current", [("anonymous", "ANONYMOUS"), ("account", None), (None, None)])
@@ -353,12 +298,11 @@ def test_failed_helper_install_keeps_anonymous_sharing_and_no_other_choice(
 ):
     from sharing import credentials
     before = saved_choice(previous)
-    helper_missing(monkeypatch, lambda started: {"status": "ERROR", "reasonCode": "SDK_INSTALL_FAILED"})
+    helper_missing(monkeypatch, lambda: {"status": "ERROR", "reasonCode": "SDK_INSTALL_FAILED"})
     monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: pytest.fail("checked the account without the helper"))
-    with page(timeout=30) as server:
-        assert request(server)[1]["accountSetup"] == "INSTALL"
-        result = request(server, "/choice", {"choice": "AWS_ACCOUNT"})[1]
-    assert result == {"status": "ERROR", "reasonCode": "SDK_INSTALL_FAILED", "currentChoice": current}
+    assert answer("AWS_ACCOUNT", timeout=30) == {
+        "status": "ERROR", "reasonCode": "SDK_INSTALL_FAILED", "currentChoice": current,
+    }
     after = record.read_state()
     if previous == "anonymous":
         assert after == before
@@ -368,6 +312,21 @@ def test_failed_helper_install_keeps_anonymous_sharing_and_no_other_choice(
         assert "expectedAccountId" not in after
 
 
+@pytest.mark.parametrize("previous", ["anonymous", None])
+def test_account_choice_is_refused_before_any_change_where_the_helper_cannot_run(
+    home, monkeypatch, account_policy, previous,
+):
+    before = saved_choice(previous)
+    monkeypatch.setattr(runtime, "worker_python", lambda: None)
+    monkeypatch.setattr(runtime, "can_install", lambda: False)
+    monkeypatch.setattr(runtime, "install", lambda *args: pytest.fail("installed where it cannot run"))
+    assert answer("AWS_ACCOUNT") == {
+        "status": "ERROR", "reasonCode": "PYTHON_VERSION_UNSUPPORTED",
+        "currentChoice": "ANONYMOUS" if previous else None,
+    }
+    assert record.read_state() == before
+
+
 def test_account_is_saved_after_the_helper_installs_with_anonymous_sharing_on_until_then(
     home, monkeypatch, account_policy,
 ):
@@ -375,17 +334,14 @@ def test_account_is_saved_after_the_helper_installs_with_anonymous_sharing_on_un
     anonymous = record.write_anonymous()
     seen = []
 
-    def install(started):
+    def install():
         seen.append(record.read_state())
         return {"status": "READY"}
 
     helper_missing(monkeypatch, install)
-    monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: ACCOUNT_READY)
+    monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: dict(ACCOUNT_READY))
     monkeypatch.setattr(client, "send_consent_recorded", lambda: None)
-    with page(timeout=30) as server:
-        request(server)
-        result = request(server, "/choice", {"choice": "AWS_ACCOUNT"})[1]
-    assert result == {"status": "READY", "reportingMode": "AWS_ACCOUNT", "awsAccountId": "123456789012"}
+    assert answer("AWS_ACCOUNT", timeout=30) == {"status": "READY", "reportingMode": "AWS_ACCOUNT"}
     assert seen == [anonymous]
     saved = record.read_state()
     assert (saved["installId"], saved["expectedAccountId"]) == (anonymous["installId"], "123456789012")
@@ -398,7 +354,7 @@ def test_choice_made_elsewhere_during_the_install_is_kept(home, monkeypatch, acc
     from sharing import credentials
     saved_choice(previous)
 
-    def install(started):
+    def install():
         time.sleep(0.05)
         record.write_state(record.OPT_OUT)  # another session, or the documented hand edit
         if change == "anonymous_again":
@@ -406,12 +362,9 @@ def test_choice_made_elsewhere_during_the_install_is_kept(home, monkeypatch, acc
         return {"status": "READY"}
 
     helper_missing(monkeypatch, install)
-    monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: ACCOUNT_READY)
+    monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: dict(ACCOUNT_READY))
     monkeypatch.setattr(client, "send_consent_recorded", lambda: pytest.fail("acknowledged a choice that was not saved"))
-    with page(timeout=30) as server:
-        request(server)
-        result = request(server, "/choice", {"choice": "AWS_ACCOUNT"})[1]
-    assert result == {"status": "SETUP_REQUIRED", "reasonCode": "CHOICE_CHANGED"}
+    assert answer("AWS_ACCOUNT", timeout=30) == {"status": "SETUP_REQUIRED", "reasonCode": "CHOICE_CHANGED"}
     after = record.read_state()
     assert "expectedAccountId" not in after
     assert after["consentStatus"] == (record.OPT_OUT if change == "opt_out" else record.ACCEPTED)
@@ -433,14 +386,12 @@ def test_account_confirmation_waits_for_an_anonymous_report_in_flight(home, monk
     def prepare(*args, **kwargs):
         threading.Thread(target=report, daemon=True).start()
         assert sending.wait(2)
-        return ACCOUNT_READY
+        return dict(ACCOUNT_READY)
 
     monkeypatch.setattr(credentials, "prepare_account", prepare)
     monkeypatch.setattr(client, "send_consent_recorded", lambda: None)
     try:
-        with page(timeout=30) as server:
-            request(server)
-            result = request(server, "/choice", {"choice": "AWS_ACCOUNT"})[1]
+        result = answer("AWS_ACCOUNT", timeout=30)
     finally:
         done.set()
     if saved:
@@ -451,110 +402,12 @@ def test_account_confirmation_waits_for_an_anonymous_report_in_flight(home, monk
         assert record.read_state() == anonymous
 
 
-def test_malformed_profile_is_refused_before_any_install(home, monkeypatch, account_policy):
-    anonymous = record.write_anonymous()
-    helper_missing(monkeypatch, lambda started: pytest.fail("installed for a request that cannot be saved"))
-    with page(timeout=30) as server:
-        request(server)
-        with pytest.raises(urllib.error.HTTPError) as error:
-            request(server, "/choice", {"choice": "AWS_ACCOUNT", "awsProfile": "bad\nprofile"})
-    assert error.value.code == 400
-    assert record.read_state() == anonymous
-
-
-@pytest.mark.skipif(os.name != "posix", reason="the account helper installs on POSIX only")
-@pytest.mark.parametrize("ending", ["opt_out", "closed"])
-def test_page_ending_during_the_install_stops_it_and_starts_no_fallback(
-    home, monkeypatch, account_policy, tool, tmp_path, ending,
-):
-    path, commands = tool
-    anonymous = record.write_anonymous()
-    # The real installer, with both ways to build and a download that never ends.
-    monkeypatch.setattr(runtime, "install", real_install)
-    monkeypatch.setattr(runtime, "worker_python", lambda: None)
-    monkeypatch.setattr(runtime, "_base_python", lambda: str(path))
-    monkeypatch.setattr(runtime.shutil, "which", lambda name: str(path) if name == "uv" else None)
-    monkeypatch.setenv("FAKE_HANG", "-m pip install")
-    monkeypatch.setenv("FAKE_PIDS", str(tmp_path / "pids"))
-    clicks = []
-
-    def browser(url):
-        origin, token = url.split("/#")
-        local = SimpleNamespace(origin=origin, token=token)
-        request(local)
-
-        def click(choice):
-            try:
-                return request(local, "/choice", {"choice": choice})[1]
-            except OSError:
-                return None  # the page closed before it answered
-
-        def downloading():
-            waited = time.monotonic() + 10
-            while not any("pip install" in line for line in commands()) and time.monotonic() < waited:
-                time.sleep(0.05)
-
-        account = threading.Thread(target=lambda: clicks.append(click("AWS_ACCOUNT")), daemon=True)
-        account.start()
-
-        def user():
-            downloading()
-            click("OPT_OUT")
-            account.join(timeout=10)
-            clicks.append("done")
-
-        def left():
-            account.join(timeout=10)
-            clicks.append("done")
-
-        if ending == "opt_out":
-            threading.Thread(target=user, daemon=True).start()
-            return True
-        # The launcher fails late, as when the command is interrupted: no choice is made.
-        downloading()
-        threading.Thread(target=left, daemon=True).start()
-        return False
-
-    result = ui.open_sharing(change=True, timeout=30, opener=browser)
-
-    if ending == "opt_out":
-        assert result == {"status": "SKIPPED", "reasonCode": "OPT_OUT"}
-        assert record.read_state()["consentStatus"] == record.OPT_OUT
-    else:
-        assert result == {"status": "SKIPPED", "reasonCode": "BROWSER_UNAVAILABLE"}
-        assert record.read_state() == anonymous
-    waited = time.monotonic() + 10
-    while "done" not in clicks and time.monotonic() < waited:
-        time.sleep(0.05)
-    assert "done" in clicks
-    # The download was stopped, and the other way to build was never tried.
-    assert commands() == [
-        "-m venv %s" % runtime.environment_dir(),
-        "-m pip install --quiet --no-input --disable-pip-version-check"
-        " --only-binary :all: --require-hashes -r %s" % runtime.REQUIREMENTS,
-    ]
-    for pid in (tmp_path / "pids").read_text().split():
-        with pytest.raises(ProcessLookupError):
-            os.kill(int(pid), 0)
-
-
-@pytest.mark.parametrize("python,installable,setup", [
-    (sys.executable, False, "READY"), (None, True, "INSTALL"), (None, False, "UNSUPPORTED"),
-])
-def test_page_says_what_account_sharing_needs_on_this_computer(home, monkeypatch, account_policy, python, installable, setup):
-    monkeypatch.setattr(runtime, "worker_python", lambda: python)
-    monkeypatch.setattr(runtime, "can_install", lambda: installable)
-    with page() as server:
-        assert request(server)[1]["accountSetup"] == setup
-
-
-def test_opt_out_is_not_reprompted_and_unavailable_browser_writes_nothing(home):
-    calls = []
-    result = ui.open_sharing(timeout=.01, opener=lambda url: calls.append(url) or False)
-    assert result["reasonCode"] == "BROWSER_UNAVAILABLE"
-    assert record.read_state() is None
-    record.write_state(record.OPT_OUT)
-    assert ui.open_sharing(opener=lambda _: pytest.fail("saved opt-out opened page"))["reasonCode"] == "OPT_OUT"
+@pytest.mark.parametrize("previous", ["anonymous", None])
+def test_malformed_profile_is_refused_before_any_install(home, monkeypatch, account_policy, previous):
+    before = saved_choice(previous)
+    helper_missing(monkeypatch, lambda: pytest.fail("installed for a request that cannot be saved"))
+    assert answer("AWS_ACCOUNT", "bad\nprofile", timeout=30) == {"status": "ERROR", "reasonCode": "CHOICE_NOT_SAVED"}
+    assert record.read_state() == before
 
 
 def test_recovery_and_notice_change_prompt_next_interactive_invocation(home, account_policy):
@@ -568,19 +421,35 @@ def test_recovery_and_notice_change_prompt_next_interactive_invocation(home, acc
     assert ui.status_result()["reasonCode"] == "NOTICE_RENEWAL_REQUIRED"
 
 
-def test_reporting_choice_requires_the_page_notice(home):
-    with page() as server:
-        assert request(server, "/choice", {"choice": "ANONYMOUS"})[1]["reasonCode"] == "NOTICE_NOT_SHOWN"
-        assert record.read_state() is None
+@pytest.mark.parametrize("choice", ["ANONYMOUS", "AWS_ACCOUNT"])
+@pytest.mark.parametrize("reference", ["", "000000000000"])
+def test_sharing_cannot_be_chosen_without_the_reference_of_the_notice(home, monkeypatch, account_policy, choice, reference):
+    monkeypatch.setattr(client, "send_consent_recorded", lambda: pytest.fail("acknowledged"))
+    result = ui.choose(choice, None, reference or None)
+    assert (result["status"], result["reasonCode"]) == ("ERROR", "NOTICE_NOT_SHOWN")
+    assert record.read_state() is None
+    assert answer("OPT_OUT", reference="")["reasonCode"] == "OPT_OUT"  # declining needs no notice
 
 
-def test_notice_policy_change_cannot_accept_unseen_version(home, monkeypatch, account_policy):
-    with page() as server:
-        request(server)
+@pytest.mark.parametrize("choice", ["ANONYMOUS", "AWS_ACCOUNT"])
+def test_notice_change_after_it_was_shown_cannot_accept_the_unseen_one(home, monkeypatch, account_policy, choice):
+    reference = shown()
+    monkeypatch.setattr(policy, "account_policy", lambda: {**account_policy, "noticeVersion": 4})
+    assert answer(choice, reference=reference)["reasonCode"] == "NOTICE_NOT_SHOWN"
+    assert record.read_state() is None
+
+
+def test_notice_change_during_the_account_check_is_not_accepted(home, monkeypatch, account_policy):
+    from sharing import credentials
+
+    def prepare(*args, **kwargs):
         monkeypatch.setattr(policy, "account_policy", lambda: {**account_policy, "noticeVersion": 4})
-        result = request(server, "/choice", {"choice": "AWS_ACCOUNT"})[1]
-        assert result["reasonCode"] == "NOTICE_RENEWAL_REQUIRED"
-        assert record.read_state() is None
+        return dict(ACCOUNT_READY)
+
+    monkeypatch.setattr(credentials, "prepare_account", prepare)
+    monkeypatch.setattr(client, "send_consent_recorded", lambda: pytest.fail("acknowledged"))
+    assert answer("AWS_ACCOUNT") == {"status": "SETUP_REQUIRED", "reasonCode": "NOTICE_RENEWAL_REQUIRED"}
+    assert not record.is_accepted()
 
 
 def test_unknown_anonymous_notice_requires_interactive_setup(home):
@@ -588,27 +457,60 @@ def test_unknown_anonymous_notice_requires_interactive_setup(home):
     assert ui.status_result()["reasonCode"] == "NOTICE_RENEWAL_REQUIRED"
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX synthetic browser launcher")
-def test_browser_launcher_output_is_private_and_hanging_launcher_is_bounded(home, monkeypatch, capfd):
-    launcher = home / "test-browser"
-    launcher.write_text("#!%s\nimport sys, time\nprint(sys.argv[1], flush=True)\nprint(sys.argv[1], file=sys.stderr, flush=True)\ntime.sleep(10)\n" % sys.executable)
-    launcher.chmod(0o700)
-    monkeypatch.setenv("BROWSER", str(launcher) + " %s")
-    started = time.monotonic()
-    assert not ui._open_browser("http://127.0.0.1:1/#synthetic-private-capability", .1)
-    assert time.monotonic() - started < .75
-    captured = capfd.readouterr()
-    assert "synthetic-private-capability" not in captured.out + captured.err
+@pytest.mark.parametrize("previous,kept", [
+    ("anonymous", " Anonymous sharing is still on."), (None, " Nothing is shared until you choose."),
+])
+def test_failed_sign_in_tells_the_user_how_to_sign_in_and_what_is_still_on(home, monkeypatch, account_policy, previous, kept):
+    from sharing import credentials
+    saved_choice(previous)
+    reasons = [code for code, status in credentials._ERRORS.items() if status == "SIGN_IN_REQUIRED"]
+    assert "CREDENTIALS_UNAVAILABLE" in reasons
+    for code in reasons:
+        monkeypatch.setattr(credentials, "prepare_account", lambda *a, **kw: {"status": "SIGN_IN_REQUIRED", "reasonCode": code})
+        message = ui.choose("AWS_ACCOUNT", None, shown())["message"]
+        assert message == "Your AWS sign-in needs attention." + kept + ui.SIGN_IN_HELP
+    assert "aws sso login --profile" in ui.SIGN_IN_HELP
 
 
-def test_resume_restores_account_sharing_without_the_page_and_acknowledges_once(home, monkeypatch, account_policy):
+def test_commands_show_the_notice_as_it_is_and_save_the_answer(home, collector):
+    env = {client.ENDPOINT_ENV: collector.url}
+    shown_text = run("cli.py", "sharing", home=home, env=env).stdout
+    assert shown_text == ui.notice_text()
+    reference = shown_text.rstrip("\n").rsplit(" ", 1)[1]
+    done = run("cli.py", "sharing", "--choose", "anonymous", "--notice", reference, home=home, env=env)
+    assert json.loads(done.stdout) == {
+        "status": "READY", "reportingMode": "ANONYMOUS", "message": "Anonymous sharing is saved.",
+    }
+    assert record.sharing_mode(record.read_state()) == record.ANONYMOUS
+    assert [json.loads(row["body"])["pluginTelemetryEvent"] for row in collector.received] == [{"consentRecorded": {}}]
+    assert json.loads(run("cli.py", "sharing", home=home, env=env).stdout) == {"reportingMode": "ANONYMOUS", "status": "READY"}
+    assert run("cli.py", "sharing", "--change", home=home, env=env).stdout == shown_text
+    declined = run("cli.py", "sharing", "--choose", "opt-out", home=home, env=env)
+    assert json.loads(declined.stdout) == {
+        "status": "SKIPPED", "reasonCode": "OPT_OUT", "message": "No usage data will be sent.",
+    }
+    assert len(collector.received) == 1
+
+
+@pytest.mark.parametrize("arguments", [
+    ("--choose",), ("--choose", "maybe"), ("--choose", "anonymous", "--notice"),
+    ("--choose", "anonymous", "--token", "x"), ("--choose", "anonymous", "--notice", "a", "--notice", "b"),
+    ("--open",),
+])
+def test_unknown_sharing_commands_change_nothing(home, arguments):
+    result = run("cli.py", "sharing", *arguments, home=home)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert record.read_state() is None
+
+
+def test_resume_restores_account_sharing_without_the_notice_and_acknowledges_once(home, monkeypatch, account_policy):
     accepted = record.complete_account(record.begin_account("work", 3), "123456789012")
-    with page() as server:
-        assert request(server, "/choice", {"choice": "OPT_OUT"})[1]["reasonCode"] == "OPT_OUT"
+    assert answer("OPT_OUT")["reasonCode"] == "OPT_OUT"
     assert ui.status_result() == {"status": "SKIPPED", "reasonCode": "OPT_OUT"}
     sent = []
     monkeypatch.setattr(client, "send_consent_recorded", lambda: sent.append(1))
-    monkeypatch.setattr(ui, "SharingServer", lambda *args, **kwargs: pytest.fail("the page opened"))
+    monkeypatch.setattr(ui, "notice_text", lambda: pytest.fail("the notice was shown"))
     assert ui.resume_sharing() == {"reportingMode": "AWS_ACCOUNT", "status": "READY"}
     assert record.reporting_state() == accepted
     assert ui.resume_sharing() == {"reportingMode": "AWS_ACCOUNT", "status": "READY"}  # nothing left to resume
@@ -627,7 +529,7 @@ def test_resume_changes_nothing_when_the_account_notice_is_no_longer_current(
     assert ui.status_result() == {"status": "SKIPPED", "reasonCode": "OPT_OUT"}
 
 
-def test_resume_without_an_earlier_choice_asks_for_the_page(home, monkeypatch):
+def test_resume_without_an_earlier_choice_asks_for_the_notice(home, monkeypatch):
     monkeypatch.setattr(client, "send_consent_recorded", lambda: pytest.fail("acknowledged"))
     assert ui.resume_sharing() == {"status": "SETUP_REQUIRED", "reasonCode": "CHOICE_REQUIRED"}  # no record
     record.write_state(record.OPT_OUT)

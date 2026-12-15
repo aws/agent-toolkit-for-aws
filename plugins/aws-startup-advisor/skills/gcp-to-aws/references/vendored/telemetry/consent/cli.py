@@ -7,7 +7,7 @@
 `show` exists so the user reads the notice as *tool output* rather than as model
 prose: tool output reaches the terminal byte for byte, and a paraphrased legal
 notice is not the notice. It is read-only and mints no install ID — printing the
-text is not acknowledgement. Only `accept.py` and `opt_out.py` write.
+text is not acknowledgement. Here only `accept.py` and `opt_out.py` write.
 
 `status` always exits 0: "not recorded" is a state, not an error.
 """

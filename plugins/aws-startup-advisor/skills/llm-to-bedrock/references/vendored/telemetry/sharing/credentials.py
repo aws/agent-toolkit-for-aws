@@ -1,7 +1,7 @@
 """Run T01 with a total deadline and private, bounded protocol results.
 
 No SDK is imported in this parent process. Anonymous reporting never calls this
-module. The sharing page installs the locked SDK environment when the user
+module. The account choice installs the locked SDK environment when the user
 chooses account sharing; background calls never download dependencies or start
 an interactive login.
 """
@@ -201,7 +201,7 @@ def _run(request, timeout):
 
 
 def prepare_account(profile_name=None, timeout=3.0):
-    """Private setup result for the local page. Do not print its account ID."""
+    """Private setup result for the account choice. Do not print its account ID."""
     result = _run({"operation": "setup", "profile": profile_name}, timeout)
     if result.get("status") != "READY":
         return result

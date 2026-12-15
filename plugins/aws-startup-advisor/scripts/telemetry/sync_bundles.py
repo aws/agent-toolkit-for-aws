@@ -25,9 +25,6 @@ SHARING_FILES = (
     "sharing/runtime.py",
     "sharing/worker.py",
     "sharing/ui.py",
-    "sharing/browser.py",
-    "sharing/page.html",
-    "sharing/page.js",
 )
 RUNTIME_FILES = SHARING_FILES + (
     "cli.py",

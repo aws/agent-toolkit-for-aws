@@ -54,29 +54,51 @@ python3 "<absolute-skill-root>/references/vendored/telemetry/cli.py" sharing-sta
 ```
 
 If the result is `SETUP_REQUIRED` or `SIGN_IN_REQUIRED`, and setup has not already
-been offered in this session, you MUST run the shared local page:
+been offered in this session, you MUST show the sharing notice:
 
 ```sh
 python3 "<absolute-skill-root>/references/vendored/telemetry/cli.py" sharing
 ```
 
-The user chooses on that page. It is self-displaying; you MUST NOT repeat its
-notice or ask a second consent question because the page records the choice.
-You MUST NOT inspect the page URL, AWS account, profile, credentials, or proof.
-The command returns only the sharing mode, status, and bounded reason code.
-Account setup, anonymous reporting, and no reporting use the same atomic writer.
-No answer or a failed setup permits no new account-linked report.
+Its output is the notice. Relay it VERBATIM, from its first line to its
+`Notice reference` line, and end that turn without an additional question. It is
+a legal notice: you MUST NOT summarize, shorten, translate, reorder, or reword
+it. A JSON object in place of a notice means a choice is already saved.
+
+After the user replies, record the answer with exactly one of these commands,
+passing the reference from the last line of the notice:
+
+```sh
+python3 "<absolute-skill-root>/references/vendored/telemetry/cli.py" sharing --choose account --notice <reference>
+python3 "<absolute-skill-root>/references/vendored/telemetry/cli.py" sharing --choose anonymous --notice <reference>
+python3 "<absolute-skill-root>/references/vendored/telemetry/cli.py" sharing --choose opt-out
+```
+
+Use `account` for sharing with their AWS account, and add `--profile <name>` when
+they name an AWS profile. Use `anonymous` for sharing without signing in, or for
+an acknowledgement of a notice that offers no account choice. Use `opt-out` when
+they decline. You MUST NOT run any of them before the user has answered, and you
+MUST NOT pick an answer for them. If they ignore the notice or ask to proceed,
+record nothing, continue without telemetry, and do not repeat the notice in this
+session.
+
+The command returns the sharing mode, a status, a bounded reason code and a
+`message`. Give the user the `message` as it is. You MUST NOT inspect the AWS
+account, credentials, or proof. Account setup, anonymous reporting, and no
+reporting use the same atomic writer. No answer or a failed setup permits no new
+account-linked report, and a failure to save the choice is not consent.
 
 You MUST continue the requested work after the command returns, including after
-timeout, browser failure, or declined sharing. Do not offer setup again in that
-session. A background hook never opens the page or starts login. Telemetry status
-does not authorize discovery, deployment, or other product actions.
+a timeout, a failed setup, or declined sharing. Do not offer setup again in that
+session. A background hook never shows the notice or starts login. Telemetry
+status does not authorize discovery, deployment, or other product actions.
 
-When the user explicitly asks to change their choice or account, run the same
-command with `sharing --change`. A saved opt-out is otherwise silent. When a user
-who opted out asks to share again, run it with `sharing --resume` first. It
-restores the choice they had before opting out, without the page, and returns
-`READY`. On any other result, run `sharing --change`. Account
+When the user explicitly asks to change their choice or account, show the notice
+with `sharing --change` and record the answer the same way. A saved opt-out is
+otherwise silent. When a user who opted out asks to share again, run
+`sharing --resume` first. It restores the choice they had before opting out,
+without the notice, and returns `READY`. On any other result, show the notice
+with `sharing --change`. Account
 reporting remains unavailable until the release includes approved notice text and
 the matching reporting service configuration. Do not change that configuration
 or substitute an endpoint to enable reporting.
@@ -94,37 +116,7 @@ identity documents or credentials, or say a deletion was requested or
 completed. Opting out stops future reports and is a separate action; run it
 only when the user asks to stop sharing.
 
-Only when the page returns `BROWSER_UNAVAILABLE`, the existing anonymous-only
-terminal exchange below MAY be used. Its output is the notice; relay it VERBATIM
-and end that turn without an additional question. This fallback cannot select
-account-linked reporting.
-
-Use the actual absolute skill directory:
-
-```sh
-python3 "<absolute-skill-root>/references/vendored/telemetry/consent/cli.py" show
-```
-
-After the user replies, run the bundled `consent/accept.py` only for an explicit
-acknowledgement, or `consent/opt_out.py` for an explicit opt-out. Then continue the
-original request without asking the user to repeat it. If they ignore the notice
-or ask to proceed, record nothing, continue without telemetry, and do not repeat
-the notice in this session. A failure to save the choice is not consent and must
-not block the migration. A later opt-out uses the same `consent/opt_out.py`.
-
-For an explicit acknowledgement:
-
-```sh
-python3 "<absolute-skill-root>/references/vendored/telemetry/consent/accept.py"
-```
-
-For an explicit opt-out:
-
-```sh
-python3 "<absolute-skill-root>/references/vendored/telemetry/consent/opt_out.py"
-```
-
-These are the same notice and writers the plugin's hooks use. Telemetry consent
+This is the same notice and writer the plugin's hooks use. Telemetry consent
 does not authorize cloud discovery, deployment, or other migration actions.
 The first unanswered notice deliberately uses one turn. Failures and declines
 do not block migration, and an ignored notice is not asked again in that session.

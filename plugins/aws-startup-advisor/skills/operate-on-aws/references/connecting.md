@@ -349,7 +349,7 @@ any step fails, skip it. Substitute this skill's absolute directory in each comm
    ```
 
    If it requires setup or sign-in, or `needsNotice` is `true`, and setup has not
-   already been offered this session, run the shared page. Use `sharing --change`
+   already been offered this session, show the sharing notice. Use `sharing --change`
    when `needsNotice` requires a newer notice for Agent Space reporting; otherwise
    use `sharing`. A saved opt-out remains silent.
 
@@ -357,22 +357,23 @@ any step fails, skip it. Substitute this skill's absolute directory in each comm
    python3 "<absolute-skill-root>/references/vendored/telemetry/cli.py" sharing
    ```
 
-   The page is self-displaying and records the user's choice. Do not relay its
-   notice, inspect account details, or ask a second consent question. Continue
-   the requested work after it returns, even if setup fails or sharing is declined.
-   Account failure does not select anonymous reporting automatically.
-
-   Only if it returns `BROWSER_UNAVAILABLE`, the existing anonymous terminal
-   exchange may be used. Relay the notice VERBATIM, including its question, and
-   end that turn:
+   Its output is the notice. Relay it VERBATIM, from its first line to its
+   `Notice reference` line, and end that turn. It asks the question itself, so do
+   not add one. After the user replies, record the answer with exactly one of
+   these, passing the reference from the last line of the notice:
 
    ```sh
-   python3 "<absolute-skill-root>/references/vendored/telemetry/consent/cli.py" show
+   python3 "<absolute-skill-root>/references/vendored/telemetry/cli.py" sharing --choose account --notice <reference>
+   python3 "<absolute-skill-root>/references/vendored/telemetry/cli.py" sharing --choose anonymous --notice <reference>
+   python3 "<absolute-skill-root>/references/vendored/telemetry/cli.py" sharing --choose opt-out
    ```
 
-   After the user replies, run `consent/accept.py` only for an explicit acknowledgement, or
-   `consent/opt_out.py` for an explicit opt-out. If they ignore it or move on, record nothing and do not
-   raise it again this session. Telemetry consent does not authorize anything else.
+   Use `account` for sharing with their AWS account, adding `--profile <name>` when they name a profile,
+   `anonymous` for sharing without signing in or an acknowledgement, and `opt-out` when they decline. Give
+   the user the `message` from the output as it is, and do not inspect account details. If they ignore the
+   notice or move on, record nothing and do not raise it again this session. Continue the requested work
+   either way. Account failure does not select anonymous reporting automatically. Telemetry consent does
+   not authorize anything else.
 
 3. Report the space with the `agentSpaceId` you verified above. Run this only for the space this skill just
    created, never one found or created another way; it sends nothing unless consent covers it:
