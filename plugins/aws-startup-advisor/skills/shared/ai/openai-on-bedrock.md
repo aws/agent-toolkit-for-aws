@@ -3,7 +3,7 @@
 **Last verified:** 2026-10-10
 **GPT-6.1 Terra verified:** 2026-10-27
 **GPT-5.5 / GPT-5.4 re-verified:** 2026-11-06 against their model cards ([GPT-5.4](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-54.html), [GPT-5.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-55.html)) — both now list `bedrock-runtime` (Responses, Chat Completions, Converse via `us.`/`global.` CRIS ids), Chat Completions on mantle, a 1.05M context window and a long-context price tier
-**Data-handling / ZDR re-verified:** 2026-12-15 — the provider-agnostic data-retention posture now lives in `ai-security-core.md` § Data-retention posture (ZDR); this file keeps only the OpenAI-specific pointer (§ Features With No Bedrock Equivalent → "Data handling")
+**Data-handling / ZDR re-verified:** 2026-12-15 — the OpenAI-specific retention facts are stated inline (§ Features With No Bedrock Equivalent → "Data handling"); the full provider-agnostic data-retention mode taxonomy is in `ai-security-core.md` § Data-retention posture (ZDR) in the skills that vendor that file
 **Sources:** [OpenAI model cards](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards-openai.html) (per-model
 cards linked below), [GPT-5.6 launch post](https://aws.amazon.com/blogs/machine-learning/get-started-with-openai-gpt-5-6-sol-terra-and-luna-on-amazon-bedrock/),
 [GPT-5.6 GA announcement](https://aws.amazon.com/about-aws/whats-new/2026/07/openai-gpt-sol-terra/),
@@ -462,7 +462,8 @@ for OpenAI models:** it becomes available only after **OpenAI ZDR** enrollment (
 scope); **OpenAI Private Safety Processing (PSP)** (preview) instead keeps review inside a customer-managed S3 bucket
 with your own KMS key under the `default` mode; and **GPT-6 Cyber cannot use ZDR at all**. `abuse-detection.html` is
 the authoritative list of which OpenAI models require retention. For the full provider-agnostic retention-mode
-taxonomy and the account/project/Region/endpoint scope, see `ai-security-core.md` § Data-retention posture (ZDR).
+taxonomy and the account/project/Region/endpoint scope, see `ai-security-core.md` § Data-retention posture (ZDR)
+in the skills that vendor that file.
 
 **Codex on Bedrock: the agent, not a model.** OpenAI's Codex coding agent can send its model requests to Bedrock
 with the GPT-5.6 models (Sol, Terra, Luna): runtime CRIS ids such as `us.openai.gpt-5.6-sol`, or the bare mantle id

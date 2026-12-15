@@ -118,8 +118,10 @@ the request — flag it against a GDPR or data-residency requirement, the same c
 phase's cross-region residency rule.
 
 When no ZDR requirement is set (`data_retention_mode` is `default` / `aws_review` / `unknown`), this
-subsection **discloses** the posture only: name each target's retention requirement (none-capable vs
-`aws_review`-required) in the design summary and the Part 6 report so a buyer sees it before cutover.
+subsection **discloses** the posture only: name each target's retention requirement — `aws_review`-required
+for a Covered Model, otherwise model-specific and authoritative in `abuse-detection.html` (do not assume
+ZDR/`none`; e.g. most OpenAI models reach `none` only via OpenAI ZDR enrollment) — in the design summary
+and the Part 6 report so a buyer sees it before cutover.
 
 **ZDR enforcement (when `data_retention_mode: none` is required).** When the customer requires ZDR
 (compliance CQ6 / Clarify AQ2), retention becomes a hard requirement: Design excludes Covered Models
@@ -310,7 +312,8 @@ volume assumption.
 **Report** — an "AI Security Posture" subsection: guardrail policies enabled, PII
 handling (block/mask), network path (PrivateLink or public + why), logging + KMS +
 retention, IAM least-privilege, the data-governance statement, and the **data-retention
-posture** (each target's retention mode — ZDR/`none` vs `aws_review`-required — and any
+posture** (each target's retention mode — `aws_review`-required for a Covered Model, otherwise
+model-specific per `abuse-detection.html` and not assumed ZDR/`none` — and any
 trusted-program exception, per § Data-retention posture (ZDR)). The retention posture is
 surfaced today in the Design Step 8 summary and the Generate README; rendering it in this
 HTML subsection is a follow-up. Include the endpoint-tension note when a Mantle-only need
