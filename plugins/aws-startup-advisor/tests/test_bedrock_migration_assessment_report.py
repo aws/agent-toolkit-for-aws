@@ -440,6 +440,46 @@ def test_a_minimal_in_scope_run_shows_the_reclassification_note(tmp_path: Path) 
     assert '<section id="appendix-ai-regime">' in text and "minimal-risk" in text and "Re-classifying" in text
 
 
+# --------------------------------------------------------------------------- NIST / ISO framework mapping (slice 2)
+
+def test_the_security_appendix_names_the_nist_iso_framework_mapping(tmp_path: Path) -> None:
+    # The posture controls are mapped to the NIST AI RMF functions and ISO/IEC 42001, as a governance
+    # crosswalk (ai-security-core.md Part 8) — guidance, never a claimed certification.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    html = REPORT.render_security(ctx)
+    assert "Framework mapping" in html and "NIST AI RMF" in html and "ISO/IEC 42001" in html
+    for fn in ("Govern", "Map", "Measure", "Manage"):
+        assert fn in html, fn
+    assert "not an ISO/IEC 42001 certification" in html  # a mapping, not an attestation
+
+
+def test_no_compliance_run_shows_no_framework_mapping(tmp_path: Path) -> None:
+    # The mapping lives in the security appendix, which a no-regime run never renders: additive, behavior-preserving.
+    run = _run(tmp_path, "bma-generate-same-model")  # compliance is ["none"]
+    REPORT.write(run, None)
+    assert "Framework mapping:" not in _html(run)
+
+
+def test_a_high_risk_run_names_the_cross_region_residency_obligation(tmp_path: Path) -> None:
+    # Slice 2 restates the design-time residency gate as a high-risk obligation with its mitigation.
+    text = REPORT.render_ai_regime(_regime_ctx(tmp_path, ["hipaa"]))
+    assert "cross-region inference" in text and ("residency" in text or "single-Region" in text)
+    assert "in-Region" in text or "disable cross-region inference" in text
+    # the regulatory posture intro now points at the Part 8 NIST/ISO crosswalk, not a bare "scaffold"
+    assert "mapped to the NIST AI RMF" in text and "ISO/IEC 42001" in text
+
+
+def test_a_limited_risk_run_omits_the_residency_obligation(tmp_path: Path) -> None:
+    # Residency is a high-risk obligation; a limited-risk posture must not surface it (additive, tier-gated).
+    run = _run(tmp_path, "bma-estimate-measured")
+    _set_ai_regime(run, "limited", True)
+    REPORT.write(run, None)
+    regime = _html(run)
+    regime = regime[regime.index('id="appendix-ai-regime"'):]
+    assert "Data residency" not in regime
+
+
 # --------------------------------------------------------------------------- escaping
 
 def test_untrusted_strings_from_the_artifacts_are_escaped(tmp_path: Path) -> None:
