@@ -282,16 +282,22 @@ regime is present. For `[]`/`none`/`unknown`, do **not** create the file. Load
     **LIVE** (not commented-out), with the irreversibility caution and the `records_retention_years`
     variable shown in compliance-core.md Part 3b. Declare both WORM variables
     (`records_bucket_name`, `records_retention_years`) in `variables.tf` per that block —
-    `records_retention_years` with **no default** — and write the computed `max(CQ3, 6)` floor
-    (e.g. fintech `6`) into `terraform.tfvars.example`, so `terraform validate` passes and the lock
-    is never applied implicitly. The runbook (Step for `MIGRATION_GUIDE.md`) carries the
+    `records_retention_years` with **no default** — and write the per-vertical value into
+    `terraform.tfvars.example` (fintech the `max(CQ3, 6)` floor, e.g. `6`; healthcare the resolved
+    CQ3, never raised to 6), so `terraform validate` passes and the lock is never applied implicitly. The runbook (Step for `MIGRATION_GUIDE.md`) carries the
     confirm-before-lock gate.
   - **CloudTrail data events** (fintech, healthcare) on the records buckets — emit a **separate,
     data-events-only** `aws_cloudtrail` in `compliance.tf` (`include_management_events = false`,
     with the S3 data-event selectors scoped to the records buckets). Give it its **own dedicated
     log bucket in `compliance.tf`** — an `aws_s3_bucket` (e.g. `records_trail_logs`) with PAB, SSE,
     versioning, and an `aws_s3_bucket_policy` allowing `cloudtrail.amazonaws.com` scoped by
-    `aws:SourceArn` to this trail's ARN — and set the trail's `s3_bucket_name` to it. Do **not**
+    `aws:SourceArn` to the trail ARN **built as a literal from the fixed trail name** —
+    `arn:${data.aws_partition.current.partition}:cloudtrail:${var.aws_region}:${data.aws_caller_identity.current.account_id}:trail/<name>`,
+    never `aws_cloudtrail.<name>.arn` (referencing the trail resource makes the policy depend on the
+    trail, and the trail's own `depends_on` the policy then cycles in `terraform validate`). Give the
+    trail `depends_on = [aws_s3_bucket_policy.records_trail_logs]` so the policy exists before
+    CloudTrail validates it (else `InsufficientS3BucketPolicyException` at apply), and set the trail's
+    `s3_bucket_name` to this bucket. Do **not**
     reuse `aws_s3_bucket.cloudtrail_logs` from `baseline.tf`: its policy is scoped by `aws:SourceArn`
     to the baseline trail only (Step 1.5 item 5), and pointing a second trail at it both fails at
     apply and makes `compliance.tf` depend on `baseline.tf`. A dedicated bucket keeps `compliance.tf`
