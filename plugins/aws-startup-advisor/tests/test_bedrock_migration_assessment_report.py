@@ -333,6 +333,122 @@ def test_the_security_appendix_names_only_the_regimes_pii_widening(tmp_path: Pat
     assert "cardholder data" not in html and "health identifiers" not in html
 
 
+# --------------------------------------------------------------------------- Data-retention posture (ZDR, AQ2)
+
+def _ctx_with_retention(tmp_path: Path, mode: str | None, row_posture=None, rollup=None, compliance=None, sub="r"):
+    ctx = REPORT.gather(_run(tmp_path / sub, "bma-estimate-measured"))
+    dc = ctx["data"]["preferences.json"]["design_constraints"]
+    if compliance is not None:
+        dc["compliance"]["value"] = compliance
+    if mode is not None:
+        dc["data_retention_mode"] = {"value": mode, "chosen_by": "user"}
+    arch = ctx["data"]["aws-design-ai.json"]["ai_architecture"]
+    if row_posture is not None:
+        arch["bedrock_models"][0]["retention_posture"] = row_posture
+    if rollup is not None:
+        arch["retention_posture"] = rollup
+    return ctx
+
+
+def test_retention_posture_is_silent_without_a_confirmed_mode_or_posture(tmp_path: Path) -> None:
+    # Base fixture: compliance ["none"], no data_retention_mode, no retention_posture → nothing to
+    # disclose, so the block is empty and (without a regime) the security appendix stays dropped.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    assert REPORT._retention_block(ctx) == ""
+    assert "appendix-security" not in REPORT.sections_for(ctx)
+
+
+def test_retention_posture_renders_without_a_compliance_regime(tmp_path: Path) -> None:
+    # Finding #2: AQ2 is regime-independent. A none-mode design with a per-target posture surfaces the
+    # retention posture in the security appendix even though no compliance regime was selected.
+    ctx = _ctx_with_retention(tmp_path, "none", row_posture="zdr_enforced", rollup="zdr_enforced")
+    assert REPORT._regimes(ctx["data"]["preferences.json"]) == []
+    assert "appendix-security" in REPORT.sections_for(ctx)
+    html = REPORT.render_security(ctx)
+    assert "Bedrock data-retention posture" in html
+    assert "<code>none</code>" in html and "zero data retention (ZDR) required" in html
+    assert "us.openai.gpt-5.6-terra" in html and "runs under zero data retention" in html
+    assert "Overall posture:" in html
+    # no guardrail / IAM content without a regime — the section implies no unbuilt posture
+    assert "bedrock:GuardrailIdentifier" not in html and "ApplyGuardrail" not in html
+
+
+def test_retention_posture_is_fail_closed_for_a_non_none_mode(tmp_path: Path) -> None:
+    # aws_review: retention applies; the report must NOT assert ZDR/none and defers none-capability
+    # to abuse-detection.html.
+    ctx = _ctx_with_retention(tmp_path, "aws_review")
+    html = REPORT.render_security(ctx)
+    assert "<code>aws_review</code>" in html
+    assert "not assumed here" in html and "abuse-detection.html" in html
+    assert "runs under zero data retention" not in html
+
+
+def test_retention_posture_unknown_mode_discloses_only_with_a_recorded_posture(tmp_path: Path) -> None:
+    # unknown + no posture → silent. unknown + a recorded posture (a Covered Model flagged
+    # aws_review_required) → disclose with the not-confirmed caveat, but still no ZDR claim.
+    silent = _ctx_with_retention(tmp_path, "unknown", sub="silent")
+    assert REPORT._retention_block(silent) == ""
+    disclosed = _ctx_with_retention(tmp_path, "unknown", row_posture="aws_review_required", sub="disclosed")
+    html = REPORT.render_security(disclosed)
+    assert "not confirmed" in html and "no target was treated as running under zero data retention" in html
+    assert "retention applies, disclosed as aws_review" in html
+    assert "runs under zero data retention" not in html
+
+
+def test_retention_posture_null_row_under_none_is_not_asserted_as_zdr(tmp_path: Path) -> None:
+    # Fail-closed: a row left without a posture under mode none must read "not assessed", never ZDR.
+    ctx = _ctx_with_retention(tmp_path, "none", rollup="excluded_retention_required")
+    html = REPORT.render_security(ctx)
+    assert "not assessed for zero data retention" in html
+    assert "<code>us.openai.gpt-5.6-terra</code>: runs under zero data retention" not in html
+
+
+def test_retention_posture_names_excluded_and_trusted_program(tmp_path: Path) -> None:
+    excluded = _ctx_with_retention(tmp_path, "none", row_posture="excluded_retention_required", sub="excluded")
+    assert "excluded — requires retention" in REPORT.render_security(excluded)
+    exception = _ctx_with_retention(tmp_path, "none", row_posture="trusted_program_exception", sub="exception")
+    assert "trusted-access program (OpenAI ZDR / PSP / EFS / EDC)" in REPORT.render_security(exception)
+
+
+def test_retention_posture_appends_to_the_compliance_security_appendix(tmp_path: Path) -> None:
+    # With a regime, the guardrail/IAM posture AND the retention block both render.
+    ctx = _ctx_with_retention(tmp_path, "none", row_posture="zdr_enforced", rollup="zdr_enforced",
+                              compliance=["hipaa"])
+    html = REPORT.render_security(ctx)
+    assert "bedrock:GuardrailIdentifier" in html            # regime posture kept
+    assert "Bedrock data-retention posture" in html         # retention appended
+    assert "runs under zero data retention" in html
+
+
+def test_retention_posture_renders_end_to_end_without_a_regime(tmp_path: Path) -> None:
+    # A no-regime generated run with a retention posture writes a report whose security appendix
+    # carries the retention block and still passes both the self-check and the plugin validator.
+    run = _run(tmp_path, "bma-generate-same-model")  # compliance ["none"]
+
+    def set_mode(d):
+        d["design_constraints"]["data_retention_mode"] = {"value": "aws_review", "chosen_by": "user"}
+
+    def mark(d):
+        d["ai_architecture"]["retention_posture"] = "aws_review_required"
+        for r in d["ai_architecture"]["bedrock_models"]:
+            r["retention_posture"] = "aws_review_required"
+
+    _edit(run / "preferences.json", set_mode)
+    _edit(run / "aws-design-ai.json", mark)
+    code, out = _cli("write", str(run))
+    assert code == 0 and out["ok"] and "appendix-security" in out["sections"], out
+    text = _html(run)
+    assert '<section id="appendix-security">' in text and "Bedrock data-retention posture" in text
+    assert "<code>aws_review</code>" in text and "retention applies, disclosed as aws_review" in text
+    assert 'href="#appendix-security"' in text  # linked from the table of contents
+    code, out = _cli("check", str(run))
+    assert code == 0 and out["ok"], out
+    proc = subprocess.run([sys.executable, str(PLUGIN_VALIDATOR), str(run / "migration-report.html"), "--mode", "ai_only",
+                           "--estimation-ai", str(run / "estimation-ai.json"), "--migration-dir", str(run)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+
+
 # --------------------------------------------------------------------------- AI regulatory posture (B2)
 
 def _set_ai_regime(run: Path, tier: str, applies: bool) -> None:

@@ -160,7 +160,7 @@ do not restate it here.
 
 Drives: the Design retention filter and the per-row `retention_posture`
 (`ai/ai-security-core.md` § ZDR enforcement; `design-ai`), surfaced in the
-Design Step 8 summary and the Generate README.
+Design Step 8 summary, the Generate README, and the report's AI security posture appendix.
 
 **Write to `preferences.json`** under `design_constraints`, one wrapper object per
 answer (`value`/`chosen_by`/`prompt`/`design_consequence`), per the consuming
@@ -294,8 +294,9 @@ report (and decision report) that states, per selected regime:
 - When an AI workload is present, the **data-retention posture** from CQ6 (the
   chosen `data_retention_mode` and each target's ZDR eligibility), per
   `ai/ai-security-core.md` § Data-retention posture (ZDR) — including the caveat
-  when the mode was left `unknown`. This is surfaced today in the Design Step 8
-  summary and the Generate README; rendering it in this report section is a follow-up.
+  when the mode was left `unknown`. The report's AI security posture appendix renders it
+  (regardless of whether a compliance regime is set); the Design Step 8 summary and the
+  Generate README carry the full detail.
 
 **Runbook** — add ordered steps to `MIGRATION_GUIDE.md`:
 
