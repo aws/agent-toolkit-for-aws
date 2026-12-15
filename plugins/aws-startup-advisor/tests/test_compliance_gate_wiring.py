@@ -41,13 +41,32 @@ BASELINE_SPECS = {
     "azure-to-aws": SKILLS / "azure-to-aws/references/phases/generate/generate-artifacts-infra.md",
     "heroku-to-aws": SKILLS / "heroku-to-aws/references/phases/generate/generate-terraform.md",
 }
-# Every baseline bucket is logged — the posture row's "every bucket the stack creates".
-_BASELINE_LOGGING_TOKENS = (
-    "aws_s3_bucket.s3_access_logs",
-    "aws_s3_bucket_logging.cloudtrail_logs",
-    "aws_s3_bucket_logging.config_logs",
-    "aws_s3_bucket_logging.tfstate",
-)
+# Every baseline bucket the stack creates is logged — the posture row's "every bucket the stack
+# creates". The set is per-skill because the baseline buckets differ: gcp and azure emit a
+# remote-state bucket (gcp Step 1a, azure's Remote State section), so they also log it; heroku
+# uses local state (no backend block, no state-bucket generate step), so it has no
+# `aws_s3_bucket.tfstate` — requiring `aws_s3_bucket_logging.tfstate` there would pin a bullet
+# that makes the generated baseline.tf reference an undeclared resource and fail `terraform validate`.
+_STATE_BUCKET_LOGGING = ("aws_s3_bucket_logging.tfstate",)
+_BASELINE_LOGGING_TOKENS = {
+    "gcp-to-aws": (
+        "aws_s3_bucket.s3_access_logs",
+        "aws_s3_bucket_logging.cloudtrail_logs",
+        "aws_s3_bucket_logging.config_logs",
+        *_STATE_BUCKET_LOGGING,
+    ),
+    "azure-to-aws": (
+        "aws_s3_bucket.s3_access_logs",
+        "aws_s3_bucket_logging.cloudtrail_logs",
+        "aws_s3_bucket_logging.config_logs",
+        *_STATE_BUCKET_LOGGING,
+    ),
+    "heroku-to-aws": (
+        "aws_s3_bucket.s3_access_logs",
+        "aws_s3_bucket_logging.cloudtrail_logs",
+        "aws_s3_bucket_logging.config_logs",
+    ),
+}
 
 # Each wired caller: its doc, the authoritative persisted regime source it must name, and the
 # exact byte-identical no-regime clause. The clause is pinned verbatim (not a bare "unchanged"
@@ -149,8 +168,14 @@ def test_each_baseline_spec_emits_s3_access_logging_for_the_baseline_buckets() -
     fixture and the posture row's "every bucket the stack creates"."""
     for skill, path in BASELINE_SPECS.items():
         text = _norm(path)
-        for token in _BASELINE_LOGGING_TOKENS:
+        for token in _BASELINE_LOGGING_TOKENS[skill]:
             assert f"`{token}`" in text, f"{skill} baseline spec must name `{token}`"
+        # heroku has no remote-state bucket, so it must NOT name the state-bucket logging token —
+        # that would pin a bullet whose generated HCL references an undeclared resource.
+        if skill == "heroku-to-aws":
+            for token in _STATE_BUCKET_LOGGING:
+                assert f"`{token}`" not in text, (
+                    f"{skill} has no remote-state bucket; `{token}` would fail terraform validate")
         # The sink must be SSE-S3 (AES256), not SSE-KMS — S3 access logging requires it.
         assert "AES256" in text, f"{skill} baseline sink must specify SSE-S3 (AES256)"
 
