@@ -669,8 +669,12 @@ def test_heroku_vertical_biased_defaults_stays_in_sources_enum() -> None:
     assemble = _read(HEROKU / "references" / "phases" / "clarify" / "clarify-assemble.md")
     assert "metadata.vertical_biased_defaults" in assemble
     assert '`"user"`, `"extracted"`, or `"default"`' in assemble
-    # generate-report reads the metadata field to attribute the raised default.
+    # Both consumers named in the rule actually read the field: the report AND the evidence artifact.
     assert "metadata.vertical_biased_defaults" in _read(HEROKU_GEN_REPORT)
+    tf = _read(HEROKU_GEN_TF)
+    assert "metadata.vertical_biased_defaults" in tf
+    # The evidence artifact's driven_by attribution matches the Part 8 example shape.
+    assert "vertical:fintech default" in tf
 
 
 def test_heroku_runbook_carries_worm_fips_and_edtech_steps() -> None:

@@ -422,9 +422,14 @@ Part 3b, its **WORM retention preset**, and Part 4 item 6. `vertical: general` a
 `$MIGRATION_DIR/terraform/compliance-evidence.json` and `compliance-evidence.csv` per
 compliance-core.md **Part 8** — one row per emitted control → framework clause → driving CQ0/CQ
 answer → Terraform resource address, plus the HUMAN-REQUIRED items as `emitted: false`. Include the
-Part 3b (vertical) rows when `vertical ≠ general`. Every `emitted: true` row's `terraform_resource`
-must name a resource `compliance.tf`/`baseline.tf` actually contains. These two files are not
-Terraform and are ignored by `terraform apply`.
+Part 3b (vertical) rows when `vertical ≠ general`. For a control driven by a CQ1–CQ4 value, take the
+`driven_by` attribution from `preferences.json`: when that CQ ID is listed in
+`metadata.vertical_biased_defaults`, the value was raised by the vertical, so write `driven_by` as a
+vertical-raised default (e.g. `CQ3 audit_log_retention_years = 6 (vertical:fintech default)`) to
+match the report's Vertical posture block; otherwise it is a plain user answer or regime default
+(`sources.<CQ>`). Every `emitted: true` row's `terraform_resource` must name a resource
+`compliance.tf`/`baseline.tf` actually contains. These two files are not Terraform and are ignored
+by `terraform apply`.
 
 ---
 
