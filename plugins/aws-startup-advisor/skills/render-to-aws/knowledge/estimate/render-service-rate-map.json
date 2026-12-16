@@ -60,6 +60,7 @@
     "Amazon Inspector": {"pricing": "compliance_posture.inspector"},
     "Amazon GuardDuty protection plans": {"pricing": "compliance_posture.guardduty_protection_plans"},
     "AWS Backup Vault Lock": {"pricing": "compliance_posture.backup_vault_lock"},
-    "Amazon VPC interface endpoints": {"pricing": "compliance_posture.vpc_interface_endpoint"}
+    "Amazon VPC interface endpoints": {"pricing": "compliance_posture.vpc_interface_endpoint"},
+    "Amazon CloudTrail data events": {"pricing": "compliance_posture.cloudtrail_data_events"}
   }
 }
