@@ -210,6 +210,7 @@ Public Preview until GA evidence appears (see freshness.md, Temporal section).
 | External Payload Storage (own S3)    | Preview            |
 | Worker Versioning                    | GA                 |
 | Task Queue Priority/Fairness         | GA                 |
+| Standalone Activities                | GA                 |
 | OpenAI Agents SDK integration        | GA                 |
 | Google ADK integration               | Available          |
 | Multi-region/multi-cloud replication | GA (RTO 20 min)    |
