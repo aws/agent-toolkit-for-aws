@@ -19,4 +19,4 @@ A v1 project has `"version": 2` in `agentcore/agentcore.json`. `agentcore/aws-ta
 
 `agentcore add runtime --agent-id ... --agent-alias-id ...` translates a classic Bedrock Agent into a code Runtime. It is a separate route from this Harness migration. `agentcore migrate` converts an AgentCore CLI v0 project to v1; it does not import a classic Bedrock Agent.
 
-Do not infer flags from v0 guides. The v1 CLI has no `add tool`, `validate`, `fetch access`, or `project` command group. Check command help and the v1 source for any option this migration needs before issuing the command.
+Do not infer flags from v0 guides. The v1 CLI has no `add tool`, `validate`, `fetch access`, or `project` command group. Check `agentcore <command> --help` and the hosted project schema (`https://schema.agentcore.aws.dev/v1/agentcore.json`) for any option this migration needs before issuing the command. Do not read the CLI's minified source.

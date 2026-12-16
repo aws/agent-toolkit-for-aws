@@ -1,6 +1,8 @@
 # AgentCore Payments
 
-For a CLI-managed project, use `agents-build/references/payments.md` to add payments to an agent being built, or `agents-pay` for an operator-approved spending session. Those skills own the current v1 setup and role-separation workflows. This reference provides background and should not override their session-approval or deployment steps.
+For a CLI-managed project, first check whether the `aws-agents` plugin skills are installed. If available, use `agents-build/references/payments.md` to add payments to an agent being built, or `agents-pay` for an operator-approved spending session. Those skills own the v1 setup and role-separation workflows; this reference must not override their session-approval or deployment steps.
+
+These are plugin-only skills and may be unavailable through the AWS MCP server. If they are unavailable, use the service-level API guidance below and its bundled references. Do not attempt to retrieve a missing plugin skill from AWS MCP, invent its instructions, or replace its operator-approved spending workflow with an unapproved payment session.
 
 ## Overview
 

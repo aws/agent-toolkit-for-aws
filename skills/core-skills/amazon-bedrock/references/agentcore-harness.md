@@ -79,7 +79,7 @@ agentcore create --name ResearchProject --template empty
 cd ResearchProject
 agentcore add harness \
   --name ResearchHarness \
-  --model '{"provider":"bedrock","modelId":"global.anthropic.claude-sonnet-5-5"}' \
+  --model '{"provider":"bedrock","modelId":"<model-id>"}' \
   --authorizer-type AWS_IAM \
   --max-iterations 25 --max-tokens 4096 --timeout-seconds 300
 agentcore build
@@ -87,6 +87,8 @@ agentcore deploy --region <region>
 agentcore status --json
 agentcore invoke --harness ResearchHarness --prompt "Hello, what can you do?"
 ```
+
+Replace `<model-id>` with a model ID from `aws bedrock list-foundation-models`; do not hardcode one.
 
 The editable Harness files are `app/ResearchHarness/harness.yaml` and `system-prompt.md`. The first deploy creates the default target in `agentcore/aws-targets.json` from the effective account and region. `agentcore dev` can run a Runtime locally and can deploy or use a Harness in AWS; it does not run a Harness locally.
 
@@ -98,7 +100,7 @@ The `agentcore add harness` JSON flags use project-input shapes, which differ fr
 | `--memory` | `'{"mode":"managed","strategies":["SEMANTIC","SUMMARIZATION"]}'`, `'{"mode":"existing","arn":"<memory-arn>"}'`, or `'{"mode":"disabled"}'` |
 | `--skills` | `'[{"s3Uri":"s3://bucket/key/"},{"path":"./skills/local"}]'` |
 | `--tools` | `'[{"type":"agentcore_code_interpreter","name":"code_interpreter","config":{"agentCoreCodeInterpreter":{}}}]'` |
-| `--authorizer-configuration` | `'{"customJwtAuthorizer":{"discoveryUrl":"https://issuer/.well-known/openid-configuration"}}'` with `--authorizer-type CUSTOM_JWT` |
+| `--authorizer-configuration` | `'{"customJwtAuthorizer":{"discoveryUrl":"https://issuer/.well-known/openid-configuration","allowedClients":["<client-id>"]}}'` with `--authorizer-type CUSTOM_JWT` |
 
 Every v1 project tool needs `name`, including built-in tools. Use the API/YAML member names only when editing `harness.yaml` or calling the service API directly.
 
