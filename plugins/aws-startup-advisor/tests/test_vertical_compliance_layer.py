@@ -538,3 +538,144 @@ def test_vertical_general_adds_nothing_downstream() -> None:
     core = _flat(SHARED_CORE)
     assert "Part 2b — Per-vertical default bias (fires when `vertical ≠ general`)" in core
     assert "Part 3b — Vertical → framework → control matrix (fires when `vertical ≠ general`)" in core
+
+
+# --- Wiring: azure-to-aws end-to-end (PR A) ---
+#
+# azure's compliance question is Q-A1c (not Q2); it prices the compliance posture from the vendored
+# aws-infra-pricing.json (not a markdown cache); its compliance pricing method file is
+# estimate-infra-compliance.md. The shared cores / gcp touchpoints / render wiring are on main; these
+# assertions cover only the azure-specific wiring this PR adds.
+
+AZURE = SKILLS / "azure-to-aws"
+AZ_CLARIFY_GLOBAL = AZURE / "references" / "phases" / "clarify" / "clarify-global.md"
+AZ_CLARIFY_ASSEMBLE = AZURE / "references" / "phases" / "clarify" / "clarify-assemble.md"
+AZ_CLARIFY = AZURE / "references" / "phases" / "clarify" / "clarify.md"
+AZ_GEN_INFRA = AZURE / "references" / "phases" / "generate" / "generate-artifacts-infra.md"
+AZ_GEN_REPORT = AZURE / "references" / "phases" / "generate" / "generate-artifacts-report.md"
+AZ_GEN_DOCS = AZURE / "references" / "phases" / "generate" / "generate-artifacts-docs.md"
+AZ_ESTIMATE = AZURE / "references" / "phases" / "estimate" / "estimate-infra.md"
+AZ_ESTIMATE_COMPLIANCE = AZURE / "references" / "phases" / "estimate" / "estimate-infra-compliance.md"
+AZ_SCHEMA_PREFS = AZURE / "references" / "shared" / "schema-preferences.md"
+AZ_PRICING_JSON = AZURE / "references" / "vendored" / "pricing" / "aws-infra-pricing.json"
+
+
+def test_azure_schema_preferences_carries_the_vertical_row() -> None:
+    text = _read(AZ_SCHEMA_PREFS)
+    row = next((ln for ln in text.splitlines() if ln.strip().startswith('"vertical"')), None)
+    assert row is not None, "azure schema-preferences has no vertical row"
+    assert "CQ0" in row
+    for v in ("fintech", "healthcare", "govtech", "edtech"):
+        assert v in row, v
+    assert "Part 2b" in row and "Part 3b" in row
+    assert "Never inferred from discovery" in row
+    flat = _flat(AZ_SCHEMA_PREFS)
+    assert "`design_constraints.vertical` is ESSENTIAL-when-asked but defaults to `general`" in flat
+
+
+def test_azure_clarify_wires_cq0_before_the_regime_question() -> None:
+    flat = _flat(AZ_CLARIFY_GLOBAL)
+    assert "**Vertical question (CQ0, asked before Q-A1c).**" in flat
+    assert "pre-highlight" in flat and "never** auto-confirms Q-A1c" in flat
+    assert '"vertical": { "disposition": "ESSENTIAL", "value": null, "default": "general" }' in flat
+    assert "| `vertical` | CQ0 pre-highlights a Q-A1c regime" in flat
+    assemble = _flat(AZ_CLARIFY_ASSEMBLE)
+    assert "**Vertical question (CQ0, presented before Q-A1c).**" in assemble
+    assert 'defaults to `vertical: "general"`' in assemble
+    assert '"default:CQ0"' in assemble
+
+
+def test_azure_cq0_is_on_the_fast_path_and_in_the_count() -> None:
+    # Fast path asks CQ0 before Q-A1c; the [N] count includes it.
+    assemble = _flat(AZ_CLARIFY_ASSEMBLE)
+    assert "`design_constraints.vertical` (**CQ0**, always, asked **before**" in assemble
+    clarify = _flat(AZ_CLARIFY)
+    assert "two or three answers (CQ0 vertical and compliance" in clarify
+    assert "It is 2 or 3 for an eligible estate" in clarify
+
+
+def test_azure_cq0_skip_is_recorded_on_the_row_not_in_questions_defaulted() -> None:
+    # The CQ0 exception: a null vertical resolves to general on the ROW (chosen_by/source),
+    # is kept OUT of questions_defaulted[] (whose keys must be PROPOSED + no source), and keeps
+    # clarify_status COMPLETE — so the documented skip path does not fail the Validation Checklist.
+    assemble = _flat(AZ_CLARIFY_ASSEMBLE)
+    assert "`vertical` (CQ0) is the one documented exception." in assemble
+    assert "keep `clarify_status: COMPLETE`" in assemble
+    assert "Do **not** add `vertical` to `metadata.questions_defaulted[]`" in assemble
+    # The Validation Checklist invariant it must not violate is still intact for PROPOSED rows.
+    checklist = _read(AZ_CLARIFY_ASSEMBLE)
+    assert "resolves to a PROPOSED row whose `value` equals its `default` and carries no `source`" in checklist
+    schema = _flat(AZ_SCHEMA_PREFS)
+    assert "not** in `metadata.questions_defaulted[]`" in schema
+    assert "never rewrite `vertical`'s disposition" in schema
+
+
+def test_azure_generate_infra_emits_worm_evidence_and_vertical_controls() -> None:
+    flat = _flat(AZ_GEN_INFRA)
+    assert "`compliance-evidence.json` (+ `.csv`)" in flat
+    assert "WORM retention preset** (fintech, healthcare)" in flat
+    assert "Emit it **LIVE** (not commented-out)" in flat
+    assert "CloudTrail data events** (fintech, healthcare)" in flat
+    assert "**separate, data-events-only** `aws_cloudtrail` in `compliance.tf`" in flat
+    assert "include_management_events = false" in flat
+    assert "use_fips_endpoint = true`" in flat
+    assert 'the single `provider "aws"` block in `main.tf`' in flat
+    assert "Data-minimization lifecycle** (edtech)" in flat
+    assert "emitted **commented-out**" in flat
+    assert "compliance-evidence.json`" in flat and "compliance-evidence.csv`" in flat
+    assert "compliance-core.md **Part 8**" in flat
+    assert "ignored by `terraform apply`" in flat
+    assert "`records_retention_years` with **no default**" in flat
+    assert "terraform.tfvars.example" in flat
+    assert "`max(CQ3, 6)` for fintech / the resolved CQ3 for healthcare" in flat
+
+
+def test_azure_report_renders_vertical_posture_and_human_required() -> None:
+    flat = _flat(AZ_GEN_REPORT)
+    assert "Vertical posture (only when `design_constraints.vertical` ≠ `general`):" in flat
+    assert '**"Vertical: `<vertical>`"**' in flat
+    assert '**"The tool cannot do these — your team must"**' in flat
+    assert "IAM scopes what a principal may do, not who is a U.S. person or screened" in flat
+    assert "`terraform/compliance-evidence.json`** (+ `.csv`)" in flat
+    assert "no Terraform compliance posture was emitted because no regime was confirmed" in flat
+
+
+def test_azure_runbook_carries_the_worm_fips_edtech_gates() -> None:
+    flat = _flat(AZ_GEN_DOCS)
+    assert "when `design_constraints.vertical` ≠ `general`" in flat
+    assert "WORM confirm-before-lock (fintech, healthcare" in flat
+    assert "before the first `terraform apply`**, confirm `records_retention_years`" in flat
+    assert "FIPS stays on (govtech)" in flat
+    assert "Data-minimization expiration (edtech)" in flat
+
+
+def test_azure_estimate_prices_cloudtrail_data_events_with_usage_assumption() -> None:
+    flat = _flat(AZ_ESTIMATE)
+    assert "CloudTrail data events" in flat
+    # usage_assumptions schema: `line` is the breakdown line (compliance-posture), data-events is a
+    # `metric` COMPONENT of it (estimation-infra.schema.json), with a numeric value.
+    assert '`line: "compliance-posture"`' in flat
+    assert '`metric: "cloudtrail_data_events"`' in flat
+    assert "`value: 5000000`" in flat
+    assert '`unit: "events/month"`' in flat
+    # The old (schema-wrong) form must be gone.
+    assert '`line: "cloudtrail_data_events"`' not in flat
+    assert '`metric: "data_events"`' not in flat
+    assert "`design_constraints.{vertical,compliance,data_classification,key_management,audit_log_retention_years,network_isolation}`" in flat
+    comp = _flat(AZ_ESTIMATE_COMPLIANCE)
+    assert "**Vertical data-events row (`design_constraints.vertical` ∈ {`fintech`, `healthcare`}).**" in comp
+    assert "`compliance_posture.cloudtrail_data_events`" in comp
+    assert '`line: "compliance-posture"`' in comp
+    assert '`metric: "cloudtrail_data_events"`' in comp
+    assert "`5000000`" in comp
+
+
+def test_azure_vendored_pricing_json_matches_canonical_and_has_the_row() -> None:
+    canon = (SKILLS / "shared" / "pricing" / "aws-infra-pricing.json").read_bytes()
+    assert AZ_PRICING_JSON.read_bytes() == canon
+    data = json.loads(_read(AZ_PRICING_JSON))
+    row = data["compliance_posture"]["cloudtrail_data_events"]
+    assert row["per_100k_events"] == 0.10
+    assert "fintech/healthcare" in row["_note"]
+    assert "compliance_posture" in data["region_multipliers"]["unmultiplied"]
+    assert "cloudtrail_data_events" not in data["region_multipliers"].get("lines", {})
