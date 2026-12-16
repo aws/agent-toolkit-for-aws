@@ -1,0 +1,540 @@
+"""Contract: the vertical-industry compliance layer (CQ0 + Part 2b/3b + WORM + evidence).
+
+The horizontal regime model (soc2/pci/hipaa/fedramp/gdpr/ccpa) already exists. This layer adds
+an orthogonal INDUSTRY dimension:
+
+- CQ0 (`clarify-compliance.md`) asks the vertical before Q2 and pre-highlights a regime, never
+  auto-confirming it; it records `design_constraints.vertical` (default `general`).
+- compliance-core Part 2b biases a skipped CQ1-CQ4 per vertical (strongest-wins).
+- compliance-core Part 3b adds the vertical framework -> control matrix, split EMITTABLE vs
+  HUMAN-REQUIRED, with a LIVE, irreversible WORM retention preset.
+- compliance-core Part 8 serializes the emitted posture to `compliance-evidence.json` (+ CSV).
+- gcp-to-aws wires all of it end-to-end; the shared cores are vendored byte-identical.
+
+These are text/contract tests (the phases are agent-driven markdown, like #954's tests). They
+pin the wording downstream relies on, so a silent reword fails here.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+PLUGIN_ROOT = Path(__file__).resolve().parent.parent
+SKILLS = PLUGIN_ROOT / "skills"
+SHARED_CLARIFY = SKILLS / "shared" / "clarify" / "clarify-compliance.md"
+SHARED_CORE = SKILLS / "shared" / "compliance" / "compliance-core.md"
+GCP = SKILLS / "gcp-to-aws"
+GCP_CLARIFY_GLOBAL = GCP / "references" / "phases" / "clarify" / "clarify-global.md"
+GCP_GEN_INFRA = GCP / "references" / "phases" / "generate" / "generate-artifacts-infra.md"
+GCP_GEN_REPORT = GCP / "references" / "phases" / "generate" / "generate-artifacts-report.md"
+GCP_ESTIMATE = GCP / "references" / "phases" / "estimate" / "estimate-infra.md"
+GCP_SCHEMA_PREFS = GCP / "references" / "shared" / "schema-preferences.md"
+GCP_PRICING = GCP / "references" / "shared" / "pricing-cache.md"
+GCP_PRICING_COMPLIANCE = GCP / "references" / "shared" / "pricing-cache-compliance.md"
+CLARIFY_VENDORS = ("azure-to-aws", "gcp-to-aws", "render-to-aws")
+
+VERTICALS = ("general", "fintech", "healthcare", "govtech", "edtech")
+
+
+def _read(p: Path) -> str:
+    return p.read_text(encoding="utf-8")
+
+
+def _flat(p: Path) -> str:
+    return " ".join(_read(p).split())
+
+
+# --- A1: CQ0 vertical question (canonical clarify-compliance.md) ---
+
+def test_cq0_is_asked_before_q2_with_six_options_and_defaults_general() -> None:
+    text = _read(SHARED_CLARIFY)
+    assert "## CQ0 — Vertical / industry sector (asked **before** Q2)" in text
+    # CQ0 precedes "## The question" (Q2) in the file.
+    assert text.index("## CQ0") < text.index("## The question")
+    for opt in ("General SaaS / consumer / developer tools", "Financial services / fintech",
+                "Healthcare / life sciences", "Government / public sector / defense",
+                "Education / children's services", "Other / prefer not to say"):
+        assert opt in text, opt
+    assert 'Write to `preferences.json`** under `design_constraints.vertical`' in text
+    assert 'value/chosen_by/prompt/design_consequence'.replace("/", "`/`") in text or \
+        "(`value`/`chosen_by`/`prompt`/`design_consequence`)" in text
+    assert '**Default:** `vertical: "general"`' in text
+
+
+def test_cq0_interpret_maps_each_option_to_a_vertical() -> None:
+    text = _read(SHARED_CLARIFY)
+    for val in VERTICALS:
+        assert f'vertical: "{val}"' in text, val
+    # Option 1 and 6 both resolve to general; 2-5 are the real verticals.
+    interp = text[text.index("### Interpret"):text.index("**Regime-suggestion discipline")]
+    for n, val in ((1, "general"), (2, "fintech"), (3, "healthcare"), (4, "govtech"), (5, "edtech"), (6, "general")):
+        assert re.search(rf'{n} -> vertical: "{val}"', interp), (n, val)
+
+
+def test_cq0_suggests_regimes_but_never_auto_confirms_q2() -> None:
+    flat = _flat(SHARED_CLARIFY)
+    # Per-vertical regime hints.
+    assert "PCI DSS** if the workload handles cardholder data, plus a **SOX / GLBA" in flat
+    assert "healthcare` | **HIPAA**" in flat or "→ **HIPAA**" in flat or "**HIPAA**" in flat
+    assert "**FedRAMP**" in flat and "**FERPA / COPPA**" in flat
+    # Discipline: suggestion only, never auto-confirm; Q2 still answered explicitly.
+    assert "pre-highlight" in flat
+    assert "never** auto-selects or auto-confirms Q2" in flat
+    assert "The highlight is a prompt, not a decision." in flat
+    assert "never infer a vertical from discovery" in flat.lower()
+
+
+def test_cq0_is_in_every_clarify_vendored_copy_byte_identical() -> None:
+    canon = SHARED_CLARIFY.read_bytes()
+    for skill in CLARIFY_VENDORS:
+        vend = SKILLS / skill / "references" / "vendored" / "clarify" / "clarify-compliance.md"
+        assert vend.read_bytes() == canon, skill
+
+
+# --- A2b: Part 2b per-vertical default bias ---
+
+def test_part2b_biases_each_vertical_with_strongest_wins() -> None:
+    text = _read(SHARED_CORE)
+    assert "## Part 2b — Per-vertical default bias (fires when `vertical ≠ general`)" in text
+    part2b = text[text.index("## Part 2b"):text.index("## Part 3 — Service matrix")]
+    # The three brief-named biases + the healthcare CMK bias Part 3b requires.
+    assert "CQ3 `audit_log_retention_years`" in part2b and "**`6`**" in part2b
+    assert "CQ2 `key_management`" in part2b and "**`cmk`**" in part2b
+    assert "CQ4 `network_isolation`" in part2b and "**`no_public`**" in part2b
+    assert "CQ1 `data_classification`" in part2b and '**`"pii"`**' in part2b
+    # Merge discipline.
+    assert "strongest" in part2b
+    assert "A CQ answer the **user gave** always wins" in part2b
+    assert "default:vertical-" in part2b
+
+
+# --- A2: Part 3b matrix, EMITTABLE vs HUMAN-REQUIRED, framework coverage ---
+
+def test_part3b_exists_and_is_additive_to_part3() -> None:
+    text = _read(SHARED_CORE)
+    assert "## Part 3b — Vertical → framework → control matrix (fires when `vertical ≠ general`)" in text
+    assert text.index("## Part 3 — Service matrix") < text.index("## Part 3b") < text.index("## Part 4 — Terraform emission")
+    part3b = text[text.index("## Part 3b"):text.index("## Part 4 — Terraform emission")]
+    assert "**EMITTABLE**" in part3b and "**HUMAN-REQUIRED**" in part3b
+    # Emission gate: vertical Terraform rides on compliance.tf (regime-gated).
+    flat = " ".join(part3b.split())
+    assert "ride on the existing `compliance.tf`, which the Generate phase emits **only when a real regime (Q2) is present**" in flat
+
+
+@pytest.mark.parametrize("frameworks", [
+    ("Fintech", ("SEC 17a-4", "FINRA 4511", "SOX", "GLBA", "DORA")),
+    ("Healthcare", ("HITRUST CSF", "42 CFR Part 2", "FDA 21 CFR Part 11")),
+    ("Government", ("CJIS", "ITAR", "StateRAMP", "DoD Impact Levels")),
+    ("Education", ("FERPA", "COPPA")),
+])
+def test_part3b_names_each_verticals_frameworks(frameworks) -> None:
+    _, names = frameworks
+    part3b = _read(SHARED_CORE)
+    part3b = part3b[part3b.index("## Part 3b"):part3b.index("## Part 4 — Terraform emission")]
+    for fw in names:
+        assert fw in part3b, fw
+
+
+def test_part3b_govtech_flags_iam_scopes_what_not_who() -> None:
+    flat = _flat(SHARED_CORE)
+    # The explicit ITAR/CJIS caveat: IAM scopes WHAT, not WHO-is-a-US-person.
+    assert "IAM scopes **WHAT** a principal may do; it has **no notion of WHO is a U.S. person**" in flat
+    assert "use_fips_endpoint = true" in flat
+
+
+def test_part3b_edtech_references_ai_security_row2_without_modifying_it() -> None:
+    flat = _flat(SHARED_CORE)
+    assert "row 2" in flat and "sensitive-information\n    (PII) block".replace("\n    ", " ") in flat.replace("  ", " ") or \
+        "sensitive-information (PII) block" in flat
+    assert "do **not** modify `ai-security-core.md`" in flat
+
+
+def test_ai_security_core_is_not_modified_by_this_layer() -> None:
+    """The edtech control REFERENCES ai-security-core.md row 2 — it must not edit it. Assert the
+    canonical file and its gcp vendored copy are byte-identical (the layer only points at it)."""
+    canon = SKILLS / "shared" / "ai" / "ai-security-core.md"
+    vend = GCP / "references" / "vendored" / "ai" / "ai-security-core.md"
+    assert canon.is_file() and vend.is_file()
+    assert canon.read_bytes() == vend.read_bytes()
+
+
+# --- A3: WORM retention preset ---
+
+def test_worm_preset_is_live_time_bounded_and_irreversible() -> None:
+    text = _read(SHARED_CORE)
+    assert "### WORM retention preset (SEC 17a-4 / 21 CFR Part 11)" in text
+    worm = text[text.index("### WORM retention preset"):text.index("## Part 4 — Terraform emission")]
+    # COMPLIANCE-mode Object Lock, years from CQ3 (never hard-coded), on records buckets not log buckets.
+    assert "object_lock_enabled = true" in worm
+    assert 'mode  = "COMPLIANCE"' in worm
+    assert "years = var.records_retention_years" in worm
+    assert "never hard-code it" in worm
+    # Emitted LIVE (not commented-out), with the loud irreversibility caution.
+    flat = " ".join(worm.split())
+    assert "Emit it **LIVE** (not commented-out" in flat
+    assert "IRREVERSIBLE" in worm
+    assert "CANNOT be shortened or removed by # anyone — including the AWS account root" in flat
+    # A runbook gate confirms the value before locking.
+    assert "runbook gate" in flat
+
+
+def test_worm_block_declares_its_variables_so_terraform_validates() -> None:
+    # The WORM HCL references var.records_bucket_name and var.records_retention_years; both must be
+    # declared in the template or `terraform validate` fails "Reference to undeclared input variable".
+    worm = _read(SHARED_CORE)
+    worm = worm[worm.index("### WORM retention preset"):worm.index("## Part 4 — Terraform emission")]
+    assert 'variable "records_bucket_name"' in worm
+    assert 'variable "records_retention_years"' in worm
+    # records_retention_years carries NO Terraform default attribute (irreversible lock → explicit opt-in).
+    rr = worm[worm.index('variable "records_retention_years"'):]
+    rr = rr[:rr.index("```", rr.index('variable "records_retention_years"'))]
+    assert re.search(r"(?m)^\s*default\s*=", rr) is None, "records_retention_years must NOT carry a Terraform default"
+    # The emitter must tell the generator to declare both and seed the floor into tfvars.example.
+    emitter = _flat(GCP_GEN_INFRA)
+    assert "Declare both WORM variables" in emitter
+    assert "`records_retention_years` with **no default**" in emitter
+    assert "terraform.tfvars.example" in emitter
+
+
+def test_worm_floor_is_per_vertical_and_validation_is_not_a_hard_six() -> None:
+    # The WORM preset is shared by fintech AND healthcare. Fintech carries the SEC 17a-4 6-year
+    # floor; healthcare's window is the resolved CQ3 (which can be 1 or 3). A hard `>= 6` in the
+    # shared validation would reject a valid healthcare run at `terraform plan`, so the HCL must
+    # validate only `>= 1` and apply the per-vertical floor in the computed tfvars value.
+    worm = _read(SHARED_CORE)
+    worm = worm[worm.index("### WORM retention preset"):worm.index("## Part 4 — Terraform emission")]
+    rr = worm[worm.index('variable "records_retention_years"'):]
+    rr = rr[:rr.index("```", 0)]
+    assert re.search(r"condition\s*=\s*var\.records_retention_years\s*>=\s*1\b", rr), \
+        "records_retention_years validation must be >= 1 (a hard >= 6 breaks healthcare)"
+    assert ">= 6" not in rr, "the shared WORM validation must not hard-code a 6-year floor"
+    # Both verticals are spelled out: fintech max(CQ3, 6), healthcare resolved CQ3.
+    flat = " ".join(worm.split())
+    assert "fintech: max(resolved CQ3, 6)" in flat or "fintech = max(resolved CQ3, 6)" in flat
+    assert "healthcare: resolved CQ3" in flat or "healthcare = the resolved CQ3" in flat
+    # The gcp emitter writes the per-vertical floor (fintech 6 / healthcare resolved CQ3) into tfvars.
+    emitter = _flat(GCP_GEN_INFRA)
+    assert "`max(CQ3, 6)` for fintech / the resolved CQ3 for healthcare" in emitter
+
+
+def test_worm_runbook_gate_is_ordered_before_apply() -> None:
+    flat = _flat(SHARED_CORE)
+    assert "WORM gate (only when the WORM retention preset is emitted" in flat
+    assert "Before the first `apply`**, confirm `records_retention_years`" in flat
+
+
+# --- A4: evidence / attestation artifact (Part 8) ---
+
+def test_part8_evidence_artifact_shape_and_example_parse() -> None:
+    text = _read(SHARED_CORE)
+    assert "## Part 8 — Evidence / attestation artifact" in text
+    part8 = text[text.index("## Part 8"):]
+    assert "compliance-evidence.json" in part8 and "compliance-evidence.csv" in part8
+    # One embedded JSON example that parses and carries the row shape.
+    block = re.search(r"```json\n(.*?)```", part8, re.S).group(1)
+    data = json.loads(block)
+    assert data["schema"] == "compliance-evidence/v1"
+    assert set(data["generated_for"]) == {"compliance", "vertical"}
+    ctrl = data["controls"][0]
+    assert set(ctrl) == {"control", "layer", "framework_clause", "driven_by", "terraform_resource", "emitted"}
+    assert ctrl["layer"] in ("regime", "vertical")
+    hr = data["human_required"][0]
+    assert hr["emitted"] is False and hr["owner"] == "customer"
+    # CSV column contract + the no-phantom-control rule.
+    flat = " ".join(part8.split())
+    assert "layer,control,framework_clause,driven_by,terraform_resource,emitted" in flat
+    assert "never claims a control that was not emitted" in flat
+
+
+# --- Part 7: human-required caveats per vertical ---
+
+def test_part7_lists_human_required_per_vertical() -> None:
+    text = _read(SHARED_CORE)
+    part7 = text[text.index("## Part 7 — Caveats"):text.index("## Part 8")]
+    for needle in ("segregation-of-duties", "DORA ICT third-party register", "HITRUST assessor",
+                   "e-signature workflow", "nationality-gated", "authorizing official",
+                   "verifiable parental-consent", "directory-information"):
+        assert needle in " ".join(part7.split()), needle
+    assert "The tool emits infrastructure; it cannot perform a vertical" in " ".join(part7.split())
+
+
+# --- Wiring: gcp-to-aws end-to-end ---
+
+def test_schema_preferences_carries_the_vertical_row() -> None:
+    text = _read(GCP_SCHEMA_PREFS)
+    row = next((ln for ln in text.splitlines() if ln.strip().startswith("| `vertical`")), None)
+    assert row is not None, "schema-preferences catalog has no vertical row"
+    assert "CQ0" in row
+    for v in ("fintech", "healthcare", "govtech", "edtech"):
+        assert v in row, v
+    assert "Part 2b" in row and "Part 3b" in row
+    assert "Never inferred from discovery" in row
+
+
+def test_clarify_global_wires_cq0_before_q2() -> None:
+    flat = _flat(GCP_CLARIFY_GLOBAL)
+    assert "**Vertical question (CQ0, asked before Q2).**" in flat
+    assert "pre-highlight" in flat and "never** auto-confirms Q2" in flat
+    assert '"vertical": { "disposition": "ESSENTIAL", "value": null, "default": "general" }' in flat
+    # The consumers table names vertical.
+    assert "| `vertical` | CQ0 pre-highlights a Q2 regime" in flat
+
+
+def test_generate_infra_emits_worm_evidence_and_vertical_controls() -> None:
+    text = _read(GCP_GEN_INFRA)
+    flat = " ".join(text.split())
+    # Output table rows.
+    assert "`compliance-evidence.json` (+ `.csv`)" in flat
+    # Step 1.6 vertical emission.
+    assert "WORM retention preset** (fintech, healthcare)" in flat
+    assert "Emit it\n    **LIVE**".replace("\n    ", " ") in flat or "Emit it **LIVE**" in flat
+    # CloudTrail data events ride a SEPARATE data-events-only trail (not selectors on the baseline
+    # trail), so compliance.tf stays deletable without breaking `terraform validate`.
+    assert "CloudTrail data events** (fintech, healthcare)" in flat
+    assert "**separate, data-events-only** `aws_cloudtrail` in `compliance.tf`" in flat
+    assert "include_management_events = false" in flat
+    # FIPS is a conditional edit to the single provider in main.tf, not a second provider block.
+    assert "use_fips_endpoint = true`" in flat
+    assert "the single `provider \"aws\"` block in `main.tf`" in flat
+    assert "Data-minimization lifecycle** (edtech)" in flat
+    # The destructive minors'-data lifecycle is emitted commented-out, not live.
+    assert "emitted **commented-out**" in flat
+    # Evidence artifact emission, both files, Part 8.
+    assert "compliance-evidence.json`" in flat and "compliance-evidence.csv`" in flat
+    assert "compliance-core.md **Part 8**" in flat
+    assert "ignored by `terraform apply`" in flat
+
+
+def test_report_renders_vertical_posture_and_human_required() -> None:
+    flat = _flat(GCP_GEN_REPORT)
+    # Rendered for any non-general vertical, NOT gated on compliance.tf — so edtech-without-regime
+    # (CQ0's common edtech outcome) still surfaces FERPA/COPPA guidance.
+    assert "Vertical posture (only when `design_constraints.vertical` ≠ `general`):" in flat
+    assert '**"Vertical: `<vertical>`"**' in flat
+    assert '**"The tool cannot do these — your team must"**' in flat
+    assert "IAM scopes what a principal may do, not who is a U.S. person or screened" in flat
+    assert "`terraform/compliance-evidence.json`** (+ `.csv`)" in flat
+    # The no-regime branch is spelled out (advisory prose decoupled from the regime-gated Terraform).
+    assert "no Terraform compliance posture was emitted because no regime was confirmed" in flat
+
+
+def test_estimate_prices_cloudtrail_data_events_with_usage_assumption() -> None:
+    flat = _flat(GCP_ESTIMATE)
+    assert "CloudTrail data events" in flat
+    assert '`line: "cloudtrail_data_events"`' in flat
+    assert '`metric: "data_events"`' in flat and '`unit: "events/month"`' in flat
+    # The group's inputs now include vertical.
+    assert "`design_constraints.{vertical,compliance,data_classification,key_management,audit_log_retention_years,network_isolation}`" in flat
+
+
+def test_pricing_cache_has_the_cloudtrail_data_events_row() -> None:
+    text = _read(GCP_PRICING_COMPLIANCE)
+    posture = text[text.index("## Compliance & Security Posture"):]
+    assert "### CloudTrail data events (vertical: fintech / healthcare" in posture
+    ct = posture[posture.index("### CloudTrail data events"):posture.index("### AWS Config conformance pack")]
+    assert "$0.10 per 100K events" in ct
+    assert '`line: "cloudtrail_data_events"`' in ct
+    assert "priced at us-east-1 (unmultiplied)" in ct
+
+
+def test_compliance_core_is_vendored_byte_identical_into_gcp() -> None:
+    canon = SHARED_CORE.read_bytes()
+    vend = GCP / "references" / "vendored" / "compliance" / "compliance-core.md"
+    assert vend.read_bytes() == canon
+
+
+def test_compliance_core_part4_item6_cloudtrail_is_a_separate_trail() -> None:
+    """Part 4 item 6 is the HCL method every skill builds `compliance.tf` from. Its CloudTrail
+    bullet must emit a SEPARATE data-events-only trail with its own bucket in `compliance.tf` —
+    never selectors on the baseline trail, which would make `compliance.tf` depend on `baseline.tf`
+    and break its deletability. (Parity guarantees the four vendored copies match this canonical.)"""
+    core = _flat(SHARED_CORE)
+    assert "**separate, data-events-only** `aws_cloudtrail` in `compliance.tf`" in core
+    assert "include_management_events = false" in core
+    assert "own dedicated log bucket" in core
+    # The old pattern is gone: no selectors on the baseline trail, no "do not emit a second trail".
+    assert "data-event selectors to the trail `baseline.tf` already defines" not in core
+    assert "do not emit a second trail" not in core
+    # FIPS rides the single main.tf provider, not a second provider block in compliance.tf.
+    assert 'the single `provider "aws"` block in `main.tf`' in core
+    # Part 8 names the compliance.tf trail, not the baseline trail.
+    assert "the vertical data-events trail is its own `aws_cloudtrail` in `compliance.tf`, not the baseline trail" in core
+
+
+# --- Wiring: render-to-aws end-to-end (PR C) ---
+#
+# render diverges from gcp: it stores constraints under `global.*` (not `design_constraints`),
+# wires the compliance sub-flow in clarify-governance.md (not clarify-global.md), prices the
+# posture from the shared `aws-infra-pricing.json` `compliance_posture` bands (not a markdown
+# pricing-cache-compliance.md), and its schema-preferences is a prose contract (not a catalog
+# table). So render's vertical column is `global.vertical`, and these assertions mirror the gcp
+# slice adapted to those conventions.
+
+RENDER = SKILLS / "render-to-aws"
+RENDER_CLARIFY_GOV = RENDER / "references" / "phases" / "clarify" / "clarify-governance.md"
+RENDER_SCHEMA_MD = RENDER / "references" / "shared" / "schema-preferences.md"
+RENDER_SCHEMA_JSON = RENDER / "references" / "shared" / "schema-render-preferences.json"
+RENDER_GEN_BASELINE = RENDER / "references" / "phases" / "generate" / "generate-artifacts-baseline.md"
+RENDER_GEN_INFRA = RENDER / "references" / "phases" / "generate" / "generate-artifacts-infra.md"
+RENDER_GEN_DOCS = RENDER / "references" / "phases" / "generate" / "generate-artifacts-docs.md"
+RENDER_GEN_REPORT = RENDER / "references" / "phases" / "generate" / "generate-artifacts-report.md"
+RENDER_ESTIMATE = RENDER / "references" / "phases" / "estimate" / "estimate-infra.md"
+RENDER_RATE_MAP = RENDER / "knowledge" / "estimate" / "render-service-rate-map.json"
+RENDER_PRICING = RENDER / "references" / "vendored" / "pricing" / "aws-infra-pricing.json"
+
+
+def test_render_clarify_governance_wires_cq0_to_global_vertical() -> None:
+    text = _read(RENDER_CLARIFY_GOV)
+    assert "## Vertical / industry sector (CQ0, asked before Q2)" in text
+    flat = _flat(RENDER_CLARIFY_GOV)
+    assert "never** auto-selects or auto-confirms Q2" in flat
+    assert "pre-highlight" in flat
+    assert "surface its resolved value in `global.vertical`" in flat
+    for v in ("general", "fintech", "healthcare", "govtech", "edtech"):
+        assert v in flat, v
+    assert "never inferred from discovery" in flat.lower()
+    # general is a no-op across Part 2b and Part 3b.
+    assert '`global.vertical: "general"` fires neither Part 2b nor Part 3b' in flat
+    # A persisted question row for the vertical.
+    assert "| `global.vertical` |" in text
+
+
+def test_render_schema_declares_the_vertical_constraint() -> None:
+    schema = json.loads(_read(RENDER_SCHEMA_JSON))
+    vertical = schema["properties"]["global"]["properties"]["vertical"]
+    assert set(vertical["enum"]) == set(VERTICALS)
+    # Prose contract names it too.
+    flat = _flat(RENDER_SCHEMA_MD)
+    assert "`global.vertical`" in flat and "CQ0" in flat
+    for v in ("fintech", "healthcare", "govtech", "edtech"):
+        assert v in flat, v
+    assert "never inferred from discovery" in flat.lower()
+    assert "Part 2b" in flat and "Part 3b" in flat
+
+
+def test_render_baseline_emits_worm_dataevents_and_evidence() -> None:
+    text = _read(RENDER_GEN_BASELINE)
+    flat = " ".join(text.split())
+    assert "### Vertical controls (`global.vertical` ≠ `general`)" in text
+    # Rides the regime-gated compliance.tf — never emits a control on its own.
+    assert "only when a real regime (Q2) is present" in flat
+    # WORM preset, emitted LIVE, years never hard-coded.
+    assert "WORM retention preset" in flat and "Emit it **LIVE**" in flat
+    assert "var.records_retention_years" in flat and "never hard-coded" in flat
+    # CloudTrail data events ride a SEPARATE data-events-only trail in compliance.tf.
+    assert "**separate, data-events-only** `aws_cloudtrail` in `compliance.tf`" in flat
+    assert "include_management_events = false" in flat
+    # FIPS edits the single main.tf provider, not compliance.tf.
+    assert "use_fips_endpoint = true" in flat and 'the single `provider "aws"` block in `main.tf`' in flat
+    # Data-minimization lifecycle emitted commented-out (it deletes objects).
+    assert "emitted **commented-out**" in flat
+    # Thread 2 (PR #997): the edtech expiration-days variable ships commented-out beside the
+    # lifecycle in compliance.tf — never live in variables.tf — so a disabled control does not
+    # break `terraform plan`.
+    assert "commented-out in `compliance.tf` directly beside the lifecycle block" in flat
+    assert "not live in `variables.tf`" in flat
+    assert 'terraform plan -input=false` fail' in flat
+    # Evidence artifact, both files, Part 8, ignored by apply.
+    assert "compliance-evidence.json" in flat and "compliance-evidence.csv" in flat
+    assert "**Part 8**" in flat
+    assert "ignored by `terraform apply`" in flat
+    assert "never claims a control that was not emitted" in flat
+
+
+def test_render_infra_declares_fips_and_worm_variables() -> None:
+    flat = _flat(RENDER_GEN_INFRA)
+    assert 'use_fips_endpoint = true' in flat and 'the **single** `provider "aws"` block' in flat
+    assert "`records_bucket_name`" in flat and "`records_retention_years`" in flat
+    assert "**no default**" in flat
+    # The shared WORM validation is >= 1, never a hard >= 6 (breaks healthcare).
+    assert "var.records_retention_years >= 1" in flat
+    assert "terraform.tfvars.example" in flat
+    # Per-vertical floor: fintech max(CQ3, 6), healthcare resolved CQ3.
+    assert "max(CQ3, 6)" in flat
+    # Thread 2 (PR #997): the edtech expiration-days variable is NOT declared live here — it ships
+    # commented-out beside its lifecycle, so a disabled control never breaks `terraform plan`.
+    assert "do **not** declare the data-minimization expiration-days variable live in `variables.tf`" in flat
+    assert "commented-out beside the lifecycle block" in flat
+
+
+def test_render_report_renders_vertical_posture_and_human_required() -> None:
+    flat = _flat(RENDER_GEN_REPORT)
+    assert "Vertical posture (only when `global.vertical` ≠ `general`)" in flat
+    # Renders independently of the regime gate (edtech-without-regime still gets guidance).
+    assert "independently of the regime gate" in flat
+    assert "no Terraform compliance posture was emitted because no regime was confirmed" in flat
+    assert "The tool cannot do these — your team must" in flat
+    assert "IAM scopes what a principal may do, not who is a U.S. person or screened" in flat
+    assert "compliance-evidence.json" in flat
+
+
+def test_render_estimate_prices_cloudtrail_data_events() -> None:
+    flat = _flat(RENDER_ESTIMATE)
+    assert "CloudTrail data events" in flat
+    assert "compliance_posture.cloudtrail_data_events" in flat
+    # The group's inputs now include vertical.
+    assert "global.{vertical,compliance,data_classification,key_management,audit_log_retention_years,network_isolation}" in flat
+    # The WORM preset adds S3 storage only (no new estimate line).
+    assert "adds **S3 storage only**" in flat
+    # Thread 3 (PR #997): render records exactly ONE usage_assumptions shape for this row — the
+    # USD/month posture convention, with metric = the compliance_posture key so the report finds
+    # it — and that shape REPLACES the Part 5 / shared-note events/month assumption.
+    assert '`metric: "cloudtrail_data_events"`' in flat
+    assert '`unit: "USD/month"`' in flat
+    assert "**replaces** the generic event-count assumption" in flat
+    assert "the key must be the `metric`" in flat
+
+
+def test_render_docs_carry_vertical_compliance_activation() -> None:
+    """Thread 1 (PR #997): render's MIGRATION_GUIDE.md producer must carry the Part 6 vertical
+    activation gates (items 6–8), gated on compliance.tf — the WORM preset is emitted LIVE, so its
+    confirm-before-lock gate is its only confirmation step and must reach the user."""
+    text = _read(RENDER_GEN_DOCS)
+    flat = " ".join(text.split())
+    assert "### Compliance posture activation" in text
+    assert "only when `terraform/compliance.tf` was generated" in flat
+    assert "Part 6 runbook" in flat
+    # Item 6 — WORM confirm-before-lock (the LIVE control's only gate).
+    assert "WORM records-retention gate" in flat
+    assert "before the first `apply`" in flat and "irreversible" in flat
+    assert "This LIVE control's only confirmation gate is this runbook step." in flat
+    # Item 7 — FIPS stays on after deleting compliance.tf.
+    assert "FIPS endpoints note" in flat
+    assert "Deleting `compliance.tf` does **not** turn FIPS off" in flat
+    # Item 8 — edtech lifecycle + its variable uncomment together.
+    assert "Data-minimization lifecycle confirm" in flat
+    assert "uncomment the lifecycle block and its variable together" in flat
+    # HUMAN-REQUIRED heading + evidence pointer carried in the runbook.
+    assert "the tool cannot do these — your team must" in flat
+    assert "compliance-evidence.json" in flat
+
+
+def test_render_rate_map_and_pricing_carry_cloudtrail_data_events() -> None:
+    rate_map = json.loads(_read(RENDER_RATE_MAP))
+    assert rate_map["components"]["Amazon CloudTrail data events"]["pricing"] == "compliance_posture.cloudtrail_data_events"
+    pricing = json.loads(_read(RENDER_PRICING))
+    row = pricing["compliance_posture"]["cloudtrail_data_events"]
+    assert row["per_100k_events"] == 0.10
+    assert row["typical_monthly_low"] >= 1
+
+
+def test_compliance_core_is_vendored_byte_identical_into_render() -> None:
+    canon = SHARED_CORE.read_bytes()
+    vend = RENDER / "references" / "vendored" / "compliance" / "compliance-core.md"
+    assert vend.read_bytes() == canon
+
+
+def test_vertical_general_adds_nothing_downstream() -> None:
+    """The default general vertical must be documented as a no-op across every surface, so a run that
+    never answers CQ0 behaves exactly like today."""
+    for p in (SHARED_CLARIFY, SHARED_CORE):
+        flat = _flat(p)
+        assert "general" in flat
+    assert "adds no vertical controls" in _flat(SHARED_CLARIFY)
+    assert "`vertical: \"general\"` fires neither" in _flat(SHARED_CLARIFY)
+    core = _flat(SHARED_CORE)
+    assert "Part 2b — Per-vertical default bias (fires when `vertical ≠ general`)" in core
+    assert "Part 3b — Vertical → framework → control matrix (fires when `vertical ≠ general`)" in core
