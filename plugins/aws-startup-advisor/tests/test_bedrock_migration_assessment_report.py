@@ -335,7 +335,7 @@ def test_the_security_appendix_names_only_the_regimes_pii_widening(tmp_path: Pat
 
 # --------------------------------------------------------------------------- Data-retention posture (ZDR, AQ2)
 
-def _ctx_with_retention(tmp_path: Path, mode: str | None, row_posture=None, rollup=None, compliance=None, sub="r"):
+def _ctx_with_retention(tmp_path: Path, mode: str | None, row_posture=None, rollup=None, compliance=None, sub="r", model_id=None):
     ctx = REPORT.gather(_run(tmp_path / sub, "bma-estimate-measured"))
     dc = ctx["data"]["preferences.json"]["design_constraints"]
     if compliance is not None:
@@ -343,6 +343,8 @@ def _ctx_with_retention(tmp_path: Path, mode: str | None, row_posture=None, roll
     if mode is not None:
         dc["data_retention_mode"] = {"value": mode, "chosen_by": "user"}
     arch = ctx["data"]["aws-design-ai.json"]["ai_architecture"]
+    if model_id is not None:
+        arch["bedrock_models"][0]["aws_model_id"] = model_id
     if row_posture is not None:
         arch["bedrock_models"][0]["retention_posture"] = row_posture
     if rollup is not None:
@@ -361,13 +363,16 @@ def test_retention_posture_is_silent_without_a_confirmed_mode_or_posture(tmp_pat
 def test_retention_posture_renders_without_a_compliance_regime(tmp_path: Path) -> None:
     # Finding #2: AQ2 is regime-independent. A none-mode design with a per-target posture surfaces the
     # retention posture in the security appendix even though no compliance regime was selected.
-    ctx = _ctx_with_retention(tmp_path, "none", row_posture="zdr_enforced", rollup="zdr_enforced")
+    # The target is a genuinely none-capable model (gpt-oss, excluded from retention), so zdr_enforced
+    # is a posture the validator accepts — not a general OpenAI model, which it rejects under mode none.
+    ctx = _ctx_with_retention(tmp_path, "none", row_posture="zdr_enforced", rollup="zdr_enforced",
+                              model_id="openai.gpt-oss-120b")
     assert REPORT._regimes(ctx["data"]["preferences.json"]) == []
     assert "appendix-security" in REPORT.sections_for(ctx)
     html = REPORT.render_security(ctx)
     assert "Bedrock data-retention posture" in html
     assert "<code>none</code>" in html and "zero data retention (ZDR) required" in html
-    assert "us.openai.gpt-5.6-terra" in html and "runs under zero data retention" in html
+    assert "openai.gpt-oss-120b" in html and "runs under zero data retention" in html
     assert "Overall posture:" in html
     # no guardrail / IAM content without a regime — the section implies no unbuilt posture
     assert "bedrock:GuardrailIdentifier" not in html and "ApplyGuardrail" not in html
@@ -413,7 +418,7 @@ def test_retention_posture_names_excluded_and_trusted_program(tmp_path: Path) ->
 def test_retention_posture_appends_to_the_compliance_security_appendix(tmp_path: Path) -> None:
     # With a regime, the guardrail/IAM posture AND the retention block both render.
     ctx = _ctx_with_retention(tmp_path, "none", row_posture="zdr_enforced", rollup="zdr_enforced",
-                              compliance=["hipaa"])
+                              compliance=["hipaa"], model_id="openai.gpt-oss-120b")
     html = REPORT.render_security(ctx)
     assert "bedrock:GuardrailIdentifier" in html            # regime posture kept
     assert "Bedrock data-retention posture" in html         # retention appended

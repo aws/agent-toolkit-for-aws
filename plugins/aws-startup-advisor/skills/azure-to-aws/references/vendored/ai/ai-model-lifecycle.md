@@ -150,7 +150,7 @@ Whether a model can run under **zero data retention (`none`)** is a per-model fa
 
 **Excluded from retention (fully `none`-capable, no opt-in):** the OpenAI open-weight models **GPT OSS Safeguard 120B / 20B** and **`openai.gpt-oss-120b` / `openai.gpt-oss-20b`** are named by `abuse-detection.html` as not subject to abuse-detection retention.
 
-The **Design filter** (`design-ai.py`) enforces a stable floor from this table — the Anthropic Covered Models (Fable 5 / 5.1 / 5.2, Mythos) and GPT-6 Cyber — as the ids that cannot be `zdr_enforced`; the OpenAI-ZDR-opt-in nuance for other OpenAI models is the agent's responsibility per the rule above, not the validator's. When this table changes, update that id set in `design-ai.py` in the same change.
+The **Design filter** (`design-ai.py check`) enforces this table as a validator rule: no **retention-requiring** target may be `zdr_enforced` under mode `none` — the Anthropic Covered Models (Fable 5 / 5.1 / 5.2, Mythos), **GPT-6 Cyber**, and the general **OpenAI** models (GPT-5.x / 6.x — every `openai.*` except the `gpt-oss` family) that need the OpenAI ZDR opt-in all fail that check, and must instead be `trusted_program_exception` (naming the program) or `excluded_retention_required`. **GPT-6 Cyber** can only ever be `excluded_retention_required` (ZDR is never available for it, not even via a trusted program). Only a genuinely `none`-capable id (the `gpt-oss` family, pre-Fable Claude, Nova / Titan, …) may be `zdr_enforced`. When this table changes, update the id sets (`COVERED_MODEL_IDS`, `NEVER_ZDR_MODEL_IDS`, and the `openai.*` opt-in rule) in `design-ai.py` in the same change.
 
 ## Legacy / EOL Models (as of December 7, 2026)
 
