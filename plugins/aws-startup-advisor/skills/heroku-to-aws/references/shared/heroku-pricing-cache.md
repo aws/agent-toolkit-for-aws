@@ -339,3 +339,27 @@ These are estimates for popular fast-path add-ons. When billing data is availabl
 7. **Not found:** If a plan is not in this cache, mark as `"unpriced_heroku"` and exclude from Heroku total. Add to warnings.
 8. **Deprecated plans:** Map `hobby-dev` → essential-0, `hobby-basic` → essential-1 for pricing lookup.
 9. **Heroku Postgres Advanced (compute-month formula, not a flat lookup):** Gate this rule on identity, not capture success: `config.addon_service == "heroku-postgresql"` AND `config.plan` (case-insensitive) `== "advanced"` — this matches regardless of whether `tier` is present, so a failed, skipped, or malformed `data:pg:info` capture (no `tier` key at all) still routes here instead of falling through to the flat plan-lookup rules above. The same `"advanced"` plan string covers Advanced databases in Private and Shield Spaces too — there is no separate `private-advanced`/`shield-advanced` SKU, so no network-variant additions are needed to this gate. Once the identity matches, `tier == "advanced"` and a non-empty `config.advanced_pools[]` (with no `unverified` level) are required to apply the compute-month math below — see `schema-discover-heroku.md`; compute cost as the sum of `rate[pool.level] × pool.instance_count` over every entry in `config.advanced_pools[]` (the leader pool plus every captured follower pool; `instance_count` already includes the HA standby when `pool.ha` is `true`, so do not multiply by `ha` on top of `instance_count` — that would double-count), assuming each pool runs a full compute-month (Discover does not capture partial-month usage, so this cache does not attempt to prorate). Add storage overage once per addon (not per pool): `max(0, data_size_gb - 100) × 0.20` using the addon's live-enrichment `data_size_gb` field (`schema-discover-heroku.md`); if `data_size_gb` is absent, price compute only and add a warning that storage overage was not estimated. If **any** pool's `level` matches an `unverified` row, treat the **entire resource** as a cache miss (`"unpriced_heroku"`, rung 4 fallback) per rule 7 — partially pricing only the confirmed pools would misrepresent the total. An Advanced-tier addon with no `advanced_pools` at all is also a cache miss (`"unpriced_heroku"`) — whether because it was discovered only via Terraform (which has no equivalent to `data:pg:info`'s pool breakdown), or because live discovery ran but the capture failed, was skipped, or produced malformed pool data (in which case `tier` is absent too). Attach this caveat to `baseline_note`: "Heroku Postgres Advanced is billed by the compute-month and prorated to the second; this estimate assumes every captured pool runs the full month. Actual billing will also differ if an instance pool is created, resized, or destroyed partway through a billing period."
+
+---
+
+## AWS Compliance Posture — vertical audit trail (CloudTrail data events)
+
+> This is an **AWS-side** rate, not a Heroku one. It prices the single new line the
+> vertical-industry layer adds to the Estimate's `Compliance & security posture` group
+> (`estimate-cost-engine-compliance.md`). Every other vertical control reuses a free or
+> already-priced row (WORM = S3 storage only; FIPS endpoints, CMK, Macie-scope, VPC endpoints
+> are already counted), so this is the one genuinely new meter. Loaded only on a regulated run
+> whose `design_constraints.vertical` is `fintech` or `healthcare`.
+
+### CloudTrail data events (vertical: fintech / healthcare — audit trail on records buckets)
+
+The Part 3b WORM audit trail (SEC 17a-4 / 21 CFR Part 11) emits a **separate, data-events-only**
+`aws_cloudtrail` (`include_management_events = false`) in `compliance.tf` with S3 **data-event**
+selectors scoped to the records/transaction/audit buckets, so object-level access is logged. The
+WORM Object Lock itself is S3 storage only; this is the one new priced row.
+
+| Metric                | Rate                               | Notes                                                                   |
+| --------------------- | ---------------------------------- | ----------------------------------------------------------------------- |
+| S3 data events        | $0.10 per 100K events              | First copy of each data event                                            |
+| Small-startup typical | ~$1–10/mo                          | Usage-driven by object-access volume — state the event count in `usage_assumptions[]` (`line: "cloudtrail_data_events"`, `metric: "data_events"`, `unit: "events/month"`, `source: "default"`) |
+| Region treatment      | priced at us-east-1 (unmultiplied) | A per-event meter; its regional spread is small, so it is priced at us-east-1 with the mismatch stated (`region_multipliers.unmultiplied`) |

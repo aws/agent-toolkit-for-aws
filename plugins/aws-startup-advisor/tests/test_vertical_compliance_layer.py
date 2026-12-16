@@ -364,6 +364,119 @@ def test_compliance_core_part4_item6_cloudtrail_is_a_separate_trail() -> None:
     assert "the vertical data-events trail is its own `aws_cloudtrail` in `compliance.tf`, not the baseline trail" in core
 
 
+# --- Wiring: heroku-to-aws end-to-end (mirrors the gcp slice; Heroku's file layout differs) ---
+
+HEROKU = SKILLS / "heroku-to-aws"
+HEROKU_CLARIFY = HEROKU / "references" / "phases" / "clarify" / "clarify-interview.md"
+HEROKU_GEN_TF = HEROKU / "references" / "phases" / "generate" / "generate-terraform.md"
+HEROKU_GEN_REPORT = HEROKU / "references" / "phases" / "generate" / "generate-report.md"
+HEROKU_GEN_ASSEMBLE = HEROKU / "references" / "phases" / "generate" / "generate-assemble.md"
+HEROKU_ESTIMATE_COMPLIANCE = HEROKU / "references" / "phases" / "estimate" / "estimate-cost-engine-compliance.md"
+HEROKU_ESTIMATE_ENGINE = HEROKU / "references" / "phases" / "estimate" / "estimate-cost-engine.md"
+HEROKU_PRICING = HEROKU / "references" / "shared" / "heroku-pricing-cache.md"
+
+
+def test_heroku_clarify_interview_wires_cq0_before_q2() -> None:
+    text = _read(HEROKU_CLARIFY)
+    # CQ0 is a section before the Q2 compliance question.
+    assert "#### CQ0 — Vertical / Industry Sector (asked **before** Q2)" in text
+    assert text.index("#### CQ0") < text.index("#### Q2 — Compliance Requirements")
+    flat = _flat(HEROKU_CLARIFY)
+    # Pre-highlight, never auto-confirm; the six options and the five verticals.
+    assert "pre-highlight" in flat
+    assert "never** auto-selects or auto-confirms Q2" in flat
+    assert "The highlight is a prompt, not a decision." in flat
+    for opt in ("General SaaS / consumer / developer tools", "Financial services / fintech",
+                "Healthcare / life sciences", "Government / public sector / defense",
+                "Education / children's services", "Other / prefer not to say"):
+        assert opt in text, opt
+    for val in VERTICALS:
+        assert f'vertical: "{val}"' in text, val
+    assert '**Default:** `vertical: "general"`' in text
+    assert "Never infer a vertical from discovery" in flat
+    assert "design_constraints.vertical" in flat
+    # CQ0 actually fires: it is on the fast path (before Q2) and in the full-flow Global batch.
+    assert "**CQ0** — vertical / industry sector" in text
+    assert "Q1, CQ0, Q2, Q3, Q5, Q5c, Q12c" in text
+
+
+def test_heroku_schema_catalog_carries_the_vertical_row() -> None:
+    # Heroku has no schema-preferences.md; CQ0 in clarify-interview.md is its vertical schema
+    # declaration, and the report row catalog renders it in the preferences table.
+    flat = _flat(HEROKU_CLARIFY)
+    assert "under `design_constraints.vertical` as one wrapper object" in flat
+    for v in ("fintech", "healthcare", "govtech", "edtech"):
+        assert v in flat, v
+    report = _flat(HEROKU_GEN_REPORT)
+    assert "`design_constraints.vertical` · CQ0 ·" in report
+    assert "Part 2b" in report and "Part 3b" in report
+
+
+def test_heroku_generate_emits_worm_evidence_and_vertical_controls() -> None:
+    flat = _flat(HEROKU_GEN_TF)
+    # Output table rows.
+    assert "`compliance-evidence.json` (+ `.csv`)" in flat
+    # Step 1.6 vertical emission.
+    assert "WORM retention preset** (fintech, healthcare)" in flat
+    assert "Emit it **LIVE**" in flat
+    # CloudTrail data events ride a SEPARATE data-events-only trail in compliance.tf.
+    assert "CloudTrail data events** (fintech, healthcare)" in flat
+    assert "**separate, data-events-only** `aws_cloudtrail` in `compliance.tf`" in flat
+    assert "include_management_events = false" in flat
+    # FIPS is a conditional edit to the single provider in main.tf, not a second provider block.
+    assert "use_fips_endpoint = true`" in flat
+    assert "the single `provider \"aws\"` block in `main.tf`" in flat
+    # The destructive minors'-data lifecycle is emitted commented-out, not live.
+    assert "Data-minimization lifecycle** (edtech)" in flat
+    assert "emitted **commented-out**" in flat
+    # WORM variables + per-vertical floor into tfvars.example (no Terraform default).
+    assert "Declare both WORM variables" in flat
+    assert "`records_retention_years` with **no default**" in flat
+    assert "terraform.tfvars.example" in flat
+    assert "`max(CQ3, 6)` for fintech / the resolved CQ3 for healthcare" in flat
+    # Evidence artifact emission, both files, Part 8.
+    assert "compliance-evidence.json`" in flat and "compliance-evidence.csv`" in flat
+    assert "compliance-core.md **Part 8**" in flat
+    assert "ignored by `terraform apply`" in flat
+
+
+def test_heroku_generate_assemble_validates_the_evidence_artifact() -> None:
+    flat = _flat(HEROKU_GEN_ASSEMBLE)
+    assert "compliance-evidence.json" in flat and "compliance-evidence.csv" in flat
+
+
+def test_heroku_report_renders_vertical_posture_and_human_required() -> None:
+    flat = _flat(HEROKU_GEN_REPORT)
+    assert "Vertical posture (only when `design_constraints.vertical` ≠ `general`):" in flat
+    assert '**"Vertical: `<vertical>`"**' in flat
+    assert '**"The tool cannot do these — your team must"**' in flat
+    assert "IAM scopes what a principal may do, not who is a U.S. person or screened" in flat
+    assert "`terraform/compliance-evidence.json`** (+ `.csv`)" in flat
+    # The no-regime branch is spelled out (advisory prose decoupled from the regime-gated Terraform).
+    assert "no Terraform compliance posture was emitted because no regime was confirmed" in flat
+
+
+def test_heroku_estimate_prices_cloudtrail_data_events_with_usage_assumption() -> None:
+    flat = _flat(HEROKU_ESTIMATE_COMPLIANCE)
+    assert "CloudTrail data events" in flat
+    assert '`line: "cloudtrail_data_events"`' in flat
+    assert '`metric: "data_events"`' in flat and '`unit: "events/month"`' in flat
+    # The compliance entry now keys off the vertical too.
+    assert "design_constraints.vertical" in flat
+    # The cost engine loads the entry and names the vertical line.
+    engine = _flat(HEROKU_ESTIMATE_ENGINE)
+    assert "CloudTrail data events" in engine and "vertical" in engine
+
+
+def test_heroku_pricing_cache_has_the_cloudtrail_data_events_row() -> None:
+    text = _read(HEROKU_PRICING)
+    assert "### CloudTrail data events (vertical: fintech / healthcare" in text
+    ct = text[text.index("### CloudTrail data events"):]
+    assert "$0.10 per 100K events" in ct
+    assert '`line: "cloudtrail_data_events"`' in ct
+    assert "priced at us-east-1 (unmultiplied)" in ct
+
+
 def test_vertical_general_adds_nothing_downstream() -> None:
     """The default general vertical must be documented as a no-op across every surface, so a run that
     never answers CQ0 behaves exactly like today."""
