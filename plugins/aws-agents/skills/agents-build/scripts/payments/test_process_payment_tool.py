@@ -19,7 +19,7 @@ _sdk = types.ModuleType("bedrock_agentcore.payments")
 _sdk.PaymentManager = lambda **kwargs: None
 sys.modules.setdefault("bedrock_agentcore", types.ModuleType("bedrock_agentcore"))
 sys.modules.setdefault("bedrock_agentcore.payments", _sdk)
-os.environ.setdefault("PAYMENT_USER_ID", "user-1")
+os.environ["PAYMENT_USER_ID"] = "user-1"  # override a shell value: the assertions expect user-1
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import process_payment_tool as tool  # noqa: E402
 
@@ -129,6 +129,31 @@ class PinningTest(unittest.TestCase):
         self.assertNotIn("status_code", result)
         self.assertIn("Do not pay again", result["error"])
         self.assertEqual(tool._manager.process_payment.call_count, 1)
+
+    def test_wallet_delivery_failure_after_payment_is_not_reported_as_unpaid(self):
+        tool._manager = mock.Mock(generate_payment_header=mock.Mock(return_value={"PAYMENT-SIGNATURE": "proof"}))
+        calls = iter([httpx.Response(402, json={"x402Version": 2, "accepts": []})])
+
+        def handler(request):
+            response = next(calls, None)
+            if response is None:  # the paid replay times out after the proof was generated
+                raise httpx.ReadTimeout("timed out", request=request)
+            return response
+
+        result, _, _ = self._fetch("https://merchant.example/paid", lambda *a, **k: _addrinfo(PUBLIC_IP), handler)
+        self.assertTrue(result["payment_made"])
+        self.assertNotIn("header generation", result["error"])
+        self.assertIn("Do not pay again", result["error"])
+        self.assertEqual(tool._manager.generate_payment_header.call_count, 1)
+
+    def test_wallet_error_after_payment_warns_against_paying_again(self):
+        tool._manager = mock.Mock(generate_payment_header=mock.Mock(return_value={"PAYMENT-SIGNATURE": "proof"}))
+        responses = iter([httpx.Response(402, json={"x402Version": 2, "accepts": []}), httpx.Response(503, text="busy")])
+        result, _, _ = self._fetch("https://merchant.example/paid", lambda *a, **k: _addrinfo(PUBLIC_IP),
+                                   lambda r: next(responses))
+        self.assertEqual(result["status_code"], 503)
+        self.assertFalse(result["payment_made"])
+        self.assertIn("Do not pay again", result["error"])
 
     def test_path_parameters_are_kept(self):
         result, recorder, _ = self._fetch("https://merchant.example/item;variant=blue?q=1",
@@ -275,6 +300,7 @@ class AwsBillingTest(unittest.TestCase):
         self.assertEqual(tool._manager.process_payment.call_count, 1)
         self.assertEqual(result["status_code"], 402)
         self.assertFalse(result["payment_made"])
+        self.assertIn("Do not pay again", result["error"])  # the session budget was already charged
 
 
 class JsonBodyTest(unittest.TestCase):

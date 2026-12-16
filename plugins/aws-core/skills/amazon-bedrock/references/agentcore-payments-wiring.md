@@ -265,7 +265,17 @@ def _x402_fetch_impl(url: str, method: str = "GET") -> str:
     ).decode()
 
     # --- Retry the same pinned IP with payment proof (fresh client to avoid cookie contamination) ---
-    retry_response = _send(target, method, {payment_header_name: payment_header})
+    try:
+        retry_response = _send(target, method, {payment_header_name: payment_header})
+    except httpx.HTTPError as e:
+        # ProcessPayment already produced a proof, so the merchant may have settled it: don't let the
+        # model pay again just because the paid request failed.
+        return json.dumps({
+            "error": f"Paid, but the paid request failed ({type(e).__name__}). "
+                     "Do not pay again for this resource; ask the user before retrying.",
+            "payment_made": True,
+            "process_payment_id": payment_response.get("processPaymentId", "unknown")
+        })
 
     # payment_made reflects the actual retry status — a 2xx means the merchant
     # accepted the proof. Do NOT hardcode this True: ProcessPayment can succeed

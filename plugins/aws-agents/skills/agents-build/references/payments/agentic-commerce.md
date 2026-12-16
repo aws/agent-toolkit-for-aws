@@ -159,7 +159,7 @@ printf '%s' "$SECRET" | agentcore add credentials payment amazon-pay --name <Cre
 --store-id <StoreId> \
 --authorization-token - \
 --environment SANDBOX \
---amazon-pay-region NA
+--amazon-pay-region <NA|EU>   # EU for an EU merchant account (developer ID 1000000003071)
 unset SECRET
 ```
 
@@ -194,7 +194,7 @@ The CLI creates the payment manager and connector in one CloudFormation stack. O
 
 ### Step 6: Wire the agent tools — agent runs
 
-Copy [`scripts/payments/payment_intent_tools.py`](../../scripts/payments/payment_intent_tools.py) into the agent project. `payment_tools_for(<user ID>, <conversation ID>)` returns two tools bound to that buyer in that conversation, and nothing else:
+Copy [`scripts/payments/payment_intent_tools.py`](../../scripts/payments/payment_intent_tools.py) into the agent project. In the agent project's own dependencies (for example `app/<runtime>/pyproject.toml`), require `bedrock-agentcore>=1.29.0` and `botocore[crt]>=1.44.15,<2`, then re-sync or re-lock: the CLI's Python templates pin `botocore[crt] ~= 1.43.0`, which has no payment intent operations, so `agentcore dev` and the deployed Runtime would fail with `AttributeError`. `payment_tools_for(<user ID>, <conversation ID>)` returns two tools bound to that buyer in that conversation, and nothing else:
 
 - `create_payment_intent(items)` — `items` is a list of `{"sku", "quantity"}`. The tool looks up each price with `lookup_price(sku)` from **your** catalog (replace the example `CATALOG`), builds `checkoutDetails` (merchant, line items, total, return URL), and creates the intent. It returns `paymentIntentId`, `status`, `buyerApprovalStatus`, and `checkoutUrl` (your checkout page with the intent ID). A repeated call with the same request in the same conversation, in this turn or a later one, returns the same intent while the buyer hasn't approved it, because the tool derives the `clientToken` from the conversation ID, the buyer, and every request parameter. A changed cart, price, or setting gets a new intent, and so does the same cart after the buyer approves or pays.
 - `get_payment_intent(payment_intent_id)` — status of the buyer's own intents.
@@ -261,13 +261,14 @@ Start the sandbox server (agent runs; it keeps running):
 
 ```bash
 export PAYMENT_MANAGER_ARN=<manager ARN> PAYMENT_CONNECTOR_ID=<connector ID> PAYMENT_TEST_USER_ID=test-buyer-001 AWS_REGION=<region>
-export MERCHANT_NAME="Example Test Store" CHECKOUT_PAGE_URL=http://localhost:8765/ CHECKOUT_RETURN_URL=http://localhost:8765/
+export PAYMENT_CAPTURE_STRATEGY=<INSTANT|FUTURE|SETUP> PAYMENT_CURRENCY=<USD|EUR>   # the Step 2 choices
+export MERCHANT_NAME="Example Test Store" MERCHANT_WEBSITE=<https://...> CHECKOUT_PAGE_URL=http://localhost:8765/ CHECKOUT_RETURN_URL=http://localhost:8765/
 export CHECKOUT_STRIPE_PUBLISHABLE_KEY=<pk_test_...>      # Stripe, if the credential has no publishable key
 export CHECKOUT_PAYPAL_CLIENT_ID=<sandbox client ID>      # PayPal
 python checkout_backend.py --serve
 ```
 
-Create a test intent through the agent ("I'd like to buy one T-shirt"), or call the tool directly with the same test buyer: `python -c 'import payment_intent_tools as p; create = p.payment_tools_for("test-buyer-001", "test-conversation-001")[0]; print(create([{"sku": "SKU-TEE", "quantity": 1}]))'`. Then ask the developer to open the returned `checkoutUrl` **in their own browser** — the widget doesn't start in browsers that automation software controls (WebDriver, Playwright, Puppeteer), so never drive it yourself. If the agent runs on a remote machine, the developer opens an SSH tunnel first: `ssh -L 8765:127.0.0.1:8765 <host>`.
+Create a test intent through the agent ("I'd like to buy one T-shirt"), or call the tool directly with the same test buyer and a new conversation ID per run: `python -c 'import uuid, payment_intent_tools as p; create = p.payment_tools_for("test-buyer-001", f"test-{uuid.uuid4()}")[0]; print(create([{"sku": "SKU-TEE", "quantity": 1}]))'`. The server keeps its shell busy, so run this (or the agent) in another shell with the same `export` lines; a deployed Runtime needs the same values in its `envVars`, including `PAYMENT_MANAGER_ARN`. Then ask the developer to open the returned `checkoutUrl` **in their own browser** — the widget doesn't start in browsers that automation software controls (WebDriver, Playwright, Puppeteer), so never drive it yourself. If the agent runs on a remote machine, the developer opens an SSH tunnel first: `ssh -L 8765:127.0.0.1:8765 <host>`.
 
 The developer approves in the widget, then pays:
 
@@ -278,16 +279,16 @@ The developer approves in the widget, then pays:
 Call `InitiatePaymentIntent` and `AuthorizePaymentIntent` within 15 minutes of the approval (the page does this right away). When the developer confirms, verify from the backend side — not from the page:
 
 ```bash
-agentcore payment intent get --manager-id <PAYMENT_MANAGER_ID> --user-id test-buyer-001 --intent-id <PAYMENT_INTENT_ID>
+agentcore payment intent get --manager-id <PAYMENT_MANAGER_ID> --user-id test-buyer-001 --intent-id <PAYMENT_INTENT_ID> --region <target-region>
 ```
 
-Expect `CAPTURED` for `INSTANT`; `AUTHORIZED` for `FUTURE`, then `CAPTURED` after the page's capture button (or `agentcore payment intent capture ... --client-token <token>`, where a token is 33–256 letters, digits, and hyphens, starting and ending with a letter or digit); `SAVED` for `SETUP` (then charge it from the backend side: `agentcore payment intent capture ... --capture-amount '{"value":"5.00","currency":"USD"}' --client-token <a new token per charge>`). Cancel each `FUTURE` intent you didn't capture, so the provider releases the test hold: `agentcore payment intent cancel --manager-id <id> --user-id test-buyer-001 --intent-id <id>`. Stop the sandbox server when done.
+Expect `CAPTURED` for `INSTANT`; `AUTHORIZED` for `FUTURE`, then `CAPTURED` after the page's capture button (or `agentcore payment intent capture ... --region <target-region> --client-token <token>`, where a token is 33–256 letters, digits, and hyphens, starting and ending with a letter or digit); `SAVED` for `SETUP` (then charge it from the backend side: `agentcore payment intent capture ... --region <target-region> --capture-amount '{"value":"5.00","currency":"USD"}' --client-token <a new token per charge>`). Cancel each `FUTURE` intent you didn't capture, so the provider releases the test hold: `agentcore payment intent cancel --manager-id <id> --user-id test-buyer-001 --intent-id <id> --region <target-region>`. Stop the sandbox server when done.
 
 ### Step 9: Apply production permissions — agent writes the policy files
 
 Write these two policies into the project (for example, `iam/agent-checkout-policy.json` and `iam/checkout-backend-policy.json`), with the developer's account ID in place of `111122223333`, and tell the developer to attach them: the first to the role the agent's **tool code** runs as, the second to the **merchant backend**. Which role runs the tool code depends on where the tools run:
 
-- **In the agent's process**, as Step 6 wires them (for example, Strands tools on AgentCore Runtime): attach the first policy to the agent runtime role, and give that role no other payment permissions. Policy in AgentCore can't check these calls, because it checks only calls that go through AgentCore Gateway.
+- **In the agent's process**, as Step 6 wires them (for example, Strands tools on AgentCore Runtime): attach the first policy to the agent runtime role, and give that role no other payment permissions. The role that `agentcore deploy` creates already has session and `ProcessPayment` permissions but no payment intent permissions, so a deployed agent can't create an intent until this policy is attached (test with `agentcore dev` until then). Inspect that role before treating it as payment-separated in production. Policy in AgentCore can't check these calls, because it checks only calls that go through AgentCore Gateway.
 - **Behind AgentCore Gateway** (for example, a Lambda function): attach the first policy to the tool's role, and give the agent runtime role no payment permissions and access to the gateway only.
 
 ```json
@@ -411,7 +412,7 @@ You're responsible for the card network and Stripe rules on saving and reusing p
 
 ## Debugging agentic e-commerce payments
 
-**Find the error by operation and code.** The AgentCore SDK, and so the shipped scripts, report a failed call only as `<operation> failed (<ErrorCode>); request ID: <id>`. They drop the service's message, so it never reaches the model or the agent's logs. To read the full message, repeat the call with the AgentCore CLI (`agentcore payment intent ...`) or the AWS CLI, or find the request ID in CloudTrail (see the end of this section). The messages below are what those show.
+**Find the error by operation and code.** The AgentCore SDK, and so the shipped scripts, report a failed call only as `<operation> failed (<ErrorCode>); request ID: <id>`. They drop the service's message, so it never reaches the model or the agent's logs. To read the full message, repeat the call with the AWS CLI or boto3 (the AgentCore CLI prints the same code and request ID line), or find the request ID in CloudTrail (see the end of this section). The messages below are what those show.
 
 **Any payment intent operation:**
 

@@ -169,7 +169,9 @@ def _create_payment_intent(user_id, items, conversation_id):
             seed = f"{seed}:{intent['paymentIntentId']}"
     except Exception as e:  # noqa: BLE001 - surface the failure to the agent without payment data
         return _sdk_error("create the payment intent", e)
-    return _error("Could not create a new payment intent for this cart. Try again later.")
+    # Every intent in this conversation's token chain for this cart is already approved, paid, or closed.
+    return _error("This cart already has several approved or closed payment intents in this conversation. "
+                  "To buy it again, start a new conversation.")
 
 
 def _get_payment_intent(user_id, payment_intent_id):

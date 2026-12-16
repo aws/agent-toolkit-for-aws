@@ -98,7 +98,7 @@ aws bedrock-agentcore-control get-gateway-target --gateway-identifier <GATEWAY_I
   --target-id <TARGET_ID> --query status --output text --region <REGION>
 ```
 
-Then `tools/list` on the gateway's MCP endpoint returns one tool per configured operation, named `<target-name>___<operation>`: `marketplace___SearchListings`, `marketplace___GetListing`, and `marketplace___ListFulfillmentOptions`. The MCP endpoint is the gateway URL followed by `/mcp`. `get-gateway` returns the URL without it. Connect the agent to the gateway as in [Build, deploy, and wire the agent](../SKILL.md#5-build-deploy-and-wire-the-agent). A gateway with `AWS_IAM` inbound auth needs SigV4-signed requests for the `bedrock-agentcore` service. An AgentCore harness attaches the gateway as an `agentcore_gateway` tool, and its execution role needs `bedrock-agentcore:InvokeGateway` on the gateway ARN.
+Then `tools/list` on the gateway's MCP endpoint returns one tool per configured operation, named `<target-name>___<operation>`: `marketplace___SearchListings`, `marketplace___GetListing`, and `marketplace___ListFulfillmentOptions`. The MCP endpoint is the gateway URL ending in `/mcp`. A gateway created with `--protocol-type MCP` returns a `gatewayUrl` that already ends in `/mcp`; for the default gateway (`protocolType` `None`), append it. Don't append it twice: `/mcp/mcp` fails. Connect the agent to the gateway as in [Build, deploy, and wire the agent](../SKILL.md#5-build-deploy-and-wire-the-agent). A gateway with `AWS_IAM` inbound auth needs SigV4-signed requests for the `bedrock-agentcore` service. An AgentCore harness attaches the gateway as an `agentcore_gateway` tool, and its execution role needs `bedrock-agentcore:InvokeGateway` on the gateway ARN.
 
 A quick check from the agent's MCP client:
 
@@ -134,5 +134,6 @@ Create the payment client in the payment manager's Region, not the agent's defau
 | `tools/list` doesn't show a tool | The operation isn't in the target's `configurations`, or the target isn't `READY` yet. |
 | `agentcore add gateway-connector` fails with `expected one of "bedrock-knowledge-bases"\|"web-search"` | The CLI doesn't support this connector. Add the target with the AWS CLI or boto3 (Step 3). |
 | `tools/list` returns `UnknownOperationException` | The request went to the gateway URL without `/mcp`. |
+| `tools/list` returns HTTP 400 `Http operation is not supported for gateway protocol type MCP` | `/mcp` was appended to a URL that already ends in `/mcp`. Use the `gatewayUrl` as is. |
 | Search works, but the payment fails with a Region or resource error | The payment client is in a different Region from the payment manager. Set the payment manager's Region explicitly. |
 | Removing the project leaves the gateway role or target behind | Delete the target and the inline policy first (Step 3). |

@@ -178,7 +178,18 @@
       if (["SAVE_PENDING", "SAVED", "SAVE_FAILED"].includes(current.status)) {
         if (current.status === "SAVE_PENDING") {  // keep the ID, so a reload of the fixed return URL checks again
           sessionStorage.setItem("paymentIntentId", intentId);
-          show("Waiting for Stripe to confirm the saved payment method. Reload to check.");
+          show("Waiting for Stripe to confirm the saved payment method. Reload to check, or continue on Stripe " +
+               "if you left its page before saving.");
+          $("pay").textContent = "Continue to Stripe";
+          $("pay").onclick = async () => {
+            try {  // InitiatePaymentIntent replays the stored Stripe page for a SAVE_PENDING intent
+              const start = await api("/api/start");
+              window.location.assign(start.partnerIntentData.setupCheckoutUrl);
+            } catch (err) {  // click handlers run after main(), so main().catch() doesn't see this
+              show(`Error: ${err.message}`);
+            }
+          };
+          $("pay").hidden = false;
         } else {
           sessionStorage.removeItem("paymentIntentId");
           show(`Payment intent status: ${current.status}`);

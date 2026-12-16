@@ -243,6 +243,23 @@ def _pay_with_aws_billing(response, client_token):
     return base64.b64encode(json.dumps(proof, separators=(",", ":")).encode()).decode()
 
 
+DO_NOT_PAY_AGAIN = "Do not pay again for this resource; ask the user before retrying."
+
+
+def _paid_outcome(retry_response, **fields):
+    """The result of a paid retry. A payment was processed, so any non-2xx answer warns against paying again."""
+    result = {
+        "status_code": retry_response.status_code,
+        "body": retry_response.text,
+        "payment_made": 200 <= retry_response.status_code < 300,
+        **fields,
+    }
+    if not result["payment_made"]:
+        result["error"] = (f"A payment was processed, but the merchant answered HTTP {retry_response.status_code}. "
+                           + DO_NOT_PAY_AGAIN)
+    return result
+
+
 def _aws_billing_fetch(target, method, response, body=None):
     """Settle a 402 with AWS Billing. One attempt: a fresh 402 carries a new quote, which needs a new payment."""
     try:
@@ -256,17 +273,11 @@ def _aws_billing_fetch(target, method, response, body=None):
         retry_response = _send(target, method, {"PAYMENT-SIGNATURE": header_value}, body)
     except httpx.HTTPError as e:
         return json.dumps({
-            "error": f"Paid with AWS Billing, but the paid request failed ({type(e).__name__}). "
-                     "Do not pay again for this resource; ask the user before retrying.",
+            "error": f"Paid with AWS Billing, but the paid request failed ({type(e).__name__}). " + DO_NOT_PAY_AGAIN,
             "payment_made": True,
             "payment_method": "AWS_BILLING_X402",
         })
-    return json.dumps({
-        "status_code": retry_response.status_code,
-        "body": retry_response.text,
-        "payment_made": 200 <= retry_response.status_code < 300,
-        "payment_method": "AWS_BILLING_X402",
-    })
+    return json.dumps(_paid_outcome(retry_response, payment_method="AWS_BILLING_X402"))
 
 
 def x402_fetch(url, method="GET", json_body=None):
@@ -309,17 +320,19 @@ def x402_fetch(url, method="GET", json_body=None):
     for attempt in range(1, MAX_PAYMENT_ATTEMPTS + 1):
         try:
             retry_response = _settle_and_retry(target, method, response, client_token, body)
+        except httpx.HTTPError as e:
+            # Only the paid replay sends HTTP: the proof was generated, so the merchant may have settled it.
+            return json.dumps({
+                "error": f"Paid, but the paid request failed ({type(e).__name__}). " + DO_NOT_PAY_AGAIN,
+                "payment_made": True,
+                "payment_attempts": attempt,
+            })
         except Exception as e:  # noqa: BLE001 - surface any payment failure (incl. typed SDK errors) to the agent
             return json.dumps({"status_code": 402, "error": f"Payment header generation failed: {e}"})
 
         if retry_response.status_code != 402:
             # Success (2xx) or a non-transient error — return it; payment_made reflects the actual status.
-            return json.dumps({
-                "status_code": retry_response.status_code,
-                "body": retry_response.text,
-                "payment_made": 200 <= retry_response.status_code < 300,
-                "payment_attempts": attempt,
-            })
+            return json.dumps(_paid_outcome(retry_response, payment_attempts=attempt))
 
         # Transient post-payment 402 — retry with the same idempotency token (same
         # authorization/nonce), giving settlement another chance without double-charging.
@@ -328,7 +341,7 @@ def x402_fetch(url, method="GET", json_body=None):
     return json.dumps({
         "status_code": 402,
         "error": f"Paid and retried {MAX_PAYMENT_ATTEMPTS} times but the merchant still returned 402 "
-                 "(transient on-chain settlement). Try again shortly.",
+                 "(transient on-chain settlement). A payment may have settled. " + DO_NOT_PAY_AGAIN,
         "body": response.text,
         "payment_made": False,
         "payment_attempts": MAX_PAYMENT_ATTEMPTS,
