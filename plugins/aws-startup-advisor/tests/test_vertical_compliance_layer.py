@@ -527,9 +527,14 @@ def test_render_generate_applies_the_fips_region_gate() -> None:
     Part 4 item 6; in any other Region it emits nothing and records a `fips_region_unavailable`
     warning, so a plan/apply against a non-existent `*-fips` hostname cannot occur."""
     infra = _flat(RENDER_GEN_INFRA)
-    assert "only when the target Region offers FIPS endpoints" in infra
-    assert "US / Canada / GovCloud" in infra
-    assert "canonical FIPS Region gate in" in infra
+    assert "only when `var.aws_region` is a Region that offers FIPS endpoints" in infra
+    # Region IDs are stated inline as render's own policy, so the fragment is accurate
+    # standalone and does not depend on vendored compliance-core content being present.
+    for region in ("us-east-1", "us-east-2", "us-west-1", "us-west-2",
+                   "ca-central-1", "ca-west-1", "us-gov-east-1", "us-gov-west-1"):
+        assert region in infra, f"infra must name the FIPS Region {region} inline"
+    assert "This is render's FIPS Region gate" in infra
+    assert "consistent with the shared FIPS Region rule in" in infra
     assert "compliance-core.md` Part 4 item 6" in infra
     assert "emit **nothing** for FIPS" in infra
     assert "`generation-warnings.json` entry (code `fips_region_unavailable`)" in infra
@@ -556,6 +561,12 @@ def test_render_fips_region_skip_mirrored_on_report_and_evidence() -> None:
     assert "skipped because the target Region has no FIPS endpoints" in baseline
     assert "recorded `emitted: false` with a `reason` naming the non-FIPS Region" in baseline
     assert "the evidence file and the report agree it was not applied" in baseline
+    # The baseline FIPS *bullet* itself (not only the evidence paragraph) carries the Region gate,
+    # so it cannot contradict the emitted:false row by still implying govtech+regime alone emits FIPS.
+    assert "and on the target Region offering FIPS endpoints" in baseline
+    assert "`fips_region_unavailable` warning" in baseline
+    for region in ("us-east-1", "ca-central-1", "us-gov-west-1"):
+        assert region in baseline, f"baseline FIPS bullet must name the FIPS Region {region}"
     # The runbook note states the Region gate and the warning.
     docs = _flat(RENDER_GEN_DOCS)
     assert "FIPS is emitted only when the target Region offers FIPS endpoints" in docs
