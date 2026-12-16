@@ -159,9 +159,12 @@ writers_quiesced = false
 # the per-vertical floor: fintech max(resolved CQ3, 6) — the SEC 17a-4 / FINRA 4511 minimum of 6;
 # healthcare the resolved CQ3 (never raised to 6). Confirm both with your compliance owner BEFORE
 # the first apply — a COMPLIANCE-mode Object Lock is irreversible (MIGRATION_GUIDE.md § Activating
-# the compliance posture). Omit both lines entirely when no WORM preset was emitted.
-# records_bucket_name      = "TODO-set-your-records-bucket-name"  # WORM records/transaction/audit bucket
-# records_retention_years  = 6                                    # fintech: max(CQ3, 6); healthcare: resolved CQ3
+# the compliance posture). Omit both lines entirely when no WORM preset was emitted. When the preset
+# WAS emitted, write BOTH lines UNCOMMENTED (as shown) — both variables are REQUIRED (no default in
+# variables.tf), so a commented sample would fail `terraform plan -input=false` with "No value for
+# required variable". records_bucket_name is a TODO placeholder to replace before the first apply.
+records_bucket_name      = "TODO-set-your-records-bucket-name"  # WORM records/transaction/audit bucket — replace before apply
+records_retention_years  = 6                                    # fintech: max(CQ3, 6); healthcare: resolved CQ3
 
 # {{IF has_route53_dns}}
 # DNS (dns.tf) — required. One entry PER HOSTNAME in each map (hostnames may live in different

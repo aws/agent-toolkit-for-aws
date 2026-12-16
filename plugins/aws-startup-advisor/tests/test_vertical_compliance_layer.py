@@ -710,6 +710,19 @@ def test_heroku_worm_vars_are_wired_end_to_end() -> None:
     assert "two-step" in docs and "records_bucket_name" in docs
 
 
+def test_heroku_worm_tfvars_sample_lines_are_uncommented() -> None:
+    # Both WORM vars are REQUIRED (no default), so the terraform.tfvars.example sample MUST show
+    # them uncommented — a commented sample fails `terraform plan` with "No value for required
+    # variable". Fail if either assignment line is commented out or missing.
+    finish = _read(HEROKU_GEN_FINISH)
+    for var, pat in (
+        ("records_bucket_name", re.compile(r"(?m)^records_bucket_name\s*=")),
+        ("records_retention_years", re.compile(r"(?m)^records_retention_years\s*=")),
+    ):
+        assert pat.search(finish), f"{var} must appear as an uncommented assignment"
+        assert not re.search(rf"(?m)^#\s*{var}\s*=", finish), f"{var} sample must not be commented out"
+
+
 def test_heroku_cloudtrail_data_events_has_a_default_count() -> None:
     cache = _read(HEROKU_PRICING)
     assert "1,000,000 events/month" in cache
