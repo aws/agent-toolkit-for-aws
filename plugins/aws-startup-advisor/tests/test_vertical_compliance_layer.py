@@ -456,15 +456,24 @@ def test_azure_report_renders_vertical_posture_and_human_required() -> None:
 def test_azure_estimate_prices_cloudtrail_data_events_with_usage_assumption() -> None:
     flat = _flat(AZ_ESTIMATE)
     assert "CloudTrail data events" in flat
-    assert '`line: "cloudtrail_data_events"`' in flat
-    assert '`metric: "data_events"`' in flat and '`unit: "events/month"`' in flat
+    # usage_assumptions schema: `line` is the breakdown line (compliance-posture), the data-events
+    # quantity is a `metric` COMPONENT of it (estimation-infra.schema.json), with a numeric value.
+    assert '`line:\n"compliance-posture"`'.replace("\n", " ") in flat or '`line: "compliance-posture"`' in flat
+    assert '`metric: "cloudtrail_data_events"`' in flat
+    assert "`value: 5000000`" in flat
+    assert '`unit: "events/month"`' in flat
+    # The old (schema-wrong) form must be gone.
+    assert '`line: "cloudtrail_data_events"`' not in flat
+    assert '`metric: "data_events"`' not in flat
     # The group's inputs now include vertical.
     assert "`design_constraints.{vertical,compliance,data_classification,key_management,audit_log_retention_years,network_isolation}`" in flat
     # The compliance pricing fragment documents the data-events capability for fintech/healthcare.
     comp = _flat(AZ_ESTIMATE_COMPLIANCE)
     assert "**Vertical data-events row (`design_constraints.vertical` ∈ {`fintech`, `healthcare`}).**" in comp
     assert "`compliance_posture.cloudtrail_data_events`" in comp
-    assert '`line:\n"cloudtrail_data_events"`'.replace("\n", " ") in comp or '`line: "cloudtrail_data_events"`' in comp
+    assert '`line: "compliance-posture"`' in comp
+    assert '`metric: "cloudtrail_data_events"`' in comp
+    assert "`5000000`" in comp
 
 
 def test_azure_pricing_json_has_the_cloudtrail_data_events_row_unmultiplied() -> None:

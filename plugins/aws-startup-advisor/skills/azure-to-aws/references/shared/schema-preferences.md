@@ -11,7 +11,7 @@ Which key depends on the disposition:
 | ----------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `DETECTED`                    | **`source`**                           | _What in the estate was read._ "every resource is westeurope", "source is `Microsoft.Cache/Redis`, not redisEnterprise" |
 | `PROPOSED`                    | none required                          | the value came from the documented default, and `default` already says so                                               |
-| `ESSENTIAL`                   | `context` when there is useful framing | what the user needs in order to answer. `unanswered: true` + `blocks_phase: true` when left null                        |
+| `ESSENTIAL`                   | `context` when there is useful framing | what the user needs in order to answer. `unanswered: true` + `blocks_phase: true` when left null — **except `vertical`** (CQ0), the one ESSENTIAL row carrying a `default`: a null `vertical` resolves to `general`, is listed in `metadata.questions_defaulted[]`, and never blocks (see its row and the bullet below) |
 | `N/A`                         | **`reason`**                           | why the category or row does not apply                                                                                  |
 | any, when a blocker forced it | **`forced_by`**                        | the `hard_blockers` key that removed the choice                                                                         |
 
@@ -251,6 +251,15 @@ than `user_corrected`.
   `general`/`fintech`/`healthcare`/`govtech`/`edtech`, never inferred from discovery. When
   `≠ general`, `compliance-core.md` Part 2b biases a skipped CQ1–CQ4 answer and Part 3b adds the
   vertical framework → control matrix that rides the regime-gated `compliance.tf`.
+  It is the **one** row whose `disposition` is `ESSENTIAL` yet carries a non-null `default`, and
+  it is the documented exception to both gate rules: a null `vertical` does **not** trip
+  "`ESSENTIAL` + `value: null` is the completion gate" — it resolves to `general`, takes
+  `chosen_by: "default"` + `source: "default:CQ0"`, and is listed in
+  `metadata.questions_defaulted[]` exactly like a defaulted PROPOSED row (so `clarify_status`
+  stays `COMPLETE`). The disposition still reads `ESSENTIAL`, **not** promoted to `PROPOSED` — it
+  is asked on every run, including the fast path — so it is not subject to the "a defaulted row
+  stays PROPOSED" rule that governs genuine PROPOSED rows; `vertical` is asked-and-defaultable,
+  not proposed.
 - **`design_constraints.compliance` is always ESSENTIAL.** Canonical encoding:
   `[]` = explicit none (alias `["none"]` accepted from the AI-only path); `["unknown"]` =
   unconfirmed; named frameworks are strings like `"soc2"`. Never a scalar `"none"`. Never

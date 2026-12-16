@@ -83,14 +83,18 @@ defensible.
 Four dispositions per row: **DETECTED** (read from the estate), **PROPOSED** (the
 skill's recommendation, changeable), **ESSENTIAL** (cannot be defaulted; must be
 answered), **N/A** (does not apply to this estate — shown so the user can see it was
-considered).
+considered). The one documented exception is `design_constraints.vertical` (**CQ0**): it is
+asked in the ESSENTIAL batch so a regulated estate is never silently defaulted, but it
+alone carries a `default` (`general`), so a skip resolves to `general` and is recorded like
+a defaulted row rather than blocking the phase (`clarify-assemble.md` § clarify_status,
+`schema-preferences.md`).
 
 Two ways to run the sheet. The **wizard** (default) presents every DETECTED/PROPOSED row
 as a gate, then asks the ESSENTIALs, then recaps. The **fast path** (Step 0.5, only when
 Discover marked the estate eligible) asks the ESSENTIALs first and applies the rest as
 documented defaults with a visible consequence line, so a simple estate reaches an
-estimate in one or two answers (compliance, plus baseline spend when no billing source
-exists; see Step 0.5) — the same shape as gcp-to-aws's fast path.
+estimate in two or three answers (CQ0 vertical and compliance, always; plus baseline spend
+when no billing source exists; see Step 0.5) — the same shape as gcp-to-aws's fast path.
 
 Two Azure-specific categories that no sibling skill has:
 
@@ -173,8 +177,10 @@ fragment row is shown:
 > **[Yes — short path]** / **[No — ask me everything]**"
 
 Compute `[N]` from the ESSENTIAL rows that will actually fire on this estate — see
-`clarify-assemble.md` § Fast-path mode. It is 1 or 2 for an eligible estate (compliance,
-plus baseline spend when no billing source exists).
+`clarify-assemble.md` § Fast-path mode. It is 2 or 3 for an eligible estate: CQ0 (vertical)
+and compliance (Q-A1c) always fire, plus baseline spend (Q-A5) when no billing source
+exists. CQ0 is asked but defaultable — a skip records `vertical: general` without falling
+back to the full flow.
 
 **If the user chooses Yes:**
 
