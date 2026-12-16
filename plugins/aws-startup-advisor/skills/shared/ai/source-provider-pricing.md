@@ -1,6 +1,6 @@
 # Source Provider Pricing
 
-> Canonical source-provider list prices (Gemini, OpenAI, Anthropic) for comparing a migration's current cost with Bedrock. Vendored into each consuming skill as `references/vendored/ai/source-provider-pricing.md`; edit here, then run `tools/sync-vendored.py`. gcp-to-aws still carries the same section in its own `references/shared/pricing-cache.md` until it delegates AI work to bedrock-migration-assessment; a test keeps the two identical.
+> Canonical source-provider list prices (Gemini, OpenAI, Anthropic) for comparing a migration's current cost with Bedrock. Vendored into each consuming skill as `references/vendored/ai/source-provider-pricing.md`; edit here, then run `tools/sync-vendored.py`. gcp-to-aws still carries the same section in its own `references/shared/pricing-cache-source-provider.md` until it delegates AI work to bedrock-migration-assessment; a test keeps the two identical.
 
 ## Source Provider Pricing (for Migration Comparison)
 

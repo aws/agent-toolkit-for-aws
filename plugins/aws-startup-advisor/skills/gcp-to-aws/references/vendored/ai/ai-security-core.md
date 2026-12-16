@@ -5,7 +5,8 @@
 > `references/vendored/ai/ai-security-core.md` and kept byte-identical by
 > `tools/sync-vendored.py`; **edit HERE, then run the sync.** Every AWS fact below
 > was verified against the public Amazon Bedrock User Guide and AWS docs on
-> 2026-12-10 (see § Sources).
+> 2026-12-10, except the Part 1 **Data-retention posture (ZDR)** facts, verified
+> against the AWS Knowledge MCP server on 2026-12-15 (see § Sources).
 >
 > This file is about **security** (data protection, isolation, access control,
 > abuse). It complements — does not duplicate — `ai-migration-guardrails.md`
@@ -68,6 +69,121 @@ already emits — the AWS Budgets budget and the Cost Anomaly Detection monitor
 `setup_bedrock.sh` creates on the Bedrock spend (Part 5 / the Bedrock cost budget). It costs
 nothing beyond what is already generated, so recommend it on every workload; name it in the
 report alongside the budget line.
+
+### Data-retention posture (ZDR)
+
+Bedrock data retention is the **provider-side data-handling contract** for a model call —
+distinct from row 6, which keeps your **own** invocation logs. It is a **mode**, not an on/off
+toggle; the mode plus the model's own policy decide whether a workload runs under **zero data
+retention (ZDR)**. The **authoritative per-model list of what requires retention is the Bedrock
+User Guide's `abuse-detection.html`** — read it when a workload's data classification makes
+retention a gating concern; do not hard-code per-model lists here.
+
+**The four modes** (`data-retention.html`):
+
+| Mode | What it means |
+| ---- | ------------- |
+| `none` | **Zero data retention (ZDR).** No durable storage of inputs/outputs; nothing shared with the model provider (except where legally required, e.g. CSAM reporting). On the OpenAI-compatible Responses API, `store` defaults to false and `store=true` is rejected, and background mode is unavailable. A model that **requires** retention is blocked under `none` unless a trusted access program makes `none` available for it. |
+| `default` | The model's own policy. AWS may retain classifier-flagged content for up to ~30 days for automated abuse detection, stored and processed **within the AWS boundary** and not shared with the provider. `store=false` on one request is **not** ZDR — it does not change the account/project mode. |
+| `aws_review` | AWS retains content for automated or human review **within the AWS boundary**; the provider never receives it. **Required** by Covered Models whose provider mandates human review. |
+| `provider_data_share` | Legacy. Despite the name, Bedrock does **not** share content with providers; use `aws_review` for new configurations. |
+
+**Scope.** The mode is set at **account** or **project** level, **per Region**, and separately
+**per endpoint** (`bedrock-runtime` vs `bedrock-mantle`). A Region with no mode configured
+**inherits** the model default. Bedrock **Projects** isolate workloads that need different
+retention postures (a project's mode applies only in its Region). A model that supports `none` is
+ZDR-able regardless of provider.
+
+**Covered Models.** A **Covered Model** requires retention and cannot run under `none` — its
+provider mandates review inside the AWS boundary (up to 30-day retention); the provider never
+receives the retained content under any mode, so there is **no per-version "provider sharing"
+distinction**. The authoritative list is `abuse-detection.html`; as verified December 15, 2026 it is
+**all OpenAI models** except the open-weight gpt-oss family (retention by default, `none`-capable
+only after the OpenAI ZDR opt-in), **OpenAI GPT-6 Cyber** (retention required, ZDR never available),
+and the Anthropic **Claude Fable 5 / 5.1 / 5.2** and **Claude Mythos** Covered Models (`aws_review`
+plus human review). Claude models **before** Fable 5 and the gpt-oss models do **not** require
+retention. Structured per-model `allowed_modes` live in `ai-model-lifecycle.md` § Data-retention
+eligibility; this is why the design never _defaults_ to a Covered-Model target — it is unusable under
+ZDR without a trusted-program exception.
+
+**Trusted access programs (the exceptions)** make an otherwise-blocked configuration usable:
+
+- **OpenAI ZDR** (preview) — makes `none` available for supported OpenAI models. Opt in **once at organization scope** from the management account; then set mode `none` in each Region the org uses. Supported models then run under the ZDR-enforcement SCP below with no exception.
+- **OpenAI Private Safety Processing (PSP)** (preview) — a customer-managed S3 bucket with your own KMS key, automated review only, under the `default` mode. Because PSP uses `default`, a `none`-only SCP must carry an exception for the enrolled accounts.
+- **Enterprise Frontier Safeguards (EFS) / Enterprise Data Controls (EDC)** — the trusted programs for the Anthropic Claude Covered Models (Fable, Mythos). EFS stores retained data in your own S3 bucket + KMS; EDC in Amazon-managed storage. Until they ship, eligible customers can use current **Claude Fable** models (e.g. Fable 5.2) with ZDR for internal use through at least **2027-06-30**.
+
+Cross-Region inference moves the boundary: for a retention-requiring model under a cross-Region
+(geo or global) inference profile, content is stored in the **destination** Region that processes
+the request — flag it against a GDPR or data-residency requirement, the same concern as the design
+phase's cross-region residency rule.
+
+When no ZDR requirement is set (`data_retention_mode` is `default` / `aws_review` / `unknown`), this
+subsection **discloses** the posture only: name each target's retention requirement — `aws_review`-required
+for a Covered Model, otherwise model-specific and authoritative in `abuse-detection.html` (do not assume
+ZDR/`none`; e.g. most OpenAI models reach `none` only via OpenAI ZDR enrollment) — in the design summary
+and the Part 6 report so a buyer sees it before cutover.
+
+**ZDR enforcement (when `data_retention_mode: none` is required).** When the customer requires ZDR
+(compliance CQ6 / Clarify AQ2), retention becomes a hard requirement: Design excludes Covered Models
+that no trusted program covers (`design-ai.md` Step 1), sets each row's `retention_posture`, and
+Generate emits the org-wide control as a **reviewable artifact** — this skill never applies it.
+Enforcement has three parts:
+
+1. **Set the mode to `none`** in every Region the org uses — at account scope, and on each Bedrock
+   **Project** (a create always sets a mode, defaulting to `inherit`, so set it explicitly). Do this
+   **before** attaching the SCP, which does not change modes already set:
+
+   ```bash
+   aws bedrock put-account-data-retention --region <region> --mode none
+   aws bedrock update-project --project-identifier <proj> --data-retention mode=none
+   ```
+
+2. **Attach the SCP** that denies any call setting a mode other than `none` on either endpoint
+   (`bedrock` and `bedrock-mantle`). The `Null` conditions limit it to calls that set a mode, so
+   project renames still work. SCPs do not affect the management account — use IAM policies there.
+   Source: `openai-zdr.html` § Control access to ZDR (the current two-statement form; the AWS
+   Security Blog's single-statement version is **stale** — it predates `aws_review`, omits the
+   `bedrock-mantle` endpoint and the `CreateProject` / `UpdateProject` actions, and has no `Null`
+   guard).
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Sid": "RequireNoneOnBedrockRuntime",
+         "Effect": "Deny",
+         "Action": ["bedrock:PutAccountDataRetention", "bedrock:CreateProject", "bedrock:UpdateProject"],
+         "Resource": "*",
+         "Condition": {
+           "StringNotEquals": { "bedrock:DataRetentionMode": "none" },
+           "Null": { "bedrock:DataRetentionMode": "false" }
+         }
+       },
+       {
+         "Sid": "RequireNoneOnBedrockMantle",
+         "Effect": "Deny",
+         "Action": ["bedrock-mantle:PutAccountDataRetention", "bedrock-mantle:CreateProject", "bedrock-mantle:UpdateProject"],
+         "Resource": "*",
+         "Condition": {
+           "StringNotEquals": { "bedrock-mantle:DataRetentionMode": "none" },
+           "Null": { "bedrock-mantle:DataRetentionMode": "false" }
+         }
+       }
+     ]
+   }
+   ```
+
+3. **Trusted-program exceptions.** Under this SCP, models that require retention stay unavailable,
+   including GPT-6 Cyber. OpenAI models that OpenAI ZDR supports work **without** an SCP change once
+   the org opts in (ZDR makes `none` available for them). PSP and the Claude EFS/EDC programs use a
+   retaining mode, so to use their models add an exception for the **enrolled accounts** only, and
+   gate who may opt in or out with the `bedrock:TrustedAccessProgramOptIn` condition key. A row the
+   design keeps on such an exception is `trusted_program_exception`, never `zdr_enforced`.
+
+Surface each target's `retention_posture` (Design Step 4) in the Design Step 8 summary, the
+Generate README, and the report's AI security posture appendix so a buyer sees the mode, any
+exception, and any excluded model before cutover.
 
 ---
 
@@ -196,8 +312,13 @@ volume assumption.
 
 **Report** — an "AI Security Posture" subsection: guardrail policies enabled, PII
 handling (block/mask), network path (PrivateLink or public + why), logging + KMS +
-retention, IAM least-privilege, and the data-governance statement. Include the
-endpoint-tension note when a Mantle-only need exists.
+retention, IAM least-privilege, the data-governance statement, and the **data-retention
+posture** (each target's retention mode — `aws_review`-required for a Covered Model, otherwise
+model-specific per `abuse-detection.html` and not assumed ZDR/`none` — and any
+trusted-program exception, per § Data-retention posture (ZDR)). The report's AI security
+posture appendix renders this posture — the mode, each target's posture, and the rollup —
+whether or not a compliance regime is set; the Design Step 8 summary and the Generate README
+carry the full detail. Include the endpoint-tension note when a Mantle-only need exists.
 
 **Runbook** — ordered steps: create the KMS key → create the guardrail → enable
 invocation logging → create VPC endpoints → attach the IAM policy with the guardrail
@@ -216,9 +337,10 @@ Fires when the design includes a Bedrock workload **and** `design_constraints.ai
 (`clarify-ai-only.md` AQ1) reports `applies: true`. The wrapper's `value` is
 `{ eu_ai_act_tier, applies }`. When `applies` is `false` (no EU scope, or the user was
 unsure), this Part adds nothing. When it applies, the obligations below layer on top of
-Parts 1–6 by `eu_ai_act_tier`. They are a **regulatory posture**, scaffolded on the NIST AI
-RMF functions (Govern, Map, Measure, Manage) and ISO/IEC 42001, and are not legal advice:
-the provider stays responsible for its own classification and conformity assessment.
+Parts 1–6 by `eu_ai_act_tier`. They are a **regulatory posture**, mapped to the NIST AI
+RMF functions (Govern, Map, Measure, Manage) and the ISO/IEC 42001 management-system clauses
+in Part 8, and are not legal advice: the provider stays responsible for its own classification
+and conformity assessment.
 
 ### High-risk (`eu_ai_act_tier: "high_risk"`)
 
@@ -227,6 +349,15 @@ the provider stays responsible for its own classification and conformity assessm
   six months** (EU AI Act Art. 19), longer where sectoral law requires, and never shorter
   than the CQ3 compliance retention. The log destination stays KMS-encrypted with restricted
   IAM, as row 6 requires (Guardrail masking does not redact the logged content).
+- **Data residency / cross-region inference (Map / Manage; supports Art. 19 record-keeping).**
+  Bedrock cross-region inference can route a request to another AWS Region. When the design selects
+  an **out-of-boundary cross-region inference profile** (`global.`, `us.`, or another geography's
+  profile under an EU / high-risk or data-sovereignty regime), pin an in-Region model id or an
+  in-boundary geo inference profile (`eu.` under an EU regime), or disable cross-region inference,
+  so processing stays in one Region. Design's residency gate (`design-ai.md` Step 1) records this
+  in `regional_warnings[]` when it occurs; the obligation here is to apply the in-Region mitigation
+  before go-live. (This is the posture statement of the design-time residency check; the gate still
+  fires only when an out-of-boundary profile is actually chosen.)
 - **Human oversight (Govern / Manage; Art. 14).** Add a report note that a human-oversight
   measure — a reviewer who can interpret the output, override it, and halt the system — must
   be documented and operational before the high-risk use goes live. Bedrock does not provide
@@ -268,6 +399,53 @@ the provider stays responsible for its own classification and conformity assessm
   **re-classifying is the user's duty if the use changes** — a new regulated decision,
   biometric use, or EU market placement can move the system into a higher tier.
 
+## Part 8 — Framework mapping (NIST AI RMF + ISO/IEC 42001)
+
+This Part maps the posture controls (Parts 1–7) to the **NIST AI Risk Management Framework 1.0**
+functions and the **ISO/IEC 42001:2023** AI-management-system clauses — the same authoring-level
+crosswalk `compliance/compliance-core.md` draws from a regime to its AWS controls. It is governance
+**guidance** for the report and the migration README, not a new emitted Terraform resource and
+not a certification. A control still fires only on its own Part 1 / Part 7 trigger; this mapping adds
+no obligation on its own. When no regime or AI-regime applies, Part 1's optional-hardening framing
+is unchanged and this crosswalk is descriptive only.
+
+The two frameworks, briefly:
+
+- **NIST AI RMF** — **Govern** (risk culture, accountability, policy), **Map** (establish the context
+  and categorize the system, its use, and its jurisdiction), **Measure** (analyze, benchmark, and
+  monitor risk with metrics, evals, and logs), **Manage** (treat, prioritize, and respond to the
+  mapped and measured risk).
+- **ISO/IEC 42001** — an AI management system: **Clause 6.1** (risk and AI-impact assessment),
+  **Clause 8** (operational controls), **Clause 9.1** (monitoring and measurement), and Annex A
+  controls **A.5** (AI system impact assessment), **A.6.2** (AI system life cycle), **A.7** (data for
+  AI), **A.8** (information for interested parties), **A.9** (responsible use of AI systems).
+
+| Posture control | Source | NIST AI RMF | ISO/IEC 42001 |
+| --------------- | ------ | ----------- | ------------- |
+| Guardrail content + prompt-attack filters | Part 1 rows 1, 3 | Manage, Measure | A.6.2, 8 |
+| Sensitive-information (PII/PHI/cardholder) filter | Part 1 row 2 | Manage, Map | A.7, 8 |
+| Contextual grounding / relevance | Part 1 row 4 | Measure | A.6.2 |
+| Network isolation (Bedrock VPC endpoints) | Part 1 row 5 | Manage | A.6.2, 8 |
+| Model-invocation logging + KMS | Part 1 row 6 | Measure, Govern | 9.1, A.6.2 (event logging) |
+| Least-privilege IAM / `GuardrailIdentifier` | Part 1 row 7 / Part 4 | Govern, Manage | 8 |
+| CMK encryption of guardrails, KB, agent memory, customization | Part 1 row 8 | Manage | 8, A.7 |
+| Agent tool-scoping + human-in-the-loop | Part 1 row 9 | Manage, Govern | A.9 |
+| Safety / jailbreak eval | Part 1 row 10 / Part 6 | Measure | 9.1, A.6.2 (verification & validation) |
+| Per-principal token budget + throttle (OWASP LLM10) | Part 1 row 11 | Manage | 8 |
+| Risk-management system (Art. 9) | Part 7 high-risk | Govern, Map, Measure, Manage | 6.1, A.5 |
+| Human oversight (Art. 14) | Part 7 high-risk | Govern, Manage | A.9, 8 |
+| System card / technical documentation (Art. 11) | Part 7 high-risk | Map, Measure | A.6.2 (system documentation), A.8 |
+| Cross-region-inference residency control | Part 7 high-risk + design residency gate | Map, Manage | A.7 (data provenance & location), 8 |
+| AI-interaction + AI-content disclosure (Art. 50) | Part 7 limited | Govern, Map | A.8 |
+| Conformity-assessment handoff (Art. 43) | Part 7 high-risk | Govern | Clauses 4–5, external audit |
+
+**Surface it** where the controls are enumerated for the reader: the report's AI-security-posture
+section and the migration README's hardening section, each rendered control named with the NIST
+function and the ISO clause it serves. (The AI-regulatory-posture section and the high-risk system
+card carry the EU AI Act obligations of Part 7, not this per-control crosswalk.) It is a mapping,
+not an attestation: an ISO/IEC 42001 certification and a NIST AI RMF profile are organizational
+programs outside this assessment.
+
 ## What a consuming skill supplies
 
 1. **Trigger** — invoke Part 1 when the design includes a Bedrock workload; read the
@@ -282,7 +460,12 @@ the provider stays responsible for its own classification and conformity assessm
 5. **AI regime (Part 7)** — read `design_constraints.ai_regime`; when it applies, add the
    tier's obligations to the report and, for high-risk, generate the `ai-system-card.md`
    migration artifact. Row 11 (per-principal token budget) is recommended on every workload,
-   free, tied to the Bedrock budget the migration already emits.
+   free, tied to the Bedrock budget the migration already emits. For high-risk, the cross-region
+   residency obligation restates the design-time residency gate (`design-ai.md` Step 1) as posture.
+6. **Framework mapping (Part 8)** — when a regime or AI-regime applies, name in the report's
+   AI-security-posture section and the migration README the NIST AI RMF function(s) and the
+   ISO/IEC 42001 clause(s) each rendered control maps to, per the Part 8 crosswalk. It is guidance,
+   not a new resource or an attestation.
 
 Identical for every skill that moves AI to Bedrock, regardless of source cloud.
 
@@ -301,6 +484,20 @@ All under `https://docs.aws.amazon.com/bedrock/latest/userguide/` or `aws.amazon
 - GuardDuty **AI Protection** plan — `guardduty/pricing/`
 - Endpoint capability matrix (Guardrails/logging runtime-only) — `bedrock-endpoint-policy.md` § Public comparison
 - OWASP Top 10 for LLM Applications 2025, **LLM10 Unbounded Consumption** (row 11) — `https://genai.owasp.org/llm-top-10/`
+
+## Sources — Data-retention / ZDR (Part 1 § Data-retention posture, verified 2026-12-15)
+
+Verified against the AWS Knowledge MCP server on 2026-12-15. The `*.html` pages are under
+`https://docs.aws.amazon.com/bedrock/latest/userguide/`:
+
+- Data-retention modes (`none` / `default` / `aws_review` / `provider_data_share`), account/project/Region/endpoint scope, the `inherit` default, and the "Enforcing retention policy with IAM" SCPs — `data-retention.html`
+- **Authoritative per-model list of what requires retention** (Covered Models: all OpenAI models except gpt-oss; GPT-6 Cyber requires retention with ZDR never available; Claude Fable 5 / 5.1 / 5.2 and Claude Mythos require `aws_review`; Claude models before Fable 5 and the gpt-oss models do not) — `abuse-detection.html`
+- **The ZDR-enforcement SCP** (the current two-statement, `Null`-guarded form covering `bedrock` and `bedrock-mantle`) and org-scope opt-in + per-Region `none` — `openai-zdr.html` § Control access to ZDR
+- OpenAI Private Safety Processing (customer-managed S3 + KMS, `default` mode; needs an SCP exception under a `none`-only policy) — `openai-private-safety-processing.html`
+- Enterprise Frontier Safeguards (EFS) / Enterprise Data Controls (EDC) for the Anthropic Claude Covered Models, and the `bedrock:TrustedAccessProgramOptIn` condition key — `anthropic-efs-enterprise-data-controls.html`
+- Claude Mythos 5 / 5.2 model cards (same underlying model as Fable; Cyber / Life Sciences Verification programs) — `model-card-anthropic-claude-mythos-5.html`, `model-card-anthropic-claude-mythos-5-2.html`
+- **Stale (do not cite for the SCP):** AWS Security Blog "enforce-zero-data-retention-on-amazon-bedrock-with-bedrock-projects-and-service-control-policies" — its single-statement policy predates `aws_review`, omits `bedrock-mantle`, `CreateProject` / `UpdateProject`, and the `Null` guard; superseded by `openai-zdr.html` / `data-retention.html`
+- Claude Fable 5.1 / 5.2 launch blogs; Amazon Bedrock model data-use re:Post
 
 ## Sources — EU AI Act and AI governance (Part 7, verified 2026-12-12)
 

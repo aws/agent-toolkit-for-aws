@@ -12,7 +12,8 @@ Shared warnings and constraints for all agentic migration paths. Loaded once by 
 > *operational* concerns — quotas, model lifecycle, AgentCore availability. For the Bedrock
 > **security** posture — Guardrails (PII / prompt-attack filters), PrivateLink / VPC endpoints,
 > model-invocation logging + KMS, least-privilege IAM with `bedrock:GuardrailIdentifier`
-> enforcement, and the safety eval — load `references/vendored/ai/ai-security-core.md`. It fires
+> enforcement, and the safety eval — see `ai-security-core.md`, which `design-ai.md` loads on
+> every Bedrock design (in the skills that run a Bedrock design phase and vendor it). It applies
 > whenever the design includes a Bedrock workload (agentic or not) and is driven by the
 > `compliance/compliance-core.md` data-classification answer. Do not duplicate its rows here.
 
