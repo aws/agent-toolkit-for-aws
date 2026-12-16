@@ -44,7 +44,20 @@ the consolidated line, per `estimation-infra.schema.json`: `line` is the
 breakdown line of its own), **`metric: "cloudtrail_data_events"`**, a numeric **`value`** = the
 default event count the priced mid implies (**`5000000`**, i.e. ~$5.00/mo at $0.10 per 100K —
 the mid of the $1–$10 band), **`unit: "events/month"`**, **`source: "default"`**. The reader
-sees — and can correct — that event count. The WORM Object Lock
+sees — and can correct — that event count.
+
+> **`usage_assumptions[]` shape — schema is authoritative.** `estimation-infra.schema.json`
+> defines `line` as the `projected_costs.breakdown` line a quantity feeds, so the entry above
+> uses `line: "compliance-posture"` with the data-events quantity as its `metric`. The shared
+> pricing note (`vendored/pricing/aws-infra-pricing.json` → `compliance_posture.cloudtrail_data_events._note`)
+> and `vendored/compliance/compliance-core.md` Part 5 still carry the older example wording
+> (`line: "cloudtrail_data_events"`, `metric: "data_events"`), which predates the schema
+> reconciliation. Where they disagree, **the schema form here wins** for the emitted artifact —
+> the mismatch is label-only (same priced number, same `compliance_posture.cloudtrail_data_events`
+> rate) and the canonical note / Part 5 example are corrected in the shared-compliance follow-up,
+> not in this azure PR.
+
+The WORM Object Lock
 preset itself adds **S3 storage only** (no new rate row); FIPS endpoints, CMK and VPC
 endpoints reuse their existing rows. When the vertical is `general`, `govtech` or `edtech`,
 no data-events row is added.

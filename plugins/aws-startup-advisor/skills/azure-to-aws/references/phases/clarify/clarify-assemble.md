@@ -132,9 +132,9 @@ one is answered. Do not invent a default to get past the gate; do not treat sile
 answer. **The one exception is `vertical` (CQ0)** — the single ESSENTIAL row that carries a
 documented `default` (`general`). It is asked in this batch (before Q-A1c) so a regulated
 estate is never silently defaulted, but because it is defaultable a skip resolves it to
-`general` and records it like a defaulted row (see the completion gate below and
-`schema-preferences.md`); it never blocks the phase. Every other ESSENTIAL row still has no
-default and null still blocks.
+`general` recorded **on the row** (`chosen_by: "default"`, `source: "default:CQ0"`), **not** in
+`metadata.questions_defaulted[]` (see the completion gate below and `schema-preferences.md`);
+it never blocks the phase. Every other ESSENTIAL row still has no default and null still blocks.
 
 **Vertical question (CQ0, presented before Q-A1c).** Present **CQ0** ("What industry or sector
 does this workload primarily serve?") from `references/vendored/clarify/clarify-compliance.md`
