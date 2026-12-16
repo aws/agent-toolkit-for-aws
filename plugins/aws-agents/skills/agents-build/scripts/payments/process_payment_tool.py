@@ -255,6 +255,7 @@ def _paid_outcome(retry_response, **fields):
         **fields,
     }
     if not result["payment_made"]:
+        result["payment_processed"] = True  # the budget was spent even though the merchant didn't deliver
         result["error"] = (f"A payment was processed, but the merchant answered HTTP {retry_response.status_code}. "
                            + DO_NOT_PAY_AGAIN)
     return result
@@ -288,7 +289,8 @@ def x402_fetch(url, method="GET", json_body=None):
     json_body: optional JSON request body, as an object, for endpoints that take one. The same body
       is sent with the first request and with the paid retry.
 
-    Returns a JSON string with status_code, body, and (on payment) payment_made.
+    Returns a JSON string with status_code, body, and (on payment) payment_made. After a processed payment
+    that didn't deliver, payment_processed is true and error says not to pay again without asking the user.
     """
     # Resolve and vet the host ONCE; every request below goes to that same vetted IP address.
     target, url_error = _pin_url(url)
@@ -343,6 +345,6 @@ def x402_fetch(url, method="GET", json_body=None):
         "error": f"Paid and retried {MAX_PAYMENT_ATTEMPTS} times but the merchant still returned 402 "
                  "(transient on-chain settlement). A payment may have settled. " + DO_NOT_PAY_AGAIN,
         "body": response.text,
-        "payment_made": False,
+        "payment_processed": True,  # settlement is unknown, so don't claim the payment was or wasn't made
         "payment_attempts": MAX_PAYMENT_ATTEMPTS,
     })

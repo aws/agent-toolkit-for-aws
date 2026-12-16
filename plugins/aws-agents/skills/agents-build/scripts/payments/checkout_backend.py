@@ -103,6 +103,16 @@ def status(payment_intent_id, user_id):
     }
 
 
+SANDBOX_ROUTES = ("/api/status", "/api/approval-url", "/api/start", "/api/authorize", "/api/capture", "/api/cancel")
+
+
+def _assert_sandbox_intent(payment_intent_id, user_id):
+    """Sandbox server only: act only on intents of the connector that _assert_sandbox() checked is not LIVE."""
+    intent = _manager.get_payment_intent(payment_intent_id=payment_intent_id, user_id=user_id)
+    if intent.get("paymentConnectorId") != PAYMENT_CONNECTOR_ID:
+        raise CheckoutError("This sandbox server handles only payment intents of its PAYMENT_CONNECTOR_ID.")
+
+
 def create_approval_url(payment_intent_id, user_id, parent_origin):
     """Return the approval URL for the checkout page. Never log it or send it to the agent."""
     approval = _manager.create_buyer_approval_url(
@@ -265,6 +275,9 @@ def serve(port):
                 body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 65536)) or b"{}")
                 intent_id = body["paymentIntentId"]
                 path = urlsplit(self.path).path
+                if path not in SANDBOX_ROUTES:
+                    return self._send(404, {"error": "not found"})
+                _assert_sandbox_intent(intent_id, user_id)  # a LIVE connector's intent is never driven from here
                 if path == "/api/status":
                     result = status(intent_id, user_id)
                 elif path == "/api/approval-url":

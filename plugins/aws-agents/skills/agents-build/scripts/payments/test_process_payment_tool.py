@@ -153,7 +153,20 @@ class PinningTest(unittest.TestCase):
                                    lambda r: next(responses))
         self.assertEqual(result["status_code"], 503)
         self.assertFalse(result["payment_made"])
+        self.assertTrue(result["payment_processed"])
         self.assertIn("Do not pay again", result["error"])
+
+    def test_wallet_retries_exhausted_do_not_claim_the_payment_failed(self):
+        tool._manager = mock.Mock(generate_payment_header=mock.Mock(return_value={"PAYMENT-SIGNATURE": "proof"}))
+        result, recorder, _ = self._fetch("https://merchant.example/paid", lambda *a, **k: _addrinfo(PUBLIC_IP),
+                                          lambda r: httpx.Response(402, json={"x402Version": 2, "accepts": []}))
+        self.assertEqual(result["status_code"], 402)
+        self.assertNotIn("payment_made", result)
+        self.assertTrue(result["payment_processed"])
+        self.assertIn("Do not pay again", result["error"])
+        self.assertEqual(len(recorder.requests), 1 + tool.MAX_PAYMENT_ATTEMPTS)
+        tokens = {c.kwargs["client_token"] for c in tool._manager.generate_payment_header.call_args_list}
+        self.assertEqual(len(tokens), 1)  # every replay reuses the fetch's idempotency token
 
     def test_path_parameters_are_kept(self):
         result, recorder, _ = self._fetch("https://merchant.example/item;variant=blue?q=1",
@@ -300,6 +313,7 @@ class AwsBillingTest(unittest.TestCase):
         self.assertEqual(tool._manager.process_payment.call_count, 1)
         self.assertEqual(result["status_code"], 402)
         self.assertFalse(result["payment_made"])
+        self.assertTrue(result["payment_processed"])
         self.assertIn("Do not pay again", result["error"])  # the session budget was already charged
 
 

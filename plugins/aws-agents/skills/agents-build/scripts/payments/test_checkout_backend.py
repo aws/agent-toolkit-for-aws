@@ -31,6 +31,7 @@ class _Manager:
 
     def __init__(self):
         self.calls, self.approval, self.status = [], "BUYER_APPROVAL_REQUIRED", "CREATED"
+        self.connector = "connector-1"
 
     def _record(self, name, kwargs):
         self.calls.append((name, kwargs))
@@ -38,6 +39,7 @@ class _Manager:
     def get_payment_intent(self, **kwargs):
         self._record("get", kwargs)
         return {"paymentIntentId": kwargs["payment_intent_id"], "status": self.status, "captureStrategy": "FUTURE",
+                "paymentConnectorId": self.connector,
                 "buyerApprovalStatus": self.approval, "checkoutDetails": {"totalAmount": {"currency": "USD"}}}
 
     def create_buyer_approval_url(self, **kwargs):
@@ -205,6 +207,7 @@ class SandboxServerTest(unittest.TestCase):
     def setUp(self):
         self.manager.calls.clear()
         self.manager.approval, self.manager.status = "BUYER_APPROVAL_REQUIRED", "CREATED"
+        self.manager.connector = "connector-1"
 
     def _request(self, method, path, body=None, host=None, origin="default", content_type="application/json"):
         host = host or f"localhost:{self.port}"
@@ -272,6 +275,16 @@ class SandboxServerTest(unittest.TestCase):
         token = self.manager.last("capture")["client_token"]
         self._request("POST", "/api/capture", {"paymentIntentId": "pi-1"})
         self.assertEqual(self.manager.last("capture")["client_token"], token)  # a page retry repeats the same capture
+
+    def test_another_connectors_intent_is_refused(self):
+        # A LIVE connector on the same manager must not be driven by the sandbox server.
+        self.manager.connector, self.manager.approval = "live-connector", "BUYER_APPROVAL_CONFIRMED"
+        for path in ("/api/status", "/api/approval-url", "/api/start", "/api/authorize", "/api/capture"):
+            with self.subTest(path=path):
+                status, body = self._request("POST", path, {"paymentIntentId": "pi-1"})
+                self.assertEqual(status, 409)
+                self.assertIn("PAYMENT_CONNECTOR_ID", body["error"])
+        self.assertEqual({name for name, _ in self.manager.calls}, {"get"})
 
     def test_unknown_routes_and_bad_bodies_fail_closed(self):
         self.assertEqual(self._request("POST", "/api/refund", {"paymentIntentId": "pi-1"})[0], 404)
