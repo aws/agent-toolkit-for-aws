@@ -651,13 +651,26 @@ def test_heroku_clarify_applies_part2b_vertical_bias_on_skipped_cq() -> None:
     flat = _flat(HEROKU_CLARIFY)
     assert "Vertical bias on a skipped CQ" in flat
     assert "strongest of" in flat
-    assert "default:vertical-" in flat
+    # The biased skip stays inside the sources enum and records attribution separately
+    # (sources.<CQ> is never widened to a "default:vertical-*" value).
+    assert "default:vertical-" not in flat
+    assert '`sources.<CQ>: "default"`' in flat
+    assert "metadata.vertical_biased_defaults" in flat
     assert "CQ3 `audit_log_retention_years`" in flat and "**`6`**" in flat
     assert "CQ2 `key_management`" in flat and "**`cmk`**" in flat
     assert "CQ4 `network_isolation`" in flat and "**`no_public`**" in flat
     assert "CQ1 `data_classification`" in flat and '**`\"pii\"`**' in flat
     # CQ0 now has a Defaults Table row.
     assert "CQ0 — Vertical / industry" in flat
+
+
+def test_heroku_vertical_biased_defaults_stays_in_sources_enum() -> None:
+    # clarify-assemble documents the metadata field + keeps the sources enum at user/extracted/default.
+    assemble = _read(HEROKU / "references" / "phases" / "clarify" / "clarify-assemble.md")
+    assert "metadata.vertical_biased_defaults" in assemble
+    assert '`"user"`, `"extracted"`, or `"default"`' in assemble
+    # generate-report reads the metadata field to attribute the raised default.
+    assert "metadata.vertical_biased_defaults" in _read(HEROKU_GEN_REPORT)
 
 
 def test_heroku_runbook_carries_worm_fips_and_edtech_steps() -> None:
