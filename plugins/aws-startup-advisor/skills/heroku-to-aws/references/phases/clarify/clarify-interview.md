@@ -433,7 +433,8 @@ Region and never emits a control on its own: a regime (Q2) or a CQ answer still 
 `general`/`fintech`/`healthcare`/`govtech`/`edtech`.
 
 **Default:** `vertical: "general"` — reachable only via an explicit skip ("use defaults for the
-rest"); record `chosen_by: "default"` with a `source` naming this question (`default:CQ0`).
+rest"); record `chosen_by: "default"` and `sources.CQ0: "default"` (matching `clarify-assemble.md`
+item 14), and list `CQ0` in `metadata.questions_defaulted`.
 
 ---
 
@@ -466,6 +467,17 @@ rest"); record `chosen_by: "default"` with a `source` naming this question (`def
 > _Fires only when `global.compliance` contains a deep-posture regime — one or more of `soc2`, `pci`, `hipaa`, `fedramp` (a `fedramp` value arrives through Q2 option 5). `none`, `unknown`, or a list that is only `gdpr`/`ccpa` does not fire these — the same gate `terraform/compliance.tf` and the Estimate compliance posture use. When it does not fire, write none of the four `global` fields below and list `CQ1`–`CQ4` in `metadata.questions_skipped_not_applicable`._
 
 When a deep-posture regime is present, ask these as a short follow-up to Q2 so the regulated-industry posture `terraform/compliance.tf` provisions is driven by stated answers, not guessed. A skipped or "not sure" answer takes the regime default from `references/vendored/compliance/compliance-core.md` Part 2 (strongest across multiple regimes) with `sources.<CQ>: "default"`; an answered one is `"user"`. List each in `questions_asked` or `questions_defaulted`.
+
+**Vertical bias on a skipped CQ (compliance-core Part 2b; applied here because the heroku clarify window does not load `compliance-core.md`).** When `design_constraints.vertical ≠ general`, a **skipped** CQ takes the **strongest of** its Part 2 regime default and the Part 2b per-vertical bias below — the user's own answer always wins over both, and a CQ the user answered is never biased. "Strongest" means the more protective value (a longer retention, `cmk` over `aws_managed`, `no_public` over `private_preferred`, a superset of data classes). Record the biased value with `sources.<CQ>: "default:vertical-<vertical>"` (e.g. `default:vertical-fintech`) instead of the plain `"default"`, so the report row and the evidence artifact can attribute it. The biases:
+
+| Vertical | Biases a skipped… | to | Why |
+| --- | --- | --- | --- |
+| `fintech` | CQ3 `audit_log_retention_years` | **`6`** | SEC 17a-4 / FINRA 4511 records floor (stronger than the soc2/pci 1-year default) |
+| `healthcare` | CQ2 `key_management` | **`cmk`** | HITRUST / 42 CFR Part 2 key-control expectation |
+| `govtech` | CQ4 `network_isolation` | **`no_public`** | CJIS / FedRAMP VPC-only data plane |
+| `edtech` | CQ1 `data_classification` | adds **`"pii"`** | FERPA / COPPA minors' PII (union with any regime default) |
+
+The fintech CQ3 → 6 bias here is the _audit-log_ default only; the fintech _records_ buckets carry a separate hard SEC 17a-4 floor of `max(CQ3, 6)` applied in Generate (compliance-core Part 3b WORM preset), independent of this. When `vertical` is `general`, no bias fires and each skipped CQ takes its plain Part 2 default.
 
 | Q | Prompt | Writes | Part 2 default |
 | --- | --- | --- | --- |
@@ -1402,11 +1414,12 @@ writes the field and `sources.Q17` without a reprice or scenario rebase
 | Question                  | Default                                 | Constraint                                                                                                  |
 | ------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Q1 — Region               | 1 (us-east-1)                           | `target_region: "us-east-1"`                                                                                |
+| CQ0 — Vertical / industry | `general`                               | `design_constraints.vertical: {value: "general", chosen_by: "default"}`, `sources.CQ0: "default"` (a no-op; never inferred from discovery) |
 | Q2 — Compliance           | 1 (none)                                | `compliance: "none"`                                                                                        |
-| CQ1 — Data classification | compliance-core Part 2 regime default   | `data_classification: <regime default>` (e.g. `["cardholder"]` for `pci`) — fires only when CQ1–CQ4 apply |
-| CQ2 — Key management      | compliance-core Part 2 regime default   | `key_management: "cmk"`, or `"hsm"` for `fedramp`                                                           |
-| CQ3 — Audit log retention | compliance-core Part 2 regime default   | `audit_log_retention_years: <1, 3, or 6 by regime>`                                                         |
-| CQ4 — Network isolation   | compliance-core Part 2 regime default   | `network_isolation: "private_preferred"`, or `"no_public"` for `pci`/`hipaa`/`fedramp`                      |
+| CQ1 — Data classification | compliance-core Part 2 regime default (strongest with the Part 2b vertical bias when `vertical ≠ general`) | `data_classification: <regime default>` (e.g. `["cardholder"]` for `pci`); `edtech` adds `"pii"` — fires only when CQ1–CQ4 apply |
+| CQ2 — Key management      | compliance-core Part 2 regime default (strongest with the Part 2b vertical bias when `vertical ≠ general`) | `key_management: "cmk"`, or `"hsm"` for `fedramp`; `healthcare` biases a skip to `"cmk"`                    |
+| CQ3 — Audit log retention | compliance-core Part 2 regime default (strongest with the Part 2b vertical bias when `vertical ≠ general`) | `audit_log_retention_years: <1, 3, or 6 by regime>`; `fintech` biases a skip to `6`                        |
+| CQ4 — Network isolation   | compliance-core Part 2 regime default (strongest with the Part 2b vertical bias when `vertical ≠ general`) | `network_isolation: "private_preferred"`, or `"no_public"` for `pci`/`hipaa`/`fedramp`; `govtech` biases a skip to `"no_public"` |
 | Q3 — Availability         | 2 (multi-az)                            | `availability: "multi-az"`                                                                                  |
 | Q4 — Maintenance          | 4 (flexible)                            | `maintenance_window: "flexible"`                                                                            |
 | Q5 — Env naming           | 1 (production)                          | `environment_naming: "production"`                                                                          |

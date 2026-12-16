@@ -151,7 +151,7 @@ data "aws_availability_zones" "available" {
 
 - `region` value: Use `var.aws_region` (populated from `preferences.json.global.target_region`)
 - `MigrationId` tag: Use the migration run ID from `.phase-status.json`
-- **FIPS endpoints (govtech vertical only).** When `preferences.design_constraints.vertical` is `govtech` **and** a real regime fires `compliance.tf` (Step 1.6), add `use_fips_endpoint = true` to **this single `provider "aws"` block** — the one Part 3b control that edits `main.tf` rather than adding to `compliance.tf`. Do **not** emit a second `provider "aws"` block in `compliance.tf` (a duplicate provider configuration fails `terraform validate`). Because the edit lives in `main.tf`, deleting `compliance.tf` does not turn FIPS off; the runbook notes this. Omit it for every other vertical.
+- **FIPS endpoints (govtech vertical only).** When `preferences.design_constraints.vertical` is `govtech` **and** a real regime fires `compliance.tf` (Step 1.6) **and** `global.target_region` is a Region that has FIPS endpoints, add `use_fips_endpoint = true` to **this single `provider "aws"` block** — the one Part 3b control that edits `main.tf` rather than adding to `compliance.tf`. Do **not** emit a second `provider "aws"` block in `compliance.tf` (a duplicate provider configuration fails `terraform validate`). **Region gate (required):** AWS publishes FIPS 140-3 endpoints only for **US (`us-east-1`, `us-east-2`, `us-west-1`, `us-west-2`), Canada (`ca-central-1`, `ca-west-1`) and GovCloud (`us-gov-east-1`, `us-gov-west-1`)** Regions ([AWS FIPS](https://aws.amazon.com/compliance/fips/)). In any other Region (Q1 offers `eu-west-1`, `eu-central-1`, `ap-southeast-1`, `ap-northeast-1`, or "other"), `use_fips_endpoint = true` makes the provider call a `*-fips` hostname that does not exist, so `plan`/`apply` fails even though `validate` passes. When `target_region` is **not** in that list, **do not emit the setting**; instead add a `compliance.tf` header note and a `generation-warnings.json` entry that FIPS endpoints were requested by the govtech vertical but are unavailable in `<target_region>`, and that the user must choose a FIPS-enabled Region to use them. Because the edit lives in `main.tf`, deleting `compliance.tf` does not turn FIPS off; the runbook notes this. Omit it for every other vertical.
 
 ---
 
@@ -376,10 +376,16 @@ Part 3b, its **WORM retention preset**, and Part 4 item 6. `vertical: general` a
   the resolved CQ3 for healthcare, never hard-coded). Emit it **LIVE** (not commented-out), with
   the irreversibility caution and the two WORM variables shown in compliance-core.md Part 3b.
   Declare both WORM variables (`records_bucket_name`, `records_retention_years`) in `variables.tf`
-  per that block — `records_retention_years` with **no default** — and write the per-vertical
-  value into `terraform.tfvars.example` (fintech the `max(CQ3, 6)` floor, e.g. `6`; healthcare the
-  resolved CQ3, never raised to 6), so `terraform validate` passes and the lock is never applied
-  implicitly. The runbook (MIGRATION_GUIDE.md) carries the confirm-before-lock gate.
+  per that block — `records_retention_years` with **no default** — and write them into
+  `terraform.tfvars.example` (`generate-terraform-finish.md` Step 11: `records_bucket_name` as a
+  `TODO` placeholder, `records_retention_years` uncommented at the per-vertical floor — fintech
+  `max(CQ3, 6)`, e.g. `6`; healthcare the resolved CQ3, never raised to 6), so `terraform validate`
+  passes and the lock is never applied implicitly. **Opt-out note:** because both variables live in
+  `variables.tf` with no default, deleting `compliance.tf` (the costed opt-out) requires **also
+  removing these two variables** from `variables.tf`/tfvars — the same two-step opt-out
+  `baseline.tf`'s contact variables use — or `terraform plan -input=false` fails with "No value for
+  required variable `records_retention_years`" even though nothing references it. MIGRATION_GUIDE.md
+  Phase 1 documents both steps, alongside the confirm-before-lock gate.
 - **CloudTrail data events** (fintech, healthcare) on the records buckets — emit a **separate,
   data-events-only** `aws_cloudtrail` in `compliance.tf` (`include_management_events = false`, with
   S3 data-event selectors scoped to the records buckets). Give it its **own dedicated log bucket in
@@ -397,10 +403,14 @@ Part 3b, its **WORM retention preset**, and Part 4 item 6. `vertical: general` a
   trail — a resource may be declared once, and a selector referencing the records bucket would break
   `terraform validate` the moment a user deletes `compliance.tf`.
 - **FIPS endpoints** (govtech) — set `use_fips_endpoint = true` on **the single `provider "aws"`
-  block in `main.tf`** (Step 1), gated on the vertical/regime. Do **not** emit a second
-  `provider "aws"` in `compliance.tf` — a duplicate provider configuration fails `terraform validate`.
-  This is the one Part 3b control that edits `main.tf` rather than adding to `compliance.tf`; the
-  runbook notes that a user deleting `compliance.tf` keeps FIPS on.
+  block in `main.tf`** (Step 1), gated on the vertical/regime **and** on `target_region` having FIPS
+  endpoints (US / Canada / GovCloud only — see the Step 1 FIPS Region gate). In a non-FIPS Region,
+  emit **nothing** for FIPS and record the unavailability in the `compliance.tf` header note and
+  `generation-warnings.json`, so a `plan`/`apply` against a non-existent `*-fips` hostname cannot
+  happen. Do **not** emit a second `provider "aws"` in `compliance.tf` — a duplicate provider
+  configuration fails `terraform validate`. This is the one Part 3b control that edits `main.tf`
+  rather than adding to `compliance.tf`; the runbook notes that a user deleting `compliance.tf`
+  keeps FIPS on.
 - **Data-minimization lifecycle** (edtech) — a short S3 lifecycle `expiration` on minors'-data
   buckets, emitted **commented-out** (an `expiration` deletes objects): a `# UNCOMMENT TO ENABLE —
   DELETES OBJECTS` header, a `MIGRATION_GUIDE.md` confirm step, and an expiration-days variable with

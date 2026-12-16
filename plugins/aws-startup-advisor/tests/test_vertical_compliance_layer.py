@@ -477,6 +477,68 @@ def test_heroku_pricing_cache_has_the_cloudtrail_data_events_row() -> None:
     assert "priced at us-east-1 (unmultiplied)" in ct
 
 
+# --- Review-feedback fixes on the heroku slice (PR #996 threads) ---
+
+HEROKU_GEN_DOCS = HEROKU / "references" / "phases" / "generate" / "generate-docs.md"
+HEROKU_GEN_FINISH = HEROKU / "references" / "phases" / "generate" / "generate-terraform-finish.md"
+
+
+def test_heroku_clarify_applies_part2b_vertical_bias_on_skipped_cq() -> None:
+    # Heroku's clarify window does not load compliance-core, so the Part 2b bias is inlined.
+    flat = _flat(HEROKU_CLARIFY)
+    assert "Vertical bias on a skipped CQ" in flat
+    assert "strongest of" in flat
+    assert "default:vertical-" in flat
+    assert "CQ3 `audit_log_retention_years`" in flat and "**`6`**" in flat
+    assert "CQ2 `key_management`" in flat and "**`cmk`**" in flat
+    assert "CQ4 `network_isolation`" in flat and "**`no_public`**" in flat
+    assert "CQ1 `data_classification`" in flat and '**`\"pii\"`**' in flat
+    # CQ0 now has a Defaults Table row.
+    assert "CQ0 — Vertical / industry" in flat
+
+
+def test_heroku_runbook_carries_worm_fips_and_edtech_steps() -> None:
+    flat = _flat(HEROKU_GEN_DOCS)
+    # WORM confirm-before-lock gate, ordered BEFORE the first apply.
+    assert "because it is irreversible" in flat
+    assert "before the first `apply`" in flat
+    # FIPS persists in main.tf after deleting compliance.tf; FIPS is Region-gated.
+    assert "FIPS endpoints" in flat and "does **not** turn FIPS off" in flat
+    assert "US, Canada and GovCloud" in flat
+    # edtech data-minimization confirm step.
+    assert "Data-minimization lifecycle" in flat and "deletes objects" in flat.lower()
+
+
+def test_heroku_fips_is_region_gated() -> None:
+    flat = _flat(HEROKU_GEN_TF)
+    assert "Region gate (required)" in flat
+    # US / Canada / GovCloud region ids are named so a non-FIPS region emits nothing.
+    for r in ("us-east-1", "ca-central-1", "us-gov-west-1"):
+        assert r in flat, r
+    assert "do not emit the setting" in flat.lower() or "do **not** emit the setting" in flat
+    assert "generation-warnings.json" in flat
+
+
+def test_heroku_worm_vars_are_wired_end_to_end() -> None:
+    # The Step 11 tfvars.example template carries the records_* block.
+    finish = _read(HEROKU_GEN_FINISH)
+    assert "records_bucket_name" in finish and "records_retention_years" in finish
+    # The opt-out of deleting compliance.tf is documented as two-step (vars have no default).
+    tf = _flat(HEROKU_GEN_TF)
+    assert "also\n  removing these two variables".replace("\n  ", " ") in tf or "also removing these two variables" in tf
+    docs = _flat(HEROKU_GEN_DOCS)
+    assert "two-step" in docs and "records_bucket_name" in docs
+
+
+def test_heroku_cloudtrail_data_events_has_a_default_count() -> None:
+    cache = _read(HEROKU_PRICING)
+    assert "1,000,000 events/month" in cache
+    assert "Default event count" in cache
+    est = _read(HEROKU_ESTIMATE_COMPLIANCE)
+    assert "1,000,000 events/month" in est
+    assert '`value: 1000000`' in est
+
+
 def test_vertical_general_adds_nothing_downstream() -> None:
     """The default general vertical must be documented as a no-op across every surface, so a run that
     never answers CQ0 behaves exactly like today."""
