@@ -333,10 +333,11 @@ per its **Part 4**:
     trail, and the trail's own `depends_on` the policy then cycles in `terraform validate`). Give the
     trail `depends_on = [aws_s3_bucket_policy.records_trail_logs]` so the policy exists before
     CloudTrail validates it (else `InsufficientS3BucketPolicyException` at apply), and set the trail's
-    `s3_bucket_name` to this bucket. Do **not** reuse the baseline CloudTrail log bucket from the Step
-    1.5 compliance-conditional section: its policy is scoped by `aws:SourceArn` to the baseline trail
-    only, and pointing a second trail at it both fails at apply and makes `compliance.tf` depend on
-    `baseline.tf`. A dedicated bucket keeps `compliance.tf` self-contained and deletable. Do **not**
+    `s3_bucket_name` to this bucket. Do **not** reuse `aws_s3_bucket.cloudtrail_logs` from `baseline.tf`
+    (Step 1.5 item 5): its policy is scoped by `aws:SourceArn` to the baseline trail
+    (`aws_cloudtrail.baseline`) only, and pointing a second trail at it both fails at apply and makes
+    `compliance.tf` depend on `baseline.tf`. A dedicated bucket keeps `compliance.tf` self-contained
+    and deletable. Do **not**
     add selectors to the baseline trail (management-events only): a resource may be declared once, and
     a selector referencing the records bucket would break `terraform validate` the moment a user
     deletes `compliance.tf`.
