@@ -333,6 +333,127 @@ def test_the_security_appendix_names_only_the_regimes_pii_widening(tmp_path: Pat
     assert "cardholder data" not in html and "health identifiers" not in html
 
 
+# --------------------------------------------------------------------------- Data-retention posture (ZDR, AQ2)
+
+def _ctx_with_retention(tmp_path: Path, mode: str | None, row_posture=None, rollup=None, compliance=None, sub="r", model_id=None):
+    ctx = REPORT.gather(_run(tmp_path / sub, "bma-estimate-measured"))
+    dc = ctx["data"]["preferences.json"]["design_constraints"]
+    if compliance is not None:
+        dc["compliance"]["value"] = compliance
+    if mode is not None:
+        dc["data_retention_mode"] = {"value": mode, "chosen_by": "user"}
+    arch = ctx["data"]["aws-design-ai.json"]["ai_architecture"]
+    if model_id is not None:
+        arch["bedrock_models"][0]["aws_model_id"] = model_id
+    if row_posture is not None:
+        arch["bedrock_models"][0]["retention_posture"] = row_posture
+    if rollup is not None:
+        arch["retention_posture"] = rollup
+    return ctx
+
+
+def test_retention_posture_is_silent_without_a_confirmed_mode_or_posture(tmp_path: Path) -> None:
+    # Base fixture: compliance ["none"], no data_retention_mode, no retention_posture → nothing to
+    # disclose, so the block is empty and (without a regime) the security appendix stays dropped.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    assert REPORT._retention_block(ctx) == ""
+    assert "appendix-security" not in REPORT.sections_for(ctx)
+
+
+def test_retention_posture_renders_without_a_compliance_regime(tmp_path: Path) -> None:
+    # Finding #2: AQ2 is regime-independent. A none-mode design with a per-target posture surfaces the
+    # retention posture in the security appendix even though no compliance regime was selected.
+    # The target is a genuinely none-capable model (gpt-oss, excluded from retention), so zdr_enforced
+    # is a posture the validator accepts — not a general OpenAI model, which it rejects under mode none.
+    ctx = _ctx_with_retention(tmp_path, "none", row_posture="zdr_enforced", rollup="zdr_enforced",
+                              model_id="openai.gpt-oss-120b")
+    assert REPORT._regimes(ctx["data"]["preferences.json"]) == []
+    assert "appendix-security" in REPORT.sections_for(ctx)
+    html = REPORT.render_security(ctx)
+    assert "Bedrock data-retention posture" in html
+    assert "<code>none</code>" in html and "zero data retention (ZDR) required" in html
+    assert "openai.gpt-oss-120b" in html and "runs under zero data retention" in html
+    assert "Overall posture:" in html
+    # no guardrail / IAM content without a regime — the section implies no unbuilt posture
+    assert "bedrock:GuardrailIdentifier" not in html and "ApplyGuardrail" not in html
+
+
+def test_retention_posture_is_fail_closed_for_a_non_none_mode(tmp_path: Path) -> None:
+    # aws_review: retention applies; the report must NOT assert ZDR/none and defers none-capability
+    # to abuse-detection.html.
+    ctx = _ctx_with_retention(tmp_path, "aws_review")
+    html = REPORT.render_security(ctx)
+    assert "<code>aws_review</code>" in html
+    assert "not assumed here" in html and "abuse-detection.html" in html
+    assert "runs under zero data retention" not in html
+
+
+def test_retention_posture_unknown_mode_discloses_only_with_a_recorded_posture(tmp_path: Path) -> None:
+    # unknown + no posture → silent. unknown + a recorded posture (a Covered Model flagged
+    # aws_review_required) → disclose with the not-confirmed caveat, but still no ZDR claim.
+    silent = _ctx_with_retention(tmp_path, "unknown", sub="silent")
+    assert REPORT._retention_block(silent) == ""
+    disclosed = _ctx_with_retention(tmp_path, "unknown", row_posture="aws_review_required", sub="disclosed")
+    html = REPORT.render_security(disclosed)
+    assert "not confirmed" in html and "no target was treated as running under zero data retention" in html
+    assert "retention applies, disclosed as aws_review" in html
+    assert "runs under zero data retention" not in html
+
+
+def test_retention_posture_null_row_under_none_is_not_asserted_as_zdr(tmp_path: Path) -> None:
+    # Fail-closed: a row left without a posture under mode none must read "not assessed", never ZDR.
+    ctx = _ctx_with_retention(tmp_path, "none", rollup="excluded_retention_required")
+    html = REPORT.render_security(ctx)
+    assert "not assessed for zero data retention" in html
+    assert "<code>us.openai.gpt-5.6-terra</code>: runs under zero data retention" not in html
+
+
+def test_retention_posture_names_excluded_and_trusted_program(tmp_path: Path) -> None:
+    excluded = _ctx_with_retention(tmp_path, "none", row_posture="excluded_retention_required", sub="excluded")
+    assert "excluded — requires retention" in REPORT.render_security(excluded)
+    exception = _ctx_with_retention(tmp_path, "none", row_posture="trusted_program_exception", sub="exception")
+    assert "trusted-access program (OpenAI ZDR / PSP / EFS / EDC)" in REPORT.render_security(exception)
+
+
+def test_retention_posture_appends_to_the_compliance_security_appendix(tmp_path: Path) -> None:
+    # With a regime, the guardrail/IAM posture AND the retention block both render.
+    ctx = _ctx_with_retention(tmp_path, "none", row_posture="zdr_enforced", rollup="zdr_enforced",
+                              compliance=["hipaa"], model_id="openai.gpt-oss-120b")
+    html = REPORT.render_security(ctx)
+    assert "bedrock:GuardrailIdentifier" in html            # regime posture kept
+    assert "Bedrock data-retention posture" in html         # retention appended
+    assert "runs under zero data retention" in html
+
+
+def test_retention_posture_renders_end_to_end_without_a_regime(tmp_path: Path) -> None:
+    # A no-regime generated run with a retention posture writes a report whose security appendix
+    # carries the retention block and still passes both the self-check and the plugin validator.
+    run = _run(tmp_path, "bma-generate-same-model")  # compliance ["none"]
+
+    def set_mode(d):
+        d["design_constraints"]["data_retention_mode"] = {"value": "aws_review", "chosen_by": "user"}
+
+    def mark(d):
+        d["ai_architecture"]["retention_posture"] = "aws_review_required"
+        for r in d["ai_architecture"]["bedrock_models"]:
+            r["retention_posture"] = "aws_review_required"
+
+    _edit(run / "preferences.json", set_mode)
+    _edit(run / "aws-design-ai.json", mark)
+    code, out = _cli("write", str(run))
+    assert code == 0 and out["ok"] and "appendix-security" in out["sections"], out
+    text = _html(run)
+    assert '<section id="appendix-security">' in text and "Bedrock data-retention posture" in text
+    assert "<code>aws_review</code>" in text and "retention applies, disclosed as aws_review" in text
+    assert 'href="#appendix-security"' in text  # linked from the table of contents
+    code, out = _cli("check", str(run))
+    assert code == 0 and out["ok"], out
+    proc = subprocess.run([sys.executable, str(PLUGIN_VALIDATOR), str(run / "migration-report.html"), "--mode", "ai_only",
+                           "--estimation-ai", str(run / "estimation-ai.json"), "--migration-dir", str(run)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+
+
 # --------------------------------------------------------------------------- AI regulatory posture (B2)
 
 def _set_ai_regime(run: Path, tier: str, applies: bool) -> None:
@@ -438,6 +559,55 @@ def test_a_minimal_in_scope_run_shows_the_reclassification_note(tmp_path: Path) 
     REPORT.write(run, None)
     text = _html(run)
     assert '<section id="appendix-ai-regime">' in text and "minimal-risk" in text and "Re-classifying" in text
+
+
+# --------------------------------------------------------------------------- NIST / ISO framework mapping (slice 2)
+
+def test_the_security_appendix_names_the_nist_iso_framework_mapping(tmp_path: Path) -> None:
+    # The posture controls are mapped to the NIST AI RMF functions and ISO/IEC 42001, as a governance
+    # crosswalk (ai-security-core.md Part 8) — guidance, never a claimed certification.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    html = REPORT.render_security(ctx)
+    assert "Framework mapping" in html and "NIST AI RMF" in html and "ISO/IEC 42001" in html
+    for fn in ("Govern", "Measure", "Manage"):
+        assert fn in html, fn
+    # F1: the mapping is built from the controls actually rendered, each paired with an ISO/IEC
+    # 42001 clause — and it must not point the reader at a Part 8 crosswalk file they do not have.
+    for control in ("Guardrail", "least-privilege IAM", "model-invocation logging", "VPC endpoint"):
+        assert control in html, control
+    for clause in ("clause 8", "clause 9.1", "Annex A.6.2"):
+        assert clause in html, clause
+    assert "Part 8" not in html and "crosswalk" not in html
+    assert "not an ISO/IEC 42001 certification" in html  # a mapping, not an attestation
+
+
+def test_no_compliance_run_shows_no_framework_mapping(tmp_path: Path) -> None:
+    # The mapping lives in the security appendix, which a no-regime run never renders: additive, behavior-preserving.
+    run = _run(tmp_path, "bma-generate-same-model")  # compliance is ["none"]
+    REPORT.write(run, None)
+    assert "Framework mapping:" not in _html(run)
+
+
+def test_a_high_risk_run_names_the_cross_region_residency_obligation(tmp_path: Path) -> None:
+    # Slice 2 restates the design-time residency gate as a high-risk obligation with its mitigation.
+    text = REPORT.render_ai_regime(_regime_ctx(tmp_path, ["hipaa"]))
+    assert "cross-region inference" in text and ("residency" in text or "single-Region" in text)
+    assert "in-Region" in text or "disable cross-region inference" in text
+    # the regulatory posture intro names the NIST/ISO frameworks without pointing the reader at a
+    # Part 8 crosswalk file they do not have (F1)
+    assert "informed by the NIST AI RMF" in text and "ISO/IEC 42001" in text
+    assert "Part 8" not in text and "crosswalk" not in text
+
+
+def test_a_limited_risk_run_omits_the_residency_obligation(tmp_path: Path) -> None:
+    # Residency is a high-risk obligation; a limited-risk posture must not surface it (additive, tier-gated).
+    run = _run(tmp_path, "bma-estimate-measured")
+    _set_ai_regime(run, "limited", True)
+    REPORT.write(run, None)
+    regime = _html(run)
+    regime = regime[regime.index('id="appendix-ai-regime"'):]
+    assert "Data residency" not in regime
 
 
 # --------------------------------------------------------------------------- escaping

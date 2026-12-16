@@ -49,9 +49,9 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 
 `references/phase-load-manifest.json` lists what each phase route loads unconditionally and `mise run lint:phase-load-budget` measures it against this budget on every CI run (warn-only; `:strict` fails). Today every infra route is over:
 
-- Discover 2,932 lines (3.67x)
+- Discover 2,476 lines (3.1x)
 
-- Clarify 1,762 lines (2.2x)
+- Clarify 1,789 lines (2.24x)
 
 - Design 899 lines (1.12x)
 
@@ -59,13 +59,13 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 
 - Generate 1,655 lines (2.07x)
 
-- Generate worker 2,564 lines (3.21x)
+- Generate worker 2,619 lines (3.27x)
 
-- Generate report worker 2,176 lines (2.72x)
+- Generate report worker 2,183 lines (2.73x)
 
-Each figure above is the phase's always-loaded main route. Conditionally-loaded blocks are measured on their own routes and are excluded from these totals: Clarify's compute and database fragments; Estimate's egress, commitment-template and region-rate fragments (`estimate: egress|commitments|region-rates`, loaded only when the design or the target Region calls for them); and the three consent-gated provider-usage discover files (`discover: openai|openrouter|anthropic usage`, loaded only when that provider is in scope). None of them sits on its phase's main route, so a run pays a conditional route only when its trigger fires. (Estimate's observability sizing — `estimate-infra-observability.md`, Part 2B — stays on the main route: its cost depends on inputs no resource-type list captures, so it loads on every infrastructure estimate and is counted in the Estimate figure above.)
+Each figure above is the phase's always-loaded main route. Conditionally-loaded blocks are measured on their own routes and are excluded from these totals: Clarify's compute and database fragments; Estimate's egress, commitment-template and region-rate fragments (`estimate: egress|commitments|region-rates`, loaded only when the design or the target Region calls for them); the three consent-gated provider-usage discover files (`discover: openai|openrouter|anthropic usage`, loaded only when that provider is in scope); and the app-code AI workload profile (`discover: app-code AI profile`, loaded by `discover-app-code.md` Step 4 only when application-code AI confidence ≥ 70%). None of them sits on its phase's main route, so a run pays a conditional route only when its trigger fires. (Estimate's observability sizing — `estimate-infra-observability.md`, Part 2B — stays on the main route: its cost depends on inputs no resource-type list captures, so it loads on every infrastructure estimate and is counted in the Estimate figure above.)
 
-Generate runs in three windows on an infra run. Its first figure is the main window: generate.md, the DSL interpreter, telemetry, handoff gates, and the report dispatch unit (generate-report.md) with the two validation files whose commands run there. The second is the `rw` worker that writes the plans, Terraform, scripts and docs: it reads generate.md, the three infra fragments, migration-complexity.md and the docs assembler (`generate: rw worker (infra run)`). The third is the `rw` worker that writes the HTML report: it reads the dispatch unit, the report file, validate-artifacts.md, both decision-core files and the appendix skeleton (`generate: report worker`). An infra run pays all three: 6,395 lines across three turns. The scripts fragment loads the script 02, 03 and 04 templates only when it detects data, container or secrets resources, so they are measured on their own routes (381, 118 and 61 lines) and add to the second window when present, up to 3,124 lines with all three. On a host with no sub-agent tool both workers' work runs inline, so one window loads all three routes, each file once: 5,796 lines (7.25x), or up to 6,356 with all three script templates. When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
+Generate runs in three windows on an infra run. Its first figure is the main window: generate.md, the DSL interpreter, telemetry, handoff gates, and the report dispatch unit (generate-report.md) with the two validation files whose commands run there. The second is the `rw` worker that writes the plans, Terraform, scripts and docs: it reads generate.md, the three infra fragments, migration-complexity.md and the docs assembler (`generate: rw worker (infra run)`). The third is the `rw` worker that writes the HTML report: it reads the dispatch unit, the report file, validate-artifacts.md, both decision-core files and the appendix skeleton (`generate: report worker`). An infra run pays all three: 6,457 lines across three turns. The scripts fragment loads the script 02, 03 and 04 templates only when it detects data, container or secrets resources, so they are measured on their own routes (381, 118 and 61 lines) and add to the second window when present, up to 3,179 lines with all three. On a host with no sub-agent tool both workers' work runs inline, so one window loads all three routes, each file once: 5,858 lines (7.32x), or up to 6,418 with all three script templates. When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
 
 **AI workloads:** this skill does not load AI design references. When Discover writes
 `ai-workload-profile.json`, the bedrock-migration-assessment skill runs the AI Clarify, Design,
@@ -291,7 +291,8 @@ gcp-to-aws/
 │   │   │   ├── discover.md                     # Phase 1: Discover orchestrator
 │   │   │   ├── discover-iac.md                 # Terraform/IaC discovery
 │   │   │   ├── discover-live.md                # Live gcloud CLI discovery (read-only, consent-gated)
-│   │   │   ├── discover-app-code.md            # App code discovery
+│   │   │   ├── discover-app-code.md            # App code discovery (Steps 0-4 + the AI Detection Gate)
+│   │   │   ├── discover-app-code-ai.md         # App-code AI workload profile (Steps 5-8); loaded only when AI confidence ≥ 70%
 │   │   │   ├── discover-billing.md             # Billing data discovery
 │   │   │   └── discover-openai-api.md          # OpenAI Admin API usage discovery (read-only, consent-gated)
 │   │   ├── clarify/
@@ -354,7 +355,7 @@ gcp-to-aws/
 │       ├── schema-phase-status.md              # .phase-status.json schema (canonical reference)
 │       ├── schema-workshop-scenarios.md        # scenarios/ + preferences.workshop contract
 │       ├── schema-discover-iac.md              # gcp-resource-inventory + clusters schemas (loaded by discover-iac.md)
-│       ├── schema-discover-ai.md               # ai-workload-profile schema (loaded by discover-app-code.md and discover-iac.md Step 7d)
+│       ├── schema-discover-ai.md               # ai-workload-profile schema (loaded by discover-app-code-ai.md and discover-iac.md Step 7d)
 │       ├── schema-discover-billing.md          # billing-profile schema (loaded by discover-billing.md)
 │       ├── schema-estimate-infra.md            # estimation-infra.json schema (loaded by estimate-infra.md at write time)
 │       ├── handoff-gates.md                    # Fail-closed phase handoff protocol (GATE_FAIL / HANDOFF_OK)

@@ -73,11 +73,11 @@ npm install -g @aws/agentcore@latest
 pip install --upgrade "bedrock-agentcore>=1.29.0" "botocore>=1.44.15"   # payment intent operations
 ```
 
-The CLI is the **npm** package `@aws/agentcore` — not a pip package. If the CLI reports that a command isn't available for a v0 project, run `agentcore migrate` once.
+The CLI is the **npm** package `@aws/agentcore` — not a pip package. A v0 project (`"version": 1` in `agentcore/agentcore.json`) must be committed and migrated first: review `agentcore migrate`, then apply the reviewed plan with `agentcore migrate --yes`.
 
 ### Step 1: Have an AgentCore project in a supported Region
 
-Payment service provider connectors are available only in **US East (N. Virginia) `us-east-1`, US East (Ohio) `us-east-2`, US West (Oregon) `us-west-2`, Europe (Ireland) `eu-west-1`, and Europe (Paris) `eu-west-3`**. Check the Region of the developer's AWS credentials (`aws configure get region`, or `AWS_REGION`) and switch to one of these before the first deploy. The Amazon Pay region of the merchant account doesn't depend on the AWS Region.
+Payment service provider connectors are available only in **US East (N. Virginia) `us-east-1`, US East (Ohio) `us-east-2`, US West (Oregon) `us-west-2`, Europe (Ireland) `eu-west-1`, and Europe (Paris) `eu-west-3`**. Read `agentcore/aws-targets.json` and choose the deployment target; use its account and Region for every later command. Its Region must be one of these. A new project has no targets: the first `agentcore deploy --region <region>` creates `default` in that Region (`--region` doesn't change an existing target's Region). The Amazon Pay region of the merchant account doesn't depend on the AWS Region.
 
 - **Project exists**: read `agentcore/agentcore.json` — check the `payments` and `credentials` arrays.
 - **No project**: `agentcore create --name <ProjectName> --template empty` (≤23 chars, starts with a letter, alphanumeric only). Use an agent template such as `--template agent-python-strands` to scaffold the agent too.
@@ -174,13 +174,13 @@ Security:
 
 ```bash
 agentcore add payment-connector --manager <ManagerName> --name <ConnectorName> --credential <CredentialName>
-agentcore deploy
+agentcore deploy --target <target>    # a new project with no targets: agentcore deploy --region <region>
 ```
 
-The connector type (Stripe, PayPal, or AmazonPay) comes from the credential. Then read the IDs from `agentcore status` (JSON: the `payment-manager` resource's `arn`, and its `payment-connector` child's `id`; the manager ID is the last segment of the ARN) and confirm the connector is `READY`:
+The connector type (Stripe, PayPal, or AmazonPay) comes from the credential. Then read the IDs from `agentcore status --target <target> --json` (the `payment-manager` resource's `arn`, and its `payment-connector` child's `id`; the manager ID is the last segment of the ARN) and confirm the connector is `READY`:
 
 ```bash
-agentcore payment connector get --manager-id <PAYMENT_MANAGER_ID> --connector-id <PAYMENT_CONNECTOR_ID>
+agentcore payment connector get --manager-id <PAYMENT_MANAGER_ID> --connector-id <PAYMENT_CONNECTOR_ID> --region <target-region> --json
 ```
 
 Don't create payment intents before the connector is `READY`. For Amazon Pay, connector creation checks the MWS authorization token with Amazon Pay, so token problems fail the deploy:
@@ -190,7 +190,7 @@ Don't create payment intents before the connector is `READY`. For Amazon Pay, co
 - `InternalServerException`, "Failed to verify the Amazon Pay authorization token. Please retry." — wait a few minutes, then deploy again.
 - `ThrottlingException`, "Rate exceeded. Please retry." — wait, then deploy again.
 
-The CLI creates the payment manager and connector in one CloudFormation stack. On the project's first deploy, a failed connector rolls back the manager too; on a later deploy, only the connector rolls back. After fixing the cause, check `agentcore status` and deploy again.
+The CLI creates the payment manager and connector in one CloudFormation stack. On the project's first deploy, a failed connector rolls back the manager too; on a later deploy, only the connector rolls back. After fixing the cause, check `agentcore status --target <target> --json` and deploy the target again.
 
 ### Step 6: Wire the agent tools — agent runs
 

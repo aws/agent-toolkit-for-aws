@@ -24,10 +24,14 @@ This test pins B and C without touching A.
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SKILLS = PLUGIN_ROOT / "skills"
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gcp_discover_app_code_source  # noqa: E402
 LIFECYCLE = SKILLS / "shared" / "ai" / "ai-model-lifecycle.md"
 GEMINI_GUIDE = SKILLS / "shared" / "ai" / "ai-gemini-to-bedrock.md"
 GCP_REFS = SKILLS / "gcp-to-aws" / "references"
@@ -258,7 +262,10 @@ def test_detection_of_retired_gemini_ids_is_preserved() -> None:
         "skills/bedrock-migration-assessment/references/phases/discover/discover-app-code.md",
         "skills/gcp-to-aws/references/phases/discover/discover-app-code.md",
     ):
-        text = (PLUGIN_ROOT / rel).read_text(encoding="utf-8")
+        # gcp's detection patterns live in discover-app-code-ai.md (loaded past the AI gate);
+        # reassemble the route so the patterns are still read.
+        text = (gcp_discover_app_code_source.read_text() if rel.endswith("gcp-to-aws/references/phases/discover/discover-app-code.md")
+                else (PLUGIN_ROOT / rel).read_text(encoding="utf-8"))
         assert "`gemini-2.5-*`" in text, f"{rel} dropped the gemini-2.5-* detection pattern"
         assert "`gemini-2.0-*`" in text, f"{rel} dropped the gemini-2.0-* detection pattern"
     fixtures = PLUGIN_ROOT / "fixtures"

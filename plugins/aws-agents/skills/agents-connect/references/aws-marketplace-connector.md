@@ -20,8 +20,8 @@ Source: [AWS Marketplace as Connector Target](https://docs.aws.amazon.com/bedroc
 
 ## Step 1: Check the prerequisites
 
-- **A gateway.** Use the project's gateway, or create one (see [Add a gateway](../SKILL.md#add-a-gateway-if-none-exists)). The connector works in every commercial AWS Region where AgentCore Gateway is available, but not in the China Regions.
-- **The CLI can't add this target.** `agentcore add gateway-connector` (AgentCore CLI 1.6) offers only the `bedrock-knowledge-bases` and `web-search` connectors. Create the gateway with the CLI if you like (`agentcore add gateway --name <name> --authorizer-type AWS_IAM`, then `agentcore deploy`), and add the target with the AWS CLI or boto3 as shown in Step 3.
+- **A gateway.** Use the project's gateway, or create one (see [Create an authenticated Gateway](../SKILL.md#3-create-an-authenticated-gateway)). The connector works in every commercial AWS Region where AgentCore Gateway is available, but not in the China Regions.
+- **The CLI can't add this target.** `agentcore add gateway-connector` (through at least AgentCore CLI 1.7) offers only the `bedrock-knowledge-bases` and `web-search` connectors. Create the gateway with the CLI if you like (`agentcore add gateway --name <name> --authorizer-type AWS_IAM`, then `agentcore deploy --target <target>`), and add the target with the AWS CLI or boto3 as shown in Step 3.
 - **A Region for payments.** AgentCore Payments is available in fewer Regions than Gateway. If the agent will pay for what it finds, pick a Region where both are available, or set the payment manager's Region explicitly in the payment code (Step 5).
 
 ## Step 2: Let the gateway's service role call AWS Marketplace
@@ -33,7 +33,7 @@ aws bedrock-agentcore-control get-gateway --gateway-identifier <GATEWAY_ID> \
   --query roleArn --output text --region <REGION>
 ```
 
-For a project gateway, `agentcore status --json` lists the gateway's `arn`. The gateway ID is the last part of the ARN, after `gateway/`.
+For a project gateway, `agentcore status --target <target> --json` lists the gateway's `arn`. The gateway ID is the last part of the ARN, after `gateway/`.
 
 Add this inline policy to the role. Remove the actions for any operation you don't expose. Catalog ARNs have no Region or account ID.
 
@@ -98,7 +98,7 @@ aws bedrock-agentcore-control get-gateway-target --gateway-identifier <GATEWAY_I
   --target-id <TARGET_ID> --query status --output text --region <REGION>
 ```
 
-Then `tools/list` on the gateway's MCP endpoint returns one tool per configured operation, named `<target-name>___<operation>`: `marketplace___SearchListings`, `marketplace___GetListing`, and `marketplace___ListFulfillmentOptions`. The MCP endpoint is the gateway URL followed by `/mcp`. `get-gateway` returns the URL without it. Connect the agent to the gateway as in [Generate gateway client code](../SKILL.md#generate-gateway-client-code). A gateway with `AWS_IAM` inbound auth needs SigV4-signed requests for the `bedrock-agentcore` service. An AgentCore harness attaches the gateway as an `agentcore_gateway` tool, and its execution role needs `bedrock-agentcore:InvokeGateway` on the gateway ARN.
+Then `tools/list` on the gateway's MCP endpoint returns one tool per configured operation, named `<target-name>___<operation>`: `marketplace___SearchListings`, `marketplace___GetListing`, and `marketplace___ListFulfillmentOptions`. The MCP endpoint is the gateway URL followed by `/mcp`. `get-gateway` returns the URL without it. Connect the agent to the gateway as in [Build, deploy, and wire the agent](../SKILL.md#5-build-deploy-and-wire-the-agent). A gateway with `AWS_IAM` inbound auth needs SigV4-signed requests for the `bedrock-agentcore` service. An AgentCore harness attaches the gateway as an `agentcore_gateway` tool, and its execution role needs `bedrock-agentcore:InvokeGateway` on the gateway ARN.
 
 A quick check from the agent's MCP client:
 
@@ -124,7 +124,7 @@ For step 4, use the **agents-build** skill's [AWS Billing path](../../agents-bui
 
 Tell the developer before the agent pays for anything: the search tools are free, but each paid call spends real money from the payment session, up to its limit.
 
-Create the payment client in the payment manager's Region, not the agent's default Region. For example, the `x402_fetch` tool reads `AWS_REGION`. If the agent runs in a Region without AgentCore Payments, the payment fails.
+Create the payment client in the payment manager's Region, not the agent's default Region. The `x402_fetch` tool takes the Region from the manager ARN in `PAYMENT_MANAGER_ARN`; payment code you write yourself must set it explicitly. A client in a Region without AgentCore Payments fails to pay.
 
 ## Troubleshooting
 

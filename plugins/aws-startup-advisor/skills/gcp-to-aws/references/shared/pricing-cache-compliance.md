@@ -20,6 +20,21 @@ line does — never a hidden number. **High-cost rows (CloudHSM, Network Firewal
 Advanced) are emitted commented-out and excluded from the monthly total** — list them
 under "Available, not enabled".
 
+### CloudTrail data events (vertical: fintech / healthcare — audit trail on records buckets)
+
+The Part 3b WORM audit trail (SEC 17a-4 / 21 CFR Part 11) emits a **separate,
+data-events-only** `aws_cloudtrail` (`include_management_events = false`) in `compliance.tf`
+with S3 **data-event** selectors scoped to the records/transaction/audit buckets, so
+object-level access to them is logged (a separate trail keeps `compliance.tf` deletable —
+the baseline trail stays management-events only). This is the one new priced row the vertical
+layer adds; the WORM Object Lock itself is S3 storage only.
+
+| Metric                | Rate                               | Notes                                                                   |
+| --------------------- | ---------------------------------- | ----------------------------------------------------------------------- |
+| S3 data events        | $0.10 per 100K events              | First copy of each data event; same $0.10/100K as § CloudTrail Data events |
+| Small-startup typical | ~$1–10/mo                          | Usage-driven by object-access volume — state the event count in `usage_assumptions[]` (`line: "cloudtrail_data_events"`, `metric: "data_events"`, `unit: "events/month"`, `source: "default"`) |
+| Region treatment      | priced at us-east-1 (unmultiplied) | A per-event meter; its regional spread is small, like the other CloudTrail rows — see § Target-Region factors, "Unmultiplied" |
+
 ### AWS Config conformance pack
 
 | Metric                      | Rate                      | Notes                                                            |
