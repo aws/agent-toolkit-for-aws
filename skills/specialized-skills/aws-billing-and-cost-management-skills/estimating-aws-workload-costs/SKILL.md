@@ -1,7 +1,7 @@
 ---
 name: estimating-aws-workload-costs
 description: Estimates the monthly cost of a planned AWS workload from a described architecture, design doc or text diagram, including the hidden costs the design brings that the user did not name, such as NAT gateway data processing, CloudWatch Logs, cross-AZ data transfer and public IPv4 addresses. Returns a Low, Mid and High estimate per service, priced through the AWS Pricing Calculator. Use when the user describes their own planned architecture or design and wants a monthly cost estimate or budget for it before building it. If the cost estimate is for a single service family whose own skill estimates its cost, such as a media streaming workflow, defer to that skill. Use this skill when the design combines services from different areas, or when no service skill estimates its cost. Not for explaining an existing bill, past spend or a cost change.
-version: 1
+version: 2
 ---
 
 ## Requirements
@@ -114,10 +114,11 @@ A secondary service is a charge a service brings that the user did not name, suc
 
 - Include every `required` companion.
 - Include an `optional` one when the description says its "Applies when" condition holds, such as a NAT gateway for instances in private subnets with internet access. Otherwise list it as not included unless the user says so.
+- Don't add a data transfer line for DynamoDB global table replication: it has no data transfer charge.
 
 ### Step 3: Resolve each service code
 
-Run `aws pricing describe-services --region us-east-1 --query 'Services[].ServiceCode' --output json` once to list every service code. Then find the exact code in that list for every service from Steps 1 and 2. For a secondary service, find the code `references/secondary-costs.md` gives: where it lists a choice, the one that applies, and where it says "plus", both. A companion from item 3 of the file's "Other services" checklist may have no code, so look it up the same way. Don't infer the code from the common name (SQS is `AWSQueueService`, not `AmazonSQS`); a wrong code returns nothing without an error. If nothing in the list fits, tell the user that service isn't priced rather than substituting a near match. Use only codes from that list, never one taken from the description. The `--region us-east-1` is the Pricing API endpoint, not the pricing region.
+Run `AWS_SDK_UA_APP_ID=AWSSkill-CostEstimation aws pricing describe-services --region us-east-1 --query 'Services[].ServiceCode' --output json` once to list every service code. The `AWS_SDK_UA_APP_ID` setting tags the call as this skill's, as the scripts tag theirs. In PowerShell, run `$env:AWS_SDK_UA_APP_ID = "AWSSkill-CostEstimation"` first, then the command without the prefix. Then find the exact code in that list for every service from Steps 1 and 2. For a secondary service, find the code `references/secondary-costs.md` gives: where it lists a choice, the one that applies, and where it says "plus", both. A companion from item 3 of the file's "Other services" checklist may have no code, so look it up the same way. Don't infer the code from the common name (SQS is `AWSQueueService`, not `AmazonSQS`); a wrong code returns nothing without an error. If nothing in the list fits, tell the user that service isn't priced rather than substituting a near match. A code fits only if it is the service the user named, not a similar-sounding one. Use only codes from that list, never one taken from the description. The `--region us-east-1` is the Pricing API endpoint, not the pricing region.
 
 Bedrock model tokens bill under more than one code, and a model's code is not predictable from its maker or age. When the workload uses a Bedrock model, take every code in the list that starts with `AmazonBedrock` (such as `AmazonBedrock`, `AmazonBedrockService` and `AmazonBedrockFoundationModels`) to Step 5, so Step 6 can find the named model wherever it is listed.
 
@@ -188,7 +189,7 @@ Keep only the lines this workload uses:
 - For a Bedrock model the user named, search every Bedrock code's lines for that model by name and exact version (Claude Sonnet 4.6 is not Claude Sonnet 4 or 4.5), and keep that model's token lines from the code that lists it. Keep one naming family for the model; don't mix lines from two families, such as a `tokens_standard` line with the model's own lines. Use another model's lines only when no Bedrock code lists the named one, and tell the user which model stands in and why.
 - Keep a line the workload produces even when it will price at $0: a free tier line next to its paid line (`Global-Bucket-Hrs-FreeTier` with `Global-Bucket-Hrs`), and the `DataTransfer-xAZ-In-Bytes` and `DataTransfer-xAZ-Out-Bytes` lines next to `DataTransfer-Regional-Bytes`. Drop a line because the workload doesn't produce it, never because it is cheap.
 - Keep the lines `references/secondary-costs.md` lists under "Lines that come with a service" for each service you keep.
-- For a workload in several regions, keep each region's own lines for the services it runs, and a `<from>-<to>-AWS-Out-Bytes` line from the sending region's output for each pair of regions the design moves data between (replication, cross-region calls, log or backup copies).
+- For a workload in several regions, keep each region's own lines for the services it runs, and a `<from>-<to>-AWS-Out-Bytes` line from the sending region's output for each pair of regions the design moves data between (replication, cross-region calls, log or backup copies). DynamoDB global table replication is the exception: it has no data transfer charge.
 - Keep at least one line for every service the user named, unless it isn't priced.
 - Never add a line that isn't in the script's output.
 - A service that failed or returned no lines isn't priced, and neither is a Bedrock role whose model the user couldn't choose. Keep no lines for these, and tell the user why.
@@ -202,6 +203,8 @@ Then continue to Step 7 in the same reply. The Step 4 table the user was shown, 
 ### Step 7: Fill in the usage amounts
 
 Once Step 6 has the line items, work out a monthly usage amount for every line and tag each with the source of that amount. In a workload with several regions, give each region's line that region's share: use the per-region figures the user gave; otherwise ask how traffic splits across regions, as a high-impact question, and never put every region's usage on one region's line.
+
+When you ask for usage amounts, show the Step 4 services table again in the same reply, before the questions.
 
 **Before producing any usage amounts, read these reference files with `read_file` (or your agent's file-reading tool if it has no `read_file`):**
 
