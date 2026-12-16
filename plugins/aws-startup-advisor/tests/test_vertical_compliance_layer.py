@@ -364,6 +364,127 @@ def test_compliance_core_part4_item6_cloudtrail_is_a_separate_trail() -> None:
     assert "the vertical data-events trail is its own `aws_cloudtrail` in `compliance.tf`, not the baseline trail" in core
 
 
+# --- Wiring: render-to-aws end-to-end (PR C) ---
+#
+# render diverges from gcp: it stores constraints under `global.*` (not `design_constraints`),
+# wires the compliance sub-flow in clarify-governance.md (not clarify-global.md), prices the
+# posture from the shared `aws-infra-pricing.json` `compliance_posture` bands (not a markdown
+# pricing-cache-compliance.md), and its schema-preferences is a prose contract (not a catalog
+# table). So render's vertical column is `global.vertical`, and these assertions mirror the gcp
+# slice adapted to those conventions.
+
+RENDER = SKILLS / "render-to-aws"
+RENDER_CLARIFY_GOV = RENDER / "references" / "phases" / "clarify" / "clarify-governance.md"
+RENDER_SCHEMA_MD = RENDER / "references" / "shared" / "schema-preferences.md"
+RENDER_SCHEMA_JSON = RENDER / "references" / "shared" / "schema-render-preferences.json"
+RENDER_GEN_BASELINE = RENDER / "references" / "phases" / "generate" / "generate-artifacts-baseline.md"
+RENDER_GEN_INFRA = RENDER / "references" / "phases" / "generate" / "generate-artifacts-infra.md"
+RENDER_GEN_REPORT = RENDER / "references" / "phases" / "generate" / "generate-artifacts-report.md"
+RENDER_ESTIMATE = RENDER / "references" / "phases" / "estimate" / "estimate-infra.md"
+RENDER_RATE_MAP = RENDER / "knowledge" / "estimate" / "render-service-rate-map.json"
+RENDER_PRICING = RENDER / "references" / "vendored" / "pricing" / "aws-infra-pricing.json"
+
+
+def test_render_clarify_governance_wires_cq0_to_global_vertical() -> None:
+    text = _read(RENDER_CLARIFY_GOV)
+    assert "## Vertical / industry sector (CQ0, asked before Q2)" in text
+    flat = _flat(RENDER_CLARIFY_GOV)
+    assert "never** auto-selects or auto-confirms Q2" in flat
+    assert "pre-highlight" in flat
+    assert "surface its resolved value in `global.vertical`" in flat
+    for v in ("general", "fintech", "healthcare", "govtech", "edtech"):
+        assert v in flat, v
+    assert "never inferred from discovery" in flat.lower()
+    # general is a no-op across Part 2b and Part 3b.
+    assert '`global.vertical: "general"` fires neither Part 2b nor Part 3b' in flat
+    # A persisted question row for the vertical.
+    assert "| `global.vertical` |" in text
+
+
+def test_render_schema_declares_the_vertical_constraint() -> None:
+    schema = json.loads(_read(RENDER_SCHEMA_JSON))
+    vertical = schema["properties"]["global"]["properties"]["vertical"]
+    assert set(vertical["enum"]) == set(VERTICALS)
+    # Prose contract names it too.
+    flat = _flat(RENDER_SCHEMA_MD)
+    assert "`global.vertical`" in flat and "CQ0" in flat
+    for v in ("fintech", "healthcare", "govtech", "edtech"):
+        assert v in flat, v
+    assert "never inferred from discovery" in flat.lower()
+    assert "Part 2b" in flat and "Part 3b" in flat
+
+
+def test_render_baseline_emits_worm_dataevents_and_evidence() -> None:
+    text = _read(RENDER_GEN_BASELINE)
+    flat = " ".join(text.split())
+    assert "### Vertical controls (`global.vertical` ≠ `general`)" in text
+    # Rides the regime-gated compliance.tf — never emits a control on its own.
+    assert "only when a real regime (Q2) is present" in flat
+    # WORM preset, emitted LIVE, years never hard-coded.
+    assert "WORM retention preset" in flat and "Emit it **LIVE**" in flat
+    assert "var.records_retention_years" in flat and "never hard-coded" in flat
+    # CloudTrail data events ride a SEPARATE data-events-only trail in compliance.tf.
+    assert "**separate, data-events-only** `aws_cloudtrail` in `compliance.tf`" in flat
+    assert "include_management_events = false" in flat
+    # FIPS edits the single main.tf provider, not compliance.tf.
+    assert "use_fips_endpoint = true" in flat and 'the single `provider "aws"` block in `main.tf`' in flat
+    # Data-minimization lifecycle emitted commented-out (it deletes objects).
+    assert "emitted **commented-out**" in flat
+    # Evidence artifact, both files, Part 8, ignored by apply.
+    assert "compliance-evidence.json" in flat and "compliance-evidence.csv" in flat
+    assert "**Part 8**" in flat
+    assert "ignored by `terraform apply`" in flat
+    assert "never claims a control that was not emitted" in flat
+
+
+def test_render_infra_declares_fips_and_worm_variables() -> None:
+    flat = _flat(RENDER_GEN_INFRA)
+    assert 'use_fips_endpoint = true' in flat and 'the **single** `provider "aws"` block' in flat
+    assert "`records_bucket_name`" in flat and "`records_retention_years`" in flat
+    assert "**no default**" in flat
+    # The shared WORM validation is >= 1, never a hard >= 6 (breaks healthcare).
+    assert "var.records_retention_years >= 1" in flat
+    assert "terraform.tfvars.example" in flat
+    # Per-vertical floor: fintech max(CQ3, 6), healthcare resolved CQ3.
+    assert "max(CQ3, 6)" in flat
+
+
+def test_render_report_renders_vertical_posture_and_human_required() -> None:
+    flat = _flat(RENDER_GEN_REPORT)
+    assert "Vertical posture (only when `global.vertical` ≠ `general`)" in flat
+    # Renders independently of the regime gate (edtech-without-regime still gets guidance).
+    assert "independently of the regime gate" in flat
+    assert "no Terraform compliance posture was emitted because no regime was confirmed" in flat
+    assert "The tool cannot do these — your team must" in flat
+    assert "IAM scopes what a principal may do, not who is a U.S. person or screened" in flat
+    assert "compliance-evidence.json" in flat
+
+
+def test_render_estimate_prices_cloudtrail_data_events() -> None:
+    flat = _flat(RENDER_ESTIMATE)
+    assert "CloudTrail data events" in flat
+    assert "compliance_posture.cloudtrail_data_events" in flat
+    # The group's inputs now include vertical.
+    assert "global.{vertical,compliance,data_classification,key_management,audit_log_retention_years,network_isolation}" in flat
+    # The WORM preset adds S3 storage only (no new estimate line).
+    assert "adds **S3 storage only**" in flat
+
+
+def test_render_rate_map_and_pricing_carry_cloudtrail_data_events() -> None:
+    rate_map = json.loads(_read(RENDER_RATE_MAP))
+    assert rate_map["components"]["Amazon CloudTrail data events"]["pricing"] == "compliance_posture.cloudtrail_data_events"
+    pricing = json.loads(_read(RENDER_PRICING))
+    row = pricing["compliance_posture"]["cloudtrail_data_events"]
+    assert row["per_100k_events"] == 0.10
+    assert row["typical_monthly_low"] >= 1
+
+
+def test_compliance_core_is_vendored_byte_identical_into_render() -> None:
+    canon = SHARED_CORE.read_bytes()
+    vend = RENDER / "references" / "vendored" / "compliance" / "compliance-core.md"
+    assert vend.read_bytes() == canon
+
+
 def test_vertical_general_adds_nothing_downstream() -> None:
     """The default general vertical must be documented as a no-op across every surface, so a run that
     never answers CQ0 behaves exactly like today."""
