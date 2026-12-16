@@ -342,10 +342,23 @@ per its **Part 4**:
     a selector referencing the records bucket would break `terraform validate` the moment a user
     deletes `compliance.tf`.
   - **FIPS endpoints** (govtech) — set `use_fips_endpoint = true` **conditionally on the single
-    `provider "aws"` block in `main.tf`** (Step 1), gated on the vertical/regime. Do **not** emit a
-    second `provider "aws"` in `compliance.tf` — a duplicate provider configuration fails
-    `terraform validate`. This is the one Part 3b control that edits `main.tf` rather than adding to
-    `compliance.tf`; note it in the runbook so a user deleting `compliance.tf` knows FIPS stays on.
+    `provider "aws"` block in `main.tf`** (Step 1), gated on the vertical/regime **and only when
+    `var.aws_region` is a Region that offers FIPS endpoints**. AWS publishes FIPS 140-2/3 endpoints
+    only for US (`us-east-1`, `us-east-2`, `us-west-1`, `us-west-2`), Canada (`ca-central-1`,
+    `ca-west-1`) and GovCloud (`us-gov-east-1`, `us-gov-west-1`); in any other Region,
+    `use_fips_endpoint = true` points the provider at a `*-fips` hostname that does not exist, so
+    `plan`/`apply` fails even though `validate` passes. This is azure's FIPS Region gate, consistent
+    with the shared FIPS Region rule in `references/vendored/compliance/compliance-core.md` Part 4
+    item 6. In a non-FIPS Region, emit **nothing** for FIPS: do not touch the provider block, record
+    the unavailability in the `compliance.tf` header note, and add a `generation-warnings.json` entry
+    (code `fips_region_unavailable`, `subject` the target Region, `detail` that FIPS endpoints were
+    requested by the govtech vertical but are unavailable there and the user must choose a US / Canada
+    / GovCloud Region to use them). A Region-skipped FIPS is recorded `emitted: false` with a `reason`
+    naming the non-FIPS Region in `compliance-evidence.json`, matching the warning, so the evidence
+    file and the report agree it was not applied. Do **not** emit a second `provider "aws"` in
+    `compliance.tf` — a duplicate provider configuration fails `terraform validate`. This is the one
+    Part 3b control that edits `main.tf` rather than adding to `compliance.tf`; note it in the runbook
+    so a user deleting `compliance.tf` knows FIPS stays on (when it was emitted).
   - **Data-minimization lifecycle** (edtech) — a short S3 lifecycle `expiration` on minors'-data
     buckets, emitted **commented-out** (an `expiration` deletes objects): a `# UNCOMMENT TO ENABLE
     — DELETES OBJECTS` header, a `MIGRATION_GUIDE.md` confirm step, and an expiration-days variable
@@ -360,7 +373,11 @@ per its **Part 4**:
   `$MIGRATION_DIR/terraform/compliance-evidence.json` and `compliance-evidence.csv` per
   compliance-core.md **Part 8** — one row per emitted control → framework clause → driving
   CQ0/CQ answer → Terraform resource address, plus the HUMAN-REQUIRED items as `emitted: false`.
-  Include Part 3b (vertical) rows when `vertical ≠ general`. Every `emitted: true` row's
+  Include Part 3b (vertical) rows when `vertical ≠ general`. A govtech FIPS control **skipped because
+  the target Region has no FIPS endpoints** (compliance-core.md Part 4 item 6) is likewise recorded
+  `emitted: false` with a `reason` naming the non-FIPS Region, matching the `generation-warnings.json`
+  entry (code `fips_region_unavailable`), so the evidence file and the report agree it was not
+  applied. Every `emitted: true` row's
   `terraform_resource` must name a resource `compliance.tf`/`baseline.tf` actually contains.
 - `compliance.tf` is workload-independent account/posture configuration with no remote-state or
   root dependency, so it is freely deletable before `terraform apply` (unlike `baseline.tf`, which
