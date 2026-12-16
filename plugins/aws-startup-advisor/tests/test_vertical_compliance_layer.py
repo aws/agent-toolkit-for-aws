@@ -379,6 +379,7 @@ RENDER_SCHEMA_MD = RENDER / "references" / "shared" / "schema-preferences.md"
 RENDER_SCHEMA_JSON = RENDER / "references" / "shared" / "schema-render-preferences.json"
 RENDER_GEN_BASELINE = RENDER / "references" / "phases" / "generate" / "generate-artifacts-baseline.md"
 RENDER_GEN_INFRA = RENDER / "references" / "phases" / "generate" / "generate-artifacts-infra.md"
+RENDER_GEN_DOCS = RENDER / "references" / "phases" / "generate" / "generate-artifacts-docs.md"
 RENDER_GEN_REPORT = RENDER / "references" / "phases" / "generate" / "generate-artifacts-report.md"
 RENDER_ESTIMATE = RENDER / "references" / "phases" / "estimate" / "estimate-infra.md"
 RENDER_RATE_MAP = RENDER / "knowledge" / "estimate" / "render-service-rate-map.json"
@@ -430,6 +431,12 @@ def test_render_baseline_emits_worm_dataevents_and_evidence() -> None:
     assert "use_fips_endpoint = true" in flat and 'the single `provider "aws"` block in `main.tf`' in flat
     # Data-minimization lifecycle emitted commented-out (it deletes objects).
     assert "emitted **commented-out**" in flat
+    # Thread 2 (PR #997): the edtech expiration-days variable ships commented-out beside the
+    # lifecycle in compliance.tf — never live in variables.tf — so a disabled control does not
+    # break `terraform plan`.
+    assert "commented-out in `compliance.tf` directly beside the lifecycle block" in flat
+    assert "not live in `variables.tf`" in flat
+    assert 'terraform plan -input=false` fail' in flat
     # Evidence artifact, both files, Part 8, ignored by apply.
     assert "compliance-evidence.json" in flat and "compliance-evidence.csv" in flat
     assert "**Part 8**" in flat
@@ -447,6 +454,10 @@ def test_render_infra_declares_fips_and_worm_variables() -> None:
     assert "terraform.tfvars.example" in flat
     # Per-vertical floor: fintech max(CQ3, 6), healthcare resolved CQ3.
     assert "max(CQ3, 6)" in flat
+    # Thread 2 (PR #997): the edtech expiration-days variable is NOT declared live here — it ships
+    # commented-out beside its lifecycle, so a disabled control never breaks `terraform plan`.
+    assert "do **not** declare the data-minimization expiration-days variable live in `variables.tf`" in flat
+    assert "commented-out beside the lifecycle block" in flat
 
 
 def test_render_report_renders_vertical_posture_and_human_required() -> None:
@@ -468,6 +479,37 @@ def test_render_estimate_prices_cloudtrail_data_events() -> None:
     assert "global.{vertical,compliance,data_classification,key_management,audit_log_retention_years,network_isolation}" in flat
     # The WORM preset adds S3 storage only (no new estimate line).
     assert "adds **S3 storage only**" in flat
+    # Thread 3 (PR #997): render records exactly ONE usage_assumptions shape for this row — the
+    # USD/month posture convention, with metric = the compliance_posture key so the report finds
+    # it — and that shape REPLACES the Part 5 / shared-note events/month assumption.
+    assert '`metric: "cloudtrail_data_events"`' in flat
+    assert '`unit: "USD/month"`' in flat
+    assert "**replaces** the generic event-count assumption" in flat
+    assert "the key must be the `metric`" in flat
+
+
+def test_render_docs_carry_vertical_compliance_activation() -> None:
+    """Thread 1 (PR #997): render's MIGRATION_GUIDE.md producer must carry the Part 6 vertical
+    activation gates (items 6–8), gated on compliance.tf — the WORM preset is emitted LIVE, so its
+    confirm-before-lock gate is its only confirmation step and must reach the user."""
+    text = _read(RENDER_GEN_DOCS)
+    flat = " ".join(text.split())
+    assert "### Compliance posture activation" in text
+    assert "only when `terraform/compliance.tf` was generated" in flat
+    assert "Part 6 runbook" in flat
+    # Item 6 — WORM confirm-before-lock (the LIVE control's only gate).
+    assert "WORM records-retention gate" in flat
+    assert "before the first `apply`" in flat and "irreversible" in flat
+    assert "This LIVE control's only confirmation gate is this runbook step." in flat
+    # Item 7 — FIPS stays on after deleting compliance.tf.
+    assert "FIPS endpoints note" in flat
+    assert "Deleting `compliance.tf` does **not** turn FIPS off" in flat
+    # Item 8 — edtech lifecycle + its variable uncomment together.
+    assert "Data-minimization lifecycle confirm" in flat
+    assert "uncomment the lifecycle block and its variable together" in flat
+    # HUMAN-REQUIRED heading + evidence pointer carried in the runbook.
+    assert "the tool cannot do these — your team must" in flat
+    assert "compliance-evidence.json" in flat
 
 
 def test_render_rate_map_and_pricing_carry_cloudtrail_data_events() -> None:
