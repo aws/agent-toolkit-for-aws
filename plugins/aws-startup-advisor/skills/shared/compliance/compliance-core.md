@@ -439,10 +439,18 @@ dividers, only when Part 1's firing rule holds. Rules:
      healthcare) — emit it **LIVE** (not commented-out), with the irreversibility
      caution shown in Part 3b; `years` = `max(CQ3, 6)` for fintech (the SEC 17a-4 records
      floor), the resolved CQ3 for healthcare — never hard-coded.
-   - **CloudTrail data-event selectors** on those buckets (fintech, healthcare) — add
-     S3 data-event selectors to the trail `baseline.tf` already defines; do not emit a
-     second trail.
-   - **FIPS endpoints** (govtech) — `use_fips_endpoint = true` on the `aws` provider.
+   - **CloudTrail data events** on those buckets (fintech, healthcare) — emit a
+     **separate, data-events-only** `aws_cloudtrail` in `compliance.tf`
+     (`include_management_events = false`, with S3 data-event selectors scoped to the
+     records/transaction/audit buckets) and its **own dedicated log bucket** in
+     `compliance.tf`, whose `aws_s3_bucket_policy` scopes `aws:SourceArn` to a **literal**
+     trail ARN built from the fixed trail name (never `aws_cloudtrail.<name>.arn`, which
+     cycles) and which the trail takes a `depends_on` on. Do **not** add selectors to the
+     baseline trail and do **not** point a second trail at the baseline log bucket —
+     either makes `compliance.tf` depend on `baseline.tf` and breaks its deletability, and
+     a resource may be declared once.
+   - **FIPS endpoints** (govtech) — `use_fips_endpoint = true` on the single `provider
+     "aws"` block in `main.tf` (never a second provider block in `compliance.tf`).
    - **Data-minimization lifecycle** (edtech) — a short S3 lifecycle `expiration` on
      minors'-data buckets, emitted **commented-out** (like the high-cost controls in
      item 4) because `expiration` permanently deletes objects: a `# UNCOMMENT TO ENABLE
@@ -639,8 +647,8 @@ Rules:
 - `framework_clause` names the regime/framework requirement the control serves;
   `driven_by` names the Q2/CQ0/CQ1–CQ4 answer (and whether it was user-given or a
   default) that triggered it; `terraform_resource` is the resource **address** in
-  `compliance.tf` (or `baseline.tf` for a control that lives there, e.g. the trail the
-  data-event selectors attach to).
+  `compliance.tf` (or `baseline.tf` for a control that lives there; the vertical
+  data-events trail is its own `aws_cloudtrail` in `compliance.tf`, not the baseline trail).
 - `human_required[]` carries the Part 3b/Part 7 items the tool cannot emit, each with
   `emitted: false` and `owner: "customer"`, so the auditor sees the boundary.
 - The CSV view is the same rows flattened to

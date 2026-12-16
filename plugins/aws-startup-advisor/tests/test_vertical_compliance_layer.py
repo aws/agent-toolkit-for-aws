@@ -346,6 +346,24 @@ def test_compliance_core_is_vendored_byte_identical_into_gcp() -> None:
     assert vend.read_bytes() == canon
 
 
+def test_compliance_core_part4_item6_cloudtrail_is_a_separate_trail() -> None:
+    """Part 4 item 6 is the HCL method every skill builds `compliance.tf` from. Its CloudTrail
+    bullet must emit a SEPARATE data-events-only trail with its own bucket in `compliance.tf` —
+    never selectors on the baseline trail, which would make `compliance.tf` depend on `baseline.tf`
+    and break its deletability. (Parity guarantees the four vendored copies match this canonical.)"""
+    core = _flat(SHARED_CORE)
+    assert "**separate, data-events-only** `aws_cloudtrail` in `compliance.tf`" in core
+    assert "include_management_events = false" in core
+    assert "own dedicated log bucket" in core
+    # The old pattern is gone: no selectors on the baseline trail, no "do not emit a second trail".
+    assert "data-event selectors to the trail `baseline.tf` already defines" not in core
+    assert "do not emit a second trail" not in core
+    # FIPS rides the single main.tf provider, not a second provider block in compliance.tf.
+    assert 'the single `provider "aws"` block in `main.tf`' in core
+    # Part 8 names the compliance.tf trail, not the baseline trail.
+    assert "the vertical data-events trail is its own `aws_cloudtrail` in `compliance.tf`, not the baseline trail" in core
+
+
 def test_vertical_general_adds_nothing_downstream() -> None:
     """The default general vertical must be documented as a no-op across every surface, so a run that
     never answers CQ0 behaves exactly like today."""
