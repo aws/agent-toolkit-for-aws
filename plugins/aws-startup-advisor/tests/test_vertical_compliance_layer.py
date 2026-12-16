@@ -759,6 +759,7 @@ AZ_CLARIFY = AZURE / "references" / "phases" / "clarify" / "clarify.md"
 AZ_GEN_INFRA = AZURE / "references" / "phases" / "generate" / "generate-artifacts-infra.md"
 AZ_GEN_REPORT = AZURE / "references" / "phases" / "generate" / "generate-artifacts-report.md"
 AZ_GEN_DOCS = AZURE / "references" / "phases" / "generate" / "generate-artifacts-docs.md"
+AZ_GEN_ASSEMBLE = AZURE / "references" / "phases" / "generate" / "generate-assemble.md"
 AZ_ESTIMATE = AZURE / "references" / "phases" / "estimate" / "estimate-infra.md"
 AZ_ESTIMATE_COMPLIANCE = AZURE / "references" / "phases" / "estimate" / "estimate-infra-compliance.md"
 AZ_SCHEMA_PREFS = AZURE / "references" / "shared" / "schema-preferences.md"
@@ -850,7 +851,7 @@ def test_azure_runbook_carries_the_worm_fips_edtech_gates() -> None:
     assert "when `design_constraints.vertical` ≠ `general`" in flat
     assert "WORM confirm-before-lock (fintech, healthcare" in flat
     assert "before the first `terraform apply`**, confirm `records_retention_years`" in flat
-    assert "FIPS stays on (govtech)" in flat
+    assert "FIPS stays on (govtech, only when FIPS was emitted)" in flat
     assert "Data-minimization expiration (edtech)" in flat
 
 
@@ -870,8 +871,17 @@ def test_azure_generate_applies_the_fips_region_gate() -> None:
     assert "consistent with the shared FIPS Region rule in" in infra
     assert "compliance-core.md` Part 4 item 6" in infra
     assert "emit **nothing** for FIPS" in infra
-    assert "`generation-warnings.json` entry (code `fips_region_unavailable`" in infra
     assert "`*-fips` hostname" in infra
+    # The infra fragment cannot write generation-warnings.json (the assembler is its single
+    # creator); it reports the warning as a warnings[] entry handed to the assembler, like
+    # the scripts fragment does for ENGINE_NOT_SUPPORTED.
+    assert '`{ code: "fips_region_unavailable", subject: <target Region>, detail }`' in infra
+    assert "report a `warnings[]` entry" in infra
+    assert "does **not** write `generation-warnings.json` itself" in infra
+    assembler = _flat(AZ_GEN_ASSEMBLE)
+    assert '`{ code: "fips_region_unavailable", subject: <target Region>, detail }`' in assembler
+    assert "Write it as given" in assembler
+    assert "the infra fragment does not write `generation-warnings.json` itself" in assembler
 
 
 def test_azure_fips_region_skip_mirrored_on_report_and_evidence() -> None:
@@ -884,13 +894,20 @@ def test_azure_fips_region_skip_mirrored_on_report_and_evidence() -> None:
     assert "skipped because the target Region has no FIPS endpoints" in report
     assert "`emitted: false`" in report
     assert "`fips_region_unavailable`" in report
-    # Evidence (infra fragment) records the skip as emitted:false with a reason, agreeing with it.
+    # Evidence (infra fragment) records the skip as an environmental-skip controls[] row, stated
+    # inline as azure's own addition because the vendored Part 8 at this base has no `reason` field
+    # (that arrives with #998) — so the fragment is self-contained and does not depend on #998.
     infra = _flat(AZ_GEN_INFRA)
     assert "skipped because the target Region has no FIPS endpoints" in infra
-    assert "recorded `emitted: false` with a `reason` naming the non-FIPS Region" in infra
+    assert "environmental-skip `controls[]` row" in infra
+    assert '`layer: "vertical"`' in infra
+    assert "`terraform_resource: null`" in infra
+    assert "non-null `reason` naming the non-FIPS Region" in infra
+    assert "azure's own addition to the evidence row here, pending the shared Part 8" in infra
     assert "the evidence file and the report agree it was not applied" in infra
-    # The runbook note states the Region gate and the warning.
+    # The runbook bullet is scoped to the emitted case and states the Region-skip on its own.
     docs = _flat(AZ_GEN_DOCS)
+    assert "FIPS stays on (govtech, only when FIPS was emitted)" in docs
     assert "FIPS is emitted **only when the target Region offers FIPS endpoints**" in docs
     assert "`fips_region_unavailable`" in docs
 

@@ -350,12 +350,15 @@ per its **Part 4**:
     `plan`/`apply` fails even though `validate` passes. This is azure's FIPS Region gate, consistent
     with the shared FIPS Region rule in `references/vendored/compliance/compliance-core.md` Part 4
     item 6. In a non-FIPS Region, emit **nothing** for FIPS: do not touch the provider block, record
-    the unavailability in the `compliance.tf` header note, and add a `generation-warnings.json` entry
-    (code `fips_region_unavailable`, `subject` the target Region, `detail` that FIPS endpoints were
-    requested by the govtech vertical but are unavailable there and the user must choose a US / Canada
-    / GovCloud Region to use them). A Region-skipped FIPS is recorded `emitted: false` with a `reason`
-    naming the non-FIPS Region in `compliance-evidence.json`, matching the warning, so the evidence
-    file and the report agree it was not applied. Do **not** emit a second `provider "aws"` in
+    the unavailability in the `compliance.tf` header note, and **report a `warnings[]` entry**
+    `{ code: "fips_region_unavailable", subject: <target Region>, detail }` **to the assembler** (the
+    `detail` states FIPS endpoints were requested by the govtech vertical but are unavailable there and
+    the user must choose a US / Canada / GovCloud Region to use them). This fragment does **not** write
+    `generation-warnings.json` itself — the assembler is its single creator and writes the entry as
+    given, the same handoff the scripts fragment uses for `ENGINE_NOT_SUPPORTED` (see
+    `generate-assemble.md` Step 1). A Region-skipped FIPS is recorded `emitted: false` with a `reason`
+    naming the non-FIPS Region in `compliance-evidence.json` (evidence-row shape below), matching the
+    warning, so the evidence file and the report agree it was not applied. Do **not** emit a second `provider "aws"` in
     `compliance.tf` — a duplicate provider configuration fails `terraform validate`. This is the one
     Part 3b control that edits `main.tf` rather than adding to `compliance.tf`; note it in the runbook
     so a user deleting `compliance.tf` knows FIPS stays on (when it was emitted).
@@ -374,10 +377,15 @@ per its **Part 4**:
   compliance-core.md **Part 8** — one row per emitted control → framework clause → driving
   CQ0/CQ answer → Terraform resource address, plus the HUMAN-REQUIRED items as `emitted: false`.
   Include Part 3b (vertical) rows when `vertical ≠ general`. A govtech FIPS control **skipped because
-  the target Region has no FIPS endpoints** (compliance-core.md Part 4 item 6) is likewise recorded
-  `emitted: false` with a `reason` naming the non-FIPS Region, matching the `generation-warnings.json`
-  entry (code `fips_region_unavailable`), so the evidence file and the report agree it was not
-  applied. Every `emitted: true` row's
+  the target Region has no FIPS endpoints** — azure's FIPS Region gate, mirroring the shared rule in
+  compliance-core.md Part 4 item 6 — is likewise recorded as an **environmental-skip `controls[]`
+  row**: `layer: "vertical"`, `terraform_resource: null`, `emitted: false`, and a non-null `reason`
+  naming the non-FIPS Region (distinct from `human_required[]`, which is work the tool structurally
+  cannot do). The `reason` field is azure's own addition to the evidence row here, pending the shared
+  Part 8 formalizing it (and the matching `reason` CSV column) in #998; until then the CSV view keeps
+  its six-column shape and the skip's reason lives in the JSON evidence. It matches the
+  `generation-warnings.json` entry (code `fips_region_unavailable`), so the evidence file and the
+  report agree it was not applied. Every `emitted: true` row's
   `terraform_resource` must name a resource `compliance.tf`/`baseline.tf` actually contains.
 - `compliance.tf` is workload-independent account/posture configuration with no remote-state or
   root dependency, so it is freely deletable before `terraform apply` (unlike `baseline.tf`, which

@@ -47,6 +47,12 @@ as a `warnings[]` entry `{ code: "ENGINE_NOT_SUPPORTED", subject, detail }`; exp
 database and write it as given. The fragment does not write `generation-warnings.json`. When
 that database is also a `deferred[]` entry, its warning satisfies this handoff: write one entry
 per `azure_id`, not two.
+
+The infra fragment (`generate-artifacts-infra.md`) reports a `warnings[]` entry
+`{ code: "fips_region_unavailable", subject: <target Region>, detail }` when the govtech vertical's
+FIPS control is skipped because the target Region offers no FIPS endpoints (its Region gate); expect
+at most one. Write it as given — the infra fragment does not write `generation-warnings.json`
+itself.
 Any service that is neither generated nor warned is a **dropped resource** — a gate
 failure, not a warning.
 
