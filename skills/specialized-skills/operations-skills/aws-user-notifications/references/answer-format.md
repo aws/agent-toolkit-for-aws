@@ -29,7 +29,7 @@ the write again only in a fresh plan, after a new yes, and never with another to
   - Good: "2 notifications in the last hour, both from one CloudWatch alarm (HighCPU), which went into
     ALARM and recovered 22 minutes later."
 - **0 rows:** no table; say it ("No notifications in the last 7 days in the Regions checked: …").
-- Answer shape: one sentence that answers; the window line ("Window checked: <start> to <end> UTC");
+- Answer shape: one sentence that answers; the window line ("Window checked: \<start> to \<end> UTC");
   the count with the most notable items; the table; the required line, if any. Say "the 10 newest"
   for a partial list.
 
