@@ -78,7 +78,7 @@ prices require separate verification; do not infer them from these Bedrock rates
 
 ### Multi-provider quick reference (per 1M tokens)
 
-See `vendored/ai/ai-model-lifecycle.md` for lifecycle details. **Do not recommend Legacy models for new migrations.** Rows whose Status is `restricted (…)` are never `recommended_model` / `backup_model` and never a default (Covered Models, gated previews).
+See `vendored/ai/ai-model-lifecycle.md` for lifecycle details. **Do not recommend Legacy models for new migrations.** Rows whose Status is `restricted (…)` are never `recommended_model` / `backup_model` and never a default (Covered Models, gated previews). A Covered Model's `restricted` string is the human-readable flag; its structured zero-data-retention classification (`allowed_modes`) lives in `vendored/ai/ai-model-lifecycle.md` § Data-retention eligibility, which the Design ZDR filter reads.
 
 | Model                            | Model ID                                 | Provider  | Input $/1M | Output $/1M | Context | Tier      | Status                                                       |
 | -------------------------------- | ---------------------------------------- | --------- | ---------- | ----------- | ------- | --------- | ------------------------------------------------------------ |

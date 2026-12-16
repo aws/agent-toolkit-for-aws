@@ -130,10 +130,43 @@ Firewall for segmentation (answer 3 on `pci`/`fedramp`).
 → compliance_attestation: free-text or omit. Never blocks. Report-only.
 ```
 
+### CQ6 — Provider data-retention mode (ZDR)
+
+The **provider-side data-handling contract** for a model call — the Bedrock
+data-retention *mode*, which with the model's own policy decides whether a
+workload runs under **zero data retention (ZDR)**. This is **not** CQ3: CQ3 sets
+how long *your own* audit/invocation logs are kept; CQ6 is whether the *provider*
+retains inputs/outputs at all. Full posture (the four modes, Covered Models,
+trusted programs) is in `ai/ai-security-core.md` § Data-retention posture (ZDR);
+do not restate it here.
+
+```
+→ data_retention_mode: "none" | "default" | "aws_review" | "unknown"
+```
+
+- `none` = ZDR required. `default` / `aws_review` = retention acceptable. `unknown`
+  = not stated.
+- **Firing is AI-gated, not regime-gated** (unlike CQ1–CQ5): it matters only when
+  the design includes a Bedrock/AI workload, because provider retention is an AI
+  concern. The **AI-designing skill owns the capture** —
+  `bedrock-migration-assessment` asks it in its AI clarify (AQ2) as the third
+  eligibility gate beside model access and quota, and a skill that delegates AI
+  design to it does not ask CQ6 separately. This CQ defines the shared field and
+  its report treatment.
+- **Fail closed.** Skip / not-sure ⇒ `unknown` with the report caveat "Provider
+  data-retention mode was not confirmed by the user"; `unknown` **never** resolves
+  to ZDR. There is **no per-regime default** (Part 2) — an unstated mode stays
+  `unknown`, never an inferred `none`, even under `gdpr`/`hipaa`.
+
+Drives: the Design retention filter and the per-row `retention_posture`
+(`ai/ai-security-core.md` § ZDR enforcement; `design-ai`), surfaced in the
+Design Step 8 summary, the Generate README, and the report's AI security posture appendix.
+
 **Write to `preferences.json`** under `design_constraints`, one wrapper object per
 answer (`value`/`chosen_by`/`prompt`/`design_consequence`), per the consuming
 skill's preferences schema. Keys: `data_classification`, `key_management`,
-`audit_log_retention_years`, `network_isolation`, `compliance_attestation`.
+`audit_log_retention_years`, `network_isolation`, `compliance_attestation`,
+`data_retention_mode`.
 
 ---
 
@@ -258,6 +291,12 @@ report (and decision report) that states, per selected regime:
 - The **"available, not enabled"** high-cost controls and when to turn them on.
 - A prominent **non-certification caveat** (see Part 7).
 - The CQ5 attestation hand-off line when provided.
+- When an AI workload is present, the **data-retention posture** from CQ6 (the
+  chosen `data_retention_mode` and each target's ZDR eligibility), per
+  `ai/ai-security-core.md` § Data-retention posture (ZDR) — including the caveat
+  when the mode was left `unknown`. The report's AI security posture appendix renders it
+  (regardless of whether a compliance regime is set); the Design Step 8 summary and the
+  Generate README carry the full detail.
 
 **Runbook** — add ordered steps to `MIGRATION_GUIDE.md`:
 
