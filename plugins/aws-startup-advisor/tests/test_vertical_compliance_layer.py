@@ -521,6 +521,47 @@ def test_render_rate_map_and_pricing_carry_cloudtrail_data_events() -> None:
     assert row["typical_monthly_low"] >= 1
 
 
+def test_render_generate_applies_the_fips_region_gate() -> None:
+    """Render's merged FIPS generate path must gate `use_fips_endpoint` on the target Region having
+    FIPS endpoints (US / Canada / GovCloud), deferring to the canonical gate in compliance-core.md
+    Part 4 item 6; in any other Region it emits nothing and records a `fips_region_unavailable`
+    warning, so a plan/apply against a non-existent `*-fips` hostname cannot occur."""
+    infra = _flat(RENDER_GEN_INFRA)
+    assert "only when the target Region offers FIPS endpoints" in infra
+    assert "US / Canada / GovCloud" in infra
+    assert "canonical FIPS Region gate in" in infra
+    assert "compliance-core.md` Part 4 item 6" in infra
+    assert "emit **nothing** for FIPS" in infra
+    assert "`generation-warnings.json` entry (code `fips_region_unavailable`)" in infra
+    assert "`*-fips` hostname" in infra
+    # The new warning code is a member of render's generation-warnings enum.
+    schema = json.loads(_read(RENDER / "references" / "shared" / "schema-generation-warnings.json"))
+    codes = schema["$defs"]["warning"]["properties"]["code"]["enum"]
+    assert "fips_region_unavailable" in codes
+
+
+def test_render_fips_region_skip_mirrored_on_report_and_evidence() -> None:
+    """A govtech FIPS control skipped because the target Region has no FIPS endpoints must be
+    reported as NOT emitted (with reason), recorded `emitted: false` in the evidence file, and
+    carry a matching `fips_region_unavailable` ledger warning — so the report never presents FIPS
+    as active when the provider line was not written."""
+    report = _flat(RENDER_GEN_REPORT)
+    assert "FIPS endpoints are a conditional emission" in report
+    assert "skipped because the target Region has no FIPS endpoints" in report
+    assert "`emitted: false`" in report
+    # The report's Step 3.9 ledger emits the new warning for the Region-skip case.
+    assert "`fips_region_unavailable`" in report
+    # Evidence (baseline fragment) records the skip as emitted:false with a reason, agreeing with it.
+    baseline = _flat(RENDER_GEN_BASELINE)
+    assert "skipped because the target Region has no FIPS endpoints" in baseline
+    assert "recorded `emitted: false` with a `reason` naming the non-FIPS Region" in baseline
+    assert "the evidence file and the report agree it was not applied" in baseline
+    # The runbook note states the Region gate and the warning.
+    docs = _flat(RENDER_GEN_DOCS)
+    assert "FIPS is emitted only when the target Region offers FIPS endpoints" in docs
+    assert "`fips_region_unavailable`" in docs
+
+
 def test_compliance_core_is_vendored_byte_identical_into_render() -> None:
     canon = SHARED_CORE.read_bytes()
     vend = RENDER / "references" / "vendored" / "compliance" / "compliance-core.md"
