@@ -72,6 +72,7 @@ licensing exposure and found none" is a different statement from silence.
     "migration_window": { "disposition": "PROPOSED", "value": null, "default": null }
   },
   "design_constraints": {
+    "vertical": { "disposition": "ESSENTIAL", "value": null, "default": "general" }, // CQ0: general|fintech|healthcare|govtech|edtech — asked before Q-A1c; pre-highlights a Q-A1c regime (never auto-confirms) and, when ≠ `general`, fires compliance-core Part 2b (biases a skipped CQ1–CQ4) and Part 3b (vertical framework → control matrix: WORM retention, CloudTrail data events, FIPS endpoints, …) that Generate emits / Estimate prices. `general` adds nothing. Never inferred from discovery
     "compliance": { "disposition": "ESSENTIAL", "value": [], "default": null },
     "data_classification": { "disposition": "PROPOSED", "value": null, "default": null }, // CQ1: pii/phi/cardholder/other_regulated[] — written only when `compliance` has a real regime (vendored/compliance/compliance-core.md Part 1), defaulted per Part 2; drives Macie, Bedrock Guardrail PII filters, CMK bias
     "key_management": { "disposition": "PROPOSED", "value": null, "default": null }, // CQ2: aws_managed|cmk|hsm — regime-only; KMS CMK vs CloudHSM and whether data stores reference a CMK (compliance-core rows 6–7)
@@ -244,6 +245,12 @@ than `user_corrected`.
 - **`global.user_geography` defaults to `single-region`** when Q-A1 maps one Azure region
   (PROPOSED, correctable). Design reads it for CloudFront / Route 53 (`networking.md` §2.3)
   and Q-D1's Catastrophic branch uses it before writing `data.availability: "multi-region"`.
+- **`design_constraints.vertical` is ESSENTIAL-when-asked but defaults to `general`.** CQ0 asks
+  it before Q-A1c (`vendored/clarify/clarify-compliance.md`); a skip or an absent field records
+  `general`, a no-op across every downstream consumer. It is one of
+  `general`/`fintech`/`healthcare`/`govtech`/`edtech`, never inferred from discovery. When
+  `≠ general`, `compliance-core.md` Part 2b biases a skipped CQ1–CQ4 answer and Part 3b adds the
+  vertical framework → control matrix that rides the regime-gated `compliance.tf`.
 - **`design_constraints.compliance` is always ESSENTIAL.** Canonical encoding:
   `[]` = explicit none (alias `["none"]` accepted from the AI-only path); `["unknown"]` =
   unconfirmed; named frameworks are strings like `"soc2"`. Never a scalar `"none"`. Never

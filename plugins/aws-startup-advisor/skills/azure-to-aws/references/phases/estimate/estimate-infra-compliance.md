@@ -30,6 +30,20 @@ managed rule groups (`waf_managed_rule_group`). The base Config recorder and the
 WAF ACL are priced elsewhere (the baseline, and the Part 2 `waf` line); these keys
 price only the regime's additions, so do not double-count them.
 
+**Vertical data-events row (`design_constraints.vertical` ∈ {`fintech`, `healthcare`}).**
+When the vertical is fintech or healthcare, the Part 3b WORM audit trail adds a
+**CloudTrail data events** row (`compliance_posture.cloudtrail_data_events`, `$0.10 per
+100K events`) — object-level access logging on the records/transaction buckets, priced
+into this same `compliance-posture` line as the one new priced capability the vertical
+layer contributes. It is **usage-driven** (treated like the usage bullet below): price it
+at its documented band (`cloudtrail_data_events.typical_monthly_low`/`_high`, ~$1–10/mo
+mid as the component figure) and write one `usage_assumptions[]` entry (`line:
+"cloudtrail_data_events"`, `metric: "data_events"`, `unit: "events/month"`, `source:
+"default"`), so the reader sees — and can correct — the event count. The WORM Object Lock
+preset itself adds **S3 storage only** (no new rate row); FIPS endpoints, CMK and VPC
+endpoints reuse their existing rows. When the vertical is `general`, `govtech` or `edtech`,
+no data-events row is added.
+
 Emit one consolidated breakdown line, `service_id: "compliance-posture"`,
 `cluster_id: null`, carrying `lift_monthly` == `right_sized_monthly` (posture controls
 do not change with workload sizing), `pricing_source: "cached"`, a `basis`, and a

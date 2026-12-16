@@ -574,6 +574,15 @@ from the design like Part 2C and Part 2C-2, included in both totals). Absent / `
 `["none"]` / `["unknown"]` is no regime: emit nothing here, exactly as a non-regulated
 estate does today.
 
+When `preferences.design_constraints.vertical` ∈ {`fintech`, `healthcare`} the Part 3b
+vertical controls join this same group: `estimate-infra-compliance.md` prices the
+**CloudTrail data events** row (`compliance_posture.cloudtrail_data_events`) and states its
+event count in `usage_assumptions[]` (`line: "cloudtrail_data_events"`, `metric:
+"data_events"`, `unit: "events/month"`, `source: "default"`); the WORM retention preset adds
+S3 storage only, and FIPS endpoints / CMK / VPC endpoints reuse their existing rows (no new
+line). The posture inputs are
+`design_constraints.{vertical,compliance,data_classification,key_management,audit_log_retention_years,network_isolation}`.
+
 ---
 
 ## Part 2D: Totals

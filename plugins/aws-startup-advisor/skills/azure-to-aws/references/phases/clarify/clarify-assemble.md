@@ -126,6 +126,19 @@ An ESSENTIAL row has no default **on purpose**, and the phase does not complete 
 one is answered. Do not invent a default to get past the gate; do not treat silence as an
 answer.
 
+**Vertical question (CQ0, presented before Q-A1c).** Present **CQ0** ("What industry or sector
+does this workload primarily serve?") from `references/vendored/clarify/clarify-compliance.md`
+as part of the Gate 2 essentials batch that carries Q-A1c, ordered **before** Q-A1c. Use its
+answer only to **pre-highlight** the matching Q-A1c regime option(s) (fintech → PCI, healthcare →
+HIPAA, govtech → FedRAMP, edtech → FERPA/COPPA note) — it never auto-confirms Q-A1c, which the
+user still answers explicitly. CQ0 is ESSENTIAL-when-asked but defaults to `vertical: "general"`
+on skip (record `vertical: {value: "general", chosen_by: "default", source: "default:CQ0"}`); a
+`preferences.json` with no `vertical` field is likewise treated as `general` by every downstream
+consumer (Part 2b/3b add nothing for `general`), and the vertical is never inferred from
+discovery. Record `design_constraints.vertical` per `references/shared/schema-preferences.md`.
+When `vertical ≠ general`, `compliance-core.md` Part 2b biases any skipped CQ1–CQ4 answer and
+Part 3b adds the vertical control matrix that Generate emits and Estimate prices.
+
 **Compliance follow-up (fires only when Q-A1c resolves to a real regime).** When the interpreted
 `compliance.value` contains any regime other than `["unknown"]`/`[]` (i.e. soc2, pci, hipaa,
 fedramp, gdpr, and/or ccpa), present the compliance follow-up batch defined in
