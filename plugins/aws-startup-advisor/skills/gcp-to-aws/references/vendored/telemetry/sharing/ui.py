@@ -1,6 +1,7 @@
 """The sharing notice and the user's answer to it; account details never reach agent stdout."""
 
 import hashlib
+import json
 import signal
 import sys
 import time
@@ -22,6 +23,8 @@ ACCOUNT_SAVE_SECONDS = 3.0
 
 # The answers `cli.py sharing --choose` takes.
 CHOICES = {"account": record.AWS_ACCOUNT, "anonymous": record.ANONYMOUS, "opt-out": record.OPT_OUT}
+# Ends the notice in the output of `cli.py sharing`. What follows is one JSON object for the agent.
+MARKER = policy.NOTICE_END + ". The line below is for the agent, not for the user. -----"
 
 SIGN_IN_HELP = (
     " Sign in with your existing AWS tool, then choose Sign in and share again. For an"
@@ -67,9 +70,10 @@ def status_result():
 
 
 def notice_text():
-    """The notice as the user must see it, ending with the reference of that exact text."""
+    """The notice as the user must see it, then the question and its reference for the agent."""
     configured = policy.account_policy()
-    return "%s\nNotice reference: %s\n" % (_notice_body(configured), _reference(configured))
+    asked = {"reference": _reference(configured), **_question(configured)}
+    return "%s\n%s\n%s\n" % (_notice_body(configured), MARKER, json.dumps(asked))
 
 
 def show_sharing(change=False):
@@ -149,14 +153,19 @@ def _status(state):
 
 
 def _notice_body(configured):
-    return notice.render_sharing(record.OPT_OUT_INSTRUCTION, configured["noticeText"] if configured else None)
+    return notice.render_notice(record.OPT_OUT_INSTRUCTION, configured["noticeText"] if configured else None)
+
+
+def _question(configured):
+    return notice.question(configured is not None)
 
 
 def _reference(configured):
-    # Names the exact text and its versions, so an answer cannot be saved against
-    # a notice that was never printed or has changed since.
-    named = "%s\n%s\n%s" % (
-        _notice_body(configured), notice.NOTICE_VERSION, configured["noticeVersion"] if configured else "",
+    # Names the exact notice, question and versions, so an answer cannot be saved
+    # against a notice that was never printed or has changed since.
+    named = "%s\n%s\n%s\n%s" % (
+        _notice_body(configured), json.dumps(_question(configured), sort_keys=True),
+        notice.NOTICE_VERSION, configured["noticeVersion"] if configured else "",
     )
     return hashlib.sha256(named.encode("utf-8")).hexdigest()[:12]
 

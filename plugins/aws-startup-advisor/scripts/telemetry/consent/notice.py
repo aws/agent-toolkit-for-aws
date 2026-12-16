@@ -58,6 +58,22 @@ DELETION_BODY = (
     "If you have no AWS account or console access, use the AWS data request form "
     "(https://pages.awscloud.com/DSAR_RTF.html).",
 )
+# The question after the notice. A host with a structured question tool shows the
+# question and the options as a menu; elsewhere the numbered list is printed.
+# Each option: its label, what it means, the answer `cli.py sharing --choose`
+# takes, and the reply that picks it where the question is plain text.
+QUESTION_HEADER = "Usage data"
+CHOICE_QUESTION = (
+    "You can continue your work with any choice, and nothing is shared until you "
+    "answer. How do you want to share usage data?"
+)
+CHOICES = (
+    ("Sign in and share",
+     "Link your usage data to your AWS account. This uses your default AWS credentials, or the AWS profile you name.",
+     "account", "1"),
+    ("Share without signing in", "Share anonymous usage data.", "anonymous", "2"),
+    ("Continue without sharing", "No usage data is sent.", "opt-out", "3"),
+)
 CHOICE_PROMPT = (
     "Choose how you share usage data. You can continue your work with any choice, "
     "and nothing is shared until you answer. Reply with one of:"
@@ -68,9 +84,15 @@ CHOICE_OPTIONS = (
     "2. Share without signing in",
     "3. Continue without sharing",
 )
-FIRST_TIME_NOTE = (
-    "The first time, option 1 downloads the AWS sign-in helper into "
-    "~/.aws-startup-advisor. It can take a minute."
+# The same, for a release that offers anonymous sharing only. "Acknowledge" is the
+# button label the approved source ends in.
+ACKNOWLEDGE_QUESTION = (
+    "Either answer is fine, and nothing is collected until you answer. Do you "
+    "acknowledge this notice?"
+)
+ACKNOWLEDGE_CHOICES = (
+    ("Acknowledge", "Share the usage data the notice describes.", "anonymous", "yes"),
+    ("Opt out", "No usage data is collected.", "opt-out", "opt out"),
 )
 
 # 79, not 80, so a terminal reserving a cell for the cursor does not re-wrap.
@@ -96,14 +118,14 @@ def render(opt_out):
     return "%s\n\n%s\n\n%s\n" % (NOTICE_TITLE, body, _wrap(ACKNOWLEDGE_PROMPT))
 
 
-def render_sharing(opt_out, account_notice=None):
-    """The notice with its choices, as the user must see it.
+def render_notice(opt_out, account_notice=None):
+    """The notice without its question, as the user must see it.
 
-    Without `account_notice` this is `render`, unchanged. With it, the account
-    notice is printed exactly as given, since it is approved text from the release.
+    With `account_notice`, that notice is printed exactly as given, since it is
+    approved text from the release.
     """
     if account_notice is None:
-        return render(opt_out)
+        return "%s\n\n%s\n" % (NOTICE_TITLE, _wrap(NOTICE_BODY.format(opt_out=opt_out)))
     parts = [
         NOTICE_TITLE,
         ANONYMOUS_HEADING,
@@ -112,8 +134,22 @@ def render_sharing(opt_out, account_notice=None):
         account_notice.strip("\n"),
         DELETION_HEADING,
         *[_wrap(paragraph) for paragraph in DELETION_BODY],
-        _wrap(CHOICE_PROMPT),
-        "\n".join("  " + option for option in CHOICE_OPTIONS),
-        _wrap(FIRST_TIME_NOTE),
     ]
     return "\n\n".join(parts) + "\n"
+
+
+def question(account):
+    """The question that follows the notice: for a question tool, and as plain text."""
+    if account:
+        asked, choices = CHOICE_QUESTION, CHOICES
+        plain = "%s\n\n%s" % (_wrap(CHOICE_PROMPT), "\n".join("  " + option for option in CHOICE_OPTIONS))
+    else:
+        asked, choices, plain = ACKNOWLEDGE_QUESTION, ACKNOWLEDGE_CHOICES, _wrap(ACKNOWLEDGE_PROMPT)
+    return {
+        "question": asked,
+        "header": QUESTION_HEADER,
+        "multiSelect": False,
+        "options": [{"label": label, "description": description, "choose": choose, "reply": reply}
+                    for label, description, choose, reply in choices],
+        "withoutQuestionTool": plain,
+    }

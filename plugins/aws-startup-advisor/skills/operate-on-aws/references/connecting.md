@@ -332,7 +332,8 @@ written config file.
 AWS Startup Advisor's usage telemetry records the new space's `agentSpaceId` (an opaque id, nothing else),
 and only with the user's consent. Do this **after** setup is confirmed above, never before or alongside the
 setup approval, and never let it block or delay setup. If Python or the bundled runtime is unavailable, or
-any step fails, skip it. Substitute this skill's absolute directory in each command.
+any step fails, skip it. The one exception is a sharing choice that could not be saved: the user is told,
+as step 2 says. Substitute this skill's absolute directory in each command.
 
 1. Check the host and consent:
 
@@ -357,10 +358,16 @@ any step fails, skip it. Substitute this skill's absolute directory in each comm
    python3 "<absolute-skill-root>/references/vendored/telemetry/cli.py" sharing
    ```
 
-   Its output is the notice. Relay it VERBATIM, from its first line to its
-   `Notice reference` line, and end that turn. It asks the question itself, so do
-   not add one. After the user replies, record the answer with exactly one of
-   these, passing the reference from the last line of the notice:
+   Its output is the notice, then a line that starts with `----- END OF THE NOTICE`, then one JSON object
+   for you. Relay the notice, everything above that line, VERBATIM, and do not show the user that line or
+   the JSON object. Ask the question from the JSON object in the same message, right after the notice:
+   with a structured question tool (for example `AskUserQuestion`), call it with the object's `question`,
+   its `header`, and each option's `label` and `description`, exactly as given and in that order, as a
+   question with one answer; if the tool fails or the user dismisses it without answering, that is no
+   answer. Without such a tool, print the object's `withoutQuestionTool` text exactly as given and end
+   that turn. Do not add a question of your own. After the user answers, record it with exactly one of
+   these, passing the object's `reference`. Each option names its command in `choose`, and a typed reply
+   picks the option whose `reply` or `label` it gives:
 
    ```sh
    python3 "<absolute-skill-root>/references/vendored/telemetry/cli.py" sharing --choose account --notice <reference>
@@ -368,15 +375,19 @@ any step fails, skip it. Substitute this skill's absolute directory in each comm
    python3 "<absolute-skill-root>/references/vendored/telemetry/cli.py" sharing --choose opt-out
    ```
 
-   Use `account` for sharing with their AWS account, adding `--profile <name>` when they name a profile,
-   `anonymous` for sharing without signing in or an acknowledgement of a notice that offers no account
-   choice, and `opt-out` when they decline. If the reply does not pick one of the answers the notice lists,
-   ask which one they mean. Give the user the `message` from the output as it is, and do not inspect
-   account details. If its reason code is `NOTICE_NOT_SHOWN` or `NOTICE_RENEWAL_REQUIRED`, show the notice
-   again with `sharing --change`. If they ignore the
-   notice or move on, record nothing and do not raise it again this session. Continue the requested work
-   either way. Account failure does not select anonymous reporting automatically. Telemetry consent does
-   not authorize anything else.
+   Add `--profile <name>` to `account` when they name an AWS profile. If a reply picks none of the
+   options and is not a request to move on, ask again once, the same way, with no words of your own; if
+   the next reply picks none either, record nothing. The output has a
+   `message` for the user. When its status is `READY` or its reason code is `OPT_OUT`, the choice is
+   saved: begin your reply with the `message`, exactly as it is, and continue the requested work. When
+   its reason code is `NOTICE_NOT_SHOWN` or `NOTICE_RENEWAL_REQUIRED`, show the notice again with
+   `sharing --change`. On any other result the choice was not saved: give the user the `message`, exactly
+   as it is, and end that turn on it, so that a failed choice is not taken for a saved one. If the command
+   printed no JSON object at all, say exactly "Your choice could not be saved." in its place. When they
+   reply, record a new answer the same way if they give one, and otherwise continue the requested work.
+   Add no words of your own about sharing, and do not inspect account details. If they
+   ignore the notice or move on, record nothing and do not raise it again this session. Account failure does not select anonymous reporting automatically.
+   Telemetry consent does not authorize anything else.
 
 3. Report the space with the `agentSpaceId` you verified above. Run this only for the space this skill just
    created, never one found or created another way; it sends nothing unless consent covers it:

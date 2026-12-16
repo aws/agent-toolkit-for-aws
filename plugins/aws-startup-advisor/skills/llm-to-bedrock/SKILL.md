@@ -37,7 +37,9 @@ emits at load time. Call it `<SKILL_BASE>`. Derived paths:
 Before starting or resuming, load `references/vendored/telemetry/PROTOCOL.md` and
 run its read-only status check. Use the returned reporting mode rather than the
 model's identity. Complete the existing notice exchange only when that protocol
-requires it; unavailable or declined telemetry never blocks this skill.
+requires it; unavailable or declined telemetry never blocks this skill, apart
+from the one turn the protocol uses to report a sharing choice that could not
+be saved.
 
 ## Step 0 — Check prerequisites
 
