@@ -78,11 +78,21 @@ COVERED_MODEL_IDS = frozenset({
     "openai.gpt-6-cyber",
 })
 COVERED_MODEL_PREFIXES = ("anthropic.claude-mythos",)  # gated-preview Covered Model family
+# Models for which ZDR is NEVER available — not even via a trusted-access program. Under mode none
+# such a model can ONLY be excluded_retention_required (abuse-detection.html; ai-model-lifecycle.md
+# § Data-retention eligibility). GPT-6 Cyber is the one such model today.
+NEVER_ZDR_MODEL_IDS = frozenset({"openai.gpt-6-cyber"})
 
 
 def _is_covered_model(aws_model_id: Any) -> bool:
     base = CRIS_PREFIX.sub("", str(aws_model_id or ""))
     return base in COVERED_MODEL_IDS or base.startswith(COVERED_MODEL_PREFIXES)
+
+
+def _never_zdr(aws_model_id: Any) -> bool:
+    """ZDR is never available for this model, not even under a trusted-access program — so under
+    mode none it can only ever be excluded_retention_required."""
+    return CRIS_PREFIX.sub("", str(aws_model_id or "")) in NEVER_ZDR_MODEL_IDS
 
 
 def _needs_zdr_optin(aws_model_id: Any) -> bool:
@@ -734,6 +744,10 @@ def _check_retention(design: dict, bedrock_rows: list[dict], mode: str, errors: 
             if posture not in zdr_values:
                 _err(errors, "retention_posture_required", f"{label}: data_retention_mode is none, so retention_posture must be "
                      "zdr_enforced, trusted_program_exception, or excluded_retention_required")
+                continue
+            if _never_zdr(row.get("aws_model_id")) and posture != "excluded_retention_required":
+                _err(errors, "retention_never_zdr", f"{label}: ZDR is never available for this model, not even via a trusted "
+                     f"program; under mode none it can only be excluded_retention_required (recommend_stay), never {posture}")
                 continue
             if posture == "zdr_enforced" and _requires_retention(row.get("aws_model_id")):
                 _err(errors, "retention_zdr_on_covered", f"{label}: this target is not none-capable on its own (a Covered Model, or a "

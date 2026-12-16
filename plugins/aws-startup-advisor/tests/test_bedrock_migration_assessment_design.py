@@ -657,12 +657,27 @@ def test_retention_gpt_oss_is_excluded_from_the_optin_requirement() -> None:
     assert DESIGN._needs_zdr_optin("openai.gpt-oss-120b") is False
 
 
+# gpt-6-cyber is covered separately (test_retention_gpt_6_cyber_can_only_be_excluded_under_none) —
+# its never-ZDR guard fires first, so it yields retention_never_zdr, not retention_zdr_on_covered.
 @pytest.mark.parametrize("covered", ["anthropic.claude-fable-5", "anthropic.claude-fable-5-2",
-                                     "us.anthropic.claude-fable-5-1", "openai.gpt-6-cyber",
-                                     "anthropic.claude-mythos-pro"])
+                                     "us.anthropic.claude-fable-5-1", "anthropic.claude-mythos-pro"])
 def test_retention_a_covered_model_can_never_be_zdr_enforced(covered) -> None:
     assert DESIGN._is_covered_model(covered) is True
     assert "retention_zdr_on_covered" in _retention_codes("none", [_ret_row(covered, "zdr_enforced")], top="zdr_enforced")
+
+
+@pytest.mark.parametrize("cyber_id", ["openai.gpt-6-cyber", "us.openai.gpt-6-cyber", "global.openai.gpt-6-cyber"])
+def test_retention_gpt_6_cyber_can_only_be_excluded_under_none(cyber_id) -> None:
+    # ZDR is never available for GPT-6 Cyber, not even via a trusted program, so under mode none it
+    # can only be excluded_retention_required — trusted_program_exception (even naming a program) and
+    # zdr_enforced are both rejected, so Generate never emits the none-only SCP for an unusable target.
+    assert DESIGN._never_zdr(cyber_id) is True
+    for bad in ("trusted_program_exception", "zdr_enforced"):
+        rows = [_ret_row(cyber_id, bad, capability_gaps=["usable via the OpenAI ZDR trusted-access program"])]
+        assert "retention_never_zdr" in _retention_codes("none", rows, top=bad)
+    good = [_ret_row(cyber_id, "excluded_retention_required", honest_assessment="recommend_stay",
+                     capability_gaps=["retention: GPT-6 Cyber cannot use ZDR, mode none not met"])]
+    assert _retention_codes("none", good, top="excluded_retention_required") == set()
 
 
 def test_retention_excluded_row_must_recommend_stay_and_name_the_gap() -> None:
