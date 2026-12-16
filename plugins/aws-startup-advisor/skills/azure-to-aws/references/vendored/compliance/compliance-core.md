@@ -25,9 +25,10 @@ prose; this produces resources and line items.
 already emits a compliance-conditional `baseline.tf` section (Config + Security
 Hub + CloudTrail retention) when `compliance` contains `soc2/pci/hipaa/fedramp`.
 This file **extends** that mechanism into a sibling `compliance.tf`; it does not
-duplicate the baseline. Do not re-emit CloudTrail, GuardDuty (detector), Config
-recorder, or the FSBP/PCI Security Hub subscription here — those stay in
-`baseline.tf`.
+duplicate the baseline. Do not re-emit the management-events CloudTrail, GuardDuty
+(detector), Config recorder, or the FSBP/PCI Security Hub subscription here — those
+stay in `baseline.tf`. The one exception is the Part 3b vertical **data-events-only**
+trail in item 6: a separate trail scoped to the records buckets, not the baseline trail.
 
 ---
 
@@ -419,8 +420,9 @@ dividers, only when Part 1's firing rule holds. Rules:
 
 1. Read the normalized `compliance` array (Step 1.5 item 0) and the four CQ answers
    from `preferences.json`. Emit one capability per Part 3 row whose trigger holds.
-2. **Do not duplicate `baseline.tf`.** CloudTrail, the Config recorder, GuardDuty
-   detector, and the FSBP/PCI Security Hub subscription stay there. `compliance.tf`
+2. **Do not duplicate `baseline.tf`.** The management-events CloudTrail, the Config recorder,
+   GuardDuty detector, and the FSBP/PCI Security Hub subscription stay there — the one new trail is
+   the Part 3b data-events-only trail item 6 emits in `compliance.tf`. `compliance.tf`
    adds the conformance pack, the extra standards (CIS/NIST), Macie, Inspector, the
    GuardDuty feature toggles, CMK/HSM, Backup Vault Lock, VPC endpoints, Network
    Firewall, WAF managed rules, and Shield — each only when triggered.
@@ -433,8 +435,9 @@ dividers, only when Part 1's firing rule holds. Rules:
    explain when to enable them.
 5. `compliance.tf` is deletable like `baseline.tf`: a user who wants to skip the
    posture can delete the file before `terraform apply`.
-6. **Vertical controls (Part 3b), when `vertical ≠ general`.** Emit one row per
-   triggered Part 3b **EMITTABLE** control into the same `compliance.tf`, additively:
+6. **Vertical controls (Part 3b), when `vertical ≠ general`.** Emit each triggered Part 3b
+   **EMITTABLE** control additively into `compliance.tf` — except **FIPS endpoints**, which set
+   `use_fips_endpoint` on the single `main.tf` provider (so deleting `compliance.tf` leaves FIPS on):
    - The **WORM retention preset** on records/transaction/audit buckets (fintech,
      healthcare) — emit it **LIVE** (not commented-out), with the irreversibility
      caution shown in Part 3b; `years` = `max(CQ3, 6)` for fintech (the SEC 17a-4 records
