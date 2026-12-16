@@ -11,7 +11,7 @@ Which key depends on the disposition:
 | ----------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `DETECTED`                    | **`source`**                           | _What in the estate was read._ "every resource is westeurope", "source is `Microsoft.Cache/Redis`, not redisEnterprise" |
 | `PROPOSED`                    | none required                          | the value came from the documented default, and `default` already says so                                               |
-| `ESSENTIAL`                   | `context` when there is useful framing | what the user needs in order to answer. `unanswered: true` + `blocks_phase: true` when left null — **except `vertical`** (CQ0), the one ESSENTIAL row carrying a `default`: a null `vertical` resolves to `general`, is listed in `metadata.questions_defaulted[]`, and never blocks (see its row and the bullet below) |
+| `ESSENTIAL`                   | `context` when there is useful framing | what the user needs in order to answer. `unanswered: true` + `blocks_phase: true` when left null — **except `vertical`** (CQ0), the one ESSENTIAL row carrying a `default`: a null `vertical` resolves to `general`, recorded **on the row** (`chosen_by: "default"`, `source: "default:CQ0"`) and **not** in `metadata.questions_defaulted[]`, and never blocks (see its row and the bullet below) |
 | `N/A`                         | **`reason`**                           | why the category or row does not apply                                                                                  |
 | any, when a blocker forced it | **`forced_by`**                        | the `hard_blockers` key that removed the choice                                                                         |
 
@@ -252,14 +252,19 @@ than `user_corrected`.
   `≠ general`, `compliance-core.md` Part 2b biases a skipped CQ1–CQ4 answer and Part 3b adds the
   vertical framework → control matrix that rides the regime-gated `compliance.tf`.
   It is the **one** row whose `disposition` is `ESSENTIAL` yet carries a non-null `default`, and
-  it is the documented exception to both gate rules: a null `vertical` does **not** trip
-  "`ESSENTIAL` + `value: null` is the completion gate" — it resolves to `general`, takes
-  `chosen_by: "default"` + `source: "default:CQ0"`, and is listed in
-  `metadata.questions_defaulted[]` exactly like a defaulted PROPOSED row (so `clarify_status`
-  stays `COMPLETE`). The disposition still reads `ESSENTIAL`, **not** promoted to `PROPOSED` — it
-  is asked on every run, including the fast path — so it is not subject to the "a defaulted row
-  stays PROPOSED" rule that governs genuine PROPOSED rows; `vertical` is asked-and-defaultable,
-  not proposed.
+  it is the documented exception to the completion gate: a null `vertical` does **not** trip
+  "`ESSENTIAL` + `value: null` is the completion gate" — it resolves to `general` and takes
+  `chosen_by: "default"` + `source: "default:CQ0"` on the row (the canonical default marker),
+  so `clarify_status` stays `COMPLETE`. It is **not** added to `metadata.questions_defaulted[]`:
+  that list is for silently-defaulted `PROPOSED` rows, and its invariant (the Correction
+  provenance rule below, and `clarify-assemble.md`'s Validation Checklist) requires every key to
+  resolve to a `PROPOSED` row with **no** `source`. `vertical` is an asked ESSENTIAL row that
+  carries a `source`, so it is deliberately kept out of that list and those two invariants do
+  not apply to it. The disposition still reads `ESSENTIAL`, **not** promoted to `PROPOSED` — it
+  is asked on every run, including the fast path — so the "a defaulted row stays PROPOSED" and
+  "a corrected row stays PROPOSED" rules (Correction provenance; `estimate-assemble.md` § Step
+  2) govern genuine PROPOSED rows and never rewrite `vertical`'s disposition; `vertical` is
+  asked-and-defaultable, not proposed.
 - **`design_constraints.compliance` is always ESSENTIAL.** Canonical encoding:
   `[]` = explicit none (alias `["none"]` accepted from the AI-only path); `["unknown"]` =
   unconfirmed; named frameworks are strings like `"soc2"`. Never a scalar `"none"`. Never

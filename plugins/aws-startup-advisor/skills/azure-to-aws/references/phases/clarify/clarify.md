@@ -85,9 +85,10 @@ skill's recommendation, changeable), **ESSENTIAL** (cannot be defaulted; must be
 answered), **N/A** (does not apply to this estate — shown so the user can see it was
 considered). The one documented exception is `design_constraints.vertical` (**CQ0**): it is
 asked in the ESSENTIAL batch so a regulated estate is never silently defaulted, but it
-alone carries a `default` (`general`), so a skip resolves to `general` and is recorded like
-a defaulted row rather than blocking the phase (`clarify-assemble.md` § clarify_status,
-`schema-preferences.md`).
+alone carries a `default` (`general`), so a skip resolves to `general` recorded on the row
+(`chosen_by: "default"`, `source: "default:CQ0"`, never added to
+`metadata.questions_defaulted[]`) rather than blocking the phase (`clarify-assemble.md` §
+clarify_status, `schema-preferences.md`).
 
 Two ways to run the sheet. The **wizard** (default) presents every DETECTED/PROPOSED row
 as a gate, then asks the ESSENTIALs, then recaps. The **fast path** (Step 0.5, only when

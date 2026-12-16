@@ -64,7 +64,8 @@ only the order and the gating:
    Q-A1c so its answer can pre-highlight the regime), `design_constraints.compliance` (Q-A1c,
    always) and `baseline.azure_monthly_spend` (Q-A5, only when no billing source was
    discovered). CQ0 is the one defaultable essential: a user who skips it (or takes "use
-   defaults for the rest") gets `vertical: general` recorded like a defaulted row — a skip
+   defaults for the rest") gets `vertical: general` recorded **on the row** (`chosen_by:
+   "default"`, `source: "default:CQ0"`), **not** in `metadata.questions_defaulted[]` — a skip
    does **not** fall back to the full flow, and a fintech/healthcare estate is asked rather
    than silently defaulted. No other ESSENTIAL row can fire, because Discover's eligibility
    rule excludes every estate feature that would make one fire (and `data.db_cutover` is
@@ -209,11 +210,16 @@ than left for a reader to infer.
 **`vertical` (CQ0) is the one documented exception.** It is the single ESSENTIAL row that
 carries a `default` (`general`), because CQ0 is "ESSENTIAL-when-asked but defaultable"
 (`vendored/clarify/clarify-compliance.md`). When `vertical` is left null, resolve it to
-`general`, set `chosen_by: "default"` with `source: "default:CQ0"`, add its key to
-`metadata.questions_defaulted[]`, and keep `clarify_status: COMPLETE` — it is **not** a
-blocker and never carries `unanswered`/`blocks_phase`. A `general` run adds nothing
-downstream, so this default invents no consent: it is the explicit "no vertical" outcome, not
-a skipped decision. Every non-`vertical` ESSENTIAL row keeps the strict null-blocks rule.
+`general` and record it **on the row** — `chosen_by: "default"` with `source: "default:CQ0"`,
+the canonical default marker (`clarify-compliance.md` § Default) — and keep `clarify_status:
+COMPLETE`; it is **not** a blocker and never carries `unanswered`/`blocks_phase`. Do **not**
+add `vertical` to `metadata.questions_defaulted[]`: that list is for silently-defaulted
+`PROPOSED` rows (its Validation Checklist invariant requires every key to resolve to a
+`PROPOSED` row whose `value` equals its `default` and carries **no** `source`), and `vertical`
+is an asked ESSENTIAL row carrying a `source`, so it would violate that invariant. The
+row-level `chosen_by`/`source` is the whole record. A `general` run adds nothing downstream,
+so this default invents no consent: it is the explicit "no vertical" outcome, not a skipped
+decision. Every non-`vertical` ESSENTIAL row keeps the strict null-blocks rule.
 
 **A conflicting answer does NOT block.** If the user selects an option a `hard_blockers` row
 suppresses — MGN against an Azure Edition Windows image, say — record the answer **as given**,

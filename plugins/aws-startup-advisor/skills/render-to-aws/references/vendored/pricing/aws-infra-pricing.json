@@ -474,16 +474,16 @@
       "typical_monthly_high": 44,
       "_note": "~$7.30/mo per AZ per interface endpoint (PrivateLink). S3 and DynamoDB gateway endpoints are free. Typical 2-3 interface endpoints across 2 AZs + light data: 2 endpoints x 2 AZs x $7.30 = $29.20 low, 3 endpoints x 2 AZs x $7.30 = $43.80 high. per_gb_processed is usage-driven. multi_az_handling: multiplier_x2 (one endpoint per AZ when the design is multi_az)."
     },
-    "waf_managed_rule_group": {
-      "per_group_month": 1.0,
-      "wcu_included": 1500,
-      "_note": "+$1.00 per AWS managed rule group per month (Common, SQLi, ...), additive to the base REGIONAL web ACL priced under the top-level `waf` section. A managed rule group counts as one WAF rule. WCU included to 1,500; most managed groups fit the base, overage is per WCU. multi_az_handling: intrinsic."
-    },
     "cloudtrail_data_events": {
       "per_100k_events": 0.1,
       "typical_monthly_low": 1,
       "typical_monthly_high": 10,
-      "_note": "VERTICAL (fintech/healthcare, compliance-core Part 3b): the WORM audit trail (SEC 17a-4 / 21 CFR Part 11) emits a SEPARATE, data-events-only aws_cloudtrail (include_management_events=false) scoped to the records/transaction/audit buckets, so object-level access is logged. This is the one new priced row the vertical layer adds; the WORM Object Lock itself is S3 storage only. $0.10 per 100,000 data events (first copy of each event), same rate as general CloudTrail data events. Usage-driven by object-access volume — state the event count in usage_assumptions[] as a component of the consolidated line: line='compliance-posture' (the projected_costs.breakdown line it feeds, per estimation-infra.schema.json), metric='cloudtrail_data_events', value=<events/month> (default 5000000 ~= $5/mo mid), unit='events/month', source='default'; never a hidden number. Fires only when design_constraints.vertical is fintech or healthcare AND a real regime emits compliance.tf. Region handling: classified region_multipliers.unmultiplied — a per-event meter whose regional spread is small, priced at us-east-1 with the mismatch stated. multi_az_handling: intrinsic."
+      "_note": "VERTICAL (fintech/healthcare, compliance-core.md Part 3b): the WORM audit trail (SEC 17a-4 / 21 CFR Part 11) emits a SEPARATE, data-events-only aws_cloudtrail (include_management_events = false) in compliance.tf with S3 data-event selectors scoped to the records/transaction/audit buckets. $0.10 per 100K data events (first copy of each), the same rate as the general CloudTrail Data events meter. The WORM Object Lock itself is S3 storage only and adds no row here; this is the one new priced row the vertical layer adds. Usage-driven by object-access volume: state the event count in usage_assumptions[] (line: cloudtrail_data_events, metric: data_events, unit: events/month, source: default). multi_az_handling: none (a per-event meter, Region-independent). Region treatment: unmultiplied — a per-event meter whose regional spread is small, priced at us-east-1 with the mismatch stated, like the other CloudTrail rows."
+    },
+    "waf_managed_rule_group": {
+      "per_group_month": 1.0,
+      "wcu_included": 1500,
+      "_note": "+$1.00 per AWS managed rule group per month (Common, SQLi, ...), additive to the base REGIONAL web ACL priced under the top-level `waf` section. A managed rule group counts as one WAF rule. WCU included to 1,500; most managed groups fit the base, overage is per WCU. multi_az_handling: intrinsic."
     },
     "cloudhsm": {
       "per_hsm_hour": 1.6,
