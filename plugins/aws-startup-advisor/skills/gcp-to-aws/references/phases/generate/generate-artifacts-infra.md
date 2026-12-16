@@ -305,10 +305,15 @@ regime is present. For `[]`/`none`/`unknown`, do **not** create the file. Load
     (management-events only): a resource may be declared once, and a selector referencing the records
     bucket would break `terraform validate` the moment a user deletes `compliance.tf`.
   - **FIPS endpoints** (govtech) — set `use_fips_endpoint = true` **conditionally on the single
-    `provider "aws"` block in `main.tf`** (Step 1), gated on the vertical/regime. Do **not** emit a
-    second `provider "aws"` in `compliance.tf` — a duplicate provider configuration fails
-    `terraform validate`. This is the one Part 3b control that edits `main.tf` rather than adding to
-    `compliance.tf`; note it in the runbook so a user deleting `compliance.tf` knows FIPS stays on.
+    `provider "aws"` block in `main.tf`** (Step 1), gated on the vertical/regime **and on the target
+    Region having FIPS endpoints** (US / Canada / GovCloud only — the canonical FIPS Region gate in
+    `references/vendored/compliance/compliance-core.md` Part 4 item 6). In any other Region, emit
+    **nothing** for FIPS and record the unavailability in the `compliance.tf` header note and a
+    `generation-warnings.json` entry, so a `plan`/`apply` against a non-existent `*-fips` hostname
+    cannot occur. Do **not** emit a second `provider "aws"` in `compliance.tf` — a duplicate provider
+    configuration fails `terraform validate`. This is the one Part 3b control that edits `main.tf`
+    rather than adding to `compliance.tf`; note it in the runbook so a user deleting `compliance.tf`
+    knows FIPS stays on.
   - **Data-minimization lifecycle** (edtech) — a short S3 lifecycle `expiration` on minors'-data
     buckets, emitted **commented-out** (an `expiration` deletes objects): a `# UNCOMMENT TO ENABLE
     — DELETES OBJECTS` header, a `MIGRATION_GUIDE.md` confirm step, and an expiration-days variable
@@ -323,11 +328,20 @@ regime is present. For `[]`/`none`/`unknown`, do **not** create the file. Load
   `$MIGRATION_DIR/terraform/compliance-evidence.json` and `compliance-evidence.csv` per
   compliance-core.md **Part 8** — one row per emitted control → framework clause → driving
   CQ0/CQ answer → Terraform resource address, plus the HUMAN-REQUIRED items as `emitted: false`.
-  Include Part 3b (vertical) rows when `vertical ≠ general`. Every `emitted: true` row's
+  Include Part 3b (vertical) rows when `vertical ≠ general`. A govtech FIPS control **skipped
+  because `target_region` has no FIPS endpoints** (compliance-core.md Part 4 item 6) is recorded as
+  an environmental-skip `controls[]` row — `emitted: false`, `terraform_resource: null`, and a
+  `reason` naming the non-FIPS Region (the Part 8 shape), matching the `generation-warnings.json`
+  entry — so the evidence file and the report agree it was not applied. It is **not** a
+  `human_required[]` item (that array is for work the tool structurally cannot do). Every `emitted: true` row's
   `terraform_resource` must name a resource `compliance.tf`/`baseline.tf` actually contains.
 - `compliance.tf` is workload-independent account/posture configuration and is deletable before
-  `terraform apply`, like `baseline.tf`. `compliance-evidence.json`/`.csv` are not Terraform and
-  are ignored by `terraform apply`.
+  `terraform apply`, like `baseline.tf`. When the WORM retention preset was emitted
+  (fintech/healthcare), deleting `compliance.tf` is a **two-step opt-out**: also remove the
+  `records_bucket_name` and `records_retention_years` variables from `variables.tf` (they carry
+  **no default**, so leaving them orphaned makes `terraform plan -input=false` fail with "No value
+  for required variable" even though the WORM resources are gone). `compliance-evidence.json`/`.csv`
+  are not Terraform and are ignored by `terraform apply`.
 
 ## Step 2: Generate variables.tf
 

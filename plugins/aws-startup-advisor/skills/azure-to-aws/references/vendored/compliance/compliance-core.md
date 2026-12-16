@@ -337,7 +337,10 @@ report/runbook which is which (Part 6 / Part 7):
     `fedramp`; this layer only restates it in the report (it does not re-decide
     Region).
   - **FIPS 140-2/3 endpoints** — set `use_fips_endpoint = true` on the AWS provider so
-    service calls use FIPS-validated endpoints.
+    service calls use FIPS-validated endpoints, **only when the target Region offers FIPS
+    endpoints** (US / Canada / GovCloud Regions only — see Part 4 item 6 for the canonical
+    Region gate and the non-FIPS-Region warning behaviour a skill applies wherever it emits
+    this control).
   - **VPC-only data plane** — via CQ4 (Part 2b biases a skipped CQ4 to `no_public` for
     `govtech`), which drives Part 3 rows 10 (VPC endpoints) and 11 (Network Firewall).
 - **HUMAN-REQUIRED (the tool cannot do these — state this explicitly):** ITAR / CJIS
@@ -485,8 +488,26 @@ dividers, only when Part 1's firing rule holds. Rules:
      baseline trail and do **not** point a second trail at the baseline log bucket —
      either makes `compliance.tf` depend on `baseline.tf` and breaks its deletability, and
      a resource may be declared once.
-   - **FIPS endpoints** (govtech) — `use_fips_endpoint = true` on the single `provider
-     "aws"` block in `main.tf` (never a second provider block in `compliance.tf`).
+   - **FIPS endpoints** (govtech) — `use_fips_endpoint = true` on the **single** `aws`
+     provider in `main.tf` (never a second `provider "aws"` block — a duplicate provider
+     configuration fails `terraform validate`), **gated on the target Region having FIPS
+     endpoints**. This is the **canonical FIPS Region gate**: it is the single
+     authoritative statement of the rule, and a skill that emits the govtech FIPS
+     control applies it (`gcp-to-aws` does, via its generate ref). A skill whose
+     merged generate path predates this gate — currently `azure-to-aws` and
+     `render-to-aws`, which both set `use_fips_endpoint` on govtech+regime alone with
+     no Region check — is a known per-skill gap to close against this rule (in a
+     follow-up per that skill), not a reason to weaken it. AWS
+     publishes FIPS 140-2/3 endpoints only for **US (`us-east-1`, `us-east-2`,
+     `us-west-1`, `us-west-2`), Canada (`ca-central-1`, `ca-west-1`) and GovCloud
+     (`us-gov-east-1`, `us-gov-west-1`)** Regions. In any other Region,
+     `use_fips_endpoint = true` points the provider at a `*-fips` hostname that does not
+     exist, so `plan`/`apply` fails even though `validate` passes — so emit **nothing**
+     for FIPS there and record the unavailability in the `compliance.tf` header note and
+     a `generation-warnings.json` entry (FIPS requested by the govtech vertical but
+     unavailable in `<target_region>`; choose a FIPS-enabled Region to use it). FIPS is
+     the one Part 3b control that edits `main.tf` rather than `compliance.tf`, so deleting
+     `compliance.tf` does **not** turn it off (Part 6 step 7).
    - **Data-minimization lifecycle** (edtech) — a short S3 lifecycle `expiration` on
      minors'-data buckets, emitted **commented-out** (like the high-cost controls in
      item 4) because `expiration` permanently deletes objects: a `# UNCOMMENT TO ENABLE
@@ -520,9 +541,13 @@ as its own line in the report so a founder sees exactly what the regime adds. Ru
   records/transaction buckets) is the one new priced row the vertical layer adds.
   Price it from the cache's **CloudTrail data events** row and state the event count in
   `usage_assumptions[]` (`line: "cloudtrail_data_events"`,
-  `metric: "data_events"`, `unit: "events/month"`, `source: "default"`) — never a
-  hidden number. All other vertical controls reuse free or existing rows (WORM = S3
-  storage only; FIPS endpoints, CMK, Macie-scope, VPC endpoints = already priced).
+  `metric: "data_events"`, `value: 1000000`, `unit: "events/month"`, `source: "default"`)
+  — never a hidden number. The shared default is **1,000,000 events/month
+  (≈ $1.00/mo at $0.10/100K)**, the low end of the typical band, so two runs on the same
+  estate price this line identically; use a measured or user-stated count (with `source`
+  set accordingly) when one exists. All other vertical controls reuse free or existing
+  rows (WORM = S3 storage only; FIPS endpoints, CMK, Macie-scope, VPC endpoints =
+  already priced).
 - Commented-out high-cost controls (CloudHSM, Network Firewall, Shield) are **not**
   in the monthly total; list them in a separate **"Available, not enabled"** note
   with their cost, so the founder can opt in with eyes open.
@@ -605,9 +630,12 @@ frameworks (Part 3b):
    object's retain-until date, and `object_lock_enabled` cannot be turned on after the
    bucket exists. Apply the WORM resources only after this confirmation.
 7. **FIPS endpoints (only when emitted — govtech).** `use_fips_endpoint = true` is set on
-   the single `provider "aws"` block in `main.tf`, not in `compliance.tf`. Deleting
-   `compliance.tf` does **not** turn FIPS off — the provider edit lives in `main.tf`; to
-   disable it, remove that line from `main.tf` and re-run `terraform apply`.
+   the single `provider "aws"` block in `main.tf`, not in `compliance.tf`. It is emitted
+   only when the target Region offers FIPS endpoints (US / Canada / GovCloud — Part 4
+   item 6); in any other Region nothing is emitted and a `generation-warnings.json` entry
+   records that FIPS was requested by the govtech vertical but is unavailable there.
+   Deleting `compliance.tf` does **not** turn FIPS off — the provider edit lives in
+   `main.tf`; to disable it, remove that line from `main.tf` and re-run `terraform apply`.
 8. **Data-minimization expiration (only when emitted — edtech).** The S3 lifecycle
    `expiration` on minors'-data buckets ships **commented-out** because it **deletes
    objects**. Before uncommenting, confirm the retention window and exactly which buckets
@@ -659,8 +687,12 @@ customers; see Part 3 "Dropped on purpose"). Emit it in the same step that write
 known. Emit it whenever `compliance.tf` is emitted (a real regime is present); include
 vertical (Part 3b) rows when `vertical ≠ general`.
 
-**One row per EMITTABLE control** (HUMAN-REQUIRED items are listed separately, flagged
-as not-emitted). Shape:
+**`controls[]` holds the EMITTABLE controls** — each `emitted: true` with a
+`terraform_resource` — plus, as the one exception, any control the tool **would** emit
+but **suppressed for an environmental reason it cannot change** (today: the govtech FIPS
+control in a non-FIPS Region, Part 4 item 6), carried as an `emitted: false` row with
+`terraform_resource: null` and a `reason`. HUMAN-REQUIRED items are listed separately in
+`human_required[]`, flagged as not-emitted. Shape:
 
 ```json
 {
@@ -673,7 +705,17 @@ as not-emitted). Shape:
       "framework_clause": "SEC 17a-4 / FINRA 4511 (records retention)",
       "driven_by": "CQ3 audit_log_retention_years = 6 (vertical:fintech default)",
       "terraform_resource": "aws_s3_bucket_object_lock_configuration.records",
-      "emitted": true
+      "emitted": true,
+      "reason": null
+    },
+    {
+      "control": "FIPS endpoints",
+      "layer": "vertical",
+      "framework_clause": "FIPS 140-2/3 endpoints (govtech)",
+      "driven_by": "CQ0 vertical = govtech",
+      "terraform_resource": null,
+      "emitted": false,
+      "reason": "target Region eu-west-1 has no FIPS endpoints (US/Canada/GovCloud only)"
     }
   ],
   "human_required": [
@@ -691,13 +733,21 @@ Rules:
   default) that triggered it; `terraform_resource` is the resource **address** in
   `compliance.tf` (or `baseline.tf` for a control that lives there; the vertical
   data-events trail is its own `aws_cloudtrail` in `compliance.tf`, not the baseline trail).
+- `reason` is `null` on an emitted row and a one-sentence explanation on an
+  `emitted: false` environmental-skip row (naming the condition, e.g. the non-FIPS Region).
+- An **environmental-skip** `controls[]` row (`emitted: false`) carries
+  `terraform_resource: null` and a non-null `reason`; it is for a control the tool would
+  have emitted but the target environment forbids — distinct from `human_required[]`, which
+  is work the tool structurally cannot do regardless of environment. It mirrors the matching
+  `generation-warnings.json` entry.
 - `human_required[]` carries the Part 3b/Part 7 items the tool cannot emit, each with
   `emitted: false` and `owner: "customer"`, so the auditor sees the boundary.
 - The CSV view is the same rows flattened to
-  `layer,control,framework_clause,driven_by,terraform_resource,emitted`.
+  `layer,control,framework_clause,driven_by,terraform_resource,emitted,reason`
+  (`reason` empty on emitted rows).
 - Every `emitted: true` control's `terraform_resource` must resolve to a resource the
   generated Terraform actually contains — the artifact never claims a control that was
-  not emitted.
+  not emitted; every `emitted: false` `controls[]` row has `terraform_resource: null`.
 
 ## What a consuming skill supplies
 
