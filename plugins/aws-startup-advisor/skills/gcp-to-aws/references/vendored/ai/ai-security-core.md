@@ -287,9 +287,9 @@ resources (the AWS-documented pattern for `bedrock:GuardrailIdentifier`):
 Price from the structured rows in `bedrock-pricing.json` → `service_rates` (the per-profile
 source of truth; `bedrock-pricing-cache.md`'s Guardrails and Knowledge Base tables are the
 human-readable mirror) **in a skill that vendors that file** — the AI-capable migration skills
-(azure-to-aws, gcp-to-aws, bedrock-migration-assessment). A skill that vendors this file only for
-the posture design (render-to-aws) **defers the AI-posture estimate to bedrock-migration-assessment**
-rather than pricing it locally. Dimensions:
+(azure-to-aws, gcp-to-aws, bedrock-migration-assessment). render-to-aws does not vendor this file
+and **defers the AI-posture estimate to bedrock-migration-assessment** rather than pricing it
+locally. Dimensions:
 
 - **Guardrails** — `service_rates.guardrails`: per **1,000 text units** (1 unit = 1,000
   characters), billed **per policy type** and **multiplicative across policy types** (content
@@ -304,7 +304,7 @@ rather than pricing it locally. Dimensions:
   `usage_assumptions[]` entry: no estimate emits a `guardrails` breakdown line for one to attach to.
 - **Knowledge Base vector store (RAG)** — when the design has a knowledge base on the default
   **OpenSearch Serverless** store, add `service_rates.knowledge_base_opensearch_serverless`: the
-  managed collection's **default 2-OCU minimum at $0.24/OCU-hour ≈ $350.40/mo floor** (730 h),
+  managed collection's **2-OCU minimum (per AWS's Bedrock cost guidance) at $0.24/OCU-hour ≈ $350.40/mo floor** (730 h),
   charged independent of query volume. This is the single biggest surprise cost for a RAG posture
   — show it as its own flat monthly line. A collection configured with a **0 minimum OCU**
   (scale-to-zero) has no idle floor. An alternative vector store (Aurora `pgvector`, Pinecone,
