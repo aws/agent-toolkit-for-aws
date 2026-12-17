@@ -71,24 +71,15 @@ mode, or fallback rule requires updating that test in the same commit.
   comment on the pasted statements. When the Region is unknown (`verification.region` is
   `unknown`, in either mode), use the user's stated Region or emit the policy block as a
   `TODO: set region and account id` with no statements, never a guessed or empty Region.
-- **Bedrock security posture (every model-bearing unit).** The IAM above is the Part 4 enforcement
-  of a posture the POC must also name, because the helper's CLI emits the inference statements
-  **unconditioned** — no `bedrock:GuardrailIdentifier` pin, no guardrail, no invocation logging — so
-  a POC left as-is calls the model with nothing attached. Load
-  `references/vendored/ai/ai-security-core.md` and record in `plan.md` and the POC `README.md` the
-  **baseline** Bedrock controls the user applies before the workload leaves prototype — recommended on
-  every model-bearing POC regardless of regime: a **Bedrock Guardrail** with a **prompt-attack filter**
-  (Part 1 rows 1, 3), **model-invocation logging** to a KMS-encrypted sink (row 6), and a
-  **per-principal token budget + throttle** on the Bedrock spend the deploy emits (row 11, free). The
-  regime-dependent controls — managed-PII filter, `bedrock-runtime` VPC endpoints, CMK, and the
-  EU-AI-Act / NIST-ISO obligations (Part 1 rows 2, 5, 8; Parts 7–8) — are keyed to the run's
-  `compliance` answer and are named in `recommendation.md` §9b; `poc.md` works from `design.json`,
-  which carries no `compliance` field, so the POC `README.md` points the user to §9b for the regime
-  escalation rather than re-deriving it here. Name the **Part 4 pin**: once the Guardrail exists, re-run
-  the enforcement by adding the `bedrock:GuardrailIdentifier` condition to the inference statement so a
-  call that omits the guardrail fails closed — the `private_beta`/`production` guardrail control in
-  `maturity-readiness.md` is not met until that pin is in place. Never emit a guardrail ARN the user
-  has not created; the POC records the posture as steps, it does not fabricate the resources.
+- **Bedrock security posture (every model-bearing unit).** The IAM emitted above is
+  **unconditioned** — the `iam_policy.py` CLI has no `--guardrail` option, so the statements carry no
+  `bedrock:GuardrailIdentifier` pin. The guardrail, model-invocation logging, token budget and the
+  **path-specific** Part 4 enforcement (IAM pin via `generate_policy(guardrail_arn=…)` on the native
+  `converse`/`invoke` paths; `ApplyGuardrail` in application code on the `messages` /
+  OpenAI-compatible / `mantle_*` paths, where the `GuardrailIdentifier` key is not honoured) are
+  recorded per unit by **poc.md Step 2.6 (Bedrock security posture)** from
+  `references/vendored/ai/ai-security-core.md`; that step also reaches the AgentCore branches, which
+  never load this file. This shape adds no guardrail ARN to the policy.
 - `deploy.sh` guardrails (all runtimes): cost warning at top; typed
   `read -p "Type 'deploy' to continue"` confirmation before any
   resource-creating call; region via env var, and model via env var ONLY for a model-bearing

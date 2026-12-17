@@ -90,10 +90,14 @@ Bedrock spend (free). When `compliance` names a framework (anything other than `
 managed-PII/PHI filter, `bedrock-runtime` VPC interface endpoints, a customer-managed KMS key on the
 guardrail and AgentCore memory, invocation-logging retention, and — when EU users or GDPR are in scope —
 the EU AI Act obligations and the NIST AI RMF / ISO 42001 crosswalk (Parts 7–8). State that the
-generated POC's IAM is intentionally unconditioned and that private-beta/production readiness requires
-creating the Guardrail and pinning it with the `bedrock:GuardrailIdentifier` condition (Part 4) so a
-call that omits the guardrail fails closed — the same guardrail control the Maturity and launch
-readiness section gates on. One paragraph; do not restate the full control table.>
+generated POC's IAM is intentionally unconditioned (the `iam_policy.py` CLI emits no
+`bedrock:GuardrailIdentifier` pin) and that private-beta/production readiness requires creating the
+Guardrail and enforcing it per Part 4 — **IAM-pinned on the native `converse`/`invoke` paths** (the
+Allow `ArnLike` + its paired `ArnNotLike` Deny + an `ApplyGuardrail` grant) and **applied with the
+`ApplyGuardrail` API in application code on the `messages` / OpenAI-compatible / `mantle_*` paths**,
+where the `GuardrailIdentifier` key is not honoured — so a call that omits the guardrail fails closed.
+The Maturity and launch readiness section lists a model-bearing Guardrail as a required control
+(`references/decision-refs/maturity-readiness.md`). One paragraph; do not restate the full control table.>
 
 ## 10. Cost magnitude
 

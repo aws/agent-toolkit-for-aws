@@ -426,18 +426,29 @@ def test_every_mapped_helper_api_is_accepted():
         assert _helper(f"{model}={api}"), api
 
 
-def test_bedrock_security_posture_is_named_and_pins_the_guardrail():
-    """The POC emits unconditioned Bedrock IAM, so poc-shapes.md must direct the model-bearing
-    POC to record the ai-security-core posture and the Part 4 GuardrailIdentifier pin — otherwise
-    the gap this skill closes reopens as a wording edit."""
-    text = _norm(SHAPES_MD)
+def test_bedrock_security_posture_reaches_every_runtime_in_poc_md():
+    """The posture lives in poc.md Step 2.6 so it reaches every model-bearing POC INCLUDING the
+    AgentCore branches (which never load poc-shapes.md). The Part 4 enforcement is path-scoped:
+    an IAM pin on native converse/invoke, ApplyGuardrail in code on the other paths — not a
+    blanket GuardrailIdentifier pin."""
+    text = _norm(POC_MD)
+    assert "Step 2.6" in text
     assert "references/vendored/ai/ai-security-core.md" in text
-    assert "unconditioned" in text
     assert "bedrock:GuardrailIdentifier" in text
+    assert "ApplyGuardrail" in text  # the compat-path enforcement
+    assert "unconditioned" in text
     assert "fails closed" in text
-    # Keyed to the run's compliance answer, not a fabricated guardrail ARN.
-    assert "compliance" in text
+    assert "AgentCore" in text
     assert "Never emit a guardrail ARN the user has not created" in text
+
+
+def test_poc_shapes_ties_unconditioned_iam_to_the_posture_step():
+    """poc-shapes.md must flag that the IAM it emits is unconditioned and defer the posture to
+    poc.md Step 2.6, so the GuardrailIdentifier pin is never claimed as a blanket POC default."""
+    text = _norm(SHAPES_MD)
+    assert "unconditioned" in text
+    assert "Step 2.6" in text
+    assert "references/vendored/ai/ai-security-core.md" in text
 
 
 def test_ai_security_core_is_vendored_byte_identical():

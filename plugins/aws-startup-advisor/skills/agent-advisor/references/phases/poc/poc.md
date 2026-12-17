@@ -265,6 +265,43 @@ on the effective runtime:
 The `deploy.sh` and `README.md` generated in Step 3 must stay consistent with this plan (same
 stages, same placeholders). If they diverge, the plan is the source of truth for the sequence.
 
+## Step 2.6 — Bedrock security posture (every model-bearing unit, every runtime)
+
+Runs for **every unit whose `model_recommendation` is non-null**, on any effective runtime —
+**including the AgentCore 3-H / 3-F / 3a–3e branches**, which do not load `poc-shapes.md`. Omit it
+entirely for a model-less unit (`model_recommendation: null`). This is why the step lives here and
+not only in `poc-shapes.md`: the IAM the shapes (or the AgentCore branches) emit for Bedrock is
+**unconditioned** — the `iam_policy.py` CLI has no `--guardrail` option, so the statements carry no
+`bedrock:GuardrailIdentifier` pin and the model is called with nothing attached unless the plan says
+otherwise.
+
+Load `references/vendored/ai/ai-security-core.md` and record, as its own `plan.md` stage and in the
+top-level `poc/README.md`, the Bedrock controls the user applies before the workload leaves
+prototype:
+
+- **Baseline (recommended on every model-bearing POC, regardless of regime).** A **Bedrock
+  Guardrail** with a prompt-attack filter (Part 1 rows 1, 3), **model-invocation logging** to a
+  KMS-encrypted sink (row 6), and a **per-principal token budget + throttle** on the Bedrock spend
+  the deploy emits (row 11, free).
+- **Guardrail enforcement is path-specific (Part 4), not a blanket pin.** On a unit whose
+  `model_recommendation.api_path` is `runtime_converse` or `runtime_invoke` — a native
+  Converse/InvokeModel call on a guardrail-supporting model — pin the guardrail in IAM: the guarded
+  policy is the helper's `generate_policy(guardrail_arn=…)` shape (an Allow with the
+  `bedrock:GuardrailIdentifier` `ArnLike` condition, its paired `BedrockInvokeModelDenyWithoutGuardrail`
+  `ArnNotLike` Deny, and a `bedrock:ApplyGuardrail`/`GetGuardrail` grant), so a call that omits the
+  guardrail fails closed. The CLI used in the shape's IAM-grant step cannot emit this (no
+  `--guardrail` flag), so it is a deliberate follow-up once the guardrail exists, not a re-run of
+  that command. On the `messages`, `chat_completions` / `responses` and `mantle_*` paths the
+  `GuardrailIdentifier` key is **not honoured** — apply the guardrail with the **`ApplyGuardrail`
+  API in application code** instead.
+- **Compliance-keyed escalation.** The managed-PII filter, `bedrock-runtime` VPC endpoints, CMK, and
+  the EU-AI-Act / NIST-ISO obligations (Part 1 rows 2, 5, 8; Parts 7–8) are keyed to the run's
+  `compliance` answer and are named in `recommendation.md` §9b (Generate reads `compliance` from
+  `answers.json`; this phase has only `design.json`, which carries no `compliance` field).
+- A model-bearing `private_beta` or `production` target with no Guardrail is a readiness gap
+  (`references/decision-refs/maturity-readiness.md`). Never emit a guardrail ARN the user has not
+  created; record the posture as steps, do not fabricate the resources.
+
 ## Step 3 — Write the POC under `$RUN_DIR/poc/`
 
 **Multi-unit system decision gate:** The number of `poc/<unit-id>/` directories equals

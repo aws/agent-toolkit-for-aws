@@ -22,3 +22,15 @@ production launch.
   gates. Do not state that a tier is launch-ready while a required control is a gap.
 - Current-run service limits, regional availability, and pricing/billing claims are separate
   verification gates. A cached value may guide exploration but cannot close a launch gate.
+
+## Model-bearing (Bedrock) units
+
+For a unit that calls a Bedrock model (`model_recommendation` is non-null), `private_beta` and
+`production` add the Bedrock security posture in `references/vendored/ai/ai-security-core.md` to the
+minimum controls above: a **Bedrock Guardrail** attached to every model call — enforced in IAM with
+the `bedrock:GuardrailIdentifier` condition (plus its paired fail-closed Deny) on the native
+`converse`/`invoke` paths, or applied with the `ApplyGuardrail` API in application code on the
+`messages`, OpenAI-compatible and `mantle_*` paths where that condition key is not honoured — together
+with model-invocation logging. A model-bearing `private_beta` or `production` target whose Guardrail
+control is a `gap` is a readiness gap, the same as any other unmet control above. (A model-less unit
+has no Bedrock call and no Guardrail control.)
