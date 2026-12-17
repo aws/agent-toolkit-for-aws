@@ -16,9 +16,69 @@
       "type": "object",
       "minProperties": 1,
       "additionalProperties": { "$ref": "#/definitions/model" }
+    },
+    "service_rates": {
+      "description": "Non-token-metered Bedrock posture add-ons (Guardrails, Knowledge Base vector store) whose cost was previously only prose in bedrock-pricing-cache.md. These are NOT per-1M-token rates — each carries its own unit. us-east-1 (US commercial); unmultiplied by Region (priced at us-east-1 with the mismatch stated, like compliance_posture in aws-infra-pricing.json).",
+      "$ref": "#/definitions/serviceRates"
     }
   },
   "definitions": {
+    "serviceRates": {
+      "type": "object",
+      "required": ["note", "region", "guardrails", "knowledge_base_opensearch_serverless"],
+      "additionalProperties": false,
+      "properties": {
+        "note": { "type": "string", "minLength": 1 },
+        "region": { "type": "string", "minLength": 1 },
+        "guardrails": { "$ref": "#/definitions/guardrailRates" },
+        "knowledge_base_opensearch_serverless": { "$ref": "#/definitions/kbOpenSearchRate" }
+      }
+    },
+    "guardrailRates": {
+      "description": "Amazon Bedrock Guardrails: billed per 1,000 text units (1 unit = 1,000 characters), per policy type, multiplicative across enabled policy types.",
+      "type": "object",
+      "required": ["display_name", "source", "verified_at", "unit", "billing", "policies", "note"],
+      "additionalProperties": false,
+      "properties": {
+        "display_name": { "type": "string", "minLength": 1 },
+        "source": { "type": "string", "minLength": 1 },
+        "verified_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "unit": { "type": "string", "minLength": 1 },
+        "billing": { "const": "per_policy_type_multiplicative" },
+        "policies": {
+          "description": "One entry per managed policy type, keyed by policy name. Word filters and regex-based PII are free (0.0).",
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "$ref": "#/definitions/textUnitRate" }
+        },
+        "note": { "type": "string", "minLength": 1 }
+      }
+    },
+    "textUnitRate": {
+      "type": "object",
+      "required": ["per_1k_text_units"],
+      "additionalProperties": false,
+      "properties": {
+        "per_1k_text_units": { "type": "number", "minimum": 0 }
+      }
+    },
+    "kbOpenSearchRate": {
+      "description": "Bedrock Knowledge Base default vector store (Amazon OpenSearch Serverless): per OCU-hour, with a 2-OCU minimum that sets a monthly floor — the big surprise cost for RAG.",
+      "type": "object",
+      "required": ["display_name", "source", "verified_at", "unit", "per_ocu_hour", "minimum_ocus", "monthly_floor_est", "monthly_floor_hours", "note"],
+      "additionalProperties": false,
+      "properties": {
+        "display_name": { "type": "string", "minLength": 1 },
+        "source": { "type": "string", "minLength": 1 },
+        "verified_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "unit": { "type": "string", "minLength": 1 },
+        "per_ocu_hour": { "type": "number", "exclusiveMinimum": 0 },
+        "minimum_ocus": { "type": "integer", "minimum": 1 },
+        "monthly_floor_est": { "type": "number", "exclusiveMinimum": 0 },
+        "monthly_floor_hours": { "type": "integer", "minimum": 1 },
+        "note": { "type": "string", "minLength": 1 }
+      }
+    },
     "model": {
       "type": "object",
       "required": ["display_name", "source", "verified_at", "rates"],

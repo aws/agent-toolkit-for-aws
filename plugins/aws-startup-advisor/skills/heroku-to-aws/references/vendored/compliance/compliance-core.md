@@ -537,6 +537,23 @@ as its own line in the report so a founder sees exactly what the regime adds. Ru
 - Usage-driven controls (Macie, Inspector, GuardDuty plans, Guardrails) use a
   **stated assumption** in `usage_assumptions[]` (data volume, event counts) exactly
   like the existing NAT-gateway assumption — never a hidden number.
+- **AI-security posture (Bedrock Guardrails + RAG vector store).** When the design has a
+  Bedrock/AI workload (per `ai/ai-security-core.md`), price the posture add-ons from the
+  **structured** rows in `ai/bedrock-pricing.json` → `service_rates`, not from prose. This
+  applies in skills that vendor that file (azure-to-aws, gcp-to-aws); **heroku-to-aws and
+  render-to-aws have no Bedrock posture in their estimate and skip this** — render-to-aws defers
+  the AI-posture estimate to bedrock-migration-assessment. **Guardrails** are per 1,000 text
+  units, per policy type, multiplicative (content filters $0.15, denied topics $0.15, managed PII
+  $0.10, contextual grounding $0.10; word filters and regex PII free) — Guardrails are priced in
+  the AI estimate (bedrock-migration-assessment owns it; no infra estimate emits a guardrails
+  line), so **state the request volume and average text length in that estimate's summary**
+  (anchor ≈ $200/mo for ~2M PII-redaction requests one direction), never a hidden number. A
+  **Knowledge Base** on the
+  default OpenSearch Serverless store adds a **2-OCU minimum ≈ $350.40/mo floor** (730 h,
+  `service_rates.knowledge_base_opensearch_serverless`) — a flat line, the biggest RAG surprise
+  cost; a 0-minimum (scale-to-zero) collection removes the floor. These Bedrock rows are
+  **unmultiplied** by Region (priced at us-east-1 with the mismatch stated), the same convention
+  as this posture's infra rows.
 - **CloudTrail data events** (Part 3b fintech/healthcare — audit trail on the
   records/transaction buckets) is the one new priced row the vertical layer adds.
   Price it from the cache's **CloudTrail data events** row and state the event count in
