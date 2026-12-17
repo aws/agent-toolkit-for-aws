@@ -544,10 +544,11 @@ as its own line in the report so a founder sees exactly what the regime adds. Ru
   render-to-aws have no Bedrock posture in their estimate and skip this** — render-to-aws defers
   the AI-posture estimate to bedrock-migration-assessment. **Guardrails** are per 1,000 text
   units, per policy type, multiplicative (content filters $0.15, denied topics $0.15, managed PII
-  $0.10, contextual grounding $0.10; word filters and regex PII free) — state a
-  `usage_assumptions[]` entry naming the posture breakdown line (`line: "guardrails"`,
-  `metric: "text_units"`, `value: 2000000`, `unit: "text_units/month"`, `source: "default"`;
-  anchor ≈ $200/mo for ~2M PII-redaction requests one direction). A **Knowledge Base** on the
+  $0.10, contextual grounding $0.10; word filters and regex PII free) — Guardrails are priced in
+  the AI estimate (bedrock-migration-assessment owns it; no infra estimate emits a guardrails
+  line), so **state the request volume and average text length in that estimate's summary**
+  (anchor ≈ $200/mo for ~2M PII-redaction requests one direction), never a hidden number. A
+  **Knowledge Base** on the
   default OpenSearch Serverless store adds a **2-OCU minimum ≈ $350.40/mo floor** (730 h,
   `service_rates.knowledge_base_opensearch_serverless`) — a flat line, the biggest RAG surprise
   cost; a 0-minimum (scale-to-zero) collection removes the floor. These Bedrock rows are

@@ -297,13 +297,11 @@ rather than pricing it locally. Dimensions:
   free**). Managed rates: content filters $0.15, denied topics $0.15, sensitive-info
   (managed PII) $0.10, contextual grounding $0.10 per 1k text units. **Anchor:** PII
   redaction on responses for ~2M requests/mo (~1 unit each) ≈ **$200/mo** one
-  direction, ≈ $400/mo both — use this to sanity-check. State the request volume and average
-  text length as an assumption, never a hidden number: where the skill's estimate contract
-  carries `usage_assumptions[]` (the infra skills), add an entry naming the posture breakdown
-  line (`line: "guardrails"`, `metric: "text_units"`, `value: 2000000`,
-  `unit: "text_units/month"`, `source: "default"`); bedrock-migration-assessment's AI estimate
-  (`estimation-ai.json`) has no `usage_assumptions` field, so state the volume and text length
-  in the estimate summary there.
+  direction, ≈ $400/mo both — use this to sanity-check. Guardrails are priced only in the AI
+  estimate, which bedrock-migration-assessment owns (the infra skills hand it their AI track),
+  and `estimation-ai.json` has no `usage_assumptions` field — so **state the request volume and
+  average text length in the estimate summary**, never a hidden number. Do not prescribe a
+  `usage_assumptions[]` entry: no estimate emits a `guardrails` breakdown line for one to attach to.
 - **Knowledge Base vector store (RAG)** — when the design has a knowledge base on the default
   **OpenSearch Serverless** store, add `service_rates.knowledge_base_opensearch_serverless`: the
   managed collection's **default 2-OCU minimum at $0.24/OCU-hour ≈ $350.40/mo floor** (730 h),

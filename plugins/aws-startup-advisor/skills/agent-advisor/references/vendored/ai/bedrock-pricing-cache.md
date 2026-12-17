@@ -636,9 +636,9 @@ or guarded `Converse`/`InvokeModel` call is metered on every managed policy that
 
 **Sizing anchor:** PII redaction applied to responses for ~2M requests/month at ~1 text unit
 each ≈ **$200/mo** one direction (output only), ≈ **$400/mo** if applied to both input and output.
-Guardrails are the AI-security item most likely to surprise at scale — always record a
-`usage_assumptions[]` entry stating request volume and average text length (the NAT-gateway
-convention), and show the assumption in the report.
+Guardrails are the AI-security item most likely to surprise at scale — always state the
+request volume and average text length as an assumption in the estimate summary, and show it
+in the report (Guardrails are priced in the AI estimate, which has no `usage_assumptions[]` field).
 
 **Other AI-security posture costs** (not Bedrock-metered — price these from the infra cache
 `pricing-cache.md`): VPC interface endpoints for `bedrock-runtime` (~$7.30/mo per AZ + $0.01/GB),
@@ -655,8 +655,8 @@ Re-verify before quoting to a customer.
 ## Bedrock Knowledge Base — vector store (OpenSearch Serverless)
 
 **The surprise cost for RAG.** When Bedrock creates the **default** vector store (Amazon
-OpenSearch Serverless) for a Knowledge Base, the collection group's minimum capacity **defaults to
-2 OCUs** — one for indexing, one for search — each billed at **$0.24 per OCU-hour** whenever the
+OpenSearch Serverless) for a Knowledge Base, AWS's Bedrock cost guidance sizes it with a **2-OCU
+minimum** — one for indexing, one for search — each billed at **$0.24 per OCU-hour** whenever the
 minimum is provisioned, independent of query load. That sets a **monthly floor of ≈ $350.40/mo**
 (2 OCU × $0.24 × 730 h, the hour basis the infra cache uses; AWS's own pattern guidance also cites
 ≈ $345.60 on a 720-hour month), **before** any document volume, managed storage ($0.024/GB-mo), or
@@ -671,7 +671,7 @@ monthly line for the default managed collection, and note that a 0 minimum remov
 
 | Dimension                    | Rate            | Notes                                                               |
 | ---------------------------- | --------------- | ------------------------------------------------------------------- |
-| OCU-hour (index / search)    | $0.24           | Default minimum 2 OCUs → ≈ $350.40/mo floor (730 h); 0 minimum (scale-to-zero) removes it |
+| OCU-hour (index / search)    | $0.24           | 2-OCU minimum → ≈ $350.40/mo floor (730 h); 0 minimum (scale-to-zero) removes it |
 | Managed storage              | $0.024 / GB-mo  | Vector + index storage; separate from the OCU floor                 |
 
 **Structured source of truth:** `bedrock-pricing.json` → `service_rates.knowledge_base_opensearch_serverless`.

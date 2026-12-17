@@ -149,34 +149,62 @@ def _cache_section(title: str) -> str:
 
 # ------------------------------------------------------------------ service_rates agreement
 
+# Each managed-policy row in the cache's Guardrails table, mapped to its service_rates key by a
+# substring of the row label. The test parses the rate out of the row and compares it to the keyed
+# JSON rate, so changing either side alone (a row to $0.20, or a JSON rate to 0.20) fails.
+GUARDRAIL_ROW_TO_KEY = {
+    "Content filters": "content_filters",
+    "Denied topics": "denied_topics",
+    "managed PII": "sensitive_information_managed_pii",
+    "Contextual grounding": "contextual_grounding",
+}
+
+
+def _priced_table_rows(section: str):
+    """(label, rate float) for each `| label | $rate | ... |` row in a cache section."""
+    for line in section.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.split("|")[1:-1]]
+        if len(cells) < 2:
+            continue
+        m = re.match(r"\$(\d+(?:\.\d+)?)", cells[1])
+        if m:
+            yield cells, float(m.group(1))
+
+
 def test_guardrail_rates_agree_between_json_and_cache():
-    """The Guardrails table in the cache mirrors service_rates.guardrails: every paid policy's
-    rate string appears in the cache's Guardrails section, and the free policies are 0.0."""
+    """Each Guardrails cache row is mapped to its service_rates.guardrails policy key and its rate
+    compared to that key's JSON rate; the free policies are 0.0 and stated free in the cache."""
     policies = _pricing()["service_rates"]["guardrails"]["policies"]
     section = _cache_section("Amazon Bedrock Guardrails")
-    assert policies["content_filters"]["per_1k_text_units"] == 0.15
-    assert policies["denied_topics"]["per_1k_text_units"] == 0.15
-    assert policies["sensitive_information_managed_pii"]["per_1k_text_units"] == 0.1
-    assert policies["contextual_grounding"]["per_1k_text_units"] == 0.1
+    seen = set()
+    for cells, rate in _priced_table_rows(section):
+        key = next((k for sub, k in GUARDRAIL_ROW_TO_KEY.items() if sub in cells[0]), None)
+        assert key is not None, f"cache Guardrails row not mapped to a policy key: {cells[0]!r}"
+        assert policies[key]["per_1k_text_units"] == rate, (
+            cells[0], key, "cache", rate, "json", policies[key]["per_1k_text_units"])
+        seen.add(key)
+    assert seen == set(GUARDRAIL_ROW_TO_KEY.values()), f"mapped {seen}, expected all four paid policies"
     assert policies["word_filters"]["per_1k_text_units"] == 0.0
     assert policies["regex_pii"]["per_1k_text_units"] == 0.0
-    for paid in ("content_filters", "denied_topics", "sensitive_information_managed_pii", "contextual_grounding"):
-        rate = policies[paid]["per_1k_text_units"]
-        assert f"${rate:.2f}" in section, (paid, rate)
-    assert "word filters are free" in section.lower() or "word filters and regex" in section.lower()
+    assert "regex-based pii and word filters are free" in section.lower()
 
 
 def test_kb_opensearch_floor_math_and_cache_agreement():
     """service_rates.knowledge_base_opensearch_serverless: the floor is the product of its own
-    inputs (so a hand edit cannot drift), and the OCU rate + floor appear in the cache section."""
+    inputs (so a hand edit to one field cannot pass), and the cache OCU-hour row states the same
+    OCU rate, minimum, and computed floor."""
     kb = _pricing()["service_rates"]["knowledge_base_opensearch_serverless"]
-    assert kb["per_ocu_hour"] == 0.24
-    assert kb["minimum_ocus"] == 2
-    assert kb["monthly_floor_hours"] == 730
     assert kb["monthly_floor_est"] == round(kb["per_ocu_hour"] * kb["minimum_ocus"] * kb["monthly_floor_hours"], 2)
     section = _cache_section("Bedrock Knowledge Base — vector store (OpenSearch Serverless)")
-    assert f"${kb['per_ocu_hour']:.2f}" in section
-    assert f"{kb['monthly_floor_est']:.2f}" in section
+    ocu_rows = [(cells, rate) for cells, rate in _priced_table_rows(section) if cells[0].startswith("OCU-hour")]
+    assert len(ocu_rows) == 1, ocu_rows
+    cells, rate = ocu_rows[0]
+    assert rate == kb["per_ocu_hour"], (cells, rate, kb["per_ocu_hour"])
+    assert f"{kb['minimum_ocus']}-OCU minimum" in cells[2], cells
+    floor_m = re.search(r"\$(\d+\.\d+)/mo floor", cells[2])
+    assert floor_m and float(floor_m.group(1)) == kb["monthly_floor_est"], (cells, kb["monthly_floor_est"])
 
 
 def test_every_vendored_cache_has_the_json_it_points_to():
