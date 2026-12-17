@@ -304,7 +304,8 @@ rather than pricing it locally. Dimensions:
   `usage_assumptions[]` entry: no estimate emits a `guardrails` breakdown line for one to attach to.
 - **Knowledge Base vector store (RAG)** — when the design has a knowledge base on the default
   **OpenSearch Serverless** store, add `service_rates.knowledge_base_opensearch_serverless`: the
-  managed collection's **default 2-OCU minimum at $0.24/OCU-hour ≈ $350.40/mo floor** (730 h),
+  managed collection's **2-OCU minimum at $0.24/OCU-hour ≈ $350.40/mo floor** (730 h; AWS's Bedrock
+  cost guidance sizes it this way),
   charged independent of query volume. This is the single biggest surprise cost for a RAG posture
   — show it as its own flat monthly line. A collection configured with a **0 minimum OCU**
   (scale-to-zero) has no idle floor. An alternative vector store (Aurora `pgvector`, Pinecone,

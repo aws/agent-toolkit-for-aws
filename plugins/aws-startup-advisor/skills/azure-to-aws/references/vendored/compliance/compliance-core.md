@@ -534,9 +534,11 @@ capability from its pricing cache (Part 3's pricing column names the rows) and
 adds a **"Compliance & security posture"** cost group to `estimation-*.json`, shown
 as its own line in the report so a founder sees exactly what the regime adds. Rules:
 
-- Usage-driven controls (Macie, Inspector, GuardDuty plans, Guardrails) use a
+- Usage-driven controls (Macie, Inspector, GuardDuty plans) use a
   **stated assumption** in `usage_assumptions[]` (data volume, event counts) exactly
-  like the existing NAT-gateway assumption — never a hidden number.
+  like the existing NAT-gateway assumption — never a hidden number. (Guardrails are
+  priced in the AI estimate, which has no `usage_assumptions[]` field — see the
+  AI-security posture bullet below.)
 - **AI-security posture (Bedrock Guardrails + RAG vector store).** When the design has a
   Bedrock/AI workload (per `ai/ai-security-core.md`), price the posture add-ons from the
   **structured** rows in `ai/bedrock-pricing.json` → `service_rates`, not from prose. This
