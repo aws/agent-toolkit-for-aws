@@ -424,3 +424,23 @@ def test_every_mapped_helper_api_is_accepted():
     for api in sorted(set(API_PATH_TO_HELPER_API.values())):
         model = "us.openai.gpt-5.5" if api in {"chat_completions", "responses"} else "us.anthropic.claude-sonnet-5"
         assert _helper(f"{model}={api}"), api
+
+
+def test_bedrock_security_posture_is_named_and_pins_the_guardrail():
+    """The POC emits unconditioned Bedrock IAM, so poc-shapes.md must direct the model-bearing
+    POC to record the ai-security-core posture and the Part 4 GuardrailIdentifier pin — otherwise
+    the gap this skill closes reopens as a wording edit."""
+    text = _norm(SHAPES_MD)
+    assert "references/vendored/ai/ai-security-core.md" in text
+    assert "unconditioned" in text
+    assert "bedrock:GuardrailIdentifier" in text
+    assert "fails closed" in text
+    # Keyed to the run's compliance answer, not a fabricated guardrail ARN.
+    assert "compliance" in text
+    assert "Never emit a guardrail ARN the user has not created" in text
+
+
+def test_ai_security_core_is_vendored_byte_identical():
+    vendored = VENDORED_AI / "ai-security-core.md"
+    assert vendored.is_file(), vendored
+    assert vendored.read_bytes() == (SHARED_AI / "ai-security-core.md").read_bytes()
