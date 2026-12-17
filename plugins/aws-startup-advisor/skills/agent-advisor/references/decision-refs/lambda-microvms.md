@@ -46,7 +46,7 @@ launch cap is the decisive weakness for high-volume platforms.
 
 ## Shared file storage
 
-Lambda MicroVMs can mount Amazon S3 Files or Amazon EFS file systems in the same AWS Region without configuring VPC access. Outside-VPC access is off by default. Enable it on the file system and grant the agent’s IAM role access. [AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-s3-files-mount-agents-outside-vpc/)
+Lambda MicroVMs can mount Amazon S3 Files or Amazon EFS file systems without configuring VPC access, as long as the MicroVM and the file system are in the same AWS Region. Outside-VPC access is off by default and limited to the IAM roles and users you grant permission to. Both services support this at no additional charge in all AWS Regions where they are available. [AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-s3-files-mount-agents-outside-vpc/)
 
 ## Serving & security notes
 
