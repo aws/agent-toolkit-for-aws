@@ -12,7 +12,7 @@ BMA = PLUGIN_ROOT / "skills" / "bedrock-migration-assessment"
 SHARED = PLUGIN_ROOT / "skills/shared/ai/token-volume-tiers.json"
 TIERS = json.loads(SHARED.read_text(encoding="utf-8"))
 CLARIFY = (BMA / "references/phases/clarify/clarify-ai-only.md").read_text(encoding="utf-8")
-Q7 = CLARIFY[CLARIFY.index("## Q7 "):CLARIFY.index("## Q8 ")]
+Q7 = CLARIFY[CLARIFY.index("## Q7 "):CLARIFY.index("## Q10.5 ")]
 
 
 def tier_of(tokens: int) -> str:

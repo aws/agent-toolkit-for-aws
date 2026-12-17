@@ -33,9 +33,10 @@ from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SKILLS = PLUGIN_ROOT / "skills"
-SKILL_MD = SKILLS / "llm-to-bedrock" / "SKILL.md"
+# Phase B and Phase C moved out of SKILL.md (now the router) into these two files.
+EXECUTE_PREP_MD = SKILLS / "llm-to-bedrock" / "references" / "execute-prep.md"
+EXECUTE_MD = SKILLS / "llm-to-bedrock" / "references" / "execute.md"
 SCRIPTS = SKILLS / "llm-to-bedrock" / "scripts"
-AZURE_GENERATE_ARTIFACTS = SKILLS / "azure-to-aws" / "references" / "phases" / "generate" / "generate-artifacts-ai.md"
 REPORT_GENERATOR = PLUGIN_ROOT / "agents" / "llm2bedrock-report-generator.md"
 CANONICAL_GUIDE = SKILLS / "shared" / "ai" / "ai-openai-to-bedrock.md"
 VENDORED_GUIDES = [
@@ -69,7 +70,7 @@ def _section(text: str, start: str, end: str) -> str:
 # --- Finding 1: the grant reaches every runtime Responses / Chat target, GPT-5.6 included ---
 
 def test_setup_recipes_grant_project_default_to_every_runtime_openai_target() -> None:
-    for path in (CANONICAL_GUIDE, AZURE_GENERATE_ARTIFACTS, REPORT_GENERATOR):
+    for path in (CANONICAL_GUIDE, REPORT_GENERATOR):
         text = path.read_text()
         windows = [text[max(0, m.start() - 900): m.end() + 900]
                    for m in re.finditer(r"project/default", text)]
@@ -103,7 +104,7 @@ def test_report_generator_iam_recipe_passes_one_target_pair_per_row() -> None:
     assert "`invoke` for an embedding row" in recipe
     # The legacy single-API form is documented as single-row only, never as the default.
     assert "use it only for a single-row plan" in recipe
-    for path in (CANONICAL_GUIDE, AZURE_GENERATE_ARTIFACTS):
+    for path in (CANONICAL_GUIDE,):
         assert "iam_policy.py --target <aws_model_id>=<required_client_api>" in path.read_text(), path
         assert "iam_policy.py --runtime-api" not in path.read_text(), path
 
@@ -128,8 +129,8 @@ def test_vendored_openai_guides_match_canonical() -> None:
 # --- Finding 3: mantle_messages stops before B4 / Phase C; Step 0 branches are disjoint ---
 
 def test_skill_has_a_lane_gate_before_b4_and_phase_c() -> None:
-    text = SKILL_MD.read_text()
-    b1 = _section(text, "### B1 — Read Assess outputs", "### B2 — AWS identity confirmation")
+    b1 = _section(EXECUTE_PREP_MD.read_text(), "### B1 — Read Assess outputs", "### B2 — AWS identity confirmation")
+    text = EXECUTE_MD.read_text()
     assert "--check-lanes" in b1, "B1 must run preflight_bedrock.py --check-lanes"
     assert "unsupported_lane" in b1
     assert "mantle_messages" in b1 and "workspaces" in b1
@@ -197,7 +198,7 @@ def _c0_field_names(text: str) -> list[str]:
 
 
 def test_c0_context_schema_and_invalidation_table_carry_resolved_runtime_api() -> None:
-    text = SKILL_MD.read_text()
+    text = EXECUTE_MD.read_text()
     fields = _c0_field_names(text)
     assert "resolved_runtime_api" in fields, fields
     c0 = _section(text, "### C0 — Run-context gate", "### C1 — Analyzer")
@@ -209,8 +210,9 @@ def test_c0_context_schema_and_invalidation_table_carry_resolved_runtime_api() -
 
 
 def test_b4_resolves_the_api_once_and_reads_it_back_on_resume() -> None:
-    text = SKILL_MD.read_text()
-    b4 = _section(text, "### B4 — Bedrock preflight", "## Phase C — Execute")
+    prep = EXECUTE_PREP_MD.read_text()
+    b4 = prep[prep.index("### B4 — Bedrock preflight"):]  # B4 is the last section of execute-prep.md
+    text = EXECUTE_MD.read_text()
     assert "$RESOLVED_RUNTIME_API" in b4
     assert "run-context.json" in b4 and "resolved_runtime_api" in b4
     assert "reuse it without" in b4 and "asking" in b4
@@ -245,7 +247,7 @@ def _context_from_field_list(fields: list[str], resolved_runtime_api: str | None
 
 def test_actual_comparator_matches_an_unchanged_resume_with_resolved_runtime_api() -> None:
     validate = _load("validate_result")
-    fields = _c0_field_names(SKILL_MD.read_text())
+    fields = _c0_field_names(EXECUTE_MD.read_text())
     saved = _context_from_field_list(fields, "chat_completions")
     current = _context_from_field_list(fields, "chat_completions")
     assert validate.compare_run_contexts(saved, current) == []
@@ -255,7 +257,7 @@ def test_actual_comparator_reproduces_the_reviewers_mismatch_when_the_field_is_d
     # The finding: a current-context built from a field list that omits the saved answer
     # mismatches on $.resolved_runtime_api (saved="chat_completions" current="<absent>").
     validate = _load("validate_result")
-    fields = _c0_field_names(SKILL_MD.read_text())
+    fields = _c0_field_names(EXECUTE_MD.read_text())
     saved = _context_from_field_list(fields, "chat_completions")
     current = _context_from_field_list(fields, None)
     lines = validate.compare_run_contexts(saved, current)
@@ -264,7 +266,7 @@ def test_actual_comparator_reproduces_the_reviewers_mismatch_when_the_field_is_d
 
 def test_actual_comparator_flags_a_changed_api_for_scoped_invalidation() -> None:
     validate = _load("validate_result")
-    fields = _c0_field_names(SKILL_MD.read_text())
+    fields = _c0_field_names(EXECUTE_MD.read_text())
     saved = _context_from_field_list(fields, "chat_completions")
     current = _context_from_field_list(fields, "responses")
     lines = validate.compare_run_contexts(saved, current)

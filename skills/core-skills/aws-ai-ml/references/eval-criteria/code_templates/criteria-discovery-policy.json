@@ -1,0 +1,15 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DiscoverCriteria",
+      "Effect": "Allow",
+      "Action": [
+        "sagemaker:ListHubContents"
+      ],
+      "Resource": [
+        "arn:aws:sagemaker:[REGION]:[ACCOUNT_ID]:hub/[HUB_NAME]"
+      ]
+    }
+  ]
+}

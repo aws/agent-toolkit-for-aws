@@ -18,16 +18,19 @@ OpenAI and Gemini APIs have high default rate limits for paying customers (OpenA
 
 ## Output-Token Burndown Depends on the Model and Endpoint
 
-Resolve the selected model and endpoint before applying a multiplier. These rates are from [How tokens are counted](https://docs.aws.amazon.com/bedrock/latest/userguide/quotas-token-burndown.html), read 2026-10-27. They apply only on `bedrock-runtime`. `bedrock-mantle` has separate input and output quotas, so burndown does not apply there and the two pools are not added into one TPM number.
+Resolve the selected model and endpoint before applying a multiplier. These rates are from [How tokens are counted](https://docs.aws.amazon.com/bedrock/latest/userguide/quotas-token-burndown.html), read 2026-12-06. They apply only on `bedrock-runtime`. `bedrock-mantle` has separate input and output quotas, so burndown does not apply there and the two pools are not added into one TPM number.
 
 On `bedrock-runtime`, one output token consumes:
 
 - **15** quota tokens for Claude 4.8
-- **10** for Claude Opus 5.5, Claude Sonnet 5, Claude Opus 5, Claude Fable 5.1, and for GPT-5.6 Sol, GPT-5.6 Terra, and GPT-5.6 Luna
+- **10** for Claude Opus 5.5, Claude Sonnet 5, Claude Opus 5, Claude Fable 5.1, Claude Fable 5.2, and for GPT-5.6 Sol, GPT-5.6 Terra, and GPT-5.6 Luna
 - **10** for GPT-6 Astra. This is runtime-specific; do not apply it to mantle or infer Astra mantle quotas from GPT-5.6. Source: [Astra model card, verified 2026-09-16](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-astra.html)
 - **10** for GPT-6.1 Terra on runtime. Mantle has separate input/output quotas. Source: [Terra model card, verified 2026-11-03](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-terra.html)
-- **5** for other Anthropic Claude models, including 4.7 and below
+- **2.5** for Claude Mythos 5, Claude Mythos 5.1, and Claude Mythos 5.2
+- **5** for Claude Fable 5 and for other Anthropic Claude models at version 4.7 and below. A Claude model newer than 4.8 that is not listed here has no published rate: read its model card and do not assume one
 - **1** for every other model unless its model card says otherwise. Nova, Llama, DeepSeek, and Mistral are 1×
+
+Scripts read these rates from `bedrock-quota-burndown.json`, beside this file. Change both together.
 
 GPT-5.6 Terra at 1,000 input tokens per minute and 25,000 output tokens per minute is `1000 + 25000 × 10 = 251,000` weighted TPM, not 26,000.
 
@@ -120,7 +123,7 @@ Include this guidance in migration artifacts when `quota_risk` ≥ `"medium"`. U
 Target TPM = peak_input_tokens_per_minute + peak_output_tokens_per_minute × output_burndown_multiplier
 ```
 
-Use the output burndown for the selected runtime model from the section above: 15, 10, 5, or 1. The multiplier applies to output tokens, not the total source TPM. For separate mantle input/output quotas, size each quota independently.
+Use the output burndown for the selected runtime model from the section above: 15, 10, 5, 2.5, or 1. The multiplier applies to output tokens, not the total source TPM. For separate mantle input/output quotas, size each quota independently.
 If the user doesn't know their peak TPM, estimate total volume below and split it using the measured
 input:output ratio:
 

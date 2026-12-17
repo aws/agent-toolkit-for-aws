@@ -70,7 +70,7 @@ Before marking Design complete, enforce route output gates (fail closed):
    - AI route: `ai-workload-profile.json` exists and `ai-handoff.json` exists and is not `deferred`
 2. Require at least one route to be active. If none active: STOP.
 3. For each active route, require its expected artifact:
-   - IaC route -> `aws-design.json`
+   - IaC route -> `aws-design.json`, and when its `services[]` is non-empty also `region-availability.json`, valid, current for this design (its `target_region` equals `design_constraints.target_region.value` and its `services[].aws_service` values are exactly the distinct `aws_service` strings of `services[]`) and recomputed from its raw signals per `references/vendored/region/region-availability.md`. When `services[]` is empty no `region-availability.json` may exist: delete one an earlier run left. A `blocked` verdict does not fail this gate; it is reported and Generate stops on it.
    - Billing-only route -> `aws-design-billing.json`
    - AI route -> `aws-design-ai.json`
 4. If any active route is missing its expected output: STOP and output: "Design route [name] did not produce required artifact(s). Re-run the failed sub-design before completing Phase 3."

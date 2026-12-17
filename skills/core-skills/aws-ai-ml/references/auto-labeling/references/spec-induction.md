@@ -38,7 +38,7 @@ Bedrock call.
    | `[TEXT_FIELDS]` | `text` |
    | `[OUT]` | `work/induced_spec.md` |
    | `[PROJECT_DIR]`, `[REGION]`, `[SKILL_ROOT]` | the project, the model's region, the active skill root |
-   | `[MODEL]` | the reflection model: an inference profile id from `aws bedrock list-inference-profiles REGION <region> --query 'inferenceProfileSummaries[].inferenceProfileId'` (a current Claude Sonnet profile writes the best rules) |
+   | `[MODEL]` | the reflection model: an inference profile id from `aws bedrock list-inference-profiles REGION <region> --query 'inferenceProfileSummaries[].inferenceProfileId'` (a Claude Sonnet profile writes the best rules) |
    | `[SCORE_MIN]`, `[SCORE_MAX]` | `llm_judge` / `ordinal` only: the low and high ends of the score scale, e.g. `1`, `5` (required there; else `None`) |
 
    On a rerun of induction after the user accepted the reply-keys line

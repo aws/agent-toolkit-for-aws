@@ -35,7 +35,7 @@ operation.
 | Layer | Marker | What it means |
 |---|---|---|
 | L0 | `Job attempt 1 of 3.` | Container-fault budget. All 24 observed logs say `1 of 3`; it never advances. Useless as a signal. |
-| L2 | `prepare_batch (attempt N/3, batch_size=…)` | `batch_size` is always `3.5 × NumSamples`. Three failures ⇒ `=== FAILED:` ⇒ job status `Failed` ⇒ the SDK raises. |
+| L2 | `prepare_batch (attempt N/3, batch_size=…)` | `batch_size` is `3.5 × NumSamples` in sampling mode and `NumSamples` in indexed mode. Three failures ⇒ `=== FAILED:` ⇒ job status `Failed` ⇒ the SDK raises. |
 | L3 | `execution_agent - ERROR - Generator execution error for sample N: …` | The Phase-1 refinement loop (`SpecS3Uri` only, max 5 iterations, 60% pass-rate target). |
 | L4 | `parallel_generator - ERROR - Worker error: …` | One sample discarded; another worker draws from the 3.5× oversample budget. No code change, no re-plan. |
 | L5 | `__main__ - ERROR - generator: …` | The **generated code's own** validate → retry → correct loop. |
@@ -79,6 +79,15 @@ At L5 the generated code recovers on its own and says so on the next line, e.g.
 6. **The launcher's own locally computed lines** — `parsed <N> record(s)`,
    `output jsonl files: []`, `Preview (<N> records from s3://…)`. These are computed from the
    downloaded file, so they cannot lie.
+7. **`Parsed generation model 0: <id>`** — the generation model the job actually ran. It must
+   be the id the job was submitted with. An id the service does not accept never gets
+   this far, because the service rejects it at submit.
+8. **`Failed to parse ModelConfig, using defaults`** — the service accepted the job's model ids
+   but could not configure them, and ran its default generation and verification models
+   instead. The rows come from models the job did not ask for. When the choice of model
+   matters (a verifier of another family than the generator), do
+   not use the rows: tell the user, and resubmit with another listed id only once they
+   approve the new job.
 
 The output layout, relative to the job output root — note the returned `DataSet.source` **is** the
 `output/` subdirectory, so the rest sit one level above it:
@@ -187,6 +196,24 @@ looking for a subscript of a set in `generation.py` — the subscript is on the 
 `random.choices(...)`, which is exactly why scanning each file on its own finds nothing and invites
 the wrong conclusion.
 
+## A configuration failure before the job logs
+
+**The shape.** The job fails within two to three minutes of submission with
+`ClientError: The job failed due to invalid input or configuration`, and the CloudWatch log
+stream the SDK names does not exist: the job wrote no `prepare_batch`, `Progress:`, or
+`=== FAILED:` line, so there is nothing to grep.
+
+**First cause to check: indexed code with too few input rows.** Code that reads one input row
+per output row logs `mode=indexed` on its `prepare_batch` line, and its `prepare_batch` loads
+exactly `batch_size` rows and raises when the input file holds fewer. A sample job passes,
+because it asks for fewer rows than the file holds; a full job from the sample's code artifacts
+with `NumSamples` above the file's row count fails this way on every submission. Read the
+sample job's log or its `generation_code/generation.py`, and give the full job an input file of
+at least `NumSamples` rows.
+
+**Then the other inputs**: the spec and input-data S3 URIs, and the role. Never
+resubmit the same configuration: it fails the same way, so the remedy order above does not apply.
+
 ## The reverse trap: a clean log is not proof
 
 A log with zero `Worker error` lines, zero `__main__` ERROR lines, and
@@ -248,7 +275,8 @@ occurrences, including the runs whose specs forced deterministic verification.
 - Never count, cite, or act on `ERROR` volume. 3,423 ERRORs delivered 1000/1000; zero ERRORs
   delivered 0/10.
 - Never treat `Job attempt 1 of 3`, `Verifier requires LLM: True`, `AST verdict: AUX-ONLY blockers`,
-  the DQE `quality_report.json`, or the client `Sample Count` trajectory as evidence of anything.
+  the data quality evaluation job's `quality_report.json`, or the client `Sample Count` trajectory
+  as evidence of anything.
 - On a zero-record delivery: report the failure to the user and recommend the remedy ladder
   (resubmit once → resubmit from spec → fix the spec). Wait for the user's explicit approval
   before every resubmission. Edit the generated code only as a last resort, only with explicit

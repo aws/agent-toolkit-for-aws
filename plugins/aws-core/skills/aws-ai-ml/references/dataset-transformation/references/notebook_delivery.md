@@ -256,9 +256,15 @@ Once the user confirms they've executed the notebook end-to-end:
 ### 9b. Verify after the user runs the notebook (API lane)
 
 For API-lane runs, use the service job and capability-specific artifacts
-instead of a local manifest. After the user runs the applicable cells:
+instead of a local manifest. The built-in, direct-BYOC, and approved CodeGen
+Job 2 cells record each job in the project's run log (`<project-dir>/run-log.jsonl`):
+a `launched` entry at submit and a `completed`/`failed`/`stopped` entry with the
+`job_arn` and output DataSet ARN(s). After the user runs the applicable cells:
 
-1. Confirm the job ARN and status.
+1. Confirm the job ARN and status — list the run's job entries with
+   `run_log.py list --project-dir <project-dir> --kind job --step <step>`
+   (`../../directory-management/overview.md` § *Run Log*) and confirm the latest
+   entry's status.
 2. For CodeGen Job 1, confirm the generated-source and sample artifact URIs,
    then enforce the review stop. It intentionally has no output DataSet.
 3. For a built-in, direct-BYOC, or approved CodeGen Job 2 run, confirm the
@@ -338,7 +344,7 @@ Cell layout follows `api-execution-flow.md`; operator configs follow `api-operat
 
 The user has a fine-tuning workflow and asks for a notebook to clean, dedup, and convert their support-ticket dataset to Llama SFT format. The `directory-management` skill resolves:
 
-- `<project-dir>` = `/workplace/me/projects/support-tickets-sft`
+- `<project-dir>` = `~/projects/support-tickets-sft`
 - `<project-name>` = `support-tickets-sft`
 
 A spec was saved to `<project-dir>/specs/transformation_spec_run_001.json`

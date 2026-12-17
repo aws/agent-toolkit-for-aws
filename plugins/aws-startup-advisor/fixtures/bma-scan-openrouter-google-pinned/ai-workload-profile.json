@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.1",
+  "schema_version": "1.2",
   "ai_sources": [
     {
       "provider": "anthropic",
@@ -89,7 +89,7 @@
   ],
   "workloads": [
     {
-      "workload_id": "anthropic_api.claude-3.5-sonnet.openai.chat.completions.create.plain",
+      "workload_id": "anthropic_api.claude-3.5-sonnet.openai.chat.completions.create.plain.openrouter",
       "provider": "anthropic",
       "source_service": "anthropic_api",
       "model": "claude-3.5-sonnet",
@@ -102,10 +102,11 @@
           "file": "src/router.py",
           "line": 10
         }
-      ]
+      ],
+      "gateway": "openrouter"
     },
     {
-      "workload_id": "vertex_ai.gemini-2.5-flash.openai.chat.completions.create.plain",
+      "workload_id": "vertex_ai.gemini-2.5-flash.openai.chat.completions.create.plain.openrouter",
       "provider": "google",
       "source_service": "vertex_ai",
       "model": "gemini-2.5-flash",
@@ -118,7 +119,8 @@
           "file": "src/router.py",
           "line": 15
         }
-      ]
+      ],
+      "gateway": "openrouter"
     }
   ],
   "integration": {

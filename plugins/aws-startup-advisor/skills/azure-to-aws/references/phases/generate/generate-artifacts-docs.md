@@ -45,6 +45,15 @@ Required sections, in order:
    keep the Remote State section because the backend depends on it, and remove the three
    contact variables from `variables.tf` and the tfvars example) — never say "delete the file", which
    removes the state bucket and lock table and leaves three required variables unset.
+   Open the Prerequisites with a **Pre-migration: root user security** list that
+   `baseline.tf` cannot enforce, using the AWS Startup Security Baseline control IDs
+   (docs.aws.amazon.com/prescriptive-guidance/latest/aws-startup-security-baseline/):
+   sign in as root once to enable root MFA (ACCT.05) and create the first administrative
+   access, then use root only for tasks that require root credentials, such as account
+   recovery; store its credentials in a password manager and delete any root
+   access keys (ACCT.02); plan day-to-day access through IAM Identity Center with
+   group-based permission sets and short-lived credentials (ACCT.03, ACCT.04, ACCT.13),
+   which this plan does not create.
    If a Windows
    estate, name the AWS Application Migration Service (MGN) prerequisite; if an
    **Azure Edition Windows Server** image was detected, state the hard blocker plainly
@@ -52,7 +61,19 @@ Required sections, in order:
 3. **Cutover sequence (tier order)** — walk `clusters[]`/tiering in dependency tier
    order (network/identity/secrets → data → compute → edge). For each workload/cluster:
    what moves, the chosen cutover strategy from `preferences.json` (`db_cutover`,
-   `vm_cutover`), and the dependency it waits on. Databases: state whether it is
+   `vm_cutover`), and the dependency it waits on. `vm_cutover` applies to every VM; when
+   it is `mgn`, name as a **rebuild candidate** for a later pass (one line, after its MGN
+   row) only what the inputs this phase reads can identify: every
+   `virtualMachineScaleSets` resource (Design maps it to an Auto Scaling group built from
+   a launch template and AMI), and every VM whose design entry carries a VM extension
+   that builds or configures the guest (Custom Script, DSC, run-command style bootstrap)
+   folded into its `aws_config`. Monitoring, login, and security agents (Azure Monitor
+   agent, Dependency agent, AADLogin, Defender for Endpoint) do not count. A VM merely declared in
+   Terraform or Bicep does not count — IaC declaration is not build provenance, and
+   `customData` is never captured. Skip any VM that looks stateful (data disks, or a SQL
+   Server or other guest-licensed image). When nothing identifies a VM, name none; do not
+   guess. This carries the Q-C6 hint into the runbook without splitting the answer.
+   Databases: state whether it is
    dump-and-restore vs replication per the `db_cutover` answer — they are different
    runbooks. Write the **Database migration** subsection defined in Step 1a under the
    data tier.
@@ -64,6 +85,24 @@ Required sections, in order:
    A deferral silent in the runbook is discovered at cutover.
 6. **Rollback / cutover notes** — keep the Azure resource running until verification
    passes; DNS/traffic cutover last.
+
+**Compliance posture activation subsection** (only when `terraform/compliance.tf` exists): add the manual, post-`apply` steps Terraform cannot perform, per `references/vendored/compliance/compliance-core.md` Part 6 — subscribe the Security Hub CSPM standards the regime needs (some require console/API enablement after the account is a member), confirm Macie and Inspector are actively recording, validate that VPC interface endpoints resolve privately, and the **irreversible** caution for AWS Backup Vault Lock: do **not** move the vault to compliance mode until the `audit_log_retention_years` value is confirmed correct, because a compliance-mode lock cannot be shortened or removed by anyone, including the account root or AWS Support. Then, **when `design_constraints.vertical` ≠ `general`**, add the vertical gates Terraform cannot self-confirm, per `references/vendored/compliance/compliance-core.md` Part 6 items 6–8 (only those that apply to the resolved vertical):
+
+- **WORM confirm-before-lock (fintech, healthcare — when the WORM retention preset was emitted):** **before the first `terraform apply`**, confirm `records_retention_years` in `terraform.tfvars` is correct, because S3 Object Lock COMPLIANCE mode is **irreversible** — once applied, the retention window **cannot be shortened or removed by anyone, including the account root or AWS Support**. `records_retention_years` ships with no default precisely so this value is set deliberately.
+- **FIPS stays on (govtech, only when FIPS was emitted):** FIPS is emitted **only when the target Region offers FIPS endpoints** (US, Canada and GovCloud — azure's FIPS Region gate, mirroring the shared rule in compliance-core.md Part 4 item 6). When it was emitted, `use_fips_endpoint = true` is set on the provider in `main.tf`, **not** in `compliance.tf` — note that deleting `compliance.tf` does **not** turn FIPS off; it must be removed from `main.tf` to disable. In any other Region nothing is emitted, the `fips_region_unavailable` warning records that FIPS was requested by the govtech vertical but is unavailable there, and the user must choose a FIPS-enabled Region to use it.
+- **Data-minimization expiration (edtech):** the minors'-data S3 lifecycle `expiration` ships **commented-out** because it **permanently deletes objects**; enabling it requires setting the expiration-days variable (no default) and uncommenting the rule only after the window is confirmed with a compliance/legal owner.
+
+Close with the non-certification note: these controls are the technical substrate for an audit, not a certification — engage a qualified auditor for the regime named in `design_constraints.compliance.value`.
+
+When `generation-ai.json` exists (the AI track ran on the assessment route), write sections 3 and 6 as the markdown headings `## Cutover sequence (tier order)` and `## Rollback / cutover notes` rather than bold items. The Cutover sequence section states that the AI switch stays at `<rollback_plan.flag_name>=<rollback_plan.default_value>` until the edge tier is cut over and verified, and only then follows the `generation-ai.json` `migration_plan.phases`; the Rollback section gives `<rollback_plan.flag_name>=<rollback_plan.default_value>` as the AI rollback step. Both values come from `generation-ai.json` and are written literally (for example `AI_PROVIDER=source`); `integration-validation.py` checks each section for that text. `integration-validation.py` reads only lines under a markdown heading: a bold item does not count, and a heading whose title names both rollback and cutover counts as Rollback only.
+
+### Durable Functions apps (only when the design has an `AWS Lambda durable functions` entry)
+
+Add a subsection to the guide naming each app in `aws_config.durable_app_azure_ids`. Say its
+orchestrator, activity, timer, and external-event code is ported to the AWS Durable Execution
+SDK (`design-refs/compute.md` § 8 has the mapping), that callers invoke the alias ARN, and repeat
+every `durable_*` warning from the design's `warnings[]`. The Terraform creates the functions; it
+does not port the code.
 
 ## Step 1a: MIGRATION_GUIDE.md — Database migration subsection
 Write this subsection whenever the Azure inventory or `aws-design.json` contains a data

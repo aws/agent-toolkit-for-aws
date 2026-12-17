@@ -1,76 +1,38 @@
-# Code Output Guide
+# Code Output Guide (Deployment)
 
-## Mode Selection
+The shared `../../code_output_guide.md` owns the common output rules: mode selection,
+reading code templates, Notebook Mode and Script Mode formatting, and resumption after
+interruption. Read it first. This file adds what is specific to deploying a model. It overrides
+one shared rule: the shared guide's "install the packages" dependency rule does not apply to the
+SageMaker SDK on a deployment pathway or in an optimization sub-workflow (see Dependencies below);
+otherwise nothing here overrides it.
 
-Ask the user once before generating code: **"Would you like me to generate a Jupyter notebook or a Python script?"**
+Every deployment reference supports both notebook mode and script mode.
 
-If the output format has already been decided in the conversation context, keep consistent — do not re-ask.
+## Deployment-Specific Rules
 
-## Shared Rules (Both Modes)
+- Keep the template's Record the Deployment cell: Monitoring, Cleanup and a later `replace` read the run log it writes.
 
-- Use EXACTLY the imports shown in each code template — do not add extras
-- Replace `[PLACEHOLDER]` values with user-specific configuration
-- Include `set_attribution(Attribution.SAGEMAKER_AGENT_PLUGIN)` in the setup cell/section
+## Project Directory
 
-## Reading Code Templates
+Set up the project directory before the deploy step writes its first file. The directory is
+`./<project-name>/` under the current working directory, never `~`, `/tmp`, or another path, and
+the user confirms its name before anything is created in it (`../../directory-management/overview.md`,
+Principle 1 and § _Directory Structure_). Every generated file, the deploy script or notebook
+included, goes under it. Later steps (monitoring, cleanup, a replace) and the run log find the
+deployment's files under the project directory, and `/tmp` may be cleared.
 
-Templates use `# Cell N: Label` markers to delimit sections. `# NOTEBOOK_ONLY` skips a line in script mode; `# NOTEBOOK_ONLY_SECTION` on a `# Cell N:` line skips the entire section.
+## Dependencies
 
-## Notebook Mode
+- For a deployment pathway and for the optimization sub-workflows, the SageMaker SDK comes from `sdk-getting-started`; do not install or upgrade it, because that can change the SDK that `sdk-getting-started` checked, and a running kernel keeps the old one loaded. Otherwise install the packages the reference names before writing or running the script, not inside the script.
 
-Write a `.ipynb` file in `<project-dir>/notebooks/`.
+## Running a Deployment
 
-**Naming and appending:**
-
-- Notebook path: `<project-dir>/notebooks/<project-name>.ipynb`
-- If the notebook already exists → ask: _"Would you like me to append cells to the existing notebook, or create a new one?"_
-- If it doesn't exist → create it
-- When appending, use the template's `# Cell 0 [markdown]:` cell as the section divider before the new cells
-
-**Formatting:**
-
-- Use your file write tool to create the complete notebook JSON, OR use notebook MCP tools (`create_notebook`, `add_cell`) if available
-- Do NOT use bash commands, shell scripts, or `echo`/`cat` piping
-- 2-space JSON indentation
-- Each source line is a separate string ending with `\n` (except the last)
-- Escape quotes: `\"`
-- No trailing commas
-
-**Structure:**
-
-- Wrap cells in `{"cells": [...], "metadata": {...}, "nbformat": 4, "nbformat_minor": 4}`
-- Code cells: `cell_type`, `execution_count: null`, `metadata: {}`, `outputs: []`, `source: [...]`
-- Markdown cells: `cell_type: "markdown"`, no `execution_count` or `outputs`
-- `# Cell 0 [markdown]:` becomes a markdown cell; all others become code cells
-
-**Execution:**
-
-- If notebook execution tools are available (e.g., `run_cell` MCP), offer to run cells for the user. If not available, tell the user to run cells themselves.
-- Do NOT use bash commands or inline scripts to execute notebook cells.
-
-## Script Mode
-
-Write a numbered `.py` file in `<project-dir>/scripts/`.
-
-**Naming:**
-
-- Format: `NN_<descriptive_name>.py` (e.g., `01_sft_finetuning.py`) — use the next available number in `<project-dir>/scripts/`
-
-**Formatting:**
-
-- Plain Python file, standard text
-- Use `# %%` cell markers to preserve logical sections (IDE-compatible)
-- Include a docstring at the top describing what the script does
-- `# Cell 0 [markdown]:` → a comment block or docstring
-
-**Dependencies:**
-
-- Install any required pip packages directly (e.g., `pip install 'sagemaker>=3.7.1,<4.0'`) before writing or running the script. Do not embed install commands in the script itself.
-
-**Execution:**
-
-- Run the script using standard Python execution (`python3 <script>.py`).
-
-## Resumption After Interruption
-
-If the conversation was interrupted while a job was running (e.g., context compaction, user stopped and restarted, connection drop), do NOT re-run the script. Instead, check for an existing job by name or ARN from the conversation context or PLAN.md, and monitor its status rather than launching a duplicate.
+Each deployment reference names the cell that waits on AWS. Ask the user to choose: you run it now
+and report back, or it is submitted and the turn ends, telling the user what was submitted (the
+names the reference lists) and when. If you cannot run cells here, tell the user to run them. In notebook mode that cell blocks until AWS
+finishes, so submitting means the user runs it and comes back; in script mode, run the script in
+the background. Check later with the reference's command, and
+report a `Failed` status with its reason. In script mode the cells are one script: run it once (in
+the background for a submit) and read its output; re-running it repeats every create call, and
+each reference says what that does.

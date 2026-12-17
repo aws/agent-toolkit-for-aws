@@ -6,8 +6,8 @@ investigations to it. Everything about the AWS DevOps Agent itself (creating and
 configuring an agent space, its roles and authentication, running investigations,
 following them, and chatting with the agent from a coding agent) belongs to its
 dedicated skill: the **`aws-agents-for-devsecops`** plugin in the Agent Toolkit for
-AWS (`setup-devops-agent`, `investigating-incidents-with-aws-devops-agent`,
-`chatting-with-aws-devops-agent`). Point the customer there for those tasks; do not
+AWS (`setup-ops-agent`, `investigating-incidents-with-aws-ops-agent`,
+`chatting-with-aws-ops-agent`). Point the customer there for those tasks; do not
 reconstruct them here.
 
 AWS DevOps Agent is the native agent CloudWatch Omni uses for root-cause analysis
@@ -21,7 +21,7 @@ All three must hold before the connect flow works:
 
 1. **A DevOps Agent space exists in the same AWS account** the customer accesses
    CloudWatch Omni from. If there is none, it is created on the AWS DevOps Agent
-   side (its console, or the `aws-agents-for-devsecops` plugin's `setup-devops-agent`
+   side (its console, or the `aws-agents-for-devsecops` plugin's `setup-ops-agent`
    skill), not in Omni.
 2. **Sign-in matches.** If the Omni Domain uses IAM Identity Center, the DevOps
    Agent space must use IAM Identity Center as well.

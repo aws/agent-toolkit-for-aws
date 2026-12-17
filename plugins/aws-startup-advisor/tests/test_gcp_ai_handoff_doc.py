@@ -132,8 +132,45 @@ def test_handoff_runs_the_script_commands_in_order() -> None:
              "handoff host-answers", "handoff accept"]
     positions = [doc.lower().index(step.lower()) for step in order]
     assert positions == sorted(positions), list(zip(order, positions))
-    assert "--scan $MIGRATION_DIR/ai-workload-profile.scan.json" in doc
+    assert '--scan "$MIGRATION_DIR/ai-workload-profile.scan.json"' in doc
     assert "GCP_TO_AWS" in doc and "ai-workload-profile.neutral.json" in doc
+
+
+QUOTED_DOCS = sorted(p for skill in (GCP, SKILLS / "agent-advisor") for p in skill.rglob("*.md") if "vendored" not in p.parts)
+
+
+def _handoff_commands(text: str) -> list[str]:
+    spans = re.findall(r"`([^`\n]+)`", text)
+    return [s for s in spans if s.startswith("HANDOFF ") or (s.startswith("python3 ") and "bma-handoff.py" in s)]
+
+
+def _unquoted_paths(command: str) -> list[str]:
+    tokens = re.findall(r'"[^"]*"|[^\s"]+', command)
+    is_path = lambda t: "$" in t or "/" in t or re.search(r"<[A-Z_]+>", t)
+    return [t for t in tokens if is_path(t) and not (t.startswith('"') and t.endswith('"'))]
+
+
+@pytest.mark.parametrize(("command", "unquoted"), [
+    ('HANDOFF accept "$MIGRATION_DIR" "$BMA_DIR" --through <phase>', []),
+    ('HANDOFF accept "$MIGRATION_DIR" $BMA_DIR --through <phase>', ["$BMA_DIR"]),
+    ('HANDOFF convert "$MIGRATION_DIR" --scan $MIGRATION_DIR/x.json', ["$MIGRATION_DIR/x.json"]),
+    ('python3 <GCP_BASE>/scripts/bma-handoff.py probe', ["<GCP_BASE>/scripts/bma-handoff.py"]),
+    ('python3 "$ADVISOR_BASE"/scripts/bma-handoff.py probe', ["/scripts/bma-handoff.py"]),
+    ("HANDOFF probe", []),
+])
+def test_the_quoting_check_flags_each_unquoted_path(command: str, unquoted: list[str]) -> None:
+    assert _unquoted_paths(command) == unquoted
+
+
+@pytest.mark.parametrize("doc", QUOTED_DOCS, ids=lambda p: str(p.relative_to(SKILLS)))
+def test_every_handoff_command_quotes_its_paths(doc: Path) -> None:
+    for command in _handoff_commands(doc.read_text(encoding="utf-8")):
+        assert not _unquoted_paths(command), f"{doc.relative_to(SKILLS)}: {command}"
+
+
+def test_both_handoff_procedures_are_checked_for_quoting() -> None:
+    assert HANDOFF_DOC in QUOTED_DOCS and SKILLS / "agent-advisor" / "references" / "phases" / "migration-plan" / "migration-plan-ai-track.md" in QUOTED_DOCS
+    assert len(_handoff_commands(_doc())) >= 8
 
 
 def test_handoff_defines_both_bases_from_paths_that_survive_inline_runs() -> None:
@@ -168,7 +205,8 @@ def test_handoff_names_one_stop_after_per_gcp_phase() -> None:
 
 def test_handoff_error_table_covers_every_error_the_phase_commands_raise() -> None:
     source = SCRIPT.read_text(encoding="utf-8")
-    raised = set(re.findall(r'HandoffError\("([a-z_]+)"', source))
+    raised = set(re.findall(r'HandoffError\("([a-z_]+)"', source)) | set(re.findall(r'"error": "([a-z_]+)"', source))
+    assert "filesystem_error" in raised
     errors = _section(_doc(), "## Errors")
     named = set(re.findall(r"^\| `([a-z_]+)`", errors, re.M))
     assert raised <= named, raised - named
@@ -223,9 +261,11 @@ def test_agent_advisor_resolves_both_bases() -> None:
 def test_llm_to_bedrock_runs_the_assessment_directly_not_through_the_gcp_handoff() -> None:
     # llm-to-bedrock's Assess follows bedrock-migration-assessment's own SKILL.md, so it is
     # not an inline caller of ai-handoff.md: every assessment path resolves under $BMA_BASE.
-    skill = (SKILLS / "llm-to-bedrock" / "SKILL.md").read_text(encoding="utf-8")
-    rule = skill[skill.index("**Path resolution.**"):skill.index("### A1")]
+    l2b = SKILLS / "llm-to-bedrock"
+    assess = (l2b / "references" / "assess.md").read_text(encoding="utf-8")
+    rule = assess[assess.index("**Path resolution.**"):assess.index("### A1")]
     assert "`<SKILL_BASE>/...`" in rule and "under `$BMA_BASE`" in rule
+    skill = "\n".join(p.read_text(encoding="utf-8") for p in [l2b / "SKILL.md", *sorted((l2b / "references").glob("*.md"))])
     assert "<GCP_BASE>" not in skill and "ai-handoff.md" not in skill
 
 

@@ -38,7 +38,8 @@ Three consequences worth stating, because each one looks like an exception and i
 **No compute in the table**, with one exception. `Microsoft.Web/serverfarms`,
 `Microsoft.Compute/virtualMachines`, and `Microsoft.Web/sites` (`kind=functionapp`)
 are all rubric decisions — a function inside an otherwise Fargate-based workload may
-belong on Fargate, and a durable or long-running function hits an eliminator anyway.
+belong on Fargate, a durable function routes to Lambda durable functions instead, and a
+long-running function hits an eliminator anyway.
 `Microsoft.ContainerService/managedClusters` → EKS is the exception because a team
 already running Kubernetes does not stop running Kubernetes; the target is invariant
 in a way the others are not.
@@ -106,12 +107,15 @@ Per resource, in this order. Stop at the first match.
 1. **`skip_mappings`** → no target. Write a `warnings[]` entry with the reason. If the
    row's `kind` is `config_source`, read its contribution FIRST and name what it
    contributed in the warning. Never route a skip through the rubric, and never
-   through the unknown-type STOP.
+   through the unknown-type STOP. Check conditional skips (the `#attached_os_disk`
+   form) against config, not just the type: an attached OS disk is folded into its VM's
+   root volume with a `skipped_config_source` warning, while every other disk falls
+   through to `direct_mappings`.
 2. **`specialist_gates`** → a `deferred[]` entry with `aws_service:
    "Deferred — specialist engagement"` and the row's reason. Check conditional gates
    (the `#sql_on_vm` form) against config, not just the type.
 3. **Eliminators** — hard technical blockers, which live in the category rubric file,
-   not here. Lambda's 15-minute ceiling is physics, not a preference.
+   not here. Lambda's 30-minute ceiling is physics, not a preference.
 4. **`direct_mappings`** → evaluate `condition`; if it fails, try `alternatives[]` in
    order; if one holds, assign that `aws_service` with `confidence: deterministic`.
    If a row carries `route_to_rubric` and its condition holds, fall through to step 5

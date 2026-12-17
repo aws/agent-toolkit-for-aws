@@ -16,7 +16,6 @@ Role named in the section heading. Role names are case-sensitive.
 | uniqueness | aggregate | Ratio of unique records to total records | `CaseSensitive` (bool, default true) |
 | ngram_diversity | aggregate | Ratio of unique n-grams to total n-grams | `N` (1-8, default 1) |
 | mif_score | aggregate or both | Lexical rarity score (Wikipedia word frequency) | mode (corpus/per_row, default corpus) |
-| toxicity | both | Per-row toxic/not_toxic label + aggregate count | — |
 | plain_text_ratio | aggregate | Percentage of rows classified as prose_only | — |
 | format_distribution | aggregate | Percentage breakdown of format types | — |
 | content_structures | row-level | Detected format types per record (prose, code, list, etc.) | — |
@@ -79,7 +78,7 @@ There are no built-in judged metrics. Judged quality requirements are spec crite
 
 ## Default Metric Sets
 
-The default set per format category (10 deterministic metrics, 19 runs on prompt+completion formats and 10 on prompt-only formats), and the on-request metrics beside it, are `references/format-metric-mapping.md` (Default Metric Sets by Format Category).
+The default set per format category (9 deterministic metrics, 17 runs on prompt+completion formats and 9 on prompt-only formats), and the on-request metrics beside it, are `references/format-metric-mapping.md` (Default Metric Sets by Format Category).
 
 ## Output Column Naming
 

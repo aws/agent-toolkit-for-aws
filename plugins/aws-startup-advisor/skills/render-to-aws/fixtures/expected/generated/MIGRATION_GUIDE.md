@@ -6,6 +6,14 @@ This execution pack implements the supported infrastructure mappings in `aws-des
 
 ## Prerequisites
 
+**Pre-migration: root user security** (AWS Startup Security Baseline, docs.aws.amazon.com/prescriptive-guidance/latest/aws-startup-security-baseline/; `baseline.tf` cannot set these):
+
+- Sign in as root once to enable root MFA (ACCT.05) and create the first administrative access.
+- Then use root only for tasks that require root credentials, such as account recovery; keep its credentials in a password manager and delete any root access keys (ACCT.02).
+- Plan day-to-day access through IAM Identity Center with group-based permission sets and short-lived credentials (ACCT.03, ACCT.04, ACCT.13); this plan does not create them.
+
+**Before you start**, confirm the general prerequisites below; `terraform plan` cannot check them.
+
 - Configure AWS credentials and confirm `us-east-1`.
 - Install Terraform 1.5 or newer and bootstrap remote state before normal initialization.
 - Populate target secrets without copying values into Terraform or this guide.

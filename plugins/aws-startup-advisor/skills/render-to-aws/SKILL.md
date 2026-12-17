@@ -44,7 +44,7 @@ After Estimate, keep `current_phase: "estimate"` while the optional workshop is 
 - Done for now: set `run_mode: "decide"`, leave Generate pending, and set `current_phase: "complete"`.
 - Generate artifacts: set `run_mode: "decide_and_execute"` and `current_phase: "generate"` before loading Generate.
 
-A warm start in the decide-complete tuple offers Generate but never starts it automatically. Offer Feedback exactly once, after the post-Estimate Done/Generate decision resolves and before Generate starts. Feedback decline is handled here by setting only `phases.feedback: "completed"` without loading Feedback or creating files. Feedback acceptance loads its trigger-mapped sidebar; collection failure also resolves only `phases.feedback` and preserves `current_phase`, `run_mode`, recommendations, and generated files. A completed feedback status means the one offer is resolved, so never offer it again after Generate or on warm start. Feedback never gates or advances the backbone.
+A warm start in the decide-complete tuple offers Generate but never starts it automatically. Offer Feedback exactly once, as one line in the message that ends the run: the closing message when the post-Estimate decision resolves to Done, or the Generate completion message when it resolves to Generate. Never offer it between the decision and Generate. Word the offer as "Would you answer three optional questions about this assessment? It is a short form in your browser. [Yes] [No]"; any reply that is not a yes is a decline. Feedback decline is handled here by setting only `phases.feedback: "completed"` without loading Feedback or creating files. Feedback acceptance loads its trigger-mapped sidebar; collection failure also resolves only `phases.feedback` and preserves `current_phase`, `run_mode`, recommendations, and generated files. A completed feedback status means the one offer is resolved, so never offer it again, including after a later Generate or on warm start. Feedback never gates or advances the backbone.
 
 Workshop re-entry follows `references/vendored/workshop/workshop-invariants.md`: confirm before resetting downstream state, never delete generated files, clear stale `run_mode`, return to the decision gate, and keep the frozen inventory unchanged.
 
@@ -64,6 +64,8 @@ Before loading Clarify, every time you are about to (the turn that emits `HANDOF
 5. Return here and load Clarify with this skill's own `$MIGRATION_DIR`, never the `bma-` directory. A `bma-` directory under `.migration/` is not an infrastructure run: the single-run check does not count it and Resume latest never selects it (`INTERPRETER.md` § State discipline).
 
 Do not copy `aws-design-ai.json` into this skill's design, estimate, or Terraform.
+
+`references/phase-load-manifest.json` lists the instruction files each phase route loads unconditionally, and `mise run lint:phase-load-budget` measures them against the plugin's ~800-line per-phase budget on every CI run (warn-only).
 
 ## Failure discipline
 

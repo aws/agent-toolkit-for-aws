@@ -1,6 +1,6 @@
 # Amazon Bedrock Pricing Cache
 
-**Last updated:** 2026-11-09 (lifecycle Status re-verify 2026-11-09 against the legacy lifecycle page and model cards: Gemma 3 4B/12B/27B and MiniMax M2/M2.1 → legacy (EOL 2027-03-30); DeepSeek-V3.1 region note removed (eight Regions on its card); Nova 2 Pro → restricted — still a gated preview for Nova Forge customers with no Bedrock model card, so it is never a recommended or backup target; rates unchanged. Prior re-verify 2026-10-26: Stable Image Core N. Virginia source note, Titan Text Embeddings v2 lifecycle check, GPT-6 Luna card re-verify incl. the 272K short/long boundary, Sonnet 5.5 Geo note; added Claude Sonnet 5.5 / Haiku 5.5 Global+Geo rows and DeepSeek V3.2 quick-ref from Bedrock pricing US East (Ohio) + model cards; Haiku 5.5 ≤100K / >100K long-context tiers + cache; lifecycle Status refresh — Claude Sonnet 4 → past EOL; Opus 4.1 → excluded; Llama 4 Maverick/Scout, Llama 3.3 70B, DeepSeek-R1/V3.1, Claude Sonnet 4.5 → legacy; Marengo 3.0 replacement scoped to non-Seoul; other rates unchanged from the 2026-10-05 pricing re-verify)
+**Last updated:** 2026-12-07 (rate re-verify 2026-12-07 against the AWS Price List API, services `AmazonBedrock` and `AmazonBedrockFoundationModels`, us-east-1 and us-east-2, price-list publications 2026-12-03 / 2026-12-04, Stability AI read for us-west-2: Stable Image Ultra $0.08 → $0.14 and Stable Diffusion 3.5 Large $0.065 → $0.08 per image; GPT-5.6 Sol kept at its model-card rate, with the price-list difference recorded under OpenAI on Bedrock; every other rate the price list carries is unchanged. Not re-read: rows outside us-east-1 / us-east-2 on-demand (GovCloud, Sydney, the Oregon customization and provisioned-throughput tables, other-Region examples) and rows the price list does not carry (Claude Sonnet 4.5 long context, the ‡ batch rates). Lifecycle Status re-verify 2026-12-07 against the legacy lifecycle page: Claude Opus 4.5 → legacy (Legacy since 2026-11-23, EOL 2027-05-23); lifecycle notes added to the Llama 3, Llama 3.1 and Mistral rate tables for the Legacy models they price (EOL 2027-03-30); the Jamba 1.5 rows → `EOL (2026-11-26)`, because their EOL date has passed; the page still lists them under a scheduled EOL date, and `ai-model-lifecycle.md` treats the EOL date as authoritative and lists them under Removed; model cards for models launched on or after 2026-09-07 were not re-read. Prior lifecycle Status re-verify 2026-11-09 against the legacy lifecycle page and model cards: Gemma 3 4B/12B/27B and MiniMax M2/M2.1 → legacy (EOL 2027-03-30); DeepSeek-V3.1 region note removed (eight Regions on its card); Nova 2 Pro → restricted — still a gated preview for Nova Forge customers with no Bedrock model card, so it is never a recommended or backup target; rates unchanged. Prior re-verify 2026-10-26: Stable Image Core N. Virginia source note, Titan Text Embeddings v2 lifecycle check, GPT-6 Luna card re-verify incl. the 272K short/long boundary, Sonnet 5.5 Geo note; added Claude Sonnet 5.5 / Haiku 5.5 Global+Geo rows and DeepSeek V3.2 quick-ref from Bedrock pricing US East (Ohio) + model cards; Haiku 5.5 ≤100K / >100K long-context tiers + cache; lifecycle Status refresh — Claude Sonnet 4 → past EOL; Opus 4.1 → excluded; Llama 4 Maverick/Scout, Llama 3.3 70B, DeepSeek-R1/V3.1, Claude Sonnet 4.5 → legacy; Marengo 3.0 replacement scoped to non-Seoul; other rates unchanged from the 2026-10-05 pricing re-verify)
 **Region:** us-east-1
 **Currency:** USD
 **Accuracy:** ±15-25% for AI/Bedrock models and services (sourced from public pricing pages)
@@ -32,7 +32,7 @@ Global is not available in GovCloud. Mantle uses the bare ID only in `us-east-1`
 profile; a generic model name alone is insufficient. Other cache rows retain the
 full-cache date at the top of this file.
 
-**Anthropic Claude (Standard on-demand)** figures below match **US East (N. Virginia)** on [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) as of cache refresh. **Recommend defaults (new migrations):** Claude Sonnet 5 (flagship), Claude Opus 5.5 (demanding reasoning), Claude Haiku 5.5 (cost/speed). Do not default to any Claude Fable / Mythos frontier model (Fable 5, Fable 5.1, and successors). **Claude Fable 5** and **Claude Fable 5.1** (GA Sep 1, 2026) are the most expensive Anthropic models (Mythos-class). Fable 5 is $10/$50 per 1M tokens, Global/base. Fable 5.1 is served via CRIS only (no in-region/bare-id form), with two supported profiles: **Global** (`global.anthropic.claude-fable-5-1`) at $10/$50 — supported from commercial `us-east-1` and a real option when there is no residency constraint — and **Geo US** (`us.anthropic.claude-fable-5-1`) at $11/$55 (~10% above Global), for workloads with US-only residency requirements. Quote whichever profile matches the actual deployment target; do not default to Geo pricing for a Global deployment. Fable 5.1's cache read is $0.25 (Global; 0.025x of Global input) or $0.275 (Geo); Fable 5's cache read is $1.00 (Global). Bedrock lists no batch rate for either. Both are Anthropic **Covered Models**: using them requires opting the account into the `aws_review` data-retention mode. In-region (non-CRIS) access for Fable 5.1 exists only in AWS GovCloud (US). Claude Mythos 5.1 is a gated Preview for vetted cyber/bio research organizations and is not a migration target. **Claude Opus 4.8** keeps the same $5/$25 rate as Opus 4.6/4.7. **Claude Sonnet 5** launched June 30 at $2/$10; that launch rate became the standard price on Sep 1, 2026 (the scheduled increase to $3/$15 was cancelled), so Sonnet 5 is now both newer and cheaper than Sonnet 4.6 ($3/$15). **Claude Opus 4.7** lists the same headline on-demand input/output as **Opus 4.6** on that page; confirm **batch** availability per model (Opus 4.7 batch was **not** listed on the global cross-region table when this row was added). **Claude Opus 4.1** entered **Legacy** on Jul 8, 2026 (EOL Jan 8, 2027). **Batch**, **prompt cache** (5m / 1h write + cache read), and **geo / in-region cross-region** rows on that page can differ; e.g. **US East (Ohio)** cross-region inference for Claude Sonnet 4.6 is listed at **$3.30 / $16.50** per 1M input/output (≈10% above N. Virginia). Long-context SKUs **do not** all use the same multiplier: **Sonnet 4.6** and **Opus 4.6** long-context modes share the same on-demand rates as the non–long-context rows on the standard table; **Sonnet 4.5** and **Sonnet 4** long-context rows are priced higher on that same table.
+**Anthropic Claude (Standard on-demand)** figures below match **US East (N. Virginia)** on [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) as of cache refresh. **Recommend defaults (new migrations):** Claude Sonnet 5 (flagship), Claude Opus 5.5 (demanding reasoning), Claude Haiku 5.5 (cost/speed). Do not default to any Claude Fable / Mythos frontier model (Fable 5, Fable 5.1, and successors). **Claude Fable 5** and **Claude Fable 5.1** (GA Sep 1, 2026) are the most expensive Anthropic models (Mythos-class). Fable 5 is $10/$50 per 1M tokens, Global/base. Fable 5.1 is served via CRIS only (no in-region/bare-id form), with two supported profiles: **Global** (`global.anthropic.claude-fable-5-1`) at $10/$50 — supported from commercial `us-east-1` and a real option when there is no residency constraint — and **Geo US** (`us.anthropic.claude-fable-5-1`) at $11/$55 (~10% above Global), for workloads with US-only residency requirements. Quote whichever profile matches the actual deployment target; do not default to Geo pricing for a Global deployment. Fable 5.1's cache read is $0.25 (Global; 0.025x of Global input) or $0.275 (Geo); Fable 5's cache read is $1.00 (Global). Bedrock lists no batch rate for either. **Claude Fable 5.2** (launched Nov 9, 2026; Active; 1M context) is priced **below** Fable 5 / 5.1 and is also CRIS only, with two profiles: **Global** (`global.anthropic.claude-fable-5-2`) at $8/$40 and **Geo US** (`us.anthropic.claude-fable-5-2`) at $8.80/$44; its cache read is $0.20 (Global) or $0.22 (Geo), and Bedrock lists no batch rate for it. All three are Anthropic **Covered Models**: using them requires opting the account into the `aws_review` data-retention mode. In-region (non-CRIS) access for Fable 5.1 exists only in AWS GovCloud (US); Fable 5.2's model card lists no In-Region endpoint. Claude Mythos 5.1 is a gated Preview for vetted cyber/bio research organizations and is not a migration target. **Claude Opus 4.8** keeps the same $5/$25 rate as Opus 4.6/4.7. **Claude Sonnet 5** launched June 30 at $2/$10; that launch rate became the standard price on Sep 1, 2026 (the scheduled increase to $3/$15 was cancelled), so Sonnet 5 is now both newer and cheaper than Sonnet 4.6 ($3/$15). **Claude Opus 4.7** lists the same headline on-demand input/output as **Opus 4.6** on that page; confirm **batch** availability per model (Opus 4.7 batch was **not** listed on the global cross-region table when this row was added). **Claude Opus 4.1** entered **Legacy** on Jul 8, 2026 (EOL Jan 8, 2027). **Batch**, **prompt cache** (5m / 1h write + cache read), and **geo / in-region cross-region** rows on that page can differ; e.g. **US East (Ohio)** cross-region inference for Claude Sonnet 4.6 is listed at **$3.30 / $16.50** per 1M input/output (≈10% above N. Virginia). Long-context SKUs **do not** all use the same multiplier: **Sonnet 4.6** and **Opus 4.6** long-context modes share the same on-demand rates as the non–long-context rows on the standard table; **Sonnet 4.5** and **Sonnet 4** long-context rows are priced higher on that same table.
 
 > **Geo vs. Global inference pricing.** Sonnet 5, Opus 4.8, Sonnet 4.6, and Haiku 4.5 cannot be
 > invoked on-demand with their bare model ID in **US regions** on `bedrock-runtime` — they require
@@ -78,12 +78,14 @@ prices require separate verification; do not infer them from these Bedrock rates
 
 ### Multi-provider quick reference (per 1M tokens)
 
-See `vendored/ai/ai-model-lifecycle.md` for lifecycle details. **Do not recommend Legacy models for new migrations.** Rows whose Status is `restricted (…)` are never `recommended_model` / `backup_model` and never a default (Covered Models, gated previews).
+See `vendored/ai/ai-model-lifecycle.md` for lifecycle details. **Do not recommend Legacy models for new migrations.** Rows whose Status is `restricted (…)` are never `recommended_model` / `backup_model` and never a default (Covered Models, gated previews). A Covered Model's `restricted` string is the human-readable flag; its structured zero-data-retention classification (`allowed_modes`) lives in `vendored/ai/ai-model-lifecycle.md` § Data-retention eligibility, which the Design ZDR filter reads.
 
 | Model                            | Model ID                                 | Provider  | Input $/1M | Output $/1M | Context | Tier      | Status                                                       |
 | -------------------------------- | ---------------------------------------- | --------- | ---------- | ----------- | ------- | --------- | ------------------------------------------------------------ |
 | Claude Fable 5                   | anthropic.claude-fable-5                 | Anthropic | 10.00      | 50.00       | 1M      | frontier  | restricted (Covered Model; `aws_review` opt-in)              |
 | Claude Fable 5.1                 | global.anthropic.claude-fable-5-1        | Anthropic | 10.00      | 50.00       | 1M      | frontier  | restricted (Covered Model; `aws_review` opt-in; CRIS only; Global rate shown — see note below for the `us.` Geo alternative at $11/$55) |
+| Claude Fable 5.2 (Global)        | global.anthropic.claude-fable-5-2        | Anthropic | 8.00       | 40.00       | 1M      | frontier  | restricted (Covered Model; `aws_review` opt-in; CRIS only; Global CRIS) |
+| Claude Fable 5.2 (US Geo)        | us.anthropic.claude-fable-5-2            | Anthropic | 8.80       | 44.00       | 1M      | frontier  | restricted (Covered Model; `aws_review` opt-in; CRIS only; US Geo) |
 | Claude Sonnet 5                  | anthropic.claude-sonnet-5                | Anthropic | 2.00       | 10.00       | 1M      | flagship  | active ($2/$10 made the standard price Sep 1, 2026)          |
 | Claude Sonnet 5.5 (Global)       | global.anthropic.claude-sonnet-5-5       | Anthropic | 2.00       | 10.00       | 1M      | flagship  | active (Global CRIS; ACTIVE per model card; source US East (Ohio) pricing table) |
 | Claude Sonnet 5.5 (US Geo)       | us.anthropic.claude-sonnet-5-5           | Anthropic | 2.20       | 11.00       | 1M      | flagship  | active (US Geo; source US East (Ohio) pricing table)         |
@@ -101,7 +103,7 @@ See `vendored/ai/ai-model-lifecycle.md` for lifecycle details. **Do not recommen
 | Claude Sonnet 4.6 — Long Context | anthropic.claude-sonnet-4-6              | Anthropic | 3.00       | 15.00       | 200K+   | flagship  | active                                                       |
 | Claude Opus 4.6                  | anthropic.claude-opus-4-6-v1             | Anthropic | 5.00       | 25.00       | 200K    | premium   | active                                                       |
 | Claude Opus 4.6 — Long Context   | anthropic.claude-opus-4-6-v1             | Anthropic | 5.00       | 25.00       | 200K+   | premium   | active                                                       |
-| Claude Opus 4.5                  | —                                        | Anthropic | 5.00       | 25.00       | 200K    | premium   | active                                                       |
+| Claude Opus 4.5                  | —                                        | Anthropic | 5.00       | 25.00       | 200K    | premium   | legacy (EOL May 23, 2027)                                    |
 | Claude Sonnet 4.5                | anthropic.claude-sonnet-4-5-20250929-v1:0 | Anthropic | 3.00       | 15.00       | 200K    | flagship  | legacy (EOL Apr 8, 2027)                                     |
 | Claude Sonnet 4.5 — Long Context | anthropic.claude-sonnet-4-5-20250929-v1:0 | Anthropic | 6.00       | 22.50       | 200K+   | flagship  | legacy (EOL Apr 8, 2027)                                     |
 | Claude Haiku 4.5                 | anthropic.claude-haiku-4-5-20251001-v1:0 | Anthropic | 1.00       | 5.00        | 200K    | fast      | active                                                       |
@@ -147,8 +149,8 @@ See `vendored/ai/ai-model-lifecycle.md` for lifecycle details. **Do not recommen
 | MiniMax M2                       | minimax.minimax-m2                       | MiniMax   | 0.30       | 1.20        | 1M      | mid       | legacy (EOL Mar 30, 2027)                                                       |
 | MiniMax M2.1                     | minimax.minimax-m2.1                     | MiniMax   | 0.30       | 1.20        | 196K    | mid       | legacy (EOL Mar 30, 2027)                                                       |
 | MiniMax M2.5                     | minimax.minimax-m2.5                     | MiniMax   | 0.30       | 1.20        | 196K    | mid       | active                                                       |
-| Jamba 1.5 Large                  | ai21.jamba-1-5-large-v1:0                | AI21 Labs | 2.00       | 8.00        | —       | mid       | excluded (EOL 2026-11-26)                                    |
-| Jamba 1.5 Mini                   | ai21.jamba-1-5-mini-v1:0                 | AI21 Labs | 0.20       | 0.40        | —       | efficient | excluded (EOL 2026-11-26)                                    |
+| Jamba 1.5 Large                  | ai21.jamba-1-5-large-v1:0                | AI21 Labs | 2.00       | 8.00        | —       | mid       | EOL (2026-11-26)                                             |
+| Jamba 1.5 Mini                   | ai21.jamba-1-5-mini-v1:0                 | AI21 Labs | 0.20       | 0.40        | —       | efficient | EOL (2026-11-26)                                             |
 
 ### Embeddings — Bedrock (per 1M input tokens, US East)
 
@@ -178,17 +180,19 @@ Active image generation models on Bedrock. Priced **per image** (not per token).
 
 | Model                      | Model ID                          | Price/image | Resolution | Tier     | Status |
 | -------------------------- | --------------------------------- | ----------- | ---------- | -------- | ------ |
-| Stable Image Ultra         | stability.stable-image-ultra-v1:1 | $0.08       | up to 4MP  | premium  | active |
-| Stable Diffusion 3.5 Large | stability.sd3-5-large-v1:0        | $0.065      | up to 1MP  | flagship | active |
+| Stable Image Ultra         | stability.stable-image-ultra-v1:1 | $0.14       | up to 4MP  | premium  | active |
+| Stable Diffusion 3.5 Large | stability.sd3-5-large-v1:0        | $0.08       | up to 1MP  | flagship | active |
 | Stable Image Core          | stability.stable-image-core-v1:1  | $0.04       | up to 1MP  | fast     | active |
 
 **Stable Image Core source:** $0.04 per generated image, on-demand, from the AWS Stability AI price table on [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/), which lists Stable Image Core for **US East (N. Virginia)** (verified 2026-10-25); the [Stable Image Core 1.0 model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-stability-ai-stable-image-core-1-0.html) reads Active, Model EOL date N/A (verified 2026-10-26). Gemini's image-generation price for comparison: Gemini 3.1 Flash Image (Nano Banana 2) output is $30 per 1M image tokens — $0.0336 per 1K (1024×1024) image standard, $15 per 1M ($0.0168 per 1K image) batch — per [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing) (verified 2026-10-26); token-to-image equivalence with a 1MP Stable Image Core render is _unverified_.
+
+**Stable Image Ultra and Stable Diffusion 3.5 Large source:** $0.14 and $0.08 per generated image, on-demand, from the AWS Price List API (service `AmazonBedrockFoundationModels`, `regionCode` us-west-2, price-list publication 2026-12-03, read 2026-12-07). Revisions of this table before 2026-12-07 carried $0.08 and $0.065.
 
 **Model ID source:** `stability.stable-image-core-v1:1` and `stability.stable-image-ultra-v1:1` are the `bedrock-runtime` Model IDs in the Programmatic Access tables of the [Stable Image Core 1.0](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-stability-ai-stable-image-core-1-0.html) and [Stable Image Ultra 1.0](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-stability-ai-stable-image-ultra-1-0.html) model cards (verified 2026-10-27); both are in-Region `us-west-2` only, no Geo/Global inference profile, Active, Model EOL date N/A. The earlier `v1:0` suffix is not listed on any Bedrock model card or lifecycle table — do not emit it.
 
 Image editing services (inpaint, erase, upscale, etc.) are priced at $0.03–$0.60/operation. See [Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) for full list.
 
-> **Cost comparison note:** DALL-E 3 (OpenAI) charges $0.04–$0.12/image depending on resolution. Google Imagen charges per character of prompt. When comparing, use per-image cost directly — do not convert Stability AI prices to per-token equivalents.
+> **Cost comparison note:** DALL-E 3 (OpenAI) charges $0.04–$0.12/image depending on resolution. Google Imagen charges per generated image (`source-provider-pricing.md`, Google Imagen). When comparing, use per-image cost directly — do not convert Stability AI prices to per-token equivalents.
 
 ### Anthropic Claude — batch & prompt cache (Standard, US East N. Virginia)
 
@@ -200,7 +204,7 @@ Per 1M tokens unless noted. See [Bedrock pricing](https://aws.amazon.com/bedrock
 > inference profiles; batch is 50% of on-demand per the pricing page, matching the rows below). **Fable 5, Sonnet 5,
 > and Opus 4.8 are NOT on that table** — Sonnet 5 and Opus 4.8's batch cells below are **unverified (‡)**: do not build a batch-discount
 > TCO on them; price on-demand and note batch as a possible future saving pending the docs table listing them.
-> Fable 5 / 5.1 instead carry **N/A** per the separate pricing-page verification below.
+> Fable 5 / 5.1 / 5.2 instead carry **N/A** per the separate verification below.
 > Prompt-cache columns are unaffected (caching support is independent of batch).
 > **Batch rate vs. cross-region inference (CRIS):** the confirmed rows show 50% of the **N. Virginia** on-demand
 > price. Where batch is only reachable through a CRIS profile that lists above N. Virginia (e.g. Sonnet 4.6 in US East
@@ -214,6 +218,8 @@ Per 1M tokens unless noted. See [Bedrock pricing](https://aws.amazon.com/bedrock
 | ------------------------ | -------- | --------- | -------------- | -------------- | ---------- |
 | Claude Fable 5           | N/A      | N/A       | 12.50          | 20.00          | 1.00       |
 | Claude Fable 5.1         | N/A      | N/A       | 12.50          | 20.00          | 0.25       |
+| Claude Fable 5.2 (Global) | N/A     | N/A       | 10.00          | 16.00          | 0.20       |
+| Claude Fable 5.2 (US Geo) | N/A     | N/A       | 11.00          | 17.60          | 0.22       |
 | Claude Sonnet 5          | 1.00 ‡   | 5.00 ‡    | 2.50           | 4.00           | 0.20       |
 | Claude Sonnet 5.5 (Global) | N/A    | N/A       | 2.50           | 4.00           | 0.10       |
 | Claude Sonnet 5.5 (US Geo) | N/A    | N/A       | 2.75           | 4.40           | 0.11       |
@@ -232,7 +238,7 @@ Per 1M tokens unless noted. See [Bedrock pricing](https://aws.amazon.com/bedrock
 | Claude Sonnet 4.5        | 1.50     | 7.50      | 3.75           | 6.00           | 0.30       |
 | Claude Sonnet 4.5 — LC   | 3.00     | 11.25     | 7.50           | 12.00          | 0.60       |
 
-_Batch: the Bedrock pricing page lists **N/A** for Claude Fable 5 and Fable 5.1 in both the Global and the Geo / In-region Anthropic tables (read 2026-09-03). Anthropic's first-party API offers a 50% batch discount on these models; Bedrock does not list one — do not assume a batch rate for Fable-class models._
+_Batch: the Bedrock pricing page lists **N/A** for Claude Fable 5 and Fable 5.1 in both the Global and the Geo / In-region Anthropic tables (read 2026-09-03). Anthropic's first-party API offers a 50% batch discount on these models; Bedrock does not list one — do not assume a batch rate for Fable-class models. Claude Fable 5.2: the AWS Price List (`AmazonBedrockFoundationModels`, us-east-1) carries only Standard on-demand and prompt-cache SKUs for it, and it is not on the batch-supported models table (both read 2026-12-15)._
 
 ‡ Not listed on the batch-supported models table as of 2026-09-02 — rate is the standard 50%-of-on-demand
 projection, not a confirmed SKU. Mark these batch cells `_unverified_` in estimate output; the `unverified` gate in
@@ -247,6 +253,8 @@ from the Bedrock pricing page first.
 | ---------------- | ---------- | ----------- |
 | Jamba 1.5 Large  | 2.00       | 8.00        |
 | Jamba 1.5 Mini   | 0.20       | 0.40        |
+
+> **Lifecycle note:** Jamba 1.5 Large and Mini are **past EOL** (2026-11-26) and listed under Removed in `ai-model-lifecycle.md`. Do not list them in recommendation or comparison tables. Rates above are historical, retained so users who were on them can see what they paid.
 
 _Jurassic-2 Mid/Ultra and Jamba-Instruct are not offered on Amazon Bedrock and are not priced here; AWS's [AI21 Labs model cards](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards-ai21-labs.html) list only Jamba 1.5 Large and Mini (verified 2026-11-18). A source workload on any of those three models has no Bedrock price: map it to an Active model from the main table._
 
@@ -274,6 +282,8 @@ Prices per 1M input / output tokens.
 | Ministral 8B 3.0    | 0.15       | 0.15        |
 | Ministral 14B 3.0   | 0.20       | 0.20        |
 | Mistral Large 3     | 0.50       | 1.50        |
+
+> **Lifecycle note:** Devstral 2 123B, Voxtral Mini 1.0 (`mistral.voxtral-mini-3b-2507`) and Voxtral Small 1.0 (`mistral.voxtral-small-24b-2507`) are **Legacy** (EOL Mar 30, 2027) and tracked in `ai-model-lifecycle.md`. Do not select them for a new migration. For Devstral 2 prefer **Mistral Large 3** or **Claude Sonnet 5**; the Voxtral models have no Active replacement in that registry.
 
 _Rates differ in **Asia Pacific (Mumbai)**, **São Paulo**, **Tokyo**, **Europe (Ireland/Milan/London)**, **Sydney**, **Jakarta**, **Frankfurt**, **Stockholm** (e.g. Mistral Large 3 Mumbai **$0.59 / $1.76**). **Devstral 2 123B** appears in Jakarta / Frankfurt / Stockholm at **$0.48 / $2.40** on the same page._
 
@@ -340,7 +350,7 @@ including per-model Ultrafast availability by region.
 
 #### Proprietary GPT models — short context (272K), in-region
 
-Regions (mantle): us-east-1 / us-east-2 for all five; us-west-2 additionally carries Terra, Luna and GPT-5.4; AWS GovCloud us-gov-west-1 / us-gov-east-1 carry Terra and Luna, us-gov-west-1 also GPT-5.4 (at its own rate below). Rates reflect the July 30, 2026 reduction (Luna −80%, Terra −20%) and the Aug 21, 2026 Sol reduction (−20% input / −33% output, promotional through at least Nov 21, 2026).
+Regions (mantle): us-east-1 / us-east-2 for all five; us-west-2 additionally carries Terra, Luna and GPT-5.4; AWS GovCloud us-gov-west-1 / us-gov-east-1 carry Terra and Luna, us-gov-west-1 also GPT-5.4 (at its own rate below). Rates reflect the July 30, 2026 reduction (Luna −80%, Terra −20%) and the Aug 21, 2026 Sol reduction (−20% input / −33% output, promotional through at least Nov 21, 2026; the GPT-5.6 Sol model card still lists the reduced rate on 2026-12-07, see the source conflict below).
 
 | Model         | Input $/1M | Output $/1M | Cache write $/1M | Cache read $/1M |
 | ------------- | ---------- | ----------- | ---------------- | --------------- |
@@ -369,11 +379,15 @@ publish the In-Region inference option only. Global CRIS is published at OpenAI'
 GPT-5.6 only — see `openai-on-bedrock.md`). GovCloud (US-West) GPT-5.4 short-context is 3.375 / 20.25 (cache read
 0.3375) per the 2026-11-06 card; an earlier revision recorded 3.30 / 19.80.
 
-> **One source conflict.** These models are absent
-> from the AWS Price List API entirely: querying `AmazonBedrock` returns only `gpt-oss` and GPT OSS Safeguard, and
-> filtering on `GPT-5` or a `gpt-5` usage type returns zero rows (price-list publication 2026-08-04). An empty
-> price-list result is **not** evidence the model is unavailable. (An earlier revision also
-> flagged the AWS News Blog's Luna 0.20 / 1.20 as conflicting; it is the Global CRIS rate, not an error.)
+> **One source conflict (GPT-5.6 Sol).** The proprietary GPT models are now in the AWS Price List API (service
+> `AmazonBedrockFoundationModels`, us-east-1, price-list publication 2026-12-03, read 2026-12-07), and every
+> short- and long-context rate above matches it except GPT-5.6 Sol. The price list shows 5.50 / 33.00 In-Region
+> and 5.00 / 30.00 Global CRIS for GPT-5.6 Sol, the rate before the Aug 21, 2026 reduction; the
+> [GPT-5.6 Sol model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-56-sol.html),
+> read the same day, still shows 4.40 / 22.00 and 4.00 / 20.00. The two AWS sources disagree; this table keeps
+> the model-card rate. (Earlier revisions recorded these models as absent from the price list, publication
+> 2026-08-04, and flagged the AWS News Blog's Luna 0.20 / 1.20 as conflicting; it is the Global CRIS rate, not
+> an error.)
 
 **Prompt caching (GPT-5.6 only):** cached input read at a 90% discount, cache write at 1.25x uncached input, minimum
 1,024-token prefix, up to 4 breakpoints, ≥30-minute retention. Cached input is exempt from the input-TPM quota.
@@ -441,7 +455,7 @@ Per [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) (Meta). Pr
 
 #### Llama 3.1 — US East (Ohio), on-demand and batch
 
-> **Lifecycle note:** Llama 3.1 405B Instruct reached **EOL on Jul 7, 2026** and is no longer available for inference on Bedrock. Do not select for any migrations. Prefer **Nova Pro** or **Claude Sonnet 5** (Llama 4 Maverick is now Legacy — EOL Mar 30, 2027). See `vendored/ai/ai-model-lifecycle.md`.
+> **Lifecycle note:** Llama 3.1 405B Instruct reached **EOL on Jul 7, 2026** and is no longer available for inference on Bedrock. Do not select for any migrations. Prefer **Nova Pro** or **Claude Sonnet 5** (Llama 4 Maverick is now Legacy — EOL Mar 30, 2027). Llama 3.1 Instruct 8B and 70B are **Legacy** (EOL Mar 30, 2027); do not select them for a new migration. See `vendored/ai/ai-model-lifecycle.md`.
 
 | Model                                              | On-demand in | On-demand out | Batch in | Batch out |
 | -------------------------------------------------- | ------------ | ------------- | -------- | --------- |
@@ -464,6 +478,8 @@ Per [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) (Meta). Pr
 | Llama 3.1 Instruct (70B) | $24.00    | $21.18      | $13.08      |
 
 #### Llama 3 — US East (N. Virginia), on-demand
+
+> **Lifecycle note:** Llama 3 Instruct 8B and 70B are **Legacy** (EOL Mar 30, 2027) and tracked in `ai-model-lifecycle.md`. Do not select them for a new migration; prefer **Nova Micro / Nova Lite** (8B) or **Nova Lite / Nova Pro** (70B).
 
 | Model                  | Input $/1M | Output $/1M |
 | ---------------------- | ---------- | ----------- |
@@ -596,5 +612,35 @@ Per 1M tokens.
 | Amazon Nova Multimodal Embeddings (Batch)     | 0.0675    | $0.00003 / $0.00048 / $0.00056 / $0.000112       |
 
 _On-demand inference for **custom Nova** models matches **base Nova** inference pricing per AWS._
+
+---
+
+## Amazon Bedrock Guardrails
+
+Billed **per 1,000 text units** (1 text unit = 1,000 characters), **per policy type**, and
+**multiplicative across the policy types enabled** on a guardrail: a single `ApplyGuardrail`
+or guarded `Converse`/`InvokeModel` call is metered on every managed policy that is turned on.
+**Word filters and regex-based (custom) PII are free.** Rates are US commercial regions.
+
+| Policy type (managed)                        | Price per 1K text units | Notes                                                               |
+| -------------------------------------------- | ----------------------- | ------------------------------------------------------------------- |
+| Content filters (hate/insults/violence/etc.) | $0.15                   | One charge regardless of how many categories are enabled            |
+| Denied topics                                | $0.15                   | Per 1K text units                                                   |
+| Sensitive information — managed PII          | $0.10                   | Managed PII entities; **regex-based PII and word filters are free** |
+| Contextual grounding + relevance             | $0.10                   | Per 1K text units                                                   |
+
+**Sizing anchor:** PII redaction applied to responses for ~2M requests/month at ~1 text unit
+each ≈ **$200/mo** one direction (output only), ≈ **$400/mo** if applied to both input and output.
+Guardrails are the AI-security item most likely to surprise at scale — always record a
+`usage_assumptions[]` entry stating request volume and average text length (the NAT-gateway
+convention), and show the assumption in the report.
+
+**Other AI-security posture costs** (not Bedrock-metered — price these from the infra cache
+`pricing-cache.md`): VPC interface endpoints for `bedrock-runtime` (~$7.30/mo per AZ + $0.01/GB),
+model-invocation logging (CloudWatch Logs / S3 at standard rates), and the KMS CMK ($1/key-mo +
+requests). See `ai-security-core.md` Part 5 for how these roll into the AI estimate's security line.
+
+**Source:** Amazon Bedrock pricing page — Guardrails section; rates mirror the MCP-verified values
+in `ai-security-core.md` Part 5. Re-verify before quoting to a customer.
 
 ---

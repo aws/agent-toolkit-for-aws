@@ -81,7 +81,7 @@ def _assemble_run_dir(tmp_path: Path, *stages: str) -> Path:
         shutil.copytree(FIXTURE / stage, run_dir, dirs_exist_ok=True)
     return run_dir
 def test_generate_precheck_passes_on_the_assembled_golden_run(tmp_path: Path) -> None:
-    # generate.md step 2 runs this exact command (no baseline in --run-dir mode) and stops the
+    # generate.md step 3 runs this exact command (no baseline in --run-dir mode) and stops the
     # phase on exit 1. The artifacts the Clarify/Design phases write must satisfy the contracts.
     for stages in (
         ("after-discover", "after-clarify-complete", "after-design", "after-estimate"),
@@ -91,7 +91,7 @@ def test_generate_precheck_passes_on_the_assembled_golden_run(tmp_path: Path) ->
         result = _run(str(PRECHECK), "--run-dir", str(run_dir), "--skill", "azure-to-aws")
         assert result.returncode == 0, f"{stages[1]}:\n{result.stdout}{result.stderr}"
 def test_report_fragment_does_not_read_validation_report_for_a_status() -> None:
-    # validation-report.json is written by the main window AFTER the report (generate.md step 5).
+    # validation-report.json is written by the main window AFTER the report (generate.md step 6).
     text = REPORT_FRAGMENT.read_text(encoding="utf-8")
     section = text.split("**Terraform validation:**", 1)[1].split("**Design and generation warnings:**", 1)[0]
     assert "do NOT read `validation-report.json`" in section
