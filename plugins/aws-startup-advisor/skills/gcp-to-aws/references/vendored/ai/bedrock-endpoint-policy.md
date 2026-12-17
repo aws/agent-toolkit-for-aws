@@ -66,7 +66,8 @@ The seven values are learned in three different ways; no phase may guess one it 
   files add `projects` / `workspaces` / `web_search` signals from the account's own scoping and
   model strings. Clarify shows the detected signals and the user confirms or drops each one into
   `ai_constraints.mantle_requirements` (full flow Q22b, AI-only Q10.5); when no code was
-  scanned, Clarify asks the same five outright. A detected signal is a prompt for the question,
+  scanned, the full flow asks the same five outright, and AI-only Q10.5 does not: it records none and Design states the
+  `bedrock-runtime` assumption on each row. A detected signal is a prompt for the question,
   never the answer. Design then derives `bedrock_models[].mantle_selector` from that field alone
   and records `mantle_requirement` on every Mantle row and `endpoint_assumption` on every
   runtime row (`schema-design-aws-ai.md`).

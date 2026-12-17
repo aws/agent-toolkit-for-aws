@@ -278,7 +278,7 @@ def _question_sections(path: Path) -> dict[str, str]:
 
 
 BMA_QUESTIONS = _question_sections(BMA_CLARIFY)
-QUESTION_ORDER = ["Q1", "Q1.5", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "Q8", "Q9", "Q10", "Q10.5", "Q11"]
+QUESTION_ORDER = ["Q1", "Q1.5", "Q3", "Q5", "Q6", "Q7", "Q10.5", "Q11"]  # Q2, Q4, Q8, Q9 and Q10 were removed; numbers are not reused
 
 
 def test_question_set_in_order() -> None:
@@ -328,7 +328,51 @@ def test_run_fixture_uses_only_catalog_keys_with_matching_question_ids() -> None
             if row["chosen_by"] == "default":
                 assert row["source"] == f"default:{row['question_id']}", key
             if row["chosen_by"] == "extracted":
-                assert row["source"].startswith("ai-profile:"), key
+                assert row["source"].startswith("migration-preview.json:measured_usage" if row.get("question_id") in ("Q3", "Q7") else "ai-profile:"), key
+
+
+# --------------------------------------------------------------------------- AQ1 — EU AI Act regime (B1)
+
+def _aq1_section() -> str:
+    text = BMA_CLARIFY.read_text(encoding="utf-8")
+    start = text.index("## AQ1 — ")
+    return text[start:text.index("\n## ", start + 1)]
+
+
+def test_aq1_is_off_the_numbered_question_set_but_present() -> None:
+    # Named AQ1, not Q#, so it never enters QUESTION_ORDER or the numbered question-order check.
+    assert "AQ1" not in BMA_QUESTIONS
+    assert "## AQ1 — EU AI Act applicability and risk tier" in BMA_CLARIFY.read_text(encoding="utf-8")
+
+
+def test_aq1_offers_the_four_tiers_and_is_always_asked() -> None:
+    section = _aq1_section()
+    for tier in ("High-risk", "Limited-risk", "Minimal-risk", "Not sure / N/A"):
+        assert tier in section, tier
+    always = re.search(r"^\s*- Always: (.+)$", BMA_CLARIFY.read_text(encoding="utf-8"), flags=re.M).group(1)
+    assert "AQ1" in always  # the Step 1.5 fast path always asks it
+    table = BMA_CLARIFY.read_text(encoding="utf-8")
+    step3 = table[table.index("## Step 3"):table.index("## Step 4")]
+    assert re.search(r"^\| `ai_regime`\s*\| `design_constraints\.ai_regime`\s*\| From AQ1", step3, flags=re.M)
+
+
+def test_aq1_never_auto_confirms_and_suggests_high_risk_only_from_existing_signals() -> None:
+    section = _aq1_section()
+    assert "Never auto-confirm" in section
+    assert "Suggest, never assume, high-risk" in section
+    # the only signals allowed to raise the tier are ones already in the run
+    for signal in ("gdpr", "fedramp", "eu-", "data classification"):
+        assert signal in section, signal
+    assert "there is no `vertical` field" in section  # never inferred from an unstated industry
+    # skip/default is out of scope with a caveat, never high-risk
+    assert '{ "eu_ai_act_tier": "none", "applies": false }' in section
+    assert "EU AI Act applicability was not confirmed by the user" in section
+
+
+def test_ai_regime_is_catalogued_from_aq1_as_a_wrapper_object() -> None:
+    assert _catalog()["ai_regime"] == ("design_constraints", "AQ1")
+    schema = BMA_PREFERENCES_SCHEMA.read_text(encoding="utf-8")
+    assert "`ai_regime`" in schema and "eu_ai_act_tier" in schema and "applies" in schema
 
 
 # --------------------------------------------------------------------------- gateway rows pair each model with its observed family
@@ -372,13 +416,16 @@ def test_gateway_rows_that_misplace_a_model_are_rejected(rows: list[dict]) -> No
 
 # --------------------------------------------------------------------------- Clarify takes extracted answers only from the profile
 
-def test_only_q5_can_be_skipped_and_only_through_the_validator_summary() -> None:
+def test_questions_are_skipped_only_through_the_validator_summary_or_measured_usage() -> None:
     skippable = [qid for qid, body in BMA_QUESTIONS.items() if "_Skip when:_" in body]
-    assert skippable == ["Q1", "Q5", "Q6"]
+    assert skippable == ["Q1", "Q5", "Q6", "Q7"]
+    assert BMA_QUESTIONS["Q3"].split("\n\n")[1].startswith("_Never asked._")
     assert "models_extractable: true" in BMA_QUESTIONS["Q5"]
     assert "non-null `ai_framework_detected`" in BMA_QUESTIONS["Q1"]
     assert "non-null `ai_vision_detected`" in BMA_QUESTIONS["Q6"]
-    assert "_Never skipped:_" in BMA_QUESTIONS["Q7"]
+    for qid, key in (("Q3", "ai_monthly_spend"), ("Q7", "ai_token_volume")):
+        assert f"`measured_usage.answers.{key}` and it is not `null`" in BMA_QUESTIONS[qid]
+        assert "never work the" in BMA_QUESTIONS[qid] and 'source: "migration-preview.json:measured_usage' in BMA_QUESTIONS[qid]
 
 
 def test_clarify_never_reads_project_files_or_usage_profiles() -> None:
@@ -390,10 +437,11 @@ def test_clarify_never_reads_project_files_or_usage_profiles() -> None:
 def test_extracted_answers_must_cite_the_profile() -> None:
     schema = BMA_PREFERENCES_SCHEMA.read_text(encoding="utf-8")
     assert 'Required when `chosen_by` is `"extracted"` (prefix `ai-profile:`)' in schema
+    assert 'Q3 and Q7 answered by measured usage are `"extracted"` with the artifact-file prefix `migration-preview.json:measured_usage`' in schema
     for section in ("design_constraints", "ai_constraints", "startup_constraints"):
         for key, row in _load(RUN_FIXTURE / "preferences.json").get(section, {}).items():
             if row["chosen_by"] == "extracted":
-                assert row["source"].startswith("ai-profile:"), key
+                assert row["source"].startswith("migration-preview.json:measured_usage" if row.get("question_id") in ("Q3", "Q7") else "ai-profile:"), key
 
 
 # --------------------------------------------------------------------------- the assumption sheet obeys the Q5 gate
@@ -433,10 +481,10 @@ def test_sheet_rows_and_asked_questions_are_disjoint_in_the_run_fixture() -> Non
     assert "Q7" in asked
 
 
-def test_q7_is_asked_unless_the_user_takes_defaults() -> None:
+def test_q7_is_asked_unless_measured_usage_answers_it_or_the_user_takes_defaults() -> None:
     q7 = BMA_QUESTIONS["Q7"]
-    assert "do not fill this from a usage-profile file or from the assumption sheet" in q7
-    assert 'Ask it unless the user says "use defaults for the rest"' in q7
+    assert "never work the tier out yourself and never fill it from a usage-profile file" in q7
+    assert 'Otherwise ask as below unless the user says "use defaults for the rest"' in q7
 
 
 def test_clarify_makes_no_infrastructure_or_design_claims() -> None:

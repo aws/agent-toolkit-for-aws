@@ -54,7 +54,7 @@
 Run the database migration script:
 
 ```bash
-./scripts/migrate-postgres.sh
+bash scripts/migrate-postgres.sh
 ```
 
 Or execute manually. First read both passwords into shell variables, one block at a time — `read -s`
@@ -104,7 +104,7 @@ PGPASSWORD="$TARGET_DB_PASSWORD" pg_restore \
 ```bash
 # Read-only: compares per-table row counts on both sides and exits non-zero on any difference.
 # Runs only psql — never pg_dump or pg_restore — so it is safe at any point, including after cutover.
-./scripts/migrate-postgres.sh --verify
+bash scripts/migrate-postgres.sh --verify
 ```
 
 Or compare by hand. Read the password first (its own block, for the paste reason above), then query:
@@ -336,7 +336,7 @@ heroku pg:backups:capture -a {{app_name}}
 # If using DMS/Bucardo/WAL-G: wait for final sync, then stop replication
 
 # 4. Verify data in target database (read-only; imports nothing)
-./scripts/migrate-postgres.sh --verify
+bash scripts/migrate-postgres.sh --verify
 ```
 
 {{IF migration_approach == "interim_cutover_data_first"}}
@@ -419,7 +419,7 @@ heroku config:get DATABASE_URL -a {{app_name}} | sed -E 's#://[^@]*@#://<credent
 #### Execute Migration (Small Dataset)
 
 ```bash
-./scripts/migrate-redis.sh
+bash scripts/migrate-redis.sh
 ```
 
 Or execute manually using `redis-cli`:

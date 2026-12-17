@@ -117,6 +117,19 @@ It reads `design_constraints.cost_optimization.value` (default `balanced`), `des
 
 Worked examples (`fixtures/gcp-utilization-capture/after-design/sizing-decisions.json`, `balanced`): `n2-standard-8` at cpu 0.12 / memory 0.15 → anchor `m7g.2xlarge`, required 1.26 vCPU / 6.3 GiB → `m7g.large`, exactly two steps, so Balanced and Aggressive agree. cpu 0.08 / memory 0.08 → `uncapped: m7g.medium`, Balanced `capped: m7g.large`, Aggressive takes `m7g.medium`. cpu 0.12 / memory 0.63 → needs 26 GiB → `m7g.2xlarge` = anchor, `memory_bound`. The Graviton ~25% per-vCPU uplift is **not** folded into any of this (`graviton.md`).
 
+## Boot disk → EC2 root volume
+
+Runs **after** the rubric has chosen a compute service, and **only** for a `google_compute_instance` mapped to **EC2**. A VM mapped to Fargate or Lambda gets **no** `root_volume` — those runtimes use ephemeral task/function storage, not EBS — so do not emit the block for them. An EKS node gets **no** `root_volume` **yet** either: `estimate-infra.md` has no EKS worker-node compute pricing row, so a `root_volume` on one would be data no line consumes. Revisit once Estimate prices EKS worker-node compute. **Load** `knowledge/design/disk-ebs-sizing.json`; it maps the GCP persistent-disk type to an EBS type and carries the size across. This is EBS, so it is **CPU-architecture-independent** — the same `root_volume` is emitted for a Graviton or an x86 instance type.
+
+Emit `aws_config.root_volume` from the inventory's `config.boot_disk_size_gb` / `config.boot_disk_type` (Discover, `discover-iac.md` / `discover-live.md`):
+
+- `volume_type` — from `tier_mapping` (`pd-balanced` / `pd-ssd` / `pd-standard` / `hyperdisk-balanced` → `gp3`; `pd-extreme` / `hyperdisk-extreme` → `io2`; **absent type → `gp3`**). A boot disk never maps to `st1`/`sc1` (those are the deferred data-disk path).
+- `size_gib` — `boot_disk_size_gb` carried across unchanged; **never shrink** (`size` § `never_shrink`), floor at the EBS minimum for the type (gp3 1 GiB). When `boot_disk_size_gb` is `null` (boot disk present, size unstated) emit `size_gib: null` and `size_source: "image_default_unstated"`; otherwise `size_source: "declared"`. When the inventory carries **no** boot-disk key at all, emit `size_gib: null`, `size_source: "image_default_unstated"`, and a `warnings[]` entry that the boot disk size was not discovered.
+- `source_disk_type` — the GCP `boot_disk_type` (or `"unstated"` when absent), for traceability.
+- `baseline_iops` / `baseline_throughput_mib_s` — `3000` / `125` for gp3 (the included baseline; v1 does not capture disk IOPS, so a boot disk stays at baseline). For io2, omit the baseline keys and record the provisioned figure only when one is present.
+
+`root_volume` is `aws_config` on the compute row — it is **never** its own `services[]` / cluster resource entry (`root_disk_vs_data_disk`). Estimate prices it on the same line as the instance (`estimate-infra.md` § Compute (EC2) / Elastic Beanstalk).
+
 ## 6-Criteria Rubric
 
 Apply in order; first match wins:

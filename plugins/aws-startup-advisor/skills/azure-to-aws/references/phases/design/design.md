@@ -106,7 +106,7 @@ The precedence order below is what reconciles them.
 1. **Skip Mappings** — not a target at all.
 2. **Specialist gates → `Deferred`.** "We do not know" must never be overridden by
    anything below it.
-3. **Eliminators** — hard technical blockers. Lambda's 15-minute ceiling is physics,
+3. **Eliminators** — hard technical blockers. Lambda's 30-minute ceiling is physics,
    not a preference.
 4. **Direct Mappings → `deterministic`** — the pre-determined recommendations.
 5. **Pattern constraint** — the holistic layer, applied to whatever is left.
@@ -133,9 +133,9 @@ structurally parallel to `## CPU Architecture`.
 ## Status — build step 5 (both passes, partial)
 
 **Pass 1 and pass 2 both run.** `knowledge/design/fast-path-services.json` carries the
-disposition table; eight rubrics are on disk — `compute.md`, `database.md`,
-`networking.md`, `messaging.md`, `analytics.md`, `storage.md`, `identity.md` and
-`fast-path.md`. A resource routed by `index.md` to a category file that is **not** on disk
+disposition table; these are on disk — `compute.md`, `database.md`,
+`networking.md`, `messaging.md`, `analytics.md`, `storage.md`, `identity.md`,
+`fast-path.md` and `specialist-gates.md`. A resource routed by `index.md` to a category file that is **not** on disk
 still halts rather than being improvised; `ai.md` is on disk (the AI-workload rubric);
 only `licensing.md`, `gpu-hpc.md` and `patterns.md` are still to come.
 

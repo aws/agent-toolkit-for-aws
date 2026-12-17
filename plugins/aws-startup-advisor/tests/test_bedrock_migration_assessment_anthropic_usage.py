@@ -341,8 +341,8 @@ def test_preview_keeps_each_source_period_for_a_full_and_a_partial_window(tmp_pa
     measured = PREVIEW.preview(json.loads((FIXTURES / "bma-scan-workloads-mixed/ai-workload-profile.json").read_text()), [full, short])["measured_usage"]
     assert "active_days" not in measured and "partial_window" not in measured
     assert [(s["active_days"], s["partial_window"]) for s in measured["sources"]] == [(30, False), (12, True)]
-    q3 = CLARIFY[CLARIFY.index("## Q3 "):CLARIFY.index("## Q4 ")]
-    q7 = CLARIFY[CLARIFY.index("## Q7 "):CLARIFY.index("## Q8 ")]
+    q3 = CLARIFY[CLARIFY.index("## Q3 "):CLARIFY.index("## Q5 ")]
+    q7 = CLARIFY[CLARIFY.index("## Q7 "):CLARIFY.index("## Q10.5 ")]
     for q in (q3, q7):
         assert "over its active_days days" in q and "After a source whose `partial_window` is true" in q
     assert "Give each source its own period, never one period for the total" in q3
@@ -389,12 +389,14 @@ def test_reader_controller_and_clarify_wiring() -> None:
     for rule in ("`references/phases/discover/discover-anthropic-api.md`", "`anthropic-capture/`", "declining one does not skip the next",
                  "[--usage $MIGRATION_DIR/anthropic-usage-profile.json]", "Pass one `--usage` for each usage profile Step 2c wrote", "**Measured volume**"):
         assert rule in CONTROLLER, rule
-    q3 = CLARIFY[CLARIFY.index("## Q3 "):CLARIFY.index("## Q4 ")]
-    q7 = CLARIFY[CLARIFY.index("## Q7 "):CLARIFY.index("## Q8 ")]
+    q3 = CLARIFY[CLARIFY.index("## Q3 "):CLARIFY.index("## Q5 ")]
+    q7 = CLARIFY[CLARIFY.index("## Q7 "):CLARIFY.index("## Q10.5 ")]
     assert "Monthly AI spend with your current AI providers?" in q3 and "When `monthly_cost_usd` is `null`" in q3
     for q in (q3, q7):
-        assert "not scaled to a month" in q and "(measured)" in q and 'recorded with `chosen_by: "user"`' in q
-    assert "do not fill this from a usage-profile file" in q7 and "total_tokens" in q7
+        assert "not scaled to a month" in q
+    assert "(measured)" in q7 and 'recorded with `chosen_by: "user"`' in q7
+    assert "(measured)" not in q3 and "as information, with no question" in q3
+    assert "never fill it from a usage-profile file" in q7 and "total_tokens" in q7
     assert "for the fast-path check in Step 1.5 and the measured values Q3 and Q7 show" in CLARIFY
 
 

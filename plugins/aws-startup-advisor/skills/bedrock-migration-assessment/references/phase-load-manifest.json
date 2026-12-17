@@ -44,6 +44,7 @@
       "orchestrator": "SKILL.md",
       "files": [
         "references/phases/design/design-ai.md",
+        "references/vendored/ai/ai-security-core.md",
         "references/vendored/ai/schema-design-aws-ai.md",
         "references/vendored/ai/bedrock-pricing-cache.md",
         "references/vendored/ai/ai-model-lifecycle.md",
@@ -74,6 +75,48 @@
       "orchestrator": "SKILL.md",
       "files": [
         "references/phases/report/report-ai.md"
+      ]
+    },
+    "check: quota": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/checks/quota-check.md"
+      ]
+    },
+    "check: access": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/checks/access-check.md"
+      ]
+    },
+    "check: test set": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/checks/test-set.md"
+      ]
+    },
+    "check: features": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/checks/features-check.md"
+      ]
+    },
+    "check: access": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/checks/access-check.md"
+      ]
+    },
+    "check: latency": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/checks/latency-check.md"
+      ]
+    },
+    "check: quality": {
+      "orchestrator": "SKILL.md",
+      "files": [
+        "references/checks/quality-check.md"
       ]
     }
   }

@@ -188,7 +188,7 @@ been paying attention.
 | Registered but failing | **Repair, do not re-onboard.** Usually an expired token or a region mismatch. See the troubleshooting table in `connecting.md`. |
 | An Agent Space with no AWS account connected | **An unfinished setup.** Do not say it is connected, and do not create another space. Offer to finish it: create the access role if it is missing, then connect the AWS account as the primary account (`references/connecting.md`). That creates a role and starts billing, so it still needs the notice and the Yes at CONFIRM. It is not a new space, so do not report one. |
 | An Agent Space in another region | **Use it, and say where.** Do not create a second one — except for release review, which needs a space in `us-east-1` during preview. Explain that and let them decide. |
-| The `aws-agents-for-devsecops` plugin is installed (an MCP server named `aws-devops-agent`) | Use its connection. Do not build a second one alongside it. See below — that plugin does not disclose cost. |
+| The `aws-agents-for-devsecops` plugin is installed (an MCP server named `aws-ops-agent`; `aws-devops-agent` is the legacy name from versions before 2.0.0, so rename it to `aws-ops-agent`) | Use its connection. Do not build a second one alongside it. See below — that plugin does not disclose cost. |
 | Nothing found | Continue to ASSESS. |
 
 State lives in the environment, not in your memory of the conversation. Check it every session rather than
@@ -208,7 +208,7 @@ investigation costs. Whichever skill's flow ends up running, these still hold:
 - **Before a release review**, keep automated testing off unless the user said Yes to it after hearing
   what it copies. When that plugin runs the review, pass `skip_automated_testing=true` unless they did.
   See [`references/release-review.md`](references/release-review.md).
-- **One connection only.** Never register a second Ops Agent MCP server alongside `aws-devops-agent`.
+- **One connection only.** Never register a second Ops Agent MCP server alongside `aws-ops-agent`, or alongside a legacy `aws-devops-agent` entry that should be renamed.
 
 ## Phase 1 — ASSESS
 

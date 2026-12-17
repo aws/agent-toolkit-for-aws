@@ -178,6 +178,7 @@ Then build the user-facing completion message from the inventory contents:
 - If Terraform secondary: "Supplemented with Terraform-sourced resources (N conflicts resolved)."
 - If Pipeline detected: "Detected N pipeline(s) (detect-only)."
 - If Cedar/Fir mixed: "Generation detection: N Cedar, M Fir, P unknown."
+- Always follow `references/vendored/migration/aws-sign-in-nudge.md` and add what it says to show to this message. It is a note: it never blocks Discover.
 
 Format: "Discover phase complete. [artifact summaries] When `ai-workload-profile.json` exists, say that AI calls were found and that their Bedrock design runs during Clarify, Design, Estimate, and Generate, after the infrastructure questions. The next required step is Phase 2 — Clarify. Load `references/phases/clarify/clarify.md` now. Do not load Design, Estimate, or Generate until Clarify completes and `.phase-status.json` marks `phases.clarify` as `completed`."
 

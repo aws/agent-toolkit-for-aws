@@ -43,6 +43,7 @@ Each gcp-to-aws phase names its `<phase>` in § Phase entry points.
 1. Run `HANDOFF host-answers "$MIGRATION_DIR" "$BMA_DIR" --stop-after <phase>`. It passes this run's `target_region` and `compliance` answers and opens the handoff.
 2. Resume `<BMA_BASE>/SKILL.md` on `$BMA_DIR`. Its Step 0 combined-run rules pick the phase. Relay its questions to the user and its answers back. It stops after `<phase>` and returns control here.
 3. Run `HANDOFF accept "$MIGRATION_DIR" "$BMA_DIR" --through <phase>`. It re-checks the run with the assessment's `readiness.py` and copies the artifacts below into `$MIGRATION_DIR`, with each file's SHA-256 in `ai-handoff.json`. It also copies each `*-usage-profile.json` the assessment measured, unless this run's Discover already wrote one with that name.
+4. _(PROPOSED, pending sign-off — see the PR.)_ When the assessment's Design or Estimate summary offered the early Bedrock model-access request, record it so the assessment offers it once per run: run `HANDOFF access-offer "$BMA_DIR"`, adding `--started` when the user chose to start the request through `bedrock-model-access-for-startups`. It writes `access_offer` into the `host-answers.json` in `$BMA_DIR`, which the assessment reads on later phases to avoid repeating the offer. `bma-handoff.py` only records the offer; it never requests access itself.
 
 ## Phase entry points
 
@@ -54,6 +55,10 @@ Each gcp-to-aws phase names its `<phase>` in § Phase entry points.
 | Generate         | `generate` | Step 4              | `generation-ai.json` and every `ai-migration/` file it lists |
 
 Design, Estimate, and Generate run Step 4 only when `ai-handoff.json` has a `status` other than `deferred`; with a deferred one, they skip the AI track. When `ai-workload-profile.json` exists and `ai-handoff.json` does not, they follow § Runs without a handoff record first. Generate is opt-in in this skill (`SKILL.md`, Generate is opt-in), so reaching its Step 4 means the user chose to generate; only then write `stop_after` `generate`, which is what lets the assessment run its own Generate.
+
+## Checks
+
+After Design, the assessment offers four measured checks an agent can run on the user's own AWS account and prompts, each answering one question the design itself cannot: quota, features, latency and quality. They are listed, with the guide for each, in the assessment's own `<BMA_BASE>/SKILL.md` § Checks. Offer them once `accept` has copied `aws-design-ai.json`, run each in the main window as its guide says, and fold a measured result into the phase summary where it bears on a decision. They are optional and run only when the user asks; the features, latency and quality checks call a model and show their cost before any call. A check never changes `.phase-status.json` or `ai-handoff.json`.
 
 ## Runs without a handoff record
 

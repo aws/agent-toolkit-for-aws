@@ -91,6 +91,9 @@ runs HERE conditionally:
 **No Step Functions comparison section** — the scope note at the top of the plan already states
 the orchestration layer stays on Temporal. If the user asks why, answer in chat per
 decision-refs/temporal.md ("If the user asks") — do not add it to the plan.
+**No Lambda durable functions comparison section** either: the orchestration stays on Temporal,
+and if the user raises durable functions, answer in chat per decision-refs/temporal.md
+("If the user asks 'why not Lambda durable functions?'").
 
 ## Step 4 — Lightweight scaffolding (Build paths only)
 

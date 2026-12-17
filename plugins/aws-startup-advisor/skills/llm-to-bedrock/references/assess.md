@@ -85,6 +85,16 @@ If a phase file's own check fails (for example `$BMA_BASE/scripts/design-ai.py c
 `$BMA_BASE/scripts/estimate-ai.py check`), stop and show the user exactly what it reported. Do not
 patch an artifact to force a check to pass.
 
+After Design, bedrock-migration-assessment's four measured checks are available to run on the
+user's own AWS account and prompts, each answering a question Assess cannot: quota
+(`$BMA_BASE/references/checks/quota-check.md`), features
+(`$BMA_BASE/references/checks/features-check.md`), latency
+(`$BMA_BASE/references/checks/latency-check.md`) and quality
+(`$BMA_BASE/references/checks/quality-check.md`); `$BMA_BASE/SKILL.md` § Checks lists them. They
+are optional and run only when the user asks. The quota check is the authoritative answer to
+whether the account's Bedrock quota covers the measured traffic — the B4 preflight's RPM figure
+only paces the eval — so offer it when the user asks about limits or before cutover.
+
 ### A2 — Confirm Assess is complete (readiness handshake)
 
 Run bedrock-migration-assessment's readiness script as its SKILL.md section "Readiness for

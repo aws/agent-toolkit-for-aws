@@ -147,7 +147,7 @@ def test_gcp_pricing_cache_line_table_equals_the_shared_line_factors() -> None:
     table = {r[0]: dict(zip(columns, map(float, r[1:]))) for r in rows}
     expected = {region: {c: lf[c] for c in columns} for region, lf in _mult()["line_factors"].items()}
     assert table == expected
-    gcp = (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8")
+    gcp = (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8") + (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra-region-rates.md").read_text(encoding="utf-8")
     assert "Line factors" in gcp and "region_factor.line_factors" in gcp
 
 
@@ -169,8 +169,8 @@ def test_no_surface_still_describes_only_family_factors() -> None:
     ]
     for rel in surfaces:
         text = " ".join((SKILLS / rel).read_text(encoding="utf-8").split())
-        assert "family and line factor" in text, rel
-        assert "family factor" not in text, rel
+        assert "line factor" in text or "line or family factor" in text, rel
+        assert "family factor" not in text.replace("line or family factor", ""), rel
     report_surfaces = [
         "heroku-to-aws/references/phases/generate/generate-report.md",
         "gcp-to-aws/references/phases/generate/generate-artifacts-report.md",
@@ -213,8 +213,8 @@ def test_update_refuses_a_partial_run_that_would_rewrite_line_factors_for_only_s
     short = {**full, regions[1]: {k: v for k, v in full[regions[1]].items() if k != next(iter(tool.LINES))}}
     assert any("lacks" in p for p in tool.incomplete(short, regions))
     # the other direction: a Region outside the factor table, or a line the catalog does not define, is refused too
-    extra = {**full, "eu-south-1": {line: {} for line in tool.LINES}}
-    assert any("outside region_multipliers.factors" in p and "eu-south-1" in p for p in tool.incomplete(extra, regions))
+    extra = {**full, "cn-north-1": {line: {} for line in tool.LINES}}
+    assert any("outside region_multipliers.factors" in p and "cn-north-1" in p for p in tool.incomplete(extra, regions))
     stray = {**full, tool.BASIS: {**full[tool.BASIS], "made_up_line": {}}}
     assert any("lines the catalog does not define" in p and "made_up_line" in p for p in tool.incomplete(stray, regions))
-    assert tool.incomplete({**full, "eu-south-1": full[regions[0]]}, regions) != []
+    assert tool.incomplete({**full, "cn-north-1": full[regions[0]]}, regions) != []

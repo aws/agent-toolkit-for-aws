@@ -69,7 +69,7 @@ Validation: when all three tiers are present, `scenario_deltas.premium` and `sce
       "target_region": "eu-central-1",
       "basis_region": "us-east-1",
       "factors": { "compute": 1.15, "database": 1.16, "cache": 1.12, "networking": 1.18 },
-      "line_factors": { "aurora_postgresql_storage": 1.19, "nat_gateway_per_gb": 1.16 },
+      "line_factors": { "aurora_postgresql_storage": 1.19, "nat_gateway_per_gb": 1.16 }, "measured_rows": 14, "rows_at_basis": 0, "measured_on": "2026-12-03",
       "applied": true
     }
   },
@@ -610,7 +610,7 @@ Present in `estimation-infra.json` only when `preferences.json` → `design_cons
 ## Output Validation Checklist
 
 - `design_source` is `"infrastructure"`
-- `pricing_source.status` is `"cached"`, `"cached_fallback"`, or `"unavailable"` (pricing is cache-only — there is no `"live"` status because no live pricing tool is configured, and there is no `"cached_stale"` status either: a stale cache is `status: "cached"` with `fallback_staleness.is_stale: true`)
+- `pricing_source.status` is `"cached"`, `"cached_fallback"`, or `"unavailable"` (there is no `"live"` status: every priced row is a cache row, and a row whose Region rate was measured for a signed-in user stays `"cached"` and is counted in `region_factor.measured_rows`, or, for a us-east-1 target, in `pricing_source.live_check = { checked_rows, measured_rows, measured_on, price_changes }` (written instead of `region_factor` when `region-rates.json` is measured; `checked_rows` counts the file's `rates`, `measured_rows` the rows the estimate prices from them, 0 when none; `price_changes` maps each priced row whose live rate differs from the cache to `{ live, cached }`, `{}` when none moved or none is priced); there is no `"cached_stale"` status either: a stale cache is `status: "cached"` with `fallback_staleness.is_stale: true`)
 - `pricing_source.fallback_staleness.is_stale` is `true` when the cache is older than its staleness threshold, with a non-null `staleness_warning`; `false` otherwise
 - `accuracy_confidence` matches the pricing mode (±5-10% for cached, ±15-25% for fallback)
 - `current_costs.source` is `"billing_data"` if `billing-profile.json` was used, `"inventory_estimate"`, `"preferences"`, `"user_provided"` (asked during estimate), or `"unavailable"` (user declined) otherwise
@@ -632,7 +632,7 @@ Present in `estimation-infra.json` only when `preferences.json` → `design_cons
 - If `billing_data_available` is `false`: `migration_cost_considerations.categories` is empty; `note` explains that billing data is required for GCP egress fee estimates
 - `roi_analysis` presents recurring monthly/annual savings (or increase) per tier
 - `roi_analysis` is honest — if migration increases cost, say so and justify with non-cost benefits
-- `optimization_opportunities` only includes strategies relevant to the designed architecture, per the eligibility matrix in `references/shared/ri-sp-eligibility.md` — never claim Database Savings Plan coverage for an ElastiCache target that isn't Valkey, and never claim DynamoDB Reserved Capacity eligibility for on-demand or Standard-IA tables
+- `optimization_opportunities` only includes strategies relevant to the designed architecture, per the eligibility matrix in `references/vendored/estimate/ri-sp-eligibility.md` — never claim Database Savings Plan coverage for an ElastiCache target that isn't Valkey, and never claim DynamoDB Reserved Capacity eligibility for on-demand or Standard-IA tables
 - Each `optimization_opportunities[]` entry includes required fields: `opportunity`, `target_services`, `savings_percent`, `implementation_effort`, `description`. Optional fields: `type`, `savings_monthly` (null when post-migration sizing unavailable), `commitment`, `timing`, `prerequisite`, `references`, `alternative`
 - Compute Savings Plans entries for Cloud Run migrations MUST NOT include `savings_monthly` sized from GCP billing — use `savings_monthly: null` and `timing: post-migration`
 - Database Savings Plans entries MAY include `savings_monthly` only when projected DB on-demand exceeds $50/month

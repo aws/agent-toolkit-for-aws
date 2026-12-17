@@ -19,8 +19,11 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 HEROKU = PLUGIN_ROOT / "skills" / "heroku-to-aws" / "references" / "phases"
 DESIGN = HEROKU / "design" / "design-mapping.md"
 TERRAFORM = HEROKU / "generate" / "generate-terraform.md"
+TERRAFORM_FARGATE = HEROKU / "generate" / "generate-terraform-fargate.md"
+TERRAFORM_DATABASE = HEROKU / "generate" / "generate-terraform-database.md"
 BEANSTALK = HEROKU / "generate" / "generate-terraform-beanstalk.md"
 DOCS = HEROKU / "generate" / "generate-docs.md"
+DESIGN_FLAGS = HEROKU / "generate" / "generate-design-flags.md"
 ESTIMATE = HEROKU / "estimate" / "estimate-cost-engine.md"
 ASSEMBLE = HEROKU / "design" / "design-assemble.md"
 DISCOVER_LIVE = HEROKU / "discover" / "discover-live.md"
@@ -77,7 +80,7 @@ def test_design_alb_entry_carries_waf_and_trusted_ip_ranges() -> None:
 
 
 def test_terraform_alb_template_associates_the_web_acl() -> None:
-    text = TERRAFORM.read_text(encoding="utf-8")
+    text = "\n".join(path.read_text(encoding="utf-8") for path in (TERRAFORM, TERRAFORM_FARGATE, TERRAFORM_DATABASE))
     compute = _section(text, "## Step 6: Generate `compute.tf`", "## Step 7:")
     hcl = "\n".join(re.findall(r"```hcl\n(.*?)```", compute, re.S))
     assoc = re.search(r'resource "aws_wafv2_web_acl_association" "<app_sanitized>_web" \{(.*?)\}', hcl, re.S)
@@ -126,9 +129,11 @@ def test_terraform_alb_template_associates_the_web_acl() -> None:
 
 def test_docs_checklist_is_gated_on_has_private_space_and_defines_the_flag() -> None:
     text = DOCS.read_text(encoding="utf-8")
-    flag_row = next(ln for ln in text.splitlines() if ln.startswith("| Private Space present"))
+    # The flag and `space_name` are defined in the flags file the guide worker loads before generate-docs.md.
+    flags = DESIGN_FLAGS.read_text(encoding="utf-8")
+    flag_row = next(ln for ln in flags.splitlines() if ln.startswith("| Private Space present"))
     assert 'resource_type == "space"' in flag_row and "`has_private_space = true`" in flag_row
-    assert "- `space_name` —" in text
+    assert "- `space_name` —" in flags
     network = _section(text, "### Network Requirements", "### Application Preparation")
     assert "{{IF has_private_space}}" in network and "{{ENDIF}}" in network
     gated = _section(network, "{{IF has_private_space}}", "{{ENDIF}}")

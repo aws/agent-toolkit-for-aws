@@ -405,7 +405,7 @@ signal name before writing `measured_utilization`:
 | SQL Database                                                         | `allocated_data_storage`                | `allocated_storage_bytes`                                                                                   | sample grid   |
 | SQL Database                                                         | `physical_data_read_percent`            | `physical_data_read_percent` (passthrough)                                                                  | sample grid    |
 | SQL Database                                                         | `log_write_percent`                     | `log_write_percent` (passthrough)                                                                            | sample grid    |
-| SQL Database (serverless only)                                       | `app_cpu_billed`                        | `cpu_billed_seconds` (not a utilization %, carried for completeness; never fed to the P95 rubric bands)      | sample grid   |
+| SQL Database (serverless only)                                       | `app_cpu_billed`                        | `cpu_billed_seconds` (not a utilization %, carried for completeness; never fed to the P95 right-sizing rule) | sample grid   |
 | Functions                                                            | `FunctionExecutionCount`                | `invocation_count`                                                                                            | sample grid    |
 | Functions                                                            | `FunctionExecutionUnits`                | `invocation_gb_seconds`                                                                                       | sample grid    |
 | MariaDB / MySQL / MySQL Flexible / PostgreSQL / PostgreSQL Flexible   | `cpu_percent`                           | `cpu_percent`                                                                                                 | sample grid    |
@@ -421,11 +421,14 @@ Every row uses the same sample-grid evidence: `MetricCount × MetricTimeGrain`.
 The tool may use different internal lookbacks per metric, so derive each row separately
 rather than stamping the report-level 31-day setting onto every measurement.
 
-The **only** canonical names the `measured` rubric bands in `rightsizing-thresholds.json`
-currently consume are `cpu_percent` and `memory_percent`/`memory_available_bytes`. Every
-other row above is written to `measured_utilization` for completeness and for a future
-rubric to consume, but this fragment does not change `compute.md`'s or any other
-rubric's decision logic to read them. This table is a closed, append-only list scoped to
+The **only** canonical names the `measured` right-sizing engine in
+`rightsizing-thresholds.json` currently consumes are `cpu_percent` and `memory_percent`,
+and only on the database path (`database.md § 6`). `memory_available_bytes` is captured for
+VMs but **not** consumed: VM right-sizing is like-for-like today because that metric's P95
+is the idle tail (`compute.md § 5`), so it waits on a busy-tail signal. Every other row
+above is written to `measured_utilization` for completeness and for a future rubric to
+consume, but this fragment does not change `compute.md`'s or any other rubric's decision
+logic to read them. This table is a closed, append-only list scoped to
 the services RDfA's `Metrics.ps1` defines today — a service RDfA adds later needs a new
 row here before its metrics can be trusted, matching
 `arm-type-canonicalization.md`'s own closed-list philosophy.

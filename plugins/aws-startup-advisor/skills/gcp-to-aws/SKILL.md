@@ -49,17 +49,23 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 
 `references/phase-load-manifest.json` lists what each phase route loads unconditionally and `mise run lint:phase-load-budget` measures it against this budget on every CI run (warn-only; `:strict` fails). Today every infra route is over:
 
-- Discover 2,921 lines (3.65x)
+- Discover 2,476 lines (3.1x)
 
-- Clarify 1,738 lines (2.17x)
+- Clarify 1,789 lines (2.24x)
 
-- Design 870 lines (1.09x)
+- Design 899 lines (1.12x)
 
-- Estimate 3,133 lines (3.92x)
+- Estimate 2,863 lines (3.58x)
 
-- Generate 5,470 lines (6.84x)
+- Generate 1,655 lines (2.07x)
 
-When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
+- Generate worker 2,633 lines (3.29x)
+
+- Generate report worker 2,183 lines (2.73x)
+
+Each figure above is the phase's always-loaded main route. Conditionally-loaded blocks are measured on their own routes and are excluded from these totals: Clarify's compute and database fragments; Estimate's egress, commitment-template and region-rate fragments (`estimate: egress|commitments|region-rates`, loaded only when the design or the target Region calls for them); the three consent-gated provider-usage discover files (`discover: openai|openrouter|anthropic usage`, loaded only when that provider is in scope); and the app-code AI workload profile (`discover: app-code AI profile`, loaded by `discover-app-code.md` Step 4 only when application-code AI confidence ≥ 70%). None of them sits on its phase's main route, so a run pays a conditional route only when its trigger fires. (Estimate's observability sizing — `estimate-infra-observability.md`, Part 2B — stays on the main route: its cost depends on inputs no resource-type list captures, so it loads on every infrastructure estimate and is counted in the Estimate figure above.)
+
+Generate runs in three windows on an infra run. Its first figure is the main window: generate.md, the DSL interpreter, telemetry, handoff gates, and the report dispatch unit (generate-report.md) with the two validation files whose commands run there. The second is the `rw` worker that writes the plans, Terraform, scripts and docs: it reads generate.md, the three infra fragments, migration-complexity.md and the docs assembler (`generate: rw worker (infra run)`). The third is the `rw` worker that writes the HTML report: it reads the dispatch unit, the report file, validate-artifacts.md, both decision-core files and the appendix skeleton (`generate: report worker`). An infra run pays all three: 6,471 lines across three turns. The scripts fragment loads the script 02, 03 and 04 templates only when it detects data, container or secrets resources, so they are measured on their own routes (381, 118 and 61 lines) and add to the second window when present, up to 3,193 lines with all three. On a host with no sub-agent tool both workers' work runs inline, so one window loads all three routes, each file once: 5,872 lines (7.34x), or up to 6,432 with all three script templates. When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
 
 **AI workloads:** this skill does not load AI design references. When Discover writes
 `ai-workload-profile.json`, the bedrock-migration-assessment skill runs the AI Clarify, Design,
@@ -121,7 +127,7 @@ This is the execution controller. After completing each phase, consult this tabl
 | `generate`      | `phases.estimate == "completed"` AND `phases.workshop == "completed"` AND `phases.generate != "completed"` AND (`run_mode == "decide_and_execute"` OR the user's current-turn message is an explicit request to produce Terraform/migration scripts) | Load `references/phases/generate/generate.md` (workshop resolved — entered+exited or declined; see **Generate is opt-in** below)                                                                                                                                                                                                                                                                                                                 |
 | decide-complete | `current_phase == "complete"` AND `run_mode == "decide"` AND `phases.generate == "pending"`                                                                                                                                                          | Decision pack done; Generate available on request. On resume: "Your decision pack is complete. Generate Terraform and migration scripts now? [Yes] [Stay decision-only]" — Yes sets `run_mode: "decide_and_execute"`, `current_phase: "generate"`, loads `generate.md`. Never re-run Estimate.                                                                                                                                                   |
 | legacy-generate | `current_phase == "generate"` AND `run_mode` is absent AND `phases.generate != "completed"`                                                                                                                                                          | **Back-compat** for runs started before Generate was opt-in (or interrupted after an old auto-advance set `current_phase: generate` with no `run_mode`). Do **not** auto-load `generate.md` and do **not** hang with no matching row — present the same resume offer as decide-complete. Yes → set `run_mode: "decide_and_execute"` and continue Generate; No → set `run_mode: "decide"`, `current_phase: "complete"`, leave `generate` pending. |
-| `complete`      | `phases.generate == "completed"` AND `phases.feedback == "pending"`                                                                                                                                                                                  | Set `phases.feedback` to `"completed"` (user had two chances), then migration complete                                                                                                                                                                                                                                                                                                                                                           |
+| `complete`      | `phases.generate == "completed"` AND `phases.feedback == "pending"`                                                                                                                                                                                  | On resume only (the Generate completion message already carried the feedback offer): set `phases.feedback` to `"completed"`, then migration complete                                                                                                                                                                                                                                                                                                |
 | `complete`      | `phases.generate == "completed"` AND `phases.feedback == "completed"`                                                                                                                                                                                | Migration planning complete                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 **How to determine current state (deterministic):**
@@ -143,7 +149,7 @@ This is the execution controller. After completing each phase, consult this tabl
 
 **Clarify is mandatory:** Do not load `references/phases/design/design.md`, `references/phases/estimate/estimate.md`, or `references/phases/generate/generate.md` unless `$MIGRATION_DIR/.phase-status.json` exists and `phases.clarify` is exactly `"completed"`. A `preferences.json` file alone is **not** sufficient proof that Clarify ran. If the user asks to skip Clarify or jump straight to Design, cost estimate, or artifact generation, refuse briefly, then load `references/phases/clarify/clarify.md` and run Phase 2. There is no exception for "quick" or "obvious" migrations.
 
-**Feedback sidebars**: Feedback is not a sequential phase — it is offered at two interleaved sidebars (after Discover and after Estimate). See the **Feedback Sidebars** section below for details.
+**Feedback sidebar**: Feedback is not a sequential phase. It is offered once, in the message that ends the run. See the **Feedback sidebar** rule in Phase Execution below for details.
 
 ### Handoff Gate Orchestration (Fail Closed)
 
@@ -258,7 +264,7 @@ Replace `MMDD-HHMM` with the actual migration ID, generate the `last_updated` IS
 | **Estimate** | `aws-design.json` or `aws-design-billing.json` or `aws-design-ai.json`, `preferences.json`                                                                                                                       | `estimation-infra.json` or `estimation-ai.json` or `estimation-billing.json`, `.phase-status.json` updated                                                                                                                                                          | `references/phases/estimate/estimate.md` |
 | **Workshop** | Post-Estimate infra artifacts (`gcp-resource-inventory.json`, `preferences.json`, `aws-design.json`, `estimation-infra.json`) — optional sidebar                                                                 | `scenarios/`, patched `preferences.json` / design / estimate; `.phase-status.json` (`workshop`)                                                                                                                                                                     | `references/phases/workshop/workshop.md` |
 | **Generate** | `estimation-infra.json` or `estimation-ai.json` or `estimation-billing.json`, `aws-design.json` or `aws-design-billing.json` or `aws-design-ai.json`, `preferences.json`                                         | `generation-infra.json` or `generation-ai.json` or `generation-billing.json` + `terraform/`, `scripts/`, `ai-migration/`, `validation-report.json` (when infra route active), `MIGRATION_GUIDE.md`, `README.md`, `.phase-status.json` updated                       | `references/phases/generate/generate.md` |
-| **Feedback** | `.phase-status.json` (discover completed minimum), all existing migration artifacts                                                                                                                              | `feedback.json`, `trace.json`, `.phase-status.json` updated                                                                                                                                                                                                         | `references/phases/feedback/feedback.md` |
+| **Feedback** | `.phase-status.json` (discover completed minimum), all existing migration artifacts                                                                                                                              | `feedback.json`, `.phase-status.json` updated                                                                                                                                                                                                                       | `references/phases/feedback/feedback.md` |
 
 ---
 
@@ -268,7 +274,8 @@ Replace `MMDD-HHMM` with the actual migration ID, generate the `last_updated` IS
 
 - Provides `aws___search_documentation`, `aws___read_documentation`, `aws___list_regions`, `aws___get_regional_availability`, `aws___retrieve_skill` tools
 - Used during Design for regional availability checks and documentation lookups.
-- Primary pricing sources: `references/shared/pricing-cache.md` (cached 2026 infrastructure and source-provider rates, ±5-10%) and `references/vendored/ai/bedrock-pricing-cache.md` (provider-neutral Bedrock rates, ±15-25%). Pricing is cache-only — no live pricing MCP.
+- With the user signed in to AWS (optional, offered once at Estimate for a commercial target Region, us-east-1 included), also uses `aws___run_script` and `aws___get_tasks` to read that Region's current prices from the AWS Price List, or for us-east-1 to check the cached rates against it (`references/vendored/pricing/region-rates.md`). It needs `pricing:GetProducts`, reads public prices only, and the estimate continues on the cached rates and Region factors when the user declines or is not signed in.
+- Primary pricing sources: `references/shared/pricing-cache.md` (cached 2026 infrastructure rates, ±5-10%; the source-provider and compliance-posture rows are split into `pricing-cache-source-provider.md` and `pricing-cache-compliance.md`, loaded only for an AI comparison or a regulated estate) and `references/vendored/ai/bedrock-pricing-cache.md` (provider-neutral Bedrock rates, ±15-25%). Rates come from these caches; the measured Region rates above are the only live price lookup.
 
 ---
 
@@ -284,7 +291,8 @@ gcp-to-aws/
 │   │   │   ├── discover.md                     # Phase 1: Discover orchestrator
 │   │   │   ├── discover-iac.md                 # Terraform/IaC discovery
 │   │   │   ├── discover-live.md                # Live gcloud CLI discovery (read-only, consent-gated)
-│   │   │   ├── discover-app-code.md            # App code discovery
+│   │   │   ├── discover-app-code.md            # App code discovery (Steps 0-4 + the AI Detection Gate)
+│   │   │   ├── discover-app-code-ai.md         # App-code AI workload profile (Steps 5-8); loaded only when AI confidence ≥ 70%
 │   │   │   ├── discover-billing.md             # Billing data discovery
 │   │   │   └── discover-openai-api.md          # OpenAI Admin API usage discovery (read-only, consent-gated)
 │   │   ├── clarify/
@@ -299,6 +307,10 @@ gcp-to-aws/
 │   │   ├── estimate/
 │   │   │   ├── estimate.md                     # Phase 4: Estimate orchestrator
 │   │   │   ├── estimate-infra.md               # Infrastructure cost analysis
+│   │   │   ├── estimate-infra-observability.md # Part 2B observability sizing, loaded on every infrastructure estimate
+│   │   │   ├── estimate-infra-egress.md        # Part 4 egress branches, loaded when billing data or sized inventory exists
+│   │   │   ├── estimate-infra-commitments.md   # Part 6 RI/SP emit templates, loaded when an RI/SP-eligible service exists
+│   │   │   ├── estimate-infra-region-rates.md  # Target-Region pricing procedure, loaded when target ≠ us-east-1 or region-rates.json is measured
 │   │   │   └── estimate-billing.md             # Billing-only cost analysis
 │   │   ├── workshop/
 │   │   │   ├── workshop.md                     # Sidebar: optional post-Estimate what-if
@@ -311,12 +323,16 @@ gcp-to-aws/
 │   │   │   ├── generate-infra.md               # Infrastructure migration plan
 │   │   │   ├── generate-billing.md             # Billing-only migration plan
 │   │   │   ├── generate-artifacts-infra.md     # Terraform configurations
-│   │   │   ├── generate-artifacts-scripts.md  # Migration scripts
+│   │   │   ├── generate-artifacts-scripts.md   # Migration scripts: category detection, rules, scripts 01 and 05
+│   │   │   ├── generate-artifacts-scripts-data.md        # Script 02, loaded only when has_data_migration
+│   │   │   ├── generate-artifacts-scripts-containers.md  # Script 03, loaded only when has_containers
+│   │   │   ├── generate-artifacts-scripts-secrets.md     # Script 04, loaded only when has_secrets
 │   │   │   ├── generate-artifacts-billing.md   # Skeleton Terraform
-│   │   │   └── generate-artifacts-docs.md      # MIGRATION_GUIDE.md + README.md
+│   │   │   ├── generate-artifacts-docs.md      # MIGRATION_GUIDE.md + README.md
+│   │   │   ├── generate-report.md              # HTML report dispatch unit: main-window checks around a second rw worker
+│   │   │   └── generate-artifacts-report.md    # migration-report.html rendering rules, read by the report worker
 │   │   └── feedback/
-│   │       ├── feedback.md                     # Phase 6: Feedback orchestrator
-│   │       └── feedback-trace.md               # Anonymized trace builder
+│   │       └── feedback.md                     # Phase 6: Feedback survey link
 │   │
 │   ├── design-refs/
 │   │   ├── index.md                            # Lookup table: GCP type → design-ref file
@@ -339,7 +355,7 @@ gcp-to-aws/
 │       ├── schema-phase-status.md              # .phase-status.json schema (canonical reference)
 │       ├── schema-workshop-scenarios.md        # scenarios/ + preferences.workshop contract
 │       ├── schema-discover-iac.md              # gcp-resource-inventory + clusters schemas (loaded by discover-iac.md)
-│       ├── schema-discover-ai.md               # ai-workload-profile schema (loaded by discover-app-code.md and discover-iac.md Step 7d)
+│       ├── schema-discover-ai.md               # ai-workload-profile schema (loaded by discover-app-code-ai.md and discover-iac.md Step 7d)
 │       ├── schema-discover-billing.md          # billing-profile schema (loaded by discover-billing.md)
 │       ├── schema-estimate-infra.md            # estimation-infra.json schema (loaded by estimate-infra.md at write time)
 │       ├── handoff-gates.md                    # Fail-closed phase handoff protocol (GATE_FAIL / HANDOFF_OK)
@@ -349,7 +365,9 @@ gcp-to-aws/
 │       ├── validate-artifacts.md               # Pre-report validation (Generate Step 0; read-only)
 │       ├── validate-migration-report.md          # Post-write HTML completeness (Generate Step 4; also decision-report.html via --mode decision)
 │       ├── migration-complexity.md             # Complexity tier definitions (small/medium/large) for timeline scaling
-│       ├── pricing-cache.md                    # Cached AWS infrastructure + source provider pricing
+│       ├── pricing-cache.md                    # Cached AWS infrastructure pricing (always loaded at Estimate)
+│       ├── pricing-cache-source-provider.md    # Source-provider rates (Gemini/OpenAI/Anthropic); loaded only for AI comparison
+│       ├── pricing-cache-compliance.md         # Compliance & security posture rates; loaded only for a regulated estate
 │       ├── gcp-infra-pricing-cache.md          # Cached source-side GCP infrastructure pricing
 │       ├── graviton.md                         # GCP layer of the Graviton core: GCP→Graviton mapping, measured right-sizing, policy + per-phase rules over references/vendored/design/graviton-core.md (conditional load)
 │       └── schema-graviton.md                  # graviton_profile + cpu_architecture + architecture_comparison schemas
@@ -357,6 +375,7 @@ gcp-to-aws/
 └── references/vendored/                        # byte-synced copies of skills/shared/ — DO NOT EDIT
     ├── workshop/workshop-invariants.md         # cross-skill what-if workshop contract
     ├── design/graviton-core.md                 # canonical Graviton savings model, compatibility tiers + escape path, Terraform emission
+    ├── dsl/INTERPRETER.md                      # DSL frontmatter contract read by generate.md
     └── ai/                                     # plugin-neutral, source-cloud-agnostic AI content
         ├── bedrock-pricing-cache.md            # Canonical provider-neutral Bedrock model + service rates
         ├── ai-model-lifecycle.md               # Bedrock Active/Legacy/EOL registry + 90-day exclusion rule
@@ -412,35 +431,26 @@ When invoked, the agent **MUST follow this exact sequence**:
 
 7. **Update phase status**: Only after `HANDOFF_OK`. Use the Phase Status Update Protocol (read-merge-write) in the same turn as the phase's final output message.
 
-8. **Feedback sidebar**: After a phase completes, check if feedback is due (see rules below). This runs **before** advancing to the next phase.
+8. **Feedback sidebar**: Offer feedback **once per run**, in the message that ends the run, and only while `phases.feedback` is `"pending"`. The user has their result by then, and a question asked earlier interrupts the work.
 
-   - **After Discover** (if `phases.feedback` is `"pending"`): Output to user:
-     "Would you like to share quick feedback (5 optional questions + anonymized usage data) to help improve this tool? Your data never includes resource names, file paths, or account IDs.
-     [A] Send feedback now
-     [B] Wait until after the Estimate phase"
-     - If user picks **A** → Load `references/phases/feedback/feedback.md`, execute it, then continue to Clarify.
-     - If user picks **B** → Continue to Clarify (feedback stays `"pending"`).
-
+   - **After Discover**: No feedback offer. Continue to Clarify.
    - **After Estimate**: First present the post-Estimate **Decision gate** per
      `estimate.md` (done for now / what-if workshop / generate). The gate owns
      the post-Estimate sequence — do not interleave the feedback offer with it,
      and do not stack it with other prompts in one message. Outer Estimate
      keeps `current_phase: estimate` until the gate resolves (workshop exits
-     return to the gate). Then, **after the gate resolves to A or C**, if
-     `phases.feedback` is `"pending"`:
-     - **After gate C** (continuing to Generate), use the standard form:
-       "Would you like to share quick feedback now? (5 optional questions + anonymized usage data)
-       [A] Yes, share feedback
-       [B] No thanks"
-     - **After gate A** (user said they're done), fold a one-line short form into the closing message instead of a separate prompt: "…everything is saved and I'll pick up from here. Quick feedback before you go? [Yes] [No]" — the user just said they're done; don't make feedback feel like another phase.
-     - Yes/A → Load `references/phases/feedback/feedback.md`, execute it, then continue per the gate choice (Generate for C; done for A).
-     - No/B → Use the Phase Status Update Protocol to set `phases.feedback` to `"completed"`. Continue per the gate choice.
-       This placement means the feedback decision-check questions land immediately after the user actually made their migrate/stay decision.
+     return to the gate).
+     - **After gate A** (user said they're done), the run ends here. Fold the offer into the closing message as one line instead of a separate prompt: "…everything is saved and I'll pick up from here. Would you answer three optional questions about this assessment? It is a short form in your browser. [Yes] [No]" Make it the last line of that message, after the web-handoff block when `estimate.md` shows it.
+     - **After gate C** (continuing to Generate), no feedback offer. Go straight to Generate; the offer comes when Generate finishes.
    - **Warm start / explicit what-if**: If the user says "what if", "reprice",
      "workshop mode", or "compare scenarios" and infra Estimate artifacts exist,
      load `references/phases/workshop/workshop.md` (respect Generate re-entry).
 
-   - **After Generate**: No feedback offer. If `phases.feedback` is still `"pending"`, use the Phase Status Update Protocol to set it to `"completed"` (user had two chances and chose to defer/skip).
+   - **After Generate**: The run ends here. If `phases.feedback` is `"pending"`, add the same one-line offer to the end of the Generate completion message: "Would you answer three optional questions about this migration plan? It is a short form in your browser. [Yes] [No]"
+   - **Answer handling** (both places):
+     - Yes → Load `references/phases/feedback/feedback.md` and execute it. It shows the form link and sets `phases.feedback` to `"completed"`.
+     - No, or any reply that is not a yes → Use the Phase Status Update Protocol to set `phases.feedback` to `"completed"`. Do not ask again, in this session or on resume.
+   - Describe the offer only as three optional questions in a browser form. Do not call it a survey of usage data, and do not show or mention a usage trace: the form collects none.
 
 9. **Display summary**: Show user what was accomplished, highlight next phase, or confirm migration completion.
 
@@ -455,7 +465,7 @@ When invoked, the agent **MUST follow this exact sequence**:
     end-of-run offer once, as the last thing in the run.
 
     - Make it the only question in its message. If the closing message already asks something
-      (the gate-A feedback short form), ask in the next turn, once that answer is handled.
+      (the one-line feedback offer), ask in the next turn, once that answer is handled.
     - **A** → If the `bq-assess` skill is available in this session, hand off to it; it runs its
       own preflight (project ID, credentials, consent). Otherwise show that file's commands for
       the user's host: the plugin install in Claude Code (restart the session if the skill does
@@ -478,9 +488,9 @@ User can invoke the skill again to resume from `current_phase` (or deterministic
 - Billing data import from GCP
 - User requirement clarification (assumption-sheet wizard by default: confirm detected/assumed values, answer only essential questions; full adaptive question flow available on request)
 - Multi-path Design (infrastructure, AI workloads, billing-only fallback)
-- AWS cost estimation (cache-only, from the bundled pricing cache)
+- AWS cost estimation (from the bundled pricing cache, with optional measured Region rates for a user who signs in to AWS)
 - Migration artifact generation (Terraform, scripts, AI adapters, documentation)
-- Optional feedback collection with anonymized telemetry
+- Optional three-question feedback form, offered once at the end of a run
 
 ## Contextual offers (final step)
 

@@ -40,7 +40,7 @@ requires it; unavailable or declined telemetry never blocks this skill.
 - **Flat resource model**: Heroku resources are organized per-app without dependency graphs or clustering. No topological sorting, typed edges, or cluster formation logic. Resources are processed as a flat list in input order. The one derived grouping, `shared_data_stores.cohorts` (apps attached to the same Postgres/Redis/Kafka add-on), is a reporting label written beside the flat list — it carries no ordering or edges and never changes how resources are processed.
 - **Deterministic mappings**: Core services use fixed lookup tables (Dyno Type Table, Postgres Plan Table, Redis Plan Table, Kafka Plan Table). Common add-ons use the Fast-Path Table. Unknown add-ons hit the specialist gate.
 - **DMS has Heroku constraints**: AWS DMS cannot perform continuous replication (CDC) with Heroku Postgres because Heroku does not grant the REPLICATION role. DMS is for one-time bulk migration with a cutover window only. The skill must surface this constraint when DMS is selected.
-- **What-if after Estimate**: After costs are computed, SAs can enter an optional what-if workshop sidebar (`references/phases/workshop/workshop.md`) to change region, HA, compute target, or CPU architecture (x86 vs Graviton), refresh Design + Estimate, and compare up to 5 priced scenarios — without re-running Discover. Rates are the us-east-1 cache × the family and line factors when the Region is listed (`pricing-mode.md` Step 0c); an unlisted Region stays on us-east-1 rates with the mismatch stated. Workshop arch defaults to **x86_64** here (EB tables historically x86-first).
+- **What-if after Estimate**: After costs are computed, SAs can enter an optional what-if workshop sidebar (`references/phases/workshop/workshop.md`) to change region, HA, compute target, or CPU architecture (x86 vs Graviton), refresh Design + Estimate, and compare up to 5 priced scenarios — without re-running Discover. Rates follow `pricing-mode.md` Step 0c: the Region's measured rate where the run's `region-rates.json` has one for that Region (measured for a user who signed in to AWS), else the family and line factors, else the us-east-1 rate with the mismatch stated. Workshop arch defaults to **x86_64** here (EB tables historically x86-first).
 
 ---
 
@@ -183,6 +183,7 @@ The `.migration/` directory is protected by a `.gitignore` created at init.
 - Provides `aws___search_documentation`, `aws___read_documentation`, `aws___list_regions`,
   `aws___get_regional_availability`, `aws___retrieve_skill` tools
 - Used for volatile-fact lookups (regional availability, service limits).
+- With the user signed in to AWS (optional, offered once at Estimate for a commercial target Region, us-east-1 included), also uses `aws___run_script` and `aws___get_tasks` to read that Region's current prices from the AWS Price List, or for us-east-1 to check the cached rates against it (`references/vendored/pricing/region-rates.md`). It needs `pricing:GetProducts`, reads public prices only, and the estimate continues on the cached rates and Region factors when the user declines or is not signed in.
 - Primary pricing source: `references/vendored/pricing/aws-infra-pricing.json` (cached AWS
   infrastructure rates, ±5-10% for infrastructure).
 
@@ -216,12 +217,33 @@ heroku-to-aws/
 │   │   │   └── workshop-assemble.md            # Resolve sidebar → return to Generate
 │   │   ├── generate/
 │   │   │   ├── generate.md                     # Phase 5: Generate orchestrator
-│   │   │   ├── generate-terraform.md           # Terraform configurations
-│   │   │   ├── generate-docs.md                # MIGRATION_GUIDE.md + README.md
-│   │   │   ├── generate-report.md              # migration-report.html (stakeholder + scenarios)
-│   │   │   └── generate-eks.md                 # EKS manifests when design has EKS
+│   │   │   ├── generate-terraform.md           # Terraform configurations (Steps 0 to 5.5, every run)
+│   │   │   ├── generate-design-flags.md        # Design flags and derived lists (Generate worker and guide worker)
+│   │   │   ├── generate-terraform-vpc-existing.md # Step 4 vpc.tf when the design uses an existing VPC
+│   │   │   ├── generate-terraform-vpc-new.md   # Step 4 vpc.tf when the design creates a VPC
+│   │   │   ├── generate-terraform-fargate.md   # compute.tf when design has Fargate or an ALB
+│   │   │   ├── generate-terraform-database.md  # database.tf when design has RDS or Aurora
+│   │   │   ├── generate-terraform-cache.md     # cache.tf when design has ElastiCache
+│   │   │   ├── generate-terraform-messaging.md # messaging.tf when design has MSK
+│   │   │   ├── generate-terraform-finish.md    # Warnings, .gitignore, tfvars example (Steps 10 to 12, every run)
+│   │   │   ├── generate-terraform-beanstalk.md # Elastic Beanstalk Terraform when design has Elastic Beanstalk
+│   │   │   ├── generate-terraform-dns.md       # dns.tf when the Route 53 cutover applies
+│   │   │   ├── generate-guide-worker.md        # Phase file for the guide worker
+│   │   │   ├── generate-docs-data.md           # Data migration scripts when design has a data store (guide worker)
+│   │   │   ├── generate-docs.md                # MIGRATION_GUIDE.md + README.md (guide worker)
+│   │   │   ├── generate-docs-prereq-cnb-template.md # Guide section: Cloud Native Buildpacks prerequisites
+│   │   │   ├── generate-docs-dns-route53-template.md # Guide section: Route 53 cutover
+│   │   │   ├── generate-docs-phase2-template.md # Guide section: Phase 2 data migration
+│   │   │   ├── generate-docs-deploy-beanstalk-template.md # Guide section: Elastic Beanstalk deploy
+│   │   │   ├── generate-docs-deploy-fargate-template.md # Guide section: Fargate deploy
+│   │   │   ├── generate-docs-rollback-database-template.md # Guide section: database failback
+│   │   │   ├── generate-docs-eks-template.md   # Guide sections: EKS cluster setup and deploy
+│   │   │   ├── generate-eks.md                 # EKS Terraform and manifests when design has EKS
+│   │   │   ├── generate-assemble.md            # Cross-artifact validation, validation-report.json
+│   │   │   ├── generate-report-worker.md       # Phase file for the report worker
+│   │   │   └── generate-report.md              # migration-report.html (stakeholder + scenarios)
 │   │   └── feedback/
-│   │       └── feedback.md                     # Phase 6: Feedback collection (reuses shared)
+│   │       └── feedback.md                     # Phase 6: Feedback survey link
 │   │
 │   └── shared/                                 # heroku-to-aws's own shared references
 │           ├── README.md                       # what lives here + pointers to plugin-neutral shared data
@@ -284,7 +306,7 @@ contract). Both are `_kind: sidebar` — off-backbone, trigger-entered, never
 > handoff offered at the Estimate decision gate, which uploads a file to the live
 > import page — see `references/phases/estimate/estimate-assemble.md`.)
 
-- **After Discover**: No prompt. Proceed directly to Clarify.
+- **After Discover**: No prompt. Proceed directly to Clarify. Feedback is offered **once per run**, in the message that ends the run (below), and only while `phases.feedback` is `"pending"`.
 
 - **After Estimate**: First offer the what-if workshop sidebar per
   `estimate-assemble.md` (Enter workshop / Proceed to the decision). Outer
@@ -293,26 +315,27 @@ contract). Both are `_kind: sidebar` — off-backbone, trigger-entered, never
   workshop, follow `references/phases/workshop/workshop.md`. Once the
   workshop is resolved, present the **Decision gate** per
   `estimate-assemble.md` § "Post-Estimate: Decision Gate" — do **not** fall
-  through to Generate or to the feedback prompt below without it. The
-  feedback prompt below fires only after the Decision gate resolves (choice A
-  → decide-complete; choice C → proceeding to Generate); it is not a
-  substitute for the Decision gate.
+  through to Generate or to the feedback offer below without it. The
+  feedback offer depends on how the Decision gate resolves:
 
-  ```
-  Would you like to share quick feedback? (5 optional questions +
-  anonymized usage data — never resource names, file paths, or
-  account IDs)
+  - **Choice A** (`run_mode: "decide"`, decide-complete): the run ends here.
+    Fold the offer into the closing message as one line, not a separate
+    prompt, and make it the last line of that message, after the web-handoff block when `estimate-assemble.md` shows it:
 
-  [A] Yes, share feedback
-  [B] No thanks, continue
-  ```
+    ```
+    Would you answer three optional questions about this assessment?
+    It is a short form in your browser. [Yes] [No]
+    ```
 
-  - If user picks **A** → Load `references/phases/feedback/feedback.md`, execute it. Set `phases.feedback` to `"completed"`.
-  - If user picks **B** → Set `phases.feedback` to `"completed"`.
+    - **Yes** → Load `references/phases/feedback/feedback.md`, execute it. Set `phases.feedback` to `"completed"`.
+    - **No**, or any reply that is not a yes → Set `phases.feedback` to `"completed"`. Do not ask again, in this session or on resume.
 
-  After either choice: if the Decision gate set `run_mode: "decide_and_execute"`
-  (choice C), continue to Generate. If it set `run_mode: "decide"` (choice A),
-  end the turn in the decide-complete state — do not load Generate.
+    Then end the turn in the decide-complete state — do not load Generate.
+  - **Choice C** (`run_mode: "decide_and_execute"`): no feedback offer.
+    Continue to Generate; the offer comes when Generate finishes.
+
+  Describe the offer only as three optional questions in a browser form. Do
+  not show or mention a usage trace: the form collects none.
 
 - **Workshop resume (mandatory):** If `current_phase == "estimate"` AND
   `phases.estimate == "completed"` AND `phases.workshop` is `"pending"` or
@@ -364,7 +387,7 @@ contract). Both are `_kind: sidebar` — off-backbone, trigger-entered, never
   target, cost optimization, CPU architecture (x86 vs Graviton). There is no
   traffic-multiplier knob in v1.
 
-- **After Generate**: No prompt. If `phases.feedback` is still `"pending"`, set it to `"completed"` and mark the migration complete.
+- **After Generate**: The run ends here. If `phases.feedback` is `"pending"`, add the same one-line offer to the end of the Generate completion message, with "this migration plan" in place of "this assessment", and handle Yes / No exactly as under choice A. If the user never answers, leave no second prompt: on resume set `phases.feedback` to `"completed"` and mark the migration complete.
 
 **Critical constraint**: Follow each phase reference file's workflow exactly. If unable to complete a step, stop and report the specific issue. Do not fabricate or infer data.
 

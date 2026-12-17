@@ -230,11 +230,11 @@ distinct places, and conflating them is the mistake to avoid:
 
 | Kind                     | Evidence                                                                                                                        | Needs metrics? |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| **Utilization-based**    | Observed P95 against the bands in `knowledge/estimate/rightsizing-thresholds.json`                                              | **Yes**        |
+| **Utilization-based**    | Observed P95 through the continuous engine in `knowledge/estimate/rightsizing-thresholds.json` (capacity × p95 × headroom, step-capped) | **Yes**        |
 | **Declared-waste-based** | What the IaC itself declares: a plan with zero apps, an `idle` flag, an unattached disk, a worker count above what any app uses | **No**         |
 
 Utilization-based right-sizing is unreachable without a metrics source, and
-`rightsizing-thresholds.json` `_precondition` forbids applying its bands to a
+`rightsizing-thresholds.json` `_precondition` forbids applying the measured rule to a
 declared SKU — a SKU is what was bought, not what is used. Declared-waste
 right-sizing is reachable from Terraform alone.
 
@@ -269,6 +269,7 @@ Rates come from the named keys in
 | **NAT Gateway**                                                 | `nat_gateway.monthly_fixed` + `nat_gateway.per_gb_processed` × GB. **Azure's NAT Gateway is regional and AWS's is zonal**, so one source resource becomes N — price N, not one. When the design is private-subnet (the default posture) and no explicit AZ count is upstream, **N defaults to 2** (the 2-AZ VPC Generate emits); record the assumption. See Part 2C-2 for the estate-wide standing-NAT treatment. Data processed: there is no measured runtime egress in the capture, so assume **100 GB/month per NAT gateway** (`source: "default"`), write it to `usage_assumptions[]` (`line: "nat_gateway"`, `metric: "data_processed"`, `unit: "GB/month"`) with a one-line note, and let the report show it so the user can correct the one number that moves this line. Use a measured or user-stated figure instead when one exists and set `source` accordingly. | subnet / AZ count from the VPC design (default 2)                                     |
 | **S3**                                                          | `fast_path_services.s3.storage_per_gb_month` × GB + requests, or `s3.monthly_baseline_est`. **Cross-Region Replication is a NEW line** when the source was GRS or GZRS — Azure bundled that into one SKU and AWS does not                                                                                                                                                                                        | `storage_class`, `source_replication`                                                 |
 | **Secrets Manager**                                             | secret count × `fast_path_services.secrets_manager.per_secret_month` + API calls, or `monthly_baseline_est`                                                                                                                                                                                                                                                                                                      | Key Vault secret count from the inventory                                             |
+| **AWS Lambda durable functions**                                | the **Lambda** row's formula (next row), plus `lambda_durable_functions.per_durable_operation` × durable operations + `lambda_durable_functions.data_written_per_gb` × GB written + `lambda_durable_functions.retained_data_per_gb_month` × GB-months retained. Same `no_quantity` rule as Lambda: IaC declares no execution or operation count, so emit `null` with the rate keys named in `basis` | `memory_mb`, `architecture`, invocation volume, durable operation count, GB written, GB-months retained |
 | **Lambda**                                                      | `lambda.per_request` × requests + `lambda.per_gb_second_<arch>_first_6b` × GB-seconds                                                                                                                                                                                                                                                                                                                            | `memory_mb`, `architecture`, invocation volume                                        |
 | **CloudWatch**                                                  | Part 2C                                                                                                                                                                                                                                                                                                                                                                                                          | —                                                                                     |
 | **VPC, subnets, route tables, Systems Manager Session Manager** | `$0`. Emit the line at zero with a `basis` note rather than omitting it, so the reader can see it was considered rather than forgotten                                                                                                                                                                                                                                                                           | —                                                                                     |
@@ -331,13 +332,18 @@ consumption plan provisions no worker capacity, so there is no source-side figur
 to multiply them by. Emit `monthly: null` with `exclusion_reason: "no_quantity"`
 and a stated reason — never a remembered default request count.
 `lambda._no_invocation_data_note` says the same thing at the data layer.
+An **AWS Lambda durable functions** line follows the same rule, and this skill does
+read the `lambda_durable_functions` rows: price a line only from a measured
+execution, operation, and data volume, and otherwise emit `null` with
+`no_quantity`, naming both the `lambda` and `lambda_durable_functions` keys in `basis`.
 
 ### Services with no rate row — do not paper over them
 
 `_absent_services` in the pricing file names the services a design can emit that
 have **no** rates there, and none in the `gcp-to-aws` cache either. Today those
 are **DocumentDB**, **FSx for Windows File Server**, and the **Windows licence
-adder**. Pricing is cache-only, so there is no lookup that can resolve them — for
+adder**. No lookup resolves a service the pricing file lacks (the optional Region
+rates lookup measures only rows the file has) — for
 each:
 
 1. Set that line's `pricing_source` to `"unavailable"` and its
@@ -555,6 +561,32 @@ The standing balancer line stays `$0`-safe as before: a design whose only balanc
 already inside an EB line emits it at`$0`with its own note. Emitting a genuine no-NAT /
 no-standalone-balancer line zero-with-`basis` rather than omitting it matches the Part 2
 convention that a considered line stays visible.
+
+---
+
+## Part 2C-3: Compliance posture (regulated estates only)
+
+**Only when `preferences.design_constraints.compliance` resolves to a real regime** —
+its `value` (or its `default` when the row is still proposed) contains one or more of
+`soc2`, `pci`, `hipaa`, `fedramp`, `gdpr`, `ccpa` — load `estimate-infra-compliance.md`
+and emit the single estate-wide `compliance-posture` breakdown line it describes (priced
+from the design like Part 2C and Part 2C-2, included in both totals). Absent / `[]` /
+`["none"]` / `["unknown"]` is no regime: emit nothing here, exactly as a non-regulated
+estate does today.
+
+When `preferences.design_constraints.vertical` ∈ {`fintech`, `healthcare`} the Part 3b
+vertical controls join this same group: `estimate-infra-compliance.md` prices the
+**CloudTrail data events** row (`compliance_posture.cloudtrail_data_events`) and states its
+event count in `usage_assumptions[]` as a component of the consolidated line — `line:
+"compliance-posture"`, `metric: "cloudtrail_data_events"`, `value: 1000000` (the shared
+compliance-core Part 5 default event count, ~$1/mo at $0.10 per 100K, the low end of the
+typical band so two runs on the same estate price this line identically), `unit: "events/month"`,
+`source: "default"` (per `estimation-infra.schema.json`, `line` is the
+`projected_costs.breakdown` line the quantity feeds; `cloudtrail_data_events` is a component
+of `compliance-posture`, not a breakdown line); the WORM retention preset adds
+S3 storage only, and FIPS endpoints / CMK / VPC endpoints reuse their existing rows (no new
+line). The posture inputs are
+`design_constraints.{vertical,compliance,data_classification,key_management,audit_log_retention_years,network_isolation}`.
 
 ---
 

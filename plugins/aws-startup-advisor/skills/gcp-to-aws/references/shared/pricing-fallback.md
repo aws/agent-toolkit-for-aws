@@ -1,7 +1,7 @@
 # Pricing Fallback
 
 > Cache-only policy for when a service is not found in the pricing cache.
-> There is no live pricing MCP — the cache is the authoritative source.
+> No live lookup prices a service the cache lacks — the cache is the authoritative source.
 
 ## Policy
 

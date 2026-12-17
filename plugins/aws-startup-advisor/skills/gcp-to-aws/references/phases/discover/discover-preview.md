@@ -80,7 +80,7 @@ for spend, AI-only Q7 for usage volume).
 
 For each model in `models[]` of `ai-workload-profile.json`, map to the closest Bedrock
 equivalent using the table below, then look up both source and Bedrock per-token prices
-from `references/shared/pricing-cache.md` (Source Provider Pricing) and `references/vendored/ai/bedrock-pricing-cache.md` (Bedrock Models).
+from `references/shared/pricing-cache-source-provider.md` (Source Provider Pricing) and `references/vendored/ai/bedrock-pricing-cache.md` (Bedrock Models).
 
 **Source model → Bedrock equivalent mapping:**
 
@@ -234,7 +234,7 @@ Write `$MIGRATION_DIR/migration-preview.json`:
   "cost_preview": {
     "monthly_estimate": null,
     "monthly_estimate_note": "Monthly estimate available after Clarify (usage volume collected in Q3, Q7)",
-    "disclaimer": "Per-token prices from pricing-cache.md; full cost analysis in Estimate phase"
+    "disclaimer": "Per-token prices from pricing-cache-source-provider.md; full cost analysis in Estimate phase"
   },
   "duration_hint": "standard path — multi-model migration with per-model evaluation; confirm after Clarify",
   "ai_detected": true,

@@ -42,9 +42,13 @@ Writes:
 
 Status line (stdout, machine-readable):
   PLAN_OK   | path=<dir>/plan.json | platform=GCP | scope=INFRA_ONLY | schema=1 | inputs=0/3
-            (schema = the version written; inputs = service rows carrying retained
-            inputs / all service rows; "| fallback=requested-2" follows when a
-            version-2 request was written as version 1)
+            (schema = the version written; inputs = service rows carrying the region,
+            upfront cost and configuration summary the import needs on every row to
+            build its cost estimate / all service rows; "| fallback=requested-2" follows when a
+            version-2 request was written as version 1;
+            "| rows_sum=<sum>!=aws_monthly=<total>" follows when the service rows
+            do not add up to the total, which leaves the import without a cost
+            estimate file)
   PLAN_SKIP | reason=<why>                 (fail-open; exit 0, no file written)
 Exit code is 0 for success AND for every fail-open skip; only a usage error is non-zero.
 Input capture prints a JSON snapshot or INPUT_SNAPSHOT_SKIP and does not write plan.json.
@@ -102,16 +106,11 @@ _UUID_RE = re.compile(
 # sourcePlatform. Not generated data: each skill records its own id at _init and
 # never changes it. LLM_TO_BEDROCK (OpenAI) is intentionally absent — it has no
 # persisted cost artifact to copy, so it is a follow-up.
-# RENDER_TO_AWS is intentionally absent: the import contract's accepted sourcePlatform
-# values are not confirmed to include RENDER. Re-add it once the web consumer confirms
-# RENDER support; the RENDER mapping stays elsewhere in this file (PLATFORM_SOURCE_FIELD,
-# VALID_SCOPES_BY_PLATFORM, _render_service_items) so turning it back on is a one-line
-# change, not a rewrite. Until then a Render run prints PLAN_SKIP and the fail-open
-# handoff adds nothing.
 SKILL_TO_PLATFORM = {
     "AZURE_TO_AWS": "AZURE",
     "GCP_TO_AWS": "GCP",
     "HEROKU_TO_AWS": "HEROKU",
+    "RENDER_TO_AWS": "RENDER",
 }
 
 # Bounds the strict web import contract enforces. Mirrored here so an out-of-bounds
@@ -121,6 +120,8 @@ SKILL_TO_PLATFORM = {
 MAX_USD_AMOUNT = 100_000_000
 MAX_SERVICE_ITEMS = 100
 MAX_SERVICE_NAME_LEN = 128
+# Where a breakdown entry keeps its monthly figure, in reading order.
+AMOUNT_FIELDS = ("monthly", "mid", "right_sized_monthly")
 
 # Naming for the write temp files, shared by the writer and the orphan sweep below.
 _TEMP_PREFIX = ".plan-"
@@ -315,10 +316,10 @@ def _service_items(projected: object) -> list[dict]:
     return [item for _, _, item in _service_rows(projected)]
 
 
-def _service_rows(projected: object) -> list[tuple[str, str | None, dict]]:
-    """Select (source key, amount field, import item) from projected_costs.breakdown.
+def _service_rows(projected: object) -> list[tuple[tuple[str, ...], str | None, dict]]:
+    """Select (source key path, amount field, import item) from projected_costs.breakdown.
 
-    Keep the original key and amount field alongside the item so retained cost
+    Keep the original key path and amount field alongside the item so retained cost
     inputs can refer to the exact priced row, even when display names repeat.
     A bare-number row has no amount field. These selectors identify estimate rows,
     not design resources; a resource join needs evidence from the estimator.
@@ -329,7 +330,8 @@ def _service_rows(projected: object) -> list[tuple[str, str | None, dict]]:
     `right_sized_monthly` (Azure) plus an optional `service` (GCP/Heroku) or
     `aws_service` (Azure) display label; the key is the fallback display name. Nested
     `alternative`/`components`/sub-cost objects are ignored — only the entry's own
-    figure is read. The "total" rollup row, any entry marked `excluded_from_total` or
+    figure is read. The one exception is `supporting`: a group of priced services that
+    the total includes, read one row per child when it has no figure of its own. The "total" rollup row, any entry marked `excluded_from_total` or
     carrying an `exclusion_reason` (Azure's no-rate/no-quantity/partial-rate lines),
     any entry with no usable amount, and any name over the contract length are
     skipped; GCP runs may carry an empty breakdown.
@@ -344,54 +346,73 @@ def _service_rows(projected: object) -> list[tuple[str, str | None, dict]]:
     if not isinstance(breakdown, dict):
         return []
 
-    rows: list[tuple[str, str | None, dict]] = []
+    rows: list[tuple[tuple[str, ...], str | None, dict]] = []
     for key, entry in breakdown.items():
-        # Drop the aggregate row (any casing) so the total is never shown as a service.
-        if not isinstance(key, str) or key.strip().lower() == "total":
+        if not isinstance(key, str):
             continue
-
-        if _is_usable_amount(entry):
-            # Bare-number form: {"compute": 75}.
-            name, monthly = key, entry
-            amount_field = None
-        elif isinstance(entry, dict):
-            # Azure marks a row excluded with `excluded_from_total` and/or
-            # `exclusion_reason` (no_rate / no_quantity / partial_rate) — skip it
-            # before reading any figure, so a null `right_sized_monthly` (the
-            # no-rate/no-quantity rows) never reaches the amount check, and an
-            # excluded-but-priced floor (a Windows-licensing row carrying a real
-            # number) is dropped too.
+        # `supporting` groups priced services (Secrets Manager, CloudWatch, ECR) that are
+        # part of the total. Without a usable figure of its own (absent, or present
+        # but null or out of range), each child is a row.
+        if (key == "supporting" and isinstance(entry, dict)
+                and not any(_is_usable_amount(entry.get(k)) for k in AMOUNT_FIELDS)):
+            # A group excluded as a whole is outside the total, so none of its children is a row.
             if entry.get("excluded_from_total") is True or entry.get("exclusion_reason"):
                 continue
-            # Object form: the figure is under `monthly` (GCP), `mid`
-            # (observability/Heroku), or `right_sized_monthly` (Azure) — one key per
-            # row. Take the first PRESENT key and validate that one; don't substitute
-            # another when the primary figure is present but out of range, which would
-            # misreport a different number. `right_sized_monthly` is last so GCP/Heroku
-            # behavior is unaffected when `monthly`/`mid` are present.
-            amount_field = next((k for k in ("monthly", "mid", "right_sized_monthly") if k in entry), None)
-            raw = entry[amount_field] if amount_field is not None else None
-            if not _is_usable_amount(raw):
-                continue
-            monthly = raw
-            label = entry.get("service") or entry.get("aws_service")
-            name = label if isinstance(label, str) and label.strip() else key
+            entries = [((key, child), value) for child, value in entry.items() if isinstance(child, str)]
         else:
-            continue
-
-        name = name.strip()
-        # Skip a blank name, a rollup surfaced via the label (service:"Total"), and a
-        # name the strict import would reject for length.
-        if not name or name.lower() == "total" or _import_str_len(name) > MAX_SERVICE_NAME_LEN:
-            continue
-        rows.append(
-            (key, amount_field, {
-                "serviceName": name,
-                "monthlyCost": monthly,
-                "classification": "INFRASTRUCTURE",
-            })
-        )
+            entries = [((key,), entry)]
+        for path, value in entries:
+            row = _service_row(path[-1], value)
+            if row is not None:
+                rows.append((path, *row))
     return rows
+
+
+def _service_row(key: str, entry: object) -> tuple[str | None, dict] | None:
+    """Read one breakdown entry as (amount field, import item), or None to skip it."""
+    # Drop the aggregate row (any casing) so the total is never shown as a service.
+    if key.strip().lower() == "total":
+        return None
+
+    if _is_usable_amount(entry):
+        # Bare-number form: {"compute": 75}.
+        name, monthly = key, entry
+        amount_field = None
+    elif isinstance(entry, dict):
+        # Azure marks a row excluded with `excluded_from_total` and/or
+        # `exclusion_reason` (no_rate / no_quantity / partial_rate) — skip it
+        # before reading any figure, so a null `right_sized_monthly` (the
+        # no-rate/no-quantity rows) never reaches the amount check, and an
+        # excluded-but-priced floor (a Windows-licensing row carrying a real
+        # number) is dropped too.
+        if entry.get("excluded_from_total") is True or entry.get("exclusion_reason"):
+            return None
+        # Object form: the figure is under `monthly` (GCP), `mid`
+        # (observability/Heroku), or `right_sized_monthly` (Azure) — one key per
+        # row. Take the first PRESENT key and validate that one; don't substitute
+        # another when the primary figure is present but out of range, which would
+        # misreport a different number. `right_sized_monthly` is last so GCP/Heroku
+        # behavior is unaffected when `monthly`/`mid` are present.
+        amount_field = next((k for k in AMOUNT_FIELDS if k in entry), None)
+        raw = entry[amount_field] if amount_field is not None else None
+        if not _is_usable_amount(raw):
+            return None
+        monthly = raw
+        label = entry.get("service") or entry.get("aws_service")
+        name = label if isinstance(label, str) and label.strip() else key
+    else:
+        return None
+
+    name = name.strip()
+    # Skip a blank name, a rollup surfaced via the label (service:"Total"), and a
+    # name the strict import would reject for length.
+    if not name or name.lower() == "total" or _import_str_len(name) > MAX_SERVICE_NAME_LEN:
+        return None
+    return amount_field, {
+        "serviceName": name,
+        "monthlyCost": monthly,
+        "classification": "INFRASTRUCTURE",
+    }
 
 
 def _render_service_items(data: dict) -> list[dict]:
@@ -510,19 +531,52 @@ def _ai_route(data: dict) -> float:
     return aws
 
 
-def _input_digest(data: object, *, preferences: bool = False) -> str:
-    """Hash parsed input; exclude only workshop bookkeeping, never pricing knobs."""
+# preferences.json key paths left out of the digest. A skill rewrites them after pricing,
+# and no priced amount or retained row field depends on them. Key paths only.
+WORKSHOP_SCENARIO_STATE = (
+    ("workshop", "active"),
+    ("workshop", "active_scenario_id"),
+    ("workshop", "last_sheet_at"),
+)
+PREFERENCE_EXCLUSIONS = (
+    *WORKSHOP_SCENARIO_STATE,
+    # Who answered, the asked/defaulted/deferred question lists and the write time.
+    ("sources",),
+    ("defaults_applied",),
+    ("metadata", "timestamp"),
+    ("metadata", "questions_asked"),
+    ("metadata", "questions_defaulted"),
+    ("metadata", "questions_deferred_to_generate"),
+    ("metadata", "deferred_to_generate"),
+    ("data", "db_cutover", "deferred_to_generate"),
+    ("data", "db_cutover", "source"),
+    # Answers only the Generate phase reads, asked after pricing.
+    ("global", "maintenance_window"),
+    ("global", "startup_program_status"),
+    ("data", "migration_method"),
+    ("design_constraints", "eb_deploy_method"),
+    ("data", "db_cutover", "value"),
+    ("data", "db_cutover", "user_stated_size_gib"),
+)
+
+
+def _input_digest(data: object, *, preferences: bool = False, exclusions: tuple = PREFERENCE_EXCLUSIONS) -> str:
+    """Hash parsed input; exclude only the listed preferences paths, never pricing knobs."""
     data = copy.deepcopy(data)
-    if preferences and isinstance(data, dict) and isinstance(data.get("workshop"), dict):
-        for key in ("active", "active_scenario_id", "last_sheet_at"):
-            data["workshop"].pop(key, None)
-        if not data["workshop"]:
+    if preferences and isinstance(data, dict):
+        for *parents, key in exclusions:
+            holder = data
+            for parent in parents:
+                holder = holder.get(parent) if isinstance(holder, dict) else None
+            if isinstance(holder, dict):
+                holder.pop(key, None)
+        if data.get("workshop") == {}:
             del data["workshop"]
     encoded = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def capture_inputs(migration_dir: Path, estimate_file: str) -> dict:
+def capture_inputs(migration_dir: Path, estimate_file: str, exclusions: tuple = PREFERENCE_EXCLUSIONS) -> dict:
     """Capture the inputs BEFORE pricing; Estimate embeds this in export_inputs."""
     status = _load_json(migration_dir / ".phase-status.json")
     run_id = status.get("run_id")
@@ -537,7 +591,8 @@ def capture_inputs(migration_dir: Path, estimate_file: str) -> dict:
         data = _load_route(migration_dir / name)
         if data is None and name in required:
             raise ValueError(f"input capture requires {name}")
-        files[name] = _input_digest(data, preferences=name == "preferences.json") if data is not None else None
+        files[name] = (_input_digest(data, preferences=name == "preferences.json", exclusions=exclusions)
+                       if data is not None else None)
     return {"version": 1, "runId": run_id.strip().lower(), "owningSkill": skill, "files": files}
 
 
@@ -562,9 +617,9 @@ def _resolve_pointer(data: object, pointer: str):
 def _selected_cost_rows(data: dict, estimate_file: str) -> list[tuple[str, dict]]:
     if estimate_file == "estimation-infra.json":
         return [
-            ("/projected_costs/breakdown/" + _pointer_token(key)
+            ("/projected_costs/breakdown/" + "/".join(_pointer_token(key) for key in path)
              + ("/" + field if field is not None else ""), item)
-            for key, field, item in _service_rows(data.get("projected_costs"))
+            for path, field, item in _service_rows(data.get("projected_costs"))
         ]
     if estimate_file == "estimation-billing.json":
         return [(f"/aws_projection/services/{index}/aws_mid", item)
@@ -640,14 +695,29 @@ def _valid_context(context: object) -> bool:
     return True
 
 
+# The members of a verified retained row that are written to a version-2 plan row. The
+# import builds its cost estimate from these alone; `pricingBasis` and `source` stay
+# local evidence, checked here and left out so the plan stays small.
+EXPORTED_INPUT_FIELDS = ("regionCode", "upfrontCost", "configurationSummary", "description")
+# The import builds a cost estimate only when every row carries these three.
+REQUIRED_INPUT_FIELDS = EXPORTED_INPUT_FIELDS[:3]
+
+
 def _retained_contexts(migration_dir: Path, estimate_file: str, data: dict, run_id: str) -> dict:
-    """Read explicitly retained row evidence. Never join resources by display name."""
+    """Read explicitly retained row evidence. Never join resources by display name.
+
+    Every retained member is verified, `pricingBasis` and `source` included; only
+    EXPORTED_INPUT_FIELDS are returned. A row that retains none of them has no context.
+    """
     retained = data.get("export_inputs")
     if not isinstance(retained, dict) or not isinstance(retained.get("rows"), dict):
         return {}
     try:
         snapshot = capture_inputs(migration_dir, estimate_file)
-        if snapshot["runId"] != run_id or retained.get("snapshot") != snapshot:
+        # An earlier emitter excluded only the workshop scenario state. Its snapshot is still
+        # checked, by that stricter rule, so a run priced before the upgrade keeps its inputs.
+        earlier = capture_inputs(migration_dir, estimate_file, WORKSHOP_SCENARIO_STATE)
+        if snapshot["runId"] != run_id or retained.get("snapshot") not in (snapshot, earlier):
             return {}
         scenario = _selected_scenario(migration_dir, estimate_file, data)
         design = _load_json(migration_dir / DESIGN_FILES[estimate_file])
@@ -691,8 +761,9 @@ def _retained_contexts(migration_dir: Path, estimate_file: str, data: dict, run_
             if "upfrontCost" in context:
                 value = context["upfrontCost"]
                 context["upfrontCost"] = value.rstrip("0").rstrip(".") if "." in value else value
-            if _valid_context(context):
-                contexts[pointer] = context
+            exported = {key: context[key] for key in EXPORTED_INPUT_FIELDS if key in context}
+            if _valid_context(context) and exported:
+                contexts[pointer] = exported
         except (ValueError, TypeError, KeyError, IndexError, AttributeError, UnicodeError):
             continue
     return contexts
@@ -1006,11 +1077,19 @@ def main() -> int:
     # only when their evidence still matches. Without these fields a missing CSV after
     # import cannot be told apart from an export that never carried the inputs.
     rows = plan["cost"].get("awsServiceItems", [])
-    with_inputs = sum(1 for row in rows if "estimateInput" in row)
+    with_inputs = sum(1 for row in rows
+                      if all(key in row.get("estimateInput", {}) for key in REQUIRED_INPUT_FIELDS))
     status = (f"PLAN_OK | path={out_path} | platform={platform} | scope={scope}"
               f" | schema={plan['schemaVersion']} | inputs={with_inputs}/{len(rows)}")
     if plan["schemaVersion"] != args.schema_version:
         status += f" | fallback=requested-{args.schema_version}"
+    # The web import builds the cost estimate file only when the rows add up to
+    # awsMonthly exactly, so name a difference here, where the run can still see it.
+    total = plan["cost"].get("awsMonthly")
+    if rows and _is_usable_amount(total):
+        row_sum = sum((Decimal(str(row["monthlyCost"])) for row in rows), Decimal(0))
+        if row_sum != Decimal(str(total)):
+            status += f" | rows_sum={row_sum}!=aws_monthly={total}"
     print(status)
     return 0
 

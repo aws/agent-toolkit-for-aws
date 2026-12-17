@@ -18,7 +18,7 @@ Bedrock Models section)
 **Currency:** USD
 **Accuracy:** ±5-10% for infrastructure and source-provider services (sourced from public pricing pages and the AWS Price List API)
 
-> Prices may vary by region and change over time. Use for estimation only; there is no live pricing lookup — for the latest rates, check the applicable public provider pricing page. Rates default to **us-east-1** unless noted.
+> Prices may vary by region and change over time. Use for estimation only; the one live lookup is the optional measured Region rates at Estimate (`estimate.md` Step 0c) — for the latest rates otherwise, check the applicable public provider pricing page. Rates default to **us-east-1** unless noted.
 > **Staleness warning:** If today's date is more than 30 days after the **Last updated** date above, treat cached rates as potentially stale. Infrastructure prices (Fargate, RDS, S3, etc.) change rarely and remain reliable longer. When staleness is detected, keep `pricing_source.status: "cached"` (the schema enum is `cached | cached_fallback | unavailable` — there is no `cached_stale` status) and record the staleness in the dedicated `pricing_source.fallback_staleness` object. Surface the same warning to the user in the estimate output.
 >
 > **Lifecycle is not a cached price field.** The `Status` column below is a dated snapshot, not permission to skip the lifecycle check. Before selecting any model, call `GetFoundationModel` or `ListFoundationModels` and read `modelLifecycle.status`. For a model launched on or after 2026-09-07, also read its model card: its Legacy period may be 45 days rather than 6 months, and it will never appear in the Legacy/EOL table. See `vendored/ai/ai-model-lifecycle.md`.
@@ -27,12 +27,12 @@ Bedrock Models section)
 
 ## Target-Region factors
 
-**Every rate in this file is us-east-1.** When `preferences.json` → `design_constraints.target_region` is another Region, multiply each priced line by its family factor below before summing, except the lines in the **Line factors** table, which take their own measured factor. The factors are the `region_multipliers.factors` table of the canonical `skills/shared/pricing/aws-infra-pricing.json` (derived 2026-12-01 from the AWS Price List API on a fixed basket: compute = Fargate vCPU-hour and EC2 t3.medium; database = RDS PostgreSQL db.t4g.medium Multi-AZ; cache = ElastiCache Valkey cache.t4g.small; networking = NAT Gateway hour and ALB hour; basket means rounded to 0.01). A test keeps this table equal to that file.
+**Every rate in this file is us-east-1.** When the target is us-east-1 and the run's `region-rates.json` is measured, a row under its `price_changes` takes its live rate (`estimate-infra.md` § Target-Region pricing). When `preferences.json` → `design_constraints.target_region` is another Region, price a row from its measured Region rate when the run has one (`$MIGRATION_DIR/region-rates.json`, written when the user signs in to AWS; `references/shared/pricing-regions.md` maps this file's rows to it, read that file only then), and otherwise multiply the line by its family factor before summing, except the lines in the **Line factors** table, which take their own measured factor. The factors are the `region_multipliers.factors` table of the canonical `skills/shared/pricing/aws-infra-pricing.json` (derived 2026-12-01 from the AWS Price List API on a fixed basket: compute = Fargate vCPU-hour and EC2 t3.medium; database = RDS PostgreSQL db.t4g.medium Multi-AZ; cache = ElastiCache Valkey cache.t4g.small, or cache.t3.small where the Region has no t4g nodes; networking = NAT Gateway hour and ALB hour; basket means rounded to 0.01). A test keeps this table equal to that file.
 
 - **Compute** family: Fargate, EC2, EKS node rates, Lambda, Elastic Beanstalk (the platform fee is $0; the profile totals are the underlying EC2 and load-balancer rows). **Database**: RDS PostgreSQL, RDS MySQL (same database factor; the basket measured RDS PostgreSQL), Aurora, RDS Proxy, DMS. **Cache**: ElastiCache (node and serverless). **Networking**: NAT Gateway, ALB, NLB, Route 53, Cloud Map.
-- **Line factors** (`region_multipliers.line_factors`, measured on the line with `tools/region-line-rates.py`): Aurora storage and I/O, RDS storage, EBS gp3 storage, NAT Gateway per GB processed, and S3 Standard storage take the factor in the second table below instead of their family factor, because storage, I/O and per-GB rates do not move with the instance-hour basket (in `ap-southeast-1`, Aurora storage is ×1.10 against a database factor of 1.57). Aurora MySQL storage and I/O and RDS MySQL storage have no measurement row of their own and use the Aurora PostgreSQL and RDS PostgreSQL line factors; spot-checked equal for RDS MySQL gp3 storage in `ap-southeast-1` and `sa-east-1`, and for Aurora MySQL storage and I/O in `sa-east-1`, not measured in the other Regions. Hourly rates (instance, NAT hour, ALB hour) keep their family factor. This cache has no EBS rate; where a design prices EBS (the root or data volume of an EC2-backed target), apply the EBS gp3 column to the us-east-1 per-GB rate the design uses.
-- **Unmultiplied** (priced at us-east-1 with the mismatch stated): S3 requests (PUT and GET), Standard-IA, Glacier and the retrieval rows (only S3 Standard storage has a line factor, and `estimate-infra.md` prices the request estimate from the same cache), CloudWatch, CloudWatch Container Insights, Secrets Manager, SQS, SNS, ECR, EFS, Step Functions, EventBridge Scheduler, SSM Parameter Store, Cognito, WAF, and every Security Baseline row below — their regional spread is small or the service is global. DynamoDB, VPC, X-Ray, Redshift Serverless, Athena, SageMaker, MSK, Lambda durable functions, SES, EventBridge, Amazon MQ, OpenSearch and CloudFront stay at us-east-1 too; say that their regional spread was not measured.
-- A Region not in the table is priced at us-east-1 with `region_factor.applied: false`, the band widened and the mismatch stated next to every total.
+- **Line factors** (`region_multipliers.line_factors`, measured on the line with `tools/region-line-rates.py`): Aurora storage and I/O, RDS storage, EBS gp3 storage, NAT Gateway per GB processed, and S3 Standard storage take the factor in the second table below instead of their family factor, because storage, I/O and per-GB rates do not move with the instance-hour basket (in `ap-southeast-1`, Aurora storage is ×1.10 against a database factor of 1.57). Aurora MySQL storage and I/O and RDS MySQL storage have no measurement row of their own and use the Aurora PostgreSQL and RDS PostgreSQL line factors; spot-checked equal for RDS MySQL gp3 storage in `ap-southeast-1` and `sa-east-1`, and for Aurora MySQL storage and I/O in `sa-east-1`, not measured in the other Regions. Hourly rates (instance, NAT hour, ALB hour) keep their family factor. The us-east-1 EBS gp3 rate is in § EBS (block storage); where a design prices EBS (the root or data volume of an EC2-backed target), apply the EBS gp3 column here to that rate.
+- **Unmultiplied** (priced at us-east-1 with the mismatch stated): S3 requests (PUT and GET), Standard-IA, Glacier and the retrieval rows (only S3 Standard storage has a line factor, and `estimate-infra.md` prices the request estimate from the same cache), CloudWatch, CloudWatch Container Insights, Secrets Manager, KMS, SQS, SNS, ECR, EFS, Step Functions, EventBridge Scheduler, SSM Parameter Store, Cognito, WAF, and every Security Baseline row below — their regional spread is small or the service is global. DynamoDB, VPC, X-Ray, Redshift Serverless, Athena, SageMaker, MSK, Lambda durable functions, SES, EventBridge, Amazon MQ, OpenSearch and CloudFront stay at us-east-1 too; say that their regional spread was not measured. The **Compliance & Security Posture** rows (in `pricing-cache-compliance.md`) are unmultiplied on the same basis as the Security Baseline rows — in particular the **CloudTrail data events** row (vertical: fintech/healthcare) is a per-event meter whose regional spread is small, so it is priced at us-east-1 with the mismatch stated.
+- A row no rule reaches (the run has no measured rate for it, the Region is not in the table, and the row is not in the Line factors table) is priced at us-east-1, the band widened and the mismatch stated next to every total. `region_factor.applied` is false only when no row of the estimate was priced by a measured rate or a factor.
 - Applying any factor other than 1.00 widens `accuracy_confidence` one step: the factors carry the file's ±5–10% band plus a few points.
 
 | Region | Compute | Database | Cache | Networking |
@@ -50,6 +50,25 @@ Bedrock Models section)
 | `ap-northeast-1` | 1.28 | 1.57 | 1.53 | 1.23 |
 | `ca-central-1` | 1.11 | 1.09 | 1.09 | 1.11 |
 | `sa-east-1` | 1.67 | 2.13 | 1.91 | 1.79 |
+| `us-west-1` | 1.17 | 1.33 | 1.31 | 1.09 |
+| `mx-central-1` | 1.05 | 1.05 | 1.05 | 1.05 |
+| `eu-west-3` | 1.17 | 1.12 | 1.12 | 1.14 |
+| `eu-south-1` | 1.18 | 1.12 | 1.12 | 1.14 |
+| `eu-south-2` | 1.12 | 1.09 | 1.06 | 1.09 |
+| `eu-central-2` | 1.31 | 1.27 | 1.24 | 1.30 |
+| `il-central-1` | 1.22 | 1.12 | 1.12 | 1.15 |
+| `me-central-1` | 1.25 | 1.18 | 1.16 | 1.21 |
+| `me-south-1` | 1.25 | 1.18 | 1.41 | 1.20 |
+| `af-south-1` | 1.33 | 1.27 | 1.28 | 1.30 |
+| `ap-east-1` | 1.39 | 1.72 | 1.62 | 1.34 |
+| `ap-east-2` | 1.15 | 1.41 | 1.38 | 1.11 |
+| `ap-northeast-2` | 1.20 | 1.57 | 1.47 | 1.16 |
+| `ap-northeast-3` | 1.28 | 1.57 | 1.53 | 1.23 |
+| `ap-south-2` | 1.06 | 1.29 | 1.28 | 1.15 |
+| `ap-southeast-3` | 1.26 | 1.57 | 1.50 | 1.22 |
+| `ap-southeast-5` | 1.13 | 1.42 | 1.34 | 1.06 |
+| `ap-southeast-6` | 1.33 | 1.65 | 1.57 | 1.28 |
+| `ap-southeast-7` | 1.13 | 1.42 | 1.34 | 1.06 |
 
 **Line factors** (second table; see the **Line factors** bullet above):
 
@@ -68,6 +87,25 @@ Bedrock Models section)
 | `ap-northeast-1` | 1.20 | 1.20 | 1.20 | 1.20 | 1.38 | 1.09 |
 | `ca-central-1` | 1.10 | 1.10 | 1.10 | 1.10 | 1.11 | 1.09 |
 | `sa-east-1` | 1.90 | 1.40 | 1.90 | 1.90 | 2.07 | 1.76 |
+| `us-west-1` | 1.10 | 1.10 | 1.20 | 1.20 | 1.07 | 1.13 |
+| `mx-central-1` | 1.05 | 1.05 | 1.05 | 1.05 | 1.05 | 1.05 |
+| `eu-west-3` | 1.10 | 1.10 | 1.16 | 1.16 | 1.11 | 1.04 |
+| `eu-south-1` | 1.16 | 1.15 | 1.16 | 1.16 | 1.11 | 1.04 |
+| `eu-south-2` | 1.10 | 1.10 | 1.10 | 1.10 | 1.07 | 1.00 |
+| `eu-central-2` | 1.31 | 1.21 | 1.31 | 1.43 | 1.27 | 1.17 |
+| `il-central-1` | 1.40 | 1.35 | 1.33 | 1.32 | 1.12 | 1.09 |
+| `me-central-1` | 1.21 | 1.21 | 1.21 | 1.21 | 1.17 | 1.09 |
+| `me-south-1` | 1.21 | 1.21 | 1.21 | 1.21 | 1.17 | 1.09 |
+| `af-south-1` | 1.31 | 1.30 | 1.31 | 1.31 | 1.27 | 1.19 |
+| `ap-east-1` | 1.20 | 1.20 | 1.30 | 1.32 | 1.44 | 1.09 |
+| `ap-east-2` | 1.20 | 1.20 | 1.08 | 1.08 | 1.24 | 0.98 |
+| `ap-northeast-2` | 1.20 | 1.20 | 1.14 | 1.14 | 1.31 | 1.09 |
+| `ap-northeast-3` | 1.20 | 1.20 | 1.20 | 1.20 | 1.38 | 1.09 |
+| `ap-south-2` | 1.10 | 1.10 | 1.14 | 1.14 | 1.24 | 1.09 |
+| `ap-southeast-3` | 1.10 | 1.10 | 1.20 | 1.20 | 1.31 | 1.09 |
+| `ap-southeast-5` | 0.99 | 0.99 | 1.08 | 1.08 | 1.11 | 0.98 |
+| `ap-southeast-6` | 1.19 | 1.18 | 1.26 | 1.26 | 1.38 | 1.14 |
+| `ap-southeast-7` | 0.99 | 0.99 | 1.08 | 1.08 | 1.11 | 0.98 |
 
 ## Compute
 
@@ -280,6 +318,15 @@ Single-AZ pricing, Valkey engine (the default target). All seven rows were read 
 | S3-IA retrieval per GB   | $0.01   |
 | Glacier retrieval per GB | $0.01   |
 
+### EBS (block storage)
+
+| Metric                | Rate                                        |
+| --------------------- | ------------------------------------------- |
+| gp3 per GB-month      | $0.08                                       |
+| gp3 included baseline | 3,000 IOPS / 125 MiB/s (free at every size) |
+
+Matches `skills/shared/pricing/aws-infra-pricing.json` → `ebs.gp3_per_gb_month` (0.08). Used to price the root (and, when the design has one, data) volume of an EC2-backed target — the EC2 and Elastic Beanstalk compute rows in `estimate-infra.md`. io2 / st1 / sc1 are not cached: a volume the design maps to one of those is priced as gp3 with a stated caveat. For another Region, multiply by the **EBS gp3** line factor in § Target-Region factors.
+
 ---
 
 ## Networking
@@ -356,6 +403,16 @@ A managed rule group counts as one rule; the generated ACL carries three. Shield
 | -------------------- | ----- |
 | Per secret per month | $0.40 |
 | Per 10K API calls    | $0.05 |
+
+### KMS
+
+| Metric                         | Rate  | Notes                                                 |
+| ------------------------------ | ----- | ----------------------------------------------------- |
+| Customer-managed key per month | $1.00 | Prorated hourly; AWS-managed keys (`aws/*`) are free  |
+| API requests per 10K           | $0.03 | First 20K requests/month free                         |
+| Multi-Region key per replica   | $1.00 | Each replica billed as a key                          |
+
+Free tier: 20K requests/month. CMK pricing applies only to keys you create; AWS-managed keys cost nothing. A symmetric CMK with light use at startup scale is typically ~$1–3/mo.
 
 ### CloudWatch
 
@@ -457,128 +514,6 @@ Serverless inference: $0.0000200 per second per GB memory.
 Bedrock pricing is provider-neutral and canonical in
 `references/vendored/ai/bedrock-pricing-cache.md`. Load that cache for every Bedrock
 model and service rate; this file intentionally does not duplicate those values.
-
-## Source Provider Pricing (for Migration Comparison)
-
-Use alongside Bedrock pricing to calculate migration ROI.
-
-### Gemini (Standard Tier)
-
-Prices per 1M tokens. Source: [ai.google.dev/gemini-api/docs/pricing](https://ai.google.dev/gemini-api/docs/pricing), verified May 2026; Gemini 3.8 Flash, 3.5 Flash-Lite, and the 2.5 retirement status re-read from the [Gemini Developer API pricing page](https://aistudio.google.com/docs/pricing) on 2026-11-08; the 2.0 Flash / Flash Lite retirement status from the [Vertex AI model versions page](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions) and the [Gemini Developer API deprecations page](https://aistudio.google.com/docs/deprecations), read the same day (their May 2026 prices are kept as historical figures, not refreshed).
-
-| Model                 | Input $/1M | Output $/1M | Context | Tier                                                                                                       |
-| --------------------- | ---------- | ----------- | ------- | ---------------------------------------------------------------------------------------------------------- |
-| Gemini 4 Argon (Global endpoint / Developer API) | 2.00 | 10.00 | 1M | flagship reasoning (rate through 2026-11-30; **4.00 / 20.00 from 2026-12-01**; no free tier; thinking tokens billed) — Developer API pricing and Vertex AI **Global** endpoint, read 2026-11-09 / 2026-11-10 |
-| Gemini 4 Argon (Vertex AI non-global / regional endpoint) | 2.20 | 11.00 | 1M | flagship reasoning (rate through 2026-11-30; **4.40 / 22.00 from 2026-12-01**) — [Vertex AI pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing) non-global rows, read 2026-11-10. A Vertex AI workload pinned to a Region (data residency, regional endpoint) is billed here, 10% above Global; serving endpoint unknown → present both as labeled alternatives |
-| Gemini 3.8 Flash      | 0.75       | 3.75        | 1M      | flagship Flash (rate through 2026-12-31; 1.50 / 7.50 from 2027-01-01)                                      |
-| Gemini 3.6 Flash      | 0.75       | 3.75        | 1M      | previous-generation Flash on the Developer API (rate through 2026-12-31; 1.50 / 7.50 from 2027-01-01); **retired on Vertex AI 2026-11-19** → 3.8 Flash |
-| Gemini 3.7 Flash      | _unverified_ | _unverified_ | 1M    | Developer API routes `gemini-3.7-flash` to 3.8 Flash (bill at the 3.8 Flash row); Vertex AI retires it 2027-01-28 — no standalone list rate published |
-| Gemini 3.5 Flash      | 1.50       | 9.00        | 1M      | **Vertex AI list rate only** (GA until at least 2027-05-19). On the Developer API `gemini-3.5-flash` is removed from AI Studio and routed to 3.6 Flash — bill at the 3.6 Flash row. Serving API unknown → present both as labeled alternatives |
-| Gemini 3.1 Pro        | 2.00       | 12.00       | 1M      | flagship                                                                                                   |
-| Gemini 3.5 Flash-Lite | 0.30       | 2.50        | 1M      | fast                                                                                                       |
-| Gemini 3.1 Flash-Lite | 0.25       | 1.50        | 1M      | budget                                                                                                     |
-| Gemini 2.5 Pro        | 1.25       | 10.00       | 1M      | **retired** — Vertex AI 2026-10-20; Developer API shutdown 2026-12-01, then billed at 3.8 Flash rates      |
-| Gemini 2.5 Flash      | 0.30       | 2.50        | 1M      | **retired** — Vertex AI 2026-10-20; Developer API shutdown 2026-12-01, then billed at 3.5 Flash-Lite rates |
-| Gemini 2.5 Flash-Lite | 0.10       | 0.40        | 1M      | **retired** on Vertex AI 2026-10-20; not deprecated on the Developer API (no shutdown date)                 |
-| Gemini 2.0 Flash      | 0.10       | 0.40        | 1M      | **retired** — Vertex AI and Developer API shutdown 2026-06-01; upgrade 3.5 Flash-Lite (Vertex) / 3.6 Flash (Developer API) |
-| Gemini 2.0 Flash Lite | 0.075      | 0.30        | 1M      | **retired** — Vertex AI and Developer API shutdown 2026-06-01; upgrade 3.5 Flash-Lite (Vertex) / 3.1 Flash-Lite (Developer API) |
-
-> **Gemini 3.1 Pro breakpoint pricing:** $4.00/$18.00 per 1M for prompts >200k tokens (vs $2.00/$12.00 for ≤200k). Table above uses ≤200k rates.
-> **Gemini 3.8 Flash** (GA Sep 2, 2026) is the current Flash model and Google's upgrade for 3.5 / 3.6 / 3.7 Flash and the retired 2.5 Pro / 2.5 Flash. **Gemini 3.5 Flash** is still GA on Vertex AI at $1.50/$9.00 (5x the retired 2.5 Flash), but it has been removed from AI Studio and Developer API requests route to 3.6 Flash at $0.75/$3.75 — price a Developer API customer at the routed rate, a Vertex AI customer at the list price (read 2026-11-09).
-> **Gemini 2.5 retirement — which row is the source baseline depends on the serving API and the date.** The 2.5 rows are not current models (never a target or a current-recommendation row), but they are still the price some customers pay today. A measured bill (`current_costs.monthly_ai_spend`, billing CSV, usage profile) always outranks these list prices; when only token volume is known, pick the baseline from the source's `source_service` in bedrock-migration-assessment's `ai-workload-profile.json` (`vertex_ai` or `gemini_api`; a `gemini_api` source whose evidence `detail` says the service could not be confirmed is `unknown`: compute both figures and label them); in a gcp-to-aws `ai-workload-profile.json → models[]`, treat a row as Vertex AI only when its `service` is `vertex_ai_generative` **and** its `detected_via` includes `terraform` or `monitoring` (`vertex_ai_generative` alone is the Gemini category Discover assigns to every Gemini SDK, not a Vertex AI serving signal — a code-only row is `unknown`: compute both figures and label them): **Vertex AI** workloads on any 2.5 model are past the Oct 20, 2026 retirement — estimate against Google's named replacement (3.8 Flash with its 2027-01-01 step, or 3.5 Flash-Lite), never the 2.5 row. **Gemini Developer API** `gemini-2.5-flash-lite` is not deprecated and has no shutdown date — its 0.10 / 0.40 row is the correct baseline, with no forced cutoff (3.5 Flash-Lite's 0.30 / 2.50 would overstate a 150M / 75M workload from $45 to $232.50). **Gemini Developer API** `gemini-2.5-pro` and `gemini-2.5-flash` are billed at their own rows until Dec 1, 2026 (2.5 Pro at 150M / 75M is $937.50, not 3.8 Flash's $393.75); on or after Dec 1, 2026 Google auto-routes them and bills Gemini 3.8 Flash (0.75 / 3.75 through 2026-12-31; 1.50 / 7.50 from 2027-01-01) and Gemini 3.5 Flash-Lite (0.30 / 2.50) respectively — use the routed row from that date. Sources: [Gemini Developer API pricing](https://aistudio.google.com/docs/pricing), [Vertex AI model versions](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions), and [Gemini API deprecations](https://aistudio.google.com/docs/deprecations), all read 2026-11-08.
-> **Gemini 2.0 retirement:** the 2.0 Flash and 2.0 Flash Lite rows stay as historical figures so a user already on them can see what they paid. Both shut down on Vertex AI and the Gemini Developer API on Jun 1, 2026 (same two sources, read 2026-11-08); Google names Gemini 3.5 Flash-Lite as the Vertex upgrade and Gemini 3.6 Flash / 3.1 Flash-Lite on the Developer API, with no auto-routing. A workload that still names a 2.0 id is past a hard cutoff on both APIs — map it from the legacy rows and estimate against the replacement's rate (a measured bill, if one exists, still wins). Never use a 2.0 row as the live comparison baseline for a new estimate.
-
-### OpenAI (Standard Tier)
-
-Prices per 1M tokens. GPT-5.5 and GPT-5.5 Pro use the same breakpoint pricing structure as GPT-5.4 at 272K input tokens. GPT-5.4 and GPT-5.4 Pro use **breakpoint pricing** at 272K input tokens: rates below are for <272K context; above 272K, input is 2x and output is 1.5x.
-
-GPT-6 Astra, GPT-6 Sol, GPT-6 Luna, and GPT-6.1 Sol use the same breakpoint shape at 272,000 input
-tokens: rows below are the short-context (≤272K) rate; above 272,000 input tokens, the entire
-request — input, cache, and output — is repriced at 2x input/cache and 1.5x output (see the
-long-context tables in the Bedrock section above, or OpenAI's own GPT-6 pricing page, for the
-resulting rates).
-
-> GPT-6 rows above show the ≤272K short-context rate (the Standard-tier default range); 1.05M is
-> the model's maximum context window, not the rate's valid range — see the breakpoint note above.
->
-> **Tier note — these rows are OpenAI's STANDARD tier.** Bedrock in-region for the same models is priced at OpenAI's
-> _data residency_ tier, exactly 1.10x the figures below (see the **OpenAI on Bedrock** section above). So for
-> GPT-5.6 Sol / Terra / Luna, GPT-5.5 and GPT-5.4 a same-model move is a ~10% increase, not parity — compute it from
-> the Bedrock table, not by assuming these numbers carry over. The rows below are the right source-side baseline for
-> a customer on OpenAI standard, and remain the only figures available for models with **no** Bedrock equivalent
-> (GPT-5.x Pro, GPT-5.2/5.1, GPT-4.x, o-series).
-
-| Model         | Input $/1M   | Output $/1M  | Context | Tier      |
-| ------------- | ------------ | ------------ | ------- | --------- |
-| GPT-6 Astra   | 10.00        | 50.00        | ≤272K*  | frontier  |
-| GPT-6.1 Sol   | 2.00         | 10.00        | ≤272K*  | flagship  |
-| GPT-6.1 Terra | _unverified_ | _unverified_ | 1.05M   | balanced  |
-| GPT-6 Sol     | 2.00         | 10.00        | ≤272K*  | flagship  |
-| GPT-6 Luna    | 0.10         | 0.50         | ≤272K*  | fast      |
-| GPT-5.6 Sol   | _unverified_ | _unverified_ | 1M      | frontier  |
-| GPT-5.6 Terra | _unverified_ | _unverified_ | 1M      | flagship  |
-| GPT-5.6 Luna  | 0.20         | 1.20         | 1M      | fast      |
-| GPT-5.5       | 5.00         | 30.00        | 1M      | flagship  |
-| GPT-5.5 Pro   | 30.00        | 180.00       | 1M      | premium   |
-| GPT-5.4       | 2.50         | 15.00        | 1.05M   | flagship  |
-| GPT-5.4 Mini  | 0.75         | 4.50         | —       | fast      |
-| GPT-5.4 Nano  | 0.20         | 1.25         | —       | budget    |
-| GPT-5.4 Pro   | 30.00        | 180.00       | 1.05M   | premium   |
-| GPT-5.2       | 1.75         | 14.00        | 200K    | flagship  |
-| GPT-5.1       | 1.25         | 10.00        | 200K    | flagship — OpenAI shutdown 2027-04-01 → `gpt-6-sol` |
-| GPT-5 Mini    | 0.25         | 2.00         | 200K    | fast — OpenAI shutdown 2026-12-11 → `gpt-5.6-terra` |
-| GPT-5 Nano    | 0.05         | 0.40         | 128K    | budget — OpenAI shutdown 2026-12-11 → `gpt-5.6-luna` |
-| GPT-4.1       | 2.00         | 8.00         | 1M      | flagship — OpenAI shutdown 2027-01-14 → `gpt-6-luna` |
-| GPT-4.1 Mini  | 0.40         | 1.60         | 1M      | fast — OpenAI shutdown 2027-01-14 → `gpt-6-luna` |
-| GPT-4.1 Nano  | 0.10         | 0.40         | 1M      | **shut down 2026-10-23** on OpenAI → `gpt-5.6-luna` (historical row; see the shutdown note below) |
-| GPT-4o        | 2.50         | 10.00        | 128K    | flagship — OpenAI shutdown 2027-01-14 → `gpt-6-luna` |
-| GPT-4o Mini   | 0.15         | 0.60         | 128K    | fast — OpenAI shutdown 2027-01-14 → `gpt-6-luna` |
-| o3            | 2.00         | 8.00         | 200K    | reasoning — OpenAI shutdown 2026-12-11 → `gpt-5.6-sol` |
-| o4-mini       | 1.10         | 4.40         | 200K    | **shut down 2026-10-23** on OpenAI → `gpt-5.6-terra` (historical row; see the shutdown note below) |
-
-*GPT-6 rows: 1.05M is the model's max window, not this rate's valid range. Requests >272,000 input tokens reprice input/cache 2x and output 1.5x — see the breakpoint note above and pricing-cache.md's long-context tables.
-
-> **OpenAI shutdowns — which row is the source baseline depends on the serving provider and the date** ([OpenAI deprecations](https://developers.openai.com/api/docs/deprecations), read 2026-11-09). A measured bill always wins. For a **direct OpenAI** source with token volume only: before the row's shutdown date, use the row; on or after it, use the **substitute's** source row (`gpt-4.1-nano` → GPT-5.6 Luna 0.20 / 1.20; `o4-mini` → GPT-5.6 Terra, which is `_unverified_` here, so the baseline is **unavailable** — fall to the multi-tier presentation, never the retired row). Already past shutdown (2026-10-23): `o1`, `o1-pro`, `o3-mini`, `o4-mini`, `gpt-4`, `gpt-4-turbo`, `gpt-4.1-nano`, `gpt-3.5-turbo`; `o1-mini` since 2025-10-27. These dates are OpenAI-hosted dates only — an **Azure OpenAI** deployment of the same model follows Microsoft's retirement schedule, so keep the row until that schedule is confirmed.
->
-> **GPT-6.1 Terra:** confirm availability, token limits, and pricing with the source provider.
-> Use measured/stated source spend or `pricing-fallback.md` when verified source rates are unavailable.
-> See `references/vendored/ai/openai-on-bedrock.md` for Bedrock availability and prices.
-
-### OpenAI embeddings
-
-Price per 1M input tokens; embeddings have no output tokens. Source: [OpenAI API pricing](https://developers.openai.com/api/docs/pricing), read 2026-12-05. Write one of these as `<rate> per 1M tokens`.
-
-| Model                  | Input $/1M | Output $/1M |
-| ---------------------- | ---------- | ----------- |
-| text-embedding-3-small | 0.02       | —           |
-| text-embedding-3-large | 0.13       | —           |
-| text-embedding-ada-002 | 0.10       | —           |
-
-### Google Imagen (Vertex AI)
-
-Price per generated image, not per token. Source: [Vertex AI pricing](https://cloud.google.com/vertex-ai/generative-ai/pricing), Imagen table, read 2026-12-05. Write one of these as `<rate> per image`. The Gemini Developer API rate for Imagen was not read: for a `gemini_api` source, say that the figure is the Vertex AI list rate.
-
-| Model          | Price per image |
-| -------------- | --------------- |
-| Imagen 4 Ultra | 0.06            |
-| Imagen 4       | 0.04            |
-| Imagen 4 Fast  | 0.02            |
-| Imagen 3       | 0.04            |
-| Imagen 3 Fast  | 0.02            |
-
-### Anthropic (Standard Tier, 1P API)
-
-Prices per 1M tokens. Source: [claude.com/pricing](https://claude.com/pricing), verified October 2026.
-
-| Model              | Input $/1M | Output $/1M | Context | Tier     |
-| ------------------ | ---------- | ----------- | ------- | -------- |
-| Claude Haiku 4.5   | 1.00       | 5.00        | 200K    | fast     |
-| Claude Sonnet 4.5  | 3.00       | 15.00       | 200K    | flagship |
-| Claude Sonnet 5    | 2.00       | 10.00       | 1M      | flagship |
-
-> These first-party rates match Bedrock's Global/base rate for the same models, and a Bedrock
-> `us.`-prefixed Geo inference profile runs about 10% higher (see the Geo vs. Global note in the
-> Bedrock Models section).
 
 ## Security Baseline
 

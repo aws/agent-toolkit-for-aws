@@ -261,8 +261,10 @@ def test_runtime_messages_client_uses_real_sdk_wire_contract(monkeypatch):
     real_factory = preflight_bedrock.create_messages_client
     monkeypatch.setattr(aws_bedrock_token_generator, "provide_token", lambda **k: "fixture-token")
     with httpx.Client(transport=httpx.MockTransport(transport)) as http_client:
+        # probe_runtime_messages_model calls create_messages_client inside the shared
+        # model_access_probe module, so patch the factory there.
         monkeypatch.setattr(
-            preflight_bedrock, "create_messages_client",
+            preflight_bedrock.model_access_probe, "create_messages_client",
             lambda region, max_retries=0: real_factory(
                 region, http_client=http_client, max_retries=max_retries))
         assert preflight_bedrock.probe_runtime_messages_model(

@@ -1,10 +1,10 @@
 {
   "mcpServers": {
-    "aws-devops-agent": {
+    "aws-ops-agent": {
       "type": "http",
       "url": "https://connect.aidevops.us-east-1.api.aws/mcp",
       "headers": {
-        "Authorization": "Bearer ${DEVOPS_AGENT_TOKEN}"
+        "Authorization": "Bearer ${OPS_AGENT_TOKEN}"
       },
       "timeout": 120000
     }

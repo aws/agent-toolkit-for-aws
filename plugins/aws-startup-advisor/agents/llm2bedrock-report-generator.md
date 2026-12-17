@@ -40,6 +40,7 @@ Read accumulated state from prompt context (forwarded from every prior Track 2 p
   - `pass_rate` (fraction in [0,1]), `total_cases`, `failures`, `live_source_baseline` (bool), `judge_model`.
   - **From the evaluator's `notes` field**: parse three flags — `live_source_baseline_used_model: <value>`, `no_golden_cases: true`, `same_model_family: true — connectivity-only verification`. The `live_source_baseline_used_model` value flows through to §8's typed `data.live_source_baseline_used_model` field (see §8 field rules for the 4-case mapping).
 - **From `llm2bedrock-code-rewriter` (`RewriteData`)** — `branch_name`, `files_changed` (array of paths), `dependencies_updated`, `behavior_delta_decisions`, `notes` (test counts / push status).
+- **`Image rows the user will fix:`** — optional context line naming the Bedrock image model ids of the plan's image rows. When it is present, the user chose at B4 to fix the image-generation call themselves. It adds a Risk Assessment line (§7) and caps the overall status (§8 Status mapping). The rewriter's `notes` entry `image_calls_left:` names the calls.
 - **`<source_model_id>`** — the canonical source model from the plan, used in §7's banner rules to compare against `live_source_baseline_used_model`.
 - **Cost data** — the application's ongoing monthly spend, collected in §6 from the `bedrock_pricing.py` script + the static source-provider table. (The plugin does not track the one-time cost of running this migration tool — the user pays their own inference via their Claude Code subscription — so there is no migration-run-cost figure to report.)
 
@@ -935,6 +936,7 @@ line `*Monthly estimate unavailable — sample has no time-span information.*`
 <List any risks or items needing attention>
 
 - Prompts needing manual review: <N>
+- Image generation not migrated: <only when the context has `Image rows the user will fix:` — name each image model id on that line and each location in the rewriter's `image_calls_left:` note, and say that preflight did not verify access to the image model, that no image output was evaluated, and that each listed call fails on this branch until it is moved to that model or given its own source client. Omit the line otherwise>
 - Untested patterns: <list>
 - Framework limitations: <if any>
 
@@ -1061,6 +1063,7 @@ Map the overall status per banner case + signals (use the **evaluator's** `pass_
 - **Case 3 (no live baseline)** → `"blocked"` if any unresolved FAIL prompt or the rewriter failure signal fires; `"ready-to-merge"` if `evaluator.pass_rate >= 0.9` AND no FAIL AND no REVIEW; `"needs-review"` otherwise.
 - **Case 4 / 6 (substitute or undisclosed model)** → `"blocked"` if any unresolved FAIL or the rewriter failure signal fires; `"ready-to-merge"` only if `evaluator.pass_rate >= 0.95` AND no REVIEW/FAIL; `"needs-review"` otherwise. The weaker baseline signal raises the bar.
 - **Case 5 (full live same-model)** → same thresholds as Case 3.
+- **Image row cap (every case)** → when the context has `Image rows the user will fix:`, the status is never `"ready-to-merge"`: where a case above gives `"ready-to-merge"`, report `"needs-review"` and name the unmigrated image call as the reason. `"blocked"` is unchanged.
 
 ## Reported values
 

@@ -1,3 +1,9 @@
+---
+_fragment: startup-programs
+_of_phase: generate
+_contributes:
+  - STARTUP_PROGRAMS.md
+---
 # Generate: STARTUP_PROGRAMS.md
 
 Loaded by `generate.md` Stage 2. Moved here from the former AI migration plan file when the AI track moved to bedrock-migration-assessment.
@@ -71,6 +77,7 @@ An adjacent cohort program for agentic AI startups, distinct from the AWS Activa
 **Generation rules:**
 
 - Always include the Activate decision table (both Founders and Portfolio rows).
+- When `ai_monthly_spend` is absent (bedrock-migration-assessment records it only when spend was measured or stated), omit the AI monthly spend line and the Generative AI Accelerator section.
 - Only include the Generative AI Accelerator section when `ai_monthly_spend` is `"$2K-$10K"` or `">$10K"` AND `ai-workload-profile.json` has `agentic_profile.is_agentic == true`
 - If `startup_program_status.value == "has_credits"`: replace the "Apply for AWS Activate" steps with "You already have AWS Activate credits — ensure they are applied to your account before running terraform apply"
 - If `startup_program_status.value == "unknown"`: **never** write `your status: eligible_founders`, `your status: eligible_portfolio`, or "Eligible Founders tier" in this file or the migration report — use neutral copy per the `unknown` branch above
@@ -78,4 +85,3 @@ An adjacent cohort program for agentic AI startups, distinct from the AWS Activa
 - If `startup_program_status.value == "eligible_portfolio"`: may recommend Portfolio specifically; still mention Founders for self-funded teams
 - Do NOT include any credit amounts not sourced from official AWS pages (aws.amazon.com)
 - Do NOT reference MAP, IW Migrate, or ISV Workload Migration Program — these are enterprise/partner programs, not startup self-service paths
-- After writing, run `scripts/validate-startup-program-artifacts.py` with `--migration-dir $MIGRATION_DIR` (see `validate-artifacts.md` check 16)

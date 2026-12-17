@@ -27,6 +27,7 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SKILLS = PLUGIN_ROOT / "skills"
 POSTURE = SKILLS / "tf-best-practices" / "references" / "security-posture-rules.md"
 HEROKU_TF = SKILLS / "heroku-to-aws" / "references" / "phases" / "generate" / "generate-terraform.md"
+HEROKU_VPC_PATHS = ("generate-terraform-vpc-existing.md", "generate-terraform-vpc-new.md")  # loaded by Step 4
 RENDER_NET_FRAGMENT = (
     SKILLS / "render-to-aws" / "references" / "phases" / "generate"
     / "generate-artifacts-infra-network-storage-delivery.md"
@@ -86,7 +87,7 @@ def test_monitoring_rule_requires_exactly_one_budget_per_root() -> None:
 def test_iam_rule_scopes_bedrock_and_isolates_the_bearer_token_exception() -> None:
     text = POSTURE.read_text(encoding="utf-8")
     iam = _section(text, "## IAM")
-    assert "Three narrow exceptions" in iam and "Two narrow exceptions" not in iam
+    assert "Four narrow exceptions" in iam and "Three narrow exceptions" not in iam
     assert "inference-profile/<id>" in iam and "::foundation-model/<model-id>" in iam
     assert "arn:${partition}:bedrock:::foundation-model/<model-id>" in iam, "global CRIS needs the Region-less FM ARN"
     assert 'aws:RequestedRegion = "unspecified"' in iam and "bedrock:InferenceProfileArn" in iam
@@ -102,6 +103,8 @@ def test_heroku_vpc_template_emits_s3_endpoint_and_nat_cost_comment() -> None:
     start = text.index("## Step 4: Generate `vpc.tf`")
     stop = text.index("## Step 5:", start)
     section = text[start:stop]
+    for name in HEROKU_VPC_PATHS:
+        section += "\n" + (HEROKU_TF.parent / name).read_text(encoding="utf-8")
     hcl = "\n".join(re.findall(r"```hcl\n(.*?)```", section, re.S))
     assert 'resource "aws_vpc_endpoint" "s3"' in hcl
     assert 'vpc_endpoint_type = "Gateway"' in hcl and "aws_route_table.private.id" in hcl

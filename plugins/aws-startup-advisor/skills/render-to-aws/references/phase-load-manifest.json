@@ -66,7 +66,8 @@
       "files": [
         "references/phases/discover/discover.md",
         "references/phases/discover/discover-assemble.md",
-        "references/shared/deterministic-identities.md"
+        "references/shared/deterministic-identities.md",
+        "references/vendored/migration/aws-sign-in-nudge.md"
       ]
     },
     "discover: blueprint fragment": {
