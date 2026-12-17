@@ -4,10 +4,12 @@
 # full-dataset execution job.
 
 # Cell 1: Configuration
+INPUT_DATASET_ARN = "[INPUT_DATASET_ARN]"
 INPUT_SOURCE = "[INPUT_S3_URI]"
 INPUT_FORMAT = "[INPUT_FORMAT]"
 DATASET_NAME = "[DATASET_NAME]"
 OUTPUT_S3_PATH = "[OUTPUT_S3_URI]"
+ROLE_ARN = "[ROLE_ARN]"  # validated in the sdk-getting-started preflight
 SPECIFICATION_S3_URI = "[S3_URI_OF_SPEC]"
 EXPECTED_BUCKET_OWNER = "[EXPECTED_BUCKET_OWNER]"
 TRANSFORMATION_SPEC = [TRANSFORMATION_SPEC_TEXT]
@@ -23,7 +25,6 @@ import json
 import os
 import re
 import warnings
-
 from botocore.exceptions import ClientError
 from sagemaker.core import Attribution, set_attribution
 from sagemaker.core.helper.session_helper import Session
@@ -48,11 +49,32 @@ if not JOB_ARN:
     input_format = INPUT_FORMAT.strip().lower()
     if input_format not in {"jsonl", "csv", "tsv", "parquet"}:
         raise ValueError("INPUT_FORMAT must be one of: jsonl, csv, tsv, parquet")
-    if not INPUT_SOURCE.startswith("s3://"):
+    if bool(INPUT_DATASET_ARN) == bool(INPUT_SOURCE):
+        raise ValueError("Set exactly one of INPUT_DATASET_ARN or INPUT_SOURCE")
+    schema_source = INPUT_SOURCE
+    if INPUT_DATASET_ARN:
+        # Read the schema from the DataSet's backing object. Job 1 submits the resolved
+        # versioned ARN so Job 1 and Job 2 run on the version the schema check read.
+        _arn_match = re.fullmatch(
+            r"arn:[^:]+:sagemaker:[^:]*:\d{12}:hub-content/([^/]+)/DataSet/([^/]+)(?:/([^/]+))?",
+            INPUT_DATASET_ARN,
+        )
+        if not _arn_match:
+            raise ValueError("INPUT_DATASET_ARN must be a DataSet hub-content ARN")
+        from sagemaker.ai_registry.dataset import DataSet
+
+        _input_dataset = DataSet.get(
+            name=_arn_match.group(2),
+            hub_name=_arn_match.group(1),
+            version=_arn_match.group(3),
+            sagemaker_session=sagemaker_session,
+        )
+        schema_source = str(_input_dataset.source or "")
+    if not schema_source.startswith("s3://"):
         raise ValueError(
             "CodeGen schema preflight requires an exact backing s3:// object URI"
         )
-    input_bucket, input_key = parse_s3_url(INPUT_SOURCE)
+    input_bucket, input_key = parse_s3_url(schema_source)
     if not input_bucket or not input_key or input_key.endswith("/"):
         raise ValueError(
             "CodeGen schema preflight requires an exact backing s3:// object URI, "
@@ -207,13 +229,17 @@ if not JOB_ARN:
     )
     print(f"Uploaded transformation spec: {SPECIFICATION_S3_URI}")
 
-    input_dataset = DataSet.create(
-        name=DATASET_NAME,
-        source=INPUT_SOURCE,
-        wait=True,
-    )
-    input_dataset_arn = input_dataset.arn
-    print(f"Registered input dataset: {input_dataset.arn}")
+    if INPUT_DATASET_ARN:
+        input_dataset_arn = _input_dataset.arn
+    else:
+        input_dataset = DataSet.create(
+            name=DATASET_NAME,
+            source=INPUT_SOURCE,
+            role=ROLE_ARN,
+            wait=True,
+        )
+        input_dataset_arn = input_dataset.arn
+        print(f"Registered input dataset: {input_dataset.arn}")
 
     codegen_config = DatasetJobConfig(
         job_category=JobCategory.DATA_TRANSFORMATION,
@@ -245,7 +271,7 @@ try:
         codegen_job_name = job.job_arn.rstrip("/").rsplit("/", 1)[-1]
     else:
         # AutoExecute=False produces review artifacts, not an output DataSet.
-        job = DataPreparer().transform(
+        job = DataPreparer(role=ROLE_ARN).transform(
             codegen_config,
             job_name=codegen_job_name,
             wait=False,

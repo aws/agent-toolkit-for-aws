@@ -23,13 +23,14 @@ def _load(name: str, file: str):
 design_ai = _load("bma_readiness_design", "design-ai.py")
 estimate_ai = _load("bma_readiness_estimate", "estimate-ai.py")
 validator = design_ai.validator
+catalog_reader = design_ai.catalog_reader
 
 STATUS_SCHEMA = HERE.parent / "references" / "vendored" / "state" / "phase-status.schema.json"
 # Phases in run order, each with the artifacts that phase leaves behind.
 PHASES = (("discover", ("ai-workload-profile.json",)), ("clarify", ("preferences.json",)),
           ("design", ("aws-design-ai.json",)), ("estimate", ("estimation-ai.json",)), ("generate", ("generation-ai.json",)))
 THROUGH = tuple(name for name, _ in PHASES)
-HOST_FIELDS = ("target_region", "compliance")
+HOST_FIELDS = ("target_region", "compliance", "data_classification")
 HOST_STARTUP_FIELDS = ("startup_program_status",)  # a host that asked about credits passes its answer (clarify-ai-only.md § Combined mode)
 HOST_STOPS = ("clarify", "design", "estimate", "generate")
 
@@ -74,14 +75,22 @@ def _wrappers_ok(given: Any, fields: tuple[str, ...]) -> bool:
     return isinstance(given, dict) and not set(given) - set(fields) and all(isinstance(v, dict) and "value" in v for v in given.values())
 
 
+def _access_offer_ok(value: Any) -> bool:
+    # Optional, PROPOSED (PR 5 of #933): records whether the host offered the early Bedrock model-access
+    # request in this combined run, and whether it was started — the one-offer-per-run marker BMA reads.
+    return value is None or (isinstance(value, dict) and not set(value) - {"offered", "started"}
+                             and isinstance(value.get("offered"), bool) and isinstance(value.get("started", False), bool))
+
+
 def _host_shape_ok(host: Any) -> bool:
     return isinstance(host, dict) and isinstance(host.get("host_skill"), str) and _wrappers_ok(host.get("design_constraints"), HOST_FIELDS) \
         and host.get("stop_after") in HOST_STOPS and isinstance(host.get("infrastructure_moves"), bool) \
-        and _wrappers_ok(host.get("startup_constraints", {}), HOST_STARTUP_FIELDS)
+        and _wrappers_ok(host.get("startup_constraints", {}), HOST_STARTUP_FIELDS) and _access_offer_ok(host.get("access_offer"))
 
 
 HOST_SHAPE = (f"host-answers.json must name host_skill, stop_after, infrastructure_moves, only {', '.join(HOST_FIELDS)} wrappers "
-              f"in design_constraints and only a {', '.join(HOST_STARTUP_FIELDS)} wrapper in startup_constraints")
+              f"in design_constraints, only a {', '.join(HOST_STARTUP_FIELDS)} wrapper in startup_constraints, and an optional "
+              "access_offer {offered, started} object")
 
 
 def _host_answers(run_dir: Path, prefs: dict) -> None:
@@ -119,8 +128,21 @@ def refuse_combined(run_dir: Path, migration_id: str, initiated_by: str | None) 
                        "or when host-answers.json has stop_after generate")
 
 
+def _check_host(status: dict) -> None:
+    try:
+        catalog = catalog_reader.load()
+    except catalog_reader.CatalogInvalid as exc:
+        raise NotReady("catalog_invalid", exc.detail)
+    initiated_by = status.get("initiated_by")
+    if initiated_by is not None and catalog_reader.host(catalog, initiated_by) is None:
+        raise NotReady("host_not_supported", f"run {status['migration_id']!r} was started by {initiated_by!r}, which is not a host "
+                       "skill this release of bedrock-migration-assessment supports; update the plugin, or start the run with that "
+                       "host skill's supported release")
+
+
 def check(run_dir: Path, through: str) -> dict:
     status = _status(run_dir)
+    _check_host(status)
     if through == "generate":
         refuse_combined(run_dir, status["migration_id"], status.get("initiated_by"))
     read: dict[str, bytes] = {}
@@ -142,6 +164,8 @@ def check(run_dir: Path, through: str) -> dict:
             raise design_ai.DesignInputError("preferences_invalid", "preferences.json must be a JSON object")
         design_ai.build_plan(profile, prefs)
     except design_ai.DesignInputError as exc:
+        if exc.code == "catalog_invalid":
+            raise NotReady("catalog_invalid", exc.detail)
         raise NotReady("preferences_invalid", f"{exc.code}: {exc.detail}")
     _host_answers(run_dir, prefs)
     if through == "clarify":
@@ -173,11 +197,41 @@ def check(run_dir: Path, through: str) -> dict:
     return _ready(status, run_dir, needed, read, through)
 
 
+def _access_readiness(run_dir: Path) -> dict | None:
+    """Surface the access check's result (access-check.py --out access-readiness.json) when it has
+    been run in this directory. It is a check artifact, not a phase artifact: optional, never required
+    for readiness, and omitted entirely when absent or not the shape the check writes."""
+    path = run_dir / "access-readiness.json"
+    try:
+        raw = path.read_bytes()
+        data = json.loads(raw.decode("utf-8"))
+    except (FileNotFoundError, OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("check") != "access" or data.get("ok") is not True:
+        return None
+    # Surface it only when it was computed for the CURRENT design. The access result records the
+    # sha256 of the aws-design-ai.json it ran against (null for a --map run); a result whose design
+    # has since changed, or one not tied to this design, is stale and must not be read as its status.
+    design_sha = data.get("design_sha256")
+    try:
+        current_design_sha = hashlib.sha256((run_dir / "aws-design-ai.json").read_bytes()).hexdigest()
+    except (FileNotFoundError, OSError):
+        current_design_sha = None
+    if not isinstance(design_sha, str) or design_sha != current_design_sha:
+        return None
+    return {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(), "status": data.get("status"),
+            "design_sha256": design_sha}
+
+
 def _ready(status: dict, run_dir: Path, needed: tuple, read: dict[str, bytes], through: str) -> dict:
     artifacts = {f: {"path": str(run_dir / f), "sha256": hashlib.sha256(read[f]).hexdigest()}
                  for f in [f for _, files in needed for f in files] + sorted(k for k in read if "/" in k)}
-    return {"ready": True, "through": through, "migration_id": status["migration_id"], "run_id": status.get("run_id"),
-            "initiated_by": status.get("initiated_by"), "artifacts": artifacts}
+    result = {"ready": True, "through": through, "migration_id": status["migration_id"], "run_id": status.get("run_id"),
+              "initiated_by": status.get("initiated_by"), "artifacts": artifacts}
+    access = _access_readiness(run_dir)
+    if access is not None:
+        result["access_readiness"] = access
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:

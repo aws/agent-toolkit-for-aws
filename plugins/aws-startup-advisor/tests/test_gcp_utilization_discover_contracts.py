@@ -18,12 +18,14 @@ from pathlib import Path
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 GCP_REFS = PLUGIN_ROOT / "skills" / "gcp-to-aws" / "references"
 DISCOVER_LIVE = GCP_REFS / "phases" / "discover" / "discover-live.md"
+DISCOVER_IAC = GCP_REFS / "phases" / "discover" / "discover-iac.md"
 SCHEMA = GCP_REFS / "shared" / "schema-discover-iac.md"
 REPORT = GCP_REFS / "phases" / "generate" / "generate-artifacts-report.md"
 VALIDATOR = PLUGIN_ROOT / "scripts" / "validate-artifacts.py"
 FIXTURE = PLUGIN_ROOT / "fixtures" / "gcp-utilization-capture"
 INVENTORY = FIXTURE / "after-discover" / "gcp-resource-inventory.json"
 EXPECTED_SUMMARY = FIXTURE / "expected-utilization-summary.json"
+LIVE_CAPTURE_GCE = FIXTURE / "live-capture" / "gce.json"
 
 LIVE = DISCOVER_LIVE.read_text()
 
@@ -163,7 +165,7 @@ def test_row_7_projects_the_instance_id_and_row_21_checks_the_monitoring_api():
 def test_mig_rows_branch_on_zone_or_region():
     assert "instance-groups managed list " in ROWS["22"][1]
     assert ROWS["22"][2] == "`mig-groups.json`"
-    assert "instance-groups managed list-instances <group>" in ROWS["22a"][1]
+    assert 'instance-groups managed list-instances "<group>"' in ROWS["22a"][1]
     assert "--zone=" in ROWS["22a"][1]
     assert "--region=" in ROWS["22a"][1]
     assert ROWS["22a"][2] == "`mig-members-<group>.json`"
@@ -240,9 +242,9 @@ def test_step_3_joins_the_summary_and_step_6_carries_it():
 def test_schema_documents_utilization_in_live_extensions_only():
     text = SCHEMA.read_text()
     lines = text.splitlines()
-    # scripts/artifact-contracts.json anchors `@L128` to the fence that opens the
+    # scripts/artifact-contracts.json anchors `@L133` to the fence that opens the
     # single-resource example (validator line numbers are 1-based).
-    assert lines[127] == "```json" and lines[128] == "{", "the @L128 anchor must not move"
+    assert lines[132] == "```json" and lines[133] == "{", "the @L133 anchor must not move"
     live = text[text.index("### Live discovery extensions") :]
     for needle in (
         "`utilization`",
@@ -383,3 +385,52 @@ def test_fixture_inventory_without_utilization_still_passes(tmp_path):
 
 def test_expected_summary_fits_the_byte_budget():
     assert EXPECTED_SUMMARY.stat().st_size < 65536
+
+
+def test_boot_disk_capture_is_documented_in_discover_and_schema():
+    iac = DISCOVER_IAC.read_text()
+    assert "Compute Engine normalization (`google_compute_instance`)" in iac
+    assert "config.boot_disk_size_gb" in iac
+    assert "config.boot_disk_type" in iac
+    # image default is not discoverable: authored-but-unstated becomes null, absent means no key
+    assert "config.boot_disk_size_gb: null" in iac
+
+    schema = SCHEMA.read_text()
+    assert "Canonical `config` keys for `google_compute_instance`" in schema
+    assert "`config.boot_disk_size_gb`" in schema
+    assert "`config.boot_disk_type`" in schema
+
+    # live asset path projects the boot entry of disks[] into the same canonical keys
+    assert "boot: true" in LIVE and "config.boot_disk_size_gb" in LIVE
+
+
+def test_fixture_vms_carry_boot_disk_and_absent_case():
+    resources = json.loads(INVENTORY.read_text())["resources"]
+    vms = {r["name"]: r["config"] for r in resources if r["type"] == "google_compute_instance"}
+    # live-discovered VMs carry the boot disk size, read from the boot:true entry
+    assert vms["web_steady"]["boot_disk_size_gb"] == 50
+    assert vms["cache_heavy"]["boot_disk_size_gb"] == 50
+    assert vms["batch_bursty"]["boot_disk_size_gb"] == 50
+    # live discovery never writes boot_disk_type — the Instance resource has no tier field
+    assert "boot_disk_type" not in vms["web_steady"]
+    assert "boot_disk_type" not in vms["cache_heavy"]
+    assert "boot_disk_type" not in vms["batch_bursty"]
+    # the absent-boot-disk case is still represented (no key, not a guessed default)
+    assert "boot_disk_size_gb" not in vms["api_lowload"]
+    assert "boot_disk_size_gb" not in vms["new_vm"]
+
+
+def test_live_capture_boot_disk_presence_matches_after_discover_for_every_vm():
+    """Regression guard: live-capture/gce.json is the source make_fixture.py and the live-discovery
+    mapping both read. A VM's disks[] there must carry a boot:true entry if and only if after-discover
+    carries boot_disk_size_gb for that same VM — otherwise regenerating the capture silently drops or
+    fabricates a boot disk that the hand-maintained after-discover fixture disagrees with."""
+    resources = json.loads(INVENTORY.read_text())["resources"]
+    vms = {r["name"]: r["config"] for r in resources if r["type"] == "google_compute_instance"}
+    live_vms = {vm["name"]: vm for vm in json.loads(LIVE_CAPTURE_GCE.read_text())}
+    assert len(vms) == len(live_vms) == 9
+    for name, config in vms.items():
+        live_name = name.replace("_", "-")
+        assert live_name in live_vms, name
+        has_boot_disk = any(d.get("boot") for d in live_vms[live_name]["disks"])
+        assert has_boot_disk == ("boot_disk_size_gb" in config), name

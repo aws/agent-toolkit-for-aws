@@ -28,6 +28,7 @@ _assemble:
 _produces:
   - aws-design.json
   - aws-design-ai.json
+  - { file: region-availability.json, _when: "an infra route is active (azure-resource-inventory.json exists) and aws-design.json services[] is non-empty" }
 _advances_to: estimate
 _re_entry_guard:
   _stale_if_completed: estimate
@@ -76,6 +77,8 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "WHEN aws-design-ai.json exists: regional_warnings[] and multi_model_warnings[] are present (empty is fine), and App Runner appears nowhere"
     _on_failure: _halt_and_inform
+  - _assert: "WHEN an infra route is active and aws-design.json services[] is non-empty: region-availability.json exists, validates against the region-availability contract, is current (its target_region equals preferences.json `global.target_region.value` and its services[].aws_service values are exactly the distinct `aws_service` strings of services[]), and its region_verdict is ok, unverified or blocked with every service row derived from its raw signals and failed_calls (references/vendored/region/region-availability.md). A blocked verdict does not fail Design: it is reported to the user with the offer to change Region or drop the service, and Generate stops on it. WHEN an infra route is active and aws-design.json services[] is empty: no region-availability.json exists (a file left by an earlier Design run is deleted, not kept)."
+    _on_failure: _halt_and_inform
 _forbids_files:
   - README.md
   - "*.txt"
@@ -103,7 +106,7 @@ The precedence order below is what reconciles them.
 1. **Skip Mappings** — not a target at all.
 2. **Specialist gates → `Deferred`.** "We do not know" must never be overridden by
    anything below it.
-3. **Eliminators** — hard technical blockers. Lambda's 15-minute ceiling is physics,
+3. **Eliminators** — hard technical blockers. Lambda's 30-minute ceiling is physics,
    not a preference.
 4. **Direct Mappings → `deterministic`** — the pre-determined recommendations.
 5. **Pattern constraint** — the holistic layer, applied to whatever is left.
@@ -130,9 +133,9 @@ structurally parallel to `## CPU Architecture`.
 ## Status — build step 5 (both passes, partial)
 
 **Pass 1 and pass 2 both run.** `knowledge/design/fast-path-services.json` carries the
-disposition table; eight rubrics are on disk — `compute.md`, `database.md`,
-`networking.md`, `messaging.md`, `analytics.md`, `storage.md`, `identity.md` and
-`fast-path.md`. A resource routed by `index.md` to a category file that is **not** on disk
+disposition table; these are on disk — `compute.md`, `database.md`,
+`networking.md`, `messaging.md`, `analytics.md`, `storage.md`, `identity.md`,
+`fast-path.md` and `specialist-gates.md`. A resource routed by `index.md` to a category file that is **not** on disk
 still halts rather than being improvised; `ai.md` is on disk (the AI-workload rubric);
 only `licensing.md`, `gpu-hpc.md` and `patterns.md` are still to come.
 

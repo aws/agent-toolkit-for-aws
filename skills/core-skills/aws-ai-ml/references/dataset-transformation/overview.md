@@ -14,16 +14,13 @@ Generates and executes spec-driven data preparation workflows (ingest, schema tr
 For any request to run, set up, or prepare to run a transformation, the first
 action is to read `references/routing-and-guardrails.md`. If the user has not
 already chosen the local lane or API lane, stop before any implementation work.
-Below `API_CEILING`, the first reply must contain the selected/default route,
+The first reply must contain the selected/default route,
 the recommendation and reason, and exactly one lane-confirmation question.
-Above `API_CEILING`, disclose that no whole-file path is validated by this
-workflow and recommend sharding or sampling. Never offer a whole-file local
-run; a managed API run may be offered only as clearly labeled best effort with
-explicit confirmation. The routing reply is a hard stop and must contain only
+The routing reply is a hard stop and must contain only
 those required routing details. Before
 that answer, the routing reference permits only a metadata-only size probe; do not
 inspect data content, build a spec, or write, show, test, or run transformation
-code or commands. If the user already chose a lane below the ceiling, reuse
+code or commands. If the user already chose a lane, reuse
 that choice without asking again and continue with that lane.
 
 For `LanguageFilter` and `PiiRedaction`, also read
@@ -46,7 +43,7 @@ responding.
    user-requested field may be computed solely from values already present in
    each record. If a required field's value cannot be derived from the source,
    inform the user that the data is insufficient; do not fabricate it.
-6. **Transformation Runs.** Every transformation request — including single-op requests like "normalize whitespace", "remove duplicates", "fix encoding", or "drop malformed JSON lines" — is a recorded transformation run, never an unrecorded one-off. There is no shortcut that skips the spec or the run record because a request "sounds trivial." The local lane records ordered `operations` plus run status through `scripts/manifest_writer.py`; the API lane records the `job_arn` plus capability-specific service artifacts and, when produced, output DataSets. See the local and API execution references.
+6. **Transformation Runs.** Every transformation request — including single-op requests like "normalize whitespace", "remove duplicates", "fix encoding", or "drop malformed JSON lines" — is a recorded transformation run, never an unrecorded one-off. There is no shortcut that skips the spec or the run record because a request "sounds trivial." The local lane records ordered `operations` plus run status through `scripts/manifest_writer.py`; the API lane records each transformation job in the project's run log (`<project-dir>/run-log.jsonl`) — a `launched` entry when the job is submitted and a `completed`, `failed`, or `stopped` entry carrying the `job_arn` and, on completion, the output DataSet ARN(s) — alongside the capability-specific service artifacts. See the local and API execution references.
 
 ## Prerequisites
 
@@ -56,7 +53,7 @@ operation-specific Python dependencies are verified during pre-flight. The
 
 - A dataset registered as a DataSet (`DatasetArn`). Raw `s3://` input is registered at runtime as part of taking the API lane — not a manual prerequisite (see `references/api-execution-flow.md`).
 - An S3 bucket for output.
-- An IAM role ARN with a SageMaker trust relationship, or a configured `SageMakerConfig` providing one.
+- An IAM role ARN with a SageMaker trust relationship, or a configured `SageMakerConfig` providing one. Resolve and validate it as `ROLE_ARN` (`../sdk-getting-started/references/execution-role-setup.md`), then pass it as `role=ROLE_ARN` to every `DataSet.create` and `DataPreparer` call.
 - An AWS Region where the DataTransformation API is available. Resolve this through `sdk-getting-started` and the live SDK rather than treating a hardcoded Region list as authoritative.
 - The SageMaker SDK (`DataPreparer`) installed via `sdk-getting-started` before this workflow runs.
 
@@ -67,11 +64,6 @@ operation-specific Python dependencies are verified during pre-flight. The
   import and asks the user to install it when absent.
 - `ftfy` is required for the local clean template's Unicode-repair behavior.
   It is not supplied by the SageMaker SDK.
-- `sentence-transformers` and `scikit-learn` are optional dependencies for the
-  local cluster-aware split. They are not supplied by the SageMaker SDK. First
-  use may download `sentence-transformers/all-MiniLM-L6-v2` from
-  `huggingface.co`; disclose that network access before execution and offer the
-  label-only strategy when it is not acceptable.
 - `pyarrow` is required by CodeGen Job 1 for Parquet schema inspection. It is
   also optional for Parquet inputs in the iterative SDG training-set resolver,
   where pandas is the fallback. It is not supplied by the SageMaker SDK.
@@ -142,7 +134,7 @@ The workflow is the same regardless of whether a spec is provided upfront.
    Transformation Spec or inspecting dataset content. Its metadata-only size
    probe remains permitted.
    `references/routing-and-guardrails.md` is the single source of truth for the
-   response shape, source/size recommendation, show-only exception, validation disclosure,
+   response shape, source/size recommendation, show-only exception,
    warnings, cost, and reversibility. Include its fuzzy-dedup default or
    unresolved PII-actions note when applicable.
 
@@ -157,8 +149,7 @@ The workflow is the same regardless of whether a spec is provided upfront.
    **Iterative Synthetic Data Generation loop exception:** the calling plan
    must provide the execution lane. Treat that plan-selected lane as already
    confirmed and proceed without asking the user on each iteration. Still
-   disclose an above-ceiling validation gap and enforce every lane-specific
-   guardrail.
+   enforce every lane-specific guardrail.
 
    ⏸ Wait for the user's lane confirmation.
 
@@ -221,7 +212,7 @@ The workflow is the same regardless of whether a spec is provided upfront.
      the route derived from the user's source and known size, and do not invent
      a copy or shell workaround.
 
-   Reapply the routing reference's validation boundary, operator limits,
+   Reapply the routing reference's operator limits,
    warnings, cost/reversibility disclosures, background option, and local
    registration note. If the facts change the recommendation, ask the user to
    confirm the new lane and wait; otherwise continue with the existing
@@ -366,7 +357,12 @@ The workflow is the same regardless of whether a spec is provided upfront.
    For an API-lane run, use the capability-specific verification in
    `references/api-execution-flow.md`. CodeGen Job 1 records its job ARN,
    generated-source URI, and sample URI but has no output DataSet; full runs
-   record the job ARN and output DataSet(s). API runs have no local manifest.
+   record the job ARN and output DataSet(s). API runs have no local manifest —
+   the project's run log is their canonical record. List the run's job entries
+   with `run_log.py list --project-dir <project-dir> --kind job --step <step>`
+   (`../directory-management/overview.md` § *Run Log*), confirm the latest entry
+   has status `completed`, and reference its `job_arn` and output DataSet ARN(s)
+   in the summary.
 
    ⏸ Wait for user.
 
@@ -412,7 +408,7 @@ Notebook delivery:
 
 API lane (CreateJob DataTransformation):
 
-- `references/routing-and-guardrails.md` — Local-lane/API-lane routing, the validated whole-file boundary, the size thresholds (`LOCAL_CAP`, `API_CEILING`), and their provenance.
+- `references/routing-and-guardrails.md` — Local-lane/API-lane routing, the size threshold (`LOCAL_CAP`), and its provenance.
 - `references/api-execution-flow.md` — API-lane telemetry (required) and built-in operation / CodeGen / custom code (BYOC) execution via the `DataPreparer` pySDK.
 - `references/api-operator-configs.md` — Per-operator API Config schemas generated from the live runtime schema, engine defaults, and the LanguageFilter and PiiRedaction policies and evidence.
 - `references/operator-name-mapping.md` — Intent/synonym → API operator name mapping; the dedup/filter disambiguation dialogue.
@@ -430,7 +426,7 @@ Per-operation references (used by both delivery modes — same function bodies, 
 
 - `references/op_ingest.md`, `references/op_clean.md`, `references/op_filter.md`, `references/op_dedup.md`, `references/op_split.md`, `references/op_merge.md`, `references/op_schema_transform.md`.
 
-> **Writing transform scripts:** each LLM-driven op (`ingest`, `clean`, `filter`, `merge`, `schema_transform`) has its complete script-mode skeleton committed as the `# Cell`-formatted `code_templates/<op>_fn.py`. Its `op_*.md` reference points at that template: read it and copy it unchanged except the regions marked `# --- EDIT: ... ---`. The `# Cell N` markers are plain comments — the copied file still runs as a standalone `python3 <op>_fn.py` CLI script, and `test/template_structure/test_template_structure.py` validates the `# Cell` structure. Pre-built ops (`dedup`, `split`) have ready-made scripts under `scripts/` instead.
+> **Writing transform scripts:** each LLM-driven op (`ingest`, `clean`, `filter`, `merge`, `schema_transform`) has its complete script-mode skeleton committed as the `# Cell`-formatted `code_templates/<op>_fn.py`. Its `op_*.md` reference points at that template: read it and copy it unchanged except the regions marked `# --- EDIT: ... ---`. The `# Cell N` markers are plain comments — the copied file still runs as a standalone `python3 <op>_fn.py` CLI script. Pre-built ops (`dedup`, `split`) have ready-made scripts under `scripts/` instead.
 
 ## Iterative Synthetic Data Generation Training-Set Resolution
 

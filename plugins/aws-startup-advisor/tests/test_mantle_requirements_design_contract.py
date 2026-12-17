@@ -31,7 +31,8 @@ SCHEMA_DOCS = {
 GENERATE_FILES = {
     "assessment-generator": SKILLS / "bedrock-migration-assessment" / "scripts" / "generate-ai.py",
 }
-LLM_TO_BEDROCK_SKILL = SKILLS / "llm-to-bedrock" / "SKILL.md"
+LLM_TO_BEDROCK_EXECUTE = SKILLS / "llm-to-bedrock" / "references" / "execute.md"  # endpoint policy + Phase C, moved out of SKILL.md
+LLM_TO_BEDROCK_EXECUTE_PREP = SKILLS / "llm-to-bedrock" / "references" / "execute-prep.md"  # Phase B
 REPORT_GENERATOR = PLUGIN_ROOT / "agents" / "llm2bedrock-report-generator.md"
 DESIGN_FIXTURES = sorted((PLUGIN_ROOT / "fixtures" / "aws-design-ai").glob("*/aws-design-ai.json"))
 
@@ -92,8 +93,8 @@ def test_generate_echoes_the_requirement_or_the_assumption(doc: str) -> None:
 
 
 def test_llm_to_bedrock_skill_explains_how_a_mantle_requirement_is_learned() -> None:
-    text = _read(LLM_TO_BEDROCK_SKILL)
-    policy = _section(text, "## Endpoint policy (bedrock-runtime default)", "## Phase A")
+    text = _read(LLM_TO_BEDROCK_EXECUTE)
+    policy = _section(text, "## Endpoint policy (bedrock-runtime default)", "## Phase C — Execute")
     # Assess is bedrock-migration-assessment, whose only Clarify is the AI-only flow (Q10.5);
     # the gcp-to-aws full-flow question Q22b is not part of this skill any more.
     for token in ("ai_constraints.mantle_requirements", "Q10.5", "clarify-ai-only.md", "mantle_signals", "mantle_requirement",
@@ -103,7 +104,7 @@ def test_llm_to_bedrock_skill_explains_how_a_mantle_requirement_is_learned() -> 
     context = _section(text, "### The context block", "### C0 — Run-context gate")
     assert "Endpoint basis:" in context, "context block has no 'Endpoint basis:' line"
     assert "C6" in context.split("Endpoint basis:")[1][:400], "Endpoint basis line must scope itself to the C6 dispatch"
-    b1 = _section(text, "### B1 — Read Assess outputs", "### B2")
+    b1 = _section(_read(LLM_TO_BEDROCK_EXECUTE_PREP), "### B1 — Read Assess outputs", "### B2")
     assert "mantle_requirement" in b1 and "endpoint_assumption" in b1, "B1 must extract both fields from bedrock_models[]"
 
 

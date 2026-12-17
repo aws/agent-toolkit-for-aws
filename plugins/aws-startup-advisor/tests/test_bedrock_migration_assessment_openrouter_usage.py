@@ -85,8 +85,8 @@ def key_file(tmp_path: Path) -> Path:
 
 def _capture(monkeypatch, tmp_path, key_file, answers, *extra):
     api = FakeAPI(answers)
-    monkeypatch.setattr(USAGE, "opener", api)
-    monkeypatch.setattr(USAGE, "sleep", lambda s: None)
+    monkeypatch.setattr(USAGE.capture, "opener", api)
+    monkeypatch.setattr(USAGE.capture, "sleep", lambda s: None)
     code = USAGE.main(["capture", "--key-file", str(key_file), "--out-dir", str(tmp_path / "cap"), *extra])
     return code, api, json.loads((tmp_path / "cap" / "manifest.json").read_text())
 
@@ -144,7 +144,7 @@ def test_capture_exits(monkeypatch, tmp_path, key_file, answers, code, result) -
 def test_a_network_error_still_deletes_the_key_file(monkeypatch, tmp_path, key_file, capsys) -> None:
     for command in ("probe", "capture"):
         key_file.write_text(f"OPENROUTER_PROVISIONING_KEY={KEY}\n")
-        monkeypatch.setattr(USAGE, "opener", FakeAPI({"/credits": urllib.error.URLError("dns failure")}))
+        monkeypatch.setattr(USAGE.capture, "opener", FakeAPI({"/credits": urllib.error.URLError("dns failure")}))
         argv = [command, "--key-file", str(key_file)] + (["--out-dir", str(tmp_path / "cap")] if command == "capture" else [])
         with pytest.raises(urllib.error.URLError):
             USAGE.main(argv)
@@ -154,12 +154,12 @@ def test_a_network_error_still_deletes_the_key_file(monkeypatch, tmp_path, key_f
 
 
 def test_probe_lists_credits_and_workspaces_and_writes_nothing(monkeypatch, tmp_path, key_file, capsys) -> None:
-    monkeypatch.setattr(USAGE, "opener", FakeAPI(_full_answers()))
+    monkeypatch.setattr(USAGE.capture, "opener", FakeAPI(_full_answers()))
     before = sorted(tmp_path.iterdir())
     assert USAGE.main(["probe", "--key-file", str(key_file)]) == 0 and key_file.exists() and sorted(tmp_path.iterdir()) == before
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert lines == [{"total_credits": 100.0, "total_usage": 40.5}, {"workspace_id": "ws-1", "name": "Production", "slug": "prod"}]
-    monkeypatch.setattr(USAGE, "opener", FakeAPI({"/credits": 403}))
+    monkeypatch.setattr(USAGE.capture, "opener", FakeAPI({"/credits": 403}))
     assert USAGE.main(["probe", "--key-file", str(key_file)]) == 2 and not key_file.exists()
 
 
@@ -320,8 +320,8 @@ def test_reader_controller_and_clarify_wiring() -> None:
     for rule in ("| an `openrouter` gateway", "`references/phases/discover/discover-openrouter-api.md`", "[--usage $MIGRATION_DIR/openrouter-usage-profile.json]",
                  "whose source or gateway the profile has"):
         assert rule in CONTROLLER, rule
-    q3 = CLARIFY[CLARIFY.index("## Q3 "):CLARIFY.index("## Q4 ")]
-    q7 = CLARIFY[CLARIFY.index("## Q7 "):CLARIFY.index("## Q8 ")]
+    q3 = CLARIFY[CLARIFY.index("## Q3 "):CLARIFY.index("## Q5 ")]
+    q7 = CLARIFY[CLARIFY.index("## Q7 "):CLARIFY.index("## Q10.5 ")]
     assert "`overlap_excluded`" in q3 and "`byok_inference_included_usd`" in q3 and "spend_excludes_usd" in q3 and "`overlap_excluded`" in q7
 
 
@@ -468,7 +468,7 @@ def test_an_error_body_with_a_string_error_is_reported_not_raised(monkeypatch, s
 
     def opener(request, timeout=None):
         raise urllib.error.HTTPError(request.full_url, 500, "err", {}, io.BytesIO(b'{"error": "upstream down"}'))
-    monkeypatch.setattr(module, "opener", opener)
+    monkeypatch.setattr(module.capture, "opener", opener)
     with pytest.raises(RuntimeError, match="HTTP 500 upstream down"):
         getattr(module, function)("k", path, params)
 

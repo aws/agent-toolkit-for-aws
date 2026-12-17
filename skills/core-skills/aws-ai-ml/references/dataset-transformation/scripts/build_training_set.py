@@ -122,14 +122,14 @@ try:
     from dedup_filter import MinHasher, MinHashLSH, dedup_dataset
     from transform_helpers import copy_file, input_exists, iter_text_lines
 except Exception as _e:  # noqa: BLE001 - see comment above
-    copy_file = input_exists = iter_text_lines = None
-    MinHasher = MinHashLSH = dedup_dataset = None
+    copy_file = input_exists = iter_text_lines = None  # type: ignore[assignment]
+    MinHasher = MinHashLSH = dedup_dataset = None  # type: ignore[assignment, misc]
     _HELPER_IMPORT_ERROR = f"{type(_e).__name__}: {_e}"
 
 
-# Routing thresholds (LOCAL_CAP / API_CEILING) live in exactly one place —
+# The routing threshold (LOCAL_CAP) lives in exactly one place —
 # dataset-transformation/references/routing-and-guardrails.md. The agent reads
-# them from there when it routes local vs cloud; this script does not size
+# it from there when it routes local vs cloud; this script does not size
 # inputs or carry a copy of the numbers.
 
 
@@ -378,8 +378,7 @@ def select_iterations(
 
     ea = latest_error_analysis(run_dir)
     dc = ea.get("data_composition") if isinstance(ea.get("data_composition"), dict) else {}
-    assert dc is not None
-    inc = dc.get("include_iterations")
+    inc = dc.get("include_iterations")  # type: ignore[union-attr]
     if isinstance(inc, list) and inc:
         included = sorted(
             {int(i) for i in inc if isinstance(i, (int, float)) and 1 <= int(i) <= iteration}
@@ -389,7 +388,7 @@ def select_iterations(
         # error-analysis may publish excluded_iterations as dicts or as bare
         # ints; normalize to the {"iteration","reason"} shape _print_summary
         # expects so a plain-int list cannot crash it.
-        excluded = _normalize_excluded(dc.get("excluded_iterations"))
+        excluded = _normalize_excluded(dc.get("excluded_iterations"))  # type: ignore[union-attr]
         return sorted(included), excluded, "error-analysis"
 
     # No published selection: derive the same harmful-iteration rule locally from
@@ -543,7 +542,7 @@ def leakage_indices(
     hasher = MinHasher(num_perm=num_perm, ngram_size=ngram_size)
     lsh = MinHashLSH(threshold=threshold, num_perm=num_perm)
 
-    held_sigs: list = []
+    held_sigs: list[Any] = []
     for t in heldout_texts:
         if not t.strip():
             continue

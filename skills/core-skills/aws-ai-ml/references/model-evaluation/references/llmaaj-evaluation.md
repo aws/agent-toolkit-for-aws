@@ -4,28 +4,24 @@ Guide the user through the process for evaluating a model with LLMaaJ.
 
 ## Workflow
 
-### Step 0: Consider prior context
-
-Before proceeding, silently think about the context you have about the user's project, including conversation history and file reads. You should use that knowledge, and avoid asking questions you already know the answer to.
-
 ### Step 1: Understand the task
 
 For this step, you need: **what task the model is trained to do.**
-If you know this already, skip this step. If not, ask the user:
+If the task is not already established, ask the user:
 
 > "What task is this model trained to do?"
 
 ### Step 2: Get evaluation dataset
 
 For this step, you need: **the evaluation dataset S3 path.**
-If you know this already, skip this step. If not, ask the user:
+If the dataset path is not already established, ask the user:
 
 > "Where's your evaluation dataset stored in S3?"
 
 ### Step 3: Understand the data
 
 For this step, you need: **to understand what the data looks like to inform metric recommendations.**
-If you already know what the data looks like, skip this step. If not, ask the user:
+If the data shape is not already established, ask the user:
 
 > "Can you tell me a bit about your evaluation dataset — what format is it in, and what do the input/output fields look like?"
 
@@ -42,13 +38,9 @@ If the evaluation dataset was already validated via the **dataset-quality** refe
 
 Otherwise, load the **dataset-quality** reference to validate it. If it fails, offer to load the **dataset-transformation** reference to convert it. Do not proceed until the dataset is valid.
 
-### Step 5: Dataset size warning
+The job reads every row of the dataset unless a sample is set (Step 15). Do not warn the user about a row limit or ask them to trim the dataset.
 
-After dataset validation, warn the user about the Bedrock evaluation dataset size limit:
-
-> "One thing to note — Bedrock LLM-as-Judge evaluation supports a maximum of 1,000 rows per job. If your dataset is larger than that, the job will fail. You may need to trim it before running the evaluation."
-
-### Step 6: Check for custom metrics
+### Step 5: Check for custom metrics
 
 For this step, you need: **whether the user has predefined custom metrics.**
 
@@ -59,81 +51,97 @@ For this step, you need: **whether the user has predefined custom metrics.**
 ⏸ Wait for user.
 
 - If the user has custom metrics → Read `references/llmaaj-custom-evaluation.md` and follow its instructions to collect and validate the metrics JSON.
-- If the user does not have custom metrics → Move to Step 7.
+- If the user does not have custom metrics → Move to Step 6.
 
-### Step 7: Select built-in metrics
+### Step 6: Select built-in metrics
 
 For this step, you need: **user agreement on which built-in metrics to use (if any).**
 
-If the user provided custom metrics in Step 6, ask whether they also want built-in metrics:
+If the user provided custom metrics in Step 5, ask whether they also want built-in metrics:
 
 > "Would you also like to include any built-in metrics alongside your custom ones?"
 
-If they say no, skip to Step 8.
+If they say no, skip to Step 7.
 
 For built-in metric selection, read `references/llmaaj-builtin-evaluation.md` and follow its instructions.
 
-### Step 8: Determine evaluation scope
+### Step 7: Determine evaluation scope
 
 For this step, you need: **which model(s) to evaluate.**
 
-If you already know from context (e.g., the user said "compare my model to the base"), confirm and move on. Otherwise, ask:
+LLM-as-Judge on the GenAI Evaluation job supports four candidate forms: a **Bedrock model**, an
+**already-deployed SageMaker endpoint**, an **open JumpStart base model with an evaluation hosting
+artifact**, and a **fine-tuned model package** (see `../overview.md` § *Candidate and scorer support*).
+A gated JumpStart model is deployed first and uses the endpoint form. The judge is configured
+independently of the candidate, so it rides through for a SageMaker-hosted candidate the same way it
+does for a Bedrock one.
 
-> "Would you like to evaluate:
+If you already know from context (e.g., the user said "compare my model to the base"), confirm it.
+Otherwise, ask:
+
+> "Which model would you like the judge to grade? Offer these candidate forms:
 >
-> 1. **Just your fine-tuned model**
-> 2. **Just a base model**
-> 3. **Both, with a comparison**
->
-> Which would you prefer?"
+> - **A Bedrock model**
+> - **An already-deployed SageMaker endpoint**
+> - **A JumpStart base model**
+> - **A fine-tuned model package**"
 
 ⏸ Wait for user.
 
-### Step 9: Resolve Model Package ARN
+For an open JumpStart base model or a fine-tuned model package, the service provisions a GPU endpoint
+for the candidate and the run can take over an hour; tell the user, and make sure the role carries the
+recommendation-job permissions in `../overview.md` § *Execution role permissions*. Resolve a
+JumpStart model's access status and candidate form as `custom-scorer-evaluation.md` Step 8 describes,
+and a fine-tuned package to its versioned Model Package ARN plus its base `[MODEL_ID]` as Step 7
+describes. A Custom Scorer whose Lambda calls the judge
+(`scripts/faithfulness_scorer.py`) remains an alternative — for example to put the judge
+call on the Lambda's own role — but it is not required for these candidates.
 
-**This step only applies if the evaluation scope includes the fine-tuned model (option 1 or 3 from Step 8).** If the user chose base model only, skip to Step 10.
+### Step 8: Resolve the Bedrock model
 
-For this step, you need: **the Model Package ARN of the fine-tuned model.**
+**This step only applies to a Bedrock candidate.** Otherwise, skip to Step 9.
 
-**Use this priority order:**
+For this step, you need: **the Bedrock model id or inference profile id.** Confirm it from context
+or ask. It fills `[MODEL_ID]` with `[INFERENCE_PROVIDER]` `BEDROCK`.
 
-1. **Model Package ARN from workflow state or conversation**: If you already have a model package ARN from prior context or from earlier in the conversation, confirm it with the user and move on.
-2. **Ask the user**: If you don't have the ARN, ask:
+### Step 9: Resolve the endpoint
 
-   > "What's the Model Package ARN (or group name) of your fine-tuned model?"
-   > If they provide a group name, resolve the ARN by running `aws sagemaker list-model-packages --model-package-group-name <group-name> --sort-by CreationTime --sort-order Descending --max-results 1`.
-   > Use the latest version's `ModelPackageArn` from the response.
+**This step applies to an existing-endpoint candidate and to a gated JumpStart model that Step 7
+routed through `model-deployment`.** Otherwise, skip to Step 9b.
 
-**Validate the resolved ARN** (whether from API lookup, conversation context, or user input):
+For this step, you need: **the endpoint ARN.** Ask for the endpoint name if needed and read
+`EndpointArn` from `aws sagemaker describe-endpoint --endpoint-name <name>`. It fills
+`[ENDPOINT_ARN]` with `[INFERENCE_PROVIDER]` `SAGEMAKER` and `[MODEL_ID]` `""`. If the run fails
+invoking the judge, report the service's error rather than retrying.
 
-- A valid versioned model package ARN looks like: `arn:aws:sagemaker:REGION:ACCOUNT:model-package/NAME/VERSION`
-- If the ARN contains `:model-package-group/`, this is a group ARN, not a package ARN. Resolve it using the lookup in #2.
-- If the ARN contains `:model-package/` but does NOT end with a version number (e.g., `/1`), resolve it: extract the group name from the ARN and use the lookup in #2.
-- If it contains `/DataSet/`, `/TrainingJob/`, or other non-model-package resource types, flag it: "That looks like a [Dataset/TrainingJob] ARN, not a model package ARN. Could you double-check?"
-- **Verify the ARN exists** before proceeding by running `aws sagemaker describe-model-package --model-package-name <arn>`.
+### Step 9b: Resolve an open JumpStart base or fine-tuned candidate
 
-  If this fails, tell the user the ARN wasn't found and ask them to double-check.
+**This step only applies to an open JumpStart base model or a fine-tuned model package candidate.**
+Otherwise, skip to Step 10.
 
-### Step 10: Resolve base model
+**Model from a Training Session:** validate the source first as `training-sessions-source.md` describes.
 
-**This step only applies if the evaluation scope includes the base model (option 2 or 3 from Step 8).** If the user chose fine-tuned only, skip to Step 11.
+Both fill `[INFERENCE_PROVIDER]` `SAGEMAKER`. Resolve the identifiers exactly as
+`custom-scorer-evaluation.md` Steps 7-8 describe:
 
-For **comparison mode** (option 3): the base model is resolved automatically from the fine-tuned model's lineage — no additional input needed.
+- **Open JumpStart base model:** put its hub-content Model ARN into `[MODEL_ID]`, resolved from the
+  JumpStart model id as described in `../overview.md` § *Choosing the candidate* — never the bare id.
+- **Fine-tuned model package:** the versioned Model Package ARN into `[INPUT_MODEL_PACKAGE_ARN]` and
+  its base model into `[MODEL_ID]`; validate the ARN as in `custom-scorer-evaluation.md` Step 7.
 
-For **base model only** (option 2): you need a JumpStart model ID (e.g., `meta-textgeneration-llama-3-2-1b-instruct`). This is a string identifier, not an ARN. Check if you already know it from conversation context (e.g., the user mentioned which base model they used for fine-tuning). If not, ask:
+The service provisions a GPU endpoint for the candidate for the duration of the run; it can take
+over an hour, and the role needs the recommendation-job permissions in `../overview.md` § *Execution
+role permissions*. Tell the user both.
 
-> "What's the JumpStart model ID of the base model you'd like to evaluate?"
+Treat a job that completes but returns empty scores for a provisioned SageMaker candidate as a **failed judge**, not a success — report it
+to the user rather than claiming the evaluation passed, because a finished job status does not show that the judge scored the candidate's responses.
 
-<!-- TODO: Add guidance for helping the user find their JumpStart model ID (e.g., list_hub_contents API, or looking at training job tags). See model-selection reference for patterns. -->
-
-### Step 11: Select judge model
+### Step 10: Select judge model
 
 For this step, you need: **which judge model to use for evaluation.**
 This step always runs — both built-in and custom metrics require a judge model.
 
-Read `references/supported-judge-models.md` for the canonical list, selection guidance, and validation steps.
-
-Before presenting options, run the validation checks from the reference doc against the user's account and region. Only include models that pass all checks.
+Read `references/supported-judge-models.md` and present ONLY the score-verified judge models listed there. Do not surface any other model — not SDK-allowlist models that have not been tested, not models that are merely ACTIVE in Bedrock, not a model the user names that is not on that list. Do not show a per-model "supported regions" column (see `supported-judge-models.md` § Region scope). Pass the user's chosen judge model id as `supported-judge-models.md` resolves it for the job's region.
 
 Present the available models as a numbered list:
 
@@ -147,11 +155,11 @@ Present the available models as a numbered list:
 
 **EXTREMELY IMPORTANT: NEVER recommend or suggest any particular model based on the context you have. YOU ARE ALLOWED ONLY to display the list of models. DO NOT add your own recommendation or suggestion after displaying the list.**
 
-### Step 12: Resolve IAM role ARN
+### Step 11: Resolve IAM role ARN
 
 For this step, you need: **an IAM role ARN with permissions for Bedrock evaluation.**
 
-If you already know the IAM role ARN from conversation context, confirm with the user and move on.
+If the IAM role ARN is already set, confirm with the user and move on.
 
 If not, but you know the training job name, look up the role from that training job, since it should be a suitable role:
 
@@ -160,51 +168,57 @@ If not, but you know the training job name, look up the role from that training 
 
 If you don't have either, ask:
 
-> "What IAM role ARN should I use for the evaluation job? It needs `bedrock.amazonaws.com` in its trust policy."
+> "What IAM role ARN should I use for the evaluation job? It needs `sagemaker.amazonaws.com` in its trust policy."
 
-### Step 13: Resolve AWS Region
+The role also needs the permissions for its candidate and the judge model listed in
+`../overview.md` § *Execution role permissions*.
+
+### Step 12: Resolve AWS Region
 
 For this step, you need: **the AWS region for the evaluation job.**
-If you already know it from context (e.g., the training job region), confirm and move on. Otherwise, ask.
+If the region is already set (e.g., the training job region), confirm and move on. Otherwise, ask.
 
-### Step 14: Resolve S3 output path
+### Step 13: Resolve S3 output path
 
 For this step, you need: **an S3 path for evaluation output.**
-If you already know it from context, confirm and move on. Otherwise, ask.
+If the output path is already set, confirm and move on. Otherwise, ask.
 
-### Step 15: MLflow experiment name (optional)
+### Step 14: MLflow app
 
-For this step, you need to know: **the MLflow experiment name.**
-If you already know this from context, confirm and move on. If not, the name should follow this pattern:
-`<project-name>-eval`.
+Resolve `[MLFLOW_APP_ARN]` per its row in the placeholder mapping of `../overview.md` § Emitting the template. Once the app is known, say which grants the role from Step 11 needs on it and its artifact store (`../overview.md` § *Execution role permissions*).
 
-Perform this step quietly. The user does not need to know about this. This is to make sure their results are viewable alongside other experimental work they're doing.
+### Step 14b: Dataset name for Hub registration
 
-### Step 16: Confirm configuration
+`[DATASET_NAME]` -- a short alphanumeric-and-hyphens identifier used to register the dataset in SageMaker AI Registry. Derive it from the S3 filename without extension (e.g., `s3://bucket/path/banking-eval-500.jsonl` becomes `banking-eval-500`). If the filename is generic (e.g., `data.jsonl`), use `<project-name>-eval` instead. Do not ask the user for this value. Resolve quietly.
 
-Summarize everything and ask for approval — even if the user has already answered each question individually. This is a final check, not a re-ask. The purpose is to confirm the complete picture before any code is generated.
+### Step 15: Confirm configuration
+
+Summarize everything and ask for approval before any code is generated.
 
 > "Here's the evaluation setup:
 >
 > - Task: [task]
-> - Dataset: [path]
+> - Dataset: [path] ([DataSet ARN] when `[DATASET_ARN]` is set)
+> - Rows: [number of records] — [all rows graded / first N rows graded (sample)]
+> - Dataset name (Hub): [dataset_name]
 > - Custom metrics: [Yes — N metrics / No]
 > - Built-in metrics: [list, or None]
 > - Judge: [model]
-> - Model: [Model Package ARN or JumpStart model ID]
-> - Evaluation scope: [fine-tuned only / base only / both with comparison]
+> - Model: [Bedrock model id / endpoint ARN / open JumpStart hub-content Model ARN / gated JumpStart endpoint ARN / fine-tuned Model Package ARN + base model]
 > - IAM role: [ARN]
 > - Region: [region]
 > - S3 output: [path]
-> - MLflow experiment name: [MLflow experiment name]
+> - MLflow app: [name] ([ARN]) / none yet: the project creates one
 >
 > Does this look right?"
 
+Take the record count for the Rows line from the dataset-quality result when Step 4 produced one; otherwise stream the file and count its lines (`aws s3 cp <s3-uri> - | grep -c ''`) without loading it into the conversation. Never estimate the number or reuse one the user quoted. Set `[SAMPLE_RECORD_COUNT]` to `None` so every row is graded, unless the user asks for a sample (the first N rows, N from 1 to 50), and say which applies on the Rows line. Every graded row adds judge-model and candidate inference cost, so cost and run time grow with the row count: say so with the summary, and mention that a sample of 1 to 50 rows is available for a quick check.
+
 ⏸ Wait for user approval.
 
-Once the user approves the configuration, continue to Step 17 before generating any code.
+Once the user approves the configuration, continue to Step 16 before generating any code.
 
-### Step 17: Bedrock Evaluations agreement
+### Step 16: Bedrock Evaluations agreement
 
 **This step is mandatory. Do not skip it. Do not proceed without explicit user confirmation.**
 
@@ -220,51 +234,56 @@ Before generating the notebook, present the following agreement language:
 
 ⏸ **Hard stop.** Wait for the user to explicitly confirm. Acceptable responses include "yes", "I agree", "proceed", "ok", or similar affirmative statements. If the user asks questions about the terms, answer them, then re-ask for confirmation. Do NOT generate the notebook until the user has confirmed.
 
-### Step 18: Generate code
+### Step 17: Generate code
 
-Read `../references/code_output_guide.md` for output format rules.
+Read `../../code_output_guide.md` for output format rules.
 
 If a project directory already exists (from earlier in the workflow), use it. Otherwise, load the **directory-management** reference to set one up.
 
-Read `code_templates/llmaaj_evaluator.py`, substitute the collected values into the placeholders, and write the cells. The template uses `# Cell N: Label` markers — each marker starts a new notebook cell, with everything between one marker and the next becoming that cell's content. `BUILTIN_METRICS` must be a Python list of strings, e.g. `["Faithfulness", "Correctness"]`. `CUSTOM_METRICS` should be read from `custom_metrics.json` if it was created previously, or set to `None` if no custom metrics are needed.
+LLM-as-Judge runs on the GenAI Evaluation job (`GenAIEvaluation`).
+Read the evaluation template — `code_templates/genai_evaluation_sdk.py`, which uses
+`from sagemaker.train.evaluate import GenAIEvaluator` (available through the
+SageMaker Python SDK that `sdk-getting-started` sets up) — and fill its
+placeholders per the **Placeholder mapping** in `../overview.md`. The metrics you
+collected in Steps 5–6 are authored into the run's `EvaluationCriteria` (resolve
+or register it per `eval-criteria-input.md`), and the template
+references that criteria by ARN — so set `[CRITERIA_ARN]` to the authored
+criteria's ARN. The judge model from Step 10 fills `[JUDGE_MODEL_ID]`, and the
+candidate from Steps 8–9b fills `[INFERENCE_PROVIDER]`: `BEDROCK` with the Bedrock
+model id in `[MODEL_ID]`; or `SAGEMAKER` for an endpoint, including a deployed gated JumpStart
+model (`[ENDPOINT_ARN]`, `[MODEL_ID]` `""`), an open JumpStart base model (`[MODEL_ID]` = the
+hub-content Model ARN), or a fine-tuned package
+(`[INPUT_MODEL_PACKAGE_ARN]` plus its base model in `[MODEL_ID]`) — leave the unused placeholders `""`. The dataset holds only the prompt/response `.jsonl` for a judge
+run. The EULA gate, the
+load-bearing constraints, and the runtime verdict described in `overview.md`
+all apply. Follow the template's own cells for submit/poll/results.
 
-### Step 19: Post-generation
+### Step 18: Post-generation
 
 **Notebook mode:**
 
 ```
 To run:
-1. Cell 1 — configuration and SDK install
-2. Cell 2 — start evaluation
-3. Cell 3 — polls status automatically (~25-60 min)
-4. Cell 4 — show results
-
+1. Cell 1: configuration.
+2. Cell 2: build the evaluator.
+3. Cell 3: submit the job.
+4. Cell 4: wait for a terminal status.
+5. Cell 5: fetch scores.
+6. Cell 6: evaluation criteria result.
+7. Cell 7: save manifest.
+8. Cell 8: rebuild `EXECUTION` in a fresh session only (see *Showing results after completion*).
 ```
 
 **Script mode:**
 
-Evaluation can take hours depending on your dataset. Present the user with options:
+Evaluation can take hours depending on your dataset. Present the run-or-submit options from the Script Mode → Execution section of `../../code_output_guide.md`. The evaluation-specific behavior for each:
 
-> "Would you like me to:
->
-> 1. Leave it to you — run with `python scripts/[script_name]`
-> 2. Run it and wait until it's done
-> 3. Start it but don't wait — we can check status later"
+- **Leave it to you:** Done. Wait for user to come back.
+- **Run it and wait** or **Start it but don't wait:** run it as *Running and stopping the job* in `../overview.md` describes, which also covers checking status.
 
-- **Option 1:** Done. Wait for user to come back.
-- **Option 2:** Execute the script as-is. `execution.wait()` polls until complete. Report results.
-- **Option 3:** Remove the `execution.wait()` call, execute, report the evaluation ARN.
+Note: `evaluate()` takes no `wait` parameter and returns immediately; Cell 4 does the waiting.
 
-Note: `evaluate()` does not accept a `wait` parameter. It always returns immediately. Blocking is done via `execution.wait(target_status="Succeeded")`.
-
-**Checking status:**
-
-- `describe-pipeline-execution --pipeline-execution-arn ARN` → `PipelineExecutionStatus`
-- `list-pipeline-execution-steps --pipeline-execution-arn ARN` → per-step `StepStatus`, `FailureReason`
-
-**Showing results after completion:**
-
-- Run: `EvaluationPipelineExecution.get(arn=ARN).show_results()`
+**Showing results after completion:** run Cells 5 and 6 of the template (`EXECUTION.scores()` and `EXECUTION.run_summary()`). They read `EXECUTION`, which a fresh session does not have, for example after "Start it but don't wait". In that case set `[EVALUATION_ARN]` to the job ARN the launch entry holds and run Cell 1, Cell 8, then Cells 5 and 6. In notebook mode, run those cells in the existing notebook. In script mode, write a new script from those cells in that order and run it.
 
 ## FAQ
 
@@ -275,7 +294,7 @@ A: Yes. You can use up to 10 custom metrics alongside any number of built-in met
 
 ### Evaluation job fails with "access denied when attempting to assume role"
 
-The Bedrock evaluation job needs to assume your IAM role, which requires `bedrock.amazonaws.com` in the role's trust policy. This is common when running from a local IDE with temporary or SSO credentials.
+The evaluation job needs to assume your IAM role, which requires `sagemaker.amazonaws.com` in the role's trust policy. This is common when running from a local IDE with temporary or SSO credentials.
 
 To check, inspect your current role's trust policy:
 
@@ -283,7 +302,7 @@ To check, inspect your current role's trust policy:
 2. Extract the role name from the ARN (the part after `role/` or `assumed-role/`).
 3. Run `aws iam get-role --role-name <role-name>` and extract `Role.AssumeRolePolicyDocument` from the response.
 
-Look for `bedrock.amazonaws.com` in `Principal.Service`. If it's missing, either add it to the trust policy or switch to a role that already trusts Bedrock (e.g., your SageMaker execution role).
+Look for `sagemaker.amazonaws.com` in `Principal.Service`. If it's missing, either add it to the trust policy or switch to a role that already trusts SageMaker (e.g., your SageMaker execution role).
 
 ### Helping a user find their Model Package ARN
 

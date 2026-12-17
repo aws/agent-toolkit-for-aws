@@ -37,7 +37,7 @@ def split_s3(uri: str) -> tuple:
 def _keys(s3: Any, folder: str, delimiter: Optional[str] = None) -> List[str]:
     bucket, prefix = split_s3(folder)
     extra = {"Delimiter": delimiter} if delimiter else {}
-    found: list = []
+    found: list[str] = []
     for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix, **extra):
         found.extend(f"s3://{bucket}/{p['Prefix']}" for p in page.get("CommonPrefixes", []))
         found.extend(f"s3://{bucket}/{o['Key']}" for o in page.get("Contents", []))

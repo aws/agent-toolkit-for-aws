@@ -74,7 +74,7 @@ def generic_id_field(records: List[dict]) -> Optional[str]:
 def duplicate_rows(records: List[dict], id_field: str) -> dict:
     """{id: [the 1-based row numbers of every record with it]} for each id two or more
     records share, compared as strings."""
-    rows: dict = {}
+    rows: dict[str, list[int]] = {}
     for i, r in enumerate(records, 1):
         v = r.get(id_field) if isinstance(r, dict) else None
         if v is not None and not (isinstance(v, str) and not v.strip()):
@@ -142,7 +142,7 @@ def join_problems(
         for r in dataset
         if id_field and isinstance(r, dict) and r.get(id_field) is not None
     }
-    hash_rows: dict = {}
+    hash_rows: dict[str, list[int]] = {}
     seen, feedback_dups, unmatched, position_joined = set(), [], [], []
     for row in feedback:
         if not isinstance(row, dict):

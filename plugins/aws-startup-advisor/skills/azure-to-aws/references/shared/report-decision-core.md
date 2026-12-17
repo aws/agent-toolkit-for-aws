@@ -87,6 +87,7 @@ Declared add-ons on top of the canonical contract — rules that exist only beca
 - **Startup-program artifact check:** _Full mode only:_ after Generate, run `scripts/validate-startup-program-artifacts.py --migration-dir $MIGRATION_DIR`. (Decision mode: the Activate wording rules above still apply to the rendered content; the script runs when the Generate artifacts it checks exist.)
 - **AI-stale complexity (Timeline, full mode):** when infrastructure was classified Large solely because AI coexists, treat that as an invalid stale classification and re-run complexity sizing before rendering the timeline.
 - **Deferred-services example:** the `exec-tco` deferred-services exclusion names Synapse / Data Factory as its example.
+- **Integration check (full mode, combined runs):** `migration-report.html` carries `<section id="integration-validation">` when the run has `integration-validation.json`. A script inserts it, not the renderer: see `references/vendored/report/report-integration-validation.md`. Do not render it by hand.
 
 ## Declared exceptions
 

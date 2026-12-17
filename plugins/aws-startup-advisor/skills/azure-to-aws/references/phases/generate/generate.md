@@ -59,6 +59,8 @@ _preconditions:
     _on_failure: _halt_and_inform
   - _check_single_active_phase: true
     _on_failure: _halt_and_inform
+  - _assert: "region-availability.json, when present and current, has region_verdict ok or unverified. Current means its target_region equals preferences.json `global.target_region.value` and its services[].aws_service values are exactly the distinct `aws_service` strings of aws-design.json `services[]`; a file that is not current describes another design (Region or services changed since it was written): ignore it, tell the user the Region check is out of date for this design and that re-running Design refreshes it, and continue. A blocked verdict on a current file stops Generate (Terraform for a service the Region does not offer cannot apply): tell the user which services, and offer another Region (re-run Design) or removing them. An absent file means Design ran before the check existed; say the Region was not checked and continue."
+    _on_failure: _halt_and_inform
   - _assert: "preferences.json exists and validates. WHEN the run has an infra track (azure-resource-inventory.json was produced at Discover): aws-design.json, estimation-infra.json, and azure-resource-inventory.json also exist and validate as JSON — an aws-design.json whose services[] is empty because every resource was deferred or skipped is still an infra track and takes the baseline-only path (core files + baseline.tf). WHEN the run is AI-only / app-code-only (no azure-resource-inventory.json): those infra artifacts are ABSENT and instead ai-workload-profile.json, aws-design-ai.json, and estimation-ai.json exist and validate. A run with NEITHER an infra design nor an AI design is unrecoverable."
     _on_failure: _unrecoverable
   - _assert: "WHEN the run has an infra track: estimation-infra.json projected_costs._premium_basis and projected_costs._optimized_basis are both present. If either is absent the file predates the current Premium / Optimized definitions: tell the user its Premium and Optimized figures were produced under the earlier tier definitions and offer to re-run Estimate first (a user-confirmed re-run, never a silent repair; set phases.estimate and phases.generate back to pending only if they accept). If they decline, continue, and the report's reading guide states the earlier-definitions notice (report-decision-core.md, How to read cost tiers) instead of the new derivations."
@@ -87,6 +89,8 @@ _postconditions:
   - _assert: "no secret VALUE from the inventory appears in any generated artifact; secrets are emitted as Secrets Manager references"
     _on_failure: _halt_and_inform
   - _assert: "WHEN the AI track runs on the assessment route (ai-workload-profile.json exists, its summary.ai_source is not 'other', and ai-handoff.json exists with a status other than deferred): ai-handoff.json has through 'generate', and generation-ai.json and every ai-migration/ file ai-handoff.json artifacts lists exist with the SHA-256 recorded there. On the traditional_ml route (summary.ai_source 'other'): there is no generation-ai.json and no ai-migration/ directory, and generation-warnings.json has one ai_artifacts_not_generated entry per aws-design-ai.json design_blocks[] entry. WHEN the AI track is deferred or absent: there is no generation-ai.json and no ai-migration/ directory (§ Step: AI track)"
+    _on_failure: _halt_and_inform
+  - _assert: "WHEN the run has an infra track, ai-workload-profile.json exists with a summary.ai_source other than 'other', and ai-handoff.json does not have status deferred (a combined run; a missing ai-handoff.json counts, and fails the AI track): integration-validation.json exists with verdict `passed`, written by the main-window integration check (§ Step: Run the phase, step 7), and migration-report.html carries the integration-validation section that check inserted. On every other path integration-validation.json does not exist."
     _on_failure: _halt_and_inform
   - _assert: "WHEN STARTUP_PROGRAMS.md exists: preferences.json has startup_constraints.startup_program_status or ai_constraints.ai_monthly_spend, and the main-window startup-program check in § Step: Run the phase printed STARTUP_OK"
     _on_failure: _halt_and_inform
@@ -163,7 +167,7 @@ fragment's own `## Status`, not this line, for its emitter detail.
 ## Step: Run the phase
 
 Steps 4–5 are the phase's WORK and are dispatched to the file-only `rw` worker. Steps 1–3
-and steps 6–8 run in the MAIN window — the worker cannot invoke skills or run
+and steps 6–9 run in the MAIN window — the worker cannot invoke skills or run
 `terraform`/`python`.
 
 1. Verify the entry gate, including `run_mode`.
@@ -187,7 +191,17 @@ and steps 6–8 run in the MAIN window — the worker cannot invoke skills or ru
    gcp-to-aws's `generate.md` owns validation inline in its main window:
    - Invoke the `tf-best-practices` skill for the post-writing validation context, passing
      `$MIGRATION_DIR/terraform` — the DIR only (the caller owns the report, just as gcp
-     passes only the terraform DIR to the skill). Treat it as a black box: run the
+     passes only the terraform DIR to the skill) — plus the **declared compliance regime set**
+     as the validation-context `compliance` signal — the declared regime array read from
+     `preferences.json` → `design_constraints.compliance.value` (the `{disposition, value,
+     default}` wrapper's `value` array, not the wrapper itself), lowercased, with
+     `none`/`unknown`/absent dropped. This normalization is restated here rather than deferred
+     to Step 3.0, which applies the authoring posture but does not itself define it. The skill
+     forwards the set to the policy gate as a single comma-separated `--compliance <tokens>`
+     argument (one argument: `pci,hipaa` — never `"pci hipaa"` or `pci;soc2`, which the gate
+     reads as one unrecognized token) and the gate verifies the compliance-conditional controls
+     Step 3.0 emitted; when the set is empty,
+     pass nothing and the gate invocation is unchanged. Treat it as a black box: run the
      fmt/init/validate stages where available, and the zero-dependency policy checker,
      which **runs regardless of the offline path** (a provider-registry outage skips
      `terraform validate` but never the policy gate).
@@ -201,15 +215,39 @@ and steps 6–8 run in the MAIN window — the worker cannot invoke skills or ru
      pin the skill's raw verdict path as the report.
    - An unresolved `POLICY_FAIL` the user does not `skip`/`abort` sets `status: policy_failed`
      and blocks completion (the `_postconditions` `_assert`).
-7. **Startup-program check — MAIN WINDOW.** When `STARTUP_PROGRAMS.md` exists, run
+7. **Integration check — MAIN WINDOW, after step 6 and on every path.** Run
+   `python3 "$PLUGIN_ROOT/scripts/integration-validation.py" write "$MIGRATION_DIR" --host azure-to-aws`.
+   It prints JSON whose `mode` says whether this is a combined run (`combined`: an infra track, an
+   AI profile whose `summary.ai_source` is not `other`, and an AI handoff that is not `deferred`).
+   Only a combined run gets `integration-validation.json`; every other mode writes nothing and
+   removes a stale file. On a combined run, first run the bedrock-migration-assessment Access check
+   against this run so the model-access section carries the per-model table for the current design:
+   `python3 "<BMA_BASE>/scripts/access-check.py" "$MIGRATION_DIR" --availability "$BMA_DIR/model-availability.json" --region <target Region> --out "$MIGRATION_DIR/access-readiness.json"`
+   (`$MIGRATION_DIR` holds `aws-design-ai.json` and `preferences.json` after `accept`, which is all
+   it reads, and it makes no AWS call; `$BMA_DIR/model-availability.json` is the founder's capture
+   from the assessment's Access check — drop `--availability` when that file does not exist). Run it
+   every time: it rewrites `access-readiness.json` from the current `aws-design-ai.json`, so a
+   re-accepted design cannot leave an earlier run's models showing as reachable; with the capture the
+   rows show real reachability, without it they read "Not verified" (see
+   `references/vendored/report/report-integration-validation.md` § How the run directory gets
+   access-readiness.json). Then run
+   `python3 "$PLUGIN_ROOT/scripts/integration-validation.py" report "$MIGRATION_DIR"`, which
+   inserts, replaces or removes the integration check section of `migration-report.html`
+   (`references/vendored/report/report-integration-validation.md`; the worker never writes it). On line 5 of § Step: AI track (the assessment route), on the infra and the AI-only path alike, then run `python3 "<BMA_BASE>/scripts/report-ai.py" host-section "$MIGRATION_DIR"`: `<BMA_BASE>` is the `bma_base` path the handoff probe printed in this phase (`references/shared/ai-handoff.md` § Paths; run the probe again if this window does not have it). The script inserts bedrock-migration-assessment's model mapping, cost and workload tables into `appendix-ai`; you do not edit the HTML. The same command adds the unranked "AI migration risks" group at the end of `exec-risks` and, at the end of `appendix-glossary`, the AI terms the report uses and its glossary does not define. After any later change to the report, run the command again before the validator: the AI terms block records the rest of the report. A non-zero exit means the block was not inserted: show `error` and `detail` and go on to the validator, which then fails the report. When a readability or executive-vocabulary failure quotes words inside one of these blocks, do not edit the block, because the next run puts the words back: the words come from `aws-design-ai.json` or `generation-ai.json`, so have bedrock-migration-assessment redo the phase that wrote that file with the sentence reworded, run the handoff's `accept` step again (`references/shared/ai-handoff.md`), then run this command again. Then
+   run the report validator with the arguments of `generate-artifacts-report.md` Step 5 (a re-run off the assessment route, because
+   the report changed; the first and only run on it, where Step 5 leaves it to this step), and branch on its exit code as Step 5 does. `write` exit `1` (verdict `failed`): show each `failures[]` entry's `file`
+   and `fix`, emit `GATE_FAIL | phase=generate | field=integration-validation.json | reason=integration_failed`,
+   and stop; do **NOT** edit the AI copies or the file to pass. Any other non-zero exit from either
+   command: show `error` and `message` and stop.
+8. **Startup-program check — MAIN WINDOW.** When `STARTUP_PROGRAMS.md` exists, run
    `python3 "$PLUGIN_ROOT/scripts/validate-startup-program-artifacts.py" --migration-dir "$MIGRATION_DIR"`.
    Exit `0` (`STARTUP_OK`): continue. Exit `1` (`STARTUP_FAIL`): show its lines, emit
    `GATE_FAIL | phase=generate | fragment=startup-programs | reason=startup_program_status`, and stop.
    Any other exit code: tell the user the check was skipped and never record it as a pass.
-8. Evaluate `_postconditions`. On all-pass emit `HANDOFF_OK` and advance to
+9. Evaluate `_postconditions`. On all-pass emit `HANDOFF_OK` and advance to
    `complete`; on any failure emit `GATE_FAIL` and stop.
 
-On an AI-only run there is no `terraform/`, so step 6 does not run and `validation-report.json` is not written.
+On an AI-only run there is no `terraform/`, so step 6 does not run and `validation-report.json` is not written; step 7 still runs and writes no file.
 
 ## Step: AI track
 
@@ -224,7 +262,7 @@ The main window runs this step before the artifact pre-check (§ Step: Run the p
 On line 5, name in the completion summary each `ai-migration/` file `ai-handoff.json` `artifacts` lists, and the traditional AI items the Estimate summary named, which have no AI migration artifact.
 
 **Write the web-handoff summary (fail-open), only after `HANDOFF_OK`:** run
-`python3 "$PLUGIN_ROOT/scripts/emit-plan-json.py" --migration-dir "$MIGRATION_DIR" --plugin-json "$PLUGIN_ROOT/.claude-plugin/plugin.json"`
+`python3 "$PLUGIN_ROOT/scripts/emit-plan-json.py" --migration-dir "$MIGRATION_DIR" --plugin-json "$PLUGIN_ROOT/.claude-plugin/plugin.json" --schema-version 2`
 (absolute paths — cwd must not be load-bearing). It reads the estimate artifacts and
 writes `$MIGRATION_DIR/plan.json`, the uploadable handoff file, printing `PLAN_OK | …`
 or `PLAN_SKIP | reason=…`. This is an optional enhancement, never a gate: on any skip

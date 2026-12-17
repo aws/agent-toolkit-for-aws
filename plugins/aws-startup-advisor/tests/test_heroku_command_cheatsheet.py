@@ -20,8 +20,35 @@ from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 GENERATE = PLUGIN_ROOT / "skills" / "heroku-to-aws" / "references" / "phases" / "generate"
-DOCS = (GENERATE / "generate-docs.md").read_text(encoding="utf-8")
-TERRAFORM = (GENERATE / "generate-terraform.md").read_text(encoding="utf-8")
+DOCS = "\n".join(
+    (GENERATE / name).read_text(encoding="utf-8")
+    for name in (
+        "generate-design-flags.md",
+        "generate-docs.md",
+        "generate-docs-prereq-cnb-template.md",
+        "generate-docs-dns-route53-template.md",
+        "generate-docs-deploy-beanstalk-template.md",
+        "generate-docs-deploy-fargate-template.md",
+        "generate-docs-rollback-database-template.md",
+        "generate-docs-data.md",
+        "generate-docs-phase2-template.md",
+    )
+)
+TERRAFORM = "\n".join(
+    (GENERATE / name).read_text(encoding="utf-8")
+    for name in (
+        "generate-terraform.md",
+        "generate-terraform-vpc-existing.md",
+        "generate-terraform-vpc-new.md",
+        "generate-terraform-fargate.md",
+        "generate-terraform-database.md",
+        "generate-terraform-cache.md",
+        "generate-terraform-messaging.md",
+        "generate-terraform-finish.md",
+        "generate-terraform-beanstalk.md",
+        "generate-terraform-dns.md",
+    )
+)
 
 HEADING = "## Day-to-day commands: Heroku → AWS"
 DEFERRED_GUARD = "{{IF deferred_addons.length > 0}}"

@@ -1015,6 +1015,14 @@ INIT_NO_RELEASES_MATCH = '''Error: Failed to query available provider packages
 Could not retrieve the list of available versions for provider hashicorp/aws:
 no available releases match the given constraints ~> 5.80
 '''
+INIT_CLIENT_TIMEOUT = '''Error: Failed to query available provider packages
+
+Could not retrieve the list of available versions for provider
+registry.terraform.io/hashicorp/aws: the request failed after 2 attempts,
+please try again later: Get
+"https://registry.terraform.io/v1/providers/hashicorp/aws/versions":
+net/http: request canceled (Client.Timeout exceeded while awaiting headers)
+'''
 
 
 @pytest.mark.parametrize(
@@ -1029,6 +1037,7 @@ no available releases match the given constraints ~> 5.80
         pytest.param(INIT_INVALID_CONFIGURATION, None, id="invalid-provider-configuration"),
         pytest.param(INIT_LOCK_FILE_MISMATCH, None, id="lock-file-mismatch"),
         pytest.param(INIT_NO_RELEASES_MATCH, None, id="no-available-releases"),
+        pytest.param(INIT_CLIENT_TIMEOUT, "provider_registry_unavailable", id="client-timeout-awaiting-headers"),
         pytest.param(INIT_MIXED_DNS_AND_CHECKSUM, None, id="dns-plus-checksum-rejected-wins"),
         pytest.param("registry.terraform.io timeout connection", None, id="bare-substrings-are-not-enough"),
         pytest.param("", None, id="empty-output"),
@@ -1155,16 +1164,16 @@ def test_workshop_canonical_and_all_four_consumers_are_byte_identical() -> None:
 def test_feedback_privacy_contract_is_allowlist_first_and_non_gating() -> None:
     collect = (SKILL_ROOT / "references/phases/feedback/feedback-collect.md").read_text(encoding="utf-8")
     assemble = (SKILL_ROOT / "references/phases/feedback/feedback-assemble.md").read_text(encoding="utf-8")
-    assert "Ask exactly five optional questions" in collect
-    assert collect.count("prefer_not_to_answer") == 5
-    assert "Construct the allowlisted object from counts; never copy then redact" in collect
-    for excluded in ("names and IDs", "paths", "domains/URLs", "repository data", "account/email data", "configuration or environment names/values", "source snippets"):
+    assert "Build the link from exactly four query parameters" in collect
+    assert "Add no other parameter" in collect
+    assert "do not persist free text" in collect
+    for excluded in ("names and IDs", "paths", "repository data", "account/email data", "configuration or environment names/values", "costs"):
         assert excluded in collect
     assert "set only `phases.feedback: \"completed\"`" in assemble
     assert "never changes the Done-versus-Generate decision" in assemble
     feedback_phase = (SKILL_ROOT / "references/phases/feedback/feedback.md").read_text(encoding="utf-8")
     assert "no `_advances_to` and no `_gates`" in feedback_phase
-    assert "There is no retry prompt and no second offer after Generate" in feedback_phase
+    assert "There is no retry prompt and no second offer." in feedback_phase
 
 
 def _load_script_module(path: Path, name: str):

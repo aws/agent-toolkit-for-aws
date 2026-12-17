@@ -65,9 +65,11 @@ PREFS_OBJECTS = ("global", "design_constraints", "metadata", "startup_constraint
 CHOSEN_BY = {"DETECTED": "extracted", "ESSENTIAL": "user"}
 # bedrock-migration-assessment schema-preferences.md constraint catalog: question text and design_consequence per host answer.
 HOST_QUESTIONS = {"target_region": "Which AWS Region should this migration target?",
-                  "compliance": "Do you have any compliance or regulatory requirements?"}
+                  "compliance": "Do you have any compliance or regulatory requirements?",
+                  "data_classification": "What kinds of sensitive data does this workload store or process?"}
 HOST_CONSEQUENCES = {"target_region": "Bedrock resources deploy in {}; model availability is checked for this region",
-                     "compliance": "{} gates Bedrock models, regions, and logging"}
+                     "compliance": "{} gates Bedrock models, regions, and logging",
+                     "data_classification": "{} widens the Bedrock Guardrail's managed sensitive-information filter"}
 FIXES = {"inventory_unreadable": "; run azure-to-aws Discover again", "legacy_unreadable": "; run azure-to-aws Discover again",
          "preferences_unreadable": "; run azure-to-aws Clarify again", "handoff_unreadable": "; run route and convert again",
          "host_answers_unreadable": "; run host-answers again", "scan_unreadable": "; scan the code with bedrock-migration-assessment again"}
@@ -532,6 +534,9 @@ def _host_answer(field: str, row: Any) -> dict | None:
         if not (isinstance(value, list) and all(isinstance(v, str) for v in value)):
             return None
         value = value or ["none"]
+    if field == "data_classification":
+        if not (isinstance(value, list) and all(isinstance(v, str) for v in value)) or not value:
+            return None
     disposition = row.get("disposition")
     chosen_by = CHOSEN_BY.get(disposition) or (("default" if row.get("value") == row.get("default") else "user")
                                                 if disposition == "PROPOSED" else None)
@@ -554,7 +559,7 @@ def _host_constraints(azure_dir: Path) -> dict:
         raise HandoffError("preferences_missing", "this run moves infrastructure but has no preferences.json; run azure-to-aws Clarify first")
     prefs = _azure_prefs(prefs_path)
     out = {}
-    for field, section in (("target_region", "global"), ("compliance", "design_constraints")):
+    for field, section in (("target_region", "global"), ("compliance", "design_constraints"), ("data_classification", "design_constraints")):
         answer = _host_answer(field, (prefs.get(section) or {}).get(field))
         if answer is not None:
             out[field] = answer
@@ -611,9 +616,35 @@ def host_answers(azure_dir: Path, bma_dir: Path, stop_after: str) -> dict:
         record.pop("through", None)
         record.update(status="in_progress", artifacts={})
     _write_json(record_path, record)
-    _write_json(held_path, {"host_skill": HOST_SKILL, "infrastructure_moves": _has_infrastructure(azure_dir),
-                            "stop_after": stop_after, "design_constraints": constraints})
-    return {"ok": True, "assessment_dir": bma_dir.name, "stop_after": stop_after, "host_answers": sorted(constraints)}
+    doc = {"host_skill": HOST_SKILL, "infrastructure_moves": _has_infrastructure(azure_dir),
+           "stop_after": stop_after, "design_constraints": constraints}
+    carried = _access_offer_of(held)  # a resumed handoff keeps whether the access request was already offered
+    if carried is not None:
+        doc["access_offer"] = carried
+    _write_json(held_path, doc)
+    return {"ok": True, "assessment_dir": bma_dir.name, "stop_after": stop_after, "host_answers": sorted(constraints), "access_offer": carried}
+
+
+def _access_offer_of(held: Any) -> dict | None:
+    """The valid access_offer carried in a host-answers.json, or None. PROPOSED (PR 5 of #933)."""
+    value = held.get("access_offer") if isinstance(held, dict) else None
+    if isinstance(value, dict) and not set(value) - {"offered", "started"} and isinstance(value.get("offered"), bool) \
+            and isinstance(value.get("started", False), bool):
+        return {"offered": bool(value.get("offered")), "started": bool(value.get("started"))}
+    return None
+
+
+def access_offer(bma_dir: Path, started: bool) -> dict:
+    """Record on the open handoff that the host offered the early Bedrock model-access request this
+    run (and whether the user started it), so the assessment offers it once. PROPOSED (PR 5 of #933)."""
+    held_path = bma_dir / "host-answers.json"
+    held = _held_record(held_path)
+    if not isinstance(held, dict):
+        raise HandoffError("handoff_not_open", "no readable host-answers.json to record the access offer on; run host-answers first")
+    prev = _access_offer_of(held) or {}
+    held["access_offer"] = {"offered": True, "started": bool(started) or bool(prev.get("started"))}
+    _write_json(held_path, held)
+    return {"ok": True, "access_offer": held["access_offer"]}
 
 
 def accept(azure_dir: Path, bma_dir: Path, through: str) -> dict:
@@ -750,6 +781,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("azure_dir", type=Path)
     p.add_argument("bma_dir", type=Path)
     p.add_argument("--through", choices=tuple(THROUGH_FILES), required=True)
+    p = sub.add_parser("access-offer", help="record that the early Bedrock model-access request was offered this run")
+    p.add_argument("bma_dir", type=Path)
+    p.add_argument("--started", action="store_true", help="the user chose to start the request (routed to bedrock-model-access-for-startups)")
     args = parser.parse_args(argv)
     try:
         if args.command == "probe":
@@ -762,6 +796,8 @@ def main(argv: list[str] | None = None) -> int:
                 result = convert(args.azure_dir, args.scan)
             elif args.command == "host-answers":
                 result = host_answers(args.azure_dir, args.bma_dir, args.stop_after)
+            elif args.command == "access-offer":
+                result = access_offer(args.bma_dir, args.started)
             else:
                 result = accept(args.azure_dir, args.bma_dir, args.through)
             code = 0

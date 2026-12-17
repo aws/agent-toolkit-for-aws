@@ -138,7 +138,7 @@ def _bucket_owner(expected_bucket_owner: Optional[str]) -> str:
             "credentials and a Region (AWS_REGION or AWS_DEFAULT_REGION), or "
             "pass expected_bucket_owner."
         ) from e
-    return str(_caller_account_id)
+    return _caller_account_id  # type: ignore[return-value]
 
 
 def is_s3(path: str) -> bool:
@@ -364,7 +364,7 @@ def init_manifest(
         run_number=run_number,
         spec_input=spec_input,
         final_output=final_output,
-        hub_content_arn=hub_content_arn,
+        hub_content_arn=hub_content_arn,  # type: ignore[arg-type]
     )
     writer.set_status("partial")
     writer.write()
@@ -456,7 +456,7 @@ def record_step(
         instruction=instruction if instruction is not None else "",
         input_records=input_records,
         output_records=output_records,
-        output_path=output_path,
+        output_path=output_path,  # type: ignore[arg-type]
         parameters=merged_parameters,
     )
     writer.set_status("partial")

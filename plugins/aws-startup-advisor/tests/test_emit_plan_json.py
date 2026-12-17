@@ -222,29 +222,28 @@ def _build(run: Path, module=None):
 
 
 def _writer_with_render_enabled():
-    """The writer module with RENDER_TO_AWS mapped, as it will be once the importer is
-    confirmed to accept RENDER. Everything below the gate (the Render adapter, the scope
-    table, the reconcile guard) stays under test while the shipped default is gated."""
+    """The writer module with RENDER_TO_AWS mapped whatever the shipped table holds, so the
+    Render adapter, the scope table and the reconcile guard are tested on their own."""
     module = _load_writer_module()
     module.SKILL_TO_PLATFORM = {**module.SKILL_TO_PLATFORM, "RENDER_TO_AWS": "RENDER"}
     return module
 
 
-def test_render_is_gated_off_until_the_importer_accepts_it(tmp_path: Path) -> None:
-    """The importer has not been confirmed to accept sourcePlatform RENDER, so a Render run
-    must not produce a plan to upload (the same hold `main` kept on AZURE until it was
-    confirmed). The fail-open handoff then adds nothing."""
+def test_render_is_enabled_and_emits_a_plan(tmp_path: Path) -> None:
+    """RENDER_TO_AWS is mapped in the shipped writer, so a Render run writes the plan the
+    credits link asks the user to upload."""
     module = _load_writer_module()
-    assert "RENDER_TO_AWS" not in module.SKILL_TO_PLATFORM
-    assert set(module.SKILL_TO_PLATFORM) == {"AZURE_TO_AWS", "GCP_TO_AWS", "HEROKU_TO_AWS"}
+    assert module.SKILL_TO_PLATFORM["RENDER_TO_AWS"] == "RENDER"
+    assert set(module.SKILL_TO_PLATFORM) == {"AZURE_TO_AWS", "GCP_TO_AWS", "HEROKU_TO_AWS", "RENDER_TO_AWS"}
     run = _render_run(tmp_path)
     result = subprocess.run(
         [sys.executable, str(WRITER), "--migration-dir", str(run)], capture_output=True, text=True
     )
-    assert result.returncode == 0
-    assert result.stdout.startswith("PLAN_SKIP"), result.stdout
-    assert "owning_skill 'RENDER_TO_AWS' has no web handoff yet" in result.stdout
-    assert not (run / "plan.json").exists()
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith("PLAN_OK"), result.stdout
+    assert "platform=RENDER" in result.stdout and "scope=INFRA_ONLY" in result.stdout
+    plan = json.loads((run / "plan.json").read_text())
+    assert plan["sourcePlatform"] == "RENDER"
 
 
 def test_render_adapter_is_kept_so_enabling_it_is_a_one_line_change() -> None:
@@ -318,7 +317,7 @@ def test_render_ai_estimate_fails_open_without_plan(tmp_path: Path) -> None:
         assert "RENDER + FULL is not an importable combination" in str(skip), str(skip)
     else:
         raise AssertionError("a Render run with an AI estimate must not produce a plan")
-    # And through the CLI, as shipped (gated), a stale plan.json is removed and nothing is written.
+    # And through the CLI, as shipped, a FULL Render run is skipped: a stale plan.json is removed and nothing is written.
     (run / "plan.json").write_text("{}")
     result = subprocess.run(
         [sys.executable, str(WRITER), "--migration-dir", str(run)], capture_output=True, text=True
@@ -384,8 +383,8 @@ def test_infra_row_sources_survive_duplicate_labels_and_filtered_rows() -> None:
     }}
     original = json.loads(json.dumps(projected))
     rows = module._service_rows(projected)
-    assert [(key, field) for key, field, _ in rows] == [
-        ("run:web", "monthly"), ("run:worker", "mid"), ("free_control", None),
+    assert [(path, field) for path, field, _ in rows] == [
+        (("run:web",), "monthly"), (("run:worker",), "mid"), (("free_control",), None),
     ]
     assert [item["monthlyCost"] for _, _, item in rows] == [10, 20, 0]
     assert [item["serviceName"] for _, _, item in rows] == [

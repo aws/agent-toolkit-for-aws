@@ -89,12 +89,27 @@ jobs:
 
 def canonical_script() -> str:
     text = (
-        PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md"
+        PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs-data.md"
     ).read_text(encoding="utf-8")
     return (
         text.split("### 3A: PostgreSQL Migration Script", 1)[1]
         .split("```bash\n", 1)[1].split("\n```", 1)[0] + "\n"
     )
+
+
+def heroku_guide_docs() -> str:
+    """heroku-to-aws generate-docs.md followed by the per-target section templates its Step 1 renders into
+    MIGRATION_GUIDE.md, in guide order, as one text."""
+    generate = PLUGIN / "skills/heroku-to-aws/references/phases/generate"
+    names = (
+        "generate-docs.md",
+        "generate-docs-prereq-cnb-template.md",
+        "generate-docs-dns-route53-template.md",
+        "generate-docs-deploy-beanstalk-template.md",
+        "generate-docs-deploy-fargate-template.md",
+        "generate-docs-rollback-database-template.md",
+    )
+    return "\n".join((generate / name).read_text() for name in names)
 
 
 class MigrationArtifactsTests(unittest.TestCase):
@@ -346,7 +361,7 @@ pg_restore "$TARGET_DATABASE_URL"
         self.assertIn("eb_deploy_missing", {item["rule"] for item in report["findings"]})
 
     def test_selected_github_workflow_cannot_be_satisfied_by_retained_pipeline(self) -> None:
-        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md").read_text()
+        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
         section = text.split("### `pipeline.tf`", 1)[1]
         pipeline = section.split("```hcl\n", 1)[1].split("\n```", 1)[0]
         self.write("terraform/pipeline.tf", pipeline.replace("<app_name>", "main").replace("<eb_app_suffix>", "").replace("<process_type>", "web"))
@@ -694,7 +709,7 @@ module "network" {
                 self.assertNotIn("workflow_run_unverified", self.rules(), label)
 
     def test_source_eb_workflow_with_literal_environment_list_passes(self) -> None:
-        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md").read_text()
+        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
         section = text.split("### `.github/workflows/deploy-eb.yml`", 1)[1]
         workflow = section.split("```yaml\n", 1)[1].split("\n```", 1)[0]
         workflow = workflow.replace("<eb_application_name>", "app").replace(
@@ -711,7 +726,7 @@ module "network" {
         cls, *, container_port: str = "3000", process_types: str = "web worker",
         application: str = "shop", app_label: str = "", trigger: str = "push:\n    branches: [main]",
     ) -> str:
-        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md").read_text()
+        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
         section = text.split("#### CNB variant", 1)[1]
         workflow = section.split("```yaml\n", 1)[1].split("\n```", 1)[0]
         return (
@@ -787,11 +802,11 @@ module "network" {
         self.assertIn("exit 1", build, "an existing tag of another architecture must stop the run")
         deploy = workflow.split("- name: Create one application version per process type and deploy it", 1)[1]
         self.assertIn('VERSION_BASE="${GITHUB_SHA}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"', deploy)
-        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md").read_text()
+        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
         dockerfile_variant = text.split("### `.github/workflows/deploy-eb.yml`", 1)[1].split("```yaml\n", 1)[1].split("\n```", 1)[0]
         self.assertIn('VERSION_LABEL="${GITHUB_SHA}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"', dockerfile_variant)
         self.assertNotIn("linux/amd64` only and the generated workflows run `pack build` without `--platform`", text)
-        docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+        docs = heroku_guide_docs()
         publishing = [line for line in docs.splitlines() if line.lstrip().startswith(("pack build", "|| pack build")) and "--publish" in line]
         self.assertTrue(publishing)
         for line in publishing:
@@ -818,23 +833,27 @@ module "network" {
                 self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
         interview = (PLUGIN / "skills/heroku-to-aws/references/phases/clarify/clarify-interview.md").read_text()
         self.assertIn("operational.dockerfile_apps", interview)
-        for doc in ["generate/generate-terraform.md", "generate/generate-docs.md", "design/design-mapping.md", "clarify/clarify-assemble.md"]:
+        for doc in ["generate/generate-terraform.md", "generate/generate-design-flags.md", "design/design-mapping.md", "clarify/clarify-assemble.md"]:
             with self.subTest(doc=doc):
                 self.assertIn("dockerfile_apps", (PLUGIN / "skills/heroku-to-aws/references/phases" / doc).read_text())
 
     def test_cnb_image_tag_bootstraps_before_the_image_exists(self) -> None:
         # The same root creates the ECR repository, so the first apply must succeed with no
         # published image: the tag defaults to "" and the service runs zero tasks until set.
-        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md").read_text()
+        generate = PLUGIN / "skills/heroku-to-aws/references/phases/generate"
+        text = "\n".join(
+            (generate / name).read_text()
+            for name in ("generate-terraform.md", "generate-terraform-fargate.md", "generate-terraform-database.md")
+        )
         variables = text[: text.index("## Step 3")]
         block = variables.split('variable "image_tag_<app_sanitized>"', 1)[1].split("\n}\n", 1)[0]
         self.assertIn('default     = ""', block)
         self.assertIn('var.image_tag_<app_sanitized> == "" ||', block)
-        compute = text[text.index("## Step 6: Generate `compute.tf`") : text.index("## Step 6.5: Generate `beanstalk.tf`")]
+        compute = text[text.index("## Step 6: Generate `compute.tf`") : text.index("## Step 7: Generate `database.tf`")]
         self.assertIn('coalesce(var.image_tag_<app_sanitized>, "bootstrap")', compute)
         self.assertIn('var.image_tag_<app_sanitized> == "") ? 0 :', compute)
         docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
-        phase_1 = docs[docs.index("## Phase 1:") : docs.index("## Phase 2:")]
+        phase_1 = docs[docs.index("## Phase 1:") : docs.index("## Phase 3:")]
         self.assertIn("First deployment of buildpack (CNB) apps on Fargate", phase_1)
         self.assertIn("`image_tag_<app_sanitized>` unset", phase_1)
         hcl = block.replace("<app_sanitized>", "shop_api").replace("<heroku_app>", "shop-api").replace("<app_name>", "shop_api") + "\n}\n"
@@ -853,7 +872,7 @@ module "network" {
             self.assertNotEqual(invalid.returncode, 0)
 
     def test_source_dockerfile_workflow_passes_required_eb_workflow_check(self) -> None:
-        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md").read_text()
+        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
         section = text.split("### `.github/workflows/deploy-eb.yml`", 1)[1]
         workflow = section.split("```yaml\n", 1)[1].split("\n```", 1)[0]
         workflow = workflow.replace("<eb_application_name>", "app").replace(
@@ -897,24 +916,31 @@ module "network" {
         # ecr.tf must be emitted for all-Fargate CNB plans, so it lives in its own step
         # ahead of compute.tf rather than inside the EB-only Step 6.5; the Fargate task
         # composes the image from the repository resource (a variable cannot).
-        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md").read_text()
+        generate = PLUGIN / "skills/heroku-to-aws/references/phases/generate"
+        text = "\n".join(
+            (generate / name).read_text()
+            for name in ("generate-terraform.md", "generate-terraform-fargate.md", "generate-terraform-database.md")
+        )
         step_55 = text.index("## Step 5.5: Resolve the containerization method per app and generate `ecr.tf`")
         step_6 = text.index("## Step 6: Generate `compute.tf`")
-        step_65 = text.index("## Step 6.5: Generate `beanstalk.tf`")
+        step_7 = text.index("## Step 7: Generate `database.tf`")
         self.assertLess(step_55, step_6)
+        self.assertLess(step_6, step_7)
         self.assertIn("### `ecr.tf`", text[step_55:step_6])
-        self.assertNotIn("### `ecr.tf`", text[step_65:])
+        self.assertNotIn("## Step 6.5: Generate `beanstalk.tf`", text)
         self.assertNotIn("ecs.tf", text)
-        compute = text[step_6:step_65]
+        compute = text[step_6:step_7]
         self.assertIn('image = "${aws_ecr_repository.<app_name>.repository_url}:${coalesce(var.image_tag_<app_sanitized>, "bootstrap")}"', compute)
         self.assertIn('entryPoint  = ["/cnb/process/<process_type>"]', compute)
         self.assertNotIn("command = [", compute)
         self.assertIn('variable "image_tag_<app_sanitized>"', text[: text.index("## Step 3")])
-        cnb_rules = text[text.index("**CNB variant rules:**") : text.index("### `pipeline.tf`")]
+        beanstalk = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
+        self.assertNotIn("### `ecr.tf`", beanstalk)
+        cnb_rules = beanstalk[beanstalk.index("**CNB variant rules:**") : beanstalk.index("### `pipeline.tf`")]
         self.assertIn('`ecr:GetAuthorizationToken` on `"Resource": "*"`', cnb_rules)
         self.assertIn("`ecr:BatchGetImage`", cnb_rules)
-        self.assertNotIn("EB_TARGETS", text)
-        docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+        self.assertNotIn("EB_TARGETS", text + beanstalk)
+        docs = heroku_guide_docs()
         self.assertIn('`ecr:GetAuthorizationToken` with `"Resource": "*"`', docs)
         self.assertIn("`ecr:BatchGetImage`", docs)
         design = (PLUGIN / "skills/heroku-to-aws/references/phases/design/design-mapping.md").read_text()
@@ -940,12 +966,12 @@ module "network" {
         self.assertEqual(self.report()["artifact_status"], "ARTIFACTS_OK", self.report())
 
     def test_cnb_deploy_guidance_and_guide_use_eb_name_resolution_not_project_name(self) -> None:
-        terraform = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md").read_text()
+        terraform = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
         cnb = terraform.split("#### CNB variant", 1)[1].split("#### CNB promote variant", 1)[0]
         self.assertIn("EB_APPLICATION_NAME: <eb_application_name>", cnb)
         self.assertNotIn("EB_APPLICATION_NAME: <project_name>", cnb)
         self.assertNotIn("EB_APPLICATION_NAME` is `var.project_name`", cnb)
-        docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+        docs = heroku_guide_docs()
         manual = docs.split("for PROCESS in {{EB_PROCESS_TYPES}}; do", 1)[1].split("\ndone\n", 1)[0]
         self.assertIn("create-application-version", manual)
         self.assertIn("--application-name {{EB_APPLICATION}}", manual)
@@ -955,7 +981,7 @@ module "network" {
         self.assertNotIn("--environment-name {{project_name}}-$proc", docs)
 
     def test_per_app_deploy_workflow_renders_and_a_production_app_is_manual_only(self) -> None:
-        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md").read_text()
+        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
         section = text.split("### `.github/workflows/deploy-eb.yml`", 1)[1]
         template = section.split("```yaml\n", 1)[1].split("\n```", 1)[0]
 
@@ -983,7 +1009,7 @@ module "network" {
         self.assertIn("workflow_dispatch:", production)
 
     def test_source_deploy_and_promote_pair_passes_as_emitted(self) -> None:
-        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md").read_text()
+        text = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
         deploy = text.split("### `.github/workflows/deploy-eb.yml`", 1)[1].split("```yaml\n", 1)[1].split("\n```", 1)[0]
         deploy = deploy.replace("<target_region>", "us-east-1").replace(
             "<eb_application_name>", "app-staging",
@@ -1025,7 +1051,7 @@ module "network" {
         report = validator.validate(self.root, require_eb_workflow=True)
         self.assertEqual(report["artifact_status"], "ARTIFACTS_OK", report)
 
-    GENERATE_TERRAFORM = PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md"
+    GENERATE_TERRAFORM = PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md"
 
     def _cnb_promote_workflow(self) -> str:
         text = self.GENERATE_TERRAFORM.read_text()
@@ -1079,14 +1105,14 @@ module "network" {
         self.assertIn("STAGING_APP != PRODUCTION_APP", promote)
         self.assertIn("EB name resolution (above) gives every", promote)
         self.assertNotIn("no pair resolves", promote)
-        docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+        docs = heroku_guide_docs()
         self.assertIn("resolve to different generated EB application and environment names", docs)
         self.assertNotIn("so they do not, and `promote_pair` is false", docs)
 
     def test_fargate_promote_guide_pins_the_running_staging_task_digest(self) -> None:
         # A registry tag can move after staging started; the digest must come from
         # the task ECS is actually running, never from `describe-images imageTag=`.
-        docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+        docs = heroku_guide_docs()
         section = docs.split("### Deploy to Fargate", 1)[1].split("\n### ", 1)[0]
         recipe = section.split("```bash\n", 1)[1].split("\n```", 1)[0]
         self.assertIn("aws ecs list-tasks", recipe)
@@ -1096,13 +1122,13 @@ module "network" {
         self.assertNotIn("describe-images", recipe)
         self.assertNotIn("imageTag=", recipe)
         self.assertNotIn("imageDetails", section)
-        terraform = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform.md").read_text()
+        terraform = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-terraform-beanstalk.md").read_text()
         promote_notes = terraform.split("### `.github/workflows/promote.yml`", 1)[1].split("\n### ", 1)[0]
         self.assertIn("imageDigest", promote_notes)
         self.assertNotIn("imageTag", promote_notes)
 
     def test_fargate_promote_requires_running_task_and_keeps_production_config(self) -> None:
-        docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+        docs = heroku_guide_docs()
         section = docs.split("### Deploy to Fargate", 1)[1].split("\n### ", 1)[0]
         blocks = [part.split("\n```", 1)[0] for part in section.split("```bash\n")[1:]]
         select, build = blocks[0], blocks[1]
@@ -1148,7 +1174,7 @@ module "network" {
             self.assertNotIn(read_only, registered)
 
     def test_promote_guide_documents_oidc_subject_and_reviewer_prerequisite(self) -> None:
-        docs = (PLUGIN / "skills/heroku-to-aws/references/phases/generate/generate-docs.md").read_text()
+        docs = heroku_guide_docs()
         section = docs.split("### Promote to Production", 1)[1].split("{{IF eb_deploy_method", 1)[0]
         self.assertIn('"repo:<org>/<repo>:ref:refs/heads/main"', section)
         self.assertIn('"repo:<org>/<repo>:environment:production"', section)

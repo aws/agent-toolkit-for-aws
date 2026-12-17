@@ -18,6 +18,8 @@ The parent `estimate.md` determines pricing source before loading this file.
 1. **`shared/pricing-cache.md` (primary)** — Read once. Set `pricing_source.status: "cached"`. **Before using, check staleness:** compute `days_since_cache = today − cache "Last updated" date`. If `days_since_cache > 30`, keep `status: "cached"` (the schema enum is `cached | cached_fallback | unavailable`; there is no `cached_stale` status) and flag staleness in `pricing_source.fallback_staleness` — set `is_stale: true` and `staleness_warning: "Pricing cache is more than 30 days old — AI model prices may have changed. Verify against aws.amazon.com/bedrock/pricing."` — then prepend that warning to the estimate output. Infrastructure prices (Fargate, RDS, S3, etc.) remain reliable; only AI model prices are affected by staleness. If `days_since_cache ≤ 30`, use the price directly with `is_stale: false`.
 2. **Unavailable** — If a service is NOT in the cache, set `pricing_source: "unavailable"`. Add to `services_with_missing_fallback` and warn the user.
 
+**Target-Region pricing.** Every cached rate is us-east-1. When `preferences.json` → `design_constraints.target_region` is any Region other than us-east-1 — a non-commercial target such as a GovCloud Region included, which `estimate.md` Step 0c makes no offer for, so it reaches the fragment's rule that prices an unlisted Region at us-east-1 with the band widened — OR `$MIGRATION_DIR/region-rates.json` has `status` `measured` for the target Region (`estimate.md` Step 0c wrote it), load `estimate-infra-region-rates.md` and follow it to price every row for the target Region, recording `pricing_source.region_factor` or `pricing_source.live_check` as that file directs. Otherwise the target is us-east-1 priced from the cache: every row uses its us-east-1 cached rate directly, with no Region factor.
+
 For typical migrations (Fargate, Aurora/RDS, Aurora Serverless v2, S3, ALB, NAT Gateway, Lambda, Secrets Manager, CloudWatch, ElastiCache, DynamoDB), ALL prices are in `pricing-cache.md`. Zero MCP calls needed.
 
 ## Step 0: Validate Design Output
@@ -36,8 +38,8 @@ If all validations pass, proceed to Part 1.
 
 ## Pricing Recipes (Reference Only — Cache Is Primary)
 
-Pricing is cache-only. The table below is retained as a reference for service codes but
-should NOT be used to call any live pricing MCP (none is configured).
+Rates come from the cache. The one live lookup is `estimate.md` Step 0c (optional measured Region rates, a fixed script). The table below is retained as a reference for service codes and
+must NOT be used to make any other pricing call.
 
 | AWS Service          | service_code      | filters                                                                                                                                                                                                                                  | output_options                                                                                                                                     |
 | -------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -178,13 +180,15 @@ card is an estimate, never a measured bill.
 - **Exclude** these resources from Premium / Balanced / Optimized **numeric totals** (or list them under a `deferred_services[]` / `excluded_from_totals` section in `estimation-infra.json` with reason: _pending specialist engagement_).
 - In the user-facing summary, state that **AWS analytics costs are unknown** until the **AWS account team** and/or **data analytics migration partner** defines the target architecture.
 
+**Unmapped resources (mandatory):** For any resource where `aws_service` is exactly **`Unmapped — manual review required`** (design-infra.md's no-automated-target fallback for a GCP type it could not map): **exclude** it from Premium / Balanced / Optimized numeric totals the same way (list it under `excluded_from_totals` / `deferred_services[]` with reason: _unmapped, pending manual review_ — never priced at $0, which would understate the total). In the user-facing summary, name each one (GCP type + address) and state that no AWS cost could be projected because no automated target was chosen; it is not a BigQuery / specialist-engagement case.
+
 Calculate 3 cost tiers. They are **pricing scenarios for the same design** (the plugin-wide rule in `references/vendored/report/report-decision-core.md` § Cost Comparison), never different builds:
 
 | Tier          | Definition                                                                             | How to derive it for this stack                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Premium**   | Balanced plus the Multi-AZ uplift                                                      | Reprice each single-AZ RDS line at the cached Multi-AZ rate (`shared/pricing-cache.md` § RDS PostgreSQL); ElastiCache ×2 when single-AZ. Aurora, ALB, S3, Lambda get no uplift (intrinsically Multi-AZ); Fargate is task-size driven (no uplift); NAT Gateway and EC2 have no AZ-rate variant. No generation or instance-family skew. Premium equals Balanced when no line qualifies — record that in `scenario_deltas.premium`                                                  |
 | **Balanced**  | Right-sized design at on-demand rates (like-for-like when no utilization data exists) | The figure the generated Terraform implements; the primary row vs GCP                                                                                                                                                                                                                                                                                                                                                                                                                |
-| **Optimized** | Balanced with a 1-year no-upfront commitment discount on RI/SP-eligible lines only     | Compute Savings Plan at `references/vendored/estimate/commitment-discount-ranges.json` → `rates.compute_savings_plan.rate` (0.30, the 1-year no-upfront mid-point) on Fargate / EC2 and, at its `service_caps.aws_lambda.cap` (0.12), on Lambda duration only (requests get no discount); Database Savings Plan at `rates.database_savings_plan_provisioned.rate` (0.20) on every Database-SP-eligible target this skill designs: provisioned RDS / Aurora and node-based ElastiCache **for Valkey** (Redis OSS and Memcached excluded), and on DynamoDB (Firestore / Datastore targets) at the `service_caps` cap instead of the product rate (0.18 on-demand throughput, 0.12 provisioned capacity). Generation 7+ gate: a provisioned database or cache line takes the Database Savings Plan only when its recorded instance class is Generation 7 or newer (the integer in the family token: `db.t4g` 4, `db.m6g` 6, `cache.t3` 3, `db.r7g` 7) and, for ElastiCache, only on Valkey (`commitment-discount-ranges.json` → `generation_gate`); a line with no recorded class is ineligible, never assumed, and `_optimized_basis` says which lines are ineligible and why, and that a Generation 7+ class would qualify (DynamoDB and serverless offerings are not generation-gated); S3, ALB, NAT Gateway, CloudWatch, Secrets Manager, ECR and the security baseline unchanged. Round each line's discount to whole dollars before summing; state the rate(s) and both subtotals in `projected_costs` (`_optimized_basis`). Eligibility: `shared/ri-sp-eligibility.md` |
+| **Optimized** | Balanced with a 1-year no-upfront commitment discount on RI/SP-eligible lines only     | Compute Savings Plan at `references/vendored/estimate/commitment-discount-ranges.json` → `rates.compute_savings_plan.rate` (0.30, the 1-year no-upfront mid-point) on Fargate / EC2 and, at its `service_caps.aws_lambda.cap` (0.12), on Lambda duration only (requests get no discount); Database Savings Plan at `rates.database_savings_plan_provisioned.rate` (0.20) on every Database-SP-eligible target this skill designs: provisioned RDS / Aurora and node-based ElastiCache **for Valkey** (Redis OSS and Memcached excluded), and on DynamoDB (Firestore / Datastore targets) at the `service_caps` cap instead of the product rate (0.18 on-demand throughput, 0.12 provisioned capacity). Generation 7+ gate: a provisioned database or cache line takes the Database Savings Plan only when its recorded instance class is Generation 7 or newer (the integer in the family token: `db.t4g` 4, `db.m6g` 6, `cache.t3` 3, `db.r7g` 7) and, for ElastiCache, only on Valkey (`commitment-discount-ranges.json` → `generation_gate`); a line with no recorded class is ineligible, never assumed, and `_optimized_basis` says which lines are ineligible and why, and that a Generation 7+ class would qualify (DynamoDB and serverless offerings are not generation-gated); S3, ALB, NAT Gateway, CloudWatch, Secrets Manager, ECR and the security baseline unchanged. Round each line's discount to whole dollars before summing; state the rate(s) and both subtotals in `projected_costs` (`_optimized_basis`). Eligibility: `references/vendored/estimate/ri-sp-eligibility.md` |
 
 Spot pricing, S3 Infrequent Access and every other consumption-model or storage-class assumption are **never** tier inputs — they are Part 6 `optimization_opportunities` rows with their own `savings_monthly`.
 **Per-service calculation approach:**
@@ -193,14 +197,17 @@ Spot pricing, S3 Infrequent Access and every other consumption-model or storage-
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | Compute (Fargate)           | (vCPU × vCPU rate + memory GB × memory rate) × 730 hours × instance count                                                                                                                                                                                                    | `aws_config.cpu`, `aws_config.memory`                                                 |
 | Compute (Lambda)            | requests × request rate + (requests × duration × memory GB) × GB-second rate                                                                                                                                                                                                 | Estimated from usage patterns                                                         |
-| Compute (Elastic Beanstalk) | EC2 rate for `instance_type` (EC2 pricing rows) × 730 hours × `min_instances` + ALB fixed monthly + LCU estimate **when `environment_type == "LoadBalanced"`** (SingleInstance has no ALB). EB service fee is $0. One line item per EB environment (per App Engine service). | `aws_config.instance_type`, `aws_config.min_instances`, `aws_config.environment_type` |
+| Compute (EC2)               | EC2 rate for `instance_type` (EC2 pricing rows) × 730 hours × instance count + root-volume EBS: `root_volume.size_gib` × EBS gp3 rate (`pricing-cache.md` § EBS). When `root_volume.size_gib` is `null` (image default unstated), price the instance only — do **not** assume a size (`disk-ebs-sizing.json` § `size.absent_size` rules out substituting a remembered default; a GCE image default can be below the 10 GB GCE disk minimum, so guessing would also understate it). Say so in the line's `calculation` (e.g. "… + root-volume excluded, boot disk size not discovered"): its root-volume cost is excluded because the boot disk size was not discovered, so this line's figure (and the totals) are a floor for that instance. A `root_volume.volume_type` other than `gp3` is priced at the gp3 rate with a caveat (io2/st1/sc1 not cached). One line item per `google_compute_instance` → EC2 mapping. | `aws_config.instance_type`, `aws_config.root_volume`, instance count |
+| Compute (Elastic Beanstalk) | EC2 rate for `instance_type` (EC2 pricing rows) × 730 hours × `min_instances` + root-volume EBS (`root_volume.size_gib` × EBS gp3 rate, else EB default 8 GiB) × `min_instances` + ALB fixed monthly + LCU estimate **when `environment_type == "LoadBalanced"`** (SingleInstance has no ALB). EB service fee is $0. One line item per EB environment (per App Engine service). | `aws_config.instance_type`, `aws_config.root_volume`, `aws_config.min_instances`, `aws_config.environment_type` |
 | Database (Aurora)           | instance rate × 730 hours × instance count + storage GB × storage rate + I/O estimate                                                                                                                                                                                        | `aws_config.instance_class`, `aws_config.allocated_storage`                           |
 | Database (RDS)              | instance rate × 730 hours × instance count + storage GB × storage rate                                                                                                                                                                                                       | `aws_config.instance_class`, `aws_config.allocated_storage`                           |
 | Storage (S3)                | GB × per-GB rate + request estimates                                                                                                                                                                                                                                         | `aws_config.storage_gb` or source `gcp_config`                                        |
 | Networking (ALB)            | fixed monthly + LCU estimate. **Exclude LoadBalanced Elastic Beanstalk environments** — their ALB is already priced in the EB compute row; do not also count them here (EB manages its own LB, with no standalone `aws_lb` resource).                                        | From compute service count, minus LoadBalanced EB environments                        |
-| Networking (NAT)            | fixed monthly × count + GB processed × data rate                                                                                                                                                                                                                             | From VPC design                                                                       |
+| Security (WAF)              | `waf.web_acl_monthly` + 3 × `waf.rule_monthly` + `waf.per_million_requests` × estimated monthly requests (millions). One ACL per internet-facing ALB the root generates, including each LoadBalanced Elastic Beanstalk environment (tf-best-practices § Internet-facing ALB: three AWS managed rule groups, so 3 rules; the EB compute row prices that ALB and does not price this ACL). A root whose only public service is LoadBalanced EB still gets this line. Requests: use that ALB or EB line's request basis; when none, assume 1M/month and say so in the line's `calculation` ("… × 1M requests/month (assumed, no measured volume)"). Skip Express Mode (`aws_config.ecs_mode: "express"` exposes no load balancer ARN, so no ACL is created) and skip when no associable internet-facing ALB is designed. | One per associable internet-facing ALB, including each LoadBalanced EB environment and excluding Express. Request basis from that ALB or EB line |
+| Networking (NAT)            | fixed monthly × count + GB processed × data rate. Data processed: there is no measured runtime egress in the capture, so assume **100 GB/month per NAT gateway** (`source: "default"`), write it to `usage_assumptions[]` (`line: "nat_gateway"`, `metric: "data_processed"`, `unit: "GB/month"`) with a one-line note, and let the report show it so the user can correct the one number that moves this line. Use a measured or user-stated figure instead when one exists and set `source` accordingly. | From VPC design                                                                       |
 | Security (Secrets Manager)  | secrets_count × per-secret monthly rate + api_calls_10k × per-10K API rate                                                                                                                                                                                                   | `aws_config.secrets_count`, `aws_config.api_calls_10k` (or inferred defaults)         |
 | Supporting                  | Per-unit rates × quantities (secrets, log GB, metrics)                                                                                                                                                                                                                       | Inferred from service count                                                           |
+| Compliance posture          | **Only when `design_constraints.compliance.value` has a real regime.** Add a `compliance_posture` cost group per `references/vendored/compliance/compliance-core.md` Part 5: price each triggered, uncommented capability (Config conformance pack, Macie, Inspector, GuardDuty protection plans, CMK, Backup Vault Lock, VPC endpoints, WAF managed rules) from `shared/pricing-cache-compliance.md` (load it only here, when the regime gate fires). Usage-driven rows (Macie, Inspector, GuardDuty plans) each get a stated `usage_assumptions[]` entry (the NAT-gateway convention). When `design_constraints.vertical` ∈ {`fintech`,`healthcare`} the Part 3b vertical controls join this group: price the **CloudTrail data events** row (audit trail on the records/transaction buckets) from `shared/pricing-cache-compliance.md` and state its event count in `usage_assumptions[]` (`line: "cloudtrail_data_events"`, `metric: "data_events"`, `value: 1000000`, `unit: "events/month"`, `source: "default"`) — the default is **1,000,000 events/month (≈ $1.00/mo)**, the shared low-band default (compliance-core.md Part 5), so two runs on the same estate price this line identically; the WORM retention preset adds S3 storage only, and FIPS endpoints/CMK/VPC endpoints reuse their existing rows (no new line). Commented-out high-cost controls (CloudHSM, Network Firewall, Shield Advanced) are listed **"Available, not enabled"** and **excluded from the monthly total**. | `design_constraints.{vertical,compliance,data_classification,key_management,audit_log_retention_years,network_isolation}` |
 
 Show calculation breakdown per service: rate × quantity = cost. Present all 3 tiers side-by-side.
 
@@ -208,153 +215,7 @@ Show calculation breakdown per service: rate × quantity = cost. Present all 3 t
 
 ## Part 2B: Observability Cost Estimation (CloudWatch)
 
-GCP Cloud Operations includes a larger free tier for logging (50 GB/month), metrics (150M samples), alerting, and profiling. CloudWatch also has an always-free tier (5 GB logs, 10 custom metrics, 10 alarms, 1M API requests/month — see [AWS CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/)), but allowances are smaller. This section estimates costs **above** those free-tier limits so observability is not a surprise post-migration.
-
-**Relationship to Part 2 "Supporting" line item:** The observability entry produced by this section REPLACES any CloudWatch/log/metric portion that would otherwise appear in the "Supporting" row of Part 2. Do NOT include CloudWatch log ingestion, metrics, or alarms in the Supporting line item — they are fully covered here. Supporting retains only Secrets Manager and any non-observability per-unit charges.
-
-### Pricing source
-
-All rates from `pricing-cache.md § CloudWatch` and `§ X-Ray`. No MCP calls needed.
-
-### Step 1: Determine log volume
-
-**IF billing data IS available** (`billing-profile.json` exists **with non-empty `services[]`** — a skip-record profile does not count):
-
-Check for Cloud Logging line items:
-
-- Look for `services[].sku` containing `Log Volume`, `Logging`, or `Cloud Logging`
-- Extract volume in GiB from the SKU quantity/units field directly (preferred)
-- OR derive from GCP cost: `gcp_logging_cost ÷ $0.50/GiB` (GCP's own list rate above free tier) = volume above free tier, then add 50 GiB for the free portion
-- **Important:** Use GCP's own rate ($0.50/GiB) to reverse-engineer volume from GCP billing — not AWS rates. Apply AWS rates ($0.50/GB Standard) to the derived volume for the projected cost.
-- Set `observability.log_volume_source: "billing"`
-
-**IF billing data is NOT available:**
-
-Use the per-service heuristic table to estimate monthly log volume:
-
-| AWS Service (from aws-design.json) | Estimated log volume/month | Basis                                                                                                                                                  |
-| ---------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Fargate task                       | 3 GB per task              | Container stdout/stderr, request logs                                                                                                                  |
-| Elastic Beanstalk environment      | 3 GB per environment       | App stdout/stderr + EB platform/deploy logs (one per App Engine service)                                                                               |
-| Lambda function                    | 0.2 GB per function        | Invocation logs at INFO level                                                                                                                          |
-| RDS/Aurora instance                | 1 GB per instance          | Error log + slow query (audit log off)                                                                                                                 |
-| RDS/Aurora instance (audit on)     | 8 GB per instance          | If source has `pgaudit.log`, `log_statement = 'all'`, `cloudsql.log_min_duration_statement`, or explicit audit/general log database flags in Terraform |
-| ALB                                | 2 GB per load balancer     | Access logs (if enabled)                                                                                                                               |
-| NAT Gateway                        | 1 GB per gateway           | Flow logs (if enabled)                                                                                                                                 |
-| ElastiCache                        | 0.5 GB per node            | Slow log only                                                                                                                                          |
-
-**RDS audit detection:** Check for database flags in the source `google_sql_database_instance` Terraform that indicate audit logging: `pgaudit.log`, `log_statement = 'all'`, `cloudsql.log_min_duration_statement`, or general/audit log flags for MySQL. Do NOT use `cloudsql.iam_authentication` as an audit proxy — IAM auth is access control, not audit logging.
-
-Sum all applicable services. Set `observability.log_volume_source: "heuristic"`.
-
-### Step 2: Determine custom metrics count
-
-**IF billing data IS available:**
-
-GCP Cloud Monitoring uses sample-based pricing ($0.10/1000 samples above 150M free) which does not map 1:1 to CloudWatch's per-metric-per-month pricing ($0.30/metric/month). Even with billing data, treat custom metrics as heuristic:
-
-- Count `google_monitoring_alert_policy` resources in `gcp-resource-inventory.json` as a proxy for custom metric complexity
-- Multiply alert policy count × 3 (typical metrics per alert: threshold metric + 2 related dimensions)
-- Set `observability.metrics_source: "heuristic"` (even when billing data exists — GCP metric pricing is not cleanly convertible to CloudWatch's model)
-
-**IF billing data is NOT available:**
-
-Use the heuristic: `custom_metrics_count = (number of services in aws-design.json × 5) + (number of alert policies from source × 2)`
-
-Default floor: 10 custom metrics.
-Default ceiling for small startups: 50 custom metrics.
-
-Set `observability.metrics_source: "heuristic"`.
-
-### Step 2b: Determine alarm count
-
-Count `google_monitoring_alert_policy` resources in `gcp-resource-inventory.json`.
-
-- If count > 0: `alarm_count = count`
-- If count is 0 or no alert policies found: `alarm_count = 5` (baseline — most teams set up basic health/error/latency alarms post-migration)
-
-Set `observability.alarm_count_source: "inventory"` or `"default"`.
-
-### Step 3: Determine tracing usage
-
-**IF billing data IS available:**
-
-Check for Cloud Trace line items:
-
-- Extract span volume from SKU quantity/units field directly (preferred)
-- OR derive from GCP cost: `gcp_trace_cost ÷ $0.20/million` (GCP's own list rate above 2.5M free tier) = millions of spans above free tier, then add 2.5M
-- **Important:** Use GCP's rate ($0.20/M spans) to reverse-engineer volume from GCP billing. Apply AWS X-Ray rate ($5.00/M traces) to that volume for the projected cost.
-- Set `observability.tracing_source: "billing"`
-
-**IF billing data is NOT available:**
-
-Check `gcp-resource-inventory.json` or application code for tracing libraries:
-
-- If OpenTelemetry, `@google-cloud/trace-agent`, or `google.cloud.trace` imports detected: assume 1M spans/month (small app baseline)
-- If no tracing signals: set `monthly_spans: 0` (tracing not in use; do not add X-Ray costs)
-
-Set `observability.tracing_source: "heuristic"`.
-
-### Step 4: Calculate CloudWatch costs
-
-Default estimate uses Standard log class ($0.50/GB) for all logs. Infrequent Access ($0.25/GB) is an optimization opportunity surfaced in Step 6, not the baseline assumption.
-
-**Always-free tier (apply before billing):** 5 GB logs (ingestion + archive combined), 10 custom metrics, 10 alarms, 1M API requests/month. Subtract these allowances from derived volumes before applying rates.
-
-```
-billable_log_gb       = max(0, monthly_log_gb - 5)
-log_ingestion_cost    = billable_log_gb × $0.50
-log_storage_cost      = billable_log_gb × $0.03 × retention_months (default: 1)
-custom_metrics_cost   = max(0, custom_metrics_count - 10) × $0.30  (flat rate; valid for ≤10K metrics at startup scale)
-alarms_cost           = max(0, alarm_count - 10) × $0.10
-tracing_cost          = max(0, monthly_spans - 100_000) / 1_000_000 × $5.00  (honors X-Ray 100K/month free tier)
-dashboard_cost        = max(0, dashboards - 3) × $3.00  (default: 0 — assume ≤3)
-
-total_observability   = log_ingestion_cost + log_storage_cost + custom_metrics_cost + alarms_cost + tracing_cost + dashboard_cost
-```
-
-### Step 5: Add to projected costs
-
-Add an `observability` entry to `projected_costs.breakdown`. This entry REPLACES any CloudWatch/log/metric portion in the "Supporting" row — do not double-count.
-
-```json
-{
-  "service": "CloudWatch + X-Ray (Observability)",
-  "low": <total × 0.7>,
-  "mid": <total>,
-  "high": <total × 1.5>,
-  "accuracy": "±30%",
-  "pricing_source": "cached",
-  "components": {
-    "log_ingestion": <log_ingestion_cost>,
-    "log_storage": <log_storage_cost>,
-    "custom_metrics": <custom_metrics_cost>,
-    "alarms": <alarms_cost>,
-    "tracing": <tracing_cost>
-  },
-  "volume_source": "<billing|heuristic>  (reflects log volume source — the largest cost component; metrics are always heuristic regardless of this field)",
-  "note": "GCP Cloud Operations includes 50 GB/month free logging, free alerting, and free profiling. CloudWatch always-free tier includes 5 GB logs, 10 custom metrics, and 10 alarms per month. This estimate assumes workload volume above those limits (especially custom metrics). X-Ray tracing is more expensive than Cloud Trace at scale ($5/M vs $0.20/M). Actual costs depend on log verbosity and retention."
-}
-```
-
-### Step 6: Surface GCP free tier delta in cost comparison
-
-In Part 3 (Cost Comparison), if observability costs exceed $20/month, add a callout:
-
-> **Observability cost note:** Your GCP Cloud Operations costs may appear low or zero due to generous free tiers (50 GB/month logging, 150M metric samples, free alerting). CloudWatch also has always-free allowances (5 GB logs, 10 metrics, 10 alarms), but they are narrower than GCP's. The CloudWatch estimate of $X/month reflects this workload **above those limits**. Consider:
->
-> - Reducing log verbosity (WARN-only for production services) to lower ingestion costs
-> - Using CloudWatch Logs Infrequent Access class for non-critical logs ($0.25/GB — 50% cheaper than Standard)
-> - Evaluating sampling rate for X-Ray traces (10% sampling = 90% cost reduction)
-> - CloudWatch Logs Insights for ad-hoc queries instead of always-on metric filters
-
-### Estimation rules
-
-- Do NOT emit observability costs as $0 without running Step 4 — apply CloudWatch always-free allowances first
-- After free-tier adjustments, use the computed total (no artificial floor for small dev stacks within billable limits)
-- If tracing is not detected in source, do NOT add X-Ray costs (don't upsell)
-- Container Insights is NOT included by default — add only if source uses Cloud Monitoring with per-container metrics or if production-tier observability is required
-- The observability line item REPLACES CloudWatch entries in the "Supporting" row — never double-count
+Every infrastructure estimate represents observability (CloudWatch + X-Ray) as an `observability` entry in `projected_costs.breakdown`, and that entry REPLACES any CloudWatch/log/metric portion that would otherwise appear in the Part 2 "Supporting" row — never double-count. Load `estimate-infra-observability.md` and follow it to size that entry; it draws on inputs no resource-type list captures (per-service custom metrics, alert policies, billing log/trace volume, detected tracing), so run it on every infrastructure estimate. It applies the CloudWatch always-free tier first and records the entry as `$0` only when Step 4 computes `$0` — never as a shortcut from the resource mix.
 
 ---
 
@@ -439,36 +300,7 @@ This section covers **GCP vendor/network charges** for outbound data during migr
 
 **Billing data check:** Before generating this section, check if `$MIGRATION_DIR/billing-profile.json` exists **AND has non-empty `services[]`**. A **skip-record** profile (empty `services[]`, non-empty `warnings[]` — every billing file was an unrecognized non-GCP export, per `discover-billing.md`) does NOT count as billing data being available — there are no service line items to estimate egress volume from. Route a skip-record profile to the "IF billing data is NOT available" branch below (never to the "IS available" branch, even though the file exists on disk).
 
-### IF billing data IS available (`billing-profile.json` exists with non-empty `services[]`):
-
-**Data transfer** — egress fees from GCP during migration. GCP charges for outbound data transfer; volume depends on database sizes and storage to migrate. Use the billing data to estimate the volume of data that needs to move.
-
-Set `billing_data_available: true` in the output `migration_cost_considerations` object.
-
-### IF billing data is NOT available but the inventory carries database/disk sizes:
-
-You MUST identify the actual source field for each size. A rate-card default
-used for a recurring-cost illustration is not a discovered provisioned disk.
-Do not describe the user's logical database-data estimate as an authored
-provisioned-disk cap. If neither billing nor an actual provisioned/source size is
-available, use the unavailable branch below.
-
-Provisioned sizes are an UPPER BOUND on one-time migration egress (actual data
-≤ provisioned; #149's sizing caveat applies). Present a bounded estimate, never
-a point figure:
-
-Set `migration_cost_considerations` to:
-
-```json
-{
-  "categories": [
-    "GCP data transfer egress (upper bound): ≤ <sum of provisioned DB disk + known storage GB> GB × $0.12/GB ≈ ≤ $<N> one-time"
-  ],
-  "billing_data_available": false,
-  "baseline_available": true,
-  "note": "Upper bound from PROVISIONED sizes (actual data is typically smaller). Object-storage volume is unknown without billing data — a billing export tightens this to measured volumes."
-}
-```
+When `$MIGRATION_DIR/billing-profile.json` has non-empty `services[]`, OR billing is unavailable but the inventory carries database/disk sizes, load `estimate-infra-egress.md` and follow it to produce the `migration_cost_considerations` estimate. When neither a non-empty billing profile nor any sized inventory resource exists (a skip-record billing profile — empty `services[]`, non-empty `warnings[]` — counts as neither), there is no grounding for an egress projection; use the branch below.
 
 ### IF neither billing data nor any sized inventory resource exists:
 
@@ -522,7 +354,7 @@ Present the monthly and annual cost difference between GCP baseline and each AWS
 
 **Eligibility, the three-state rendering model, and the required caveats
 (baseline-before-committing, Activate credits, mutual exclusion) are defined
-in `references/shared/ri-sp-eligibility.md`.** Read that file before emitting
+in `references/vendored/estimate/ri-sp-eligibility.md`.** Read that file before emitting
 `optimization_opportunities[]` — it is the source of truth for which AWS
 commitment product (if any) applies to a given service, including the
 ElastiCache Valkey-vs-Redis-OSS split and the DynamoDB on-demand-vs-provisioned
@@ -554,7 +386,7 @@ Present applicable optimizations with estimated savings:
 
 **AWS credits do not cover upfront commitment costs.** Promotional/Activate credits cannot be applied to the upfront cost of Reserved Instances or Savings Plans (Partial Upfront or All Upfront) — they only apply to the ongoing discounted hourly rate. State this once whenever this section is presented (chat summary or report), so a customer on Activate credits does not read "up to 66% off" as free.
 
-**If none of the design's services are RI/SP/Reserved-Capacity/Reserved-Nodes-eligible** (per `references/shared/ri-sp-eligibility.md`'s eligibility matrix — e.g. an AgentCore + S3 + Bedrock-on-demand-only design), do not omit this section. State plainly: "No 1-year/3-year commitment product applies to this architecture." When Bedrock is present, add: "Bedrock inference has a separate mechanism (Provisioned Throughput, 1- or 6-month commitment) — evaluate only above sustained high-volume, predictable traffic; it is not a Savings Plan or RI variant." `optimization_opportunities` may be an empty array in this case — do not fabricate an entry to avoid an empty list.
+**If none of the design's services are RI/SP/Reserved-Capacity/Reserved-Nodes-eligible** (per `references/vendored/estimate/ri-sp-eligibility.md`'s eligibility matrix — e.g. an AgentCore + S3 + Bedrock-on-demand-only design), do not omit this section. State plainly: "No 1-year/3-year commitment product applies to this architecture." When Bedrock is present, add: "Bedrock inference has a separate mechanism (Provisioned Throughput, 1- or 6-month commitment) — evaluate only above sustained high-volume, predictable traffic; it is not a Savings Plan or RI variant." `optimization_opportunities` may be an empty array in this case — do not fabricate an entry to avoid an empty list.
 
 For each applicable optimization:
 
@@ -564,204 +396,9 @@ For each applicable optimization:
 
 Cross-reference Clarify when available: `cloud_run_traffic_pattern = business-hours` strengthens post-migration baseline guidance for compute; `constant-24-7` allows slightly more confidence in floor sizing — still post-migration for Compute Savings Plans.
 
-### Compute Savings Plans (Fargate / Lambda)
+### Per-service commitment templates
 
-**Relevance to GCP migrations:**
-
-| Source                                 | Fargate commitment sizing from GCP data?               | Notes                                                                                                                                                                                                                                            |
-| -------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Cloud Run → Fargate**                | **Unreliable**                                         | Variable-priced, scales to zero, bills per-request. GCP billing does not map 1:1 to Fargate vCPU-hours.                                                                                                                                          |
-| **GKE → Fargate** (re-platform to ECS) | **Unreliable for commitment; useful for sanity check** | Node pools are often 24/7 with known machine types — you can rough-estimate vCPU-hours from node count × machine type. But re-platforming changes task sizing, autoscaling, and bin-packing; do not purchase a Savings Plan from GCP data alone. |
-| **GKE → EKS** (keep Kubernetes)        | **Partial**                                            | Compute Savings Plans apply to **EC2 worker nodes** or **EKS Fargate profiles**, not the EKS control plane fee (~$0.10/hr per cluster). Post-migration baseline still recommended after right-sizing.                                            |
-
-**What Compute Savings Plans offer:**
-
-- Up to **66%** savings on Fargate, Lambda, and EC2 vs On-Demand at maximum term/discount ([source](https://aws.amazon.com/savingsplans/compute-pricing/))
-- Commitment measured in **$/hour** — not tied to specific instance types, regions, or services
-- Applies automatically across EC2, Fargate, and Lambda regardless of instance family, size, AZ, region, OS, or tenancy ([source](https://aws.amazon.com/savingsplans/faqs/))
-- 1-year or 3-year terms; deeper discounts for longer terms and higher upfront payment
-
-**Guidance for workloads migrating to Fargate (Cloud Run or GKE re-platform):**
-
-The plugin SHALL present Compute Savings Plans as a **post-migration optimization** and SHALL NOT size a commitment from GCP billing data alone:
-
-1. **Run on On-Demand for 30–90 days post-migration** to establish an AWS usage baseline
-2. **Use AWS Cost Explorer Savings Plans Recommendations** — after 30+ days, Cost Explorer generates personalized recommendations based on actual hourly usage floor
-3. **Commit to the usage floor, not the average** — cover minimum sustained usage; burst above the commitment bills at On-Demand with no penalty
-4. **Consider rolling Savings Plans** — purchase smaller plans staggered quarterly to reduce risk if usage patterns change ([source](https://aws.amazon.com/blogs/aws-cloud-financial-management/how-can-i-use-rolling-savings-plans-to-reduce-commitment-risk/))
-
-**Emit in `optimization_opportunities` when Fargate or Lambda is in `aws-design.json`:**
-
-```json
-{
-  "opportunity": "Compute Savings Plans",
-  "type": "compute_savings_plan",
-  "target_services": ["Fargate", "Lambda"],
-  "savings_percent": "20-66%",
-  "savings_monthly": null,
-  "commitment": "1-year or 3-year",
-  "timing": "post-migration (after 30-90 days of usage data)",
-  "implementation_effort": "low",
-  "prerequisite": "Establish AWS compute usage baseline before committing",
-  "description": "GCP compute billing (Cloud Run variable pricing or GKE re-platform to Fargate) makes pre-migration commitment sizing unreliable. GKE node pool sizing may sanity-check the floor but do not commit from GCP data alone. Use AWS Cost Explorer recommendations after migration to size the commitment to your actual usage floor.",
-  "references": [
-    "https://aws.amazon.com/savingsplans/compute-pricing/",
-    "https://aws.amazon.com/savingsplans/faqs/"
-  ]
-}
-```
-
-### Database Savings Plans and Reserved Instances (Aurora / RDS)
-
-**Relevance to GCP migrations:** Cloud SQL instances typically run 24/7 with a known instance size. Unlike Cloud Run, Cloud SQL usage translates well to AWS RDS/Aurora steady-state workloads — commitment sizing is more predictable from source configuration.
-
-**Generation 7+ gate (RDS, Aurora, ElastiCache Valkey nodes):** AWS Database Savings Plans cover Generation 7 and newer instances only (AWS Savings Plans FAQ, read 2026-11-27). Read the generation from the designed instance class (`db.t4g.micro` is 4, `db.m6g.large` is 6, `cache.t3.small` is 3, `db.r7g.large` is 7). For a pre-Generation-7 class, do not state a dollar saving: emit percent-only guidance that names the class, says it is not covered, and says a Generation 7+ class (for example a `db.m7g`, `db.r7g` or `db.m8g` family) would qualify. The Optimized tier follows the same gate. DynamoDB and serverless targets are not generation-gated.
-
-**Memorystore → ElastiCache and Firestore/Datastore → DynamoDB designs:** Database Savings Plans also apply to DynamoDB (any capacity mode) and to ElastiCache **for Valkey only** — see `references/shared/ri-sp-eligibility.md` and the dedicated "DynamoDB Database Savings Plans and Reserved Capacity" and "ElastiCache Database Savings Plans and Reserved Nodes" subsections below for the emit gates and entry templates. If Design mapped Memorystore for Redis to ElastiCache Redis OSS (not Valkey) on a node-based cluster, do not include ElastiCache in this workload's Database Savings Plan `target_services`; surface an ElastiCache Reserved Nodes opportunity instead. If that Redis OSS/Memcached target is ElastiCache Serverless, neither product applies — Reserved Nodes require a node-based cluster.
-
-**What Database Savings Plans offer:**
-
-- Up to **35%** on serverless deployments; up to **~20%** on provisioned RDS/Aurora instances ([source](https://aws.amazon.com/blogs/aws/introducing-database-savings-plans-for-aws-databases/))
-- **1-year term only**, no upfront payment required ([source](https://aws.amazon.com/about-aws/whats-new/2025/12/database-savings-plans-savings/))
-- Applies across eligible usage regardless of engine, instance family, size, deployment option, or Region
-- **Mutually exclusive with RDS Reserved Instances on the same workload** — choose one discount model per database workload; you may use RIs on one workload and Database Savings Plans on another
-
-**What RDS Reserved Instances offer (alternative):**
-
-- Up to **69%** savings for 1-year or 3-year terms ([source](https://aws.amazon.com/rds/reserved-instances/))
-- Payment options: No Upfront (~30%), Partial Upfront (~36% 1yr), All Upfront (~42% 1yr); 3-year terms up to 69%
-- Locked to specific instance family, size, and region — less flexible but deeper discounts than Database Savings Plans
-
-**Guidance for Cloud SQL → Aurora/RDS migrations:**
-
-When Cloud SQL maps to a prod-tier instance with **> $50/month** projected on-demand DB cost:
-
-1. Map source instance to AWS instance class (from Design phase)
-2. Present Database Savings Plan benefit — 1-year, up to 35% (serverless) or ~20% (provisioned), flexible engine/instance changes
-3. Present RI alternative for deeper savings when instance family is stable for 1+ years
-4. **Recommend Database Savings Plans over RIs for migrations** — post-migration right-sizing flexibility outweighs RI depth for most customers
-
-For dev-tier databases (< $50/month on-demand), emit percent-only guidance without dollar `savings_monthly`.
-
-**Emit in `optimization_opportunities` when RDS or Aurora (any capacity mode) is in `aws-design.json`:**
-
-```json
-{
-  "opportunity": "Database Savings Plans",
-  "type": "database_savings_plan",
-  "target_services": ["Aurora", "RDS"],
-  "savings_percent": "up to 35% (serverless) / up to 20% (provisioned)",
-  "savings_monthly": 4.50,
-  "commitment": "1-year no-upfront",
-  "timing": "immediately post-migration or after instance right-sizing",
-  "implementation_effort": "low",
-  "prerequisite": "Confirm target instance class and expected steady-state usage; omit savings_monthly when DB on-demand < $50/month",
-  "description": "Cloud SQL 24/7 usage is predictable. Database Savings Plans offer flexibility to change engines/instances post-migration. Mutually exclusive with RDS RIs on the same workload.",
-  "alternative": {
-    "opportunity": "RDS Reserved Instances",
-    "type": "rds_reserved_instances",
-    "savings_percent": "up to 69%",
-    "trade_off": "Locked to specific instance family and region — less flexibility during post-migration optimization"
-  },
-  "references": [
-    "https://aws.amazon.com/savingsplans/database-pricing/",
-    "https://aws.amazon.com/rds/reserved-instances/",
-    "https://aws.amazon.com/about-aws/whats-new/2025/12/database-savings-plans-savings/"
-  ]
-}
-```
-
-### DynamoDB Database Savings Plans and Reserved Capacity (Firestore/Datastore → DynamoDB)
-
-**Relevance to GCP migrations:** Firestore/Datastore usage is often on-demand-equivalent (pay-per-operation), which maps naturally to DynamoDB on-demand — but a workload with steady, predictable access patterns may be designed onto DynamoDB provisioned capacity instead. Per `references/shared/ri-sp-eligibility.md`, DynamoDB is **Database-SP-eligible regardless of capacity mode**, but only **provisioned, Standard table class** DynamoDB is additionally RI-eligible via DynamoDB reserved capacity (1-year or 3-year term, up to 54%/77% savings) — on-demand and Standard-IA cannot buy reserved capacity at all.
-
-**Emit in `optimization_opportunities` when DynamoDB is in `aws-design.json`, regardless of capacity mode:**
-
-```json
-{
-  "opportunity": "Database Savings Plans",
-  "type": "database_savings_plan",
-  "target_services": ["DynamoDB"],
-  "savings_percent": "up to 35% (serverless-equivalent usage) / up to 20% (provisioned)",
-  "savings_monthly": null,
-  "commitment": "1-year no-upfront",
-  "timing": "immediately post-migration or after usage-pattern right-sizing",
-  "implementation_effort": "low",
-  "prerequisite": "Applies regardless of DynamoDB capacity mode (on-demand or provisioned)",
-  "description": "DynamoDB qualifies for Database Savings Plans in any capacity mode. Provisioned, Standard-table-class DynamoDB additionally qualifies for DynamoDB reserved capacity (see below) — mutually exclusive with Database SP on the same capacity. On-demand and Standard-IA DynamoDB have no RI-equivalent product; Database SP is the only lever for those.",
-  "references": [
-    "https://aws.amazon.com/savingsplans/database-pricing/"
-  ]
-}
-```
-
-**Add this entry only when the target DynamoDB table is confirmed provisioned, Standard table class (never for on-demand or Standard-IA):**
-
-```json
-{
-  "opportunity": "DynamoDB Reserved Capacity",
-  "type": "dynamodb_reserved_capacity",
-  "target_services": ["DynamoDB"],
-  "savings_percent": "up to 54% (1-year) / up to 77% (3-year)",
-  "savings_monthly": null,
-  "commitment": "1-year or 3-year",
-  "timing": "post-migration (after usage baseline)",
-  "implementation_effort": "low",
-  "prerequisite": "Table must be provisioned capacity mode, Standard table class — on-demand and Standard-IA are explicitly excluded from reserved capacity per AWS docs",
-  "description": "Provisioned, Standard-table-class DynamoDB usage can purchase reserved capacity (100 WCU/RCU allocations) for a deeper discount than Database Savings Plans. Mutually exclusive with Database Savings Plan coverage on the same capacity.",
-  "alternative": {
-    "opportunity": "Database Savings Plans",
-    "type": "database_savings_plan",
-    "savings_percent": "up to 20% (provisioned)",
-    "trade_off": "Lower savings than reserved capacity, but flexible across services and does not lock in a specific table's capacity"
-  },
-  "references": [
-    "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/reserved-capacity.html"
-  ]
-}
-```
-
-### ElastiCache Database Savings Plans and Reserved Nodes (Memorystore → ElastiCache)
-
-**Relevance to GCP migrations:** Memorystore for Redis and Memorystore for Memcached map to ElastiCache. Per `references/shared/ri-sp-eligibility.md`, Database Savings Plan coverage for ElastiCache is **Valkey-only** (node-based or serverless) — Redis OSS and Memcached require ElastiCache Reserved Nodes instead, and Reserved Nodes only exist for **node-based (provisioned)** clusters, never ElastiCache Serverless.
-
-**Emit exactly one of the following two entries when ElastiCache is in `aws-design.json`, gated on the Design phase's actual selected engine and deployment mode — never both, and never guess:**
-
-```json
-{
-  "opportunity": "Database Savings Plans",
-  "type": "database_savings_plan",
-  "target_services": ["ElastiCache"],
-  "savings_percent": "up to 35% (serverless) / up to 20% (provisioned)",
-  "savings_monthly": null,
-  "commitment": "1-year no-upfront",
-  "timing": "immediately post-migration or after right-sizing",
-  "implementation_effort": "low",
-  "prerequisite": "Target engine must be confirmed Valkey — Database SP does not cover Redis OSS or Memcached on ElastiCache, in either deployment mode",
-  "description": "ElastiCache for Valkey (node-based or serverless) qualifies for Database Savings Plans. Emit this entry only when Design's target engine is Valkey.",
-  "references": [
-    "https://aws.amazon.com/savingsplans/database-pricing/"
-  ]
-}
-```
-
-```json
-{
-  "opportunity": "ElastiCache Reserved Nodes",
-  "type": "elasticache_reserved_nodes",
-  "target_services": ["ElastiCache"],
-  "savings_percent": "30-55%",
-  "savings_monthly": null,
-  "commitment": "1-year or 3-year",
-  "timing": "post-migration (after usage baseline)",
-  "implementation_effort": "low",
-  "prerequisite": "Target engine is Redis OSS or Memcached AND the cluster is node-based (provisioned) — Reserved Nodes do not exist for ElastiCache Serverless",
-  "description": "Database Savings Plans do not cover ElastiCache for Redis OSS or Memcached — Reserved Nodes are the commitment lever for this target engine on a node-based cluster. Does not apply if the target is ElastiCache Serverless: state that no commitment product of any kind applies to a Redis OSS/Memcached Serverless target, per ri-sp-eligibility.md's three-state model.",
-  "references": [
-    "https://aws.amazon.com/elasticache/pricing/"
-  ]
-}
-```
+The per-service emit templates and GCP-migration-source guidance — Compute Savings Plans (Fargate/Lambda), Database Savings Plans and RDS Reserved Instances (Aurora/RDS), DynamoDB Database Savings Plans and Reserved Capacity (Firestore/Datastore → DynamoDB), and ElastiCache Database Savings Plans and Reserved Nodes (Memorystore → ElastiCache) — live in `estimate-infra-commitments.md`. When `aws-design.json` includes any RI/SP-eligible service (Fargate, Lambda, EC2, RDS, Aurora, DynamoDB, or ElastiCache), load that file and follow it to emit the matching `optimization_opportunities[]` entries. When the design has no RI/SP-eligible service, emit no commitment entries — the empty three-state case above — and do not load the fragment.
 
 ---
 

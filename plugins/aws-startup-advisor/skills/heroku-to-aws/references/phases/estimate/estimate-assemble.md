@@ -76,7 +76,9 @@ active-ID behavior. Do not derive a new ID in the assembler.
 Write to `$MIGRATION_DIR/estimation-infra.json`.
 
 Preserve the cost-engine's optional `export_inputs` object unchanged, following
-`references/vendored/estimate/cost-export-inputs.md`. Do not reconstruct missing
+`references/vendored/estimate/cost-export-inputs.md`, and its optional
+`usage_assumptions[]` array unchanged (the NAT data-processing default the Part 2
+NAT row writes; the report renders it under What This Assessment Rests On). Do not reconstruct missing
 row evidence or recapture a pre-pricing snapshot in the assembler.
 
 ---
@@ -389,7 +391,7 @@ restricted to the Terraform policy checker.
      `references/shared/report-decision-core.md` and render it in **decision**
      mode — write `$MIGRATION_DIR/decision-report.html` and
      `$MIGRATION_DIR/DECISION.md` per that file's decision-mode rules (no
-     appendices, no Terraform, CTA footer). Validate with both commands:
+     appendices, no Terraform, CTA footer). When `ai-handoff.json` exists with a `status` other than `deferred`, then run `python3 "<BMA_BASE>/scripts/report-ai.py" host-section "$MIGRATION_DIR" --decision` in this window: `<BMA_BASE>` is the `bma_base` path the handoff probe printed in this phase (`references/shared/ai-handoff.md` § Paths; run the probe again if this window does not have it). The script adds bedrock-migration-assessment's unranked "AI migration risks" group at the end of `exec-risks`; you do not edit the HTML. A non-zero exit means the group was not added: show `error` and `detail` and go on to the validator, which then fails the decision report. After any later change to `exec-risks`, run the command again before the validator. When a readability or executive-vocabulary failure quotes words inside the group, do not edit the group, because the next run puts the words back: the words come from `aws-design-ai.json`, so have bedrock-migration-assessment redo the phase that wrote that file with the sentence reworded, run the handoff's `accept` step again (`references/shared/ai-handoff.md`), then run this command again. Validate with both commands:
 
      ```bash
      python3 "$PLUGIN_ROOT/scripts/validate-migration-report.py" \
@@ -418,7 +420,7 @@ restricted to the Terraform policy checker.
      combination means "decision complete, execution available on request";
      see `references/vendored/state/phase-status.schema.json`).
   3. **Write the web-handoff summary (fail-open):** run
-     `python3 "<SKILL_BASE>/scripts/emit-plan-json.py" --migration-dir "$MIGRATION_DIR" --plugin-json "$PLUGIN_ROOT/.claude-plugin/plugin.json"`
+     `python3 "<SKILL_BASE>/scripts/emit-plan-json.py" --migration-dir "$MIGRATION_DIR" --plugin-json "$PLUGIN_ROOT/.claude-plugin/plugin.json" --schema-version 2`
      (absolute paths — cwd must not be load-bearing). It reads the estimate
      artifacts and writes `$MIGRATION_DIR/plan.json`, the uploadable handoff
      file, printing `PLAN_OK | …` or `PLAN_SKIP | reason=…`. This is an optional
@@ -430,7 +432,7 @@ restricted to the Terraform policy checker.
      — it rewrites `$MIGRATION_DIR/heroku-estate.xlsx` with the AWS mapping status per
      row and a Cost estimate tab. Add `heroku-estate.xlsx` to the saved-files list
      only when it printed `ESTATE_OK`.
-  4. Continue with the Feedback sidebar per `SKILL.md`. Step 3 has already run,
+  4. Make the one-line feedback offer per `SKILL.md`, as the last line of the message: after the web-handoff block below when that block is shown, otherwise after the close sentence (step 5). Step 3 has already run,
      so you know its `PLAN_OK`/`PLAN_SKIP` status — author the close **once** with
      that knowledge, never as a two-pass edit of an already-shown message:
      - If step 3 printed `PLAN_SKIP` (no `plan.json`), close with:
@@ -527,7 +529,7 @@ restricted to the Terraform policy checker.
   active scenario carries into either) — do not advance to Generate directly.
 - **C** → **Run "Confirm execution choices" above first.** Then set
   `run_mode: "decide_and_execute"` and `current_phase` → `"generate"`. Continue
-  with the Feedback/Generate sidebars in `SKILL.md`.
+  to Generate per `SKILL.md` (no feedback offer here; it comes after Generate).
 
 ### Decide-complete resume
 
