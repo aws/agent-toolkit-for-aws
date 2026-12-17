@@ -49,11 +49,14 @@ the `.tf` it generated, `terraform fmt` auto-apply, the retry/skip/abort prompt,
 Phase Completion gate, and every `.phase-status.json` write. See the consuming skill's
 generate phase for how the verdict feeds those decisions.
 
-> **Consumers:** `gcp-to-aws` (DSL Generate) and `heroku-to-aws` (DSL Generate). The
-> contract is source-agnostic; each caller wires the two touchpoints in its own Generate
-> idiom — gcp-to-aws as a main-window § Terraform validation step in `generate.md` that runs
-> the protocol after its `rw` worker returns, heroku-to-aws as a fragment step plus a
-> fail-closed `_postconditions` assert enforced by the interpreter.
+> **Consumers:** `gcp-to-aws`, `azure-to-aws`, and `heroku-to-aws` wire both touchpoints
+> (the Part 1 authoring posture and the Part 2 validation protocol); `render-to-aws` runs
+> the gate script only. The contract is source-agnostic; each caller wires its touchpoints
+> in its own Generate idiom — gcp-to-aws and azure-to-aws as a main-window Terraform-validation
+> step in `generate.md` that runs the protocol after their `rw` worker returns, heroku-to-aws
+> as a fragment step plus a fail-closed `_postconditions` assert enforced by the interpreter.
+> render-to-aws does not load Part 1 or the Part 2 protocol; it runs `validate-terraform-policy.py`
+> directly as stage 4 of its own main-window validation sequence (`generate-assemble.md`).
 
 ## Part 1 — Authoring posture (load before writing `terraform/`)
 

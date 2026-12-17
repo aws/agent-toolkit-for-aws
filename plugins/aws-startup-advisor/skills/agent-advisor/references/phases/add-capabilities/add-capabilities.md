@@ -17,7 +17,7 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "A completed recommendation enabling Registry records its intended Region and current-run verified Registry availability. Cached or unavailable Regions cannot satisfy this check; if the user instead omits a requested Registry, record that decision."
     _on_failure: _halt_and_inform
-  - _assert: "capabilities-recommendation.md lists the current runtime, the services to enable (with what/why + Identity-is-free), the native-vs-bring-your-own outcome per capability, integration pointers for the current runtime, a suggested enablement order, and the freshness footer (MCP-verified vs cached)"
+  - _assert: "capabilities-recommendation.md lists the current runtime, the services to enable (with what/why + Identity-is-free), the integration choice per capability (native, registered guardrail provider, or Gateway), integration pointers for the current runtime, a suggested enablement order, and the freshness footer (MCP-verified vs cached)"
     _on_failure: _halt_and_inform
 ---
 
@@ -52,10 +52,17 @@ when selected and keep the recommendation conditional until Step 4 verifies its 
 Recommend only the capabilities listed in this step, even on request; say this skill does not
 configure any other.
 
-## Step 3 — Native vs bring-your-own
+## Step 3 — Integration choice
 
-If they already use a third-party tool for a capability (Tavily/Pinecone/Browserbase/etc),
-present: switch to AgentCore native, or keep existing and connect via Gateway.
+If the user selects Policy and already licenses a third-party guardrail provider, check the
+provider against the service card's supported list and ask for the intended Region if it is
+unknown. Offer to register the provider in AgentCore with its credentials only when the provider
+is listed and AgentCore Policy is available in that Region, excluding AWS GovCloud; otherwise
+keep Bedrock Guardrails and Cedar policies and say why. If the user registers the provider, ask
+which detectors or provider profile to use. AgentCore Policy uses the detection results to
+allow or deny selected actions.
+For external tools and data sources such as Tavily or Pinecone, offer the existing choice of
+switching to the native capability or retaining the integration through Gateway.
 
 ## Step 4 — Volatile facts
 
@@ -67,6 +74,8 @@ If Registry is selected, apply freshness.md's AWS Agent Registry availability pr
 including identifying its intended Region and handling unavailable or unverified Regions.
 This check also applies when the existing runtime is ECS, EKS, Lambda, or another runtime;
 this branch does not pass through Design's Region check.
+If a third-party guardrail provider is chosen in Step 3, verify the supported provider list and
+whether AgentCore Policy third-party guardrails are available in the intended Region the same way.
 
 ## Step 5 — Output
 
@@ -75,8 +84,10 @@ share it — consistent with the main skill's `recommendation.md`). Include:
 
 - **Current runtime** and the capabilities requested.
 - **Services to enable** — for each: what it does, why it fits, and (Identity) that it's free.
-- **Native vs bring-your-own** outcome per capability (from Step 3): which go AgentCore-native
-  and which stay third-party fronted via Gateway.
+- **Integration choice** for each capability from Step 3. Identify native services, supported
+  guardrail providers registered with AgentCore Policy, and external tools connected through Gateway.
+  For a selected guardrail provider, name the detectors or profile and the intended Region
+  without recording credentials.
 - **Integration on the current runtime** — concrete setup pointers (IAM/task-role changes, SDK
   calls, endpoints) for the user's runtime; note these services are standalone and require no
   runtime/compute change.
