@@ -4,7 +4,7 @@ Use this only when the user asks — *"how long would our credits last?"*, *"can
 not a gate: the setup notice gives the trial, credits, and rate, and whether to go ahead is their
 decision. Do not volunteer a runway estimate or recommend against setup on cost.
 
-**The trial comes first.** New DevOps Agent customers get a two-month free trial with up to 20 hours of
+**The trial comes first.** New Ops Agent customers get a two-month free trial with up to 20 hours of
 investigations per trial month. No check reliably says whether a given account is still in it, so say
 any estimate below applies to usage beyond the trial allowance, or after the trial ends.
 

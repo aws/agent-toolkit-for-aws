@@ -144,7 +144,7 @@ this rule governs it, NOT the class default below.
     apply the EKS pricing rule above — NOT the AWS Batch / Fargate shape.
   - AWS Batch (long runs, GPU, large memory): Fargate vCPU-hour + GB-hour × run count/month. State
     assumptions: run frequency, duration, vCPU/GB per run.
-  - Scheduled Lambda (short runs ≤ 15 min): Lambda request pricing (invocations × duration ×
+  - Scheduled Lambda (short runs ≤ 30 min): Lambda request pricing (invocations × duration ×
     memory). State assumptions: schedule frequency, duration, memory.
 
 - **light_io units** (verdict: Lambda or Fargate behind ALB):

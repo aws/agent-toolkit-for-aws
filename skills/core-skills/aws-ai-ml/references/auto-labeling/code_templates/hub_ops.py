@@ -42,13 +42,9 @@ from sagemaker.core.helper.session_helper import Session
 
 set_attribution(Attribution.SAGEMAKER_AGENT_PLUGIN)
 
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators import print_client_reads
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators.job import (
-    dt_handoff,
-    hub_project,
-    register,
-)
 from sagemaker.ai_registry.data_preparer.exceptions import DataPreparerOperatorError
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators import print_client_reads
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators.job import dt_handoff, hub_project, register
 
 print_client_reads()  # every client-side read of customer rows prints a `client-read:` line
 

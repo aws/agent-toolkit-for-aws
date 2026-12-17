@@ -12,10 +12,9 @@ import textwrap
 import pytest
 
 
-SOURCE = (
-    Path(__file__).resolve().parents[1]
-    / "skills/gcp-to-aws/references/phases/generate/generate-artifacts-scripts.md"
-)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gcp_scripts_source as SOURCE  # noqa: E402  (the core file with scripts 02-04 read back in place)
+
 BLOCKS = re.findall(r"```bash\n(.*?)```", SOURCE.read_text(), re.DOTALL)
 
 

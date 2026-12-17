@@ -12,7 +12,6 @@ template also writes through), re-reading a labeling run's recorded invocation
 (`operators.job.run_log`) for `emit_delivery.py --from-run-log`, and printing the
 `client-read:` notices.
 """
-
 import json
 import os
 import sys
@@ -187,7 +186,7 @@ def download_file(s3_uri, local, region):
 
 def write_jsonl(path, rows):
     """Write rows as JSONL (one compact object per line, unicode preserved)."""
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 

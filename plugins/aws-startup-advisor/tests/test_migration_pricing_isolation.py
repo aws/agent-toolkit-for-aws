@@ -15,7 +15,7 @@ PLUGIN = Path(__file__).resolve().parents[1]
 FIXTURES = PLUGIN / "fixtures"
 
 PINNED_SHA256 = {
-    "azure-iac-terraform/after-estimate/estimation-infra.json": "cb330d8bfc23993b904468b4ade93e1db2d72fb6165cdebfd95eaeb8d2162899",
+    "azure-iac-terraform/after-estimate/estimation-infra.json": "ba1582515d659f34f05276c25e0509ffa21da11d76c63a5f3326c831c43f5a7e",
     "heroku-decision-gate/after-decide-complete/estimation-infra.json": "63d8b50ca8256fb1fb426a04ced6c66a7795364cc1a6d2864a0120a786333dec",
     "heroku-decision-gate/retained-execution-pack/estimation-infra.json": "63d8b50ca8256fb1fb426a04ced6c66a7795364cc1a6d2864a0120a786333dec",
     "heroku-workshop/after-arm64-reprice/estimation-infra.json": "9ee347a3559547b3fd00faa2690009a284591236b7db6b80d02e6e3b1fdeb98b",

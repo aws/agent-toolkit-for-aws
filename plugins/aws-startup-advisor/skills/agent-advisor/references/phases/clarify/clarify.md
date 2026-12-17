@@ -229,13 +229,13 @@ them early rather than mid-flow. Then collect the remaining keys in subsequent b
 
 Collect answers for these keys. Legal values are fixed (Plan 1 Data Model):
 
-- `session_duration`: under_15min | 15min_to_8hr | over_8hr | unknown
+- `session_duration`: under_30min | 30min_to_8hr | over_8hr | unknown
 - `traffic_pattern`: bursty | steady | idle | unknown
 - `session_state`: stateless | stateful | hitl | unknown
 - `isolation`: required | nice_to_have | not_needed | unknown
 - `memory_needs`: cross_session | session_only | none | unknown
 - `ops_preference`: minimal | moderate | full_control | unknown
-- `compute_tier`: light | heavy_non_gpu | gpu | unknown
+- `compute_tier`: light | medium | heavy_non_gpu | gpu | unknown
 - `instance_type_requirement`: yes | no | unknown — does the agent need a PARTICULAR EC2
   instance type (specific family/size, a GPU model, ARM)? Distinct from `compute_tier`
   (how much compute) — this asks whether the user must CHOOSE the hardware. `yes` hard-

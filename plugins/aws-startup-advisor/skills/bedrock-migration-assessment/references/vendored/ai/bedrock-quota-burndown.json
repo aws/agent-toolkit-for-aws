@@ -1,0 +1,43 @@
+{
+  "description": "Output-token burndown rates for Amazon Bedrock token-per-minute quotas, for scripts. bedrock-quotas.md states the same rates for a reader; a test keeps the two in step. Edit both, then run tools/sync-vendored.py.",
+  "applies_to": "bedrock-runtime only. bedrock-mantle has separate input and output token quotas, so no rate applies there.",
+  "formula": "quota tokens per minute = input tokens per minute (uncached input plus cache writes; cache reads do not count) + output tokens per minute x rate",
+  "source": "https://docs.aws.amazon.com/bedrock/latest/userguide/quotas-token-burndown.html",
+  "read": "2026-12-06",
+  "models": [
+    { "id": "anthropic.claude-opus-5-5", "name": "Claude Opus 5.5", "rate": 10 },
+    { "id": "anthropic.claude-sonnet-5", "name": "Claude Sonnet 5", "rate": 10 },
+    { "id": "anthropic.claude-opus-5", "name": "Claude Opus 5", "rate": 10 },
+    { "id": "anthropic.claude-fable-5-1", "name": "Claude Fable 5.1", "rate": 10 },
+    { "id": "anthropic.claude-fable-5-2", "name": "Claude Fable 5.2", "rate": 10 },
+    { "id": "anthropic.claude-mythos-5", "name": "Claude Mythos 5", "rate": 2.5 },
+    { "id": "anthropic.claude-mythos-5-1", "name": "Claude Mythos 5.1", "rate": 2.5 },
+    { "id": "anthropic.claude-mythos-5-2", "name": "Claude Mythos 5.2", "rate": 2.5 },
+    { "id": "anthropic.claude-fable-5", "name": "Claude Fable 5", "rate": 5 },
+    { "id": "openai.gpt-5.6-sol", "name": "GPT-5.6 Sol", "rate": 10 },
+    { "id": "openai.gpt-5.6-terra", "name": "GPT-5.6 Terra", "rate": 10 },
+    { "id": "openai.gpt-5.6-luna", "name": "GPT-5.6 Luna", "rate": 10 },
+    {
+      "id": "openai.gpt-6-astra",
+      "name": "GPT-6 Astra",
+      "rate": 10,
+      "source": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-astra.html",
+      "read": "2026-09-16"
+    },
+    {
+      "id": "openai.gpt-6.1-terra",
+      "name": "GPT-6.1 Terra",
+      "rate": 10,
+      "source": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-terra.html",
+      "read": "2026-11-03"
+    }
+  ],
+  "claude_by_version": [
+    { "version": [4, 8], "rate": 15, "name": "Claude 4.8" },
+    { "up_to_version": [4, 7], "rate": 5, "name": "Claude 4.7 and below" }
+  ],
+  "unlisted_claude": null,
+  "unlisted_claude_note": "A Claude model newer than 4.8 that is not listed has no published rate here. Read its model card; do not assume one.",
+  "other_models": 1,
+  "other_models_note": "1 unless the model card says otherwise."
+}

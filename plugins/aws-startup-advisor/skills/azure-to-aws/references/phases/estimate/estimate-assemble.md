@@ -256,7 +256,7 @@ to make the row look complete.
    reads this row flag to choose its label; leaving it `true` makes the confirmed
    answer print as "assumed".
 3. Remove the key from `metadata.deferred_to_generate[]` **and** from
-   `metadata.questions_defaulted[]`. The lists are disjoint from this PR on, so the
+   `metadata.questions_defaulted[]`. The lists are disjoint under the current contract, so the
    second removal is a no-op on a fresh file; it is kept so a `preferences.json`
    written before the lists were disjoint is also cleaned and Step 2 cannot re-list
    the confirmed answer.
@@ -370,8 +370,8 @@ Content (match gcp-to-aws's `DECISION.md` twin — same shape, Azure wording):
 > marker and stands alone as plain Markdown; the HTML report is a presentation upgrade, not
 > the handoff signal.
 
-After `DECISION.md` is written, run the post-gate feedback checkpoint per
-`SKILL.md`. **Do not emit a close/completion message here.** The single
+After `DECISION.md` is written, do not offer feedback here: the one-line offer
+is part of the close. **Do not emit a close/completion message here.** The single
 close for Option A — authored once, with the `PLAN_OK`/`PLAN_SKIP`
 knowledge needed to pick its wording — belongs to `estimate.md`'s own
 post-`HANDOFF_OK` "Run the phase" step 4, which runs after this step

@@ -56,6 +56,9 @@ CACHES: tuple[Path, ...] = (
     Path("skills/shared/pricing/aws-infra-pricing.json"),
     Path("skills/shared/ai/bedrock-pricing-cache.md"),
     Path("skills/gcp-to-aws/references/shared/pricing-cache.md"),
+    # Conditional slices of pricing-cache.md: carry the same freshness contract.
+    Path("skills/gcp-to-aws/references/shared/pricing-cache-compliance.md"),
+    Path("skills/gcp-to-aws/references/shared/pricing-cache-source-provider.md"),
     Path("skills/gcp-to-aws/references/shared/gcp-infra-pricing-cache.md"),
     Path("skills/azure-to-aws/references/shared/pricing-cache.md"),
     Path("skills/heroku-to-aws/references/shared/heroku-pricing-cache.md"),

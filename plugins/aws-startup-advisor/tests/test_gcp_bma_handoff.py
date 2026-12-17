@@ -404,6 +404,20 @@ def test_host_answers_pass_only_region_and_compliance_and_open_the_handoff(tree:
                       "status": "in_progress", "artifacts": {}, "infrastructure_moves": True}
 
 
+def test_host_answers_also_pass_data_classification_when_recorded(tree: Path, tmp_path: Path) -> None:
+    gcp = _gcp_run(tmp_path, infra=True)
+    prefs = _gcp_prefs(gcp)
+    prefs["design_constraints"]["data_classification"] = {"value": ["cardholder"], "chosen_by": "user", "prompt": "p",
+                                                           "design_consequence": "c", "source": "user:CQ1"}
+    (gcp / "preferences.json").write_text(json.dumps(prefs))
+    bma = _bma_run(tmp_path)
+    code, out = _open(tree, gcp, bma, "clarify")
+    assert code == 0
+    host = json.loads((bma / "host-answers.json").read_text())
+    assert host["design_constraints"]["data_classification"] == {"value": ["cardholder"], "chosen_by": "user", "prompt": "p",
+                                                                  "design_consequence": "c", "source": "host:gcp-to-aws"}
+
+
 def test_host_answers_for_an_ai_only_run_answer_nothing(tree: Path, tmp_path: Path) -> None:
     gcp = _gcp_run(tmp_path, infra=False)
     bma = _bma_run(tmp_path)
@@ -1459,3 +1473,30 @@ def test_withdraw_if_stale_keeps_a_matching_handoff_and_withdraws_when_infrastru
     assert _snapshot(gcp) == before
     module._withdraw_if_stale(gcp, False)
     assert not (gcp / "ai-handoff.json").exists() and not (gcp / "aws-design-ai.json").exists()
+
+
+# --------------------------------------------------------------------------- access-offer (one-offer-per-run, PR 5 of #933)
+
+
+def test_access_offer_records_the_offer_and_host_answers_preserves_it(tree: Path, tmp_path: Path) -> None:
+    gcp = _gcp_run(tmp_path, infra=True)
+    _gcp_prefs(gcp)
+    bma = _bma_run(tmp_path)
+    assert _open(tree, gcp, bma, "clarify")[0] == 0
+    assert "access_offer" not in json.loads((bma / "host-answers.json").read_text())  # fresh handoff has not offered
+    code, out = _cli(tree, "access-offer", str(bma))
+    assert code == 0 and out["access_offer"] == {"offered": True, "started": False}
+    assert json.loads((bma / "host-answers.json").read_text())["access_offer"] == {"offered": True, "started": False}
+    # A later phase's host-answers keeps the recorded offer, so the assessment does not re-offer.
+    assert _cli(tree, "host-answers", str(gcp), str(bma), "--stop-after", "estimate")[0] == 0
+    assert json.loads((bma / "host-answers.json").read_text())["access_offer"] == {"offered": True, "started": False}
+    # --started implies offered and is sticky across another record.
+    code, out = _cli(tree, "access-offer", str(bma), "--started")
+    assert code == 0 and out["access_offer"] == {"offered": True, "started": True}
+    assert _cli(tree, "access-offer", str(bma))[1]["access_offer"] == {"offered": True, "started": True}
+
+
+def test_access_offer_needs_an_open_handoff(tree: Path, tmp_path: Path) -> None:
+    bma = _bma_run(tmp_path)  # no host-answers.json written
+    code, out = _cli(tree, "access-offer", str(bma))
+    assert code == 1 and out["error"] == "handoff_not_open"

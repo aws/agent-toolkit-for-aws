@@ -65,6 +65,10 @@ Sensitive key patterns to redact (case-insensitive): `password`, `passwd`, `secr
    - `config.tier` — from Terraform `settings.tier` (e.g. `db-f1-micro`).
    - `config.database_version` — from Terraform `database_version` (e.g. `POSTGRES_15`).
 
+   **Compute Engine normalization (`google_compute_instance`)** — Design sizes an EC2 root volume from the boot disk (`design-refs/compute.md` § Boot disk → EC2 root volume). Write these canonical keys at the top level of `config`:
+   - `config.boot_disk_size_gb` — from the HCL `boot_disk { initialize_params { size } }` (attribute name is `size`; normalize to `boot_disk_size_gb`). **Omit when not set — do not guess.** When the boot disk is defined but sets no `size`, the size is the source image's default and is not discoverable from Terraform: write `config.boot_disk_size_gb: null`. Absence of the key means no boot disk was authored; an explicit `null` means authored-but-size-unstated.
+   - `config.boot_disk_type` — from `boot_disk { initialize_params { type } }` (e.g. `pd-standard`, `pd-balanced`, `pd-ssd`, `pd-extreme`, `hyperdisk-balanced`, `hyperdisk-extreme`). Omit when not set — Design defaults an absent type to the gp3 mapping.
+
    **Cloud Run normalization (`google_cloud_run_v2_service` / `google_cloud_run_service`)** — the discover-preview.md authored-size gate compares a single `min_instance_count`, but v1 and v2 express it differently. Write the canonical field at the top level of `config` regardless of which form is present:
    - `config.min_instance_count` — from the v2 service-level `scaling.min_instance_count` OR the v2 revision-level `template.scaling.min_instance_count` (a v2 service can set the minimum on either; read whichever is present), OR from whichever v1 annotation is present: `template.metadata.annotations["autoscaling.knative.dev/minScale"]` or `metadata.annotations["run.googleapis.com/minScale"]` (parse the annotation's string value to an integer). Omit when none of these are set — do not guess.
 

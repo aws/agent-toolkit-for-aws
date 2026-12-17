@@ -10,7 +10,7 @@ split request is handled — that still follows the lane routing in `op_split.md
 discipline make sense):
 
 - **`seed`** — the `synthetic-dataset-generation` input and the inject source for the loop.
-- **`dev`** — used for error analysis, generation selection, and the
+- **`dev`** — used for gap analysis, generation selection, and the
   per-iteration termination decision.
 - **`test`** — held out, **report-only**; never used to steer the loop.
 
@@ -59,24 +59,18 @@ Read a sample (≈50 rows) of the input and count the total parseable rows.
 - If a **discrete label field** is present on EVERY sampled row and has low
   cardinality (a real class label — `label`, `category`, `class`, `intent`,
   `answer`, `target` — not free text), split **stratified on that field**.
-- If there is **no discrete label**, inspect the target values before choosing a
-  splitter. For a mostly-unique free-text target (free-form QA / extraction /
-  generation), the bundled `cluster_split.py` deliberately switches to
-  `info.strategy: "random"` because target-value stratification is not
-  meaningful. That random fallback does **not** satisfy this loop's semantic
-  leakage barrier. **STOP and say so**; obtain a stable semantic grouping field,
-  or use an external group-aware partitioner that keeps semantic groups in only
-  one split. Do not route this case to `cluster_split.py` and then accept its
-  known free-text random fallback.
-- For a non-free-text target without a usable discrete label, use the
-  co-located **`cluster_split.py`** — the `dataset-transformation`-owned local
-  cluster splitter documented under "Shared Cluster Splitter" in `op_split.md`
-  (it embeds, KMeans-clusters, and stratifies on `(cluster_id, label)`). The loop
-  does **not** author its own clustering. ⚠️ A plain random or single-field split
-  here leaks semantically-similar rows across seed/dev/test and inflates the
-  held-out score. If its embedding dependencies are unavailable and it falls
-  back to label-only, **STOP and say so** rather than shipping a leaky split — a
-  leaky split is worse than no split.
+- If there is **no discrete label**, this loop still needs a semantic leakage
+  barrier. The co-located **`cluster_split.py`** ("Shared Seed Splitter" in
+  `op_split.md`) no longer clusters at all: for a mostly-unique free-text
+  target (free-form QA / extraction / generation) it falls straight to a
+  random split, and this loop has no freeze step of its own (the near-copy
+  guard, `auto-labeling/code_templates/split_freeze.py`, belongs to the
+  auto-labeling loop, not this one) to catch a near-duplicate row leaked
+  across seed, dev and test. **STOP and say so**: obtain a stable semantic
+  grouping field, or use an external group-aware partitioner that keeps
+  semantic groups in only one split, rather than accepting the random
+  fallback silently. If the corpus is templated or scraped, dedupe it first
+  if you can.
 - Never trust tool defaults: `dataset_split.py` defaults to `--strategy
   random`. You MUST pass `--strategy stratified --stratify-field <label>`
   explicitly; omitting the strategy gives a random split with no error.
@@ -137,23 +131,6 @@ before accepting it, and **STOP** on any failure:
 If any check fails, the field name is wrong or stratification wasn't applied —
 fix the field/strategy and re-run; do NOT proceed with a random split.
 
-**Cluster path (`cluster_split.py`).** When Step 1 routed the free-form /
-no-discrete-label case to `cluster_split.py`, that script does **not** report
-`dataset_split.py`'s `class_distribution`; its `manifest.json` records
-`info.strategy`, `info.n_buckets`, and (on failure) `fallback_reason` instead.
-Verify the cluster split with the equivalent checks and **STOP** on any failure:
-
-1. **`info.strategy == "cluster"`** (not `"random"` or `"label"`) — a `"random"`
-   strategy means the gold was free-text/mostly-unique and no real stratification
-   happened; reaching this result means Step 1 misclassified a free-text target
-   that should have stopped before splitting. `"label"` means it fell back to a
-   label-stratified split. Treat either as the random-fallback failure above
-   unless the label fallback was explicitly intended.
-2. **No `fallback_reason`** present in the manifest.
-3. **`info.n_buckets > 1`** — a single bucket is not a genuine cluster split.
-4. Honor the script's own stderr failures (it raises when a cluster split would
-   silently reduce to random) and the `partially_stratified` warning.
-
 ### Step 5 — ⚠️ enforce the ≥ 20-per-split floor on the ACTUAL counts
 
 After splitting, count the rows actually written to each non-empty split and
@@ -167,40 +144,8 @@ degrade mode (fewer splits) or get more data — do not proceed.
 Write the outputs as **`seed.jsonl` / `dev.jsonl` / `test.jsonl`** (the plan's
 roles), not the engine's internal `split_train/val/test.jsonl` names — rename
 them. In two-way mode there is no `test.jsonl`; in shared mode `seed.jsonl` and
-`dev.jsonl` hold identical content.
-
-**Cluster path (`cluster_split.py`).** This script emits `dev.jsonl` /
-`val.jsonl` / `test.jsonl` and is driven by `--dev-frac` / `--val-frac`
-(defaults `0.5` / `0.25`; `test` takes the remaining `1 − dev − val`) — NOT the
-plan's `seed`/`dev`/`test` roles or `dataset_split.py`'s names. It always writes
-all three files and has no two-way/shared switch, so the degrade mode from
-Step 2 is produced by choosing the fractions and then keeping/renaming the right
-outputs:
-
-- **Three-way (≥ 100 rows).** Run `--dev-frac 0.20 --val-frac 0.35` (the
-  script's `dev` → loop **seed**, its `val` → loop **dev**, remaining `test`
-  ≈ 0.45 → loop **test**). Then rename `dev.jsonl → seed.jsonl`,
-  `val.jsonl → dev.jsonl`, and keep `test.jsonl`.
-- **Two-way (≥ 40 but < 100 rows).** Set `seed_frac = max(20 / total_rows, 0.20)`
-  per Step 2, then run `--dev-frac <seed_frac> --val-frac <1 − seed_frac>`.
-  **Expect a non-empty `test.jsonl` regardless of the fractions:** on a
-  stratified/cluster split, `cluster_split.py`'s `_three_way` deliberately
-  reserves a test row from _every_ bucket of size ≥ 3 (it caps the val cut at
-  `n − 1`), so `test` holds roughly one row per such bucket — potentially many
-  rows, not a 1–2 row rounding remnant. This is expected, not an error. Rename
-  `dev.jsonl → seed.jsonl` and `val.jsonl → dev.jsonl`, then **fold ALL of
-  `test.jsonl` into `dev.jsonl`** (append every row) so two-way keeps no separate
-  test partition and no rows are dropped. Then confirm `seed.jsonl` clears the
-  ≥ 20 floor.
-- **Shared (< 40 rows).** The seed and dev roles are the same rows, so do not
-  partition for them: run the splitter only to materialize the set (or skip it
-  and use the labeled input directly), then write `seed.jsonl` and `dev.jsonl`
-  as **identical content**. There is no `test.jsonl`.
-
-Do not accept the script's default `0.5/0.25` fractions or its raw output names
-for the loop — they produce mis-proportioned and mis-named splits. In every mode
-still run Step 4's cluster acceptance checks and Step 5's ≥ 20-per-split floor on
-the splits you actually keep.
+`dev.jsonl` hold identical content. In every mode still run Step 4's checks and
+Step 5's ≥ 20-per-split floor on the splits you actually keep.
 
 ### Step 7 — ⚠️ propose the split to the user and confirm before proceeding (the ONE gate)
 
@@ -248,19 +193,17 @@ cloud (see `api-execution-flow.md` → "Direct BYOC path" for the entry-point co
 job submission). The steps below are the contract that script must implement.
 
 ⚠️ **Stamp all THREE of `id`, `index`, and `split` on every row — they are
-load-bearing join keys, not cosmetic, and error-analysis needs each for a
-different reason:**
+load-bearing join keys, not cosmetic; gap analysis needs `id` and `split`:**
 
-- **`id`** — the scored predictions (`details_*.parquet`) carry it; error-analysis
-  joins predictions to benchmark annotations and to the _prior_ iteration's
-  analysis (for regressed/persisted/resolved trends) on `id`. The
+- **`id`** — the scored predictions (`details_*.parquet`) carry it; the GapAnalysis
+  job pairs each row with the same row of the other evaluations it compares and of
+  the _prior_ job (for regressed/persisted/resolved trends) on `id`. The
   model-evaluation scorers read the row's top-level `id`, so it MUST be present or
-  they fall back to a positional default and the trend join breaks.
-- **`index`** — benchmark annotations are keyed by `index`, and
-  `error-analysis`'s `load_inputs.py` **rejects** any annotation record missing
-  it. Stamp `id` and `index` with the **same** stable value so both joins line up.
-- **`split`** — routes partition failures: `seed` → `inject`, `dev` →
-  `spec_edit`/`seed_target`.
+  they fall back to a positional default and the pairing breaks.
+- **`index`** — stamp it with the **same** stable value as `id`; the Verl format below
+  carries it as `extra_info.index`.
+- **`split`** — the GapAnalysis job reads each row's split and fails a job that mixes
+  rows with and without one (_Pre-submit split gate_ in `gap-analysis/references/io-contract.md`).
 
 A skipped, duplicated, or misplaced value on any of the three silently breaks the
 iteration's joins. So follow these steps exactly:
@@ -278,8 +221,7 @@ run-dir-relative paths — resolve here and pass the resulting text into the job
     entirely (step 7 decided none is needed).
   - If the key is **absent** → likewise skip; treat a missing key the same as `null`.
   - If it is **set** → read the text from that path, resolved **relative to the run
-    dir** (or as-is if absolute), mirroring
-    `planning/scripts/run_frontier_eval.py`'s `find_system_prompt`, and insert it.
+    dir** (or as-is if absolute), and insert it.
 
 Pass the resolved text into the BYOC job as an **input** (an S3 object in the
 `inputs` mapping, or inlined in the script's config) — never as a run-dir path
@@ -314,9 +256,8 @@ Then reshape every record to the **Verl** eval format:
 
 - Put the stamped key in **both the top-level `id` and top-level `index`** fields
   (same value). The model-evaluation scorers read top-level `id` and carry it into
-  the scored report (the prediction↔annotation and prior-iteration joins run on
-  it); `error-analysis`'s `load_inputs.py` keys annotations on `index` and rejects
-  records without it. Also mirror the key in **`extra_info.index`**.
+  the scored report (the GapAnalysis job's row pairing runs on
+  it). Also mirror the key in **`extra_info.index`**.
 - Put the split tag in **`extra_info.split`** (create `extra_info` if absent),
   and also keep a top-level `split` field.
 - ⚠️ **Do NOT put the key in `data_source`.** In Verl, `data_source` is the

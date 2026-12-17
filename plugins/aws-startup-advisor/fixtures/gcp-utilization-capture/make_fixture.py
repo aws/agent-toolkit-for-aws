@@ -88,11 +88,14 @@ BURSTY_SEED = SEED + 1
 rng_extra = random.Random(BURSTY_SEED)
 CPU = "compute.googleapis.com/instance/cpu/utilization"
 MEM = "agent.googleapis.com/memory/percent_used"
+# VMs that show the authored-boot-disk case (discover-live.md § row 7): a boot:true 50 GB disk.
+# The rest show the absent case (no boot disk entry in the capture at all).
+VMS_WITH_BOOT_DISK = {"web-steady", "cache-heavy", "batch-bursty"}
 def build_gce() -> tuple[list[dict], list[dict], list[dict], list[dict], list[dict]]:
     gce_json, cpu_mean, cpu_max, mem_mean, mem_max = [], [], [], [], []
     for name, machine_type, instance_id, cpu_range, mem_range, hours in VMS:
         gce_json.append({
-            "disks": [{"diskSizeGb": "50"}],
+            "disks": [{"boot": True, "diskSizeGb": "50"}] if name in VMS_WITH_BOOT_DISK else [],
             "id": instance_id,
             "labels": {"env": "prod"},
             "machineType": f"{COMPUTE}/zones/{ZONE}/machineTypes/{machine_type}",

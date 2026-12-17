@@ -146,6 +146,7 @@
         "price_comparison": "parity",
         "migration_complexity": "medium",
         "model_change": true,
+        "selection_basis": "capability",
         "migration_path": "direct",
         "quota_risk": "low",
         "required_client_api": "invoke",

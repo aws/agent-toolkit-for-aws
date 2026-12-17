@@ -145,6 +145,7 @@
         "price_comparison": "cheaper",
         "migration_complexity": "medium",
         "model_change": true,
+        "selection_basis": "user_named",
         "migration_path": "converse",
         "quota_risk": "high",
         "required_client_api": "converse",

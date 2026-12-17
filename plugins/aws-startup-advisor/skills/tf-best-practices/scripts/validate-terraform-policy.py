@@ -26,13 +26,15 @@ in-block literal evidence, so a valid stack is never falsely blocked):
     IPv6-only or dual-stack VPC is exposed by ::/0 exactly as IPv4 is by
     0.0.0.0/0.
   - no_wildcard_iam: a literal IAM policy document with Effect "Allow" must not
-    use Action "*" or Resource "*", except three statement shapes whose actions
-    have no resource-level permissions in AWS: an isolated
-    elasticbeanstalk:CreateStorageLocation statement, an ECS Exec statement
+    use Action "*" or Resource "*", except four statement shapes. Their actions
+    have no resource type in AWS, apart from ssmmessages:OpenDataChannel, which
+    takes the session type and is exempted as part of its shape: an isolated
+    elasticbeanstalk:CreateStorageLocation statement, a session-channel statement
     listing only the four ssmmessages channel actions (Create/Open
-    Control/DataChannel), and an isolated bedrock-mantle:CallWithBearerToken or
-    bedrock:CallWithBearerToken statement (optional Sid, any key order, string
-    or single-element list Action). Any other action in the same statement disqualifies it
+    Control/DataChannel; ECS Exec and Session Manager both need it), an isolated
+    bedrock-mantle:CallWithBearerToken or bedrock:CallWithBearerToken statement,
+    and an isolated ecr:GetAuthorizationToken statement (optional Sid, any key
+    order, string or single-element list Action). Any other action in the same statement disqualifies it
     (fail-open on aws_iam_policy_document data sources, whose statements are not
     visible as literal JSON here).
   - rds_encryption_at_rest: aws_db_instance / aws_rds_cluster must set
@@ -45,8 +47,32 @@ in-block literal evidence, so a valid stack is never falsely blocked):
     a valid argument on that resource — at-rest requires a replication group).
     Fail-open when variable-driven.
 
+Compliance-conditional rules (fire ONLY when the caller passes --compliance with a
+declared regime; when the flag is absent or empty, NONE of these run and the checker
+behaves EXACTLY as it did before — a hard backward-compatibility requirement). Each
+is fail-open on ambiguity: it fires only when a gating regime is declared AND the
+required control is UNAMBIGUOUSLY absent from a construct the stack itself manages;
+it never fires on a variable-driven or externally-managed construct it cannot see.
+  - compliance_vpc_flow_logs (regime ∋ pci|hipaa|fedramp): when the stack manages a
+    VPC (aws_vpc present) but has no aws_flow_log. Fail-open when no aws_vpc (the VPC
+    is externally managed / data-source / variable — not visible here).
+  - compliance_s3_access_logging (regime ∋ pci|hipaa|fedramp): when the stack creates
+    an aws_s3_bucket but wires up access logging nowhere — neither a standalone
+    aws_s3_bucket_logging resource NOR an inline logging {} block on a bucket. Per-bucket
+    coverage (which bucket is the app bucket vs the log sink) is authoring-only — not checked.
+  - compliance_customer_managed_kms (regime ∋ pci|hipaa|fedramp): per
+    aws_secretsmanager_secret that literally omits kms_key_id (so it falls back to the
+    AWS-managed key). A present kms_key_id of ANY value (ARN, resource ref, or var)
+    satisfies it — the value is not inspected, so an external/variable CMK never
+    false-fires. "Is the referenced key truly customer-managed" stays authoring-only.
+  - compliance_secret_rotation (regime ∋ soc2|pci|hipaa|fedramp): when the stack has
+    an aws_secretsmanager_secret but no aws_secretsmanager_secret_rotation anywhere.
+    Per-secret pairing is authoring-only (secret_id correlation would risk false
+    positives) — the gate requires that at least one rotation companion exists.
+
 Usage:
-  python3 validate-terraform-policy.py /path/to/terraform [--json report.json]
+  python3 validate-terraform-policy.py /path/to/terraform [--json report.json] \
+      [--compliance pci,hipaa]
 
 Exit 0 on POLICY_OK, 1 on POLICY_FAIL, 2 on usage/IO error.
 """
@@ -73,6 +99,8 @@ class Violation:
     rule: str           # "alb_https_listener" | "alb_http_redirect" | "no_tf_files"
                         # | "rds_not_public" | "db_sg_no_public_ingress"
                         # | "no_wildcard_iam" | "rds_encryption_at_rest"
+                        # | "compliance_vpc_flow_logs" | "compliance_s3_access_logging"
+                        # | "compliance_customer_managed_kms" | "compliance_secret_rotation"
     file: str
     line: int           # 1-based; 0 if unknown
     severity: str       # "error" | "warning"
@@ -765,9 +793,10 @@ def _iam_key_is_wildcard(body: str, key: str) -> bool:
     return False
 
 
-# ECS Exec channel actions. AWS defines no resource-level permissions for any
-# ssmmessages action, so the task-role statement that enables
-# `aws ecs execute-command` can only be written with Resource "*".
+# Session channel actions, needed by ECS Exec (`aws ecs execute-command`, task role)
+# and by Session Manager (`aws ssm start-session`, instance role). Three have no
+# resource type; OpenDataChannel takes the session type. The four are exempted
+# together as one statement shape on Resource "*".
 # Actions approved as an isolated single-action statement with Resource "*":
 # AWS defines no resource type for them in the Service Authorization Reference,
 # so "*" is the only writable shape. (Other no-resource-type actions exist —
@@ -779,6 +808,9 @@ _ISOLATED_RESOURCE_WILDCARD_ACTIONS = frozenset(
         "elasticbeanstalk:CreateStorageLocation",
         "bedrock-mantle:CallWithBearerToken",
         "bedrock:CallWithBearerToken",
+        # Registry login for an image pull or push. heroku-to-aws emits it on the
+        # Elastic Beanstalk instance role of a Cloud Native Buildpacks app.
+        "ecr:GetAuthorizationToken",
     }
 )
 _ECS_EXEC_SSMMESSAGES_ACTIONS = frozenset(
@@ -891,7 +923,7 @@ def _remove_allowed_resource_wildcard_statements(body: str) -> str:
     single-element list, Resource "*" or ["*"]):
       - an isolated statement whose only action is one of
         _ISOLATED_RESOURCE_WILDCARD_ACTIONS;
-      - an ECS Exec statement whose Action list contains ONLY ssmmessages channel
+      - a session-channel statement whose Action list contains ONLY ssmmessages channel
         actions as string literals (any subset, any order, nothing else — a
         non-literal member such as `local.extra_action` disqualifies it).
     Any other key (Condition, Principal, NotAction) disqualifies the statement.
@@ -1086,7 +1118,261 @@ def check_elasticache_cluster_encryption(tf_files: list[tuple[str, str]]) -> lis
     return violations
 
 
-def validate(terraform_dir: Path) -> tuple[bool, list[Violation]]:
+# ---------------------------------------------------------------------------
+# Compliance-conditional gate rules.
+#
+# These fire ONLY when the caller declares a compliance regime via --compliance.
+# The caller-context `compliance` signal (the declared regime set) is a caller
+# concern — see references/security-posture-rules.md § Caller-context signals.
+# When the set is empty the checker does not even call these functions, so the
+# verdict is byte-for-byte what it was before the signal existed.
+#
+# Each rule follows the same fail-open-on-ambiguity shape as the baseline rules:
+# it fires only when a gating regime is declared AND a required control is
+# unambiguously absent from a construct the stack ITSELF manages. A construct the
+# checker cannot see (an externally-managed VPC, a CMK ARN passed as a variable)
+# never produces a false positive — a POLICY_FAIL is a hard completion gate for
+# the caller, so a false positive would block a real migration.
+# ---------------------------------------------------------------------------
+
+# Regime trigger sets. A rule fires only when the declared regime set intersects
+# its trigger set. (soc2 triggers rotation only; pci/hipaa/fedramp trigger all.)
+_FLOW_LOG_REGIMES = frozenset({"pci", "hipaa", "fedramp"})
+_S3_LOGGING_REGIMES = frozenset({"pci", "hipaa", "fedramp"})
+_KMS_REGIMES = frozenset({"pci", "hipaa", "fedramp"})
+_SECRET_ROTATION_REGIMES = frozenset({"soc2", "pci", "hipaa", "fedramp"})
+
+# The regimes this skill's clarify flow records (compliance-core.md Q2). A token
+# outside this set is a typo or an unsupported framework (e.g. `pci-dss`, or a
+# `soc2;pci` / `pci hipaa` value that was not comma-split): it fires no rule here,
+# so the checker warns about it rather than silently claiming enforcement.
+_RECOGNIZED_REGIMES = frozenset(
+    {"soc2", "pci", "hipaa", "fedramp", "gdpr", "ccpa"}
+)
+
+# Rule name → trigger set, in output order. main() advertises a compliance check
+# on the `checks=` line only when the declared regime set intersects its trigger
+# set, so the line never claims a control that did not run (soc2 alone advertises
+# only compliance_secret_rotation; gdpr/ccpa, or an unrecognized token, advertise
+# none). The trigger sets are the same ones each check function guards on.
+_COMPLIANCE_CHECK_TRIGGERS: tuple[tuple[str, frozenset[str]], ...] = (
+    ("compliance_vpc_flow_logs", _FLOW_LOG_REGIMES),
+    ("compliance_s3_access_logging", _S3_LOGGING_REGIMES),
+    ("compliance_customer_managed_kms", _KMS_REGIMES),
+    ("compliance_secret_rotation", _SECRET_ROTATION_REGIMES),
+)
+
+
+def _normalize_compliance(raw: str | None) -> frozenset[str]:
+    """Parse the --compliance value into a normalized regime set.
+
+    Mirrors the caller's own normalization: comma-separated, lowercased, with
+    surrounding whitespace, empty entries, and the non-frameworks `none` /
+    `unknown` dropped. An absent or empty value yields the EMPTY set, under which
+    no compliance rule fires and the checker behaves exactly as before — a hard
+    backward-compatibility requirement. Non-gating frameworks (`gdpr`, `ccpa`)
+    are kept but intersect none of the trigger sets above, so they trigger no
+    statically-checkable control here.
+    """
+    if not raw:
+        return frozenset()
+    out: set[str] = set()
+    for token in raw.split(","):
+        name = token.strip().lower()
+        if name and name not in ("none", "unknown"):
+            out.add(name)
+    return frozenset(out)
+
+
+def _resource_present(tf_files: list[tuple[str, str]], resource_type: str) -> bool:
+    """True if at least one (non-commented) resource of resource_type exists."""
+    return any(_extract_blocks(content, resource_type) for _, content in tf_files)
+
+
+def _first_resource_site(
+    tf_files: list[tuple[str, str]], resource_type: str
+) -> tuple[str, int]:
+    """(file, 1-based line) of the first resource of resource_type, for pointing a
+    'required companion is absent' violation at a concrete, relevant site."""
+    for rel_path, content in tf_files:
+        blocks = _extract_blocks(content, resource_type)
+        if blocks:
+            return rel_path, blocks[0][2]
+    return (tf_files[0][0] if tf_files else "."), 0
+
+
+def check_compliance_vpc_flow_logs(
+    tf_files: list[tuple[str, str]], compliance: frozenset[str]
+) -> list[Violation]:
+    """pci/hipaa/fedramp: a stack that manages a VPC must emit VPC flow logs.
+
+    Gating evidence is a managed `aws_vpc` — without one the VPC is externally
+    managed (data source / variable) and invisible here, so the rule fails open
+    rather than demand a flow log for a VPC it did not create. Fires once when a
+    gating regime is declared, an aws_vpc exists, and no aws_flow_log exists.
+    """
+    if not (compliance & _FLOW_LOG_REGIMES):
+        return []
+    if not _resource_present(tf_files, "aws_vpc"):
+        return []
+    if _resource_present(tf_files, "aws_flow_log"):
+        return []
+    rel_path, line = _first_resource_site(tf_files, "aws_vpc")
+    return [
+        Violation(
+            check="policy",
+            rule="compliance_vpc_flow_logs",
+            file=rel_path,
+            line=line,
+            severity="error",
+            summary=(
+                "Declared compliance regime (pci/hipaa/fedramp) requires VPC flow logs, "
+                "but no aws_flow_log resource is present for the stack's VPC"
+            ),
+            fix_hint=(
+                "Add an aws_flow_log for the VPC sending to a CloudWatch log group "
+                "(see tf-best-practices security-posture-rules.md § Compliance-conditional)"
+            ),
+        )
+    ]
+
+
+def check_compliance_s3_access_logging(
+    tf_files: list[tuple[str, str]], compliance: frozenset[str]
+) -> list[Violation]:
+    """pci/hipaa/fedramp: a stack with S3 buckets must emit S3 access logging.
+
+    Gating evidence is a managed `aws_s3_bucket`. Fires once when a gating regime
+    is declared, a bucket exists, and access logging is wired up nowhere — neither
+    as a standalone `aws_s3_bucket_logging` resource NOR as an inline `logging {
+    target_bucket = ... }` block on a bucket (deprecated, but still accepted by the
+    pinned provider `~> 5.80`). Per-bucket coverage (which bucket is the application
+    bucket vs the dedicated access-log sink) is NOT checked — distinguishing them
+    statically would risk false positives, so it stays authoring-only; the gate only
+    requires that access logging is wired up at all.
+    """
+    if not (compliance & _S3_LOGGING_REGIMES):
+        return []
+    if not _resource_present(tf_files, "aws_s3_bucket"):
+        return []
+    if _resource_present(tf_files, "aws_s3_bucket_logging"):
+        return []
+    # A bucket that configures access logging with its own inline `logging` block
+    # does have access logging, so the deprecated-but-valid form satisfies the gate
+    # just as the standalone resource does — failing it here would contradict the
+    # fail-open-on-ambiguity contract.
+    if any(
+        _own_blocks(body, "logging")
+        for _, content in tf_files
+        for _name, body, _line in _extract_blocks(content, "aws_s3_bucket")
+    ):
+        return []
+    rel_path, line = _first_resource_site(tf_files, "aws_s3_bucket")
+    return [
+        Violation(
+            check="policy",
+            rule="compliance_s3_access_logging",
+            file=rel_path,
+            line=line,
+            severity="error",
+            summary=(
+                "Declared compliance regime (pci/hipaa/fedramp) requires S3 access "
+                "logging, but no aws_s3_bucket_logging resource is present"
+            ),
+            fix_hint=(
+                "Add an aws_s3_bucket_logging for each application bucket, targeting a "
+                "dedicated access-log bucket (see security-posture-rules.md "
+                "§ Compliance-conditional)"
+            ),
+        )
+    ]
+
+
+def check_compliance_customer_managed_kms(
+    tf_files: list[tuple[str, str]], compliance: frozenset[str]
+) -> list[Violation]:
+    """pci/hipaa/fedramp: each secret must reference a customer-managed KMS key.
+
+    Fires per aws_secretsmanager_secret that literally omits `kms_key_id` — such a
+    secret falls back to the AWS-managed `aws/secretsmanager` key, which these
+    regimes do not accept. A present `kms_key_id` of ANY value (an ARN literal, an
+    `aws_kms_key.*.arn` reference, or `var.x`) satisfies the rule: the value is not
+    inspected, so a CMK defined out-of-stack and passed in as a variable never
+    false-fires. This is why the gate does NOT separately require an in-stack
+    `aws_kms_key` resource (that would false-fire on an external CMK). Whether the
+    referenced key is *truly* customer-managed stays authoring-only.
+    """
+    if not (compliance & _KMS_REGIMES):
+        return []
+    violations: list[Violation] = []
+    for rel_path, content in tf_files:
+        for name, body, line in _extract_blocks(content, "aws_secretsmanager_secret"):
+            if _has_own_attr(body, "kms_key_id"):
+                continue  # references a CMK (literal / resource ref / variable) — fail open
+            violations.append(
+                Violation(
+                    check="policy",
+                    rule="compliance_customer_managed_kms",
+                    file=rel_path,
+                    line=line,
+                    severity="error",
+                    summary=(
+                        f"aws_secretsmanager_secret '{name}' sets no kms_key_id, so it uses the "
+                        "AWS-managed key — a declared regime (pci/hipaa/fedramp) requires a "
+                        "customer-managed KMS key"
+                    ),
+                    fix_hint=(
+                        "Set kms_key_id on the secret to a customer-managed aws_kms_key "
+                        "(e.g. kms_key_id = aws_kms_key.secrets.arn); see "
+                        "security-posture-rules.md § Compliance-conditional"
+                    ),
+                )
+            )
+    return violations
+
+
+def check_compliance_secret_rotation(
+    tf_files: list[tuple[str, str]], compliance: frozenset[str]
+) -> list[Violation]:
+    """soc2/pci/hipaa/fedramp: a stack with secrets must emit secret rotation.
+
+    Gating evidence is a managed `aws_secretsmanager_secret`. Fires once when a
+    gating regime is declared, a secret exists, and no aws_secretsmanager_secret_
+    rotation exists anywhere. Per-secret pairing (matching each rotation's
+    secret_id to its secret) is NOT enforced — that correlation would risk false
+    positives on variable-driven secret_id, so it stays authoring-only; the gate
+    requires that at least one rotation companion exists.
+    """
+    if not (compliance & _SECRET_ROTATION_REGIMES):
+        return []
+    if not _resource_present(tf_files, "aws_secretsmanager_secret"):
+        return []
+    if _resource_present(tf_files, "aws_secretsmanager_secret_rotation"):
+        return []
+    rel_path, line = _first_resource_site(tf_files, "aws_secretsmanager_secret")
+    return [
+        Violation(
+            check="policy",
+            rule="compliance_secret_rotation",
+            file=rel_path,
+            line=line,
+            severity="error",
+            summary=(
+                "Declared compliance regime (soc2/pci/hipaa/fedramp) requires secret "
+                "rotation, but no aws_secretsmanager_secret_rotation resource is present"
+            ),
+            fix_hint=(
+                "Add an aws_secretsmanager_secret_rotation (automatically_after_days = 30) "
+                "companion for every aws_secretsmanager_secret (see "
+                "security-posture-rules.md § Compliance-conditional)"
+            ),
+        )
+    ]
+
+
+def validate(
+    terraform_dir: Path, compliance: frozenset[str] = frozenset()
+) -> tuple[bool, list[Violation]]:
     tf_files = _read_tf_files(terraform_dir)
     if not tf_files:
         # Preserve the existing no_tf_files verdict path.
@@ -1101,6 +1387,16 @@ def validate(terraform_dir: Path) -> tuple[bool, list[Violation]]:
     violations.extend(check_rds_encryption_at_rest(tf_files))
     violations.extend(check_elasticache_encryption_at_rest(tf_files))
     violations.extend(check_elasticache_cluster_encryption(tf_files))
+
+    # Compliance-conditional rules run ONLY when a regime is declared. Guarding on
+    # the empty set here (not just inside each rule) keeps the no-signal path
+    # byte-for-byte identical to the pre-signal checker.
+    if compliance:
+        violations.extend(check_compliance_vpc_flow_logs(tf_files, compliance))
+        violations.extend(check_compliance_s3_access_logging(tf_files, compliance))
+        violations.extend(check_compliance_customer_managed_kms(tf_files, compliance))
+        violations.extend(check_compliance_secret_rotation(tf_files, compliance))
+
     return len(violations) == 0, violations
 
 
@@ -1113,6 +1409,17 @@ def main() -> int:
         default=None,
         help="Optional path to write a machine-readable JSON verdict",
     )
+    parser.add_argument(
+        "--compliance",
+        type=str,
+        default=None,
+        help=(
+            "Caller-context signal: comma-separated declared compliance regimes "
+            "(soc2,pci,hipaa,fedramp). Gates the compliance-conditional rules. When "
+            "absent or empty, NO compliance rule fires and the checker behaves exactly "
+            "as it did without this flag (full backward compatibility)."
+        ),
+    )
     args = parser.parse_args()
 
     terraform_dir = args.terraform_dir.resolve()
@@ -1120,7 +1427,22 @@ def main() -> int:
         print(f"POLICY_FAIL | path={terraform_dir} | reason=not_a_directory", file=sys.stderr)
         return 2
 
-    ok, violations = validate(terraform_dir)
+    compliance = _normalize_compliance(args.compliance)
+    # Warn (do not fail) on a token outside the recognized regime set: it fires no
+    # rule here, so silently dropping it would let the checks= line below omit it
+    # without explanation. The exit code is left to the actual rule verdict, so the
+    # gate is never stricter than the generator, which lowercases a user-specified
+    # Q2 array without validating it.
+    unrecognized = sorted(compliance - _RECOGNIZED_REGIMES)
+    if unrecognized:
+        print(
+            "POLICY_WARN | unrecognized compliance regime(s): "
+            f"{', '.join(unrecognized)} | recognized: "
+            f"{', '.join(sorted(_RECOGNIZED_REGIMES))} | no compliance rule fires "
+            "for them",
+            file=sys.stderr,
+        )
+    ok, violations = validate(terraform_dir, compliance)
 
     if args.json is not None:
         report = {
@@ -1139,6 +1461,15 @@ def main() -> int:
         "no_wildcard_iam,rds_encryption,elasticache_encryption,"
         "elasticache_cluster_encryption"
     )
+    # Advertise a compliance check only when the declared regime set intersects its
+    # trigger set, so the line reflects what actually ran: no signal leaves it
+    # unchanged from before this flag existed, and a non-gating or unrecognized
+    # regime (gdpr/ccpa, `pci-dss`, …) adds nothing rather than overclaiming.
+    advertised = [
+        rule for rule, triggers in _COMPLIANCE_CHECK_TRIGGERS if compliance & triggers
+    ]
+    if advertised:
+        checks += "," + ",".join(advertised)
 
     if ok:
         print(f"POLICY_OK | checks={checks}")

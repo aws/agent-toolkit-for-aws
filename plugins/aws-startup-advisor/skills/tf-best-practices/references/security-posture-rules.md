@@ -15,11 +15,22 @@ source-specific concerns and passes the caller-context signals a rule needs (see
   encryption-at-rest, no-public-DB-port ingress, no-public admin/datastore-port ingress,
   no-wildcard-IAM. Each is **fail-open on ambiguity** — fires only on unambiguous in-block
   literal evidence, so a valid stack is never falsely blocked.
+- **Gate-enforced (compliance)** — additionally, **when the caller passes a declared
+  `compliance` regime** (the `--compliance` signal — see _Caller-context signals_), the gate
+  statically verifies the compliance-conditional controls that reduce to an unambiguous
+  "required resource type present / absent" check: VPC flow logs, S3 access logging,
+  customer-managed KMS on secrets, and secret rotation. These fire **only** when a gating regime
+  is declared and the control is unambiguously missing from a construct the stack itself manages;
+  with no regime passed, none fire and the gate is byte-for-byte its pre-signal self. See
+  _Gate-enforced compliance rules_ below.
 - **Authoring-only** — best-practice rules the static gate cannot check but the caller must
   still emit: `deletion_protection`, the master-password-via-Secrets-Manager recipe, the WAF web
   ACL on internet-facing ALBs, S3 hardening, EKS/ECR settings, private-subnet placement, the S3
   gateway endpoint and NAT cost comment, Bedrock grants scoped to model and profile ARNs, backups,
-  one account-wide cost budget per root, and the compliance-conditional emissions below. Not gate-blocked; still required for well-formed output.
+  one account-wide cost budget per root, and the authoring-only residue of the compliance-conditional
+  emissions below (the parts the gate cannot verify — e.g. per-bucket logging coverage, per-secret
+  rotation pairing, whether a referenced KMS key is truly customer-managed, and the cost-note
+  comments). Not gate-blocked; still required for well-formed output.
 
 ## Caller-context signals
 
@@ -29,7 +40,13 @@ loads this file; the rules reference them abstractly (never a source-cloud artif
 - **`compliance`** — the set of declared compliance frameworks (`soc2`, `pci`, `hipaa`,
   `fedramp`), or empty. Gates the **Compliance-conditional emissions** section. The caller
   derives this from its own requirements gathering and supplies the value; this file only says
-  "if `compliance` includes X, emit Y."
+  "if `compliance` includes X, emit Y." The same signal **also gates the compliance rules in the
+  Part 2 policy gate**: the caller passes its declared regime set to the checker on the command
+  line as `--compliance soc2,pci,hipaa,fedramp` (comma-separated, any subset). The checker
+  normalizes it the same way the caller does — lowercased, with `none`/`unknown`/empty dropped —
+  so an absent, empty, or `none`/`unknown` value means **no compliance rule fires** and the gate
+  behaves exactly as it did before this signal existed. Non-gating frameworks (`gdpr`, `ccpa`)
+  may be passed but trigger none of the statically-checkable controls.
 - **`aws_config` values** (instance classes, CPU/memory, sizes) — the caller reads these from
   its own design artifact and populates resource attributes; the posture rules constrain the
   _shape_, not the specific numbers.
@@ -277,13 +294,26 @@ either string form (`"*"`) or single-element list form (`["*"]`). Scope to speci
 and resource ARNs. A list that also contains scoped entries (e.g. `["s3:GetObject", ...]`) is
 not a blanket wildcard and is allowed.
 
-Three narrow exceptions exist, all for actions that AWS defines no resource-level
-permissions for, so `Resource = "*"` is the only way to write them:
+Four narrow exceptions exist. Every exempted action except `OpenDataChannel` has no resource
+type in AWS, so `Resource = "*"` is the only way to write it:
 
 - an isolated `elasticbeanstalk:CreateStorageLocation` statement;
-- an ECS Exec statement whose `Action` list contains only the four `ssmmessages` channel
-  actions (`CreateControlChannel`, `CreateDataChannel`, `OpenControlChannel`,
-  `OpenDataChannel`) — the task-role grant behind `aws ecs execute-command`;
+- a session-channel statement whose `Action` list contains only the four `ssmmessages`
+  channel actions (`CreateControlChannel`, `CreateDataChannel`, `OpenControlChannel`,
+  `OpenDataChannel`) — the task-role grant behind `aws ecs execute-command`, and the
+  instance-role grant behind `aws ssm start-session` on an Elastic Beanstalk instance.
+  Three of the four have no resource type; `OpenDataChannel` takes the `session` type
+  (`list_amazonmessagegatewayservice.html`, read 2026-12-07) and is exempted with the
+  other three as one statement shape.
+  `ssm:UpdateInstanceInformation`, which the same Session Manager policy needs, is not
+  part of this exception: it has the `instance` resource type (`list_awssystemsmanager.html`,
+  read 2026-12-07), so write it in its own statement scoped to
+  `arn:aws:ec2:<region>:<account>:instance/*`;
+- an isolated `ecr:GetAuthorizationToken` statement — the registry login behind an image
+  pull or push. The action has no resource type in the Service Authorization Reference
+  (`list_amazonelasticcontainerregistry.html`, read 2026-12-07). The image actions
+  (`ecr:BatchGetImage`, `ecr:GetDownloadUrlForLayer`, `ecr:BatchCheckLayerAvailability`)
+  do have the `repository` resource type and stay on the repository ARN;
 - an isolated `bedrock-mantle:CallWithBearerToken` or `bedrock:CallWithBearerToken` statement —
   the bearer-token grant behind Bedrock API keys on either endpoint. Neither action has a
   resource type in the Service Authorization Reference (`list_bedrock-mantle.html`,
@@ -495,14 +525,44 @@ never reads a source-cloud artifact.
 
 Apply based on the caller-supplied `compliance` set:
 
-| Emit when `compliance` includes…     | Emit                                                                                                                                                                                                                                                          |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pci`, `hipaa`, or `fedramp`         | **VPC flow logs** — `aws_flow_log` for the VPC → a CloudWatch log group. Inline cost note: `# VPC Flow Logs: ~$0.50/GB ingested. Enabled for compliance. Disable if cost is a concern and compliance posture allows.`                                         |
-| `pci`, `hipaa`, or `fedramp`         | **S3 access logging** — `aws_s3_bucket_logging` for every application bucket → a dedicated access-log bucket. Inline cost note: `# S3 access logging: ~$0.023/GB stored. Enabled for compliance. Disable if cost is a concern and compliance posture allows.` |
-| `soc2`, `pci`, `hipaa`, or `fedramp` | **Secret rotation** — a companion `aws_secretsmanager_secret_rotation` (`automatically_after_days = 30`) for every `aws_secretsmanager_secret`, with a TODO comment for the rotation Lambda ARN.                                                              |
-| `pci`, `hipaa`, or `fedramp`         | **Customer-managed KMS** — an `aws_kms_key` referenced via `kms_key_id` on every `aws_secretsmanager_secret` (AWS-managed key is sufficient otherwise).                                                                                                       |
+| Emit when `compliance` includes…     | Emit                                                                                                                                                                                                                                                          | Gate rule                           |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `pci`, `hipaa`, or `fedramp`         | **VPC flow logs** — `aws_flow_log` for the VPC → a CloudWatch log group. Inline cost note: `# VPC Flow Logs: ~$0.50/GB ingested. Enabled for compliance. Disable if cost is a concern and compliance posture allows.`                                         | `compliance_vpc_flow_logs`          |
+| `pci`, `hipaa`, or `fedramp`         | **S3 access logging** — `aws_s3_bucket_logging` for every bucket the stack creates (application buckets **and** the account-baseline CloudTrail/Config buckets) → a dedicated access-log bucket. A regulated stack whose only buckets are the baseline buckets must still emit this, or it fails the gate on baseline-only output. Inline cost note: `# S3 access logging: ~$0.023/GB stored. Enabled for compliance. Disable if cost is a concern and compliance posture allows.` | `compliance_s3_access_logging`      |
+| `soc2`, `pci`, `hipaa`, or `fedramp` | **Secret rotation** — a companion `aws_secretsmanager_secret_rotation` (`automatically_after_days = 30`) for every `aws_secretsmanager_secret`, with a TODO comment for the rotation Lambda ARN.                                                              | `compliance_secret_rotation`        |
+| `pci`, `hipaa`, or `fedramp`         | **Customer-managed KMS** — an `aws_kms_key` referenced via `kms_key_id` on every `aws_secretsmanager_secret` (AWS-managed key is sufficient otherwise).                                                                                                       | `compliance_customer_managed_kms`   |
 
 When `compliance` is empty, emit **none** of the above — keep the generated Terraform minimal
 and immediately applyable. (The account-hardening `baseline.tf` layer — CloudTrail, GuardDuty,
 Config, Security Hub — remains the caller's own generation concern for now; it is a candidate to
 migrate here later.)
+
+### Gate-enforced compliance rules
+
+The Part 2 policy gate (`scripts/validate-terraform-policy.py`) **statically verifies** the four
+controls above when the caller passes the declared regime set as `--compliance …` (see
+_Caller-context signals_). Each rule is **fail-open on ambiguity**, exactly like the baseline
+rules: it fires only when a gating regime is declared **and** the required control is
+unambiguously absent from a construct the stack itself manages. A construct the checker cannot
+see — an externally-managed VPC, a CMK ARN passed as a variable — never produces a false
+positive. When `--compliance` is absent/empty, none of these run.
+
+| `rule`                            | Regime trigger            | Fires when…                                                                                                            | Fail-open (does **not** fire) when…                                                                                                   |
+| --------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `compliance_vpc_flow_logs`        | `pci`/`hipaa`/`fedramp`   | the stack manages an `aws_vpc` **and** no `aws_flow_log` exists anywhere                                               | no managed `aws_vpc` (VPC is a data source / variable — not visible)                                                                  |
+| `compliance_s3_access_logging`    | `pci`/`hipaa`/`fedramp`   | the stack creates an `aws_s3_bucket` **and** access logging is wired up nowhere — neither a standalone `aws_s3_bucket_logging` nor an inline `logging {}` block on a bucket | no `aws_s3_bucket`. **Per-bucket coverage stays authoring-only** — distinguishing the app bucket from the log sink would risk a false positive |
+| `compliance_customer_managed_kms` | `pci`/`hipaa`/`fedramp`   | an `aws_secretsmanager_secret` literally omits `kms_key_id` (falls back to the AWS-managed key). Fires **per secret**  | `kms_key_id` is present with **any** value (ARN, resource ref, or `var.x`) — the value is not inspected, so an external/variable CMK is accepted |
+| `compliance_secret_rotation`      | `soc2`/`pci`/`hipaa`/`fedramp` | the stack has an `aws_secretsmanager_secret` **and** no `aws_secretsmanager_secret_rotation` exists anywhere      | no `aws_secretsmanager_secret`. **Per-secret pairing stays authoring-only** — matching each rotation's `secret_id` would risk a false positive on a variable-driven id |
+
+**Left authoring-only on purpose** (cannot be statically verified without risking a false
+positive on a hard completion gate):
+
+- **Per-bucket** S3-logging coverage and **per-secret** rotation pairing — the gate requires the
+  control to exist at all (≥1 `aws_s3_bucket_logging` **or** an inline `logging {}` block / ≥1 `aws_secretsmanager_secret_rotation`),
+  but "every application bucket is logged" and "every secret has its own rotation" need a
+  resource-to-resource correlation the static reader deliberately does not attempt.
+- **Whether a referenced KMS key is truly customer-managed** — the gate requires a secret to
+  reference a `kms_key_id`, but does not parse the ARN/alias to prove it is not the AWS-managed
+  key (e.g. a literal `"alias/aws/secretsmanager"`), and it does **not** require an in-stack
+  `aws_kms_key` resource because a legitimately-external CMK is passed in as a variable.
+- The **inline cost-note comments** on flow logs / S3 logging — comment text is not a policy fact.

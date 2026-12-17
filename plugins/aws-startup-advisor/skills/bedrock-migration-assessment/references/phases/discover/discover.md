@@ -6,7 +6,7 @@ The SKILL.md secret-file rule applies before Step 1: to see whether the project 
 
 ## Step 1: Choose the route
 
-- **Profile route:** the user names an existing `ai-workload-profile.json`. Only the provider-neutral contract is accepted: `schema_version` (`1.0` or `1.1`), `ai_sources[]`, and `gateways[]`, plus, in `1.1` only, the optional `integration`, `workloads[]`, `agentic_profile`, and `tool_manifest[]`.
+- **Profile route:** the user names an existing `ai-workload-profile.json`. Only the provider-neutral contract is accepted: `schema_version` (`1.0`, `1.1`, or `1.2`), `ai_sources[]`, and `gateways[]`, plus, in `1.1` and `1.2` only, the optional `integration`, `workloads[]`, `agentic_profile`, and `tool_manifest[]`, and, in `1.2` only, the optional `workloads[].gateway`.
 - **Scan route:** the user points at a codebase, or the project root contains source code and no profile was named.
 - If both apply, ask which one to use; a host-started run takes the Profile route without asking (`SKILL.md` § Combined mode). If neither applies, ask for a profile path or a code directory.
 
