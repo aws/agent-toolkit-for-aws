@@ -820,6 +820,7 @@ AZ_CLARIFY = AZURE / "references" / "phases" / "clarify" / "clarify.md"
 AZ_GEN_INFRA = AZURE / "references" / "phases" / "generate" / "generate-artifacts-infra.md"
 AZ_GEN_REPORT = AZURE / "references" / "phases" / "generate" / "generate-artifacts-report.md"
 AZ_GEN_DOCS = AZURE / "references" / "phases" / "generate" / "generate-artifacts-docs.md"
+AZ_GEN_ASSEMBLE = AZURE / "references" / "phases" / "generate" / "generate-assemble.md"
 AZ_ESTIMATE = AZURE / "references" / "phases" / "estimate" / "estimate-infra.md"
 AZ_ESTIMATE_COMPLIANCE = AZURE / "references" / "phases" / "estimate" / "estimate-infra-compliance.md"
 AZ_SCHEMA_PREFS = AZURE / "references" / "shared" / "schema-preferences.md"
@@ -911,8 +912,66 @@ def test_azure_runbook_carries_the_worm_fips_edtech_gates() -> None:
     assert "when `design_constraints.vertical` ≠ `general`" in flat
     assert "WORM confirm-before-lock (fintech, healthcare" in flat
     assert "before the first `terraform apply`**, confirm `records_retention_years`" in flat
-    assert "FIPS stays on (govtech)" in flat
+    assert "FIPS stays on (govtech, only when FIPS was emitted)" in flat
     assert "Data-minimization expiration (edtech)" in flat
+
+
+def test_azure_generate_applies_the_fips_region_gate() -> None:
+    """Azure's merged FIPS generate path must gate `use_fips_endpoint` on the target Region having
+    FIPS endpoints (US / Canada / GovCloud), deferring to the canonical gate in compliance-core.md
+    Part 4 item 6; in any other Region it emits nothing and records a `fips_region_unavailable`
+    warning, so a plan/apply against a non-existent `*-fips` hostname cannot occur."""
+    infra = _flat(AZ_GEN_INFRA)
+    assert "only when `var.aws_region` is a Region that offers FIPS endpoints" in infra
+    # Region IDs are stated inline as azure's own policy, so the fragment is accurate standalone
+    # and does not depend on vendored compliance-core content being present (not yet on main).
+    for region in ("us-east-1", "us-east-2", "us-west-1", "us-west-2",
+                   "ca-central-1", "ca-west-1", "us-gov-east-1", "us-gov-west-1"):
+        assert region in infra, f"infra must name the FIPS Region {region} inline"
+    assert "This is azure's FIPS Region gate" in infra
+    assert "consistent with the shared FIPS Region rule in" in infra
+    assert "compliance-core.md` Part 4 item 6" in infra
+    assert "emit **nothing** for FIPS" in infra
+    assert "`*-fips` hostname" in infra
+    # The infra fragment cannot write generation-warnings.json (the assembler is its single
+    # creator); it reports the warning as a warnings[] entry handed to the assembler, like
+    # the scripts fragment does for ENGINE_NOT_SUPPORTED.
+    assert '`{ code: "fips_region_unavailable", subject: <target Region>, detail }`' in infra
+    assert "report a `warnings[]` entry" in infra
+    assert "does **not** write `generation-warnings.json` itself" in infra
+    assembler = _flat(AZ_GEN_ASSEMBLE)
+    assert '`{ code: "fips_region_unavailable", subject: <target Region>, detail }`' in assembler
+    assert "Write it as given" in assembler
+    assert "the infra fragment does not write `generation-warnings.json` itself" in assembler
+
+
+def test_azure_fips_region_skip_mirrored_on_report_and_evidence() -> None:
+    """A govtech FIPS control skipped because the target Region has no FIPS endpoints must be
+    reported as NOT emitted (with reason), recorded `emitted: false` in the evidence file, and
+    carry a matching `fips_region_unavailable` ledger warning — so the report never presents FIPS
+    as active when the provider line was not written."""
+    report = _flat(AZ_GEN_REPORT)
+    assert "FIPS endpoints are a conditional emission" in report
+    assert "skipped because the target Region has no FIPS endpoints" in report
+    assert "`emitted: false`" in report
+    assert "`fips_region_unavailable`" in report
+    # Evidence (infra fragment) records the skip as the environmental-skip controls[] row that the
+    # vendored compliance-core Part 8 defines (reason field + 7-column CSV, landed via #998), so the
+    # fragment and the Part 8 it cites agree on one shape.
+    infra = _flat(AZ_GEN_INFRA)
+    assert "skipped because the target Region has no FIPS endpoints" in infra
+    assert "environmental-skip `controls[]` row" in infra
+    assert '`layer: "vertical"`' in infra
+    assert "`terraform_resource: null`" in infra
+    assert "non-null `reason` naming the non-FIPS Region" in infra
+    assert "that compliance-core.md Part 8 defines" in infra
+    assert "layer,control,framework_clause,driven_by,terraform_resource,emitted,reason" in infra
+    assert "the evidence file and the report agree it was not applied" in infra
+    # The runbook bullet is scoped to the emitted case and states the Region-skip on its own.
+    docs = _flat(AZ_GEN_DOCS)
+    assert "FIPS stays on (govtech, only when FIPS was emitted)" in docs
+    assert "FIPS is emitted **only when the target Region offers FIPS endpoints**" in docs
+    assert "`fips_region_unavailable`" in docs
 
 
 def test_azure_estimate_prices_cloudtrail_data_events_with_usage_assumption() -> None:
@@ -922,7 +981,10 @@ def test_azure_estimate_prices_cloudtrail_data_events_with_usage_assumption() ->
     # `metric` COMPONENT of it (estimation-infra.schema.json), with a numeric value.
     assert '`line: "compliance-posture"`' in flat
     assert '`metric: "cloudtrail_data_events"`' in flat
-    assert "`value: 5000000`" in flat
+    # Event count aligns to the shared compliance-core Part 5 default (1,000,000), so an azure
+    # run reads the same number from its estimate files and from the vendored compliance-core.
+    assert "`value: 1000000`" in flat
+    assert "`value: 5000000`" not in flat
     assert '`unit: "events/month"`' in flat
     # The old (schema-wrong) form must be gone.
     assert '`line: "cloudtrail_data_events"`' not in flat
@@ -933,7 +995,8 @@ def test_azure_estimate_prices_cloudtrail_data_events_with_usage_assumption() ->
     assert "`compliance_posture.cloudtrail_data_events`" in comp
     assert '`line: "compliance-posture"`' in comp
     assert '`metric: "cloudtrail_data_events"`' in comp
-    assert "`5000000`" in comp
+    assert "`1000000`" in comp
+    assert "`5000000`" not in comp
 
 
 def test_azure_vendored_pricing_json_matches_canonical_and_has_the_row() -> None:
