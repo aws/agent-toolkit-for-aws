@@ -284,17 +284,26 @@ resources (the AWS-documented pattern for `bedrock:GuardrailIdentifier`):
 
 ## Part 5 — Pricing (cost it out)
 
-Price from the consuming skill's Bedrock pricing cache (`bedrock-pricing-cache.md`).
-Dimensions:
+Price from the structured rows in `bedrock-pricing.json` → `service_rates` (the per-profile
+source of truth; `bedrock-pricing-cache.md`'s Guardrails and Knowledge Base tables are the
+human-readable mirror). Dimensions:
 
-- **Guardrails** — per **1,000 text units** (1 unit = 1,000 characters), billed **per
-  policy type** and **multiplicative across policy types** (content filters count as
-  one regardless of categories enabled; **word filters and regex PII are free**).
-  Managed rates: content filters ~$0.15, denied topics ~$0.15, sensitive-info
-  (managed PII) ~$0.10, contextual grounding ~$0.10 per 1k text units. **Anchor:** PII
+- **Guardrails** — `service_rates.guardrails`: per **1,000 text units** (1 unit = 1,000
+  characters), billed **per policy type** and **multiplicative across policy types** (content
+  filters count as one regardless of categories enabled; **word filters and regex PII are
+  free**). Managed rates: content filters $0.15, denied topics $0.15, sensitive-info
+  (managed PII) $0.10, contextual grounding $0.10 per 1k text units. **Anchor:** PII
   redaction on responses for ~2M requests/mo (~1 unit each) ≈ **$200/mo** one
   direction, ≈ $400/mo both — use this to sanity-check. Record a `usage_assumptions[]`
-  entry for request volume and average text length, like the NAT assumption.
+  entry for request volume and average text length, like the NAT assumption
+  (`line: "guardrail_text_units"`, `metric: "text_units"`, `value: 2000000`,
+  `unit: "text_units/month"`, `source: "default"`) — never a hidden number.
+- **Knowledge Base vector store (RAG)** — when the design has a knowledge base on the default
+  **OpenSearch Serverless** store, add `service_rates.knowledge_base_opensearch_serverless`: a
+  **2-OCU minimum at $0.24/OCU-hour ≈ $345.60/mo floor**, charged before any document or query
+  volume. This is the single biggest surprise cost for a RAG posture — show it as its own flat
+  monthly line. An alternative vector store (Aurora `pgvector`, Pinecone, Redis) is priced on its
+  own line and is often cheaper at low volume.
 - **VPC interface endpoints** — $0.01/AZ-hour (~$7.30/mo/AZ) + $0.01/GB processed, per
   endpoint. Bedrock-runtime endpoint across 2 AZs ≈ $15/mo + data.
 - **Invocation logging** — CloudWatch Logs ingestion/storage and/or S3 storage at the

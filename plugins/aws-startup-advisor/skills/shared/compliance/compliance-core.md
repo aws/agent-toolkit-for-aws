@@ -537,6 +537,18 @@ as its own line in the report so a founder sees exactly what the regime adds. Ru
 - Usage-driven controls (Macie, Inspector, GuardDuty plans, Guardrails) use a
   **stated assumption** in `usage_assumptions[]` (data volume, event counts) exactly
   like the existing NAT-gateway assumption — never a hidden number.
+- **AI-security posture (Bedrock Guardrails + RAG vector store).** When the design has a
+  Bedrock/AI workload (per `ai/ai-security-core.md`), price the posture add-ons from the
+  **structured** rows in `ai/bedrock-pricing.json` → `service_rates`, not from prose:
+  **Guardrails** are per 1,000 text units, per policy type, multiplicative (content filters
+  $0.15, denied topics $0.15, managed PII $0.10, contextual grounding $0.10; word filters and
+  regex PII free) — state a `usage_assumptions[]` entry for guardrail text-unit volume
+  (`line: "guardrail_text_units"`, `metric: "text_units"`, `value: 2000000`,
+  `unit: "text_units/month"`, `source: "default"`; anchor ≈ $200/mo for ~2M PII-redaction
+  requests one direction). A **Knowledge Base** on OpenSearch Serverless adds a **2-OCU minimum
+  ≈ $345.60/mo floor** (`service_rates.knowledge_base_opensearch_serverless`) — a flat line, the
+  biggest RAG surprise cost. These Bedrock rows are **unmultiplied** by Region (priced at
+  us-east-1 with the mismatch stated), the same convention as this posture's infra rows.
 - **CloudTrail data events** (Part 3b fintech/healthcare — audit trail on the
   records/transaction buckets) is the one new priced row the vertical layer adds.
   Price it from the cache's **CloudTrail data events** row and state the event count in

@@ -1,5 +1,5 @@
 {
-  "description": "Single source of truth for Amazon Bedrock Standard on-demand token rates by model and inference profile. llm-to-bedrock's bedrock_pricing.py reads the vendored copy; bedrock-pricing-cache.md's table rows must agree with it (tests/test_bedrock_pricing_data.py). Edit this file, then run tools/sync-vendored.py.",
+  "description": "Single source of truth for Amazon Bedrock Standard on-demand token rates by model and inference profile. llm-to-bedrock's bedrock_pricing.py reads the vendored copy; bedrock-pricing-cache.md's table rows must agree with it (tests/test_bedrock_pricing_data.py). `service_rates` adds non-token-metered posture add-ons (Guardrails, Knowledge Base vector store) that the estimate phase reads instead of relying on prose. Edit this file, then run tools/sync-vendored.py.",
   "unit": "USD per 1M tokens",
   "tier": "Standard on-demand",
   "prefixes": "Rate keys name the model-id form: `bare` is the id with no prefix (the Global/base rate unless the model's note says otherwise); `global`, `us`, `eu`, `in`, `au`, `jp`, `ca` are the cross-Region inference profile prefixes. A prefix with no rate here is unverified and prices as unavailable.",
@@ -427,6 +427,36 @@
         }
       },
       "note": "Above 272,000 input tokens the full request is repriced at the long-context rates. Context window 1,050,000 tokens."
+    }
+  },
+  "service_rates": {
+    "note": "Non-token-metered Bedrock posture add-ons, previously priced only in prose. us-east-1 (US commercial). Region: UNMULTIPLIED — priced at us-east-1 with the mismatch stated, the same convention aws-infra-pricing.json uses for compliance_posture (the controls' regional spread was not measured); do not apply a region multiplier. The estimate phase reads these rows for the AI-security posture line (estimate-ai.md Step 6, ai-security-core.md Part 5, compliance-core.md Part 5). These are the add-ons that previously existed only as prose in bedrock-pricing-cache.md. Embeddings (Titan/Cohere), rerank, and Bedrock Data Automation are NOT added here: Titan text embeddings has no clean on-demand per-token row in the Price List, the Cohere Embed v4 Price List row (service AmazonBedrockFoundationModels, $0.02 per 1M input tokens) conflicts with the established cache-MD embeddings-table rate ($0.12 per 1M) and is left unresolved rather than guessed, rerank has no us-east-1 Price List row (feature Reranker / usagetype *erank* return empty for service AmazonBedrock and AmazonBedrockFoundationModels, us-east-1), and embedding token rates already price through the design rows' bedrock_price.",
+    "region": "us-east-1",
+    "guardrails": {
+      "display_name": "Amazon Bedrock Guardrails",
+      "source": "AWS Price List API, service AmazonBedrock, policyType SKUs, us-east-1 (publication 2026-12-11); https://aws.amazon.com/bedrock/pricing/ Guardrails section",
+      "verified_at": "2026-12-17",
+      "unit": "USD per 1,000 text units (1 text unit = 1,000 characters)",
+      "billing": "per_policy_type_multiplicative",
+      "policies": {
+        "content_filters": { "per_1k_text_units": 0.15 },
+        "denied_topics": { "per_1k_text_units": 0.15 },
+        "sensitive_information_managed_pii": { "per_1k_text_units": 0.1 },
+        "contextual_grounding": { "per_1k_text_units": 0.1 },
+        "word_filters": { "per_1k_text_units": 0.0 },
+        "regex_pii": { "per_1k_text_units": 0.0 }
+      },
+      "note": "Billed per policy type and MULTIPLICATIVE across the policy types enabled on a guardrail: one ApplyGuardrail or guarded Converse/InvokeModel call is metered on every managed policy that is turned on. content_filters is ONE charge regardless of how many categories (hate/insults/violence/...) are enabled. word_filters and regex_pii (custom regex PII) are FREE (Price List SKUs GuardrailWordPolicy and SensitiveInfoFree are $0.00). sensitive_information_managed_pii is the managed-PII entity rate. Sizing anchor: PII redaction on responses for ~2M requests/month at ~1 text unit each ≈ $200/mo one direction (output only), ≈ $400/mo both directions — always record a usage_assumptions-style entry for request volume and average text length (the NAT-gateway convention). Guardrails are the AI-security item most likely to surprise at scale. The AutomatedReasoning policy ($0.17/1K, Price List) exists but is not a default posture control and is not priced here."
+    },
+    "knowledge_base_opensearch_serverless": {
+      "display_name": "Bedrock Knowledge Base default vector store — Amazon OpenSearch Serverless",
+      "source": "AWS Price List API, service AmazonES, productFamily 'Amazon OpenSearch Service Serverless', usagetype USE1-IndexingOCU/USE1-SearchOCU, us-east-1 (publication 2026-12-10)",
+      "verified_at": "2026-12-17",
+      "unit": "USD per OCU-hour",
+      "per_ocu_hour": 0.24,
+      "minimum_ocus": 2,
+      "monthly_floor_est": 345.6,
+      "note": "The surprise cost for RAG. A Bedrock Knowledge Base on the default OpenSearch Serverless vector store needs a MINIMUM of 2 OCUs (one indexing + one search), each billed at $0.24/OCU-hour whether or not the collection is queried. monthly_floor_est = 2 OCU x $0.24 x 720 hr ≈ $345.60/mo (AWS's published 720-hour basis; ≈ $350.40 at the 730-hour month aws-infra-pricing.json uses) — this floor applies before any document volume, storage ($0.024/GB-mo managed storage) or query load. An embedding model (e.g. Titan Text Embeddings) and S3 document storage are billed separately. Price the floor as a flat monthly line whenever the design has a knowledge base on OpenSearch Serverless; alternative vector stores (Aurora pgvector, Pinecone, Redis) are priced on their own lines and are often cheaper at low volume."
     }
   }
 }

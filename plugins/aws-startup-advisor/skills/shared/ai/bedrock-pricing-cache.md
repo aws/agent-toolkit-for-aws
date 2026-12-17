@@ -617,6 +617,11 @@ _On-demand inference for **custom Nova** models matches **base Nova** inference 
 
 ## Amazon Bedrock Guardrails
 
+> **Structured source of truth:** the machine-readable rates for Guardrails and the Knowledge
+> Base vector-store floor live in `bedrock-pricing.json` → `service_rates` (in this directory).
+> The estimate phase reads that object; the tables below are the human-readable mirror and must
+> agree with it. Read the JSON, not this table, when pricing the posture.
+
 Billed **per 1,000 text units** (1 text unit = 1,000 characters), **per policy type**, and
 **multiplicative across the policy types enabled** on a guardrail: a single `ApplyGuardrail`
 or guarded `Converse`/`InvokeModel` call is metered on every managed policy that is turned on.
@@ -641,6 +646,33 @@ model-invocation logging (CloudWatch Logs / S3 at standard rates), and the KMS C
 requests). See `ai-security-core.md` Part 5 for how these roll into the AI estimate's security line.
 
 **Source:** Amazon Bedrock pricing page — Guardrails section; rates mirror the MCP-verified values
-in `ai-security-core.md` Part 5. Re-verify before quoting to a customer.
+in `ai-security-core.md` Part 5 and the structured `bedrock-pricing.json` → `service_rates.guardrails`
+(AWS Price List API, service `AmazonBedrock`, policyType SKUs, us-east-1, verified 2026-12-17).
+Re-verify before quoting to a customer.
+
+---
+
+## Bedrock Knowledge Base — vector store (OpenSearch Serverless)
+
+**The surprise cost for RAG.** A Bedrock Knowledge Base on the **default** vector store (Amazon
+OpenSearch Serverless) needs a **minimum of 2 OCUs** — one for indexing, one for search — each
+billed at **$0.24 per OCU-hour** whether or not the collection is queried. That sets a **monthly
+floor of ≈ $345.60/mo** (2 OCU × $0.24 × 720 h, AWS's published 720-hour basis; ≈ $350.40 at the
+730-hour month the infra cache uses), **before** any document volume, managed storage
+($0.024/GB-mo), or query load. An embedding model and S3 document storage are billed separately.
+
+Alternative vector stores (Aurora PostgreSQL `pgvector`, Pinecone, Redis, Neptune Analytics) are
+priced on their own lines and are often cheaper at low volume. Price the OCU floor as a flat
+monthly line whenever the design has a knowledge base on OpenSearch Serverless.
+
+| Dimension                    | Rate            | Notes                                                      |
+| ---------------------------- | --------------- | ---------------------------------------------------------- |
+| OCU-hour (index / search)    | $0.24           | Minimum 2 OCUs → ≈ $345.60/mo floor (720 h) regardless of use |
+| Managed storage              | $0.024 / GB-mo  | Vector + index storage; separate from the OCU floor        |
+
+**Structured source of truth:** `bedrock-pricing.json` → `service_rates.knowledge_base_opensearch_serverless`.
+**Source:** AWS Price List API, service `AmazonES`, productFamily `Amazon OpenSearch Service
+Serverless` (`USE1-IndexingOCU` / `USE1-SearchOCU`), us-east-1 (verified 2026-12-17). Re-verify
+before quoting to a customer.
 
 ---
