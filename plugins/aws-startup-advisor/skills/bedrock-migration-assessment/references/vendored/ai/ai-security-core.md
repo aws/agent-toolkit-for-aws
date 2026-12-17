@@ -286,7 +286,10 @@ resources (the AWS-documented pattern for `bedrock:GuardrailIdentifier`):
 
 Price from the structured rows in `bedrock-pricing.json` → `service_rates` (the per-profile
 source of truth; `bedrock-pricing-cache.md`'s Guardrails and Knowledge Base tables are the
-human-readable mirror). Dimensions:
+human-readable mirror) **in a skill that vendors that file** — the AI-capable migration skills
+(azure-to-aws, gcp-to-aws, bedrock-migration-assessment). A skill that vendors this file only for
+the posture design (render-to-aws) **defers the AI-posture estimate to bedrock-migration-assessment**
+rather than pricing it locally. Dimensions:
 
 - **Guardrails** — `service_rates.guardrails`: per **1,000 text units** (1 unit = 1,000
   characters), billed **per policy type** and **multiplicative across policy types** (content
@@ -294,16 +297,20 @@ human-readable mirror). Dimensions:
   free**). Managed rates: content filters $0.15, denied topics $0.15, sensitive-info
   (managed PII) $0.10, contextual grounding $0.10 per 1k text units. **Anchor:** PII
   redaction on responses for ~2M requests/mo (~1 unit each) ≈ **$200/mo** one
-  direction, ≈ $400/mo both — use this to sanity-check. Record a `usage_assumptions[]`
-  entry for request volume and average text length, like the NAT assumption
-  (`line: "guardrail_text_units"`, `metric: "text_units"`, `value: 2000000`,
-  `unit: "text_units/month"`, `source: "default"`) — never a hidden number.
+  direction, ≈ $400/mo both — use this to sanity-check. State the request volume and average
+  text length as an assumption, never a hidden number: where the skill's estimate contract
+  carries `usage_assumptions[]` (the infra skills), add an entry naming the posture breakdown
+  line (`line: "guardrails"`, `metric: "text_units"`, `value: 2000000`,
+  `unit: "text_units/month"`, `source: "default"`); bedrock-migration-assessment's AI estimate
+  (`estimation-ai.json`) has no `usage_assumptions` field, so state the volume and text length
+  in the estimate summary there.
 - **Knowledge Base vector store (RAG)** — when the design has a knowledge base on the default
-  **OpenSearch Serverless** store, add `service_rates.knowledge_base_opensearch_serverless`: a
-  **2-OCU minimum at $0.24/OCU-hour ≈ $345.60/mo floor**, charged before any document or query
-  volume. This is the single biggest surprise cost for a RAG posture — show it as its own flat
-  monthly line. An alternative vector store (Aurora `pgvector`, Pinecone, Redis) is priced on its
-  own line and is often cheaper at low volume.
+  **OpenSearch Serverless** store, add `service_rates.knowledge_base_opensearch_serverless`: the
+  managed collection's **default 2-OCU minimum at $0.24/OCU-hour ≈ $350.40/mo floor** (730 h),
+  charged independent of query volume. This is the single biggest surprise cost for a RAG posture
+  — show it as its own flat monthly line. A collection configured with a **0 minimum OCU**
+  (scale-to-zero) has no idle floor. An alternative vector store (Aurora `pgvector`, Pinecone,
+  Redis) is priced on its own line and is often cheaper at low volume.
 - **VPC interface endpoints** — $0.01/AZ-hour (~$7.30/mo/AZ) + $0.01/GB processed, per
   endpoint. Bedrock-runtime endpoint across 2 AZs ≈ $15/mo + data.
 - **Invocation logging** — CloudWatch Logs ingestion/storage and/or S3 storage at the

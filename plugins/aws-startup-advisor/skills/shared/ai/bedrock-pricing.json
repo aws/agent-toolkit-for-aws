@@ -455,8 +455,9 @@
       "unit": "USD per OCU-hour",
       "per_ocu_hour": 0.24,
       "minimum_ocus": 2,
-      "monthly_floor_est": 345.6,
-      "note": "The surprise cost for RAG. A Bedrock Knowledge Base on the default OpenSearch Serverless vector store needs a MINIMUM of 2 OCUs (one indexing + one search), each billed at $0.24/OCU-hour whether or not the collection is queried. monthly_floor_est = 2 OCU x $0.24 x 720 hr ≈ $345.60/mo (AWS's published 720-hour basis; ≈ $350.40 at the 730-hour month aws-infra-pricing.json uses) — this floor applies before any document volume, storage ($0.024/GB-mo managed storage) or query load. An embedding model (e.g. Titan Text Embeddings) and S3 document storage are billed separately. Price the floor as a flat monthly line whenever the design has a knowledge base on OpenSearch Serverless; alternative vector stores (Aurora pgvector, Pinecone, Redis) are priced on their own lines and are often cheaper at low volume."
+      "monthly_floor_est": 350.4,
+      "monthly_floor_hours": 730,
+      "note": "The surprise cost for RAG. When Bedrock creates the default OpenSearch Serverless vector store for a Knowledge Base, the collection group's minimum capacity DEFAULTS to 2 OCUs (one indexing + one search), each billed at $0.24/OCU-hour whenever the minimum is provisioned, independent of query load. monthly_floor_est = minimum_ocus x per_ocu_hour x monthly_floor_hours = 2 x $0.24 x 730 ≈ $350.40/mo (the 730-hour month aws-infra-pricing.json uses; AWS's own pattern guidance also cites ≈ $345.60 on a 720-hour basis). The floor is NOT unconditional: OpenSearch Serverless supports scale-to-zero — a collection group configured with a 0 minimum OCU (both indexing and search) has no idle floor and bills per OCU-hour actually used (serverless-scale-to-zero.html). Price the 2-OCU floor as a flat monthly line for the default managed collection, and note that a 0 minimum removes it. Storage ($0.024/GB-mo managed), the embedding model, and S3 document storage are billed separately. Alternative vector stores (Aurora pgvector, Pinecone, Redis) are priced on their own lines and are often cheaper at low volume."
     }
   }
 }

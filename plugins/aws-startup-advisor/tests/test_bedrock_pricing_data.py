@@ -138,6 +138,47 @@ def test_cache_points_readers_at_the_json_for_profile_rates():
     assert "STATIC_FALLBACK" not in text
 
 
+def _cache_section(title: str) -> str:
+    """The cache markdown between a `## <title>` heading and the next `## ` heading."""
+    text = CACHE_PATH.read_text()
+    start = text.index(f"## {title}")
+    rest = text[start + 3:]
+    nxt = rest.find("\n## ")
+    return rest if nxt == -1 else rest[:nxt]
+
+
+# ------------------------------------------------------------------ service_rates agreement
+
+def test_guardrail_rates_agree_between_json_and_cache():
+    """The Guardrails table in the cache mirrors service_rates.guardrails: every paid policy's
+    rate string appears in the cache's Guardrails section, and the free policies are 0.0."""
+    policies = _pricing()["service_rates"]["guardrails"]["policies"]
+    section = _cache_section("Amazon Bedrock Guardrails")
+    assert policies["content_filters"]["per_1k_text_units"] == 0.15
+    assert policies["denied_topics"]["per_1k_text_units"] == 0.15
+    assert policies["sensitive_information_managed_pii"]["per_1k_text_units"] == 0.1
+    assert policies["contextual_grounding"]["per_1k_text_units"] == 0.1
+    assert policies["word_filters"]["per_1k_text_units"] == 0.0
+    assert policies["regex_pii"]["per_1k_text_units"] == 0.0
+    for paid in ("content_filters", "denied_topics", "sensitive_information_managed_pii", "contextual_grounding"):
+        rate = policies[paid]["per_1k_text_units"]
+        assert f"${rate:.2f}" in section, (paid, rate)
+    assert "word filters are free" in section.lower() or "word filters and regex" in section.lower()
+
+
+def test_kb_opensearch_floor_math_and_cache_agreement():
+    """service_rates.knowledge_base_opensearch_serverless: the floor is the product of its own
+    inputs (so a hand edit cannot drift), and the OCU rate + floor appear in the cache section."""
+    kb = _pricing()["service_rates"]["knowledge_base_opensearch_serverless"]
+    assert kb["per_ocu_hour"] == 0.24
+    assert kb["minimum_ocus"] == 2
+    assert kb["monthly_floor_hours"] == 730
+    assert kb["monthly_floor_est"] == round(kb["per_ocu_hour"] * kb["minimum_ocus"] * kb["monthly_floor_hours"], 2)
+    section = _cache_section("Bedrock Knowledge Base — vector store (OpenSearch Serverless)")
+    assert f"${kb['per_ocu_hour']:.2f}" in section
+    assert f"{kb['monthly_floor_est']:.2f}" in section
+
+
 def test_every_vendored_cache_has_the_json_it_points_to():
     # Review on #669: the cache says bedrock-pricing.json is "in this directory", so every
     # skill that vendors the cache must vendor the JSON beside it, byte-identical.

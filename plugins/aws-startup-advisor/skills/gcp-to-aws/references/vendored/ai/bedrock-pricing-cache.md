@@ -654,21 +654,25 @@ Re-verify before quoting to a customer.
 
 ## Bedrock Knowledge Base — vector store (OpenSearch Serverless)
 
-**The surprise cost for RAG.** A Bedrock Knowledge Base on the **default** vector store (Amazon
-OpenSearch Serverless) needs a **minimum of 2 OCUs** — one for indexing, one for search — each
-billed at **$0.24 per OCU-hour** whether or not the collection is queried. That sets a **monthly
-floor of ≈ $345.60/mo** (2 OCU × $0.24 × 720 h, AWS's published 720-hour basis; ≈ $350.40 at the
-730-hour month the infra cache uses), **before** any document volume, managed storage
-($0.024/GB-mo), or query load. An embedding model and S3 document storage are billed separately.
+**The surprise cost for RAG.** When Bedrock creates the **default** vector store (Amazon
+OpenSearch Serverless) for a Knowledge Base, the collection group's minimum capacity **defaults to
+2 OCUs** — one for indexing, one for search — each billed at **$0.24 per OCU-hour** whenever the
+minimum is provisioned, independent of query load. That sets a **monthly floor of ≈ $350.40/mo**
+(2 OCU × $0.24 × 730 h, the hour basis the infra cache uses; AWS's own pattern guidance also cites
+≈ $345.60 on a 720-hour month), **before** any document volume, managed storage ($0.024/GB-mo), or
+query load. An embedding model and S3 document storage are billed separately.
 
+The floor is **not unconditional**: OpenSearch Serverless supports **scale-to-zero** — a collection
+group configured with a **0 minimum OCU** (indexing and search) has no idle floor and bills per
+OCU-hour actually used ([serverless-scale-to-zero.html](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/serverless-scale-to-zero.html)).
 Alternative vector stores (Aurora PostgreSQL `pgvector`, Pinecone, Redis, Neptune Analytics) are
-priced on their own lines and are often cheaper at low volume. Price the OCU floor as a flat
-monthly line whenever the design has a knowledge base on OpenSearch Serverless.
+priced on their own lines and are often cheaper at low volume. Price the 2-OCU floor as a flat
+monthly line for the default managed collection, and note that a 0 minimum removes it.
 
-| Dimension                    | Rate            | Notes                                                      |
-| ---------------------------- | --------------- | ---------------------------------------------------------- |
-| OCU-hour (index / search)    | $0.24           | Minimum 2 OCUs → ≈ $345.60/mo floor (720 h) regardless of use |
-| Managed storage              | $0.024 / GB-mo  | Vector + index storage; separate from the OCU floor        |
+| Dimension                    | Rate            | Notes                                                               |
+| ---------------------------- | --------------- | ------------------------------------------------------------------- |
+| OCU-hour (index / search)    | $0.24           | Default minimum 2 OCUs → ≈ $350.40/mo floor (730 h); 0 minimum (scale-to-zero) removes it |
+| Managed storage              | $0.024 / GB-mo  | Vector + index storage; separate from the OCU floor                 |
 
 **Structured source of truth:** `bedrock-pricing.json` → `service_rates.knowledge_base_opensearch_serverless`.
 **Source:** AWS Price List API, service `AmazonES`, productFamily `Amazon OpenSearch Service

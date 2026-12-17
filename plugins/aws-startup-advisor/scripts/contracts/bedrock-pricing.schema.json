@@ -65,7 +65,7 @@
     "kbOpenSearchRate": {
       "description": "Bedrock Knowledge Base default vector store (Amazon OpenSearch Serverless): per OCU-hour, with a 2-OCU minimum that sets a monthly floor — the big surprise cost for RAG.",
       "type": "object",
-      "required": ["display_name", "source", "verified_at", "unit", "per_ocu_hour", "minimum_ocus", "monthly_floor_est", "note"],
+      "required": ["display_name", "source", "verified_at", "unit", "per_ocu_hour", "minimum_ocus", "monthly_floor_est", "monthly_floor_hours", "note"],
       "additionalProperties": false,
       "properties": {
         "display_name": { "type": "string", "minLength": 1 },
@@ -75,6 +75,7 @@
         "per_ocu_hour": { "type": "number", "exclusiveMinimum": 0 },
         "minimum_ocus": { "type": "integer", "minimum": 1 },
         "monthly_floor_est": { "type": "number", "exclusiveMinimum": 0 },
+        "monthly_floor_hours": { "type": "integer", "minimum": 1 },
         "note": { "type": "string", "minLength": 1 }
       }
     },
