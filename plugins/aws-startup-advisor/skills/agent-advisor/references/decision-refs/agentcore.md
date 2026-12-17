@@ -56,10 +56,12 @@ An always-on service is still a better ECS/EKS fit — Instances sessions end at
 
 - **Harness** — no-code, config-driven; single agent, greenfield, OpenAI Assistants migration.
 - **Framework on Runtime** — Strands / LangGraph / CrewAI / custom; multi-agent, complex orchestration.
-  - **Strands Box (opt-in, Strands only)** — for action-level controls inside the session microVM, create the agent project with the AgentCore CLI so it runs in Strands Box, an open source agent sandbox.
-    Box checks each file path, command, HTTP request, and MCP tool call against a Dogwood policy (an open source policy language for agents), taking earlier actions into account.
+  - **Strands Box (preview, opt-in)** — for action-level controls inside the session microVM, create the agent project from the AgentCore CLI's Strands Box template so it runs in Strands Box, an open source agent sandbox.
+    Strands Box is in preview; features and commands can change before general availability, so label it preview in any recommendation.
+    Box checks each command, HTTP request, and MCP tool call against a Dogwood policy (an open source policy language for agents), taking earlier actions into account.
+    File access is limited by the Box profile's filesystem lists, and Box does not restrict what the agent does inside attached storage.
     Allowed requests leave through AgentCore Gateway, which adds AgentCore Identity credentials so the agent never holds them, and Box logs every allow and deny decision to CloudWatch Logs.
-    Verify Strands Box availability in the intended Region; Runtime availability does not establish it. [AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/12/agentcore-runtime-strands-box/)
+    Box projects run on Runtime platform version V2: verify that the intended Region supports V2 before recommending Box. [AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/12/agentcore-runtime-strands-box/), [developer guide](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-get-started-box.html)
 
 ## Six dimensions
 
