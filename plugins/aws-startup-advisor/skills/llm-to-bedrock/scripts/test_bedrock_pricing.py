@@ -543,8 +543,17 @@ def test_govcloud_gpt_5_4_uses_its_own_rate_without_the_commercial_long_context_
     assert "long_context_input_per_1k_usd" not in v
     assert v["pricing_tier"] == bp._APPROXIMATE_TIER
     assert "no published long-context rate for this Region" in v["note"]
+    # The note must name the provenance of THIS Region's rate (the price list, 2026-12-17),
+    # not the row-level commercial model-card source (2026-11-06).
+    assert "AWS Price List API" in v["note"]
+    assert "verified 2026-12-17" in v["note"]
+    assert "2026-11-06" not in v["note"]
+    # Region metadata keys must not leak into the returned entry.
+    assert "_region_source" not in v and "_region_verified_at" not in v
     commercial = bp.lookup("us-east-1", "openai.gpt-5.4")
     assert (commercial["input_per_1k_usd"], commercial["long_context_input_per_1k_usd"]) == (0.00275, 0.0055)
+    # The commercial rate keeps the model-card provenance.
+    assert "verified 2026-11-06" in commercial["note"]
 
 
 def test_bare_only_models_keep_their_profile_forms_on_the_live_lookup(monkeypatch):
