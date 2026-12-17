@@ -16,7 +16,7 @@ This is not a "Terraform required" policy — it reflects which discovery paths 
 ## Key Distinction
 
 - **EB is application management** (AWS manages lifecycle: provisioning, load balancing, scaling, patching) vs **ECS/Fargate as infrastructure management** (user manages task definitions, service configs, scaling policies).
-- "Don't want to manage servers" does **NOT** automatically mean Lambda Event Functions, which use event-driven invocation with a 15-minute maximum execution time. [Lambda Web Functions](https://docs.aws.amazon.com/lambda/latest/dg/web-functions.html) run HTTP servers without adapters but currently support **Node.js only**. Their [request timeout](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-revisions.html) defaults to 30 seconds and is configurable up to 900 seconds. They are **not a WebSocket substitute**: the endpoint [strips `Connection` and `Upgrade` headers](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-http.html), and [environment lifetime is not guaranteed](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-env-lifecycle.html).
+- "Don't want to manage servers" does **NOT** automatically mean Lambda Event Functions, which use event-driven invocation with a 30-minute maximum execution time. [Lambda Web Functions](https://docs.aws.amazon.com/lambda/latest/dg/web-functions.html) run HTTP servers without adapters but currently support **Node.js only**. Their [request timeout](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-revisions.html) defaults to 30 seconds and is configurable up to 900 seconds. They are **not a WebSocket substitute**: the endpoint [strips `Connection` and `Upgrade` headers](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-http.html), and [environment lifetime is not guaranteed](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-env-lifecycle.html).
 - EB eliminates server management while preserving the standard application programming model: long-running processes, persistent connections, threads, local state, WebSockets.
 
 ## When to Use
@@ -54,6 +54,8 @@ Detect the **platform name** (below), then resolve the exact platform version at
 | Docker             | AL2023  | Single container, or ECS-managed multi-container                            |
 
 All current platforms run on Amazon Linux 2023 (AL2 branches are being retired).
+
+**Retired language versions.** Elastic Beanstalk retires a platform branch soon after its runtime reaches end of life, and a retired branch is not listed for new environments (Node.js 20, Python 3.9 and Ruby 3.2 on AL2023 were retired on 2026-08-13). When the application's declared language version has no supported branch, name the lowest supported branch of the same family in the `name_regex` (the smallest version step for the application), never the newest, and add a `warnings[]` entry to `aws-design.json` naming the source version and the branch chosen. Say so in `MIGRATION_GUIDE.md` so the team tests on that runtime before cutover.
 
 ## Platform Detection Rules
 

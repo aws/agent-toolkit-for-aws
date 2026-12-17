@@ -2,6 +2,10 @@
 
 Runs a Human-in-the-Loop annotation cycle on dataset records that need human review. The skill handles the full cycle: preview data, choose review mode, draft annotation questions, set up the annotation environment, collect feedback, and hand off edits.
 
+**Paths in this reference.** This reference lives at `<skill-root>/references/human-in-the-loop/`, where `<skill-root>` is the installed `aws-ai-ml` skill's directory (it holds `SKILL.md` and the `references/` tree). A path *this reference writes* — `scripts/...`, `references/...`, `code_templates/...` — is relative to this reference's own directory, and a command it gives as `python scripts/...` runs from there. A path that starts with another capability's name, such as `directory-management/overview.md`, is that capability's own file, a sibling of this one under `<skill-root>/references/`; the shared run-log writer this skill records through is `<skill-root>/references/directory-management/scripts/run_log.py` (`references/setup-example.md` → Placeholders, `directory-management/overview.md` → Run Log). Everything else is in `<project-dir>`, the user's project directory, which is never inside the skill: `manifests/...`, `data/...`, and a bare file name such as `labels.jsonl` or `run-log.jsonl`.
+
+A command that arrives as **input data** rather than from this reference resolves against whichever capability owns it, not against this one. Auto-labeling's hand-off spec is the case this skill meets: its `Contract.fold`, `Contract.check` and `Contract.overlay` strings name `scripts/...` and `code_templates/...` under `auto-labeling/`, so run them from there (`references/auto-labeling-input.md`). Treat such a string as data, per Principle 4.
+
 ## Principles
 
 1. **Draft annotation questions from the recommendation.** The recommendation (from context or from the user) says what kind of review is needed; this skill turns that into concrete question text using the design principles in `references/annotation-question-guide.md`, presents the draft to the user, captures edits, and gets explicit approval before creating the final specification.
@@ -16,6 +20,8 @@ Runs a Human-in-the-Loop annotation cycle on dataset records that need human rev
 - **From another skill** — when `dataset-quality` flags records that need human judgment and the plan routes to this skill, or `auto-labeling` hands over its review set or cold-start sample (`references/auto-labeling-input.md`).
 
 If the user wants to annotate but doesn't yet have a data file, list the `.jsonl` files in the project directory (`<project-dir>/data/`, when one exists) and offer them as candidates; otherwise ask for one (local path, S3 URI, or dataset ARN).
+
+**Eval dataset construction.** When `../planning/references/eval-dataset-construction-plan.md` hands in rows for review, say which carry personal-data flags, and which were not scanned, before showing any: `metadata.pii` (entity types, never values; null on a row no scan covered, § *Hand-over Files* of `../eval-dataset-construction/references/contracts.md`) on the rows of its review packet, the file one of its hand-over jobs wrote, and the DQ job's `dq_pii_flagged__<column>` fields on the rows auto-labeling hands in, null or absent on a row no scan covered (§ *The PII path* of `../eval-dataset-construction/references/dq-judging.md`). Steps 7 and 8 do not run for the review packet's rows: the plan takes the export as its verdict file and applies it in its next revision. Auto-labeling's rows follow `references/auto-labeling-input.md` as usual.
 
 ## Inputs
 
@@ -68,14 +74,17 @@ Confirm that the data file is accessible and contains records (resolve ARN/S3 if
 
 ⏸ Wait for user (only if the read failed, the file is empty, or the id check failed).
 
-Once a read with the owner id the user gave succeeds, record their approval in the HIL log; if there is no project directory yet, record it once there is one, at the latest when the Step 2 checkpoint saves the review mode:
+Once a read with the owner id the user gave succeeds, record their approval in the project's run log (`directory-management/overview.md` → Run Log); if there is no project directory yet, record it once there is one, at the latest when the Step 2 checkpoint saves the review mode:
 
 ```bash
-python scripts/hil_log.py write --project-dir <project-dir> --kind approval --step <plan-step or human-in-the-loop-input> \
-  --iteration <iteration or 0> --status approved --fields-json '{"bucket": "<bucket>", "expected_bucket_owner": "<account-id>"}'
+python3 <skill-root>/references/directory-management/scripts/run_log.py write --project-dir <project-dir> \
+  --kind approval --step <plan-step or human-in-the-loop-input> --iteration <iteration or 0> --status approved \
+  --fields-json '{"bucket": "<bucket>", "expected_bucket_owner": "<account-id>"}'
 ```
 
-Every later `read_records()` of that bucket passes the owner from the newest approval entry for it: `python scripts/hil_log.py list --project-dir <project-dir> --kind approval` and take the last entry whose `bucket` is that bucket.
+Every later `read_records()` of that bucket passes the owner recorded for it. Read the entries with `python3 <skill-root>/references/directory-management/scripts/run_log.py list --project-dir <project-dir> --kind approval`, then **take the newest one that carries both `expected_bucket_owner` and a `bucket` equal to that bucket**. Match on `expected_bucket_owner`, not on `bucket` alone: the run log is shared with every other capability in this skill and one of their approvals could carry a `bucket` field, while `expected_bucket_owner` is written only by this check.
+
+That newest-wins rule holds whenever the run log is this project directory's own, which is the case when `<project-dir>/run-log.jsonl` exists. When it does not, the log belongs to an ancestor directory that other reviews also write to, and an approval entry records no review of its own — so there, and only there, if more than one entry matches, ask the user which owner id applies instead of taking the newest.
 
 Tell the user the record count and the data file's path, then continue to Step 2.
 
@@ -137,7 +146,7 @@ Write the spec from the approved questions (Step 2) and the resolved project nam
 
 Find the space as below; never guess one. Every later command needs the space's domain and name, and a guessed space could be someone else's.
 
-Run `ls_space_client.py discover` (exact commands for every subcommand: `references/setup-example.md`). It looks in every InService domain for the domain's Label Studio space, a **shared** space found by its image, not its name (`references/label-studio-space.md` → Which space), and checks that its app is InService. If the manifest already has `label_studio.domain_id` and `space_name`, pass them. Use the endpoint stage where the space is found (`references/label-studio-space.md` → Endpoint stage).
+Run `ls_space_client.py discover` (exact commands for every subcommand: `references/setup-example.md`). It looks in every InService domain for the domain's Label Studio space, a **shared** space found by its image, not its name (`references/label-studio-space.md` → Which space), and checks that its app is InService. If the manifest already has `label_studio.domain_id` and `space_name`, pass them.
 
 - **Exit code 2, "Label Studio isn't available in `<region>`"** — the region has no Label Studio image, so neither launch choice below can work. Tell the user, and offer one of the regions the message names or local review (Step 3b).
 - **Exit code 2, "scripts/label-studio-images.json can't be read or is incomplete"** — the skill's own image table is damaged, so neither launch choice below can work either. Tell the user to restore that file (`references/label-studio-space.md` → Troubleshooting); offer local review (Step 3b) meanwhile.
@@ -145,7 +154,7 @@ Run `ls_space_client.py discover` (exact commands for every subcommand: `referen
   - **From SageMaker Studio:** they open Studio, click the **Label Studio** app icon and wait until Label Studio opens in their browser. Re-run `discover` once they say it's up.
   - **By the skill:** for a space in `not_running`, the skill starts its app (`start`). Otherwise it creates the space and starts its app (`create`, Step 3a.3b). In that case, include in this question the domain to create it in: ask the user to pick one of the `domains` entries with `default_space_role: true`, or name it when there is only one. A `domains` entry with `error` instead could not be read: name it as not checked, and don't offer it. If no entry has a role, the skill can't create the space: tell the user what `references/label-studio-space.md` → Troubleshooting says for `DomainNotReadyError`.
 
-  Tell the user what launching by the skill does, what it costs and what stopping it undoes, as `references/label-studio-space.md` → Creating or starting the space says, including, for a space to start, that `start` replaces a `Failed` app. Ask the user whether to wait for the app (up to about 5 minutes per wait) or return at once (`--no-wait`, for `start` and `create` alike), with a later `discover` showing when it is running.
+  Tell the user what launching by the skill does, what it costs and what stopping it undoes, as `references/label-studio-space.md` → Creating or starting the space says, including, for a space to start, that `start` replaces a `Failed` app. For `start` there is no instance type to choose: the app runs on the space's own. Name it from that space's `instance_type` in `discover`'s `not_running` when you say what it costs, and what `references/label-studio-space.md` → Creating or starting the space says, in the paragraph beginning "Which type will be billed", when it is null. `create` asks for a type instead, at Step 3a.3b. Ask the user whether to wait for the app (up to about 5 minutes per wait) or return at once (`--no-wait`, for `start` and `create` alike), with a later `discover` showing when it is running.
 
   ⏸ Wait for user. Run `start` or `create` only if the user chose the skill. For `start`, this answer is the approval: run it, with `--replace-failed-app` when its `app_status` is `Failed`, then `discover` again. For `create`, continue to Step 3a.3b.
 - **More than one space found** (in different domains) — surface each as space name, domain name and domain id, and ask which space to use. Say these are the spaces found in the domains the current credentials can access.
@@ -155,7 +164,7 @@ Run `ls_space_client.py discover` (exact commands for every subcommand: `referen
 - **One space found** — tell the user its space name and which domain it is in, found among the domains the current credentials can access, and continue.
 - **`skipped_domains` is not empty, or the exit-2 message names domains that could not be fully checked** — name those domains to the user as not fully checked (include them in the space question when asking one); what each entry means and what the user can do: `references/label-studio-space.md` → Troubleshooting.
 
-Save `region`, `domain_id`, `domain_name`, `space_name`, `space_url` (and `endpoint_url` for a non-prod stage) to `manifests/human-in-the-loop.json:human_in_the_loop.label_studio` right away.
+Save `region`, `domain_id`, `domain_name`, `space_name` and `space_url` to `manifests/human-in-the-loop.json:human_in_the_loop.label_studio` right away.
 
 #### Step 3a.3b: Create the Label Studio space (only when the user chose the skill and no space exists)
 
@@ -163,11 +172,12 @@ Gather these for one checkpoint (commands: `references/setup-example.md`, 3a.3):
 
 - **Owner:** run `profiles --domain-id <domain-id>` and ask which listed profile is the user's own, showing `caller_arn` next to the list. This is the admin profile of Step 3a.4, and it owns the space. There is no default.
 - **Storage:** write the records to annotate as JSONL (the same file Step 3a.7 uploads) and run `estimate-storage` on it. Tell the user the default size (`references/label-studio-space.md` → Creating or starting the space), the `estimated_gb`, and the domain's `max_ebs_gb` from `discover`, and that they can choose a larger size in whole GB. The volume can be enlarged later but never shrunk (`references/label-studio-space.md` → Operating limits).
+- **Instance type:** run `instance-types` and ask which type the app should run on, listing every type it prints with that type's `memory_gib` and `warm_pool`, and recommending its `default`. If the user picks a larger type anyway, take their answer. Say what `references/label-studio-space.md` → Instance types says about choosing one, what it costs and what cannot be changed later.
 - **What gets created:** the settings in `references/label-studio-space.md` → Creating or starting the space, in the chosen domain, with the owner above, which can't be changed later. The skill can check that these credentials open the space as that profile only once the space exists (Step 3a.4). The space stays after this cycle, because the skill never deletes it.
 
-At the same checkpoint, say what it costs and what can be undone, as `references/label-studio-space.md` → Creating or starting the space says (What it costs): the app's `ml.t3.medium` is billed while it runs, the storage until the space is deleted, and stopping the app keeps every project.
+At the same checkpoint, say what it costs and what can be undone, as `references/label-studio-space.md` → Creating or starting the space says (What it costs): the app's instance, the type chosen above, is billed while it runs, the storage until the space is deleted, and stopping the app keeps every project.
 
-⏸ Wait for user. Then run `create` with the domain, the admin profile, `--ebs-gb` and, if the user chose it, `--no-wait`. Save the coordinates in its `space` to the manifest, as Step 3a.3 says for a found space. If `created_space` is null, a Label Studio space already existed (or appeared meanwhile) and was reused as it is: tell the user, with its own volume (`references/label-studio-space.md` → Creating or starting the space). If its output has `unused_space`, tell the user what `references/label-studio-space.md` → Creating or starting the space says about it. On a non-zero exit, act on `references/label-studio-space.md` → Troubleshooting. Save `admin_profile` to the manifest. If its `app_status` is `Failed` (it found an existing space whose app failed), ask the user whether to replace the failed app: that deletes it (the space and its projects are kept) and starts a new app, billed while it runs.
+⏸ Wait for user. Then run `create` with the domain, the admin profile, `--ebs-gb`, `--instance-type` and, if the user chose it, `--no-wait`. Save the coordinates in its `space` to the manifest, as Step 3a.3 says for a found space. If `created_space` is null, a Label Studio space already existed (or appeared meanwhile) and was reused as it is: tell the user, with its own volume and its own `instance_type`, which the type they chose did not change (`references/label-studio-space.md` → Creating or starting the space). If its output has `unused_space`, tell the user what `references/label-studio-space.md` → Creating or starting the space says about it. On a non-zero exit, act on `references/label-studio-space.md` → Troubleshooting. Save `admin_profile` to the manifest. If its `app_status` is `Failed` (it found an existing space whose app failed), ask the user whether to replace the failed app: that deletes it (the space and its projects are kept) and starts a new app, billed while it runs.
 
   ⏸ Wait for user. Run `start --replace-failed-app` on that space only after they approve. If they decline, offer the Studio launch of Step 3a.3 or local review (Step 3b).
 
@@ -323,7 +333,7 @@ Branch on `manifests/human-in-the-loop.json:human_in_the_loop.review_mode`:
 
   ⏸ Wait for user (only if the check reports `writable: false`: another bucket in their own account, or local only; a change is handled as above).
 
-  When the check passes, export with `--s3-uri` set to that same destination, `--project-dir`, and the same `--s3-kms-key-id` (every later `export --s3-uri` in this cycle passes the `kms_key_id` of the passing `s3-check` entry in the HIL log; none when it is null), and save the returned `s3_uri` to the manifest as `annotation_export_s3_uri`.
+  When the check passes, export with `--s3-uri` set to that same destination, `--project-dir`, and the same `--s3-kms-key-id` (every later `export --s3-uri` in this cycle passes the `kms_key_id` of the passing `s3-check` entry in the run log; none when it is null), and save the returned `s3_uri` to the manifest as `annotation_export_s3_uri`.
 
   If `export` exits 5 with `s3_error` in its output, the local export is complete (`out`, `exported_tasks`) but the S3 copy failed: tell the user the local file path and count, and the S3 failure reason from `s3_error`, and ask them to check the bucket and permissions — then re-run `export` with `--s3-uri`, or keep the local file only.
 
@@ -388,18 +398,28 @@ In Label Studio mode, the same question also covers every export row whose `attr
 
 ⏸ Wait for user. Adjust the plan based on their feedback. Loop until they approve.
 
-In either review mode, record the user's decision in the HIL log each cycle, even when nothing was discarded. For auto-labeling input, when this step records nothing: `references/auto-labeling-input.md` → After the review.
+In either review mode, record the user's decision in the project's run log each cycle (`directory-management/overview.md` → Run Log), even when nothing was discarded. A second pass through this step, after a relabel round sends you back to Step 6, records another entry. Pass that newest entry **of this review** (a sibling review writes to the same log; `setup` below is what tells them apart) to `--approval-id`, to Step 8, and to the `--relabel-of` of a round set up from it. The earlier passes' discards still apply, because `export` also reads the approval each relabel round was built on (`relabel_of`). Passing an earlier pass's id instead loses this pass's discards for every row it set up no relabel round for, and exports rows the user discarded. For auto-labeling input, when this step records nothing: `references/auto-labeling-input.md` → After the review.
 
 ```bash
-python scripts/hil_log.py write --project-dir <project-dir> --kind approval --step <plan-step or human-in-the-loop-edit-plan> \
-  --iteration <iteration or 0> --status approved --fields-json '{"discarded_unique_ids": ["<unique_id>", ...]}'
+python3 <skill-root>/references/directory-management/scripts/run_log.py write --project-dir <project-dir> \
+  --kind approval --step <plan-step or human-in-the-loop-edit-plan> --iteration <iteration or 0> --status approved \
+  --fields-json '{"discarded_unique_ids": ["<unique_id>", ...], "setup": "<project-dir>/data/hil/ls_setup.json"}'
+#   in local review there is no setup output: drop the "setup" field
 ```
 
-`discarded_unique_ids` lists the `unique_id` of each discarded row's record in Label Studio mode (`[]` when none), and is always `[]` in local review, which discards no answers. When rows were discarded from any input other than auto-labeling's, also add `"discarded_rows": "remove"` or `"unchanged"` (the user's choice in the plan; there is no default). `write` prints the entry's `id`, the `<approval-id>` below. In Label Studio mode, the relabel round (`--relabel-of`), the re-export (`--approval-id`) and Step 8 (`hil_log.py list --id`) read this entry by its `id`.
+`setup` is this review's `--assignments` setup output, the same file `s3-check` records, so it is recorded in Label Studio mode only — local review has no setup output and leaves the field out. It is what makes the entry this review's: the run log is at the project root, so a review in a sibling directory writes its approval to the same file and ids collide: the writer adds a counter to whichever entry was written second, this review's included, so a counter says only that an entry was written later, never whose it is. `export --approval-id` refuses an entry whose `setup` is not this review's `--assignments` setup output: it compares the two paths exactly, so an approval naming another setup output in the same project directory is refused too. `setup --relabel-of` and `record-relabel-round` compare loosely instead, because this review's `--assignments` setup output is not in hand there: they refuse an entry whose `setup` is outside the project directory you pass them.
+
+`discarded_unique_ids` lists the `unique_id` of each discarded row's record in Label Studio mode (`[]` when none), and is always `[]` in local review, which discards no answers. When rows were discarded from any input other than auto-labeling's, also add `"discarded_rows": "remove"` or `"unchanged"` (the user's choice in the plan; there is no default). `write` prints the entry's `id`, the `<approval-id>` below.
+
+**Where a recorded path points.** A review directory may be a subdirectory of the project, and then it shares the project's one run log, as `directory-management/overview.md` → Run Log requires: a step whose artifacts live in a subdirectory still appends to the log at the project root. The writer therefore stores a path inside the project relative to that **resolved project root** — the nearest ancestor holding `run-log.jsonl`, `PLAN.md` or `specs/PLAN.md`, which may be above `<project-dir>` — so an entry's `setup` can read as `<review>/data/hil/ls_setup.json` rather than `data/hil/ls_setup.json`. A path the writer does not recognise as inside the project is stored as given, so an entry a script recorded (`s3-check`, a relabel round) can hold an absolute path — under a symlinked home, for one. Record the path as the command above shows, prefixed with `<project-dir>`, and compare a listed entry either way, by resolving its `setup` against that root.
+
+If `<project-dir>/data/hil/hil-log.jsonl` exists, nothing reads it: record this cycle's Step 7 decision and `s3-check` again, through the writer. Don't copy its lines into `<project-dir>/run-log.jsonl` — a copied line can carry an id the run log already holds, and an entry's `id` has to be unique in the file.
+
+In Label Studio mode, the relabel round (`--relabel-of`), the re-export (`--approval-id`) and Step 8 (`python3 <skill-root>/references/directory-management/scripts/run_log.py list --id`) read this entry by its `id`.
 
 When rows were discarded from auto-labeling's input, run a relabel round for the profile the user named (commands: `references/setup-example.md`; what each command does: `references/label-studio-space.md` → Discarded rows):
 
-1. Run `setup` for that profile with the export as `--records`, `--relabel-of <approval-id>` (the `id` of the entry just recorded), `--project-dir <project-dir>` and project name `<project-name>-relabel`, saving the output as `<project-dir>/data/hil/ls_setup_relabel_<n>.json`. `setup` records the round in the HIL log, which is where a resumed session finds every relabel round so far.
+1. Run `setup` for that profile with the export as `--records`, `--relabel-of <approval-id>` (the `id` of the entry just recorded), `--project-dir <project-dir>` and project name `<project-name>-relabel`, saving the output as `<project-dir>/data/hil/ls_setup_relabel_<n>.json`. `setup` records the round in the run log, which is where a resumed session finds every relabel round so far.
 2. Hand over the link as in Step 3a.8b, and wait for "annotations are done" as there (status checks included, with the round's setup output).
 3. Export again with `--approval-id <approval-id>` and every relabel round's setup output so far. If its `discarded` count is not 0, a relabel isn't finished: say which records, keep waiting as in step 2, and export again. Otherwise, if Step 5 also copied the export to S3, repeat that copy for this export, to the same destination with the same `export --s3-uri` and `--s3-kms-key-id` (Step 5): it replaces the earlier S3 object, so S3 doesn't keep the discarded annotations. The user already confirmed that exact object at Step 5, so don't ask again; if `export` exits 4 or reports `s3_error`, act as Step 5 does. Then return to Step 6 with this export: its relabeled rows get the same attribution flags and the same question, and a row discarded again gets another relabel round under the new approval entry.
 
@@ -427,7 +447,7 @@ The single operation instruction tells `dataset-transformation` to apply human f
 2. If `issues` include `unfixable` → REMOVE the row.
 3. Otherwise → keep the row unchanged.
 
-In Label Studio mode, when Step 7 discarded rows, the feedback path is the export Step 7 wrote with `--approval-id`, which leaves them out, so `dataset-transformation` applies it as it is. For an input other than auto-labeling's, read the approval entry's `discarded_rows` with `python scripts/hil_log.py list --project-dir <project-dir> --id <approval-id> --get discarded_rows`. For `remove`, the spec also tells `dataset-transformation` to remove the dataset rows that the rows in `<project-dir>/data/hil/discarded_rows.jsonl` match, by the same matching as the feedback rows; for `unchanged`, the spec doesn't name that file, and those dataset rows stay as they are. Preserve all other columns. Output JSONL. Have `dataset-transformation` report counts (replaced, removed, kept, discarded, final), where `discarded` is the rows of `discarded_rows.jsonl` (left unchanged or removed), not counted in `kept` or `removed`.
+In Label Studio mode, when Step 7 discarded rows, the feedback path is the export Step 7 wrote with `--approval-id`, which leaves them out, so `dataset-transformation` applies it as it is. For an input other than auto-labeling's, read the approval entry's `discarded_rows` field from `python3 <skill-root>/references/directory-management/scripts/run_log.py list --project-dir <project-dir> --id <approval-id>` (`directory-management/overview.md` → Run Log). For `remove`, the spec also tells `dataset-transformation` to remove the dataset rows that the rows in `<project-dir>/data/hil/discarded_rows.jsonl` match, by the same matching as the feedback rows; for `unchanged`, the spec doesn't name that file, and those dataset rows stay as they are. Preserve all other columns. Output JSONL. Have `dataset-transformation` report counts (replaced, removed, kept, discarded, final), where `discarded` is the rows of `discarded_rows.jsonl` (left unchanged or removed), not counted in `kept` or `removed`.
 
 **Do NOT end until `dataset-transformation` has produced `updated_dataset.jsonl` and the reported counts match the plan from Step 7.** (For auto-labeling's review set, that file has since been moved to `labels.jsonl`; `references/auto-labeling-input.md` → Replace `labels.jsonl`.)
 
@@ -459,13 +479,13 @@ The following are supported by SageMaker and AWS but do not have a validated wor
 - `references/post-hil-metrics.md` — post-annotation metrics definitions
 - `references/label-config-templates.md` — Mapping from annotation question types to Label Studio XML (Step 3a.5)
 - `code_templates/label-configs/` — Complete Label Studio `label_config` examples, one per workflow (Step 3a.5)
-- `scripts/label-studio-images.json` — The first-party Label Studio image's account and version alias per region, read by `create`
+- `scripts/label-studio-images.json` — The first-party Label Studio image's account and version alias per region, read by `discover`, `create` and `start`
 - `references/label-studio-space.md` — How the skill connects to the Label Studio app in the shared space: URL format, sign-in, required IAM, presigned deep-links, troubleshooting
 - `references/setup-example.md` — `ls_space_client.py` command sequence for Steps 3a.3–3a.7, the status check, Step 5 and Step 7's relabel round
 - `scripts/ls_space_client.py` — Find the Label Studio space, create it or start its app, list profiles, create per-annotator projects, report progress, export annotations
 - `scripts/data_helpers.py` — Resolve dataset ARNs to S3 and read records from local/S3
-- `scripts/hil_log.py` — The HIL log, `<project-dir>/data/hil/hil-log.jsonl`: records the user's approvals, `s3-check` results, relabel rounds and the export hand-back to auto-labeling
+- `directory-management/scripts/run_log.py` — The shared run log, `<project-dir>/run-log.jsonl`: records the user's approvals, `s3-check` results, relabel rounds and the export hand-back to auto-labeling (`directory-management/overview.md` → Run Log)
 - `scripts/record_ids.py` — Check that no two records share an id (Step 1; for auto-labeling input, also that every record has one), and that each answer matches one dataset row (Step 7, `join-check`)
 - `scripts/review_cycle.py` — Keep each local review cycle in a project directory apart from the one before it (Step 3b.0)
 
-The `aws` CLI commands in this reference run with or without the AWS MCP server; the server is recommended but not required. Script dependencies: `ls_space_client.py` and `data_helpers.py` need `boto3` and `sagemaker>=3.30.0` (both in the `sdk-getting-started` environment); `hil_log.py`, `record_ids.py` and `review_cycle.py` are stdlib only.
+The `aws` CLI commands in this reference run with or without the AWS MCP server; the server is recommended but not required. Script dependencies: `ls_space_client.py` and `data_helpers.py` need `boto3` and `sagemaker>=3.30.0` (both in the `sdk-getting-started` environment); `record_ids.py` and `review_cycle.py` are stdlib only, and so is the shared `run_log.py` that `review_cycle.py` and `ls_space_client.py` call.

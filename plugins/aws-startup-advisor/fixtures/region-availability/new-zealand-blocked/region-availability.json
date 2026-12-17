@@ -1,0 +1,98 @@
+{
+  "schema_version": "1.0",
+  "target_region": "ap-southeast-6",
+  "checked_on": "2026-12-03",
+  "source": "aws_mcp_get_regional_availability",
+  "region_verdict": "blocked",
+  "blocked_services": [
+    "FSx for Windows File Server"
+  ],
+  "unverified_services": [
+    "DocumentDB",
+    "Amazon Textract"
+  ],
+  "services": [
+    {
+      "aws_service": "DocumentDB",
+      "catalog_key": "documentdb",
+      "status": "unverified",
+      "reason": "conflicting_signals",
+      "product_available": 1,
+      "product_negative": 1,
+      "weak_available": 1,
+      "signals": [
+        {
+          "granularity": "product",
+          "name": "Amazon DocumentDB",
+          "raw_status": "isBeingPlannedIn"
+        },
+        {
+          "granularity": "product",
+          "name": "Amazon DocumentDB (with MongoDB compatibility)",
+          "raw_status": "isAvailableIn"
+        },
+        {
+          "granularity": "cfn",
+          "name": "AWS::DocDB::DBCluster",
+          "raw_status": "isAvailableIn"
+        }
+      ]
+    },
+    {
+      "aws_service": "FSx for Windows File Server",
+      "catalog_key": "fsx",
+      "status": "blocked",
+      "reason": "product_negative",
+      "product_available": 0,
+      "product_negative": 2,
+      "weak_available": 1,
+      "signals": [
+        {
+          "granularity": "product",
+          "name": "FSx Windows and Lustre",
+          "raw_status": "isBeingPlannedIn"
+        },
+        {
+          "granularity": "product",
+          "name": "FSx Open ZFS",
+          "raw_status": "isBeingPlannedIn"
+        },
+        {
+          "granularity": "cfn",
+          "name": "AWS::FSx::FileSystem",
+          "raw_status": "isAvailableIn"
+        }
+      ]
+    },
+    {
+      "aws_service": "Elastic Beanstalk",
+      "catalog_key": "elastic_beanstalk",
+      "status": "available",
+      "reason": "product_available",
+      "product_available": 1,
+      "product_negative": 0,
+      "weak_available": 1,
+      "signals": [
+        {
+          "granularity": "product",
+          "name": "AWS Elastic Beanstalk",
+          "raw_status": "isAvailableIn"
+        },
+        {
+          "granularity": "cfn",
+          "name": "AWS::ElasticBeanstalk::Environment",
+          "raw_status": "isAvailableIn"
+        }
+      ]
+    },
+    {
+      "aws_service": "Amazon Textract",
+      "status": "unverified",
+      "reason": "no_catalog_row",
+      "product_available": 0,
+      "product_negative": 0,
+      "weak_available": 0,
+      "signals": []
+    }
+  ]
+}

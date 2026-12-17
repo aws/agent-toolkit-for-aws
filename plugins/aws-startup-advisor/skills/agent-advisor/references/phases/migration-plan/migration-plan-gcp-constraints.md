@@ -26,39 +26,23 @@ Each phase should load no more than ~800 lines of instructions. Load conditional
 files (`design-refs/`, sub-files) ONLY when their trigger condition is met — do not
 speculatively load all sub-files.
 
-**Always-load files in Generate (do not skip even when context is tight):**
+**Always-run parts of Generate (do not skip even when context is tight):**
 
 - `generate-artifacts-docs.md` — produces MIGRATION_GUIDE.md + README.md (mandatory)
-- `generate-artifacts-report.md` — produces migration-report.html and opens it in the
-  browser. This is the final step of Generate and must NOT be skipped. It runs
-  `open "$MIGRATION_DIR/migration-report.html"` (macOS) or
-  `xdg-open "$MIGRATION_DIR/migration-report.html"` (Linux) after writing the file.
+- The HTML report step (gcp-to-aws `generate.md` § HTML Report, through `generate-report.md`)
+  — produces migration-report.html and opens it in the browser. It must NOT be skipped. The
+  report worker reads `generate-artifacts-report.md`; the main window runs the validator and
+  the `open` / `xdg-open` step from `generate-report.md` Steps C and D.
 
-Conditional files (load ONLY when condition is true):
-
-| File                                             | Condition                                                                          |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| `vendored/ai/ai-gemini-to-bedrock.md`            | `ai-workload-profile.json` exists AND `summary.ai_source` = `"gemini"` or `"both"` |
-| `vendored/ai/ai-openai-to-bedrock.md`            | `ai-workload-profile.json` exists AND `summary.ai_source` = `"openai"` or `"both"` |
-| `vendored/ai/ai-anthropic-to-bedrock.md` | `ai-workload-profile.json` exists AND (`summary.ai_source` = `"anthropic"` OR Claude Haiku 5.5 is a candidate or selected target) |
-| `design-refs/ai.md`                              | `ai-workload-profile.json` exists AND `summary.ai_source` = `"other"`              |
-| `vendored/ai/design-ref-harness.md`              | `agentic_profile.is_agentic == true` AND `migration_approach == "harness"`         |
-| `vendored/ai/design-ref-agentic-to-agentcore.md` | `agentic_profile.is_agentic == true` AND `migration_approach == "strands"`         |
-| `shared/retarget-gotchas.md`                     | `agentic_profile.is_agentic == true` AND `migration_approach == "retarget"`        |
-
-All paths above are relative to `$GCP_BASE/references/` (defined in migration-plan.md).
+gcp-to-aws loads no AI design references of its own, and this phase does not run its AI
+handoff: the AI track runs in the bedrock-migration-assessment skill as host `AGENT_ADVISOR`
+through `migration-plan-ai-track.md`, whose files resolve under `<BMA_BASE>` (see the path
+table in migration-plan.md).
 
 ## Feedback sidebar handling
 
-gcp-to-aws's `discover.md` and `estimate.md` each offer a feedback prompt after their
-`HANDOFF_OK`. Because this execution runs inside agent-advisor's session, automatically
-choose "skip feedback" (option B) at both sidebars and continue to the next phase. Do
+gcp-to-aws offers feedback once, as one line in the message that ends its run: the
+close in `estimate.md` when the user is done for now, or the completion message in
+`generate.md`. Because this execution runs inside agent-advisor's session, do not make
+that offer in either place, and continue to the next phase. Do
 NOT load `$GCP_BASE/references/phases/feedback/feedback.md`.
-
-## Hybrid stack warning
-
-When both `gcp-resource-inventory.json` AND `ai-workload-profile.json` exist in
-`$MIGRATION_DIR`, the combined design refs approach the ~800 line budget. Present the
-user with the option to run infrastructure and AI workloads as two separate passes (as
-specified in gcp-to-aws's SKILL.md hybrid stack warning), then continue based on their
-answer.

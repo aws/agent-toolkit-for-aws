@@ -49,7 +49,11 @@ def test_heroku_redis_design_step_records_valkey_engine() -> None:
 
 
 def test_heroku_cache_terraform_reads_engine_from_design() -> None:
-    text = (SKILLS / "heroku-to-aws" / "references" / "phases" / "generate" / "generate-terraform.md").read_text(encoding="utf-8")
+    generate = SKILLS / "heroku-to-aws" / "references" / "phases" / "generate"
+    text = "\n".join(
+        (generate / name).read_text(encoding="utf-8")
+        for name in ("generate-terraform-cache.md", "generate-terraform-messaging.md")
+    )
     start = text.index("## Step 8: Generate `cache.tf`")
     stop = text.index("## Step 9:", start)
     section = text[start:stop]

@@ -1,13 +1,5 @@
 # API Execution Flow
 
-> **PRECONDITION — size check. Read this before anything else on this page.**
-> `API_CEILING` in `routing-and-guardrails.md` is the largest whole-file input
-> covered by this reference's validation evidence, not a universal service
-> limit. Above it, recommend sharding or sampling below the ceiling. A
-> whole-file managed API transformation may proceed only as clearly labeled
-> best-effort guidance after the validation-gap disclosure and explicit user
-> confirmation.
-
 Reference for the API lane via the `DataPreparer` pySDK
 (`sagemaker.ai_registry`). This file covers what the API lane does once routing has
 selected it: input resolution, config assembly, telemetry, and execution
@@ -31,8 +23,15 @@ overwrites an earlier job. For direct BYOC, omit the notebook-only cells and
 write the reviewed transformer separately as required below. Run a script
 normally with `python3 <script-path>`; do not use `runpy`, `exec`, or another
 dynamic execution mechanism. The service job ARN and capability artifacts
-remain the authoritative run record. For later status and result inspection,
-derive the job name from the saved ARN and run:
+remain the authoritative run record, and each built-in, direct-BYOC, and
+approved CodeGen Job 2 template records its job in the project's run log
+(`<project-dir>/run-log.jsonl`) through `directory-management/scripts/run_log.py`:
+a `launched` entry at submit (carrying the `job_arn`, `job_name`, and
+`output_s3_uri`) and a `completed`, `failed`, or `stopped` entry carrying the
+`job_arn` and, on completion, the output DataSet ARN(s) in `output_dataset_arn`.
+List them with `run_log.py list --project-dir <project-dir> --kind job --step <step>`.
+For later status and result inspection, derive the job name from the saved ARN
+and run:
 
 ```bash
 aws sagemaker describe-job --job-name <job-name> \
@@ -167,9 +166,9 @@ registered here via `DataSet.create`. On built-in and direct-BYOC paths, an inpu
 supplied as an **already-registered** `DatasetArn` (case 1 below) is not
 re-inspected — if that DataSet is backed by a non-JSONL / non-Parquet file the
 transform can still fail downstream; re-register it from a converted JSONL source
-in that case. CodeGen Job 1 is the exception: resolve and inspect its exact backing
-S3 object to set `INPUT_FORMAT` and reconcile the requested fields before
-registration.
+in that case. CodeGen Job 1 is the exception: inspect its exact backing S3 object
+(for a DataSet ARN, the object the DataSet points at) to set `INPUT_FORMAT` and
+reconcile the requested fields before submission.
 
 Because a user typically arrives with raw S3 data, resolution to a `DatasetArn`
 happens **at runtime**, as part of taking the API lane:
@@ -189,7 +188,7 @@ happens **at runtime**, as part of taking the API lane:
    cell—the service cells consume the object but do not create it. The local
    source remains unchanged.
 3. **Raw `s3://` input** → **register it at runtime** via the pySDK
-   `DataSet.create(name=<name>, source=<s3_uri>, wait=True)`
+   `DataSet.create(name=<name>, source=<s3_uri>, role=ROLE_ARN, wait=True)`
    (`sagemaker.ai_registry.dataset.DataSet`), which returns a `DataSet` whose
    `.arn` is the `DatasetArn` to transform. `DataSet.create` wraps
    `AIRHub.import_hub_content` internally — you do NOT call `import_hub_content`
@@ -206,9 +205,8 @@ happens **at runtime**, as part of taking the API lane:
 For the built-in template, populate ordered `API_INPUTS` with one entry, or two
 for `Merge`; each entry sets either `DatasetArn` or `S3Uri` plus `DataSetName`
 for that raw S3 input.
-For direct BYOC, set exactly one of `INPUT_DATASET_ARN` or `INPUT_SOURCE`.
-CodeGen Job 1 remains different: it requires and registers the exact backing S3
-object used for schema reconciliation and review.
+For direct BYOC and CodeGen Job 1, set exactly one of `INPUT_DATASET_ARN` or
+`INPUT_SOURCE`.
 
 ## Config assembly per operation
 
@@ -239,8 +237,8 @@ rather than discovering it in a post-mortem. Before the first `transform` call, 
 
 1. **Trust** — the role trusts the DataTransformation service (`sagemaker.amazonaws.com` in its
    `AssumeRolePolicyDocument`). A role that does NOT trust the service (e.g. a plain
-   `Admin` role) fails at execution with "Unable to register credentials for customer
-   role …". (See `../../sdk-getting-started/references/execution-role-setup.md` for the
+   `Admin` role) fails at execution with "Unable to assume the role
+   ARN …". (See `../../sdk-getting-started/references/execution-role-setup.md` for the
    trust check.)
 2. **S3 read + write** on BOTH the input source bucket and the `OutputDataConfig`
    output bucket (`s3:GetObject`, `s3:PutObject`, `s3:ListBucket`).
@@ -250,6 +248,10 @@ rather than discovering it in a post-mortem. Before the first `transform` call, 
 
 Surface any gap to the user and stop before submitting; do not let the job run and
 fail server-side.
+
+Pass the role you checked as `role=ROLE_ARN` to both `DataSet.create` and `DataPreparer`.
+Left out, the SDK falls back to the caller's own role (e.g. `Admin` on a laptop), which is
+not the role you checked and fails with "Unable to assume the role ARN".
 
 ## Execution via pySDK
 
@@ -299,11 +301,12 @@ submitting CodeGen Job 1:
    sample warns because a sparse field may appear later or the first record may
    be larger than the bounded sample.
    Fill `INPUT_FORMAT` from the format precheck above rather than inferring it
-   from the object suffix. `INPUT_SOURCE` must be the exact backing S3 object,
-   not a bucket, prefix, or DataSet ARN. If the request starts from an
-   already-registered DataSet, resolve its backing source through the pySDK
-   before assembling Job 1; stop and ask for the exact object if it cannot be
-   resolved unambiguously. Job 1 registers that object as its review input.
+   from the object suffix. For an already-registered DataSet, set
+   `INPUT_DATASET_ARN`; the template reads the schema from the object the DataSet
+   points at and submits that version's ARN without registering it again. Otherwise set
+   `INPUT_SOURCE` to the exact S3 object, not a bucket or prefix; Job 1 registers
+   it. Either way the schema check needs one object, so stop and ask for the
+   exact object if the DataSet is backed by a prefix.
    Resolve `[EXPECTED_BUCKET_OWNER]` to the spec's confirmed account ID, or the
    caller account from
    `aws sts get-caller-identity --query Account --output text --region <region>`
@@ -331,8 +334,8 @@ For regex-style or literal-replacement requests, make the specification
 unambiguous and include exact edge cases visible in the reviewed input. If the
 generated code or sample misses a required edge case, report it, propose
 strengthened specification text, and ask the user to approve rerunning Job 1.
-The rerun is a new billed CodeGen job, registers another input DataSet version,
-and discards the earlier candidate. Wait for explicit approval. Do not approve
+The rerun is a new billed CodeGen job (for a raw S3 input it also registers
+another input DataSet version), and discards the earlier candidate. Wait for explicit approval. Do not approve
 or locally patch around the failed candidate.
 
 Select exactly one capability path per operation/job and use only its
@@ -520,6 +523,32 @@ the skill deliberately uses the two-job path so the user can review and approve 
 - Do not point direct BYOC at a CodeGen output URI. Conversely, do not describe
   CodeGen Job 2 as the user's direct BYOC artifact; both use the BYOC wire
   operator, but their provenance and approval gates are different.
+- **Input.** Each input is a DataSet registered from one file, as Cell 4 of `code_templates/api_byoc.py` registers it; `inputs` maps that DataSet's name to the local path of the file. A DataSet whose source is a folder, such as the one a synthetic dataset generation job registers for its output, fails pre-compute validation with an S3 404.
+- A DQ job's `record_level/evaluated_data.jsonl` is such a file. A job can fail on its input's size, at a limit no API publishes and that may change; the caller then narrows the input.
+- **Output, one file.** A job that writes one output file publishes it as `dataset.jsonl`, whatever name the code gave the file, in a new version of the input DataSet's name ([Immutability / output as a new hub version](#immutability--output-as-a-new-hub-version)).
+- **Output, several files.** A job that writes several files into `output_dir` publishes each one, unchanged, in a folder of its own named by the file's stem with `_` as `-` (`export_v1.jsonl` in `export-v1/`), below the job's output folder, and registers each as its own new DataSet named by that folder. No `dataset.jsonl` is published. Return every path in `outputs`.
+  - A file with no rows is published and registered like any other.
+  - `OutputDatasetArns` and the `datasets` list of `_response.json` hold one entry per file, in the alphabetical order of the stems, not the order written. Match an entry by the file name at the end of its `s3Uri` (or the DataSet's `DatasetS3Uri`), never by position. Each entry's `stats.outputRecords` is that file's line count.
+  - The output DataSet's name is the folder's name, so any two file names that map to the same folder name (`export_v1.jsonl` and `export-v1.jsonl`), in any job of the account, add versions to one DataSet, as they do to a DataSet the account already has under that name. Take a path or an ARN from the job's response, never from the name.
+  - No API publishes this layout, and it may change.
+- **Names.** No identifier other than `_` may start with `_`, dunders included (`__name__`): the code is compiled with RestrictedPython, and such a name fails the job with a `SyntaxError`.
+- **`os`.** `os` imports, but only `os.path` and `os.listdir` are available, and `output_dir` already exists, so write into it directly. Any other `os` attribute (`os.makedirs`) fails the job with `ClientError: Your transformation code uses a restricted function`. The `os.makedirs(output_dir, ...)` line in the `transform_dataset` of the local `op_*.md` examples (for example `op_clean.md`) does not carry over to custom code.
+- **Modules.** The runtime imports only the modules of its allow-list; any other import fails the job with `ImportError: Import of '<module>' is not allowed in sandbox`. These modules import:
+
+  ```
+  json, csv, re, io, collections, itertools, math, datetime, hashlib, base64, os, pandas,
+  numpy, random, string, statistics, functools, copy, textwrap, uuid, decimal, typing
+  ```
+
+  These are refused:
+
+  ```
+  zipfile, gzip, glob, unicodedata, heapq, bisect, struct, sys, sqlite3, pyarrow, boto3
+  ```
+
+  The two lists are observed on jobs. No API publishes them, and they may change. A refused import, or a restricted call, fails the job after it launches.
+- **Check before upload.** Check custom code with `../../eval-dataset-construction/scripts/lint_job_code.py --kind byoc <module>`, which reads the two lists above (so they stay two fenced blocks in this section); `--help` lists its rules.
+- **Time.** A BYOC job's Executing phase takes about 2.5 minutes, mostly fixed overhead, and an account ran 3 at once without a refusal. No API reports either, and both may change; check the account's current limits against [SageMaker AI quotas](https://docs.aws.amazon.com/sagemaker/latest/dg/regions-quotas.html).
 
 ### Progress + actionable failure
 

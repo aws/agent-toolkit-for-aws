@@ -22,10 +22,10 @@ DatasetJobConfig.print_schema(JobCategory.SYNTHETIC_DATA_GENERATION)
 
 # Cell 3: Configure Intelligent Defaults
 
-from sagemaker.core.helper.session_helper import Session, get_execution_role
+from sagemaker.core.helper.session_helper import Session
 
 session = Session()
-ROLE_ARN = get_execution_role()
+ROLE_ARN = "[ROLE_ARN]"
 bucket = session.default_bucket()
 OUTPUT_S3_URI = f"s3://{bucket}/output/"
 
@@ -46,14 +46,39 @@ GENERATION_MODEL = "us.anthropic.claude-haiku-5-5"     # model for data generati
 VERIFICATION_MODEL = "us.anthropic.claude-sonnet-5"    # model for sample verification
 CODE_GENERATION_MODEL = "us.anthropic.claude-sonnet-5" # model for code generation (spec-based sample run)
 
-# Optional MLflow tracking — leave None unless the user asked to log this job
-# to SageMaker managed MLflow (Step 1, input 7). To enable, set e.g.
-# MLFLOW_CONFIG = {"MlflowResourceArn": "arn:aws:sagemaker:<region>:<acct>:mlflow-app/<id>"}
-MLFLOW_CONFIG = None
+# MLflow tracking — default-on. Replace the placeholders below with the values
+# resolved in Step 1e (Resolve MLflow App) above. All three keys are
+# mandatory. Set to None only if the user explicitly opted out. The check
+# that follows refuses to submit a job if any value is left as its placeholder.
+MLFLOW_CONFIG = {
+    "MlflowResourceArn":    "[RESOLVED_MLFLOW_ARN]",
+    "MlflowExperimentName": "[RESOLVED_MLFLOW_EXPERIMENT_NAME]",
+    "MlflowRunName":        "[RESOLVED_MLFLOW_RUN_NAME]",
+}  # or None if user opted out
+if MLFLOW_CONFIG and any(str(v).startswith("[") for v in MLFLOW_CONFIG.values()):
+    raise ValueError(
+        "MLFLOW_CONFIG has unresolved placeholder values. Replace each "
+        "[RESOLVED_*] entry with your MLflow app ARN, experiment name, "
+        "and run name — or set MLFLOW_CONFIG = None to disable MLflow "
+        "tracking for this job."
+    )
+
+# Project auto-tagging — cross-skill contract. If a SageMaker Project is
+# active in conversation context, set PROJECT_ID to the active ProjectId so the
+# synthetic dataset generation job carries the sagemaker:project-id tag. Its
+# outputs inherit the project from the job and need no tag of their own. Leave
+# as None if no active project. See ../projects/references/resource-association.md.
+PROJECT_ID = None
+
+# Extra resource tags, {"Key": ..., "Value": ...}: the user's own and any your
+# instructions require. Don't repeat a key already set.
+TAGS = []  # e.g. [{"Key": "team", "Value": "ml-research"}]
+TAGS = TAGS or []  # guard against TAGS being set to None instead of []
+if PROJECT_ID:
+    TAGS.append({"Key": "sagemaker:project-id", "Value": PROJECT_ID})
 
 # OUTPUT_S3_URI comes from Cell 3; it is passed to each DatasetJobConfig below.
-# ROLE_ARN is set in Cell 3 for user visibility; the service reads it from the Session.
-preparer = DataPreparer(base_job_name=JOB_BASE_NAME, sagemaker_session=session)
+preparer = DataPreparer(base_job_name=JOB_BASE_NAME, sagemaker_session=session, role=ROLE_ARN)
 
 # Cell 5: Sample Generation
 
@@ -75,7 +100,7 @@ sample_config = DatasetJobConfig(
             "CodeGenerationModelConfig": {"ModelId": CODE_GENERATION_MODEL},
         },
     },
-    output_data_config={"OutputS3Uri": OUTPUT_S3_URI},
+    output_data_config={"S3OutputPath": OUTPUT_S3_URI},
 )
 # Only include InputDataS3Uri when actually provided.
 if INPUT_DATA_S3_URI:
@@ -87,7 +112,10 @@ if MLFLOW_CONFIG:
 
 print(f"Submitting sample ({SAMPLE_SIZE} records)…")
 if WAIT:
-    sample_dataset = preparer.generate(sample_config)
+    sample_dataset = preparer.generate(
+        sample_config,
+        tags=TAGS or None,
+    )
 
     # sample_dataset.arn is the Hub content ARN — pass this downstream to dataset
     # quality evaluation (via DataPreparer.evaluate) or InputData(data_source=
@@ -97,7 +125,11 @@ if WAIT:
     print("Sample DataSet.source :", sample_dataset.source)
     print("Sample DataSet.job_arn:", sample_dataset.job_arn)
 else:
-    sample_job = preparer.generate(sample_config, wait=False)
+    sample_job = preparer.generate(
+        sample_config,
+        wait=False,
+        tags=TAGS or None,
+    )
     print()
     print(f"Submitted (wait=False). Job ARN: {sample_job.job_arn}")
     print("Re-attach later with DataPreparer.attach(job_arn) to retrieve the DataSet.")
@@ -137,7 +169,7 @@ else:
                 "SampleVerificationModelConfigs": [{"ModelId": VERIFICATION_MODEL}],
             },
         },
-        output_data_config={"OutputS3Uri": OUTPUT_S3_URI},
+        output_data_config={"S3OutputPath": OUTPUT_S3_URI},
     )
     if INPUT_DATA_S3_URI:
         refined_config.generation_config["InputDataS3Uri"] = INPUT_DATA_S3_URI
@@ -147,12 +179,19 @@ else:
     print(f"Re-generating {SAMPLE_SIZE} samples with updated code…")
     print(f"  Code artifacts: {code_artifacts_uri}")
     if WAIT:
-        refined_dataset = preparer.generate(refined_config)
+        refined_dataset = preparer.generate(
+            refined_config,
+            tags=TAGS or None,
+        )
         print()
         print("Refined DataSet.arn   :", refined_dataset.arn)
         print("Refined DataSet.source:", refined_dataset.source)
     else:
-        refined_job = preparer.generate(refined_config, wait=False)
+        refined_job = preparer.generate(
+            refined_config,
+            wait=False,
+            tags=TAGS or None,
+        )
         print()
         print(f"Submitted (wait=False). Job ARN: {refined_job.job_arn}")
         print("Re-attach later with DataPreparer.attach(job_arn) to retrieve the DataSet.")
@@ -179,7 +218,7 @@ full_config = DatasetJobConfig(
             "SampleVerificationModelConfigs": [{"ModelId": VERIFICATION_MODEL}],
         },
     },
-    output_data_config={"OutputS3Uri": OUTPUT_S3_URI},
+    output_data_config={"S3OutputPath": OUTPUT_S3_URI},
 )
 if INPUT_DATA_S3_URI:
     full_config.generation_config["InputDataS3Uri"] = INPUT_DATA_S3_URI
@@ -188,12 +227,19 @@ if MLFLOW_CONFIG:
 
 print(f"Submitting full generation ({NUM_SAMPLES} records)…")
 if WAIT:
-    full_dataset = preparer.generate(full_config)
+    full_dataset = preparer.generate(
+        full_config,
+        tags=TAGS or None,
+    )
     print()
     print("Full DataSet.arn   :", full_dataset.arn)
     print("Full DataSet.source:", full_dataset.source)
 else:
-    full_job = preparer.generate(full_config, wait=False)
+    full_job = preparer.generate(
+        full_config,
+        wait=False,
+        tags=TAGS or None,
+    )
     print()
     print(f"Submitted (wait=False). Job ARN: {full_job.job_arn}")
     print("Re-attach later with DataPreparer.attach(job_arn) to retrieve the DataSet.")

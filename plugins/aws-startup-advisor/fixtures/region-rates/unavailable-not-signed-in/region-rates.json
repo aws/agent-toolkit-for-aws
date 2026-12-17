@@ -1,0 +1,8 @@
+{
+ "status": "unavailable",
+ "region": "eu-central-2",
+ "basis_region": "us-east-1",
+ "asked_on": "2026-12-05",
+ "reason": "not_signed_in",
+ "detail": "Authentication failed: Unable to verify your user identity. Please ensure you are properly authenticated and try again."
+}

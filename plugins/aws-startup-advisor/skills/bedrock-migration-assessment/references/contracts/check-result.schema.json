@@ -1,0 +1,79 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "check result",
+  "description": "The file each bedrock-migration-assessment model check (features, latency, quality) writes: what was measured, on what inputs, and what was not run. A status is the check's own word for its outcome; a check documents its statuses in its guide. The quota check does not write this format: quota-check.py prints its own.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "check",
+    "status",
+    "generated_at",
+    "inputs",
+    "targets",
+    "not_run",
+    "notes"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "check": {
+      "enum": [
+        "features",
+        "latency",
+        "quality"
+      ]
+    },
+    "status": {
+      "$ref": "#/definitions/nonEmpty"
+    },
+    "generated_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "inputs": {
+      "type": "object"
+    },
+    "targets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/definitions/nonEmpty"
+          }
+        }
+      }
+    },
+    "not_run": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "$ref": "#/definitions/nonEmpty"
+          }
+        }
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "definitions": {
+    "nonEmpty": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

@@ -6,7 +6,7 @@
   "service_card": "agentcore.md",
   "hard_constraints": [],
   "affinities": {
-    "session_duration": { "under_15min": 3, "15min_to_8hr": 5, "over_8hr": 4, "unknown": 3 },
+    "session_duration": { "under_30min": 3, "30min_to_8hr": 5, "over_8hr": 4, "unknown": 3 },
     "traffic_pattern": { "bursty": 5, "steady": 2, "idle": 4, "unknown": 3 },
     "platform_fit": { "ecs": 1, "eks": 1, "lambda": 2, "none": 3, "unknown": 2 },
     "session_state": { "stateless": 2, "stateful": 4, "hitl": 5, "unknown": 3 },
@@ -18,7 +18,7 @@
     "existing_cluster": { "eks": 1, "ecs": 1, "none": 3, "unknown": 2 },
     "multi_cloud": { "yes": 1, "no": 3, "unknown": 2 },
     "idle_resume": { "process_level": 1, "filesystem": 4, "none": 2, "unknown": 2 },
-    "compute_tier": { "light": 4, "heavy_non_gpu": 3, "gpu": 3, "unknown": 2 },
+    "compute_tier": { "light": 4, "medium": 4, "heavy_non_gpu": 3, "gpu": 3, "unknown": 2 },
     "launch_concurrency": { "high": 5, "moderate": 3, "low": 2, "unknown": 2 },
     "instance_type_requirement": { "yes": 3, "no": 3, "unknown": 2 },
     "expected_scale": { "prototype": 4, "growing": 3, "high": 3, "unknown": 2 }
@@ -45,7 +45,7 @@
     {
       "key": "microvms_compute_cap",
       "verification_key": "agentcore.microvms_compute_cap",
-      "value": "2vCPU/8GB",
+      "value": "8vCPU/32GB (V2 runtime; V1 2vCPU/8GB)",
       "verify_via_mcp": true
     },
     {
@@ -54,6 +54,7 @@
       "value": "unsupported",
       "verify_via_mcp": true
     },
+    {"key": "microvms_pricing", "verification_key": "agentcore.microvms_pricing", "value": {"region": "us-east-1", "unit": "USD per hour, consumption-based microVMs, active CPU only", "runtime_v1": {"vcpu_hour": 0.0895, "gb_hour": 0.00945, "usagetype": "Runtime:Consumption-based:vCPU / :Memory"}, "runtime_v2_consumption": {"vcpu_hour": 0.1276, "gb_hour": 0.0169, "usagetype": "Runtime:Consumption-based:vCPU-v2 / :Memory-v2"}, "runtime_v2_committed_baseline": {"vcpu_hour": 0.0997, "gb_hour": 0.0132, "usagetype": "Runtime:Committed-baseline:vCPU-v2 / :Memory-v2"}, "default": "runtime_v2_consumption", "default_note": "New runtimes in us-east-1 and the other listed Regions default to platformVersion V2 since 2026-11-12 (https://aws.amazon.com/about-aws/whats-new/2026/11/new-agentcore-runtime-default/); V1 applies only to an existing runtime that stays on V1."}, "as_of": "2026-11-13", "source": "https://aws.amazon.com/bedrock/agentcore/pricing/", "verify_via_mcp": false, "verification_note": "Dated cache reference, not verified per run: update as_of and estimate.md together."},
     {
       "key": "instances_session_cap",
       "verification_key": "agentcore.instances_session_cap",

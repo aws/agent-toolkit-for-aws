@@ -5,7 +5,7 @@
 | Detected format | Description | Covers |
 |---|---|---|
 | `Bedrock_Converse` | Nova SFT and DPO (messages with nested content arrays, optional candidates) | NOVA_SFT, NOVA_DPO |
-| `HF_Prompt_Completion` | Open-source SFT (prompt/completion, string or message array) | OPEN_WEIGHTS_SFT, OPEN_WEIGHTS_SFT_CONV |
+| `HF_Prompt_Completion` | Open-source SFT (prompt/completion, string or message array; an SFT training set uses the string shape, as the SFT section of `strategy_data_requirements.md` requires) | OPEN_WEIGHTS_SFT, OPEN_WEIGHTS_SFT_CONV |
 | `HF_Preference` | DPO (chosen/rejected, string or message array) | GPT_OSS_DPO, OPEN_WEIGHTS_DPO |
 | `Verl` | RLVR/RLAIF (prompt + no completion/chosen/rejected) | VERL, VERL_LEGACY |
 | `Nova_PPO` | Nova PPO (turns array with User:/Bot: prefixes) | Nova PPO |

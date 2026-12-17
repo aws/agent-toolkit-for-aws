@@ -1,0 +1,39 @@
+# Status, Logs, Stop, Destroy
+
+`local status`, `local logs` (`--log-type backend-access|database`), `local stop` (keeps data) and `local destroy` (deletes it: the user's go-ahead, then `--yes`; run it before deleting a checkout or worktree folder). `local` commands print JSON when piped or given `--output json`: a result `{"ok": true, "data": ...}` on stdout, which `--query` filters as a whole (`--query data.endpoint`), or on a failure `{"ok": false, "error": {"kind": ..., "message": ..., "resolution": ...}}` on stderr: `kind` says what failed and `resolution` (when present) what to do ([exit codes](#scripting-json-output-and-exit-codes)).
+
+```bash
+aws amplifygen3 local status                  # container state + per-service health: gateway, db, auth
+aws amplifygen3 local status --output text --query data.endpoint   # the local endpoint alone
+aws amplifygen3 local logs --tail 200         # backend container logs (default 100 lines)
+aws amplifygen3 local logs --follow           # stream; Ctrl-C to stop
+aws amplifygen3 local logs --log-type database        # the local Postgres logs (JSON lines)
+aws amplifygen3 local logs --log-type backend-access --request-id <id>   # one /rest or /auth request
+aws amplifygen3 local stop                    # stop the backend's containers and local run's dev server, KEEP data
+aws amplifygen3 local destroy                 # without --yes (stdout not a terminal, or CI=true): deletes nothing, exits 252
+aws amplifygen3 local destroy --yes           # once the user agrees
+```
+
+- `status` health values: `healthy`, `disabled`, `unhealthy`, `unreachable`.
+- `local logs` reads the local stack: the container output by default, or with `--log-type backend-access|database` the backend's request and Postgres logs as JSON lines; `--request-id <id>` (backend-access only) finds one request: the ID is the response's `x-request-id` header. `aws amplifygen3 logs get` is for a **deployed** app's CloudWatch logs and does not read the local stack.
+- `local stop` also ends the dev server `local run` started, with every process it spawned, from any terminal, and says so (`Stopped the frontend dev server (pid <n>, port <p>).`; JSON `data.frontend`: `state`, `pid`, `port`). It ends only the process `local run` recorded; on Windows it prints a `taskkill` command for it instead. Never kill node processes you did not start. To restart after an edit, run `local stop`, then `local run`. Don't stop the dev server with `pkill -f`: its pattern also matches the shell that runs it.
+- `local stop` on a stack that is already stopped prints `Local backend stopped. Data persists.` again; with no stack at all it warns `The local backend is not running`. Both exit 0. `local logs` on a stopped stack still prints its container output (the `--log-type` logs only while it runs); with no stack it prints a warning and exits 0.
+- **`local destroy` deletes all local data**: the backend container, its `_data` volume, Mailpit with the mail it caught, the network they share, and a configuration-check container an interrupted `local run` left. Ask the user first. Without `--yes`, where it can't ask (stdout not a terminal, or `CI=true`, which the CLI sets in an agent session it recognizes unless `CI` is set), it deletes nothing and fails `confirmation_required` (exit 252), listing what it would delete in `data.changes`; at a terminal it asks y/N, and a no deletes nothing and exits 0 (`The local backend for '<name>' was not destroyed.`). It does not delete project files (`migrations/`, `.secrets/`, `amplify.local.json`). To wipe data but keep the schema, use `local reset` instead ([backend-migrations-seed-types.md](backend-migrations-seed-types.md#reset-the-local-database)). On success it prints `Local backend destroyed.` (`Nothing to destroy: no local backend exists on this app.` when there was none), and `data.removed` names what it removed; if it stops partway it fails `destroy_failed`, with `data.removed` and `data.not_removed`.
+- **Before deleting a checkout or worktree folder, run `aws amplifygen3 local destroy` there** (it deletes that stack's data, so ask the user first), or its containers and volumes stay behind. It finds the stack through that folder's `amplify.local.json`, and each checkout has its own stack ([Names](backend-local-run.md)), so the other checkouts keep theirs.
+
+## Scripting: JSON output and exit codes
+
+The `local` commands switch output format on their own: **JSON whenever stdout is not a terminal** (piped, redirected, or run by an agent), human text on a TTY. `--output json` gives the same JSON on a TTY too, and `--query` the filtered document below; `AWS_DEFAULT_OUTPUT` alone changes neither. The exception is `local backend user`, which works like `backend user`: JSON only with `--output json` (or any `--query`), and the cloud commands' exit codes. Its JSON has no `{"ok", "data"}` wrapper ([its shape](backend-auth-users.md)).
+
+- Success: `{"ok": true, "data": {...}, "next_steps": [...]}` on stdout. Streaming commands such as `run` and `reset` print progress lines first, also `"ok": true`, each with its text as `"info"` (or a `"warning"`); the result line has neither. Check the exit code before reading the last line: on a non-zero exit the last stdout line can still be a progress line, and the error is on stderr. `local run` with a frontend prints no result line: the backend's endpoints come on an `info` line, beside its `data`.
+- Error: `{"ok": false, "error": {"kind": "...", "message": "...", "resolution": "..."}}` on **stderr**, exit **252** (a bad argument or a missing `--yes`), **253** (the environment, such as `not_initialized`, `invalid_config`, `naming_error`, `seed_not_found`, `not_running`, or Docker or Finch missing or not answering, whatever the kind) or **255** (anything else, such as `migration_failed` (from `local run`, for any bad migration file), `connection_error` or `port_in_use`). `local run` and `local db connect` pass on their dev server's or psql's non-zero code, with no JSON error. Act on `kind` and `resolution` — see [backend-troubleshooting-stack.md](backend-troubleshooting-stack.md) and [backend-troubleshooting-commands.md](backend-troubleshooting-commands.md).
+- `local reset` and `local destroy` without `--yes`, where they can't ask, fail with kind `confirmation_required` (exit 252) and delete nothing, so that run is a safe preview: `message` says what would be deleted, `resolution` names the command to re-run with `--yes`, and `destroy` adds `data.changes`. Show the user the message and ask before re-running with `--yes`.
+- An unknown flag or a missing required flag exits **252** before the command runs.
+- Flags: `aws amplifygen3 local <command> help`.
+
+### --query and --output
+
+- `--query <JMESPath>` filters the result document as a whole, `{"ok": true, "data": {...}, "next_steps": [...]}`, so a path starts at `data`: `--query data.endpoint`, `--query data.services`. `local db query`'s document is its bare array of rows ([backend-database-local.md](backend-database-local.md#commands)).
+- With `--query`, or an `--output` other than `json` (`text`, `yaml`, `table`), stdout holds only that document in that format, and the progress and `warning` lines go to stderr. `local init`, `local backend add` and `local migration apply` print no `warning` lines: their warnings are the result's `warnings` array, which `--query data.<key>` leaves out (`--query warnings` reads them). Pass `--output text` to print one value bare (a URL into a variable); `--query` without `--output` prints JSON unless the profile or `AWS_DEFAULT_OUTPUT` sets another format.
+- An error is never filtered: it stays the JSON error on stderr.
+- `local logs` prints its log lines as they are, which `--query` does not filter. `local run` with a frontend prints no result document, so `--query` gets nothing from it: once it is up, read the endpoint with `local status --output text --query data.endpoint`.

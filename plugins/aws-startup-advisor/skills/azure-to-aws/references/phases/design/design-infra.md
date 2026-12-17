@@ -52,13 +52,15 @@ correct regardless of the surrounding architecture?** Architecture-invariant row
 admissible; everything else is a rubric decision. That is why the table is all
 infrastructure primitives with one exception (`managedClusters` → EKS), and why Azure
 Functions → Lambda is _not_ a fast-path row: a function inside an otherwise
-Fargate-based workload may belong on Fargate, and a durable or long-running function
-hits the eliminator anyway.
+Fargate-based workload may belong on Fargate, a durable function routes to Lambda
+durable functions instead (`compute.md` § 8), and a long-running function hits the
+eliminator anyway.
 
 Note the unit carefully. The rubric row is the **plan**
 (`Microsoft.Web/serverfarms`), not the function app — a site never gets its own entry
 (see § The App Service Plan cost trap). A hosted site's `kind` narrows the plan's
-candidate set to {Lambda, Fargate}; it does not make the site a mapping subject.
+candidate set to {Lambda, AWS Lambda durable functions, Fargate}; it does not make the
+site a mapping subject.
 
 ## Unknown types: two different unknowns
 
@@ -95,7 +97,7 @@ the child is a `config_source` of that parent: emit no target, contribute its at
 the parent's `aws_config`, and emit one `skipped_config_source` warning naming what it
 contributed.
 
-Twenty-seven of the 33 `config_source` rows in `skip_mappings` are child types, and none of
+Twenty-seven of the 34 `config_source` rows in `skip_mappings` are child types, and none of
 the 19 `noise` rows are. The disposition was always derivable from the type path; only the
 description of what it contributes needed authoring.
 
@@ -139,10 +141,13 @@ would stop Azure Design at roughly the third resource of a real inventory — te
 dense with diagnostic settings, private endpoints, role assignments, action groups, and
 deployment records. So:
 
-- **Benign** — no SKU/tier/capacity property in `config`, **and** no non-zero cost in
-  consumption data → record in `warnings[]` and continue.
-- **Cost-bearing** — has a SKU/tier/capacity property, **or** appears in RDfA/billing
-  consumption with non-zero cost → **choose the best-fit category** from the rubrics on
+- **Benign** — no SKU/tier/capacity property in `config`, **and** either a consumption or
+  billing source was parsed this run and shows no non-zero cost for it, or none was parsed
+  and its provider namespace is configuration or metadata rather than a billable service
+  (the namespace test) → record in `warnings[]` and continue.
+- **Cost-bearing** — has a SKU/tier/capacity property, **or** appears with non-zero cost
+  in a consumption or billing source parsed this run, **or** (with none parsed) its provider
+  namespace names a billable service → **choose the best-fit category** from the rubrics on
   disk, load it, and apply its six criteria like any other pass-2 resource. Record
   `routing_provenance: "model_category"`, emit a `routed_by_model_category` warning naming
   the namespace and the category, and take `confidence: inferred`. This is not a STOP.
@@ -164,9 +169,11 @@ asks for the type to be filed. That should be rare.
 > A model-chosen _category_ is a fact-shaped judgement; the rubric it lands in still supplies
 > the opinion.
 
-The consumption test is mechanical whenever RDfA or billing ran, so a resource that
-costs money is never silently skipped. The namespace test is the fallback for an
-IaC-only run, where there is no consumption data to consult.
+The consumption test is mechanical only when a consumption or billing source was actually
+parsed this run. This skill parses none from an RDfA report (`discover-rdfa.md` § Step 4), so
+an RDfA-only run has no consumption data and uses the namespace test, as an IaC-only run does;
+absence of a SKU field never makes a resource benign by itself, so a resource that may cost
+money is not silently skipped.
 
 ### What a STOP writes
 
@@ -229,6 +236,10 @@ be read; these describe what was decided.
 | `routed_by_child_type_rule`          | a child type folded into its parent by `child_type_rule`. `detail` MUST name the parent and what was contributed                                                                                                                                |
 | `availability_downgrade_from_source` | the source database is zone-redundant / HA but the target is single-AZ, because no availability answer was recorded. `severity: "review"` — the customer silently loses HA they were paying for unless this is said out loud (`database.md` §1) |
 | `cdn_required_by_geography`          | `user_geography` is `multi-region` or `global` and the design added CloudFront that the Azure inventory did not already imply. `detail` MUST name the geography value                                                                           |
+| `durable_entity_no_equivalent`       | a Durable Functions app uses durable entities (`compute.md` § 8). `detail` MUST name the app and the entity                                                                                                            |
+| `durable_execution_limit`            | a Durable Functions orchestration is eternal (`ContinueAsNew`), runs longer than one year, or would exceed 30,000 durable operations or 100 MB per execution (`compute.md` § 8)                                       |
+| `durable_activity_over_timeout`      | a Durable Functions activity runs longer than the Lambda function timeout (`compute.md` § 8)                                                                                                                           |
+| `durable_runtime_unsupported`        | a Durable Functions app's language has no Lambda managed runtime with durable functions, e.g. PowerShell (`compute.md` § 8)                                                                                            |
 | `<hard_blocker key>`                 | a `hard_blockers` row, e.g. `azure_edition_windows_server`; `severity: "blocker"`                                                                                                                                                               |
 
 A cost-bearing unknown and an untranslated type produce a `halt` entry, **not** a

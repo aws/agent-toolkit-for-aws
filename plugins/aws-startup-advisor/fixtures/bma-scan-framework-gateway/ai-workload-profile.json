@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.1",
+  "schema_version": "1.2",
   "ai_sources": [
     {
       "provider": "anthropic",
@@ -89,7 +89,7 @@
   ],
   "workloads": [
     {
-      "workload_id": "openai_api.gpt-4o.langchain_openai.chatopenai.invoke.plain",
+      "workload_id": "openai_api.gpt-4o.langchain_openai.chatopenai.invoke.plain.openrouter",
       "provider": "openai",
       "source_service": "openai_api",
       "model": "gpt-4o",
@@ -102,10 +102,11 @@
           "file": "app/chat.py",
           "line": 12
         }
-      ]
+      ],
+      "gateway": "openrouter"
     },
     {
-      "workload_id": "anthropic_api.claude-3.5-sonnet.openai.chat.completions.create.plain",
+      "workload_id": "anthropic_api.claude-3.5-sonnet.openai.chat.completions.create.plain.openrouter",
       "provider": "anthropic",
       "source_service": "anthropic_api",
       "model": "claude-3.5-sonnet",
@@ -118,7 +119,8 @@
           "file": "app/chat.py",
           "line": 16
         }
-      ]
+      ],
+      "gateway": "openrouter"
     }
   ],
   "integration": {

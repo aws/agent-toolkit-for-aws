@@ -60,11 +60,13 @@ have services in `aws-design.json`:
 | `.gitignore`               | core              | tfstate/tfvars ignores                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `terraform.tfvars.example` | core              | one entry per variable, source-annotated                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `network.tf`               | networking | VPC, subnets, security groups, ALB/NLB, NAT                         |
-| `compute.tf`               | compute    | Elastic Beanstalk, ECS/Fargate, EKS, EC2, Lambda                    |
+| `compute.tf`               | compute    | Elastic Beanstalk, ECS/Fargate, EKS, EC2, Lambda (incl. durable)    |
 | `data.tf`                  | data       | RDS/Aurora, ElastiCache, DynamoDB                                   |
 | `storage.tf`               | storage    | S3, EFS/FSx                                                         |
 | `messaging.tf`             | messaging  | SQS, SNS, Kinesis/MSK                                               |
 | `security.tf`              | security   | IAM roles, KMS keys, Secrets Manager references                     |
+| `compliance.tf`            | compliance posture | Regulated-industry controls driven by the Clarify compliance sub-flow: Config conformance pack, extra Security Hub standards (CIS/NIST), Macie, Inspector, GuardDuty protection plans, CMK/CloudHSM, Backup Vault Lock, VPC endpoints, Network Firewall, WAF managed rules, Shield. Plus, when `design_constraints.vertical` ≠ `general`, the Part 3b vertical controls: the WORM records-retention preset and a separate CloudTrail **data-events** trail (both in `compliance.tf`), the data-minimization lifecycle, and FIPS endpoints — which set `use_fips_endpoint` on the single `main.tf` provider, **not** in `compliance.tf`, so deleting `compliance.tf` does not turn FIPS off. Emitted **only** when `design_constraints.compliance` has a real regime (`soc2`/`pci`/`hipaa`/`fedramp`/`gdpr`/`ccpa`); high-cost controls are commented-out (the WORM preset is emitted **live**). See `references/vendored/compliance/compliance-core.md` Part 4 (Step 1.6). Deletable before `terraform apply`. |
+| `compliance-evidence.json` (+ `.csv`) | compliance evidence | Machine-readable attestation artifact: one row per emitted compliance control → the framework clause it serves → the CQ0/CQ answer that drove it → its Terraform resource address, plus the HUMAN-REQUIRED items flagged as not-emitted. Serialization of the report posture; emitted alongside `compliance.tf` (same condition). An auditor deliverable (fills the Audit-Manager gap). Not Terraform — ignored by `terraform apply`. See `references/vendored/compliance/compliance-core.md` Part 8 (Step 1.6). |
 | `README.md`                | core       | cost-tier vs Terraform note (one stack, Balanced-aligned)           |
 
 ## Step 0: Build the generation manifest
@@ -75,7 +77,7 @@ Walk `aws-design.json` `services[]`. Assign each service to a target `.tf` file 
 | AWS service (from the mapping)                                   | Target file    |
 | ---------------------------------------------------------------- | -------------- |
 | VPC, VPC subnet, Security Group, ALB, NLB, NAT Gateway, Route 53 | `network.tf`   |
-| Elastic Beanstalk, ECS, Fargate, EKS, EC2, Lambda                | `compute.tf`   |
+| Elastic Beanstalk, ECS, Fargate, EKS, EC2, Lambda, AWS Lambda durable functions | `compute.tf`   |
 | RDS PostgreSQL, RDS MySQL, Aurora, ElastiCache, DynamoDB         | `data.tf`      |
 | S3, EFS, FSx                                                     | `storage.tf`   |
 | SQS, SNS, Kinesis, MSK                                           | `messaging.tf` |
@@ -102,7 +104,7 @@ Rules:
   Premium / Balanced / Optimized figures are **three pricing scenarios** on the same
   map from `estimation-infra.json`, not three stacks; (3) this Terraform is aligned
   with the **Balanced** scenario; (4) Premium/Optimized require editing the IaC.
-- `terraform` block: `required_version >= 1.5.0`, `hashicorp/aws ~> 5.80` (**`~> 6.71` when any Fargate entry is `ecs_mode: "express"`** — see § Fargate services: Express Mode vs standard), and an
+- `terraform` block: `required_version >= 1.5.0`, `hashicorp/aws ~> 5.80` (**`~> 6.71` when any Fargate entry is `ecs_mode: "express"`** — see § Fargate services: Express Mode vs standard; **also `~> 6.71` when any entry is `AWS Lambda durable functions`**, see § Lambda durable functions), and an
   **active** (not commented-out) S3 backend block (bucket/key/region/dynamodb_table
   with `# TODO` substitution comments). The state bucket and lock table are created by
   the delimited **Remote State** section of `baseline.tf` (`aws_s3_bucket.tfstate`,
@@ -201,6 +203,24 @@ as no frameworks. `["unknown"]` does not add Config or Security Hub.
    - `aws_config_delivery_channel.baseline` and `aws_config_configuration_recorder_status.baseline`
    - `aws_s3_bucket.config_logs` plus public-access block, SSE, versioning, lifecycle, and a
      bucket policy for `config.amazonaws.com`
+   - `aws_s3_bucket.s3_access_logs` — a dedicated S3 server-access-log sink — plus public-access
+     block, SSE-S3 (`aws_s3_bucket_server_side_encryption_configuration` with
+     `sse_algorithm = "AES256"` — **not** `aws:kms`: S3 server access logging requires the
+     destination bucket to use SSE-S3, and a KMS-encrypted destination can reject the
+     log-delivery writes), no Object Lock default retention, versioning, lifecycle, and a bucket
+     policy granting `logging.s3.amazonaws.com`
+     `s3:PutObject` scoped by `aws:SourceAccount = data.aws_caller_identity.current.account_id`.
+     The sink is itself exempt from access logging (it is the log target); the policy gate's
+     `compliance_s3_access_logging` rule accepts this because per-bucket coverage is authoring-only.
+   - `aws_s3_bucket_logging.cloudtrail_logs`, `aws_s3_bucket_logging.config_logs`, and
+     `aws_s3_bucket_logging.tfstate` — each with
+     `target_bucket = aws_s3_bucket.s3_access_logs.id` and a distinct `target_prefix`, so every
+     baseline bucket (CloudTrail, Config, remote state) is logged, matching the posture's "every
+     bucket the stack creates".
+     **Required:** a regulated run (`pci`/`hipaa`/`fedramp`) whose only buckets are these
+     account-baseline buckets would otherwise emit `aws_s3_bucket` with no access logging anywhere
+     and fail the `compliance_s3_access_logging` gate on output that followed every instruction.
+     Emitting these keeps the regulated baseline-only stack `POLICY_OK`.
    - `aws_securityhub_account.baseline`
    - `aws_securityhub_standards_subscription.fsbp` always in this section
    - `aws_securityhub_standards_subscription.pci_dss` only when compliance contains `pci`
@@ -264,6 +284,113 @@ The emitter keeps the procedure valid by construction: the Remote State section 
 self-contained and is always the last section of the file, after the compliance-conditional
 section when one exists (items 6–7), and the three contact variables are referenced only
 inside `baseline.tf` (Step 2) — never from `security.tf`, a domain file, or an output.
+
+## Step 1.6: Generate compliance.tf (regulated posture)
+
+Emit **only** when `preferences.json` → `design_constraints.compliance` contains a real regime
+(`soc2`/`pci`/`hipaa`/`fedramp`/`gdpr`/`ccpa`). For `[]`/`["none"]`/`["unknown"]`, do **not**
+create the file. Load `references/vendored/compliance/compliance-core.md` and emit `compliance.tf`
+per its **Part 4**:
+
+- One capability per that file's Part 3 row whose trigger holds, read from `preferences.json` →
+  `design_constraints` (`compliance`, `data_classification`, `key_management`,
+  `audit_log_retention_years`, `network_isolation`). The CQ keys are absent on a run whose Clarify
+  predates the follow-up sub-flow — fall back to that file's Part 2 per-regime defaults and note it.
+- **Do not duplicate `baseline.tf`.** The management-events CloudTrail, GuardDuty (detector), the
+  Config recorder, and the FSBP/PCI Security Hub subscription stay in the Step 1.5
+  compliance-conditional section (items 6–7) — except the Part 3b data-events-only trail this step
+  emits separately in `compliance.tf` (vertical controls below). `compliance.tf` adds the Config
+  conformance pack, the CIS/NIST standards, Macie, Inspector, the GuardDuty feature toggles,
+  CMK/CloudHSM, Backup Vault Lock, VPC endpoints, Network Firewall, WAF managed rules, and Shield —
+  each only when triggered.
+- Wrap the body in `########## Compliance Posture ##########` /
+  `########## End Compliance Posture ##########`.
+- Emit high-cost controls (CloudHSM, Network Firewall, Shield Advanced) **commented-out** with a
+  `# UNCOMMENT TO ENABLE — <cost>` header, so no startup silently provisions a $284–3,000/mo
+  resource. Carry the `defense-in-depth` token and a cost-disclosure comment on every control, the
+  same convention `baseline.tf` uses.
+- **Vertical controls (`design_constraints.vertical` ≠ `general`).** Read `vertical` from
+  `preferences.json` and emit the triggered Part 3b **EMITTABLE** controls additively into the same
+  `compliance.tf` (compliance-core.md Part 4 item 6):
+  - **WORM retention preset** (fintech, healthcare) on the records/transaction/audit buckets —
+    `aws_s3_bucket` with `object_lock_enabled = true` + `aws_s3_bucket_object_lock_configuration`
+    (`mode = "COMPLIANCE"`, `years` = `max(CQ3, 6)` for fintech / the resolved CQ3 for healthcare,
+    never hard-coded). Emit it **LIVE** (not commented-out), with the irreversibility caution and the
+    `records_retention_years` variable shown in compliance-core.md Part 3b. Declare both WORM
+    variables (`records_bucket_name`, `records_retention_years`) in `variables.tf` per that block —
+    `records_retention_years` with **no default** — and write the per-vertical value into
+    `terraform.tfvars.example` (fintech the `max(CQ3, 6)` floor, e.g. `6`; healthcare the resolved
+    CQ3, never raised to 6), so `terraform validate` passes and the lock is never applied implicitly.
+    The runbook (`MIGRATION_GUIDE.md`) carries the confirm-before-lock gate.
+  - **CloudTrail data events** (fintech, healthcare) on the records buckets — emit a **separate,
+    data-events-only** `aws_cloudtrail` in `compliance.tf` (`include_management_events = false`,
+    with the S3 data-event selectors scoped to the records buckets). Give it its **own dedicated
+    log bucket in `compliance.tf`** — an `aws_s3_bucket` (e.g. `records_trail_logs`) with PAB, SSE,
+    versioning, and an `aws_s3_bucket_policy` allowing `cloudtrail.amazonaws.com` scoped by
+    `aws:SourceArn` to the trail ARN **built as a literal from the fixed trail name** —
+    `arn:${data.aws_partition.current.partition}:cloudtrail:${var.aws_region}:${data.aws_caller_identity.current.account_id}:trail/<name>`,
+    never `aws_cloudtrail.<name>.arn` (referencing the trail resource makes the policy depend on the
+    trail, and the trail's own `depends_on` the policy then cycles in `terraform validate`). Give the
+    trail `depends_on = [aws_s3_bucket_policy.records_trail_logs]` so the policy exists before
+    CloudTrail validates it (else `InsufficientS3BucketPolicyException` at apply), and set the trail's
+    `s3_bucket_name` to this bucket. Do **not** reuse `aws_s3_bucket.cloudtrail_logs` from `baseline.tf`
+    (Step 1.5 item 5): its policy is scoped by `aws:SourceArn` to the baseline trail
+    (`aws_cloudtrail.baseline`) only, and pointing a second trail at it both fails at apply and makes
+    `compliance.tf` depend on `baseline.tf`. A dedicated bucket keeps `compliance.tf` self-contained
+    and deletable. Do **not**
+    add selectors to the baseline trail (management-events only): a resource may be declared once, and
+    a selector referencing the records bucket would break `terraform validate` the moment a user
+    deletes `compliance.tf`.
+  - **FIPS endpoints** (govtech) — set `use_fips_endpoint = true` **conditionally on the single
+    `provider "aws"` block in `main.tf`** (Step 1), gated on the vertical/regime **and only when
+    `var.aws_region` is a Region that offers FIPS endpoints**. AWS publishes FIPS 140-2/3 endpoints
+    only for US (`us-east-1`, `us-east-2`, `us-west-1`, `us-west-2`), Canada (`ca-central-1`,
+    `ca-west-1`) and GovCloud (`us-gov-east-1`, `us-gov-west-1`); in any other Region,
+    `use_fips_endpoint = true` points the provider at a `*-fips` hostname that does not exist, so
+    `plan`/`apply` fails even though `validate` passes. This is azure's FIPS Region gate, consistent
+    with the shared FIPS Region rule in `references/vendored/compliance/compliance-core.md` Part 4
+    item 6. In a non-FIPS Region, emit **nothing** for FIPS: do not touch the provider block, record
+    the unavailability in the `compliance.tf` header note, and **report a `warnings[]` entry**
+    `{ code: "fips_region_unavailable", subject: <target Region>, detail }` **to the assembler** (the
+    `detail` states FIPS endpoints were requested by the govtech vertical but are unavailable there and
+    the user must choose a US / Canada / GovCloud Region to use them). This fragment does **not** write
+    `generation-warnings.json` itself — the assembler is its single creator and writes the entry as
+    given, the same handoff the scripts fragment uses for `ENGINE_NOT_SUPPORTED` (see
+    `generate-assemble.md` Step 1). A Region-skipped FIPS is recorded `emitted: false` with a `reason`
+    naming the non-FIPS Region in `compliance-evidence.json` (evidence-row shape below), matching the
+    warning, so the evidence file and the report agree it was not applied. Do **not** emit a second `provider "aws"` in
+    `compliance.tf` — a duplicate provider configuration fails `terraform validate`. This is the one
+    Part 3b control that edits `main.tf` rather than adding to `compliance.tf`; note it in the runbook
+    so a user deleting `compliance.tf` knows FIPS stays on (when it was emitted).
+  - **Data-minimization lifecycle** (edtech) — a short S3 lifecycle `expiration` on minors'-data
+    buckets, emitted **commented-out** (an `expiration` deletes objects): a `# UNCOMMENT TO ENABLE
+    — DELETES OBJECTS` header, a `MIGRATION_GUIDE.md` confirm step, and an expiration-days variable
+    with no default (compliance-core.md Part 4 item 6). The minors'-PII Bedrock guardrail is
+    **report/runbook guidance**, not an automatic emission: the AI handoff carries only
+    `target_region` and `compliance` (not `vertical`/`data_classification`), so the PII guardrail
+    block (ai-security-core.md row 2) fires on its own only when a real regime drives it — for
+    pure-edtech with no regime, the report flags enabling it as a manual step. See
+    compliance-core.md Part 3b edtech.
+  - **HUMAN-REQUIRED** Part 3b items emit **nothing** — they are flagged in the report/runbook only.
+- **Evidence artifact.** Whenever `compliance.tf` is emitted, also write
+  `$MIGRATION_DIR/terraform/compliance-evidence.json` and `compliance-evidence.csv` per
+  compliance-core.md **Part 8** — one row per emitted control → framework clause → driving
+  CQ0/CQ answer → Terraform resource address, plus the HUMAN-REQUIRED items as `emitted: false`.
+  Include Part 3b (vertical) rows when `vertical ≠ general`. A govtech FIPS control **skipped because
+  the target Region has no FIPS endpoints** — azure's FIPS Region gate, mirroring the shared rule in
+  compliance-core.md Part 4 item 6 — is likewise recorded as the **environmental-skip `controls[]`
+  row** that compliance-core.md Part 8 defines: `layer: "vertical"`, `terraform_resource: null`,
+  `emitted: false`, and a non-null `reason` naming the non-FIPS Region (distinct from
+  `human_required[]`, which is work the tool structurally cannot do). The CSV view carries the
+  Part 8 `reason` column (`layer,control,framework_clause,driven_by,terraform_resource,emitted,reason`),
+  so the skip's reason is in both views. It matches the
+  `generation-warnings.json` entry (code `fips_region_unavailable`), so the evidence file and the
+  report agree it was not applied. Every `emitted: true` row's
+  `terraform_resource` must name a resource `compliance.tf`/`baseline.tf` actually contains.
+- `compliance.tf` is workload-independent account/posture configuration with no remote-state or
+  root dependency, so it is freely deletable before `terraform apply` (unlike `baseline.tf`, which
+  takes the Step 1.5 opt-out procedure). `compliance-evidence.json`/`.csv` are not Terraform and
+  are ignored by `terraform apply`.
 
 ## Step 2: variables.tf + tfvars.example + .gitignore
 
@@ -334,7 +461,10 @@ For each domain with services in the manifest, populate resource attributes from
   the app count. (This is why the fan-in fold happened in Design; honor it here.)
 - **Secrets:** a Key Vault secret becomes an `aws_secretsmanager_secret` +
   `aws_secretsmanager_secret_version` whose value is a placeholder/`var` reference or a
-  `# fill in Secrets Manager` note — **never** the source secret value. A Key Vault _key_
+  `# fill in Secrets Manager` note — **never** the source secret value. The Secrets Manager
+  secret `name` equals the Key Vault secret name. Every
+  `aws_secretsmanager_secret_version` carries `lifecycle { ignore_changes = [secret_string] }`,
+  so the value that `scripts/04-migrate-secrets.sh` writes is not reset by a later apply. A Key Vault _key_
   becomes a `aws_kms_key`. App settings that referenced a Key Vault secret reference the
   Secrets Manager ARN.
 - **Storage:** a Blob Storage container/account becomes an `aws_s3_bucket` emitted per the
@@ -365,8 +495,10 @@ For each domain with services in the manifest, populate resource attributes from
 
 ## Step 4: outputs.tf
 
-Output identifiers for key resources (VPC ID, DB endpoint, EB env URL, EKS cluster name)
-plus a **`migration_summary`** object with at least: `aws_region`, `environment`,
+Output identifiers for key resources (VPC ID, DB endpoint, EB env URL, EKS cluster name),
+a **`secret_names`** output when the design has Key Vault secrets (each Secrets Manager secret
+is named exactly as its Key Vault secret, so the map sends each name to itself and one name
+serves `scripts/04-migrate-secrets.sh` on both sides), plus a **`migration_summary`** object with at least: `aws_region`, `environment`,
 `migration_id`, `service_count` (resources actually emitted in this `terraform/`),
 `accounted_count` (= `generation-warnings.json.accounted`: generated + deferred +
 skipped/folded — the SAME figure the report body states, so the Terraform summary, the
@@ -433,7 +565,7 @@ path, and does NOT write `validation-report.json`. The orchestrator (`generate.m
 window) owns Terraform validation, the policy gate, and the single canonical
 `$MIGRATION_DIR/validation-report.json` write after the worker returns — passing only the
 terraform DIR to the skill and merging the policy verdict into the report as
-`policy_status`. See `generate.md` § "Step: Run the phase" step 4.
+`policy_status`. See `generate.md` § "Step: Run the phase" step 6.
 
 ## Phase completion
 
@@ -461,6 +593,42 @@ Branch on each Fargate entry's `aws_config.ecs_mode` (set by Design per `design-
 - **`"express"`** — emit one `aws_ecs_express_gateway_service` (provider 6.23.0+, `cpu_architecture` 6.71.0+) in place of the task definition + `aws_ecs_service` + ALB/target group/listener set: `cluster`, `execution_role_arn`, a new `infrastructure_role_arn` (one IAM role per design, emitted once and shared by every Express service; trusts `ecs.amazonaws.com`; managed policy `arn:aws:iam::aws:policy/service-role/AmazonECSInfrastructureRoleforExpressGatewayServices` — ALB, target groups, security groups, ACM, Application Auto Scaling), a `service_name` that includes the sanitized service name (two Express services in one cluster must not request the same ECS service name), `wait_for_steady_state = true`, `cpu` / `memory` (256–4096 / 512–8192), `cpu_architecture`, `primary_container { image, container_port, aws_logs_configuration, environment, secret }`, `network_configuration { subnets, security_groups }`, `scaling_target` from the Container Apps `minReplicas` / `maxReplicas`, `health_check_path`. **Subnets follow `aws_config.placement`** ([Express Mode network defaults](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-work.html#express-service-network-defaults)): `"public_subnets"` (`ingress.external: true`) → the public subnets, which make Express Mode provision an internet-facing ALB and assign task public IPs; `"private_subnets"` (internal ingress) → the private subnets, which give an internal ALB. A public Express service in private subnets would be unreachable, so the public-subnet placement is the one accepted deviation from the `tf-best-practices` private-subnet rule; record it in `generation-warnings.json` (`"<service> — ECS Express Mode places tasks in public subnets to provision an internet-facing ALB"`) and in `terraform/README.md`. Output `ingress_paths[0].endpoint`. No separate ALB for the service (Express shares one ALB per VPC and scheme, up to 25 services). Add `depends_on` to the infrastructure role's policy attachment.
 - **`"standard"`** — the existing task definition + `aws_ecs_service` with ALB (`http_service`), NLB (`tcp_or_grpc_passthrough`), or none (`worker`), with the deployment strategy emitted explicitly from `release_strategy` — the provider defaults to controller `ECS` with a rolling update, so a non-rolling choice must be written, not assumed: `rolling` → no `deployment_controller` block (ECS rolling update); `blue_green` on a load-balanced shape (`compute_shape == "http_service"` or `tcp_or_grpc_passthrough`; CodeDeploy's ECS blue/green needs a target-group pair behind a listener) → `deployment_controller { type = "CODE_DEPLOY" }`, `lifecycle { ignore_changes = [task_definition, load_balancer] }`, a second (green) target group, a test listener, an `aws_codedeploy_app` (`compute_platform = "ECS"`) and `aws_codedeploy_deployment_group` (`deployment_type = "BLUE_GREEN"`, `deployment_option = "WITH_TRAFFIC_CONTROL"`, `target_group_pair_info` with both target groups) with a role attached to `AWSCodeDeployRoleForECS` — never a silent rolling deployment; per-service AWS names (`-<service_sanitized>-tg-green`, CodeDeploy app/group) so two services in one `project_name`/`environment` never request the same name, with the CodeDeploy role emitted once per design; `blue_green` on a `worker` (no inbound load balancer, so no target-group pair or test listener can exist) → rolling update with **no** CodeDeploy resources **plus** a `generation-warnings.json` entry `"<service> is a worker with no load balancer; CodeDeploy blue/green needs a target-group pair, so this service deploys with an ECS rolling update"`, repeated in `terraform/README.md`; `canary` on a standard service (Express Mode ruled out by `ecs_mode_reason`) → rolling update **plus** a `generation-warnings.json` entry `"<service> requested canary releases; Express Mode was not selected (<ecs_mode_reason>), so the standard ECS service deploys with a rolling update"`, repeated in `terraform/README.md`.
 
-**Provider pin when any Fargate entry has `aws_config.ecs_mode: "express"`:** the `terraform` block must pin `hashicorp/aws ~> 6.71` (`aws_ecs_express_gateway_service` exists from provider 6.23.0, its `cpu_architecture` argument from 6.71.0; the current release is 6.72.0). A `~> 5.80` pin can never select a 6.x provider, so `terraform init` would not find the resource. Designs with no Express entry keep the skill's standard pin.
+**Provider pin when any Fargate entry has `aws_config.ecs_mode: "express"`:** the `terraform` block must pin `hashicorp/aws ~> 6.71` (`aws_ecs_express_gateway_service` exists from provider 6.23.0, its `cpu_architecture` argument from 6.71.0; the current release is 6.72.0). A `~> 5.80` pin can never select a 6.x provider, so `terraform init` would not find the resource. Designs with no Express entry and no durable functions entry (§ Lambda durable functions) keep the skill's standard pin.
 
 Record `ecs_mode` per service in `generation-infra.json`.
+
+## Lambda durable functions
+
+For each entry whose `aws_service` is `AWS Lambda durable functions` (set by Design per
+`design-refs/compute.md` § 8), emit an `aws_lambda_function` per durable app, with these
+settings for every function in `aws_config.durable_app_azure_ids`:
+
+- `runtime` from `aws_config.runtime`, which must be a managed runtime that supports
+  durable functions: `nodejs22.x`, `nodejs24.x`, `python3.13`, `python3.14`, `java17`,
+  `java21`, `java25`, `dotnet8`, or `dotnet10` (AWS Lambda Developer Guide, supported runtimes
+  for durable functions). A source version below the list's floor gets the lowest listed
+  runtime for its language and a `# TODO` to upgrade the app.
+
+- A `durable_config` block with `execution_timeout` from
+  `aws_config.durable_config.execution_timeout_seconds` and `retention_period` from
+  `retention_period_days`. When the timeout is `null`, emit a
+  `durable_execution_timeout_seconds` variable with no default and a `# TODO` naming the
+  longest orchestration run time (maximum 31622400, one year). Durable execution can only
+  be enabled when the function is created, never added to an existing function.
+- The AWS managed policy `arn:aws:iam::aws:policy/service-role/AWSLambdaBasicDurableExecutionRolePolicy`
+  attached to the function's execution role. It grants the checkpoint permissions.
+- `publish = true` and an `aws_lambda_alias`. Durable functions are invoked by a
+  qualified ARN (version or alias), so every trigger and output uses the alias ARN, not
+  the unqualified function ARN.
+
+Functions on the same plan that are not in `durable_app_azure_ids` stay plain functions.
+
+**Provider pin:** `durable_config` on `aws_lambda_function` needs provider 6.25.0 or later,
+so any durable entry pins `hashicorp/aws ~> 6.71`. That is deliberately the same pin as
+Express Mode, so a design never needs two 6.x floors. Designs with neither keep the
+skill's standard pin.
+
+The orchestration code itself is not generated. The migration guide covers the port
+(`generate-artifacts-docs.md` § Durable Functions apps).
+
+Record `durable: true` per durable function in `generation-infra.json`.

@@ -5,6 +5,8 @@ The SQL dialect for querying logs and traces in CloudWatch Omni. Both Omni exper
 **The SQL syntax is identical whether you query logs or traces.** They share the exact same grammar, functions, quoting rules, and constraints. The *only* difference between tables is the data they contain — that is, which fields are present. This reference documents the dialect once, covering logs and traces in Omni.
 
 > **The schema is dynamic and varies across the data.** All telemetry for an account (logs, traces, metrics) is stored in Omni, and different applications, services, or telemetry types will have completely different field structures. One application's logs may have fields that another's does not. The *only* fields guaranteed to exist on every record are the `@`-prefixed system fields documented below. Before writing a query that references any other field, discover the actual schema by narrowing to the relevant slice of data with `EXPLAIN (ANALYZE_FIELDS)` (see [Schema Discovery](#5-schema-discovery)).
+>
+> **A question about one deployment environment or stage** (errors in prod, latency on staging) starts in [trace-exploration.md](trace-exploration.md), "Scoping to one deployment environment": read it before writing the query, and state every item in its checklist.
 
 ---
 
@@ -1155,6 +1157,11 @@ valid but almost always empty per-customer attribute lookup, not the span durati
 
 ### Finding failed spans
 
+If the request names a deployment environment or stage (production, staging, a canary),
+also read "Scoping to one deployment environment" in
+[trace-exploration.md](trace-exploration.md) before filtering: it lists the environment values
+first and matches whole traces by their agent spans.
+
 A span's failure is read from its **status code**, not an invented `is_error`/`success`
 boolean — no such top-level column exists. The OTel span status lives at `status['code']`, and an error is the ERROR status (OTel StatusCode
 enum value 2). The value may be ingested as the proto numeric enum (integer `2` or string `'2'`) or
@@ -1189,7 +1196,10 @@ erroring, so an empty result should prompt schema discovery (`ListTelemetryField
 > HTTP or gRPC status attribute is corroborating evidence reached with bracket notation;
 > the `` `@timestamp` `` window is mandatory; the service is
 > `resource['attributes']['service.name']`; and an empty result under the permissive schema
-> means "check the field names", not "nothing failed".
+> means "check the field names", not "nothing failed". For an AI agent's tool spans, also
+> count tool-failure attributes such as `gen_ai.tool.status = 'error'` ("Traces where a tool
+> call failed" in [trace-exploration.md](trace-exploration.md#traces-where-a-tool-call-failed));
+> some frameworks keep the span status OK.
 
 For whole traces — fetching one by id, its span tree and time breakdown, failure analysis,
 AI-agent span attributes, and finding traces by their spans — see

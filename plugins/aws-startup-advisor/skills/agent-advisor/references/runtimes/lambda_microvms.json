@@ -40,7 +40,7 @@
     }
   ],
   "affinities": {
-    "session_duration": { "under_15min": 3, "15min_to_8hr": 5, "over_8hr": 0, "unknown": 3 },
+    "session_duration": { "under_30min": 3, "30min_to_8hr": 5, "over_8hr": 0, "unknown": 3 },
     "traffic_pattern": { "bursty": 4, "steady": 3, "idle": 5, "unknown": 3 },
     "platform_fit": { "ecs": 1, "eks": 1, "lambda": 3, "none": 3, "unknown": 2 },
     "session_state": { "stateless": 3, "stateful": 5, "hitl": 5, "unknown": 3 },
@@ -52,7 +52,7 @@
     "existing_cluster": { "eks": 1, "ecs": 1, "none": 3, "unknown": 2 },
     "multi_cloud": { "yes": 2, "no": 2, "unknown": 2 },
     "idle_resume": { "process_level": 5, "filesystem": 3, "none": 1, "unknown": 2 },
-    "compute_tier": { "light": 2, "heavy_non_gpu": 7, "gpu": 0, "unknown": 2 },
+    "compute_tier": { "light": 2, "medium": 4, "heavy_non_gpu": 7, "gpu": 0, "unknown": 2 },
     "launch_concurrency": { "high": 0, "moderate": 2, "low": 3, "unknown": 2 },
     "instance_type_requirement": { "yes": 0, "no": 3, "unknown": 2 },
     "expected_scale": { "prototype": 3, "growing": 3, "high": 2, "unknown": 2 }
@@ -61,6 +61,7 @@
   "volatile_facts": [
     { "key": "session_cap", "verification_key": "lambda_microvms.session_cap", "value": "8h", "verify_via_mcp": true },
     { "key": "max_compute", "value": "16vCPU/32GB", "verify_via_mcp": true },
+    {"key": "pricing", "verification_key": "lambda_microvms.pricing", "value": {"region": "us-east-1", "unit": "USD per hour (price list is per second: x3600)", "arm64": {"vcpu_hour": 0.0997, "gb_hour": 0.0132}, "x86_64": {"vcpu_hour": 0.1176, "gb_hour": 0.0156}, "default": "arm64"}, "as_of": "2026-11-13", "source": "https://aws.amazon.com/lambda/pricing/", "verify_via_mcp": false, "verification_note": "Dated cache reference, not verified per run: update as_of and estimate.md together."},
     {
       "key": "gpu_support",
       "verification_key": "lambda_microvms.gpu_support",

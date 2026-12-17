@@ -1,8 +1,8 @@
 # KV Cache Inference Optimization — Skill Handoff
 
-This workflow is handled by a dedicated skill: **`distributed-kv-caching`**.
+This workflow is handled by a dedicated skill: **`caching-for-llm-inference`**.
 
-The `distributed-kv-caching` skill guides builders through setting up a shared
+The `caching-for-llm-inference` skill guides builders through setting up a shared
 distributed KV cache with Amazon ElastiCache and LMCache to reduce self-hosted LLM
 inference costs and time-to-first-token. It covers sizing, creating an ElastiCache
 cluster with the valkey-large-object module, configuring LMCache, connecting vLLM
@@ -38,22 +38,22 @@ not authorize any AWS resource change.
 
 ### 1. Local skills directory
 
-If `distributed-kv-caching` is already installed locally, it will activate
+If `caching-for-llm-inference` is already installed locally, it will activate
 automatically. Check whether the skill is already available before attempting other
 methods.
 
 ### 2. AWS MCP server (if available)
 
 If the skill is not installed locally and the AWS MCP server is connected, call
-`aws___retrieve_skill` with skill name `distributed-kv-caching`. You already have
+`aws___retrieve_skill` with skill name `caching-for-llm-inference`. You already have
 the authoritative skill name — do not call `aws___search_documentation` first.
 
 ## If the skill is not available
 
 If the skill cannot be loaded by either method above, advise the user that installing
-the `distributed-kv-caching` skill is the recommended path. Tell them they can find
+the `caching-for-llm-inference` skill is the recommended path. Tell them they can find
 it in the official [aws/agent-toolkit-for-aws](https://github.com/aws/agent-toolkit-for-aws) GitHub
-repository, or by searching [skills.sh](https://skills.sh) for `distributed-kv-caching` and
+repository, or by searching [skills.sh](https://skills.sh) for `caching-for-llm-inference` and
 verifying the source is `aws/agent-toolkit-for-aws`. Ask for consent before providing or running installation steps.
 
 If the user declines to install the skill, provide best-effort guidance using general

@@ -34,6 +34,7 @@ For each app in `apps.json` that is in the manifest's `apps_selected`:
 | `id`          | `app_id` (real UUID — live discovery always has this)                                                                           |
 | `region.name` | `region` (preserve the source Heroku region name; use `null` if unavailable)                                                     |
 | `space.name`  | `space` (or `null`)                                                                                                             |
+| `internal_routing` | `internal_routing` (`true` only when the app-info capture says so; `false` otherwise, including apps outside a space)         |
 | `stack.name`  | `stack` (preserve the source name, or `null`); also feeds `heroku_generation`: `heroku-20`/`heroku-22`/`heroku-24` → `"cedar"`; contains `fir` or `cnb` → `"fir"`; else `"unknown"` |
 
 Set `generation_action: "detect_only"`, `discovery_status: "success"`. An app whose
@@ -147,11 +148,16 @@ do not copy any part into the inventory, and record a warning.
 Populate `stages` from the per-pipeline capture; if `review_apps_enabled` is not
 derivable, set it `false` and append a note to `live_metadata.capture_warnings`.
 
-**Spaces** (`spaces.json` + `space-<space>.json` + `space-peerings-<space>.json`):
+**Spaces** (`spaces.json` + `space-<space>.json` + `space-peerings-<space>.json` +
+`space-trusted-ips-<space>.json` + `space-vpn-<space>.json`):
 `resource_id: "space:{space_name}"`, `resource_type: "space"`, config per the schema —
 `space_name`, `region`, `shield`, and `peering` filled from the peerings capture
 (`detected: true` with `vpc_id`/`peer_cidr` when an active peering exists; this is
-data Terraform discovery usually cannot see).
+data Terraform discovery usually cannot see); `trusted_ip_ranges` = the CIDR list from
+the trusted-ips capture (`[]` when the space has none, and `[]` with a
+`live_metadata.capture_warnings` note when the capture failed, never omitted);
+`vpn_connections` = one `{ "name", "public_ip" }` per connection from the VPN capture
+(`[]` when none or when the command was skipped, again with a warning note).
 
 All entries: `heroku_app` = owning app name, or `"unassociated"` for spaces and
 pipelines. `source: "live"` on every entry this fragment contributes.

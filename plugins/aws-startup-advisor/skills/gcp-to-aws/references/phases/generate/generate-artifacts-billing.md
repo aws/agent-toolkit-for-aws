@@ -1,3 +1,11 @@
+---
+_fragment: artifacts-billing
+_of_phase: generate
+_contributes:
+  - terraform/skeleton.tf
+  - { file: terraform/main.tf, _when: "the infra fragments did not create it" }
+  - { file: terraform/variables.tf, _when: "the infra fragments did not create it" }
+---
 # Generate Phase: Billing Skeleton Artifact Generation
 
 > Loaded by generate.md when generation-billing.json and aws-design-billing.json exist.

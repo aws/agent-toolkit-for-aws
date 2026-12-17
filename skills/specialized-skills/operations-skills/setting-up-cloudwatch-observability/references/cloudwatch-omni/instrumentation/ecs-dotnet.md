@@ -151,7 +151,7 @@ environment: {
 
 Mount the volume at `C:\otel-auto-instrumentation` on the application container as well.
 
-Set `OTEL_SERVICE_NAME` from the existing ECS service or container name. Optionally add `OTEL_RESOURCE_ATTRIBUTES` for attributes such as `deployment.environment.name=production`.
+Set `OTEL_SERVICE_NAME` from the existing ECS service or container name. Optionally add `OTEL_RESOURCE_ATTRIBUTES` for attributes such as `deployment.environment.name=<stage>`.
 
 ## Step 4: Make the application wait for the init container
 

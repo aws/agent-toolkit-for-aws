@@ -24,15 +24,18 @@ import skill_invoked
 # PluginSkillId, transcribed from model/types/plugin-telemetry.smithy.
 MODELLED_SKILL_IDS = {
     "AGENT_ADVISOR",
+    "APPLY_FOR_ACTIVATE_CREDITS",
     "ARCHITECT_FOR_STARTUPS",
     "AZURE_TO_AWS",
     "BEDROCK_MIGRATION_ASSESSMENT",
+    "BEDROCK_MODEL_ACCESS_FOR_STARTUPS",
     "CONTEXTUAL_OFFERS_FOR_STARTUPS",
     "COST_REGRESSION_CHECK",
     "GCP_TO_AWS",
     "HEROKU_TO_AWS",
     "KNOWLEDGE_BASE_FOR_STARTUPS",
     "LLM_TO_BEDROCK",
+    "MONETIZE_FOR_STARTUPS",
     "OPERATE_ON_AWS",
     "PROMPT_LIBRARY_FOR_STARTUPS",
     "RENDER_TO_AWS",
@@ -51,7 +54,7 @@ SKILLS_DIR = PLUGIN_ROOT / "skills"
 NOT_A_SKILL = {"shared"}
 
 # Skills PluginSkillId has no member for yet; reporting one would 400 the whole request.
-NOT_YET_MODELLED: set[str] = set()
+NOT_YET_MODELLED: set[str] = {"claude-apps-to-bedrock"}
 
 
 def accept(home):

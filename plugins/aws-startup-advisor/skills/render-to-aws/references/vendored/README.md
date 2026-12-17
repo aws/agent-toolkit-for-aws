@@ -33,12 +33,23 @@ published Blueprint schema.
 | `clarify/clarify-cost-appetite.md`      | `skills/shared/clarify/clarify-cost-appetite.md`      |
 | `clarify/clarify-multicloud.md`         | `skills/shared/clarify/clarify-multicloud.md`         |
 | `clarify/clarify-region.md`             | `skills/shared/clarify/clarify-region.md`             |
+| `ai/ai-security-core.md`                | `skills/shared/ai/ai-security-core.md`                |
+| `compliance/compliance-core.md`         | `skills/shared/compliance/compliance-core.md`         |
 | `dsl/INTERPRETER.md`                    | `skills/shared/dsl/INTERPRETER.md`                    |
 | `state/phase-status.schema.json`        | `skills/shared/state/phase-status.schema.json`        |
 | `estimate/complexity-tiers.json`        | `skills/shared/estimate/complexity-tiers.json`        |
+| `estimate/cost-export-inputs.md`        | `skills/shared/estimate/cost-export-inputs.md`        |
 | `estimate/estimation-infra.schema.json` | `skills/shared/estimate/estimation-infra.schema.json` |
 | `estimate/pricing-mode.md`              | `skills/shared/estimate/pricing-mode.md`              |
 | `estimate/ri-sp-eligibility.md`         | `skills/shared/estimate/ri-sp-eligibility.md`         |
+| `estimate/commitment-discount-ranges.json` | `skills/shared/estimate/commitment-discount-ranges.json` |
 | `pricing/aws-infra-pricing.json`        | `skills/shared/pricing/aws-infra-pricing.json`        |
+| `pricing/region-rates-lookup.py` | `skills/shared/pricing/region-rates-lookup.py` |
+| `pricing/region-rates.md` | `skills/shared/pricing/region-rates.md` |
 | `workshop/workshop-invariants.md`       | `skills/shared/workshop/workshop-invariants.md`       |
 | `migration/upfront-credits.md`          | `skills/shared/migration/upfront-credits.md`          |
+| `migration/aws-sign-in-nudge.md` | `skills/shared/migration/aws-sign-in-nudge.md` |
+| `report/report-decision-core.md`        | `skills/shared/report/report-decision-core.md`        |
+| `report/report-appendix-skeleton.md`    | `skills/shared/report/report-appendix-skeleton.md`    |
+| `region/region-availability.md`         | `skills/shared/region/region-availability.md`         |
+| `region/region-availability-catalog.json`| `skills/shared/region/region-availability-catalog.json`|

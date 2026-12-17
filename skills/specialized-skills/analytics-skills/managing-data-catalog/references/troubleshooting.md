@@ -26,11 +26,10 @@ capability. Every row is one that cost real time.
 
 | You called | It returned | The truth |
 |---|---|---|
-| `glue list-asset-types` | `[]` | Built-in asset types are not listed. Only custom ones appear |
-| `glue search-assets` filtered on `amazon::Skill` | `[]` | The stored value is `Skill` |
+| `glue search-assets` filtered on `amazon::ReferenceLink` | `[]` | The stored value is `ReferenceLink` |
 | `datazone list-projects --user-identifier <role ARN>` | `[]` | Pass the **profile id**, not the ARN |
 | `glue list-iterable-forms` after attaching a form to a column | the columns, with no attachments | It never shows attachments. Use `batch-get-iterable-forms` |
-| `glue get-asset` on a skill you just attached | `Attachments: {}` | The relation is readable from the **table** side only |
+| `glue get-asset` on a reference link you just attached | `Attachments: {}` | The relation is readable from the **table** side only |
 | a data source run | `SUCCESS, 0 added, 0 unchanged` on a database with tables | Table-level grants are missing. The run saw an empty database, not a permissions error |
 | `glue list-iterable-forms` on a table whose write you suspect broke it | every column, with comments | A separate store. Verify with `glue get-table` |
 

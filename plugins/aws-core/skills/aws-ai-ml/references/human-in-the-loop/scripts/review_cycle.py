@@ -15,8 +15,8 @@ review at the Step 2 checkpoint (before the mode is saved) and on every resume:
 (``CYCLE_OUTPUTS``, ``ls_setup_relabel_*.json`` and ``labels.before_hil.*.jsonl``) in
 ``data/hil/``. ``finished`` is true when the review was completed: Step 8's
 ``updated_dataset.jsonl`` is there, or a ``labels.before_hil.<n>.jsonl`` backup (auto-labeling
-input, whose Step 8 output is moved onto ``labels.jsonl``), or the HIL log has a completed
-``hil-export`` hand-back entry (every auto-labeling input). Step 1's copy of the input
+input, whose Step 8 output is moved onto ``labels.jsonl``), or the run log has a completed
+``hil-export`` hand-back entry for this directory (every auto-labeling input). Step 1's copy of the input
 (``review_records.jsonl``) doesn't count: the current review writes it before ``begin``
 runs, so it holds the current review's rows.
 
@@ -38,7 +38,8 @@ runs, so it holds the current review's rows.
 
 Only ``new`` and ``--adopt`` write anything. Exit 2: the manifest or a file can't be read.
 
-Stdlib only.
+Stdlib only, but it reads the project's run log through the sibling `directory-management`
+capability's `scripts/run_log.py` (stdlib too). Without that file, `begin` exits 2 and names it.
 """
 
 from __future__ import annotations
@@ -53,8 +54,10 @@ from typing import List, Optional
 
 FEEDBACK = "local_review_feedback.jsonl"
 STEP8_OUTPUT = "updated_dataset.jsonl"
-HIL_LOG = "hil-log.jsonl"
-# A cycle's outputs under data/hil/ (plus ls_setup_relabel_*.json); the HIL log is not one.
+_RUN_LOG_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "..", "directory-management", "scripts"
+)
+# A cycle's outputs under data/hil/ (plus ls_setup_relabel_*.json); the run log is not one.
 CYCLE_OUTPUTS = (
     FEEDBACK,
     STEP8_OUTPUT,
@@ -130,24 +133,41 @@ def _cycle_files(hil_dir: str) -> List[str]:
     return names
 
 
-def _handed_back(hil_dir: str) -> bool:
-    """True when the HIL log has a completed ``hil-export`` artifact entry (the hand-back)."""
-    path = os.path.join(hil_dir, HIL_LOG)
-    if not os.path.exists(path):
-        return False
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            try:
-                entry = json.loads(line)
-            except ValueError:  # blank or unreadable line: skipped, as hil_log.py does
-                continue
-            if (
-                isinstance(entry, dict)
-                and entry.get("kind") == "artifact"
-                and entry.get("status") == "completed"
-                and entry.get("artifact") == "hil-export"
-            ):
+def _run_log():
+    """The shared run-log writer module; OSError if the skill's copy of it is missing."""
+    if _RUN_LOG_DIR not in sys.path:
+        sys.path.insert(0, _RUN_LOG_DIR)
+    try:
+        import run_log
+    except ImportError as e:
+        raise OSError(f"The run-log writer was not found in {_RUN_LOG_DIR}: {e}") from None
+    return run_log
+
+
+def _handed_back(project_dir: str) -> bool:
+    """True when ``project_dir``'s own review was handed back to auto-labeling.
+
+    The run log lives at the project root, which ``read_entries`` resolves to, so a review in a
+    subdirectory shares the file with every other review under that root. Only an entry whose
+    ``export_path`` is inside ``project_dir`` is taken as this review's, and an entry without one
+    only when the log is this directory's own. Both tests are containment, so a review *nested
+    below* this directory still counts as this one: the result is a cycle reported as finished
+    when a nested review was the one handed back, which stops a resume rather than losing data.
+    """
+    run_log = _run_log()
+    root = run_log.resolve_project_dir(project_dir)
+    here = os.path.realpath(project_dir)
+    for entry in run_log.read_entries(
+        project_dir, kind="artifact", status="completed", artifact="hil-export"
+    ):
+        export_path = entry.get("export_path")
+        if not export_path:
+            if os.path.realpath(root) == here:
                 return True
+            continue
+        resolved = os.path.realpath(os.path.join(root, str(export_path)))
+        if resolved == here or resolved.startswith(here + os.sep):
+            return True
     return False
 
 
@@ -171,7 +191,7 @@ def begin(project_dir: str, data_file: str, adopt: bool = False) -> dict:
     finished = (
         STEP8_OUTPUT in existing
         or any(f.startswith("labels.before_hil.") for f in existing)
-        or _handed_back(hil_dir)
+        or _handed_back(project_dir)
     )
     label_studio = any(f in LS_OUTPUTS or f.startswith("ls_setup_relabel_") for f in existing)
     # a local file must match the SHA-256 recorded for it: one recorded without a SHA-256, or now

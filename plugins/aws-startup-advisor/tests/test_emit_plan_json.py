@@ -222,29 +222,28 @@ def _build(run: Path, module=None):
 
 
 def _writer_with_render_enabled():
-    """The writer module with RENDER_TO_AWS mapped, as it will be once the importer is
-    confirmed to accept RENDER. Everything below the gate (the Render adapter, the scope
-    table, the reconcile guard) stays under test while the shipped default is gated."""
+    """The writer module with RENDER_TO_AWS mapped whatever the shipped table holds, so the
+    Render adapter, the scope table and the reconcile guard are tested on their own."""
     module = _load_writer_module()
     module.SKILL_TO_PLATFORM = {**module.SKILL_TO_PLATFORM, "RENDER_TO_AWS": "RENDER"}
     return module
 
 
-def test_render_is_gated_off_until_the_importer_accepts_it(tmp_path: Path) -> None:
-    """The importer has not been confirmed to accept sourcePlatform RENDER, so a Render run
-    must not produce a plan to upload (the same hold `main` kept on AZURE until it was
-    confirmed). The fail-open handoff then adds nothing."""
+def test_render_is_enabled_and_emits_a_plan(tmp_path: Path) -> None:
+    """RENDER_TO_AWS is mapped in the shipped writer, so a Render run writes the plan the
+    credits link asks the user to upload."""
     module = _load_writer_module()
-    assert "RENDER_TO_AWS" not in module.SKILL_TO_PLATFORM
-    assert set(module.SKILL_TO_PLATFORM) == {"AZURE_TO_AWS", "GCP_TO_AWS", "HEROKU_TO_AWS"}
+    assert module.SKILL_TO_PLATFORM["RENDER_TO_AWS"] == "RENDER"
+    assert set(module.SKILL_TO_PLATFORM) == {"AZURE_TO_AWS", "GCP_TO_AWS", "HEROKU_TO_AWS", "RENDER_TO_AWS"}
     run = _render_run(tmp_path)
     result = subprocess.run(
         [sys.executable, str(WRITER), "--migration-dir", str(run)], capture_output=True, text=True
     )
-    assert result.returncode == 0
-    assert result.stdout.startswith("PLAN_SKIP"), result.stdout
-    assert "owning_skill 'RENDER_TO_AWS' has no web handoff yet" in result.stdout
-    assert not (run / "plan.json").exists()
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith("PLAN_OK"), result.stdout
+    assert "platform=RENDER" in result.stdout and "scope=INFRA_ONLY" in result.stdout
+    plan = json.loads((run / "plan.json").read_text())
+    assert plan["sourcePlatform"] == "RENDER"
 
 
 def test_render_adapter_is_kept_so_enabling_it_is_a_one_line_change() -> None:
@@ -254,16 +253,16 @@ def test_render_adapter_is_kept_so_enabling_it_is_a_one_line_change() -> None:
     assert callable(module._render_service_items)
 
 
-def test_render_infra_run_emits_plan_from_capacity_preserving_lines(tmp_path: Path) -> None:
+def test_render_infra_run_emits_plan_from_balanced_lines(tmp_path: Path) -> None:
     """Render keeps projected_costs.breakdown empty; service items come from the
-    capacity-preserving scenario lines, summed per label, with unpriced and zero
+    balanced (right-sized) scenario lines, summed per label, with unpriced and zero
     lines left out so the list reconciles to the known-cost figure."""
     plan, platform, scope = _build(_render_run(tmp_path), _writer_with_render_enabled())
     assert (platform, scope) == ("RENDER", "INFRA_ONLY")
     assert plan["sourcePlatform"] == "RENDER"
     assert plan["scope"] == "INFRA_ONLY"
     assert plan["runId"] == RENDER_RUN_ID
-    assert plan["cost"]["awsMonthly"] == 358.5
+    assert plan["cost"]["awsMonthly"] == 313.5
     assert plan["cost"]["awsMonthlyBasis"] == "BALANCED"
     assert plan["cost"]["sourceMonthly"] == 123.45
     assert "accuracy" not in plan["cost"]
@@ -272,8 +271,8 @@ def test_render_infra_run_emits_plan_from_capacity_preserving_lines(tmp_path: Pa
     assert len(names) == len(set(names))
     assert next(i for i in items if i["serviceName"] == "Amazon EFS")["monthlyCost"] == 1.5
     assert "AWS Certificate Manager + external DNS" not in names
-    assert next(i for i in items if i["serviceName"] == "ECS on Fargate")["monthlyCost"] == 90.0
-    assert round(sum(item["monthlyCost"] for item in items), 2) == 358.5
+    assert next(i for i in items if i["serviceName"] == "ECS on Fargate")["monthlyCost"] == 75.0
+    assert round(sum(item["monthlyCost"] for item in items), 2) == 313.5
     assert {item["classification"] for item in items} == {"INFRASTRUCTURE"}
 
 
@@ -290,16 +289,16 @@ def test_render_source_baseline_requires_explicit_usd(tmp_path: Path) -> None:
     for index, mutate in enumerate((drop_currency, euro, unavailable)):
         plan, _, _ = _build(_render_run(tmp_path, mutate, name=f"baseline-{index}"), _writer_with_render_enabled())
         assert "sourceMonthly" not in plan["cost"]
-        assert plan["cost"]["awsMonthly"] == 358.5
+        assert plan["cost"]["awsMonthly"] == 313.5
 
 
 def test_render_service_items_omitted_when_lines_do_not_reconcile(tmp_path: Path) -> None:
     def drift(estimate: dict) -> None:
-        estimate["scenarios"]["capacity_preserving"]["known_cost_monthly_usd"] = 999.0
+        estimate["scenarios"]["balanced"]["known_cost_monthly_usd"] = 999.0
 
     plan, _, _ = _build(_render_run(tmp_path, drift), _writer_with_render_enabled())
     assert "awsServiceItems" not in plan["cost"]
-    assert plan["cost"]["awsMonthly"] == 358.5
+    assert plan["cost"]["awsMonthly"] == 313.5
 
 
 def test_render_ai_estimate_fails_open_without_plan(tmp_path: Path) -> None:
@@ -318,7 +317,7 @@ def test_render_ai_estimate_fails_open_without_plan(tmp_path: Path) -> None:
         assert "RENDER + FULL is not an importable combination" in str(skip), str(skip)
     else:
         raise AssertionError("a Render run with an AI estimate must not produce a plan")
-    # And through the CLI, as shipped (gated), a stale plan.json is removed and nothing is written.
+    # And through the CLI, as shipped, a FULL Render run is skipped: a stale plan.json is removed and nothing is written.
     (run / "plan.json").write_text("{}")
     result = subprocess.run(
         [sys.executable, str(WRITER), "--migration-dir", str(run)], capture_output=True, text=True
@@ -346,6 +345,20 @@ def test_render_missing_estimate_fails_open(tmp_path: Path) -> None:
     assert not (run / "plan.json").exists()
 
 
+def test_render_version_two_keeps_the_version_one_service_items(tmp_path: Path) -> None:
+    """Render's items come from scenario lines, not the breakdown the retained-input
+    pointers select, so an opt-in version-2 export must carry the same list, without
+    inputs, instead of an empty or different one."""
+    module = _writer_with_render_enabled()
+    run = _render_run(tmp_path)
+    plugin_json = PLUGIN_ROOT / ".claude-plugin" / "plugin.json"
+    legacy = module.build_plan(run, plugin_json)[0]
+    upgraded = module.build_plan(run, plugin_json, 2)[0]
+    assert upgraded["schemaVersion"] == 2
+    assert legacy["cost"]["awsServiceItems"]
+    assert upgraded["cost"]["awsServiceItems"] == legacy["cost"]["awsServiceItems"]
+
+
 def test_render_skill_writer_matches_plugin_copy() -> None:
     """render-to-aws runs the writer from its own scripts/ dir so a standalone skill
     install can emit the handoff; the copy must stay byte-identical to the plugin one."""
@@ -354,3 +367,65 @@ def test_render_skill_writer_matches_plugin_copy() -> None:
         "render skill emit-plan-json.py has drifted from the plugin-level copy; "
         "re-copy plugins/aws-startup-advisor/scripts/emit-plan-json.py"
     )
+
+
+def test_infra_row_sources_survive_duplicate_labels_and_filtered_rows() -> None:
+    """Display labels cannot bind context to a cost row. Preserve the source key
+    and the selected amount, without substituting a cheaper alternative."""
+    module = _load_writer_module()
+    projected = {"breakdown": {
+        "total": 30,
+        "run:web": {"service": "ECS Fargate", "monthly": 10, "mid": 1},
+        "excluded": {"monthly": 70, "excluded_from_total": True},
+        "run:worker": {"service": "ECS Fargate", "mid": 20},
+        "invalid_primary": {"monthly": None, "mid": 99},
+        "free_control": 0,
+    }}
+    original = json.loads(json.dumps(projected))
+    rows = module._service_rows(projected)
+    assert [(path, field) for path, field, _ in rows] == [
+        (("run:web",), "monthly"), (("run:worker",), "mid"), (("free_control",), None),
+    ]
+    assert [item["monthlyCost"] for _, _, item in rows] == [10, 20, 0]
+    assert [item["serviceName"] for _, _, item in rows] == [
+        "ECS Fargate", "ECS Fargate", "free_control",
+    ]
+    assert module._service_items(projected) == [item for _, _, item in rows]
+    assert projected == original
+
+
+def test_billing_row_sources_keep_original_indices() -> None:
+    """Filtering must not shift source indices or collapse duplicate targets."""
+    module = _load_writer_module()
+    projection = {"services": [
+        {"aws_target": "Total", "aws_mid": 40},
+        {"aws_target": "Amazon S3", "aws_mid": 10, "unknowns": ["storage class"]},
+        {"aws_target": "Amazon S3", "aws_mid": None},
+        {"aws_target": "Amazon S3", "aws_mid": 30},
+    ]}
+    rows = module._billing_service_rows(projection)
+    assert [index for index, _ in rows] == [1, 3]
+    assert [item["monthlyCost"] for _, item in rows] == [10, 30]
+    assert module._billing_service_items(projection) == [item for _, item in rows]
+    assert all(set(item) == {"serviceName", "monthlyCost", "classification"} for _, item in rows)
+
+
+def test_workshop_export_keeps_balanced_rows_without_inventing_context(tmp_path: Path) -> None:
+    """Use the captured workshop amounts with synthetic valid run attribution.
+    The optimized recommendation does not change the export's BALANCED basis."""
+    golden = PLUGIN_ROOT / "fixtures" / "heroku-workshop" / "after-arm64-reprice"
+    run = tmp_path / "run"
+    shutil.copytree(golden, run)
+    status_path = run / ".phase-status.json"
+    status = json.loads(status_path.read_text())
+    status.update(owning_skill="HEROKU_TO_AWS", run_id="8c1e4f2a-3b6d-4a7e-9f10-5d2c8b7a6e41")
+    status_path.write_text(json.dumps(status))
+    data = _emit(run)
+    assert data["schemaVersion"] == 1
+    assert data["cost"]["awsMonthlyBasis"] == "BALANCED"
+    assert data["cost"]["awsMonthly"] == 88
+    assert data["cost"]["awsServiceItems"] == [
+        {"serviceName": "Elastic Beanstalk", "monthlyCost": 43, "classification": "INFRASTRUCTURE"},
+        {"serviceName": "RDS PostgreSQL", "monthlyCost": 45, "classification": "INFRASTRUCTURE"},
+    ]
+    assert set(data["cost"]) == {"awsMonthly", "awsMonthlyBasis", "accuracy", "awsServiceItems"}
