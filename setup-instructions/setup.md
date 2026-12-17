@@ -146,7 +146,7 @@ If it does, run:
 aws signup --profile <profile_name>
 ```
 
-If the CLI reports an invalid choice, run the two commands above instead: set the Region, then `aws login`. Its sign-in page also offers sign-up.
+If the CLI reports an invalid choice, run `aws login --profile <profile_name>` instead, without setting a Region first. Its sign-in page also offers sign-up. After it exits, ask the user for the project's Region from AWS Settings → View all projects → Overview → Additional Info → Region, then run `aws configure set region <that Region> --profile <profile_name>`. Do not reuse a Region gathered earlier in the conversation.
 
 A browser window opens. The human user signs in, or creates an AWS account if they have none. Either command routes them to the right place. Tell the user to complete the browser flow. The command waits for the whole flow, including account creation. Leave it running unless the user asks you to stop it or to run it again, for example with a different Region. Wait for the command to exit before proceeding to Step 4.
 
