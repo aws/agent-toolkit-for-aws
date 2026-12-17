@@ -54,9 +54,10 @@ sees — and can correct — that event count.
 > and `vendored/compliance/compliance-core.md` Part 5 still carry the older example wording
 > (`line: "cloudtrail_data_events"`, `metric: "data_events"`), which predates the schema
 > reconciliation. Where they disagree, **the schema form here wins** for the emitted artifact —
-> the mismatch is label-only (same priced number, same `compliance_posture.cloudtrail_data_events`
-> rate) and the canonical note / Part 5 example are corrected in the shared-compliance follow-up,
-> not in this azure PR.
+> the mismatch is label-only (same priced number — both now `value: 1000000` — and the same
+> `compliance_posture.cloudtrail_data_events` rate). Correcting the older label wording in the
+> shared pricing note / Part 5 example is a separate shared-doc change still outstanding; this
+> azure PR does not edit the shared tree.
 
 The WORM Object Lock
 preset itself adds **S3 storage only** (no new rate row); FIPS endpoints, CMK and VPC

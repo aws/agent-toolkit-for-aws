@@ -955,16 +955,17 @@ def test_azure_fips_region_skip_mirrored_on_report_and_evidence() -> None:
     assert "skipped because the target Region has no FIPS endpoints" in report
     assert "`emitted: false`" in report
     assert "`fips_region_unavailable`" in report
-    # Evidence (infra fragment) records the skip as an environmental-skip controls[] row, stated
-    # inline as azure's own addition because the vendored Part 8 at this base has no `reason` field
-    # (that arrives with #998) — so the fragment is self-contained and does not depend on #998.
+    # Evidence (infra fragment) records the skip as the environmental-skip controls[] row that the
+    # vendored compliance-core Part 8 defines (reason field + 7-column CSV, landed via #998), so the
+    # fragment and the Part 8 it cites agree on one shape.
     infra = _flat(AZ_GEN_INFRA)
     assert "skipped because the target Region has no FIPS endpoints" in infra
     assert "environmental-skip `controls[]` row" in infra
     assert '`layer: "vertical"`' in infra
     assert "`terraform_resource: null`" in infra
     assert "non-null `reason` naming the non-FIPS Region" in infra
-    assert "azure's own addition to the evidence row here, pending the shared Part 8" in infra
+    assert "that compliance-core.md Part 8 defines" in infra
+    assert "layer,control,framework_clause,driven_by,terraform_resource,emitted,reason" in infra
     assert "the evidence file and the report agree it was not applied" in infra
     # The runbook bullet is scoped to the emitted case and states the Region-skip on its own.
     docs = _flat(AZ_GEN_DOCS)

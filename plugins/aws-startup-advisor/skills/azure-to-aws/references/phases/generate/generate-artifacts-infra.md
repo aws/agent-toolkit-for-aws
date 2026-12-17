@@ -378,12 +378,12 @@ per its **Part 4**:
   CQ0/CQ answer → Terraform resource address, plus the HUMAN-REQUIRED items as `emitted: false`.
   Include Part 3b (vertical) rows when `vertical ≠ general`. A govtech FIPS control **skipped because
   the target Region has no FIPS endpoints** — azure's FIPS Region gate, mirroring the shared rule in
-  compliance-core.md Part 4 item 6 — is likewise recorded as an **environmental-skip `controls[]`
-  row**: `layer: "vertical"`, `terraform_resource: null`, `emitted: false`, and a non-null `reason`
-  naming the non-FIPS Region (distinct from `human_required[]`, which is work the tool structurally
-  cannot do). The `reason` field is azure's own addition to the evidence row here, pending the shared
-  Part 8 formalizing it (and the matching `reason` CSV column) in #998; until then the CSV view keeps
-  its six-column shape and the skip's reason lives in the JSON evidence. It matches the
+  compliance-core.md Part 4 item 6 — is likewise recorded as the **environmental-skip `controls[]`
+  row** that compliance-core.md Part 8 defines: `layer: "vertical"`, `terraform_resource: null`,
+  `emitted: false`, and a non-null `reason` naming the non-FIPS Region (distinct from
+  `human_required[]`, which is work the tool structurally cannot do). The CSV view carries the
+  Part 8 `reason` column (`layer,control,framework_clause,driven_by,terraform_resource,emitted,reason`),
+  so the skip's reason is in both views. It matches the
   `generation-warnings.json` entry (code `fips_region_unavailable`), so the evidence file and the
   report agree it was not applied. Every `emitted: true` row's
   `terraform_resource` must name a resource `compliance.tf`/`baseline.tf` actually contains.
