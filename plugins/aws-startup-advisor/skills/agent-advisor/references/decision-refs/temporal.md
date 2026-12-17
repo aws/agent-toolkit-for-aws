@@ -210,12 +210,18 @@ Public Preview until GA evidence appears (see freshness.md, Temporal section).
 | External Payload Storage (own S3)    | Preview            |
 | Worker Versioning                    | GA                 |
 | Task Queue Priority/Fairness         | GA                 |
-| Standalone Activities                | GA                 |
+| Standalone Activities                | GA (core)          |
 | OpenAI Agents SDK integration        | GA                 |
 | Google ADK integration               | Available          |
 | Multi-region/multi-cloud replication | GA (RTO 20 min)    |
 | Self-serve PrivateLink               | GA                 |
 | AWS AI Competency                    | Agentic AI (badge) |
+
+Standalone Activities run one durable Activity as a background job without a parent
+Workflow; keep a Workflow when steps depend on each other or need signals, timers or HITL.
+Core start/cancel/terminate/delete and Start Delay are GA; operator commands (Pause, Reset,
+Update Options), batch operations and Principal Attribution are Public Preview. Self-hosted
+needs Server 1.32.0+ ([docs](https://docs.temporal.io/standalone-activity)).
 
 ## If the user asks "why not Step Functions?"
 
