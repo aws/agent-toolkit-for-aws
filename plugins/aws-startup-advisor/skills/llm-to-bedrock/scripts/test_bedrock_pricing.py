@@ -539,7 +539,7 @@ def test_unverified_inference_profiles_are_unavailable(model_id, monkeypatch):
 def test_govcloud_gpt_5_4_uses_its_own_rate_without_the_commercial_long_context_tier(monkeypatch):
     _deny_boto3(monkeypatch)
     v = bp.lookup("us-gov-west-1", "openai.gpt-5.4")
-    assert (v["input_per_1k_usd"], v["output_per_1k_usd"]) == (0.003375, 0.02025)
+    assert (v["input_per_1k_usd"], v["output_per_1k_usd"]) == (0.0033, 0.0198)
     assert "long_context_input_per_1k_usd" not in v
     assert v["pricing_tier"] == bp._APPROXIMATE_TIER
     assert "no published long-context rate for this Region" in v["note"]
