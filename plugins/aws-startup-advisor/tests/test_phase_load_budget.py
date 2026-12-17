@@ -328,6 +328,10 @@ CONDITIONAL_LOADS: dict[tuple[str, str], dict] = {
         "children": ["references/vendored/compliance/compliance-core.md"],
         "reason": "Mirrors the gcp-to-aws entry: Step 1.6 emits compliance.tf and loads compliance-core.md only when design_constraints.compliance holds a real regime (soc2/pci/hipaa/fedramp/gdpr/ccpa); a []/none/unknown run does not create the file and reads neither.",
     },
+    ("agent-advisor", "references/phases/poc/poc.md"): {
+        "children": ["references/vendored/ai/ai-security-core.md"],
+        "reason": "Step 2.6 (Bedrock security posture) loads it only for a model-bearing unit (model_recommendation is non-null); a model-less-only POC omits the step and reads neither.",
+    },
 }
 
 # Discovery heuristic. A load is a sentence that tells the agent to load, read, follow, execute or render a backticked

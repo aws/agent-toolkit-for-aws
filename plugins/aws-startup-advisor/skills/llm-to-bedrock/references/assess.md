@@ -10,6 +10,17 @@ does not resolve there), the rule that this skill writes nothing into the assess
 figures are held until A3 writes them. Everything about the assessment run itself comes from
 `$BMA_BASE/SKILL.md`, which A1 loads.
 
+The **Bedrock security posture** (Guardrails, model-invocation logging + KMS, `bedrock-runtime` VPC
+endpoints, data-retention/ZDR, and the EU-AI-Act / NIST-ISO crosswalk) is owned by
+bedrock-migration-assessment's Design and Generate, which this phase runs inline from the canonical
+`ai/ai-security-core.md` that skill vendors; llm-to-bedrock vendors no copy and designs no posture of
+its own. The **guardrail-pinned** IAM policy (the Part 4 `bedrock:GuardrailIdentifier` enforcement) and
+the Guardrail resource come from the assessment's Generate — `$BMA_BASE/scripts/generate-ai.py` is the
+only caller that passes a `guardrail_arn` to the shared generator. This skill's own
+`scripts/iam_policy.py` is the **byte-identical** shared generator, but Execute runs it only as the fix
+hint for an IAM denial (`references/execute.md`) with `--target/--region/--account-id`; the CLI has no
+guardrail option, so the statements it emits are **unconditioned** and the pin is not re-derived here.
+
 ## Phase A — Assess (runs bedrock-migration-assessment's files, inline)
 
 **Do NOT read source code, detect AI SDKs, or ask Clarify questions yourself from scratch.**
