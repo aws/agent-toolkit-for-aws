@@ -270,10 +270,12 @@ stages, same placeholders). If they diverge, the plan is the source of truth for
 Runs for **every unit whose `model_recommendation` is non-null**, on any effective runtime —
 **including the AgentCore 3-H / 3-F / 3a–3e branches**, which do not load `poc-shapes.md`. Omit it
 entirely for a model-less unit (`model_recommendation: null`). This is why the step lives here and
-not only in `poc-shapes.md`: the IAM the shapes (or the AgentCore branches) emit for Bedrock is
-**unconditioned** — the `iam_policy.py` CLI has no `--guardrail` option, so the statements carry no
-`bedrock:GuardrailIdentifier` pin and the model is called with nothing attached unless the plan says
-otherwise.
+not only in `poc-shapes.md`: on the `poc-shapes.md` runtimes the Bedrock IAM is emitted by the
+`iam_policy.py` CLI, which has no `--guardrail` option, so its statements are **unconditioned** (no
+`bedrock:GuardrailIdentifier` pin); on the AgentCore 3-H / 3-F / 3a–3e branches the model is called
+with the **AgentCore Runtime execution role** that `agentcore deploy` creates
+(`references/decision-refs/agentcore.md` § Serving & security notes), which the helper never touches.
+Either way the guardrail is unattached unless the plan says otherwise.
 
 Load `references/vendored/ai/ai-security-core.md` and record, as its own `plan.md` stage and in the
 top-level `poc/README.md`, the Bedrock controls the user applies before the workload leaves
@@ -289,9 +291,13 @@ prototype:
   policy is the helper's `generate_policy(guardrail_arn=…)` shape (an Allow with the
   `bedrock:GuardrailIdentifier` `ArnLike` condition, its paired `BedrockInvokeModelDenyWithoutGuardrail`
   `ArnNotLike` Deny, and a `bedrock:ApplyGuardrail`/`GetGuardrail` grant), so a call that omits the
-  guardrail fails closed. The CLI used in the shape's IAM-grant step cannot emit this (no
-  `--guardrail` flag), so it is a deliberate follow-up once the guardrail exists, not a re-run of
-  that command. On the `messages`, `chat_completions` / `responses` and `mantle_*` paths the
+  guardrail fails closed. Attach these statements to the unit's Bedrock-calling role — the
+  task / function / job role on the `poc-shapes.md` runtimes, or the **AgentCore Runtime execution
+  role** (`agentcore deploy`'s, per `references/decision-refs/agentcore.md`) on an AgentCore unit. The
+  CLI used in the shape's IAM-grant step cannot emit this (no `--guardrail` flag), so it is a
+  deliberate follow-up once the guardrail exists, not a re-run of that command — and on AgentCore
+  there is no helper step at all; the statements are added to the Runtime execution role by hand. On
+  the `messages`, `chat_completions` / `responses` and `mantle_*` paths the
   `GuardrailIdentifier` key is **not honoured** — apply the guardrail with the **`ApplyGuardrail`
   API in application code** instead.
 - **Compliance-keyed escalation.** The managed-PII filter, `bedrock-runtime` VPC endpoints, CMK, and
