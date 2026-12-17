@@ -113,7 +113,7 @@ Apply this check whenever Registry is selected, regardless of the agent's runtim
    availability result cannot verify Registry. Keep the observed source and verification date
    with the result; on failure retain the cached snapshot date and mark availability unconfirmed.
    For fleet cost estimates, also verify the cost preview for AgentCore Runtime agents in that Region.
-   Use the dated cost-preview announcement in the service card as the fallback for this feature.
+   On failure, use the dated "Cost preview Regions" snapshot in `agentcore.md` and mark it unconfirmed.
 3. If this run confirms availability in the intended Region, proceed. If unavailable, ask the
    user to omit Registry or explicitly choose a supported Region after considering data
    residency. Do not silently move Registry or change the compute runtime.
