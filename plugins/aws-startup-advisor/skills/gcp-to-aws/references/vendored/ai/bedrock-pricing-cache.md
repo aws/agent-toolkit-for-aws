@@ -376,8 +376,11 @@ of the request. GPT-5.5 and GPT-5.4 rows read from their model cards on 2026-11-
 [GPT-5.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-55.html)); both cards state a
 1,050,000-token context window (128,000 max output) and list `us.`/`global.` CRIS ids on `bedrock-runtime`, but
 publish the In-Region inference option only. Global CRIS is published at OpenAI's standard list price (cost parity,
-GPT-5.6 only — see `openai-on-bedrock.md`). GovCloud (US-West) GPT-5.4 short-context is 3.375 / 20.25 (cache read
-0.3375) per the 2026-11-06 card; an earlier revision recorded 3.30 / 19.80.
+GPT-5.6 only — see `openai-on-bedrock.md`). GovCloud (US-West) GPT-5.4 short-context is 3.30 / 19.80 (cache read
+0.33) per the AWS Price List API (service `AmazonBedrock`, us-gov-west-1, publication 2026-12-11, verified
+2026-12-17); the GPT-5.4 model card still lists 3.375 / 20.25 (0.3375). The two AWS sources disagree — a live
+card-vs-price-list conflict, like GPT-5.6 Sol above; the price list is authoritative for the billed rate, so the
+cached rate is 3.30 / 19.80 / 0.33.
 
 > **One source conflict (GPT-5.6 Sol).** The proprietary GPT models are now in the AWS Price List API (service
 > `AmazonBedrockFoundationModels`, us-east-1, price-list publication 2026-12-03, read 2026-12-07), and every

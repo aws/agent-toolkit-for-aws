@@ -313,7 +313,7 @@
           }
         }
       },
-      "note": "The card lists the In-Region inference option only; its us./global. CRIS ids carry no separate price row. GovCloud (us-gov-west-1) short-context rate only: verified 2026-12-17 against the AWS Price List API, service `AmazonBedrock`, region us-gov-west-1, usage types `UGW1-openai.gpt-5.4-mantle-{input,output,cache-read}-tokens-standard` (publication 2026-12-11) — 3.30/19.80/0.33 per 1M tokens, a 1.20x GovCloud premium over the commercial rate. The model card's earlier 3.375/20.25/0.3375 (a 1.2275x premium) no longer matches the price list."
+      "note": "The card lists the In-Region inference option only; its us./global. CRIS ids carry no separate price row. GovCloud (us-gov-west-1) short-context rate only: verified 2026-12-17 against the AWS Price List API, service `AmazonBedrock`, region us-gov-west-1, usage types `UGW1-openai.gpt-5.4-mantle-{input,output,cache-read}-tokens-standard` (publication 2026-12-11) — 3.30/19.80/0.33 per 1M tokens, a 1.20x GovCloud premium over the commercial rate. Live card-vs-price-list conflict: the GPT-5.4 model card still lists GovCloud US-West at 3.375/20.25/0.3375 (a 1.2275x premium). The two AWS sources disagree; the price list is authoritative for the billed rate, so this row uses 3.30/19.80/0.33 (modeled on the GPT-5.6 Sol source conflict in bedrock-pricing-cache.md)."
     },
     "openai.gpt-6-astra": {
       "display_name": "GPT-6 Astra",
