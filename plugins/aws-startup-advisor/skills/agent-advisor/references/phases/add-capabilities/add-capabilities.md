@@ -50,7 +50,8 @@ approval-based governance. Use the service card's conditional-service guidance: 
 can need Registry, while multiple agents alone do not justify it. Load the Registry section
 when selected and keep the recommendation conditional until Step 4 verifies its Region.
 For an existing AgentCore Runtime fleet, cross-account cost estimates are also a Registry use case.
-The Registry Region check in Step 4 also covers the cost preview (see `freshness.md`). Use Observability for session or trace estimates.
+Use Observability for session or trace estimates. Step 4 checks the cost preview Region for
+either view (see `freshness.md`).
 Recommend only the capabilities listed in this step, even on request; say this skill does not
 configure any other.
 
