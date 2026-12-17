@@ -36,14 +36,15 @@ When the vertical is fintech or healthcare, the Part 3b WORM audit trail adds a
 100K events`) — object-level access logging on the records/transaction buckets, priced
 into this same `compliance-posture` line as the one new priced capability the vertical
 layer contributes. It is **usage-driven** (treated like the usage bullet below): price it
-at its documented band (`cloudtrail_data_events.typical_monthly_low`/`_high`, ~$1–10/mo
-mid as the component figure) and write one `usage_assumptions[]` entry whose `line` is the
+at the shared compliance-core Part 5 default — the low end of its documented band
+(`cloudtrail_data_events.typical_monthly_low`, ~$1/mo as the component figure) — and write one `usage_assumptions[]` entry whose `line` is the
 breakdown line this quantity feeds — **`line: "compliance-posture"`** (the `service_id` of
 the consolidated line, per `estimation-infra.schema.json`: `line` is the
 `projected_costs.breakdown` line, and `cloudtrail_data_events` is a *component* of it, not a
 breakdown line of its own), **`metric: "cloudtrail_data_events"`**, a numeric **`value`** = the
-default event count the priced mid implies (**`5000000`**, i.e. ~$5.00/mo at $0.10 per 100K —
-the mid of the $1–$10 band), **`unit: "events/month"`**, **`source: "default"`**. The reader
+shared compliance-core Part 5 default event count (**`1000000`**, i.e. ~$1.00/mo at $0.10 per 100K —
+the low end of the $1–$10 band, matching the shared default so two runs on the same estate price
+this line identically), **`unit: "events/month"`**, **`source: "default"`**. The reader
 sees — and can correct — that event count.
 
 > **`usage_assumptions[]` shape — schema is authoritative.** `estimation-infra.schema.json`

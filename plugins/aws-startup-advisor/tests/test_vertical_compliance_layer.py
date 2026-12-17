@@ -919,7 +919,10 @@ def test_azure_estimate_prices_cloudtrail_data_events_with_usage_assumption() ->
     # `metric` COMPONENT of it (estimation-infra.schema.json), with a numeric value.
     assert '`line: "compliance-posture"`' in flat
     assert '`metric: "cloudtrail_data_events"`' in flat
-    assert "`value: 5000000`" in flat
+    # Event count aligns to the shared compliance-core Part 5 default (1,000,000), so an azure
+    # run reads the same number from its estimate files and from the vendored compliance-core.
+    assert "`value: 1000000`" in flat
+    assert "`value: 5000000`" not in flat
     assert '`unit: "events/month"`' in flat
     # The old (schema-wrong) form must be gone.
     assert '`line: "cloudtrail_data_events"`' not in flat
@@ -930,7 +933,8 @@ def test_azure_estimate_prices_cloudtrail_data_events_with_usage_assumption() ->
     assert "`compliance_posture.cloudtrail_data_events`" in comp
     assert '`line: "compliance-posture"`' in comp
     assert '`metric: "cloudtrail_data_events"`' in comp
-    assert "`5000000`" in comp
+    assert "`1000000`" in comp
+    assert "`5000000`" not in comp
 
 
 def test_azure_vendored_pricing_json_matches_canonical_and_has_the_row() -> None:
