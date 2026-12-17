@@ -77,6 +77,8 @@ If Registry is selected, apply freshness.md's AWS Agent Registry availability pr
 including identifying its intended Region and handling unavailable or unverified Regions.
 This check also applies when the existing runtime is ECS, EKS, Lambda, or another runtime;
 this branch does not pass through Design's Region check.
+If the recommendation offers an AgentCore cost view, apply freshness.md's AgentCore cost preview
+availability check in the Registry Region (fleet view) or the workload Region (Observability).
 If a third-party guardrail provider is chosen in Step 3, verify the supported provider list and
 whether AgentCore Policy third-party guardrails are available in the intended Region the same way.
 
