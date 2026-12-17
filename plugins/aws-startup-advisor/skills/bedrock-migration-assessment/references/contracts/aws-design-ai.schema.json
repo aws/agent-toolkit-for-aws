@@ -16,7 +16,18 @@
       "type": "array",
       "items": {"$ref": "#/definitions/designBlock"}
     },
-    "ai_architecture": {"type": "object"},
+    "ai_architecture": {
+      "type": "object",
+      "properties": {
+        "retention_posture": {
+          "description": "Rolled-up data-retention posture (the strongest bedrock_models[] row posture). Present/non-null only when the ZDR gate is active; enforced in design-ai.py check against design_constraints.data_retention_mode. See schema-design-aws-ai.md § retention_posture.",
+          "oneOf": [
+            {"type": "null"},
+            {"enum": ["zdr_enforced", "aws_review_required", "excluded_retention_required", "trusted_program_exception"]}
+          ]
+        }
+      }
+    },
     "regional_warnings": {"type": "array"},
     "multi_model_warnings": {"type": "array"},
     "agentic_design": {"oneOf": [{"type": "null"}, {"type": "object"}]},

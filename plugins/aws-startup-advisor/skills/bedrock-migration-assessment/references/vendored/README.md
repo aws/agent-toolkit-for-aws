@@ -26,6 +26,7 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `ai/ai-anthropic-to-bedrock.md`    | `skills/shared/ai/ai-anthropic-to-bedrock.md`    |
 | `ai/ai-gemini-to-bedrock.md`       | `skills/shared/ai/ai-gemini-to-bedrock.md`       |
 | `ai/ai-migration-guardrails.md`    | `skills/shared/ai/ai-migration-guardrails.md`    |
+| `ai/ai-security-core.md`           | `skills/shared/ai/ai-security-core.md`           |
 | `ai/ai-model-lifecycle.md`         | `skills/shared/ai/ai-model-lifecycle.md`         |
 | `ai/ai-openai-to-bedrock.md`       | `skills/shared/ai/ai-openai-to-bedrock.md`       |
 | `ai/openai-on-bedrock.md`          | `skills/shared/ai/openai-on-bedrock.md`          |

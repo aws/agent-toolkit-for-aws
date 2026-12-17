@@ -179,6 +179,7 @@ _GCP_CACHE_SECTIONS = {
     "CloudFront (US/Europe)": "CloudFront",
     "AWS WAF (REGIONAL web ACL)": "WAF",
     "Secrets Manager": "Secrets Manager",
+    "KMS": "KMS",
     "CloudWatch": "CloudWatch",
     "X-Ray": "X-Ray",
     "CloudWatch Container Insights (ECS/Fargate)": "CloudWatch Container Insights",
@@ -222,3 +223,25 @@ def test_gcp_pricing_cache_table_equals_the_shared_factors() -> None:
     gcp = (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra.md").read_text(encoding="utf-8") + (SKILLS / "gcp-to-aws" / "references" / "phases" / "estimate" / "estimate-infra-region-rates.md").read_text(encoding="utf-8")
     assert "**Target-Region factors** table of `references/shared/pricing-cache.md`" in gcp
     assert "vendored/pricing/aws-infra-pricing.json" not in gcp
+
+
+def test_cloudtrail_data_events_is_priced_unmultiplied_at_us_east_1() -> None:
+    """The vertical-industry layer (compliance-core Part 3b, fintech/healthcare) adds one new priced
+    row — CloudTrail **data events** on the records/transaction buckets. It is a per-event meter
+    whose regional spread is small (like CloudTrail management events and S3 requests), so it is
+    priced at us-east-1 and classified **unmultiplied** — NOT a family or a measured line factor.
+    The Target-Region factors "Unmultiplied" bullet names it so the estimator leaves it at the
+    us-east-1 rate with the mismatch stated."""
+    cache = (SKILLS / "gcp-to-aws" / "references" / "shared" / "pricing-cache.md").read_text(encoding="utf-8")
+    compliance = (SKILLS / "gcp-to-aws" / "references" / "shared" / "pricing-cache-compliance.md").read_text(encoding="utf-8")
+    posture = compliance[compliance.index("## Compliance & Security Posture"):]
+    assert "### CloudTrail data events" in posture
+    assert "priced at us-east-1 (unmultiplied)" in posture
+    factors = cache.split("## Target-Region factors", 1)[1].split("\n## ", 1)[0]
+    flat = " ".join(factors.split())
+    assert "CloudTrail data events" in flat
+    assert "priced at us-east-1 with the mismatch stated" in flat
+    # It is not a measured region factor of its own (no family/line entry names cloudtrail).
+    m = _mult()
+    assert "cloudtrail_data_events" not in m.get("lines", {})
+    assert not any("cloudtrail" in k for k in m["line_factors"]["us-east-1"])

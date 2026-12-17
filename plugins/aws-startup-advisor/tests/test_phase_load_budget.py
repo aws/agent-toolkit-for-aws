@@ -138,6 +138,11 @@ NESTED_UNCONDITIONAL: dict[str, dict[str, list[str]]] = {
             "references/shared/schema-graviton.md",
             "references/shared/graviton.md",
         ],
+        # Steps 5-8 (the AI profile build) moved to this sub-file, loaded by discover-app-code.md
+        # only when the AI Detection Gate passes. Inside it, Step 8 always loads the AI schema.
+        "references/phases/discover/discover-app-code-ai.md": [
+            "references/shared/schema-discover-ai.md",
+        ],
         "references/shared/graviton.md": ["references/vendored/design/graviton-core.md"],
         "references/phases/clarify/clarify-assemble.md": ["references/shared/handoff-gates.md"],
         "references/phases/design/design.md": ["references/shared/handoff-gates.md"],
@@ -307,10 +312,6 @@ CONDITIONAL_LOADS: dict[tuple[str, str], dict] = {
         ],
         "reason": "Steps 3-6 run only on the full path; Step 2.5 sends <= 8 primary resources to Step 3S and says 'Skip Steps 3-6'.",
     },
-    ("gcp-to-aws", "references/phases/discover/discover-app-code.md"): {
-        "children": ["references/shared/schema-discover-ai.md"],
-        "reason": "Step 8 runs only past the Step 4 AI Detection Gate, which exits below 70% confidence.",
-    },
     ("azure-to-aws", "references/phases/discover/discover.md"): {
         "children": ["references/vendored/migration/upfront-credits.md"],
         "reason": "Rendered once on a fresh run only; a resumed run skips it (gcp-to-aws's Discover route leaves the same notice off).",
@@ -318,6 +319,14 @@ CONDITIONAL_LOADS: dict[tuple[str, str], dict] = {
     ("heroku-to-aws", "references/phases/discover/discover.md"): {
         "children": ["references/vendored/migration/upfront-credits.md"],
         "reason": "Same as azure-to-aws: rendered once right after _init resolves to a fresh run, skipped on resume or re-entry.",
+    },
+    ("gcp-to-aws", "references/phases/generate/generate-artifacts-infra.md"): {
+        "children": ["references/vendored/compliance/compliance-core.md"],
+        "reason": "compliance.tf is emitted, and compliance-core.md loaded, only when the normalized compliance array holds a real regime (Step 1.5); a []/none/unknown run creates no file and reads neither.",
+    },
+    ("azure-to-aws", "references/phases/generate/generate-artifacts-infra.md"): {
+        "children": ["references/vendored/compliance/compliance-core.md"],
+        "reason": "Mirrors the gcp-to-aws entry: Step 1.6 emits compliance.tf and loads compliance-core.md only when design_constraints.compliance holds a real regime (soc2/pci/hipaa/fedramp/gdpr/ccpa); a []/none/unknown run does not create the file and reads neither.",
     },
 }
 
