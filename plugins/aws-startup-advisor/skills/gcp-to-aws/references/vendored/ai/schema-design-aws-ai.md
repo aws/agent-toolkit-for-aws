@@ -172,6 +172,10 @@ Traditional-AI capabilities (AWS AI service, not Bedrock): `document_extraction`
   recommend staying when the source models are on Bedrock.
 - **`tiered_strategy`** — object when `ai_token_volume == "high"` (a 3-tier routing plan);
   null for low/medium.
+- **`retention_posture`** — the rolled-up data-retention (ZDR) posture: the strongest
+  `bedrock_models[]` row posture. Present/non-null only when the ZDR gate is active; null/absent
+  when `data_retention_mode` is not `none` and no row discloses `aws_review_required`. See
+  § retention_posture.
 - **`bedrock_models[]`** — per Bedrock target: `source_model_id`, `aws_model_id`,
   `capabilities_matched[]`, `capability_gaps[]`, `honest_assessment`, `source_provider_price`,
   `bedrock_price`, `price_comparison`, `migration_complexity`, `model_change` (bool),
@@ -185,7 +189,9 @@ Traditional-AI capabilities (AWS AI service, not Bedrock): `document_extraction`
   absent otherwise — see below), `mantle_requirement` (object, REQUIRED on every `mantle_*` row,
   absent otherwise — the Clarify entry or catalog row the selector was derived from; see below)
   and `endpoint_assumption` (string, REQUIRED on every row whose `migration_path` does NOT start
-  with `mantle_` — the verbatim bedrock-runtime disclosure; see below). Traditional-AI
+  with `mantle_` — the verbatim bedrock-runtime disclosure; see below), and `retention_posture`
+  (`zdr_enforced | aws_review_required | excluded_retention_required | trusted_program_exception` —
+  the ZDR-gate posture; see § retention_posture). Traditional-AI
   capabilities do NOT appear here — they are `design_blocks[]` rows with `target_aws_service`.
 - **`capability_mapping`** — per capability that is `true` in the profile's
   `integration.capabilities_summary`: `{ parity: "full|partial|none", notes }`.
@@ -295,6 +301,33 @@ backticks or quotes (`No Mantle-only requirement was recorded for wl_3a1f2c; …
 generated script/adapter header and the llm-to-bedrock report quotes it, so the user sees that
 the runtime choice rests on a recorded answer, not on a silent default.
 
+## retention_posture
+
+The data-retention (ZDR) eligibility posture — per `bedrock_models[]` row and rolled up to
+`ai_architecture.retention_posture`. Driven by `design_constraints.data_retention_mode`
+(`clarify-ai-only.md` AQ2): `none` (ZDR required) · `default` · `aws_review` · `unknown`. The
+per-model `allowed_modes` classification is in `vendored/ai/ai-model-lifecycle.md` § Data-retention
+eligibility; the full posture (modes, trusted programs, enforcement SCP) is in
+`vendored/ai/ai-security-core.md` § Data-retention posture (ZDR).
+
+- `zdr_enforced` — required mode `none` and the target is `none`-capable; the workload runs under ZDR.
+- `trusted_program_exception` — required mode `none`, the target is retention-requiring, but a
+  trusted-access program (OpenAI ZDR / PSP, or EFS for Claude Fable 5.2) makes it usable; annotated
+  in `capability_gaps`, not excluded.
+- `excluded_retention_required` — required mode `none` and the workload's only viable model requires
+  retention with no trusted program: the row is `recommend_stay`, `honest_assessment_reason` names
+  the retention blocker, and `capability_gaps` names the retention block.
+- `aws_review_required` — the target is a retention-requiring (Covered) model and the required mode
+  is NOT `none`: retention applies and is disclosed. This is the only posture allowed when
+  `data_retention_mode` is `default` / `aws_review` / `unknown`.
+
+**FAIL CLOSED.** When `data_retention_mode` is not `none` (including `unknown` or absent), no row or
+rollup may be `zdr_enforced`, `trusted_program_exception`, or `excluded_retention_required` — an
+unread mode never resolves to ZDR. When it is `none`, every row carries one of the first three
+values and the rollup is the strongest present (`excluded_retention_required` >
+`trusted_program_exception` > `zdr_enforced`). `design-ai.py check` enforces this and that a Covered
+Model is never `zdr_enforced`.
+
 ## regional_validation
 
 `checked` (`aws___get_regional_availability` on the AWS MCP Server confirmed model/region
@@ -376,6 +409,13 @@ rubric file (`ai.md`, a provider-to-Bedrock mapping guide, or a `vendored/ai/*` 
       to Azure-fronted OpenAI sets `source_model_provider: "open_ai"`.
 - [ ] All Bedrock model IDs are Active per `vendored/ai/ai-model-lifecycle.md` (a Legacy ID is
       used only if no Active alternative exists, with the EOL date noted).
+- [ ] When `design_constraints.data_retention_mode` is `none`, every `bedrock_models[]` row carries a
+      `retention_posture` of `zdr_enforced` / `trusted_program_exception` / `excluded_retention_required`,
+      no Covered Model (`vendored/ai/ai-model-lifecycle.md` § Data-retention eligibility) is
+      `zdr_enforced`, an `excluded_retention_required` row is `recommend_stay` with a retention
+      `capability_gaps` entry, and `ai_architecture.retention_posture` is the strongest present. When
+      it is `default` / `aws_review` / `unknown`, no row or rollup asserts ZDR — only
+      `aws_review_required` or null (fail closed).
 - [ ] `"App Runner"` appears nowhere in the artifact.
 
 ## Status — one producer, two copiers

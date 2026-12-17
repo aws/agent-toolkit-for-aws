@@ -65,7 +65,8 @@ have services in `aws-design.json`:
 | `storage.tf`               | storage    | S3, EFS/FSx                                                         |
 | `messaging.tf`             | messaging  | SQS, SNS, Kinesis/MSK                                               |
 | `security.tf`              | security   | IAM roles, KMS keys, Secrets Manager references                     |
-| `compliance.tf`            | compliance posture | Regulated-industry controls driven by the Clarify compliance sub-flow: Config conformance pack, extra Security Hub standards (CIS/NIST), Macie, Inspector, GuardDuty protection plans, CMK/CloudHSM, Backup Vault Lock, VPC endpoints, Network Firewall, WAF managed rules, Shield. Emitted **only** when `design_constraints.compliance` has a real regime (`soc2`/`pci`/`hipaa`/`fedramp`/`gdpr`/`ccpa`); high-cost controls are commented-out. See `references/vendored/compliance/compliance-core.md` Part 4 (Step 1.6). Deletable before `terraform apply`. |
+| `compliance.tf`            | compliance posture | Regulated-industry controls driven by the Clarify compliance sub-flow: Config conformance pack, extra Security Hub standards (CIS/NIST), Macie, Inspector, GuardDuty protection plans, CMK/CloudHSM, Backup Vault Lock, VPC endpoints, Network Firewall, WAF managed rules, Shield. Plus, when `design_constraints.vertical` ≠ `general`, the Part 3b vertical controls: the WORM records-retention preset and a separate CloudTrail **data-events** trail (both in `compliance.tf`), the data-minimization lifecycle, and FIPS endpoints — which set `use_fips_endpoint` on the single `main.tf` provider, **not** in `compliance.tf`, so deleting `compliance.tf` does not turn FIPS off. Emitted **only** when `design_constraints.compliance` has a real regime (`soc2`/`pci`/`hipaa`/`fedramp`/`gdpr`/`ccpa`); high-cost controls are commented-out (the WORM preset is emitted **live**). See `references/vendored/compliance/compliance-core.md` Part 4 (Step 1.6). Deletable before `terraform apply`. |
+| `compliance-evidence.json` (+ `.csv`) | compliance evidence | Machine-readable attestation artifact: one row per emitted compliance control → the framework clause it serves → the CQ0/CQ answer that drove it → its Terraform resource address, plus the HUMAN-REQUIRED items flagged as not-emitted. Serialization of the report posture; emitted alongside `compliance.tf` (same condition). An auditor deliverable (fills the Audit-Manager gap). Not Terraform — ignored by `terraform apply`. See `references/vendored/compliance/compliance-core.md` Part 8 (Step 1.6). |
 | `README.md`                | core       | cost-tier vs Terraform note (one stack, Balanced-aligned)           |
 
 ## Step 0: Build the generation manifest
@@ -295,20 +296,101 @@ per its **Part 4**:
   `design_constraints` (`compliance`, `data_classification`, `key_management`,
   `audit_log_retention_years`, `network_isolation`). The CQ keys are absent on a run whose Clarify
   predates the follow-up sub-flow — fall back to that file's Part 2 per-regime defaults and note it.
-- **Do not duplicate `baseline.tf`.** CloudTrail, GuardDuty (detector), the Config recorder, and
-  the FSBP/PCI Security Hub subscription stay in the Step 1.5 compliance-conditional section
-  (items 6–7). `compliance.tf` adds the Config conformance pack, the CIS/NIST standards, Macie,
-  Inspector, the GuardDuty feature toggles, CMK/CloudHSM, Backup Vault Lock, VPC endpoints, Network
-  Firewall, WAF managed rules, and Shield — each only when triggered.
+- **Do not duplicate `baseline.tf`.** The management-events CloudTrail, GuardDuty (detector), the
+  Config recorder, and the FSBP/PCI Security Hub subscription stay in the Step 1.5
+  compliance-conditional section (items 6–7) — except the Part 3b data-events-only trail this step
+  emits separately in `compliance.tf` (vertical controls below). `compliance.tf` adds the Config
+  conformance pack, the CIS/NIST standards, Macie, Inspector, the GuardDuty feature toggles,
+  CMK/CloudHSM, Backup Vault Lock, VPC endpoints, Network Firewall, WAF managed rules, and Shield —
+  each only when triggered.
 - Wrap the body in `########## Compliance Posture ##########` /
   `########## End Compliance Posture ##########`.
 - Emit high-cost controls (CloudHSM, Network Firewall, Shield Advanced) **commented-out** with a
   `# UNCOMMENT TO ENABLE — <cost>` header, so no startup silently provisions a $284–3,000/mo
   resource. Carry the `defense-in-depth` token and a cost-disclosure comment on every control, the
   same convention `baseline.tf` uses.
+- **Vertical controls (`design_constraints.vertical` ≠ `general`).** Read `vertical` from
+  `preferences.json` and emit the triggered Part 3b **EMITTABLE** controls additively into the same
+  `compliance.tf` (compliance-core.md Part 4 item 6):
+  - **WORM retention preset** (fintech, healthcare) on the records/transaction/audit buckets —
+    `aws_s3_bucket` with `object_lock_enabled = true` + `aws_s3_bucket_object_lock_configuration`
+    (`mode = "COMPLIANCE"`, `years` = `max(CQ3, 6)` for fintech / the resolved CQ3 for healthcare,
+    never hard-coded). Emit it **LIVE** (not commented-out), with the irreversibility caution and the
+    `records_retention_years` variable shown in compliance-core.md Part 3b. Declare both WORM
+    variables (`records_bucket_name`, `records_retention_years`) in `variables.tf` per that block —
+    `records_retention_years` with **no default** — and write the per-vertical value into
+    `terraform.tfvars.example` (fintech the `max(CQ3, 6)` floor, e.g. `6`; healthcare the resolved
+    CQ3, never raised to 6), so `terraform validate` passes and the lock is never applied implicitly.
+    The runbook (`MIGRATION_GUIDE.md`) carries the confirm-before-lock gate.
+  - **CloudTrail data events** (fintech, healthcare) on the records buckets — emit a **separate,
+    data-events-only** `aws_cloudtrail` in `compliance.tf` (`include_management_events = false`,
+    with the S3 data-event selectors scoped to the records buckets). Give it its **own dedicated
+    log bucket in `compliance.tf`** — an `aws_s3_bucket` (e.g. `records_trail_logs`) with PAB, SSE,
+    versioning, and an `aws_s3_bucket_policy` allowing `cloudtrail.amazonaws.com` scoped by
+    `aws:SourceArn` to the trail ARN **built as a literal from the fixed trail name** —
+    `arn:${data.aws_partition.current.partition}:cloudtrail:${var.aws_region}:${data.aws_caller_identity.current.account_id}:trail/<name>`,
+    never `aws_cloudtrail.<name>.arn` (referencing the trail resource makes the policy depend on the
+    trail, and the trail's own `depends_on` the policy then cycles in `terraform validate`). Give the
+    trail `depends_on = [aws_s3_bucket_policy.records_trail_logs]` so the policy exists before
+    CloudTrail validates it (else `InsufficientS3BucketPolicyException` at apply), and set the trail's
+    `s3_bucket_name` to this bucket. Do **not** reuse `aws_s3_bucket.cloudtrail_logs` from `baseline.tf`
+    (Step 1.5 item 5): its policy is scoped by `aws:SourceArn` to the baseline trail
+    (`aws_cloudtrail.baseline`) only, and pointing a second trail at it both fails at apply and makes
+    `compliance.tf` depend on `baseline.tf`. A dedicated bucket keeps `compliance.tf` self-contained
+    and deletable. Do **not**
+    add selectors to the baseline trail (management-events only): a resource may be declared once, and
+    a selector referencing the records bucket would break `terraform validate` the moment a user
+    deletes `compliance.tf`.
+  - **FIPS endpoints** (govtech) — set `use_fips_endpoint = true` **conditionally on the single
+    `provider "aws"` block in `main.tf`** (Step 1), gated on the vertical/regime **and only when
+    `var.aws_region` is a Region that offers FIPS endpoints**. AWS publishes FIPS 140-2/3 endpoints
+    only for US (`us-east-1`, `us-east-2`, `us-west-1`, `us-west-2`), Canada (`ca-central-1`,
+    `ca-west-1`) and GovCloud (`us-gov-east-1`, `us-gov-west-1`); in any other Region,
+    `use_fips_endpoint = true` points the provider at a `*-fips` hostname that does not exist, so
+    `plan`/`apply` fails even though `validate` passes. This is azure's FIPS Region gate, consistent
+    with the shared FIPS Region rule in `references/vendored/compliance/compliance-core.md` Part 4
+    item 6. In a non-FIPS Region, emit **nothing** for FIPS: do not touch the provider block, record
+    the unavailability in the `compliance.tf` header note, and **report a `warnings[]` entry**
+    `{ code: "fips_region_unavailable", subject: <target Region>, detail }` **to the assembler** (the
+    `detail` states FIPS endpoints were requested by the govtech vertical but are unavailable there and
+    the user must choose a US / Canada / GovCloud Region to use them). This fragment does **not** write
+    `generation-warnings.json` itself — the assembler is its single creator and writes the entry as
+    given, the same handoff the scripts fragment uses for `ENGINE_NOT_SUPPORTED` (see
+    `generate-assemble.md` Step 1). A Region-skipped FIPS is recorded `emitted: false` with a `reason`
+    naming the non-FIPS Region in `compliance-evidence.json` (evidence-row shape below), matching the
+    warning, so the evidence file and the report agree it was not applied. Do **not** emit a second `provider "aws"` in
+    `compliance.tf` — a duplicate provider configuration fails `terraform validate`. This is the one
+    Part 3b control that edits `main.tf` rather than adding to `compliance.tf`; note it in the runbook
+    so a user deleting `compliance.tf` knows FIPS stays on (when it was emitted).
+  - **Data-minimization lifecycle** (edtech) — a short S3 lifecycle `expiration` on minors'-data
+    buckets, emitted **commented-out** (an `expiration` deletes objects): a `# UNCOMMENT TO ENABLE
+    — DELETES OBJECTS` header, a `MIGRATION_GUIDE.md` confirm step, and an expiration-days variable
+    with no default (compliance-core.md Part 4 item 6). The minors'-PII Bedrock guardrail is
+    **report/runbook guidance**, not an automatic emission: the AI handoff carries only
+    `target_region` and `compliance` (not `vertical`/`data_classification`), so the PII guardrail
+    block (ai-security-core.md row 2) fires on its own only when a real regime drives it — for
+    pure-edtech with no regime, the report flags enabling it as a manual step. See
+    compliance-core.md Part 3b edtech.
+  - **HUMAN-REQUIRED** Part 3b items emit **nothing** — they are flagged in the report/runbook only.
+- **Evidence artifact.** Whenever `compliance.tf` is emitted, also write
+  `$MIGRATION_DIR/terraform/compliance-evidence.json` and `compliance-evidence.csv` per
+  compliance-core.md **Part 8** — one row per emitted control → framework clause → driving
+  CQ0/CQ answer → Terraform resource address, plus the HUMAN-REQUIRED items as `emitted: false`.
+  Include Part 3b (vertical) rows when `vertical ≠ general`. A govtech FIPS control **skipped because
+  the target Region has no FIPS endpoints** — azure's FIPS Region gate, mirroring the shared rule in
+  compliance-core.md Part 4 item 6 — is likewise recorded as the **environmental-skip `controls[]`
+  row** that compliance-core.md Part 8 defines: `layer: "vertical"`, `terraform_resource: null`,
+  `emitted: false`, and a non-null `reason` naming the non-FIPS Region (distinct from
+  `human_required[]`, which is work the tool structurally cannot do). The CSV view carries the
+  Part 8 `reason` column (`layer,control,framework_clause,driven_by,terraform_resource,emitted,reason`),
+  so the skip's reason is in both views. It matches the
+  `generation-warnings.json` entry (code `fips_region_unavailable`), so the evidence file and the
+  report agree it was not applied. Every `emitted: true` row's
+  `terraform_resource` must name a resource `compliance.tf`/`baseline.tf` actually contains.
 - `compliance.tf` is workload-independent account/posture configuration with no remote-state or
   root dependency, so it is freely deletable before `terraform apply` (unlike `baseline.tf`, which
-  takes the Step 1.5 opt-out procedure).
+  takes the Step 1.5 opt-out procedure). `compliance-evidence.json`/`.csv` are not Terraform and
+  are ignored by `terraform apply`.
 
 ## Step 2: variables.tf + tfvars.example + .gitignore
 

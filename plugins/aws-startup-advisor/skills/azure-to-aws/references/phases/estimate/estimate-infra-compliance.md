@@ -30,6 +30,40 @@ managed rule groups (`waf_managed_rule_group`). The base Config recorder and the
 WAF ACL are priced elsewhere (the baseline, and the Part 2 `waf` line); these keys
 price only the regime's additions, so do not double-count them.
 
+**Vertical data-events row (`design_constraints.vertical` ∈ {`fintech`, `healthcare`}).**
+When the vertical is fintech or healthcare, the Part 3b WORM audit trail adds a
+**CloudTrail data events** row (`compliance_posture.cloudtrail_data_events`, `$0.10 per
+100K events`) — object-level access logging on the records/transaction buckets, priced
+into this same `compliance-posture` line as the one new priced capability the vertical
+layer contributes. It is **usage-driven** (treated like the usage bullet below): price it
+at the shared compliance-core Part 5 default — the low end of its documented band
+(`cloudtrail_data_events.typical_monthly_low`, ~$1/mo as the component figure) — and write one `usage_assumptions[]` entry whose `line` is the
+breakdown line this quantity feeds — **`line: "compliance-posture"`** (the `service_id` of
+the consolidated line, per `estimation-infra.schema.json`: `line` is the
+`projected_costs.breakdown` line, and `cloudtrail_data_events` is a *component* of it, not a
+breakdown line of its own), **`metric: "cloudtrail_data_events"`**, a numeric **`value`** = the
+shared compliance-core Part 5 default event count (**`1000000`**, i.e. ~$1.00/mo at $0.10 per 100K —
+the low end of the $1–$10 band, matching the shared default so two runs on the same estate price
+this line identically), **`unit: "events/month"`**, **`source: "default"`**. The reader
+sees — and can correct — that event count.
+
+> **`usage_assumptions[]` shape — schema is authoritative.** `estimation-infra.schema.json`
+> defines `line` as the `projected_costs.breakdown` line a quantity feeds, so the entry above
+> uses `line: "compliance-posture"` with the data-events quantity as its `metric`. The shared
+> pricing note (`vendored/pricing/aws-infra-pricing.json` → `compliance_posture.cloudtrail_data_events._note`)
+> and `vendored/compliance/compliance-core.md` Part 5 still carry the older example wording
+> (`line: "cloudtrail_data_events"`, `metric: "data_events"`), which predates the schema
+> reconciliation. Where they disagree, **the schema form here wins** for the emitted artifact —
+> the mismatch is label-only (same priced number — both now `value: 1000000` — and the same
+> `compliance_posture.cloudtrail_data_events` rate). Correcting the older label wording in the
+> shared pricing note / Part 5 example is a separate shared-doc change still outstanding; this
+> azure PR does not edit the shared tree.
+
+The WORM Object Lock
+preset itself adds **S3 storage only** (no new rate row); FIPS endpoints, CMK and VPC
+endpoints reuse their existing rows. When the vertical is `general`, `govtech` or `edtech`,
+no data-events row is added.
+
 Emit one consolidated breakdown line, `service_id: "compliance-posture"`,
 `cluster_id: null`, carrying `lift_monthly` == `right_sized_monthly` (posture controls
 do not change with workload sizing), `pricing_source: "cached"`, a `basis`, and a
