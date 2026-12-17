@@ -239,14 +239,23 @@ def test_part8_evidence_artifact_shape_and_example_parse() -> None:
     assert data["schema"] == "compliance-evidence/v1"
     assert set(data["generated_for"]) == {"compliance", "vertical"}
     ctrl = data["controls"][0]
-    assert set(ctrl) == {"control", "layer", "framework_clause", "driven_by", "terraform_resource", "emitted"}
+    assert set(ctrl) == {"control", "layer", "framework_clause", "driven_by", "terraform_resource", "emitted", "reason"}
     assert ctrl["layer"] in ("regime", "vertical")
+    assert ctrl["emitted"] is True and ctrl["terraform_resource"] and ctrl["reason"] is None
     hr = data["human_required"][0]
     assert hr["emitted"] is False and hr["owner"] == "customer"
-    # CSV column contract + the no-phantom-control rule.
+    # The environmental-skip controls[] row (govtech FIPS in a non-FIPS Region): emitted:false,
+    # terraform_resource:null, non-null reason — the Part 8 shape, distinct from human_required[].
+    skips = [c for c in data["controls"] if c["emitted"] is False]
+    assert skips, "Part 8 example must show an environmental-skip controls[] row"
+    skip = skips[0]
+    assert skip["terraform_resource"] is None and isinstance(skip["reason"], str) and skip["reason"]
+    assert "FIPS" in skip["control"]
+    # CSV column contract (now carries reason) + the no-phantom-control rule.
     flat = " ".join(part8.split())
-    assert "layer,control,framework_clause,driven_by,terraform_resource,emitted" in flat
+    assert "layer,control,framework_clause,driven_by,terraform_resource,emitted,reason" in flat
     assert "never claims a control that was not emitted" in flat
+    assert "every `emitted: false` `controls[]` row has `terraform_resource: null`" in flat
 
 
 # --- Part 7: human-required caveats per vertical ---
@@ -519,6 +528,58 @@ def test_render_rate_map_and_pricing_carry_cloudtrail_data_events() -> None:
     row = pricing["compliance_posture"]["cloudtrail_data_events"]
     assert row["per_100k_events"] == 0.10
     assert row["typical_monthly_low"] >= 1
+
+
+def test_render_generate_applies_the_fips_region_gate() -> None:
+    """Render's merged FIPS generate path must gate `use_fips_endpoint` on the target Region having
+    FIPS endpoints (US / Canada / GovCloud), deferring to the canonical gate in compliance-core.md
+    Part 4 item 6; in any other Region it emits nothing and records a `fips_region_unavailable`
+    warning, so a plan/apply against a non-existent `*-fips` hostname cannot occur."""
+    infra = _flat(RENDER_GEN_INFRA)
+    assert "only when `var.aws_region` is a Region that offers FIPS endpoints" in infra
+    # Region IDs are stated inline as render's own policy, so the fragment is accurate
+    # standalone and does not depend on vendored compliance-core content being present.
+    for region in ("us-east-1", "us-east-2", "us-west-1", "us-west-2",
+                   "ca-central-1", "ca-west-1", "us-gov-east-1", "us-gov-west-1"):
+        assert region in infra, f"infra must name the FIPS Region {region} inline"
+    assert "This is render's FIPS Region gate" in infra
+    assert "consistent with the shared FIPS Region rule in" in infra
+    assert "compliance-core.md` Part 4 item 6" in infra
+    assert "emit **nothing** for FIPS" in infra
+    assert "`generation-warnings.json` entry (code `fips_region_unavailable`)" in infra
+    assert "`*-fips` hostname" in infra
+    # The new warning code is a member of render's generation-warnings enum.
+    schema = json.loads(_read(RENDER / "references" / "shared" / "schema-generation-warnings.json"))
+    codes = schema["$defs"]["warning"]["properties"]["code"]["enum"]
+    assert "fips_region_unavailable" in codes
+
+
+def test_render_fips_region_skip_mirrored_on_report_and_evidence() -> None:
+    """A govtech FIPS control skipped because the target Region has no FIPS endpoints must be
+    reported as NOT emitted (with reason), recorded `emitted: false` in the evidence file, and
+    carry a matching `fips_region_unavailable` ledger warning — so the report never presents FIPS
+    as active when the provider line was not written."""
+    report = _flat(RENDER_GEN_REPORT)
+    assert "FIPS endpoints are a conditional emission" in report
+    assert "skipped because the target Region has no FIPS endpoints" in report
+    assert "`emitted: false`" in report
+    # The report's Step 3.9 ledger emits the new warning for the Region-skip case.
+    assert "`fips_region_unavailable`" in report
+    # Evidence (baseline fragment) records the skip as emitted:false with a reason, agreeing with it.
+    baseline = _flat(RENDER_GEN_BASELINE)
+    assert "skipped because the target Region has no FIPS endpoints" in baseline
+    assert "recorded `emitted: false` with a `reason` naming the non-FIPS Region" in baseline
+    assert "the evidence file and the report agree it was not applied" in baseline
+    # The baseline FIPS *bullet* itself (not only the evidence paragraph) carries the Region gate,
+    # so it cannot contradict the emitted:false row by still implying govtech+regime alone emits FIPS.
+    assert "and on the target Region offering FIPS endpoints" in baseline
+    assert "`fips_region_unavailable` warning" in baseline
+    for region in ("us-east-1", "ca-central-1", "us-gov-west-1"):
+        assert region in baseline, f"baseline FIPS bullet must name the FIPS Region {region}"
+    # The runbook note states the Region gate and the warning.
+    docs = _flat(RENDER_GEN_DOCS)
+    assert "FIPS is emitted only when the target Region offers FIPS endpoints" in docs
+    assert "`fips_region_unavailable`" in docs
 
 
 def test_compliance_core_is_vendored_byte_identical_into_render() -> None:
@@ -946,3 +1007,102 @@ def test_azure_vendored_pricing_json_matches_canonical_and_has_the_row() -> None
     assert "fintech/healthcare" in row["_note"]
     assert "compliance_posture" in data["region_multipliers"]["unmultiplied"]
     assert "cloudtrail_data_events" not in data["region_multipliers"].get("lines", {})
+
+
+# --- Shared compliance-fix PR: three shared vertical-compliance fixes + gcp WORM opt-out ---
+
+
+def test_cq0_condition_is_keyed_on_phase_wiring_not_names() -> None:
+    """Fix 1 (round 2): the CQ0 trigger is stated structurally — it fires for exactly those skills
+    whose own Clarify+Generate phases wire it, with no hard-coded skill list (azure/heroku do not
+    wire it until #995/#996 merge, so the doc must not assert they do). Vendoring the reference is
+    not itself the trigger."""
+    flat = _flat(SHARED_CLARIFY)
+    assert "wires the vertical layer" in flat
+    assert "keyed on the skill's **own phase wiring**" in flat
+    assert "CQ0 fires for exactly those skills whose Clarify and Generate phases wire it" in flat
+    assert "vendoring the reference is not itself the trigger" in flat
+    # The negative branch: vendoring the reference is NOT enough — the phase files must wire it.
+    assert "vendors `compliance-core.md` but does **not** wire those phase files" in flat
+    assert "vendors `compliance-core.md` but does not wire those phase files omits CQ0" in flat
+    # The doc must NOT over-assert that azure/heroku already wire CQ0 (they do not at this head).
+    assert "(`gcp-to-aws`, `azure-to-aws`, `heroku-to-aws`, `render-to-aws`) wires it" not in flat
+
+
+def test_cq1_cq4_follow_up_stays_keyed_on_vendoring_not_cq0_wiring() -> None:
+    """Fix 1 (round 2): the CQ1–CQ4 data-handling follow-up pre-dates the vertical layer and must
+    stay keyed on vendoring compliance-core.md + a real regime — NOT on CQ0 wiring. Otherwise azure,
+    which runs CQ1–CQ4 on a regime without wiring CQ0, would be told to omit them."""
+    flat = _flat(SHARED_CLARIFY)
+    assert "This follow-up pre-dates the vertical layer and is **independent of CQ0**" in flat
+    assert "it fires for any regime-bearing run that vendors `compliance-core.md`, whether or not the skill wires CQ0" in flat
+
+
+def test_fips_region_gate_is_defined_once_in_shared_core() -> None:
+    """Fix 2: the FIPS-endpoint Region gate lives once in the shared compliance-core (Part 4 item 6):
+    the canonical US/Canada/GovCloud Region list, the non-FIPS-Region warning, and FIPS staying in
+    main.tf. It is the authoritative rule a skill applies wherever it emits FIPS; gcp's generate ref
+    defers to it. The wording must not over-assert universal inheritance (render's merged path has
+    not adopted it yet)."""
+    core = _flat(SHARED_CORE)
+    assert "canonical FIPS Region gate" in core
+    assert "every skill inherits" not in core
+    # Honest about the known per-skill gaps rather than claiming all skills already apply it,
+    # and accurate about which skills currently lack it: azure-to-aws AND render-to-aws (both merged).
+    assert "known per-skill gap to close against this rule" in core
+    assert "merged generate path predates this gate" in core
+    assert "`azure-to-aws` and `render-to-aws`" in core
+    for region in ("us-east-1", "us-east-2", "us-west-1", "us-west-2",
+                   "ca-central-1", "ca-west-1", "us-gov-east-1", "us-gov-west-1"):
+        assert region in core, f"FIPS Region gate must list {region}"
+    assert "`*-fips` hostname that does not exist" in core
+    assert "generation-warnings.json" in core
+    # Part 6 runbook step restates the gate and keeps FIPS in main.tf.
+    assert "It is emitted\n   only when the target Region offers FIPS endpoints" in _read(SHARED_CORE)
+    # gcp's generate ref inherits the gate by reference, not by restating the Region list.
+    gen = _flat(GCP_GEN_INFRA)
+    assert "canonical FIPS Region gate in" in gen
+    assert "compliance-core.md` Part 4 item 6" in gen
+    assert "generation-warnings.json" in gen
+
+
+def test_cloudtrail_data_events_default_is_deterministic_one_million() -> None:
+    """Fix 3: the CloudTrail data-events line carries a single deterministic default event count —
+    1,000,000 events/month (~=$1.00/mo at $0.10/100K) — defined once in compliance-core Part 5 and
+    matched by gcp's cache and estimate, so two runs on the same estate price this line identically."""
+    for p in (SHARED_CORE, GCP_PRICING_COMPLIANCE, GCP_ESTIMATE):
+        flat = _flat(p)
+        assert "`value: 1000000`" in flat, f"{p.name} must state value: 1000000 in the usage assumption"
+        assert "1,000,000 events/month" in flat, f"{p.name} must state the 1,000,000 events/month default"
+    # The shared source-of-truth frames it as the shared low-band default so runs are identical.
+    assert "shared default is **1,000,000 events/month" in _read(SHARED_CORE)
+    assert "price this line identically" in _flat(SHARED_CORE)
+
+
+def test_worm_two_step_opt_out_is_documented_on_gcp() -> None:
+    """P3 (folded in, adjacent to the CloudTrail fix): because the WORM variables carry no default,
+    deleting compliance.tf (the documented opt-out) also requires removing records_bucket_name /
+    records_retention_years from variables.tf, or `terraform plan -input=false` fails with
+    "No value for required variable". gcp documents this two-step opt-out in both producer files."""
+    for p in (GCP_GEN_INFRA, GCP / "references" / "phases" / "generate" / "generate-artifacts-docs.md"):
+        flat = _flat(p)
+        assert "two-step opt-out" in flat, f"{p.name} must document the two-step WORM opt-out"
+        assert "records_bucket_name" in flat and "records_retention_years" in flat
+        assert "No value for required variable" in flat
+
+
+def test_fips_region_skip_is_mirrored_on_report_and_evidence() -> None:
+    """Fix 2 (round 2, P3): a govtech FIPS control skipped because the target Region has no FIPS
+    endpoints must be reported as NOT emitted (with reason) and recorded emitted:false in the
+    evidence file, so the report never presents FIPS as active when the provider line was not
+    written."""
+    report = _flat(GCP_GEN_REPORT)
+    assert "FIPS endpoints are a conditional emission" in report
+    assert "skipped because `target_region` has no FIPS endpoints" in report
+    assert "`emitted: false`" in report
+    infra = _flat(GCP_GEN_INFRA)
+    # The skip is recorded in the Part 8 shape: an environmental-skip controls[] row, not human_required[].
+    assert "environmental-skip `controls[]` row" in infra
+    assert "`emitted: false`, `terraform_resource: null`, and a `reason` naming the non-FIPS Region" in infra
+    assert "the evidence file and the report agree it was not applied" in infra
+    assert "not** a\n  `human_required[]` item" in _read(GCP_GEN_INFRA)

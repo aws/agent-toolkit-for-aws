@@ -6,11 +6,17 @@ This script uses the AgentCore SDK for the data plane:
   - one payment instrument (wallet) per end user
   - optionally one budget-bounded payment session
 
+AWS Billing (--aws-billing) uses the service-managed instrument ID
+aws.agentcorepayments.awsbilling.v1, so the script creates only the session and
+needs no --email or connector.
+
 Usage:
   python setup_payment_user.py --user-id alice --email alice@example.com \
       [--manager-arn ...] [--connector-id ...] [--target staging]
   python setup_payment_user.py --user-id alice --session-only \
       --instrument-id <id> --budget 5 [--target staging]
+  python setup_payment_user.py --aws-billing --user-id alice --budget 5 \
+      [--manager-arn ...] [--target staging]
 
 Manager ARN / connector ID are read from `agentcore status --target <target> --json`
 for v1 projects. The default target is "default".
@@ -22,6 +28,9 @@ import subprocess
 import sys
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+
+AWS_BILLING_INSTRUMENT_ID = "aws.agentcorepayments.awsbilling.v1"
+
 
 def _from_deployed_state(target="default", manager_arn=None):
     """Discover only an unambiguous manager/connector pair for the selected target."""
@@ -92,6 +101,8 @@ def main():
     ap.add_argument("--session-only", action="store_true",
                     help="Create a session for an existing instrument after delegation and funding")
     ap.add_argument("--instrument-id", help="Existing instrument ID (required with --session-only)")
+    ap.add_argument("--aws-billing", action="store_true",
+                    help="AWS Billing: create only a session (--budget required); the instrument is service-managed")
     ap.add_argument("--expiry-minutes", type=int, default=60, help="Session expiry, 15-480")
     ap.add_argument("--network", default="ETHEREUM", help="Wallet network family: ETHEREUM or SOLANA")
     ap.add_argument("--manager-arn", default=os.environ.get("PAYMENT_MANAGER_ARN"))
@@ -100,7 +111,12 @@ def main():
     ap.add_argument("--target", default=os.environ.get("AGENTCORE_TARGET", "default"),
                     help="AgentCore deployment target used for status discovery")
     args = ap.parse_args()
-    if args.session_only:
+    if args.aws_billing:
+        if args.session_only or args.instrument_id:
+            ap.error("--aws-billing uses the service-managed instrument; omit --session-only and --instrument-id")
+        if not args.budget:
+            ap.error("--aws-billing requires --budget: an AWS Billing session is the only spend limit")
+    elif args.session_only:
         if not args.instrument_id or not args.budget:
             ap.error("--session-only requires --instrument-id and --budget")
     elif not args.email:
@@ -115,15 +131,20 @@ def main():
         if not sys.stdin.isatty():
             sys.exit("Session creation requires a human typing 'approve' at an interactive terminal.")
         print(f"Payment session: user={args.user_id}, budget={args.budget} USD, expiry={args.expiry_minutes} minutes")
+        if args.aws_billing:
+            print("AWS Billing: the agent can buy from AWS Marketplace sellers without per-payment approval, "
+                  "up to this budget. The charges appear on your AWS bill.")
         if input("Type 'approve' to continue: ").strip() != "approve":
             sys.exit("Payment session creation cancelled.")
 
     manager_arn, connector_id = args.manager_arn, args.connector_id
-    if not manager_arn or not connector_id:
+    # Only a new wallet instrument needs a connector; a session (or AWS Billing) needs just the manager.
+    needs_connector = not (args.session_only or args.aws_billing)
+    if not manager_arn or (needs_connector and not connector_id):
         ds_arn, ds_conn = _from_deployed_state(args.target, manager_arn)
         manager_arn = manager_arn or ds_arn
         connector_id = connector_id or ds_conn
-    if not manager_arn or (not args.session_only and not connector_id):
+    if not manager_arn or (needs_connector and not connector_id):
         sys.exit("Could not resolve a unique payment manager and connector for this target. Pass "
                  "--manager-arn and, when creating an instrument, --connector-id; or check "
                  "`agentcore status --target <target> --json` in the deployed project.")
@@ -135,7 +156,9 @@ def main():
 
     wallet_address = None
     redirect_url = None
-    if args.session_only:
+    if args.aws_billing:
+        instrument_id = AWS_BILLING_INSTRUMENT_ID
+    elif args.session_only:
         instrument_id = args.instrument_id
     else:
         # Data plane: per-user instrument (wallet). Email -> linkedAccounts.
@@ -166,16 +189,20 @@ def main():
         session_id = session["paymentSessionId"]
 
     print("Instrument ID :", instrument_id)
-    print("Wallet address:", wallet_address)
+    if not args.aws_billing:
+        print("Wallet address:", wallet_address)
     print("Session ID    :", session_id or "(none - create an approved session before spending)")
-    print("\nExport these for the x402 tool (Step 8):")
+    print(f"\nExport these for the x402 tool ({'Step B5' if args.aws_billing else 'Step 8'}):")
     print(f"  export PAYMENT_MANAGER_ARN={manager_arn}")
     print(f"  export PAYMENT_INSTRUMENT_ID={instrument_id}")
     if session_id:
         print(f"  export PAYMENT_SESSION_ID={session_id}")
     print(f"  export PAYMENT_USER_ID={args.user_id}")
     print(f"  export AWS_REGION={region}")
-    if not args.session_only:
+    if args.aws_billing:
+        print(f"\nAWS Billing: charges up to USD {args.budget} in this session appear on your AWS bill. "
+              "No delegation or funding is needed.")
+    elif not args.session_only:
         print("\nOne-time per wallet:")
         if redirect_url:
             print(f"  1. Delegation (Coinbase): visit {redirect_url}, log in, grant access to {wallet_address}")

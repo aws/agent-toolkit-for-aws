@@ -26,12 +26,18 @@ that gap without inventing new wording.
 
 ## CQ0 — Vertical / industry sector (asked **before** Q2)
 
-A skill that also vendors `compliance/compliance-core.md` presents this one terse
-question **before** Q2, so its answer can _suggest_ — never confirm — the likely
-regime. It is **ESSENTIAL-when-asked but defaultable**: a skip records
-`vertical: "general"`, which adds no vertical controls, so downstream is identical to
-a run that never asked. A skill that does not vendor `compliance-core.md` omits CQ0
-entirely; Q2's behaviour and default are unchanged either way.
+A skill **that wires the vertical layer** — its Clarify phase presents CQ0 and its
+Generate phase emits the Part 8 evidence artifact (`compliance-evidence.json`) —
+presents this one terse question **before** Q2, so its answer can _suggest_ — never
+confirm — the likely regime. The condition is **source-cloud-agnostic**: it is keyed
+on the skill's **own phase wiring**, not on which cloud the workload is leaving, so CQ0
+fires for exactly those skills whose Clarify and Generate phases wire it — no more, no
+less. It is **ESSENTIAL-when-asked but defaultable**: a skip records
+`vertical: "general"`, which adds no vertical controls, so downstream is identical to a
+run that never asked. A skill that vendors `compliance-core.md` but does **not** wire
+those phase files (no CQ0 in its Clarify phase, no evidence artifact in its Generate
+phase) omits CQ0 entirely — vendoring the reference is not itself the trigger; Q2's
+behaviour and default are unchanged either way.
 
 > What industry or sector does this workload primarily serve?
 >
@@ -145,19 +151,24 @@ Each skill's `clarify-global.md` (or equivalent) supplies:
    supplements (does not replace) the impact table above.
 2. **Cross-check with other answers** — e.g. GCP's flow cross-checks a GDPR
    answer against the region-geography question jointly.
-3. **Vertical question (optional, reusable).** A skill that also vendors
-   `compliance/compliance-core.md` presents **CQ0** before Q2 and uses its
+3. **Vertical question (optional, reusable).** A skill that **wires the
+   vertical layer** — its Clarify phase presents CQ0 and its Generate phase
+   emits the Part 8 evidence artifact — presents **CQ0** before Q2 and uses its
    answer to pre-highlight the matching Q2 option(s) (never to auto-confirm
    Q2). It records `design_constraints.vertical`; a skip defaults to
-   `general`. A skill that does not vendor `compliance-core.md` omits CQ0.
+   `general`. A skill that vendors `compliance-core.md` but does not wire those
+   phase files omits CQ0.
 4. **Compliance follow-up (optional, reusable).** A skill that also vendors
    `compliance/compliance-core.md` presents its CQ1–CQ4 data-handling
    follow-up (data classification, key management, audit-log retention,
    network isolation) **only when this question resolves to a real regime**
-   (not `["unknown"]` or `[]`). Those answers drive the skill's
-   `compliance.tf`, its Estimate `compliance_posture` cost group, and the
-   report's compliance posture block. A skill that does not vendor
-   `compliance-core.md` simply omits the follow-up — this question's
-   behaviour and default are unchanged either way. When `vertical ≠ general`,
+   (not `["unknown"]` or `[]`). This follow-up pre-dates the vertical layer and
+   is **independent of CQ0**: it fires for any regime-bearing run that vendors
+   `compliance-core.md`, whether or not the skill wires CQ0. Those answers drive
+   the skill's `compliance.tf`, its Estimate `compliance_posture` cost group, and
+   the report's compliance posture block. A skill that does not vendor
+   `compliance-core.md` simply omits the follow-up — this question's behaviour
+   and default are unchanged either way. When
+   `vertical ≠ general`,
    `compliance-core.md` Part 2b biases any CQ1–CQ4 answer the user skips and
    Part 3b adds the vertical control matrix.

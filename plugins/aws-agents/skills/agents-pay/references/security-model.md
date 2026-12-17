@@ -8,7 +8,7 @@ anything in `scripts/` — several behaviors that look over-cautious are load-be
 Worth stating before anything else, because there is an adjacent skill that looks like
 it does the same job.
 
-| | `agents-build` → `references/payments.md` | `agents-pay` (this skill) |
+| | `agents-build` → `references/payments/microtransactions.md` | `agents-pay` (this skill) |
 |---|---|---|
 | Question | "How do I give the agent I am **building** the ability to pay?" | "This agent needs to pay for this **now**" |
 | When | Build time, in a product being shipped | Run time, in the session at hand |
