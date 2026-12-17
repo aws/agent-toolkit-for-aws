@@ -34,11 +34,6 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCHEMAS_ROOT = REPO_ROOT / "tools" / "schemas"
-SCHEMA_DIR = SCHEMAS_ROOT / "1.0.0"
-
-AP_VERSION = "1.0.0"
-PLUGIN_SCHEMA_ID = f"https://agent-plugins.org/schemas/{AP_VERSION}/plugin.schema.json"
-MCP_SCHEMA_ID = f"https://agent-plugins.org/schemas/{AP_VERSION}/mcp.schema.json"
 
 # Agent Plugins versions with vendored schemas under tools/schemas/<version>/.
 # 1.1.0 adds portable hooks (root hooks.json); clients such as Kiro CLI 3.9.0+
@@ -49,6 +44,7 @@ HOOKS_MIN_VERSION = "1.1.0"
 
 def schema_id(version: str, component: str) -> str:
     return f"https://agent-plugins.org/schemas/{version}/{component}.schema.json"
+
 
 ALLOWED_SKILL_FIELDS = {
     "name", "description", "license", "allowed-tools", "metadata", "compatibility",
@@ -65,7 +61,7 @@ def error(msg: str) -> None:
     print(f"  ERROR: {msg}", file=sys.stderr)
 
 
-def load_schema(name: str, version: str = AP_VERSION) -> dict:
+def load_schema(name: str, version: str = SUPPORTED_VERSIONS[0]) -> dict:
     return json.loads((SCHEMAS_ROOT / version / name).read_text())
 
 
@@ -136,7 +132,7 @@ def validate_plugin_dir(plugin_dir: Path, schemas: dict[str, dict[str, dict]]) -
     if version is None:
         allowed = ", ".join(schema_id(v, "plugin") for v in SUPPORTED_VERSIONS)
         error(f"{rel}/plugin.json: $schema must be one of {allowed}")
-        version = AP_VERSION
+        version = SUPPORTED_VERSIONS[0]
     plugin_schema = schemas[version]["plugin"]
     mcp_schema = schemas[version]["mcp"]
     mcp_schema_id = schema_id(version, "mcp")

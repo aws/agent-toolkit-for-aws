@@ -80,5 +80,14 @@ class TestSecretSafetyHook(unittest.TestCase):
         self.assertEqual((proc.returncode, proc.stdout), (0, ""))
 
 
+class TestKiroSteering(unittest.TestCase):
+    def test_steering_matches_root_rules(self):
+        # Symlinks are banned under plugins/, so the Kiro steering file is a copy.
+        self.assertEqual(
+            (REPO_ROOT / "rules" / "aws-agent-rules.md").read_text(),
+            (REPO_ROOT / "plugins" / "aws-core" / "dev.kiro" / "steering" / "aws-agent-rules.md").read_text(),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

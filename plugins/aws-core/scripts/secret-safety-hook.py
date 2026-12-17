@@ -1,27 +1,11 @@
 #!/usr/bin/env python3
-"""Agent Plugins 1.1 PreToolUse handler: block direct secret fetching.
+"""Agent Plugins 1.1 PreToolUse hook: block direct secret fetching.
 
-Portable wrapper around the Claude Code hook in
-com.anthropic.claude-code/hooks/secret-safety.py, so both clients share one
-set of detection rules and cannot drift. Wired up by the root hooks.json,
-which clients that implement Agent Plugins 1.1 hooks (for example Kiro CLI
-3.9.0+) load.
-
-The wrapper:
-  1. reads the Agent Plugins PreToolUse event from stdin,
-  2. maps it to the Claude Code input shape the shared rules expect
-     (portable tool_profile first, then client-native tool names),
-  3. runs the shared rules, and
-  4. prints the Agent Plugins deny result ({"decision": "deny", "reason": ...})
-     or nothing (no opinion).
-
-Agent Plugins treats a nonzero exit or any other stdout as a handler failure,
-so every path here exits 0 and prints either nothing or one deny object.
-
-Set AWS_CORE_HOOK_LOG to a file path to append one line per invocation (for
-debugging; off by default), and AWS_CORE_HOOK_LOG_EVENTS=1 to include the
-full event. Clients may not pass ambient environment variables to handlers,
-so the log is best-effort.
+Adapts the event to the Claude Code input shape and runs the shared rules in
+com.anthropic.claude-code/hooks/secret-safety.py, so both clients use one set
+of detection rules. Prints {"decision": "deny", "reason": ...} to deny, or
+nothing for no opinion. Always exits 0: Agent Plugins treats a nonzero exit or
+other stdout as a handler failure.
 """
 
 import contextlib
@@ -30,24 +14,13 @@ import io
 import json
 import os
 import sys
-import time
 from pathlib import Path
 
 PLUGIN_ROOT = Path(os.environ.get("PLUGIN_ROOT") or Path(__file__).resolve().parent.parent)
 SHARED_RULES = PLUGIN_ROOT / "com.anthropic.claude-code" / "hooks" / "secret-safety.py"
 
-# Client-native shell tool names. Used only when the client sends no portable
-# tool_profile. Kiro CLI V3 reports execute_bash / execute_pwsh.
+# Client-native shell tool names, used when the client sends no portable tool_profile.
 _SHELL_TOOL_NAMES = ("execute_bash", "execute_pwsh", "execute_cmd", "shell", "bash", "Bash")
-
-
-def _log(entry):
-    path = os.environ.get("AWS_CORE_HOOK_LOG")
-    if not path:
-        return
-    with contextlib.suppress(OSError):
-        with open(path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **entry}) + "\n")
 
 
 def _load_rules():
@@ -126,15 +99,6 @@ def main():
     if not isinstance(event, dict) or event.get("hook_event_name", "PreToolUse") != "PreToolUse":
         sys.exit(0)
     reason = evaluate(event)
-    entry = {
-        "tool_name": event.get("tool_name"),
-        "profile": (event.get("tool_profile") or {}).get("name"),
-        "decision": "deny" if reason else "none",
-    }
-    # Full event only on explicit request: tool input can hold sensitive data.
-    if os.environ.get("AWS_CORE_HOOK_LOG_EVENTS") == "1":
-        entry["event"] = event
-    _log(entry)
     if reason:
         json.dump({"decision": "deny", "reason": reason}, sys.stdout)
     sys.exit(0)
