@@ -14,7 +14,7 @@
 
 **The inflection point**: Lambda becomes expensive relative to containers at ~$300-500/month in Lambda spend with predictable, sustained traffic. At that point, a single Fargate task running 24/7 is cheaper.
 
-For event-driven GPU inference, media processing, or rendering, package the Event Function as an OCI image and deploy it on a G-series Lambda Managed Instances capacity provider. Budget for the underlying EC2 capacity, the management fee, and Lambda requests. A published GPU function version keeps one execution environment, and its GPU instance, running by default, so it bills with no traffic; set the minimum to 0 to [scale to zero](https://docs.aws.amazon.com/lambda/latest/dg/lambda-managed-instances-scaling.html) if cold starts are acceptable. Check G-series quota and Region availability before choosing this option. [AWS announcement](https://aws.amazon.com/blogs/aws/aws-lambda-now-supports-gpu-instances-for-event-functions-on-lambda-managed-instances/)
+For event-driven GPU inference, media processing, or rendering, package the Event Function as an OCI image and deploy it on a G-series Lambda Managed Instances capacity provider. Budget for the underlying EC2 capacity, the management fee, and Lambda requests. A published GPU function version keeps one execution environment, and its GPU instance, running by default, so it bills with no traffic; set the minimum to 0 to [scale to zero](https://docs.aws.amazon.com/lambda/latest/dg/lambda-managed-instances-scaling.html) if callers can retry through a few minutes of throttling (HTTP 429) while the first environment starts. Check G-series quota and Region availability before choosing this option. [AWS announcement](https://aws.amazon.com/blogs/aws/aws-lambda-now-supports-gpu-instances-for-event-functions-on-lambda-managed-instances/)
 
 ## Startup Cost Traps
 
@@ -40,7 +40,8 @@ For event-driven GPU inference, media processing, or rendering, package the Even
 | ---------------------------------------------------------------- | ------------------------------------------------- |
 | Monthly Lambda bill > $500 with predictable traffic              | Evaluate ECS Fargate — likely 40-60% cheaper      |
 | P99 latency >2s due to cold starts on critical path              | Add Provisioned Concurrency OR move to containers |
-| On-demand Event Functions, or Managed Instances invocations that are synchronous or come from Amazon MQ or Amazon DocumentDB, exceeding the 30-min execution timeout | Move to ECS tasks, split the work with Step Functions, or checkpoint it as steps with [Lambda durable functions](https://docs.aws.amazon.com/lambda/latest/dg/durable-functions.html) (each step still runs within the function timeout) |
+| On-demand Event Functions, or synchronous invocations on Managed Instances, exceeding the 30-min execution timeout | Move to ECS tasks, split the work with Step Functions, or checkpoint it as steps with [Lambda durable functions](https://docs.aws.amazon.com/lambda/latest/dg/durable-functions.html) (each step still runs within the function timeout) |
+| Invocations from Amazon MQ or Amazon DocumentDB event source mappings exceeding 14 minutes, on demand or on Managed Instances | Move the consumer to ECS tasks, or hand the long work off to Step Functions. These sources get neither the 30-minute nor the 90-minute limit. |
 | Asynchronous or event source mapping invocations on Managed Instances, including GPU functions, that need more than 30 minutes (except Amazon MQ and Amazon DocumentDB sources) | Configure up to 90 minutes per invocation. Split longer jobs or use ECS or AWS Batch. |
 | Team spending >20% of time on Lambda packaging/deployment issues | Consider containers for developer experience      |
 | Node.js HTTP server or streaming responses within the request timeout | Consider Web Functions (30s default, 900s maximum); no WebSocket upgrades or guaranteed process lifetime |
@@ -56,4 +57,4 @@ Web Function endpoints [remove `Connection` and `Upgrade` headers](https://docs.
 
 ## Choosing a CPU architecture
 
-For on-demand Event Functions, consider `arm64` when the runtime and native dependencies support it. For GPU-backed Managed Instances, match the OCI image and function architecture to the instance types in the capacity provider. For example, G5, G6, and G6e use `x86_64`.
+For on-demand Event Functions, default to `arm64` (Graviton): 20% cheaper, often faster, and no config change for Python or Node.js. The exception is native binary dependencies compiled for x86. For GPU-backed Managed Instances, match the OCI image and function architecture to the instance types in the capacity provider. For example, G5, G6, and G6e use `x86_64`.
