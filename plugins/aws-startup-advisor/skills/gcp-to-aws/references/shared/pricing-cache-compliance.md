@@ -32,7 +32,7 @@ layer adds; the WORM Object Lock itself is S3 storage only.
 | Metric                | Rate                               | Notes                                                                   |
 | --------------------- | ---------------------------------- | ----------------------------------------------------------------------- |
 | S3 data events        | $0.10 per 100K events              | First copy of each data event; same $0.10/100K as § CloudTrail Data events |
-| Small-startup typical | ~$1–10/mo                          | Usage-driven by object-access volume — state the event count in `usage_assumptions[]` (`line: "cloudtrail_data_events"`, `metric: "data_events"`, `unit: "events/month"`, `source: "default"`) |
+| Small-startup typical | ~$1–10/mo (default **1,000,000 events/mo ≈ $1.00/mo**) | Usage-driven by object-access volume — state the event count in `usage_assumptions[]` (`line: "cloudtrail_data_events"`, `metric: "data_events"`, `value: 1000000`, `unit: "events/month"`, `source: "default"`). The **1,000,000 events/month** default (≈ $1.00/mo at $0.10/100K) is the shared low-band default (compliance-core.md Part 5), so two runs on the same estate price this line identically; use a measured or user-stated figure (with `source` set accordingly) when one exists |
 | Region treatment      | priced at us-east-1 (unmultiplied) | A per-event meter; its regional spread is small, like the other CloudTrail rows — see § Target-Region factors, "Unmultiplied" |
 
 ### AWS Config conformance pack

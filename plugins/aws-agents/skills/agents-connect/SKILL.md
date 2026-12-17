@@ -4,7 +4,9 @@ description: >
   Use when connecting an AgentCore Runtime or Harness to external APIs, MCP
   servers, Lambda tools, or OpenAPI services through Gateway, or controlling
   Gateway tools with Cedar policies. Covers Gateway targets, API keys, OAuth,
-  outbound credentials, and policy engines. For inbound Runtime auth use
+  outbound credentials, and policy engines, plus the AWS Marketplace
+  connector for finding paid x402 APIs and agents ("AWS Marketplace
+  connector", "find paid APIs"). For inbound Runtime auth use
   agents-harden; for private VPC networking use agents-build.
 allowed-tools: Read Grep Glob Bash
 metadata:
@@ -23,6 +25,7 @@ Connect an agent to external tools through AgentCore Gateway and choose outbound
 - Connect an external MCP server, Lambda function, OpenAPI service, or another project Runtime.
 - Add an API key or OAuth credential provider.
 - Restrict tool calls using Cedar policies; load [references/policy.md](references/policy.md).
+- Let the agent search AWS Marketplace for paid x402 APIs and agents it can pay for; load [references/aws-marketplace-connector.md](references/aws-marketplace-connector.md).
 
 For an app calling your agent, use [agents-build integration](../agents-build/references/integrate.md). For a new MCP server project, use `agents-get-started`.
 
@@ -43,6 +46,7 @@ Locate the project Gateway under `agentCoreGateways` and the Runtime or Harness 
 | Lambda function by ARN | `--target-configuration file://<target>.json` with `targetType: "lambdaFunctionArn"` |
 | OpenAPI service | `--target-configuration file://<target>.json` with `targetType: "openApiSchema"` |
 | Curated Knowledge Base or web search connector | `agentcore add gateway-connector --gateway <gateway> --name <target> --connector <connector>`; add `--knowledge-base <id>` for a Knowledge Base |
+| AWS Marketplace search (paid x402 APIs and agents) | Not a CLI connector shortcut; see [references/aws-marketplace-connector.md](references/aws-marketplace-connector.md) |
 | AWS SDK call using the Runtime's role | Call the AWS SDK directly from agent code |
 
 The v1 shortcut uses `--endpoint` or `--runtime`. The v0 `--type`, `--lambda-arn`, `--schema`, and `--tool-schema-file` flags are gone. For full target configuration, include `name`, `targetType`, and the type's required fields in the JSON file. Do not combine `--target-configuration` with shortcut `--name` or `--outbound-auth` flags; authentication goes inside the JSON object in that form. Run `agentcore add gateway-target --help` when adapting a target schema. `agentcore build` validates a target after its referenced credentials have been deployed.

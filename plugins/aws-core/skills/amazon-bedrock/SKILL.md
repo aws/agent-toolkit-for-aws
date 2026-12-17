@@ -357,7 +357,7 @@ You MUST read the linked reference file for the relevant service before respondi
 | **Memory** | Short-term (multi-turn) and long-term (cross-session) agent memory; share memory across agents | [memory & observability](references/agentcore-memory-observability.md) |
 | **Identity** | Agent authentication with external IdPs (Okta, Entra ID, Cognito); act on behalf of users | [credentials & security](references/agentcore-credentials-and-security.md) |
 | **Policy** | Enforce agent boundaries with natural language or Cedar rules; intercepts Gateway tool calls | Refer to the [AWS documentation on AgentCore Policy](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy.html) |
-| **Payments** | Enable agents to pay for x402-protected APIs, MCP tools, and content via microtransactions (Coinbase CDP, Stripe Privy) | [payments procedure](references/agentcore-payments.md) |
+| **Payments** | Enable agents to pay for x402-protected APIs, MCP tools, and content via microtransactions (Coinbase CDP, Stripe Privy); for AWS Billing and for buyers paying your business (Amazon Pay, Stripe, PayPal checkout), use the `agents-build` skill | [payments procedure](references/agentcore-payments.md) |
 | **Observability** | Trace, debug, and monitor agent execution (OTEL, CloudWatch) | [memory & observability](references/agentcore-memory-observability.md) |
 | **Registry** | Catalog and discover agents, MCP servers, tools, and skills across your org | [registry & evaluations](references/agentcore-registry-evaluations.md) |
 | **Evaluations** | Automated agent quality assessment (LLM-as-a-Judge) | [registry & evaluations](references/agentcore-registry-evaluations.md) |

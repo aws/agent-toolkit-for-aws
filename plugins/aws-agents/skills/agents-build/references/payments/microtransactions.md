@@ -1,20 +1,42 @@
-# payments
+# payments: microtransactions
 
-Add AgentCore Payments to an existing agent. This reference covers the v1 CLI provisioning path and Runtime wiring. For the detailed human operated setup and IAM role split, use the bundled `agents-pay` [setup](../../agents-pay/references/setup.md) and [operator guide](../../agents-pay/references/operator-guide.md). The SDK based payment code below remains applicable after the resources are deployed.
+Add AgentCore Payments to an existing agent so that the agent can pay for x402- and MPP-protected APIs, MCP tools, and web content with microtransactions. The agent pays in one of two ways:
+
+- **Stablecoin wallet** (Coinbase CDP or Stripe Privy): each end user gets an embedded crypto wallet that the agent pays from.
+- **AWS Billing**: the agent pays AWS Marketplace sellers that accept x402, and the charges appear on the AWS bill of the account that owns the payment manager. No wallet, delegation, or funding is needed. See [AWS Billing path](#aws-billing-path).
+
+To accept payments **from** buyers instead (Amazon Pay, Stripe, or PayPal checkout with payment intents and buyer approval), use [`agentic-commerce.md`](agentic-commerce.md).
+
+This reference covers the v1 CLI provisioning path and Runtime wiring. For the detailed human operated setup and IAM role split, use the bundled `agents-pay` [setup](../../../agents-pay/references/setup.md) and [operator guide](../../../agents-pay/references/operator-guide.md). The SDK based payment code below remains applicable after the resources are deployed.
 
 ## When to use
 
 - Wire a Strands or LangGraph Runtime to x402 or MPP payments.
 - Add an AgentCore payment manager and connector to a v1 project.
+- Let the agent pay AWS Marketplace sellers with AWS Billing, with the charges on your AWS bill and no crypto wallet.
 - Debug a 402 challenge after the payment resources exist.
+
+Do not use this reference to accept payments from buyers (checkout, Amazon Pay, Stripe card payments, PayPal); use [`agentic-commerce.md`](agentic-commerce.md).
 
 ## Process
 
 ### Step 0: Check the CLI and project
 
-Require `agentcore --version` at v1.0 or later. Read `agentcore/agentcore.json`; a v1 project has `"version": 2` and payment managers in `payments`. Read `agentcore/aws-targets.json` and select the deployment target, account, and region for all later commands. A v0 project must be committed and migrated first: review `agentcore migrate`, then apply the reviewed plan with `agentcore migrate --yes`. If there is no project and one is needed, use `agentcore create --name PaymentsProject --template empty`. A Strands Runtime project can instead start with `--template agent-python-strands`.
+Require `agentcore --version` at v1.0 or later; an AWS Billing connector (`--aws-billing`) needs v1.4.0 or later. The payment data-plane calls need `bedrock-agentcore>=1.29.0` and `botocore>=1.44.15` (`pip install --upgrade "bedrock-agentcore>=1.29.0" "botocore>=1.44.15"`); older versions don't have the payment session, `ProcessPayment`, or AWS Billing operations. Read `agentcore/agentcore.json`; a v1 project has `"version": 2` and payment managers in `payments`. Read `agentcore/aws-targets.json` and select the deployment target, account, and region for all later commands. A v0 project must be committed and migrated first: review `agentcore migrate`, then apply the reviewed plan with `agentcore migrate --yes`. If there is no project and one is needed, use `agentcore create --name PaymentsProject --template empty`. A Strands Runtime project can instead start with `--template agent-python-strands`.
 
 Choose the Runtime framework by reading its code and `runtimes[]` entry. The CLI does not wire the payment plugin into the Runtime source; Step 5 is still required.
+
+### Step 0a: Choose the payment type
+
+Decide from the request which way money flows, and route before anything else:
+
+| Signal in the request | Path |
+|---|---|
+| The agent pays for APIs or content from a wallet: x402, MPP, 402, stablecoin, USDC, wallet, Coinbase, Privy, Tempo | Stablecoin wallet: continue with Step 1 |
+| The agent pays and the charge goes on the AWS bill: AWS Billing, AWS Marketplace seller, no wallet, an `aws:base` quote | [AWS Billing path](#aws-billing-path) |
+| Buyers pay the developer's business: accept payments, checkout, sell, merchant, shopping agent, Amazon Pay, PayPal, Stripe card payments, payment intent, buyer approval | Stop here and load [`agentic-commerce.md`](agentic-commerce.md) |
+
+If the request is ambiguous ("add payments to my agent", or "Stripe" alone), ask one question: "Should your agent pay for APIs or content from a stablecoin wallet, pay AWS Marketplace sellers on your AWS bill, or accept payments from buyers?"
 
 ### Step 1: Select provider and authenticate the operator
 
@@ -118,7 +140,7 @@ The middleware wraps ALL tool calls, detects 402 from any response format (no `P
 
 Payments are wired with a small local tool, not a framework-specific plugin — so the same code works in any framework.
 
-1. **Copy [`scripts/process_payment_tool.py`](../scripts/process_payment_tool.py) into the agent project.** It exposes `x402_fetch(url, method="GET")`, which on a `402` calls the SDK's `PaymentManager.generate_payment_header` — the SDK validates the 402, selects the network, processes the payment, and builds the version-aware proof (v1 `X-PAYMENT` / v2 `PAYMENT-SIGNATURE`) — then retries with a fresh client. Base Sepolia settlement is intermittently transient (the header is valid but the paid retry still returns 402), so the tool re-runs the settle+replay flow up to `X402_MAX_PAYMENT_ATTEMPTS` times (default 5, env-overridable) before giving up. It reuses a single idempotency token across those retries, so `ProcessPayment` stays idempotent — every attempt replays the same on-chain authorization/nonce and the user is never charged twice (a retry either settles the not-yet-settled payment or, if it was already settled, reverts on-chain). It reads its config from environment variables (set in Step 8): `PAYMENT_MANAGER_ARN`, `PAYMENT_INSTRUMENT_ID`, `PAYMENT_SESSION_ID`, `PAYMENT_USER_ID`, `AWS_REGION`.
+1. **Copy [`scripts/payments/process_payment_tool.py`](../../scripts/payments/process_payment_tool.py) into the agent project.** It exposes `x402_fetch(url, method="GET", json_body=None)` (pass `method="POST"` and a `json_body` object for endpoints that take a JSON body; the same body goes with the paid retry), which on a `402` calls the SDK's `PaymentManager.generate_payment_header` — the SDK validates the 402, selects the network, processes the payment, and builds the version-aware proof (v1 `X-PAYMENT` / v2 `PAYMENT-SIGNATURE`) — then retries with a fresh client. Base Sepolia settlement is intermittently transient (the header is valid but the paid retry still returns 402), so the tool re-runs the settle+replay flow up to `X402_MAX_PAYMENT_ATTEMPTS` times (default 5, env-overridable) before giving up. It reuses a single idempotency token across those retries, so `ProcessPayment` stays idempotent — every attempt replays the same on-chain authorization/nonce and the user is never charged twice (a retry either settles the not-yet-settled payment or, if it was already settled, reverts on-chain). It reads its config from environment variables (set in Step 8): `PAYMENT_MANAGER_ARN`, `PAYMENT_INSTRUMENT_ID`, `PAYMENT_SESSION_ID`, `PAYMENT_USER_ID`, `AWS_REGION`. The Region comes from the manager ARN; `AWS_REGION` is used only without one. When `PAYMENT_INSTRUMENT_ID` is the AWS Billing instrument ID, the same tool pays with AWS Billing instead (see [AWS Billing path](#aws-billing-path)).
 
 2. **Register `x402_fetch` as a tool** in the agent's framework. The tool function is identical; only the registration decorator differs:
 
@@ -151,10 +173,10 @@ The agent calls `x402_fetch` instead of a generic HTTP tool; payment is handled 
 
 ### Step 6: Provision the per-user instrument (SDK script — data plane) — human operator runs
 
-The instrument (per-user wallet) and session (budget-bounded spend window) are data-plane resources — the v1 CLI can inspect them with `agentcore payment instrument` and `agentcore payment session`, while creation remains an SDK workflow. The human operator obtains the **user id** and **email** and runs this skill's [`scripts/setup_payment_user.py`](../scripts/setup_payment_user.py) from the AgentCore project root, using its absolute path so the CLI can find the project. Use the separate ManagementRole described in the `agents-pay` operator guide; do not give its session-creation permission to the payment-capable Runtime. Select the same target used for deployment; the script discovers the manager ARN and connector ID from `agentcore status --target <target> --json`:
+The instrument (per-user wallet) and session (budget-bounded spend window) are data-plane resources — the v1 CLI can inspect them with `agentcore payment instrument` and `agentcore payment session`, while creation remains an SDK workflow. The human operator obtains the **user id** and **email** and runs this skill's [`scripts/payments/setup_payment_user.py`](../../scripts/payments/setup_payment_user.py) from the AgentCore project root, using its absolute path so the CLI can find the project. Use the separate ManagementRole described in the `agents-pay` operator guide; do not give its session-creation permission to the payment-capable Runtime. Select the same target used for deployment; the script discovers the manager ARN and connector ID from `agentcore status --target <target> --json`:
 
 ```bash
-python /absolute/path/to/agents-build/scripts/setup_payment_user.py \
+python /absolute/path/to/agents-build/scripts/payments/setup_payment_user.py \
   --user-id alice --email alice@example.com --target <target>
 ```
 
@@ -251,7 +273,7 @@ Using the `wallet_address` / `redirect_url` the script printed:
 After the end user completes delegation and funding, the human operator creates a bounded session for the **same user ID** without creating another instrument. Use the instrument ID printed in Step 6:
 
 ```bash
-python /absolute/path/to/agents-build/scripts/setup_payment_user.py \
+python /absolute/path/to/agents-build/scripts/payments/setup_payment_user.py \
   --user-id alice --session-only --instrument-id <instrument-id> \
   --budget 5 --target <target>
 ```
@@ -297,6 +319,101 @@ For a single-user test of a deployed v1 Runtime, put the values your code reads 
 
 For a multi-user product, resolve these per-user values from your application flow instead of pinning one user's IDs in shared Runtime configuration. The CLI already injects `AGENTCORE_PAYMENT_<MANAGER_NAME>_MANAGER_ARN`, `AGENTCORE_PAYMENT_<MANAGER_NAME>_PROCESS_PAYMENT_ROLE_ARN`, and `AGENTCORE_PAYMENT_<MANAGER_NAME>_AUTO_PAYMENT` (plus `AGENTCORE_PAYMENT_<MANAGER_NAME>_CONNECTOR_ID` when present). Read the manager ARN from that injected variable in agent code, or set the `PAYMENT_MANAGER_ARN` value read by the examples in `envVars` using `agentcore status --target <target> --json`. The CLI also grants payment IAM permissions; inspect the deployed Runtime role before treating it as a separated ProcessPaymentRole, because v1.0.1 can grant `CreatePaymentSession`. `export` in the operator's shell affects local runs only; it does not configure the deployed Runtime. Run the agent directly, through `agentcore dev`, or through `agentcore invoke`; a successful run shows a 402 challenge followed by settlement and a 200 retry.
 
+### AWS Billing path
+
+With an AWS Billing connector, the agent pays AWS Marketplace sellers that accept x402, and AWS bills the charges to the AWS account that owns the payment manager. The seller's `402 Payment Required` response carries a seller-signed quote in an `accepts` entry whose `network` is `aws:base`. The agent forwards that entry to `ProcessPayment` (`paymentType` `AWS_BILLING_X402`), gets a payment token, and retries the request with it. There is no wallet, no delegation, and no funding:
+
+- **Connector:** an `AwsBilling` connector, with no credential provider. It uses the AWS Marketplace service-linked role `AWSServiceRoleForMarketplaceAgenticCommerce` in your account. A payment manager can have at most one AWS Billing connector.
+- **Instrument:** none to create. Every payment uses the service-managed instrument ID `aws.agentcorepayments.awsbilling.v1`.
+- **Session:** required. The session budget is the spend limit, so the human operator sets it deliberately.
+- **Regions:** every Region where AgentCore Payments is available.
+
+Run Step 0 first, then add the payment manager with the Step 2 `agentcore add payment-manager` command and the project's onboarding tag. Then run B1–B5 instead of the rest of Steps 1–8. If the project already has a wallet connector, add the AWS Billing connector to the same manager. The human stops are B1 (the developer confirms AWS Billing) and B4 (the human operator approves the session).
+
+#### Step B1: Confirm AWS Billing and the service-linked role — developer confirms
+
+Tell the developer what AWS Billing allows, in these words: "With AWS Billing, your agent can make AWS Marketplace purchases on your behalf, without your approval, up to the session spending limit. The charges appear on your AWS bill." Then ask, in one message, for:
+
+- The **user ID** for the session.
+- The **session budget** in USD and the **expiry** (15–480 minutes, default 60), for the B4 command the human operator runs.
+- The **seller URL** to test with: an AWS Marketplace seller endpoint whose `402` offers an `aws:base` payment option. If the developer doesn't have one, or wants the agent to find sellers at run time, add the AWS Marketplace connector to a gateway (the **agents-connect** skill's [`references/aws-marketplace-connector.md`](../../../agents-connect/references/aws-marketplace-connector.md)). Its `ListFulfillmentOptions` tool returns each product's endpoint URL.
+
+Check for the service-linked role:
+
+```bash
+aws iam get-role --role-name AWSServiceRoleForMarketplaceAgenticCommerce
+```
+
+If it returns `NoSuchEntity`, ask the developer to approve creating it (once per account), then run:
+
+```bash
+aws iam create-service-linked-role --aws-service-name agentcore-payments.marketplace.amazonaws.com
+```
+
+The caller needs `iam:CreateServiceLinkedRole`; if the developer doesn't have it, an administrator creates the role. An error that the role name has been taken means the role already exists. The identity that deploys the connector also needs `iam:GetRole` on the role. For the policy statements, see [Administrator permissions](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/payments-iam-roles.html#payments-iam-admin).
+
+Create the role **before** deploying. The CLI creates the payment manager and connector in one CloudFormation stack, so a missing role fails `CreatePaymentConnector` and rolls the stack back; on the project's first deploy that removes the manager too. Before redeploying, check `agentcore status --target <target> --json` and keep the manager and onboarding tag in the project. After the developer answers, continue through B2 and B3 without stopping.
+
+#### Step B2: Add the AWS Billing connector and deploy — agent runs
+
+```bash
+agentcore add payment-connector --manager <ManagerName> --name <ConnectorName> --aws-billing
+agentcore deploy --target <target>
+agentcore status --target <target> --json
+```
+
+For a new project with no targets, deploy with `--region <region>` as in Step 3. Confirm the connector with `agentcore payment connector get --manager-id <PAYMENT_MANAGER_ID> --connector-id <PAYMENT_CONNECTOR_ID> --region <target-region> --json`; the manager ID is the last segment of the manager ARN that `agentcore status` reports. The status is `READY`, and `credentialProviderConfigurations` holds a single `awsBilling` entry whose `iamRoleArn` is the service-linked role. (AWS CLI alternative: `aws bedrock-agentcore-control create-payment-connector --payment-manager-id <id> --name <ConnectorName> --type AwsBilling`, with no `--credential-provider-configurations`.)
+
+#### Step B3: Wire the agent — agent runs
+
+Use the framework-agnostic tool (Step 5b) for **every** framework, including Strands and LangGraph. In the agent project's own dependencies (for example `app/<runtime>/pyproject.toml`), require `bedrock-agentcore>=1.29.0` and `botocore[crt]>=1.44.15,<2`, then re-lock in that directory (for example `uv lock --upgrade-package botocore --upgrade-package bedrock-agentcore`): the CLI's Python templates pin `botocore[crt] ~= 1.43.0`, which has no AWS Billing payment type, so `agentcore dev` and the deployed Runtime would fail. The Strands plugin and LangGraph middleware (Step 5a) and the SDK's `generate_payment_header` don't handle AWS Billing payments. Copy [`scripts/payments/process_payment_tool.py`](../../scripts/payments/process_payment_tool.py) and register `x402_fetch` as Step 5b shows. When `PAYMENT_INSTRUMENT_ID` is `aws.agentcorepayments.awsbilling.v1`, `x402_fetch` pays with AWS Billing: it reads the `402` (`PAYMENT-REQUIRED` header or JSON body), forwards the `aws:base` entry unchanged, and retries once with the `PAYMENT-SIGNATURE` header. It never logs or returns the payment token.
+
+#### Step B4: Have the human operator create the payment session
+
+Present this command with the B1 values filled in. The human operator runs it from the AgentCore project root with the ManagementRole from the `agents-pay` operator guide:
+
+```bash
+python /absolute/path/to/agents-build/scripts/payments/setup_payment_user.py \
+  --aws-billing --user-id <user-id> --budget <usd> --expiry-minutes 60 --target <target>
+```
+
+The script creates only the session (`CreatePaymentSession` with `maxSpendAmount` in USD) and prints the `export` lines, with `PAYMENT_INSTRUMENT_ID=aws.agentcorepayments.awsbilling.v1`. As in Step 8, it requires the human operator at an interactive terminal to type `approve` after reviewing the user, budget, and expiry, and it refuses non-interactive invocation; an agent must not run it through its shell. Create a new session when it expires or its budget is spent. Keep `CreatePaymentSession` out of the agent's own role, so the agent can't raise its own limit.
+
+#### Step B5: Set env vars and test — agent runs
+
+Set the five values the script printed (`PAYMENT_MANAGER_ARN`, `PAYMENT_INSTRUMENT_ID`, `PAYMENT_SESSION_ID`, `PAYMENT_USER_ID`, `AWS_REGION`) as in Step 8: `export` them for a local run, or put them in the Runtime's `envVars` and deploy the target for a deployed Runtime. Then prompt the agent with the seller URL from B1:
+
+```
+Fetch <seller URL> and tell me what you find.
+```
+
+A successful run shows `x402_fetch` hitting `402`, `ProcessPayment` returning `PROOF_GENERATED`, and the retry returning `200`, with `"payment_method": "AWS_BILLING_X402"` in the tool result. If the developer has no seller URL yet, stop after B5's env setup and say so: the setup is complete, and the first paid request will exercise the payment.
+
+#### How an AWS Billing payment works (end to end)
+
+```
+Agent calls x402_fetch("https://seller.example.com/data")
+  │
+  ├─ 1. HTTP GET → 402 Payment Required
+  │     PAYMENT-REQUIRED (base64 JSON) or JSON body:
+  │     {"x402Version": 2, "resource": {...}, "accepts": [{"network": "aws:base", "extra": {"quoteToken": "..."}, ...}]}
+  │
+  ├─ 2. ProcessPayment(paymentType="AWS_BILLING_X402",
+  │                    paymentInstrumentId="aws.agentcorepayments.awsbilling.v1",
+  │                    paymentInput.awsBillingX402 = {"version": "2", "payload": <the aws:base entry, unchanged>})
+  │     → status PROOF_GENERATED, paymentOutput.awsBillingX402.paymentToken (a JWT, valid 5 minutes)
+  │
+  ├─ 3. Retry within 5 minutes with  PAYMENT-SIGNATURE: base64({"x402Version": 2, "resource": <from the 402>,
+  │                                   "accepted": <the aws:base entry>, "payload": {"paymentToken": <token>}})
+  │     → 200 OK + paid content. The charge appears on your AWS bill.
+  │
+  └─ 4. Return content to agent
+```
+
+- **Idempotency:** a `ProcessPayment` retry with the same `clientToken` within 8 hours returns the original response and charges the session budget once. Reusing a `clientToken` with a different quote returns a `ConflictException`.
+- **Limits:** a single AWS Billing payment must be greater than USD $0.00 and can't exceed USD $10,000.00. Quotes expire: request the resource again for a new quote. When the service rejects a quote, it consumes no budget.
+- **DPoP (optional):** `paymentInput.awsBillingX402.options.dpopJwk` binds the payment token to an ephemeral elliptic curve key that the agent holds (RFC 9449), so a leaked token can't be replayed without the private key. The provided tool doesn't use it; to add it, generate a P-256 key pair per purchase, pass the public JWK, and send a DPoP proof signed with the private key on the retry.
+
 ## The `upto` scheme and Permit2 allowance
 
 The setup and wiring above are scheme-agnostic: the agent passes through whichever x402 scheme the merchant's `402` advertises. Most endpoints use `exact` (a fixed price known up front). Some use **`upto`**, for metered or usage-based pricing such as pay-per-inference — the agent authorizes a spending ceiling and the merchant settles the actual amount consumed, up to that ceiling. No configuration change is required to pay an `upto` endpoint.
@@ -320,6 +437,10 @@ For the generic `x402_fetch` tool (Step 5b), pass `permit2_allowance_limit="..."
 
 ## Debugging payments
 
+**`AttributeError: ... object has no attribute 'create_payment_session'`** (or `process_payment`, or another payment operation), with current `bedrock-agentcore` and `botocore`:
+
+- A local model override hides the operations: a directory under `~/.aws/models/bedrock-agentcore/` (or `~/.aws/models/bedrock-agentcore-control/`) replaces botocore's own model with an older one. Move or delete that directory, then retry.
+
 **QuickCreate: the Coinbase authorization URL shows "Invalid request" (or does nothing):**
 
 - The `authorizationUrl` is valid for only **10 minutes** and is **single-use** — this error means it expired, was already used, or was consumed by a link preview before you clicked it.
@@ -331,6 +452,7 @@ For the generic `x402_fetch` tool (Step 5b), pass `permit2_allowance_limit="..."
 1. Verify `PAYMENT_MANAGER_ARN` env var is set and not None
 2. Check that the agent is using `x402_fetch` tool (not a generic `http_request`)
 3. Verify the x402 challenge is present in either the response body (`x402Version` + `accepts` fields) or the `payment-required` header
+4. For AWS Billing, check that `PAYMENT_INSTRUMENT_ID` is `aws.agentcorepayments.awsbilling.v1`, that the agent uses `x402_fetch` (Step B3), and that the `402` offers an `aws:base` entry
 
 **ProcessPayment fails with "Failed to obtain resource payment token":**
 
@@ -353,7 +475,7 @@ For the generic `x402_fetch` tool (Step 5b), pass `permit2_allowance_limit="..."
 
 **ProcessPayment succeeds but merchant still returns 402:**
 
-- **Transient on‑chain settlement failure** (common on Base Sepolia): the tool already re‑settles up to `X402_MAX_PAYMENT_ATTEMPTS` times (default 5). If still 402s, raise the cap (`export X402_MAX_PAYMENT_ATTEMPTS=8`) or retry shortly.
+- **Transient on‑chain settlement failure** (common on Base Sepolia): the tool already re‑settles up to `X402_MAX_PAYMENT_ATTEMPTS` times (default 5). If it still returns 402, a payment may have settled, so ask the user before calling it again; a higher cap (`export X402_MAX_PAYMENT_ATTEMPTS=8`) gives later fetches more replays of the same payment.
 - **Cookie contamination**: The retry is sending cookies from the initial 402 request. Ensure you use a fresh httpx client: `httpx.Client(cookies=None).request(...)` — do NOT reuse the same client/session.
 - **Wrong x402 version / header**: The merchant is x402 v2 but the proof was sent as v1 (or vice versa). v1 expects an `X-PAYMENT` header with a flat proof (top-level `scheme`/`network`); v2 expects a `PAYMENT-SIGNATURE` header where `accepted` is a top-level sibling of `payload`, and `payload` holds only `signature` + `authorization` (no top-level `scheme`/`network`). A v2 merchant that receives a v1 `X-PAYMENT` header ignores it and re-issues the same 402 — often with an empty `{}` body and no error, which is hard to diagnose. Read `x402Version` from the challenge (body or `payment-required` header) and build the matching proof.
 - **Proof format mismatch (network field)**: For **v1**, the proof `network` must use the merchant's human label (e.g., `"base-sepolia"` not `"eip155:84532"`). For **v2**, the proof keeps the CAIP-2 identifier from the challenge unchanged (e.g., `"eip155:84532"`). Note: the `ProcessPayment` input always uses CAIP-2 regardless of version — only the proof presented to the merchant differs.
@@ -508,6 +630,51 @@ For the generic `x402_fetch` tool (Step 5b), pass `permit2_allowance_limit="..."
 - **User logged in with wrong email**: The email must match the one passed to `setup_payment_user.py --email`. If mismatched, the instrument points to a different Privy user's wallets. Log out, log back in with the correct email.
 - **Port conflict**: If the agent's own server is on port 3000, the frontend auto-selects another port. Check the terminal output for the actual URL — and allowlist that port (Step 7d), otherwise login fails.
 
+**AWS Billing: `CreatePaymentConnector` (or `agentcore deploy`) fails because the service-linked role `AWSServiceRoleForMarketplaceAgenticCommerce` does not exist:**
+
+- Create it with `aws iam create-service-linked-role --aws-service-name agentcore-payments.marketplace.amazonaws.com` (Step B1), check with `agentcore status --target <target> --json` whether the manager survived the rollback, and deploy the target again.
+- `Not authorized to perform iam:GetRole on the AWS Marketplace service-linked role`: grant the deploying identity `iam:GetRole` on the role.
+
+**AWS Billing: `Payment manager ... already has an AWS Billing connector`:**
+
+- A payment manager can have at most one AWS Billing connector. Use the existing one, or remove it before adding another.
+
+**AWS Billing: a `ValidationException` that names `credentialProviderConfigurations`:**
+
+- AWS Billing connectors don't use a credential provider. Omit `credentialProviderConfigurations` (the CLI `--aws-billing` flag already does).
+
+**AWS Billing: `Payment manager ... has no AWS Billing payment connector`:**
+
+- Add the connector (Step B2) to the manager in `PAYMENT_MANAGER_ARN`.
+
+**AWS Billing: `x402_fetch` returns "The 402 response offers no AWS Billing (aws:base) payment option":**
+
+- The seller's `402` has no `accepts` entry with `network` `aws:base`, so it isn't an AWS Marketplace seller that accepts AWS Billing. Pay it with a wallet instead, or ask the seller for an AWS Billing offer.
+
+**AWS Billing: `Not a valid x402 payload for AWS_BILLING_X402: quoteToken is required`, or `... quoteToken is not a valid AWS Marketplace quote token`, or `quoteToken's signature does not verify against the seller's key`:**
+
+- Forward the seller's `aws:base` `accepts` entry exactly as received, including `extra.quoteToken`. Any change to the quote token invalidates its signature. The same error appears if the AWS Billing instrument ID is used with a payment input other than `awsBillingX402`.
+
+**AWS Billing: `quoteToken has expired. Request a new quote from the seller.`:**
+
+- Request the resource again to get a new quote, then pay the new `accepts` entry. A rejected quote consumes no budget.
+
+**AWS Billing: `The AWS_BILLING connector must use paymentInstrumentId aws.agentcorepayments.awsbilling.v1`, or `... is service-managed and is not supported by this operation`:**
+
+- Set `PAYMENT_INSTRUMENT_ID=aws.agentcorepayments.awsbilling.v1` for AWS Billing payments. The ID works only with `ProcessPayment`: `GetPaymentInstrument`, `GetPaymentInstrumentBalance`, and `DeletePaymentInstrument` reject it.
+
+**AWS Billing: the price is `0` or exceeds the maximum, or `The product in quoteToken was not found in AWS Marketplace`:**
+
+- A payment must be more than USD $0.00 and at most USD $10,000.00. For a product that isn't found, the seller's listing isn't available to your AWS account: ask the seller to make the product available to your account.
+
+**AWS Billing: `AWS Billing payment was throttled` or `AWS Billing payment failed. Please try again.`:**
+
+- Retry with exponential backoff. If you call `ProcessPayment` yourself, reuse the **same** `clientToken`, so the session budget is charged once. `x402_fetch` makes one attempt per call, with a new `clientToken` each time, so call it again only after a backoff.
+
+**AWS Billing: the paid retry still returns `402`:**
+
+- Retry within 5 minutes of `ProcessPayment`; the payment token expires after that. Send the token only in a v2 `PAYMENT-SIGNATURE` header built from the same `aws:base` entry. If the seller still refuses, request a new quote.
+
 **None of the errors above match what you are seeing?**
 
 - Check the **CloudTrail** logs to debug further. Every `bedrock-agentcore` control-plane and data-plane call (`CreatePaymentManager`, `CreatePaymentConnector`, `ProcessPayment`, …) is recorded there with the exact request, the authenticated caller identity, and the real `errorCode` / `errorMessage`. Find the failing call in CloudTrail (Event history, or your trail's S3 / CloudWatch Logs destination) — the underlying error and principal there usually pinpoint the permission, resource-id, or input mismatch that the surfaced error only summarizes.
@@ -518,10 +685,12 @@ For the generic `x402_fetch` tool (Step 5b), pass `permit2_allowance_limit="..."
 - **Credential rotation**: Rotate payment provider credentials periodically. Recreate the credential provider with updated values.
 - **Budget/spend limits**: Use Payment Session `expiryTimeInMinutes` and per-session budget controls to prevent runaway payments.
 - **Audit logging**: Verify CloudTrail is logging all `bedrock-agentcore` API calls, especially `ProcessPayment`. For production, set up a CloudWatch alarm for failed payment attempts as a potential abuse indicator.
-- **SSRF mitigation**: The `x402_fetch` tool enforces HTTPS-only and blocks private IP ranges to prevent fetching internal endpoints.
+- **SSRF mitigation**: The `x402_fetch` tool accepts only HTTPS URLs, resolves the host once, rejects it if any address is private, loopback, link-local, multicast, reserved, or unspecified (including IPv4-mapped IPv6 forms), and then sends every request — including the paid retry — to that vetted IP address, with the hostname kept for the `Host` header, TLS SNI, and certificate verification. Redirects are not followed.
 - **Least privilege**: The IAM service role should only have the minimum permissions required (token-vault, workload-identity, secrets access).
 - **Session expiry**: Keep payment sessions short-lived (60 minutes or less). Create fresh sessions per user interaction rather than reusing long-lived ones.
 - **Encryption in transit**: All payment requests must use HTTPS. The `x402_fetch` tool rejects non-HTTPS URLs.
+- **AWS Billing has no per-payment approval**: the agent can buy from AWS Marketplace sellers on the account's AWS bill, up to the session budget, without asking. The session budget and expiry are the only spend limits, so keep budgets small and sessions short, and keep `CreatePaymentSession` out of the role the agent runs with. Inspect the deployed Runtime role before treating it as a separated ProcessPaymentRole (see Step 8).
+- **AWS Billing payment tokens are credentials**: a token is valid for 5 minutes. Don't log it or return it to the model; the `x402_fetch` tool doesn't. For stronger protection, bind tokens to a key with DPoP (`options.dpopJwk`) — see [How an AWS Billing payment works](#how-an-aws-billing-payment-works-end-to-end).
 
 For comprehensive security guidance, see the [AgentCore Security documentation](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/security.html).
 
@@ -670,16 +839,20 @@ For testing, start with **Base Sepolia** (network: `ETHEREUM`, chain: `BASE_SEPO
 
 > **These are the x402 chains.** The table above lists chains that appear in **x402** challenges. **Tempo** (`eip155:4217` mainnet, `eip155:42431` Moderato testnet) is reachable only via **MPP**, is StripePrivy-only, and settles in the network's canonical stablecoin (pathUSD on Moderato). It is documented separately in [MPP networks, providers, and funding](#mpp-networks-providers-and-funding).
 
+**AWS Billing isn't a blockchain.** AWS Marketplace sellers mark their AWS Billing offer with the x402 network `aws:base` and the asset `iso4217:USD`. It needs no instrument network: pay it with the service-managed instrument ID `aws.agentcorepayments.awsbilling.v1` (see [AWS Billing path](#aws-billing-path)).
+
 ## Quality criteria
 
-- CLI is installed via `npm install -g @aws/agentcore`, not pip
+- CLI is installed via `npm install -g @aws/agentcore`, not pip; an AWS Billing connector needs v1.4.0 or later
+- The payment type is chosen first (Step 0a): stablecoin wallet, AWS Billing, or agentic e-commerce ([`agentic-commerce.md`](agentic-commerce.md)); an ambiguous request gets one question, and a bare "Stripe" asks whether it means a Stripe (Privy) wallet or Stripe checkout
 - Control plane (credential provider, manager, connector) is provisioned via the CLI; the manager non-interactively. For a Coinbase connector, **Quick Create (`--quick-create`, no secrets) is offered first**; manual secret entry is the alternative and the only path for Stripe (Privy). Only the connector step involves the developer — QuickCreate: browser authorization; Manual: entering secrets
 - The `agentcore:onboarding-source: agent-toolkit-skill` tag is added to `agentcore/agentcore.json` (Step 2) before deploy — this is mandatory, so the provisioned resources are attributable to this skill
 - Data plane (instrument, session) is created via the SDK script, not hand-written code
-- If the project is Strands or LangGraph, the native integration (Step 5a) is offered first as the simpler path
-- The generic tool path (Step 5b) is used only for other frameworks or when the developer explicitly wants manual control
+- If the project is Strands or LangGraph, the native integration (Step 5a) is offered first as the simpler path for wallets
+- The generic tool path (Step 5b) is used for other frameworks, for AWS Billing, or when the developer explicitly wants manual control
 - Payments are wired via the framework-native integration (Step 5a) or the framework-agnostic `x402_fetch` tool (Step 5b)
 - Both x402 and MPP merchants are payable through the same manager/connector/instrument/session and the same `ProcessPayment` API — no protocol is chosen up front
 - Tempo/MPP endpoints are paid on a **StripePrivy** connector (Coinbase-managed instruments cannot pay Tempo), funded with the network's canonical stablecoin (pathUSD on Moderato via the Tempo faucet) — not the x402 Base Sepolia + Circle path
 - For MPP, the raw `WWW-Authenticate: Payment` header is forwarded verbatim (one per call) and the returned `paymentCredential` is attached as `Authorization: Payment <token>` unchanged
-- Credentials never pass through the agent or the chat
+- AWS Billing: the developer is told that charges go on the AWS bill without per-payment approval, the service-linked role exists before deploy, the connector uses `--aws-billing`, the human operator creates the session on the service-managed instrument ID, and the seller's `aws:base` entry is forwarded unchanged
+- Credentials and payment tokens never pass through the agent or the chat
