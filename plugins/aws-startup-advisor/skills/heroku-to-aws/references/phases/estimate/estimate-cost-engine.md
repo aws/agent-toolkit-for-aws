@@ -474,7 +474,7 @@ This entry REPLACES any CloudWatch entries in a "Supporting" row — never doubl
 
 ### Step 5: Add Compliance Posture Entry (regulated estates only)
 
-Only when `preferences.global.compliance` contains a deep-posture regime — one or more of `soc2`, `pci`, `hipaa`, `fedramp` — load `estimate-cost-engine-compliance.md` and add the `Compliance & security posture` breakdown entry it describes (priced from what `compliance.tf` provisions, with `usage_assumptions[]` the way the NAT line does). `none`, `unknown`, absent, or a list that is only `gdpr`/`ccpa` adds nothing here: `gdpr`/`ccpa` alone change retention in `baseline.tf`, not this posture.
+Only when `preferences.global.compliance` contains a deep-posture regime — one or more of `soc2`, `pci`, `hipaa`, `fedramp` — load `estimate-cost-engine-compliance.md` and add the `Compliance & security posture` breakdown entry it describes (priced from what `compliance.tf` provisions, with `usage_assumptions[]` the way the NAT line does). `none`, `unknown`, absent, or a list that is only `gdpr`/`ccpa` adds nothing here: `gdpr`/`ccpa` alone change retention in `baseline.tf`, not this posture. When `preferences.design_constraints.vertical` is `fintech` or `healthcare`, that entry also prices the Part 3b **CloudTrail data events** line (the one new priced row the vertical layer adds — see `estimate-cost-engine-compliance.md`); `vertical: general` adds nothing.
 
 ---
 

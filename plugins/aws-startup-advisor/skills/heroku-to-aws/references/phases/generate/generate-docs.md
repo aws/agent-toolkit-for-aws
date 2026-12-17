@@ -234,8 +234,15 @@ commented out; uncomment one only after confirming its cost. The whole file
 is deletable before `apply` as a costed opt-out — the migration report's
 **Compliance posture** section lists each control's monthly cost, and any
 `global.compliance_attestation` you recorded is carried into that hand-off.
+When the fintech/healthcare WORM preset was emitted, deleting `compliance.tf`
+is a **two-step** opt-out like the baseline: also remove the
+`records_bucket_name` and `records_retention_years` variables from
+`variables.tf`/`terraform.tfvars` — they have no defaults, so `terraform plan
+-input=false` fails on them even once nothing references them.
 
 **Activating the compliance posture** (`compliance-core.md` Part 6) — only for this regulated-industry estate, right after the `terraform apply` above (the one that creates `compliance.tf`, including the Backup Vault Lock whose grace period starts immediately):
+
+> **⚠ Only when the fintech/healthcare WORM records-retention preset was emitted in `compliance.tf` — confirm BEFORE that `terraform apply`, because it is irreversible.** `compliance.tf` emits an S3 Object Lock **COMPLIANCE**-mode bucket whose `records_retention_years` value `terraform.tfvars.example` pre-fills (fintech `max(CQ3, 6)`; healthcare the resolved CQ3). Once applied, that retention **cannot be shortened or removed by anyone — including the AWS account root — until each object's retain-until date**, and `object_lock_enabled` cannot be turned on after the bucket exists. Confirm `records_bucket_name` and `records_retention_years` in `terraform.tfvars` with your compliance owner **before the first `apply`** — this is your only window. (`compliance-core.md` Part 6 step 6.)
 
 1. The Config conformance pack depends on `baseline.tf`'s Config recorder, which this same apply already created — no separate step, but if you applied `compliance.tf` on its own against an existing baseline, re-run `apply` once so the recorder exists first.
 2. Confirm the Security Hub standard you got fires `READY`, not `INCOMPLETE` — `INCOMPLETE` means the Config recorder is not yet active. That is CIS AWS Foundations Benchmark for `soc2`, NIST SP 800-53 Rev 5 for `fedramp`, the baseline's own PCI DSS subscription for `pci`; `hipaa` has none to check here (its deeper posture is the Config conformance pack instead).
@@ -243,6 +250,8 @@ is deletable before `apply` as a costed opt-out — the migration report's
 4. If `key_management` is `cmk` or `hsm`, validate the `aws_kms_key.stack` key policy and confirm the RDS/Aurora storage and ElastiCache resources this apply created reference it (`kms_key_id`), not the AWS-managed default.
 5. **Before Backup Vault Lock's grace period ends, confirm the retention value matches your CQ3 answer (`global.audit_log_retention_years`).** Once it ends, compliance mode cannot be shortened or removed by anyone, including the account root or AWS Support — this is your one window to catch a wrong retention value.
 6. Engage the human the tool cannot replace: a PCI QSA (`pci`), a HIPAA auditor with a signed AWS BAA (`hipaa`), or your authorizing official and AWS account team (`fedramp`). These controls are the technical substrate for an audit, not a certification.
+7. **FIPS endpoints (only when the govtech vertical set them — `compliance-core.md` Part 6 step 7).** `use_fips_endpoint = true` is set on the single `provider "aws"` block in `main.tf`, **not** in `compliance.tf`. Deleting `compliance.tf` (the costed opt-out) does **not** turn FIPS off — the provider edit lives in `main.tf`; to disable it, remove that line from `main.tf` and re-run `apply`. FIPS endpoints exist only for US, Canada and GovCloud Regions, so this line is emitted only when `target_region` is one of those (see the generated `compliance.tf` header note).
+8. **Data-minimization lifecycle (only when the edtech vertical emitted it — `compliance-core.md` Part 6 step 8).** The S3 lifecycle `expiration` on minors'-data buckets ships **commented-out** because it **deletes objects**. Before uncommenting, confirm the retention window and exactly which buckets hold minors' data with your compliance/legal owner, then set the expiration-days variable; while it stays commented, nothing is scheduled for deletion.
 
 {{IF has_beanstalk_web}}
 

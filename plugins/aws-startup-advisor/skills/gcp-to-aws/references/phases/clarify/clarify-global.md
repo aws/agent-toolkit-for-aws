@@ -109,6 +109,17 @@ fragment supplies no override to the canonical file's disposition, options, or d
 it exactly as written there — always ESSENTIAL, never skipped, never silently defaulted to
 "none."
 
+**Vertical question (CQ0, asked before Q2).** The canonical compliance file also carries
+**CQ0** ("What industry or sector does this workload primarily serve?"). The assembler
+presents it **before** Q2 and uses its answer to **pre-highlight** the matching Q2 option(s)
+— fintech → PCI (if cardholder data) + a SOX/GLBA note, healthcare → HIPAA, govtech →
+FedRAMP, edtech → no regime but FERPA/COPPA may apply. The highlight is a hint; it **never**
+auto-confirms Q2, which the user still answers explicitly (the firing discipline above is
+unchanged). CQ0 is ESSENTIAL-when-asked but defaultable to `vertical: "general"`, and never
+inferred from discovery. When `vertical ≠ general`, `compliance-core.md` Part 2b biases any
+skipped CQ1–CQ4 answer and Part 3b adds the vertical framework → control matrix (WORM
+retention, CloudTrail data events, FIPS endpoints, …) that Generate emits and Estimate prices.
+
 **Compliance follow-up sub-flow (fires only when Q2 selects a real regime).** When
 `compliance` resolves to one or more real regimes (not `[]`/`none`/`unknown`), run
 `references/vendored/compliance/compliance-core.md` Part 1 — the source-cloud-agnostic follow-up
@@ -357,6 +368,7 @@ Interpret:
                          "source": "terraform:single-region-assumed-single-geography" }
 },
 "design_constraints": {
+  "vertical":          { "disposition": "ESSENTIAL", "value": null, "default": "general" },
   "compliance":        { "disposition": "ESSENTIAL", "value": null, "default": null },
   "availability":      { "disposition": "DETECTED", "value": "single-az", "default": "multi-az",
                          "source": "terraform:availability_type=ZONAL" },
@@ -381,6 +393,7 @@ Azure's fragment: whether it is a question at all depends on which compute is pr
 | ------------------- | ------------------------------------------------------------------------------------- |
 | `target_region`     | Design's region selection; every downstream cost figure                               |
 | `user_geography`    | Design's CDN / Route 53 strategy, and the availability question's Catastrophic branch |
+| `vertical`          | CQ0 pre-highlights a Q2 regime (never auto-confirms); when ≠ `general`, drives compliance-core Part 2b (biases skipped CQ1–CQ4) and Part 3b (vertical framework → control matrix) that Generate emits / Estimate prices |
 | `compliance`        | Design's service catalog, region gate, security-baseline defaults, and (when a real regime) the compliance-core follow-up sub-flow (CQ1–CQ5) + service matrix / `compliance.tf` |
 | `availability`      | `clarify-database.md`'s RDS-vs-Aurora family selection (post-rubric override)         |
 | `compute`           | `clarify-compute.md`'s Q7b/Q8 early-exit check                                        |
