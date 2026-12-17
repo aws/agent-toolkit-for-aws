@@ -5,7 +5,7 @@ whatever framework you use (Strands, LangGraph, OpenAI Agents SDK, etc.). The
 core logic is pure Python with no framework dependency.
 
 Flow:
-  request -> detect 402 -> PaymentManager.generate_payment_header (the SDK
+  request (to the vetted address of the host) -> detect 402 -> PaymentManager.generate_payment_header (the SDK
   validates the 402, selects the network, processes the payment, and builds the
   version-aware v1/v2 proof header) -> retry with a fresh client.
 
@@ -36,7 +36,8 @@ import json
 import os
 import socket
 import uuid
-from urllib.parse import urlparse
+from typing import NamedTuple
+from urllib.parse import urlsplit
 
 import httpx
 from bedrock_agentcore.payments import PaymentManager
@@ -54,22 +55,77 @@ MAX_PAYMENT_ATTEMPTS = int(os.getenv("X402_MAX_PAYMENT_ATTEMPTS", "5"))
 _manager = PaymentManager(payment_manager_arn=PAYMENT_MANAGER_ARN, region_name=REGION) if PAYMENT_MANAGER_ARN else None
 
 
-def _validate_url(url):
-    """Return an error string if the URL is not HTTPS or targets a private/internal IP."""
-    parsed = urlparse(url)
+class _PinnedTarget(NamedTuple):
+    """An HTTPS request target whose IP address was resolved and vetted once, then reused."""
+
+    url: str           # https://<vetted-ip>:<port><path>?<query> — no second DNS lookup
+    host_header: str   # the original hostname (plus a non-default port) for the Host header
+    sni_hostname: str  # the original hostname for TLS SNI and certificate verification
+
+
+def _is_public_ip(ip):
+    """True only for globally routable unicast addresses, including the IPv4 inside mapped/6to4/Teredo IPv6."""
+    if isinstance(ip, ipaddress.IPv6Address):
+        embedded = [a for a in (ip.ipv4_mapped, ip.sixtofour, ip.teredo and ip.teredo[1]) if a is not None]
+        if embedded and not all(_is_public_ip(a) for a in embedded):
+            return False
+        if ip.ipv4_mapped is not None:
+            return True
+    return ip.is_global and not (
+        ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast
+        or ip.is_reserved or ip.is_unspecified
+    )
+
+
+def _pin_url(url):
+    """Resolve and vet the URL's host once, and return (target, error).
+
+    The returned target connects to the vetted IP address itself, so the request goes
+    to the address that was checked, whatever a later lookup of the hostname returns.
+    Every address the name resolves to must be public.
+    """
+    parsed = urlsplit(url)  # urlsplit keeps ;params in .path; urlparse would drop them
     if parsed.scheme != "https":
-        return "Only HTTPS URLs are supported for payment requests"
+        return None, "Only HTTPS URLs are supported for payment requests"
+    if not parsed.hostname or parsed.username is not None or parsed.password is not None:
+        return None, "The URL must have a hostname and no user information"
     try:
-        for _family, _, _, _, sockaddr in socket.getaddrinfo(parsed.hostname, parsed.port or 443):
-            ip = ipaddress.ip_address(sockaddr[0])
-            if ip.is_private or ip.is_loopback or ip.is_link_local:
-                return "Cannot fetch private/internal network addresses"
-    except socket.gaierror:
-        return "Cannot resolve hostname"
-    return None
+        port = parsed.port or 443
+        hostname = parsed.hostname.encode("idna").decode("ascii")
+    except (ValueError, UnicodeError):
+        return None, "Invalid URL host or port"
+    try:
+        addresses = [ipaddress.ip_address(hostname)]
+    except ValueError:
+        try:
+            infos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
+        except (socket.gaierror, UnicodeError):
+            return None, "Cannot resolve hostname"
+        addresses = [ipaddress.ip_address(info[4][0].split("%", 1)[0]) for info in infos]
+    if not addresses or not all(_is_public_ip(ip) for ip in addresses):
+        return None, "Cannot fetch private/internal network addresses"
+    ip = addresses[0]
+    netloc = f"[{ip}]:{port}" if ip.version == 6 else f"{ip}:{port}"
+    path = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
+    host = f"[{hostname}]" if ":" in hostname else hostname  # an IPv6 literal needs brackets in Host
+    host_header = host if port == 443 else f"{host}:{port}"
+    return _PinnedTarget(f"https://{netloc}{path}", host_header, hostname), None
 
 
-def _settle_and_retry(url, method, response, client_token):
+def _send(target, method, headers=None):
+    """Send one request to the pinned IP, with the hostname in Host and TLS SNI. Certificates are verified
+    against the hostname, redirects are never followed, and each call uses a FRESH client (no cookies)."""
+    with httpx.Client(verify=True, follow_redirects=False) as client:
+        return client.request(
+            method,
+            target.url,
+            headers={**(headers or {}), "Host": target.host_header},
+            extensions={"sni_hostname": target.sni_hostname},
+            timeout=30,
+        )
+
+
+def _settle_and_retry(target, method, response, client_token):
     """Build the payment header from a 402 response via the SDK, then replay the request.
 
     The SDK's generate_payment_header does the whole settle workflow (validate the
@@ -91,9 +147,8 @@ def _settle_and_retry(url, method, response, client_token):
             "body": response.text,
         },
     )
-    # Retry with a FRESH client so cookies from the 402 response don't contaminate it.
-    with httpx.Client(verify=True) as client:
-        return client.request(method, url, headers=payment_header, timeout=30)
+    # Retry the same pinned address with a FRESH client, so cookies from the 402 response don't contaminate it.
+    return _send(target, method, payment_header)
 
 
 def x402_fetch(url, method="GET"):
@@ -101,13 +156,14 @@ def x402_fetch(url, method="GET"):
 
     Returns a JSON string with status_code, body, and (on payment) payment_made.
     """
-    url_error = _validate_url(url)
+    # Resolve and vet the host ONCE; every request below goes to that same vetted IP address.
+    target, url_error = _pin_url(url)
     if url_error:
         return json.dumps({"error": url_error})
     if not PAYMENT_USER_ID:
         return json.dumps({"error": "PAYMENT_USER_ID environment variable is required"})
 
-    response = httpx.request(method, url, timeout=30)
+    response = _send(target, method)
     if response.status_code != 402:
         return json.dumps({"status_code": response.status_code, "body": response.text})
 
@@ -123,7 +179,7 @@ def x402_fetch(url, method="GET"):
     client_token = str(uuid.uuid4())
     for attempt in range(1, MAX_PAYMENT_ATTEMPTS + 1):
         try:
-            retry_response = _settle_and_retry(url, method, response, client_token)
+            retry_response = _settle_and_retry(target, method, response, client_token)
         except Exception as e:  # noqa: BLE001 - surface any payment failure (incl. typed SDK errors) to the agent
             return json.dumps({"status_code": 402, "error": f"Payment header generation failed: {e}"})
 
