@@ -232,6 +232,7 @@ def test_india_geo_residency_selects_the_haiku_5_5_india_profile(region):
     inp = _input(_workload(requirements={"priority": "cost", "governance": ["guardrails"],
                                          "data_residency": "geo_required", "cris_geography": "in"}))
     inp["region"] = region
+    jsonschema.validate(inp, _schema("model-recommendation-input.json"))
     rec = model_recommendation.recommend(inp)["workloads"]["support-agent"]
     assert rec["model_identity"]["model_key"] == "claude_haiku_5_5"
     assert rec["invocation_model_id"] == "in.anthropic.claude-haiku-5-5"

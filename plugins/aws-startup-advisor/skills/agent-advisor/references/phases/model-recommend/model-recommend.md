@@ -90,7 +90,7 @@ clarification, and only for requirements not established by code or prior answer
 | "Should AWS screen prompts and answers for harmful or off-limits content?" (Yes / No / Not sure) | Yes: add `guardrails` to `governance[]` |
 | "Do you need a record of every prompt and answer kept in your AWS account?" (Yes / No / Not sure) | Yes: add `invocation_logging` to `governance[]` |
 | "Do you expect to switch between models from different vendors without changing your code?" (Yes / No / Not sure) | Yes: `multi_model_converse: true` |
-| "Where may your data be processed? Anywhere in the world / Only within one area (United States, Canada, Europe, Japan or Australia) / Only in the single AWS Region you chose / Not sure" | `data_residency`: `global_allowed`, `geo_required` with `cris_geography` (`us`, `ca`, `eu`, `jp`, `au`), `in_region_required`, or `unknown` |
+| "Where may your data be processed? Anywhere in the world / Only within one area (United States, Canada, Europe, Japan, Australia or India) / Only in the single AWS Region you chose / Not sure" | `data_residency`: `global_allowed`, `geo_required` with `cris_geography` (`us`, `ca`, `eu`, `jp`, `au`, `in`), `in_region_required`, or `unknown` |
 | "Roughly how long is the longest input you send in one request, and the longest answer you expect back?" Take the answer length from a limit set in code (`max_tokens`, `max_output_tokens`) when there is one, and ask only for what is still missing. | `min_context_tokens` and `expected_output_tokens`, each only when the code or the user gives a number; otherwise leave it absent |
 
 For "No" or "Not sure" on a Yes/No row, record nothing for that row.
