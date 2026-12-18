@@ -64,10 +64,5 @@
     "wafr",
     "architecture-review",
     "workload-assessment"
-  ],
-  "extensions": {
-    "com.anthropic.claude-code": {
-      "hooks": "./com.anthropic.claude-code/hooks/hooks.json"
-    }
-  }
+  ]
 }
