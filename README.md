@@ -113,43 +113,13 @@ In the Devin web app, choose **Customize → Plugins → Add plugin → From rep
 
 ### Kiro
 
-**Option A: install the aws-core power (recommended).** Open [aws-core on kiro.dev/powers](https://kiro.dev/powers/#aws-core) and install it in Kiro. Or, in the Kiro IDE, open the **Powers** panel, choose **Add power from GitHub**, and enter:
+Install the aws-core power: open [aws-core on kiro.dev/powers](https://kiro.dev/powers/#aws-core) and install it in Kiro. Or, in the Kiro IDE, open the **Powers** panel, choose **Add power from GitHub**, and enter:
 
 ```
 https://github.com/aws/agent-toolkit-for-aws/tree/main/plugins/aws-core
 ```
 
 The power bundles the AWS MCP Server, the aws-core skills, the [AWS agent rules](rules/aws-agent-rules.md) as steering, and a hook that blocks direct Secrets Manager secret reads. Hooks require Kiro CLI 3.9.0 or later.
-
-**Option B: set up the MCP Server and skills yourself.** This has two independent parts: the AWS MCP Server (for runtime AWS API access and documentation search) and local skills (for task-specific agent guidance). They complement each other but work independently — skills don't require the MCP server, and the MCP server doesn't serve locally-installed skills.
-
-**1. Add the AWS MCP Server** to your Kiro MCP configuration (`.kiro/settings/mcp.json`):
-
-```json
-{
-  "mcpServers": {
-    "aws": {
-      "command": "uvx",
-      "args": [
-        "mcp-proxy-for-aws-cli@latest",
-        "https://aws-mcp.us-east-1.api.aws/mcp",
-        "--metadata",
-        "AWS_REGION=us-west-2"
-      ]
-    }
-  }
-}
-```
-
-The MCP server gives your agent access to AWS APIs, sandboxed script execution, and real-time documentation search.
-
-**2. Install skills** from this repository:
-
-```
-npx skills add aws/agent-toolkit-for-aws/skills
-```
-
-This installs skill files to `~/.kiro/skills/` (global) or `.kiro/skills/` (project-level). Each skill is a directory containing a `SKILL.md` file and optionally a `references/` subdirectory with additional context the agent reads from the local filesystem when needed. Kiro discovers installed skills automatically and activates them on demand when a task matches.
 
 > **Prerequisites:** You need [uv](https://docs.astral.sh/uv/) installed. An AWS account with credentials configured locally is required for API calls and script execution, but not for documentation search or skill discovery. See the [user guide](https://docs.aws.amazon.com/agent-toolkit/latest/userguide/) for detailed setup instructions.
 
