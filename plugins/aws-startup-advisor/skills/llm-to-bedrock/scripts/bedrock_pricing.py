@@ -97,10 +97,21 @@ def _load_pricing(path=PRICING_PATH):
             lc_rate = lc["rates"].get(prefix) if lc else None
             table[mid] = entry(rate, lc_rate, lc["threshold_tokens"] if lc_rate else None)
             model_of[mid] = bare
-        for region, rates in model.get("region_rates", {}).items():
-            for prefix, rate in rates.items():
+        for region, region_entry in model.get("region_rates", {}).items():
+            region_source = region_entry.get("source")
+            region_verified = region_entry.get("verified_at")
+            for prefix, rate in region_entry.items():
+                if prefix in ("source", "verified_at"):
+                    continue
                 mid = bare if prefix == "bare" else f"{prefix}.{bare}"
-                regional[(region, mid)] = entry(rate)
+                e = entry(rate)
+                # Carried through to lookup() so the note names the source of THIS Region's
+                # rate (e.g. the price list), not the row-level model-card provenance.
+                if region_source is not None:
+                    e["_region_source"] = region_source
+                if region_verified is not None:
+                    e["_region_verified_at"] = region_verified
+                regional[(region, mid)] = e
     return table, regional, model_of, doc["models"]
 
 
@@ -290,11 +301,21 @@ def lookup(region: str, model_id: str) -> dict:
             # A Region-specific rate replaces the commercial one. Its long-context tier is
             # unpublished, so drop the commercial long-context rates rather than quote them
             # for this Region; `pricing_tier` stays, because the tier still exists.
+            regional = dict(regional)
+            region_source = regional.pop("_region_source", None)
+            region_verified = regional.pop("_region_verified_at", None)
             for field in ("long_context_input_per_1k_usd", "long_context_output_per_1k_usd",
                           "long_context_threshold_tokens"):
                 fb.pop(field, None)
             fb.update(regional)
-            fb["note"] += f"; {region} rate"
+            if region_source:
+                # The Region's rate has its own provenance; report that, not the row-level
+                # (commercial) source, so lookup() names the source actually used here.
+                verified = f", verified {region_verified}" if region_verified else ""
+                fb["note"] = (f"static pricing table (bedrock-pricing.json; {region_source}"
+                              f"{verified}); {region} rate")
+            else:
+                fb["note"] += f"; {region} rate"
             if "long_context" in model:
                 fb["pricing_tier"] = _APPROXIMATE_TIER
                 fb["note"] += "; no published long-context rate for this Region"
