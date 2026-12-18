@@ -286,10 +286,12 @@ resources (the AWS-documented pattern for `bedrock:GuardrailIdentifier`):
 
 Price from the structured rows in `bedrock-pricing.json` → `service_rates` (the per-profile
 source of truth; `bedrock-pricing-cache.md`'s Guardrails and Knowledge Base tables are the
-human-readable mirror) **in a skill that vendors that file** — the AI-capable migration skills
-(azure-to-aws, gcp-to-aws, bedrock-migration-assessment). render-to-aws does not vendor this file
-and **defers the AI-posture estimate to bedrock-migration-assessment** rather than pricing it
-locally. Dimensions:
+human-readable mirror) **in a skill that prices the AI-posture** — the AI-capable migration skills
+(azure-to-aws, gcp-to-aws, bedrock-migration-assessment). agent-advisor vendors this file for its
+agent-runtime posture design but does **not** price it here — its POC phase records the posture
+with no dollar figures (it points to the recommendation doc instead). render-to-aws does not vendor
+this file and **defers the AI-posture estimate to bedrock-migration-assessment** rather than pricing
+it locally. Dimensions:
 
 - **Guardrails** — `service_rates.guardrails`: per **1,000 text units** (1 unit = 1,000
   characters), billed **per policy type** and **multiplicative across policy types** (content
