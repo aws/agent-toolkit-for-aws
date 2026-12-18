@@ -101,7 +101,7 @@ other provider/model.
 runtime plan, or already `us.` / `in.` / `us-gov.` / `global.` prefixed): BOTH paths exist.** The bare id is the mantle form;
 `bedrock-runtime` serves these models through CRIS inference profiles (`us.openai.gpt-5.6-*` / `us.openai.gpt-6-*` /
 `us.openai.gpt-5.5` / `us.openai.gpt-5.4`; for GPT-5.6 Terra and Luna only, `in.` in India Regions and `us-gov.` in
-GovCloud; `global.openai.gpt-5.6-*` /
+GovCloud; `global.openai.gpt-5.6-*` / plus the new Daybreak Red GovCloud runtime CRIS profile entry for `openai.daybreak-red` style model IDs
 `global.openai.gpt-6-*` / `global.openai.gpt-5.5` / `global.openai.gpt-5.4`), which `list-inference-profiles` DOES
 return. Route on the plan's intent:
 

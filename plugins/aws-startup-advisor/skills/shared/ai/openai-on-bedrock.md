@@ -39,7 +39,7 @@ risk) all defer to it. Do not restate model IDs, regions, or endpoint paths else
 | gpt-oss-120b        | `openai.gpt-oss-120b`                    | Aug 5, 2025  | 128K    | Active    | open-weight; also on `bedrock-runtime` as `openai.gpt-oss-120b-1:0`                                                                                  |
 | gpt-oss-20b         | `openai.gpt-oss-20b`                     | Aug 5, 2025  | 128K    | Active    | open-weight; also on `bedrock-runtime` as `openai.gpt-oss-20b-1:0`                                                                                   |
 | GPT OSS Safeguard   | `openai.gpt-oss-safeguard-120b` / `-20b` | —            | —       | Active    | content-moderation / guardrail enforcement, not general chat                                                                                         |
-| Daybreak Blue / Red | (gated)                                  | —            | —       | Active    | GPT-5.6 Cyber variants; require Trusted Access for Cyber enrollment — listed so they are not misread as "not on Bedrock"; unlikely migration targets |
+| Daybreak Blue / Red | (gated) | bedrock-runtime (GovCloud US, via US Gov Geo CRIS profile) | — | Active | GPT-5.6 Cyber variants; Daybreak Red now available via bedrock-runtime in AWS GovCloud (US) with Daybreak access enrollment required; Daybreak Blue and bedrock-mantle availability unchanged — no longer categorically 'unlikely migration targets' for GovCloud runtime use cases |
 
 **Naming:** GPT-5.6 uses generation number + capability tier. `Sol` = flagship reasoning, `Terra` = balanced
 production, `Luna` = high-volume / low-latency. Tiers advance on independent cadences, so a future `Terra` may not
