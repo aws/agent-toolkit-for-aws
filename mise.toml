@@ -6,6 +6,14 @@ uv = "latest"
 
 [tools."npm:markdownlint-cli2"]
 version = "0.18"
+# mise's no-downgrade trust policy blocks the transitive dep fastq@1.20.4/1.20.5:
+# 1.20.0 shipped with npm provenance attestations but these patch releases did
+# not, which mise flags as a trust downgrade and fails `mise install`. Both are
+# published by the package's long-time maintainer (matteo.collina) from the same
+# repo (github.com/mcollina/fastq) — a missing-provenance gap, not a compromise.
+# Narrow, version-pinned exemptions so markdownlint-cli2 installs again; drop them
+# once fastq republishes with provenance.
+trust_policy_excludes = ["fastq@1.20.4", "fastq@1.20.5"]
 
 [tasks.lint]
 description = "Run all linters"
