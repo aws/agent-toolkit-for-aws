@@ -67,9 +67,13 @@ def test_shared_catalog_matches_schema(name):
 
 
 @pytest.mark.parametrize("name", sorted(CATALOGS))
-def test_every_shipped_model_is_selectable_today(name):
-    # 1a introduces the field without changing behavior; reference_only arrives with the refresh.
-    assert {m["selection_status"] for m in _catalog(name)["models"].values()} == {"selectable"}
+def test_only_gpt_6_3_astra_is_reference_only_today(name):
+    # GPT-6.3 Astra (card read 2026-12-18) is catalogued for lookups and pricing; every other
+    # shipped model stays an automatic-selection candidate.
+    statuses = {k: m["selection_status"] for k, m in _catalog(name)["models"].items()}
+    reference_only = {k for k, s in statuses.items() if s == "reference_only"}
+    assert set(statuses.values()) <= {"selectable", "reference_only"}
+    assert reference_only == ({"openai_gpt_6_3_astra"} if name == "openai" else set())
 
 
 def _first_model(catalog: dict) -> dict:

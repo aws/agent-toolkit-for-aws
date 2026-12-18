@@ -81,9 +81,9 @@ def test_resolver_and_delta_docs_list_every_gpt_6_model_and_scope_in_and_us_gov(
     delta = " ".join((SKILL / "references/helpers/behavior-delta-detection/references/openai-to-bedrock.md").read_text().split())
     gpt6 = sorted(p["model_id"] for k, m in model_catalog.catalog_models().items() if k.startswith("openai_gpt_6")
                   for name, p in m["paths"].items() if name == "mantle_openai_responses")
-    assert len(gpt6) == 5
-    assert "The five bare GPT-6 IDs" in resolver and all(f"`{mid}`" in resolver for mid in gpt6)
-    assert "All five GPT-6 models (Astra, Sol, Luna, 6.1 Sol, 6.1 Terra)" in delta
+    assert len(gpt6) == 6
+    assert "The six bare GPT-6 IDs" in resolver and all(f"`{mid}`" in resolver for mid in gpt6)
+    assert "All six GPT-6 models (Astra, Sol, Luna, 6.1 Sol, 6.1 Terra, 6.3 Astra)" in delta
     assert "for GPT-5.6 Terra and Luna only, `in.` in India Regions and `us-gov.` in GovCloud" in resolver
     assert "`in.openai.gpt-5.6-*` in India Regions" not in resolver
 

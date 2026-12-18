@@ -325,6 +325,9 @@ def lookup(region: str, model_id: str) -> dict:
         if model_id.endswith("openai.gpt-6-astra"):
             fb["note"] += ("; Standard tier, <=272K input tokens. For >272K, "
                            "use 2x input / 1.5x output rates.")
+        if model_id.endswith("openai.gpt-6.3-astra"):
+            fb["note"] += ("; Standard tier, <=272K input tokens. For >272K, reprice the full "
+                           "request at 2x input / 1.5x output rates.")
         if model_id.endswith("openai.gpt-6.1-terra"):
             fb["note"] = (
                 "static pricing table; GPT-6.1 Terra AWS model card verified 2026-11-03; "
