@@ -119,7 +119,7 @@ In the Devin web app, choose **Customize → Plugins → Add plugin → From rep
 https://github.com/aws/agent-toolkit-for-aws/tree/main/plugins/aws-core
 ```
 
-The power bundles the AWS MCP Server, the aws-core skills, the [AWS agent rules](rules/aws-agent-rules.md) as steering, and a hook that blocks direct Secrets Manager secret reads (use `asm-exec` instead). Hooks require Kiro CLI 3.9.0 or later.
+The power bundles the AWS MCP Server, the aws-core skills, the [AWS agent rules](rules/aws-agent-rules.md) as steering, and a hook that blocks direct Secrets Manager secret reads. Hooks require Kiro CLI 3.9.0 or later.
 
 **Option B: set up the MCP Server and skills yourself.** This has two independent parts: the AWS MCP Server (for runtime AWS API access and documentation search) and local skills (for task-specific agent guidance). They complement each other but work independently — skills don't require the MCP server, and the MCP server doesn't serve locally-installed skills.
 
