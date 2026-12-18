@@ -67,6 +67,24 @@ Run Steps 0 to 3 in this order, all BEFORE `_preconditions` is evaluated and bef
 
 Perform `_init` state setup per `INTERPRETER.md` § `_init: true` before any producer touches `$MIGRATION_DIR`: resolve resume-vs-fresh, set `$MIGRATION_DIR`, and on a fresh run create the directory, `.gitignore`, and `.phase-status.json` exactly as that section specifies. Cancellation terminates the phase without running Steps 1 to 3. After the resume-vs-fresh choice resolves and state is written, render the migration-credit notice (`references/vendored/migration/upfront-credits.md`): on a fresh run load that file and render it verbatim once before any scanning, skip it when resuming or re-entering an existing run, and do not render it later in the run.
 
+**Fresh runs only:** immediately after the credit notice, output this orientation block once, before Step 0b or Step 1's consent gate. Skip it when resuming or re-entering an existing run:
+
+> **Before you send or upload files:** A `render.yaml` Blueprint is optional. I can
+> inventory your live Render workspace through your authenticated Render CLI/API
+> using read-only commands, scan a Blueprint and application code already in your
+> workspace, or use a billing invoice/export. I can combine sources to catch
+> resources outside the Blueprint and report drift.
+>
+> **Here's how the migration works.** Six phases: discover, confirm assumptions,
+> design the AWS architecture, price it, optionally generate artifacts, and
+> collect feedback. Your part is small: you will typically confirm one summary
+> sheet and answer a handful of questions. At the end you get a migrate-or-stay
+> recommendation with costs, Terraform for in-scope workloads when you choose
+> generation, and step-by-step migration scripts. You can stop at any point;
+> progress is saved and I will resume where you left off.
+
+Do not block on this orientation. Continue directly into Step 0b in the same turn; the existing consent gate in Step 1 remains the authorization boundary for live capture.
+
 ### Step 0b — uv availability gate
 If the cold-start preflight in `SKILL.md` § Runtime failed, halt after Step 0 with the preflight warning and the rerun command, whether or not inventory or cluster artifacts already exist. Existing artifacts are never evidence that Steps 1 to 3 can be skipped, because only a passing `normalize-result.json` for the current attempt proves they belong to it. Do not run Steps 1 to 3: mint no attempt ID, show no consent prompt, invalidate no manifest, and perform no capture. The halt leaves Discover `in_progress` as `_init` seeded it; no status moves backward, and the rerun resumes at Step 1. A local-only attempt is blocked the same way, because every producer and the normalizer need `uv`.
 

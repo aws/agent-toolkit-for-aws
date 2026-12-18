@@ -69,6 +69,14 @@ files, output this block once. Skip it when resuming:
 > scan Terraform plus `Procfile`/`app.json` already in your workspace, or use a
 > billing export. When live and workspace sources are combined, I can catch
 > resources outside Terraform and report drift.
+>
+> **Here's how the migration works.** Six phases: discover, confirm assumptions,
+> design the AWS architecture, price it, optionally generate artifacts, and
+> collect feedback. Your part is small: you will typically confirm one summary
+> sheet and answer 2–7 questions. At the end you get a migrate-or-stay
+> recommendation with costs, Terraform for in-scope workloads when you choose
+> generation, and step-by-step migration scripts. You can stop at any point;
+> progress is saved and I will resume where you left off.
 
 Do not block on this orientation. Continue directly into the existing source scan
 and consent gate in the same turn.

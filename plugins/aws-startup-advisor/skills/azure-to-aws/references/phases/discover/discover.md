@@ -120,6 +120,14 @@ scanning, or any request for a file, output this block once. Skip it when resumi
 > OpenAI, OpenRouter, or Anthropic API use is in scope, I can also offer
 > consent-gated provider API discovery for aggregate cost and token usage. I can
 > combine sources to catch resources outside Terraform and report drift.
+>
+> **Here's how the migration works.** Six phases: discover, confirm assumptions,
+> design the AWS architecture, price it, optionally generate artifacts, and
+> collect feedback. Your part is small: you will typically confirm one summary
+> sheet and answer 2–7 questions. At the end you get a migrate-or-stay
+> recommendation with costs, Terraform for in-scope workloads when you choose
+> generation, and step-by-step migration scripts. You can stop at any point;
+> progress is saved and I will resume where you left off.
 
 Do not block on this orientation. Continue directly to the source actions in the
 same turn; their existing consent gates remain the authorization boundary.
