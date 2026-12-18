@@ -284,17 +284,33 @@ resources (the AWS-documented pattern for `bedrock:GuardrailIdentifier`):
 
 ## Part 5 — Pricing (cost it out)
 
-Price from the consuming skill's Bedrock pricing cache (`bedrock-pricing-cache.md`).
-Dimensions:
+Price from the structured rows in `bedrock-pricing.json` → `service_rates` (the per-profile
+source of truth; `bedrock-pricing-cache.md`'s Guardrails and Knowledge Base tables are the
+human-readable mirror) **in a skill that prices the AI-posture** — the AI-capable migration skills
+(azure-to-aws, gcp-to-aws, bedrock-migration-assessment). agent-advisor vendors this file for its
+agent-runtime posture design but does **not** price it here — its POC phase records the posture
+with no dollar figures (it points to the recommendation doc instead). render-to-aws does not vendor
+this file and **defers the AI-posture estimate to bedrock-migration-assessment** rather than pricing
+it locally. Dimensions:
 
-- **Guardrails** — per **1,000 text units** (1 unit = 1,000 characters), billed **per
-  policy type** and **multiplicative across policy types** (content filters count as
-  one regardless of categories enabled; **word filters and regex PII are free**).
-  Managed rates: content filters ~$0.15, denied topics ~$0.15, sensitive-info
-  (managed PII) ~$0.10, contextual grounding ~$0.10 per 1k text units. **Anchor:** PII
+- **Guardrails** — `service_rates.guardrails`: per **1,000 text units** (1 unit = 1,000
+  characters), billed **per policy type** and **multiplicative across policy types** (content
+  filters count as one regardless of categories enabled; **word filters and regex PII are
+  free**). Managed rates: content filters $0.15, denied topics $0.15, sensitive-info
+  (managed PII) $0.10, contextual grounding $0.10 per 1k text units. **Anchor:** PII
   redaction on responses for ~2M requests/mo (~1 unit each) ≈ **$200/mo** one
-  direction, ≈ $400/mo both — use this to sanity-check. Record a `usage_assumptions[]`
-  entry for request volume and average text length, like the NAT assumption.
+  direction, ≈ $400/mo both — use this to sanity-check. Guardrails are priced only in the AI
+  estimate, which bedrock-migration-assessment owns (the infra skills hand it their AI track),
+  and `estimation-ai.json` has no `usage_assumptions` field — so **state the request volume and
+  average text length in the estimate summary**, never a hidden number. Do not prescribe a
+  `usage_assumptions[]` entry: no estimate emits a `guardrails` breakdown line for one to attach to.
+- **Knowledge Base vector store (RAG)** — when the design has a knowledge base on the default
+  **OpenSearch Serverless** store, add `service_rates.knowledge_base_opensearch_serverless`: the
+  managed collection's **2-OCU minimum (per AWS's Bedrock cost guidance) at $0.24/OCU-hour ≈ $350.40/mo floor** (730 h),
+  charged independent of query volume. This is the single biggest surprise cost for a RAG posture
+  — show it as its own flat monthly line. A collection configured with a **0 minimum OCU**
+  (scale-to-zero) has no idle floor. An alternative vector store (Aurora `pgvector`, Pinecone,
+  Redis) is priced on its own line and is often cheaper at low volume.
 - **VPC interface endpoints** — $0.01/AZ-hour (~$7.30/mo/AZ) + $0.01/GB processed, per
   endpoint. Bedrock-runtime endpoint across 2 AZs ≈ $15/mo + data.
 - **Invocation logging** — CloudWatch Logs ingestion/storage and/or S3 storage at the

@@ -498,7 +498,7 @@ def test_sonnet_5_5_uses_its_own_published_rate(model_id, inp, out, monkeypatch)
     _deny_boto3(monkeypatch)
     v = bp.lookup("us-east-1", model_id)
     assert (v["available"], v["input_per_1k_usd"], v["output_per_1k_usd"]) == (True, inp, out)
-    assert "verified 2026-10-25" in v["note"]
+    assert "verified 2026-12-17" in v["note"]
     assert bp._match_key(model_id) == model_id
 
 
