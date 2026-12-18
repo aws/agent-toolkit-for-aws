@@ -1804,3 +1804,52 @@ def test_the_small_copy_path_does_not_send_a_table_without_a_primary_key_to_dms(
     assert "CHAP_Source.PostgreSQL.html" in rule
     assert "add a primary key or set `REPLICA IDENTITY FULL` first, or move that table offline at cutover" in rule
     assert "A table without a primary key goes to the bastion path only (section 8)" in text
+# ---------------------------------------------------------------------------- 13: the aws-core secret hook note
+_SECRET_CMD = "aws secretsmanager get-secret-value"
+_HOOK_NOTE_START = "   Note on the `aws-core` secret hook "
+_HOOK_POINTER = "If the `aws-core` secret hook denies the command below, follow the note under rule 1 in `references/shared/behavioral-rules.md`."
+_SECRET_CMD_FILES = {"shared/aurora-pg-best-practices.md": 1, "shared/prerequisites-and-connectivity.md": 2, "shared/troubleshooting.md": 1,
+                     "shared/auth-comparison.md": 1, "phases/mobilize/mobilize-target.md": 2}
+
+
+def _hook_note() -> str:
+    lines = _ref("shared/behavioral-rules.md").splitlines()
+    notes = [line for line in lines if line.startswith(_HOOK_NOTE_START)]
+    assert len(notes) == 1
+    assert lines[lines.index(notes[0]) - 1].startswith("1. **NEVER display passwords or secrets in terminal output.**")
+    return notes[0]
+
+
+def test_the_behavioral_rules_note_names_the_aws_core_hook_the_command_and_what_the_agent_does() -> None:
+    note = _hook_note()
+    for text in ("when the `aws-core` plugin is installed", "its secret-safety hook denies `" + _SECRET_CMD + "`",
+                 "observed on origin/main 2811a318 on 2026-12-18", "plugins/aws-core/hooks.json",
+                 "plugins/aws-core/com.anthropic.claude-code/hooks/secret-safety.py", "may therefore be blocked",
+                 "ask the user to run the command in their own terminal (the secret value stays out of your context)",
+                 "or to approve it according to their hook setup", "Never work around the hook."):
+        assert text in note, text
+    assert not re.search(r"\bcannot\b|\bbug\b|AWS limitation|customer", note, re.I)
+
+
+def test_every_place_that_runs_the_command_is_named_in_the_note_and_loaded_after_the_rules_file() -> None:
+    note = _hook_note()
+    found: dict[str, int] = {}
+    for path in _skill_text_files():
+        rel = path.relative_to(REFS).as_posix() if REFS in path.parents else path.name
+        count = sum(1 for line in path.read_text(encoding="utf-8").splitlines() if _SECRET_CMD in line)
+        if count and rel not in ("shared/behavioral-rules.md", SMALL_COPY_MD):
+            found[rel] = count
+    assert found == _SECRET_CMD_FILES
+    for rel in _SECRET_CMD_FILES:
+        assert "`" + Path(rel).name + "`" in note, rel
+    skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+    assert re.search(r"\| Always, first \| `references/shared/behavioral-rules\.md` \| Before any phase \|", skill)
+
+
+def test_the_first_command_in_the_connection_and_the_bastion_steps_carries_the_pointer_and_small_copy_stays_consistent() -> None:
+    for rel in ("shared/prerequisites-and-connectivity.md", "phases/mobilize/mobilize-target.md"):
+        text = _ref(rel)
+        assert text.count(_HOOK_POINTER) == 1, rel
+        assert text.index(_HOOK_POINTER) < text.index(_SECRET_CMD), rel
+    assert "`migrate-small-copy.md` (section 2) never calls the command" in _hook_note()
+    assert "- Never call `" + _SECRET_CMD + "`" in _ref(SMALL_COPY_MD)

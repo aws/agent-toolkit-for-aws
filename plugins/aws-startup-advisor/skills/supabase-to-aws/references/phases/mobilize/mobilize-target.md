@@ -251,7 +251,7 @@ Review `schema.sql` before applying — remove any platform-specific references,
 2. For large schema files or complex scripts: use EC2 bastion + SSM (full psql, no timeout limits).
 3. If user prefers manual: direct them to RDS Console → select Aurora cluster → Connect button → integrated CloudShell.
 
-**EC2 bastion approach.** The bastion creation (instance, instance role, instance profile, security group, subnet and image choice) and the `verify-full` test through it are documented and not tested in this project, and this file gives no create recipe for it. Ask the user which way to reach the cluster before you offer it. Applying a schema with `psql` through a bastion, once one exists:
+**EC2 bastion approach.** The bastion creation (instance, instance role, instance profile, security group, subnet and image choice) and the `verify-full` test through it are documented and not tested in this project, and this file gives no create recipe for it. Ask the user which way to reach the cluster before you offer it. If the `aws-core` secret hook denies the command below, follow the note under rule 1 in `references/shared/behavioral-rules.md`. Applying a schema with `psql` through a bastion, once one exists:
 
 ```bash
 # Agent provisions a t4g.nano in Aurora's VPC, uploads schema.sql via SSM, runs psql:

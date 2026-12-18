@@ -200,6 +200,8 @@ sudo apt-get install -y postgresql-client-17
 
 ### Connection Pattern
 
+If the `aws-core` secret hook denies the command below, follow the note under rule 1 in `references/shared/behavioral-rules.md`.
+
 Retrieve the Aurora password from Secrets Manager and connect:
 
 ```bash
