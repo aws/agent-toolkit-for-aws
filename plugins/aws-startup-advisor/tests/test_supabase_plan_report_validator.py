@@ -864,7 +864,7 @@ CASES += [
     # ---- Markdown twin: tables carry the same cell text (defect 5)
     ("table-cell-drift-realtime", "full", md_sub("| Realtime | No | n/a |", "| Realtime | Yes | n/a |"), 'column 2 differs from the HTML: HTML "No" vs Markdown "Yes"'),
     ("table-cell-drift-inventory-size", "full", md_sub("PostgreSQL 15.6, 4.2 GB, database postgres |", "PostgreSQL 15.6, 400 GB, database postgres |"), "row 2 column 3 differs from the HTML"),
-    ("table-cell-drift-risk-mitigation", "full", md_sub("Carry both tables with DMS", "Ignore both tables"), "differs from the HTML"),
+    ("table-cell-drift-risk-mitigation", "full", md_sub("migrate both tables offline during cutover", "Ignore both tables"), "differs from the HTML"),
     ("table-row-removed", "full", md_line_remove("| Realtime | No |"), "row count differs from the HTML"),
     ("table-removed", "full", md_table_remove("| Risk | Impact |"), "tables but the HTML has"),
     ("table-header-renamed", "full", md_sub("| Risk | Impact | Likelihood | Mitigation |", "| Risk | Effect | Likelihood | Mitigation |"), "no table with the headers"),

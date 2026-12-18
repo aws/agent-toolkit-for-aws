@@ -19,36 +19,46 @@ Before configuring Supabase for migration, determine whether write access to the
 ### Instance Requirements
 
 - **Instance size**: XL or greater recommended for logical replication performance (native or DMS). Note: logical replication is available on all Supabase plans including Free, but XL provides better performance for production migrations.
-- **IPv4 add-on**: NOT required if VPC supports IPv6 — use DMS dual-stack mode instead (free). Only use IPv4 add-on if it is already enabled on the Supabase project. See "IPv6 and Dual-Stack Connectivity" below for details.
-- **External connectivity decision tree**:
-  1. Check whether the Supabase host also resolves over IPv4 (`dig A` returns an address, which means the IPv4 add-on is enabled). If it does, go to step 5
+- **IPv4 add-on**: Route A, Route B2 and the native relay route in "Connectivity Routes: Facts" do not need it. Route C needs it, unless the source already resolves over IPv4. The add-on is a paid Supabase option (price in the facts table). See "IPv6 and Dual-Stack Connectivity" below for details.
+- **External connectivity decision tree** (it collects facts and asks the user to choose; the routes and their facts are in "Connectivity Routes: Facts"):
+  1. Check whether the Supabase host also resolves over IPv4 (`dig A` returns an address, which means the IPv4 add-on is enabled). If it does, go to step 4
   2. IPv6-only source (`dig AAAA` only): check if the user's VPC has IPv6 CIDR, subnets with IPv6 allocation, and `::/0` route to IGW
-  3. If YES → use DMS dual-stack mode (`--network-type DUAL`) with a publicly accessible replication instance, no Supabase add-on needed. This is the live-proven route. Ask the user first and state the reason (see "DMS Replication Instance — Network Configuration"). The alternative that keeps the replication instance private is the IPv4 add-on with step 5
-  4. If NO → enable IPv6 on the VPC (preferred, free) or enable the IPv4 add-on on Supabase (simpler but costs extra, then step 5)
-  5. IPv4-reachable source (native IPv4 or the IPv4 add-on) → private replication instance (`--no-publicly-accessible`) in subnets whose route table sends `0.0.0.0/0` through a NAT gateway. AWS documents this option. We have not tested it end to end
+  3. Show the user the routes that apply to an IPv6-only source: Route A (public DMS instance, `--network-type DUAL`), Route B2 (private DMS instance with a relay), native replication through a relay, Route C (needs the paid IPv4 add-on, then step 4) and offline dump and restore. Route A and Route B2 need the IPv6 pieces from step 2: when one is missing, the VPC change is part of the route's cost, so say so. The factors are equal; the user decides, and the agent records the choice. For Route A ask first and state the reason (see "Consent before a public setting")
+  4. IPv4-reachable source (native IPv4 or the IPv4 add-on) → show Route C (private replication instance, `--no-publicly-accessible`, in subnets whose route table sends `0.0.0.0/0` through a NAT gateway) and native replication over IPv4, then record the user's choice. AWS documents Route C, and a user reports that it works. A dry run on 2026-12-16 with a stand-in source (DMS 3.5.4) checked the network design and the commands only. The user verifies the route in their own environment with the Step 6 connection tests before the task starts
 - **PostgreSQL user**: Use the `postgres` user for all replication and export operations
 
 ### Replication Parameters (Supabase CLI)
 
-Configure via the Supabase CLI before starting any online migration:
+Read first, ask second, change last. Do not run `postgres-config update` as a fixed step before an online migration.
+
+1. **Read the current values** (read-only) and show them to the user:
+
+```sql
+SELECT name, setting, unit, context, pending_restart
+FROM pg_settings
+WHERE name IN ('wal_level', 'max_replication_slots', 'max_wal_senders', 'wal_sender_timeout',
+               'max_slot_wal_keep_size', 'max_wal_size');
+
+SELECT count(*) AS slots_in_use FROM pg_replication_slots;
+
+SELECT count(*) AS senders_in_use FROM pg_stat_replication;
+
+SELECT pg_size_pretty(pg_database_size(current_database())) AS database_size;
+```
+
+   Show the free disk of the project with them. The user reads it in the Supabase dashboard, because this skill has no verified SQL for free disk. Show the user the slot and sender counts that other work already uses (other tests or tools can hold slots).
+2. **Decide what has to change.** `max_replication_slots` and `max_wal_senders` need a restart. Change one only when the free slots or senders are fewer than the number the migration will use (one for each DMS task and each native subscription) plus one spare. `wal_sender_timeout` and `max_slot_wal_keep_size` need no restart. Keep `max_slot_wal_keep_size` below the free disk, because PostgreSQL documents that a value of `-1` lets a slot retain WAL without a limit and a stalled slot then fills the disk ([Replication settings](https://www.postgresql.org/docs/17/runtime-config-replication.html)). `wal_sender_timeout = 0` stops idle replication connections from timing out during a long initial copy, and the user may choose a finite value.
+3. **Ask the user** before any change, in the user's words: show the current value, the proposed value, whether it needs a restart, and the free disk. Never restart a live project without the user's agreement. If the user declines a restart-required change, size the migration to the free slots and senders instead (for example one DMS task with a single task for all tables).
+4. **Change only what the user agreed to**, with the Supabase CLI (the user runs it, or the agent runs it after the yes). The values below are placeholders, not recommendations:
 
 ```bash
-# Parameters that require a Supabase instance restart
-supabase --experimental --project-ref <project-ref> postgres-config update \
-  --config max_replication_slots=10
+# Needs a restart of the Supabase database
+supabase --experimental --project-ref <project-ref> postgres-config update --config max_replication_slots=<n>
+supabase --experimental --project-ref <project-ref> postgres-config update --config max_wal_senders=<n>
 
-supabase --experimental --project-ref <project-ref> postgres-config update \
-  --config max_wal_senders=10
-
-# Parameters that do NOT require restart
-supabase --experimental --project-ref <project-ref> postgres-config update \
-  --config wal_sender_timeout=0
-
-supabase --experimental --project-ref <project-ref> postgres-config update \
-  --config max_slot_wal_keep_size=4GB
-
-supabase --experimental --project-ref <project-ref> postgres-config update \
-  --config max_wal_size=2GB
+# Needs no restart
+supabase --experimental --project-ref <project-ref> postgres-config update --config wal_sender_timeout=<seconds or 0>
+supabase --experimental --project-ref <project-ref> postgres-config update --config max_slot_wal_keep_size=<size below the free disk>
 ```
 
 | Parameter | Requires Restart | Purpose |
@@ -59,14 +69,7 @@ supabase --experimental --project-ref <project-ref> postgres-config update \
 | `max_slot_wal_keep_size` | No | Maximum WAL retained per slot before forced cleanup |
 | `max_wal_size` | No | WAL size before checkpoint is triggered |
 
-Verify configuration was applied:
-
-```sql
-SELECT name, setting, context, pending_restart
-FROM pg_settings
-WHERE name IN ('max_replication_slots', 'max_wal_senders', 'wal_sender_timeout',
-               'max_slot_wal_keep_size', 'max_wal_size');
-```
+**Step 5, verify.** Run the first query again. If `pending_restart` is `on` for a value, the new value is not active until the user agrees to a restart.
 
 ### Supabase Connection Details
 
@@ -152,7 +155,7 @@ The Aurora Data API needs none of this. Calls go to a secure HTTP endpoint throu
 
 ## EC2 Bastion Setup
 
-If using an EC2 instance as a bastion for psql operations, schema migration, or pg_dump/pg_restore:
+If using an EC2 instance as a bastion for psql operations, schema migration, or pg_dump/pg_restore: the bastion creation and the `verify-full` test through it are documented here and not tested in this project, and there is no create recipe for the instance itself (only the scoped secret-read policy below). Ask the user how to reach the cluster before you offer a bastion.
 
 ### IAM Policy
 
@@ -210,6 +213,94 @@ psql "host=<aurora-endpoint> port=5432 dbname=<database-name> user=postgres sslm
 
 The bundle download and the `require` fallback are in "TLS to Aurora: `verify-full` is the default" above.
 
+## Connectivity Routes: Facts
+
+This is the one place that compares the connectivity routes for copying a Supabase database to private Aurora. Other files point here. The agent states the facts, asks the user which route to use, and records the choice. Cost, speed, security and feature support are equal factors. The factors are equal; you decide. The rows are not ordered by merit, and the agent preselects no route.
+
+Each fact carries a tag. `[documented]` means a page that is linked or named, read between 2026-12-15 and 2026-12-17. `[observed]` means a run in this project, with the version and date. `[reported]` means a user reported it. A cell that says "no source recorded" has no source, and the agent does not fill it in from memory. Prices are us-east-1 AWS Price List figures for `dms.t3.small` at 730 hours per month, queried on 2026-12-15 (published 2026-12-10 and 2026-12-14); check the live price page before quoting a figure.
+
+| Route | How it reaches the source | Cost facts | Speed facts | Security facts | Feature support | Tested |
+| ----- | ------------------------- | ---------- | ----------- | -------------- | --------------- | ------ |
+| Route A: public dual-stack DMS instance, Aurora private | The instance has a public address and reaches the IPv6-only host through the internet gateway (`--publicly-accessible --network-type DUAL`) [documented: [IP addressing and network types](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.IPAddressing.html)] | $0.0372 per hour, about $27.16 per month, $6.25 per 7 days. A public IPv4 address is priced at $0.005 per in-use address-hour, about $3.65 per month [documented: [VPC pricing](https://aws.amazon.com/vpc/pricing/)]; whether DMS bills the address on the instance is not confirmed | Instance available about 10 minutes after the create call [observed, DMS 3.5.4, 2026-12-15] | Public IPv4 and IPv6 address on the instance, no inbound rule. The instance depends on an internet gateway for the source and for Secrets Manager. `require` encrypts and does not verify the certificate; `verify-full` with the Supabase root CA was accepted by `test-connection` and a full-load task [observed, DMS 3.5.4, 2026-12-16] | CDC and DMS validation. A table without a primary key: DMS ignores UPDATE and DELETE for it unless `REPLICA IDENTITY FULL` is set and `test_decoding` is the plugin [documented: [DMS PostgreSQL source](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Source.PostgreSQL.html)] | Full load and CDC verified in an e2e run (DMS 3.5.4, Dec 2026) [observed] |
+| Route B2: private DMS instance plus an EC2 relay | A relay host in the VPC opens the IPv6 connection to Supabase. The private instance (`--no-publicly-accessible --network-type DUAL`) connects to the relay's private address, and a Secrets Manager interface endpoint sits in the replication subnets [documented: [VPC endpoints for DMS](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_VPC_Endpoints.html)] | Instance $27.16, Secrets Manager endpoint in two Availability Zones $14.60 ($0.02 per hour), `t4g.nano` relay $3.07, 8 GB gp3 volume $0.64: $45.47 per month, $10.47 per 7 days | Instance available 9 minutes after the create call; first source connection test through the relay about 33 seconds; inserts and updates applied within about 7 seconds, bounded by the polling interval [observed, DMS 3.5.4, 2026-12-15] | No public address on the instance, the relay or Aurora. Relay security group: inbound 5432 from the DMS security group only. TLS `require` ran end to end (TLS 1.3). `verify-full` was rejected on the relay address, `verify-ca` with the Supabase root CA was accepted [observed, DMS 3.5.4, 2026-12-16]. The relay is a host you patch and monitor | Same DMS features as Route A [documented] | Tested: full load, CDC insert/update/delete with md5 equal, 36 minutes idle (DMS 3.5.4, 2026-12-15) [observed] |
+| Route C: Supabase IPv4 add-on, NAT gateway, private DMS instance | The add-on swaps the host's AAAA record for an A record [documented: [Supabase connecting page](https://supabase.com/docs/guides/database/connecting-to-postgres)]. The private instance (`--no-publicly-accessible`) reaches it through a NAT gateway, and a Secrets Manager interface endpoint sits in the replication subnets | Instance $27.16 per month, plus a NAT gateway and a Secrets Manager endpoint (prices not recorded here; use the pricing tool) and the Supabase IPv4 add-on ($0.0055 per hour, about $4 per month, billed by the full hour, Pro plan and above) [documented: [Supabase IPv4 add-on](https://supabase.com/docs/guides/platform/ipv4-address)]. The plan price is on Supabase's pricing page and is not restated here | No source recorded. Supabase pages disagree about downtime when the add-on is switched on [documented] | The NAT gateway's Elastic IP is the address the source sees [documented: [Network security for AWS DMS](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Security.html)]. The IPv4 address can change when the project is paused or the add-on is toggled [documented: Supabase IPv4 page]. No public address on the instance | Same DMS features as Route A [documented] | Reported to work by a user [reported]. Route C is the architecture to verify in your own environment: the Step 6 connection tests run before the task starts. Dry-run checks on 2026-12-16 with a stand-in source (DMS 3.5.4, Aurora PostgreSQL 17.11) covered the network design and the commands only: the network text builds from the skill's commands, a private DMS instance with `PubliclyAccessible=false` reaches `available` in NAT-routed subnets, and a DMS target endpoint on Aurora connects from that instance [observed] |
+| Native logical replication, direct, private Aurora | The subscription worker on a private dual-stack writer (egress-only gateway) connects to the IPv6-only host | No extra resource | A connection attempt ended with `Connection timed out` after about 130 seconds [observed, Aurora PostgreSQL 17.6 and 17.9, 2026-10 and 2026-12] | Aurora stays private. AWS documents that IPv6 endpoints of private dual-stack instances are restricted to VPC access; the page does not describe connections the instance starts [documented: [dual-stack mode](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html)] | `pgoutput`, no DMS. A table without a primary key needs a replica identity for UPDATE and DELETE [documented: [PostgreSQL publications](https://www.postgresql.org/docs/current/logical-replication-publication.html)] | timed out on 17.6 and 17.9 (observed, 2026-10 and 2026-12) |
+| Native logical replication, direct, publicly accessible Aurora | The same subscription from a writer with `PubliclyAccessible=true` (public IPv4 address and public endpoint name) | A public IPv4 address costs $0.005 per in-use address-hour, about $3.65 per month [documented: VPC pricing] | The setting changed in about 1 minute in each direction; a change was received about 5 ms after commit [observed, Aurora PostgreSQL 17.9, 2026-12-15 and 2026-12-16] | Public IPv4 address and public endpoint name on the database instance; access is controlled by the security group [documented: [ModifyDBInstance](https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_ModifyDBInstance.html)]. The test used `sslmode=require`. Needs the user's consent and a valid reason | Same as the private direct row | worked, 17.9, 2026-12-16 (observed); the setting can be changed after creation on a VPC cluster (documented in ModifyDBInstance; observed on/off in about 1 minute) |
+| Native logical replication via a relay | A relay host in the VPC forwards TCP to the IPv6-only host; the subscription connects to the relay's private address | `t4g.nano` $3.07 per month plus an 8 GB gp3 volume $0.64 | Changes applied about 0.5 seconds after commit; the worker stayed connected for 21 minutes idle [observed, Aurora PostgreSQL 17.9, 2026-12-15] | No public address on Aurora or the relay. The relay is a host you patch and monitor, a single point of failure. The test used `sslmode=require` | Same as the private direct row | worked (17.9, 2026-12-15) |
+| Offline dump and restore | An EC2 bastion with outbound IPv6 runs `pg_dump` and `pg_restore` | Bastion hours for the copy window; amount: no source recorded | The application is stopped for writes while the copy runs, so downtime lasts as long as the dump and restore | The dump sits on the bastion until you delete it. Aurora supports `verify-full` with the RDS bundle; Supabase documents `verify-full` with the dashboard CA [documented: [SSL enforcement](https://supabase.com/docs/guides/platform/ssl-enforcement)] | Any schema. No CDC | documented; no run of this route is recorded in this table |
+
+An express configuration cluster is a target choice, not a connectivity route. Its facts are in `references/phases/mobilize/mobilize-target.md`, "Express configuration with the internet access gateway".
+
+### Consent before a public setting
+
+Three actions put a public address or a public endpoint in front of a database or a replication instance. Each needs a yes from the user, in the user's words, before the command runs. Record the answer in `decisions.network_consent` (the existing Decision 0 evidence row; no new key) and say what the user chose in the migration notes.
+
+For an IPv6-only source on the online DMS path, the plan Network section already tells the user before this point that Route A gives the replication instance a public address (`report-template.md` section 6; `decisions.network_route` records the user's route when it is known). That sentence does not replace this consent: the yes is still asked before the create call.
+
+1. **A public DMS replication instance (Route A).** Show this text:
+
+   ```text
+   "Route A gives the DMS replication instance a public IPv4 and IPv6 address so that it can reach your IPv6-only Supabase host. Aurora stays private.
+   - What gets a public address: the replication instance only. Its security group has no inbound rule and allows outbound traffic.
+   - Price (AWS Price List, us-east-1, dms.t3.small, queried 2026-12-15): $0.0372 per hour, about $27.16 per month. A public IPv4 address is priced at $0.005 per hour; whether DMS bills the address on the instance is not confirmed.
+   - The instance depends on the internet gateway for the source and for Secrets Manager. An account-level VPC Block Public Access mode of block-ingress or block-bidirectional changes that, so I read the setting first.
+   - Other routes: Route B2 keeps the instance private and adds a relay host you operate; Route C needs the Supabase IPv4 add-on and a NAT gateway; an offline dump needs no replication instance. The facts are in 'Connectivity Routes: Facts'.
+   - To remove it after cutover you run: aws dms delete-replication-instance --replication-instance-arn <instance-arn>
+   Do you want a public replication instance? Please answer yes or no."
+   ```
+
+2. **`PubliclyAccessible=true` on an Aurora instance (native direct route).** Show this text:
+
+   ```text
+   "Setting PubliclyAccessible=true on the Aurora instance <writer> adds a public IPv4 address and a public endpoint name to it. Access is controlled by the security group. The setting can be changed after creation on a cluster in a VPC (documented in ModifyDBInstance; observed on a traditional cluster on 2026-12-15 and 2026-12-16, about 1 minute in each direction). A public IPv4 address is priced at $0.005 per hour, about $3.65 per month. I keep Aurora private unless you require otherwise and give a valid reason. Do you require a publicly accessible Aurora instance, and what is the reason? To switch it off again you run: aws rds modify-db-instance --db-instance-identifier <writer> --no-publicly-accessible --apply-immediately"
+   ```
+
+   Run this only after the user has answered yes to the consent text above and given a reason. Record the reason in `target.public_access_exception`.
+
+   ```bash
+   # Native direct route with a publicly accessible writer (connectivity decision recorded in decisions.network_consent)
+   aws rds modify-db-instance --db-instance-identifier <writer> --publicly-accessible --apply-immediately --region <aws-region>
+   ```
+
+   In the test, the subnets kept their egress-only gateway route and had no internet gateway route. The connection to Supabase worked with the setting on and timed out with it off (observed, Aurora PostgreSQL 17.9, 2026-12-16). The mechanism is not documented, so do not state one.
+3. **An express gateway cluster.** The consent text is in `references/phases/mobilize/mobilize-target.md`, "Express configuration with the internet access gateway".
+
+Before the Route A command, read the account setting that changes how a public instance reaches the internet:
+
+```bash
+aws ec2 describe-vpc-block-public-access-options --region <aws-region>
+aws ec2 describe-vpc-block-public-access-exclusions --region <aws-region>
+```
+
+When VPC Block Public Access is on, ask the user about an exclusion, Route C (NAT gateway, private instance) or Route B2 (relay host). Do not create an exclusion or change the mode without the user's yes and the account owner's input. The next subsection gives the reason.
+
+### Route A depends on an internet gateway
+
+A public replication instance with an IPv6-only source uses the internet gateway for the source connection and for the Secrets Manager call. The EC2 VPC documentation says VPC Block Public Access in `block-ingress` mode blocks internet traffic to the VPCs in the Region, except for exclusions, and allows only traffic through NAT gateways and egress-only internet gateways ([VPC BPA basics](https://docs.aws.amazon.com/vpc/latest/userguide/security-vpc-bpa-basics.html), read 2026-12-17). The mode `block-bidirectional` blocks traffic in both directions. The page says a change can take a few minutes to take effect. The skill does not state that Route A works or fails under either mode. Mobilize reads both settings (the two commands above) before it creates a public instance. If the setting changes while a task runs, "DMS task failed with `Unable to find Secrets Manager secret` after a long CDC run" in `references/shared/troubleshooting.md` lists the checks.
+
+### Route B2 relay: when to use it
+
+An alternative when the options above do not fit. It is never offered first and never chosen for the user. Use it when the user does not want a public address on the replication instance or on Aurora, or an account rule requires `PubliclyAccessible=false`, and the user accepts a host they operate. Route B2 ran once (DMS 3.5.4, 2026-12-15). The create steps are in `references/shared/route-b2-relay-recipe.md`, and the instance command is in `references/phases/mobilize/mobilize-replication.md`, Step 3b.
+
+What the relay is: a small EC2 instance (`t4g.nano`) in the replication VPC. It accepts the private instance's connection and opens an IPv6 connection to the Supabase host on its behalf. It stores no credential: the Supabase password stays in Secrets Manager and in DMS.
+
+Why a relay at all. A private dual-stack instance with an egress-only gateway timed out on the source connection test (SqlState 08001, NativeError 101), while an EC2 host in the same subnets reached the same Supabase host (observed on DMS 3.5.4 on 2026-12-15). The IP addressing page says DMS disables internet gateway access for the IPv6 endpoints of private dual-stack instances. It does not describe outbound connections, so the cause is inferred and AWS does not state it.
+
+Pros:
+
+- No public address on the replication instance, the relay or Aurora [observed, 2026-12-15].
+- Full load and CDC insert, update and delete matched by md5, and the task stayed connected through idle periods of 36, about 15, about 9.4 and about 9.5 minutes [observed, DMS 3.5.4, 2026-12-15].
+
+Cons:
+
+- A host to patch and monitor. It is a single instance, and its restart behaviour (`Restart=always` in systemd) was not exercised.
+- $18.31 more per month than Route A ($45.47 compared with $27.16, Price List 2026-12-15), plus 13 resources to create and delete after cutover.
+- More moving parts: two subnets in two Availability Zones, a route table with an egress-only route, a Secrets Manager interface endpoint in both subnets, a relay security group, and an extra rule on the Aurora security group.
+- TLS: `verify-full` was rejected because the endpoint host is the relay's private address, which is not in the Supabase certificate (`server certificate for "db.<project-ref>.supabase.co" does not match host name`). `verify-ca` with the Supabase root CA imported was accepted by `test-connection` and a full-load task, and a wrong CA was rejected [observed, DMS 3.5.4, 2026-12-16]. `verify-ca` does not compare the host name, and the Supabase CA is shared across projects ([Supabase SSL enforcement](https://supabase.com/docs/guides/platform/ssl-enforcement)), so the relay security group is the control that limits where the relay can connect.
+- A Secrets Manager interface endpoint with private DNS on changes name resolution for every workload in that VPC: requests to the public Secrets Manager name resolve to the endpoint's private addresses ([PrivateLink, private DNS](https://docs.aws.amazon.com/vpc/latest/privatelink/privatelink-access-aws-services.html), read 2026-12-17). Before creating the endpoint in a VPC that other workloads share, list the endpoints that exist (`aws ec2 describe-vpc-endpoints --filters Name=vpc-id,Values=<vpc-id> Name=service-name,Values=com.amazonaws.<region>.secretsmanager`) and check the endpoint policy and security group, so those workloads keep working. Without private DNS, DMS uses the `secretsManagerEndpointOverride` attribute on both DMS endpoints.
+
+Not tested: a plain IPv4 private instance with the relay, the relay under load or after a Supabase pause or restart, `verify-full` through the relay with the real host name, and the skill's heartbeat and DDL capture options through the relay (the test endpoint had both off).
+
 ## DMS Connectivity Prerequisites
 
 If using AWS DMS for migration:
@@ -229,28 +320,52 @@ If using AWS DMS for migration:
 Is the source database external (outside AWS VPC)?
 ├── YES (Supabase, Neon, on-premises via internet)
 │   ├── Source reachable only over IPv6 (AAAA record, no IPv4 route)
-│   │   └── Public replication instance: --publicly-accessible --network-type DUAL
-│   │       The user is asked first and the reason is stated (below). Live-proven route
+│   │   ├── Route A: Public replication instance: --publicly-accessible --network-type DUAL
+│   │   │   The user is asked first and the reason is stated (below). Full load and CDC verified in an e2e run (DMS 3.5.4, Dec 2026)
+│   │   └── Route B2: private replication instance plus a relay host (--no-publicly-accessible --network-type DUAL)
+│   │       Facts and the relay block: "Route B2 relay: when to use it"
 │   └── Source reachable over IPv4 (native IPv4, or the Supabase IPv4 add-on)
 │       ├── DMS subnets route 0.0.0.0/0 through a NAT gateway
-│       │   └── Private replication instance: --no-publicly-accessible
-│       │       Documented by AWS, not tested by us (below)
+│       │   └── Route C: Private replication instance: --no-publicly-accessible
+│       │       Documented by AWS; dry run with a stand-in source, 2026-12-16 (below)
 │       └── No NAT gateway in the DMS subnets
-│           └── Offer to create one, with the user's consent and its price. Use a public
+│           └── Offer to create one (checklist in Step 2 of the DMS setup), with the user's consent and its price. Use a public
 │               instance only if the user requires it and gives a reason
 └── NO (source is in the same VPC or peered VPC)
     └── --no-publicly-accessible
-★ IMPORTANT: --publicly-accessible CANNOT be changed after creation. The flag defaults to
+★ IMPORTANT: the ModifyReplicationInstance API reference lists no PubliclyAccessible
+  parameter (read 2026-12-18), so treat --publicly-accessible as fixed when the instance
+  is created. The flag defaults to
   publicly accessible, so always pass --publicly-accessible or --no-publicly-accessible
   explicitly. A wrong choice means deleting and recreating the instance.
 ```
 
-**The flag follows the connectivity decision, not the platform name.** Aurora stays private and a replication instance is no exception to "Never enable public database access unless the user explicitly requires it with a valid reason". The instance has no inbound rules (Step 3a), but a public address still widens the exposure, so it is never the unstated default.
+The tree shows which routes the source allows. It does not choose between them. The user chooses from the facts in "Connectivity Routes: Facts", and the agent records the choice.
 
-- **IPv6-only source: public instance, user asked first.** Before the create call, tell the user that the instance gets a public address, and why: AWS says DMS disables internet gateway access for the IPv6 endpoints of a private dual-stack instance ([IP addressing and network types](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.IPAddressing.html), read 2026-12-11), and this route reaches an IPv6-only source with `--network-type DUAL`. Offer the alternative that keeps the instance private: the Supabase IPv4 add-on (paid) and the private route below. Create the public instance only after the user agrees, and record the reason in the migration notes. The instance exists for the migration only: delete it with the other DMS resources after cutover (`references/phases/migrate/migrate-cutover.md`, post-cutover cleanup).
-- **IPv4-reachable source with a NAT gateway: private instance.** Use `--no-publicly-accessible`, with the replication subnet group in subnets whose route table sends `0.0.0.0/0` to a NAT gateway (the gateway itself sits in a public subnet). The NAT gateway's Elastic IP is the address the source sees. The pages (read 2026-12-11) say a *private* instance has a private IP address and is meant for sources in a network connected to the VPC, and that a *public* instance can use the NAT gateway's public IP address ([Public and private replication instances](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.PublicPrivate.html)). They say to route outbound traffic through a NAT gateway with an Elastic IP ([Setting up a network for a replication instance](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.VPC.html)). No page walks through a private instance that reaches an external public source, and we have not tested it. State that to the user, run the connection tests (Step 6 of the DMS setup) before the task, and ask before falling back to a public instance. An instance in a private subnet also needs a Secrets Manager VPC endpoint (`mobilize-replication.md`, Step 1b).
+**The flag follows the connectivity decision, not the platform name.** Aurora stays private and a replication instance is no exception to "Never enable public database access unless the user explicitly requires it with a valid reason". The instance has no inbound rules (Step 3a), but a public address still widens the exposure, so it is never the unstated choice.
+
+- **IPv6-only source: public instance, user asked first.** Route A. Before the create call, show the consent text in "Consent before a public setting". It says the instance gets a public address, and why: AWS says DMS disables internet gateway access for the IPv6 endpoints of a private dual-stack instance ([IP addressing and network types](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.IPAddressing.html), read 2026-12-17), and this route reaches an IPv6-only source with `--network-type DUAL`. A private dual-stack instance with an egress-only gateway timed out on the IPv6-only source in one run (SqlState 08001, NativeError 101; observed on DMS 3.5.4 on 2026-12-15). The page does not describe that case, so the cause is inferred, not documented. Offer the alternatives that keep the instance private: Route C (the Supabase IPv4 add-on, paid) and Route B2 (a relay host you operate). Create the public instance only after the user agrees, and record the reason in the migration notes. The instance exists for the migration only: delete it with the other DMS resources after cutover (`references/phases/migrate/migrate-cutover.md`, post-cutover cleanup).
+- **IPv4-reachable source with a NAT gateway: private instance.** Route C. Use `--no-publicly-accessible`, with the replication subnet group in subnets whose route table sends `0.0.0.0/0` to a NAT gateway (the gateway itself sits in a public subnet). The NAT gateway's Elastic IP is the address the source sees. The pages (read 2026-12-11) say a *private* instance has a private IP address and is meant for sources in a network connected to the VPC, and that a *public* instance can use the NAT gateway's public IP address ([Public and private replication instances](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.PublicPrivate.html)). They say to route outbound traffic through a NAT gateway with an Elastic IP ([Setting up a network for a replication instance](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.VPC.html)). One DMS page describes a source outside the VPC behind a NAT gateway in two sentences, for IPv4 ([Network security for AWS DMS](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Security.html), read 2026-12-15), and it does not say the instance is private. No page walks through a private instance that reaches an external public source, and a dry run on 2026-12-16 with a stand-in source (DMS 3.5.4) checked the network design and the commands only. Tell the user that the route is verified in their own environment: run the connection tests (Step 6 of the DMS setup) before the task, and ask before falling back to a public instance. An instance in a private subnet also needs a Secrets Manager VPC endpoint (`mobilize-replication.md`, Step 1b).
 
 The complete replication instance command, with the sizing table and the security group and secrets steps that go with it, is in `references/phases/mobilize/mobilize-replication.md` under "AWS DMS Setup (Fallback Path)", Step 3b. It is kept in that one place so the copies cannot drift apart.
+
+### DMS Account-Level IAM Roles
+
+DMS finds the roles `dms-vpc-role` and `dms-cloudwatch-logs-role` by their exact names. The AWS documentation says to add them before you use the console, the CLI or the API, says the names must be exactly these, and recommends an `aws:SourceAccount` condition in the trust policy ([Creating the IAM roles to use with AWS DMS](https://docs.aws.amazon.com/dms/latest/userguide/security-iam.html#CHAP_Security.APIRole), read 2026-12-17). Check them read-only first (Step 1c of the DMS setup in `references/phases/mobilize/mobilize-replication.md`). Create a missing role only with the user's consent: the role is account-wide and every DMS user in the account shares it. Save the trust policy as `dms-service-trust.json`:
+
+```json
+{"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"Service": "dms.amazonaws.com"}, "Action": "sts:AssumeRole", "Condition": {"StringEquals": {"aws:SourceAccount": "<account-id>"}}}]}
+```
+
+```bash
+aws iam create-role --role-name dms-vpc-role --assume-role-policy-document file://dms-service-trust.json --tags Key=Project,Value=<project-tag>
+aws iam attach-role-policy --role-name dms-vpc-role --policy-arn arn:aws:iam::aws:policy/service-role/AmazonDMSVPCManagementRole
+aws iam create-role --role-name dms-cloudwatch-logs-role --assume-role-policy-document file://dms-service-trust.json --tags Key=Project,Value=<project-tag>
+aws iam attach-role-policy --role-name dms-cloudwatch-logs-role --policy-arn arn:aws:iam::aws:policy/service-role/AmazonDMSCloudWatchLogsRole
+# Delete commands (print them at the consent step; run them only when nothing else in the account uses DMS)
+# aws iam detach-role-policy --role-name dms-vpc-role --policy-arn arn:aws:iam::aws:policy/service-role/AmazonDMSVPCManagementRole && aws iam delete-role --role-name dms-vpc-role
+# aws iam detach-role-policy --role-name dms-cloudwatch-logs-role --policy-arn arn:aws:iam::aws:policy/service-role/AmazonDMSCloudWatchLogsRole && aws iam delete-role --role-name dms-cloudwatch-logs-role
+```
 
 ### DMS Endpoint SSL Configuration
 
@@ -281,7 +396,7 @@ This lookup finds the admin user. It does not give you a secret that DMS can use
 
 Include `SslMode` in both endpoint JSON configurations.
 
-`require` is the setting the tested DMS run used, and this recipe keeps it. It encrypts the connection and does not verify the server certificate. The DMS SSL page, read 2026-12-11, lists `verify-ca` and `verify-full` as supported for PostgreSQL endpoints. They need the CA certificate imported into DMS (PEM format) and chosen on the endpoint, and the page names the RDS bundle as the source for an RDS target ([Using SSL with AWS Database Migration Service](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Security.SSL.html)). We have not run those modes, so the skill does not default to them. Tell the user that the DMS endpoints are `require` and that stronger verification is their choice to add and test. The `verify-full` default in "TLS to Aurora" above is for `psql`, `pg_dump` and application connections.
+`require` is the setting the tested DMS run used, and this recipe keeps it. It encrypts the connection and does not verify the server certificate. The DMS SSL page, read 2026-12-11, lists `verify-ca` and `verify-full` as supported for PostgreSQL endpoints. They need the CA certificate imported into DMS (PEM format) and chosen on the endpoint, and the page names the RDS bundle as the source for an RDS target ([Using SSL with AWS Database Migration Service](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Security.SSL.html)). The modes were run once (observed on DMS 3.5.4 on 2026-12-16): `verify-full` with the Supabase root CA imported was accepted when the source host was `db.<project-ref>.supabase.co` (Route A), and on the Aurora target with the RDS bundle. On a relay address (Route B2), `verify-full` was rejected and `verify-ca` was accepted (see "Route B2 relay: when to use it"). The recipe in this skill still uses `require`. Tell the user that the DMS endpoints are `require` and that stronger verification is their choice to add and test. The `verify-full` default in "TLS to Aurora" above is for `psql`, `pg_dump` and application connections.
 
 ### DMS FK Handling — MANDATORY for Schemas with Foreign Keys
 
@@ -303,11 +418,11 @@ This bypasses FK checks, triggers, and rules for the entire DMS session (both fu
 
 **Do NOT drop and recreate FKs** — this is fragile, especially during CDC where ongoing changes depend on FK relationships. The `session_replication_role` approach is simpler, safer, and recommended by Decision 6 in `references/phases/mobilize/mobilize.md`.
 
-### IPv6 and Dual-Stack Connectivity (Preferred for Supabase)
+### IPv6 and Dual-Stack Connectivity
 
-Supabase database hosts (`db.<project-ref>.supabase.co`) resolve to IPv6 addresses by default. **DMS dual-stack mode is the preferred connectivity method** because it avoids the Supabase IPv4 add-on cost and works with Supabase's native IPv6 endpoints.
+Supabase database hosts (`db.<project-ref>.supabase.co`) resolve to IPv6 addresses by default. DMS dual-stack mode (Route A, Route B2) reaches those IPv6 endpoints without the Supabase IPv4 add-on. The add-on (Route C) gives the host an IPv4 address instead. The facts for each are in "Connectivity Routes: Facts" above, and the user chooses.
 
-**Decision tree for Supabase external connectivity:**
+**What to check before offering the IPv6 routes:**
 
 ```
 Does the user's VPC have IPv6 enabled?
@@ -315,16 +430,15 @@ Does the user's VPC have IPv6 enabled?
 ├── YES (IPv6 CIDR assigned) → Check subnets and routes
 │   ├── Subnets have IPv6 CIDR? → Check: aws ec2 describe-subnets --query "Subnets[*].Ipv6CidrBlockAssociationSet"
 │   ├── Route table has ::/0 → IGW? → Check: aws ec2 describe-route-tables --query "RouteTables[*].Routes[?DestinationIpv6CidrBlock=='::/0']"
-│   ├── All YES → Use DMS dual-stack mode (--network-type DUAL) ✓ FREE
-│   └── Missing pieces → Add IPv6 CIDR to subnets / add ::/0 route (simple VPC config)
+│   ├── All YES → the IPv6 routes can be offered (Route A: --network-type DUAL, public instance, consent first)
+│   └── Missing pieces → Add IPv6 CIDR to subnets / add ::/0 route (a VPC change: say so when you present the route)
 └── NO (no IPv6 CIDR)
     ├── Is Supabase IPv4 add-on already enabled?
     │   ├── YES → Use IPv4 connectivity (no changes needed)
-    │   └── NO → Prefer enabling IPv6 on VPC (free) over IPv4 add-on (paid)
-    └── If VPC IPv6 setup is not feasible → Enable Supabase IPv4 add-on as last resort
+    │   └── NO → The user chooses: add IPv6 to the VPC (a VPC change) or enable the paid IPv4 add-on (Route C)
 ```
 
-**DMS replication instance — create with dual-stack mode when the source is IPv6-only.** This instance is publicly accessible, so ask the user first and state the reason ("DMS Replication Instance — Network Configuration" above). When the source is reachable over IPv4 and the DMS subnets have a NAT gateway, create a private instance (`--no-publicly-accessible`, IPv4 network type) instead. The create command is in `references/phases/mobilize/mobilize-replication.md` under "AWS DMS Setup (Fallback Path)", Step 3b.
+**DMS replication instance — create with dual-stack mode when the source is IPv6-only.** The Route A instance is publicly accessible, so ask the user first and show the consent text ("Consent before a public setting" above). When the source is reachable over IPv4 and the DMS subnets have a NAT gateway, create a private instance (`--no-publicly-accessible`, IPv4 network type) instead. The create command is in `references/phases/mobilize/mobilize-replication.md` under "AWS DMS Setup (Fallback Path)", Step 3b.
 
 The `--network-type DUAL` flag enables both IPv4 and IPv6 connectivity. For an existing replication instance, you can modify it to use Dual-stack mode:
 
@@ -343,47 +457,64 @@ If the DMS instance cannot resolve the Supabase host, verify:
 
 ### Online Migration from IPv6-Only Supabase Sources
 
-Supabase direct database hosts resolve to an IPv6 address only (AAAA record, no A record) unless the Supabase IPv4 add-on is enabled. Aurora PostgreSQL supports IPv6 (dual-stack networking). For online replication from an IPv6-only Supabase source, the route verified so far is **AWS DMS in dual-stack mode**: the DMS replication instance reaches the Supabase IPv6 endpoint and applies the changes to Aurora using logical replication (CDC). Native logical replication, where an Aurora `CREATE SUBSCRIPTION` connects out to the Supabase endpoint, is used when the source is reachable over IPv4. A direct subscription from Aurora to an IPv6-only publisher is not yet validated (see Verification status below).
+Supabase direct database hosts resolve to an IPv6 address only (AAAA record, no A record) unless the Supabase IPv4 add-on is enabled. Aurora PostgreSQL supports IPv6 (dual-stack networking). For online replication from an IPv6-only Supabase source, **AWS DMS in dual-stack mode** is one route: the DMS replication instance reaches the Supabase IPv6 endpoint and applies the changes to Aurora using logical replication (CDC). Native logical replication, where an Aurora `CREATE SUBSCRIPTION` connects out to the Supabase endpoint, applies when the source is reachable over IPv4, or through the relay or the publicly accessible writer in "Connectivity Routes: Facts". A direct subscription from a private dual-stack Aurora writer to an IPv6-only publisher timed out in the tests listed under Verification status below.
 
 Lead the user through these steps for an IPv6-only source:
 
 0. Test IPv6 from the machine that runs the agent before offering a local `pg_dump`: `curl -6 -sS -m 5 -o /dev/null https://ipv6.google.com` (any HTTP response means IPv6 works; a connection error or timeout means this machine has no IPv6 route), and, for the source itself, `nc -6 -zv -w 5 db.<project-ref>.supabase.co 5432`. With no IPv6 route the offline copy cannot run from this machine. Offer (a) an EC2 bastion with IPv6 reached over SSM, or (b) for a very small database, reading through the Supabase connection (the MCP, read-only) and writing through the Aurora Data API.
 1. Confirm the source is IPv6-only (`dig AAAA` returns an address and `dig A` returns none) and whether the Supabase IPv4 add-on is already enabled.
-2. Pick the online route:
-   - Near-zero downtime: **DMS dual-stack with CDC**. Create the replication instance publicly accessible with `--network-type DUAL`, after the user agrees to the public address and its reason (see "IPv6 and Dual-Stack Connectivity (Preferred for Supabase)" above). About $6/week for the sample `dms.t3.small` instance (compute only; see `references/phases/mobilize/mobilize.md` Decision 0 for the source of the figure).
-   - Seconds of downtime acceptable: **`pg_dump` and `pg_restore` through an EC2 bastion** that has outbound IPv6 (cheapest, about $0.01).
-   - IPv4 add-on already enabled, or the user chooses to enable it: **native logical replication** over IPv4 with a NAT gateway (the simplest online option).
-3. Present the options with the cost table in `references/shared/strategy-reference.md` and record the user's choice under `decisions.*`.
-4. Describe the plan as DMS dual-stack (or the bastion or IPv4 add-on route). Build the online route around DMS dual-stack or the IPv4 add-on path. A direct Aurora subscription to an IPv6-only publisher stays out of the plan until the Verification status table below shows it validated.
+2. Present the routes that apply, with the facts from "Connectivity Routes: Facts" above, and ask the user to choose. The factors are equal; the agent states facts and records the choice:
+   - Online, DMS with CDC: Route A (public replication instance with `--network-type DUAL`, after the user agrees to the public address and its reason, see "Consent before a public setting" above), Route B2 (private instance plus a relay), or Route C (the Supabase IPv4 add-on, a NAT gateway and a private instance).
+   - Online, native logical replication: through a relay, from a publicly accessible writer when the user requires one, or over IPv4 with a NAT gateway after the IPv4 add-on is on. Ask: "Does the user require a publicly accessible Aurora instance?" The direct route from a publicly accessible writer is offered only when the answer is yes with a valid reason, after the consent text in "Consent before a public setting" (item 2). The default stays a private Aurora instance.
+   - Offline: **`pg_dump` and `pg_restore` through an EC2 bastion** that has outbound IPv6, when seconds of downtime are acceptable.
+3. Show the facts table, then record the route offered and the user's choice in the plan Network section and in the Decision Summary notes, in the form `Route offered: <route>. User chose: <route or undecided>.`, next to `decisions.network_consent`. The route is also stored in the optional `decisions.network_route` key of `preferences.json` (`intake-catalog.md`).
+4. Describe the plan with the route the user chose. A direct Aurora subscription from a private dual-stack writer to an IPv6-only publisher stays out of the plan until the Verification status table below shows it working.
 
 | Method | Use for IPv6-only Supabase? | Notes |
 |--------|-----------------------------|-------|
-| DMS (publicly accessible, dual-stack) | Yes, recommended for online migration | DMS has its own public IPv4 and IPv6 connectivity |
+| DMS (publicly accessible, dual-stack): Route A | Yes, for online migration | DMS has its own public IPv4 and IPv6 connectivity |
+| DMS (private instance plus relay): Route B2 | Yes, for online migration | A relay host you operate makes the IPv6 connection |
+| DMS (Supabase IPv4 add-on, NAT gateway, private instance): Route C | Yes, for online migration, with the paid IPv4 add-on | The add-on gives the host an IPv4 address and the NAT gateway carries the connection. This is the architecture; the user verifies it in their own environment (see "Connectivity Routes: Facts") |
 | EC2 bastion with IPv6 for `pg_dump` | Yes, for a short downtime window | EC2 outbound IPv6 works normally |
-| Native logical replication (`CREATE SUBSCRIPTION` from Aurora) | After enabling the Supabase IPv4 add-on with NAT | Requires an IPv4 route to the source. Direct subscription to an IPv6-only publisher: see Verification status |
+| Native logical replication (`CREATE SUBSCRIPTION` from Aurora) | Through a relay, from a publicly accessible writer, or after enabling the Supabase IPv4 add-on with NAT | The facts and the tested status of each are in "Connectivity Routes: Facts". Direct subscription from a private writer to an IPv6-only publisher: see Verification status |
 
 #### Verification status
 
-What has been checked for an online migration from an IPv6-only Supabase source, and what has not. Use this table to choose the route. Change a row when a re-test gives a new result.
+What has been checked for an online migration from an IPv6-only Supabase source, and what has not. Use this table with "Connectivity Routes: Facts"; the user chooses the route. Change a row when a re-test gives a new result.
 
 | Route | Status | Evidence | Checked | Before you rely on it |
 |-------|--------|----------|---------|-----------------------|
-| DMS dual-stack, full load | Verified in a test run with the corrected settings | 7 tables loaded. Row counts and md5 checksums equal to the source, with the session time zone set to UTC on both sides. DMS validation reported Validated. Full load only | 2026-10 | Use as the online route. CDC apply is the next row |
-| DMS CDC apply | Verified by the user | Earlier end-to-end run by the user against an IPv6-only Supabase source. The latest full-load test run did not cover CDC. A later cutover rehearsal saw CDC changes apply on one run ([observation](../phases/migrate/migrate-cutover.md#cutover-rehearsal-on-a-dms-loaded-target-observed-on-one-run)). That observation does not change this status | 2026-10 | Use as the online route. Check insert, update and delete counters on your run |
-| Native logical replication subscription from Aurora to an IPv6-only publisher | Not yet validated | Tested on an Aurora PostgreSQL 17.6 cluster. The worker connection timed out. Details are in the test notes below the table | 2026-10 | Re-test before relying on it. Until then use DMS dual-stack or the IPv4 add-on path |
+| DMS dual-stack, full load | Verified in a test run with the corrected settings | 7 tables loaded. Row counts and md5 checksums equal to the source, with the session time zone set to UTC on both sides. DMS validation reported Validated. Full load only | 2026-10 | One of the online routes; the user chooses ("Connectivity Routes: Facts"). CDC apply is the next row |
+| DMS CDC apply | Verified by the user | Earlier end-to-end run by the user against an IPv6-only Supabase source. The 2026-10 full-load test run did not cover CDC. CDC was verified on Route A (public dual-stack instance) in an e2e run (DMS 3.5.4, Dec 2026), as in the Route A cell of "Connectivity Routes: Facts". A later cutover rehearsal saw CDC changes apply on one run ([observation](../phases/migrate/migrate-cutover.md#cutover-rehearsal-on-a-dms-loaded-target-observed-on-one-run)). That observation does not change this status | 2026-10; 2026-12 | One of the online routes; the user chooses ("Connectivity Routes: Facts"). Check insert, update and delete counters on your run |
+| Native logical replication, direct subscription from a private dual-stack Aurora writer to an IPv6-only publisher | Observed, mechanism not documented | When the Aurora writer is private (not publicly accessible) and dual-stack, a subscription worker, a foreground `CREATE SUBSCRIPTION` and `dblink_connect` to the IPv6-only publisher each ended with `Connection timed out` after about 130 seconds, as did connections to other public IPv6 destinations (observed on Aurora PostgreSQL 17.6 and 17.9, in 2026-10 and 2026-12; the flow log showed the connection request leaving the network interface and no reply arriving). An EC2 instance and a Lambda function in the same subnets and security group reached the publisher in under 10 ms. AWS documents that the endpoints of private dual-stack instances are restricted to VPC access ([dual-stack mode](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html)). The page describes the endpoints of the instance and not connections that the instance starts. Check the current documentation. | 2026-10, 2026-12 | Use DMS in dual-stack mode, a publicly accessible writer (next row), the relay (row after) or the IPv4 add-on path |
+| Native logical replication, direct subscription from a publicly accessible dual-stack Aurora writer | Verified in one test run | Aurora PostgreSQL 17.9 and Supabase PostgreSQL 17.6, 2026-12-16: `CREATE SUBSCRIPTION` created the slot, the initial copy of 100 rows matched on md5, 5 inserts, 3 updates and 2 deletes were applied, and the publisher showed `streaming` with 0 bytes lag and the writer's own address as client. The public setting attached a public IPv4 address to the instance, and the security group had no ingress rules. After the setting was reverted, a new worker ended with `Connection timed out`. | 2026-12-16 | Offer it only when the user explicitly requires a publicly accessible instance and gives a valid reason, after the consent text in "Consent before a public setting". Aurora stays private by default. Record the choice in the plan |
+| Native logical replication through a relay (private Aurora, one EC2 instance in the same VPC forwards TCP to the IPv6-only publisher) | Verified in one test run | Aurora PostgreSQL 17.9, 2026-12-15, `sslmode=require`: the slot was created by `CREATE SUBSCRIPTION`, the initial copy of 100 rows matched on md5, 5 inserts, 3 updates and 2 deletes were applied, the publisher showed `streaming` with 0 bytes lag, and the worker stayed connected for 21 minutes idle. The relay is a host the user operates (patching, restart, single point of failure). | 2026-12-15 | Offer it when the user wants Aurora to stay private. The setup is in "Relay for a native subscription" below |
 
-When a re-test succeeds, change the Status cell and record the date and engine version in Checked.
+When a re-test gives a new result, change the Status cell and record the date and engine version in Checked.
 
-**Test notes for the native route (Aurora PostgreSQL 17.6, 2026-10).** The cluster ran in a dual-stack VPC: subnets with IPv6 CIDR blocks, `::/0` through an active egress-only internet gateway, a security group and network ACL that allow IPv6 egress, cluster network type `DUAL`, and `rds.logical_replication = 1`. The Supabase host resolved to an AAAA address only. The subscription's apply worker logged `could not connect to the publisher ... port 5432 failed: Connection timed out` on every retry, and the publisher saw no connection. A control connection from a temporary Lambda function in the same subnets, security group and route table reached the same address on port 5432 in under 10 ms and received the PostgreSQL SSL reply `S`. So the network path and the Supabase side worked, and only the connection started by the Aurora logical replication worker timed out.
+#### Subscription connection settings
+
+The subscription examples in this skill use `sslmode=require` in the conninfo. When a subscription on Aurora used `sslmode=verify-full`, the connection reported `root certificate file ... does not exist`, and with `sslrootcert=system` it reported `CERTIFICATE_VERIFY_FAILED` against the Supabase certificate (observed on Aurora PostgreSQL 17.9 on 2026-12-15), so these examples use `sslmode=require`, which encrypts the connection and does not verify the server. Check the current documentation for certificate options. `verify-full` stays the default for client tools ("TLS to Aurora: `verify-full` is the default" above); this note is about the subscription conninfo only.
+
+#### Relay for a native subscription
+
+Use it when the user wants Aurora to stay private and chooses the relay from the facts table. It is never offered first and never chosen for the user.
+
+- One `t4g.nano` EC2 instance in the same VPC as Aurora, with no public IPv4 address. A TCP forwarder with keepalives opens the IPv6 connection to the Supabase host (the script is the forwarder in step 5 of `references/shared/route-b2-relay-recipe.md`). `socat TCP-LISTEN:5432,fork,reuseaddr TCP6:[<ipv6>]:5432` is the usual alternative and was not tested.
+- The relay security group allows inbound TCP 5432 from the Aurora security group only, and outbound TCP 5432 to IPv6 addresses only (steps 4 and 5 of the recipe, with the Aurora security group as the source).
+- The subscription conninfo uses `host=<relay-private-ip>` and `sslmode=require`. Before `CREATE SUBSCRIPTION`, run the `dblink_connect` control (see "Re-test the native route" below) with `host=<relay-private-ip>` and expect a PostgreSQL reply within a second.
+- The relay is a host the user patches, monitors and deletes after cutover. It is a single point of failure (verified in one test run, see the status table).
+
+**Test notes for the native route (Aurora PostgreSQL 17.6 and 17.9, 2026-10 to 2026-12).** The setup: a private dual-stack Aurora writer, subnets with IPv6 CIDR blocks, `::/0` through an active egress-only internet gateway, a security group and network ACL that allow IPv6 egress, cluster network type `DUAL`, and `rds.logical_replication = 1`. The Supabase host resolved to an AAAA address only. Three observations, each ending in `Connection timed out`: the subscription's apply worker logged `could not connect to the publisher ... port 5432 failed: Connection timed out` on every retry; a foreground `CREATE SUBSCRIPTION` returned the same message after about 135 seconds; and `dblink_connect` with `hostaddr` set to the publisher address ended after about 130 seconds. A control connection from a temporary Lambda function in the same subnets, security group and route table reached the same address on port 5432 in under 10 ms and received the PostgreSQL SSL reply `S`. The Supabase project used for these tests had `log_connections = off` (observed during the 2026-10 to 2026-12 tests above), so a connection request that is not answered leaves no log line there; the flow log of the writer's network interface showed the request leaving and no reply arriving. When the same writer was set to publicly accessible (no route change), the same `dblink_connect` reached the publisher in 0.05 seconds, and it returned to `Connection timed out` after the setting was reverted (observed on Aurora PostgreSQL 17.9 on 2026-12-16).
 
 **Re-test the native route** (the user runs the source-side steps, see "Operations Requiring Manual User Action"):
 
 - Networking: a DB subnet group with IPv6 subnets, a `::/0` route through an egress-only internet gateway, a security group and network ACL that allow IPv6 egress to port 5432, and cluster network type `DUAL` (`aws rds modify-db-cluster --network-type DUAL`, shown under "Aurora dual-stack mode").
-- Parameters: a custom cluster parameter group with `rds.logical_replication = 1` attached to the cluster, then a reboot of the writer so it takes effect.
+- Parameters: a custom cluster parameter group with `rds.logical_replication = 1` attached to the cluster. When the writer already exists, reboot it so the setting takes effect. A writer created after the parameter group was attached showed `wal_level = logical` without a separate reboot (observed on Aurora PostgreSQL 17.9 on 2026-12-15), so reboot only an existing writer. Check the current documentation.
 - Source: a publication and a replication role on the Supabase database, created by the user, and the replication slot, created before the subscription is enabled: `SELECT pg_create_logical_replication_slot('<slot>', 'pgoutput');` (the Subscribe bullet uses `connect = false` and `create_slot = false`, so Aurora does not create it).
-- Subscribe: on Aurora run `CREATE SUBSCRIPTION <name> CONNECTION '<conninfo>' PUBLICATION <pub> WITH (connect = false, create_slot = false, slot_name = '<slot>')`, then `ALTER SUBSCRIPTION <name> ENABLE` so the background worker makes the connection. Read the password from a secret and never paste it in chat.
+- Subscribe: on Aurora run `CREATE SUBSCRIPTION <name> CONNECTION '<conninfo>' PUBLICATION <pub> WITH (connect = false, create_slot = false, slot_name = '<slot>')`, then `ALTER SUBSCRIPTION <name> ENABLE` so the background worker makes the connection. PostgreSQL documents that `connect = false` forces `enabled`, `create_slot` and `copy_data` to false and that the combination with a true value is not allowed ([CREATE SUBSCRIPTION](https://www.postgresql.org/docs/17/sql-createsubscription.html), read 2026-12-17). When `enabled = true` was combined with `connect = false`, PostgreSQL 17 reported `connect = false and enabled = true are mutually exclusive options` (observed on Aurora PostgreSQL 17.9 on 2026-12-15), so enable the subscription with `ALTER SUBSCRIPTION <name> ENABLE`. Use `sslmode=require` in the conninfo (see "Subscription connection settings" above). Read the password from a secret and never paste it in chat.
 - Read the Aurora PostgreSQL log (`aws rds describe-db-log-files`, then `aws rds download-db-log-file-portion`) for the worker's message. A connection timeout means the route is still not validated. Another message, such as a slot or authentication message, shows the connection was made. Streaming means validated.
-- Optional control: from another resource in the same subnets and security group, such as a temporary Lambda function or EC2 instance, open a TCP connection to the Supabase host on port 5432 over IPv6 and expect a reply to the PostgreSQL SSL request (`S`). Delete the temporary resource afterwards.
+- Control: from a normal session on the Aurora instance run `SELECT dblink_connect('c', 'hostaddr=<ipv6> host=<source-host> port=5432 dbname=postgres user=<nonexistent-role> sslmode=require connect_timeout=10')` with the `dblink` extension. Use a role name that does not exist on the source, so no password is involved: a `password authentication failed` reply within a second shows that the connection reached the source (observed through a relay on Aurora PostgreSQL 17.9 on 2026-12-15). `dblink` ignored `connect_timeout` and ran for about 130 seconds, and the Data API cancels a statement after 45 seconds (observed on Aurora PostgreSQL 17.9 on 2026-12-15), so run the probe with `--continue-after-timeout` and read the result from a table. When the control also ends in `Connection timed out`, the subscription worker is not the difference. For a second control, open a connection from another resource in the same subnets and security group (a temporary Lambda function or EC2 instance) to the Supabase host on port 5432 and expect a reply to the PostgreSQL SSL request (`S`). Delete the temporary resource afterwards.
 - Clean up: on Aurora run `ALTER SUBSCRIPTION <name> DISABLE;`, then `ALTER SUBSCRIPTION <name> SET (slot_name = NONE);`, then `DROP SUBSCRIPTION <name>;`. A plain `DROP SUBSCRIPTION` connects to the source to drop the slot, so it fails when the worker could not connect, which is the expected outcome of this re-test. After that the user runs `SELECT pg_drop_replication_slot('<slot>');`, `DROP PUBLICATION <pub>;` and `DROP ROLE <role>;` on the source. An unused slot keeps WAL on the source.
 
 **Note for EC2 bastions in private subnets**: If the bastion needs to reach Supabase's IPv6 endpoint, it needs either a public IPv6 address (public subnet + IGW) or an Egress-Only Internet Gateway (EIGW) route (`::/0 → eigw-xxx`). EIGW is free — create with `aws ec2 create-egress-only-internet-gateway --vpc-id <vpc-id>` and add the route to the subnet's route table.
@@ -504,7 +635,7 @@ Because the Supabase MCP server runs in read-only mode, the following operations
 
 | Operation | Command | When Needed |
 | --------- | ------- | ----------- |
-| Configure replication parameters | `supabase --experimental --project-ref <ref> postgres-config update --config <param>=<value>` | Before online migration |
+| Configure replication parameters | `supabase --experimental --project-ref <ref> postgres-config update --config <param>=<value>` | Before online migration, after the user agrees to the value (restart-required values only when slots or senders are short) |
 | Restart instance (after parameter changes) | Via Supabase Dashboard → Settings → Infrastructure | After changing `max_replication_slots` or `max_wal_senders` |
 
 **SQL operations requiring write access** (run via Supabase SQL Editor or psql):
@@ -601,7 +732,7 @@ Before proceeding to migration execution, verify:
 
 - [ ] Supabase MCP server connected (via OAuth) and can list tables
 - [ ] Supabase instance is XL or greater
-- [ ] Supabase external connectivity verified (DMS dual-stack mode preferred; IPv4 add-on only if already enabled)
+- [ ] Supabase external connectivity verified (the route the user chose from "Connectivity Routes: Facts" is recorded)
 - [ ] Supabase replication parameters are configured and verified
 - [ ] If the Aurora PostgreSQL MCP server is registered: it is connected (uses default AWS credential chain; add AWS_PROFILE/AWS_REGION to env only if non-default profile needed)
 - [ ] Aurora cluster is provisioned and accessible

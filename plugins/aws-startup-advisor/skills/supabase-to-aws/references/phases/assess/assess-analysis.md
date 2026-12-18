@@ -15,16 +15,16 @@ SELECT version();
 
 -- Table count and sizes by schema
 SELECT schemaname, COUNT(*) AS table_count,
-  pg_size_pretty(SUM(pg_total_relation_size(schemaname || '.' || tablename))) AS total_size
+  pg_size_pretty(SUM(pg_total_relation_size(relid))) AS total_size
 FROM pg_stat_user_tables
 GROUP BY schemaname
-ORDER BY SUM(pg_total_relation_size(schemaname || '.' || tablename)) DESC;
+ORDER BY SUM(pg_total_relation_size(relid)) DESC;
 
 -- Table inventory with sizes and ESTIMATED row counts (n_live_tup is 0 until a table is analyzed)
 SELECT schemaname, relname, n_live_tup AS estimated_rows,
-  pg_size_pretty(pg_total_relation_size(schemaname || '.' || relname)) AS size
+  pg_size_pretty(pg_total_relation_size(relid)) AS size
 FROM pg_stat_user_tables
-ORDER BY pg_total_relation_size(schemaname || '.' || relname) DESC;
+ORDER BY pg_total_relation_size(relid) DESC;
 
 -- Exact row counts for the application tables (read-only, one count(*) per table)
 SELECT table_schema, table_name,
@@ -65,6 +65,8 @@ Label each extension `compatible`, `unsupported` or `needs_review` for the targe
 4. Match each `extname` to a row by name, case-insensitive, and ignore a trailing parenthetical such as `(contrib-spi)`. A few rows use a different name than `pg_extension`: `pgvector` is `vector`, `pgAudit` is `pgaudit`, `PostGIS` is `postgis`. Any non-blank cell other than `NA` or a dash (a version, `Yes`, `ICU module`) means the extension is listed: label it `compatible`. A blank cell, `NA` or a dash means it is not listed for that minor. An extension that is not listed is `unsupported` when it is one of the Supabase-only extensions below, and `needs_review` otherwise. The page lists supported extensions only, so write "not listed", never "documented as unsupported".
 5. Record `aurora_source` as `docs` and `aurora_doc_checked_version` as the minor column you used, for example `17.7`.
 6. Read the User Guide page "Working with extensions and foreign data wrappers" for install notes, the `rds.allowed_extensions` parameter, `pg_tle` (Trusted Language Extensions) and `shared_preload_libraries`: `https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Appendix.PostgreSQL.CommonDBATasks.html`. The User Guide page `https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.Extensions.html` only points to the release notes page.
+
+Dependency check. For each extension that is not `compatible`, find out whether an application object depends on it, with the member-object and `pg_depend` steps in `references/shared/aws-amplify-when-it-fits.md` § Extensions in condition 3, and record `used` (true or false) on the extension. The plan raises the extension risk row only for an extension whose `used` is true or absent.
 
 The Supabase-only extensions are `supabase_vault`, `pg_graphql`, `pgsodium`, `pg_net`, `pg_jsonschema` and `pgjwt`. None of them is listed on the release notes page. Each one gets `unsupported` and a replacement note from `references/shared/feature-mapping-platform.md` § Supabase Extension Compatibility with Aurora PostgreSQL.
 
@@ -166,7 +168,7 @@ Decision: Keep RLS on the target (Aurora/RDS supports RLS natively) or move to a
 Based on assessment results, recommend:
 
 1. **Database size < 100 GB, downtime OK**: Offline (pg_dump/pg_restore)
-2. **Production, zero-downtime needed, all tables have PKs**: Native logical replication
+2. **Production, zero-downtime needed, all tables have PKs**: Native logical replication when the source is reachable over IPv4. For an IPv6-only source, the routes in `references/shared/prerequisites-and-connectivity.md` § Connectivity Routes: Facts (DMS in dual-stack mode, DMS over the IPv4 add-on and a NAT gateway (Route C), native over the IPv4 add-on, native through a relay, native from a publicly accessible writer); the user decides
 3. **Production, some tables lack PKs**: Hybrid (native replication + offline for PK-less tables)
 4. **Need built-in validation for large DB**: DMS with CDC and validation enabled
 5. **Mixed requirements**: Hybrid (native replication for most, DMS for specific tables)
@@ -345,4 +347,4 @@ Identify and document migration risks:
 | Application connection failures | Low | High | Test connection strings in staging, use Secrets Manager |
 | Replication lag during cutover | Medium | Medium | Monitor lag, schedule cutover during low-traffic window |
 
-These six rows are the generic set. Add a row when the data triggers it, naming the facts: row-level security disabled on tables exposed through the public API key (a security exposure: impact high, likelihood high; mitigation: enable RLS with policies, or move access behind the application layer), each table without a primary key, each extension that is not compatible, RLS policies that call Supabase functions, replacement services not started, and an unknown current cost. When the report limits the number of rows (Fast Path, four rows), keep them in this order: security exposure first, then the data-triggered rows, then the generic rows in the order of the table above.
+These six rows are the generic set. Add a row when the data triggers it, naming the facts: row-level security disabled on tables exposed through the public API key (a security exposure: impact high, likelihood high; mitigation: enable RLS with policies, or move access behind the application layer), each table without a primary key, each extension that is not compatible and is used (an extension whose `used` flag is false is left out; an absent flag counts as used), RLS policies that call Supabase functions, replacement services not started, and an unknown current cost. When the report limits the number of rows (Fast Path, four rows), keep them in this order: security exposure first, then the data-triggered rows, then the generic rows in the order of the table above.

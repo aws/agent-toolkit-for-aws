@@ -114,7 +114,9 @@ ALTER TABLE orders VALIDATE CONSTRAINT fk_customer;
 
 ```sql
 ALTER TABLE orders ADD COLUMN amount_new DECIMAL(12,2);
-UPDATE orders SET amount_new = amount WHERE amount_new IS NULL LIMIT 10000;
+-- UPDATE has no LIMIT clause: take each batch of keys with a sub-select
+UPDATE orders SET amount_new = amount
+WHERE id IN (SELECT id FROM orders WHERE amount_new IS NULL LIMIT 10000);
 -- Repeat in batches, deploy dual-write code, verify, then swap:
 BEGIN;
 ALTER TABLE orders DROP COLUMN amount;
@@ -216,7 +218,8 @@ aws ssm send-command \
   --document-name "AWS-RunShellScript" \
   --parameters commands='[
     "export PGPASSWORD=$(aws secretsmanager get-secret-value --secret-id <secret-id> --region <region> --query SecretString --output text | python3 -c \"import sys,json; print(json.load(sys.stdin)[\\\"password\\\"])\")",
-    "psql -h <aurora-endpoint> -U postgres -d <database> -c \"SELECT version();\""
+    "curl -fsSo /tmp/global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem",
+    "psql \"host=<aurora-endpoint> port=5432 dbname=<database> user=postgres sslmode=verify-full sslrootcert=/tmp/global-bundle.pem\" -c \"SELECT version();\""
   ]' \
   --region <aws-region>
 ```

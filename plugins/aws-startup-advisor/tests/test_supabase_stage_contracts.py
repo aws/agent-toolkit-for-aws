@@ -223,7 +223,7 @@ RESUME = (
 )
 RENDER_CMD = 'python3 "<SKILL_BASE>/scripts/render-stage-report.py" --stage {stage} --migration-dir "$MIGRATION_DIR"'
 VALIDATE_CMD = 'python3 "<SKILL_BASE>/scripts/validate-stage-report.py" --stage {stage} --migration-dir "$MIGRATION_DIR"'
-ARTIFACTS_CMD = 'python3 scripts/validate-artifacts.py --run-dir "$MIGRATION_DIR" --skill supabase-to-aws'
+ARTIFACTS_CMD = 'python3 "<SKILL_BASE>/../../scripts/validate-artifacts.py" --run-dir "$MIGRATION_DIR" --skill supabase-to-aws'
 EXPECTED_SCRIPTS = {
     "record-stage-result.py",
     "render-stage-report.py",

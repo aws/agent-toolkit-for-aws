@@ -12,6 +12,7 @@ The Mobilize phase provisions the target PostgreSQL environment (Aurora or RDS),
 - Target: AWS RDS PostgreSQL or Amazon Aurora PostgreSQL
 - Approach: Database-focused migration with application connection update or refactoring as needed
 - Focus: Provision the target, migrate the schema, configure replication, and validate with a pilot
+- Source secret: the user creates the DMS source secret in Secrets Manager. It holds the source password, which the agent never receives (`mobilize-replication.md` Step 1)
 
 ## Outline
 
@@ -42,6 +43,7 @@ The Mobilize phase provisions the target PostgreSQL environment (Aurora or RDS),
 | Decision 9 | Pilot migration scope |
 | Decision 10 | DMS validation strategy |
 | Decision 11 | Sequence handling |
+| Decision 12 | Application database role (not the administrator user) |
 | Record the DMS decisions | Write `decisions.dms` and validate it before any DMS command |
 | Final Step | Render and validate the Mobilize report before the phase is completed |
 
@@ -66,9 +68,8 @@ dig AAAA db.<project-ref>.supabase.co +short
 
 Result determines online migration path:
 
-- **IPv4 available** → Prefer native logical replication (CREATE PUBLICATION + CREATE SUBSCRIPTION). Aurora connects outbound via NAT gateway to Supabase's IPv4 address. If DMS is needed (tables native replication cannot handle, or built-in validation), the replication instance is private (`--no-publicly-accessible`) in subnets with a NAT route, an AWS-documented option we have not tested (`references/shared/prerequisites-and-connectivity.md` § DMS Replication Instance — Network Configuration).
-- **IPv6 only** → Online: DMS (publicly accessible, dual-stack, after the user agrees to the public address and its reason) with CDC, or native replication once the IPv4 add-on and NAT provide an IPv4 route. Offline: pg_dump via bastion. Steps: `references/shared/prerequisites-and-connectivity.md` § Online Migration from IPv6-Only Supabase Sources.
-
+- **IPv4 available** → Native logical replication (CREATE PUBLICATION + CREATE SUBSCRIPTION, Aurora connecting outbound through a NAT gateway to Supabase's IPv4 address) and DMS with CDC apply. If DMS is used, the replication instance is private (`--no-publicly-accessible`) in subnets with a NAT route (Route C), an AWS-documented option; a dry run on 2026-12-16 with a stand-in source checked its network design and commands, and the user verifies it with the Step 6 connection tests (`references/shared/prerequisites-and-connectivity.md` § DMS Replication Instance — Network Configuration). Show the facts and record the user's choice.
+- **IPv6 only** → Online: DMS with CDC on a public dual-stack instance after the user agrees to the public address and its reason (Route A), DMS on a private instance with a relay host (Route B2), Route C (DMS with CDC over the Supabase IPv4 add-on and a NAT gateway, private replication instance; this is the architecture, and the user verifies it in their own environment), native replication through a relay or from a publicly accessible writer, or native replication once the IPv4 add-on and NAT provide an IPv4 route. Offline: pg_dump via bastion. The facts and the tested status of each route: `references/shared/prerequisites-and-connectivity.md` § Connectivity Routes: Facts. Steps: § Online Migration from IPv6-Only Supabase Sources. The user chooses; the agent records the choice.
 Also check: Supabase network restrictions (API call), Supabase IPv4 add-on status.
 
 **Step 2: Assess target VPC:**
@@ -80,7 +81,8 @@ aws ec2 describe-subnets --filters "Name=vpc-id,Values=<vpc-id>" \
 
 # Check route tables for each subnet (identify private vs public)
 aws ec2 describe-route-tables --filters "Name=vpc-id,Values=<vpc-id>" \
-  --query "RouteTables[*].{RTId:RouteTableId,Routes:Routes[?DestinationCidrBlock=='0.0.0.0/0'].GatewayId}"
+  --query "RouteTables[*].{RTId:RouteTableId,DefaultRoute:Routes[?DestinationCidrBlock=='0.0.0.0/0'].[GatewayId,NatGatewayId]}"
+# A `nat-` ID in the second position means the default route targets a NAT gateway; an `igw-` ID in the first means an internet gateway
 
 # Check for NAT gateways
 aws ec2 describe-nat-gateways --filter "Name=vpc-id,Values=<vpc-id>" "Name=state,Values=available"
@@ -106,17 +108,9 @@ Are there existing private subnets (no IGW route) in 2+ AZs with no conflicting 
 
 **Step 4: Determine migration connectivity path:**
 
-For an IPv6-only source, the online route is DMS in dual-stack mode or native replication over the IPv4 add-on path. A direct Aurora subscription to an IPv6-only publisher is not yet validated (Verification status in `references/shared/prerequisites-and-connectivity.md`).
-
-Present cost comparison to user:
-
-| Approach | When Source is IPv6-only | When Source has IPv4 | Cost/week | Complexity |
-|----------|------------------------|---------------------|-----------|------------|
-| DMS (`dms.t3.small`, publicly-accessible, dual-stack) | ✅ Works | ✅ Works | ~$6 | Medium |
-| Native replication + NAT + IPv4 add-on | Requires IPv4 add-on ($4/mo) + NAT ($32/mo) | ✅ Works (NAT only) | ~$9 | Low |
-| pg_dump at cutover (bastion with IPv6) | ✅ Works | ✅ Works | ~$0.01 | Lowest (seconds downtime) |
-
-The DMS cost is compute only: `dms.t3.small`, Single-AZ, 168 hours at the US East (N. Virginia) on-demand rate in the [AWS DMS price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDatabaseMigrationSvc/current/index.json) (published 2026-09-11, 0.0372 USD per hour, so about $6.25 per week). Rates differ by Region and instance class. Check the live [AWS DMS pricing page](https://aws.amazon.com/dms/pricing/) before quoting a figure to the user. The IPv4 add-on ($4/mo) and NAT ($32/mo) figures in the table are not confirmed against current pricing: check Supabase's pricing page and the AWS NAT gateway pricing before you quote them.
+For an IPv6-only source the routes are DMS in dual-stack mode (Route A, Route B2), Route C (DMS with CDC over the Supabase IPv4 add-on and a NAT gateway, private replication instance; this is the architecture, and the user verifies it in their own environment), native replication over the IPv4 add-on path or through a relay or a publicly accessible writer, and an offline dump. A direct subscription from a private dual-stack writer to an IPv6-only publisher timed out in the tests listed under Verification status in `references/shared/prerequisites-and-connectivity.md`.
+Present the facts table "Connectivity Routes: Facts" in `references/shared/prerequisites-and-connectivity.md` to the user. It has one row per route, with cost, speed, security and feature facts and a tested column. The factors are equal; the user decides, and the choice is recorded in the plan and in `decisions.network_consent`. Do not rank the routes or pick one for the user.
+The DMS cost is compute only: `dms.t3.small`, Single-AZ, 168 hours at the US East (N. Virginia) on-demand rate in the [AWS DMS price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDatabaseMigrationSvc/current/index.json) (published 2026-09-11, 0.0372 USD per hour, so about $6.25 per week). Rates differ by Region and instance class. Check the live [AWS DMS pricing page](https://aws.amazon.com/dms/pricing/) before quoting a figure to the user. The IPv4 add-on and NAT gateway figures are not confirmed against current pricing: check Supabase's pricing page and the AWS NAT gateway pricing before you quote them.
 
 **Step 5: Present networking plan to user:**
 
@@ -166,7 +160,7 @@ Is DMS part of the migration? (from Assess phase)
 │   ├── Is the schema simple? (no FKs, no CHECK constraints, no custom ENUM/domain types,
 │   │   no partitions, no triggers — ONLY columns and PKs that DMS creates)
 │   │   └── YES → Method A: Let DMS create tables automatically
-│   │       Use TargetTablePrepMode: DROP_AND_CREATE
+│   │       Use TargetTablePrepMode: DROP_AND_CREATE (rule and the TRUNCATE_BEFORE_LOAD exception: Decision 5)
 │   │       DMS creates tables with columns and PKs during full load
 │   │       ★ Simplest — no separate schema migration step, no additional objects to manage
 │   │
@@ -303,7 +297,8 @@ Is DMS part of the migration? (from Assess Decision 5)
     │       │   └── NO (only a subset of tables in CDC)
     │       │       └── Use pglogical (filters non-CDC tables at slot level, reduces WAL overhead)
     │       └── Unsure → test_decoding (safe default, always available)
-    └── Set extra-connection-attributes: pluginName=<choice>;heartbeatEnable=true;heartbeatFrequency=5;mapBooleanAsBoolean=true
+    └── Set extra-connection-attributes on the source endpoint: pluginName=<choice>;heartbeatEnable=true;heartbeatFrequency=5;mapBooleanAsBoolean=true
+        (mapBooleanAsBoolean: accepted on the source endpoint, rejected on the aurora-postgresql target endpoint as an extra connection attribute (observed on DMS 3.5.4 on 2026-12-15 and 2026-12-16); the target endpoint gets MapBooleanAsBoolean in its settings JSON)
 ```
 
 ### Decision 5: DMS Target Table Preparation Mode
@@ -328,7 +323,8 @@ Is DMS part of the migration?
     └── Does DMS create the tables (Method A)?
         └── YES → DROP_AND_CREATE
             ├── TRUNCATE_BEFORE_LOAD only for tables that no foreign key references
-            └── Warning: DMS builds columns and primary keys only. Indexes, constraints and triggers must be added after the load
+            ├── DO_NOTHING is not used for Method A: the tables do not exist yet
+            └── DMS creates tables and primary keys; add secondary indexes, foreign keys and other objects after the load ([Best practices for AWS DMS](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_BestPractices.html), read 2026-12-18)
 ```
 
 Decision 6 (foreign key bypass) is separate and applies together with `DO_NOTHING` for a preloaded schema.
@@ -469,6 +465,8 @@ Is this a multi-database migration (10+ databases)?
         └── YES → Run a table-level pilot regardless of team experience
 ```
 
+The pilot for a DMS path is the first Migrate load on a table subset: the replication task is created in Migrate (`references/phases/migrate/migrate.md` Path 3), not in Mobilize. The pilot is enforced at Migrate: a `complete` Migrate verdict on a DMS path needs `pilot` recorded as `verified`. The number of foreign keys that counts as "many" is not set in this skill; ask the user for the number that matters for the schema.
+
 ### Decision 10: DMS Validation Strategy
 
 ```
@@ -502,6 +500,23 @@ Are you using DMS or native logical replication?
         └── SELECT setval(pg_get_serial_sequence('<table>', '<column>'), (SELECT MAX(<column>) FROM <table>));
 ```
 
+### Decision 12: Application Database Role
+
+The app never gets the `postgres` administrator secret that RDS manages for the cluster. That user owns the restored tables, and a table owner normally bypasses row-level security, so policies would not apply to an app that connects as the administrator. The administrator secret is for the migration and for administration only. Ask this question before the consent for the create calls (`mobilize-target.md` § Provision with the AWS CLI), so the consent text can list the role and its secret.
+
+Ask it when the app reaches Aurora through the Data API (the Q18 default for a serverless platform) or connects directly with a driver. Skip it, and record nothing, when no application connects to the new cluster in this run. The exact question:
+
+```text
+"Will you provide a database role for this app (not the administrator user), or should I create a least-privilege role with its own secret?"
+```
+
+| Answer | What happens |
+| ------ | ------------ |
+| The user provides a role | Ask for the ARN of its secret only, never the password and never in chat. Check the role with the verification in `mobilize-target.md` § Application database role. Record `decisions.app_role` with `source` `user_provided` and the secret ARN |
+| The skill creates a role, or the user gives no answer | Create a least-privilege role (`LOGIN`, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOBYPASSRLS`, not the table owner) with its own secret, grant it only what the app needs, and verify it, as in `mobilize-target.md` § Application database role. Record `decisions.app_role` with `source` `skill_created` and, once the secret exists, its ARN |
+
+The role question is not a standing permission to use the administrator user. When the role lacks a permission, follow the permission rule in `mobilize-target.md` § Application database role: name the missing permission, add the smallest scoped grant (announced first), and ask before anything wider. The skill never falls back to the administrator secret. Record the role, the secret and the verification in `mobilize-results.json` as described there.
+
 ### Record the DMS decisions (required when DMS is part of the migration)
 
 Run this step once Decisions 1, 4, 5 and 6 are made and before any DMS command. It is required when `decisions.path` is `online-dms` or `hybrid`. The Fast Path (offline, Decisions 1 to 11 skipped) does not write `decisions.dms`.
@@ -523,13 +538,15 @@ Write the four decisions and one short user-visible reason for each into `prefer
 }
 ```
 
-Then validate the run directory and fix every `RULE_VIOLATION` before you run any DMS command:
+Then validate the run directory from the project directory and fix every `RULE_VIOLATION` that names `decisions.dms` before you run any DMS command:
 
 ```bash
-python3 scripts/validate-artifacts.py --run-dir <dir> --skill supabase-to-aws
+python3 "<SKILL_BASE>/../../scripts/validate-artifacts.py" --run-dir <dir> --skill supabase-to-aws
 ```
 
-The rules in plain words: Method B needs `DO_NOTHING`; a source with foreign keys needs a bypass (`fk_bypass` is not `none`); Method A cannot create foreign keys and needs `DROP_AND_CREATE` or `TRUNCATE_BEFORE_LOAD`; every reason is a non-empty sentence. If `scripts/validate-artifacts.py` is not present (standalone install), check these rules by reading `preferences.json` yourself.
+Check that the file exists first; never assume a plugin-root `scripts/` directory. Before the first render, the output also lists required-key errors for the Mobilize results that are not written yet (`decisions.target`, `schema`, `pilot`, `verdict`, `decisions.replication`). Those errors are expected at this point and do not block the first DMS command. Only a `RULE_VIOLATION` line that names `decisions.dms` blocks it.
+
+The rules in plain words: Method B needs `DO_NOTHING`; a source with foreign keys needs a bypass (`fk_bypass` is not `none`); DMS automatic table creation (Method A) takes `DROP_AND_CREATE`, or `TRUNCATE_BEFORE_LOAD` for tables that no foreign key references, and not `DO_NOTHING`. AWS documents that DMS supports basic schema migration, including the creation of tables and primary keys, and that it does not automatically create secondary indexes, foreign keys, user accounts and so on ([Best practices for AWS DMS](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_BestPractices.html), read 2026-12-18). The skill rule: a source with foreign keys goes to Method B (Decision 1), and the validator rejects Method A when `source-inventory.json` lists foreign keys; every reason is a non-empty sentence. If `<SKILL_BASE>/../../scripts/validate-artifacts.py` does not exist (a standalone `npx skills add` install carries only the skill directory), check these rules by reading `preferences.json` yourself and say so in the stage report.
 Record in `mobilize-results.json` under `decisions.replication` (`references/shared/stage-reports.md` § Record points). Take the time before a long step starts (instance or cluster creation, the data load, a task stop, the cutover) and record start, finish and duration with `record-stage-result.py` when it ends; a time not taken stays Not recorded and is never estimated.
 
 ### Mobilize Decision Summary Template
@@ -540,7 +557,7 @@ Record in `mobilize-results.json` under `decisions.replication` (`references/sha
 | Schema migration scenario (if Method B) | A / B / C / D / E | |
 | Replication path | Native / DMS / Hybrid / Offline only | |
 | DMS plugin | test_decoding / pglogical / N/A | |
-| Target table prep mode | DO_NOTHING (preloaded schema, empty target) / DROP_AND_CREATE (Method A) / N/A (see Decision 5) | |
+| Target table prep mode | DO_NOTHING (preloaded schema, empty target) / DROP_AND_CREATE, or TRUNCATE_BEFORE_LOAD for tables no foreign key references (Method A) / N/A (see Decision 5) | |
 | FK handling | session_replication_role / Manual drop-add / N/A | |
 | Recorded in `preferences.json` | `decisions.dms` written and validated | Required before any DMS command |
 | Index timing | Two-stop (indexes at NotApplied, FKs at Applied) / Single-stop / No stop / N/A | |
@@ -548,6 +565,7 @@ Record in `mobilize-results.json` under `decisions.replication` (`references/sha
 | Pilot scope | Full database pilot / Table-level pilot / Skip | |
 | Validation strategy | DMS in-task / DMS validation-only / Offline / N/A | |
 | Sequence reset timing | After full load / During cutover / N/A | |
+| Application database role | Provided by the user / Created by the skill (least-privilege, own secret) / N/A | Recorded in `decisions.app_role` |
 
 ## Final Step: Mobilize Report
 
@@ -560,7 +578,7 @@ python3 "<SKILL_BASE>/scripts/render-stage-report.py" --stage mobilize --migrati
 python3 "<SKILL_BASE>/scripts/validate-stage-report.py" --stage mobilize --migration-dir "$MIGRATION_DIR"
 ```
 
-When the plugin `scripts/` directory is present, also run `python3 scripts/validate-artifacts.py --run-dir "$MIGRATION_DIR" --skill supabase-to-aws`.
+Also run `python3 "<SKILL_BASE>/../../scripts/validate-artifacts.py" --run-dir "$MIGRATION_DIR" --skill supabase-to-aws`. When that file does not exist (a standalone `npx skills add` install carries only the skill directory), read the four DMS rules listed under "Record the DMS decisions" by hand and say so in the stage report.
 
 Set `phases.mobilize` to `completed` only after `mobilize-results.json` is written, `mobilize-report.html` and `mobilize-report.md` are rendered and validated, and the user has seen the report summary.
 

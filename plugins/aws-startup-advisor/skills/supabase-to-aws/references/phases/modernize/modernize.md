@@ -208,9 +208,9 @@ For large databases, analyze the most critical tables first:
 
 ```sql
 -- Analyze tables by size (largest first)
-SELECT 'ANALYZE VERBOSE ' || schemaname || '.' || relname || ';'
+SELECT format('ANALYZE VERBOSE %I.%I;', schemaname, relname)
 FROM pg_stat_user_tables
-ORDER BY pg_total_relation_size(schemaname || '.' || relname) DESC;
+ORDER BY pg_total_relation_size(relid) DESC;
 ```
 
 Record in `modernize-results.json` under `checklist` (`references/shared/stage-reports.md` § Record points).
@@ -245,7 +245,7 @@ Review and optimize indexes post-migration:
 -- Find missing indexes (high sequential scan tables)
 SELECT schemaname, relname, seq_scan, seq_tup_read, idx_scan,
   seq_tup_read / NULLIF(seq_scan, 0) AS avg_seq_tup,
-  pg_size_pretty(pg_total_relation_size(schemaname || '.' || relname)) AS size
+  pg_size_pretty(pg_total_relation_size(relid)) AS size
 FROM pg_stat_user_tables
 WHERE seq_scan > 100
 ORDER BY seq_tup_read DESC LIMIT 20;
@@ -657,7 +657,7 @@ python3 "<SKILL_BASE>/scripts/render-stage-report.py" --stage modernize --migrat
 python3 "<SKILL_BASE>/scripts/validate-stage-report.py" --stage modernize --migration-dir "$MIGRATION_DIR"
 ```
 
-When the plugin `scripts/` directory is present, also run `python3 scripts/validate-artifacts.py --run-dir "$MIGRATION_DIR" --skill supabase-to-aws`.
+Also run `python3 "<SKILL_BASE>/../../scripts/validate-artifacts.py" --run-dir "$MIGRATION_DIR" --skill supabase-to-aws`. When that file does not exist (a standalone `npx skills add` install carries only the skill directory), say so in the stage report; the stage validator above is the gate that remains.
 
 Set `phases.modernize` to `completed` only after `modernize-results.json` is written, `modernize-report.html` and `modernize-report.md` are rendered and validated, and the user has seen the report summary.
 

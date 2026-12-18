@@ -8,7 +8,7 @@ This is the exception path. A bastion with SSM, or DMS, is the default for anyth
 
 ## 1. Eligibility
 
-All of these hold, otherwise use a bastion (`references/shared/prerequisites-and-connectivity.md` § EC2 Bastion Setup) or DMS:
+All of these hold, otherwise use a bastion (`references/shared/prerequisites-and-connectivity.md` § EC2 Bastion Setup) or DMS. A table without a primary key goes to the bastion path only (section 8):
 
 | Check | Limit | Where the number comes from |
 | ----- | ----- | --------------------------- |
@@ -58,9 +58,9 @@ Run the query below on the source (read-only; it writes nothing). Its first line
 - `schemas`: set `ARRAY['public']` to the application schemas from `d3.table_rows`.
 - `extensions`: the names of the extensions to create on Aurora. Take them from `extensions[]` in `source-inventory.json`, only the entries whose `aurora` value is `compatible` and whose `aurora_source` is `cluster`, and replace the example `pgcrypto`. Use `ARRAY[]::text[]` when there are none.
 
-The query creates only the extensions in that list. Every other installed extension is skipped, so `supabase_vault`, `pg_graphql`, `pgsodium`, and `pg_net`, which Aurora cannot create, are never created. Name each skipped extension in the report as not copied.
+The query creates only the extensions in that list. Every other installed extension is skipped, so `supabase_vault`, `pg_graphql`, `pgsodium`, and `pg_net`, which are Supabase-provided extensions, are never created. Name each skipped extension in the report as not copied. A view that belongs to an installed extension is skipped as well, the same way an extension function is: when `pg_stat_statements` was created in `public`, its two views are not copied, and creating the extension on Aurora brings its own views.
 
-It returns one row per DDL statement, ordered. Statements carry no trailing semicolon because the Data API rejects it in `batch-execute-statement` ([CLI reference](https://docs.aws.amazon.com/cli/latest/reference/rds-data/batch-execute-statement.html)).
+It returns one row per DDL statement, ordered. Statements carry no trailing semicolon: the CLI reference for `batch-execute-statement` says not to include one ([CLI reference](https://docs.aws.amazon.com/cli/latest/reference/rds-data/batch-execute-statement.html), read 2026-12-17), and one call with a trailing semicolon was accepted in a test (observed through `aws rds-data` on Aurora PostgreSQL 17.11 on 2026-12-17), so keep following the documentation.
 
 ```sql
 -- small-copy: schema-ddl
@@ -179,6 +179,8 @@ stmts(step, sort_key, phase, ddl) AS (
          format('CREATE VIEW %I.%I AS %s', n.nspname, c.relname, rtrim(pg_get_viewdef(c.oid, true), E';\n '))
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN cfg ON n.nspname = ANY (cfg.schemas)
   WHERE c.relkind = 'v'
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d
+                    WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
   UNION ALL
   SELECT 100, t.nspname || '.' || t.relname || '.' || g.tgname, 'after_load', pg_get_triggerdef(g.oid)
   FROM pg_trigger g JOIN t ON t.oid = g.tgrelid
@@ -197,6 +199,8 @@ How to apply it:
 4. Not covered, so say so in the report: grants and ownership, comments, row-level security policies, publications, event triggers, and storage parameters. Policies that call `auth.uid()` follow `references/shared/feature-mapping-platform.md` instead.
 5. A SQL-language function that a table default or check constraint uses must exist first. If table creation fails for that reason, stop and use the bastion path. PL/pgSQL functions are created before the tables and SQL-language functions after them.
 6. Extension schema. On the source, an extension such as `uuid-ossp` may live in a schema named `extensions`, and a column default may then print as `extensions.uuid_generate_v4()`. Aurora has no such schema, and `CREATE EXTENSION` without a schema installs into `public`. The query handles this for column defaults: it removes the schema prefix from a function call of any non-`public` extension schema, so the default becomes `uuid_generate_v4()` and finds the function in `public`. It does not create the schema, and a string literal that happens to start with the schema name is left alone. The same prefix can appear in a column type, a check constraint, an index, a view, or a function body, which the query does not rewrite: if one of those statements fails with a message that a schema does not exist, step 2 applies, so stop and use the bastion path. Say in the report that the prefix was removed from defaults.
+
+Foreign keys come from the query in section 4 and are applied after the tables.
 
 ## 4. Copy order from foreign keys
 
@@ -383,7 +387,7 @@ Each statement is `INSERT ... ON CONFLICT (<primary key columns>) DO NOTHING`. R
 
 - Tables, sequences, and functions named `awsdms_*` are never copied (the `schema-ddl` statement filters them). They are leftovers from earlier DMS tasks (`objects.dms_artifacts`) and belong to the plan's open items.
 - Tables in the Supabase-managed schemas (`auth`, `storage`, `realtime`, and the rest of the list in `references/shared/feature-mapping-platform.md` § Supabase Schema Exclusions) are not copied.
-- A table without a primary key is out of scope: refuse and use the bastion path or DMS.
+- A table without a primary key is out of scope: refuse and use the bastion path, where `pg_dump` and `pg_restore` copy every table while writes are stopped. The refusal comes from the idempotent insert in section 7, which needs a primary key. This path is a one-time copy with writes stopped and no CDC, so it has no UPDATE or DELETE stream to lose. Do not send the table to a DMS CDC task as it is: for a PostgreSQL source table with no primary key, AWS DMS ignores UPDATE and DELETE operations during CDC ([PostgreSQL source](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Source.PostgreSQL.html), read 2026-12-18). For an online migration the rule in `references/shared/strategy-reference.md` applies: add a primary key or set `REPLICA IDENTITY FULL` first, or move that table offline at cutover.
 
 ## 9. Reset sequences, then validate
 
@@ -481,12 +485,12 @@ SELECT (SELECT count(*) FROM t) AS tables,
 
 ## 10. Auto-pause: retry while the cluster resumes
 
-A cluster with a 0 ACU minimum may be paused (`references/shared/feature-mapping-vercel-dms-cost.md` § Automatic Pause and the Data API). A Data API request resumes it, and the first calls can fail with `DatabaseResumingException` ([ExecuteStatement errors](https://docs.aws.amazon.com/rdsdataservice/latest/APIReference/API_ExecuteStatement.html), [resume time](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html)). Resuming takes about 15 seconds, and 30 seconds or more after a long pause. In the one live run, the first call failed with the resume error and the retry succeeded about 10 seconds later, and the first request through the application took 14.8 seconds. Use one helper for every call, which retries only on that error with a bounded backoff (2, 4, 8, 16, and 32 seconds, 62 seconds in total):
+A cluster with a 0 ACU minimum may be paused (`references/shared/feature-mapping-vercel-dms-cost.md` § Automatic Pause and the Data API). A Data API request resumes it, and the first calls can fail with `DatabaseResumingException` ([ExecuteStatement errors](https://docs.aws.amazon.com/rdsdataservice/latest/APIReference/API_ExecuteStatement.html), [resume time](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2-auto-pause.html)). Resuming takes about 15 seconds, and 30 seconds or more after a long pause. The resume documentation gives no upper bound and recommends retry logic. In one live run, the first call failed with the resume error and the retry succeeded about 10 seconds later, and the first request through the application took 14.8 seconds. In another run (observed on 2026-12-15, after a pause of several hours) a helper with a 62 second budget (2, 4, 8, 16 and 32 seconds) still ended with the resume error. Use one helper for every call, which retries only on that error with a bounded backoff (2, 4, 8, 16, then 32 seconds four times, 158 seconds in total):
 
 ```bash
 data_api() {  # usage: data_api <rds-data subcommand and options>; add --profile and --region as chosen in intake
   local out wait
-  for wait in 2 4 8 16 32; do
+  for wait in 2 4 8 16 32 32 32 32; do
     if out=$(aws rds-data "$@" 2>&1); then printf '%s\n' "$out"; return 0; fi
     case "$out" in
       *DatabaseResumingException*) sleep "$wait" ;;
@@ -497,7 +501,7 @@ data_api() {  # usage: data_api <rds-data subcommand and options>; add --profile
 }
 ```
 
-Start the copy with `data_api execute-statement ... --sql "SELECT 1"` so the cluster is awake before the first DDL. Repeating a batch after a retry is safe because the inserts are idempotent. Other errors, including a 45-second timeout, are not retried automatically: check the table's count first, then repeat the page.
+Start the copy with `data_api execute-statement ... --sql "SELECT 1"` so the cluster is awake before the first DDL. When the helper ends with `DatabaseResumingException` after the whole budget, run the helper again. Repeating a batch after a retry is safe because the inserts are idempotent. Other errors, including a 45-second timeout, are not retried automatically: check the table's count first, then repeat the page.
 
 ## 11. Order of the whole procedure
 

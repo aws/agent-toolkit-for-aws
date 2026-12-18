@@ -29,7 +29,8 @@ Ported from an earlier Supabase-to-Aurora migration guide with minimal rewording
 | `discovery-queries.md` | Read-only SQL and shell used for auto-discovery, tagged D1 to D14 | Assess A1 |
 | `migration-drivers.md` | The "When to Migrate from Supabase" drivers behind intake question Q4 | Assess A2 (Q4) and cost interpretation |
 | `strategy-reference.md` | Approach decision tree, validation strategy by size, flow summaries, cutover checklist | Path selection (A5, Mobilize, Migrate) |
-| `prerequisites-and-connectivity.md` | Source config, Aurora target access, bastion, DMS prerequisites, IPv6 and dual-stack connectivity, MCP setup | Mobilize, connectivity questions, MCP setup |
+| `prerequisites-and-connectivity.md` | Source config, Aurora target access, bastion, DMS prerequisites, IPv6 and dual-stack connectivity, route facts and consent text, MCP setup | Mobilize, connectivity questions, MCP setup |
+| `route-b2-relay-recipe.md` | Route B2 create steps: network, Secrets Manager endpoint, relay host and user data, source secret, delete order | Mobilize, only when the user chose Route B2 |
 | `feature-mapping-platform.md` | Part 1 of 3: schema exclusions, extensions, feature audit, Auth/Storage/Realtime/Edge/PostgREST replacements, CLI replication config | Q16 features detected, Mobilize replication |
 | `feature-mapping-app-refactor.md` | Part 2 of 3: Supabase SDK to direct PostgreSQL refactoring | Application refactoring |
 | `data-api-app-guide.md` | Aurora Data API client for Next.js server code: tested helper, SDK-to-SQL mapping, retry, verification | Application refactoring when the connectivity method is the Data API |
@@ -55,8 +56,8 @@ Under `references/phases/`. `SKILL.md` § Context Loading Rules says when each i
 | `assess/assess-analysis.md` | Source database discovery through risk assessment |
 | `assess/assess-cost.md` | Pre-migration cost analysis (A4, writes `cost-estimate.json`) through next steps |
 | `assess/assess-confirm.md` | Plan report and confirm, save, or adjust gate (A5), Full Path and Fast Path routing, cutover gate |
-| `mobilize/mobilize.md` | Overview through Decision 11, including the Decision 0 network assessment and the DMS creation checklist |
-| `mobilize/mobilize-target.md` | Target environment setup and schema migration |
+| `mobilize/mobilize.md` | Overview through Decision 12, including the Decision 0 network assessment and the DMS creation checklist |
+| `mobilize/mobilize-target.md` | Target environment setup, schema migration and the application database role |
 | `mobilize/mobilize-replication.md` | ENUM types through the Mobilize phase complete checklist |
 | `migrate/migrate.md` | Decisions, wave planning, pre-migration checklist, migration Paths 1 to 3 |
 | `migrate/migrate-small-copy.md` | Small-database offline copy through the Data API: eligibility, schema rebuild, typed idempotent inserts, validation |

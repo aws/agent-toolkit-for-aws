@@ -44,21 +44,13 @@ Is downtime acceptable?
                    └── Tables WITHOUT PKs → Offline (pg_dump per table)
 ```
 
-**Rule of thumb for online migration path selection:**
+**Rule of thumb for online migration path selection (connectivity facts are in `references/shared/prerequisites-and-connectivity.md` → "Connectivity Routes: Facts"; the user chooses the route):**
 
-- **Source has IPv4** (A record resolves) → Use native PostgreSQL logical replication (preferred — simpler, lower latency, no DMS infrastructure)
-- **Source is IPv6-only** (only AAAA record) → Use DMS with CDC in dual-stack mode (publicly accessible, `--network-type DUAL`, after the user agrees to the public address). Steps: `references/shared/prerequisites-and-connectivity.md` → "Online Migration from IPv6-Only Supabase Sources"
-- **Fallback for either**: DMS for tables where native replication fails (missing PK, unsupported type, or when built-in validation is needed). For an IPv4-reachable source the DMS instance is private (`--no-publicly-accessible`) behind a NAT gateway, see `references/shared/prerequisites-and-connectivity.md` → "DMS Replication Instance — Network Configuration"
+- **Source has IPv4** (A record resolves) → Native PostgreSQL logical replication applies, and so does DMS with CDC on a private instance behind a NAT gateway (Route C, `--no-publicly-accessible`). Present the facts of both and record the user's choice. See "DMS Replication Instance — Network Configuration"
+- **Source is IPv6-only** (only AAAA record) → The routes that apply are DMS with CDC in dual-stack mode with a public instance (Route A, `--network-type DUAL`, after the user agrees to the public address), DMS with a private instance and a relay (Route B2), native replication through a relay or from a publicly accessible writer, and Route C after the IPv4 add-on is on. Steps: `references/shared/prerequisites-and-connectivity.md` → "Online Migration from IPv6-Only Supabase Sources"
+- **DMS instead of native replication**: DMS for tables that have a primary key and where native replication does not apply (unsupported type) or where built-in validation is needed. A table without a primary key is not sent to DMS CDC as it is: add a primary key or set `REPLICA IDENTITY FULL` first, or move that table offline at cutover
 
-**IMPORTANT — IPv6-only sources (e.g., Supabase without IPv4 add-on):** For online migration from an IPv6-only source, use DMS in dual-stack mode, a bastion `pg_dump`, or native replication with the IPv4 add-on (steps in `references/shared/prerequisites-and-connectivity.md` → "Online Migration from IPv6-Only Supabase Sources"). A direct Aurora subscription to an IPv6-only publisher is not yet validated; see Verification status in that section. Options and indicative costs:
-
-| Approach | Cost/week | Complexity | Downtime |
-|----------|-----------|------------|----------|
-| DMS (`dms.t3.small`, publicly-accessible, dual-stack) | ~$6 | Medium | Near-zero (CDC) |
-| Native replication + NAT gateway + Supabase IPv4 add-on | ~$9 | Low | Near-zero (CDC) |
-| pg_dump at cutover (bastion with IPv6) | ~$0.01 | Lowest | Seconds |
-
-The DMS figure is compute only for the sample instance. Its source and arithmetic are in `references/phases/mobilize/mobilize.md` Decision 0, Step 4. All three figures are estimates from when the skill was written, and prices change, so query the pricing tools and check Supabase's current pricing before you quote one.
+**IPv6-only sources (e.g., Supabase without IPv4 add-on):** The routes, with cost, speed, security and feature facts and the tested status of each, are in `references/shared/prerequisites-and-connectivity.md` → "Connectivity Routes: Facts". The agent shows that table, the factors are equal, and the user decides. A direct subscription from a private dual-stack writer to an IPv6-only publisher timed out in the tests listed under Verification status in "Online Migration from IPv6-Only Supabase Sources". Cost figures for `dms.t3.small` and their arithmetic are in the facts table and in `references/phases/mobilize/mobilize.md` Decision 0, Step 4. Prices change, so query the pricing tools and check Supabase's current pricing before you quote one.
 
 ## Validation Strategy by Database Size
 
@@ -88,7 +80,7 @@ Database size?
 
    ```bash
    pg_restore --no-owner --no-acl \
-     -h <aurora-endpoint> -U postgres -d <database-name> \
+     -d "host=<aurora-endpoint> port=5432 dbname=<database-name> user=postgres sslmode=verify-full sslrootcert=global-bundle.pem" \
      -j 4 supabase_dump.backup
    ```
 
@@ -101,33 +93,24 @@ Database size?
 ### Prerequisites
 
 - Supabase instance XL or greater
-- External connectivity: for online migration from IPv6-only Supabase, use DMS in dual-stack mode (`references/shared/prerequisites-and-connectivity.md` → "Online Migration from IPv6-Only Supabase Sources"). Native replication runs over IPv4 and requires the Supabase IPv4 add-on + NAT gateway.
-- Replication parameters configured via Supabase CLI:
-
-  ```bash
-  supabase --experimental --project-ref <ref> postgres-config update \
-    --config max_replication_slots=10 \
-    --config max_wal_senders=10 \
-    --config wal_sender_timeout=0 \
-    --config max_slot_wal_keep_size=4GB \
-    --config max_wal_size=2GB
-  ```
+- External connectivity: for online migration from IPv6-only Supabase, the routes are DMS in dual-stack mode (Route A, Route B2) or DMS over the Supabase IPv4 add-on and a NAT gateway (Route C) (`references/shared/prerequisites-and-connectivity.md` → "Online Migration from IPv6-Only Supabase Sources"). Native replication runs over IPv4 with the Supabase IPv4 add-on and a NAT gateway, or through the relay or the publicly accessible writer routes listed under Verification status in the same file.
+- Replication parameters checked first and changed only with the user's agreement (`references/shared/prerequisites-and-connectivity.md` → "Replication Parameters (Supabase CLI)"): read the current values, change a restart-required value only when free slots or senders are short, and keep `max_slot_wal_keep_size` below the free disk.
 
 ### Steps
 
-1. **On Supabase** — Create publication and replication slot:
+1. **On Supabase** — Create publication and replication slot (`FOR TABLES IN SCHEMA` and `SET TABLES IN SCHEMA` need PostgreSQL 15 or later on the publisher and a superuser. Read `SELECT rolsuper FROM pg_roles WHERE rolname = current_user;` first, and use `CREATE PUBLICATION supabase_to_aurora FOR TABLE public.<table>, ...` when it returns false (the role `postgres` was not a superuser on PostgreSQL 17.6 on Supabase, observed on 2026-12-17; `references/phases/mobilize/mobilize-replication.md` has the full steps). [ALTER PUBLICATION](https://www.postgresql.org/docs/17/sql-alterpublication.html), read 2026-12-17):
 
    ```sql
    CREATE PUBLICATION supabase_to_aurora;
-   ALTER PUBLICATION supabase_to_aurora SET TABLE ALL IN SCHEMA public;
+   ALTER PUBLICATION supabase_to_aurora SET TABLES IN SCHEMA public;
    SELECT pg_create_logical_replication_slot('supabase_to_aurora_slot', 'pgoutput');
    ```
 
-2. **On Aurora** — Create subscription:
+2. **On Aurora** — Create subscription (the examples use `sslmode=require` as a short-term fallback because `verify-full` and `sslrootcert=system` failed against the Supabase certificate on a subscription, observed on Aurora PostgreSQL 17.9 on 2026-12-15; check the current documentation for certificate options. `verify-full` stays the default for client tools):
 
    ```sql
    CREATE SUBSCRIPTION supabase_sub
-   CONNECTION 'host=db.<ref>.supabase.co user=postgres password=<pw> dbname=postgres'
+   CONNECTION 'host=db.<ref>.supabase.co user=postgres password=<pw> dbname=postgres sslmode=require'
    PUBLICATION supabase_to_aurora
    WITH (copy_data = true, create_slot = false, slot_name = 'supabase_to_aurora_slot');
    ```
@@ -138,10 +121,10 @@ Database size?
 
 ### When Native Replication Won't Work
 
-- Tables without primary keys (UPDATE/DELETE won't replicate)
+- Tables without primary keys, unless `REPLICA IDENTITY FULL` is set on the publisher (PostgreSQL rejects UPDATE and DELETE on a published table that has no replica identity; <https://www.postgresql.org/docs/current/logical-replication-publication.html>, read on 2026-12-17)
 - Unsupported data types for logical replication
 - DDL changes (not replicated)
-- **Fallback**: Use DMS for those specific tables
+- **Fallback**: for a table without a primary key, add a primary key or set `REPLICA IDENTITY FULL` first, or move that table offline at cutover. For an unsupported data type, DMS can carry that table if it has a primary key
 
 ## Flow Summary: AWS DMS with CDC (Fallback Online Path)
 
@@ -149,7 +132,7 @@ Database size?
 
 - Source endpoint: use `postgres` user
 - Plugin: `test_decoding` (NOT pglogical — Supabase doesn't support pglogical)
-- Extra connection attributes: `pluginName=test_decoding;heartbeatEnable=true;heartbeatFrequency=5;mapBooleanAsBoolean=true`
+- Extra connection attributes (source endpoint): `pluginName=test_decoding;heartbeatEnable=true;heartbeatFrequency=5;mapBooleanAsBoolean=true`. The target endpoint gets `MapBooleanAsBoolean` in its settings JSON instead (mobilize-replication.md, Step 5)
 - Increase `wal_sender_timeout` via Supabase CLI before starting
 
 ### Steps

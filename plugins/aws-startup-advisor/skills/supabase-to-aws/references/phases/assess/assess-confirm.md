@@ -15,9 +15,9 @@ Present the recommended path and the reasoning from the A3 decisions: size, down
 | AWS DMS with CDC | Zero-downtime, IPv6-only source, or need validation | Infrastructure: `phases/mobilize/mobilize-replication.md` § AWS DMS Setup (Fallback Path). Task execution: `phases/migrate/migrate.md` § Path 3 |
 | Hybrid | Mixed requirements | `references/shared/strategy-reference.md` § Flow Summary: Hybrid Approach (the source playbook points to a "Path 4" section in the migrate phase that does not exist) |
 
-**Rule of thumb for online migration**: try native PostgreSQL logical replication first. If it does not work for a specific table (for example a missing primary key or an unsupported data type), use DMS for that table.
+**Rule of thumb for online migration**: when the source is reachable over IPv4, try native PostgreSQL logical replication first. For an IPv6-only source, the routes are in the connectivity paragraph below and the user decides. If it does not work for a specific table because of an unsupported data type, use DMS for that table. A table without a primary key is not sent to DMS CDC as it is: add a primary key or set `REPLICA IDENTITY FULL` first, or move that table offline at cutover. Native replication needs the same fix for UPDATE and DELETE, because PostgreSQL requires a replica identity on a published table.
 
-**Connectivity**: for an IPv6-only Supabase source, online replication uses DMS in dual-stack mode (native logical replication only with the IPv4 add-on; a direct Aurora subscription to an IPv6-only publisher is not yet validated, see Verification status). See `references/shared/prerequisites-and-connectivity.md` § Online Migration from IPv6-Only Supabase Sources.
+**Connectivity**: for an IPv6-only Supabase source, online replication has these routes, listed side by side: DMS with a public dual-stack instance (Route A), DMS with a private instance and a relay (Route B2), DMS with the IPv4 add-on and a NAT gateway (Route C), native logical replication through a relay, and native logical replication from a publicly accessible writer when the user requires one. A direct subscription from a private dual-stack writer to an IPv6-only publisher timed out in the tests listed under Verification status. The facts for each route are in `references/shared/prerequisites-and-connectivity.md` § Connectivity Routes: Facts, and the user chooses. See also § Online Migration from IPv6-Only Supabase Sources in that file.
 
 ## Step 2: Write the decision summary
 
@@ -136,11 +136,11 @@ A saved plan is `current_phase` `assess` with `run_mode` `decide` and `phases.mo
 
 ## Full Path
 
-Database over 1 GB OR zero-downtime required: follow Decisions 0 to 11 in `phases/mobilize/mobilize.md` (load `mobilize-target.md` and `mobilize-replication.md` only as that file directs).
+Database over 1 GB OR zero-downtime required: follow Decisions 0 to 12 in `phases/mobilize/mobilize.md` (load `mobilize-target.md` and `mobilize-replication.md` only as that file directs).
 
 ## Fast Path
 
-Database under 1 GB AND brief downtime acceptable. Skip Decisions 1 to 11 in `phases/mobilize/mobilize.md` (no DMS or replication infrastructure needed). Still follow `references/shared/behavioral-rules.md` and the branch and validation rules below. Aurora still has to exist, so the network assessment (Decision 0, required before creating any VPC resource) and target provisioning in `phases/mobilize/mobilize-target.md` § Target Environment Setup still apply (the AWS CLI recipe is § Provision with the AWS CLI). A target reached only through the Data API needs no inbound rule; add port 5432 rules only for an application host in the VPC, native replication, or DMS. Set `phases.mobilize` to `"completed"` only after the target is provisioned and reachable and the Mobilize report gate in `phases/mobilize/mobilize.md` § Final Step: Mobilize Report is met. The Fast Path still produces the same two plan files, with the reduced sections listed in `references/shared/report-template.md`.
+Database under 1 GB AND brief downtime acceptable. Skip Decisions 1 to 11 in `phases/mobilize/mobilize.md` (no DMS or replication infrastructure needed). Decision 12 (the application database role) still applies when an app connects to the new cluster. Still follow `references/shared/behavioral-rules.md` and the branch and validation rules below. Aurora still has to exist, so the network assessment (Decision 0, required before creating any VPC resource) and target provisioning in `phases/mobilize/mobilize-target.md` § Target Environment Setup still apply (the AWS CLI recipe is § Provision with the AWS CLI). A target reached only through the Data API needs no inbound rule; add port 5432 rules only for an application host in the VPC, native replication, or DMS. Set `phases.mobilize` to `"completed"` only after the target is provisioned and reachable and the Mobilize report gate in `phases/mobilize/mobilize.md` § Final Step: Mobilize Report is met. The Fast Path still produces the same two plan files, with the reduced sections listed in `references/shared/report-template.md`.
 
 For databases this small, there are two execution methods:
 
@@ -149,14 +149,15 @@ For databases this small, there are two execution methods:
 - **If the source is IPv6-only**: test IPv6 from the machine that runs the agent before offering a local `pg_dump` (`references/shared/prerequisites-and-connectivity.md` § Online Migration from IPv6-Only Supabase Sources, step 0). With no IPv6 route, the offline copy cannot run from that machine. State the two options: (a) an EC2 bastion with IPv6 reached over SSM, or (b) for a very small database (at most 50 MB and 20,000 rows), the small-database copy in `phases/migrate/migrate-small-copy.md`: read through the Supabase connection (the MCP, read-only) and write through the Aurora Data API.
 
 The post-copy checklist in `phases/migrate/migrate-small-copy.md` § Post-copy checklist closes either copy.
+Then proceed to application refactoring after the data is verified, after the steps in "Before touching application code (both paths)" below.
 
-Either way, before touching any code (only after the user chose [A]):
+## Before touching application code (both paths)
+
+Applies to the Full Path and the Fast Path. Before touching any code (only after the user chose [A]):
 
 1. Create a migration branch: `git checkout -b migration/aurora-refactor`
 2. Verify that the git user email matches a verified email on the user's git provider account: `git config user.email`. Vercel's [collaboration page](https://vercel.com/docs/deployments/troubleshoot-project-collaboration) (last updated 2026-03-13, read 2026-12-11) says the commit email must match a verified email on the git provider account, and says that with several commit emails you configure a secondary email with either the git provider or Vercel, depending on whether the git repository is linked to the project. An older source guide said Vercel rejects internal or corporate domains, which that page does not state, so treat it as not confirmed and ask the user to check Vercel's current documentation if a deployment is refused. Set it with `git config user.email "<public-email>"` if needed. Ask the user before changing it.
 3. Read `references/shared/feature-mapping-vercel-dms-cost.md` § Vercel + Aurora Connectivity before writing any connection helper or `db.ts` file.
-
-Then proceed to application refactoring after the data is verified.
 
 ## Cutover gate
 

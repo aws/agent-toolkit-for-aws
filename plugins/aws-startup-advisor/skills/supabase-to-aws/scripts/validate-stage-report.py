@@ -53,6 +53,12 @@ SAFE_KEY_RE = re.compile(r"[A-Za-z0-9_-]{1,48}")
 STATUS_LIST = ", ".join(M.STATUS_WORDS)
 MD5_RE = re.compile(r"[0-9a-fA-F]{8,32}")
 ROLLBACK_STEP_RE = re.compile(r"roll\s?back|back to the source|application back", re.I)
+# A word that starts with connect, smoke or health. "disconnect" and "reconnect" do not start a connection test.
+CONNECTION_STEP_RE = re.compile(r"(?<![A-Za-z])(?:connect|smoke|health)", re.I)
+# Resource types that count as the target database. Parameter groups, subnet groups, roles and secrets never do.
+TARGET_DATABASE_TYPES = frozenset({"aurora-cluster", "aurora-instance", "rds-cluster", "rds-instance"})
+DMS_METHODS = ("online-dms", "hybrid")
+RECORDED_STATUSES = (M.STATUS_VERIFIED, M.STATUS_NOT_VERIFIED_LIVE)
 
 
 # --------------------------------------------------------------------------
@@ -228,6 +234,67 @@ def _check_secrets(stage: str, r: dict, side: dict, name: str, paths: dict, text
     return errors
 
 
+def _is_target_resource(row: dict) -> bool:
+    """A resource row for the target database (Aurora cluster or RDS instance), not a DMS or network resource."""
+    kind = _text(row.get("type")).lower().replace("_", "-").replace(" ", "-")
+    return kind in TARGET_DATABASE_TYPES
+def _dms_test_sides(r: dict) -> set:
+    """Which DMS endpoints ('source', 'target') have a required, verified dms_connection check."""
+    sides = set()
+    for check in _list(r.get("connectivity_checks")):
+        check = _dict(check)
+        if check.get("kind") != "dms_connection" or check.get("required") is False or check.get("status") != M.STATUS_VERIFIED:
+            continue
+        label = (_text(check.get("name")) + " " + _text(check.get("detail"))).lower()
+        found = [side for side in ("source", "target") if re.search(r"\b" + side + r"\b", label)]
+        # A row that names both endpoints proves neither: one row, one side.
+        if len(found) == 1:
+            sides.add(found[0])
+    return sides
+def _pilot_state(pilot: dict) -> str:
+    """verified, skipped (Decision 9), deferred (to the first Migrate load on a table subset) or missing."""
+    if pilot.get("status") == M.STATUS_VERIFIED:
+        return "verified"
+    if pilot.get("ran") is False and pilot.get("status") == M.STATUS_NOT_CHECKED and _text(pilot.get("reason")):
+        return "deferred" if pilot.get("deferred_to") == "migrate" else "skipped"
+    return "missing"
+# Decision 9 (mobilize.md) allows a pilot skip only for a small database: under 10 GB.
+PILOT_SKIP_MAX_GB = 10
+DEFERRAL_REASON = re.compile(r"first\s+migrate\s+load\s+on\s+a\s+table\s+subset", re.I)
+def _pilot_skip_errors(pilot: dict, inventory: dict, name: str) -> list:
+    """A pilot recorded as a Decision 9 skip: the reason must not be the deferral sentence, and the source must be small."""
+    errors = []
+    if DEFERRAL_REASON.search(_text(pilot.get("reason"))):
+        errors.append(name + ": pilot reason is the deferral sentence but deferred_to is not migrate: record deferred_to migrate, or give the Decision 9 reason for the skip")
+        return errors
+    size = _dict(inventory.get("database")).get("size_gb")
+    known = isinstance(size, (int, float)) and not isinstance(size, bool)
+    if not known:
+        errors.append(name + ": a Decision 9 pilot skip needs database.size_gb in source-inventory.json, to check the source is under " + str(PILOT_SKIP_MAX_GB) + " GB")
+    elif size >= PILOT_SKIP_MAX_GB:
+        errors.append(name + ": a Decision 9 pilot skip applies only to a database under " + str(PILOT_SKIP_MAX_GB) + " GB; source-inventory.json records " + str(size) + " GB, so run the pilot load or defer it to Migrate")
+    return errors
+def _check_ready_evidence(r: dict, method: object, name: str, inventory: dict = None) -> list:
+    """What ready_for_migrate needs besides consent and no failed row: target, schema and, for DMS, endpoint tests and pilot."""
+    errors = []
+    target = _dict(_dict(r.get("decisions")).get("target"))
+    if not _text(target.get("engine")):
+        errors.append(name + ": ready_for_migrate needs decisions.target with the engine of the target database")
+    resources = [x for x in _list(r.get("resources")) if isinstance(x, dict)]
+    if not any(_is_target_resource(x) and x.get("state") in ("created", "reused", "kept") and x.get("status") == M.STATUS_VERIFIED for x in resources):
+        errors.append(name + ": ready_for_migrate needs a verified target database row in resources (state created, reused or kept)")
+    if _dict(_dict(r.get("schema")).get("applied")).get("status") != M.STATUS_VERIFIED:
+        errors.append(name + ": ready_for_migrate needs schema.applied verified")
+    if method in DMS_METHODS:
+        for side in ("source", "target"):
+            if side not in _dms_test_sides(r):
+                errors.append(name + ": ready_for_migrate on a DMS path needs a verified DMS " + side + " endpoint test (a connectivity_checks row of kind dms_connection that is required and verified)")
+        pilot_state = _pilot_state(_dict(r.get("pilot")))
+        if pilot_state == "missing":
+            errors.append(name + ": ready_for_migrate on a DMS path needs pilot verified, a Decision 9 skip (pilot.ran false, status not checked, a reason), or the pilot deferred to Migrate (the same, with pilot.deferred_to migrate)")
+        elif pilot_state == "skipped":
+            errors.extend(_pilot_skip_errors(_dict(r.get("pilot")), _dict(inventory), name))
+    return errors
 def _check_mobilize(r: dict, side: dict, name: str, paths: dict) -> list:
     errors = []
     prefs = _dict(side.get("preferences"))
@@ -272,6 +339,7 @@ def _check_mobilize(r: dict, side: dict, name: str, paths: dict) -> list:
     if ready:
         if _dict(_dict(r.get("decisions")).get("network_consent")).get("status") != M.STATUS_VERIFIED:
             errors.append(name + ": ready_for_migrate needs decisions.network_consent verified")
+        errors.extend(_check_ready_evidence(r, method, name, inventory))
         for row in M.evidence_rows("mobilize", r):
             if row.get("status") == M.STATUS_FAILED and id(row) not in exploratory:
                 errors.append(name + ": ready_for_migrate but " + paths.get(id(row), "a row") + " is failed")
@@ -304,6 +372,8 @@ def _check_migrate(r: dict, side: dict, name: str, paths: dict) -> list:
                 errors.append(name + ": " + where + " is decoded as " + conclusion + ", so the verdict cannot be complete")
         if complete and not M.table_matches(table):
             errors.append(name + ": " + where + " does not match (source and target counts and md5 must be equal), so the verdict cannot be complete")
+        if complete and table.get("status") != M.STATUS_VERIFIED:
+            errors.append(name + ": " + where + " is " + _show(table.get("status")) + ", so the verdict cannot be complete; every table row needs status verified")
     if complete:
         if not tables:
             errors.append(name + ": a complete verdict needs the tables list")
@@ -313,6 +383,20 @@ def _check_migrate(r: dict, side: dict, name: str, paths: dict) -> list:
         for step in steps:
             if step.get("status") != M.STATUS_VERIFIED:
                 errors.append(name + ": cutover step " + _show(step.get("step")) + " is not verified, so the verdict cannot be complete")
+        used = _dict(r.get("path")).get("used")
+        mobilize = side.get("mobilize_results")
+        if used in DMS_METHODS and not isinstance(mobilize, dict):
+            errors.append(name + ": a complete verdict on a DMS path needs " + M.RESULTS_FILES["mobilize"] + " in the run folder as valid JSON, to check the pilot; the pilot is enforced at Migrate, so a missing or unreadable file is an error")
+        elif used in DMS_METHODS and _pilot_state(_dict(mobilize.get("pilot"))) == "deferred":
+            errors.append(name + ": a complete verdict on a DMS path needs the pilot load recorded: pilot in " + M.RESULTS_FILES["mobilize"] + " is still deferred to Migrate; run the pilot subset load (Path 3) and record pilot verified")
+        app = _dict(r.get("application"))
+        if _dict(app.get("refactor")).get("status") not in RECORDED_STATUSES:
+            errors.append(name + ": a complete verdict needs application.refactor recorded as verified or not verified live with a reason")
+        preview = _dict(app.get("preview"))
+        preview_recorded = preview.get("status") in RECORDED_STATUSES or _dict(preview.get("constraint_error")).get("status") in RECORDED_STATUSES
+        connection_step = any(s.get("status") == M.STATUS_VERIFIED and CONNECTION_STEP_RE.search(_text(s.get("step"))) for s in steps)
+        if not preview_recorded and not connection_step:
+            errors.append(name + ": a complete verdict needs application.preview recorded as verified or not verified live, or a verified connection test in cutover.steps")
         if _dict(r.get("stabilization")).get("status") not in M.RULE_ENUMS["migrate"]["stabilization_status"]:
             errors.append(name + ": a complete verdict needs stabilization.status (" + ", ".join(M.RULE_ENUMS["migrate"]["stabilization_status"]) + ")")
         # source_cleanup and incidents rows are exempt: a failed cleanup item or a recovered incident can stand next to a complete cutover.
@@ -393,6 +477,13 @@ def validate_results(stage: str, run_dir) -> list:
     if not isinstance(results, dict):
         return [name + " must hold a JSON object"]
     side = R.read_side_files(run_dir)
+    if stage == "migrate":
+        try:
+            earlier = json.loads(_read_text(run_dir / M.RESULTS_FILES["mobilize"]))
+        except (OSError, ValueError, RecursionError):
+            earlier = None
+        if isinstance(earlier, dict):
+            side["mobilize_results"] = earlier
     paths = _paths(results)
     errors: list = []
     checks = [

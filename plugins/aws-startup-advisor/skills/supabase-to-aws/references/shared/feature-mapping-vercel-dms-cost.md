@@ -64,9 +64,9 @@ By default the token `aud` claim is `https://vercel.com/<TEAM_SLUG>`. A custom a
 
 Older runs of this skill wrote the provider with the client ID `urn:vercel:project:<project-id>` on the Global URL. That form may still work where the Global provider has that client ID registered. The documented form is the Team or Global issuer form above.
 
-**Step 4: Create a role for the new cluster with a trust policy:**
+**Step 4: Create the roles with trust policies:**
 
-Create a role dedicated to this cluster (for example `vercel-<cluster-id>-data-api`) instead of editing an older role. Save as `trust-policy.json`. The condition keys use the provider host without `https://` as the prefix: `oidc.vercel.com/<TEAM_SLUG>` for Team mode, `oidc.vercel.com` for Global mode. Use `StringLike` with a wildcard on the `sub` claim to allow all Vercel environments (production, preview, development), not just production. The example is for Team mode:
+Create a role dedicated to this cluster (for example `vercel-<cluster-id>-data-api`) instead of editing an older role. A role trusts one Vercel environment: the role that production traffic assumes trusts `environment:production` only, and previews get their own role (below). The condition keys use the provider host without `https://` as the prefix: `oidc.vercel.com/<TEAM_SLUG>` for Team mode, `oidc.vercel.com` for Global mode. The `sub` claim has the form `owner:<TEAM_SLUG>:project:<VERCEL_PROJECT_NAME>:environment:<ENVIRONMENT>`, where the environment is `development`, `preview`, `production` or a Custom Environment slug ([Vercel: OIDC reference](https://vercel.com/docs/oidc/reference), read 2026-12-17). Save the production trust policy as `trust-policy.json`. The example is for Team mode:
 
 ```json
 {
@@ -79,10 +79,8 @@ Create a role dedicated to this cluster (for example `vercel-<cluster-id>-data-a
     "Action": "sts:AssumeRoleWithWebIdentity",
     "Condition": {
       "StringEquals": {
-        "oidc.vercel.com/<TEAM_SLUG>:aud": "https://vercel.com/<TEAM_SLUG>"
-      },
-      "StringLike": {
-        "oidc.vercel.com/<TEAM_SLUG>:sub": "owner:<TEAM_SLUG>:project:<VERCEL_PROJECT_NAME>:environment:*"
+        "oidc.vercel.com/<TEAM_SLUG>:aud": "https://vercel.com/<TEAM_SLUG>",
+        "oidc.vercel.com/<TEAM_SLUG>:sub": "owner:<TEAM_SLUG>:project:<VERCEL_PROJECT_NAME>:environment:production"
       }
     }
   }]
@@ -91,7 +89,30 @@ Create a role dedicated to this cluster (for example `vercel-<cluster-id>-data-a
 
 For Global mode, use `oidc-provider/oidc.vercel.com` in the principal and `oidc.vercel.com:aud` and `oidc.vercel.com:sub` as the condition keys.
 
-**Important**: The `environment:*` wildcard allows production, preview, and development environments. If you restrict to `environment:production` only, preview deployments (including v0 sandbox) will get OIDC auth failures even if the env vars are set.
+**Preview role.** Preview deployments do not assume the production role. Create a second role with its own name (for example `vercel-<test-cluster-id>-data-api-preview`), point its permissions policy (Step 5) at a test cluster and the secret of that cluster's application role, and trust `environment:preview`. Add `environment:development` as a second value of the `sub` condition only when the user runs the app locally against that test cluster. The Team mode example:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": {
+      "Federated": "arn:aws:iam::<AWS_ACCOUNT_ID>:oidc-provider/oidc.vercel.com/<TEAM_SLUG>"
+    },
+    "Action": "sts:AssumeRoleWithWebIdentity",
+    "Condition": {
+      "StringEquals": {
+        "oidc.vercel.com/<TEAM_SLUG>:aud": "https://vercel.com/<TEAM_SLUG>",
+        "oidc.vercel.com/<TEAM_SLUG>:sub": "owner:<TEAM_SLUG>:project:<VERCEL_PROJECT_NAME>:environment:preview"
+      }
+    }
+  }]
+}
+```
+
+When no test cluster exists, do not give preview deployments a role on your own. Ask the user. One option the user can choose: a preview role for the rehearsal against the migrated cluster before cutover (that cluster is not serving production yet), repointed at a test cluster or removed at cutover. Whatever the user chooses, `environment:preview` is never added to the production role, so a preview build does not assume the role that production uses.
+
+**Important**: A role whose trust covers more than one environment lets a preview deployment, including a v0 sandbox, assume the role that production uses. Keep one role per environment. A preview deployment that has no preview role, or that has variables from another environment, fails with an OIDC auth error, so set the variables per environment in Step 6.
 
 ```bash
 aws iam create-role \
@@ -99,9 +120,11 @@ aws iam create-role \
   --assume-role-policy-document file://trust-policy.json
 ```
 
+For the preview role, save its trust policy as `trust-policy-preview.json` and run the same command with `--role-name vercel-<test-cluster-id>-data-api-preview` and `file://trust-policy-preview.json`.
+
 **Step 5: Attach permissions policy:**
 
-Save as `permissions-policy.json`:
+The secret in the policy is the secret of the application database role (`phases/mobilize/mobilize-target.md` § Application database role), never the RDS-managed administrator secret. Each role lists only the cluster and the secret of its own environment. Save as `permissions-policy.json`:
 
 ```json
 {
@@ -118,7 +141,7 @@ Save as `permissions-policy.json`:
     ],
     "Resource": [
       "arn:aws:rds:<REGION>:<ACCOUNT_ID>:cluster:<CLUSTER_NAME>",
-      "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>*"
+      "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<APP_ROLE_SECRET_NAME>*"
     ]
   }]
 }
@@ -131,16 +154,18 @@ aws iam put-role-policy \
   --policy-document file://permissions-policy.json
 ```
 
+For the preview role, use `permissions-policy-preview.json` (the test cluster ARN and the test cluster's application role secret) and the preview role name.
+
 **Step 6: Set Vercel environment variables (no secrets):**
 
-Set these for the **Preview** environment first, scoped to the migration branch (see "Preview Deployment with the Vercel CLI" below): `vercel env add <NAME> --environment preview --git-branch <branch>`. Production keeps running on the old database until cutover, so add the Production variables (and Development, if the user runs the app locally against Aurora) only at cutover or when the user asks. In the Vercel Dashboard this is Project → Settings → Environment Variables.
+Production and Preview use different role ARNs and different `AURORA_*` values, so set every variable per Vercel environment. Set these for the **Preview** environment first, scoped to the migration branch (see "Preview Deployment with the Vercel CLI" below): `vercel env add <NAME> --environment preview --git-branch <branch>`. Their values are the preview role and the cluster and application role secret that the preview reads (Step 4). Production keeps running on the old database until cutover, so add the Production variables (the production role, the production cluster and its application role secret) and Development, if the user runs the app locally against Aurora, only at cutover or when the user asks. In the Vercel Dashboard this is Project → Settings → Environment Variables.
 
 | Variable | Value |
 | -------- | ----- |
 | `AWS_REGION` | Aurora cluster region (e.g., `us-east-1`) — pin this explicitly, Vercel auto-sets it to function region otherwise |
-| `AWS_ROLE_ARN` | `arn:aws:iam::<ACCOUNT_ID>:role/vercel-<cluster-id>-data-api` |
+| `AWS_ROLE_ARN` | Production: `arn:aws:iam::<ACCOUNT_ID>:role/vercel-<cluster-id>-data-api`. Preview: the preview role ARN |
 | `AURORA_CLUSTER_ARN` | `arn:aws:rds:<region>:<account>:cluster:<cluster-id>` |
-| `AURORA_SECRET_ARN` | ARN of the Secrets Manager secret containing Aurora credentials |
+| `AURORA_SECRET_ARN` | ARN of the application role secret of the cluster that environment reads, never the RDS-managed administrator secret |
 | `AURORA_DATABASE` | Database name on the Aurora cluster |
 
 **Verify the Preview variables for the branch are set** before deploying to a preview branch. Preview deployments use the Preview environment, not Production.
@@ -157,7 +182,7 @@ These points come from one preview rehearsal. They are observations, not guarant
 4. **`vercel link` writes local files.** It downloads a short-lived `VERCEL_OIDC_TOKEN` into `.env.local` and adds `.vercel` and `.env*` to `.gitignore`. Commit the `.gitignore` change and never commit `.env.local`.
 5. **Protected previews.** `vercel curl <path> --deployment <url>` creates a deployment protection bypass token for the project when the preview is protected. Tell the user, who can remove it under Project Settings → Deployment Protection.
 6. **Verify OIDC from AWS and the data path.** CloudTrail `AssumeRoleWithWebIdentity` events show the role name and the subject `owner:<team>:project:<project>:environment:preview`. Events lag a few minutes, and `lookup-events` did not return the `rds-data` `ExecuteStatement` calls in that run. Verify the data path from the page content and a write test through the preview. Server action ids are in the client chunks and change per build, so extract them from the deployed build and do not reuse local ones.
-7. **Limit the trust for previews.** The role trust can be limited to `environment:preview`. Production traffic should not assume a role created for a test cluster.
+7. **Limit the trust for previews.** The preview role trusts `environment:preview` only, and the production role trusts `environment:production` only (Step 4). Production traffic does not assume a role created for a test cluster, and a preview build does not assume the production role.
 
 #### Application Code — Aurora Data API Client with OIDC
 
@@ -238,14 +263,14 @@ When using the RDS Data API, UUID parameters require special handling. The Data 
 **Alternative — Cast in SQL:**
 
 ```sql
--- Cast column to text (may prevent index usage)
-SELECT * FROM users WHERE id::text = :id
+-- Cast column to text (the planner does not use the index on id)
+SELECT * FROM users WHERE id::text = :id;
 
--- Cast parameter to uuid (preserves index usage)
-SELECT * FROM users WHERE id = :id::uuid
+-- Cast parameter to uuid (the index on id stays usable)
+SELECT * FROM users WHERE id = :id::uuid;
 ```
 
-The `typeHint` approach is preferred because it preserves index usage on UUID columns. Apply this to all queries that filter or join on UUID columns.
+The `typeHint` approach is preferred because it leaves the UUID column untouched, so index usage is preserved. Apply this to all queries that filter or join on UUID columns.
 
 See `references/shared/troubleshooting.md` → "UUID Type Mismatch" for additional details and resolution options.
 
@@ -325,7 +350,7 @@ For the Aurora target endpoint, ALWAYS include:
 These are extra connection attributes on the endpoints (Steps 4 and 5 of the DMS setup), not task settings:
 
 - `heartbeatEnable=true` prevents the replication slot from holding WAL during idle periods. DMS creates helper tables on the source for it (Step 4b)
-- `mapBooleanAsBoolean=true` ensures PostgreSQL `boolean` maps correctly (DMS defaults to `varchar(5)`). Set it on both the source and the target endpoint
+- `mapBooleanAsBoolean=true` ensures PostgreSQL `boolean` maps correctly (DMS defaults to `varchar(5)`). It must be on both endpoints to take effect. As an extra connection attribute it is accepted on the source endpoint, rejected on the aurora-postgresql target endpoint as an extra connection attribute (observed on DMS 3.5.4 on 2026-12-15 and 2026-12-16), so the target endpoint gets `"MapBooleanAsBoolean": true` in `target-settings.json` (Step 5 of the DMS setup)
 
 ## Supabase Cost Comparison
 

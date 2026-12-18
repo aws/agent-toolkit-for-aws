@@ -298,6 +298,28 @@ Rollback:       App --> Source (A)  [DMS tasks stopped, B deprecated]
 For most single-database migrations, start with basic fallback as the minimum plan and implement fall forward if the database is production-critical.
 Record in `migrate-results.json` under `rollback` (`references/shared/stage-reports.md` § Record points).
 
+## DMS Pilot Load on a Table Subset
+
+Run this before `migrate.md` Path 3, Step 1, when `pilot` in `mobilize-results.json` is deferred to Migrate.
+
+1. Pick 3 to 5 tables with the selection list in `references/phases/mobilize/mobilize-replication.md` § Pilot Table Selection. Ask the user to agree to the list.
+2. Create a separate pilot task with the Step 1 command, `--migration-type full-load`, and one selection rule per pilot table (`rule-action` `include`, `table-name` set to that table) instead of the `%` rule. Give it its own `--replication-task-identifier` (`dms-pilot-<project-name>`). Ask for the user's consent before the create call and print the delete command with it: `aws dms delete-replication-task --replication-task-arn <pilot-task-arn> --region <aws-region>`. After the create call, record the task as a resource with that delete command:
+
+   ```bash
+   python3 "<SKILL_BASE>/scripts/record-stage-result.py" --migration-dir "$MIGRATION_DIR" --stage mobilize --append resources '{"type":"dms-replication-task","name":"dms-pilot-<project-name>","purpose":"Pilot load on a table subset","delete_command":"aws dms delete-replication-task --replication-task-arn <pilot-task-arn> --region <aws-region>","state":"created","status":"verified","source":"aws dms describe-replication-tasks"}'
+   ```
+
+3. Start the pilot task as in Step 2 and wait for the full load to finish. Compare exact row counts for each pilot table on both databases with the queries in `mobilize-replication.md` § Pilot Validation Queries. Write down the load duration for the window estimate in Decision 6.
+4. Empty the pilot tables on the target before the full task when `decisions.dms.target_prep_mode` is `DO_NOTHING`, because that mode needs empty target tables. Use one statement that lists every pilot table, because separate `TRUNCATE` commands fail on a table that a foreign key references (Decision 5 in `mobilize.md`): `TRUNCATE TABLE <schema>.<pilot_table_1>, <schema>.<pilot_table_2> CASCADE;`. `CASCADE` also empties any table that references a pilot table; those tables hold no rows at this point. Ask the user before you run it and before you delete the pilot task, then update the pilot task resource to `deleted` once it is removed. This pilot sequence is documented here and was not exercised end to end in the runs behind this skill.
+5. Record the result with the real scope, tables and duration (the values below are examples), and render the Mobilize report again:
+
+   ```bash
+   python3 "<SKILL_BASE>/scripts/record-stage-result.py" --migration-dir "$MIGRATION_DIR" --stage mobilize --set pilot '{"ran":true,"scope":"Pilot subset, full load","tables":["app_table_1"],"duration_seconds":42,"status":"verified","source":"DMS task statistics and row counts on both databases"}'
+   python3 "<SKILL_BASE>/scripts/render-stage-report.py" --stage mobilize --migration-dir "$MIGRATION_DIR"
+   ```
+
+   When a pilot table does not match, record the pilot as `failed` with the detail, stop, and fix the cause before Step 1.
+
 ## Offline Validation (Non-DMS Paths)
 
 For migrations using pg_dump/pg_restore or native logical replication (which don't have built-in validation), use these validation approaches.
@@ -430,9 +452,9 @@ After the stabilization period (typically 2–4 weeks of stable operation on Aur
 
 ### DMS Cleanup on the Source
 
-DMS writes helper objects to the source and holds a replication slot while the task exists ([Mobilize Step 4b](../mobilize/mobilize-replication.md#step-4b-what-dms-writes-to-the-source)). Remove them after the stabilization period, in this order:
+DMS writes helper objects to the source and holds a replication slot while the task exists ([Mobilize Step 4b](../mobilize/mobilize-replication.md#step-4b-what-dms-writes-to-the-source)). Remove the ones this run created after the stabilization period, in this order. Anything the pre-start check in `migrate.md` (Path 3, "Before Step 1: Check the Source") found on the source before the task existed stays, unless the user agrees to drop it:
 
-1. Stop the task and wait for `stopped`, then delete it (`aws dms delete-replication-task --replication-task-arn <task-arn>`). Ask first.
+1. Stop the task and wait for `stopped`, then delete it (`aws dms delete-replication-task --replication-task-arn <task-arn>`). When the pilot load ran, also delete the pilot task `dms-pilot-<project-name>` (the delete command is in its `resources` row) if it still exists. Ask first.
 2. Find the slot with a read-only query. `active` is false once the task is stopped:
 
    ```sql
@@ -448,14 +470,17 @@ DMS writes helper objects to the source and holds a replication slot while the t
    drop table if exists <schema>.awsdms_heartbeat, <schema>.awsdms_ddl_audit;
    ```
 
+   Objects that `objects.dms_artifacts`, `objects.dms_artifact_functions` or `objects.dms_artifact_event_triggers` in `source-inventory.json` list were on the source before this run. Drop them only when the user agrees, and say that they pre-date the run.
    If the audit table is dropped while the event trigger still exists, DDL on the source fails (on a Supabase project that includes the platform's own migrations) until the trigger is dropped. Do not drop the schema itself: it can hold application tables. Check what is left with `select evtname from pg_event_trigger where evtname like 'awsdms\_%';` and `select n.nspname, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where p.proname like 'awsdms\_%';`, and drop anything they return in the same order (trigger, function, table).
 4. Verify with read-only queries: `pg_replication_slots` no longer lists the task's slot, the event trigger is gone, and no `awsdms_` tables remain:
 
    ```sql
-   select to_regclass('<schema>.awsdms_heartbeat') as heartbeat, to_regclass('<schema>.awsdms_ddl_audit') as ddl_audit;
+   select to_regclass('<schema>.awsdms_heartbeat')::text as heartbeat, to_regclass('<schema>.awsdms_ddl_audit')::text as ddl_audit;
    select table_schema, table_name from information_schema.tables where table_name like 'awsdms\_%';
    select evtname from pg_event_trigger where evtname like 'awsdms\_%';
    ```
+
+   The Data API returned `UnsupportedResultException` for a `regclass` column (observed through `aws rds-data execute-statement` on Aurora PostgreSQL 17.11 on 2026-12-17), so the first statement casts it to text. Do the same in any other query you send through the Data API.
 
    Both `to_regclass` values are null and the second and third queries return no rows.
 
@@ -547,6 +572,23 @@ Rules:
 4. Keep validation on. Do not suppress it.
 
 Not claimed: the cause of the representation difference inside DMS was not determined, moving the settings between the extra connection attribute string and `PostgreSQLSettings` did not change the outcome, and this is not claimed to be a DMS defect. The same entry for troubleshooting: `references/shared/troubleshooting.md` → "DMS validation mismatch on boolean columns".
+
+### CDC Probe Table
+
+A CDC round trip needs rows the application does not use. Use a probe table that exists on both sides before the task starts:
+
+1. Names and columns. `public.cdc_probe` with `id integer primary key`, `flag boolean not null default false` and `note text`. The primary key is needed so that UPDATE and DELETE apply on a DMS CDC task ([PostgreSQL source](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Source.PostgreSQL.html), read 2026-12-17). The boolean column also exercises the boolean mapping. Do not start the name with `awsdms_`: the task and the parity checks leave those names out.
+2. Create it on BOTH sides before the task starts, so it is part of the full load and of the task selection. With a preloaded target (Method B, `DO_NOTHING`) a table that exists only on the source is not created on the target, and a table created on the source after the task started is a DDL change that the task has to capture.
+
+   ```sql
+   create table public.cdc_probe (id integer primary key, flag boolean not null default false, note text);
+   alter table public.cdc_probe enable row level security;
+   ```
+
+3. Row level security is on and no policy exists, so the API roles of a Supabase `public` table get no access to the probe table. The table owner ignores row security unless `FORCE ROW LEVEL SECURITY` is set ([PostgreSQL: Row security policies](https://www.postgresql.org/docs/current/ddl-rowsecurity.html), read 2026-12-17), so the DMS user is not blocked.
+4. The source write needs the user's approval, because the agent does not write to the source. Show the three statements (`insert`, `update ... set flag = not flag`, `delete`), let the user run them one at a time, read the target after each one, and record the three steps under `cdc_test.steps` (`references/shared/schema-migrate-results.md`).
+5. At the end, drop the table on both sides with the user's approval (`drop table public.cdc_probe;`), after the cutover steps that need it.
+6. Not claimed: this recipe is not recorded as verified end to end. Record `cdc_test` as `verified` only when the three operations ran in the user's own run. Otherwise record `not verified live` with the reason.
 
 ### Cutover Rehearsal on a DMS-Loaded Target (observed on one run)
 

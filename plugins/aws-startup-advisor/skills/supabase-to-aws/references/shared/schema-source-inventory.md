@@ -35,6 +35,12 @@ The file holds counts and facts only. It never contains credentials, connection 
     "extensions_count": 9,
     "dms_artifacts": [                                   // OPTIONAL. Tables named awsdms_* left by earlier DMS tasks. Not counted in tables
       { "schema": "public", "table": "awsdms_heartbeat" }
+    ],
+    "dms_artifact_functions": [                          // OPTIONAL. Functions named awsdms_* left by earlier DMS tasks. Not counted in functions
+      { "schema": "public", "function": "awsdms_intercept_ddl" }
+    ],
+    "dms_artifact_event_triggers": [                     // OPTIONAL. Event triggers named awsdms_* left by earlier DMS tasks
+      { "name": "awsdms_intercept_ddl" }
     ]
   },
   "tables_without_pk": [                                 // REQUIRED, may be empty. D4
@@ -89,7 +95,8 @@ The file holds counts and facts only. It never contains credentials, connection 
       "version": "1.3",
       "aurora": "compatible|unsupported|needs_review",
       "aurora_source": "docs|fixed_list|cluster",       // OPTIONAL. Which check decided `aurora`
-      "aurora_doc_checked_version": "17.7"               // OPTIONAL, string. The Aurora minor column of the docs table
+      "aurora_doc_checked_version": "17.7",              // OPTIONAL, string. The Aurora minor column of the docs table
+      "used": true                                       // OPTIONAL boolean. True when an application object depends on the extension (the dependency check in discovery-queries.md D11), false when none does. Absent means unknown and is read as used
     }
   ],
   "connections": {                                       // REQUIRED. D12
@@ -121,7 +128,7 @@ The file holds counts and facts only. It never contains credentials, connection 
 - An item that could not be collected keeps its block with `null` or `"unknown"` values and gets an entry in `unavailable`, so the plan can say "not collected" with the reason.
 - `features` records what discovery found. The replacement intent for each feature (Q16) lives in `preferences.json` under `features.<name>.intent`, not here.
 - `connectivity.ipv6_only` is true when `dig AAAA` returns an address and `dig A` returns none. The handling for an IPv6-only source is in `references/shared/prerequisites-and-connectivity.md`.
-- `objects.tables` counts application tables only, with exact row counts (`count(*)`). Tables named `awsdms_*` are DMS leftovers: list them in `objects.dms_artifacts`, leave them out of `tables`, the copy, and the validation counts, and carry an open item into the plan.
+- `objects.tables` counts application tables only, with exact row counts (`count(*)`). Tables named `awsdms_*` are DMS leftovers: list them in `objects.dms_artifacts`, leave them out of `tables`, the copy, and the validation counts, and carry an open item into the plan. List `awsdms_*` functions in `objects.dms_artifact_functions` and `awsdms_*` event triggers in `objects.dms_artifact_event_triggers` too: the event trigger runs on every DDL statement on the source.
 - `rls.public_tables_without_rls` counts `public`-schema tables with row-level security disabled, including `awsdms_*` leftovers, so the count matches the Supabase security advisor. The Supabase API key can read and write such a table through the public API, so a count above 0 is a security exposure: the plan carries a risk row and two open items (see `report-template.md` Section 12). It never forces `conditional_go` and never blocks `go` by itself.
 - `project.region` is the Supabase project region as the user states it (Q2), free text, for example `us-east-1` or `East US (North Virginia)`. It is not the target region (Q8). When it is set and is not `unknown`, the `D10` row of the plan shows it.
 - `extensions[].aurora_source` says which check decided the `aurora` label. `docs` means Assess read the AWS documentation for the target Aurora PostgreSQL version. `fixed_list` means Assess used the fixed fallback list, so the AWS documentation was not checked. `cluster` means Mobilize asked the target cluster (`pg_available_extensions`). `cluster` is written by Mobilize and overrides the other two. A missing field means an older file; read it as unchecked. `aurora_doc_checked_version` names the Aurora minor column of the documentation table that Assess used, for example `17.7`.

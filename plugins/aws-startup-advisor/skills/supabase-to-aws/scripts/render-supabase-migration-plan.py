@@ -174,16 +174,34 @@ PRIOR_MIGRATION_SENTENCE = (
 )
 AUTO_PAUSE_ASSUMPTION_ID = "Q17"
 AUTO_PAUSE_NOTE = "Automatic pause: the first request after idle waits for a resume."
+DMS_COST_SENTENCE = (
+    "The AWS DMS replication instance is not part of these figures. It is priced at Mobilize from the "
+    "AWS Price List and runs only while the migration runs."
+)
 DUAL_STACK_SENTENCE = (
     "Online migration for an IPv6-only source is covered under Dual-Stack connectivity "
     "in the prerequisites reference."
 )
 
 IPV6_ONLINE_ROUTE_SENTENCE = (
-    "For an IPv6-only source the online route is DMS in dual-stack mode, or native replication over the "
-    "IPv4 add-on path. A direct Aurora subscription to an IPv6-only source is not yet validated; see "
-    "Verification status in the prerequisites reference."
+    "For an IPv6-only source the online route is DMS in dual-stack mode, DMS over the Supabase IPv4 add-on "
+    "with a NAT gateway and a private replication instance (Route C, the architecture; the user verifies it "
+    "in their own environment), native replication over the IPv4 add-on path, native replication through a "
+    "relay instance you operate, or native replication "
+    "from a publicly accessible dual-stack Aurora writer when you require that. A direct subscription "
+    "from a private dual-stack writer timed out in the tests listed under Verification status in the "
+    "prerequisites reference."
 )
+PUBLIC_DMS_INSTANCE_SENTENCE = (
+    "Route A: the DMS replication instance will have a public address, because it must reach an IPv6-only "
+    "source. You are asked before it is created. Aurora stays private."
+)
+PUBLIC_DMS_INSTANCE_OFFER_SENTENCE = (
+    "If you choose Route A, the DMS replication instance will have a public address, because it must reach an "
+    "IPv6-only source. You are asked before it is created. Aurora stays private. Route B2 (a relay host you "
+    "operate) and Route C (the IPv4 add-on with a NAT gateway) keep the replication instance private."
+)
+NETWORK_ROUTE_VALUES = ("public_dual_stack", "private_relay", "private_nat", "undecided")
 NATIVE_REPLICATION_PATHS = ("online-native-replication", "hybrid")
 TEMPLATE_RELATIVE = Path("references") / "shared" / "report-template.md"
 INPUT_NAMES = (
@@ -316,7 +334,7 @@ def size_text(size_gb: object) -> str:
         return "size unknown"
     if size_gb >= 0.1:
         return format(size_gb, "g") + " GB"
-    megabytes = round_half_up(size_gb * 1000)
+    megabytes = round_half_up(size_gb * 1024)
     if megabytes < 1:
         return "less than 1 MB"
     return str(int(megabytes)) + " MB"
@@ -696,6 +714,7 @@ INTENT_LABELS = {
     "websocket_api": "Amazon API Gateway WebSocket API",
     "lambda": "AWS Lambda",
     "direct_driver": "Direct PostgreSQL driver",
+    "aurora_data_api": "Aurora Data API",
     "api_gateway_lambda": "Amazon API Gateway with AWS Lambda",
     "postgrest_fargate": "PostgREST on AWS Fargate",
     "keep_on_aurora": "Keep on Aurora",
@@ -712,6 +731,7 @@ SERVICE_BY_INTENT = {
     "lambda": "AWS Lambda",
     "api_gateway_lambda": "Amazon API Gateway with AWS Lambda",
     "postgrest_fargate": "PostgREST on AWS Fargate",
+    "aurora_data_api": "Aurora Data API",
 }
 DEFAULT_REPLACEMENT = {
     "auth": "Amazon Cognito",
@@ -721,6 +741,11 @@ DEFAULT_REPLACEMENT = {
     "postgrest": "Direct PostgreSQL driver in place of the Supabase SDK",
 }
 REPLACEMENT_FEATURES = ("auth", "storage", "realtime", "edge_functions")
+AUTH_DECISION_REPLACEMENT = "None until you decide (no sign-in in the app)"
+AUTH_DECISION_OPEN_ITEM = (
+    "Auth: decision needed, no sign-in in the app. The Supabase project has users, and the app source has no "
+    "Supabase Auth calls. No Amazon Cognito work is planned until you answer the Auth part of Q16."
+)
 FEATURE_NAMES = {"auth": "Auth", "storage": "Storage", "realtime": "Realtime", "edge_functions": "Edge Functions"}
 SUPABASE_FEATURE_NAMES = {
     "auth": "Supabase Auth",
@@ -750,11 +775,24 @@ def intent_label(value: object) -> str:
     return capitalize(ws(value).replace("_", " "))
 
 
+def auth_decision_needed(plan: Plan) -> bool:
+    """Auth is detected with users, the app has no sign-in calls, and Q16 has no answer for Auth."""
+    if dig(plan.inv, "features", "auth", "detected") is not True:
+        return False
+    users = dig(plan.inv, "features", "auth", "users")
+    if not is_number(users) or users <= 0:
+        return False
+    if dig(plan.inv, "application", "uses_supabase_auth_calls") is not False:
+        return False
+    intent = dig(plan.prefs, "features", "auth", "intent")
+    return intent is None or (isinstance(intent, str) and not intent.strip())
 def pending_replacements(plan: Plan) -> list[str]:
     """Detected replaceable features whose replacement has not started (and is not kept on Supabase)."""
     found: list[str] = []
     for key in REPLACEMENT_FEATURES:
         if dig(plan.inv, "features", key, "detected") is not True:
+            continue
+        if key == "auth" and auth_decision_needed(plan):
             continue
         intent = dig(plan.prefs, "features", key, "intent")
         if keeps_on_supabase(intent) or (isinstance(intent, str) and intent.strip().casefold() == "n/a"):
@@ -884,6 +922,15 @@ def inventory_rows(plan: Plan) -> list[list[str]]:
     if leftovers:
         names = ", ".join(text_or(a.get("table"), "unnamed") for a in leftovers)
         d3 += ". Excluded: " + plural(len(leftovers), "DMS leftover table") + " (" + names + ")"
+    leftover_fns = [a for a in as_list(objects.get("dms_artifact_functions")) if isinstance(a, dict)]
+    leftover_triggers = [a for a in as_list(objects.get("dms_artifact_event_triggers")) if isinstance(a, dict)]
+    if leftover_fns or leftover_triggers:
+        d3 += ". Also left by DMS: " + ", ".join(
+            part for part in (
+                plural(len(leftover_fns), "function") if leftover_fns else "",
+                plural(len(leftover_triggers), "event trigger") if leftover_triggers else "",
+            ) if part
+        )
     rows.append(["D3", "Object inventory", missing("D3") or d3])
 
     no_pk = [t for t in as_list(inv.get("tables_without_pk")) if isinstance(t, dict)]
@@ -1050,6 +1097,9 @@ def feature_rows(plan: Plan) -> list[list[str]]:
             continue
         intent = intent_label(intent_value)
         token = intent_token(intent_value)
+        if key == "auth" and auth_decision_needed(plan):
+            rows.append([name, "Yes", intent, AUTH_DECISION_REPLACEMENT, "Decision needed"])
+            continue
         if keeps_on_supabase(intent_value):
             replacement, status = "None (stays on Supabase)", "Out of scope"
         elif key == "rls":
@@ -1134,8 +1184,10 @@ def build_strategy(plan: Plan) -> list[tuple]:
     path_sentence = {
         "offline": "Data moves with a dump and restore, so no replication task is needed.",
         "online-native-replication": "Tables are carried by native logical replication.",
-        "online-dms": "Tables are carried by AWS DMS with change data capture.",
-        "hybrid": "Tables that native logical replication can carry use it, and the rest use DMS.",
+        "online-dms": ("Tables with a primary key are carried by AWS DMS with change data capture. Tables without a primary "
+                       "key are copied offline at cutover." if no_pk else "Tables are carried by AWS DMS with change data capture."),
+        "hybrid": ("Tables with a primary key use native logical replication, and DMS carries only the tables where native "
+                   "replication does not apply. Tables without a primary key are copied offline at cutover."),
     }[plan.path]
     first.append(" " + path_sentence + " " + connectivity_phrase(plan))
     blocks: list[tuple] = [
@@ -1177,14 +1229,16 @@ def existing_resources_text(plan: Plan) -> str | None:
         return None
     items = [r for r in target["existing_resources"] if isinstance(r, dict)]
     if items:
-        text = "; ".join(
+        pieces = [
             text_or(r.get("type")).replace("_", " ") + " " + text_or(r.get("id")) + ": " + text_or(r.get("note"))
             for r in items
-        )
+        ]
+        # A period at the end of a note would double with the "; " and ". " joins.
+        text = "; ".join([piece.rstrip(".") for piece in pieces[:-1]] + pieces[-1:])
     else:
         text = "None found"
     if target.get("prior_migration_evidence") is True:
-        text += ". " + PRIOR_MIGRATION_SENTENCE
+        text = text.rstrip(".") + ". " + PRIOR_MIGRATION_SENTENCE
     return text
 
 
@@ -1245,6 +1299,19 @@ def build_target(plan: Plan) -> list[tuple]:
 # -- 6. network -------------------------------------------------------------
 
 
+def network_route(plan: Plan) -> str:
+    value = dig(plan.prefs, "decisions", "network_route")
+    return value if isinstance(value, str) and value in NETWORK_ROUTE_VALUES else "undecided"
+def public_instance_sentence(plan: Plan) -> str:
+    """Required in the Network section for an IPv6-only source on the online DMS path, except when the user chose a private route."""
+    if not plan.ipv6_only or plan.path != "online-dms":
+        return ""
+    route = network_route(plan)
+    if route == "public_dual_stack":
+        return PUBLIC_DMS_INSTANCE_SENTENCE
+    if route == "undecided":
+        return PUBLIC_DMS_INSTANCE_OFFER_SENTENCE
+    return ""
 def build_network(plan: Plan) -> list[tuple]:
     exception = dig(plan.prefs, "target", "public_access_exception")
     if isinstance(exception, str) and exception.strip():
@@ -1281,6 +1348,9 @@ def build_network(plan: Plan) -> list[tuple]:
         blocks.append(("p", DUAL_STACK_SENTENCE))
         if plan.path in NATIVE_REPLICATION_PATHS:
             blocks.append(("p", IPV6_ONLINE_ROUTE_SENTENCE))
+        public_sentence = public_instance_sentence(plan)
+        if public_sentence:
+            blocks.append(("p", public_sentence))
     return blocks
 
 
@@ -1295,7 +1365,7 @@ def option_notes(plan: Plan, option: dict) -> str:
         return notes or "Not applicable"
     if option.get("pricing_basis") == "approximate" and not notes.startswith("Approximate."):
         notes = ("Approximate. " + notes).strip()
-    if plan.auto_pause and option.get("key") in ("serverless_v2", "serverless_v2_savings_plan"):
+    if plan.auto_pause and option.get("key") in ("serverless_v2", "serverless_v2_savings_plan") and AUTO_PAUSE_NOTE not in notes:
         notes = (notes + " " + AUTO_PAUSE_NOTE).strip()
     if option.get("key") == plan.recommended.get("option_key") and "recommended" not in notes.casefold():
         notes = (notes + " Recommended").strip()
@@ -1387,6 +1457,8 @@ def build_costs(plan: Plan) -> list[tuple]:
         bits = [text_or(r.get("label"), text_or(r.get("key"), "rate")) + " $" + rate_text(r["rate"]) + "/" + text_or(r.get("unit"), "unit") for r in rates]
         blocks.append(("p", ("Unit rate: " if len(bits) == 1 else "Unit rates: ") + "; ".join(bits) + "."))
 
+    if plan.path == "online-dms":
+        blocks.append(("p", DMS_COST_SENTENCE))
     # Recommended
     rec_line: list = ["Recommended: " + rec_label + " at ", ("a", "aurora_monthly_recommended", money(rec.get("monthly_total"))), " estimated monthly"]
     if is_number(rec.get("vs_source_pct")) and is_number(plan.current_monthly):
@@ -1447,13 +1519,14 @@ def risk_rows(plan: Plan) -> list[list]:
         names = ", ".join(text_or(t.get("table"), "unnamed") for t in no_pk)
         if plan.path == "offline":
             fix = "Copy them with the rest of the dump and compare exact row counts after the restore"
-        elif plan.path == "online-native-replication":
-            fix = ("Add a primary key, migrate these tables offline during cutover, or set REPLICA IDENTITY FULL "
-                   "on low-throughput tables")
         else:
-            fix = "Carry them with DMS and validate their row counts after the load"
+            fix = ("Add a primary key, migrate these tables offline during cutover, or set REPLICA IDENTITY FULL "
+                   "on low-throughput tables, then compare their row counts after the copy")
         candidates.append(("Tables without a primary key (" + names + ")", "High", "High", fix))
-    flagged = [e for e in as_list(inv.get("extensions")) if isinstance(e, dict) and e.get("aurora") not in (None, "compatible")]
+    flagged = [
+        e for e in as_list(inv.get("extensions"))
+        if isinstance(e, dict) and e.get("aurora") not in (None, "compatible") and e.get("used") is not False
+    ]
     if flagged:
         names = ", ".join(
             text_or(e.get("name"), "unnamed") + " (" + ("needs review" if e.get("aurora") == "needs_review" else humanize(str(e.get("aurora"))).lower()) + ")"
@@ -1698,6 +1771,8 @@ def open_items(plan: Plan) -> list[str]:
     if pending:
         services = join_words([replacement_service(plan, k) for k in pending])
         items.append("The " + services + " " + ("replacement has" if len(pending) == 1 else "replacements have") + " not started.")
+    if auth_decision_needed(plan):
+        items.append(AUTH_DECISION_OPEN_ITEM)
     if not is_number(plan.current_monthly):
         items.append("Provide the Supabase plan and monthly cost so savings or increase can be stated.")
     if plan.rls_off:
@@ -1721,6 +1796,17 @@ def open_items(plan: Plan) -> list[str]:
             + ("was" if len(leftovers) == 1 else "were") + " left by an earlier DMS task and "
             + ("is" if len(leftovers) == 1 else "are") + " excluded from the copy and from the table counts."
         )
+    left_fns = [a for a in as_list(dig(plan.inv, "objects", "dms_artifact_functions")) if isinstance(a, dict)]
+    left_triggers = [a for a in as_list(dig(plan.inv, "objects", "dms_artifact_event_triggers")) if isinstance(a, dict)]
+    if left_fns or left_triggers:
+        found_bits = [
+            "function " + text_or(a.get("schema"), "public") + "." + text_or(a.get("function"), "unnamed") for a in left_fns
+        ] + ["event trigger " + text_or(a.get("name"), "unnamed") for a in left_triggers]
+        items.append(
+            "The source also holds objects with awsdms names from an earlier DMS task (" + "; ".join(found_bits)
+            + "). An event trigger of that kind runs on every DDL statement on the source. Decide whether to keep or "
+            "drop them before a new DMS task starts. This plan changes nothing on the source."
+        )
     resources = [r for r in as_list(plan.target.get("existing_resources")) if isinstance(r, dict) and text_or(r.get("id"))]
     evidence = plan.target.get("prior_migration_evidence") is True
     if resources:
@@ -1737,7 +1823,7 @@ def open_items(plan: Plan) -> list[str]:
             "The source points to an earlier migration of this database. Check the account for resources it left "
             "behind before creating a new cluster."
         )
-    if plan.ipv6_only:
+    if plan.ipv6_only and plan.path in ("offline", "hybrid"):
         items.append(
             "The source is IPv6-only. Check that the machine that runs the copy has an IPv6 route, or use a host "
             "that does. The options are covered under Dual-Stack connectivity in the prerequisites reference."

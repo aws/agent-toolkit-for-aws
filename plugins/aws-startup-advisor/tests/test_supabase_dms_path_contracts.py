@@ -78,7 +78,7 @@ def _route_a_and_b() -> tuple[str, str]:
 
 
 def test_two_replication_instance_commands_one_per_route_and_the_live_proven_one_is_unchanged() -> None:
-    """Route A (IPv6-only source) is the live-proven recipe. Route B (IPv4-reachable source, NAT gateway) is the private one."""
+    """Route A (IPv6-only source) is the public recipe. Route C (IPv4-reachable source, NAT gateway) is the private one. Route B2 reuses the route C command with --network-type DUAL and has no command of its own."""
     route_a, route_b = _route_a_and_b()
     assert "--network-type DUAL" in route_a and "--publicly-accessible" in route_a
     assert "--no-publicly-accessible" in route_b and "--network-type" not in route_b
@@ -120,7 +120,7 @@ def test_prerequisites_points_to_the_dms_setup_instead_of_copying_the_command() 
     assert "mobilize-replication.md" in text and "Step 3b" in text
     assert "aws dms create-replication-instance" not in text
     assert "modify-replication-instance" in text and "--network-type DUAL" in text
-    assert "CANNOT be changed after creation" in text
+    assert "lists no PubliclyAccessible\n  parameter" in text and "treat --publicly-accessible as fixed when the instance" in text
 
 
 # ------------------------------------------------------------------ item 2: sizing
@@ -155,11 +155,13 @@ def test_consent_example_uses_placeholders() -> None:
 
 def test_cost_figures_follow_the_sample_class_and_cite_the_price_list() -> None:
     mobilize = _ref("phases/mobilize/mobilize.md")
-    assert "`dms.t3.small`, publicly-accessible, dual-stack" in mobilize
+    assert "The DMS cost is compute only: `dms.t3.small`" in mobilize
     assert "pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDatabaseMigrationSvc" in mobilize
     assert "0.0372" in mobilize and "https://aws.amazon.com/dms/pricing/" in mobilize
+    # the cost table moved into the one neutral facts table in prerequisites-and-connectivity.md
     strategy = _ref("shared/strategy-reference.md")
-    assert "`dms.t3.small`, publicly-accessible, dual-stack) | ~$6" in strategy
+    facts = _ref("shared/prerequisites-and-connectivity.md").split("## Connectivity Routes: Facts")[1].split("### Consent before a public setting")[0]
+    assert "$0.0372 per hour, about $27.16 per month" in facts and "Connectivity Routes: Facts" in mobilize and "Connectivity Routes: Facts" in strategy
     assert "~$3" not in mobilize and "~$3" not in strategy
 
 
@@ -186,7 +188,7 @@ def test_secrets_recipe_explains_the_secret_format_and_the_rotation_caveat() -> 
         assert needle in step, needle
     assert "security_iam_secretsmanager.html" in step
     assert "never from chat" in step
-    assert "has not been run end to end" in step
+    assert "No data load ran through that user" in step
 
 
 def test_no_create_endpoint_block_carries_plaintext_credentials_or_secrets_flags() -> None:
@@ -198,7 +200,10 @@ def test_no_create_endpoint_block_carries_plaintext_credentials_or_secrets_flags
         assert "--secrets-manager-secret-id" not in block and "--secrets-manager-access-role-arn" not in block
         assert "--postgre-sql-settings file://" in block, path.name
         assert "--database-name" in block and "--ssl-mode require" in block
-        assert "mapBooleanAsBoolean=true" in block
+        if "--endpoint-type source" in block:
+            assert "mapBooleanAsBoolean=true" in block
+        else:
+            assert "mapBooleanAsBoolean" not in block
 
 
 def test_secrets_flags_are_never_shown_as_a_working_command() -> None:
@@ -365,7 +370,7 @@ MIGRATE = "phases/migrate/migrate.md"
 MOBILIZE = "phases/mobilize/mobilize.md"
 CUTOVER = "phases/migrate/migrate-cutover.md"
 TROUBLESHOOTING = "shared/troubleshooting.md"
-VALIDATOR_COMMAND = "python3 scripts/validate-artifacts.py --run-dir <dir> --skill supabase-to-aws"
+VALIDATOR_COMMAND = 'python3 "<SKILL_BASE>/../../scripts/validate-artifacts.py" --run-dir <dir> --skill supabase-to-aws'
 PREP_MODE = re.compile(r'"TargetTablePrepMode"\s*:\s*"([^"]*)"')
 
 

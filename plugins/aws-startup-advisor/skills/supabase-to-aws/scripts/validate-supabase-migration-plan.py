@@ -154,10 +154,26 @@ PATH_LABELS = {
 MODE_LABELS = {"full_path": "Full Path", "fast_path": "Fast Path"}
 NATIVE_REPLICATION_PATHS = ("online-native-replication", "hybrid")
 IPV6_ONLINE_ROUTE_SENTENCE = (
-    "For an IPv6-only source the online route is DMS in dual-stack mode, or native replication over the "
-    "IPv4 add-on path. A direct Aurora subscription to an IPv6-only source is not yet validated; see "
-    "Verification status in the prerequisites reference."
+    "For an IPv6-only source the online route is DMS in dual-stack mode, DMS over the Supabase IPv4 add-on "
+    "with a NAT gateway and a private replication instance (Route C, the architecture; the user verifies it "
+    "in their own environment), native replication over the IPv4 add-on path, native replication through a "
+    "relay instance you operate, or native replication "
+    "from a publicly accessible dual-stack Aurora writer when you require that. A direct subscription "
+    "from a private dual-stack writer timed out in the tests listed under Verification status in the "
+    "prerequisites reference."
 )
+PUBLIC_DMS_INSTANCE_SENTENCE = (
+    "Route A: the DMS replication instance will have a public address, because it must reach an IPv6-only "
+    "source. You are asked before it is created. Aurora stays private."
+)
+PUBLIC_DMS_INSTANCE_OFFER_SENTENCE = (
+    "If you choose Route A, the DMS replication instance will have a public address, because it must reach an "
+    "IPv6-only source. You are asked before it is created. Aurora stays private. Route B2 (a relay host you "
+    "operate) and Route C (the IPv4 add-on with a NAT gateway) keep the replication instance private."
+)
+NETWORK_ROUTE_VALUES = ("public_dual_stack", "private_relay", "private_nat", "undecided")
+AUTH_DECISION_PHRASE = "auth: decision needed, no sign-in in the app"
+AUTH_PENDING_RE = re.compile(r"(?:\bauth\b|amazon cognito)[^.|]{0,60}?\bnot started\b")
 VERDICT_OUTCOMES = ("go", "conditional_go", "defer_for_evidence")
 AURORA_SOURCES = ("docs", "fixed_list", "cluster")
 
@@ -782,6 +798,8 @@ def _check_input_types(ctx: Context) -> list[str]:
                 f"input invalid: source-inventory.json extensions[{index}].aurora_source must be one of "
                 + ", ".join(AURORA_SOURCES)
             )
+        if "used" in ext and not isinstance(ext["used"], bool):
+            errors.append(f"input invalid: source-inventory.json extensions[{index}].used must be true or false")
         checked = ext.get("aurora_doc_checked_version")
         if "aurora_doc_checked_version" in ext and not (isinstance(checked, str) and checked.strip()):
             errors.append(
@@ -938,7 +956,10 @@ def _go_blockers(ctx: Context) -> list[str]:
     if isinstance(no_pk, list) and no_pk:
         reasons.append(f"{len(no_pk)} table(s) have no primary key")
     extensions = inv.get("extensions") if isinstance(inv.get("extensions"), list) else []
-    risky = [e for e in extensions if isinstance(e, dict) and e.get("aurora") not in (None, "compatible")]
+    risky = [
+        e for e in extensions
+        if isinstance(e, dict) and e.get("aurora") not in (None, "compatible") and e.get("used") is not False
+    ]
     if risky:
         reasons.append(f"{len(risky)} extension(s) are not clearly compatible with Aurora")
     connectivity = inv.get("connectivity") if isinstance(inv.get("connectivity"), dict) else {}
@@ -1541,6 +1562,11 @@ def check_tables(ctx: Context) -> list[str]:
                         detected = bool(rls.get("policies")) or bool(rls.get("tables_with_rls"))
                     if row[0] == "Row-Level Security" and _rls_off_count(ctx) > 0 and row[4].casefold() != "decision needed":
                         errors.append('feature-audit "Row-Level Security" Status must be "Decision needed" while public tables have RLS disabled')
+                    if row[0] == "Auth" and _auth_decision_needed(ctx) and row[4].casefold() != "decision needed":
+                        errors.append(
+                            'feature-audit "Auth" Status must be "Decision needed" while Q16 has no answer for Auth '
+                            "and the app has no sign-in calls"
+                        )
                     if row[1] != ("Yes" if detected else "No"):
                         errors.append(f'feature-audit "{row[0]}" Detected must be {"Yes" if detected else "No"}')
                     elif not detected and row[2].casefold() != "n/a":
@@ -1588,7 +1614,7 @@ def check_tables(ctx: Context) -> list[str]:
                 if isinstance(item, dict) and str(item.get("table", "")).casefold() not in risk_text:
                     errors.append(f'exec-risks must name the table without a primary key: {item.get("table")}')
             for ext in ctx.inventory.get("extensions", []) if isinstance(ctx.inventory.get("extensions"), list) else []:
-                if isinstance(ext, dict) and ext.get("aurora") not in (None, "compatible"):
+                if isinstance(ext, dict) and ext.get("aurora") not in (None, "compatible") and ext.get("used") is not False:
                     if str(ext.get("name", "")).casefold() not in risk_text:
                         errors.append(f'exec-risks must name the extension that is not clearly compatible: {ext.get("name")}')
     return errors
@@ -1664,6 +1690,18 @@ def check_content(ctx: Context) -> list[str]:
             errors.append(f"{label} contains a human-labour estimate; the plan carries no labour cost")
         if SLASH_DATE_RE.search(text):
             errors.append(f"{label} uses a slash date; use ISO dates (YYYY-MM-DD)")
+    if _auth_decision_needed(ctx):
+        if ctx.section("exec-assumptions") is not None and AUTH_DECISION_PHRASE not in fold(ctx.section_text("exec-assumptions")):
+            errors.append(
+                'exec-assumptions must carry the open item "Auth: decision needed, no sign-in in the app": '
+                "Q16 has no answer for Auth and the app has no sign-in calls"
+            )
+        pending_text = fold(ctx.section_text("exec-risks") + " " + ctx.section_text("exec-assumptions"))
+        if AUTH_PENDING_RE.search(pending_text):
+            errors.append(
+                "the plan must not list an Auth replacement as not started while Q16 has no answer for Auth "
+                "and the app has no sign-in calls; the Auth decision is the open item"
+            )
     connectivity = ctx.inventory.get("connectivity") if isinstance(ctx.inventory.get("connectivity"), dict) else {}
     if connectivity.get("ipv6_only") is True:
         both = fold(ctx.section_text("migration-strategy") + " " + ctx.section_text("network-plan"))
@@ -1671,6 +1709,17 @@ def check_content(ctx: Context) -> list[str]:
             errors.append("the source is IPv6-only, so migration-strategy or network-plan must point to the Dual-Stack guidance")
         decisions = ctx.prefs.get("decisions") if isinstance(ctx.prefs.get("decisions"), dict) else {}
         names_route = re.search(r"dms[^.]{0,40}dual-stack|dual-stack[^.]{0,40}dms|ipv4 add-on (?:path|route)", both) is not None
+        route = decisions.get("network_route")
+        if route is not None and route not in NETWORK_ROUTE_VALUES:
+            errors.append("preferences.json: decisions.network_route must be one of " + ", ".join(NETWORK_ROUTE_VALUES))
+        if decisions.get("path") == "online-dms" and route in (None, "undecided", "public_dual_stack"):
+            needed = PUBLIC_DMS_INSTANCE_SENTENCE if route == "public_dual_stack" else PUBLIC_DMS_INSTANCE_OFFER_SENTENCE
+            if fold(needed) not in fold(ctx.section_text("network-plan")):
+                errors.append(
+                    "the source is IPv6-only and the path is online DMS, so network-plan must say that the DMS "
+                    "replication instance will have a public address on Route A and that the user is asked before it "
+                    "is created: " + needed
+                )
         if decisions.get("path") in NATIVE_REPLICATION_PATHS and not names_route:
             errors.append(
                 "the source is IPv6-only and the path uses native replication, so migration-strategy or network-plan "
@@ -2829,6 +2878,20 @@ def check_state(ctx: Context) -> list[str]:
 REPLACEMENT_FEATURES = ("auth", "storage", "realtime", "edge_functions")
 
 
+def _auth_decision_needed(ctx: Context) -> bool:
+    """Auth detected with users, no sign-in calls in the app, and no answer for Auth in Q16."""
+    inv_features = ctx.inventory.get("features") if isinstance(ctx.inventory.get("features"), dict) else {}
+    auth = inv_features.get("auth") if isinstance(inv_features.get("auth"), dict) else {}
+    users = auth.get("users")
+    if auth.get("detected") is not True or isinstance(users, bool) or not isinstance(users, (int, float)) or users <= 0:
+        return False
+    application = ctx.inventory.get("application") if isinstance(ctx.inventory.get("application"), dict) else {}
+    if application.get("uses_supabase_auth_calls") is not False:
+        return False
+    prefs_features = ctx.prefs.get("features") if isinstance(ctx.prefs.get("features"), dict) else {}
+    entry = prefs_features.get("auth") if isinstance(prefs_features.get("auth"), dict) else {}
+    intent = entry.get("intent")
+    return intent is None or (isinstance(intent, str) and not intent.strip())
 def check_replacement_services(ctx: Context) -> list[str]:
     """Check 9b: costed scope and detected features agree (D-D)."""
     errors: list[str] = []
@@ -2851,6 +2914,8 @@ def check_replacement_services(ctx: Context) -> list[str]:
         entry = intents.get(key) if isinstance(intents.get(key), dict) else {}
         intent = entry.get("intent")
         if not isinstance(intent, str) or not intent.strip() or intent.strip().casefold() == "n/a" or "keep" in intent.casefold():
+            continue
+        if key == "auth" and _auth_decision_needed(ctx):
             continue
         if key not in costed:
             errors.append(

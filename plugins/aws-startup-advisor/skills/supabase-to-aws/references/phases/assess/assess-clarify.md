@@ -6,7 +6,7 @@ Ground rules:
 
 - **Infer first from context, then ask only what you cannot determine.**
 - **Do NOT present a long questionnaire.** State what you inferred and ask for confirmation.
-- Ask at most 4 questions per turn. Group related questions. If your host offers a structured question tool, you may use it. Otherwise ask in plain text, one numbered list per turn.
+- Ask at most 4 questions per turn. Group related questions. When a batch holds more questions than fit, the order in Step 4 says which go first and which wait for the next turn. If your host offers a structured question tool, you may use it. Otherwise ask in plain text, one numbered list per turn.
 - "Use defaults for the rest" is always accepted. Apply the documented default and record it.
 - Never ask for secrets. Never ask for AWS access keys.
 
@@ -53,6 +53,7 @@ Ask the remaining questions from the catalog in batches. Skip any question whose
 - Q1 project URL (only if absent), Q2 plan and cost (only if not obtainable; exact wording in `phases/assess/assess-cost.md` Step 1). Q2 also asks the Supabase project region as the user knows it from the dashboard. It is free text, optional, and `unknown` is accepted; record it in `project.region` of `source-inventory.json` only when the user gives it. It is not the target region (Q8).
 - Q3 environment and criticality, Q4 migration drivers (one multi-select, see `references/shared/migration-drivers.md`), Q5 downtime tolerance, Q6 compliance, Q7 availability and DR.
 - **Fast Path:** ask Q3 in the same turn as the Q5 confirmation. If the project or repository name suggests an environment (`dev`, `test`, `staging`, `prod`), offer it as the suggested answer. If the user does not answer, record Production as a visible, flagged assumption on the sheet. Never apply it silently. On the Fast Path, ask Q2 in the same turn when D10 returned no plan or cost, and include the project region in that question; "unknown" is accepted and recorded.
+- **Order when Batch 1 has more than 4 open questions:** on the Fast Path, Q5 is asked first at the gate (Step 2). Ask Q2, Q3, Q4 and Q6 in the first turn after it, and Q7 in the next turn. On the Full Path, ask Q1 to Q4 in the first turn and Q5 to Q7 in the next. This keeps the limit of 4 questions per turn.
 - Q6 is never silently "none". If the user does not answer, record the default "none stated" and keep it visible on the sheet.
 
 **Batch 2: Target** (Q8 to Q12, with PF7)
@@ -68,7 +69,7 @@ Order: Q8, then PF7, then Q9, Q10, and Q11 with the PF7 findings shown, then Q12
    env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN aws dms describe-replication-instances --profile <profile> --region <region> --query 'ReplicationInstances[].{id:ReplicationInstanceIdentifier,class:ReplicationInstanceClass,version:EngineVersion,status:ReplicationInstanceStatus,vpc:ReplicationSubnetGroup.VpcId}'
    ```
 
-   - **Flag** a resource whose name contains the application, repository, or project name (ignore case, treat hyphen and underscore alike). Flag a cluster whose `instances` is 0.
+   - **Flag** a resource whose name contains the application, repository, or project name (ignore case, treat hyphen and underscore alike). Flag a cluster whose `instances` is 0 only when its name also matches the application, repository, or project name. A zero-instance cluster with an unrelated name is not flagged.
    - **Prior migration evidence.** Tables named `awsdms_*` in the source (`objects.dms_artifacts`) and a DMS instance named after the application both point to an earlier migration of this database. Set `target.prior_migration_evidence` to true when either exists.
    - **Record** only the flagged resources, plus any resource the user picks for Q10, in `target.existing_resources` as `{type, id, note}` with `type` `cluster`, `subnet_group`, or `dms_instance` and a short plain-sentence `note`. Unrelated clusters in the account are shown in chat only and never recorded. An empty list is a valid result.
    - If the AWS CLI is unavailable or the profile fails, skip PF7: leave `target.existing_resources` out, say so. The helper renders the row `Existing resources found` as `Not checked` (`references/shared/report-template.md` Section 5).
@@ -87,14 +88,14 @@ Order: Q8, then PF7, then Q9, Q10, and Q11 with the PF7 findings shown, then Q12
 - If D8 detected Auth, Storage, or Realtime (Auth users, Storage buckets or objects, or Realtime subscriptions above 0), read `references/shared/auth-comparison.md` to determine what needs replacement and what security patterns must NOT carry over to Aurora. Then ask Q16 once, grouped, for the detected features only. At this step, check `references/shared/aws-amplify-when-it-fits.md`, also when the app uses only the Supabase SDK for table access and no Q16 is asked. If every condition there holds, show its pointer once per conversation, before Q16 when Q16 is asked. It is not a question and adds nothing to record. Then ask Q16 as planned, if it applies.
 - Q14 hosting and plan, Q15 framework and driver, Q17 workload shape, Q18 serverless-platform specifics (OIDC, Data API, preview deployments, public git email) only when they apply.
 
-**Never ask in intake:** Q13 and Q19 to Q25. They are decided at the phase that uses them (Q19 at the A5 gate).
+**Never ask in intake:** Q13 and Q19 to Q26. They are decided at the phase that uses them (Q19 at the A5 gate).
 
 ## Step 5: Interpret answers
 
 After each batch, update the working state of `preferences.json` and keep the user informed in one line. Specific rules:
 
 - **Vercel or another serverless platform outside the VPC**: Aurora stays private. Connectivity is Aurora Data API with OIDC (no static keys). Do not ask for `AWS_ACCESS_KEY_ID` or `AWS_SECRET_ACCESS_KEY` under any circumstance.
-- **IPv6-only source**: online replication uses DMS in dual-stack mode (native logical replication only with the IPv4 add-on; a direct Aurora subscription to an IPv6-only publisher is not yet validated, see Verification status). See `references/shared/prerequisites-and-connectivity.md` § Online Migration from IPv6-Only Supabase Sources.
+- **IPv6-only source**: online replication has these routes, listed side by side: DMS with a public dual-stack instance (Route A), DMS with a private instance and a relay (Route B2), DMS with the IPv4 add-on and a NAT gateway (Route C), native logical replication through a relay, and native logical replication from a publicly accessible writer when the user requires one. A direct subscription from a private dual-stack writer to an IPv6-only publisher timed out in the tests listed under Verification status. The facts for each route are in `references/shared/prerequisites-and-connectivity.md` § Connectivity Routes: Facts, and the user chooses. See also § Online Migration from IPv6-Only Supabase Sources in that file.
 - **Zero downtime with tables lacking primary keys**: hybrid, per `references/shared/strategy-reference.md`.
 - **A Supabase feature the user wants to keep on Supabase**: record it. It stays out of scope. Say so on the sheet.
 

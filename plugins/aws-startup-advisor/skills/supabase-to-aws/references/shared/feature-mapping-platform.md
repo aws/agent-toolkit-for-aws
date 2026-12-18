@@ -111,9 +111,14 @@ SELECT id, name, public, created_at FROM storage.buckets ORDER BY name;
 -- Realtime subscriptions (if table exists)
 SELECT COUNT(*) AS subscription_count FROM realtime.subscription;
 
--- Edge Functions metadata
+-- Edge Functions metadata: the table is absent on some projects, so check for it first
+SELECT to_regclass('supabase_functions.functions')::text AS edge_functions_table;
+
+-- Run only when the line above returned a name
 SELECT id, name, created_at FROM supabase_functions.functions ORDER BY name;
 ```
+
+On the Supabase project used to check these queries (PostgreSQL 17.6, observed on 2026-12-17) `supabase_functions.functions` did not exist, so a missing table does not show that Edge Functions are unused. Ask the user, or call the Supabase MCP `list_edge_functions` tool when it is available.
 
 ### RLS Policies Referencing Supabase Functions
 
@@ -285,7 +290,7 @@ Supabase Edge Functions run Deno-based serverless functions at the edge.
 
 ### Migration Steps
 
-1. List all Edge Functions:
+1. List all Edge Functions. Use the Supabase MCP `list_edge_functions` tool when it is available, or this query when `supabase_functions.functions` exists:
 
    ```sql
    SELECT id, name, created_at FROM supabase_functions.functions ORDER BY name;
@@ -322,32 +327,25 @@ AWS Amplify has a PostgREST-compatible data API. It serves the tables of the bac
 
 Supabase requires CLI commands to configure replication parameters. These cannot be done via SQL or the Supabase MCP server.
 
-### Required Configuration
+### Configuration
 
-```bash
-supabase --experimental --project-ref <project-ref> postgres-config update \
-  --config max_replication_slots=10 \
-  --config max_wal_senders=10 \
-  --config wal_sender_timeout=0 \
-  --config max_slot_wal_keep_size=4GB \
-  --config max_wal_size=2GB
-```
+Read the current values first and change only what the migration needs, with the user's agreement. The steps, the restart rule and the command form are in `references/shared/prerequisites-and-connectivity.md` → "Replication Parameters (Supabase CLI)". Never restart a live project without the user's agreement.
 
 ### Prerequisites
 
 - Supabase CLI installed (`npm install -g supabase`)
 - Logged in (`supabase login`)
 - Instance size XL or greater recommended for replication performance (logical replication is available on all Supabase plans including Free, but XL provides better throughput for production migrations)
-- IPv4 add-on NOT required if VPC supports IPv6 (use DMS dual-stack mode instead). Only use IPv4 add-on if already enabled on the Supabase project. A direct Aurora subscription to an IPv6-only publisher is not yet validated (Verification status in `prerequisites-and-connectivity.md`).
+- The routes for an IPv6-only source (DMS in dual-stack mode, DMS over the Supabase IPv4 add-on and a NAT gateway (Route C), a relay, the Supabase IPv4 add-on with a NAT gateway, or a publicly accessible writer), with their cost, speed, security and feature facts, are in `references/shared/prerequisites-and-connectivity.md` → "Connectivity Routes: Facts". The user chooses. A direct subscription from a private dual-stack writer to an IPv6-only publisher timed out in the tests listed under Verification status in `prerequisites-and-connectivity.md`. Native replication also runs through the relay or the publicly accessible writer routes listed there.
 
 ### Verification
 
-After the user runs the CLI commands, verify the configuration via Supabase MCP:
+After the user runs the CLI commands, verify the configuration via Supabase MCP (compare with the values the user agreed to):
 
 ```sql
-SHOW max_replication_slots;  -- Should be 10
-SHOW max_wal_senders;        -- Should be 10
-SHOW wal_sender_timeout;     -- Should be 0
+SHOW max_replication_slots;
+SHOW max_wal_senders;
+SHOW wal_sender_timeout;
 ```
 
 ## Supabase MCP Tool Usage

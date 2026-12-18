@@ -46,7 +46,7 @@ The file holds estimated monthly figures, rates, and pricing provenance only. It
   },
   "component_comparison": [                              // REQUIRED, the Step 4 table of assess-cost.md
     {
-      "key": "compute|storage|io|backup|connection_pooling|data_transfer|replacement_services",
+      "key": "compute|storage|io|backup|connection_pooling|data_api|secrets_manager|data_transfer|replacement_services",   // data_api and secrets_manager are OPTIONAL: add them only when the Aurora Data API is the connectivity method. Earlier files without them stay valid
       "label": "Compute",
       "source_monthly": 10,                              // number or null. null means included in the plan or unknown
       "source_note": "Included in plan",

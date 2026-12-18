@@ -9,15 +9,15 @@ The skill base directory is given in the "Base directory for this skill: X" line
 harness emits at load time. Call it `<SKILL_BASE>`. Resolve every `references/...` path
 relative to `<SKILL_BASE>`, and never assume a plugin-root `scripts/` or `references/`
 directory, since a standalone `npx skills add --skill supabase-to-aws` install carries
-only this skill's own directory tree, not the plugin's top-level directories.
+only this skill's own directory tree, not the plugin's top-level directories. The plugin validator `<SKILL_BASE>/../../scripts/validate-artifacts.py` exists only in the plugin layout, so check that the file exists before you run it; never assume it.
 
 ## Philosophy
 
 - **Database-first migration to Aurora PostgreSQL**: This skill moves a Supabase PostgreSQL database to Amazon Aurora PostgreSQL and covers the application changes that follow (Supabase SDK to direct PostgreSQL, replacements for Supabase Auth, Storage, Realtime, and Edge Functions). It automates the full lifecycle: assessment, target provisioning, data migration (offline and online), validation, application cutover, and post-migration optimization.
 - **Scope is the Supabase backend, not the hosting**: The skill moves the Supabase database and the Supabase services the user chooses to replace (Auth, Storage, Realtime, Edge Functions, SDK data access). It does not change where the web app is hosted or how its front end is deployed (Vercel, Netlify, and similar). The app keeps its host and reaches Aurora through the connectivity method chosen in Assess, which for Vercel is the Aurora Data API with OIDC. A hosting change is a separate decision for the user and is outside this skill.
-- **Three migration paths, recommended path first**: Offline (`pg_dump`/`pg_restore`: simple, requires downtime). Online, preferred: PostgreSQL native logical replication (zero-downtime CDC). Online, fallback: AWS DMS with CDC and built-in validation, for tables where native replication does not work. Try native logical replication first. If it does not work for a specific table (for example a missing primary key or an unsupported data type), use DMS for that table. Present the recommended path before accepting an override.
+- **Three migration paths, recommended path first**: Offline (`pg_dump`/`pg_restore`: simple, requires downtime). Online, preferred: PostgreSQL native logical replication (zero-downtime CDC). Online, fallback: AWS DMS with CDC and built-in validation, for an IPv6-only source, when built-in validation is needed, or when native replication does not work for the data (for example an unsupported data type). Try native logical replication first. A table without a primary key is not sent to DMS CDC as it is: add a primary key or set `REPLICA IDENTITY FULL` first, or move that table offline at cutover. Present the recommended path before accepting an override.
 - **Fast Path vs Full Path**: A database under 1 GB where brief downtime is acceptable takes the Fast Path (no DMS or replication infrastructure, Mobilize Decisions 1 to 11 skipped). Anything larger, or any zero-downtime requirement, takes the Full Path.
-- **Aurora is private**: Never enable public database access unless the user explicitly requires it with a valid reason. For online migration from IPv6-only Supabase sources, use DMS in dual-stack mode (see `references/shared/prerequisites-and-connectivity.md` § Online Migration from IPv6-Only Supabase Sources).
+- **Aurora is private**: Never enable public database access unless the user explicitly requires it with a valid reason. For online migration from IPv6-only Supabase sources, the user chooses a route (Route A, Route B2, Route C, native replication or an offline dump) from the facts in `references/shared/prerequisites-and-connectivity.md` § Connectivity Routes: Facts (steps: § Online Migration from IPv6-Only Supabase Sources).
 - **Read-only Supabase by default**: Source-side writes (publications, replication slots, CLI parameters) are run by the user. Provide the exact command, wait for confirmation, verify read-only afterwards. DMS CDC itself writes two helper tables and holds a replication slot on the source; the user removes them at the end (`references/phases/migrate/migrate-cutover.md` § DMS Cleanup on the Source).
 - **No static AWS keys, ever**: Never ask for `AWS_ACCESS_KEY_ID` or `AWS_SECRET_ACCESS_KEY`. Vercel and similar platforms use OIDC federation, or Aurora Data API with an IAM role.
 - **Facts that change**: Plan limits, quotas, prices, Regions, framework versions, extension lists, and the features and private-network options of other platforms can change. State them as documented on a date, name the page, and tell the user to check their own plan and the current documentation. When unsure, or when the platform or plan is not in a table, research it first, and say "not confirmed" instead of guessing. Safety rules, gates, and scripts stay definite (`references/shared/behavioral-rules.md` § Facts That Change).
@@ -54,8 +54,9 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 | Mobilize | `references/phases/mobilize/mobilize-target.md` | Provisioning Aurora or migrating the schema |
 | Mobilize | `references/phases/mobilize/mobilize-replication.md` | Native replication, DMS, or pilot (not offline-only) |
 | Migrate | `references/phases/migrate/migrate.md`, then `migrate-cutover.md` | Always for the selected path, then for refactoring, cutover, and rollback |
-| Migrate | `references/phases/migrate/migrate-small-copy.md` | Offline path when the source is IPv6-only with no local IPv6 route, or no shell is available, and the eligibility thresholds hold (at most 50 MB and 20,000 rows) |
+| Migrate | `references/phases/migrate/migrate-small-copy.md` | Offline path when the source is IPv6-only with no local IPv6 route, or no shell is available, and the eligibility thresholds hold (at most 50 MB and 20,000 rows). Mobilize also reads section 3 (`schema-ddl`) when no `pg_dump` route exists (IPv6-only source with no IPv6 on this machine, or no source password) |
 | Migrate | `references/shared/data-api-app-guide.md` | Refactoring a Supabase SDK app whose connectivity method is the Aurora Data API |
+| Assess A2 (Q2 in Batch 1, Q11 in Batch 2) | `references/phases/assess/assess-cost.md` Step 1 (Q2 wording) and `references/phases/assess/assess-decisions.md` Decision 6 (Q11 capacity thresholds) | Read only that section at the question, before the step that owns the file. Do not read the rest of either file until its own step |
 | Assess A2 (Batch 3, Q16 step, also when no Q16 is asked) | `references/shared/aws-amplify-when-it-fits.md` | Read it at this step to check its conditions, when the app is a web app that uses Supabase Auth or the Supabase SDK for table access. Show its pointer only when every condition holds. Also load it when the user asks about AWS Amplify, and for a question beyond the file read the public Amplify user guide first (its rule 7) |
 | Modernize | `references/phases/modernize/modernize.md` | After cutover |
 | Mobilize, Migrate, Modernize | `references/shared/stage-reports.md` | At phase start and at the final step (report) |
@@ -196,7 +197,8 @@ supabase-to-aws/
         ├── discovery-queries.md                 # Read-only SQL and shell for D1-D14
         ├── migration-drivers.md                 # Why teams migrate off Supabase (Q4)
         ├── strategy-reference.md                # Approach decision tree, cutover checklist
-        ├── prerequisites-and-connectivity.md    # Source config, bastion, DMS, IPv6, MCP setup
+        ├── prerequisites-and-connectivity.md    # Source config, bastion, DMS, IPv6, route facts, MCP setup
+        ├── route-b2-relay-recipe.md             # Route B2 create steps: network, relay host, source secret
         ├── feature-mapping-platform.md          # Schema exclusions, extensions, Auth/Storage/Realtime/Edge/PostgREST
         ├── feature-mapping-app-refactor.md      # Supabase SDK to direct PostgreSQL
         ├── data-api-app-guide.md                # Aurora Data API client for Next.js server code
@@ -218,7 +220,7 @@ supabase-to-aws/
 | User asks to skip the intake | Refuse briefly and run it. The Fast Path shortens it |
 | User asks for a non-recommended migration path | Explain why the recommended path is recommended, then confirm. Proceed only after explicit confirmation |
 | User says "use defaults for the rest" | Apply the documented default for each remaining question and record it. Phase 1 completes either way |
-| Source is IPv6-only | Online: DMS dual-stack with CDC. Short downtime: bastion `pg_dump`. Native logical replication only with the IPv4 add-on. See `references/shared/prerequisites-and-connectivity.md` § Online Migration from IPv6-Only Supabase Sources |
+| Source is IPv6-only | Show the route facts and ask the user to choose: DMS with CDC (Route A, Route B2 or Route C (DMS with CDC over the Supabase IPv4 add-on and a NAT gateway, private replication instance; this is the architecture, and the user verifies it in their own environment)), native logical replication (relay, publicly accessible writer, or the IPv4 add-on), or bastion `pg_dump` for a short downtime. See `references/shared/prerequisites-and-connectivity.md` § Connectivity Routes: Facts and § Online Migration from IPv6-Only Supabase Sources |
 | Source is not Supabase PostgreSQL | Out of scope. Say so and point to the right skill (see the description) |
 
 ## Defaults

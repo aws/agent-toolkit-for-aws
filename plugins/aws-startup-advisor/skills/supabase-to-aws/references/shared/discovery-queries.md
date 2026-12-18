@@ -15,7 +15,7 @@ The statement creates nothing, runs no `ANALYZE`, and writes nothing. Rules it f
 - **Optional schemas are guarded.** The tables `auth.users`, `auth.identities`, `storage.objects`, `storage.buckets`, `realtime.subscription`, and `supabase_functions.functions` exist only on a Supabase source. A plain reference to a missing relation fails when the statement is parsed, even inside a `CASE`. So each one is read only through `query_to_xml` with the SQL passed as a string, behind a `to_regclass('<schema>.<table>') IS NOT NULL` check. A missing schema gives `false`, `0`, or `[]`, never an error.
 - **One excluded-schema list.** The `excluded` list at the top is the list in `references/shared/feature-mapping-platform.md` § Supabase Schema Exclusions, the same schemas the D3 exact-count query uses. Application counts cover every other schema. Update the three places together.
 - **Exact counts.** Each application table gets `count(*)` through `query_to_xml`, as in D3. `n_live_tup` is not used.
-- **DMS leftovers.** Tables named `awsdms_*` are left out of `tables`, `indexes`, `table_rows`, and the counts, and are listed under `d3.dms_artifacts`. Sequences and functions named `awsdms_*` are left out of `sequences` and `functions`. `d7.public_tables_without_rls` still counts them (see D7).
+- **DMS leftovers.** Tables named `awsdms_*` are left out of `tables`, `indexes`, `table_rows`, and the counts, and are listed under `d3.dms_artifacts`. Sequences and functions named `awsdms_*` are left out of `sequences` and `functions`. The functions and event triggers named `awsdms_*` are listed too, under `d3.dms_artifact_functions` and `d3.dms_artifact_event_triggers`, because an earlier task leaves `awsdms_intercept_ddl` behind as a function and an event trigger. `d7.public_tables_without_rls` still counts them (see D7).
 - **Extension functions.** `d3.functions` counts functions the application defines. Functions that belong to an installed extension are not counted.
 
 ```sql
@@ -140,6 +140,12 @@ SELECT json_build_object(
                                             ORDER BY nspname, relname), '[]'::json) FROM counts),
     'dms_artifacts', (SELECT COALESCE(json_agg(json_build_object('schema', nspname, 'table', relname)
                                                ORDER BY nspname, relname), '[]'::json) FROM dms_tables),
+    'dms_artifact_functions', (SELECT COALESCE(json_agg(json_build_object('schema', n.nspname, 'function', p.proname)
+                                                        ORDER BY n.nspname, p.proname), '[]'::json)
+                               FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                               WHERE p.proname LIKE 'awsdms\_%' AND n.nspname NOT IN ('pg_catalog', 'information_schema')),
+    'dms_artifact_event_triggers', (SELECT COALESCE(json_agg(json_build_object('name', evtname) ORDER BY evtname), '[]'::json)
+                                    FROM pg_event_trigger WHERE evtname LIKE 'awsdms\_%'),
     'extensions', (SELECT COALESCE(json_agg(json_build_object('name', extname, 'version', extversion)
                                             ORDER BY extname), '[]'::json) FROM pg_extension)
   ),
@@ -207,10 +213,11 @@ SELECT json_build_object(
 | -------- | ------------ | ----------------------------- |
 | `d2.name` | D2 | `database.name` |
 | `d2.server_version` | D2 | `database.pg_version` |
-| `d2.size_bytes` | D2 | `database.size_gb` (bytes divided by 1073741824, one decimal) |
+| `d2.size_bytes` | D2 | `database.size_gb` (bytes divided by 1073741824; at least four decimals for a database under 0.1 GB, so a 12 MB database is stored as 0.0114 and not 0.0) |
 | `d2.version`, `d2.size_pretty` | D2 | none (shown to the user) |
 | `d3.tables`, `d3.views`, `d3.functions`, `d3.indexes`, `d3.triggers`, `d3.sequences` | D3 | `objects.tables`, `objects.views`, `objects.functions`, `objects.indexes`, `objects.triggers`, `objects.sequences` |
 | `d3.dms_artifacts` | D3 | `objects.dms_artifacts` |
+| `d3.dms_artifact_functions`, `d3.dms_artifact_event_triggers` | D3 | `objects.dms_artifact_functions`, `objects.dms_artifact_event_triggers` |
 | `d3.extensions` | D3, D11 | `extensions` (add `aurora` after classifying) and `objects.extensions_count` (the list length) |
 | `d3.table_rows`, `d3.total_exact_rows`, `d3.total_table_bytes` | D3 | none (exact row counts for the plan and for validation; the totals decide small-database eligibility) |
 | `d4` | D4 | `tables_without_pk` |
@@ -256,16 +263,16 @@ Source: `phases/assess/assess-analysis.md` § Database Inventory and § Object I
 ```sql
 -- Table count and sizes by schema
 SELECT schemaname, COUNT(*) AS table_count,
-  pg_size_pretty(SUM(pg_total_relation_size(schemaname || '.' || tablename))) AS total_size
+  pg_size_pretty(SUM(pg_total_relation_size(relid))) AS total_size
 FROM pg_stat_user_tables
 GROUP BY schemaname
-ORDER BY SUM(pg_total_relation_size(schemaname || '.' || tablename)) DESC;
+ORDER BY SUM(pg_total_relation_size(relid)) DESC;
 
 -- Table inventory with sizes and ESTIMATED row counts (n_live_tup is 0 until a table is analyzed)
 SELECT schemaname, relname, n_live_tup AS estimated_rows,
-  pg_size_pretty(pg_total_relation_size(schemaname || '.' || relname)) AS size
+  pg_size_pretty(pg_total_relation_size(relid)) AS size
 FROM pg_stat_user_tables
-ORDER BY pg_total_relation_size(schemaname || '.' || relname) DESC;
+ORDER BY pg_total_relation_size(relid) DESC;
 
 -- Exact row counts for the application tables (read-only, one count(*) per table)
 SELECT table_schema, table_name,
@@ -314,7 +321,7 @@ WHERE table_type = 'BASE TABLE' AND table_name LIKE 'awsdms\_%'
 ORDER BY table_schema, table_name;
 ```
 
-Record them in `objects.dms_artifacts` (`schema-source-inventory.md`) and carry them into the plan's open items. The `objects.tables` count and the D4 and D6 results exclude them too.
+Record them in `objects.dms_artifacts` (`schema-source-inventory.md`), record the `awsdms_*` functions and event triggers from the consolidated query in `objects.dms_artifact_functions` and `objects.dms_artifact_event_triggers`, and carry all of them into the plan's open items. The `objects.tables` count and the D4 and D6 results exclude them too.
 
 Schemas that Supabase manages internally are listed in `references/shared/feature-mapping-platform.md` § Supabase Schema Exclusions, the one maintained list. The exact-count query above excludes every schema on it. Use that list when deciding which schemas count toward the application's own inventory. Classify each extension against Aurora using `references/shared/feature-mapping-platform.md` § Supabase Extension Compatibility with Aurora PostgreSQL. For an extension not listed there, search AWS documentation (`aws___search_documentation`, query "Aurora PostgreSQL supported extensions").
 
@@ -414,9 +421,14 @@ SELECT id, name, public, created_at FROM storage.buckets ORDER BY name;
 -- Realtime subscriptions (if table exists)
 SELECT COUNT(*) AS subscription_count FROM realtime.subscription;
 
--- Edge Functions metadata
+-- Edge Functions metadata: the table is absent on some projects, so check for it first
+SELECT to_regclass('supabase_functions.functions')::text AS edge_functions_table;
+
+-- Run only when the line above returned a name
 SELECT id, name, created_at FROM supabase_functions.functions ORDER BY name;
 ```
+
+On the Supabase project used to check these queries (PostgreSQL 17.6, observed on 2026-12-17) `supabase_functions.functions` did not exist, so a missing table does not show that Edge Functions are unused. Ask the user, or call the Supabase MCP `list_edge_functions` tool when it is available.
 
 PostgREST and SDK usage cannot be seen from the database. It comes from D14 (application code).
 
@@ -439,7 +451,7 @@ No query. Read it from the Supabase MCP when it exposes it, otherwise use intake
 
 ## D11: Extension classification
 
-No separate query. Take the extension list from D3 and label each extension as `phases/assess/assess-analysis.md` § Extensions Audit describes (AWS documentation first, fixed list only as a fallback).
+No separate query. Take the extension list from D3 and label each extension as `phases/assess/assess-analysis.md` § Extensions Audit describes (AWS documentation first, fixed list only as a fallback). Record `used` on each extension that is not `compatible`, from the dependency check in that section.
 
 ## D12: Active connections by application
 

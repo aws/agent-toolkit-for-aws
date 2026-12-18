@@ -98,10 +98,12 @@ Is downtime acceptable during migration?
 │       └── ≥ 100 GB → Offline is possible but slow; consider online for shorter window
 └── NO (zero or near-zero downtime required)
     └── Do ALL tables have primary keys?
-        ├── YES → Native logical replication (preferred) or DMS with CDC
-        │   ├── Need built-in row-by-row validation? → DMS with CDC + validation
-        │   ├── Source supports logical replication? → Native logical replication (lower latency)
-        │   └── Source doesn't support logical replication? → DMS with CDC
+        ├── YES → Is the source reachable over IPv4 (`dig A` returns an address)?
+        │   ├── NO (IPv6-only source) → The routes in `references/shared/prerequisites-and-connectivity.md` § Connectivity Routes: Facts: DMS in dual-stack mode, DMS over the IPv4 add-on and a NAT gateway (Route C), native replication over the IPv4 add-on, native replication through a relay, native replication from a publicly accessible writer. Show the facts, the user decides, no route is preselected
+        │   └── YES → Native logical replication (preferred) or DMS with CDC
+        │       ├── Need built-in row-by-row validation? → DMS with CDC + validation
+        │       ├── Source supports logical replication? → Native logical replication (lower latency)
+        │       └── Source doesn't support logical replication? → DMS with CDC
         └── NO (some tables lack PKs)
             └── Hybrid approach:
                 ├── Tables WITH PKs → Native replication or DMS CDC

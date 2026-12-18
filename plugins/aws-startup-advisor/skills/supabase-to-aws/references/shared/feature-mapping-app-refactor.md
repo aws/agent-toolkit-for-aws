@@ -220,7 +220,7 @@ Load it in place of the pool, Drizzle and `$1` examples when the Data API is the
 | — | `AWS_REGION` (pin to Aurora's region, e.g., `us-east-1`) |
 | — | `AWS_ROLE_ARN` (IAM role ARN for OIDC — no secret) |
 | — | `AURORA_CLUSTER_ARN` (Aurora cluster ARN — no secret) |
-| — | `AURORA_SECRET_ARN` (Secrets Manager ARN — no secret) |
+| — | `AURORA_SECRET_ARN` (ARN of the application role secret, not the RDS-managed administrator secret — no secret) |
 | — | `AURORA_DATABASE` (database name, e.g., `postgres`) |
 
 **IMPORTANT**: No `AWS_ACCESS_KEY_ID` or `AWS_SECRET_ACCESS_KEY` needed. Vercel OIDC provides short-lived credentials automatically. See "Vercel + Aurora Connectivity" section for full OIDC setup.

@@ -151,7 +151,7 @@
       "outcome": "conditional_go",
       "outcome_label": "Proceed with conditions",
       "conditions": [
-        "2 tables have no primary key (audit_log, event_queue), so they use DMS instead of native replication",
+        "2 tables have no primary key (audit_log, event_queue), so they are handled offline at cutover",
         "1 extension is unsupported on Aurora (pgsodium) and must be replaced or dropped before cutover",
         "8 row-level security policies reference Supabase auth functions and must be rewritten"
       ],
@@ -164,7 +164,7 @@
       "approver": "user",
       "confirmed_on": "2026-06-01"
     },
-    "replication_path": "native logical replication for tables with primary keys, DMS for the rest",
+    "replication_path": "native logical replication for tables with primary keys, offline copy at cutover for tables without one",
     "validation_strategy": "row counts plus checksums on a sample of large tables",
     "instance_sizing": "serverless_v2 0.5 to 4 ACU",
     "dms": {

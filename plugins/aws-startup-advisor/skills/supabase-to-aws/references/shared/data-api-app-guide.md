@@ -33,11 +33,19 @@ Names only. Values go into the host's environment settings, never into the repos
 | ---- | ------- |
 | `AWS_REGION` | Region of the Aurora cluster |
 | `AURORA_CLUSTER_ARN` | ARN of the Aurora cluster that has the Data API enabled |
-| `AURORA_SECRET_ARN` | ARN of the Secrets Manager secret with the database credentials (the RDS-managed secret works) |
+| `AURORA_SECRET_ARN` | ARN of the Secrets Manager secret of the application database role, not the RDS-managed administrator secret. The managed secret holds the `postgres` administrator user, which owns the restored tables, so row-level security policies do not apply to it |
 | `AURORA_DATABASE` | Database name. Optional, the client falls back to `postgres` |
-| `AWS_ROLE_ARN` | IAM role the app assumes through Vercel OIDC. Leave it unset everywhere else, so the default AWS credential chain is used |
+| `AWS_ROLE_ARN` | IAM role the app assumes through Vercel OIDC. Production and preview use different role ARNs. Leave it unset everywhere else, so the default AWS credential chain is used |
 
-The OIDC provider, the role trust policy and the Vercel settings are in `feature-mapping-vercel-dms-cost.md` § Recommended: Aurora Data API + Vercel OIDC. Never use static AWS access keys.
+The OIDC provider, the role trust policy and the Vercel settings are in `feature-mapping-vercel-dms-cost.md` § Recommended: Aurora Data API + Vercel OIDC. Never use static AWS access keys. Set `AWS_ROLE_ARN` and every `AURORA_*` value per Vercel environment: production uses the production role and the production cluster, and preview uses the preview role and the test cluster, each with the secret of its own application role.
+
+### Application Role and Secret
+
+The app connects as its own database role, never as the `postgres` administrator user. The RDS-managed secret holds the administrator credentials. That user owns the restored tables, and table owners normally bypass row-level security ([PostgreSQL: Row Security Policies](https://www.postgresql.org/docs/current/ddl-rowsecurity.html), read 2026-12-17), so policies would not apply to an app that used it. `AURORA_SECRET_ARN` therefore holds the secret of the application role. Mobilize Decision 12 (`phases/mobilize/mobilize.md`) asks the user whether they provide the role. When they do not, the skill creates a least-privilege role with its own secret and verifies it (`phases/mobilize/mobilize-target.md` § Application database role).
+
+The IAM role policy (`feature-mapping-vercel-dms-cost.md` Step 5) lists the cluster ARN and the ARN of the application role secret only. The administrator secret ARN is not in any policy of the app.
+
+**Permission problems.** When the Data API or PostgreSQL returns a permission error (for example `permission denied for table <name>`, or AccessDenied from Secrets Manager or `rds-data`), name the action that failed and the permission that is missing, tell the user in one line, and add the smallest scoped grant for the object named in the error. Announce each `GRANT` or policy change before you run it. The user approved adding the permissions the work needs as the baseline. Never fall back to the `postgres` user or the administrator secret to get past the error. Ask first when the fix needs more than the object in the error, for example `BYPASSRLS`, a role membership, ownership of a table, or a wildcard policy.
 
 ### The Client: `lib/db.ts`
 
@@ -346,6 +354,7 @@ Run these in order and report each result to the user.
 4. Write actions: run create, update and delete for each table the app writes. Include one write that the database must reject (for example a value that breaks a check constraint) and confirm the page shows the database message.
 5. Data unchanged: after the tests, the row counts and checksums must equal the values before the tests. Use the queries in `phases/migrate/migrate-small-copy.md` § 9. If a test left rows behind, delete them and compare again.
 6. Server actions over HTTP: a server action can be called as a form post to the page URL with a field named `$ACTION_ID_<id>`, where `<id>` is the action id found in `.next/server/server-reference-manifest.json` after a build. This exercises the real action code without a browser.
+7. Application role: with the role secret in `AURORA_SECRET_ARN`, the identity check in `phases/mobilize/mobilize-target.md` § Application database role shows the application role with `rolsuper` and `rolbypassrls` both `false`. If the app was verified with any other secret, repeat steps 3 and 4 with the role secret.
 
 ### Not Covered
 

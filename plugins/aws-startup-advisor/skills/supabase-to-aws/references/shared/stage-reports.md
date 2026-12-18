@@ -52,6 +52,7 @@ Run the helper right after each of these steps. The key is the path in the resul
 | mobilize | Record the DMS decisions, or the replication method | `decisions.replication` |
 | mobilize | Schema applied and verified | `schema.applied`, `schema.parity`, `schema.skipped` |
 | mobilize | DMS resources and connection tests | `resources`, `connectivity_checks` |
+| mobilize | Application database role, its secret and its checks | `resources`, `connectivity_checks` (and `decisions.app_role` in `preferences.json`) |
 | mobilize | Pilot | `pilot` |
 | migrate | Path chosen | `path` |
 | migrate | Load, CDC catch-up and counts | `tables`, `timeline`, `counts_method` |
@@ -109,11 +110,13 @@ python3 "<SKILL_BASE>/scripts/record-stage-result.py" --migration-dir "$MIGRATIO
    python3 "<SKILL_BASE>/scripts/validate-stage-report.py" --stage <stage> --migration-dir "$MIGRATION_DIR"
    ```
 
-4. When the plugin `scripts/` directory is present, also run:
+4. Also run the plugin validator, after you check that `<SKILL_BASE>/../../scripts/validate-artifacts.py` exists:
 
    ```bash
-   python3 scripts/validate-artifacts.py --run-dir "$MIGRATION_DIR" --skill supabase-to-aws
+   python3 "<SKILL_BASE>/../../scripts/validate-artifacts.py" --run-dir "$MIGRATION_DIR" --skill supabase-to-aws
    ```
+
+   When that file does not exist (a standalone `npx skills add` install carries only the skill directory), say so in the stage report and read the four DMS rules by hand (`references/phases/mobilize/mobilize.md` § Record the DMS decisions).
 
 5. Show the user the printed SUMMARY (verdict, counts by status, open items, file paths). Fix every validator error first: edit the results through the helper and render again, never edit a report file.
 

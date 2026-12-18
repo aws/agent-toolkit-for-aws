@@ -80,7 +80,7 @@
 <h3>Conditions</h3>
 <p class="list-label">Plan conditions</p>
 <ul>
-<li>2 tables have no primary key (audit_log, event_queue), so they use DMS instead of native replication</li>
+<li>2 tables have no primary key (audit_log, event_queue), so they are handled offline at cutover</li>
 <li>1 extension is unsupported on Aurora (pgsodium) and must be replaced or dropped before cutover</li>
 <li>8 row-level security policies reference Supabase auth functions and must be rewritten</li>
 </ul>
@@ -151,7 +151,7 @@
 </section>
 <section id="migration-strategy">
 <h2>Migration Path and Strategy</h2>
-<p>Migration path: <strong>Hybrid</strong>, in Full Path mode. The source is 4.2 GB and near-zero downtime is required. Tables with a primary key use native logical replication. The two tables without a primary key use DMS. The Supabase host is reachable over IPv4 and IPv6, so the source is not IPv6-only.</p>
+<p>Migration path: <strong>Hybrid</strong>, in Full Path mode. The source is 4.2 GB and near-zero downtime is required. Tables with a primary key use native logical replication. The two tables without a primary key are copied offline at cutover. The Supabase host is reachable over IPv4 and IPv6, so the source is not IPv6-only.</p>
 <p>Validation method: row counts plus checksums on a sample of large tables.</p>
 <h3>Decision table</h3>
 <table><caption>The ten migration decisions and why each was made</caption>
@@ -160,8 +160,8 @@
 <tr><td>Target engine</td><td>Aurora Serverless v2</td><td>Load varies through the day, and Serverless v2 follows it without a commitment. Aurora gives Multi-AZ storage replication and a faster failover than a standard PostgreSQL instance.</td></tr>
 <tr><td>App refactoring scope</td><td>SDK refactoring required</td><td>The Next.js app reads and writes through the Supabase SDK. Switching to a direct PostgreSQL driver is needed because Aurora does not expose the Supabase API layer.</td></tr>
 <tr><td>Connectivity method</td><td>Aurora Data API</td><td>The app runs on Vercel, outside the VPC. The Data API with OIDC keeps Aurora private and avoids static AWS keys.</td></tr>
-<tr><td>Migration approach</td><td>Hybrid</td><td>Two tables have no primary key, so native replication cannot carry them. Tables with primary keys use native replication and the rest use DMS.</td></tr>
-<tr><td>DMS involvement</td><td>Specific tables</td><td>DMS covers only the two tables without a primary key. Native replication handles the remaining 40 tables.</td></tr>
+<tr><td>Migration approach</td><td>Hybrid</td><td>Two tables have no primary key, so they are copied offline at cutover. Tables with primary keys use native replication, and DMS carries only the tables where native replication does not apply.</td></tr>
+<tr><td>DMS involvement</td><td>Specific tables</td><td>DMS covers only tables that have a primary key and need it. The two tables without a primary key are copied offline at cutover, and native replication handles the other tables.</td></tr>
 <tr><td>Instance sizing</td><td>Serverless v2 (0.5 to 4 ACU)</td><td>Fourteen active connections and a 22 percent average CPU fit a low ACU range. The ceiling leaves headroom for peak traffic.</td></tr>
 <tr><td>RLS handling</td><td>Keep on Aurora</td><td>Twelve tables use row-level security. Eight policies call Supabase auth functions and are rewritten to read a session setting instead.</td></tr>
 <tr><td>Cutover strategy</td><td>Rolling deployment</td><td>Near-zero downtime is required. The app switches to Aurora through a staged deployment after data is validated.</td></tr>
@@ -256,7 +256,7 @@
 <tr><td>Performance degradation on target</td><td><span class="badge badge-impact-medium">Medium</span></td><td><span class="badge badge-like-medium">Medium</span></td><td>Baseline the source, right-size the target, tune after migration</td></tr>
 <tr><td>Application connection failures</td><td><span class="badge badge-impact-high">High</span></td><td><span class="badge badge-like-low">Low</span></td><td>Test connection strings in staging, use Secrets Manager</td></tr>
 <tr><td>Replication lag during cutover</td><td><span class="badge badge-impact-medium">Medium</span></td><td><span class="badge badge-like-medium">Medium</span></td><td>Monitor lag, schedule cutover during a low-traffic window</td></tr>
-<tr><td>Tables without a primary key (audit_log, event_queue)</td><td><span class="badge badge-impact-high">High</span></td><td><span class="badge badge-like-high">High</span></td><td>Carry both tables with DMS and validate their row counts after the load</td></tr>
+<tr><td>Tables without a primary key (audit_log, event_queue)</td><td><span class="badge badge-impact-high">High</span></td><td><span class="badge badge-like-high">High</span></td><td>Add a primary key, migrate both tables offline during cutover, or set REPLICA IDENTITY FULL on low-throughput tables, then compare their row counts after the copy</td></tr>
 <tr><td>Extension pgsodium is unsupported on Aurora</td><td><span class="badge badge-impact-high">High</span></td><td><span class="badge badge-like-high">High</span></td><td>Confirm whether pgsodium is used, then replace or drop it before cutover</td></tr>
 <tr><td>8 row-level security policies call Supabase auth functions</td><td><span class="badge badge-impact-high">High</span></td><td><span class="badge badge-like-high">High</span></td><td>Rewrite the policies to read a session setting and test them against Aurora in staging</td></tr>
 <tr><td>Auth and Storage replacements not started</td><td><span class="badge badge-impact-medium">Medium</span></td><td><span class="badge badge-like-medium">Medium</span></td><td>Plan the Amazon Cognito and Amazon S3 work alongside the database migration</td></tr>

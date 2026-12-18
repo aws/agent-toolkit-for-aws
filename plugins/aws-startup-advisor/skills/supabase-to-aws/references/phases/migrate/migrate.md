@@ -248,7 +248,7 @@ For single-database migrations, wave planning is not needed — proceed directly
 - [ ] Schema migrated to target and verified (object counts match)
 - [ ] ENUM types created on target (if applicable)
 - [ ] DMS infrastructure ready: replication instance + endpoints with tested connections (if using DMS)
-- [ ] `decisions.dms` recorded in `preferences.json` and valid (if using DMS): `python3 scripts/validate-artifacts.py --run-dir <dir> --skill supabase-to-aws`
+- [ ] `decisions.dms` recorded in `preferences.json` and valid (if using DMS): `python3 "<SKILL_BASE>/../../scripts/validate-artifacts.py" --run-dir <dir> --skill supabase-to-aws`
 - [ ] Native replication configured and active (if using native path)
 - [ ] Source replication parameters configured (max_replication_slots, max_wal_senders, etc.)
 - [ ] Security groups allow connectivity between source, DMS, and target
@@ -325,14 +325,16 @@ aws ssm start-session --target <ec2-instance-id>
 
 ### Step 4: Restore to Target
 
+Every `psql` and `pg_restore` example against Aurora in this file uses the conninfo of "TLS to Aurora" in `references/shared/prerequisites-and-connectivity.md` (`sslmode=verify-full`, `sslrootcert=global-bundle.pem`; download the bundle first).
+
 ```bash
 # Drop and recreate public schema (clean slate)
-psql -h <target-endpoint> -U postgres -d <database-name> \
+psql "host=<target-endpoint> port=5432 dbname=<database-name> user=postgres sslmode=verify-full sslrootcert=global-bundle.pem" \
   -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
 
 # Restore with parallel jobs
 pg_restore --no-owner --no-acl \
-  -h <target-endpoint> -U postgres -d <database-name> \
+  -d "host=<target-endpoint> port=5432 dbname=<database-name> user=postgres sslmode=verify-full sslrootcert=global-bundle.pem" \
   -j 4 source_dump.backup
 ```
 
@@ -340,7 +342,7 @@ For directory format:
 
 ```bash
 pg_restore --no-owner --no-acl \
-  -h <target-endpoint> -U postgres -d <database-name> \
+  -d "host=<target-endpoint> port=5432 dbname=<database-name> user=postgres sslmode=verify-full sslrootcert=global-bundle.pem" \
   -j 4 source_dump_dir/
 ```
 
@@ -378,7 +380,7 @@ Record in `migrate-results.json` under `tables`, `timeline` and `counts_method` 
 
 ## Path 2: Online Migration — Native Logical Replication
 
-Best for zero-downtime migration when all tables have primary keys.
+Best for zero-downtime migration when all tables have primary keys. A table without one needs `REPLICA IDENTITY FULL` on the source for UPDATE and DELETE to replicate, or an offline move at cutover.
 
 ### Step 1: Verify Replication is Active
 
@@ -393,6 +395,10 @@ FROM pg_stat_replication;
 
 -- On target: check subscription status
 SELECT subname, subenabled, subslotname
+FROM pg_subscription;
+
+-- On target: progress of the subscription workers
+SELECT subname, pid, received_lsn, latest_end_lsn, last_msg_receipt_time
 FROM pg_stat_subscription;
 ```
 
@@ -419,7 +425,7 @@ When `copy_data = true`, the subscription first copies all existing data before 
 
 ```sql
 -- On target: check copy state per table (i = initialize, d = copying, f = copy finished, s = synchronized, r = ready)
-SELECT srrelid::regclass AS table_name, srsubstate
+SELECT srrelid::regclass::text AS table_name, srsubstate
 FROM pg_subscription_rel
 ORDER BY 1;
 
@@ -454,7 +460,7 @@ Record in `migrate-results.json` under `tables`, `timeline` and `counts_method` 
 
 ## Path 3: Online Migration — AWS DMS with CDC
 
-Best for tables without primary keys (partial), when built-in validation is needed, or as a fallback for native replication failures.
+Best when built-in validation is needed, or as a fallback when native replication does not work for the data. A table without a primary key is not sent to DMS CDC as it is: add a primary key or set `REPLICA IDENTITY FULL` first, or move that table offline at cutover. See `references/phases/mobilize/mobilize-replication.md` § AWS DMS Setup (Fallback Path) and `migrate-cutover.md` § Tables Without Primary Keys.
 
 > **Before you run any command**
 >
@@ -465,13 +471,33 @@ Best for tables without primary keys (partial), when built-in validation is need
 > - Decision 5, target table prep mode (`target_prep_mode`)
 > - Decision 6, foreign key bypass (`fk_bypass`)
 >
-> If any of them is not recorded, stop and apply the Mobilize decisions first (`references/phases/mobilize/mobilize.md`, Decisions 1, 4, 5 and 6, then "Record the DMS decisions"). Do not create the replication task until `decisions.dms` is recorded and valid: `python3 scripts/validate-artifacts.py --run-dir <dir> --skill supabase-to-aws`
+> If any of them is not recorded, stop and apply the Mobilize decisions first (`references/phases/mobilize/mobilize.md`, Decisions 1, 4, 5 and 6, then "Record the DMS decisions"). Do not create the replication task until `decisions.dms` is recorded and valid: `python3 "<SKILL_BASE>/../../scripts/validate-artifacts.py" --run-dir <dir> --skill supabase-to-aws`
 >
-> The four rules: `decisions.dms` holds all four values and a reason for each; Method B needs `DO_NOTHING`; a source with foreign keys needs a bypass (`fk_bypass` is not `none`); Method A cannot create foreign keys and needs `DROP_AND_CREATE` or `TRUNCATE_BEFORE_LOAD`. If `scripts/validate-artifacts.py` is not present (standalone install), check these four rules by reading `preferences.json` yourself.
+> The four rules: `decisions.dms` holds all four values and a reason for each; Method B needs `DO_NOTHING`; a source with foreign keys needs a bypass (`fk_bypass` is not `none`); DMS automatic table creation (Method A) takes `DROP_AND_CREATE`, or `TRUNCATE_BEFORE_LOAD` for tables that no foreign key references, and not `DO_NOTHING`. AWS documents that DMS supports basic schema migration, including the creation of tables and primary keys, and that it does not automatically create secondary indexes, foreign keys, user accounts and so on ([Best practices for AWS DMS](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_BestPractices.html), read 2026-12-18). The skill rule: a source with foreign keys goes to Method B (Decision 1), and the validator rejects Method A when `source-inventory.json` lists foreign keys. If `<SKILL_BASE>/../../scripts/validate-artifacts.py` does not exist (a standalone install carries only the skill directory), check these four rules by reading `preferences.json` yourself and say so in the stage report.
+
+### Before Step 1: Check the Source (read-only)
+
+Path 3 can start on a source that an earlier DMS run touched. Before the task exists, run these read-only checks. The agent does not write to the source.
+
+1. Run the Verify Source Configuration query (`references/phases/mobilize/mobilize-replication.md` § Verify Source Configuration). `wal_level` must be `logical`, and the free slots and senders must cover the tasks you will run plus one.
+2. List what an earlier DMS run left behind:
+
+   ```sql
+   select slot_name, plugin, active from pg_replication_slots;
+   select evtname from pg_event_trigger where evtname like 'awsdms\_%';
+   select n.nspname, c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind = 'r' and c.relname like 'awsdms\_%';
+   select n.nspname, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where p.proname like 'awsdms\_%';
+   ```
+
+3. Tell the user which of these exist before the run and ask whether to keep them. An event trigger such as `awsdms_intercept_ddl` fires on every DDL statement on the source, including statements on a project the user also uses for other work. Note what pre-dates the run, because the cleanup in `migrate-cutover.md` removes only the objects this run created.
+
+### Step 0: Pilot Load on a Table Subset
+
+Read `pilot` in `mobilize-results.json`. When it is `ran` false with `deferred_to` `migrate`, run the pilot load before Step 1: follow [DMS Pilot Load on a Table Subset](migrate-cutover.md#dms-pilot-load-on-a-table-subset) and record `pilot` as `verified`. When it is a Decision 9 skip (`ran` false, no `deferred_to`) or already `verified`, go to Step 1. The pilot is enforced here: the Migrate validator refuses a `complete` verdict on a DMS path while `pilot` is still deferred to Migrate, and when `mobilize-results.json` is missing or not valid JSON.
 
 ### Step 1: Create DMS Replication Task
 
-Fill `<target-prep-mode>` from `decisions.dms.target_prep_mode` ([Decision 5](../mobilize/mobilize.md#decision-5-dms-target-table-preparation-mode)). Preloaded schema (Method B): `DO_NOTHING`, and the target tables must be empty. Method A: `DROP_AND_CREATE`. Never write `TRUNCATE_BEFORE_LOAD` here for a preloaded schema: it fails on tables that foreign keys reference.
+Fill `<target-prep-mode>` from `decisions.dms.target_prep_mode` ([Decision 5](../mobilize/mobilize.md#decision-5-dms-target-table-preparation-mode)). Preloaded schema (Method B): `DO_NOTHING`, and the target tables must be empty. Method A: `DROP_AND_CREATE` (or `TRUNCATE_BEFORE_LOAD` for tables that no foreign key references, Decision 5). Never write `TRUNCATE_BEFORE_LOAD` here for a preloaded schema: it fails on tables that foreign keys reference.
 
 ```bash
 aws dms create-replication-task \
@@ -542,6 +568,7 @@ aws dms create-replication-task \
       }]
     }
   }' \
+  --tags Key=Project,Value=<project-tag> \
   --region <aws-region>
 ```
 
@@ -549,7 +576,10 @@ The second selection rule keeps DMS helper tables left in the source (`awsdms_he
 
 ### Step 2: Start the DMS Task
 
+Wait until the task is `ready`. A new task stays `creating` for about 30 seconds (observed on DMS 3.5.4 on 2026-12-15: `creating` three times at 10 second intervals, then `ready`), and the DMS task status page lists `Ready` as the status that follows `Creating` ([Task status](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Monitoring.html#CHAP_Tasks.Status), read 2026-12-17). Starting while the task is `creating` failed with an invalid-state error. Poll `describe-replication-tasks` every 10 seconds until `Status` is `ready`, then start the task:
+
 ```bash
+aws dms describe-replication-tasks --filters Name=replication-task-arn,Values=<task-arn> --query "ReplicationTasks[0].Status" --output text --region <aws-region>
 aws dms start-replication-task \
   --replication-task-arn <task-arn> \
   --start-replication-task-type start-replication \
@@ -579,6 +609,13 @@ CloudWatch metrics to monitor:
 - `CDCLatencyTarget` — lag at the target
 - `CDCIncomingChanges` — pending changes
 - `FullLoadThroughputRowsSource` — rows/second during full load
+
+For a task that stays in CDC for hours or days, set up a failure signal before you start the task. A task can fail with nobody watching. Without a signal, the failure shows when someone reads `describe-events` or the console. Two options:
+
+- A DMS event subscription for the `failure` category of the task (event `DMS-EVENT-0078`, "The replication task has failed", listed in [AWS DMS event categories and event messages](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Events.html), read 2026-12-17; the page recommends EventBridge notifications for DMS 3.4.5 and later). It creates resources, so ask the user before you create the event subscription or the SNS topic, and print the delete commands with the consent text. Create it with `aws dms create-event-subscription --subscription-name <name> --sns-topic-arn <sns-topic-arn> --source-type replication-task --source-ids <task-id> --event-categories failure --enabled --tags Key=Project,Value=<project-tag> --region <aws-region>`. Delete it with `aws dms delete-event-subscription --subscription-name <name> --region <aws-region>`.
+- A CloudWatch alarm on `CDCLatencySource` above a threshold the user states.
+
+When the task is not `running`, read the slot on the source next to the task status (`active`, `wal_status` and `safe_wal_size` in `pg_replication_slots`; the query is in [Resume after an interruption](../../shared/troubleshooting.md#resume-after-an-interruption)). To read when and why a task changed state, run `aws dms describe-events --source-type replication-task --source-identifier <task-id> --region <aws-region>`.
 
 While the task runs, the replication slot and the `awsdms_` helper tables exist on the source. DMS creates them, not the agent. See [Mobilize Step 4b](../mobilize/mobilize-replication.md#step-4b-what-dms-writes-to-the-source) for what they are and [DMS Cleanup on the Source](migrate-cutover.md#dms-cleanup-on-the-source) for removing them. When a table shows `Table error`, follow [DMS table error: exitwhy 1 / check target database logs](../../shared/troubleshooting.md#dms-table-error-exitwhy-1--check-target-database-logs) and read the target database log yourself.
 
@@ -643,7 +680,7 @@ If a table shows `Mismatched records`, do not act on the mismatch alone. Decode 
 
 Before cutover, ensure CDC lag is minimal:
 
-- `CDCLatencyTarget` < 5 seconds
+- `CDCLatencyTarget` < 5 seconds (a CloudWatch metric; the command is under Monitoring Multiple Paths)
 - `CDCIncomingChanges` = 0 or near 0
 - All tables show `ValidationState = Validated`, or a mismatch is explained by equal independent checksums ([boolean columns](migrate-cutover.md#dms-validation-mismatch-on-boolean-columns))
 
@@ -688,12 +725,13 @@ SELECT pid, application_name,
 FROM pg_stat_replication;
 ```
 
+DMS CDC lag is a CloudWatch metric. `describe-replication-tasks` does not return it: on a running full-load-and-cdc task the former query on `ReplicationTaskStats` returned `{"CDCLatency": null, "Incoming": null}` (observed on DMS 3.5.4 on 2026-12-15), and the `ReplicationTaskStats` example in the DMS monitoring page lists only load progress members ([Monitoring AWS DMS tasks](https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Monitoring.html), read 2026-12-17). The metrics `CDCLatencyTarget` and `CDCIncomingChanges` are in the `AWS/DMS` namespace with the dimensions `ReplicationInstanceIdentifier` and `ReplicationTaskIdentifier`. The task identifier that matched was the task's resource id, the last part of the task ARN (observed).
+
 ```bash
-# DMS CDC lag (via CLI)
-aws dms describe-replication-tasks \
-  --filters Name=replication-task-arn,Values=<task-arn> \
-  --query 'ReplicationTasks[0].ReplicationTaskStats.{CDCLatency:CDCLatencyTarget,Incoming:CDCIncomingChanges}' \
-  --region <aws-region>
+# DMS CDC lag (CloudWatch); run the same command with --metric-name CDCIncomingChanges for pending changes
+aws cloudwatch get-metric-statistics --namespace AWS/DMS --metric-name CDCLatencyTarget \
+  --dimensions Name=ReplicationInstanceIdentifier,Value=<replication-instance-id> Name=ReplicationTaskIdentifier,Value=<task-resource-id> \
+  --start-time <start-time> --end-time <end-time> --period 60 --statistics Maximum --region <aws-region>
 ```
 
 All paths must show near-zero lag before proceeding to cutover.
@@ -709,7 +747,7 @@ python3 "<SKILL_BASE>/scripts/render-stage-report.py" --stage migrate --migratio
 python3 "<SKILL_BASE>/scripts/validate-stage-report.py" --stage migrate --migration-dir "$MIGRATION_DIR"
 ```
 
-When the plugin `scripts/` directory is present, also run `python3 scripts/validate-artifacts.py --run-dir "$MIGRATION_DIR" --skill supabase-to-aws`.
+Also run `python3 "<SKILL_BASE>/../../scripts/validate-artifacts.py" --run-dir "$MIGRATION_DIR" --skill supabase-to-aws`. When that file does not exist (a standalone `npx skills add` install carries only the skill directory), say so in the stage report; read the four DMS rules listed in `references/phases/mobilize/mobilize.md` § Record the DMS decisions by hand.
 
 Set `phases.migrate` to `completed` only after `migrate-results.json` is written, `migrate-report.html` and `migrate-report.md` are rendered and validated, and the user has seen the report summary.
 

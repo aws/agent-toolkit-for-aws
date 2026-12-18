@@ -68,7 +68,7 @@ def _ipv6_section() -> str:
     return text.split(IPV6_SECTION_HEADING)[1].split("\n## ")[0].split("\n### ")[0]
 def _troubleshooting_entry() -> str:
     text = _ref("shared/troubleshooting.md")
-    heading = "### Subscription worker cannot connect to an IPv6-only publisher"
+    heading = "### Subscription worker connection to an IPv6-only publisher times out"
     assert heading in text
     return text.split(heading)[1].split("\n## ")[0].split("\n### ")[0]
 def _status_rows(section: str) -> list[str]:
@@ -79,7 +79,7 @@ def test_ipv6_verification_status_table_is_present() -> None:
     section = _ipv6_section()
     assert "#### Verification status" in section
     rows = _status_rows(section)
-    assert len(rows) == 3
+    assert len(rows) == 5
     header = [line for line in section.split("#### Verification status")[1].splitlines() if line.startswith("|")][0]
     for column in ("Route", "Status", "Evidence", "Checked", "Before you rely on it"):
         assert column in header, column
@@ -90,8 +90,17 @@ def test_ipv6_verification_status_table_is_present() -> None:
     # row 1: CDC apply stays "Verified by the user"; the latest test run did not cover it
     assert "DMS CDC apply" in rows[1] and "Verified by the user" in rows[1]
     assert "did not cover CDC" in rows[1]
+    # row 2: a direct subscription from a private writer timed out; the mechanism is not documented
     lowered = rows[2].casefold()
-    for phrase in ("native logical replication", "ipv6-only publisher", "17.6", "timed out", "not yet validated", "re-test before relying on it"):
+    for phrase in ("native logical replication", "ipv6-only publisher", "17.6", "17.9", "timed out", "mechanism not documented"):
+        assert phrase in lowered, phrase
+    assert "not yet validated" not in lowered and "re-test before relying on it" not in lowered
+    # row 3: a publicly accessible writer, verified in one test run; row 4: the relay
+    lowered = rows[3].casefold()
+    for phrase in ("publicly accessible", "verified in one test run", "17.9"):
+        assert phrase in lowered, phrase
+    lowered = rows[4].casefold()
+    for phrase in ("relay", "verified in one test run", "17.9", "sslmode=require"):
         assert phrase in lowered, phrase
 def test_ipv6_retest_steps_are_seven_bullets_or_fewer() -> None:
     section = _ipv6_section()
@@ -101,6 +110,7 @@ def test_ipv6_retest_steps_are_seven_bullets_or_fewer() -> None:
     joined = "\n".join(bullets)
     for needle in (
         "DUAL", "rds.logical_replication", "reboot", "connect = false", "ALTER SUBSCRIPTION", "ENABLE",
+        "dblink", "hostaddr", "mutually exclusive",
         "describe-db-log-files", "download-db-log-file-portion", "control",
         # the slot is created on the source before ENABLE, and everything is cleaned up afterwards
         "pg_create_logical_replication_slot", "pgoutput", "pg_drop_replication_slot", "DROP PUBLICATION", "DROP ROLE",
@@ -153,7 +163,8 @@ def test_plan_recommendation_names_dms_or_add_on_for_ipv6_only_native_paths() ->
     assert helper.NATIVE_REPLICATION_PATHS == validator.NATIVE_REPLICATION_PATHS == ("online-native-replication", "hybrid")
     assert helper.IPV6_ONLINE_ROUTE_SENTENCE in _ref("shared/report-template.md")
     sentence = helper.IPV6_ONLINE_ROUTE_SENTENCE
-    assert "DMS in dual-stack mode" in sentence and "IPv4 add-on" in sentence and "not yet validated" in sentence
+    assert "DMS in dual-stack mode" in sentence and "IPv4 add-on" in sentence and "timed out in the tests" in sentence
+    assert "relay" in sentence and "publicly accessible" in sentence and "not yet validated" not in sentence
     assert not BANNED_WORDS.search(sentence) and not BANNED_PHRASES.search(sentence)
     assert not validator.find_ipv6_claim(sentence)
 # ---------------------------------------------------------------------------- A: current Supabase plan and monthly cost

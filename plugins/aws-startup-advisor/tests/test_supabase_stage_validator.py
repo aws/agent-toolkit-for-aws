@@ -859,6 +859,281 @@ def test_a_phase_marked_completed_with_a_blocked_verdict_is_reported_by_the_rule
 
 
 # --------------------------------------------------------------------------
+# Gates for complete and ready_for_migrate (fix round)
+# --------------------------------------------------------------------------
+
+
+def _unverified(row: dict, status: str, reason: str) -> None:
+    """Turn an evidence row into an unverified one: a reason replaces source and recorded_at."""
+    row.pop("source", None)
+    row.pop("recorded_at", None)
+    row.update(status=status, reason=reason)
+
+
+def test_migrate_complete_needs_every_table_row_verified(tmp_path):
+    run = _copy("complete-run", tmp_path / "run")
+
+    def change(d):
+        for table in d["tables"]:
+            _unverified(table, "not verified live", "The counts were not read in this session")
+
+    _mutate(run, "migrate", change)
+    errors = _results_errors("migrate", run)
+    assert sum("every table row needs status verified" in e for e in errors) == 7, errors
+    assert not any("has no reason" in e for e in errors)
+
+
+def test_one_table_row_that_is_not_verified_live_blocks_complete(tmp_path):
+    run = _copy("complete-run", tmp_path / "run")
+    _mutate(run, "migrate", lambda d: _unverified(d["tables"][3], "not verified live", "Not read"))
+    errors = _results_errors("migrate", run)
+    assert _has(errors, "tables[3] (app_table_4) is not verified live, so the verdict cannot be complete")
+
+
+def test_migrate_complete_needs_the_application_refactor_and_the_preview_recorded(tmp_path):
+    run = _copy("complete-run", tmp_path / "run")
+
+    def change(d):
+        _unverified(d["application"]["refactor"], "not checked", "No refactor was run")
+        d["application"]["preview"].pop("constraint_error")
+        d["application"]["preview"].update(status="not checked", reason="No preview deployment")
+
+    _mutate(run, "migrate", change)
+    errors = _results_errors("migrate", run)
+    assert _has(errors, "a complete verdict needs application.refactor recorded as verified or not verified live")
+    assert _has(errors, "a complete verdict needs application.preview recorded as verified or not verified live, or a verified connection test in cutover.steps")
+
+
+def test_a_verified_connection_step_stands_in_for_the_preview(tmp_path):
+    run = _copy("complete-run", tmp_path / "run")
+
+    _mutate(run, "migrate", lambda d: d["application"]["preview"].pop("constraint_error"))
+    assert _has(_results_errors("migrate", run), "a complete verdict needs application.preview recorded")
+    _mutate(run, "migrate", lambda d: d["cutover"]["steps"][3].update(step="Test the application connection to the target"))
+    assert _results_errors("migrate", run) == []
+
+
+def test_not_complete_verdict_allows_unverified_tables_and_application(tmp_path):
+    run = _copy("complete-run", tmp_path / "run")
+
+    def change(d):
+        d["verdict"].update(outcome="not_complete", reason="Evidence is missing")
+        for table in d["tables"]:
+            _unverified(table, "not checked", "Not read")
+        _unverified(d["application"]["refactor"], "not checked", "Not run")
+
+    _mutate(run, "migrate", change)
+    assert not _has(_results_errors("migrate", run), "cannot be complete")
+    _mutate(run, "migrate", lambda d: d["verdict"].update(outcome="complete", reason="Evidence recorded"))
+    assert _has(_results_errors("migrate", run), "every table row needs status verified")
+
+
+def test_ready_for_migrate_on_a_dms_path_needs_the_target_and_both_endpoint_tests(tmp_path):
+    run = _copy("complete-run", tmp_path / "run")
+
+    def change(d):
+        d["resources"] = []
+        d["connectivity_checks"] = []
+        _unverified(d["pilot"], "not checked", "Decision 9: small, simple database; pilot skipped")
+        d["pilot"]["ran"] = False
+
+    _mutate(run, "mobilize", change)
+    errors = _results_errors("mobilize", run)
+    assert _has(errors, "ready_for_migrate needs a verified target database row in resources")
+    assert _has(errors, "needs a verified DMS source endpoint test")
+    assert _has(errors, "needs a verified DMS target endpoint test")
+    assert not _has(errors, "needs pilot verified")
+
+
+def test_ready_for_migrate_on_a_dms_path_with_one_endpoint_test_is_rejected(tmp_path):
+    run = _copy("complete-run", tmp_path / "run")
+
+    def change(d):
+        d["connectivity_checks"] = [c for c in d["connectivity_checks"] if c["name"] != "DMS target endpoint test"]
+
+    _mutate(run, "mobilize", change)
+    errors = _results_errors("mobilize", run)
+    assert _has(errors, "needs a verified DMS target endpoint test")
+    assert not _has(errors, "needs a verified DMS source endpoint test")
+
+
+def test_an_endpoint_test_that_is_not_verified_does_not_count(tmp_path):
+    run = _copy("complete-run", tmp_path / "run")
+
+    def change(d):
+        for check in d["connectivity_checks"]:
+            if check["kind"] == "dms_connection":
+                _unverified(check, "not verified live", "Not run")
+
+    _mutate(run, "mobilize", change)
+    errors = _results_errors("mobilize", run)
+    assert _has(errors, "needs a verified DMS source endpoint test") and _has(errors, "needs a verified DMS target endpoint test")
+
+
+def test_ready_for_migrate_on_a_dms_path_needs_a_verified_pilot_or_a_recorded_skip(tmp_path):
+    run = _copy("complete-run", tmp_path / "run")
+    _mutate(run, "mobilize", lambda d: _unverified(d["pilot"], "not verified live", "Not run live"))
+    assert _has(_results_errors("mobilize", run), "ready_for_migrate on a DMS path needs pilot verified, a Decision 9 skip")
+
+    def skip(d):
+        _unverified(d["pilot"], "not checked", "Decision 9: small, simple database; pilot skipped")
+        d["pilot"]["ran"] = False
+
+    _mutate(run, "mobilize", skip)
+    assert _results_errors("mobilize", run) == []
+    assert validator._pilot_state({"ran": False, "status": "not checked", "reason": "Decision 9: small, simple database"}) == "skipped"
+    assert validator._pilot_state({"ran": False, "status": "not checked", "reason": "First Migrate load", "deferred_to": "migrate"}) == "deferred"
+    assert validator._pilot_state({"ran": False, "status": "not checked", "reason": ""}) == "missing"
+
+
+def _defer_pilot(d):
+    _unverified(d["pilot"], "not checked", "The DMS pilot is the first Migrate load on a table subset")
+    d["pilot"].update(ran=False, deferred_to="migrate")
+
+
+def test_a_pilot_deferred_to_migrate_passes_mobilize_and_the_decision_9_skip_stays_distinct(tmp_path):
+    run = _copy("complete-run", tmp_path / "run")
+    _mutate(run, "mobilize", _defer_pilot)
+    assert _results_errors("mobilize", run) == []
+    assert not any(e["code"] == "UNKNOWN_KEY" for e in _artifacts(run)["errors"])
+
+    def skip(d):
+        _unverified(d["pilot"], "not checked", "Decision 9: small, simple database; pilot skipped")
+        d["pilot"]["ran"] = False
+        d["pilot"].pop("deferred_to", None)
+
+    _mutate(run, "mobilize", skip)
+    assert "deferred_to" not in _read(run / "mobilize-results.json")["pilot"]
+    assert _results_errors("mobilize", run) == []
+
+
+def test_a_complete_verdict_on_a_dms_path_needs_the_deferred_pilot_to_have_run(tmp_path):
+    run = _copy("complete-run", tmp_path / "run")
+    assert _results_errors("migrate", run) == []
+    _mutate(run, "mobilize", _defer_pilot)
+    errors = _results_errors("migrate", run)
+    assert _has(errors, "a complete verdict on a DMS path needs the pilot load recorded")
+    assert _has(errors, "still deferred to Migrate")
+
+    def ran(d):
+        d["pilot"] = {"ran": True, "scope": "Pilot subset", "tables": ["app_table_6"], "duration_seconds": 30, "status": "verified",
+                      "source": "DMS task statistics", "recorded_at": "2026-05-12T12:00:00Z"}
+
+    _mutate(run, "mobilize", ran)
+    assert _results_errors("migrate", run) == []
+
+
+@pytest.mark.parametrize("damage", ["missing", "not json", "not an object"])
+def test_a_complete_dms_verdict_needs_a_readable_mobilize_results_file(tmp_path, damage):
+    run = _copy("complete-run", tmp_path / "run")
+    assert _results_errors("migrate", run) == []
+    target = run / "mobilize-results.json"
+    if damage == "missing":
+        target.unlink()
+    else:
+        target.write_text("{not json" if damage == "not json" else "[]", encoding="utf-8")
+    errors = _results_errors("migrate", run)
+    assert _has(errors, "a complete verdict on a DMS path needs mobilize-results.json in the run folder as valid JSON")
+    assert _has(errors, "the pilot is enforced at Migrate")
+def test_a_missing_mobilize_results_file_is_not_an_error_off_the_dms_paths_or_for_not_complete(tmp_path):
+    offline = _copy("fast-path-offline", tmp_path / "offline")
+    (offline / "mobilize-results.json").unlink()
+    assert not _has(_results_errors("migrate", offline), "needs mobilize-results.json")
+    dms = _copy("complete-run", tmp_path / "dms")
+    (dms / "mobilize-results.json").unlink()
+    # Same run, same missing file: a complete verdict is refused (the 5377f2c validator returns no error here) and a not_complete verdict is not.
+    assert _has(_results_errors("migrate", dms), "needs mobilize-results.json")
+    _mutate(dms, "migrate", lambda d: d["verdict"].update(outcome="not_complete"))
+    assert not _has(_results_errors("migrate", dms), "needs mobilize-results.json")
+def test_the_pilot_check_in_migrate_applies_to_dms_paths_only(tmp_path):
+    run = _copy("fast-path-offline", tmp_path / "run")
+    mobilize = _read(run / "mobilize-results.json")
+    mobilize["pilot"] = {"ran": False, "status": "not checked", "reason": "Offline path", "deferred_to": "migrate"}
+    _write(run / "mobilize-results.json", mobilize)
+    assert not _has(_results_errors("migrate", run), "pilot load")
+    dms = _copy("complete-run", tmp_path / "dms")
+    _mutate(dms, "mobilize", _defer_pilot)
+    assert _has(_results_errors("migrate", dms), "pilot load")
+
+
+def test_one_row_that_names_both_endpoints_counts_for_neither_side(tmp_path):
+    run = _copy("complete-run", tmp_path / "run")
+
+    def change(d):
+        d["connectivity_checks"] = [c for c in d["connectivity_checks"] if c["name"] != "DMS target endpoint test"]
+        for check in d["connectivity_checks"]:
+            if check["kind"] == "dms_connection":
+                check["name"] = "DMS endpoint test (source and target)"
+
+    _mutate(run, "mobilize", change)
+    errors = _results_errors("mobilize", run)
+    assert _has(errors, "needs a verified DMS source endpoint test") and _has(errors, "needs a verified DMS target endpoint test")
+
+
+def test_a_resource_row_that_is_not_a_database_does_not_count_as_the_target(tmp_path):
+    run = _copy("complete-run", tmp_path / "run")
+
+    def change(d):
+        for row in d["resources"]:
+            if row["type"] == "aurora-cluster":
+                row["type"] = "aurora-cluster-parameter-group"
+        d["resources"].append({"type": "rds-subnet-group", "name": "example-subnets", "state": "created", "status": "verified",
+                               "source": "aws rds describe-db-subnet-groups", "recorded_at": "2026-05-12T10:00:00Z"})
+
+    _mutate(run, "mobilize", change)
+    assert _has(_results_errors("mobilize", run), "ready_for_migrate needs a verified target database row in resources")
+
+
+@pytest.mark.parametrize("step", ["Disconnect the replication", "Reconnect replication to the source"])
+def test_a_disconnect_or_reconnect_step_is_not_a_connection_test(tmp_path, step):
+    run = _copy("complete-run", tmp_path / "run")
+    _mutate(run, "migrate", lambda d: d["application"]["preview"].pop("constraint_error"))
+    _mutate(run, "migrate", lambda d: d["cutover"]["steps"][3].update(step=step))
+    assert _has(_results_errors("migrate", run), "a complete verdict needs application.preview recorded")
+
+
+def test_ready_for_migrate_needs_a_verified_schema_and_target_on_every_path(tmp_path):
+    run = _copy("fast-path-offline", tmp_path / "run")
+
+    def change(d):
+        _unverified(d["schema"]["applied"], "not checked", "Schema not applied")
+        d["resources"][0].update(state="deleted")
+
+    _mutate(run, "mobilize", change)
+    errors = _results_errors("mobilize", run)
+    assert _has(errors, "ready_for_migrate needs schema.applied verified")
+    assert _has(errors, "ready_for_migrate needs a verified target database row in resources")
+    assert not _has(errors, "DMS")
+
+
+def test_ready_for_migrate_needs_decisions_target(tmp_path):
+    run = _copy("fast-path-offline", tmp_path / "run")
+    _mutate(run, "mobilize", lambda d: d["decisions"].pop("target"))
+    assert _has(_results_errors("mobilize", run), "ready_for_migrate needs decisions.target")
+
+
+def test_a_blocked_verdict_does_not_need_the_ready_evidence(tmp_path):
+    run = _copy("complete-run", tmp_path / "run")
+
+    def change(d):
+        d["verdict"].update(outcome="blocked", reason="Endpoint tests are missing")
+        d["connectivity_checks"] = []
+
+    _mutate(run, "mobilize", change)
+    assert not _has(_results_errors("mobilize", run), "ready_for_migrate needs")
+    _mutate(run, "mobilize", lambda d: d["verdict"].update(outcome="ready_for_migrate", reason="All verified"))
+    assert _has(_results_errors("mobilize", run), "needs a verified DMS source endpoint test")
+
+
+def test_a_not_checked_row_with_a_reason_passes_the_shape_check_on_schema_applied_and_tables(tmp_path):
+    run = _copy("complete-run", tmp_path / "run")
+    _mutate(run, "mobilize", lambda d: _unverified(d["schema"]["applied"], "not checked", "The user applied the schema"))
+    _mutate(run, "migrate", lambda d: _unverified(d["tables"][0], "not verified live", "Counts not read"))
+    paths = [e["path"] for e in _artifacts(run)["errors"] if e["code"] == "UNKNOWN_KEY"]
+    assert paths == []
+
+
+# --------------------------------------------------------------------------
 # Script hygiene
 # --------------------------------------------------------------------------
 

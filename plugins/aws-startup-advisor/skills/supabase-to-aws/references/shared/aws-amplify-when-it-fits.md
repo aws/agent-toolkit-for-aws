@@ -32,7 +32,7 @@ All five conditions must hold. Each one is read from answers and results the ski
 | 2 | The app uses Supabase Auth, or uses the Supabase SDK to read and write tables | D8, D14 |
 | 3 | None of these is in use: Realtime subscriptions, SAML sign-in, or an application object that depends on an extension outside the Amplify allowed list. Supabase extensions that no object uses do not count, for example `pg_stat_statements` and `supabase_vault`, and `pg_graphql`, `pg_net`, or `pgsodium` where the project has them installed | D3, D8, and a read-only dependency check of the application schemas |
 | 4 | The Q4 drivers do not include `vpc_isolation`, `single_region_ha`, or `operational_control`, and Q7 does not ask for a replica or cross-region DR | Q4, Q7 |
-| 5 | The database size is under the per-branch storage limit of the Amplify plan the user would use. Read the limit from the Pricing page when you check this, because limits change, and ask which plan the user would use | D2 |
+| 5 | The database size is under the per-branch storage limit of the Amplify plan the user would use. Read the limit from the Pricing page when you check this, because limits change. Use the limit of the Basic plan (the smallest) for the check, so no plan question is asked | D2 |
 
 The check runs once, at the Q16 step of Assess A2 (Batch 3), on the Fast Path and the Full Path. It runs also when the app uses only the Supabase SDK for table access and no Q16 is asked. On the Fast Path, Q4 and Q7 take their documented defaults, which satisfy condition 4. If a condition fails or cannot be read, do not show the pointer. If the user asks about AWS Amplify, answer from this file and its sources and skip the conditions.
 

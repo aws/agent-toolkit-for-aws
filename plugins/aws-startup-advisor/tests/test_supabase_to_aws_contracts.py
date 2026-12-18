@@ -54,6 +54,7 @@ EXPECTED_FILES = [
     "shared/migration-drivers.md",
     "shared/strategy-reference.md",
     "shared/prerequisites-and-connectivity.md",
+    "shared/route-b2-relay-recipe.md",
     "shared/feature-mapping-platform.md",
     "shared/feature-mapping-app-refactor.md",
     "shared/data-api-app-guide.md",
@@ -130,7 +131,7 @@ def _catalog_rows(prefix: str) -> list[list[str]]:
 
 
 def test_catalog_ids_are_unique_contiguous_and_cite_an_origin() -> None:
-    for prefix, count in (("PF", 7), ("D", 14), ("Q", 25)):
+    for prefix, count in (("PF", 7), ("D", 14), ("Q", 26)):
         rows = _catalog_rows(prefix)
         ids = [r[0] for r in rows]
         assert ids == [f"{prefix}{i}" for i in range(1, count + 1)], f"{prefix} ids drifted: {ids}"
@@ -1270,7 +1271,7 @@ def test_small_copy_retry_helper_retries_only_on_the_resume_error(tmp_path) -> N
         encoding="utf-8",
     )
     stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
-    for mode, want_rc, want_calls in (("resume2", 0, 3), ("always", 1, 5), ("other", 1, 1)):
+    for mode, want_rc, want_calls in (("resume2", 0, 3), ("always", 1, 8), ("other", 1, 1)):
         state = tmp_path / f"state-{mode}"
         env = dict(os.environ, PATH=f"{tmp_path}{os.pathsep}{os.environ['PATH']}", STUB_MODE=mode, STUB_STATE=str(state))
         script = helper + "\nsleep() { :; }\ndata_api execute-statement --sql 'SELECT 1'\n"
@@ -2031,8 +2032,8 @@ def test_facts_that_change_does_not_soften_safety_rules_gates_or_procedures() ->
     # the gates and the IPv6 wording stay as they were
     assert "- **Cutover gate**: Do not announce \"ready for cutover\" until the data is validated AND the refactored application has been tested against Aurora" in skill
     assert "Native logical replication applies when the Supabase IPv4 add-on and a NAT gateway provide an IPv4 route." in rules
-    assert "not yet validated" in _ref("shared/troubleshooting.md")
-    assert "Not yet validated" in _ref("shared/prerequisites-and-connectivity.md")
+    assert "mechanism not documented" in _ref("shared/troubleshooting.md")
+    assert "mechanism not documented" in _ref("shared/prerequisites-and-connectivity.md")
     # mechanical procedures (SQL, scripts, validators) stay definite and carry no date
     assert "documented as of" not in _ref("shared/discovery-queries.md")
     for script in (SKILL_DIR / "scripts").glob("*.py"):
@@ -2135,7 +2136,7 @@ def test_data_api_and_platform_claims_are_not_stated_as_permanent() -> None:
     assert "its tool groups and parameters change" in prereq and "Ask the user to check their host's current documentation before they apply an entry." in prereq
     assert "exercised only on Kiro so far" in prereq
     strategy = _ref("shared/strategy-reference.md")
-    assert "All three figures are estimates from when the skill was written" in strategy
+    assert "Prices change, so query the pricing tools and check Supabase's current pricing before you quote one" in strategy
 
 
 def test_documented_as_of_is_followed_by_a_date_or_a_named_date_source() -> None:
@@ -2191,27 +2192,27 @@ def test_dms_private_route_for_an_ipv4_reachable_source_has_no_public_flag() -> 
     assert len(bullets) == 1
     ipv4 = bullets[0]
     assert "--no-publicly-accessible" in ipv4 and not PUBLIC_FLAG.search(ipv4)
-    assert "we have not tested it" in ipv4 and "ask before falling back to a public instance" in ipv4
+    assert "stand-in source" in ipv4 and "ask before falling back to a public instance" in ipv4
     assert "https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.PublicPrivate.html" in ipv4
     assert "https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.VPC.html" in ipv4
     tree = prereq.split("### DMS Replication Instance — Network Configuration")[1].split("**The flag follows the connectivity decision")[0]
     ipv4_branch = tree.split("Source reachable over IPv4")[1].split("└── NO (source is in the same VPC")[0]
     assert "--no-publicly-accessible" in ipv4_branch and not PUBLIC_FLAG.search(ipv4_branch)
-    assert "Documented by AWS, not tested by us" in ipv4_branch
-    # the recipe: route B is the private command, with no public flag and no network type
+    assert "Documented by AWS; dry run with a stand-in source, 2026-12-16" in ipv4_branch
+    # the recipe: route C (the private IPv4 route, called route B before the fix round) is the private command, with no public flag and no network type
     recipe = _ref("phases/mobilize/mobilize-replication.md")
-    route_b = recipe.split("**Route B: source reachable over IPv4, NAT gateway in the DMS subnets, private instance.**")[1].split("\n\n- `--publicly-accessible`")[0]
-    assert "--no-publicly-accessible" in route_b and not PUBLIC_FLAG.search(route_b) and "--network-type" not in route_b
-    assert "we have not run this route" in route_b and "tell the user it is untested" in route_b
+    route_c = recipe.split("**Route C: source reachable over IPv4, NAT gateway in the DMS subnets, private instance.**")[1].split("\n\n- `--publicly-accessible`")[0]
+    assert "--no-publicly-accessible" in route_c and not PUBLIC_FLAG.search(route_c) and "--network-type" not in route_c
+    assert "stand-in source" in route_c and "verify the route in their own environment" in route_c
     # the other places that used to repeat the unconditional rule
     rules = _ref("shared/behavioral-rules.md")
     rule = next(line for line in rules.splitlines() if line.startswith("   - DMS replication instance:"))
     assert "`--no-publicly-accessible`" in rule and "NAT gateway" in rule and "only after the user agrees" in rule
     assert "one of the two flags is always passed because the API default is public" in rule
     assert "--no-publicly-accessible" in _ref("phases/mobilize/mobilize.md") and "--no-publicly-accessible" in _ref("shared/strategy-reference.md")
-    # it is marked as documented by AWS and not tested by us, with the pages and the date
-    assert "Documented by AWS, not tested by us" in ipv4_branch and "read 2026-12-11" in ipv4
-    # the IPv6 verification status table is unchanged (three rows)
+    # it is marked as documented by AWS with the dry run status, with the pages and the date
+    assert "Documented by AWS; dry run with a stand-in source" in ipv4_branch and "read 2026-12-11" in ipv4
+    # the IPv6 verification status table lists no DMS private instance behind a NAT gateway (five rows)
     assert "DMS private replication instance behind a NAT gateway" not in prereq.split("#### Verification status")[1].split("**Test notes")[0]
 
 
@@ -2221,11 +2222,11 @@ def test_dms_public_instance_for_an_ipv6_only_source_still_asks_the_user_first()
     assert len(bullets) == 1
     ipv6 = bullets[0]
     assert "Create the public instance only after the user agrees" in ipv6 and "record the reason" in ipv6
-    assert "Offer the alternative that keeps the instance private" in ipv6
+    assert "Offer the alternatives that keep the instance private" in ipv6
     assert "https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.IPAddressing.html" in ipv6
     tree = prereq.split("### DMS Replication Instance — Network Configuration")[1].split("**The flag follows the connectivity decision")[0]
     assert "Public replication instance: --publicly-accessible --network-type DUAL" in tree
-    assert "The user is asked first and the reason is stated" in tree and "Live-proven route" in tree
+    assert "The user is asked first and the reason is stated" in tree and "Full load and CDC verified in an e2e run (DMS 3.5.4, Dec 2026)" in tree
     assert "The flag defaults to" in tree and "always pass --publicly-accessible or --no-publicly-accessible" in tree
     recipe = _ref("phases/mobilize/mobilize-replication.md")
     route_a = recipe.split("**Route A: IPv6-only source, public dual-stack instance.**")[1].split("```bash")[0]
@@ -2301,10 +2302,12 @@ def test_aurora_tls_defaults_to_verify_full_with_a_labelled_fallback() -> None:
     # DMS endpoints keep the live-proven require and say so
     dms = prereq.split("### DMS Endpoint SSL Configuration")[1].split("### DMS FK Handling")[0]
     assert '"SslMode": "require"' in dms and "this recipe keeps it" in dms
-    assert "CHAP_Security.SSL.html" in dms and "We have not run those modes" in dms
+    assert "CHAP_Security.SSL.html" in dms and "The modes were run once (observed on DMS 3.5.4 on 2026-12-16)" in dms
     assert "--ssl-mode require" in _ref("phases/mobilize/mobilize-replication.md")
     # no default left on require, no verification-off code outside a labelled fallback
     for _lang, body in FENCE_RE.findall(_ref("shared/strategy-reference.md")):
+        if "CREATE SUBSCRIPTION" in body:
+            continue  # the subscription conninfo is the labelled short-term fallback; the loop below checks the label
         assert "sslmode=require" not in body and "PGSSLMODE=require" not in body
     assert 'connect_args={"sslmode": "require"}' not in _ref("shared/aurora-pg-best-practices.md")
     assert "rejectUnauthorized: false" not in _ref("shared/aurora-pg-best-practices.md")
@@ -2346,9 +2349,9 @@ def _stage_plan(tmp_path: Path, justification_suffix: str) -> Path:
         shutil.copy2(PLAN_FIXTURE / name, dst / name)
     summary = dst / "decision-summary.md"
     text = summary.read_text(encoding="utf-8")
-    marker = "the rest use DMS. |"
+    marker = "where native replication does not apply. |"
     assert text.count(marker) == 1
-    summary.write_text(text.replace(marker, "the rest use DMS." + justification_suffix + " |"), encoding="utf-8")
+    summary.write_text(text.replace(marker, "where native replication does not apply." + justification_suffix + " |"), encoding="utf-8")
     return dst
 
 

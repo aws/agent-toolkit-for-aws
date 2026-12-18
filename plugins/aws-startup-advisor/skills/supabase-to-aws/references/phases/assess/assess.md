@@ -21,7 +21,7 @@ Run the steps in order. Do not skip A4: the cost analysis is a required delivera
 
 ## Context budget
 
-Load one step's files at a time. The three `assess-*` source files total about 700 lines, so load them per step (A3 reads `assess-decisions.md`, then only the `assess-analysis.md` sections that D1 to D14 results make relevant; A4 reads `assess-cost.md`). Do not keep a finished step's files in working context. Carry forward only the written artifacts.
+Load one step's files at a time. The three `assess-*` source files total about 700 lines, so load them per step (A3 reads `assess-decisions.md`, then only the `assess-analysis.md` sections that D1 to D14 results make relevant; A4 reads `assess-cost.md`). Do not keep a finished step's files in working context. Carry forward only the written artifacts. One exception in A2: the Q2 wording is in `assess-cost.md` Step 1 and the Q11 capacity thresholds are in `assess-decisions.md` Decision 6, so read only those two sections at the question and nothing else of either file.
 
 ## State
 

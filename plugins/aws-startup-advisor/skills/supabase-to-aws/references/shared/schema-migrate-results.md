@@ -49,6 +49,7 @@ The file holds counts, hashes of aggregate results, names and evidence status on
       "status": "verified",
       "source": "count and md5 query on both databases",
       "recorded_at": "2026-05-12T13:00:00Z",
+      "reason": "",                                      // Given instead of source and recorded_at when status is not checked or not verified live
       "detail": ""                                       // Optional context for the reader (every evidence row may carry it)
     },
     {
@@ -135,7 +136,7 @@ The file holds counts, hashes of aggregate results, names and evidence status on
   "counts_difference_note": "",                          // Non-empty only when the table count differs from source-inventory.json for a documented reason
   "cdc_test": {                                          // Evidence row plus steps
     "status": "verified",
-    "source": "insert, update and delete on the source, then a count on the target",
+    "source": "insert, update and delete on the probe table (migrate-cutover.md, CDC Probe Table), then a read on the target",
     "recorded_at": "2026-05-12T13:30:00Z",
     "reason": "",                                        // Given instead of source and recorded_at when status is not checked or not verified live
     "detail": "",
@@ -207,6 +208,7 @@ The file holds counts, hashes of aggregate results, names and evidence status on
 ### Field notes
 
 - Status words, exactly four: `verified`, `not verified live`, `not checked` and `failed`. They contain spaces, so the shape check cannot enforce them. Every evidence-bearing row carries `status`. A `verified` or `failed` row also carries `source` (the command or API that produced the result, with no secret in it) and `recorded_at` (ISO 8601, UTC). A `not checked` or `not verified live` row carries `reason`.
+- A `not checked` or `not verified live` table row carries `reason` instead of `source` and `recorded_at`.
 - `tables[].dms_validation` is one of `Validated`, `Mismatched records`, `Suspended`, `Pending`, `not applicable` or `not recorded`. Use `not recorded` when DMS ran but the state of this table was not read; never write `Validated` without a state read from DMS. It contains spaces in three values, so it is enforced by the stage rule and not by the shape check.
 - The `match` column of the data validation table is computed (`source_count == target_count and source_md5 == target_md5`) and never stored. A table with equal counts and no md5 on one or both sides shows `counts match, md5 not recorded`, which is not a mismatch. Counts are never typed into the report by hand.
 - `source_md5` and `target_md5` hold the full 32-character hash or a hexadecimal prefix of it (8 to 32 characters). Record what was captured and never pad a prefix; the report says when values are prefixes. Leave both out when no hash was taken.
@@ -219,7 +221,7 @@ The file holds counts, hashes of aggregate results, names and evidence status on
 - `tables[].decoded.failed_rows` and `columns` are optional numbers and names for the failed rows DMS reported.
 - `stabilization.status` is `not_started`, `in_progress` or `complete`. `ends_on` is an ISO date or `null`.
 - `cutover.steps[].state` and `source_cleanup[].state` say what happened (`done`, `pending`, `not_applicable`). `status` says how well it is evidenced.
-- `verdict.outcome` is `complete` only when every table matches (or is a documented `representation_difference` with equal counts and hashes), every cutover step is `verified` and the stabilization status is recorded. No other evidence row is `failed` (`tables`, `cdc_test` and its steps, `application.refactor`, `application.preview.constraint_error`, `cutover.steps`, `rollback.rehearsal`); `source_cleanup` and `incidents` rows are exempt, because a failed cleanup item or a recovered incident can stand next to a complete cutover. `rolled_back` needs a `verified` rollback step or rehearsal. Otherwise use `not_complete`. `verdict.reason` is always present.
+- `verdict.outcome` is `complete` only when every table row is `verified` and matches (or is a documented `representation_difference` with equal counts and hashes), every production cutover step is `verified`, `application.refactor` is `verified` or `not verified live` with its `reason`, the preview deployment (`application.preview`, or its `constraint_error`) or a `verified` cutover step that tests the application connection is recorded as `verified` or `not verified live`, and the stabilization status is recorded. A table row, `application.refactor` or the preview evidence that is `not checked` or missing blocks `complete`; a table row that is `not verified live` blocks it too. No other evidence row is `failed` (`tables`, `cdc_test` and its steps, `application.refactor`, `application.preview.constraint_error`, `cutover.steps`, `rollback.rehearsal`); `source_cleanup` and `incidents` rows are exempt, because a failed cleanup item or a recovered incident can stand next to a complete cutover. `rolled_back` needs a `verified` rollback step or rehearsal. Otherwise use `not_complete`. `verdict.reason` is always present.
 - Computed values are never stored: the match flag, the counts by status and the cutover progress are derived from the rows when the report is built.
 - Never record a secret, password, token or connection string. ARNs and resource names are allowed. A key named like a secret is rejected by `record-stage-result.py`.
 - Write the file only through `record-stage-result.py`, which writes atomically, stamps `recorded_at` on `verified` and `failed` rows (not on `not checked` or `not verified live` rows, which carry a `reason`, and not on incident rows, which carry `at`), and refreshes `generated_at`.

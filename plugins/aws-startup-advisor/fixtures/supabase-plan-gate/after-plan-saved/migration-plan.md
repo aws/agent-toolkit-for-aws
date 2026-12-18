@@ -12,7 +12,7 @@ Estimated monthly Aurora cost: $97 for the recommended Serverless v2 option, aga
 
 Plan conditions:
 
-- 2 tables have no primary key (audit_log, event_queue), so they use DMS instead of native replication
+- 2 tables have no primary key (audit_log, event_queue), so they are handled offline at cutover
 - 1 extension is unsupported on Aurora (pgsodium) and must be replaced or dropped before cutover
 - 8 row-level security policies reference Supabase auth functions and must be rewritten
 
@@ -68,7 +68,7 @@ Supabase features detected, your intent, and the AWS replacement.
 
 ## Migration Path and Strategy
 
-Migration path: **Hybrid**, in Full Path mode. The source is 4.2 GB and near-zero downtime is required. Tables with a primary key use native logical replication. The two tables without a primary key use DMS. The Supabase host is reachable over IPv4 and IPv6, so the source is not IPv6-only.
+Migration path: **Hybrid**, in Full Path mode. The source is 4.2 GB and near-zero downtime is required. Tables with a primary key use native logical replication. The two tables without a primary key are copied offline at cutover. The Supabase host is reachable over IPv4 and IPv6, so the source is not IPv6-only.
 
 Validation method: row counts plus checksums on a sample of large tables.
 
@@ -81,8 +81,8 @@ The ten migration decisions and why each was made.
 | Target engine | Aurora Serverless v2 | Load varies through the day, and Serverless v2 follows it without a commitment. Aurora gives Multi-AZ storage replication and a faster failover than a standard PostgreSQL instance. |
 | App refactoring scope | SDK refactoring required | The Next.js app reads and writes through the Supabase SDK. Switching to a direct PostgreSQL driver is needed because Aurora does not expose the Supabase API layer. |
 | Connectivity method | Aurora Data API | The app runs on Vercel, outside the VPC. The Data API with OIDC keeps Aurora private and avoids static AWS keys. |
-| Migration approach | Hybrid | Two tables have no primary key, so native replication cannot carry them. Tables with primary keys use native replication and the rest use DMS. |
-| DMS involvement | Specific tables | DMS covers only the two tables without a primary key. Native replication handles the remaining 40 tables. |
+| Migration approach | Hybrid | Two tables have no primary key, so they are copied offline at cutover. Tables with primary keys use native replication, and DMS carries only the tables where native replication does not apply. |
+| DMS involvement | Specific tables | DMS covers only tables that have a primary key and need it. The two tables without a primary key are copied offline at cutover, and native replication handles the other tables. |
 | Instance sizing | Serverless v2 (0.5 to 4 ACU) | Fourteen active connections and a 22 percent average CPU fit a low ACU range. The ceiling leaves headroom for peak traffic. |
 | RLS handling | Keep on Aurora | Twelve tables use row-level security. Eight policies call Supabase auth functions and are rewritten to read a session setting instead. |
 | Cutover strategy | Rolling deployment | Near-zero downtime is required. The app switches to Aurora through a staged deployment after data is validated. |
@@ -191,7 +191,7 @@ Top migration risks with impact, likelihood, and mitigation.
 | Performance degradation on target | Medium | Medium | Baseline the source, right-size the target, tune after migration |
 | Application connection failures | High | Low | Test connection strings in staging, use Secrets Manager |
 | Replication lag during cutover | Medium | Medium | Monitor lag, schedule cutover during a low-traffic window |
-| Tables without a primary key (audit_log, event_queue) | High | High | Carry both tables with DMS and validate their row counts after the load |
+| Tables without a primary key (audit_log, event_queue) | High | High | Add a primary key, migrate both tables offline during cutover, or set REPLICA IDENTITY FULL on low-throughput tables, then compare their row counts after the copy |
 | Extension pgsodium is unsupported on Aurora | High | High | Confirm whether pgsodium is used, then replace or drop it before cutover |
 | 8 row-level security policies call Supabase auth functions | High | High | Rewrite the policies to read a session setting and test them against Aurora in staging |
 | Auth and Storage replacements not started | Medium | Medium | Plan the Amazon Cognito and Amazon S3 work alongside the database migration |
