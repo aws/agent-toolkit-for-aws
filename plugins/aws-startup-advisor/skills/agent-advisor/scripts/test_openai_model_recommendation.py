@@ -2841,3 +2841,14 @@ def test_the_decision_options_for_a_pro_source_follow_the_region():
     outside = next(r for r in ("eu-south-1", "ap-southeast-3") if r not in _astra_regions())
     inside = sorted(_astra_regions())[0]
     assert options(outside) != options(inside)
+
+
+@pytest.mark.parametrize("source_id", ["o3-pro", "gpt-5-pro"])
+def test_reference_only_gpt_6_3_astra_is_catalogued_but_never_selected(source_id):
+    # GPT-6.3 Astra (card read 2026-12-18) is listed for lookups and pricing only; the flagship
+    # tier keeps GPT-6 Astra until GPT-6.3 Astra's selector rules are added and evaluated.
+    entry = OPENAI_CATALOG["models"]["openai_gpt_6_3_astra"]
+    assert entry["selection_status"] == "reference_only"
+    assert entry["paths"]["runtime_converse"]["model_id"] == "openai.gpt-6.3-astra"
+    rec = _recommend(_workload(source={"model_ids": [source_id], "api_surface": "responses"}), region="us-east-1")
+    assert rec["primary_model"] == "openai.gpt-6-astra"

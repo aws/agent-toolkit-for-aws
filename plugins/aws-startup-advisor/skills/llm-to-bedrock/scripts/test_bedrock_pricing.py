@@ -63,6 +63,27 @@ def test_astra_rates_resolve_without_live_pricing(model_id, inp, out, monkeypatc
     assert "static pricing table" in result["note"]
 
 
+@pytest.mark.parametrize("model_id,inp,out,long_inp,long_out", [
+    ("openai.gpt-6.3-astra", 0.0088, 0.044, 0.0176, 0.066),
+    ("us.openai.gpt-6.3-astra", 0.0088, 0.044, 0.0176, 0.066),
+    ("global.openai.gpt-6.3-astra", 0.008, 0.04, 0.016, 0.06),
+])
+def test_gpt_6_3_astra_rates_come_from_its_model_card(model_id, inp, out, long_inp, long_out, monkeypatch):
+    _deny_boto3(monkeypatch)
+    result = bp.lookup("us-east-1", model_id)
+    assert result["available"]
+    assert (result["input_per_1k_usd"], result["output_per_1k_usd"]) == (inp, out)
+    assert (result["long_context_input_per_1k_usd"], result["long_context_output_per_1k_usd"]) == (long_inp, long_out)
+    assert result["long_context_threshold_tokens"] == 272000
+    assert "model-card-openai-gpt-6-3-astra" in result["note"]
+
+
+@pytest.mark.parametrize("model_id", ["eu.openai.gpt-6.3-astra", "in.openai.gpt-6.3-astra"])
+def test_gpt_6_3_astra_has_no_rate_for_an_unpublished_profile(model_id, monkeypatch):
+    _deny_boto3(monkeypatch)
+    assert bp.lookup("us-east-1", model_id)["available"] is False
+
+
 @pytest.mark.parametrize("model_id", [
     "openai.gpt-6", "openai.gpt-6-astra-pro", "openai.gpt-6-astra-v1:0",
     "us.openai.gpt-6", "global.openai.gpt-6-astra-v1:0",
@@ -415,6 +436,7 @@ def test_gpt6_cris_forms_priced_at_correct_option():
         "gpt-6-luna": (0.00010, 0.00050),
         "gpt-6.1-sol": (0.0020, 0.010),
         "gpt-6.1-terra": (0.0010, 0.0050),
+        "gpt-6.3-astra": (0.0080, 0.040),
     }
     for mid, entry in bp.STATIC_FALLBACK.items():
         if "openai.gpt-6" not in mid:

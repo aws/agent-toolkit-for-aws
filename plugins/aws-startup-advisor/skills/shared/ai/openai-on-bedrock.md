@@ -2,6 +2,7 @@
 
 **Last verified:** 2026-10-10
 **GPT-6.1 Terra verified:** 2026-10-27
+**GPT-6.3 Astra verified:** 2026-12-18 against its [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-3-astra.html); the model-selection catalogs list it as `reference_only`, so automatic selection still targets GPT-6 Astra
 **GPT-5.5 / GPT-5.4 re-verified:** 2026-11-06 against their model cards ([GPT-5.4](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-54.html), [GPT-5.5](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-55.html)) — both now list `bedrock-runtime` (Responses, Chat Completions, Converse via `us.`/`global.` CRIS ids), Chat Completions on mantle, a 1.05M context window and a long-context price tier
 **Data-handling / ZDR re-verified:** 2026-12-15 — the OpenAI-specific retention facts are stated inline (§ Features With No Bedrock Equivalent → "Data handling"); the full provider-agnostic data-retention mode taxonomy is in `ai-security-core.md` § Data-retention posture (ZDR) in the skills that vendor that file
 **Sources:** [OpenAI model cards](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards-openai.html) (per-model
@@ -29,6 +30,7 @@ risk) all defer to it. Do not restate model IDs, regions, or endpoint paths else
 | GPT-6 Astra         | `openai.gpt-6-astra`                     | Sep 8, 2026  | 1.05M   | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-astra.html)                                                      |
 | GPT-6.1 Sol         | `openai.gpt-6.1-sol`                     | Sep 29, 2026 | 1.05M   | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-sol.html)                                                      |
 | GPT-6.1 Terra       | `openai.gpt-6.1-terra`                   | Oct 26, 2026 | 1.05M   | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-terra.html)                                                    |
+| GPT-6.3 Astra       | `openai.gpt-6.3-astra`                   | Dec 11, 2026 | 1.05M   | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-3-astra.html)                                                    |
 | GPT-6 Sol           | `openai.gpt-6-sol`                       | Sep 22, 2026 | 1.05M   | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-sol.html)                                                        |
 | GPT-6 Luna          | `openai.gpt-6-luna`                      | Sep 22, 2026 | 1.05M   | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-luna.html)                                                       |
 | GPT-5.6 Sol         | `openai.gpt-5.6-sol`                     | Jul 13, 2026 | 1M      | Active    | [card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-56-sol.html)                                                       |
@@ -161,21 +163,22 @@ Constraints that still break naive assumptions:
 
 GPT-6 Astra and GPT-6.1 Sol support a new **Ultrafast** service tier (`service_tier: "ultrafast"`) at 6x Standard
 pricing, in addition to Standard — confirmed on both model cards' "Service Tiers" sections. GPT-6 Sol, GPT-6
-Luna, and GPT-6.1 Terra's model cards list only Standard. **None of the five GPT-6 models support Priority, Flex, or Reserved** —
+Luna, GPT-6.1 Terra, and GPT-6.3 Astra's model cards list only Standard. **None of the six GPT-6 models support Priority, Flex, or Reserved** —
 same as the GPT-5.6 family. This supersedes the blanket "Priority and Flex are not supported for these models"
 line elsewhere in this file for the GPT-6 family specifically: treat tier support as per-model, not blanket, going
 forward.
 
 GPT-6 Astra's `bedrock-mantle` endpoint is available in **both us-east-1 and us-west-2** (Standard in both;
-Ultrafast in us-east-1 only). GPT-6 Sol, GPT-6 Luna, GPT-6.1 Sol, and GPT-6.1 Terra's `bedrock-mantle` is **us-east-1 only**. All
-five additionally reach a broad set of commercial regions via `bedrock-runtime` CRIS (`us.` / `global.` prefixes),
-matching the GPT-5.6 CRIS-breadth pattern. API support is NOT uniform across the five: GPT-6 Sol,
-GPT-6 Luna, GPT-6.1 Sol, and GPT-6.1 Terra support `Responses`, `Chat Completions`, `Converse`, AND `Invoke` on
-`bedrock-runtime` (Invoke is NOT available on `bedrock-mantle` for any of the five — mantle supports
+Ultrafast in us-east-1 only). GPT-6 Sol, GPT-6 Luna, GPT-6.1 Sol, GPT-6.1 Terra, and GPT-6.3 Astra's `bedrock-mantle` is **us-east-1 only**. All
+six additionally reach a broad set of commercial regions via `bedrock-runtime` CRIS (`us.` / `global.` prefixes),
+matching the GPT-5.6 CRIS-breadth pattern. API support is NOT uniform across the six: GPT-6 Sol,
+GPT-6 Luna, GPT-6.1 Sol, GPT-6.1 Terra, and GPT-6.3 Astra support `Responses`, `Chat Completions`, `Converse`, AND `Invoke` on
+`bedrock-runtime` (Invoke is NOT available on `bedrock-mantle` for any of the six — mantle supports
 only `Responses` and `Chat Completions` across the whole GPT-6/5.6 family). **GPT-6 Astra does NOT
 support `Invoke` on either endpoint** — Astra's `bedrock-runtime` surface is `Responses`, `Chat
 Completions`, and `Converse` only, and its `bedrock-mantle` surface is `Responses` and `Chat
-Completions` only (no `Converse`, no `Invoke`). Do not assume uniform API support across the GPT-6
+Completions` only (no `Converse`, no `Invoke`). GPT-6.3 Astra's card, unlike GPT-6 Astra's, lists `Invoke` on
+`bedrock-runtime`. Do not assume uniform API support across the GPT-6
 family — verify per-model, per-endpoint on the model card before approving an `InvokeModel` call
 path for any GPT-6 model.
 
@@ -259,6 +262,7 @@ re-verified 2026-11-06):
 | GPT-6 Luna    | yes       | —         | —         | —             | —             |
 | GPT-6.1 Sol   | yes       | —         | —         | —             | —             |
 | GPT-6.1 Terra | yes       | —         | —         | —             | —             |
+| GPT-6.3 Astra | yes       | —         | —         | —             | —             |
 | GPT-5.6 Sol   | yes       | yes       | —         | —             | —             |
 | GPT-5.6 Terra | yes       | yes       | yes       | yes           | yes           |
 | GPT-5.6 Luna  | yes       | yes       | yes       | yes           | yes           |
@@ -272,8 +276,10 @@ GPT-5.6 Terra and Luna reached AWS GovCloud (US-West, US-East) in August 2026 �
 `eu-west-1`, `eu-west-2`, `eu-west-3`, `ap-northeast-1`, `ap-northeast-2`, `ap-northeast-3`,
 `ap-south-1`, `ap-southeast-1`, `ap-southeast-2`, and `sa-east-1`. No EU/India Geo profile or
 GovCloud region is listed on the Astra card. A Canada caller using US Geo still routes to the US.
-**GPT-6 Astra's mantle reach is us-east-1 and us-west-2; GPT-6 Sol, GPT-6 Luna, GPT-6.1 Sol, and GPT-6.1 Terra are us-east-1
-only.** All five additionally reach broad commercial regions via `bedrock-runtime` CRIS (`us.` / `global.`
+GPT-6.3 Astra's card adds `ca-west-1` to the US Geo sources and lists Global CRIS from 31 commercial
+Regions (every runtime Region on its card except `me-south-1`); it has no EU/India Geo profile or GovCloud Region either.
+**GPT-6 Astra's mantle reach is us-east-1 and us-west-2; GPT-6 Sol, GPT-6 Luna, GPT-6.1 Sol, GPT-6.1 Terra, and GPT-6.3 Astra are us-east-1
+only.** All six additionally reach broad commercial regions via `bedrock-runtime` CRIS (`us.` / `global.`
 inference profiles), same as GPT-5.6 — a region outside the mantle matrix does not block the same-model path for
 any GPT-6 model, it just means using the runtime endpoint with a CRIS id.
 
@@ -328,6 +334,7 @@ the familiar 10% premium.
 | GPT-6 Sol   | 2.20 · 2.75 · 0.22 · 11.00                                  | 2.00 · 2.50 · 0.20 · 10.00                           |
 | GPT-6 Luna  | 0.11 · 0.1375 · 0.011 · 0.55                                | 0.10 · 0.125 · 0.01 · 0.50                           |
 | GPT-6.1 Sol | 2.20 · 2.75 · 0.11 · 11.00                                  | 2.00 · 2.50 · 0.10 · 10.00                           |
+| GPT-6.3 Astra | 8.80 · 11.00 · 0.44 · 44.00                               | 8.00 · 10.00 · 0.40 · 40.00                          |
 
 GPT-6.1 Sol's cache-read rate is deeper (0.05x vs the other three models' 0.10x) — this is the one real pricing
 differentiator between Sol and 6.1 Sol beyond the base model upgrade; input/output are identical between the two.
@@ -340,6 +347,7 @@ differentiator between Sol and 6.1 Sol beyond the base model upgrade; input/outp
 | GPT-6 Sol   | 4.40 · 5.50 · 0.44 · 16.50                                  | 4.00 · 5.00 · 0.40 · 15.00                           |
 | GPT-6 Luna  | 0.22 · 0.275 · 0.022 · 0.825                                | 0.20 · 0.25 · 0.02 · 0.75                            |
 | GPT-6.1 Sol | 4.40 · 5.50 · 0.22 · 16.50                                  | 4.00 · 5.00 · 0.20 · 15.00                           |
+| GPT-6.3 Astra | 17.60 · 22.00 · 0.88 · 66.00                              | 16.00 · 20.00 · 0.80 · 60.00                         |
 
 Context window is **1.05M tokens** for all four models (confirmed on every model card); a workload above 272K
 context must be priced at this long-context tier. Max output tokens: 128,000 (Astra, Sol, Luna) / 131,072
@@ -391,8 +399,8 @@ For GPT-6.1 Terra, use its dedicated price table above and its model card's API-
 Astra separately lists implicit and explicit caching on mantle Responses, with rates above.
 Its card does not establish the GPT-5.6 minimum-prefix, breakpoint, or quota-exemption rules below.
 
-Listed as a supported feature on the GPT-5.6 Sol/Terra/Luna model cards and on all five GPT-6 model cards (Astra,
-Sol, Luna, 6.1 Sol, 6.1 Terra — confirmed by the cache-write/cache-read columns in the GPT-6 pricing tables above). The
+Listed as a supported feature on the GPT-5.6 Sol/Terra/Luna model cards and on all six GPT-6 model cards (Astra,
+Sol, Luna, 6.1 Sol, 6.1 Terra, 6.3 Astra — confirmed by the cache-write/cache-read columns in the GPT-6 pricing tables above). The
 GPT-5.5 and GPT-5.4 cards (read 2026-11-06) list **implicit prompt caching on `bedrock-runtime` Responses only**
 (automatic, no request parameters) with a cache-read rate and no cache-write rate; explicit caching is unsupported
 and the mantle feature list carries client-side tool calling in that slot instead. Do not assume caching on
