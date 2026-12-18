@@ -76,6 +76,7 @@ def test_gpt_6_3_astra_rates_come_from_its_model_card(model_id, inp, out, long_i
     assert (result["long_context_input_per_1k_usd"], result["long_context_output_per_1k_usd"]) == (long_inp, long_out)
     assert result["long_context_threshold_tokens"] == 272000
     assert "model-card-openai-gpt-6-3-astra" in result["note"]
+    assert "<=272K input tokens" in result["note"] and "2x input / 1.5x output" in result["note"]
 
 
 @pytest.mark.parametrize("model_id", ["eu.openai.gpt-6.3-astra", "in.openai.gpt-6.3-astra"])

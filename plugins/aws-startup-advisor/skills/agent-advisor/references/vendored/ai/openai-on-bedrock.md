@@ -50,7 +50,9 @@ share a generation with a future `Sol`. **GPT-6** carries forward `Sol` and `Lun
 **GPT-6.1 Sol** is a point-release upgrade to GPT-6 Sol (same tier, improved capability, a deeper cache-read
 discount) — not a new tier name (cite [openai.com/index/introducing-gpt-6-1-sol/](https://openai.com/index/introducing-gpt-6-1-sol/)).
 
-GPT-6 Astra is the newest, most capable OpenAI model in this catalog. Sol remains an Active,
+GPT-6 Astra is the newest, most capable OpenAI model that automatic selection targets. GPT-6.3 Astra, the
+next generation of GPT-6.2 Astra on its model card, is catalogued as `reference_only`: use it for lookups and
+pricing, not as an automatic target. Sol remains an Active,
 lower-cost reasoning alternative; Astra does not make existing GPT-5.x sources require a model upgrade.
 
 > **Context-window conflict (resolved):** the GPT-5.6 launch blog states 272K for all three variants; all three
@@ -321,9 +323,9 @@ labelled as such, and must not be turned into a verified premium or savings perc
 them. The same Global-CRIS-is-cost-neutral / in-Region-and-Geo-is-~10%-more pattern applies to the GPT-6 family below.
 Never state either number without stating the inference option it belongs to.
 
-### GPT-6 Astra / Sol / Luna / 6.1 Sol — short context (≤272K)
+### GPT-6 Astra / Sol / Luna / 6.1 Sol / 6.3 Astra — short context (≤272K)
 
-Read off each model's own AWS Bedrock model card (fetched 2026-10-10) and OpenAI's own pricing page
+Read off each model's own AWS Bedrock model card (fetched 2026-10-10; GPT-6.3 Astra read 2026-12-18) and OpenAI's own pricing page
 ([developers.openai.com/api/docs/pricing](https://developers.openai.com/api/docs/pricing)). Global CRIS rates
 equal OpenAI's own standard rates (stated explicitly on every GPT-6 model card); In-Region and Geo/US-CRIS carry
 the familiar 10% premium.
@@ -336,10 +338,11 @@ the familiar 10% premium.
 | GPT-6.1 Sol | 2.20 · 2.75 · 0.11 · 11.00                                  | 2.00 · 2.50 · 0.10 · 10.00                           |
 | GPT-6.3 Astra | 8.80 · 11.00 · 0.44 · 44.00                               | 8.00 · 10.00 · 0.40 · 40.00                          |
 
-GPT-6.1 Sol's cache-read rate is deeper (0.05x vs the other three models' 0.10x) — this is the one real pricing
-differentiator between Sol and 6.1 Sol beyond the base model upgrade; input/output are identical between the two.
+GPT-6.1 Sol's cache-read rate is deeper (0.05x vs the 0.10x of GPT-6 Astra, Sol and Luna; GPT-6.3 Astra also
+uses 0.05x) — this is the one real pricing differentiator between Sol and 6.1 Sol beyond the base model upgrade;
+input/output are identical between the two.
 
-### GPT-6 Astra / Sol / Luna / 6.1 Sol — long context (>272K input; full request repriced)
+### GPT-6 Astra / Sol / Luna / 6.1 Sol / 6.3 Astra — long context (>272K input; full request repriced)
 
 | Model       | In-Region/Geo-CRIS (in · cache-write · cache-read · out) | Global CRIS (in · cache-write · cache-read · out) |
 | ----------- | ---------------------------------------------------------- | ---------------------------------------------------- |
@@ -349,9 +352,9 @@ differentiator between Sol and 6.1 Sol beyond the base model upgrade; input/outp
 | GPT-6.1 Sol | 4.40 · 5.50 · 0.22 · 16.50                                  | 4.00 · 5.00 · 0.20 · 15.00                           |
 | GPT-6.3 Astra | 17.60 · 22.00 · 0.88 · 66.00                              | 16.00 · 20.00 · 0.80 · 60.00                         |
 
-Context window is **1.05M tokens** for all four models (confirmed on every model card); a workload above 272K
-context must be priced at this long-context tier. Max output tokens: 128,000 (Astra, Sol, Luna) / 131,072
-(6.1 Sol).
+Context window is **1.05M tokens** for all five models (confirmed on every model card); a workload above 272K
+context must be priced at this long-context tier. Max output tokens: 128,000 (GPT-6 Astra, Sol, Luna) / 131,072
+(6.1 Sol) / 130,000 (6.3 Astra).
 
 Astra cache-write rates use a **30-minute cache-write** window. Verify the source
 provider rate before claiming savings or parity for the selected context tier.
