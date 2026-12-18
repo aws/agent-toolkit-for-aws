@@ -226,6 +226,17 @@ def test_cost_priority_on_runtime_selects_haiku_5_5_via_profile():
     assert geo["invocation_model_id"] == "us.anthropic.claude-haiku-5-5"
 
 
+@pytest.mark.parametrize("region", ["ap-south-1", "ap-south-2"])
+def test_india_geo_residency_selects_the_haiku_5_5_india_profile(region):
+    # India Geo CRIS keeps Haiku 5.5 requests in Mumbai and Hyderabad (2026-12 announcement).
+    inp = _input(_workload(requirements={"priority": "cost", "governance": ["guardrails"],
+                                         "data_residency": "geo_required", "cris_geography": "in"}))
+    inp["region"] = region
+    rec = model_recommendation.recommend(inp)["workloads"]["support-agent"]
+    assert rec["model_identity"]["model_key"] == "claude_haiku_5_5"
+    assert rec["invocation_model_id"] == "in.anthropic.claude-haiku-5-5"
+
+
 def test_govcloud_runtime_does_not_receive_a_global_haiku_profile():
     # Global profiles are unavailable in GovCloud; the us. Geo profile covers us-gov-* source Regions.
     inp = _input(_workload(requirements={"priority": "cost", "governance": ["guardrails"], "data_residency": "global_allowed"}))
