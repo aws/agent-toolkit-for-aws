@@ -45,7 +45,7 @@ Part of [DSQL Development Guide](../development-guide.md).
 **Best practices:**
 
 - Keep authentication tokens in memory only; discard after use
-- Regenerate token on connection errors
+- Regenerate the token only on a `Signature expired` hint; otherwise a fresh token will not help — see [troubleshooting.md](../troubleshooting.md#connection-and-authorization)
 - Monitor token generation failures
 - Set connection timeouts appropriately
 
@@ -122,11 +122,10 @@ For production applications:
 **CloudTrail integration:**
 
 - Enable CloudTrail logging for DSQL API calls
-- Monitor token generation patterns
 - Track cluster configuration changes
 - Set up alerts for suspicious activity
 
-**Recommended setup:** Enable a CloudTrail trail with data events for DSQL API calls.
+**Recommended setup:** Enable a CloudTrail trail with data events for DSQL connection attempts (`DbConnect` / `DbConnectAdmin`). A trail logs only management events until you add a data-event selector, and data events are charged separately (see [AWS CloudTrail pricing](https://aws.amazon.com/cloudtrail/pricing/)).
 
 **Prerequisite:** The target S3 bucket MUST have SSE-KMS encryption enabled with a bucket policy restricting access to the CloudTrail service principal. The policy MUST include `aws:SourceArn` and `aws:SourceAccount` condition keys to prevent confused-deputy attacks (any other AWS account that knows the bucket name could otherwise direct CloudTrail to write forged logs into your bucket):
 
@@ -189,6 +188,18 @@ aws cloudtrail create-trail \
   --cloud-watch-logs-log-group-arn arn:aws:logs:us-east-1:123456789012:log-group:CloudTrail/DefaultLogGroup:* \
   --cloud-watch-logs-role-arn arn:aws:iam::123456789012:role/CloudTrail_CloudWatchLogs_Role
 
+# Log DSQL connection attempts, which are data events (off by default, charged
+# separately). Advanced selectors replace the trail's default selector, so the
+# management-events selector keeps the control-plane events logged.
+aws cloudtrail put-event-selectors \
+  --trail-name dsql-audit-trail \
+  --advanced-event-selectors '[
+    {"Name": "Log all management events",
+     "FieldSelectors": [{"Field": "eventCategory", "Equals": ["Management"]}]},
+    {"Name": "Log DSQL Data Events",
+     "FieldSelectors": [{"Field": "eventCategory", "Equals": ["Data"]},
+                        {"Field": "resources.type", "Equals": ["AWS::DSQL::Cluster"]}]}]'
+
 aws cloudtrail start-logging --name dsql-audit-trail
 ```
 
@@ -200,7 +211,9 @@ aws logs associate-kms-key \
   --log-group-name CloudTrail/DefaultLogGroup \
   --kms-key-id arn:aws:kms:us-east-1:123456789012:key/<key-id>
 
-# Create a metric filter for failed authentication attempts
+# Create a metric filter for failed authentication attempts.
+# Unverified: the errorCode a failed DbConnect data event carries has not been
+# checked; confirm it against a real failed connection before relying on this.
 aws logs put-metric-filter \
   --log-group-name CloudTrail/DefaultLogGroup \
   --filter-name DSQLFailedAuth \

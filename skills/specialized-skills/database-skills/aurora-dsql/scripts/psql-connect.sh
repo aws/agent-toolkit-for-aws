@@ -16,25 +16,27 @@ set -euo pipefail
 
 # psql-connect.sh - Connect to Aurora DSQL using psql with IAM auth
 #
-# Usage: ./psql-connect.sh [CLUSTER_ID|--cluster CLUSTER_ID] [--region REGION] [--user USER] [--admin] [--ai-model MODEL_ID] [--command "SQL" | --script PATH]
+# Usage: ./psql-connect.sh [CLUSTER_ID|--cluster CLUSTER_ID] [--region REGION] (--user ROLE | --admin) [--ca-file PATH] [--ai-model MODEL_ID] [--command "SQL" | --script PATH]
 #
 # Examples:
-#   ./psql-connect.sh --cluster abc123def456 --ai-model claude-opus-4-6
-#   ./psql-connect.sh abc123def456 --ai-model claude-opus-4-6 --region us-west-2
+#   ./psql-connect.sh --cluster abc123def456 --user app_reader --ai-model claude-opus-4-6
+#   ./psql-connect.sh abc123def456 --user app_reader --ai-model claude-opus-4-6 --region us-west-2
 #   ./psql-connect.sh --cluster abc123def456 --admin
-#   ./psql-connect.sh --cluster abc123def456 --command "SELECT * FROM entities LIMIT 5"
-#   ./psql-connect.sh --cluster abc123def456 --script ./migration.sql   # multi-statement file
+#   ./psql-connect.sh --cluster abc123def456 --user app_reader --command "SELECT * FROM entities LIMIT 5"
+#   ./psql-connect.sh --cluster abc123def456 --admin --script ./migration.sql   # multi-statement file
 
 CLUSTER_ID="${CLUSTER:-}"
 REGION="${REGION:-${AWS_REGION:-us-east-1}}"
 # Note: avoid using bare `USER` here — bash sets it automatically to the login
 # user, and overwriting it would clobber that for child processes.
-DB_USER_NAME="${DB_USER:-admin}"
+# There is no default role: the caller picks --user ROLE, DB_USER or --admin.
+DB_USER_NAME="${DB_USER:-}"
+USER_FLAG=""
 ADMIN=false
 COMMAND=""
 SCRIPT_FILE=""
 AI_MODEL=""
-SKIP_CERT_VERIFY=false
+CA_FILE=""
 
 # require_value FLAG NEXT — validate that a value-taking flag has a non-empty,
 # non-flag argument following it. Aborts with a clean error otherwise.
@@ -91,6 +93,7 @@ while [[ $# -gt 0 ]]; do
     --user)
       require_value "$1" "${2:-}"
       DB_USER_NAME="$2"
+      USER_FLAG="$2"
       shift 2
       ;;
     --admin)
@@ -117,9 +120,10 @@ while [[ $# -gt 0 ]]; do
       AI_MODEL="$2"
       shift 2
       ;;
-    --skip-cert-verify)
-      SKIP_CERT_VERIFY=true
-      shift
+    --ca-file)
+      require_value "$1" "${2:-}"
+      CA_FILE="$2"
+      shift 2
       ;;
     --)
       # End-of-options sentinel — remaining args are positional.
@@ -131,7 +135,7 @@ while [[ $# -gt 0 ]]; do
       break
       ;;
     -h|--help)
-      echo "Usage: $0 [CLUSTER_ID|--cluster CLUSTER_ID] [--region REGION] [--user USER] [--admin] [--command SQL | --script PATH]"
+      echo "Usage: $0 [CLUSTER_ID|--cluster CLUSTER_ID] [--region REGION] (--user ROLE | --admin) [--ca-file PATH] [--command SQL | --script PATH]"
       echo ""
       echo "Connect to Aurora DSQL using psql with IAM authentication."
       echo ""
@@ -141,19 +145,26 @@ while [[ $# -gt 0 ]]; do
       echo "Options:"
       echo "  --cluster ID       Cluster identifier (alternative to positional argument)"
       echo "  --region REGION    AWS region (default: \$REGION or \$AWS_REGION or us-east-1)"
-      echo "  --user USER        Database user (default: \$DB_USER or 'admin')"
-      echo "  --admin            Generate IAM admin auth token (uses generate-db-connect-admin-auth-token)"
+      echo "  --user ROLE        Database role to connect as (or \$DB_USER); gets a dsql:DbConnect"
+      echo "                     token, or an admin token for the role 'admin'"
+      echo "  --admin            Connect as the admin role with an IAM admin auth token."
+      echo "                     One of --user, \$DB_USER or --admin is required."
       echo "  --command SQL, -c  Execute one SQL statement and exit (single-statement; chained semicolons rejected)"
-      echo "  --script PATH, -f  Run a multi-statement SQL file via 'psql -f' (no semicolon guard)"
+      echo "  --script PATH, -f  Run a multi-statement SQL file via 'psql -f' (no semicolon guard;"
+      echo "                     a file with any backslash is rejected)"
+      echo "  --ca-file PATH     Verify the server certificate against this CA file instead of"
+      echo "                     the OS trust store (sslrootcert=system needs libpq 16 or later)."
+      echo "                     PGSSLROOTCERT and PGSSLMODE are ignored. If psql reports"
+      echo "                     'certificate verify failed' or 'root certificate file \"system\""
+      echo "                     does not exist', do not lower sslmode: save the Amazon Root CAs"
+      echo "                     to a file and pass it here (see references/troubleshooting.md)."
       echo "  --ai-model ID      AI model identifier appended to application_name (e.g. claude-opus-4-6)"
-      echo "  --skip-cert-verify Downgrade TLS to sslmode=require (encrypt only; vulnerable to MITM)."
-      echo "                     Do NOT use in production."
       echo "  -h, --help         Show this help message"
       echo ""
       echo "Environment Variables:"
       echo "  CLUSTER            Default cluster identifier"
       echo "  REGION             Default AWS region"
-      echo "  DB_USER            Default database user"
+      echo "  DB_USER            Database role when --user is not given (no default)"
       exit 0
       ;;
     -*)
@@ -184,6 +195,25 @@ if [[ ! "$CLUSTER_ID" =~ ^[a-z0-9]+$ ]]; then
   exit 1
 fi
 
+# Pick the database role. There is no default: admin would hand out the admin
+# token unasked, and DSQL has no built-in scoped role to fall back to.
+if [[ "$ADMIN" == "true" ]]; then
+  if [[ -n "$USER_FLAG" && "$USER_FLAG" != "admin" ]]; then
+    echo "Error: --admin connects as the admin role; it cannot be combined with --user $USER_FLAG." >&2
+    exit 1
+  fi
+  DB_USER_NAME=admin
+elif [[ -z "$DB_USER_NAME" ]]; then
+  echo "Error: no database role given. Pass --user ROLE (or set DB_USER) to connect as a scoped role," >&2
+  echo "  or --admin to connect as the admin role with an IAM admin auth token." >&2
+  exit 1
+fi
+
+if [[ -n "$CA_FILE" && ( ! -f "$CA_FILE" || ! -r "$CA_FILE" ) ]]; then
+  echo "Error: --ca-file '$CA_FILE' is not a readable regular file." >&2
+  exit 1
+fi
+
 # Build endpoint
 ENDPOINT="${CLUSTER_ID}.dsql.${REGION}.on.aws"
 
@@ -193,7 +223,8 @@ ENDPOINT="${CLUSTER_ID}.dsql.${REGION}.on.aws"
 # the script before the empty-token guard below could fire.
 echo "Generating IAM auth token for $ENDPOINT..." >&2
 
-if [[ "$ADMIN" == "true" ]]; then
+# The admin role only accepts an admin token; custom roles only a DbConnect token.
+if [[ "$ADMIN" == "true" || "$DB_USER_NAME" == "admin" ]]; then
   TOKEN_CMD=(aws dsql generate-db-connect-admin-auth-token --hostname "$ENDPOINT" --region "$REGION")
 else
   TOKEN_CMD=(aws dsql generate-db-connect-auth-token --hostname "$ENDPOINT" --region "$REGION")
@@ -215,23 +246,30 @@ fi
 echo "Connecting to $ENDPOINT as $DB_USER_NAME..." >&2
 echo "" >&2
 
+# conninfo_quote VALUE — quote a value for a libpq connection string.
+# Escapes one character at a time: the replacement string of ${v//p/r} is
+# quoted differently in bash 3.2/4.2 and 5.2, so it can't do this portably.
+conninfo_quote() {
+  local LC_ALL=C v="$1" out="" c
+  while [[ -n "$v" ]]; do
+    c="${v:0:1}"
+    v="${v:1}"
+    if [[ "$c" == "\\" || "$c" == "'" ]]; then
+      out+="\\"
+    fi
+    out+="$c"
+  done
+  printf "'%s'" "$out"
+}
+
 # DSQL requires TLS and rejects non-TLS connections. Default to verify-full
 # which validates the server certificate against DSQL's CA, preventing MITM
 # attacks. Point sslrootcert at the OS trust store so users don't need a
-# per-user ~/.postgresql/root.crt. Use --skip-cert-verify to downgrade to
-# require (encrypt only).
+# per-user ~/.postgresql/root.crt, or at --ca-file. There is no way to skip
+# verification. The settings go in the connection string, which beats
+# PGSSLMODE, PGSSLROOTCERT and a PGSERVICE service file.
 # See https://docs.aws.amazon.com/aurora-dsql/latest/userguide/accessing-psql.html
-if [[ "$SKIP_CERT_VERIFY" == "true" ]]; then
-  echo "WARNING: Certificate verification disabled. Connection is vulnerable to MITM attacks. Do NOT use in production." >&2
-  export PGSSLMODE=require
-else
-  export PGSSLMODE=verify-full
-  # libpq defaults to ~/.postgresql/root.crt — fall back to the OS trust store
-  # when the user has not provisioned a personal CA bundle. Honor any caller-
-  # supplied PGSSLROOTCERT (e.g., a corporate bundle) by not overwriting it.
-  : "${PGSSLROOTCERT:=system}"
-  export PGSSLROOTCERT
-fi
+CONNINFO="dbname=postgres sslmode=verify-full sslrootcert=$(conninfo_quote "${CA_FILE:-system}")"
 
 # Set application_name with AI model identifier if provided
 PGAPPNAME="dsql-skill"
@@ -245,12 +283,16 @@ if [[ -n "$AI_MODEL" ]]; then
 fi
 export PGAPPNAME
 
-# Sanitize --command input: reject multi-statement chaining and comment injection.
+# Sanitize --command input: reject psql meta-commands, multi-statement chaining
+# and comment injection.
 # psql -c runs a single command; allow at most ONE trailing semicolon.
+# psql dispatches meta-commands (\!, \copy, \i, \o, \set, ...) on a backslash,
+# and \! runs a local shell command — so a backslash reaching psql -c is a
+# local command-execution vector, not SQL.
 # This is a defense-in-depth measure — callers should also validate inputs.
-# Limitations: does not handle escaped quotes (\' or ''), dollar-quoted strings
-# ($$...$$), or all edge cases. For complex queries, use --script PATH instead
-# to pipe a multi-statement file via stdin without the semicolon guard.
+# The checks run on the raw string, so ';', '--' and '/*' are rejected even
+# inside string literals. For such SQL, write it to a file, review it and run
+# it with --script PATH, which has its own backslash check.
 if [[ -n "$COMMAND" && -n "$SCRIPT_FILE" ]]; then
   echo "Error: --command and --script are mutually exclusive." >&2
   exit 1
@@ -263,51 +305,55 @@ if [[ -n "$COMMAND" ]]; then
     echo "Error: --command is whitespace-only." >&2
     exit 1
   fi
-  # Reject newlines — sed processes the strip-quotes pipeline line by line, so a
-  # newline-spanning literal would defeat the multi-statement detector. Use
-  # --script for SQL that needs to span multiple lines.
+  # Reject newlines to keep --command to one line. Use --script for SQL that
+  # needs to span multiple lines.
   if [[ "$COMMAND" == *$'\n'* ]]; then
-    echo "Error: --command does not support newlines. Use --script PATH for multi-line SQL." >&2
+    echo "Error: --command does not support newlines. Write multi-line SQL to a file, review it, and run it with --script PATH." >&2
     exit 1
   fi
-  # Reject dollar-quoting which can interfere with single-quote stripping
+  # Reject dollar-quoting; use --script for SQL with dollar-quoted strings
   if echo "$COMMAND" | grep -qE '\$\$|\$[a-zA-Z_][a-zA-Z0-9_]*\$'; then
-    echo "Error: Dollar-quoting is not supported in --command. Use --script PATH for SQL with dollar-quoted strings." >&2
+    echo "Error: Dollar-quoting is not supported in --command. Write SQL with dollar-quoted strings to a file, review it, and run it with --script PATH." >&2
+    exit 1
+  fi
+  # Reject psql meta-commands. psql -c runs a backslash command only when the
+  # string starts with one; anywhere else the backslash is sent to the server
+  # as SQL. Leading whitespace is trimmed first to be conservative.
+  lead="${COMMAND#"${COMMAND%%[![:space:]]*}"}"
+  if [[ "$lead" == '\'* ]]; then
+    echo "Error: psql meta-commands (backslash-prefixed, such as \\!, \\copy, \\i, \\o) are not allowed in --command." >&2
     exit 1
   fi
 
-  # Reject multi-statement chaining (semicolons outside string/identifier
-  # literals, ignoring an optional trailing whitespace/semicolon at the end).
-  # Strip in this order: (1) collapse SQL-standard doubled-quote escapes ('')
-  # so the next pass treats them as empty literals; (2) strip single-quoted
-  # string literals; (3) strip double-quoted identifiers; (4) trim a single
-  # trailing semicolon. Any semicolon that survives is genuine statement
-  # chaining.
-  stripped=$(echo "$COMMAND" \
-    | sed "s/''//g" \
-    | sed "s/'[^']*'//g" \
-    | sed 's/"[^"]*"//g' \
-    | sed -E 's/[[:space:]]*;[[:space:]]*$//')
-  if echo "$stripped" | grep -q ';'; then
-    echo "Error: Multiple SQL statements are not allowed in --command. Use --script PATH for multi-statement input." >&2
+  # Reject statement chaining and comments by checking the raw string, not a
+  # quote-stripped copy: the server splits a simple query only on ';', and
+  # quote stripping in shell cannot match the server's lexer (E'' escapes,
+  # "identifiers", dollar tags). Drop one trailing ';' (plus whitespace), then
+  # reject any ';', '--' or '/*' left anywhere, including inside literals.
+  # Use --script PATH for SQL that needs any of these.
+  body="${COMMAND%"${COMMAND##*[![:space:]]}"}"
+  body="${body%;}"
+  if [[ "$body" == *';'* ]]; then
+    echo "Error: ';' is only allowed as one trailing semicolon in --command (also inside string literals). Write multiple statements to a file, review it, and run it with --script PATH." >&2
     exit 1
   fi
-  # Reject SQL comment sequences that could hide injected code
-  if echo "$stripped" | grep -qE -- '--|/\*'; then
-    echo "Error: SQL comments (-- or /*) are not allowed in --command. Use --script PATH if you need comments." >&2
+  if [[ "$body" == *'--'* || "$body" == *'/*'* ]]; then
+    echo "Error: '--' and '/*' are not allowed anywhere in --command (also inside string literals). Remove the comments, or write the SQL to a file, review it, and run it with --script PATH." >&2
     exit 1
   fi
 
   # Execute command and exit
-  exec env PGPASSWORD="$TOKEN" psql \
+  PGPASSWORD="$TOKEN" exec psql -X \
     -h "$ENDPOINT" \
     -U "$DB_USER_NAME" \
-    -d postgres \
+    -d "$CONNINFO" \
     -c "$COMMAND"
 elif [[ -n "$SCRIPT_FILE" ]]; then
   # Multi-statement file mode — no semicolon guard. Caller is responsible for
   # the contents of the file; build the SQL with safe_query.build() upstream
-  # whenever values come from untrusted input.
+  # whenever values come from untrusted input. psql runs an unquoted backslash
+  # as a meta-command (\! starts a local shell), at the start of a line or
+  # after SQL on the same line, so any backslash in the file is rejected.
   if [[ ! -f "$SCRIPT_FILE" ]]; then
     echo "Error: --script path '$SCRIPT_FILE' is not a regular file." >&2
     exit 1
@@ -316,17 +362,28 @@ elif [[ -n "$SCRIPT_FILE" ]]; then
     echo "Error: --script file '$SCRIPT_FILE' is not readable." >&2
     exit 1
   fi
-  exec env PGPASSWORD="$TOKEN" psql \
+  # In the C locale grep reads bytes: in a GBK, GB18030 or Big5 locale it
+  # takes a backslash byte after a lead byte as part of one character, while
+  # psql still runs it as a meta-command.
+  if backslash_line=$(LC_ALL=C grep -n -m1 -F '\' "$SCRIPT_FILE"); then
+    echo "Error: --script file '$SCRIPT_FILE' has a backslash on line ${backslash_line%%:*}." >&2
+    echo "  psql runs an unquoted backslash as a meta-command (such as \\!, \\copy, \\i, \\o)," >&2
+    echo "  even after SQL on the same line. Meta-commands are not valid DSQL: remove them." >&2
+    echo "  If you need psql meta-commands, run plain psql yourself; this script does not run them." >&2
+    echo "  For a backslash inside a string literal, run that statement with --command." >&2
+    exit 1
+  fi
+  PGPASSWORD="$TOKEN" exec psql -X \
     -P pager=off \
     -v ON_ERROR_STOP=1 \
     -h "$ENDPOINT" \
     -U "$DB_USER_NAME" \
-    -d postgres \
+    -d "$CONNINFO" \
     -f "$SCRIPT_FILE"
 else
   # Interactive session
-  exec env PGPASSWORD="$TOKEN" psql \
+  PGPASSWORD="$TOKEN" exec psql -X \
     -h "$ENDPOINT" \
     -U "$DB_USER_NAME" \
-    -d postgres
+    -d "$CONNINFO"
 fi
