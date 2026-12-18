@@ -23,7 +23,7 @@ Then launch Codex and run `/plugins` to browse and install the **aws-core** plug
 
 ### Kiro
 
-In the Kiro IDE, open the **Powers** panel, choose **Add power from GitHub**, and enter:
+Install it from [kiro.dev/powers](https://kiro.dev/powers/#aws-core). Or, in the Kiro IDE, open the **Powers** panel, choose **Add power from GitHub**, and enter:
 
 ```
 https://github.com/aws/agent-toolkit-for-aws/tree/main/plugins/aws-core

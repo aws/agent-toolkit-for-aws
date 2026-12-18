@@ -113,7 +113,7 @@ In the Devin web app, choose **Customize → Plugins → Add plugin → From rep
 
 ### Kiro
 
-**Option A: install the aws-core power (recommended).** In the Kiro IDE, open the **Powers** panel, choose **Add power from GitHub**, and enter:
+**Option A: install the aws-core power (recommended).** Open [aws-core on kiro.dev/powers](https://kiro.dev/powers/#aws-core) and install it in Kiro. Or, in the Kiro IDE, open the **Powers** panel, choose **Add power from GitHub**, and enter:
 
 ```
 https://github.com/aws/agent-toolkit-for-aws/tree/main/plugins/aws-core
