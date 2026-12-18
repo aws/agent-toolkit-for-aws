@@ -15,6 +15,7 @@ see a new `skills/shared/` file no skill vendors yet — adding one here means t
 
 | Vendored path                      | Canonical source                                 |
 | ---------------------------------- | ------------------------------------------------ |
+| `ai/ai-security-core.md`           | `skills/shared/ai/ai-security-core.md`           |
 | `ai/bedrock-endpoint-policy.md`    | `skills/shared/ai/bedrock-endpoint-policy.md`    |
 | `ai/bedrock-pricing.json`          | `skills/shared/ai/bedrock-pricing.json`          |
 | `ai/bedrock-pricing-cache.md`      | `skills/shared/ai/bedrock-pricing-cache.md`      |
@@ -30,7 +31,11 @@ This skill vendors the DSL interpreter contract, the Bedrock endpoint policy
 provider-neutral Bedrock pricing cache, and the Anthropic/OpenAI model-selection catalogs
 read by `scripts/model_recommendation.py`, plus the Bedrock IAM policy generator
 (`ai/iam_policy.py`, with the `ai/model_catalog.py` it imports by path) that the POC shapes run to
-emit the task/function/job role's Bedrock statements (`decision-refs/poc-shapes.md`). The catalogs are themselves rendered from
+emit the task/function/job role's Bedrock statements (`decision-refs/poc-shapes.md`). It also vendors
+the canonical Bedrock security posture (`ai/ai-security-core.md`) — the Guardrail, invocation-logging,
+network-isolation, least-privilege-IAM (`GuardrailIdentifier`), EU-AI-Act and NIST/ISO posture that the
+design names and the POC applies for a model-bearing Bedrock unit, keyed to the run's `compliance`
+answer (baseline-recommended always, escalated when `compliance` names a framework). The catalogs are themselves rendered from
 `skills/shared/ai/models/bedrock-model-registry.json` by `tools/build-model-catalogs.py`: change the
 registry, rebuild, then sync. Both the registry and the tool live in the plugin repository; a
 standalone install of this skill carries only the rendered catalogs. It does not vendor the shared state schema

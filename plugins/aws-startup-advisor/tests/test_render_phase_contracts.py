@@ -371,7 +371,7 @@ def test_every_new_clarify_question_names_a_decision_and_a_consumer() -> None:
     rows = clarify_question_rows()
     ids = [row["question_id"].strip("`") for row in rows]
     assert len(ids) == len(set(ids))
-    assert len(ids) == 20
+    assert len(ids) == 21  # +1: global.vertical (CQ0, vertical-industry layer PR C)
     for row in rows:
         assert row["decision_changed"], row
         assert row["Consumer"], row

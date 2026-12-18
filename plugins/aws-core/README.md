@@ -21,6 +21,16 @@ codex plugin marketplace add aws/agent-toolkit-for-aws
 
 Then launch Codex and run `/plugins` to browse and install the **aws-core** plugin.
 
+### Kiro
+
+Install it from [kiro.dev/powers](https://kiro.dev/powers/#aws-core). Or, in the Kiro IDE, open the **Powers** panel, choose **Add power from GitHub**, and enter:
+
+```
+https://github.com/aws/agent-toolkit-for-aws/tree/main/plugins/aws-core
+```
+
+The power adds the AWS MCP Server, the skills, the AWS agent rules as steering, and a secret-safety hook (Kiro CLI 3.9.0 or later).
+
 ## What's included
 
 ### AWS MCP Server

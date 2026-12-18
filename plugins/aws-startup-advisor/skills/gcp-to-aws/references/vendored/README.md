@@ -24,6 +24,7 @@ if this skill needs one, add the copy **and** a row in the table below.
 | --------------------------------------- | ----------------------------------------------------- |
 | `workshop/workshop-invariants.md`       | `skills/shared/workshop/workshop-invariants.md`       |
 | `estimate/cost-export-inputs.md`        | `skills/shared/estimate/cost-export-inputs.md`        |
+| `estimate/ri-sp-eligibility.md`         | `skills/shared/estimate/ri-sp-eligibility.md`         |
 | `estimate/commitment-discount-ranges.json` | `skills/shared/estimate/commitment-discount-ranges.json` |
 | `migration/upfront-credits.md`          | `skills/shared/migration/upfront-credits.md`          |
 | `migration/aws-sign-in-nudge.md` | `skills/shared/migration/aws-sign-in-nudge.md` |

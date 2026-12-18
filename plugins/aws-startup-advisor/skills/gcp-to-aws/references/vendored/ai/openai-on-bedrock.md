@@ -376,7 +376,7 @@ purpose. Long-context rates apply to all input and output tokens of a request ab
 | Model   | Short context ≤272K (in · cache read · out) | Long context >272K (in · cache read · out) | Notes                                    |
 | ------- | ------------------------------------------- | ------------------------------------------ | ---------------------------------------- |
 | GPT-5.5 | 5.50 · 0.55 · 33.00                         | 11.00 · 1.10 · 49.50                       | no cache-write rate published            |
-| GPT-5.4 | 2.75 · 0.275 · 16.50                        | 5.50 · 0.55 · 24.75                        | GovCloud (US-West) short: 3.375 · 0.3375 · 20.25 |
+| GPT-5.4 | 2.75 · 0.275 · 16.50                        | 5.50 · 0.55 · 24.75                        | GovCloud (US-West) short: 3.30 · 0.33 · 19.80 (price list, authoritative; card still lists 3.375 · 0.3375 · 20.25 — live conflict) |
 
 > **The Luna "blog discrepancy" resolved differently than first recorded.** The AWS News Blog's 0.20 / 1.20 is not
 > an error — it is the **Global CRIS** rate, now published on the Luna card. An earlier revision of this file said
@@ -507,3 +507,11 @@ This model family is moving fast (two GA waves and a repricing inside 10 weeks).
    (>272K) price tier, implicit prompt caching on runtime Responses, and a GovCloud (US-West) GPT-5.4 rate of
    3.375 · 20.25. Earlier "mantle-only / no CRIS / 272K / no long-context tier" claims for these two models were
    stale and are corrected throughout this file.
+10. **2026-12-17 refresh — GPT-5.4 GovCloud rate re-verified against the price list.** The proprietary OpenAI
+    models are now in the AWS Price List API; the GPT-5.4 GovCloud (US-West) short-context rate reads 3.30 · 0.33 ·
+    19.80 per 1M tokens (service `AmazonBedrock`, region us-gov-west-1, usage types
+    `UGW1-openai.gpt-5.4-mantle-{input,output,cache-read}-tokens-standard`, publication 2026-12-11). The GPT-5.4
+    model card, read the same day, still lists 3.375 · 0.3375 · 20.25 (the figure item 9 recorded on 2026-11-06).
+    The two AWS sources disagree — a live card-vs-price-list conflict, like GPT-5.6 Sol. The price list is
+    authoritative for the billed rate, so the cached GovCloud rate is 3.30 · 0.33 · 19.80; the table above and
+    `bedrock-pricing.json` carry the price-list figure.

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/hooks.schema.json",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "command": "python3",
+        "args": ["${PLUGIN_ROOT}/scripts/secret-safety-hook.py"]
+      }
+    ]
+  }
+}

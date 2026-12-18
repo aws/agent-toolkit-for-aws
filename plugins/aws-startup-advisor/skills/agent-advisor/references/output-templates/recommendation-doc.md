@@ -79,6 +79,26 @@ invocation/CRIS ID or TODO, joint-decision reasoning, compatibility groups, arch
 State that runnable account access is established only when the live probe passed. For migrate,
 include "see the llm-to-bedrock skill for pricing".>
 
+## 9b. Bedrock security posture (model-bearing units only — omit entirely when no unit calls a model)
+
+<The Bedrock security controls recommended for every model-bearing unit, per
+`references/vendored/ai/ai-security-core.md`, keyed to the run's `compliance` answer (read from
+`answers.json`; no new `design.json` field). Baseline
+(recommended on every model-bearing recommendation): a Bedrock Guardrail with a prompt-attack filter,
+model-invocation logging to a KMS-encrypted sink, and a per-principal token budget + throttle on the
+Bedrock spend (free). When `compliance` names a framework (anything other than `none`): add the
+managed-PII/PHI filter, `bedrock-runtime` VPC interface endpoints, a customer-managed KMS key on the
+guardrail and AgentCore memory, invocation-logging retention, and — when EU users or GDPR are in scope —
+the EU AI Act obligations and the NIST AI RMF / ISO 42001 crosswalk (Parts 7–8). State that the
+generated POC's IAM is intentionally unconditioned (the `iam_policy.py` CLI emits no
+`bedrock:GuardrailIdentifier` pin) and that private-beta/production readiness requires creating the
+Guardrail and enforcing it per Part 4 — **IAM-pinned on the native `converse`/`invoke` paths** (the
+Allow `ArnLike` + its paired `ArnNotLike` Deny + an `ApplyGuardrail` grant) and **applied with the
+`ApplyGuardrail` API in application code on the `messages` / OpenAI-compatible / `mantle_*` paths**,
+where the `GuardrailIdentifier` key is not honoured — so a call that omits the guardrail fails closed.
+The Maturity and launch readiness section lists a model-bearing Guardrail as a required control
+(`references/decision-refs/maturity-readiness.md`). One paragraph; do not restate the full control table.>
+
 ## 10. Cost magnitude
 
 <When estimate.json.model_spend_dominates is true, the first sentence of this section is "Model spend dominates: about N% of the estimated monthly cost" (N = 100 × model_share_of_total) and name the token levers from cost-levers.md (model tier routing, prompt caching, batch inference) before the table.>
