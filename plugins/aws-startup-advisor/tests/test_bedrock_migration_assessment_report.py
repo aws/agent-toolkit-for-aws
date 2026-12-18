@@ -223,6 +223,393 @@ def test_the_digest_covers_the_document_with_its_own_value_blanked(tmp_path: Pat
     assert meta == hashlib.sha256(blank.encode("utf-8")).hexdigest()
 
 
+# --------------------------------------------------------------------------- AI security posture (compliance)
+
+def _set_compliance(run: Path, regimes: list[str]) -> None:
+    _edit(run / "preferences.json", lambda d: d["design_constraints"]["compliance"].update(value=regimes))
+
+
+def test_a_compliance_run_adds_the_security_appendix_that_passes_both_checks(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")  # estimate-only: flipping compliance here needs no guardrail re-render
+    _set_compliance(run, ["pci", "hipaa"])
+    code, out = _cli("write", str(run))
+    assert code == 0 and out["ok"] and "appendix-security" in out["sections"], out
+    code, out = _cli("check", str(run))
+    assert code == 0 and out["ok"], out
+    text = _html(run)
+    assert '<section id="appendix-security">' in text and ">AI security posture<" in text
+    assert "bedrock:GuardrailIdentifier" in text and "bedrock:ApplyGuardrail" in text
+    assert "cardholder data" in text and "health identifiers" in text  # pci + hipaa managed-PII widening
+    assert 'href="#appendix-security"' in text  # linked from the table of contents
+    proc = subprocess.run([sys.executable, str(PLUGIN_VALIDATOR), str(run / "migration-report.html"), "--mode", "ai_only",
+                           "--estimation-ai", str(run / "estimation-ai.json"), "--migration-dir", str(run)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_no_compliance_run_has_no_security_appendix(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-generate-same-model")  # compliance is ["none"]
+    assert "appendix-security" not in REPORT.plan(run)["sections"]
+    REPORT.write(run, None)
+    assert '<section id="appendix-security">' not in _html(run)
+
+
+def test_the_security_appendix_phrasing_switches_on_whether_artifacts_exist(tmp_path: Path) -> None:
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))  # estimate-only: no generation-ai.json
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    assert not ctx["generated"]
+    estimate_only = REPORT.render_security(ctx)
+    assert "will create" in estimate_only and "will pin" in estimate_only
+    assert "Generate the migration artifacts for the costed breakdown" in estimate_only
+    ctx["generated"] = True
+    ctx["guardrail"] = {"created": True, "pinned": True}  # a conditionable route was generated
+    generated = REPORT.render_security(ctx)
+    assert "setup_bedrock.sh</code> creates it" in generated and "pins the" in generated
+    assert "README's hardening section" in generated
+
+
+def test_an_unknown_compliance_answer_adds_no_security_appendix(tmp_path: Path) -> None:
+    # "unknown" is not a regime (generate-ai.py drops it alongside "none"), so it builds no guardrail
+    # and warrants no security appendix — the report must not imply a posture the run never produced.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["unknown"]
+    assert REPORT._regimes(ctx["data"]["preferences.json"]) == []
+    assert "appendix-security" not in REPORT.sections_for(ctx)
+
+
+def test_a_compat_only_compliance_run_creates_the_guardrail_but_claims_no_pin(tmp_path: Path) -> None:
+    # Guardrail created (bedrock:ApplyGuardrail) but no bedrock:GuardrailIdentifier in the policy:
+    # the appendix must credit the guardrail yet say it is enforced in app code, not pinned by IAM.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    ctx["generated"] = True
+    ctx["guardrail"] = {"created": True, "pinned": False}
+    html = REPORT.render_security(ctx)
+    assert "setup_bedrock.sh</code> creates it" in html            # the guardrail is created
+    assert "does <strong>not</strong> pin" in html and "enforced in application code" in html
+    assert "pins the <code>bedrock:GuardrailIdentifier" not in html  # no false IAM-denial claim
+    assert "embedding / reranking model" in html  # F12: the no-pin reason includes embedding routes
+
+
+def test_a_mantle_only_compliance_run_claims_no_guardrail_and_no_pin(tmp_path: Path) -> None:
+    # Mantle-only generated run: no guardrail was created and nothing is pinned, so the appendix must
+    # not claim setup_bedrock.sh creates a guardrail or that iam-policy.json pins the condition.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    ctx["generated"] = True
+    ctx["guardrail"] = {"created": False, "pinned": False}
+    html = REPORT.render_security(ctx)
+    assert "is <strong>not</strong> generated for this run" in html
+    assert "setup_bedrock.sh</code> creates it" not in html
+    assert "pins the <code>bedrock:GuardrailIdentifier" not in html
+    assert "bedrock:ApplyGuardrail" in html  # the recommended application-code enforcement path
+
+
+def test_a_mixed_compliance_run_names_the_routes_the_guardrail_does_not_cover(tmp_path: Path) -> None:
+    # A mixed plan pins its native routes but leaves compat/embedding routes unconditioned
+    # (BedrockInvokeModelUnguarded). The appendix must not claim every call is covered — it names
+    # those routes, matching the Generate disclosures, so the posture is not overstated (F8).
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    ctx["generated"] = True
+    ctx["guardrail"] = {"created": True, "pinned": True, "mixed": True}
+    html = REPORT.render_security(ctx)
+    assert "attached to every direct model call" not in html  # no longer overstates coverage
+    assert "pinned on every native" not in html  # F9: not every native call is pinned
+    assert "pinned on the native <code>bedrock:InvokeModel</code> / Converse calls that" in html
+    assert "setup_bedrock.sh</code> creates it" in html
+    assert "any native route whose foundation-model ARN is shared with a compat route" in html
+    assert "enforced in application code, not by IAM" in html
+    # a fully-native pinned plan (no unconditioned statement) still says every call is covered
+    ctx["guardrail"] = {"created": True, "pinned": True}
+    assert "attached to every direct model call" in REPORT.render_security(ctx)
+
+
+def test_the_security_appendix_names_only_the_regimes_pii_widening(tmp_path: Path) -> None:
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["soc2"]
+    html = REPORT.render_security(ctx)
+    assert "managed-PII masking." in html  # soc2 does not widen the managed-PII set
+    assert "cardholder data" not in html and "health identifiers" not in html
+
+
+# --------------------------------------------------------------------------- Data-retention posture (ZDR, AQ2)
+
+def _ctx_with_retention(tmp_path: Path, mode: str | None, row_posture=None, rollup=None, compliance=None, sub="r", model_id=None):
+    ctx = REPORT.gather(_run(tmp_path / sub, "bma-estimate-measured"))
+    dc = ctx["data"]["preferences.json"]["design_constraints"]
+    if compliance is not None:
+        dc["compliance"]["value"] = compliance
+    if mode is not None:
+        dc["data_retention_mode"] = {"value": mode, "chosen_by": "user"}
+    arch = ctx["data"]["aws-design-ai.json"]["ai_architecture"]
+    if model_id is not None:
+        arch["bedrock_models"][0]["aws_model_id"] = model_id
+    if row_posture is not None:
+        arch["bedrock_models"][0]["retention_posture"] = row_posture
+    if rollup is not None:
+        arch["retention_posture"] = rollup
+    return ctx
+
+
+def test_retention_posture_is_silent_without_a_confirmed_mode_or_posture(tmp_path: Path) -> None:
+    # Base fixture: compliance ["none"], no data_retention_mode, no retention_posture → nothing to
+    # disclose, so the block is empty and (without a regime) the security appendix stays dropped.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    assert REPORT._retention_block(ctx) == ""
+    assert "appendix-security" not in REPORT.sections_for(ctx)
+
+
+def test_retention_posture_renders_without_a_compliance_regime(tmp_path: Path) -> None:
+    # Finding #2: AQ2 is regime-independent. A none-mode design with a per-target posture surfaces the
+    # retention posture in the security appendix even though no compliance regime was selected.
+    # The target is a genuinely none-capable model (gpt-oss, excluded from retention), so zdr_enforced
+    # is a posture the validator accepts — not a general OpenAI model, which it rejects under mode none.
+    ctx = _ctx_with_retention(tmp_path, "none", row_posture="zdr_enforced", rollup="zdr_enforced",
+                              model_id="openai.gpt-oss-120b")
+    assert REPORT._regimes(ctx["data"]["preferences.json"]) == []
+    assert "appendix-security" in REPORT.sections_for(ctx)
+    html = REPORT.render_security(ctx)
+    assert "Bedrock data-retention posture" in html
+    assert "<code>none</code>" in html and "zero data retention (ZDR) required" in html
+    assert "openai.gpt-oss-120b" in html and "runs under zero data retention" in html
+    assert "Overall posture:" in html
+    # no guardrail / IAM content without a regime — the section implies no unbuilt posture
+    assert "bedrock:GuardrailIdentifier" not in html and "ApplyGuardrail" not in html
+
+
+def test_retention_posture_is_fail_closed_for_a_non_none_mode(tmp_path: Path) -> None:
+    # aws_review: retention applies; the report must NOT assert ZDR/none and defers none-capability
+    # to abuse-detection.html.
+    ctx = _ctx_with_retention(tmp_path, "aws_review")
+    html = REPORT.render_security(ctx)
+    assert "<code>aws_review</code>" in html
+    assert "not assumed here" in html and "abuse-detection.html" in html
+    assert "runs under zero data retention" not in html
+
+
+def test_retention_posture_unknown_mode_discloses_only_with_a_recorded_posture(tmp_path: Path) -> None:
+    # unknown + no posture → silent. unknown + a recorded posture (a Covered Model flagged
+    # aws_review_required) → disclose with the not-confirmed caveat, but still no ZDR claim.
+    silent = _ctx_with_retention(tmp_path, "unknown", sub="silent")
+    assert REPORT._retention_block(silent) == ""
+    disclosed = _ctx_with_retention(tmp_path, "unknown", row_posture="aws_review_required", sub="disclosed")
+    html = REPORT.render_security(disclosed)
+    assert "not confirmed" in html and "no target was treated as running under zero data retention" in html
+    assert "retention applies, disclosed as aws_review" in html
+    assert "runs under zero data retention" not in html
+
+
+def test_retention_posture_null_row_under_none_is_not_asserted_as_zdr(tmp_path: Path) -> None:
+    # Fail-closed: a row left without a posture under mode none must read "not assessed", never ZDR.
+    ctx = _ctx_with_retention(tmp_path, "none", rollup="excluded_retention_required")
+    html = REPORT.render_security(ctx)
+    assert "not assessed for zero data retention" in html
+    assert "<code>us.openai.gpt-5.6-terra</code>: runs under zero data retention" not in html
+
+
+def test_retention_posture_names_excluded_and_trusted_program(tmp_path: Path) -> None:
+    excluded = _ctx_with_retention(tmp_path, "none", row_posture="excluded_retention_required", sub="excluded")
+    assert "excluded — requires retention" in REPORT.render_security(excluded)
+    exception = _ctx_with_retention(tmp_path, "none", row_posture="trusted_program_exception", sub="exception")
+    assert "trusted-access program (OpenAI ZDR / PSP / EFS / EDC)" in REPORT.render_security(exception)
+
+
+def test_retention_posture_appends_to_the_compliance_security_appendix(tmp_path: Path) -> None:
+    # With a regime, the guardrail/IAM posture AND the retention block both render.
+    ctx = _ctx_with_retention(tmp_path, "none", row_posture="zdr_enforced", rollup="zdr_enforced",
+                              compliance=["hipaa"], model_id="openai.gpt-oss-120b")
+    html = REPORT.render_security(ctx)
+    assert "bedrock:GuardrailIdentifier" in html            # regime posture kept
+    assert "Bedrock data-retention posture" in html         # retention appended
+    assert "runs under zero data retention" in html
+
+
+def test_retention_posture_renders_end_to_end_without_a_regime(tmp_path: Path) -> None:
+    # A no-regime generated run with a retention posture writes a report whose security appendix
+    # carries the retention block and still passes both the self-check and the plugin validator.
+    run = _run(tmp_path, "bma-generate-same-model")  # compliance ["none"]
+
+    def set_mode(d):
+        d["design_constraints"]["data_retention_mode"] = {"value": "aws_review", "chosen_by": "user"}
+
+    def mark(d):
+        d["ai_architecture"]["retention_posture"] = "aws_review_required"
+        for r in d["ai_architecture"]["bedrock_models"]:
+            r["retention_posture"] = "aws_review_required"
+
+    _edit(run / "preferences.json", set_mode)
+    _edit(run / "aws-design-ai.json", mark)
+    code, out = _cli("write", str(run))
+    assert code == 0 and out["ok"] and "appendix-security" in out["sections"], out
+    text = _html(run)
+    assert '<section id="appendix-security">' in text and "Bedrock data-retention posture" in text
+    assert "<code>aws_review</code>" in text and "retention applies, disclosed as aws_review" in text
+    assert 'href="#appendix-security"' in text  # linked from the table of contents
+    code, out = _cli("check", str(run))
+    assert code == 0 and out["ok"], out
+    proc = subprocess.run([sys.executable, str(PLUGIN_VALIDATOR), str(run / "migration-report.html"), "--mode", "ai_only",
+                           "--estimation-ai", str(run / "estimation-ai.json"), "--migration-dir", str(run)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+
+
+# --------------------------------------------------------------------------- AI regulatory posture (B2)
+
+def _set_ai_regime(run: Path, tier: str, applies: bool) -> None:
+    def change(d):
+        d.setdefault("design_constraints", {})["ai_regime"] = {
+            "value": {"eu_ai_act_tier": tier, "applies": applies}, "chosen_by": "user", "question_id": "AQ1"}
+    _edit(run / "preferences.json", change)
+
+
+def _add_residency_warning(run: Path) -> None:
+    # A high-risk run carries the B3 cross-region residency warning the design gate requires.
+    warning = {"service": "bedrock-runtime", "target_region": "us-east-1",
+               "nearest_available": "bedrock-runtime us-east-1 (single-Region profile)",
+               "impact": "a cross-region inference profile routes data out of the chosen Region; use an in-Region / "
+                         "single-Region profile to keep data residency for the EU AI Act"}
+    _edit(run / "aws-design-ai.json", lambda d: d["regional_warnings"].append(warning))
+
+
+def test_a_high_risk_run_adds_the_ai_regulatory_appendix_that_passes_both_checks(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")  # estimate-only: adding the wrapper re-renders no artifact
+    _set_ai_regime(run, "high_risk", True)
+    _add_residency_warning(run)  # the design gate (B3) requires it for a high-risk cross-region profile
+    code, out = _cli("write", str(run))
+    assert code == 0 and out["ok"] and "appendix-ai-regime" in out["sections"], out
+    code, out = _cli("check", str(run))
+    assert code == 0 and out["ok"], out
+    text = _html(run)
+    assert '<section id="appendix-ai-regime">' in text and ">AI regulatory posture<" in text
+    assert "high-risk" in text and "Art. 14" in text and "conformity-assessment partner" in text
+    assert 'href="#appendix-ai-regime"' in text  # linked from the table of contents
+    proc = subprocess.run([sys.executable, str(PLUGIN_VALIDATOR), str(run / "migration-report.html"), "--mode", "ai_only",
+                           "--estimation-ai", str(run / "estimation-ai.json"), "--migration-dir", str(run)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_a_limited_risk_run_shows_the_ai_disclosure_obligation(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")
+    _set_ai_regime(run, "limited", True)
+    REPORT.write(run, None)
+    text = _html(run)
+    assert '<section id="appendix-ai-regime">' in text and "limited-risk" in text
+    assert "Art. 50" in text and "AI-generated" in text and "TODO" not in text
+
+
+def test_a_minimal_out_of_scope_run_has_no_ai_regulatory_appendix(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")
+    _set_ai_regime(run, "minimal", False)  # applies: false -> EU AI Act out of scope
+    assert "appendix-ai-regime" not in REPORT.plan(run)["sections"]
+    REPORT.write(run, None)
+    assert '<section id="appendix-ai-regime">' not in _html(run)
+
+
+def test_a_fixture_without_an_ai_regime_wrapper_has_no_ai_regulatory_appendix(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-generate-same-model")  # no ai_regime key at all
+    assert "appendix-ai-regime" not in REPORT.plan(run)["sections"]
+
+
+def test_the_system_card_phrasing_switches_on_whether_artifacts_exist(tmp_path: Path) -> None:
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))  # estimate-only: no generation-ai.json
+    ctx["data"]["preferences.json"].setdefault("design_constraints", {})["ai_regime"] = {
+        "value": {"eu_ai_act_tier": "high_risk", "applies": True}, "chosen_by": "user"}
+    assert not ctx["generated"]
+    estimate_only = REPORT.render_ai_regime(ctx)
+    assert "will record" in estimate_only and "generate the migration artifacts" in estimate_only
+    ctx["generated"] = True
+    generated = REPORT.render_ai_regime(ctx)
+    assert "ai-system-card.md</code> in the migration folder records" in generated
+
+
+def _regime_ctx(tmp_path: Path, compliance: list[str]):
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    prefs = ctx["data"]["preferences.json"]
+    prefs.setdefault("design_constraints", {})["ai_regime"] = {
+        "value": {"eu_ai_act_tier": "high_risk", "applies": True}, "chosen_by": "user"}
+    prefs["design_constraints"]["compliance"] = {"value": compliance, "chosen_by": "user"}
+    return ctx
+
+
+def test_high_risk_logging_control_is_a_user_step_when_no_posture_is_designed(tmp_path: Path) -> None:
+    # Q1.5 none -> no security posture, so the retention obligation is a step the user takes,
+    # not a description of a KMS-encrypted destination that does not exist.
+    text = REPORT.render_ai_regime(_regime_ctx(tmp_path, ["none"]))
+    assert "step you must take" in text and "security posture" not in text and "Art. 19" in text
+
+
+def test_high_risk_logging_control_uses_the_posture_when_a_regime_applies(tmp_path: Path) -> None:
+    text = REPORT.render_ai_regime(_regime_ctx(tmp_path, ["hipaa"]))
+    assert "KMS-encrypted, IAM-restricted destination of the security posture" in text
+
+
+def test_report_caveats_surface_under_assumptions(tmp_path: Path) -> None:
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"].setdefault("metadata", {})["report_caveats"] = [
+        "EU AI Act applicability was not confirmed by the user"]
+    assert "EU AI Act applicability was not confirmed by the user" in REPORT.render_assumptions(ctx)
+
+
+def test_a_minimal_in_scope_run_shows_the_reclassification_note(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")
+    _set_ai_regime(run, "minimal", True)  # applies: true -> in EU scope, minimal risk
+    assert "appendix-ai-regime" in REPORT.plan(run)["sections"]
+    REPORT.write(run, None)
+    text = _html(run)
+    assert '<section id="appendix-ai-regime">' in text and "minimal-risk" in text and "Re-classifying" in text
+
+
+# --------------------------------------------------------------------------- NIST / ISO framework mapping (slice 2)
+
+def test_the_security_appendix_names_the_nist_iso_framework_mapping(tmp_path: Path) -> None:
+    # The posture controls are mapped to the NIST AI RMF functions and ISO/IEC 42001, as a governance
+    # crosswalk (ai-security-core.md Part 8) — guidance, never a claimed certification.
+    ctx = REPORT.gather(_run(tmp_path, "bma-estimate-measured"))
+    ctx["data"]["preferences.json"]["design_constraints"]["compliance"]["value"] = ["hipaa"]
+    html = REPORT.render_security(ctx)
+    assert "Framework mapping" in html and "NIST AI RMF" in html and "ISO/IEC 42001" in html
+    for fn in ("Govern", "Measure", "Manage"):
+        assert fn in html, fn
+    # F1: the mapping is built from the controls actually rendered, each paired with an ISO/IEC
+    # 42001 clause — and it must not point the reader at a Part 8 crosswalk file they do not have.
+    for control in ("Guardrail", "least-privilege IAM", "model-invocation logging", "VPC endpoint"):
+        assert control in html, control
+    for clause in ("clause 8", "clause 9.1", "Annex A.6.2"):
+        assert clause in html, clause
+    assert "Part 8" not in html and "crosswalk" not in html
+    assert "not an ISO/IEC 42001 certification" in html  # a mapping, not an attestation
+
+
+def test_no_compliance_run_shows_no_framework_mapping(tmp_path: Path) -> None:
+    # The mapping lives in the security appendix, which a no-regime run never renders: additive, behavior-preserving.
+    run = _run(tmp_path, "bma-generate-same-model")  # compliance is ["none"]
+    REPORT.write(run, None)
+    assert "Framework mapping:" not in _html(run)
+
+
+def test_a_high_risk_run_names_the_cross_region_residency_obligation(tmp_path: Path) -> None:
+    # Slice 2 restates the design-time residency gate as a high-risk obligation with its mitigation.
+    text = REPORT.render_ai_regime(_regime_ctx(tmp_path, ["hipaa"]))
+    assert "cross-region inference" in text and ("residency" in text or "single-Region" in text)
+    assert "in-Region" in text or "disable cross-region inference" in text
+    # the regulatory posture intro names the NIST/ISO frameworks without pointing the reader at a
+    # Part 8 crosswalk file they do not have (F1)
+    assert "informed by the NIST AI RMF" in text and "ISO/IEC 42001" in text
+    assert "Part 8" not in text and "crosswalk" not in text
+
+
+def test_a_limited_risk_run_omits_the_residency_obligation(tmp_path: Path) -> None:
+    # Residency is a high-risk obligation; a limited-risk posture must not surface it (additive, tier-gated).
+    run = _run(tmp_path, "bma-estimate-measured")
+    _set_ai_regime(run, "limited", True)
+    REPORT.write(run, None)
+    regime = _html(run)
+    regime = regime[regime.index('id="appendix-ai-regime"'):]
+    assert "Data residency" not in regime
+
+
 # --------------------------------------------------------------------------- escaping
 
 def test_untrusted_strings_from_the_artifacts_are_escaped(tmp_path: Path) -> None:
@@ -450,6 +837,9 @@ def test_check_names_an_untouched_report_stale_when_a_section_is_added(tmp_path:
 # --------------------------------------------------------------------------- the Bedrock model-access section (PR 3 of #933)
 
 def _access(run: Path, *targets: dict, status: str, design_sha256: str | ... = ...) -> None:
+    # Record the sha256 of the current aws-design-ai.json as design_sha256 so section_state treats
+    # the result as current; a result for an older design renders the gate. Pass design_sha256
+    # explicitly to simulate a result for a different/earlier design.
     sha = hashlib.sha256((run / "aws-design-ai.json").read_bytes()).hexdigest() if design_sha256 is ... else design_sha256
     (run / "access-readiness.json").write_text(json.dumps({
         "ok": True, "check": "access", "status": status, "design_region": "us-east-1",
@@ -483,8 +873,8 @@ def test_access_section_shows_each_models_status_when_the_check_has_run(tmp_path
     section = _section_span(_html(run), "exec-access")
     assert "Model access readiness" in section  # the table caption
     assert "<code>us.anthropic.claude-sonnet-5</code>" in section and "Reachable now" in section
-    assert "<code>us.anthropic.claude-opus-4-5</code>" in section and "Account not authorized — contact AWS" in section
-    assert "Overall: Account not authorized — contact AWS" in section  # the most serious status
+    assert "<code>us.anthropic.claude-opus-4-5</code>" in section and "Request account access from AWS" in section
+    assert "Overall: Request account access from AWS" in section  # the most serious status
     # and it still passes both report-ai.py check and the plugin validator under the bedrock profile
     code, out = _cli("check", str(run))
     assert code == 0 and out["ok"], out
@@ -513,6 +903,20 @@ def test_a_change_to_access_readiness_makes_the_report_stale(tmp_path: Path) -> 
     assert REPORT.check(run)["ok"] is True
     _access(run, _target("gpt-4o", "us.anthropic.claude-sonnet-5", "needs_explicit_enable", "Not enabled yet."), status="needs_explicit_enable")
     assert [e["code"] for e in REPORT.check(run)["errors"]] == ["report_stale"]
+
+
+def test_a_design_change_renders_the_gate_in_the_ai_report_not_the_old_models_table(tmp_path: Path) -> None:
+    run = _run(tmp_path, "bma-estimate-measured")
+    _access(run, _target("gpt-4o", "us.anthropic.claude-sonnet-5", "enabled", "Reachable."), status="enabled")
+    # access-readiness.json now carries design_sha256 for the CURRENT aws-design-ai.json; changing
+    # the design after that (a re-run of Design, or a --map result with no design_sha256 at all)
+    # must drop back to the gate rather than keep showing the old design's model as reachable.
+    _edit(run / "aws-design-ai.json", lambda d: d.update(timestamp="2026-12-10T00:00:00Z"))
+    REPORT.write(run, None)
+    section = _section_span(_html(run), "exec-access")
+    assert "Model access has not been verified for this run" in section
+    assert "us.anthropic.claude-sonnet-5" not in section
+    assert "Reachable now" not in section
 
 
 @pytest.mark.parametrize("bad", [

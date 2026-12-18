@@ -83,6 +83,8 @@ _postconditions:
     _on_failure: _halt_and_inform
   - _assert: "terraform/baseline.tf has the Compliance-Conditional section (aws_config_* recorder/delivery/status, aws_securityhub_account, FSBP standards subscription) exactly when the normalized preferences compliance array contains soc2, pci, hipaa, or fedramp; a PCI DSS standards subscription exists only when it contains pci; no NIST 800-53 standards subscription exists regardless of compliance values"
     _on_failure: _halt_and_inform
+  - _assert: "terraform/compliance.tf exists exactly when the normalized preferences compliance array contains soc2, pci, hipaa, or fedramp (the deep-posture regimes; a none/unknown/empty or gdpr/ccpa-only estate emits no such file). When present it declares the regime's deeper posture above the baseline per compliance-core Part 4 — for example aws_config_conformance_pack plus the controls CQ1–CQ4 trigger (aws_macie2_account, aws_inspector2_enabler, aws_guardduty_detector_feature, Backup Vault Lock, aws_vpc_endpoint interface endpoints, a Security Hub CIS standards subscription) — and never re-declares a baseline.tf resource (the Config recorder, the GuardDuty detector, or the Security Hub account); CloudHSM, Network Firewall, and Shield Advanced appear only commented out. This gate is READ-ONLY: do not run a generator, edit .tf, or edit the verdict here"
+    _on_failure: _halt_and_inform
   - _assert: "terraform/variables.tf declares operations_email, billing_email, and security_email with no defaults and placeholder-rejecting validation blocks, and terraform/terraform.tfvars.example lists all three with TODO placeholders"
     _on_failure: _halt_and_inform
   - _validate_json: [validation-report.json]
@@ -282,7 +284,19 @@ This is **leftover Generate work**, before the read-only gate. The dispatched
 the interpreter runs the additional checks in the MAIN window **after the worker
 returns and before `_postconditions`**.
 
-0. Run the integration check (**required, blocking**), then let its script update the report:
+0. Run the integration check (**required, blocking**), then let its script update the report. On a
+   combined run, first run the bedrock-migration-assessment Access check against this run — before
+   the `report` command below — so the model-access section carries the per-model table for the
+   current design:
+   `python3 "<BMA_BASE>/scripts/access-check.py" "$MIGRATION_DIR" --availability "$BMA_DIR/model-availability.json" --region <target Region> --out "$MIGRATION_DIR/access-readiness.json"`
+   (`$MIGRATION_DIR` holds `aws-design-ai.json` and `preferences.json` after `accept`, which is all
+   it reads, and it makes no AWS call; `$BMA_DIR/model-availability.json` is the founder's capture
+   from the assessment's Access check — drop `--availability` when that file does not exist). Run it
+   every time: it rewrites `access-readiness.json` from the current `aws-design-ai.json`, so a
+   re-accepted design cannot leave an earlier run's models showing as reachable; with the capture the
+   rows show real reachability, without it they read "Not verified" (see
+   `references/vendored/report/report-integration-validation.md` § How the run directory gets
+   access-readiness.json):
 
    ```bash
    python3 "$PLUGIN_ROOT/scripts/integration-validation.py" write "$MIGRATION_DIR" --host heroku-to-aws

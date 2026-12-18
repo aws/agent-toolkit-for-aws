@@ -246,7 +246,7 @@ def test_discover_and_clarify_wiring() -> None:
     assert CONTROLLER.index("## Step 2c: Usage APIs") < CONTROLLER.index("## Step 2d: Preview") < CONTROLLER.index("## Step 3")
     assert "Step 2d wrote `migration-preview.json`" in CONTROLLER and "The preview names no Bedrock models or prices" in CONTROLLER
     fast = CLARIFY[CLARIFY.index("## Step 1.5"):CLARIFY.index("## Step 1.75")]
-    for rule in ("Always: Q1.5 and Q11", "Q7, unless measured usage answers it (its _Skip when_ rule). Q3 is never asked.",
+    for rule in ("Always: Q1.5, AQ1, AQ2 and Q11", "Q7, unless measured usage answers it (its _Skip when_ rule). Q3 is never asked.",
                  "does not report `models_extractable: true`",
                  "Q1 when `ai_framework_detected` is `null`, and Q6 when `ai_vision_detected` is `null`"):
         assert rule in fast, rule

@@ -308,6 +308,9 @@ default genuinely does not exist:
   "default", source: "default:Q2"}`. Never record silent "no requirements"; `["unknown"]`
   behaves like "none" for service selection but triggers the report compliance caveat. See
   `references/vendored/clarify/clarify-compliance.md`.
+- CQ0 (vertical) defaults to **general** — write `vertical: {value: "general", chosen_by:
+  "default", source: "default:CQ0"}`. A `preferences.json` with no `vertical` field is likewise
+  treated as `general` by every downstream consumer (Part 2b/3b add nothing for `general`).
 - Q7 defaults to 4 (flexible).
 - Q3 defaults to 2 ($1K–$5K) with a report caveat that spend was not confirmed.
 - Q3.5 and unresolved multi-instance conflicts fall back to their documented defaults
@@ -318,6 +321,28 @@ default genuinely does not exist:
 **Interpret answers** using the interpret rules in each fragment file. Apply early-exit rules
 triggered by answers (e.g., the multi-cloud row's correction to "yes" → `compute: "eks"`, Q8 →
 N/A).
+
+**Vertical question (CQ0, presented before Q2).** Present **CQ0** ("What industry or sector
+does this workload primarily serve?") from `references/vendored/clarify/clarify-compliance.md`
+as part of the essentials batch that carries Q2, ordered **before** Q2. Use its answer
+only to **pre-highlight** the matching Q2 regime option(s) (fintech → PCI, healthcare → HIPAA,
+govtech → FedRAMP, edtech → FERPA/COPPA note) — it never auto-confirms Q2, which the user still
+answers explicitly. CQ0 is ESSENTIAL-when-asked but defaults to `vertical: "general"` on skip,
+and is never inferred from discovery. Record `design_constraints.vertical` per
+`references/shared/schema-preferences.md`. When `vertical ≠ general`, `compliance-core.md`
+Part 2b biases any skipped CQ1–CQ4 answer and Part 3b adds the vertical control matrix that
+Generate emits and Estimate prices.
+
+**Compliance follow-up (fires only when Q2 resolves to a real regime).** When the interpreted
+`compliance.value` contains any regime other than `["unknown"]`/`[]` (i.e. soc2, pci, hipaa,
+fedramp, gdpr, and/or ccpa), present the compliance follow-up batch defined in
+`references/vendored/compliance/compliance-core.md` Part 1 — CQ1 data classification, CQ2 key
+management, CQ3 audit-log retention, CQ4 network isolation (and the optional CQ5 attestation) —
+as one additional ≤4-question batch after the essentials, before the Answer Recap. Record each
+answer under `design_constraints` per `references/shared/schema-preferences.md` (the CQ rows).
+These answers drive `compliance.tf`, the Estimate `compliance_posture` cost group, and the
+report's compliance posture block. When `compliance.value` is `["unknown"]` or `[]`, skip this
+batch entirely — never ask the follow-up on an unconfirmed regime.
 
 ## Gate 3 — The Answer Recap (Check Your Answers)
 

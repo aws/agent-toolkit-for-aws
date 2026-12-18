@@ -49,21 +49,23 @@ Each phase loads reference files on demand. To keep per-turn context manageable 
 
 `references/phase-load-manifest.json` lists what each phase route loads unconditionally and `mise run lint:phase-load-budget` measures it against this budget on every CI run (warn-only; `:strict` fails). Today every infra route is over:
 
-- Discover 2,932 lines (3.67x)
+- Discover 2,476 lines (3.1x)
 
-- Clarify 1,738 lines (2.17x)
+- Clarify 1,789 lines (2.24x)
 
-- Design 892 lines (1.11x)
+- Design 899 lines (1.12x)
 
-- Estimate 3,191 lines (3.99x)
+- Estimate 2,863 lines (3.58x)
 
-- Generate 1,649 lines (2.06x)
+- Generate 1,655 lines (2.07x)
 
-- Generate worker 2,527 lines (3.16x)
+- Generate worker 2,633 lines (3.29x)
 
-- Generate report worker 2,159 lines (2.7x)
+- Generate report worker 2,183 lines (2.73x)
 
-Generate runs in three windows on an infra run. Its first figure is the main window: generate.md, the DSL interpreter, telemetry, handoff gates, and the report dispatch unit (generate-report.md) with the two validation files whose commands run there. The second is the `rw` worker that writes the plans, Terraform, scripts and docs: it reads generate.md, the three infra fragments, migration-complexity.md and the docs assembler (`generate: rw worker (infra run)`). The third is the `rw` worker that writes the HTML report: it reads the dispatch unit, the report file, validate-artifacts.md, both decision-core files and the appendix skeleton (`generate: report worker`). An infra run pays all three: 6,335 lines across three turns. The scripts fragment loads the script 02, 03 and 04 templates only when it detects data, container or secrets resources, so they are measured on their own routes (381, 118 and 61 lines) and add to the second window when present, up to 3,087 lines with all three. On a host with no sub-agent tool both workers' work runs inline, so one window loads all three routes, each file once: 5,742 lines (7.18x), or up to 6,302 with all three script templates. When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
+Each figure above is the phase's always-loaded main route. Conditionally-loaded blocks are measured on their own routes and are excluded from these totals: Clarify's compute and database fragments; Estimate's egress, commitment-template and region-rate fragments (`estimate: egress|commitments|region-rates`, loaded only when the design or the target Region calls for them); the three consent-gated provider-usage discover files (`discover: openai|openrouter|anthropic usage`, loaded only when that provider is in scope); and the app-code AI workload profile (`discover: app-code AI profile`, loaded by `discover-app-code.md` Step 4 only when application-code AI confidence ≥ 70%). None of them sits on its phase's main route, so a run pays a conditional route only when its trigger fires. (Estimate's observability sizing — `estimate-infra-observability.md`, Part 2B — stays on the main route: its cost depends on inputs no resource-type list captures, so it loads on every infrastructure estimate and is counted in the Estimate figure above.)
+
+Generate runs in three windows on an infra run. Its first figure is the main window: generate.md, the DSL interpreter, telemetry, handoff gates, and the report dispatch unit (generate-report.md) with the two validation files whose commands run there. The second is the `rw` worker that writes the plans, Terraform, scripts and docs: it reads generate.md, the three infra fragments, migration-complexity.md and the docs assembler (`generate: rw worker (infra run)`). The third is the `rw` worker that writes the HTML report: it reads the dispatch unit, the report file, validate-artifacts.md, both decision-core files and the appendix skeleton (`generate: report worker`). An infra run pays all three: 6,471 lines across three turns. The scripts fragment loads the script 02, 03 and 04 templates only when it detects data, container or secrets resources, so they are measured on their own routes (381, 118 and 61 lines) and add to the second window when present, up to 3,193 lines with all three. On a host with no sub-agent tool both workers' work runs inline, so one window loads all three routes, each file once: 5,872 lines (7.34x), or up to 6,432 with all three script templates. When adding new reference files, verify the phase's total loaded instructions remain under budget. If a new file would exceed ~800 lines when combined with other loaded refs, split it or make it conditional.
 
 **AI workloads:** this skill does not load AI design references. When Discover writes
 `ai-workload-profile.json`, the bedrock-migration-assessment skill runs the AI Clarify, Design,
@@ -273,7 +275,7 @@ Replace `MMDD-HHMM` with the actual migration ID, generate the `last_updated` IS
 - Provides `aws___search_documentation`, `aws___read_documentation`, `aws___list_regions`, `aws___get_regional_availability`, `aws___retrieve_skill` tools
 - Used during Design for regional availability checks and documentation lookups.
 - With the user signed in to AWS (optional, offered once at Estimate for a commercial target Region, us-east-1 included), also uses `aws___run_script` and `aws___get_tasks` to read that Region's current prices from the AWS Price List, or for us-east-1 to check the cached rates against it (`references/vendored/pricing/region-rates.md`). It needs `pricing:GetProducts`, reads public prices only, and the estimate continues on the cached rates and Region factors when the user declines or is not signed in.
-- Primary pricing sources: `references/shared/pricing-cache.md` (cached 2026 infrastructure and source-provider rates, ±5-10%) and `references/vendored/ai/bedrock-pricing-cache.md` (provider-neutral Bedrock rates, ±15-25%). Rates come from these caches; the measured Region rates above are the only live price lookup.
+- Primary pricing sources: `references/shared/pricing-cache.md` (cached 2026 infrastructure rates, ±5-10%; the source-provider and compliance-posture rows are split into `pricing-cache-source-provider.md` and `pricing-cache-compliance.md`, loaded only for an AI comparison or a regulated estate) and `references/vendored/ai/bedrock-pricing-cache.md` (provider-neutral Bedrock rates, ±15-25%). Rates come from these caches; the measured Region rates above are the only live price lookup.
 
 ---
 
@@ -289,7 +291,8 @@ gcp-to-aws/
 │   │   │   ├── discover.md                     # Phase 1: Discover orchestrator
 │   │   │   ├── discover-iac.md                 # Terraform/IaC discovery
 │   │   │   ├── discover-live.md                # Live gcloud CLI discovery (read-only, consent-gated)
-│   │   │   ├── discover-app-code.md            # App code discovery
+│   │   │   ├── discover-app-code.md            # App code discovery (Steps 0-4 + the AI Detection Gate)
+│   │   │   ├── discover-app-code-ai.md         # App-code AI workload profile (Steps 5-8); loaded only when AI confidence ≥ 70%
 │   │   │   ├── discover-billing.md             # Billing data discovery
 │   │   │   └── discover-openai-api.md          # OpenAI Admin API usage discovery (read-only, consent-gated)
 │   │   ├── clarify/
@@ -304,6 +307,10 @@ gcp-to-aws/
 │   │   ├── estimate/
 │   │   │   ├── estimate.md                     # Phase 4: Estimate orchestrator
 │   │   │   ├── estimate-infra.md               # Infrastructure cost analysis
+│   │   │   ├── estimate-infra-observability.md # Part 2B observability sizing, loaded on every infrastructure estimate
+│   │   │   ├── estimate-infra-egress.md        # Part 4 egress branches, loaded when billing data or sized inventory exists
+│   │   │   ├── estimate-infra-commitments.md   # Part 6 RI/SP emit templates, loaded when an RI/SP-eligible service exists
+│   │   │   ├── estimate-infra-region-rates.md  # Target-Region pricing procedure, loaded when target ≠ us-east-1 or region-rates.json is measured
 │   │   │   └── estimate-billing.md             # Billing-only cost analysis
 │   │   ├── workshop/
 │   │   │   ├── workshop.md                     # Sidebar: optional post-Estimate what-if
@@ -348,7 +355,7 @@ gcp-to-aws/
 │       ├── schema-phase-status.md              # .phase-status.json schema (canonical reference)
 │       ├── schema-workshop-scenarios.md        # scenarios/ + preferences.workshop contract
 │       ├── schema-discover-iac.md              # gcp-resource-inventory + clusters schemas (loaded by discover-iac.md)
-│       ├── schema-discover-ai.md               # ai-workload-profile schema (loaded by discover-app-code.md and discover-iac.md Step 7d)
+│       ├── schema-discover-ai.md               # ai-workload-profile schema (loaded by discover-app-code-ai.md and discover-iac.md Step 7d)
 │       ├── schema-discover-billing.md          # billing-profile schema (loaded by discover-billing.md)
 │       ├── schema-estimate-infra.md            # estimation-infra.json schema (loaded by estimate-infra.md at write time)
 │       ├── handoff-gates.md                    # Fail-closed phase handoff protocol (GATE_FAIL / HANDOFF_OK)
@@ -358,7 +365,9 @@ gcp-to-aws/
 │       ├── validate-artifacts.md               # Pre-report validation (Generate Step 0; read-only)
 │       ├── validate-migration-report.md          # Post-write HTML completeness (Generate Step 4; also decision-report.html via --mode decision)
 │       ├── migration-complexity.md             # Complexity tier definitions (small/medium/large) for timeline scaling
-│       ├── pricing-cache.md                    # Cached AWS infrastructure + source provider pricing
+│       ├── pricing-cache.md                    # Cached AWS infrastructure pricing (always loaded at Estimate)
+│       ├── pricing-cache-source-provider.md    # Source-provider rates (Gemini/OpenAI/Anthropic); loaded only for AI comparison
+│       ├── pricing-cache-compliance.md         # Compliance & security posture rates; loaded only for a regulated estate
 │       ├── gcp-infra-pricing-cache.md          # Cached source-side GCP infrastructure pricing
 │       ├── graviton.md                         # GCP layer of the Graviton core: GCP→Graviton mapping, measured right-sizing, policy + per-phase rules over references/vendored/design/graviton-core.md (conditional load)
 │       └── schema-graviton.md                  # graviton_profile + cpu_architecture + architecture_comparison schemas

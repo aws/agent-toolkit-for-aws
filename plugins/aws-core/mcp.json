@@ -1,5 +1,5 @@
 {
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
   "mcpServers": {
     "aws-mcp": {
       "type": "stdio",

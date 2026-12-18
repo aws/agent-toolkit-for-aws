@@ -106,7 +106,7 @@ The precedence order below is what reconciles them.
 1. **Skip Mappings** — not a target at all.
 2. **Specialist gates → `Deferred`.** "We do not know" must never be overridden by
    anything below it.
-3. **Eliminators** — hard technical blockers. Lambda's 15-minute ceiling is physics,
+3. **Eliminators** — hard technical blockers. Lambda's 30-minute ceiling is physics,
    not a preference.
 4. **Direct Mappings → `deterministic`** — the pre-determined recommendations.
 5. **Pattern constraint** — the holistic layer, applied to whatever is left.

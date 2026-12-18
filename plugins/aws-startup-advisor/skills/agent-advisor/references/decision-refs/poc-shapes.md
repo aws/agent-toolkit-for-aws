@@ -71,6 +71,15 @@ mode, or fallback rule requires updating that test in the same commit.
   comment on the pasted statements. When the Region is unknown (`verification.region` is
   `unknown`, in either mode), use the user's stated Region or emit the policy block as a
   `TODO: set region and account id` with no statements, never a guessed or empty Region.
+- **Bedrock security posture (every model-bearing unit).** The IAM emitted above is
+  **unconditioned** — the `iam_policy.py` CLI has no `--guardrail` option, so the statements carry no
+  `bedrock:GuardrailIdentifier` pin. The guardrail, model-invocation logging, token budget and the
+  **path-specific** Part 4 enforcement (IAM pin via `generate_policy(guardrail_arn=…)` on the native
+  `converse`/`invoke` paths; `ApplyGuardrail` in application code on the `messages` /
+  OpenAI-compatible / `mantle_*` paths, where the `GuardrailIdentifier` key is not honoured) are
+  recorded per unit by **poc.md Step 2.6 (Bedrock security posture)** from
+  `references/vendored/ai/ai-security-core.md`; that step also reaches the AgentCore branches, which
+  never load this file. This shape adds no guardrail ARN to the policy.
 - `deploy.sh` guardrails (all runtimes): cost warning at top; typed
   `read -p "Type 'deploy' to continue"` confirmation before any
   resource-creating call; region via env var, and model via env var ONLY for a model-bearing

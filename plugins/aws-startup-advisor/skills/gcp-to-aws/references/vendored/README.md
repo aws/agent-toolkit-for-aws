@@ -24,6 +24,7 @@ if this skill needs one, add the copy **and** a row in the table below.
 | --------------------------------------- | ----------------------------------------------------- |
 | `workshop/workshop-invariants.md`       | `skills/shared/workshop/workshop-invariants.md`       |
 | `estimate/cost-export-inputs.md`        | `skills/shared/estimate/cost-export-inputs.md`        |
+| `estimate/ri-sp-eligibility.md`         | `skills/shared/estimate/ri-sp-eligibility.md`         |
 | `estimate/commitment-discount-ranges.json` | `skills/shared/estimate/commitment-discount-ranges.json` |
 | `migration/upfront-credits.md`          | `skills/shared/migration/upfront-credits.md`          |
 | `migration/aws-sign-in-nudge.md` | `skills/shared/migration/aws-sign-in-nudge.md` |
@@ -40,6 +41,7 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `ai/bedrock-endpoint-policy.md`         | `skills/shared/ai/bedrock-endpoint-policy.md`         |
 | `ai/bedrock-pricing.json`               | `skills/shared/ai/bedrock-pricing.json`               |
 | `ai/bedrock-pricing-cache.md`           | `skills/shared/ai/bedrock-pricing-cache.md`           |
+| `ai/ai-security-core.md`                | `skills/shared/ai/ai-security-core.md`                |
 | `ai/bedrock-quotas.md`                  | `skills/shared/ai/bedrock-quotas.md`                  |
 | `ai/design-ref-agentic-to-agentcore.md` | `skills/shared/ai/design-ref-agentic-to-agentcore.md` |
 | `ai/design-ref-harness.md`              | `skills/shared/ai/design-ref-harness.md`              |
@@ -52,6 +54,7 @@ if this skill needs one, add the copy **and** a row in the table below.
 | `clarify/clarify-cost-appetite.md`      | `skills/shared/clarify/clarify-cost-appetite.md`      |
 | `clarify/clarify-multicloud.md`         | `skills/shared/clarify/clarify-multicloud.md`         |
 | `clarify/clarify-region.md`             | `skills/shared/clarify/clarify-region.md`             |
+| `compliance/compliance-core.md`         | `skills/shared/compliance/compliance-core.md`         |
 | `report/report-decision-core.md`        | `skills/shared/report/report-decision-core.md`        |
 | `report/report-appendix-skeleton.md`    | `skills/shared/report/report-appendix-skeleton.md`    |
 | `report/report-integration-validation.md` | `skills/shared/report/report-integration-validation.md` |

@@ -2,6 +2,8 @@
 
 heroku-to-aws does not clarify, design, price, or generate AI workloads itself. When Discover wrote `ai-workload-profile.json`, the bedrock-migration-assessment skill runs those phases in combined mode for every provider the profile names (OpenAI, Anthropic, Google Gemini or Vertex AI, and OpenRouter or another gateway), and `bma-handoff.py` checks its run and copies its artifacts into `$MIGRATION_DIR`. This file says when each heroku-to-aws phase calls the handoff. Run every step in the main window: it runs scripts and relays the assessment's questions.
 
+The **Bedrock security posture** (Guardrails, model-invocation logging + KMS, `bedrock-runtime` VPC endpoints, least-privilege IAM with the `bedrock:GuardrailIdentifier` pin, data-retention/ZDR, and the EU-AI-Act / NIST-ISO crosswalk) is owned and emitted by bedrock-migration-assessment's Design and Generate from the canonical `ai/ai-security-core.md` it vendors; heroku-to-aws applies none of it on its own path and vendors no copy. The guardrail rows and the `ai-migration/` setup steps in this skill's report are the artifacts that handoff copies from the assessment, not posture this skill designs.
+
 ## Paths
 
 - `<HEROKU_BASE>` is this skill's own directory, the one that holds the heroku-to-aws `SKILL.md`.
@@ -40,6 +42,7 @@ Each heroku-to-aws phase names its `<phase>` in § Phase entry points.
 1. Run `HANDOFF host-answers "$MIGRATION_DIR" "$BMA_DIR" --stop-after <phase>`. It passes this run's `global.target_region`, `global.compliance`, and `global.startup_program_status` (Q1, Q2, and Q17, each with how it was answered in `sources`), so the assessment does not ask about region, compliance, or credits again, and it opens the handoff. When this handoff already accepted a later phase and the answers are unchanged, it writes that later phase as `stop_after` and prints it, so the assessment and `accept` re-check the later phase instead of moving back.
 2. Resume `<BMA_BASE>/SKILL.md` on `$BMA_DIR`. Its Step 0 combined-run rules pick the phase. Relay its questions to the user and its answers back. It stops after `<phase>` and returns control here.
 3. Run `HANDOFF accept "$MIGRATION_DIR" "$BMA_DIR" --through <phase>`. It re-checks the run with the assessment's `readiness.py` and copies the artifacts below into `$MIGRATION_DIR`, with each file's SHA-256 in `ai-handoff.json`. When this handoff already accepted a later phase (a rerun of an earlier heroku-to-aws phase), it re-checks and keeps that later phase's files instead of moving back, and prints the phase it checked as `through`. It also copies each `*-usage-profile.json` the assessment measured; heroku-to-aws Discover writes none, so a same-named file no accept recorded stops it with `destination_changed`.
+4. _(PROPOSED, pending sign-off — see the PR.)_ When the assessment's Design or Estimate summary offered the early Bedrock model-access request, record it so the assessment offers it once per run: run `HANDOFF access-offer "$BMA_DIR"`, adding `--started` when the user chose to start the request through `bedrock-model-access-for-startups`. It writes `access_offer` into the `host-answers.json` in `$BMA_DIR`, which the assessment reads on later phases to avoid repeating the offer. `bma-handoff.py` only records the offer; it never requests access itself.
 
 ## Phase entry points
 

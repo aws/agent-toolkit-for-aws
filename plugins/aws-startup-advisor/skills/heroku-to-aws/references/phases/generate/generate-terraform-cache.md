@@ -48,6 +48,9 @@ resource "aws_elasticache_replication_group" "<app_sanitized>_redis" {
   # Encryption
   at_rest_encryption_enabled = true
   transit_encryption_enabled = <aws_config.transit_encryption>
+  # {{IF compliance.tf emits aws_kms_key.stack}}
+  kms_key_id = aws_kms_key.stack.arn
+  # {{ENDIF}}
 
   # Network
   subnet_group_name  = aws_elasticache_subnet_group.main.name
@@ -86,7 +89,7 @@ resource "aws_elasticache_parameter_group" "<app_sanitized>_redis" {
 
 - `automatic_failover_enabled` and `multi_az_enabled`: Set to `true` if and only if source Heroku Redis has HA enabled (`aws_config.automatic_failover == true`)
 - `transit_encryption_enabled`: Set to `true` if and only if source has encryption-in-transit (`aws_config.transit_encryption == true`)
-- `at_rest_encryption_enabled`: Always `true` (security best practice)
+- `at_rest_encryption_enabled`: Always `true` (security best practice); `kms_key_id = aws_kms_key.stack.arn` is added when `generate-terraform.md` Step 1.6 emits that key (`global.key_management` is `cmk` or `hsm`) — otherwise AWS-managed encryption applies and the argument is omitted.
 - `num_cache_clusters`: 2 when Multi-AZ enabled, 1 when single-AZ
 - `engine`: From `aws_config.engine` — `valkey` by default (Redis OSS-compatible, 20% cheaper, Database-SP-eligible); `redis` only when Design recorded that exception. **Legacy resume:** a saved `aws-design.json` written before this field existed has no `engine`; derive it from the label before applying any rule — `"ElastiCache Redis"` → `engine = "redis"` and keep its `engine_version` (e.g. `7.0`) and `redis<major>` family unchanged; `"ElastiCache Valkey"` → `valkey`. Never drop the cache or switch engines on a design that already passed Estimate; note the derivation in `generation-infra.json`
 - `engine_version`: From `aws_config.engine_version` (a Valkey version such as `7.2` when the engine is Valkey)

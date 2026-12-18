@@ -43,7 +43,7 @@ Design runs.
 | Canonical ARM type                                                                  | Reference             | Target (fast-path) / candidate set (rubric)                                     |
 | ----------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------- |
 | `Microsoft.Web/serverfarms` (plan hosts web apps)                                   | `compute.md`          | {Elastic Beanstalk, Fargate, EKS} — **this is the compute unit**                |
-| `Microsoft.Web/serverfarms` (every hosted site has `kind` containing `functionapp`) | `compute.md`          | {Lambda, Fargate} — still the plan, not the functions                           |
+| `Microsoft.Web/serverfarms` (every hosted site has `kind` containing `functionapp`) | `compute.md`          | {Lambda, AWS Lambda durable functions, Fargate}, still the plan, not the functions |
 | `Microsoft.Web/sites`                                                               | **no entry, ever**    | folded into its plan; see below                                                 |
 | `Microsoft.Web/sites/slots`                                                         | fast-path: skip       | a blue-green note on the parent plan's mapping                                  |
 | `Microsoft.Web/staticSites`                                                         | `compute.md`          | {S3 + CloudFront, and Lambda + API Gateway for its managed functions}           |

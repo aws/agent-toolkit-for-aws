@@ -198,6 +198,12 @@ After the worker returns, validate `$MIGRATION_DIR/terraform` and write
 
 **Invoke the `tf-best-practices` skill for the post-writing validation context** — tell it the
 `terraform/` directory has been written and pass `$MIGRATION_DIR/terraform` as the target dir.
+Also pass the **declared compliance regime set** as the validation-context `compliance` signal —
+the same normalized array from `generate-artifacts-infra.md` Step 1.5 item 0 (`preferences.json`
+→ `design_constraints.compliance.value`, lowercased, `none`/`unknown`/absent dropped) that the
+Step 3.0 authoring posture used — so the skill forwards it to the policy gate as
+`--compliance <tokens>` and the gate verifies the compliance-conditional controls Step 3.0 emitted.
+When that set is empty, pass nothing: the gate invocation is then unchanged.
 Treat it as a **black box**: follow the validation protocol and policy verdict it returns (exit
 codes, `violations[]` shape). Do **not** reach into its internal files — it evolves
 independently.
