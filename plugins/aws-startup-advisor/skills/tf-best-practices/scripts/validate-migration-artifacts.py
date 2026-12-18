@@ -2242,7 +2242,7 @@ def _workflows(
                     continue
                 uses = step.get("uses", "")
                 script = step.get("run", "")
-                deploy_action = uses.startswith("einaregilsson/beanstalk-deploy@")
+                deploy_action = uses.startswith(("einaregilsson/beanstalk-deploy@", "aws-actions/aws-elasticbeanstalk-deploy@"))
                 inherited = {**job["env"]}
                 for name, value in carried.items():
                     if value is None:

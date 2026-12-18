@@ -55,8 +55,9 @@ def test_q12c_option_1_writes_the_computed_fargate_default() -> None:
         "accepting the scale-aware recommendation must write compute_target.default ecs-fargate"
     )
     assert '"scale_note": "{N} formations"' in interpret
-    # The explicit EB override stays available and keeps the system_forced worker overrides.
-    assert 'user selected EB for all EB-compatible formations' in interpret
+    # The explicit Standard override stays available and keeps the system_forced worker overrides.
+    assert 'user selected Beanstalk Standard for every formation it fits' in interpret
+    assert "system_forced Fargate overrides for every non-web quantity > 1 formation" in interpret
     defaults_row = next(line for line in text.splitlines() if line.startswith("| Q12c — Compute target     |"))
     assert "computed plan" in defaults_row and '"ecs-fargate"' in defaults_row
 
@@ -199,14 +200,14 @@ def test_decision_report_renders_developer_workflow_pre_execution() -> None:
 
 def test_q12c_explains_targets_in_heroku_terms_and_names_express_mode() -> None:
     """Q12c must give a Heroku user the management-model comparison before the option list,
-    name ECS Express Mode in a Fargate web row (not only inside option 3), and recommend
+    name ECS Express Mode in a Fargate web row (not only inside the Fargate option), and recommend
     Fargate when every app already runs Heroku's container stack (step 4b)."""
     text = INTERVIEW.read_text(encoding="utf-8")
     section = text[text.index("#### Q12c") :]
     section = section[: section.index("#### Q12d")]
     options = section.index("> 1. Use this recommendation (default)")
-    # Comparison table precedes the options and covers the three management models.
-    table_header = "| | Elastic Beanstalk | ECS Fargate | Amazon EKS |"
+    # Comparison table precedes the options and covers the four management models.
+    table_header = "| | Beanstalk Cluster | Beanstalk Standard | ECS Fargate | Amazon EKS |"
     assert table_header in section and section.index(table_header) < options
     for row in ("| Closest to |", "| You deploy |", "| You operate |", "| Scaling and billing |"):
         assert row in section, f"comparison row {row!r} missing"
@@ -219,6 +220,9 @@ def test_q12c_explains_targets_in_heroku_terms_and_names_express_mode() -> None:
     # Step 4b: the container signal flips the default to Fargate with no scale_note.
     step_4b = section[section.index("4b. **Container signal.**") : section.index("4a. **Scale check.**")]
     assert '`"containerized"`' in step_4b and "`ecs-fargate`" in step_4b
+    # 4b names Beanstalk Cluster as the alternative without recommending it.
+    assert 'Beanstalk; it is option 2."' in step_4b
+    assert "does not generate a deployable" not in step_4b
     assert "`\"buildpack_only\"`" in step_4b and "`\"partial\"`" in step_4b
     assert "step 4b fired and step 4a did not" in section
     assert '"reasons": [<container-signal reason from step 4b>' in section
@@ -259,11 +263,15 @@ def test_q12c_promises_express_mode_only_when_design_can_use_it() -> None:
     batch_3_body = text[text.index("### Batch 3: Operational / Conditional") :]
     assert "#### Q12e" in batch_3_body and "#### Q12e" not in text[: text.index("### Batch 3: Operational / Conditional")]
     # The comparison table header no longer folds Express into the Fargate column.
-    assert "| | Elastic Beanstalk | ECS Fargate | Amazon EKS |" in section
+    assert (
+        "| | Beanstalk Cluster | Beanstalk Standard | ECS Fargate | Amazon EKS |"
+        in section
+    )
+    assert "ECS Fargate (ECS Express Mode)" not in section
     assert "ECS Fargate (web dynos on ECS Express Mode)" not in section
     # Option 3 states every 2A condition rather than "land on".
     assert "web dynos land on ECS Express Mode" not in section
-    option_3 = next(line for line in section.splitlines() if line.startswith("> 3. Use ECS Fargate"))
+    option_3 = next(line for line in section.splitlines() if line.startswith("> 4. Use ECS Fargate"))
     assert "they move to ECS Express Mode" in option_3 and "(Q10, default is Route 53)" in option_3
     for condition in ("4 vCPU / 8 GiB", "own Dockerfile", "not in a Private Space", "canary (Q12e)"):
         assert condition in option_3, condition
