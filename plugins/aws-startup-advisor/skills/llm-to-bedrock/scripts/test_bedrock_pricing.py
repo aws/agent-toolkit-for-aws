@@ -526,6 +526,7 @@ def test_haiku_5_5_returns_both_tiers_and_flags_the_tier(model_id, short, long, 
 @pytest.mark.parametrize("model_id", [
     "eu.anthropic.claude-sonnet-5-5", "au.anthropic.claude-sonnet-5-5",
     "au.anthropic.claude-haiku-5-5", "jp.anthropic.claude-haiku-5-5", "ca.anthropic.claude-haiku-5-5",
+    "in.anthropic.claude-haiku-5-5",
     "au.anthropic.claude-sonnet-5",
 ])
 def test_unverified_inference_profiles_are_unavailable(model_id, monkeypatch):
