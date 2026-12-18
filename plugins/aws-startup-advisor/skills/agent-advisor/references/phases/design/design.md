@@ -124,7 +124,10 @@ Read `region` from answers. Region does NOT change the verdict — it gates the 
    downstream POC generation cannot re-enable it from the earlier selection. An unavailable or
    unverified Registry must not appear as an available, ready-to-deploy service. Append its
    warning to existing `warnings` and `region_availability_note`; do not overwrite Runtime notes.
-3. **CRIS / data residency:** if `region` is `multi`/`global` OR the user is in the EU OR
+3. **Cost preview availability:** when the recommendation offers an AgentCore cost view (Registry
+   fleet view or Observability session/trace estimates), apply `freshness.md`'s AgentCore cost
+   preview availability check, with or without Registry.
+4. **CRIS / data residency:** if `region` is `multi`/`global` OR the user is in the EU OR
    `compliance` includes `gdpr`, surface the CRIS choice: **geo-CRIS keeps inference within the
    region (data-residency-safe)** vs **global-CRIS may route cross-region (a GDPR risk)**. Present
    it as a compliance decision, not a silent default. Record `cris_note = true`. Exact CRIS/region
