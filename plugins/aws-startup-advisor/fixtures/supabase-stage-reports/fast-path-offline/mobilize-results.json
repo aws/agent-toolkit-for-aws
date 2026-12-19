@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "stage": "mobilize",
+  "run_id": "0512-1030",
+  "project": "example-project",
+  "generated_at": "2026-05-12T11:00:00Z",
+  "decisions": {
+    "network_consent": {
+      "summary": "Allow the migration to reach the source over IPv6 and the target over private networking",
+      "status": "verified",
+      "source": "user confirmation in chat",
+      "recorded_at": "2026-05-12T10:40:00Z"
+    },
+    "target": {
+      "engine": "aurora-postgresql",
+      "engine_version": "15.10",
+      "region": "us-east-1",
+      "capacity_model": "serverless_v2",
+      "min_acu": 0.5,
+      "max_acu": 4,
+      "auto_pause": true,
+      "auto_pause_seconds": 300,
+      "instance_class": "db.serverless"
+    },
+    "extensions": [
+      {
+        "name": "pgcrypto",
+        "label": "compatible",
+        "label_source": "docs",
+        "decision": "keep",
+        "note": "Listed in the Aurora documentation"
+      },
+      {
+        "name": "pg_trgm",
+        "label": "compatible",
+        "label_source": "fixed_list",
+        "decision": "keep",
+        "note": "On the skill fixed list"
+      },
+      {
+        "name": "pg_stat_statements",
+        "label": "compatible",
+        "label_source": "cluster",
+        "decision": "keep",
+        "note": "Checked on the target cluster"
+      }
+    ],
+    "replication": {
+      "method": "offline",
+      "reason": "Small database, short write stop accepted",
+      "dms": null
+    }
+  },
+  "resources": [
+    {
+      "type": "aurora-cluster",
+      "name": "example-cluster",
+      "arn": "arn:aws:rds:us-east-1:111122223333:cluster:example-cluster",
+      "purpose": "Migration target",
+      "monthly_cost_usd": 43.2,
+      "cost_basis": "0.5 ACU minimum, always on",
+      "delete_command": "aws rds delete-db-cluster --db-cluster-identifier example-cluster --skip-final-snapshot",
+      "state": "created",
+      "status": "verified",
+      "source": "aws rds describe-db-clusters",
+      "recorded_at": "2026-05-12T10:55:00Z"
+    },
+    {
+      "type": "security-group",
+      "name": "example-target-sg",
+      "arn": "arn:aws:ec2:us-east-1:111122223333:security-group/sg-0123456789abcdef0",
+      "purpose": "Allow the check host to reach the target",
+      "monthly_cost_usd": 0,
+      "cost_basis": "No charge",
+      "delete_command": "aws ec2 delete-security-group --group-id sg-0123456789abcdef0",
+      "state": "created",
+      "status": "verified",
+      "source": "aws ec2 describe-security-groups",
+      "recorded_at": "2026-05-12T10:50:00Z"
+    }
+  ],
+  "connectivity_checks": [
+    {
+      "name": "Source reachable over IPv6",
+      "kind": "ipv6",
+      "status": "verified",
+      "source": "psql SELECT 1 from the check host",
+      "recorded_at": "2026-05-12T10:50:00Z"
+    },
+    {
+      "name": "Target reachable from the check host",
+      "kind": "control",
+      "status": "verified",
+      "source": "psql SELECT 1 on the target",
+      "recorded_at": "2026-05-12T10:58:00Z"
+    },
+    {
+      "name": "Private network path to the target",
+      "kind": "network",
+      "status": "not verified live",
+      "reason": "Checked from the plan only; no check host in this session"
+    },
+    {
+      "name": "Native replication from the target to the source over IPv6",
+      "kind": "ipv6",
+      "required": false,
+      "status": "failed",
+      "source": "subscription log on the target",
+      "detail": "The apply worker timed out on every retry. The route is not used by the offline path.",
+      "recorded_at": "2026-05-12T11:00:00Z"
+    }
+  ],
+  "schema": {
+    "method": "pg_dump schema-only restore",
+    "applied": {
+      "status": "verified",
+      "source": "psql -f schema.sql",
+      "recorded_at": "2026-05-12T10:58:00Z"
+    },
+    "parity": [
+      {
+        "object": "tables",
+        "source": 7,
+        "target": 7
+      },
+      {
+        "object": "columns",
+        "source": 41,
+        "target": 41
+      },
+      {
+        "object": "indexes",
+        "source": 12,
+        "target": 12
+      },
+      {
+        "object": "primary_keys",
+        "source": 7,
+        "target": 7
+      },
+      {
+        "object": "unique",
+        "source": 3,
+        "target": 3
+      },
+      {
+        "object": "check",
+        "source": 2,
+        "target": 2
+      },
+      {
+        "object": "foreign_keys",
+        "source": 6,
+        "target": 6
+      }
+    ],
+    "parity_difference_note": "",
+    "skipped": [
+      {
+        "item": "supabase_vault extension",
+        "reason": "Not available on Aurora"
+      }
+    ]
+  },
+  "pilot": {
+    "ran": false,
+    "status": "not checked",
+    "reason": "Offline path: the full load is the first data copy"
+  },
+  "incidents": [],
+  "open_items": [
+    "Confirm the maintenance window with the application owner"
+  ],
+  "verdict": {
+    "outcome": "ready_for_migrate",
+    "reason": "Target, schema and connectivity verified"
+  }
+}

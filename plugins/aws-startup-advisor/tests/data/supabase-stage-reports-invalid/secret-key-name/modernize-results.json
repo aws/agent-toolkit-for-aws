@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "stage": "modernize",
+  "run_id": "0512-1030",
+  "project": "example-project",
+  "generated_at": "2026-05-19T10:00:00Z",
+  "checklist": [
+    {
+      "item": "statistics",
+      "label": "Table statistics",
+      "state": "done",
+      "changed": "Ran ANALYZE on all tables",
+      "deferred_reason": "",
+      "status": "verified",
+      "source": "psql ANALYZE",
+      "recorded_at": "2026-05-19T09:30:00Z",
+      "db_password": "placeholder"
+    },
+    {
+      "item": "pg_stat_statements",
+      "label": "pg_stat_statements",
+      "state": "done",
+      "changed": "Extension created and queried",
+      "deferred_reason": "",
+      "status": "verified",
+      "source": "psql SELECT from pg_stat_statements",
+      "recorded_at": "2026-05-19T09:30:00Z"
+    },
+    {
+      "item": "backup_retention",
+      "label": "Backup retention",
+      "state": "done",
+      "changed": "Retention set to 7 days",
+      "deferred_reason": "",
+      "status": "verified",
+      "source": "aws rds describe-db-clusters",
+      "recorded_at": "2026-05-19T09:30:00Z"
+    },
+    {
+      "item": "monitoring",
+      "label": "Monitoring and alarms",
+      "state": "done",
+      "changed": "CPU and connection alarms created",
+      "deferred_reason": "",
+      "status": "verified",
+      "source": "aws cloudwatch describe-alarms",
+      "recorded_at": "2026-05-19T09:30:00Z"
+    },
+    {
+      "item": "connection_pooling",
+      "label": "Connection pooling",
+      "state": "deferred",
+      "changed": "",
+      "deferred_reason": "Waits for a traffic sample from the first week",
+      "status": "not checked",
+      "reason": "No traffic sample yet"
+    },
+    {
+      "item": "cost_review",
+      "label": "Cost review",
+      "state": "done",
+      "changed": "Plan estimate recorded; observed cost not yet available",
+      "deferred_reason": "",
+      "status": "verified",
+      "source": "cost-estimate.json",
+      "recorded_at": "2026-05-19T09:30:00Z"
+    }
+  ],
+  "cost": {
+    "plan_estimate_monthly_usd": 97,
+    "observed_monthly_usd": null,
+    "observed_source": "",
+    "observed_period": "",
+    "status": "not measured"
+  },
+  "decommission": [
+    {
+      "resource": "example-dms-task",
+      "kind": "migration",
+      "state": "done",
+      "delete_command": "aws dms delete-replication-task --replication-task-arn arn:aws:dms:us-east-1:111122223333:task:EXAMPLETASK",
+      "deferred_reason": "",
+      "status": "verified",
+      "source": "aws dms describe-replication-tasks",
+      "recorded_at": "2026-05-19T09:30:00Z"
+    },
+    {
+      "resource": "example-dms-instance",
+      "kind": "migration",
+      "state": "done",
+      "delete_command": "aws dms delete-replication-instance --replication-instance-arn arn:aws:dms:us-east-1:111122223333:rep:EXAMPLEINSTANCE",
+      "deferred_reason": "",
+      "status": "verified",
+      "source": "aws dms describe-replication-instances",
+      "recorded_at": "2026-05-19T09:30:00Z"
+    },
+    {
+      "resource": "Supabase source database",
+      "kind": "source",
+      "state": "deferred",
+      "delete_command": "Pause or delete the project in the Supabase dashboard",
+      "deferred_reason": "Kept until the stabilization window ends",
+      "status": "not checked",
+      "reason": "Deletion waits for the end of the stabilization window"
+    }
+  ],
+  "incidents": [],
+  "open_items": [
+    "Review the first full month of cost against the plan estimate"
+  ],
+  "verdict": {
+    "outcome": "complete_with_deferred",
+    "reason": "Checklist done; one decommission item and one tuning item deferred"
+  }
+}

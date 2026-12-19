@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-05-12T10:40:00Z",
+  "project": {
+    "ref": "tsrqponmlkjihgfedcba",
+    "plan": "unknown",
+    "compute_size": "unknown",
+    "region": "us-east-1"
+  },
+  "database": {
+    "pg_version": "15.6",
+    "size_gb": 0.4,
+    "name": "postgres"
+  },
+  "objects": {
+    "tables": 7,
+    "views": 0,
+    "functions": 2,
+    "indexes": 14,
+    "triggers": 1,
+    "sequences": 3,
+    "extensions_count": 3
+  },
+  "tables_without_pk": [],
+  "type_flags": [
+    {
+      "type": "NUMERIC",
+      "count": 2
+    }
+  ],
+  "foreign_keys": {
+    "count": 5
+  },
+  "rls": {
+    "tables_with_rls": 0,
+    "policies": 0,
+    "policies_using_supabase_functions": 0
+  },
+  "features": {
+    "auth": {
+      "detected": false,
+      "users": 0,
+      "providers": []
+    },
+    "storage": {
+      "detected": false,
+      "buckets": 0,
+      "objects": 0
+    },
+    "realtime": {
+      "detected": false,
+      "subscriptions": 0
+    },
+    "edge_functions": {
+      "detected": false,
+      "functions": 0
+    },
+    "postgrest": {
+      "detected": false,
+      "uses_sdk": false
+    }
+  },
+  "connectivity": {
+    "ipv4": true,
+    "ipv6": true,
+    "ipv6_only": false,
+    "ipv4_addon": "unknown",
+    "restrictions": "unknown"
+  },
+  "extensions": [
+    {
+      "name": "plpgsql",
+      "version": "1.0",
+      "aurora": "compatible"
+    },
+    {
+      "name": "pgcrypto",
+      "version": "1.3",
+      "aurora": "compatible"
+    },
+    {
+      "name": "uuid-ossp",
+      "version": "1.1",
+      "aurora": "compatible"
+    }
+  ],
+  "connections": {
+    "active": 3,
+    "max": 60
+  },
+  "performance": {
+    "source": "unavailable",
+    "slow_queries": null,
+    "cpu_avg_pct": null
+  },
+  "application": {
+    "framework": "Express",
+    "hosting": "ECS Fargate",
+    "uses_supabase_sdk": false,
+    "driver": "pg",
+    "pooler": "PgBouncer"
+  },
+  "unavailable": [
+    {
+      "id": "D13",
+      "reason": "pg_stat_statements is not enabled"
+    }
+  ]
+}

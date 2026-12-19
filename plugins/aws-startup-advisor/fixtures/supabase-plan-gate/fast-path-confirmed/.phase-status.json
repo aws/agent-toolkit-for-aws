@@ -1,0 +1,12 @@
+{
+  "migration_id": "0512-1100",
+  "last_updated": "2026-05-12T11:05:00Z",
+  "current_phase": "mobilize",
+  "run_mode": "decide_and_execute",
+  "phases": {
+    "assess": "completed",
+    "mobilize": "pending",
+    "migrate": "pending",
+    "modernize": "pending"
+  }
+}
