@@ -84,6 +84,7 @@ ELSE full question flow (Assumption Sheet + progressive batches)
 | Fast-path question | Asked when |
 | --- | --- |
 | **Q1** — region | Only when extraction yields nothing: apps span mixed regions, or no `us`/`eu` Common Runtime signal. (Private Space regions never apply here — a Space fails the eligibility gate.) A Common Runtime `us`/`eu` **proposed default** counts as resolved on the fast path: apply it, record `Q1` in `metadata.questions_defaulted`, and show it in the Estimate-side assumptions block |
+| **CQ0** — vertical / industry sector | Always — asked immediately **before** Q2 so it can pre-highlight the likely regime; defaults to `vertical: "general"` (a no-op) on skip |
 | **Q2** — compliance | Always |
 | **Q3** — availability posture | Always |
 | **Q12c** — compute target recommendation | Always |
@@ -92,7 +93,7 @@ ELSE full question flow (Assumption Sheet + progressive batches)
 
 These are the questions that change the **number** (availability, compute target) or the **safety posture** (compliance, region). Q17 changes neither; it is on the fast path because the report's credits callout can only name a tier when the founder has answered, and the answer takes 30 seconds. Execution-only questions — **Q4** maintenance window, **Q6c** DB migration method, **Q12d** EB deploy method — are not on either path; they take their documented default here, are listed in `metadata.questions_deferred_to_generate`, and are asked for real at the Decision gate when the user chooses **[C] Generate** (see § Generate-time questions below).
 
-Compute `fast_path_question_count` from this table against the inventory and use that number in the offer — do not quote a fixed range. Worked examples, all on estates the gate admits (no Private Space): a Common Runtime `us` or `eu` app asks **4** (Q2, Q3, Q12c, Q17 — region resolved from the runtime signal); apps spanning mixed regions or with no runtime signal ask **5** (+Q1); a Fir-generation app adds **Q11**.
+Compute `fast_path_question_count` from this table against the inventory and use that number in the offer — do not quote a fixed range. Worked examples, all on estates the gate admits (no Private Space): a Common Runtime `us` or `eu` app asks **5** (CQ0, Q2, Q3, Q12c, Q17 — region resolved from the runtime signal); apps spanning mixed regions or with no runtime signal ask **6** (+Q1); a Fir-generation app adds **Q11**. CQ0 defaults to `general` on skip, so it never blocks the fast path.
 
 **If fast-path eligible**, present:
 
@@ -236,7 +237,7 @@ After determining active questions, organize them into **three progressive batch
 
 | Batch | Name                      | Questions              | Content                                                                                                                                               |
 | ----- | ------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1** | Global / Strategic        | Q1–Q3, Q5, Q5c, Q12c   | Region, compliance, availability, environment naming, developer workflow priority, compute target recommendation (Q5c before Q12c — Q12c reads it)   |
+| **1** | Global / Strategic        | Q1, CQ0, Q2, Q3, Q5, Q5c, Q12c   | Region, vertical/industry sector (CQ0 before Q2 — it pre-highlights the regime), compliance, availability, environment naming, developer workflow priority, compute target recommendation (Q5c before Q12c — Q12c reads it)   |
 | **2** | Data / Network            | Q6, Q6b, Q6d, Q7–Q10   | Database HA, migration approach, database sizing basis (only when a right-sizing candidate exists), Redis HA, Kafka retention, VPC subnets, DNS strategy |
 
 **Not in any batch — Generate-time questions:** Q4 (maintenance window), Q6c (DB migration method), Q12d (EB deploy method). Nothing before Generate reads their fields; asking them in Clarify makes a user who stops at the decision answer questions they will never use. Clarify writes their documented defaults and lists them in `metadata.questions_deferred_to_generate`; `estimate-assemble.md` § Confirm execution choices asks them when the user chooses **[C] Generate**.
@@ -375,6 +376,68 @@ Re-prompt Q9b until valid input is provided.
 
 ---
 
+#### CQ0 — Vertical / Industry Sector (asked **before** Q2)
+
+_One terse question asked **before** Q2 so its answer can **pre-highlight** — never confirm —
+the likely regime. **ESSENTIAL-when-asked but defaultable**: a skip records
+`design_constraints.vertical: "general"`, which adds no vertical controls, so a run that never
+answers it behaves exactly like today. Never inferred from discovery — industry is not in
+Terraform. Records `design_constraints.vertical`, per
+`references/vendored/compliance/compliance-core.md` "What a consuming skill supplies" §1._
+
+> What industry or sector does this workload primarily serve?
+>
+> 1. General SaaS / consumer / developer tools
+> 2. Financial services / fintech
+> 3. Healthcare / life sciences
+> 4. Government / public sector / defense
+> 5. Education / children's services
+> 6. Other / prefer not to say
+
+| Answer | `vertical` | Regime the assembler **pre-highlights** at Q2 (a hint, never auto-confirmed) |
+| ------ | ---------- | ---------------------------------------------------------------------------- |
+| 1 General SaaS / consumer / dev tools | `general` | none — no highlight |
+| 2 Financial services / fintech        | `fintech`   | **PCI DSS** if the workload handles cardholder data, plus a **SOX / GLBA** note |
+| 3 Healthcare / life sciences          | `healthcare`| **HIPAA** |
+| 4 Government / public sector / defense | `govtech`  | **FedRAMP** |
+| 5 Education / children's services      | `edtech`    | no formal regime, but **FERPA / COPPA** may apply |
+| 6 Other / prefer not to say            | `general` | none — no highlight |
+
+**Interpret:**
+
+```
+1 -> vertical: "general"    — no vertical controls; downstream identical to today
+2 -> vertical: "fintech"    — suggest PCI (if cardholder data) + SOX/GLBA note at Q2
+3 -> vertical: "healthcare" — suggest HIPAA at Q2
+4 -> vertical: "govtech"    — suggest FedRAMP at Q2
+5 -> vertical: "edtech"     — no regime to suggest; surface FERPA/COPPA as app-layer
+6 -> vertical: "general"    — explicit decline; chosen_by "user", no suggestion
+```
+
+**Regime-suggestion discipline (critical).** CQ0's answer **pre-highlights** the matching Q2
+option(s) and adds the note above; it **never** auto-selects or auto-confirms Q2. Q2 remains
+the always-fires ESSENTIAL question the user answers explicitly — the firing discipline is
+unchanged. A fintech workload that says it stores no cardholder data, or a founder who picks
+"None" at Q2 despite the highlight, gets no regime. The highlight is a prompt, not a decision.
+Never infer a vertical from discovery.
+
+**When `vertical ≠ general`**, `references/vendored/compliance/compliance-core.md` fires two
+additive layers: its **Part 2b** per-vertical bias of any CQ1–CQ4 answer the user skips, and its
+**Part 3b** vertical → framework → control matrix (WORM records retention, CloudTrail data
+events, FIPS endpoints, …) that Generate emits (into `compliance.tf`) and Estimate prices.
+`vertical: "general"` fires neither — it adds no vertical controls. The vertical never gates
+Region and never emits a control on its own: a regime (Q2) or a CQ answer still has to hold.
+
+**Write to `preferences.json`** under `design_constraints.vertical` as one wrapper object
+(`value`/`chosen_by`/`prompt`/`design_consequence`). `value` is one of
+`general`/`fintech`/`healthcare`/`govtech`/`edtech`.
+
+**Default:** `vertical: "general"` — reachable only via an explicit skip ("use defaults for the
+rest"); record `chosen_by: "default"` and `sources.CQ0: "default"` (matching `clarify-assemble.md`
+item 14), and list `CQ0` in `metadata.questions_defaulted`.
+
+---
+
 #### Q2 — Compliance Requirements
 
 > Do you need to meet any compliance frameworks?
@@ -404,6 +467,17 @@ Re-prompt Q9b until valid input is provided.
 > _Fires only when `global.compliance` contains a deep-posture regime — one or more of `soc2`, `pci`, `hipaa`, `fedramp` (a `fedramp` value arrives through Q2 option 5). `none`, `unknown`, or a list that is only `gdpr`/`ccpa` does not fire these — the same gate `terraform/compliance.tf` and the Estimate compliance posture use. When it does not fire, write none of the four `global` fields below and list `CQ1`–`CQ4` in `metadata.questions_skipped_not_applicable`._
 
 When a deep-posture regime is present, ask these as a short follow-up to Q2 so the regulated-industry posture `terraform/compliance.tf` provisions is driven by stated answers, not guessed. A skipped or "not sure" answer takes the regime default from `references/vendored/compliance/compliance-core.md` Part 2 (strongest across multiple regimes) with `sources.<CQ>: "default"`; an answered one is `"user"`. List each in `questions_asked` or `questions_defaulted`.
+
+**Vertical bias on a skipped CQ (compliance-core Part 2b; applied here because the heroku clarify window does not load `compliance-core.md`).** When `design_constraints.vertical ≠ general`, a **skipped** CQ takes the **strongest of** its Part 2 regime default and the Part 2b per-vertical bias below — the user's own answer always wins over both, and a CQ the user answered is never biased. "Strongest" means the more protective value (a longer retention, `cmk` over `aws_managed`, `no_public` over `private_preferred`, a superset of data classes). Record the biased value with `sources.<CQ>: "default"` — the `sources` enum stays `user`/`extracted`/`default` (clarify-assemble § Schema Rules 1) — and list the CQ ID in `metadata.vertical_biased_defaults` (e.g. `["CQ3"]`) so the report row and the evidence artifact can attribute the raised default to the vertical. A biased CQ is still listed in `metadata.questions_defaulted` like any other default. The biases:
+
+| Vertical | Biases a skipped… | to | Why |
+| --- | --- | --- | --- |
+| `fintech` | CQ3 `audit_log_retention_years` | **`6`** | SEC 17a-4 / FINRA 4511 records floor (stronger than the soc2/pci 1-year default) |
+| `healthcare` | CQ2 `key_management` | **`cmk`** | HITRUST / 42 CFR Part 2 key-control expectation |
+| `govtech` | CQ4 `network_isolation` | **`no_public`** | CJIS / FedRAMP VPC-only data plane |
+| `edtech` | CQ1 `data_classification` | adds **`"pii"`** | FERPA / COPPA minors' PII (union with any regime default) |
+
+The fintech CQ3 → 6 bias here is the _audit-log_ default only; the fintech _records_ buckets carry a separate hard SEC 17a-4 floor of `max(CQ3, 6)` applied in Generate (compliance-core Part 3b WORM preset), independent of this. When `vertical` is `general`, no bias fires and each skipped CQ takes its plain Part 2 default.
 
 | Q | Prompt | Writes | Part 2 default |
 | --- | --- | --- | --- |
@@ -1340,11 +1414,12 @@ writes the field and `sources.Q17` without a reprice or scenario rebase
 | Question                  | Default                                 | Constraint                                                                                                  |
 | ------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Q1 — Region               | 1 (us-east-1)                           | `target_region: "us-east-1"`                                                                                |
+| CQ0 — Vertical / industry | `general`                               | `design_constraints.vertical: {value: "general", chosen_by: "default"}`, `sources.CQ0: "default"` (a no-op; never inferred from discovery) |
 | Q2 — Compliance           | 1 (none)                                | `compliance: "none"`                                                                                        |
-| CQ1 — Data classification | compliance-core Part 2 regime default   | `data_classification: <regime default>` (e.g. `["cardholder"]` for `pci`) — fires only when CQ1–CQ4 apply |
-| CQ2 — Key management      | compliance-core Part 2 regime default   | `key_management: "cmk"`, or `"hsm"` for `fedramp`                                                           |
-| CQ3 — Audit log retention | compliance-core Part 2 regime default   | `audit_log_retention_years: <1, 3, or 6 by regime>`                                                         |
-| CQ4 — Network isolation   | compliance-core Part 2 regime default   | `network_isolation: "private_preferred"`, or `"no_public"` for `pci`/`hipaa`/`fedramp`                      |
+| CQ1 — Data classification | compliance-core Part 2 regime default (strongest with the Part 2b vertical bias when `vertical ≠ general`) | `data_classification: <regime default>` (e.g. `["cardholder"]` for `pci`); `edtech` adds `"pii"` — fires only when CQ1–CQ4 apply |
+| CQ2 — Key management      | compliance-core Part 2 regime default (strongest with the Part 2b vertical bias when `vertical ≠ general`) | `key_management: "cmk"`, or `"hsm"` for `fedramp`; `healthcare` biases a skip to `"cmk"`                    |
+| CQ3 — Audit log retention | compliance-core Part 2 regime default (strongest with the Part 2b vertical bias when `vertical ≠ general`) | `audit_log_retention_years: <1, 3, or 6 by regime>`; `fintech` biases a skip to `6`                        |
+| CQ4 — Network isolation   | compliance-core Part 2 regime default (strongest with the Part 2b vertical bias when `vertical ≠ general`) | `network_isolation: "private_preferred"`, or `"no_public"` for `pci`/`hipaa`/`fedramp`; `govtech` biases a skip to `"no_public"` |
 | Q3 — Availability         | 2 (multi-az)                            | `availability: "multi-az"`                                                                                  |
 | Q4 — Maintenance          | 4 (flexible)                            | `maintenance_window: "flexible"`                                                                            |
 | Q5 — Env naming           | 1 (production)                          | `environment_naming: "production"`                                                                          |

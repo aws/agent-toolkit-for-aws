@@ -237,19 +237,19 @@ EXPECTED_OPTIMIZED = {
 def test_database_sp_generation_gate_is_stated_where_the_rule_lives():
     """AWS Database Savings Plans cover Generation 7 and newer instances only (Valkey only for
     ElastiCache; AWS Savings Plans FAQ, read 2026-11-27). The shared rate file, the eligibility
-    matrix (and gcp's own copy), the canonical Optimized definition and every skill's Optimized
-    row state it."""
+    matrix (and gcp's vendored copy), the canonical Optimized definition and every skill's
+    Optimized row state it."""
     import json
     data = json.loads(_read(SHARED_RATES))
     gate = data["generation_gate"]
     assert gate["minimum_generation"] == 7
     assert "https://aws.amazon.com/savingsplans/faq/" in gate["source"] and "2026-11-27" in gate["source"]
     assert "Valkey" in gate["elasticache_engine"] and "INELIGIBLE" in gate["how_to_read_generation"]
-    for rel in ("skills/shared/estimate/ri-sp-eligibility.md", "skills/gcp-to-aws/references/shared/ri-sp-eligibility.md"):
+    for rel in ("skills/shared/estimate/ri-sp-eligibility.md", "skills/gcp-to-aws/references/vendored/estimate/ri-sp-eligibility.md"):
         text = _read(PLUGIN_ROOT / rel)
         assert "Generation 7 and newer" in text and "do not assert a specific" not in " ".join(text.split()), rel
     assert (PLUGIN_ROOT / "skills/shared/estimate/ri-sp-eligibility.md").read_bytes() == (
-        PLUGIN_ROOT / "skills/gcp-to-aws/references/shared/ri-sp-eligibility.md"
+        PLUGIN_ROOT / "skills/gcp-to-aws/references/vendored/estimate/ri-sp-eligibility.md"
     ).read_bytes()
     assert "Generation 7 or newer" in _section(_read(CANONICAL), "## Cost Comparison")
     for rel in GATE_ROWS:

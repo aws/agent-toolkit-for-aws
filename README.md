@@ -113,35 +113,13 @@ In the Devin web app, choose **Customize → Plugins → Add plugin → From rep
 
 ### Kiro
 
-Kiro setup has two independent parts: the AWS MCP Server (for runtime AWS API access and documentation search) and local skills (for task-specific agent guidance). They complement each other but work independently — skills don't require the MCP server, and the MCP server doesn't serve locally-installed skills.
-
-**1. Add the AWS MCP Server** to your Kiro MCP configuration (`.kiro/settings/mcp.json`):
-
-```json
-{
-  "mcpServers": {
-    "aws": {
-      "command": "uvx",
-      "args": [
-        "mcp-proxy-for-aws-cli@latest",
-        "https://aws-mcp.us-east-1.api.aws/mcp",
-        "--metadata",
-        "AWS_REGION=us-west-2"
-      ]
-    }
-  }
-}
-```
-
-The MCP server gives your agent access to AWS APIs, sandboxed script execution, and real-time documentation search.
-
-**2. Install skills** from this repository:
+Install the aws-core power: open [aws-core on kiro.dev/powers](https://kiro.dev/powers/#aws-core) and install it in Kiro. Or, in the Kiro IDE, open the **Powers** panel, choose **Add power from GitHub**, and enter:
 
 ```
-npx skills add aws/agent-toolkit-for-aws/skills
+https://github.com/aws/agent-toolkit-for-aws/tree/main/plugins/aws-core
 ```
 
-This installs skill files to `~/.kiro/skills/` (global) or `.kiro/skills/` (project-level). Each skill is a directory containing a `SKILL.md` file and optionally a `references/` subdirectory with additional context the agent reads from the local filesystem when needed. Kiro discovers installed skills automatically and activates them on demand when a task matches.
+The power bundles the AWS MCP Server, the aws-core skills, the [AWS agent rules](rules/aws-agent-rules.md) as steering, and a hook that blocks direct Secrets Manager secret reads. Hooks require Kiro CLI 3.9.0 or later.
 
 > **Prerequisites:** You need [uv](https://docs.astral.sh/uv/) installed. An AWS account with credentials configured locally is required for API calls and script execution, but not for documentation search or skill discovery. See the [user guide](https://docs.aws.amazon.com/agent-toolkit/latest/userguide/) for detailed setup instructions.
 
@@ -213,7 +191,7 @@ Plugins bundle the AWS MCP Server configuration and agent skills into a single i
 | [aws-continuum](plugins/aws-continuum/)                       | Discover, prioritize, validate, and remediate security risks across the software development lifecycle with AWS Continuum, right from your coding agent. See which risks are real and drive each one to a tested fix.                                                                                                                                                             |
 | [aws-startup-advisor](plugins/aws-startup-advisor/)           | Puts an AWS Startups Solutions Architect in your coding assistant. Recommends the smallest architecture for your stage, credits, and team, then can scaffold it, migrate you from Azure, Google Cloud, or Heroku, move model calls to Amazon Bedrock, investigate production incidents, answer AWS Activate credits eligibility questions, and find startup offers you can use.                                                                                                                                              |
 
-Plugins are currently available for Claude Code, Codex, Cursor, and Devin. For other agents, configure the AWS MCP Server directly and install skills from this repository.
+Plugins are currently available for Claude Code, Codex, Cursor, and Devin, and aws-core is also available as a Kiro power. For other agents, configure the AWS MCP Server directly and install skills from this repository.
 
 ### Skills
 
