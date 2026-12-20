@@ -142,6 +142,6 @@ echo "export CLUSTER=$CLUSTER_ID"
 echo "export REGION=$REGION"
 echo ""
 echo "To connect with psql:"
-echo "./scripts/psql-connect.sh"
+echo "./scripts/psql-connect.sh --admin"
 
 # Clean up handled by trap

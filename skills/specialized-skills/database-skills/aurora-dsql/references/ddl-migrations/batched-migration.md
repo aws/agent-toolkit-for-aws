@@ -9,7 +9,7 @@ For the full Table Recreation Pattern and verify & swap steps, see [overview.md]
 ## Batch Size Rules
 
 - **PREFER batches of 500-1,000 rows** for optimal performance
-- Smaller batches reduce lock contention and enable better concurrency
+- Smaller batches reduce OCC conflict surface and enable better concurrency
 
 ---
 
@@ -43,8 +43,8 @@ INSERT INTO target_table_new (id, col1, col2)
 SELECT id, col1, col2 FROM target_table
 ORDER BY id LIMIT 1000;
 
--- Get last processed ID
-SELECT MAX(id) as last_id FROM target_table_new;
+-- Get last processed ID (MAX(id) fails on UUID keys; this uses the PK index)
+SELECT id AS last_id FROM target_table_new ORDER BY id DESC LIMIT 1;
 
 -- Subsequent batches
 INSERT INTO target_table_new (id, col1, col2)
@@ -88,7 +88,7 @@ SELECT (SELECT COUNT(*) FROM target_table_new) as migrated,
 ```sql
 -- Find problematic rows
 SELECT id, problematic_column FROM target_table
-WHERE problematic_column !~ '^-?[0-9]+$' LIMIT 100;
+WHERE problematic_column IS NOT NULL AND NOT pg_input_is_valid(problematic_column, 'integer') LIMIT 100;
 ```
 
 ### Recovery from Failed Migration

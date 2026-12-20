@@ -27,6 +27,6 @@ ALTER TABLE table_name CHANGE COLUMN old_name new_name new_datatype;
 ALTER TABLE table_name DROP COLUMN column_name;
 ```
 
-**DSQL:** MUST use **Table Recreation Pattern** — see [column-operations.md DROP COLUMN](../ddl-migrations/column-operations.md#drop-column-migration) for the full step-by-step pattern.
-
-For tables > 3,000 rows, use [Batched Migration Pattern](ddl-batching.md).
+**DSQL:** `ALTER TABLE ... DROP COLUMN column_name` — supported directly, no table recreation. Not
+available for a primary key column, and a dependent view blocks the drop. See
+[column-operations.md DROP COLUMN](../ddl-migrations/column-operations.md#drop-column-migration).

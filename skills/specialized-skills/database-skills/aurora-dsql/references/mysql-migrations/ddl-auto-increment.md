@@ -15,13 +15,15 @@ CREATE TABLE users (
 );
 ```
 
-DSQL provides three options for replacing MySQL's AUTO_INCREMENT. Choose based on your workload requirements. See [Choosing Identifier Types](../auth/scaling-guide.md#choosing-identifier-types) in the scaling guide for detailed guidance.
+DSQL provides three identifier designs. Use `GENERATED AS IDENTITY` when preserving MySQL integer
+AUTO_INCREMENT semantics, including existing IDs that foreign keys reference; choose UUID only when
+deliberately changing the identifier design. See [Choosing Identifier Types](../auth/scaling-guide.md#choosing-identifier-types) in the scaling guide for detailed guidance.
 
-**When choosing integer auto-increment, ALWAYS use `GENERATED AS IDENTITY`** (not `SERIAL`, which DSQL does not support). UUIDs (Option 1) remain the recommended default.
+**When choosing integer auto-increment, ALWAYS use `GENERATED AS IDENTITY`** (not `SERIAL`, which DSQL does not support).
 
 ### Option 1: UUID Primary Key (Recommended for Scalability)
 
-UUIDs are the recommended default because they avoid coordination and scale well for distributed writes.
+UUIDs are the recommended default for new identifier designs because they avoid coordination and scale well for distributed writes.
 
 ```sql
 CREATE TABLE users (
@@ -91,7 +93,7 @@ CREATE TABLE users (
 ```sql
 CREATE TABLE users_new (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  legacy_id INTEGER,  -- Preserve original AUTO_INCREMENT ID for reference
+  legacy_id INTEGER UNIQUE,  -- Preserve a valid FK target during remapping
   name VARCHAR(255)
 );
 
@@ -100,7 +102,13 @@ SELECT gen_random_uuid(), id, name
 FROM users;
 ```
 
-If other tables reference the old integer ID, update those references to use the new UUID or the `legacy_id` column.
+For tables exceeding 3,000 rows, copy in batches — see [Batched Migration Pattern](ddl-batching.md).
+
+When inbound FKs reference the integer ID, prefer the IDENTITY path below so imported IDs and
+relationships remain unchanged. Convert to UUID only through a coordinated recreation plan:
+inventory every inbound FK, preserve `legacy_id` as a unique mapping key, recreate referencing
+columns with the new type, backfill from `legacy_id`, then add each FK with `NOT VALID` and validate
+it asynchronously. Existing FKs prevent an in-place referenced-ID rewrite.
 
 #### To IDENTITY Column (Preserving Integer IDs)
 
@@ -116,12 +124,21 @@ INSERT INTO users_new (id, name)
 SELECT id, name
 FROM users;
 
--- Set the identity sequence to continue after the max existing ID
--- Get the max ID first:
+-- After the final copy, set the identity sequence to continue after the max existing ID
+-- Precheck: MUST return false (no generated insert has run on this table yet):
+SELECT is_called FROM users_new_id_seq;
+-- Get the max ID:
 SELECT MAX(id) as max_id FROM users_new;
 -- Then reset the sequence (find the sequence name via:
 --   SELECT pg_get_serial_sequence('users_new', 'id');):
 SELECT setval('users_new_id_seq', (SELECT MAX(id) FROM users_new));
 ```
+
+**MUST NOT** run a generated insert (smoke test, health check, app write) on the new table before
+`setval`: sessions keep the values they cached, and later inserts can hit `duplicate key` minutes
+after a clean check. If the precheck returns `true`, re-running `setval` does not clear the
+duplicates. Drop and recreate the empty table, copy again, then run the precheck and `setval`.
+
+For tables exceeding 3,000 rows, copy in batches — see [Batched Migration Pattern](ddl-batching.md).
 
 **Verify and swap** (see [Common Pattern](ddl-operations.md#common-verify--swap-pattern))

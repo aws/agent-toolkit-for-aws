@@ -35,7 +35,7 @@ These guidelines apply when users say "Get started with DSQL" or similar phrases
   - Example:
     - "What column names would you like in this table?"
     - "What is the column name of the primary key?"
-    - "JSON must be serialized. Would you like to stringify the JSON to serialize it as TEXT?"
+    - "Will you query inside this JSON with `@>` or `?`? That decides `JSONB` over `JSON`."
 
 **Examples:**
 
@@ -63,8 +63,8 @@ aws sts get-caller-identity
 **If not configured:**
 
 - Guide them through `aws configure`
-- MUST verify IAM permissions include `dsql:CreateCluster`, `dsql:GetCluster`, `dsql:DbConnectAdmin`
-- For initial setup, use a scoped inline policy with only the minimum permissions needed. `dsql:CreateCluster` and `dsql:ListClusters` cannot target a specific cluster ARN (the cluster does not yet exist, and `ListClusters` is a list operation), so they go in a separate statement with `Resource: "*"`. Cluster-scoped actions stay on the specific ARN:
+- MUST verify IAM permissions include `dsql:CreateCluster`, `dsql:TagResource`, `dsql:GetCluster`, `dsql:DbConnectAdmin`
+- For initial setup, use a scoped inline policy with only the minimum permissions needed. `dsql:ListClusters` does not support resource-level permissions, so it goes in a separate statement with `Resource: "*"`. The cluster ID does not exist before creation, so `dsql:CreateCluster` and `dsql:TagResource` (required by `create-cluster --tags`) start on `cluster/*`. `dsql:GetCluster` and `dsql:DbConnectAdmin` go on the cluster's own ARN, added once its ID is known: an existing cluster's ID, or the `identifier` that `create-cluster` returns. See the [CreateCluster required permissions](https://docs.aws.amazon.com/aurora-dsql/latest/APIReference/API_CreateCluster.html) and the [DSQL identity-based policy examples](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/security_iam_id-based-policy-examples.html):
 
   ```json
   {
@@ -73,7 +73,6 @@ aws sts get-caller-identity
       {
         "Effect": "Allow",
         "Action": [
-          "dsql:CreateCluster",
           "dsql:ListClusters"
         ],
         "Resource": "*"
@@ -81,8 +80,15 @@ aws sts get-caller-identity
       {
         "Effect": "Allow",
         "Action": [
+          "dsql:CreateCluster",
+          "dsql:TagResource"
+        ],
+        "Resource": "arn:aws:dsql:<region>:<account-id>:cluster/*"
+      },
+      {
+        "Effect": "Allow",
+        "Action": [
           "dsql:GetCluster",
-          "dsql:DeleteCluster",
           "dsql:DbConnectAdmin"
         ],
         "Resource": "arn:aws:dsql:<region>:<account-id>:cluster/<cluster-id>"
@@ -91,7 +97,7 @@ aws sts get-caller-identity
   }
   ```
 
-  Replace `<cluster-id>` with the actual cluster ID returned from cluster creation. After Step 4, narrow the first statement further by adding an `aws:RequestTag/<key>` condition to `dsql:CreateCluster` (or remove `dsql:CreateCluster` entirely once the cluster exists). `aws:RequestTag` is required here because `dsql:CreateCluster` runs before any cluster (and any resource tag) exists. Revoke `dsql:DbConnectAdmin` after scoped database roles are established (Step 9).
+  Once the cluster exists (Step 2), narrow the policy: add `dsql:DeleteCluster` on the cluster's ARN only if the user wants the assistant to delete the cluster, and add an `aws:RequestTag/<key>` condition to `dsql:CreateCluster` (or remove `dsql:CreateCluster` and `dsql:TagResource` entirely). `aws:RequestTag` is required here because `dsql:CreateCluster` runs before any cluster (and any resource tag) exists. Revoke `dsql:DbConnectAdmin` after scoped database roles are established (Step 9).
 
 **Check PostgreSQL client:**
 
@@ -180,8 +186,7 @@ their coding assistant?
 If so, install the [AWS MCP Server](https://docs.aws.amazon.com/aws-mcp/latest/userguide/getting-started-aws-mcp-server.html) per the AWS docs. It provides:
 
 - `aws___search_documentation` / `aws___read_documentation` / `aws___recommend` — DSQL docs lookup
-- `aws___call_aws` — authenticated AWS API calls (for `dsql:` actions like cluster management)
-- `aws___run_script` — sandboxed Python with AWS API access
+- `aws___run_script` — sandboxed Python with authenticated AWS API access (`call_boto3`, for `dsql:` actions like cluster management)
 
 A custom DSQL-specific MCP is **optional**. If the user has one configured already, it can stay
 alongside the AWS MCP Server. For ad-hoc DSQL queries, this skill PREFERS direct `psql` via
@@ -202,7 +207,8 @@ export PGPASSWORD=$(aws dsql generate-db-connect-admin-auth-token \
 export PGSSLMODE=verify-full
 export PGAPPNAME="<app-name>/<model-id>"
 
-psql --quiet -h $CLUSTER_ENDPOINT -U admin -d postgres
+# PGSSLROOTCERT=system needs libpq 16+; on 14–15 pass a CA file path instead
+PGSSLROOTCERT=system psql --quiet -h $CLUSTER_ENDPOINT -U admin -d postgres
 ```
 
 **Verify with test query:**
@@ -214,7 +220,7 @@ SELECT current_database(), version();
 **If connection fails:**
 
 - Check token expiration (regenerate if needed)
-- Verify SSL mode is set
+- Verify SSL mode and root certificate are set (libpq <16: see [troubleshooting.md](troubleshooting.md))
 - Confirm cluster is ACTIVE
 - Check IAM permissions
 
@@ -281,8 +287,10 @@ cargo add sqlx tokio --features postgres,runtime-tokio-native-tls,full
 - Ask: "Found existing schema definitions. Want to migrate these to DSQL?"
 - If yes, MUST verify DSQL compatibility:
   - No SERIAL types (use `GENERATED AS IDENTITY` with sequences, or UUID)
-  - No foreign keys (implement in application)
-  - No array/JSON column types (serialize as TEXT)
+  - Preserve foreign keys ([`./foreign-keys.md`](./foreign-keys.md))
+  - JSON goes in a `JSON` or `JSONB` column, not `TEXT`; serialize arrays into one column, PREFERRING
+    `JSONB`. Confirm the supported types via `aws___search_documentation` or the
+    [DSQL documentation](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/)
   - Reference [`./development-guide.md`](./development-guide.md) for full constraints
 
 **If no schema found:**
@@ -323,10 +331,9 @@ CREATE INDEX ASYNC idx_users_email ON users(email);
 - At minimum, guide creating one application role:
 
 ```sql
--- As admin
+-- As admin. Every role already has USAGE on public; DSQL rejects GRANT USAGE ON SCHEMA public
 CREATE ROLE app_user WITH LOGIN;
 AWS IAM GRANT app_user TO 'arn:aws:iam::<account-id>:role/<AppIAMRole>';
-GRANT USAGE ON SCHEMA public TO app_user;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_user;
 ```
 
@@ -372,12 +379,12 @@ Let them know you're ready to help with more:
 **ALWAYS follow these rules:**
 
 1. **Indexes:** Use `CREATE INDEX ASYNC` - synchronous index creation not supported
-2. **Serialization:** Store arrays/JSON as TEXT (comma-separated or JSON.stringify)
-3. **Referential Integrity:** Implement foreign key validation in application code
+2. **Serialization:** Store JSON in a `JSON` or `JSONB` column, not `TEXT`; serialize arrays into one column, PREFERRING `JSONB`
+3. **Referential Integrity:** Declare foreign keys and let the database enforce them ([`./foreign-keys.md`](./foreign-keys.md))
 4. **DDL Operations:** Execute one DDL per transaction, no mixing with DML
 5. **Transaction Limits:** Maximum 3,000 row modifications, 10 MiB data size per transaction
 6. **Token Refresh:** Regenerate auth tokens before 15-minute expiration
-7. **SSL Required:** Always set `PGSSLMODE=verify-full` or `sslmode=verify-full` (use `require` as a fallback only when the CA bundle is unavailable)
+7. **SSL Required:** Always set `PGSSLMODE=verify-full` or `sslmode=verify-full`; never fall back to `require` (without a CA bundle, point `sslrootcert` at the Amazon Root CAs file — see [troubleshooting.md](troubleshooting.md))
 
 ### DSQL-Specific Features
 
@@ -394,7 +401,6 @@ Let them know you're ready to help with more:
 ## Additional Resources
 
 - [Aurora DSQL Documentation](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/)
-- [Aurora DSQL Starter Kit](https://github.com/awslabs/aurora-dsql-starter-kit/tree/main)
 - [Aurora DSQL Connectivity Tools (drivers, ORMs, samples)](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/aws-sdks.html)
 - [IAM Authentication Guide](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/using-database-and-iam-roles.html)
 - [Getting Started Guide](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/getting-started.html)

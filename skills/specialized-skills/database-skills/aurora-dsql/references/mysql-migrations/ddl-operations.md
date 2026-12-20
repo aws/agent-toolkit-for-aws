@@ -9,15 +9,10 @@ Migration patterns for specific MySQL DDL operations to DSQL-compatible equivale
 
 ## Table Recreation Pattern Overview
 
-MUST follow this sequence with user verification at each step:
-
-1. **Plan & Confirm** - MUST present migration plan and obtain user approval to proceed
-2. **Validate** - Check data compatibility with new structure; MUST report findings to user
-3. **Create** - Create new table with desired structure; MUST verify with user before execution
-4. **Migrate** - Copy data (batched for tables > 3,000 rows); MUST report progress to user
-5. **Verify** - Confirm row counts match; MUST present comparison to user
-6. **Swap** - CRITICAL: MUST obtain explicit user confirmation before DROP TABLE
-7. **Re-index** - Recreate indexes using ASYNC; MUST confirm completion with user
+**MUST** follow the canonical
+[Table Recreation Pattern](../ddl-migrations/overview.md#table-recreation-pattern-overview),
+including the foreign-key and view dependency check, write fencing, and user verification at each
+step.
 
 ### Transaction Rules
 
@@ -30,30 +25,10 @@ MUST follow this sequence with user verification at each step:
 
 ## Common Verify & Swap Pattern
 
-All migrations end with this pattern (referenced in examples below).
-
-**CRITICAL: MUST obtain explicit user confirmation before DROP TABLE step.**
-
-```sql
--- MUST verify counts match
-SELECT COUNT(*) FROM target_table;
-SELECT COUNT(*) FROM target_table_new;
-
--- CHECKPOINT: MUST present count comparison to user and obtain confirmation
--- Agent MUST display: "Original table has X rows, new table has Y rows.
--- Proceeding will DROP the original table. This action is IRREVERSIBLE.
--- Do you want to proceed? (yes/no)"
--- MUST NOT proceed without explicit "yes" confirmation
-
--- MUST swap tables (DESTRUCTIVE - requires user confirmation above).
--- Each DDL below MUST run in its own transaction (DSQL: one DDL per
--- transaction):
-DROP TABLE target_table;
-ALTER TABLE target_table_new RENAME TO target_table;
-
--- MUST recreate indexes (each in its own transaction):
-CREATE INDEX ASYNC idx_target_tenant ON target_table(tenant_id);
-```
+All migrations below end with the canonical
+[Common Verify & Swap Pattern](../ddl-migrations/overview.md#common-verify--swap-pattern): stop
+writes, compare row counts and primary-key sets, obtain explicit user confirmation before
+`DROP TABLE`, and wait for rebuilt indexes before resuming writes.
 
 ---
 

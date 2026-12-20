@@ -6,7 +6,8 @@ These scripts can be executed directly, used as agent tools, or configured as ho
 ## Prerequisites
 
 - AWS CLI configured with credentials (`aws configure`)
-- `psql` client installed (for psql-connect.sh)
+- `psql` client installed (for psql-connect.sh) — version 14 or later for SNI support, and libpq 16 or later for the wrapper's default `sslrootcert=system`; on 14–15, pass `--ca-file <CA file>`
+- AWS CLI v2 with `aws dsql generate-db-connect-auth-token` (and `generate-db-connect-admin-auth-token` for DDL and role setup)
 - `jq` installed (for JSON parsing)
 - Appropriate IAM permissions:
   - `dsql:CreateCluster` (for create-cluster.sh)
@@ -27,14 +28,14 @@ Agents can execute these scripts directly via shell tool calls. Each script supp
 ./scripts/cluster-info.sh abc123def456
 
 # Connect and run a query
-./scripts/psql-connect.sh --cluster abc123def456 --command "SELECT COUNT(*) FROM entities"
+./scripts/psql-connect.sh --cluster abc123def456 --user <role> --command "SELECT COUNT(*) FROM entities"
 ```
 
 ## Available Scripts
 
 ### create-cluster.sh
 
-Create a new Aurora DSQL cluster.
+Create a new Aurora DSQL cluster. **ALWAYS** prefer this script: it issues a **single atomic** `CreateCluster` call with tags embedded — matching the AWS DSQL API shape with interpretable output. Deletion protection is enabled by default. Keep it on unless the user explicitly asks to turn it off — a test or temporary cluster is not such a request (`--no-deletion-protection` opts out).
 
 ```bash
 ./scripts/create-cluster.sh --created-by claude-opus-4-6
@@ -53,7 +54,7 @@ Delete an existing Aurora DSQL cluster.
 ```bash
 ./scripts/delete-cluster.sh abc123def456
 ./scripts/delete-cluster.sh abc123def456 --region us-west-2
-./scripts/delete-cluster.sh abc123def456 --force
+./scripts/delete-cluster.sh abc123def456 --force   # --force skips the confirmation prompt in non-TTY
 ```
 
 **Note:** Deletion is permanent and cannot be undone.
@@ -65,31 +66,35 @@ Delete an existing Aurora DSQL cluster.
 Connect to Aurora DSQL using psql with automatic IAM authentication.
 
 ```bash
+# Every call names the role: --user <role> (scoped role, dsql:DbConnect token)
+# or --admin (admin role, dsql:DbConnectAdmin token).
 # Pass the cluster id as a positional arg, --cluster flag, or via $CLUSTER:
-./scripts/psql-connect.sh abc123def456 --region us-west-2
-./scripts/psql-connect.sh --cluster abc123def456 --region us-west-2
+./scripts/psql-connect.sh abc123def456 --user <role> --region us-west-2
+./scripts/psql-connect.sh --cluster abc123def456 --user <role> --region us-west-2
 
 # Single-statement command (one trailing semicolon allowed; no statement chaining):
-./scripts/psql-connect.sh --cluster abc123def456 --command "SELECT * FROM entities LIMIT 5"
+./scripts/psql-connect.sh --cluster abc123def456 --user <role> --command "SELECT * FROM entities LIMIT 5"
 
 # Multi-statement file (BEGIN/COMMIT, multiple SET LOCAL, migrations, etc.):
-./scripts/psql-connect.sh --cluster abc123def456 --script ./migration.sql
+./scripts/psql-connect.sh --cluster abc123def456 --admin --script ./migration.sql
 
 # DDL / role grants (IAM admin auth token):
 ./scripts/psql-connect.sh --cluster abc123def456 --admin --command "CREATE TABLE ..."
 
 # Connection-tracking tag for the model that issued the queries:
-./scripts/psql-connect.sh --cluster abc123def456 --ai-model claude-opus-4-6
+./scripts/psql-connect.sh --cluster abc123def456 --user <role> --ai-model claude-opus-4-6
 ```
 
 **Features:**
 
-- Automatically generates IAM auth token (valid for 15 minutes); use `--admin` for `dsql:DbConnectAdmin`
+- Automatically generates IAM auth token (valid for 15 minutes); the `admin` user always gets a `dsql:DbConnectAdmin` token, other users a `dsql:DbConnect` token
 - Supports interactive sessions, single-statement `--command`, and multi-statement `--script` files
-- Defaults to `sslmode=verify-full` against the OS trust store (`PGSSLROOTCERT=system`)
-- Uses `admin` user by default (override with `--user` or `$DB_USER`)
+- `--command` rejects a leading psql meta-command (`\!`, `\copy`, `\i`, `\o`, ...) and any `;` (other than one trailing), `--` or `/*`, even inside string literals
+- `--script` refuses a file that contains any backslash, because psql runs an unquoted backslash as a meta-command even after SQL on the same line
+- Passes `sslmode=verify-full` and `sslrootcert=system` (the OS trust store) in the connection string, so `PGSSLMODE`, `PGSSLROOTCERT` and a `PGSERVICE` service file cannot change them; `--ca-file PATH` verifies against a CA file instead
+- Has no default role: pass `--user <role>` (or set `$DB_USER`) for a scoped role, or `--admin` for the `admin` role; without one it refuses to run
 - `--ai-model MODEL_ID` appends model identifier to PostgreSQL `application_name` for connection tracking
-- `--skip-cert-verify` downgrades to `sslmode=require` (encrypt only — vulnerable to MITM; do NOT use in production)
+- Never skips certificate verification. If psql reports `certificate verify failed`, or `root certificate file "system" does not exist` on libpq older than 16, do not lower `sslmode`: save the Amazon Root CAs to a file and pass it with `--ca-file PATH` (see [troubleshooting.md](troubleshooting.md))
 
 ---
 
@@ -113,7 +118,7 @@ Get detailed information about a specific cluster.
 ./scripts/cluster-info.sh abc123def456 --region us-west-2
 ```
 
-**Output:** JSON with cluster identifier, endpoint, ARN, status, and creation time.
+**Output:** JSON with cluster identifier, endpoint, ARN, status, creation time, deletion protection, and tags.
 
 ---
 
@@ -160,7 +165,7 @@ Scripts respect these environment variables:
 - `CLUSTER` - Default cluster identifier
 - `REGION` - Default AWS region
 - `AWS_REGION` - Fallback AWS region if `REGION` not set
-- `DB_USER` - Default database user (defaults to 'admin')
+- `DB_USER` - Database role for psql-connect.sh when `--user` is not given (no default)
 - `AWS_PROFILE` - AWS CLI profile to use
 
 ## Quick Start Workflow
@@ -173,8 +178,8 @@ Scripts respect these environment variables:
 export CLUSTER=abc123def456
 export REGION=us-east-1
 
-# 2. Connect with psql
-./scripts/psql-connect.sh
+# 2. Connect with psql as admin (no scoped roles exist yet)
+./scripts/psql-connect.sh --admin
 
 # 3. Inside psql, create a table
 CREATE TABLE entities (
@@ -184,7 +189,7 @@ CREATE TABLE entities (
 );
 
 # 4. Exit psql and run a query from command line
-./scripts/psql-connect.sh --command "SELECT * FROM information_schema.tables WHERE table_schema='public'"
+./scripts/psql-connect.sh --admin --command "SELECT * FROM information_schema.tables WHERE table_schema='public'"
 
 # 5. When done, delete the cluster
 ./scripts/delete-cluster.sh $CLUSTER
