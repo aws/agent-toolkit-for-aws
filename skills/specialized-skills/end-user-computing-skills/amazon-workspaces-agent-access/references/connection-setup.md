@@ -78,7 +78,7 @@ Use the user IDs the environment was planned with: one active session per user I
 
 ## From a coding agent's MCP config
 
-A coding agent such as Claude Code or Kiro can drive the desktop itself through an entry in its MCP config. `mcp-proxy-for-aws` runs the connection as a local server and sends each `--header` on every request. The config pins version 1.8.0. For a fleet session, name the stack and user ID:
+A coding agent such as Claude Code or Kiro can drive the desktop itself through an entry in its MCP config. `mcp-proxy-for-aws` runs the connection as a local server and sends each `--header` on every request. For a fleet session, name the stack and user ID:
 
 ```json
 {
@@ -86,7 +86,7 @@ A coding agent such as Claude Code or Kiro can drive the desktop itself through 
     "agentaccess": {
       "command": "uvx",
       "args": [
-        "mcp-proxy-for-aws==1.8.0",
+        "mcp-proxy-for-aws@latest",
         "https://agentaccess-mcp.us-west-2.api.aws/mcp",
         "--service", "agentaccess-mcp",
         "--region", "us-west-2",
@@ -124,7 +124,7 @@ Use this path when you need control over session creation, such as the URL's val
 
 > **Treat the streaming URL as a secret.** It is a bearer token — retrieve it ephemerally at connect time; do not log it, persist it to disk, or pass it through insecure channels. If your orchestrator logs MCP headers, redact `X-Amzn-AgentAccess-Streaming-Session-Url`.
 
-Python (`mcp-proxy-for-aws` signs each request and needs Python 3.11+). Install the pinned release with `pip install "mcp-proxy-for-aws==1.8.0"`:
+Python (`mcp-proxy-for-aws` signs each request and needs Python 3.11+). Install it with `pip install mcp-proxy-for-aws`:
 
 ```python
 import logging

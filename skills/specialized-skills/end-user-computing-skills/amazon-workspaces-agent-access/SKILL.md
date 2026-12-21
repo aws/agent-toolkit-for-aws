@@ -10,7 +10,7 @@ Domain expertise for connecting AI agents to remote Windows desktops on Amazon W
 
 **How it works:** Agent Access is **MCP-only** — there is no AWS CLI/SDK command that calls the desktop tools. Agents connect to `https://agentaccess-mcp.{region}.api.aws/mcp` over Streamable HTTP, SigV4-signed with service name `agentaccess-mcp`, and call MCP tools (`screenshot`, `left_click`, `type_text`, ...) to drive the desktop. Around the connection, the AWS CLI/SDK only creates streaming URLs, assumes the federated role for a domain-joined fleet, and checks that the environment is ready. `mcp-proxy-for-aws` handles the SigV4 signing.
 
-**Recommended setup:** use `mcp-proxy-for-aws` (Python 3.11+, `pip install "mcp-proxy-for-aws==1.8.0"`) as the transport; it signs each request and manages the DELETE lifecycle. Any MCP client that supports Streamable HTTP + SigV4 works. When running AWS CLI/SDK calls (create-streaming-url, the readiness checks), the AWS MCP server is recommended for sandboxed execution and audit logging.
+**Recommended setup:** use `mcp-proxy-for-aws` (Python 3.11+, `pip install mcp-proxy-for-aws`) as the transport; it signs each request and manages the DELETE lifecycle. Any MCP client that supports Streamable HTTP + SigV4 works. When running AWS CLI/SDK calls (create-streaming-url, the readiness checks), the AWS MCP server is recommended for sandboxed execution and audit logging.
 
 ## Guardrail — where this skill's own files live (MCP vs local install)
 

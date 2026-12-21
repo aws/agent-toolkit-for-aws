@@ -126,7 +126,7 @@ expires in 60 days, nothing needs storing.
       "command": "uvx",
       "timeout": 120000,
       "args": [
-        "mcp-proxy-for-aws-cli==2.0.0",
+        "mcp-proxy-for-aws-cli@latest",
         "https://connect.aidevops.{region}.api.aws/mcp",
         "--service", "aidevops",
         "--region", "{region}",
@@ -140,10 +140,6 @@ expires in 60 days, nothing needs storing.
 Requires `uvx` (Python) on the machine — check with `uvx --version` before recommending this path. If it
 is missing, either install `uv` or fall back to a bearer token. Do not silently write a config that cannot
 run.
-
-**The version is pinned.** AWS's published configuration uses `mcp-proxy-for-aws@latest`, which lets the
-proxy code run on the machine change without notice. Pin a known release instead, and move it on
-deliberately; the endpoint and arguments are the same.
 
 **`--profile` is the AWS profile the CLI checks used** (DETECT). Without it the proxy uses whatever default
 credentials the editor's process has — an editor opened from the dock does not see `AWS_PROFILE` from a
