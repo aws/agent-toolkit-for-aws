@@ -1,7 +1,7 @@
 ---
 name: amazon-workspaces-agent-access
 description: Connects AI agents to Windows desktops on Amazon WorkSpaces Applications (AppStream 2.0) fleets and image builders through the Agent Access MCP server, and guides reliable desktop automation. Covers the MCP endpoint and SigV4 signing, naming the session (stack and user ID, streaming URL, or AD SAML/OIDC), connecting to an image builder as one of its Windows accounts (switch_user), BLOCKING vs POLLING connect modes, the computer-use tools and computer use interface header, screenshot and batching discipline, forwarded MCP tools (forwarded___), screenshot uploads and Replay Session recordings in S3, agentaccess-mcp IAM, session lifecycle, and errors like "dcv session not ready", "client_disconnected" and 400 signing-region. Use when building or debugging an agent that drives a desktop or GUI app on WorkSpaces Applications / AppStream. Not for setting up or configuring desktops, fleets, stacks, image builders or agent access (see setting-up-workspaces-applications), or for Amazon WorkSpaces Personal/Core.
-version: 2
+version: 3
 ---
 
 # Amazon WorkSpaces Applications — Agent Access
@@ -10,7 +10,7 @@ Domain expertise for connecting AI agents to remote Windows desktops on Amazon W
 
 **How it works:** Agent Access is **MCP-only** — there is no AWS CLI/SDK command that calls the desktop tools. Agents connect to `https://agentaccess-mcp.{region}.api.aws/mcp` over Streamable HTTP, SigV4-signed with service name `agentaccess-mcp`, and call MCP tools (`screenshot`, `left_click`, `type_text`, ...) to drive the desktop. Around the connection, the AWS CLI/SDK only creates streaming URLs, assumes the federated role for a domain-joined fleet, and checks that the environment is ready. `mcp-proxy-for-aws` handles the SigV4 signing.
 
-**Recommended setup:** use `mcp-proxy-for-aws` (Python 3.11+, `pip install "mcp-proxy-for-aws==1.8.0"`) as the transport; it signs each request and manages the DELETE lifecycle. Any MCP client that supports Streamable HTTP + SigV4 works. When running AWS CLI/SDK calls (create-streaming-url, the readiness checks), the AWS MCP server is recommended for sandboxed execution and audit logging.
+**Recommended setup:** use `mcp-proxy-for-aws` (Python 3.11+, `pip install mcp-proxy-for-aws`) as the transport; it signs each request and manages the DELETE lifecycle. Any MCP client that supports Streamable HTTP + SigV4 works. When running AWS CLI/SDK calls (create-streaming-url, the readiness checks), the AWS MCP server is recommended for sandboxed execution and audit logging.
 
 ## Guardrail — where this skill's own files live (MCP vs local install)
 
