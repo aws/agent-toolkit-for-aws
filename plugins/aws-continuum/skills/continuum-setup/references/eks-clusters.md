@@ -317,7 +317,7 @@ The guide says that until a ConfigMap is granted, collection still completes, bu
 
 ## Verify
 
-From the cluster-admin context, first run `kubectl api-resources -o name` and keep its output. Then run the guide's checks below, leaving out each `list` check whose resource (the text after `list `) is not in that output: its custom resource definition is not installed, kubectl cannot check it and prints `no`, and the grant takes effect if it is installed later. Report those resources as not installed. Each check you run must print `yes`; run the ConfigMap checks with each name and namespace granted, and leave out ones not granted.
+From the cluster-admin context, first run `kubectl api-resources -o name` and keep its output. Then run the guide's checks below, leaving out each `list` check whose resource (the text after `list`) is not in that output: its custom resource definition is not installed, kubectl cannot check it and prints `no`, and the grant takes effect if it is installed later. Report those resources as not installed. Each check you run must print `yes`; run the ConfigMap checks with each name and namespace granted, and leave out ones not granted.
 
 ```bash
 kubectl auth can-i list nodes --as-group=continuum:readers --as=continuum-check
