@@ -73,7 +73,7 @@ files, output this block once. Skip it when resuming:
 > **Here's how the migration works.** Six phases: discover, confirm assumptions,
 > design the AWS architecture, price it, optionally generate artifacts, and
 > collect feedback. Your part is small: you will typically confirm one summary
-> sheet and answer 2–7 questions. At the end you get a migrate-or-stay
+> sheet and answer a handful of questions. At the end you get a migrate-or-stay
 > recommendation with costs, Terraform for in-scope workloads when you choose
 > generation, and step-by-step migration scripts. You can stop at any point;
 > progress is saved and I will resume where you left off.
