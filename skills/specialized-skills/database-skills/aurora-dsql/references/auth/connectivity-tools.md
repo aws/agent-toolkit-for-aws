@@ -31,3 +31,6 @@ For bulk data loading from CSV, TSV, Parquet, or S3 sources, follow the official
 The page covers supported file formats, schema inference, resume semantics, and the recommended
 tooling (with platform-specific install instructions). Defer to it rather than wrapping the
 loader in this skill.
+
+Load [data-loading.md](../data-loading.md) when diagnosing slow loads, configuring resume/retry, or
+tuning conflict handling.

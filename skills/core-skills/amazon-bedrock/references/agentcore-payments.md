@@ -1,8 +1,14 @@
 # AgentCore Payments
 
+For a CLI-managed project, first check whether the `aws-agents` plugin skills are installed. If available, use `agents-build/references/payments/microtransactions.md` to add payments to an agent being built, or `agents-pay` for an operator-approved spending session. Those skills own the v1 setup and role-separation workflows; this reference must not override their session-approval or deployment steps.
+
+These are plugin-only skills and may be unavailable through the AWS MCP server. If they are unavailable, use the service-level API guidance below and its bundled references. Do not attempt to retrieve a missing plugin skill from AWS MCP, invent its instructions, or replace its operator-approved spending workflow with an unapproved payment session.
+
 ## Overview
 
 Add AgentCore Payments to your agent — the managed service that enables microtransaction payments in AI agents to access paid APIs, MCP servers, and content via the x402 protocol.
+
+This reference covers stablecoin-wallet x402 payments. AgentCore Payments also lets an agent pay AWS Marketplace sellers with AWS Billing, and lets buyers pay your business through Amazon Pay, Stripe, or PayPal checkout (agentic e-commerce). For those, use the `agents-build` skill (`references/payments/microtransactions.md` and `references/payments/agentic-commerce.md`).
 
 The AWS MCP server is recommended for executing AWS commands (sandboxed execution, audit logging, observability), but is not required. If the MCP server is not available, use AWS CLI or boto3 scripts instead.
 
@@ -199,10 +205,13 @@ Expected behavior:
 
 If the session has expired, create a fresh one:
 
+Only the human operator with the ManagementRole should run this command, after reviewing the user and cumulative spend cap. The agent Runtime must not hold `CreatePaymentSession`. For an interactive approval gate, use `agents-pay/scripts/agents_pay_admin.py new-session` instead.
+
 ```bash
 export PAYMENT_SESSION_ID=$(aws bedrock-agentcore create-payment-session \
   --payment-manager-arn "$PAYMENT_MANAGER_ARN" \
   --user-id "$PAYMENT_USER_ID" \
+  --limits '{"maxSpendAmount":{"value":"5.00","currency":"USD"}}' \
   --expiry-time-in-minutes 60 \
   --region "$AWS_REGION" \
   --query 'paymentSession.paymentSessionId' --output text)

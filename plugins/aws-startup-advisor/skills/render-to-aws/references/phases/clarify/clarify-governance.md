@@ -7,6 +7,14 @@ _contributes:
 # Clarify data governance and budget
 Run after the vendored compliance and cost-appetite questions. These rows narrow them only when a data store or a budget limit can change a design.
 
+## Vertical / industry sector (CQ0, asked before Q2)
+
+The vendored `references/vendored/compliance/compliance-core.md` is accompanied by **CQ0** ("What industry or sector does this workload primarily serve?"), which the compliance questions ask **before** Q2 (the regime question). Use its answer to **pre-highlight** the matching Q2 regime option(s) — fintech → PCI (if cardholder data) plus a SOX/GLBA note, healthcare → HIPAA, govtech → FedRAMP, edtech → no regime but FERPA/COPPA may apply. The highlight is a prompt, not a decision: CQ0 **never** auto-selects or auto-confirms Q2, which the user still answers explicitly. Record CQ0 as a `questions[]` entry (topic `global`, provenance `user` when asked, `default` when defaulted) and surface its resolved value in `global.vertical` (enum `general`/`fintech`/`healthcare`/`govtech`/`edtech`). CQ0 is essential-when-asked but **defaults to `general`**, and is **never inferred from discovery**. When `global.vertical ≠ general`, compliance-core Part 2b biases any skipped CQ1–CQ4 answer (strongest-wins; a user-given answer always wins) and Part 3b adds the vertical framework → control matrix — WORM records retention, a separate CloudTrail data-events trail, FIPS endpoints, the data-minimization lifecycle — that `generate-artifacts-baseline.md` emits into `compliance.tf` and `estimate-infra.md` prices. `global.vertical: "general"` fires neither Part 2b nor Part 3b and leaves output identical to a run that never answered CQ0.
+
+| `question_id` | Resource | Topic | Ask when | Default and consequence | `decision_changed` | Consumer |
+| --- | --- | --- | --- | --- | --- | --- |
+| `global.vertical` | none | `global` | always, before Q2 (CQ0) | `general` (never inferred from discovery): pre-highlights a Q2 regime, never auto-confirms it. When `≠ general`, fires compliance-core Part 2b (biases a skipped CQ1–CQ4) and Part 3b (vertical control matrix). | The pre-highlighted Q2 regime, and the Part 3b vertical controls Generate emits / Estimate prices | Generate `compliance.tf` (WORM, CloudTrail data events, FIPS, data-minimization) and the report Vertical-posture block; Estimate CloudTrail-data-events component. |
+
 | `question_id` | Resource | Topic | Ask when | Default and consequence | `decision_changed` | Consumer |
 | --- | --- | --- | --- | --- | --- | --- |
 | `data.regulated_data` | each PostgreSQL, Key Value, persistent disk | `data` | compliance is anything other than the explicit answer `none` | none. Unresolved until the user says which stores hold regulated or personal data. | Customer-managed KMS key and in-Region-only backups for that store | Design data store configuration; Estimate KMS line; Generate guide Prerequisites. |

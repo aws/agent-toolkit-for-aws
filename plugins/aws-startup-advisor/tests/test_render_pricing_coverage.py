@@ -214,6 +214,10 @@ PROSE_SELECTED = {
     "Amazon GuardDuty protection plans": ("compliance_posture.guardduty_protection_plans", {"typical_monthly_low", "typical_monthly_high"}),
     "AWS Backup Vault Lock": ("compliance_posture.backup_vault_lock", {"typical_monthly_low", "typical_monthly_high"}),
     "Amazon VPC interface endpoints": ("compliance_posture.vpc_interface_endpoint", {"per_az_month", "typical_monthly_low", "typical_monthly_high"}),
+    # Vertical layer (PR C): estimate-infra.md § Compliance posture attaches the CloudTrail data-events trail
+    # as a component only when global.vertical is fintech/healthcare AND a regime is present; the non-regime,
+    # general-vertical golden never emits it, so the discovery scan cannot see it.
+    "Amazon CloudTrail data events": ("compliance_posture.cloudtrail_data_events", {"typical_monthly_low", "typical_monthly_high"}),
 }
 
 

@@ -35,11 +35,10 @@ AWS IAM GRANT user_service TO 'arn:aws:iam::123456789012:role/UserServiceRole';
 -- 3. Create a dedicated schema for sensitive data
 CREATE SCHEMA users_schema;
 
--- 4. Grant scoped permissions
-GRANT USAGE ON SCHEMA public TO app_readonly;
+-- 4. Grant scoped permissions (every role already has USAGE on public;
+-- DSQL rejects GRANT USAGE ON SCHEMA public)
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO app_readonly;
 
-GRANT USAGE ON SCHEMA public TO app_readwrite;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_readwrite;
 
 GRANT USAGE ON SCHEMA users_schema TO user_service;

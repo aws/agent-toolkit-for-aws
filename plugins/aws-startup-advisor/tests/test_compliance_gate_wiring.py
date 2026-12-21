@@ -12,10 +12,12 @@ The invariant that matters most: when NO regime is declared the gate invocation 
 byte-identical to its pre-signal self (no flag, no behavior change). The positive case proves
 the regimes reach the gate; the negative case proves non-compliance migrations are untouched.
 
-render-to-aws is deliberately NOT wired: it does not invoke the tf-best-practices authoring
-black box and does not emit the four gate-checked controls, so forwarding `--compliance` would
-make the gate stricter than its generator and false-fail a hard completion gate. That exclusion
-is locked here so a future "wire it everywhere" pass cannot silently break render.
+render-to-aws invokes the gate DIRECTLY (not through the tf-best-practices black box). It now
+emits the four gate-checked controls and forwards its declared regimes to its own gate call
+(PR #982), so its direct invocation is pinned here too: the positive `--compliance` wiring read
+from `global.compliance`, and the byte-identical no-regime path (no flag). The dedicated
+render suite `test_render_compliance_gate_enforcement.py` proves the emitted controls pass the
+gate end-to-end.
 """
 from __future__ import annotations
 
@@ -180,14 +182,20 @@ def test_each_baseline_spec_emits_s3_access_logging_for_the_baseline_buckets() -
         assert "AES256" in text, f"{skill} baseline sink must specify SSE-S3 (AES256)"
 
 
-def test_render_direct_gate_is_not_wired() -> None:
-    """render-to-aws keeps its bare gate call: it doesn't emit the four controls, so
-    forwarding --compliance would false-fail. Lock the exclusion against a future regression."""
+def test_render_direct_gate_is_wired() -> None:
+    """render-to-aws invokes the gate directly and now forwards its declared regimes: it emits
+    the four gate-checked controls (PR #982), so its direct gate call appends `--compliance`
+    when a regime is declared and stays byte-identical to the bare call when none is."""
     text = RENDER.read_text(encoding="utf-8")
-    assert "validate-terraform-policy.py" in text  # it does still run the gate
-    assert "--compliance" not in text, (
-        "render-to-aws must NOT pass --compliance until it emits the four gate-checked controls"
+    assert "validate-terraform-policy.py" in text  # it still runs the gate
+    assert "--compliance" in text, (
+        "render-to-aws now forwards its declared regimes to its own gate call"
     )
+    assert "global.compliance" in text, (
+        "render reads its regimes from the persisted global.compliance"
+    )
+    # Fail-open: the no-regime invocation keeps no flag and stays byte-identical.
+    assert "no `--compliance` flag" in text
 
 
 def test_skill_part2_documents_the_backward_compatible_flag() -> None:

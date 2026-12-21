@@ -370,7 +370,7 @@ def test_clarify_no_longer_asks_or_writes_the_removed_preferences() -> None:
 def test_an_older_preferences_file_with_a_removed_key_is_accepted_and_the_key_is_not_read(key, value) -> None:
     _, profile, prefs = _load(V10_FIXTURE)
     plan = DESIGN.build_plan(profile, _with_value(prefs, key, value))
-    assert key not in plan["constraints"] and set(plan["constraints"]) == {"ai_token_volume", "ai_vision", "compliance", "target_region", "ai_regime", "data_classification"}
+    assert key not in plan["constraints"] and set(plan["constraints"]) == {"ai_token_volume", "ai_vision", "compliance", "target_region", "ai_regime", "data_classification", "data_retention_mode"}
     assert DESIGN.REMOVED_PREFERENCES == REMOVED and not set(REMOVED) & (set(DESIGN.DEFAULTS) | set(DESIGN.PREFERENCE_VALUES))
 
 
@@ -601,6 +601,143 @@ def _set(d: dict, key: str, value) -> None:
 ], ids=lambda v: v if isinstance(v, str) else "")
 def test_check_rejects(mutate, code) -> None:
     assert code in _mutated(MANTLE_FIXTURE, mutate)
+
+
+# --------------------------------------------------------------------------- check: data-retention (ZDR) gate
+
+def _retention_codes(mode: str, rows: list[dict], top=None) -> set[str]:
+    errors: list[dict] = []
+    design = {"ai_architecture": {"retention_posture": top, "bedrock_models": rows}}
+    DESIGN._check_retention(design, rows, mode, errors)
+    return {e["code"] for e in errors}
+
+
+def _ret_row(aws_model_id: str, posture, **extra) -> dict:
+    row = {"source_model_id": "src", "aws_model_id": aws_model_id, "retention_posture": posture,
+           "honest_assessment": "strong_migrate", "capability_gaps": []}
+    row.update(extra)
+    return row
+
+
+@pytest.mark.parametrize("mode", ["default", "aws_review", "unknown"])
+@pytest.mark.parametrize("posture", ["zdr_enforced", "trusted_program_exception", "excluded_retention_required"])
+def test_retention_fails_closed_no_zdr_unless_mode_is_none(mode, posture) -> None:
+    # An unread, default, or aws_review mode must never resolve to ZDR, on a row or the rollup.
+    rows = [_ret_row("us.openai.gpt-5.5", posture, honest_assessment="recommend_stay",
+                     capability_gaps=["retention"])]
+    codes = _retention_codes(mode, rows, top=posture)
+    assert "retention_posture_unrequested" in codes and "retention_rollup" in codes
+
+
+def test_retention_mode_none_requires_a_posture_on_every_row() -> None:
+    assert "retention_posture_required" in _retention_codes("none", [_ret_row("us.openai.gpt-5.5", None)])
+
+
+@pytest.mark.parametrize("none_capable", ["openai.gpt-oss-120b", "openai.gpt-oss-20b",
+                                          "anthropic.claude-opus-4-6", "amazon.nova-2-lite",
+                                          "amazon.titan-embed-text-v2:0"])
+def test_retention_zdr_enforced_passes_for_a_none_capable_target(none_capable) -> None:
+    # gpt-oss, pre-Fable Claude, Nova/Titan are none-capable on their own — no opt-in, no floor.
+    assert DESIGN._requires_retention(none_capable) is False
+    rows = [_ret_row(none_capable, "zdr_enforced")]
+    assert _retention_codes("none", rows, top="zdr_enforced") == set()
+
+
+@pytest.mark.parametrize("openai_id", ["openai.gpt-5.5", "us.openai.gpt-5.5", "openai.gpt-6-sol", "global.openai.gpt-6-luna"])
+def test_retention_general_openai_is_not_none_capable_without_the_optin(openai_id) -> None:
+    # abuse-detection.html: general OpenAI reaches none ONLY via the OpenAI ZDR opt-in, so a plain
+    # zdr_enforced is rejected; recorded as trusted_program_exception naming OpenAI ZDR it passes.
+    assert DESIGN._needs_zdr_optin(openai_id) is True and DESIGN._requires_retention(openai_id) is True
+    assert "retention_zdr_on_covered" in _retention_codes("none", [_ret_row(openai_id, "zdr_enforced")], top="zdr_enforced")
+    good = [_ret_row(openai_id, "trusted_program_exception", capability_gaps=["usable via the OpenAI ZDR trusted-access program"])]
+    assert _retention_codes("none", good, top="trusted_program_exception") == set()
+
+
+def test_retention_gpt_oss_is_excluded_from_the_optin_requirement() -> None:
+    assert DESIGN._needs_zdr_optin("openai.gpt-oss-120b") is False
+
+
+# gpt-6-cyber is covered separately (test_retention_gpt_6_cyber_can_only_be_excluded_under_none) —
+# its never-ZDR guard fires first, so it yields retention_never_zdr, not retention_zdr_on_covered.
+@pytest.mark.parametrize("covered", ["anthropic.claude-fable-5", "anthropic.claude-fable-5-2",
+                                     "us.anthropic.claude-fable-5-1", "anthropic.claude-mythos-pro"])
+def test_retention_a_covered_model_can_never_be_zdr_enforced(covered) -> None:
+    assert DESIGN._is_covered_model(covered) is True
+    assert "retention_zdr_on_covered" in _retention_codes("none", [_ret_row(covered, "zdr_enforced")], top="zdr_enforced")
+
+
+@pytest.mark.parametrize("cyber_id", ["openai.gpt-6-cyber", "us.openai.gpt-6-cyber", "global.openai.gpt-6-cyber"])
+def test_retention_gpt_6_cyber_can_only_be_excluded_under_none(cyber_id) -> None:
+    # ZDR is never available for GPT-6 Cyber, not even via a trusted program, so under mode none it
+    # can only be excluded_retention_required — trusted_program_exception (even naming a program) and
+    # zdr_enforced are both rejected, so Generate never emits the none-only SCP for an unusable target.
+    assert DESIGN._never_zdr(cyber_id) is True
+    for bad in ("trusted_program_exception", "zdr_enforced"):
+        rows = [_ret_row(cyber_id, bad, capability_gaps=["usable via the OpenAI ZDR trusted-access program"])]
+        assert "retention_never_zdr" in _retention_codes("none", rows, top=bad)
+    good = [_ret_row(cyber_id, "excluded_retention_required", honest_assessment="recommend_stay",
+                     capability_gaps=["retention: GPT-6 Cyber cannot use ZDR, mode none not met"])]
+    assert _retention_codes("none", good, top="excluded_retention_required") == set()
+
+
+def test_retention_excluded_row_must_recommend_stay_and_name_the_gap() -> None:
+    bad = [_ret_row("anthropic.claude-fable-5", "excluded_retention_required")]
+    assert {"retention_excluded_assessment", "retention_gap_undisclosed"} <= _retention_codes("none", bad, top="excluded_retention_required")
+    good = [_ret_row("anthropic.claude-fable-5", "excluded_retention_required", honest_assessment="recommend_stay",
+                     capability_gaps=["retention: Covered Model requires aws_review, mode none not met"])]
+    assert _retention_codes("none", good, top="excluded_retention_required") == set()
+
+
+def test_retention_trusted_program_exception_must_name_the_program() -> None:
+    for gaps in ([], ["retention"], ["retention applies to this Covered Model"]):  # bare "retention" is not a program
+        bad = [_ret_row("anthropic.claude-fable-5", "trusted_program_exception", capability_gaps=gaps)]
+        assert "retention_exception_undisclosed" in _retention_codes("none", bad, top="trusted_program_exception"), gaps
+    good = [_ret_row("anthropic.claude-fable-5", "trusted_program_exception",
+                     capability_gaps=["kept via the EFS trusted-access program"])]
+    assert _retention_codes("none", good, top="trusted_program_exception") == set()
+
+
+def test_retention_rollup_is_the_strongest_row_posture() -> None:
+    rows = [_ret_row("amazon.nova-2-lite", "zdr_enforced"),
+            _ret_row("anthropic.claude-fable-5", "trusted_program_exception",
+                     capability_gaps=["trusted-access program (EFS)"])]
+    assert "retention_rollup" in _retention_codes("none", rows, top="zdr_enforced")
+    assert _retention_codes("none", rows, top="trusted_program_exception") == set()
+
+
+@pytest.mark.parametrize("mode", ["default", "aws_review", "unknown"])
+def test_retention_non_none_covered_row_may_be_null_or_aws_review(mode) -> None:
+    # Under a non-none mode the field is informational: a Covered/retaining row may be left null or
+    # recorded aws_review_required; neither is a ZDR assertion, so both pass (fail-closed holds).
+    assert _retention_codes(mode, [_ret_row("anthropic.claude-fable-5", None)], top=None) == set()
+    rows = [_ret_row("anthropic.claude-fable-5", "aws_review_required")]
+    assert _retention_codes(mode, rows, top="aws_review_required") == set()
+
+
+def test_retention_mode_none_passes_on_a_design_using_the_openai_zdr_program() -> None:
+    # MANTLE_FIXTURE's OpenAI rows cannot be plain zdr_enforced; under the OpenAI ZDR program they
+    # are trusted_program_exception. Any genuinely none-capable row stays zdr_enforced; rollup is the
+    # strongest present (trusted_program_exception > zdr_enforced).
+    def mutate(d, p, f):
+        f["design_constraints"]["data_retention_mode"] = {"value": "none", "chosen_by": "user"}
+        for row in d["ai_architecture"]["bedrock_models"]:
+            if DESIGN._requires_retention(row["aws_model_id"]):
+                row["retention_posture"] = "trusted_program_exception"
+                row["capability_gaps"] = (row.get("capability_gaps") or []) + ["usable via the OpenAI ZDR trusted-access program"]
+            else:
+                row["retention_posture"] = "zdr_enforced"
+        d["ai_architecture"]["retention_posture"] = "trusted_program_exception"
+    assert not (_mutated(MANTLE_FIXTURE, mutate) & {
+        "retention_posture_required", "retention_zdr_on_covered", "retention_rollup",
+        "retention_posture_unrequested", "retention_excluded_assessment", "retention_gap_undisclosed",
+        "retention_exception_undisclosed"})
+
+
+def test_retention_fixtures_omit_the_mode_and_need_no_posture() -> None:
+    design, profile, prefs = _load(MANTLE_FIXTURE)
+    assert "data_retention_mode" not in prefs["design_constraints"]
+    assert all("retention_posture" not in r for r in design["ai_architecture"]["bedrock_models"])
+    assert DESIGN.check_design(design, profile, prefs)["ok"] is True
 
 
 @pytest.mark.parametrize(("price", "ok"), [
@@ -1015,7 +1152,8 @@ def _old_run(tmp_path: Path, mutate) -> Path:
     (lambda f: f["ai_constraints"].update(ai_vision="image"), "preferences_invalid", "ai_constraints.ai_vision"),
     (lambda f: f["metadata"].update(migration_type="full"), "preferences_not_ai_only", "migration_type"),
     (lambda f: f.update(metadata=[]), "preferences_invalid", "metadata"),
-], ids=["old-vision", "old-volume", "bare-entry", "not-ai-only", "metadata"])
+    (lambda f: f["design_constraints"].update(data_retention_mode={"value": "zdr", "chosen_by": "user"}), "preferences_invalid", "data_retention_mode"),
+], ids=["old-vision", "old-volume", "bare-entry", "not-ai-only", "metadata", "bad-retention-mode"])
 def test_clarify_preferences_check_rejects_what_plan_rejects_without_a_profile(mutate, error, named, tmp_path: Path, capsys) -> None:
     run = _old_run(tmp_path, mutate)
     assert not (run / "ai-workload-profile.json").exists()
