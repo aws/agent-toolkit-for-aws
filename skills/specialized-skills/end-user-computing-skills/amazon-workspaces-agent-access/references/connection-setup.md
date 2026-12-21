@@ -78,7 +78,7 @@ Use the user IDs the environment was planned with: one active session per user I
 
 ## From a coding agent's MCP config
 
-A coding agent such as Claude Code or Kiro can drive the desktop itself through an entry in its MCP config. `mcp-proxy-for-aws` runs the connection as a local server and sends each `--header` on every request. For a fleet session, name the stack and user ID:
+A coding agent such as Claude Code or Kiro can drive the desktop itself through an entry in its MCP config. `mcp-proxy-for-aws-cli` runs the connection as a local server and sends each `--header` on every request. For a fleet session, name the stack and user ID:
 
 ```json
 {
@@ -86,7 +86,7 @@ A coding agent such as Claude Code or Kiro can drive the desktop itself through 
     "agentaccess": {
       "command": "uvx",
       "args": [
-        "mcp-proxy-for-aws@latest",
+        "mcp-proxy-for-aws-cli@latest",
         "https://agentaccess-mcp.us-west-2.api.aws/mcp",
         "--service", "agentaccess-mcp",
         "--region", "us-west-2",
