@@ -2,7 +2,7 @@
 
 ## Overview
 
-AWS Startup Advisor puts an [AWS Startups](https://aws.amazon.com/startups/) Solutions Architect in your coding assistant. It recommends the smallest architecture that fits your stage, credits, and team, then can scaffold it, migrate you from Azure, Google Cloud, Heroku, or Render, move your model calls to Amazon Bedrock, and investigate production incidents. It also answers your AWS Activate credits eligibility questions and finds startup offers you can use.
+AWS Startup Advisor puts an [AWS Startups](https://aws.amazon.com/startups/) Solutions Architect in your coding assistant. It recommends the smallest architecture that fits your stage, credits, and team, then can scaffold it, migrate you from Azure, Google Cloud, Heroku, Render, or Supabase (database), move your model calls to Amazon Bedrock, and investigate production incidents. It also answers your AWS Activate credits eligibility questions and finds startup offers you can use.
 
 Ask it things like:
 
@@ -47,7 +47,7 @@ Sign in with IAM Identity Center, an AWS CLI profile, or access keys; a read-onl
 npx skills add aws/agent-toolkit-for-aws/plugins/aws-startup-advisor/skills --skill '*'
 ```
 
-Install all 20 skills together rather than a subset. The skills call each other at run time, and a partial install stops at the first missing piece:
+Install all 21 skills together rather than a subset. The skills call each other at run time, and a partial install stops at the first missing piece:
 
 | If you install | You also need | Otherwise |
 | --- | --- | --- |
@@ -74,7 +74,7 @@ One line per skill. The [skill reference](docs/skills.md) has what each one read
 
 ### Migrate to AWS
 
-All four run the same six phases (discover, clarify, design, estimate, generate, feedback), price the same three cost tiers, and generate artifacts only after you accept the estimate.
+The first four run the same six phases (discover, clarify, design, estimate, generate, feedback), price the same three cost tiers, and generate artifacts only after you accept the estimate. `supabase-to-aws` moves a Supabase database only, in four phases (assess, mobilize, migrate, modernize), and leaves web hosting where it is.
 
 | Skill | What it does | Try |
 | --- | --- | --- |
@@ -82,6 +82,7 @@ All four run the same six phases (discover, clarify, design, estimate, generate,
 | [`gcp-to-aws`](skills/gcp-to-aws/SKILL.md) | Google Cloud to AWS from Terraform, a read-only `gcloud` capture, application code, and billing exports | "We want to move from GCP. What would this cost on AWS?" |
 | [`heroku-to-aws`](skills/heroku-to-aws/SKILL.md) | Heroku to AWS with deterministic add-on mapping and an optional what-if repricing workshop | "Migrate us off Heroku to AWS" |
 | [`render-to-aws`](skills/render-to-aws/SKILL.md) | Render to AWS from `render.yaml`, consented CLI and REST discovery, and billing files | "Migrate our Render Blueprint and live services to AWS" |
+| [`supabase-to-aws`](skills/supabase-to-aws/SKILL.md) | Supabase PostgreSQL to Amazon Aurora PostgreSQL, with read-only discovery and your confirmation of the plan before any AWS resource is created | "Migrate my Supabase database to Aurora PostgreSQL" |
 
 ### Move AI to Bedrock
 

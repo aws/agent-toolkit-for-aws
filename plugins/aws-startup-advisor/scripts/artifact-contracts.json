@@ -5,7 +5,8 @@
     "heroku-": "heroku-to-aws",
     "azure-": "azure-to-aws",
     "render-": "render-to-aws",
-    "bma-": "bedrock-migration-assessment"
+    "bma-": "bedrock-migration-assessment",
+    "supabase-": "supabase-to-aws"
   },
   "shared": {
     ".phase-status.json": {
@@ -384,6 +385,48 @@
       },
       "generation-ai.json": {
         "json_schema": "scripts/contracts/generation-ai.schema.json"
+      }
+    },
+    "supabase-to-aws": {
+      "source-inventory.json": {
+        "shape": "skills/supabase-to-aws/references/shared/schema-source-inventory.md",
+        "root_heading": "source-inventory.json"
+      },
+      "preferences.json": {
+        "shape": "skills/supabase-to-aws/references/shared/intake-catalog.md",
+        "root_heading": "preferences.json",
+        "rules": [
+          "supabase-dms-decisions"
+        ],
+        "_rules_why": "The shape engine checks keys, types and enums one field at a time. The DMS decisions depend on each other and on source-inventory.json (a pre-created schema needs DO_NOTHING; foreign keys need a bypass), so scripts/validate-artifacts.py runs this named cross-field rule after the shape check."
+      },
+      "cost-estimate.json": {
+        "shape": "skills/supabase-to-aws/references/shared/schema-cost-estimate.md",
+        "root_heading": "cost-estimate.json"
+      },
+      "mobilize-results.json": {
+        "shape": "skills/supabase-to-aws/references/shared/schema-mobilize-results.md",
+        "root_heading": "mobilize-results.json",
+        "rules": [
+          "supabase-stage-results"
+        ],
+        "_rules_why": "The shape engine checks keys, types and enums one field at a time. The stage results depend on each other and on preferences.json, source-inventory.json, cost-estimate.json and .phase-status.json (evidence rules, table counts, DMS decisions, plan estimate, verdict against phase state), so scripts/validate-artifacts.py runs this named cross-field rule after the shape check."
+      },
+      "migrate-results.json": {
+        "shape": "skills/supabase-to-aws/references/shared/schema-migrate-results.md",
+        "root_heading": "migrate-results.json",
+        "rules": [
+          "supabase-stage-results"
+        ],
+        "_rules_why": "The shape engine checks keys, types and enums one field at a time. The stage results depend on each other and on preferences.json, source-inventory.json, cost-estimate.json and .phase-status.json (evidence rules, table counts, DMS decisions, plan estimate, verdict against phase state), so scripts/validate-artifacts.py runs this named cross-field rule after the shape check."
+      },
+      "modernize-results.json": {
+        "shape": "skills/supabase-to-aws/references/shared/schema-modernize-results.md",
+        "root_heading": "modernize-results.json",
+        "rules": [
+          "supabase-stage-results"
+        ],
+        "_rules_why": "The shape engine checks keys, types and enums one field at a time. The stage results depend on each other and on preferences.json, source-inventory.json, cost-estimate.json and .phase-status.json (evidence rules, table counts, DMS decisions, plan estimate, verdict against phase state), so scripts/validate-artifacts.py runs this named cross-field rule after the shape check."
       }
     }
   }

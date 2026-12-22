@@ -54,7 +54,7 @@ SKILLS_DIR = PLUGIN_ROOT / "skills"
 NOT_A_SKILL = {"shared"}
 
 # Skills PluginSkillId has no member for yet; reporting one would 400 the whole request.
-NOT_YET_MODELLED: set[str] = {"claude-apps-to-bedrock"}
+NOT_YET_MODELLED: set[str] = {"claude-apps-to-bedrock", "supabase-to-aws"}
 
 
 def accept(home):

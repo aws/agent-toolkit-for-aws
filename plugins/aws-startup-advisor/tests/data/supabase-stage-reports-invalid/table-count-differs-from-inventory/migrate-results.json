@@ -1,0 +1,250 @@
+{
+  "schema_version": 1,
+  "stage": "migrate",
+  "run_id": "0512-1030",
+  "project": "example-project",
+  "generated_at": "2026-05-12T14:00:00Z",
+  "path": {
+    "used": "online-dms",
+    "reason": "Online DMS selected to keep the write stop short"
+  },
+  "timeline": {
+    "started_at": "2026-05-12T12:00:00Z",
+    "load_finished_at": "2026-05-12T12:20:00Z",
+    "cdc_lag_seconds_at_cutover": 1,
+    "cutover_at": "2026-05-12T13:50:00Z",
+    "events": [
+      {
+        "label": "Full load",
+        "at": "2026-05-12T12:20:00Z",
+        "seconds": 1200,
+        "note": "7 tables"
+      },
+      {
+        "label": "Validation",
+        "at": "2026-05-12T12:45:00Z",
+        "seconds": 300,
+        "note": "DMS validation"
+      }
+    ]
+  },
+  "counts_method": "count(*) and md5 of the ordered primary key list per table, session time zone UTC, same query on source and target",
+  "tables": [
+    {
+      "name": "app_table_1",
+      "source_count": 3,
+      "target_count": 3,
+      "source_md5": "11111111111111111111111111111111",
+      "target_md5": "11111111111111111111111111111111",
+      "dms_validation": "Validated",
+      "decoded": null,
+      "status": "verified",
+      "source": "count and md5 query on both databases",
+      "recorded_at": "2026-05-12T13:00:00Z"
+    },
+    {
+      "name": "app_table_2",
+      "source_count": 7,
+      "target_count": 7,
+      "source_md5": "22222222222222222222222222222222",
+      "target_md5": "22222222222222222222222222222222",
+      "dms_validation": "Validated",
+      "decoded": null,
+      "status": "verified",
+      "source": "count and md5 query on both databases",
+      "recorded_at": "2026-05-12T13:00:00Z"
+    },
+    {
+      "name": "app_table_3",
+      "source_count": 10,
+      "target_count": 10,
+      "source_md5": "33333333333333333333333333333333",
+      "target_md5": "33333333333333333333333333333333",
+      "dms_validation": "Validated",
+      "decoded": null,
+      "status": "verified",
+      "source": "count and md5 query on both databases",
+      "recorded_at": "2026-05-12T13:00:00Z"
+    },
+    {
+      "name": "app_table_4",
+      "source_count": 9,
+      "target_count": 9,
+      "source_md5": "44444444444444444444444444444444",
+      "target_md5": "44444444444444444444444444444444",
+      "dms_validation": "Mismatched records",
+      "decoded": {
+        "control_query": "SELECT count(*) FROM app_table_4 WHERE flag IS TRUE",
+        "source_lookup": "5 rows where flag is true",
+        "target_lookup": "5 rows where flag is true",
+        "failed_rows": 5,
+        "columns": [
+          "flag"
+        ],
+        "conclusion": "representation_difference",
+        "note": "A boolean column is stored as t/f on the source and true/false on the target. The values are equal."
+      },
+      "status": "verified",
+      "source": "count and md5 query on both databases, plus the control query",
+      "recorded_at": "2026-05-12T13:05:00Z"
+    },
+    {
+      "name": "app_table_5",
+      "source_count": 10,
+      "target_count": 10,
+      "source_md5": "55555555555555555555555555555555",
+      "target_md5": "55555555555555555555555555555555",
+      "dms_validation": "Validated",
+      "decoded": null,
+      "status": "verified",
+      "source": "count and md5 query on both databases",
+      "recorded_at": "2026-05-12T13:00:00Z"
+    },
+    {
+      "name": "app_table_6",
+      "source_count": 4,
+      "target_count": 4,
+      "source_md5": "66666666666666666666666666666666",
+      "target_md5": "66666666666666666666666666666666",
+      "dms_validation": "Validated",
+      "decoded": null,
+      "status": "verified",
+      "source": "count and md5 query on both databases",
+      "recorded_at": "2026-05-12T13:00:00Z"
+    }
+  ],
+  "counts_difference_note": "",
+  "cdc_test": {
+    "status": "verified",
+    "source": "insert, update and delete on the source, then a count on the target",
+    "recorded_at": "2026-05-12T13:30:00Z",
+    "steps": [
+      {
+        "op": "insert",
+        "status": "verified",
+        "source": "new row visible on the target",
+        "recorded_at": "2026-05-12T13:30:00Z"
+      },
+      {
+        "op": "update",
+        "status": "verified",
+        "source": "changed value visible on the target",
+        "recorded_at": "2026-05-12T13:31:00Z"
+      },
+      {
+        "op": "delete",
+        "status": "verified",
+        "source": "row gone from the target",
+        "recorded_at": "2026-05-12T13:32:00Z"
+      }
+    ]
+  },
+  "application": {
+    "branch": "feat/aurora-data-layer",
+    "refactor": {
+      "status": "verified",
+      "source": "build and unit tests on the branch",
+      "recorded_at": "2026-05-12T13:10:00Z"
+    },
+    "preview": {
+      "url_name": "example-preview",
+      "read_pages": [
+        "/items"
+      ],
+      "write_actions": [
+        "create item"
+      ],
+      "constraint_error": {
+        "status": "verified",
+        "source": "duplicate key insert rejected",
+        "recorded_at": "2026-05-12T13:20:00Z"
+      },
+      "role_used": "app_readwrite"
+    }
+  },
+  "cutover": {
+    "steps": [
+      {
+        "step": "Stop writes on the source",
+        "state": "done",
+        "status": "verified",
+        "source": "application set to read-only, write attempt rejected",
+        "recorded_at": "2026-05-12T13:50:00Z"
+      },
+      {
+        "step": "Final sync check",
+        "state": "done",
+        "status": "verified",
+        "source": "change lag read from the DMS task",
+        "recorded_at": "2026-05-12T13:50:00Z"
+      },
+      {
+        "step": "Reset sequences",
+        "state": "done",
+        "status": "verified",
+        "source": "sequence values compared with max(id)",
+        "recorded_at": "2026-05-12T13:50:00Z"
+      },
+      {
+        "step": "Switch the application to the target",
+        "state": "done",
+        "status": "verified",
+        "source": "production smoke test against the target",
+        "recorded_at": "2026-05-12T13:50:00Z"
+      }
+    ]
+  },
+  "rollback": {
+    "plan": "Point the application back to the source, which stays writable until the stabilization window ends",
+    "rehearsed": true,
+    "rehearsal": {
+      "status": "verified",
+      "source": "rehearsal switch to the target and back",
+      "recorded_at": "2026-05-12T13:45:00Z"
+    }
+  },
+  "stabilization": {
+    "status": "in_progress",
+    "period_days": 7,
+    "ends_on": "2026-05-19"
+  },
+  "source_cleanup": [
+    {
+      "item": "logical replication slot",
+      "name": "example_slot",
+      "state": "done",
+      "status": "verified",
+      "source": "pg_drop_replication_slot on the source",
+      "recorded_at": "2026-05-12T13:55:00Z"
+    },
+    {
+      "item": "awsdms tables",
+      "name": "awsdms_*",
+      "state": "pending",
+      "status": "not checked",
+      "reason": "Cleanup waits for the end of the stabilization window"
+    },
+    {
+      "item": "publication",
+      "name": "example_publication",
+      "state": "pending",
+      "status": "not checked",
+      "reason": "Cleanup waits for the end of the stabilization window"
+    }
+  ],
+  "incidents": [
+    {
+      "at": "2026-05-12T12:10:00Z",
+      "what": "The full load paused on a lock",
+      "recovery": "Resumed the task after the lock cleared",
+      "status": "verified"
+    }
+  ],
+  "open_items": [
+    "Run the source cleanup after the stabilization window"
+  ],
+  "verdict": {
+    "outcome": "complete",
+    "reason": "Data verified and cutover steps verified; stabilization continues"
+  }
+}

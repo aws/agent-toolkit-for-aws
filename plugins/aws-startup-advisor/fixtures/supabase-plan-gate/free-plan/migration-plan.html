@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Supabase to Aurora PostgreSQL Migration Plan</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #f6f8fa; color: #1f2328;
+    font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    line-height: 1.5;
+  }
+  .report { max-width: 1040px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
+  h1 { font-size: 1.85rem; margin-bottom: 0.25rem; border-bottom: 3px solid #ff9900; padding-bottom: 0.5rem; }
+  h2 { font-size: 1.3rem; margin: 0 0 0.5rem; border-bottom: 1px solid #afb8c1; padding-bottom: 0.4rem; }
+  h3 { font-size: 1.05rem; margin: 0.9rem 0 0.35rem; color: #424a53; }
+  p, ul, ol { margin: 0.4rem 0 0.7rem; }
+  section {
+    background: #ffffff; border: 1px solid #afb8c1; border-radius: 8px;
+    padding: 0.75rem 1.25rem; margin: 0 0 0.35rem; scroll-margin-top: 1rem;
+  }
+  section > :last-child { margin-bottom: 0; }
+  .verdict-headline {
+    display: inline-block; margin: 0.35rem 0 0.1rem; padding-bottom: 0.15rem;
+    border-bottom: 3px solid #0d7377; font-size: 2rem; font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .verdict-meta { color: #59636e; font-size: 0.92rem; margin: 0.2rem 0 0.6rem; }
+  .verdict {
+    background: #dafbe1; border: 1px solid #4ac26b; border-left: 4px solid #1a7f37;
+    border-radius: 6px; padding: 0.7rem 1rem; margin: 0.7rem 0;
+  }
+  .verdict-warning { background: #fff8c5; border-color: #d4a72c; border-left-color: #9a6700; }
+  .list-label { font-weight: 600; margin-bottom: 0.15rem; }
+  table { width: 100%; border-collapse: collapse; margin: 0.6rem 0 0.7rem; background: #fff; font-size: 0.88rem; }
+  caption { text-align: left; font-weight: 600; padding: 0.3rem 0; color: #424a53; }
+  th, td { border: 1px solid #afb8c1; padding: 0.4rem 0.65rem; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tbody tr:nth-child(even) td { background: #fafbfc; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .badge { display: inline-block; padding: 0.15rem 0.6rem; border-radius: 2rem; font-size: 0.78rem; font-weight: 600; }
+  .badge-impact-critical { background: #fce8e6; color: #a1171a; }
+  .badge-impact-high { background: #fef7e0; color: #8a4600; }
+  .badge-impact-medium { background: #fef7e0; color: #6f4e00; }
+  .badge-impact-low { background: #f1f3f4; color: #454c54; }
+  .badge-like-high { background: #fef7e0; color: #8a4600; }
+  .badge-like-medium { background: #fef7e0; color: #6f4e00; }
+  .badge-like-low { background: #f1f3f4; color: #454c54; }
+  .toc {
+    background: #ffffff; border: 1px solid #afb8c1; border-radius: 8px;
+    padding: 0.7rem 1.25rem; margin: 0 0 0.4rem;
+  }
+  .toc-title { margin: 0 0 0.3rem; font-size: 0.95rem; font-weight: 700; color: #1f2328; }
+  .toc a { display: inline-block; margin: 0.15rem 0.9rem 0.15rem 0; color: #0550ae; text-decoration: underline; text-underline-offset: 0.15em; cursor: pointer; }
+  .toc a:hover { color: #033d8a; text-decoration-thickness: 2px; }
+  a:focus-visible, summary:focus-visible { outline: 3px solid #0550ae; outline-offset: 2px; border-radius: 2px; }
+  footer { text-align: center; color: #59636e; font-size: 0.8rem; margin-top: 1.5rem; padding-top: 0.8rem; border-top: 1px solid #afb8c1; }
+  @media (max-width: 700px) {
+    .report { padding: 1rem 0.75rem 2rem; }
+    section { padding: 0.75rem 0.9rem; }
+    .toc a { display: block; }
+    table { display: block; overflow-x: auto; }
+  }
+  @media print {
+    body { background: #fff; }
+    .report { max-width: none; padding: 0; }
+    section, tr { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="report">
+<h1>Supabase to Aurora PostgreSQL Migration Plan</h1>
+<section id="decision-summary">
+<h2>Migration Plan Summary</h2>
+<p class="verdict-headline">Proceed with conditions</p>
+<p class="verdict-meta">Migration path: Offline · Mode: Fast Path</p>
+<p>Estimated monthly Aurora cost: <strong data-cost-key="aurora_monthly_recommended">$78</strong> for the recommended Serverless v2 option, against <strong data-cost-key="supabase_monthly_current">$0</strong> on Supabase today, so this migration adds cost.</p>
+<h3>Conditions</h3>
+<p class="list-label">Plan conditions</p>
+<ul>
+<li>The AWS account is shared with other teams, so confirm that new resources cannot collide with theirs</li>
+</ul>
+<p class="list-label">Aurora option conditions</p>
+<p>No conditions apply.</p>
+<h3>What would change this</h3>
+<p class="list-label">Plan</p>
+<ul>
+<li>Live pricing at cutover differs materially from this estimate</li>
+</ul>
+<p class="list-label">Aurora option</p>
+<ul>
+<li>Steady load makes a 1-year Reserved Instance the cheaper choice</li>
+</ul>
+<div class="verdict"><strong>Next step:</strong> Plan confirmed. Mobilize is next.</div>
+</section>
+<nav class="toc" id="toc" aria-label="Table of contents">
+<p class="toc-title">Contents</p>
+<a href="#decision-summary">Migration Plan Summary</a>
+<a href="#source-inventory">Source Database Inventory</a>
+<a href="#feature-audit">Supabase Features and AWS Replacements</a>
+<a href="#migration-strategy">Migration Path and Strategy</a>
+<a href="#target-config">Target Aurora Configuration</a>
+<a href="#network-plan">Network and Connectivity Plan (Preliminary)</a>
+<a href="#exec-costs">Estimated Monthly Cost Comparison</a>
+<a href="#exec-risks">Top Risks</a>
+<a href="#rollback-plan">Rollback Plan</a>
+<a href="#cutover-plan">Cutover Plan</a>
+<a href="#phases-and-gates">Phases and Gates</a>
+<a href="#exec-assumptions">Assumptions and Open Items</a>
+<a href="#plan-approvals">Approvals</a>
+</nav>
+<section id="source-inventory">
+<h2>Source Database Inventory</h2>
+<table><caption>Source database inventory from automated discovery</caption>
+<thead><tr><th scope="col">ID</th><th scope="col">What</th><th scope="col">Result</th></tr></thead>
+<tbody>
+<tr><td>D1</td><td>Supabase project reference</td><td>tsrqponmlkjihgfedcba</td></tr>
+<tr><td>D2</td><td>PostgreSQL version, size, database name</td><td>PostgreSQL 15.6, 0.4 GB, database postgres</td></tr>
+<tr><td>D3</td><td>Object inventory</td><td>8 tables, 0 views, 2 functions, 14 indexes, 1 trigger, 3 sequences, 3 extensions</td></tr>
+<tr><td>D4</td><td>Tables without primary keys</td><td>None</td></tr>
+<tr><td>D5</td><td>Data types flagged for DMS limits</td><td>NUMERIC 2</td></tr>
+<tr><td>D6</td><td>Foreign key dependencies</td><td>5 foreign keys</td></tr>
+<tr><td>D7</td><td>Row-level security</td><td>No tables with RLS enabled and no policies</td></tr>
+<tr><td>D8</td><td>Supabase feature usage</td><td>Auth: not used. Storage: not used. Realtime: not used. Edge Functions: not used. PostgREST or SDK: not used</td></tr>
+<tr><td>D9</td><td>Connectivity</td><td>Reachable over IPv4 and IPv6, not IPv6-only. IPv4 add-on unknown. Network restrictions: unknown</td></tr>
+<tr><td>D10</td><td>Supabase plan and compute size</td><td>Free plan, compute size unknown, region us-east-1</td></tr>
+<tr><td>D11</td><td>Extension compatibility with Aurora</td><td>3 compatible</td></tr>
+<tr><td>D12</td><td>Active connections</td><td>3 active of 60 maximum</td></tr>
+<tr><td>D13</td><td>Performance baseline</td><td>not collected: pg_stat_statements is not enabled</td></tr>
+<tr><td>D14</td><td>Application stack</td><td>Express on ECS Fargate, pg driver, PgBouncer pooler</td></tr>
+</tbody></table>
+</section>
+<section id="feature-audit">
+<h2>Supabase Features and AWS Replacements</h2>
+<table><caption>Supabase features detected, your intent, and the AWS replacement</caption>
+<thead><tr><th scope="col">Feature</th><th scope="col">Detected</th><th scope="col">Your intent</th><th scope="col">AWS replacement</th><th scope="col">Status</th></tr></thead>
+<tbody>
+<tr><td>Auth</td><td>No</td><td>n/a</td><td>Not needed</td><td>Not applicable</td></tr>
+<tr><td>Storage</td><td>No</td><td>n/a</td><td>Not needed</td><td>Not applicable</td></tr>
+<tr><td>Realtime</td><td>No</td><td>n/a</td><td>Not needed</td><td>Not applicable</td></tr>
+<tr><td>Edge Functions</td><td>No</td><td>n/a</td><td>Not needed</td><td>Not applicable</td></tr>
+<tr><td>PostgREST/SDK</td><td>No</td><td>n/a</td><td>Not needed</td><td>Not applicable</td></tr>
+<tr><td>Row-Level Security</td><td>No</td><td>n/a</td><td>Not needed</td><td>Not applicable</td></tr>
+</tbody></table>
+</section>
+<section id="migration-strategy">
+<h2>Migration Path and Strategy</h2>
+<p>Migration path: <strong>Offline</strong>, in Fast Path mode. The source is 0.4 GB and brief downtime is acceptable. Every table has a primary key. Data moves with a dump and restore, so no replication task is needed. The Supabase host is reachable over IPv4 and IPv6, so the source is not IPv6-only.</p>
+<p>Validation method: row counts on every table.</p>
+<h3>Decision table</h3>
+<table><caption>The ten migration decisions and why each was made</caption>
+<thead><tr><th scope="col">Decision</th><th scope="col">Choice</th><th scope="col">Justification</th></tr></thead>
+<tbody>
+<tr><td>Target engine</td><td>Aurora Serverless v2</td><td>The database is small and lightly used, so capacity can scale down when idle. Aurora also provides Multi-AZ storage replication.</td></tr>
+<tr><td>App refactoring scope</td><td>Connection string only</td><td>The Express service already uses the pg driver with a connection string. Only the host and credentials change.</td></tr>
+<tr><td>Connectivity method</td><td>Direct VPC</td><td>The service runs on ECS Fargate inside the VPC, so it reaches Aurora over private subnets.</td></tr>
+<tr><td>Migration approach</td><td>Offline</td><td>The database is under 1 GB and brief downtime is acceptable, so a dump and restore is the simplest path.</td></tr>
+<tr><td>DMS involvement</td><td>None</td><td>An offline dump and restore needs no replication task.</td></tr>
+<tr><td>Instance sizing</td><td>Serverless v2 (0.5 to 2 ACU)</td><td>Three active connections fit the lowest capacity range. The ceiling covers occasional bursts.</td></tr>
+<tr><td>RLS handling</td><td>N/A</td><td>No tables use row-level security.</td></tr>
+<tr><td>Cutover strategy</td><td>Maintenance window</td><td>Writes stop, the dump is restored, the service is repointed, and traffic resumes.</td></tr>
+<tr><td>Rollback strategy</td><td>Basic fallback</td><td>The original database stays untouched, so the service can point back to it if validation fails.</td></tr>
+<tr><td>Cost estimation scope</td><td>Database only</td><td>No Supabase platform features are in use, so no replacement services are needed.</td></tr>
+</tbody></table>
+</section>
+<section id="target-config">
+<h2>Target Aurora Configuration</h2>
+<table><caption>Proposed Aurora PostgreSQL cluster settings</caption>
+<thead><tr><th scope="col">Setting</th><th scope="col">Value</th></tr></thead>
+<tbody>
+<tr><td>Region</td><td>us-east-1</td></tr>
+<tr><td>AWS account</td><td>111122223333, non-production, shared with other teams: yes</td></tr>
+<tr><td>Cluster</td><td>New cluster named inventory-svc-aurora</td></tr>
+<tr><td>Existing resources found</td><td>cluster inventory-svc-aurora-old: Named after this app and has no instance, so it may be left over from an earlier attempt.</td></tr>
+<tr><td>Engine version</td><td>Aurora PostgreSQL 15 (newest available minor, confirmed at Mobilize)</td></tr>
+<tr><td>Database name</td><td>postgres</td></tr>
+<tr><td>Capacity</td><td>Serverless v2, 0.5 to 2 ACU, on Graviton</td></tr>
+<tr><td>Availability</td><td>Multi-AZ with a reader instance</td></tr>
+<tr><td>Encryption</td><td>Enabled</td></tr>
+<tr><td>Backup retention</td><td>7 days</td></tr>
+<tr><td>Access from outside the VPC</td><td>Not used. Connectivity method: Direct VPC</td></tr>
+</tbody></table>
+</section>
+<section id="network-plan">
+<h2>Network and Connectivity Plan (Preliminary)</h2>
+<p>This section is preliminary. It records what Assess learned. Mobilize Decision 0 verifies subnets and CIDRs with your consent before anything is created.</p>
+<ul>
+<li>Aurora stays private. Public database access stays off, and no exception has been requested.</li>
+<li>Connectivity method (Assess Decision 3): Direct VPC. The service runs on ECS Fargate inside the VPC, so it reaches Aurora over private subnets.</li>
+<li>Inbound port 5432 is allowed only from the application security group, and SSL is enforced on every connection.</li>
+</ul>
+</section>
+<section id="exec-costs">
+<h2>Estimated Monthly Cost Comparison</h2>
+<p>Every figure is an estimated monthly cost in USD for us-east-1. Aurora option totals cover the database cluster only. Each figure is rounded separately, so the parts may not add up to the total.</p>
+<p>Pricing source: AWS Pricing MCP server, live, as of 2026-05-12</p>
+<p>Illustrative figures for a golden fixture. The two Savings Plan options are approximate: they use the maximum published discounts, not live prices.</p>
+<p>Supabase today: <strong data-cost-key="supabase_monthly_current">$0</strong> estimated monthly, as read through the Supabase MCP.</p>
+<p>Source of the Supabase figure: the plan read through the Supabase MCP.</p>
+<p>Supabase today is $0 per month, so this migration adds cost. It does not save money.</p>
+<p>A Free project has no automatic backups or point-in-time recovery and is paused after one week of inactivity (Supabase pricing page, checked 2026-10-21). Aurora keeps automated backups with point-in-time restore for the retention period you choose, and the cluster stays available all the time. That is a change in what you get, not a saving.</p>
+<h3>Source versus recommended Aurora option</h3>
+<table><caption>Estimated monthly cost: Supabase today versus the recommended Aurora option, by component</caption>
+<thead><tr><th scope="col">Component</th><th scope="col" class="num">Supabase today</th><th scope="col" class="num">Aurora (Serverless v2)</th><th scope="col">Notes</th></tr></thead>
+<tbody>
+<tr><td>Compute</td><td class="num"><span data-cost-key="component_compute_source">$0</span></td><td class="num"><span data-cost-key="component_compute_aurora">$74</span></td><td>Free plan. Serverless v2, two instances for Multi-AZ</td></tr>
+<tr><td>Storage</td><td class="num"><span data-cost-key="component_storage_source">$0</span></td><td class="num"><span data-cost-key="component_storage_aurora">$0</span></td><td>Free plan</td></tr>
+<tr><td>I/O</td><td class="num"><span data-cost-key="component_io_source">$0</span></td><td class="num"><span data-cost-key="component_io_aurora">$1.00</span></td><td>Free plan</td></tr>
+<tr><td>Backup</td><td class="num"><span data-cost-key="component_backup_source">$0</span></td><td class="num"><span data-cost-key="component_backup_aurora">$0</span></td><td>Free plan. Seven-day retention</td></tr>
+<tr><td>Data transfer</td><td class="num"><span data-cost-key="component_data_transfer_source">$0</span></td><td class="num"><span data-cost-key="component_data_transfer_aurora">$3</span></td><td>Free plan</td></tr>
+<tr><td>Total</td><td class="num"><span data-cost-key="supabase_monthly_current">$0</span></td><td class="num"><span data-cost-key="aurora_monthly_recommended">$78</span></td><td>Database cluster only</td></tr>
+</tbody></table>
+<h3>Aurora pricing options</h3>
+<table><caption>Estimated monthly cost: Aurora pricing options, database cluster only</caption>
+<thead><tr><th scope="col">Option</th><th scope="col">Commitment</th><th scope="col" class="num">Compute</th><th scope="col" class="num">Other</th><th scope="col" class="num">Total</th><th scope="col" class="num">Versus Supabase today</th><th scope="col">Notes</th></tr></thead>
+<tbody>
+<tr><td>Provisioned On-Demand</td><td>None</td><td class="num">$106</td><td class="num">$4</td><td class="num"><span data-cost-key="option_monthly_provisioned_on_demand">$110</span></td><td class="num">Adds cost</td><td></td></tr>
+<tr><td>Provisioned 1-year Reserved Instance</td><td>1 year</td><td class="num">$71</td><td class="num">$4</td><td class="num"><span data-cost-key="option_monthly_provisioned_ri_1yr">$75</span></td><td class="num">Adds cost</td><td></td></tr>
+<tr><td>Provisioned 3-year Reserved Instance</td><td>3 years</td><td class="num">$49</td><td class="num">$4</td><td class="num"><span data-cost-key="option_monthly_provisioned_ri_3yr">$53</span></td><td class="num">Adds cost</td><td></td></tr>
+<tr><td>Database Savings Plan 1-year</td><td>1 year</td><td class="num">$80</td><td class="num">$4</td><td class="num"><span data-cost-key="option_monthly_db_savings_plan_1yr">$84</span></td><td class="num">Adds cost</td><td>Approximate. Savings Plan rates are published maximum discounts, not live prices.</td></tr>
+<tr><td>Serverless v2</td><td>None</td><td class="num">$74</td><td class="num">$4</td><td class="num"><span data-cost-key="option_monthly_serverless_v2">$78</span></td><td class="num">Adds cost</td><td>Recommended</td></tr>
+<tr><td>Serverless v2 with Savings Plan</td><td>1 year</td><td class="num">$62</td><td class="num">$4</td><td class="num"><span data-cost-key="option_monthly_serverless_v2_savings_plan">$66</span></td><td class="num">Adds cost</td><td>Approximate. Savings Plan rates are published maximum discounts, not live prices.</td></tr>
+</tbody></table>
+<p>Unit rate: Serverless v2 ACU-hour $0.12/ACU-hr.</p>
+<h3>Recommended option</h3>
+<p>Recommended: Serverless v2 at <strong data-cost-key="aurora_monthly_recommended">$78</strong> estimated monthly. Confidence: medium.</p>
+<p>Rationale: No commitment, and capacity scales down when the small database is idle.</p>
+<h3>Why Aurora costs more</h3>
+<p>The recommended option costs more than the current Supabase bill. These are the capabilities that account for the difference:</p>
+<ul>
+<li>Multi-AZ storage replication across Availability Zones with automatic failover</li>
+<li>Automated backups with point-in-time restore for the retention period you choose</li>
+<li>A managed cluster that stays available and does not pause after inactivity</li>
+</ul>
+</section>
+<section id="exec-risks">
+<h2>Top Risks</h2>
+<table><caption>Top migration risks with impact, likelihood, and mitigation</caption>
+<thead><tr><th scope="col">Risk</th><th scope="col">Impact</th><th scope="col">Likelihood</th><th scope="col">Mitigation</th></tr></thead>
+<tbody>
+<tr><td>Data loss during migration</td><td><span class="badge badge-impact-critical">Critical</span></td><td><span class="badge badge-like-low">Low</span></td><td>Keep the source intact until exact row counts match on Aurora</td></tr>
+<tr><td>Extended downtime</td><td><span class="badge badge-impact-high">High</span></td><td><span class="badge badge-like-medium">Medium</span></td><td>Rehearse the dump and restore, and schedule the maintenance window for a low-traffic period</td></tr>
+<tr><td>Performance degradation on target</td><td><span class="badge badge-impact-medium">Medium</span></td><td><span class="badge badge-like-medium">Medium</span></td><td>Baseline the source, right-size the target, tune after migration</td></tr>
+<tr><td>Extension incompatibility</td><td><span class="badge badge-impact-medium">Medium</span></td><td><span class="badge badge-like-low">Low</span></td><td>Audit extensions early, verify on target, find alternatives</td></tr>
+</tbody></table>
+</section>
+<section id="rollback-plan">
+<h2>Rollback Plan</h2>
+<p>Strategy (Assess Decision 9): <strong>Basic fallback</strong>. The original database stays untouched, so the service can point back to it if validation fails.</p>
+<p>Any transactions written to Aurora after cutover are lost.</p>
+<ol>
+<li>Revert the application to the source database.</li>
+<li>Disable maintenance mode.</li>
+<li>Verify the application works against the source database.</li>
+<li>Investigate the issue before attempting cutover again.</li>
+</ol>
+<p>The Supabase source stays in place until the stabilization period ends.</p>
+</section>
+<section id="cutover-plan">
+<h2>Cutover Plan</h2>
+<p>Strategy (Assess Decision 8): <strong>Maintenance window</strong>. Writes stop, the dump is restored, the service is repointed, and traffic resumes.</p>
+<ol>
+<li>Stop application writes (maintenance mode).</li>
+<li>Run the final copy and compare exact row counts between Supabase and Aurora.</li>
+<li>Reset sequences on Aurora.</li>
+<li>Update the application connection configuration to the Aurora endpoint and redeploy.</li>
+<li>Verify application health: logs, read and write operations, and critical flows.</li>
+</ol>
+<div class="verdict verdict-warning"><strong>CUTOVER GATE:</strong> Do not announce &quot;ready for cutover&quot; until both are true: data replication or copy is complete and validated, and application refactoring is complete and tested against Aurora on a preview or staging deployment.</div>
+</section>
+<section id="phases-and-gates">
+<h2>Phases and Gates</h2>
+<ol>
+<li><strong>Assess.</strong> Entry: none. Exit: plan validated and confirmed by you.</li>
+<li><strong>Mobilize.</strong> Entry: Assess completed. The Mobilize Decision 0 network assessment comes first. Exit: target ready and reachable.</li>
+<li><strong>Migrate.</strong> Entry: Mobilize completed. Exit: data migrated and validated, application switched to Aurora, and source decommissioned. The CUTOVER GATE must pass first.</li>
+<li><strong>Modernize.</strong> Entry: Migrate completed. Exit: optimization and cost review done.</li>
+</ol>
+</section>
+<section id="exec-assumptions">
+<h2>Assumptions and Open Items</h2>
+<h3>Assumptions</h3>
+<table><caption>Answers that were defaulted, with what each one decides</caption>
+<thead><tr><th scope="col">ID</th><th scope="col">Assumption</th><th scope="col">Value applied</th><th scope="col">What it decides</th></tr></thead>
+<tbody>
+<tr><td>Q3</td><td>Environment and criticality</td><td>Production, single database</td><td>Multi-AZ is proposed for the cluster</td></tr>
+<tr><td>Q4</td><td>Migration drivers</td><td>None recorded</td><td>Cost interpretation weighs all drivers equally</td></tr>
+<tr><td>Q6</td><td>Compliance and data residency</td><td>None stated</td><td>No compliance-driven controls are added to the plan</td></tr>
+<tr><td>Q7</td><td>Availability and DR posture</td><td>Multi-AZ for production</td><td>The cluster is created with a second instance in another Availability Zone</td></tr>
+<tr><td>Q12</td><td>Cost scope and commitment tolerance</td><td>Compare all six options</td><td>The cost comparison includes commitment options</td></tr>
+<tr><td>Q17</td><td>Workload shape</td><td>Derived from the connection count</td><td>Sets the Serverless v2 ACU range</td></tr>
+</tbody></table>
+<h3>Deferred to later phases</h3>
+<table><caption>Questions that are asked in a later phase</caption>
+<thead><tr><th scope="col">ID</th><th scope="col">Question</th><th scope="col">Asked at</th></tr></thead>
+<tbody>
+<tr><td>Q13</td><td>Target VPC and subnets</td><td>Mobilize Decision 0</td></tr>
+<tr><td>Q20</td><td>Execution method for DDL and dumps</td><td>Mobilize Decision 1</td></tr>
+<tr><td>Q24</td><td>Cutover, rollback, and decommission details</td><td>Migrate gate</td></tr>
+<tr><td>Q25</td><td>Modernize priorities</td><td>Modernize gate</td></tr>
+</tbody></table>
+<h3>Open items</h3>
+<ul>
+<li>The plan condition in the summary stays open until it is resolved or accepted.</li>
+<li>Existing resources were found in the target account (cluster inventory-svc-aurora-old). Decide whether to reuse them or create new ones: restoring into an existing cluster can collide with contents this plan does not know.</li>
+</ul>
+</section>
+<section id="plan-approvals">
+<h2>Approvals</h2>
+<p>No AWS resource is created and no application code changes before the plan is confirmed.</p>
+<p>Plan confirmed: yes</p>
+<p>Approver: Platform lead</p>
+<p>Confirmed on: 2026-05-12</p>
+</section>
+<footer>Generated by Supabase to AWS Migration Advisor - draft for review; verify figures before sign-off.</footer>
+</div>
+</body>
+</html>

@@ -272,7 +272,7 @@ def test_readme_lists_the_new_skill_and_how_to_get_app_monetization() -> None:
     # The README is the front door (install, dependency table, one line per skill); the full
     # catalog table and the per-skill sections live in docs/skills.md.
     readme = _read(README_MD)
-    assert "Install all 20 skills together" in readme
+    assert "Install all 21 skills together" in readme
     assert "[`monetize-for-startups`](skills/monetize-for-startups/SKILL.md)" in readme
     assert "npx skills add aws/agent-toolkit-for-aws/skills --skill aws-app-monetization" in readme
     assert "/plugin marketplace update agent-toolkit-for-aws" in readme

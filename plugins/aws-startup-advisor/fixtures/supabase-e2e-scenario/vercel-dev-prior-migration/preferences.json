@@ -1,0 +1,291 @@
+{
+  "metadata": {
+    "clarify_mode": "fast_path",
+    "questions_asked": [
+      "Q2",
+      "Q3",
+      "Q5",
+      "Q8",
+      "Q9",
+      "Q10",
+      "Q11"
+    ],
+    "questions_defaulted": [
+      "Q4",
+      "Q6",
+      "Q7",
+      "Q12",
+      "Q17",
+      "Q18"
+    ],
+    "questions_skipped_extracted": [
+      "Q1",
+      "Q14",
+      "Q15",
+      "Q16"
+    ],
+    "questions_deferred": [
+      "Q13",
+      "Q19",
+      "Q20",
+      "Q21",
+      "Q22",
+      "Q23",
+      "Q24",
+      "Q25"
+    ],
+    "inventory_clarifications": {
+      "scenario_note": "Fixture scenario: the answers to Q2, Q3, Q5, and Q8 to Q11 are stored as if the user gave them. Q2 was answered 'unknown'."
+    }
+  },
+  "sources": {
+    "Q1": "extracted",
+    "Q2": "user",
+    "Q3": "user",
+    "Q4": "default",
+    "Q5": "user",
+    "Q6": "default",
+    "Q7": "default",
+    "Q8": "user",
+    "Q9": "user",
+    "Q10": "user",
+    "Q11": "user",
+    "Q12": "default",
+    "Q14": "extracted",
+    "Q15": "extracted",
+    "Q16": "extracted",
+    "Q17": "default",
+    "Q18": "default"
+  },
+  "source": {
+    "plan": null,
+    "compute_size": null,
+    "current_monthly": null,
+    "current_monthly_source": "unknown"
+  },
+  "business": {
+    "drivers": [],
+    "environment": "development",
+    "downtime": "brief downtime accepted",
+    "compliance": [
+      "none stated"
+    ],
+    "availability": "single instance"
+  },
+  "target": {
+    "region": "us-east-1",
+    "profile": "default",
+    "cluster": {
+      "mode": "new",
+      "id": "inventory-svc-aurora",
+      "db_name": "postgres",
+      "version": "17.6",
+      "capacity": {
+        "model": "serverless_v2",
+        "acu_min": 0,
+        "acu_max": 2
+      },
+      "multi_az": false,
+      "encryption": true,
+      "backup_days": 7
+    },
+    "vpc": {},
+    "public_access_exception": null,
+    "account": {
+      "id": "111122223333",
+      "environment": "non_production",
+      "shared": true
+    },
+    "existing_resources": [
+      {
+        "type": "cluster",
+        "id": "inventory-svc-aurora-old",
+        "note": "Named after this app and has no instance, so it may be left over from an earlier attempt."
+      },
+      {
+        "type": "dms_instance",
+        "id": "inventory-svc-dms",
+        "note": "A DMS instance named after this app. The source also holds an awsdms heartbeat table."
+      }
+    ],
+    "prior_migration_evidence": true
+  },
+  "application": {
+    "hosting": "Vercel",
+    "platform_plan": null,
+    "framework": "Next.js",
+    "driver": "supabase-js",
+    "pooler": "none"
+  },
+  "features": {
+    "auth": {
+      "detected": false,
+      "intent": null
+    },
+    "storage": {
+      "detected": false,
+      "intent": null
+    },
+    "realtime": {
+      "detected": false,
+      "intent": null
+    },
+    "edge_functions": {
+      "detected": false,
+      "intent": null
+    },
+    "postgrest": {
+      "detected": true,
+      "intent": "direct driver through Aurora Data API"
+    },
+    "rls": {
+      "detected": false,
+      "intent": null
+    }
+  },
+  "cost": {
+    "scope": "database_only",
+    "commitment_tolerance": "none stated",
+    "replacement_services": null
+  },
+  "execution": {},
+  "decisions": {
+    "path": "offline",
+    "path_mode": "fast_path",
+    "plan_verdict": {
+      "outcome": "conditional_go",
+      "outcome_label": "Proceed with conditions",
+      "conditions": [
+        "The AWS account is shared with other teams, so confirm that new resources cannot collide with theirs",
+        "An earlier migration of this database may have left resources behind: review inventory-svc-aurora-old and inventory-svc-dms before creating anything, and reuse or remove them only with your approval",
+        "Automatic pause means the first request after idle waits for the database to resume, so the application must retry",
+        "This machine has no IPv6 route to the Supabase database, so run the one-time copy from an EC2 bastion with IPv6 and SSM, or read through the Supabase connection and write through the Aurora Data API",
+        "The application must move off supabase-js and be tested on a preview deployment before cutover"
+      ],
+      "would_flip_if": [
+        "The database grows past 1 GB or zero downtime becomes a requirement: the Full Path with DMS in dual-stack mode applies",
+        "Your Vercel plan supports private connectivity to AWS: connect directly to Aurora instead of through the Data API"
+      ]
+    },
+    "plan_confirmed": false,
+    "approval": {
+      "approver": null,
+      "confirmed_on": null
+    },
+    "instance_sizing": "Serverless v2, 0 to 2 ACU with automatic pause"
+  },
+  "assumptions": [
+    {
+      "id": "Q4",
+      "label": "Reasons for migrating",
+      "value": "None recorded",
+      "consequence": "The cost interpretation rule uses all drivers if Aurora costs more",
+      "status": "defaulted",
+      "asked_at": "now"
+    },
+    {
+      "id": "Q6",
+      "label": "Compliance and data residency",
+      "value": "None stated",
+      "consequence": "No compliance constraint is applied to the target design",
+      "status": "defaulted",
+      "asked_at": "now"
+    },
+    {
+      "id": "Q7",
+      "label": "Availability and disaster recovery",
+      "value": "Single instance",
+      "consequence": "No standby or cross-region replica is provisioned for a non-production database",
+      "status": "defaulted",
+      "asked_at": "now"
+    },
+    {
+      "id": "Q12",
+      "label": "Cost scope and commitment tolerance",
+      "value": "Database only; all six options compared",
+      "consequence": "Replacement services are not costed",
+      "status": "defaulted",
+      "asked_at": "now"
+    },
+    {
+      "id": "Q17",
+      "label": "Workload shape",
+      "value": "Development database awake about 160 hours a month at 0.5 ACU",
+      "consequence": "Compute is billed only while the database is awake; the first request after idle waits for a resume",
+      "status": "defaulted",
+      "asked_at": "now"
+    },
+    {
+      "id": "Q18",
+      "label": "Serverless platform specifics",
+      "value": "Data API with OIDC",
+      "consequence": "The Vercel app reaches Aurora through the Data API with short-lived credentials and no static keys",
+      "status": "defaulted",
+      "asked_at": "now"
+    },
+    {
+      "id": "Q13",
+      "label": "Target VPC",
+      "value": "Not chosen yet",
+      "consequence": "Assessed in Mobilize before any network resource is created",
+      "status": "deferred",
+      "asked_at": "Mobilize"
+    },
+    {
+      "id": "Q19",
+      "label": "Migration path",
+      "value": "The recommended path",
+      "consequence": "Offline copy, confirmed at the plan gate",
+      "status": "deferred",
+      "asked_at": "Plan gate"
+    },
+    {
+      "id": "Q20",
+      "label": "Execution method for the copy",
+      "value": "Not chosen yet",
+      "consequence": "Decides where the copy runs. This machine has no IPv6 route, so run the offline copy from an EC2 bastion with IPv6 and SSM, or, for a very small database, read through the Supabase connection and write through the Aurora Data API",
+      "status": "deferred",
+      "asked_at": "Mobilize"
+    },
+    {
+      "id": "Q21",
+      "label": "Source-side write actions",
+      "value": "Not needed for the offline path",
+      "consequence": "The agent provides exact commands and the user confirms, if any source change is needed",
+      "status": "deferred",
+      "asked_at": "Migrate"
+    },
+    {
+      "id": "Q22",
+      "label": "Online connectivity",
+      "value": "Not needed for the offline path",
+      "consequence": "Applies only if the plan changes to an online path",
+      "status": "deferred",
+      "asked_at": "Mobilize"
+    },
+    {
+      "id": "Q23",
+      "label": "Team experience with replication and DMS",
+      "value": "Not needed for the offline path",
+      "consequence": "Sets pilot scope on an online path only",
+      "status": "deferred",
+      "asked_at": "Mobilize"
+    },
+    {
+      "id": "Q24",
+      "label": "Cutover, rollback, and validation choices",
+      "value": "Default stated in each decision",
+      "consequence": "Maintenance-window cutover with a basic fallback",
+      "status": "deferred",
+      "asked_at": "Migrate"
+    },
+    {
+      "id": "Q25",
+      "label": "Modernize priorities",
+      "value": "All, in order",
+      "consequence": "Tuning, availability, cost, and security reviews run after cutover",
+      "status": "deferred",
+      "asked_at": "Modernize"
+    }
+  ]
+}

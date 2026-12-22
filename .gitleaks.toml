@@ -10,3 +10,12 @@ description = "aws-amplify local stack placeholder credentials"
 targetRules = ["curl-auth-user"]
 regexTarget = "secret"
 regexes = ['''^"?local:local"?$''']
+
+# The Supabase migration cost-estimate fixtures carry a cost option identifier in a
+# JSON field named `key` (`"key": "db_savings_plan_1yr"`). The field name triggers
+# generic-api-key; the value is a schema identifier, not a credential.
+[[allowlists]]
+description = "supabase-to-aws cost option identifier"
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = ['''^db_savings_plan_[0-9]yr$''']
