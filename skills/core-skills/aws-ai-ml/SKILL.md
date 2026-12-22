@@ -14,9 +14,9 @@ description: >
   health, failures, latency, logs, metrics, errors, diagnosis, or optimization;
   configuring IAM/S3; managing MLflow; or using HyperPod, Serverless Model
   Customization, Nova/OSS deployment, and PySDK v3. NOT for SageMaker Ground
-  Truth labeling jobs, Feature Store, or general AWS infrastructure.
+  Truth labeling jobs, Feature Store, or general AWS infrastructure
 metadata:
-  version: "9"
+  version: "10"
 ---
 
 # AWS AI/ML Model Customization

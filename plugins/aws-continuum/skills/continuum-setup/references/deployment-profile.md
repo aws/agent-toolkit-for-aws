@@ -55,10 +55,10 @@ The profile may contain private origins and topology, but never passwords, keys,
 ## Unknowns
 ```
 
-This file informs design and rehearsal. It is not merge authorization. This plugin never merges; it only records a shadow prediction after real tests.
+This file informs design and rehearsal. It is not merge authorization. This plugin never merges; after real tests it only records a merge-risk note for the developer.
 
 ## House rules are separate
 
 A product decision such as “normal use must not gain an extra confirmation step” is non-secret and reusable. Propose it in the tracked `.continuum/house-rules.md`, protected by normal repository review. Do not copy private topology into that file. Record the decision maker, rationale, scope, exceptions, and how a future change demonstrates compliance.
 
-The public Continuum API does not ingest this local profile for GitHub repository sources. Do not state otherwise. Any future customer-context upload is a separate, explicitly approved feature.
+The public Continuum API does not ingest this local profile for GitHub repository sources. Do not state otherwise. The plugin never uploads this profile to Continuum.

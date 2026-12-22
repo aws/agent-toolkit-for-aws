@@ -1,6 +1,6 @@
 # Retained native evidence, separate from the report
 
-The agent writes `.continuum/reports/security-report.md` from retained evidence and completes the reporting skill's self-check. `issues.json` is the scoped `{ "items": [...] }` reference set for reported flaws, not a `{snapshotPath, model}` object. Follow [the Markdown template](../assets/report-template.md) and [the evidence contract](reporting.md). No acquisition helper or report renderer ships.
+The agent writes `.continuum/reports/security-report.md` from retained evidence and completes the reporting skill's self-check. `issues.json` is the scoped `{ "items": [...] }` reference set for reported flaws. Follow [the Markdown template](../assets/report-template.md) and [the evidence contract](reporting.md).
 
 Retain raw public list/get responses unchanged in private, Git-ignored evidence. If making a convenience snapshot for paging, preserve this information:
 
