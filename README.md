@@ -119,7 +119,7 @@ Install the aws-core power: open [aws-core on kiro.dev/powers](https://kiro.dev/
 https://github.com/aws/agent-toolkit-for-aws/tree/main/plugins/aws-core
 ```
 
-The power bundles the AWS MCP Server, the aws-core skills, the [AWS agent rules](rules/aws-agent-rules.md) as steering, and a hook that blocks direct Secrets Manager secret reads. Hooks require Kiro CLI 3.9.0 or later.
+The power bundles the AWS MCP Server, the aws-core skills, and the [AWS agent rules](rules/aws-agent-rules.md) as steering.
 
 > **Prerequisites:** You need [uv](https://docs.astral.sh/uv/) installed. An AWS account with credentials configured locally is required for API calls and script execution, but not for documentation search or skill discovery. See the [user guide](https://docs.aws.amazon.com/agent-toolkit/latest/userguide/) for detailed setup instructions.
 

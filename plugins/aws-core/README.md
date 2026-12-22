@@ -29,7 +29,7 @@ Install it from [kiro.dev/powers](https://kiro.dev/powers/#aws-core). Or, in the
 https://github.com/aws/agent-toolkit-for-aws/tree/main/plugins/aws-core
 ```
 
-The power adds the AWS MCP Server, the skills, the AWS agent rules as steering, and a secret-safety hook (Kiro CLI 3.9.0 or later).
+The power adds the AWS MCP Server, the skills, and the AWS agent rules as steering.
 
 ## What's included
 

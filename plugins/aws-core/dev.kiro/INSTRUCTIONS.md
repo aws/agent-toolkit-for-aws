@@ -12,11 +12,6 @@ This power helps you build, deploy, and operate applications on AWS.
   Well-Architected reviews. Load the skill that matches the task.
 - The `aws-agent-rules` steering file with standing rules for AWS work. Read it
   before starting an AWS task.
-- A `PreToolUse` hook (`scripts/secret-safety-hook.py`) that denies direct
-  Secrets Manager secret reads (`aws secretsmanager get-secret-value`, SDK
-  `GetSecretValue` calls, and the Secrets Manager Agent at `localhost:2773`). Use
-  `{{resolve:secretsmanager:secret-id:SecretString:key}}` with `asm-exec`
-  instead; the `aws-secrets-manager` skill explains how.
 
 ## Where to start
 
