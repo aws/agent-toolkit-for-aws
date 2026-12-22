@@ -16,7 +16,7 @@ description: >
   Customization, Nova/OSS deployment, and PySDK v3. NOT for SageMaker Ground
   Truth labeling jobs, Feature Store, or general AWS infrastructure
 metadata:
-  version: "9"
+  version: "10"
 ---
 
 # AWS AI/ML Model Customization
