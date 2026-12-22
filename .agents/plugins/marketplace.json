@@ -75,7 +75,7 @@
         "authentication": "ON_INSTALL"
       },
       "category": "Cloud",
-      "version": "1.0.1"
+      "version": "1.0.2"
     },
     {
       "name": "aws-context",

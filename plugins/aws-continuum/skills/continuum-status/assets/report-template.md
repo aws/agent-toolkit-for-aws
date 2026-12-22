@@ -158,6 +158,7 @@ flowchart TB
 - <Latest successful scan date, latest failed attempt, collection window and failed reads.>
 - <N> probably fixed flaws need regression tests; <M> older duplicate issues omitted.
 - <Pending or unknown newest verdicts; what this report could not see or prove.>
+- <Counts of discarded issues, discarded unlinked findings and `NOT_PURSUED` findings; whether focus mode or an issue budget may have left findings out.>
 - <Old pre-dedupe issues may inflate flaw counts; exact-code merges, issue units and hydration calls.>
 - <Any broader hydration exception, why it was necessary, budget overruns and missing capture.>
 
