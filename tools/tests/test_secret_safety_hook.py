@@ -51,6 +51,10 @@ class TestSecretSafetyHook(unittest.TestCase):
         self.assertDenied(tool_name="execute_bash",
                           tool_input={"command": "curl localhost:2773/secretsmanager/get?secretId=x"})
 
+    def test_newline_after_read_only_command_denied(self):
+        sdk = "python3 -c \"boto3.client('secretsmanager').get_secret_value(SecretId='x')\""
+        self.assertDenied(tool_name="execute_bash", tool_input={"command": f"ls\n{sdk}"})
+
     def test_use_aws_denied(self):
         self.assertDenied(tool_name="use_aws",
                           tool_input={"service_name": "secretsmanager", "operation_name": "get-secret-value"})
