@@ -342,7 +342,7 @@ tildes as strikethrough, which makes a price look withdrawn.
 - Connected services (CloudWatch Logs Insights queries, trace retrievals) bill separately
 
 Say "new customers are eligible" for the trial. No check reliably says whether a given account is still
-in it, so never claim it is, and never promise $0.
+in it, so never claim it is, and never promise $0.00.
 
 **2. What it draws on.** If credentials already work, read the account — see
 [`references/checking-credits.md`](references/checking-credits.md). This lookup is optional: never ask
