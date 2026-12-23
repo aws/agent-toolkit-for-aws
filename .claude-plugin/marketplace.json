@@ -385,7 +385,7 @@
       ],
       "name": "aws-continuum",
       "source": "./plugins/aws-continuum",
-      "version": "1.0.2"
+      "version": "1.0.3"
     },
     {
       "category": "cloud",

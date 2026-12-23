@@ -55,9 +55,9 @@ Ask in ordinary language or use the matching command. Kiro has no plugin command
 
 - Say **“Set up Continuum for this repo”** or run `/aws-continuum:setup`.
 - Say **“Where do we stand?”** or run `/aws-continuum:status`.
-- Say **“Fix the issues”** or run `/aws-continuum:fix`.
+- Say **“Fix the issues”** or run `/aws-continuum:fix`. Say **“Let me grade the findings”** at any point to open a review page for grading the issues.
 
-The plugin uses skills, native `aws continuum` commands, and the repository's own checks. It runs no MCP server. Status writes `.continuum/reports/security-report.md` as self-contained GitHub-flavoured Markdown. A small offline source checker repeats multi-location code-presence checks, and a setup script generates the integration role's random external ID and trust policy. These scripts do not acquire AWS data or execute application code. A fresh install needs no `npm install`, and Docker is not required by the plugin.
+The plugin uses skills, native `aws continuum` commands, and the repository's own checks. It runs no MCP server. Status writes `.continuum/reports/security-report.md` as self-contained GitHub-flavoured Markdown. A small offline source checker repeats multi-location code-presence checks, and a setup script generates the integration role's random external ID and trust policy. When you ask, fixing builds `.continuum/reports/review.html`, one offline page where you grade every issue: is it real, how severe is it for you, and would the proposed patch fix it. Its diagrams are drawn when the page is built, with a pinned copy of Mermaid, so a broken diagram is caught before you see the page and the page carries only finished SVG. The page allows only its own script and blocks every network request. Its export is recorded in a private review history under `~/.continuum-plugin/reviews/`. These scripts do not acquire AWS data or execute application code. A fresh install needs no `npm install`, and Docker is not required by the plugin.
 
 ## What it will and won't do
 

@@ -10,3 +10,13 @@ description = "aws-amplify local stack placeholder credentials"
 targetRules = ["curl-auth-user"]
 regexTarget = "secret"
 regexes = ['''^"?local:local"?$''']
+
+# The continuum-fix review page vendors mermaid.min.js byte for byte from the
+# npm release named in assets/vendor/mermaid.json; tools/validate.py checks its
+# SHA-256. Its minified code has short assignments such as `a=this.probe=new`
+# that the generic-api-key rule's entropy check reads as keys. Only that rule
+# is skipped, and only for that file.
+[[allowlists]]
+description = "aws-continuum vendored Mermaid build (minified, hash-pinned)"
+targetRules = ["generic-api-key"]
+paths = ['''^plugins/aws-continuum/skills/continuum-fix/assets/vendor/mermaid\.min\.js$''']

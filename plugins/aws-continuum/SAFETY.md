@@ -30,14 +30,22 @@ The agent writes `.continuum/reports/security-report.md` as GitHub-flavoured Mar
 
 The self-check checks report structure and evidence consistency; it does not prove truthful topology, deployment exposure, complete security analysis, or safe Mermaid rendering in every host. Service text must stay inert prose or code and must never become shell commands, raw HTML, link destinations, Mermaid directives or executable content.
 
+## Review page boundary
+
+`skills/continuum-fix/scripts/build-review-page.mjs` copies saved Continuum responses unchanged into `.continuum/reports/review.html`, a single owner-only file in the same ignored directory. The page's Content Security Policy allows only its own inline script, pinned by SHA-256, and sets `default-src 'none'` and `connect-src 'none'`, so it loads nothing and sends nothing. Embedded data escapes markup characters, and the page inserts all service text as text nodes, never as HTML or links. Diagrams are drawn while the page is built, by the vendored Mermaid build (checked against its recorded SHA-256) running in a Node `vm` context with no DOM, network or file access of its own, with `securityLevel: 'strict'` and SVG text labels. The page embeds the resulting SVG as data, parses it as XML, removes scripts, embedded HTML, links and event attributes, and only then adds it to the page. Proof material (exploit requests, proof code and console output) is shown as text and never run; header values whose names suggest credentials are left out of the page. The script refuses symlinks and evidence that disagrees with itself: another environment, a state that contradicts the finding's verdict, a missing issue record or a patch whose SHA-256 does not match.
+
+`skills/continuum-fix/scripts/record-grades.mjs` validates a downloaded export and writes one new entry under `${CONTINUUM_PLUGIN_DATA:-$HOME/.continuum-plugin}/reviews/<environment-id>/` (the `reviews` folders 0700, also when they already existed; file 0600). It never overwrites or deletes an entry. Grades and notes stay on the machine; they are not sent to AWS and do not change plans, reports or Continuum state. Notes are free text, so the page asks reviewers not to paste secrets; no secret filter is shipped.
+
 ## Repository-provided isolation and tests
 
-The plugin ships no MCP server and no script that calls AWS. Its two offline scripts each have zero-dependency `node:test` tests beside them:
+The plugin ships no MCP server and no script that calls AWS. Its four offline scripts have zero-dependency `node:test` tests beside them:
 
 - `skills/continuum-status/scripts/test/check-current-code.test.mjs` covers code identity, exact positions, fuzzy evidence ranges and unsafe or unreadable paths.
 - `skills/continuum-setup/scripts/test/new-external-id.test.mjs` covers random ID format, trust-policy consistency, mode 0600 and overwrite refusal.
+- `skills/continuum-fix/scripts/test/build-review-page.test.mjs` covers unchanged service text, the hash-pinned CSP, escaping, banned page APIs, symlink refusal, inconsistent evidence and seeding from recorded grades.
+- `skills/continuum-fix/scripts/test/record-grades.test.mjs` covers grade validation, the summary, parity with the page's own logic, private modes and append-only entries.
 
-Run both from the repository root with Node.js 20 or newer:
+Run them from the repository root with Node.js 20 or newer:
 
 ```bash
 node --test plugins/aws-continuum/skills/*/scripts/test/

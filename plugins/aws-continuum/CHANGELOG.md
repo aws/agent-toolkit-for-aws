@@ -2,6 +2,17 @@
 
 Changes to the `aws-continuum` plugin that can change how it behaves for a user. Read this when a skill or command stops working as it used to.
 
+## 1.0.3
+
+### Review
+
+- Fixing includes an optional review page. Say **“Let me grade the findings”** at any point, on its own or during `/aws-continuum:fix`, to get `.continuum/reports/review.html`, one offline page with a short overview, exposure-path diagrams, and every Continuum issue (open, probably fixed, mitigated, ruled out, and undecided) with its evidence and proposed patch. For each issue you answer: is it real, how severe is it for you, and would the patch fix it, plus notes. Progress saves in your browser. The review is part of the `continuum-fix` skill, so there is no new skill to allow.
+- **Review & export** downloads your grades. The agent records each export, after you confirm, as a new entry under `~/.continuum-plugin/reviews/<environment-id>/`; a rebuilt page starts from your latest recorded grades. Grades stay on your machine and do not change status, fixing or Continuum.
+- Each issue reads like its page in the AWS Continuum console: an overview (severity grid, issue details and remediation progress), the risk assessment (exploitability, likelihood and impact with the factors and evidence behind them, then the proof: the code Continuum ran and what it printed, its source analysis, or the exploit request and response, with attack-flow and per-finding results), the remediation with every patch, and the contributing findings. It also shows the exposure route: attacker-controlled input, required conditions, the validator's cited steps, and where it lands. Header values that look like credentials are hidden.
+- Exposure-path diagrams and diagrams in Continuum's text are drawn when the page is built, with a pinned Mermaid 13.0.0 that ships with the plugin, so the page carries only finished SVG and stays small. A broken exposure-path diagram stops the build with Mermaid's line and column, so the agent fixes it before handing you the page; a diagram in Continuum's text that cannot be drawn shows its source.
+- Each patch shows unified or split, with its delivery status, and can be copied or downloaded. You can comment on any line of the patch you grade; comments are saved with your grade and exported.
+- To show every issue, its proof and its patch, the review adds read-only `get-code-issue`, `list-code-issue-artifacts`, `get-code-issue-artifact`, `get-code-finding` and `get-environment` calls to what status already read.
+
 ## 1.0.2
 
 ### Install
