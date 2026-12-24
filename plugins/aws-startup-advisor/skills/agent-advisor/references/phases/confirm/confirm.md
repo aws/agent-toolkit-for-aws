@@ -91,6 +91,9 @@ evaluations, optimization). Multi-select, seeded from `agentcore_services`:
   alone does not justify it. If its signal is not present, leave it out. A Registry selection
   remains conditional until Design checks its Region availability per `freshness.md`; Registry
   discovers resources, not orchestrates their execution.
+  For AgentCore Runtime agents, also offer Registry when the user needs cross-account fleet cost estimates.
+  For a single session or trace, use Observability. Design checks the cost preview Region for
+  either view per `freshness.md`.
   For any selected service that can front external tools/data (Gateway, Managed KB, Web Search,
   Memory), **ask** whether they already use a third-party tool for it (e.g. Tavily, Pinecone,
   Browserbase, a REST/MCP server) — do NOT assume greenfield. If yes: switch to AgentCore native,

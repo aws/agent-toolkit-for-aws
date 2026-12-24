@@ -112,6 +112,7 @@ Apply this check whenever Registry is selected, regardless of the agent's runtim
 2. Refresh Registry availability via the AWS MCP Server using the procedure above. A Runtime
    availability result cannot verify Registry. Keep the observed source and verification date
    with the result; on failure retain the cached snapshot date and mark availability unconfirmed.
+   For fleet cost estimates, also apply the AgentCore cost preview check below in that Region.
 3. If this run confirms availability in the intended Region, proceed. If unavailable, ask the
    user to omit Registry or explicitly choose a supported Region after considering data
    residency. Do not silently move Registry or change the compute runtime.
@@ -124,6 +125,18 @@ The main flow records the result in `design.json.volatile_facts.registry_regions
 any warning, with the affected unit and Region, to `warnings` and `region_availability_note`.
 The add-capabilities branch records the Region, verification result, and any unresolved warning
 in `capabilities-recommendation.md`. Only a lookup observed this run counts as verified.
+
+## AgentCore cost preview availability
+
+Apply this check whenever the recommendation offers an AgentCore cost view: the Registry fleet
+view (in the Registry Region) or Observability session, trace, or span estimates (in the
+workload Region). Verify the cost preview for AgentCore Runtime agents in that Region via the
+AWS MCP Server. On failure, use the dated "Cost preview Regions" snapshot in `agentcore.md` and
+mark it unconfirmed. The cost preview does not decide Registry or Observability availability:
+if it is unavailable or unconfirmed, keep those results and services, say the cost view is
+unavailable or unconfirmed in that Region, and record that warning in `design.json` `warnings`
+(main flow) or `capabilities-recommendation.md` (add-capabilities). It never blocks Design or
+add-capabilities on its own.
 
 ## Freshness footer template (append to every recommendation doc)
 

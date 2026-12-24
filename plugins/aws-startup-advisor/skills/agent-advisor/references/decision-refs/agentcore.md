@@ -82,6 +82,10 @@ An always-on service is still a better ECS/EKS fit — Instances sessions end at
   namespace ([migration guide](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-faq.html)).
   Access it via console, CLI, SDK, or MCP; it integrates with AgentCore, Amazon Quick, and Kiro IDE.
 
+For cross-account cost and usage estimates for AgentCore Runtime agents, use the fleet view in AWS Agent Registry.
+For the estimated cost of an individual session, trace, or span, use AgentCore Observability.
+Cost preview Regions (2026-12-01 announcement snapshot, both views): `us-east-1`, `us-east-2`, `us-west-2`. Verify per `freshness.md` (AgentCore cost preview availability). [AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/12/agentcore-agent-fleet-cost-visibility/)
+
 ## Tradeoffs
 
 microVMs: 8 vCPU / 32 GB ceiling (V2); no process-level suspend (Session Storage persists
