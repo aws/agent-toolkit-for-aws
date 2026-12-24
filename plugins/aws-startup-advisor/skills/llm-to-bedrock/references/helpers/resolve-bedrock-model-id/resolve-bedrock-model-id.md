@@ -97,7 +97,7 @@ otherwise be unreachable from free text; it is not a replacement for Step 1's in
 other provider/model.
 
 **Case B — GPT-5.6, GPT-6, and GPT-5.5 / GPT-5.4 on `bedrock-runtime` (`openai.gpt-5.6-sol` / `-terra` / `-luna`,
-`openai.gpt-6-astra` / `-sol` / `-luna`, `openai.gpt-6.1-sol` / `-terra`, `openai.gpt-5.5` / `openai.gpt-5.4` with a
+`openai.gpt-6-astra` / `-sol` / `-luna`, `openai.gpt-6.1-sol` / `-terra`, `openai.gpt-6.3-astra`, `openai.gpt-5.5` / `openai.gpt-5.4` with a
 runtime plan, or already `us.` / `in.` / `us-gov.` / `global.` prefixed): BOTH paths exist.** The bare id is the mantle form;
 `bedrock-runtime` serves these models through CRIS inference profiles (`us.openai.gpt-5.6-*` / `us.openai.gpt-6-*` /
 `us.openai.gpt-5.5` / `us.openai.gpt-5.4`; for GPT-5.6 Terra and Luna only, `in.` in India Regions and `us-gov.` in
@@ -111,8 +111,8 @@ return. Route on the plan's intent:
   continue to Step 1; the normal inference-profile resolution below applies to these ids like any other CRIS
   profile. Note the runtime base URL for these models is `bedrock-runtime.{region}.amazonaws.com/openai/v1`.
 
-The five bare GPT-6 IDs (`openai.gpt-6-astra`, `openai.gpt-6-sol`, `openai.gpt-6-luna`, `openai.gpt-6.1-sol`,
-`openai.gpt-6.1-terra`)
+The six bare GPT-6 IDs (`openai.gpt-6-astra`, `openai.gpt-6-sol`, `openai.gpt-6-luna`, `openai.gpt-6.1-sol`,
+`openai.gpt-6.1-terra`, `openai.gpt-6.3-astra`)
 follow Case A's catalog-lookup procedure when the plan targets the bare/mantle endpoint; when the plan targets
 `bedrock-runtime` (`migration_path: runtime_openai_cris` or an already-CRIS-prefixed id), they follow this Case's
 inference-profile procedure instead — same routing rule as GPT-5.6, just a different id family.

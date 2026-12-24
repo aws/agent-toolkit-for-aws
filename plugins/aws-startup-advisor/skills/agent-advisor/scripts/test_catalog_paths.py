@@ -211,7 +211,8 @@ def test_every_gpt_path_row_carries_a_boolean_prompt_caching_flag(catalogs):
         for path, row in model["paths"].items():
             assert isinstance(row.get("prompt_caching_supported"), bool), f"{model_key}.{path}"
             assert "prompt_caching_supported" in row["evidence"], f"{model_key}.{path}"
-            read_date = "read 2026-11-10" if model_key == "openai_gpt_6_1_terra" else "read 2026-11-09"
+            read_date = {"openai_gpt_6_1_terra": "read 2026-11-10",
+                         "openai_gpt_6_3_astra": "read 2026-12-18"}.get(model_key, "read 2026-11-09")
             assert read_date in row["evidence"], f"{model_key}.{path}"
             assert _cites_aws_docs(row["evidence"]), f"{model_key}.{path}"
             if row["prompt_caching_supported"]:
@@ -229,14 +230,16 @@ def test_every_gpt_path_row_carries_a_boolean_prompt_caching_flag(catalogs):
     assert runtime_chat_true == {
         "openai_gpt_5_6_sol", "openai_gpt_5_6_terra", "openai_gpt_5_6_luna",
         "openai_gpt_6_sol", "openai_gpt_6_luna", "openai_gpt_6_1_sol", "openai_gpt_6_1_terra",
-        "openai_gpt_6_astra",
+        "openai_gpt_6_astra", "openai_gpt_6_3_astra",
     }
     assert runtime_converse_true == {
         "openai_gpt_5_6_sol", "openai_gpt_5_6_terra", "openai_gpt_5_6_luna",
         "openai_gpt_6_sol", "openai_gpt_6_luna", "openai_gpt_6_1_sol", "openai_gpt_6_1_terra",
+        "openai_gpt_6_3_astra",
     }
     assert mantle_responses_true == gpt_keys - {"openai_gpt_5_5", "openai_gpt_5_4"}
-    assert mantle_chat_true == {"openai_gpt_6_sol", "openai_gpt_6_luna", "openai_gpt_6_1_sol"}
+    # GPT-6.3 Astra (card read 2026-12-18) lists explicit and implicit caching on Mantle Chat Completions.
+    assert mantle_chat_true == {"openai_gpt_6_sol", "openai_gpt_6_luna", "openai_gpt_6_1_sol", "openai_gpt_6_3_astra"}
     for model_key in ("openai_gpt_5_5", "openai_gpt_5_4"):
         assert "Responses API only" in models[model_key]["paths"]["runtime_openai_chat"]["evidence"]
 

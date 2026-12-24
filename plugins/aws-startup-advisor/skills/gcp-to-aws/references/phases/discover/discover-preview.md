@@ -107,8 +107,8 @@ Terra, Luna, and GPT-5.4; AWS GovCloud us-gov-west-1 / us-gov-east-1 for Terra a
 GPT-5.4). GPT-5.6, GPT-5.5 and GPT-5.4 additionally reach most commercial regions via `bedrock-runtime` CRIS ids
 (`us.` / `global.`; GPT-5.5 / GPT-5.4 per their model cards read 2026-11-06).
 
-For the GPT-6 rows, mantle is us-east-1 only, except GPT-6 Astra which is also available in us-west-2. All five
-GPT-6 models additionally reach a broad set of commercial regions via `bedrock-runtime` CRIS (`us.` / `global.`
+For the GPT-6 rows, mantle is us-east-1 only, except GPT-6 Astra which is also available in us-west-2. All GPT-6
+rows above additionally reach a broad set of commercial regions via `bedrock-runtime` CRIS (`us.` / `global.`
 prefixes).
 
 At Discover time the target region may not be known — record the same-model mapping and let Design apply
