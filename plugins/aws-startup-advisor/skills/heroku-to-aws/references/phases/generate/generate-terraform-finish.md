@@ -71,7 +71,7 @@ If every service mapped successfully, still write the file with an empty
 - S3 + CloudFront composite (Cloudinary mapping)
 - ECS Express Mode web formation placed in public subnets for an internet-facing ALB (Step 6 Express Mode rules — `recommendation`: "Documented Express Mode topology; keep tasks private by selecting a standard ECS service if this is not acceptable")
 - Standard web formation whose `release_strategy` is `canary` (Express Mode ruled out by `ecs_mode_reason`) or a worker under `blue_green` — deploys with a rolling update (Step 6 Service rules)
-- A custom hostname whose app has no EB/Fargate web formation (`target_kind` `eks` or `none`) — left out of `dns.tf`; the guide's manual DNS branch covers it (see § DNS non-emission duties below)
+- A custom hostname whose app has no EB/Fargate web formation (`target_kind` `ebcluster`, `eks` or `none`) — left out of `dns.tf`; the guide's manual DNS branch covers it (see § DNS non-emission duties below)
 
 **Exception:** If `aws_service == "CloudWatch Logs"` and it maps from a logging add-on (Papertrail, Rollbar, Sentry), the log group is already emitted in `compute.tf` Step 6. Do NOT log a warning for this case.
 

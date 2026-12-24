@@ -99,6 +99,7 @@ another compute resource or charge for the metadata row.
 - Read `compute_target.overrides[]` when present. For each formation, an override matches when `override.formation` equals the resource's `resource_id`, `{heroku_app}:{process_type}`, or `{process_type}`.
 - Resolve `formation_compute_target` for each formation as the matching override value when present, else `global_compute_target`.
 - If `formation_compute_target` is absent or `"elastic_beanstalk"`: use `dyno-eb-sizing.json` and follow the Elastic Beanstalk mapping below, except persistent non-web formations with `quantity > 1` MUST resolve to Fargate for that formation to preserve horizontal worker capacity.
+- If `formation_compute_target` is `"elastic_beanstalk_cluster"`: use `eks-pod-sizing.json` for its `rows` and `node_size_rank`, and follow the Beanstalk Cluster mapping below.
 - If `formation_compute_target` is `"ecs-fargate"`: use `dyno-fargate-sizing.json` and follow the Fargate mapping below.
 - If `global_compute_target` is `"eks-managed"` or `"eks-or-ecs"`: use `eks-pod-sizing.json` and load `phases/design/design-eks.md`. Follow the EKS branch logic in `design-eks.md` for ALL formations. Skip the EB/Fargate mapping below. Per-formation EKS overrides are not supported in v1; EKS remains a global compute target.
 
@@ -116,9 +117,194 @@ Before mapping any non-EKS formation, extract `config.process_type`. If `process
 
 Continue to the next resource.
 
+#### Beanstalk Cluster Mapping
+
+Applies when `formation_compute_target` is `"elastic_beanstalk_cluster"`. A Cluster
+environment runs the application as containers on an Amazon EKS cluster that Elastic
+Beanstalk creates and operates. It uses the same application, application version,
+environment and configuration option concepts as Standard, so this branch emits one
+environment per non-release formation exactly as the Standard branch does. What differs is
+that there is no solution stack, and no instance type or node image to pick — EKS Auto Mode runs the nodes on AWS-maintained Bottlerocket AMIs that cannot be customised — and every option lives under
+the `aws:elasticbeanstalk:eks` namespace and its children rather than the classic
+namespaces. Defaults below are the service's own, as returned by
+`DescribeConfigurationOptions`.
+
+1. **Skip `release`** — a run-once deploy hook is not persistent compute.
+
+2. **Replicas**: `min_replica: max(config.quantity, 1)`, and `max_replica` equal to
+   `min_replica` for a non-web formation, or `max(config.quantity * 2, 10)` for `web`.
+   Both validate to 1–100; clamp to 100 and append a warning if the arithmetic exceeds it.
+
+   Non-web formations do **not** get a scaling range by default, because Heroku's fixed
+   dyno count may be the only thing keeping the process a singleton: a `clock` process
+   running a scheduler fires every job once per replica, and a worker holding a lease or
+   doing non-idempotent work breaks the same way. Heroku autoscales `web` dynos only, so
+   there is no evidence in the estate that a non-web process tolerates horizontal scaling.
+   Equal min and max preserves exactly what the dyno count described; raising the ceiling
+   is a decision the customer makes after migrating, with the service's CPU trigger
+   already in place.
+
+3. **Resources, from the EKS pod sizing**: look up the formation's `config.dyno_type` in
+   `knowledge/design/eks-pod-sizing.json` `rows` — the same dyno-to-pod mapping the EKS
+   branch uses — and record `cpu` = `req_cpu`, `memory` = `req_mem`, `memory_limit` =
+   `lim_mem`, and `arch: "amd64"`. Leave `cpu_limit` unset, as the service does. Do **not**
+   fall back to the service defaults of `250m` and `512Mi`: they describe a minimal
+   container, not the dyno being migrated, and a `performance-l` dyno requests 4000m and
+   14336Mi. An unmatched `dyno_type` follows that file's `_on_not_found`.
+
+   For a `web` formation record `service_port: "generate_time"`. Nothing in Discover or
+   Clarify records a listening port, so Design cannot know it: Generate resolves it from the
+   one per-app repository variable (`EB_CLUSTER_WEB_PORT`, suffixed with the app slug when there are two or more Beanstalk apps) that the workflow and the CLI
+   steps both read, defaulting to 8080; there is no Terraform input for it. The service injects `service-port` as the container's `PORT`, and a
+   Heroku app binds `$PORT`, so the default is right for the usual app — do not also set
+   `PORT` in `env_variables`. The input exists for the app that listens on a fixed other
+   port, which would otherwise receive traffic on a port nothing is bound to, with no error.
+
+   Carry every Heroku config var, as the Standard branch does: non-sensitive ones into
+   `env_variables` (the `env-variables` option, a JSON object), sensitive ones into `secrets`
+   (the `secrets` option, a JSON object of name to Secrets Manager ARN), and set
+   `PROCESS_TYPE` to the formation's process type in `env_variables` for every formation.
+   `secrets` requires an `application_role`, which is immutable after creation, so record
+   `application_role: required` whenever `secrets` is non-empty, scoped to read
+   `secret:${project_name}/*` exactly as the Standard instance profile is. Record it explicitly for the
+   same reason the Standard branch makes it a required variable. A non-web formation needs
+   neither: it has no load balancer and no ingress.
+
+4. **Load balancer**: `load_balancer_type: "ALB"` when `process_type == "web"`, otherwise
+   `"None"`. This option is **required** by the service, so never omit it. A non-web
+   formation therefore gets no load balancer and no ALB cost, and needs no separate `alb:`
+   entry.
+
+   A `web` formation also records its ALB placement, because the service derives the scheme
+   from the subnets when it is not set: public subnets give an internet-facing ALB, private
+   ones an internal ALB. Left implicit, an internal-routing Private Space app could land
+   behind an internet-facing ALB, and a public app placed on private subnets behind an ALB
+   nothing outside the VPC can reach. Record `alb_scheme` — `internal` when the app's
+   `internal_routing` is true (3D.1), otherwise `internet-facing` — and `alb_subnets`, the
+   public subnets for `internet-facing` and the private ones for `internal`. `alb_subnets`
+   is a **required** option on a Cluster web environment. Record
+   `alb_healthcheck_path: "generate_time"` too: the ALB health check defaults to `/`, so an
+   app whose `/` redirects or needs auth fails it; Generate reads the path from a per-app
+   input, as the Standard branch does.
+
+   **No WAF.** This plan does not set `aws:elasticbeanstalk:eks:alb` `wafv2-acl-arn`: the
+   option is documented but attaching an ACL has not been verified, so a Cluster web
+   environment gets no web ACL, where the Standard and Fargate ALB entries get the shared or
+   Trusted-IP-restricted ACL. Append a warning naming the formation.
+
+   **Restricted Trusted IP ranges are never dropped.** The ACL is the only place this skill
+   enforces them, so a `web` formation whose app's space has restricted `trusted_ip_ranges`
+   (the normalization in `generate-terraform.md` § Trusted IP Ranges) does not resolve to
+   Cluster: Clarify writes it a Standard override, and when a stale plan still reaches this
+   step, resolve the formation to `elastic_beanstalk` and append a warning naming it.
+
+5. **Image, one per process type**: a Cluster environment runs its image's default
+   process and has **no option to override the command, arguments or entrypoint**, and
+   `ImageConfiguration.Build` has no process field either. So one image shared by `web`,
+   `worker` and `clock` would run the same default process — `web` for a CNB image — in
+   all three, and with probes off and no load balancer on the non-web environments nothing
+   would report it. Record `image_source: "ci_per_process"` and `process_command` from the
+   formation's `config.command` (the Procfile start command). Generate builds one image per
+   process type in CI and deploys each environment with `image-uri`; Beanstalk does not
+   build the image. When `config.command` is null, use
+   `preferences.design_constraints.cluster_process_commands["<app>:<process>"]` (Clarify
+   asks for it). A CNB app needs neither: it selects its process by name. For a Dockerfile
+   app's non-web formation with no command from either source, record `process_command: null`
+   and a warning naming it: Generate refuses that formation, because the image's default
+   process (usually the web server) would run there with nothing reporting it.
+
+6. **Cluster sharing**: environments in the same account that use the same subnet set share
+   one cluster, which Beanstalk creates with the roles supplied at creation.
+   For each distinct `shared_cluster_key`, record `assumed_node_type` by the same
+   largest-pod-class-wins rule `design-eks.md` applies (`eks-pod-sizing.json`
+   `node_size_rank`): the `node_type` of the largest dyno on that cluster. Every node type
+   in that table is chosen to hold at least four pods of its class, so a replica never
+   exceeds one node; a `performance-l` replica lands on `m6i.4xlarge`, not `m6i.large`.
+   Record `assumed_node_count` as `ceil(sum of min_replica across the cluster's entries / 4)`, the steady state: `web` can scale to `max_replica`, which this estimate does not price. EKS Auto Mode
+   picks and consolidates the real nodes, so both are a stated floor, not a commitment.
+
+   Record `subnets` on the entry — the VPC subnet set this environment uses — and
+   `shared_cluster_key` as that same list sorted, so Estimate can count clusters rather
+   than environments: the control plane fee is per cluster, not per environment. `subnets`
+   is a real option the deploy must pass, not only a pricing key. Omitting it lets
+   Beanstalk choose, which can place the environment on a different cluster than the one
+   this design priced. On the `existing_vpc` path record the subnet IDs. On the default
+   `new_vpc` path they do not exist yet — this pack's own `terraform apply` creates them —
+   so record `subnets_source: "terraform_output"` and use `"new_vpc:private"` as the
+   `shared_cluster_key`, which places every Cluster environment of this design on one
+   cluster; Generate reads the IDs from a Terraform output.
+
+   Subnets and the three roles are **immutable after creation**. Elastic Beanstalk rejects
+   an update that changes either and reports that the change is not supported for an
+   existing environment; moving an application to different subnets or roles means creating
+   a new environment and swapping CNAMEs. Record them correctly the first time. The first
+   environment creates the cluster and registers the roles with it; later environments on
+   the same subnet set join it, so they must pass the same role ARNs. Discover inventories
+   Heroku, not the AWS account, so the design cannot know whether a cluster already exists
+   for those subnets: record `assumes_new_cluster: true` and have the estimate state that a
+   control plane already running for this subnet set is not an additional charge.
+
+7. **Roles**: record the three the environment needs: `cluster_role`, `node_role`
+   and `observability_role`. No image-build role: step 5 builds images in CI, not on Beanstalk.
+   These are customer-supplied and cannot be changed after creation. An application that
+   calls AWS services also needs an `application_role`, delivered through EKS Pod Identity
+   rather than an instance profile.
+
+8. **Produce Beanstalk Cluster service entry**:
+
+   ```json
+   {
+     "service_id": "ebcluster:{heroku_app}:{process_type}",
+     "source_resource_id": "{resource_id}",
+     "heroku_app": "{heroku_app}",
+     "aws_service": "Beanstalk Cluster",
+     "confidence": "deterministic",
+     "aws_config": {
+       "region": "{target_region}",
+       "tier": { "name": "Cluster", "type": "EKS" },
+       "process_type": "{process_type}",
+       "min_replica": <max(quantity, 1)>,
+       "max_replica": <per step 2: equal to min_replica for non-web; max(quantity * 2, 10) for web, clamped to 100>,
+       "cpu": "<req_cpu for config.dyno_type>",
+       "memory": "<req_mem for config.dyno_type>",
+       "memory_limit": "<lim_mem for config.dyno_type>",
+       "assumed_node_type": "<largest-pod-class-wins node_type for this cluster>",
+       "assumed_node_count": "<ceil(sum of min_replica on this cluster / 4)>",
+       "arch": "amd64",
+       "service_port": "<web only: generate_time>",
+       "load_balancer_type": "<ALB for web, None for non-web>",
+       "image_source": "ci_per_process",
+       "process_command": "<config.command>",
+       "env_variables": { "PROCESS_TYPE": "{process_type}", "<non-sensitive config vars>": "..." },
+       "secrets": { "<sensitive config var>": "<Secrets Manager ARN>" },
+       "application_role": "<required when secrets is non-empty>",
+       "subnets": ["<subnet-id>, existing_vpc only>"],
+       "subnets_source": "<existing_vpc | terraform_output>",
+       "alb_scheme": "<web only: internal | internet-facing>",
+       "alb_subnets": ["<web only: public or private subnet ids, per alb_scheme>"],
+       "alb_healthcheck_path": "<web only: generate_time>",
+       "shared_cluster_key": "<the subnets list, sorted>",
+       "autoscaling_trigger": "cpu",
+       "deployment_strategy": "RollingUpdate",
+       "roles_required": ["cluster_role", "node_role", "observability_role"]
+     }
+   }
+   ```
+
+9. **Autoscaling**: record `autoscaling_trigger: "cpu"`, the service default (CPU
+   utilisation at 80%). For `web` it scales between the min and max from step 2. For a
+   non-web formation the trigger is still recorded but cannot act, because step 2 set min
+   and max equal; that is deliberate, and raising `max-replica` later turns scaling on
+   without any other change. Do not design a `cron` or `metrics-api` trigger: nothing in a
+   Heroku estate indicates a schedule or an external metric to scale a non-web process on.
+
+   Stateless replicas only: append a warning naming the app's Cluster formations: "Beanstalk
+   Cluster replicas lose local disk on restart; a process that needs durable local disk
+   belongs on Beanstalk Standard or needs external storage first."
+
 #### Horizontal Non-Web Capacity Guard for EB Default
 
-Before following the Elastic Beanstalk branch, extract `config.quantity` and `config.process_type`. If `formation_compute_target` is absent or `"elastic_beanstalk"`, AND `process_type != "web"`, AND `config.quantity > 1`, do NOT emit an EB SingleInstance environment for that formation. Follow the Fargate branch below for that formation and append warning:
+Before following the Elastic Beanstalk branch, extract `config.quantity` and `config.process_type`. If `formation_compute_target` is absent or exactly `"elastic_beanstalk"` (never `"elastic_beanstalk_cluster"`), AND `process_type != "web"`, AND `config.quantity > 1`, do NOT emit an EB SingleInstance environment for that formation. Follow the Fargate branch below for that formation and append warning:
 
 > "Heroku formation `{heroku_app}:{process_type}` has quantity={quantity}. EB SingleInstance environments cannot preserve horizontal capacity for persistent non-web dynos, so this formation was routed to Fargate. Set quantity=1 or choose manual EB handling only if one worker instance is acceptable."
 
@@ -314,7 +500,7 @@ Continue with the next resource after the Fargate entry is appended. This guard 
      not a recomputation of instance class from RAM. No rounding and no 20 GB minimum is
      applied when choosing the row; the RDS storage minimum applies to allocated storage
      in step 6 only.
-   - Set `aws_config.sizing_basis: "measured"`, `aws_config.sized_as_plan: "<fitting_plan>"`,
+   - Set `aws_config.sizing_basis: "measured"`, `aws_config.dyno_typed_as_plan: "<fitting_plan>"`,
      and keep `aws_config.source_plan: "<config.plan>"`. These three keys are provenance
      for the report and workbook; nothing else reads them.
    - Add one warning per app: "`{heroku_app}` Postgres sized from measured data
