@@ -49,9 +49,7 @@ This plugin includes the following default skills:
 | Skill | Description |
 |-------|-------------|
 | billing-and-cost-management | Analyze, monitor, and optimize AWS costs |
-| aws-sdk-js-v3-usage | Best practices for the AWS SDK for JavaScript v3 |
-| aws-sdk-python-usage | Best practices for the AWS SDK for Python (boto3) |
-| aws-sdk-swift-usage | Best practices for the AWS SDK for Swift |
+| aws-sdk-usage | Write and review application code that uses the AWS SDKs for Java 2.x, Python (boto3), JavaScript v3, and Swift |
 | aws-serverless | Build serverless applications on AWS |
 | bedrock | Build with Amazon Bedrock foundation models |
 | cdk | Define and manage AWS infrastructure with CDK and CloudFormation |
