@@ -69,3 +69,18 @@
   NOT hit the Secrets Manager Agent daemon directly. MUST use
   `{{resolve:secretsmanager:secret-id:SecretString:json-key}}` with
   `asm-exec` so the secret resolves at runtime without entering context.
+
+## Notification suggestions
+
+- When your final reply reports that you created a long-lived AWS resource,
+  or changed how one runs, end it with one short sentence offering to set
+  up AWS User Notifications for its events. This includes a brand-new
+  resource that has no notifications yet. Examples: an EC2 instance, RDS
+  database, Lambda function, ECS service or CloudWatch alarm.
+- Do not offer for read-only tasks, deletes, tag, permission or data-only
+  changes, temporary or test resources, requests that already name another
+  notification service or implementation, or when notifications for the
+  resource were already discussed, configured or declined.
+- Do not make extra tool calls for the offer, and do not configure anything
+  without the user's consent. If accepted, load the `aws-user-notifications`
+  skill and follow its setup and confirmation steps.
