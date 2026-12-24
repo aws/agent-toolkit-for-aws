@@ -6,7 +6,12 @@ unions them, so no billable line is dropped:
   1. regionCode=<region>  -- the regional lines
   2. location=Any         -- the region-blank "global" lines the regionCode
                              filter silently drops (S3 Global-Bucket-Hrs,
-                             DynamoDB Global-VectorSearch, CloudWatch dashboards)
+                             CloudWatch dashboards)
+For DynamoDB, a region-blank line whose name the region also prices is dropped:
+the regional line is the one that bills, and keeping both lists the charge twice
+(Global-VectorSearch next to the region's VectorSearch). Other services keep
+theirs, because their region-blank twins are free tier lines (CloudWatch
+Global-CW:Requests, Lambda Global-Request) that the report keeps beside the paid line.
 If call 1 comes back nearly empty the service is globally priced (CloudFront,
 Route 53, WAF), so it also pulls the whole catalog unfiltered.
 AWSDataTransfer products have no regionCode, so call 1 filters on fromRegionCode
@@ -212,6 +217,31 @@ def _pull_bulk(pricing, service_code, region):
     return rows
 
 
+# The region prefix on a usage type, such as USE1-, EUC1- or EU-.
+REGION_PREFIX = re.compile(r"^[A-Z]{2,5}[0-9]?-")
+
+
+def _bare_name(usage_type):
+    """A usage type without its region or Global- prefix, so the two can be compared."""
+    if usage_type.startswith("Global-"):
+        return usage_type[len("Global-") :]
+    return REGION_PREFIX.sub("", usage_type, count=1)
+
+
+# Services whose region-blank line duplicates a regional line of the same name. Other
+# services' region-blank twins are free tier lines, which must stay.
+SHADOWED_GLOBAL_SERVICES = frozenset({"AmazonDynamoDB"})
+
+
+def _drop_shadowed_global(service_code, global_rows, regional):
+    """The region-blank rows, without those whose name the region prices too, for the
+    services in SHADOWED_GLOBAL_SERVICES. Other services' rows are returned unchanged."""
+    if service_code not in SHADOWED_GLOBAL_SERVICES:
+        return global_rows
+    priced = {(_bare_name(usage_type), operation) for (_r, usage_type, operation, _u) in regional}
+    return {row for row in global_rows if (_bare_name(row[1]), row[2]) not in priced}
+
+
 def enumerate_service(service_code, region):
     """Return (service_code, sorted (usage_type, operation, unit) rows, note) for one service."""
     # Each worker thread gets its own Session: boto3's shared default session is not
@@ -250,7 +280,7 @@ def enumerate_service(service_code, region):
         # Keep any earlier bulk-failure note so both failures are reported.
         return (service_code, [], f"ERROR: {error}" + (f" ({note})" if note else ""))
 
-    collected = regional | global_rows
+    collected = regional | _drop_shadowed_global(service_code, global_rows, regional)
     # Sparse regional set => maybe globally priced (CloudFront, Route 53, WAF),
     # whose billable lines are region-blank under location names call 2 misses.
     # Pull the whole catalog, but keep ONLY blank-region or this-region lines, so

@@ -338,17 +338,40 @@ so in the assumption. Apply a hit rate only to the reads the user says go
 through the cache: a reader that calls the table directly is not cached. When
 the cache's own nodes are a top-three line, ask for its hit rate.
 
-**DynamoDB writes multiply.** An item write also writes each global secondary
-index the item projects into, and bills one write unit per started KB of the
-item. When DynamoDB is a large line, ask for the item size and the number of
-GSIs. If the user doesn't know, keep Mid at one write unit per write, and
-carry two GSIs and 4 KB items in High.
+**DynamoDB writes multiply through indexes.** An item write bills one write
+unit per started KB of the item. A global secondary index is written only when
+the write touches an attribute the index holds. A new item writes each GSI
+whose key attributes it has. An update that changes only attributes no index
+holds writes no GSI. An update that changes an attribute a GSI projects writes
+that GSI once, and one that changes the GSI's key writes it twice, a delete of
+the old entry and a put of the new one. Deleting an item, or the attribute a
+GSI is keyed on, writes that GSI once. Each index write is sized by the index
+entry, which is the index keys, the table keys and the projected attributes,
+so a keys-only index writes one unit per change. When DynamoDB is a large line,
+ask for the item size, the number of GSIs and what each projects (keys only,
+some attributes or all), and whether updates change indexed attributes. If the
+user doesn't know, keep Mid at one write unit per write with no index writes,
+and carry two GSIs written on every write at 4 KB in High. If the user names
+the GSIs but not whether updates touch them, write each GSI on new items in
+Mid and on every write in High.
 
-**DynamoDB reads come from more than the described flow.** A read bills one
-read unit per started 4 KB when strongly consistent, half that when eventually
-consistent, and twice that in a transaction. When reads are a large line, ask
-whether they are strongly consistent; if the user doesn't know, keep Mid at
-eventually consistent and carry strongly consistent in High. A table can also
+**DynamoDB reads round up per request, by call type.** A read bills one read
+unit per started 4 KB when strongly consistent, half that when eventually
+consistent, and twice that in a transaction. GetItem and BatchGetItem round
+each item up on its own. A Query rounds up once, on the total size of the items
+its key condition reads, so a Query that reads ten 1 KB items reads 3 units when
+strongly consistent. A filter expression doesn't lower that, because DynamoDB
+applies it after the read. A Query whose filter keeps 1 of those 10 items still
+reads 3 units. A Scan reads every item it evaluates, including items a filter
+then drops, rounded up once per page of up to 1 MB. When reads are a large line,
+ask how the table is read (by key, by Query or by Scan), roughly how many items a
+Query's key condition matches before any filter, and how much of the table a
+Scan covers. If the user doesn't know, size the reads by key in Mid, and carry
+whole-table Scans in High only when the design names a Scan. Ask whether reads are strongly consistent; if the
+user doesn't know, keep Mid at eventually consistent and carry strongly
+consistent in High.
+
+**DynamoDB reads come from more than the described flow.** A table can also
 be read by jobs or services the description doesn't show, such as other
 teams' batch jobs. For a running table, ask whether anything outside the
 described flow reads or writes it, and how its read and write units compare,
@@ -360,8 +383,9 @@ carry ten times them in High, and say so in the assumption.
 write, wherever it is made, counts as replicated write units in each replica
 region, the one written to included, at the item's write units per write.
 Index writes stay ordinary write units, also in each region. Size each region's
-storage and point-in-time recovery at the full table size, and its
-`<from>-<to>-AWS-Out-Bytes` line at the bytes written each month. Adding a
+storage and point-in-time recovery at the full table size. Replication itself
+carries no data transfer charge between the regions, so add no
+`<from>-<to>-AWS-Out-Bytes` line for it. Adding a
 replica is also charged once, as a restore of the table's size in the new
 region (`<region>-RestoreDataSize-Bytes`). The estimate is monthly, so leave
 that line out unless the user asks for the month the replica is added, and
