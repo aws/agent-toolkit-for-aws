@@ -17,6 +17,8 @@ or the run directory in an outbound request — the answer never depends on it.
   (`registry_regions` in `references/runtimes/agentcore.json`; see the procedure below)
 - AgentCore Policy third-party guardrail providers and their Region availability (not AWS
   GovCloud) when the user selects a partner provider (see the AgentCore service card)
+- Strands Box preview status, and Runtime platform version V2 support in the intended Region,
+  when the design opts in to Strands Box (see the AgentCore service card)
 - Lambda MicroVMs launch TPS (5, not adjustable)
 - Only when EKS wins a unit with `isolation: required`: the Nitro Sandboxes Kubernetes
   version floor, supported instance types, and GPU support (see the EKS service card)
