@@ -49,6 +49,9 @@ Also offer AWS Agent Registry when the user requests a shared catalog, resource 
 approval-based governance. Use the service card's conditional-service guidance: a single agent
 can need Registry, while multiple agents alone do not justify it. Load the Registry section
 when selected and keep the recommendation conditional until Step 4 verifies its Region.
+For an existing AgentCore Runtime fleet, cross-account cost estimates are also a Registry use case.
+Use Observability for session or trace estimates. Step 4 checks the cost preview Region for
+either view (see `freshness.md`).
 Recommend only the capabilities listed in this step, even on request; say this skill does not
 configure any other.
 
@@ -74,6 +77,8 @@ If Registry is selected, apply freshness.md's AWS Agent Registry availability pr
 including identifying its intended Region and handling unavailable or unverified Regions.
 This check also applies when the existing runtime is ECS, EKS, Lambda, or another runtime;
 this branch does not pass through Design's Region check.
+If the recommendation offers an AgentCore cost view, apply freshness.md's AgentCore cost preview
+availability check in the Registry Region (fleet view) or the workload Region (Observability).
 If a third-party guardrail provider is chosen in Step 3, verify the supported provider list and
 whether AgentCore Policy third-party guardrails are available in the intended Region the same way.
 
