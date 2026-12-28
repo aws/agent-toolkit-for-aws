@@ -1,15 +1,17 @@
 ---
 name: aws-billing-and-cost-management
-description: |
-  Analyze AWS costs, find savings, manage budgets, evaluate Savings Plans and
-  Reserved Instances, right-size EC2/Lambda/RDS/EBS with Compute Optimizer,
-  look up service pricing, query CUR with Athena, detect cost anomalies,
-  scope costs to billing views, and monitor Free Tier usage. Triggers on:
+description: >
+  Analyzes AWS costs, finds savings, manages budgets, evaluates Savings Plans
+  and Reserved Instances, right-sizes EC2/Lambda/RDS/EBS with Compute
+  Optimizer, looks up service pricing, estimates the monthly cost of a planned
+  architecture or design doc, queries CUR with Athena, detects cost anomalies,
+  scopes costs to billing views, and monitors Free Tier usage. Triggers on:
   AWS bill, cost analysis, reduce spend, savings plan, reserved instance,
-  right-size, budget alert, cost optimization, pricing, free tier, cost
-  anomaly, CUR, cost audit, billing view, billing view ARN.
+  right-size, budget alert, cost optimization, pricing, cost estimate,
+  architecture cost, how much will this cost, free tier, cost anomaly, CUR,
+  cost audit, billing view, billing view ARN.
 metadata:
-  version: "2"
+  version: "3"
 ---
 
 # Billing and Cost Management
@@ -64,7 +66,7 @@ Read `references/deterministic-calculations.md` for patterns and examples.
 |----------|------|-----------|
 | What am I spending? Where are costs going up? | Cost Explorer | `references/cost-explorer.md` |
 | How much does a service cost? | Price List API | `references/pricing-lookup.md` |
-| How much will a planned workload or architecture cost per month? | Pricing Calculator | Load the `estimating-aws-workload-costs` skill |
+| How much will a planned workload or architecture cost per month? | Pricing Calculator | Load the `estimating-aws-workload-costs` skill and follow it. If it isn't installed locally, call `aws___retrieve_skill` with `skill_name="estimating-aws-workload-costs"`. Do not build the estimate in this skill, and never quote AWS prices from memory. |
 | Where can I save money? (start here) | Cost Optimization Hub | `references/cost-optimization-hub.md` |
 | Should I buy Savings Plans? | CE SP Recommendations | `references/savings-plans.md` |
 | Should I buy Reserved Instances? | CE RI Recommendations | `references/reserved-instances.md` |
