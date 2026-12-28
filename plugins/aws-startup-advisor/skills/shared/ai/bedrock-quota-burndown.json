@@ -30,6 +30,13 @@
       "rate": 10,
       "source": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-terra.html",
       "read": "2026-11-03"
+    },
+    {
+      "id": "openai.gpt-6.3-astra",
+      "name": "GPT-6.3 Astra",
+      "rate": 10,
+      "source": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-3-astra.html",
+      "read": "2026-12-18"
     }
   ],
   "claude_by_version": [

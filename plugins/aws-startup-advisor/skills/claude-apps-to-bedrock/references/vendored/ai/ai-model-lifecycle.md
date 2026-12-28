@@ -13,7 +13,9 @@
 
 <!-- freshness-contract: enforced by plugins/aws-startup-advisor/tools/model-staleness.py -->
 
-**Last updated:** 2026-12-15
+**Last updated:** 2026-12-18
+
+2026-12-18 update: added the **GPT-6.3 Astra** section and its Capability Constraints row from its model card. Nothing else was re-read; the Legacy/EOL table, the other Capability Constraints rows and the data-retention section keep their earlier verification dates.
 
 2026-12-15 refresh: added the **Data-retention eligibility (`allowed_modes`)** section — the per-model zero-data-retention classification the Design retention filter reads — verified against `abuse-detection.html` and `data-retention.html` (AWS Knowledge MCP server, 2026-12-15). The `restricted` Status-key meaning was split: the Covered-Model retention requirement now lives in that section (structured `allowed_modes`), and `restricted` denotes a gated preview. No lifecycle or capability fact changed; the Legacy/EOL table and Capability Constraints were not re-read and keep their 2026-12-07 / 2026-10-26 verification dates.
 
@@ -102,6 +104,15 @@ available models, unless safety or compliance concerns require a faster timeline
 minimum-availability date. Do not state or infer an `EOL no sooner than` date for GPT-6.1 Sol.
 See `openai-on-bedrock.md` for access paths, regions, and pricing.
 
+## GPT-6.3 Astra — Active (verified December 18, 2026)
+
+The [GPT-6.3 Astra model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-3-astra.html)
+lists launch **December 11, 2026**, lifecycle **Active**, and Model EOL date N/A. Its EOL is
+**no sooner than December 11, 2027**, with a Legacy period of at least six months. The card
+names it the successor to GPT-6.2 Astra, which this repository does not catalog. The model-selection catalogs list it as
+`reference_only`, so automatic selection still targets GPT-6 Astra. See `bedrock-pricing-cache.md`
+for its rates.
+
 ## Capability Constraints (verified October 26, 2026)
 
 Per-model facts read from each Bedrock model card on 2026-10-26 (Model Details, Input/Output Modalities, and the `bedrock-runtime` Features table). `yes` / `no` reflect what the card states; `_unverified_` means the card does not state it (same convention as the `_unverified_` batch cells in `bedrock-pricing-cache.md`). Values are facts only — they say nothing about which model a skill should pick; that is decided by the consuming skill's Clarify answers and design rules.
@@ -118,6 +129,7 @@ Per-model facts read from each Bedrock model card on 2026-10-26 (Model Details, 
 | Nova Micro        | `amazon.nova-micro-v1:0`                   | Active (launched 2024-12-05) ⁷                                                | 128K           | 10K        | yes ⁸                                     | no          | no           | no          | no                 | [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-micro.html), verified 2026-10-26             |
 | GPT-6 Luna        | `openai.gpt-6-luna` ⁴                      | Active (launched 2026-09-22; EOL no sooner than 2027-09-22)                   | 1.05M ⁹        | 128K       | _unverified_ ⁵                            | yes         | no           | no          | yes                | [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-luna.html), verified 2026-10-26             |
 | GPT-6.1 Terra     | `openai.gpt-6.1-terra` ¹⁰                  | Active (launched 2026-10-26; EOL no sooner than 2027-10-26)                   | 1.05M ⁹        | 128K       | _unverified_ ⁵                            | yes         | no           | no          | yes ¹⁰             | [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-1-terra.html), verified 2026-11-02          |
+| GPT-6.3 Astra     | `openai.gpt-6.3-astra` ¹¹                  | Active (launched 2026-12-11; EOL no sooner than 2027-12-11)                   | 1.05M ⁹        | 130K       | _unverified_ ⁵                            | yes         | no           | no          | yes ¹¹             | [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-3-astra.html), verified 2026-12-18          |
 
 Table notes (all from the cited cards unless stated):
 
@@ -132,6 +144,7 @@ Table notes (all from the cited cards unless stated):
 9. 1,050,000-token window; the card prices requests above 272K input tokens at long-context rates (see `bedrock-pricing-cache.md`).
 
 10. GPT-6.1 Terra uses the bare ID on Mantle (us-east-1 only), or `us.openai.gpt-6.1-terra` / `global.openai.gpt-6.1-terra` on runtime. Guardrails and application inference profiles are Converse-only. Converse accepts text/image user content, not documents or images in tool results; documents require Responses `input_file`. Runtime JSON Schema outputs require the model card's API-specific configuration; Converse also needs `additionalModelRequestFields.text.format.strict: true`. The card states a Legacy period of at least 6 months.
+11. GPT-6.3 Astra uses the bare ID on Mantle (us-east-1 only), or `us.openai.gpt-6.3-astra` / `global.openai.gpt-6.3-astra` on runtime (no in-Region runtime form). Guardrails are Converse-only, and application inference profiles are InvokeModel/Converse-only. Converse accepts text/image user content, not documents or images in tool results. Runtime JSON Schema output on Converse also needs `additionalModelRequestFields.text.format.strict=true`. Standard tier only.
 
 ## Data-retention eligibility (`allowed_modes`) — the ZDR gate (verified December 15, 2026)
 
