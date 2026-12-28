@@ -44,6 +44,10 @@ Hooks: /ready, /launch, /resume, /suspend, /terminate. Hook failure/timeout term
 Not agent-purpose-built (no /invocations contract, no built-in services). 5 TPS
 launch cap is the decisive weakness for high-volume platforms.
 
+## Shared file storage
+
+Lambda MicroVMs can mount Amazon S3 Files or Amazon EFS file systems without configuring VPC access, as long as the MicroVM and the file system are in the same AWS Region. Outside-VPC access is off by default and limited to the IAM roles and users you grant permission to. Both services support this at no additional charge in all AWS Regions where they are available. [AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/11/amazon-s3-files-mount-agents-outside-vpc/)
+
 ## Serving & security notes
 
 Entry: ARM64 handler packaging by default (x86 images are supported, except in Hong Kong, Malaysia, Thailand and Spain; [announcement](https://aws.amazon.com/about-aws/whats-new/2026/11/aws-lambda-microvms-x86-architecture/)) + lifecycle hooks (/ready, /launch, /resume, /suspend, /terminate); event-source wiring as needed. IAM: execution role with `bedrock:InvokeModel` (model-bearing units only — a model-less unit omits it) + service-specific permissions. Networking: per-MicroVM URL over TLS; public service endpoints OR private connectivity via AWS PrivateLink VPC Endpoints (for MicroVM control-plane API calls and per-MicroVM HTTP endpoint connections), available in all regions where Lambda MicroVMs is available.
