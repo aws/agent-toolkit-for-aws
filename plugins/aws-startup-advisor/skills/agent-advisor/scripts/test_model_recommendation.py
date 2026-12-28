@@ -238,6 +238,27 @@ def test_india_geo_residency_selects_the_haiku_5_5_india_profile(region):
     assert rec["invocation_model_id"] == "in.anthropic.claude-haiku-5-5"
 
 
+def test_in_region_required_resolves_haiku_5_5_bare_id_in_london():
+    # The Haiku 5.5 card lists bedrock-runtime In-Region with the bare id in eu-west-2 only.
+    inp = _input(_workload(requirements={"priority": "cost", "governance": ["guardrails"],
+                                         "data_residency": "in_region_required"}))
+    inp["region"] = "eu-west-2"
+    rec = model_recommendation.recommend(inp)["workloads"]["support-agent"]
+    assert rec["model_identity"]["model_key"] == "claude_haiku_5_5"
+    assert rec["invocation_model_id"] == "anthropic.claude-haiku-5-5"
+    assert rec["model_identity"]["requires_cris"] is False
+    assert "inference_profile_unresolved" not in _codes(rec["blocks"])
+
+
+def test_haiku_5_5_outside_london_still_needs_a_profile():
+    model = model_recommendation.load_catalog()["models"]["claude_haiku_5_5"]
+    resolved = anthropic_model_recommendation._resolve_invocation_model_id(
+        "anthropic.claude-haiku-5-5", True, {"data_residency": "geo_required", "cris_geography": "eu"},
+        model, "eu-west-1"
+    )
+    assert resolved == "eu.anthropic.claude-haiku-5-5"
+
+
 def test_govcloud_runtime_does_not_receive_a_global_haiku_profile():
     # Global profiles are unavailable in GovCloud; the us. Geo profile covers us-gov-* source Regions.
     inp = _input(_workload(requirements={"priority": "cost", "governance": ["guardrails"], "data_residency": "global_allowed"}))

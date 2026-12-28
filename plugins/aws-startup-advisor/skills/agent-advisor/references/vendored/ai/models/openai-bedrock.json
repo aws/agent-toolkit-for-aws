@@ -1671,6 +1671,10 @@
       "batch_supported": false,
       "forced_tool_choice_supported": true,
       "sampling_parameters_supported": false,
+      "runtime_in_region_regions": [
+        "eu-west-2"
+      ],
+      "runtime_in_region_verified_at": "2026-12-28",
       "mantle_regions": [
         "us-gov-west-1"
       ],
