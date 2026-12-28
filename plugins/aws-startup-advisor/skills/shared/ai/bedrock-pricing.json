@@ -429,6 +429,49 @@
         }
       },
       "note": "Above 272,000 input tokens the full request is repriced at the long-context rates. Context window 1,050,000 tokens."
+    },
+    "openai.gpt-6.3-astra": {
+      "display_name": "GPT-6.3 Astra",
+      "source": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-3-astra.html",
+      "verified_at": "2026-12-18",
+      "rates": {
+        "bare": {
+          "input": 8.8,
+          "output": 44.0,
+          "cache_read": 0.44
+        },
+        "global": {
+          "input": 8.0,
+          "output": 40.0,
+          "cache_read": 0.4
+        },
+        "us": {
+          "input": 8.8,
+          "output": 44.0,
+          "cache_read": 0.44
+        }
+      },
+      "long_context": {
+        "threshold_tokens": 272000,
+        "rates": {
+          "bare": {
+            "input": 17.6,
+            "output": 66.0,
+            "cache_read": 0.88
+          },
+          "global": {
+            "input": 16.0,
+            "output": 60.0,
+            "cache_read": 0.8
+          },
+          "us": {
+            "input": 17.6,
+            "output": 66.0,
+            "cache_read": 0.88
+          }
+        }
+      },
+      "note": "bare is the bedrock-mantle In-Region rate (us-east-1). Above 272,000 input tokens the long-context rates apply to the whole request. Standard tier only."
     }
   },
   "service_rates": {

@@ -334,7 +334,7 @@ def test_an_overlapping_openrouter_row_that_is_not_all_byok_keeps_its_peak(prove
     ("us.anthropic.claude-fable-5-1", 10, "listed"), ("us.anthropic.claude-fable-5-2", 10, "listed"), ("us.anthropic.claude-fable-5", 5, "listed"),
     ("us.anthropic.claude-mythos-5", 2.5, "listed"), ("us.anthropic.claude-mythos-5-2", 2.5, "listed"),
     ("us.anthropic.claude-haiku-4-5-20251001-v1:0", 5, "listed"), ("anthropic.claude-sonnet-4-7", 5, "listed"),
-    ("us.openai.gpt-5.6-terra", 10, "listed"), ("us.openai.gpt-6-astra", 10, "listed"),
+    ("us.openai.gpt-5.6-terra", 10, "listed"), ("us.openai.gpt-6-astra", 10, "listed"), ("global.openai.gpt-6.3-astra", 10, "listed"),
     ("us.anthropic.claude-sonnet-5-5", None, "unknown"), ("us.anthropic.claude-haiku-5-5", None, "unknown"), ("us.anthropic.claude-opus-6", None, "unknown"),
     ("us.amazon.nova-lite-v1:0", 1, "default"), ("us.openai.gpt-5.5", 1, "default"), ("cohere.embed-v4:0", 1, "default")])
 def test_output_token_rate_per_model(model_id, rate, basis) -> None:
