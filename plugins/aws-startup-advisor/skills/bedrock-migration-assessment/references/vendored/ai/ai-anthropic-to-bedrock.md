@@ -214,7 +214,7 @@ Do not substitute Opus 4.8 as an automatic fallback.
 
 ## Haiku 5.5 target contract (verified 2026-10-27)
 
-The [AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html) lists `anthropic.claude-haiku-5-5` as Active, with **1M context** and **128K maximum output**. On `bedrock-runtime`, select a supported `us.`, `eu.`, `au.`, `jp.`, or `global.` inference profile from the model card's source-region matrix; the bare ID has no in-region runtime endpoint. Global requires permission to route worldwide. `bedrock-mantle` uses the bare ID only in its listed regions. Verify the selected model/profile in the actual account before cutover.
+The [AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html) lists `anthropic.claude-haiku-5-5` as Active, with **1M context** and **128K maximum output**. On `bedrock-runtime`, select a supported `us.`, `ca.`, `eu.`, `au.`, `jp.`, `in.`, or `global.` inference profile from the model card's source-region matrix (`in.` keeps requests in Mumbai and Hyderabad, [added 2026-12](https://aws.amazon.com/about-aws/whats-new/2026/12/bedrock-claude-haiku-india-cris/)); the bare ID has no in-region runtime endpoint. Global requires permission to route worldwide. `bedrock-mantle` uses the bare ID only in its listed regions. Verify the selected model/profile in the actual account before cutover.
 
 Follow the [Haiku 5.5 migration guide](https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide):
 
