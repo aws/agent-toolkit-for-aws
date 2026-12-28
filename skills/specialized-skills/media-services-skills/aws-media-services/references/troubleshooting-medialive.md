@@ -21,6 +21,8 @@ IF pipeline failover causing glitches:
   → LOAD references/workflow-resilience-patterns.md for epoch locking
 IF latency too high:
   → See "High Latency" below
+IF the channel has a Multiplex output group (statmux / MPTS):
+  → LOAD references/troubleshooting-medialive-multiplex.md
 ```
 
 ---

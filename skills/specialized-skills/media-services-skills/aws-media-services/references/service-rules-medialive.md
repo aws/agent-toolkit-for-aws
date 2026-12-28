@@ -2,6 +2,8 @@
 
 Loaded conditionally when the task involves MediaLive. The cross-service rules in `service-rules-core.md` are always loaded alongside this file.
 
+Channels with a Multiplex output group (statmux / MPTS) have additional rules: load `service-rules-medialive-multiplex.md`.
+
 ---
 
 ## MediaLive

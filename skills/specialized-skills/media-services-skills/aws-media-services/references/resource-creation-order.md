@@ -49,6 +49,7 @@ Live chain above
 | Live, no transport | MediaLive (direct input) → MediaPackage → CloudFront |
 | Live, no ad insertion | MediaConnect → MediaLive → MediaPackage → CloudFront |
 | Live encode only | MediaConnect → MediaLive → S3/HLS output |
+| Statmux MPTS | MediaConnect input flows (if any) → multiplex → programs → inputs → channels → MediaConnect flows on the multiplex entitlements (see `workflow-medialive-multiplex.md`) |
 | Live repackage only | MediaPackage (existing ingest) → CloudFront |
 | VOD transcode | S3 → MediaConvert → S3 → CloudFront |
 | VOD with packaging | S3 → MediaConvert → MediaPackage v2 VOD → CloudFront |

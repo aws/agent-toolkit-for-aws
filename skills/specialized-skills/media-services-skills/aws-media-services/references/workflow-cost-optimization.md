@@ -45,6 +45,7 @@ answer, and a concrete recommendation for the user's context.
 | MediaConnect reserved outbound | Commit to monthly outbound bandwidth for discount | Threshold: sustained egress | Steady outbound to internet/other regions? → Reserve. Bursty? → On-demand. |
 | MediaConnect output count | Each output on a flow adds cost | Linear per output | Can destinations share a single output (multicast/entitlement)? Minimize outputs where possible. |
 | LookAheadRateControl: HIGH | Better quality at same bitrate → can target lower MaxBitrate | Indirect — reduces downstream egress | Enable HIGH for distribution. Allows lowering bitrate ceiling without visible quality loss. |
+| MediaLive statmux (Multiplex) | Inputs + one statmux output per program (priced by codec and resolution tier, not bitrate) + multiplexer | Per program, plus a flat multiplexer rate | Stopping the multiplex does NOT stop its channels. Stop both. See `service-rules-medialive-multiplex.md`. |
 | Input switching (channel reuse) | One channel with schedule actions vs multiple channels | Eliminates N-1 channel costs | Multi-segment events (pre-show/main/post)? → Use input switching, not separate channels. |
 | Shared encode outputs | Same rendition reused across multiple output groups | Avoids duplicate encoding | Same ABR rung going to both archive and packaging? → Share the encode. |
 
