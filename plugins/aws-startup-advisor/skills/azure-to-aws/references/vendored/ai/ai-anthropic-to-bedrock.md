@@ -213,9 +213,9 @@ return an explicit failure if validation cannot be satisfied. If a model-enforce
 schema guarantee is mandatory, select another verified compatible target explicitly.
 Do not substitute Opus 4.8 as an automatic fallback.
 
-## Haiku 5.5 target contract (verified 2026-10-27)
+## Haiku 5.5 target contract (verified 2026-10-27; model card re-read 2026-12-28)
 
-The [AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html) lists `anthropic.claude-haiku-5-5` as Active, with **1M context** and **128K maximum output**. On `bedrock-runtime`, select a supported `us.`, `ca.`, `eu.`, `au.`, `jp.`, `in.`, or `global.` inference profile from the model card's source-region matrix (`in.` keeps requests in Mumbai and Hyderabad, [added 2026-12](https://aws.amazon.com/about-aws/whats-new/2026/12/bedrock-claude-haiku-india-cris/)). The bare ID is an in-Region runtime endpoint only in `eu-west-2` (London; model card re-read 2026-12-28); from any other Region use a Geo or Global profile. Global requires permission to route worldwide. `bedrock-mantle` uses the bare ID only in its listed regions. Verify the selected model/profile in the actual account before cutover.
+The [AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html) lists `anthropic.claude-haiku-5-5` as Active, with **1M context** and **128K maximum output**. On `bedrock-runtime`, select a supported `us.`, `ca.`, `eu.`, `au.`, `jp.`, `in.`, or `global.` inference profile from the model card's source-region matrix (`in.` keeps requests in Mumbai and Hyderabad, [added 2026-12](https://aws.amazon.com/about-aws/whats-new/2026/12/bedrock-claude-haiku-india-cris/)). The bare ID is an in-Region runtime endpoint only in `eu-west-2` (London); from any other Region use a Geo or Global profile. Global requires permission to route worldwide. `bedrock-mantle` uses the bare ID only in its listed regions. Verify the selected model/profile in the actual account before cutover.
 
 Follow the [Haiku 5.5 migration guide](https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide):
 

@@ -250,6 +250,17 @@ def test_in_region_required_resolves_haiku_5_5_bare_id_in_london():
     assert "inference_profile_unresolved" not in _codes(rec["blocks"])
 
 
+def test_in_region_required_outside_london_leaves_haiku_5_5_unresolved():
+    # Every other Region is In-Region "No" on the card, so the bare id must not be offered there.
+    inp = _input(_workload(requirements={"priority": "cost", "governance": ["guardrails"],
+                                         "data_residency": "in_region_required"}))
+    inp["region"] = "eu-west-1"
+    rec = model_recommendation.recommend(inp)["workloads"]["support-agent"]
+    assert rec["model_identity"]["model_key"] == "claude_haiku_5_5"
+    assert rec["invocation_model_id"] is None
+    assert "inference_profile_unresolved" in _codes(rec["blocks"])
+
+
 def test_haiku_5_5_outside_london_still_needs_a_profile():
     model = model_recommendation.load_catalog()["models"]["claude_haiku_5_5"]
     resolved = anthropic_model_recommendation._resolve_invocation_model_id(
