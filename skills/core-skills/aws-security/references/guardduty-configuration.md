@@ -42,7 +42,7 @@ state.
 
    For RUNTIME_MONITORING, the response includes `additionalConfiguration` items for agent management per resource type. Report all `additionalConfiguration` items present in the response.
 
-   For Malware Protection for S3 (on-demand scanning):
+   For Malware Protection for S3 (scans newly uploaded objects in protected buckets):
 
    ```bash
    aws guardduty list-malware-protection-plans

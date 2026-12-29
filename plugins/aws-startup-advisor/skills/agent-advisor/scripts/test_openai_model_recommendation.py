@@ -1511,7 +1511,7 @@ def test_agentic_workload_uses_trajectory_evaluation():
 # --- 11.5 Catalog and verification ----------------------------------------
 
 def test_context_requirement_beyond_every_catalog_window_requires_decision():
-    # 2M exceeds every cataloged window (GPT-5.6 is 1M as of 2026-08-21 — a 400K
+    # 2M exceeds every cataloged window (GPT-5.6 is 1.05M per its 2026-12-29 card — a 400K
     # requirement now legitimately passes, which an earlier version of this test
     # used as its probe value). This is the KNOWN-limit-too-small case; the
     # unknown-limit invariant has its own probe below.

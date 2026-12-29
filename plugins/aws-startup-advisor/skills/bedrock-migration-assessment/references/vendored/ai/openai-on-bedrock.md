@@ -56,7 +56,8 @@ pricing, not as an automatic target. Sol remains an Active,
 lower-cost reasoning alternative; Astra does not make existing GPT-5.x sources require a model upgrade.
 
 > **Context-window conflict (resolved):** the GPT-5.6 launch blog states 272K for all three variants; all three
-> model cards state 1M. **The model cards are authoritative** — use 1M for GPT-5.6. The GPT-5.5 and GPT-5.4 cards
+> model cards (re-read 2026-12-29) state 1,050,000 tokens with 128,000 max output. **The model cards are
+> authoritative** — use 1.05M for GPT-5.6. The GPT-5.5 and GPT-5.4 cards
 > (read 2026-11-06) state 1,050,000 tokens shared between input and output with 128,000 max output; the 272K figure
 > recorded earlier is now only their short-/long-context pricing breakpoint. Re-check on refresh; if AWS corrects
 > the blog, the cards still win.
@@ -370,7 +371,7 @@ provider rate before claiming savings or parity for the selected context tier.
 | Terra | 2.20 · 13.20               | 2.00 · 12.00           | 2.75 / 0.22                    |
 | Luna  | 0.22 · 1.32                | 0.20 · 1.20            | 0.275 / 0.022                  |
 
-### GPT-5.6 — long context (1M): 2.0x input / 1.5x output of short-context, per option
+### GPT-5.6 — long context (>272K input): 2.0x input / 1.5x output of short-context, per option
 
 | Model | In-Region / Geo (in · out) | Global CRIS (in · out) |
 | ----- | -------------------------- | ---------------------- |
