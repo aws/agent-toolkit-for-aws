@@ -448,7 +448,7 @@ invoking the original ARN; a passed probe alone never establishes residency. An 
 required geography before any candidate is accepted, including models without a profile matrix;
 an invalid pin blocks with `inference_profile_unresolved` rather than passing through. The caller needs `bedrock:GetInferenceProfile` for these metadata
 reads; a failed or inconclusive check prevents inference and does not establish access.
-For London in-region profiles, `verification.allowed_in_region_model_arns` carries the
+For runtime in-region profiles (London, Seoul and the other Regions in the model's `runtime_in_region_regions`), `verification.allowed_in_region_model_arns` carries the
 exact permitted foundation-model destination. An ACTIVE application profile with only that
 destination is also valid; a different model, region or additional destination is not accepted
 by this rule. Cross-region application profiles still need the reference-profile comparison.

@@ -190,9 +190,9 @@ permission to route worldwide and is unavailable in GovCloud. Geo profiles are `
 `eu.`, `au.`, and `jp.`; use the model card's source-region matrix, not a guessed prefix.
 
 For **Mantle Messages**, the bare ID is supported only in `us-east-1`, `ap-southeast-4`,
-and `us-gov-west-1`. The London runtime in-region path uses the commercial
-$4.40/$22 per 1M input/output rate (AWS Price List verified 2026-10-03); no Seoul in-region
-rate is verified, so pricing reports it unavailable. Probe the selected API/profile
+and `us-gov-west-1`. The London and Seoul runtime in-region paths use the commercial
+$4.40/$22 per 1M input/output rate (AWS Price List verified 2026-10-03 for London and
+2026-12-29 for Seoul). Probe the selected API/profile
 in the actual account; catalog availability is not proof of account access.
 
 Thinking is always adaptive and cannot be disabled. Use `output_config.effort`

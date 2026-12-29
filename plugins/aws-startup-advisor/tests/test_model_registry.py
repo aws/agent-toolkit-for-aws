@@ -320,3 +320,19 @@ def test_openai_records_follow_their_2026_12_29_cards():
     assert models["openai_gpt_5_4"]["inference_profiles"]["us-gov"] == ["us-gov-east-1", "us-gov-west-1"]
     for key in ("openai_gpt_5_6_terra", "openai_gpt_5_6_luna"):
         assert "image_input" in models[key]["capabilities"], key
+
+
+def test_catalog_guidance_text_states_the_2026_12_29_card_facts():
+    views = _registry()["views"]
+    models = _registry()["models"]
+    runtime_messages = " ".join(views["anthropic"]["paths"]["runtime_messages"]["constraints"])
+    for key, name in (("claude_opus_5_5", "Opus 5.5"), ("claude_sonnet_5_5", "Sonnet 5.5")):
+        regions = " and ".join(models[key]["runtime_in_region_regions"])
+        assert f"{name} in {regions}" in runtime_messages, key
+    assert models["claude_opus_5_5"]["native_structured_output_supported"] is True
+    for path in views["anthropic"]["paths"].values():
+        assert not any("without a native schema guarantee" in c for c in path.get("constraints", []))
+    for view in ("anthropic", "openai"):
+        assert "The runtime in-region exception in eu-west-2" not in views[view]["header"]["disclaimer"], view
+    assert "outside eu-west-2 and ap-northeast-2" in views["openai"]["header"]["disclaimer"]
+    assert "GPT-5.4 publishes us./us-gov./global. ids" in " ".join(views["openai"]["paths"]["runtime_converse"]["strengths"])

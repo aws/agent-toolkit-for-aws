@@ -634,9 +634,18 @@ def test_malformed_opus_55_like_ids_still_fail_closed(model_id, monkeypatch):
     assert "Opus 5.5" in v["note"]
 
 
-def test_opus_55_in_region_rate_is_only_reported_where_verified():
-    # The card lists Seoul In-Region (re-read 2026-12-29), but only the London rate is verified.
-    london = bp.lookup("eu-west-2", "anthropic.claude-opus-5-5")
-    assert london["available"] is True and london["input_per_1k_usd"] == 0.0044
-    seoul = bp.lookup("ap-northeast-2", "anthropic.claude-opus-5-5")
-    assert seoul["available"] is False
+@pytest.mark.parametrize("region, verified", [("eu-west-2", "2026-10-03"), ("ap-northeast-2", "2026-12-29")])
+def test_opus_55_in_region_rate_names_its_verified_region(region, verified):
+    # AWS Price List, AmazonBedrockFoundationModels: non-Global Standard 4.40/22.00 per 1M in both Regions.
+    v = bp.lookup(region, "anthropic.claude-opus-5-5")
+    assert v["available"] is True
+    assert (v["input_per_1k_usd"], v["output_per_1k_usd"]) == (0.0044, 0.022)
+    assert f"verified {verified}" in v["note"] and f"{region}, runtime-in-region" in v["note"]
+
+
+def test_opus_55_in_region_rate_fails_closed_for_a_catalog_region_without_a_verified_rate(monkeypatch):
+    monkeypatch.setattr(bp, "_OPUS55_RUNTIME_IN_REGION_REGIONS", frozenset({"eu-west-2", "ap-south-1"}))
+    monkeypatch.setattr(bp, "_OPUS55_IN_REGION_PRICED",
+                        frozenset(bp._OPUS55_IN_REGION_VERIFIED) & bp._OPUS55_RUNTIME_IN_REGION_REGIONS)
+    assert bp.lookup("ap-south-1", "anthropic.claude-opus-5-5")["available"] is False
+    assert bp.lookup("eu-west-2", "anthropic.claude-opus-5-5")["available"] is True
