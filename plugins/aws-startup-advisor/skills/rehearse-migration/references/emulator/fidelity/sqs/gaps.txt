@@ -1,0 +1,15 @@
+CreateQueue: sqs attribute refusal precedence: wrong attribute and wrong error code chosen when an Attributes map carries several faults
+CreateQueue: sqs queue policy limits and stored policy document diverge from AWS
+CreateQueue: sqs: 2 net-new causes — CreateQueue publishes a QueueUrl on a real-AWS host the emulator does not serve, and a queue is capped at 1000 messages with an unmodeled OverLimit refusal
+GetQueueAttributes: sqs GetQueueAttributes reports ApproximateNumberOfMessages 0 on a queue subscribed to a sesv2 configuration-set delivery-event SNS topic
+GetQueueAttributes: sqs GetQueueAttributes reports ApproximateNumberOfMessages 0 on the queue targeted by an eventbridgev2 subscriber
+GetQueueAttributes: sqs: queue-URL addressing inverts InvalidAddress and QueueDoesNotExist on four operations
+GetQueueUrl: sqs dispatches signed requests with Origin or padded headers to no service
+ListQueueTags: sqs: the InvalidAddress message names the emulator's own listener authority instead of the address the caller supplied
+ReceiveMessage: sqs ReceiveMessage returns an empty body on a queue subscribed to a sesv2 configuration-set delivery-event SNS topic
+ReceiveMessage: sqs ReceiveMessage: delivered SNS notification envelope announces SigningCertURL/UnsubscribeURL on an authority the emulator does not serve
+ReceiveMessage: sqs: ReceiveMessage on a FIFO dead-letter queue reports a content-derived MessageDeduplicationId instead of the message's own deduplication id
+ReceiveMessage: sqs__stepfunctions: after an SDK DeleteMessageBatch task, the read-back cannot confirm the deletion — the kept message's return and the deleted message's visibility window do not line up with the per-receive VisibilityTimeout the queue was asked for
+SendMessage: 3 causes left open by the SQS protocol-layer fix: an anonymous SendMessage never reaches a handler, one step of the trace-header check expects a refusal this emulator serves, and the Query protocol's InvalidAction sentence is not AWS's
+SendMessageBatch: sqs SendMessageBatch validation: list-valued system attributes accepted and missing MessageGroupId misclassified
+StartMessageMoveTask: 7 net-new causes: redrive/move-task identity and receive counts, FIFO batch and attribute refusal codes, tag-condition authorization, and the Policy limit error

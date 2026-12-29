@@ -1,0 +1,9 @@
+create-sync-configuration-duplicate-resource-rejected
+create-sync-configuration-success-fields
+create-sync-configuration-with-publish-deployment-status-persisted
+delete-repository-link-blocked-by-sync-configuration-rejected
+delete-sync-configuration-removes-it
+get-resource-sync-status-succeeds-without-sync-activity
+list-sync-configurations-reflects-created-config
+update-sync-blocker-nonexistent-id-rejected
+update-sync-configuration-branch-persisted

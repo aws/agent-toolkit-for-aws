@@ -1,0 +1,4 @@
+discovery-calls-refused-without-a-configuration
+product-api-page-calls-with-unknown-ids-rejected
+product-sharing-policy-read-rejected-after-delete
+product-update-rejects-selection-mode-change

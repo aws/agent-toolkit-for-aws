@@ -1,0 +1,41 @@
+AssociateAlias: CloudFront AssociateAlias rejects an invalid Alias with the trusted-certificate sentence instead of AWS's InvalidArgument message
+AssociateAlias: cloudfront: 2 net-new refusal-wording causes — AssociateAlias serves the trusted-certificate paragraph for an invalid Alias, and PublishConnectionFunction judges If-Match before existence on a deleted function
+CreateDistribution (standard logging v2 / delivery): cloudfront__firehose__iam__logs__s3: the standard-logging-v2 S3+Firehose access-log join still reaches no verdict — the scenario consumes its entire per-check budget
+CreateDistribution (the edge data plane of a deployed distribution): cloudfront: OPEN, PLATFORM LIMIT — the web-ACL-at-the-edge check needs an answer from an origin on the public internet, which the in-process origin transport cannot reach
+CreateDistribution: CloudFront CreateDistribution accepts configurations AWS rejects
+CreateDistribution: CloudFront read-back state diverges from the resources the emulator itself created
+CreateDistribution: CloudFront: 9 fidelity divergences — ~19 control-plane operations answer 501 NotImplemented, CreateDistribution validates nothing, KeyValueStore data plane unroutable, CFN CloudFront resources broken
+CreateDistribution: cloudfront: 10 more divergences — the edge data plane serves nothing (24 checks), web-ACL association and origin references are unvalidated, six control-plane ops answer 501, and CFN-declared CloudFront resources are invisible to CloudFront
+CreateDistribution: cloudfront: 7 net-new data-plane and function-runtime causes — mTLS is not enforced, a disallowed function header is served 200, the function event's Host is hard-coded, no AAAA answer for an IPv6 distribution, CORS policies emit empty headers, and two runtime error texts diverge
+CreateDistribution: cloudfront__dynamodb__lambda: a deployed distribution never serves its origin, so all eight edge/cache-behaviour checks poll to their deadline
+CreateDistribution: cloudfront__ec2__elbv2: a VPC-origin distribution announces its edge on 127.0.0.1:<random port>, an address the emulator is not reached on, so the edge check is refused at connect
+CreateDistribution: cloudfront__elbv2: both ALB-origin edge checks now consume their whole per-check budget — the distribution's published edge address still answers no viewer GET
+CreateDistribution: cloudfront__elbv2: the ALB-origin distribution publishes an unserved <id>.cloudfront.net DomainName again, so both ALB-origin edge checks are refused at the first request
+CreateDistribution: cloudfront__iam__lambda__logs: a Deployed distribution over a Lambda function-URL origin never answers at its edge, so the ErrorCachingMinTTL behavior is unobservable
+CreateDistribution: cloudfront__lambda: CreateDistribution publishes Distribution.DomainName as the emulator's bare '127.0.0.1:<port>' authority, so it has no d-label CloudFront host
+CreateDistribution: cloudfront__lambda: a deployed distribution's edge domain answers nothing, so the signed-URL source-IP / key-revocation enforcement is unreachable (1 cause)
+CreateDistribution: cloudfront__lambda: the OAC-signed Lambda function URL origin path never completes — no response is ever obtained through the distribution's edge domain and the check exhausts the 60 s cap
+CreateDistribution: cloudfront__s3: an OAC-protected S3 origin never answers at the edge, a disabled Logging block keeps its Bucket/Prefix, and CreateDistribution accepts an origin with both OAC and OAI
+CreateDistribution: cloudfront__s3__wafv2: the web-ACL-at-the-edge check reaches no verdict because the distribution's published edge address serves nothing
+CreateDistribution: cloudfront__wafv2: CreateDistribution publishes Distribution.DomainName as the emulator's '127.0.0.1:<port>' authority instead of a CloudFront DNS host, so the web-ACL-at-the-edge check never reaches the edge
+CreateDistributionTenant: REOPENS: CreateDistributionTenant now refuses an imported us-east-1 ACM certificate at the certificate stage, so the domain refusal it should reach is never served
+CreateDistributionTenant: cloudfront: 2 net-new causes — CreateDistributionTenant answers one catch-all "invalid domain name" message for the missing-certificate refusal, and the KeyValueStore data plane is still only addressable on an account-id-prefixed host
+CreateFieldLevelEncryptionConfig: CloudFront REOPENS: field-level encryption forwarding flag, profile delete and malformed profile id refusal
+CreateFunctionUrlConfig: cloudfront__lambda__logs: CreateFunctionUrlConfig publishes a path-style loopback FunctionUrl instead of AWS's <url-id>.lambda-url.<region> host form, so an OAC-signed Lambda function-URL origin cannot be derived
+CreateInvalidation: CloudFront create-resource responses publish Location on the emulator's own listener authority
+CreateInvalidation: cloudfront__events: 3 net-new causes — CreateInvalidation performs no IAM authorization (and loses AccessDenied precedence over NoSuchDistribution), a cron() rule fires ~2 min before its cron minute, and a read-only GetInvalidation call is emitted as a CloudTrail-derived event
+CreateMonitoringSubscription: cloudfront__cloudwatch: REOPENS 20261115T110550Z-cloudfront-cloudwatch-the-obs-cloudfront-1-additional-metrics--r2.md — the additional-metrics reconciliation still reaches no verdict; no AWS/CloudFront datapoint is ever observed for served edge traffic (600 s budget exhausted)
+CreateMonitoringSubscription: cloudfront__cloudwatch: the monitoring-subscription gating differential STILL reaches no verdict — a subscribed distribution publishes no AWS/CloudFront CacheHitRate/OriginLatency/403ErrorRate datapoint for served edge traffic (600 s budget exhausted)
+CreateResponseHeadersPolicy: CloudFront REOPENS: generated identifiers and published domain names do not have AWS's forms
+CreateVpcOrigin: cloudfront__ec2__elbv2: a VPC-origin distribution over an internal ALB never serves its marker at the edge, so the VPC-origin data-plane check reaches no verdict
+DeletePublicKey: CloudFront REOPENS: DeletePublicKey refuses a current-ETag delete with 412 PreconditionFailed
+DescribeKeyValueStore: REOPENS: cloudfront-keyvaluestore DescribeKeyValueStore is refused with an unmodeled AccessDenied ("Sign the request with the emulator credentials")
+DescribeKeyValueStore: REOPENS: the CloudFront KeyValueStore data plane is still announced/addressed on an account-id-prefixed host the emulator does not serve, so the KVS-at-the-edge check is refused before any call
+DescribeKeyValueStore: REOPENS: the cloudfront-keyvaluestore data plane is still reached on an account-id-prefixed host the emulator does not serve, so the control-plane-vs-data-plane ETag non-interchangeability check is refused before any call
+InvokeFunctionUrl: cloudfront__lambda__logs: an AWS_IAM function URL behind an OAC-signing distribution is invoked and served 200 even though no resource policy grants cloudfront.amazonaws.com
+ListCachePolicies: CloudFront built-in managed policy catalog does not match AWS's set
+ListKeys: REOPENS: the cloudfront-keyvaluestore data plane is still only addressable on an account-id-prefixed host the emulator does not serve, so both ImportSource checks still reach no verdict
+PutEvents: cloudfront__events: 2 net-new causes — a pattern-matched event never reaches its SQS target, and a Step Functions target with a correctly-trusted RoleArn starts no execution
+PutEvents: cloudfront__events: a matched EventBridge rule never produces its target effect, so all three CloudFront eventing checks hang to the 60 s cap
+PutKey: cloudfront__cloudfront-keyvaluestore__s3: the CloudFront KeyValueStore data plane is announced on an account-id-prefixed host the emulator does not serve, so no KVS-backed function check can run
+UpdateDistribution: cloudfront: the unqualified-Lambda@Edge-ARN rejection check never completes — the distribution's edge domain answers nothing, so the post-rejection positive control exhausts the whole budget

@@ -1,0 +1,5 @@
+config-rule-custom-policy-details-validated
+config-rule-scope-and-frequency-rejected
+delivery-channel-invalid-arn-fields-rejected
+op-put-config-rule-unknown-managed-source
+start-config-rules-evaluation-with-unknown-rule-in-batch-rejected

@@ -1,0 +1,6 @@
+account-initialization-gate-rejected
+create-connector-invalid-ssm-instance-id-pattern-rejected
+create-launch-configuration-template-access-denied-rejected
+native-replication-agent-protocol-skipped
+tag-resource-round-trip
+update-application-fields-persist

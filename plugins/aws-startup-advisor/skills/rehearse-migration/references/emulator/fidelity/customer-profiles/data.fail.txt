@@ -1,0 +1,2 @@
+price-sensitivity-intent-is-generated-from-profile-clickstream [api]
+put-intent-definition-with-every-type-disabled-rejected [api]

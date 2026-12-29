@@ -1,0 +1,3 @@
+kinesis-source-parallelization-factor-reads-back-only-once-an-update-sets-it [api]
+update-pipe-desired-state-halts-then-resumes-delivery [api]
+update-pipe-filter-criteria-takes-effect-on-a-running-pipe-and-reverts [api]

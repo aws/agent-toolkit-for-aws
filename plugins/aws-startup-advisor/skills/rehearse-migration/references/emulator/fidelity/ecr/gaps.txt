@@ -1,0 +1,15 @@
+BatchGetImage: ECR asynchronous effects never occur and several enforcement paths are absent: pull-through mirroring, cross-region replication, signing status, PTC validation, manifest-list integrity, authorization, scan findings, image metadata and a CFN resource type (9 causes)
+CreateFargateProfile: ecr__eks__logs: the Fargate pod-execution-role CloudWatch Logs differential still reaches no verdict — an aws-logging ConfigMap never delivers a Fargate pod's stdout, so neither the denied nor the granted half is observable
+CreateRepository: ecr: repositoryUri is published on the unserved .localhost zone instead of the registry DNS authority
+DescribeRepositories: ECR control-plane representation diverges: DescribeRepositories deduplicates repeated names, CreateRepository(KMS) never resolves the default managed key, CreatePullThroughCacheRule invents upstreamRegistry, and signing never completes (4 causes)
+DescribeRepositories: ecr: DescribeRepositories serves Repository.repositoryUri as the emulator's bare host:port, so the authority carries no <registryId>.dkr.ecr.<region> registry labels
+DescribeRepositories: ecr: repositoryUri is served as the emulator's bare host:port, so a repository read back after create carries no <registryId>.dkr.ecr.<region> registry authority
+DescribeRepositories: ecr__ecs__iam: the repository URI resolved from an ECS task definition image is the emulator's bare host:port, so it addresses no repository in this account and Region
+DescribeTargetHealth: ecr__ecs__elbv2: the ECS container-health / ALB target-health convergence check never reaches a verdict — neither signal settles within its budget
+DescribeTargetHealth: ecr__ecs__elbv2: the no-loadBalancers target-registration differential reaches no verdict — neither ECS runningCount nor the wired target group's registration settles inside the 60 s check budget
+GetAccountSetting: Implement ecr GetAccountSetting: unimplemented scaffold stub
+GetAuthorizationToken: ECR response members diverge from AWS: proxyEndpoint, pull-through-cache rule members and scan-status description
+GetAuthorizationToken: ecr GetAuthorizationToken announces a proxyEndpoint that is not an ECR registry URL
+PatchBlobUpload: ecr: a 20 MiB chunked PATCH to a registry blob upload session is refused with a bare HTTP 413, so no full-size blob can be pushed through the registry data plane
+UpdateClusterConfig: ecr__eks__logs: 2 net-new root causes — EKS control-plane logging produces no /aws/eks/<cluster>/cluster log group or kube-apiserver- stream in either direction of the config, and the Container Insights add-on never delivers performance logs so the agent-permission differential reaches no verdict
+UploadLayerPart: ecr: UploadLayerPart refuses a layerPartBlob at the modeled 20971520-byte maximum with a bare HTTP 413, so a full-size layer part can never be uploaded

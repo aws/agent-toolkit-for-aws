@@ -1,0 +1,6 @@
+{
+ "control": [3, 3],
+ "data_native": [5, 5],
+ "tracked_gaps": 3,
+ "with_other_services": [7, 8]
+}

@@ -1,0 +1,1 @@
+security-configuration-lake-formation-without-query-engine-role-rejected

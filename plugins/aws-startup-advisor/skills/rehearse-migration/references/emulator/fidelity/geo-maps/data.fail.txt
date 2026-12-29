@@ -1,0 +1,6 @@
+glyphs-invalid-unicode-range-rejected [api]
+static-map-dimension-out-of-range-rejected [api]
+static-map-mutually-exclusive-params-rejected [api]
+tile-coordinate-out-of-range-rejected [api]
+tile-invalid-tileset-pattern-rejected [api]
+tile-vector-basemap-returns-pbf-blob [api]

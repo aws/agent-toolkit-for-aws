@@ -1,0 +1,11 @@
+{
+ "schema": "rehearse-migration.emulator-fidelity/v2",
+ "release": "v1.0.1504",
+ "emulator_commit": "852e7c8b1f2427cffe13cbf740c4b0ef23a1b127",
+ "scored_at": "2026-12-29T13:28:16.113787+00:00",
+ "corpus_commit": "f50b34c641b6bf6672ece25e44e6ac269475d276",
+ "scores": "https://github.com/aws/aws-emulator/releases/download/v1.0.1504/scores.json.gz",
+ "corpus": "https://github.com/aws/aws-emulator-evaluation-suite",
+ "gaps": "https://github.com/aws/aws-emulator/tree/main/issues/things-that-do-not-work",
+ "how_to_read": "Every line of a .txt list is the name of one fidelity test: a behavior AWS has, checked on the emulator. pass: the emulator matched AWS. fail: it did not. control: configuring resources. data: using them, through the door named at the end of the line (api: the signed AWS API; native: a database, cache or broker client; endpoint: an HTTP endpoint or socket). The test's source is behavioral/<service>/check_<name with underscores>.py in the corpus."
+}

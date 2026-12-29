@@ -1,0 +1,2 @@
+complete-lifecycle-action-reused-on-a-consumed-action-rejected-and-the-instance-stays-waiting [api]
+set-desired-capacity-above-max-size-rejected-and-no-instance-is-launched [api]

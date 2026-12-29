@@ -1,0 +1,2 @@
+tag-resource-invalid-key-rejected
+update-pipe-sqs-queue-parameters-window-only-keeps-unsent-batch-size

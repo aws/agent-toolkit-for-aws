@@ -1,0 +1,13 @@
+api-key-limit-exceeded
+associate-merged-graphql-api-invalid-source-rejected
+create-graphql-api-invalid-visibility-value-rejected
+deploy-appsync-2-cfn-update-replace-rollback-rejected
+domain-api-association-lifecycle
+get-domain-name-malformed-input-rejected
+get-domain-name-malformed-name-rejected
+get-graphql-api-not-found
+op-contract-associateSourceGraphqlApi
+op-contract-get-data-source
+op-contract-listApiKeys
+op-contract-listDataSources
+op-contract-listSourceApiAssociations

@@ -1,0 +1,17 @@
+assume-role-external-id-success-with-correct-id
+assume-role-packed-policy-too-large-rejected
+assume-role-with-saml-issues-credentials-bound-to-the-signed-assertion
+get-access-key-info-resolves-temporary-asia-key
+get-access-key-info-returns-correct-account
+get-caller-identity-userid-matches-created-role-id
+get-federation-token-policy-caps-caller-permissions
+get-federation-token-tags-exceeding-max-count-rejected
+get-session-token-duration-exceeds-max-rejected
+get-session-token-mfa-context-satisfies-mfa-conditioned-policy
+get-session-token-minimum-session-token-size-exceeds-max-rejected
+mfa-gated-deactivate-mfa-device-rejected-without-an-mfa-session
+saml-exchange-with-own-signed-assertion-vends-working-role-credentials
+scoped-credentials-layer-a-narrower-policy-on-the-same-session
+scoped-credentials-refuse-a-session-token-past-its-size-limit
+scoped-credentials-reject-an-invalid-scope-down-policy-document
+web-identity-exchange-needs-no-signature-while-assume-role-does

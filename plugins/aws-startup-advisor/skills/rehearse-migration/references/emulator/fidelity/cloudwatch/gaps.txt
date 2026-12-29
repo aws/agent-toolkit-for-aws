@@ -1,0 +1,55 @@
+CreateCluster: cloudwatch__ecs__logs: ECS Container Insights never resolves from the account default — a bare cluster publishes no ECS/ContainerInsights metrics, so the inherited-enabled vs explicitly-disabled comparison reaches no verdict
+CreateConfigurationSetEventDestination: cloudwatch__ses: SESv2 CreateConfigurationSetEventDestination is an unimplemented scaffold stub answering 501 NotImplemented, so no CloudWatch event destination can be created and no AWS/SES metric is ever dimensioned
+CreateEventSourceMapping: cloudwatch__lambda__sqs: a duplicated MetricsConfig metric is refused with the wrong message, and SQS ESM filtered event counts still never materialise (2 causes)
+CreateStack: cloudwatch__ec2__elbv2__opensearch: the ALB-fronted VPC OpenSearch stale-target diagnosis lifecycle reaches no observable step — no stack outputs, no deployed alarm, no unhealthy stale targets, no domain ENIs and no destroy
+CreateStack: cloudwatch__elbv2__s3: the ALB 5xx diagnosis lifecycle stops in phase 1 — its AWS::S3::Bucket (ALBLogsBucket) is refused by S3 with 400 AuthorizationHeaderMalformed ('expecting us-east-1')
+CreateStack: cloudwatch__events__lambda__logs__s3__ses: every CDK/CFN deploy of the scheduled-report stack rolls back — the AWS::S3::Bucket create is refused 400 AuthorizationHeaderMalformed ('the region us-west-2 is wrong; expecting us-east-1')
+CreateStack: cloudwatch__firehose__s3: every metric-stream deploy rolls back — the template's AWS::S3::Bucket is refused by the emulator's own S3 with 400 AuthorizationHeaderMalformed ('expecting us-east-1')
+CreateStack: cloudwatch__s3: the S3 tag-filter alarm lifecycle stops in its deploy phase — the stack reaches ROLLBACK_COMPLETE instead of CREATE_COMPLETE
+DescribeAlarmHistory: CloudWatch metric alarms never evaluate or fire their actions, so no alarm notification is delivered and no Action history is recorded
+DescribeAlarms: DescribeAlarms serves an empty page for an unrecognised NextToken instead of ignoring it and returning the first page
+DescribeAlarms: cloudwatch__dynamodb__lambda: an alarm on AWS/Lambda Errors never leaves its initial state after failing invocations, so the Errors-rate alarm lifecycle never settles
+DescribeAlarms: cloudwatch__ecs__ssm: the CloudWatch latency-breach diagnosis lifecycle STILL reaches no verdict — the replay budget is consumed inside phase 1 with nothing graded
+DescribeAlarms: cloudwatch__ecs__ssm: the CloudWatch latency-breach diagnosis lifecycle still reaches no verdict — the whole replay budget is spent inside a bounded wait with nothing graded
+DescribeTargetHealth: cloudwatch__ec2__elbv2: an ALB answers HTTP 502 at its DNS name for an EC2 instance target it has just reported 'healthy', so no ApplicationELB request/health metric scenario can start
+DescribeTargetHealth: cloudwatch__ecs__elbv2__logs: 3 net-new causes — ECS tasks never become ALB targets, so health-based routing and the no-loadBalancers negative control are both unreachable
+DescribeTargetHealth: cloudwatch__ecs__elbv2__logs: an ALB answers 502 (or nothing at all) for the ECS targets it reports healthy, so no request ever succeeds and no ApplicationELB request/latency metric accrues
+DescribeTargetHealth: cloudwatch__ecs__elbv2__logs: an unreachable ip target never leaves `initial` for `unhealthy` and the ALB never serves the healthy ECS task, so health-based routing exclusion is unobservable
+DisableAlarmActions: cloudwatch: the DisableAlarmActions/EnableAlarmActions suppression lifecycle never reaches an observable end state — no alarm-action notification is observable at all, so the check is killed at its 60 s budget
+FilterLogEvents: Implement cloudwatch-logs FilterLogEvents: unimplemented scaffold stub
+FilterLogEvents: cloudwatch__dynamodb__lambda: the Lambda logging-permission-boundary scenario never completes — it hangs to the 60 s cap, so printed handler output never becomes visible via FilterLogEvents
+GetActivityTask: cloudwatch__sfn: activity-backed Task states never enqueue a task, so GetActivityTask hands out no token and the AWS/States ActivityArn series and redrive ledger are unobservable
+GetAlarmMuteRule: CloudWatch GetAlarmMuteRule reports EXPIRED before the rule's ExpireDate — the ACTIVE window is cut short at its boundary
+GetLogEvents: cloudwatch__ecs__elbv2__logs: an ALB-registered ECS task's awslogs stream is created but never receives any log events, so the task behind the target group is never proven alive
+GetMetricData: cloudwatch__lambda: 6 causes in the GetMetricData LAMBDA data source — bad refusals, wrong per-series status/messages and wrong dropped-point text
+GetMetricData: cloudwatch__lambda: the AWS/Lambda concurrency-metering check is cut short before its data plane — ConcurrentExecutions/Invocations/Throttles and the account-level UnreservedConcurrentExecutions/ClaimedAccountConcurrency series are never published
+GetMetricStatistics: No AWS/DynamoDB CloudWatch metrics are published, and indexed Query is refused 501 (2 causes, 8 checks)
+GetMetricStatistics: cloudwatch__ec2__elbv2: the ALB listener never forwards to its healthy targets — every request answers 502, so ELB 5xx metrics and alarms cannot be observed
+GetMetricStatistics: cloudwatch__ecs__elbv2__logs: AWS/ApplicationELB TargetResponseTime is never measurable from a real ALB->ECS request path, so the latency-metric check reaches no verdict inside its budget
+GetMetricStatistics: cloudwatch__lambda__sfn: Step Functions Lambda-task work is never accounted in the AWS/States [LambdaFunctionArn] or AWS/Lambda series, so all three metric-attribution checks hang
+GetMetricStream: cloudwatch: the CloudFormation-deployed metric-stream lifecycle never settles — the exclude/include MetricStream deploy, read-back and stop/drain walk reaches no verdict
+GetTraceSummaries: cloudwatch__ecs__ssm__xray: 2 net-new causes — a running Fargate publisher's X-Ray segments are never indexed (GetTraceSummaries stays empty), and the second X-Ray diagnose lifecycle never reaches a verdict
+Invoke: HTTP API returns its own generic '{"message":"Internal Server Error"}' body instead of the integration's 5xx response, so 5XX alarm checks cannot attribute the error
+Invoke: cloudwatch__dynamodb__lambda: Invoke ignores reserved-concurrency admission control and answers 501 NotImplemented where AWS answers 429 TooManyRequestsException or runs the function (2 causes)
+ListEventSourceMappings: Lambda: ListEventSourceMappings answers ResourceNotFoundException 'Function not found' for a function that exists, and reserved-concurrency admission control is never observable (2 causes)
+ListTasks: cloudwatch__ecs__logs: ListTasks refuses a live, never-deleted cluster with 400 ClusterNotFoundException "The referenced cluster was inactive."
+MonitorInstances: cloudwatch/ec2: detailed monitoring publishes no 1-minute CPUUtilization datapoint after MonitorInstances, so the monitoring-cadence flow never completes
+MonitorInstances: cloudwatch__ec2: the MonitorInstances-on-a-terminated-instance scenario never reaches a verdict — the check stalls and times out at 600 s
+PutEvents: EventBridge global endpoint: PutEvents with an EndpointId is routed to an unregistered service token 'awsevents', so Route53-health-check failover is unreachable
+PutEvents: cloudwatch__events__route53__sqs: PutEvents through an EventBridge global endpoint is refused 403 AccessDenied, so Route 53 health-check failover is unreachable
+PutImage: cloudwatch__ecr__ecs: no 'ECR Image Scan' event ever reaches an EventBridge rule's SQS target after a scanOnPush push, so the target-wiring differential hangs to its budget (1 cause)
+PutItem: cloudwatch__dynamodb__lambda: a 1-WCU PROVISIONED table still never throttles a 240-write PutItem burst — no ProvisionedThroughputExceededException, so no AWS/DynamoDB ThrottledRequests datapoint and no alarm transition
+PutMetricAlarm: cloudwatch: a SlidingWindow (default) metric alarm never transitions inside the open period — alarm evaluation grades only closed, period-anchored windows and still ignores EvaluationWindow
+PutSubscriptionFilter: cloudwatch__ecr__ecs__logs: REOPENS — PutSubscriptionFilter's delivery-test refusal for a role without kinesis:PutRecord is back to the stream-state sentence instead of AWS's authorization message (1 cause)
+PutTransformer: cloudwatch__logs: the PutTransformer leading-parser refusal is emulator-authored (and lists 9 fewer parsers than AWS), and applyOnTransformedLogs metric filters plus the AWS/Logs transformer metrics publish nothing (2 causes)
+RunTask: cloudwatch__ecr__ecs: no 'ECS Task State Change' event ever reaches an EventBridge rule's SQS target, so both task-state eventing checks hang to their budget (1 cause)
+RunTask: cloudwatch__ecs__ssm__xray: a launched Fargate task's container never produces its side effects — no CloudWatch metric data and no X-Ray segments from the task, so the task-role permission contrast yields no verdict
+SendCommand: SSM Run Command invocations on NAT-gateway managed nodes end Status 'Failed' with empty stdout/stderr, so no guest transfer ever runs and AWS/NATGateway metrics are never produced
+SendCommand: The NAT-gateway / instance network-metric scenario never converges: the run is killed at its 600 s budget with no answer (1 cause)
+SetAlarmState: cloudwatch: SetAlarmState's forced state is never written to the metric alarm record, so DescribeAlarms stays frozen on the pre-force evaluation and no ALARM->OK reclaim ever happens
+SetAlarmState: cloudwatch__lambda: an alarm whose AlarmAction is a Lambda function ARN never invokes the function on a forced ALARM transition and writes no Action history item
+SetAlarmState: cloudwatch__sns: a CFN-deployed alarm driven to ALARM by SetAlarmState delivers nothing through its AlarmActions SNS topic to SQS, so the topic-policy publish boundary is never graded (1 cause)
+SetAlarmState: cloudwatch__sns: the CFN-deployed alarm -> SNS -> SQS negative-delivery scenario reaches no verdict — SetAlarmState('ALARM') on the control stack's alarm never produces a notification (1 cause)
+StartAutomationExecution: cloudwatch__ssm: 3 causes — StartAutomationExecution ignores its AlarmConfiguration, a monitored alarm entering ALARM never cancels the run, and a CloudWatch ssm:opsItem action is unvalidated
+StartBuild: CloudWatch/CodeBuild: builds FAULT at PROVISIONING, so AWS/CodeBuild per-outcome metrics cannot be attributed to a succeeded or failed build
+UpdateCapacityProvider: cloudwatch__ec2__ecs: the managed-scaling targetCapacity>100 refusal and its tracking-alarm invariance never settle — the check is killed at its 60 s budget with nothing graded

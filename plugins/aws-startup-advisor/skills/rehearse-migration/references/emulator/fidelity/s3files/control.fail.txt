@@ -1,0 +1,3 @@
+create-access-point-invalid-root-directory-path-rejected
+create-file-system-unknown-role-not-found
+put-synchronization-configuration-multiple-expiration-rules-rejected

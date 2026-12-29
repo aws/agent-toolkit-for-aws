@@ -1,0 +1,5 @@
+create-channel-with-kinesis-service-key-rejected
+list-shards-pagination-covers-all-shards-exactly-once
+list-shards-shard-filter-resolves-the-resharding-lineage
+stream-arn-from-other-region-endpoint-and-unresolvable-key-ids-rejected
+tag-apis-on-deregistered-consumer-arn-rejected

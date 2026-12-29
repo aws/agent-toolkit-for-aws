@@ -1,0 +1,2 @@
+sigv2-hmacsha1-delete-attributes-with-wrong-signature-rejected [api]
+sigv2-put-attributes-with-wrong-signature-rejected [api]

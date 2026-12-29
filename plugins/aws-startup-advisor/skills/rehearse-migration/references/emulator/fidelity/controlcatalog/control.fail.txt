@@ -1,0 +1,1 @@
+control-mapping-control-arn-resolves-via-get-control

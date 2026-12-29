@@ -1,0 +1,10 @@
+automation-approval-reject-signal-from-listed-approver-fails-execution
+get-access-token-nonexistent-request-rejected
+maintenance-window-executions-non-iso-executed-after-rejected
+maintenance-window-executions-unsupported-filter-key-rejected
+port-session-with-a-port-outside-the-document-pattern-rejected
+session-idle-timeout-terminates-session
+session-resume-after-timeout-rejected
+start-access-request-denied-without-permission
+start-access-request-nonexistent-resource-rejected
+start-automation-reused-client-token-with-other-parameters-rejected

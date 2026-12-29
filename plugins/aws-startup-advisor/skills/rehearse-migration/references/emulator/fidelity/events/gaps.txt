@@ -1,0 +1,45 @@
+CreateConnection / CreateApiDestination / PutEvents (the api-destination delivery path): EventBridge: an OAUTH_CLIENT_CREDENTIALS connection never obtains a token, so its api destination never delivers the event
+CreateEndpoint: events global endpoints skip validation and existence checks: CreateEndpoint accepts a nonexistent health check and Describe/UpdateEndpoint answer 200 for an absent endpoint
+CreateEventSourceMapping: events__lambda__sqs: a FIFO-queue event source mapping never delivers, so per-message-group ordering is unobservable (1 cause)
+CreateEventSourceMapping: events__lambda__sqs: an Enabled SQS event-source mapping never polls or invokes, so `delete-event-source-mapping` stops-polling is ungradable (1 cause)
+CreateEventSourceMapping: events__lambda__sqs: an SQS event-source mapping reporting State "Enabled" never polls or invokes, so `delete-event-source-mapping` stops-polling reaches no verdict (killed at the 60 s bound)
+CreateEventSourceMapping: events__lambda__sqs: an enabled SQS event-source mapping never invokes the function, so `delete-event-source-mapping` stops-polling cannot be observed (1 cause)
+CreatePipe: events__pipes: a pipe whose target is an API destination delivers nothing to the endpoint
+CreateStack: events__firehose__s3: every CloudFormation deploy in this service rolls back — a template whose first resource is an AWS::S3::Bucket never reaches CREATE_COMPLETE
+CreateStack: events__lambda__s3__sfn: a CFN stack whose Lambda role lacks events:PutEvents never reaches a verdict, so the negative deploy check hangs to the harness budget
+CreateStack: events__lambda__s3__stepfunctions: both CloudFormation fan-out deploys roll back — a stack containing an AWS::S3::Bucket (MarkerBucket) never reaches CREATE_COMPLETE
+DescribeEventBus: events: 2 net-new causes — PutPermission principal rendering and unanchored validation-pattern messages
+DescribeParameters: ssm: an ExpirationNotification parameter policy stays PolicyStatus "Pending" after its action has fired instead of moving to "Finished"
+PostObject: events__s3__sqs: the POST-Object vs PutObject reason-scoped EventBridge scenario answers nothing — the signed POST Object form upload / 'Object Created' reason delivery stalls past the harness cap with no status, code or event
+PostObject: events__s3__sqs: the POST-Object vs PutObject reason-scoped EventBridge scenario reaches no verdict — the run stalls past the 60 s cap instead of answering its signed POST Object upload or delivering the Object Created event
+PutBucketNotificationConfiguration: events__lambda__s3__sfn: an S3 ObjectCreated upload never reaches its Lambda notification target, so the S3 -> Lambda -> PutEvents -> rule -> Step Functions chain starts no execution and the check hangs to the 60 s cap (1 cause)
+PutBucketNotificationConfiguration: events__s3__sqs: the per-event-type S3 notification routing-isolation check reaches no verdict — it is cut off at the harness cap with ObjectCreated/ObjectRemoved isolation never observed
+PutEvents: EventBridge: 7 net-new causes — global-endpoint PutEvents unroutable, FIFO/SNS-FIFO target refusals missing, SqsParameters.MessageGroupId JSON path not resolved, anything-but mixed-list accepted, api-destination endpoint pattern unanchored
+PutEvents: events: 2 net-new causes — a DISABLED rule's dead-letter-configured SQS target reaches no dead-letter verdict, and the PutEvents 11-entry whole-request refusal / 10-entry delivery control never completes
+PutEvents: events: 3 causes — the event-pattern matcher drops events AWS matches for anything-but, exists and suffix operators
+PutEvents: events: PutEvents through a global endpoint (EndpointId set) is refused 403 AccessDenied before any handler runs, so the whole global-endpoint surface is unreachable
+PutEvents: events: a publication through a global endpoint is refused 403 AccessDenied, because the only authenticator this emulator registers recognises AWS4-HMAC-SHA256 alone
+PutEvents: events__lambda__rds__sqs: an EventBridge rule on the aws.rds CloudTrail event never fires, so a Lambda target lacking lambda:InvokeFunction is never dead-lettered with NO_PERMISSIONS
+PutEvents: events__lambda__s3: the health-event export pipeline never delivers, array-of-objects patterns never match, the $or combination limit is unenforced, and a CFN-created bus is invisible (4 causes)
+PutEvents: events__lambda__sns: 2 net-new causes — an EventBridge SNS target's topic-policy boundary and the Lambda+SNS fan-out deny path are both unobservable, so neither permission-boundary check reaches a verdict inside the 60 s cap
+PutEvents: events__lambda__sns: a Lambda handler's events:PutEvents succeeds under an execution role that grants it nothing — no AccessDeniedException, and the event reaches the bus
+PutEvents: events__lambda__sns__sqs: a PutEvents event matching an EventBridge rule reaches NONE of the rule's three targets (Lambda, SQS, SNS), so the fan-out never happens
+PutEvents: events__lambda__sqs: an EventBridge rule's target is never invoked, so neither the DISABLED-state negative nor MaximumEventAgeInSeconds dead-lettering can be observed (2 causes)
+PutEvents: events__sqs: 2 causes — a rule target that is another event bus never forwards the event, and a replay over an ENABLED archive re-emits nothing
+PutEvents: events__sqs: 2 causes — the four-matcher 1,000-event custom-bus fanout and the post-DeleteRule quiet window both reach no verdict inside the run budget
+PutEvents: events__sqs: the 1,000-event custom-bus fanout across prefix/numeric/detail-type/anything-but rules reaches no verdict — cut off at the harness cap before the four-queue warm-up ever confirms
+PutEvents: events__sqs: the empty-string prefix/suffix/wildcard/equals-ignore-case pattern matrix still reaches no verdict — the per-rule custom-bus→SQS delivery matrix never converges
+PutEvents: events__sqs: the four-matcher 1,000-event custom-bus fanout still reaches no verdict — the four-queue warm-up never confirms inside the run budget
+PutObjectAcl: events__s3__sqs: S3 notification payloads copy the QUOTED ETag into detail.object.etag, and a successful PutObjectAcl carries no x-amz-request-id (so no event can name the request) (2 causes)
+PutTargets: An EventBridge rule's Lambda target is never invoked, so the AWS Health event pipeline produces no S3 object (1 cause)
+PutTargets: EventBridge api-destination targets never deliver, so the 4xx-vs-5xx retry classification and the dead-letter attributes are never produced and the check exhausts its whole run budget ungraded
+PutTargets: events: 5 causes — PutEvents accepts an over-deep detail, PutRule accepts an over-long RoleArn, and PutTargets accepts a FIFO/enum/control-character violation or re-words its refusal
+RebootDBInstance: events__rds__sqs: the RDS near-miss event-pattern scenario still reaches no verdict — no aws.rds "RDS DB Instance Event" is ever delivered to a matching EventBridge rule's SQS target
+SetTopicAttributes: EventBridge publishes to SNS topics with no topic-policy grant, SetTopicAttributes accepts a feedback role that does not trust sns.amazonaws.com, and the EventBridge→Lambda/SNS paths are inert (3 causes)
+StartExecution: EventBridge-delivered Step Functions executions never progress: the Lambda-polling Task state is not executed, and the rule-to-state-machine positive control never completes within the check budget (2 causes)
+StartExecution: events__lambda__sqs__stepfunctions: a Lambda Task state fails States.Runtime instead of propagating the function's payload, and sqs:sendMessage.waitForTaskToken delivers no callback message at all (2 causes)
+StartExecution: events__sqs__stepfunctions: a terminal Step Functions execution publishes no 'Step Functions Execution Status Change' event to the default EventBridge bus, so an SQS-targeted rule never receives it
+StartExecution: events__stepfunctions: an execution reaching a terminal status publishes no Execution Status Change event to the default EventBridge bus (1 cause)
+StartReplay: events: StartReplay naming a well-formed but non-existent archive ARN is still refused with 'Must contain an archive ARN.' instead of 'Archive <name> does not exist.'
+StartReplay: events__sqs: an accepted EventBridge replay still re-emits nothing — Destination.FilterArns scoping and `replay-name` at pattern-matching time remain ungradeable (1 cause)
+StartReplay: events__sqs: an accepted StartReplay over an ENABLED archive still re-emits nothing, so the window selection and the replay-name stamp are unobservable

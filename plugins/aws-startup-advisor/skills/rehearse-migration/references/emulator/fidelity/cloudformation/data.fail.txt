@@ -1,0 +1,2 @@
+redeploy-with-changed-template-applies-the-change [api]
+template-wait-condition-failure-signal-fails-create [endpoint]

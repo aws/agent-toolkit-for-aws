@@ -1,0 +1,4 @@
+access-string-update-without-set-rejects-set-until-restored [native]
+redis-oss-cluster-identifies-as-redis-over-the-wire [native]
+string-commands-honour-set-options-expiry-and-type-errors [native]
+valkey-cluster-serves-acl-enforced-resp-over-tls-and-runs-its-lifecycle [native]

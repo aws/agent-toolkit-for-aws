@@ -1,0 +1,9 @@
+create-channel-missing-permission-rejected
+create-playback-restriction-policy-invalid-country-rejected
+create-playback-restriction-policy-round-trip
+create-recording-configuration-custom-rendition-empty-list-rejected
+delete-playback-restriction-policy-attached-conflict-rejected
+delete-playback-restriction-policy-attached-rejected
+playback-restriction-policy-update-persists
+update-playback-restriction-policy-fields-persisted
+update-playback-restriction-policy-persists-change

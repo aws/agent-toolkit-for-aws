@@ -1,0 +1,1 @@
+GetOperation: servicediscovery CreatePrivateDnsNamespace absent-VPC failure reports Route 53's invalid-VPC sentence as the CREATE_NAMESPACE ErrorMessage

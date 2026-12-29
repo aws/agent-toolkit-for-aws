@@ -1,0 +1,3 @@
+invoke-rejects-project-of-the-other-invocation-type [api]
+invoke-sync-returns-semantic-modality-for-image [api]
+sync-invoke-with-s3-output-writes-result-object-instead-of-inline-segments [api]

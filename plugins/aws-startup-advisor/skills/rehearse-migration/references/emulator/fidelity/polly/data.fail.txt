@@ -1,0 +1,7 @@
+speech-synthesis-stream-json-output-format-rejected [api]
+speech-synthesis-stream-non-generative-engine-rejected [api]
+stream-closed-event-counts-the-characters-of-every-text-event [api]
+stream-idle-input-ends-with-an-inbound-event-timeout-error [api]
+stream-malformed-ssml-text-event-rejected [api]
+stream-synthesis-delivers-audio-events-in-the-requested-format [api]
+stream-text-event-after-close-stream-event-rejected [api]

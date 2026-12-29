@@ -1,0 +1,4 @@
+data-source-rerun-after-table-drop-keeps-its-inventory-asset [api]
+data-source-rerun-imports-only-new-table-and-keeps-existing-asset [api]
+data-source-run-on-deleted-glue-database-fails-with-error-type [api]
+start-data-source-run-on-disabled-data-source-rejected [api]

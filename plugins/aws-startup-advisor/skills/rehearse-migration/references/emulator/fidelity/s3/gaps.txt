@@ -1,0 +1,64 @@
+CompleteMultipartUpload: s3 write validations accept invalid requests instead of refusing them (7 causes)
+CopyObject: s3: the 5 GiB server-side copy boundary still answers nothing — CopyObject and UploadPartCopy produce no status, code or message at all (2 causes)
+CopyObject: s3: the 5 GiB server-side copy boundary still produces no answer at all (CopyObject and UploadPartCopy), and two of 33 directory-bucket session requests are answered retryably (3 causes)
+CopyObject: s3: the CopyObject/UploadPartCopy path never answers at the 5 GiB single-request copy boundary — the 5 GiB-source copy and the over-limit InvalidRequest refusal are both unreachable
+CopyObject: s3__stepfunctions: CopyObject out of an unversioned source bucket returns CopySourceVersionId, so an aws-sdk:s3:copyObject Task output carries a key AWS omits
+CreateAccessPoint: s3: the account-ID-prefixed s3control host is not served, so an access-point ARN filter check never reaches the emulator
+CreateBucket: s3 CreateBucket and ListDirectoryBuckets mishandle bucket configuration documents
+CreateBucket: s3 CreateBucket request-validation refusals: an out-of-enum Bucket.Type answers InvalidRequest instead of MalformedXML, and a bodyless create on a regional endpoint answers MissingRequestBodyError instead of IllegalLocationConstraintException
+CreateBucket: s3: 5 net-new causes — every stack declaring an AWS::S3::Bucket rolls back on a SigV4 'expecting us-east-1' gate, BucketOwnerEnforced refuses owner-only canned ACLs on PutObject/CopyObject, and three more S3 data-plane divergences
+CreateEndpoint: s3__sagemaker: the endpoint data-capture permission-boundary scenario reaches no verdict — the two capture-enabled endpoints and their capture delivery never settle inside the replay budget
+CreateSession: s3: directory-bucket unsupported-feature refusals, CreateSession encryption overrides, conditional deletes, access points and multipart semantics all diverge
+CreateStack: s3__sagemaker: a CloudFormation stack of AWS::S3::Bucket + a named AWS::IAM::Role with inline policies built from Fn::GetAtt/Fn::Sub on the bucket Arn rolls back (ROLLBACK_COMPLETE) instead of reaching CREATE_COMPLETE, blocking the whole S3-backed endpoint-config deployment
+CreateStack: s3__sagemaker: every CloudFormation stack composing an AWS::S3::Bucket with SageMaker resources ends ROLLBACK_COMPLETE because the bucket's create is refused by a SigV4 'expecting us-east-1' Region gate
+CreateStack: s3__sqs: the S3-bucket-plus-queue control stack rolls back on the SigV4 'expecting us-east-1' Region gate, so no bucket resource event is ever recorded for the notification-rollback checks
+CreateTrainingJob: Cross-service S3+SageMaker flows blocked: an accepted training job ends Failed with a no-container-runtime reason and writes no model.tar.gz to the declared S3 output path
+CreateTrainingJob: s3+sagemaker: CreateTrainingJob with a role that does not trust sagemaker.amazonaws.com is not refused synchronously and no accepted training job reaches a terminal state, so the trust-boundary check never completes (times out)
+DeleteBucketInventoryConfiguration: s3 configuration deletes swap NoSuchConfiguration and InvalidConfigurationId
+GetBucketPolicy: S3 GetBucketPolicy answers 404 XML for a bucket whose policy was accepted
+GetObject: GetObject returns the completed job's transcript document holding no transcribed words
+GetObject: REOPENS s3: the s3control {AccountId}. host is still unserved, a signed request carrying Origin / extra signed headers is still refused 403 InvalidAccessKeyId, and the REST endpoint still answers plaintext HTTP with a TLS alert (3 causes)
+GetObject: S3 anonymous (unsigned) GetObject answers a bare HTTP 404 'Not Found' with no S3 error code, so a public-read bucket policy is never honoured and Requester Pays is never enforced
+GetObject: S3 serves the Transcribe transcript document with an empty transcript and no items or audio_segments
+GetObject: s3 GetObject of a multipart-assembled object answers 403 InvalidAccessKeyId on a signed request carrying Origin
+GetObject: s3 GetObject returns file-btime/file-atime/file-mtime user metadata in a timestamp format the recorded objects do not carry
+GetObject: s3 GetObject serves the Transcribe transcript document with an empty transcript, no items/audio_segments and no JSON content-type or checksum header
+GetObject: s3 GetObject serves the Transcribe transcript document without its sentence-final punctuation token
+GetObject: s3 GetObject serves the mgn enrichment output with unpopulated rows, a mis-named NIC column and CRLF line endings
+GetObject: s3 GetObject serves the sync TranscribeAudio output document with no TranscriptResponse and the wrong content type
+GetObject: s3 REOPENS: a signed request carrying Origin/Sec-Fetch-* is still refused 403 AccessDenied with a non-AWS sentence, and no S3 static-website endpoint is published (2 causes)
+GetObject: s3 SSE-C header validation returns the wrong code message and precedence
+GetObject: s3 object reads carrying an Origin header are refused and omit CORS response headers
+GetObject: s3: 10 more net-new root causes — SSE-C unimplemented, SSE-KMS key ARN absent, presigned/query-credential requests refused 403, clock-skew and parameter-validation refusals wrong, CloudFormation bucket properties not reproduced
+GetObject: s3: 3 net-new browser-edge refusal causes — a correctly signed query-string (presigned) GET/PUT is refused 403 SignatureDoesNotMatch, a presigned DELETE carrying an allowed Origin is refused with an invented cross-site message, and a POST Object form upload is refused 403 AccessDenied
+GetObject: s3: 5 net-new wire causes — browser-Origin reads refused, dot-segment object keys never listed, and header-validation refusals misreported
+GetObject: s3: a presigned GET whose credential travels in the LEGACY query form is refused before any handler runs
+GetObject: s3: a presigned GET/HEAD that carries an Origin allowed by the bucket's CORS configuration is answered 403 with no Access-Control-Allow-Origin, so ExposeHeaders, port-sensitive origin matching and HEAD rule echoing are all unobservable
+GetObject: s3: the endpoint answers nothing over plaintext HTTP and publishes no website endpoint, so neither the SSE-C-over-HTTP refusal nor a website read of an SSE-C object can be observed
+GetObject: s3: the static-website data plane is unreachable — no website endpoint is published or served, so index/error documents, the unconfigured-bucket refusal, routing rules, bare-folder redirects and RedirectAllRequestsTo cannot be observed
+GetPart: s3: GetPart with ChecksumMode ENABLED returns a ChecksumCRC64NVME the part was never uploaded with, alongside its stored CRC32C
+InvokeEndpointAsync: sagemaker-runtime async inference: 3 net-new causes — results/failures are never written to the promised S3 locations, FailureLocation ignores S3OutputPathExtension/Filename, and real-time InvokeEndpoint on an async endpoint is served instead of refused
+ListObjectsV2: s3 ListObjectsV2 reports ChecksumAlgorithm CRC32 for a Firehose-delivered object AWS checksums CRC64NVME
+ListObjectsV2: s3 refusals answer the wrong error code and message (10 causes)
+PutBucketAcl: s3 ACL and Object Ownership enforcement answers wrong errors and refuses allowed writes
+PutBucketCors: s3 bucket subresource documents rejected as MalformedXML instead of validated per member
+PutBucketLifecycleConfiguration: S3 request-document validation returns the wrong error code and message
+PutBucketNotificationConfiguration: s3: 2 net-new causes — a prefix+suffix-filtered bucket notification never delivers its matching key within the check's window, and the emulator still publishes no S3 website endpoint so WebsiteRedirectLocation serving cannot be reached
+PutBucketNotificationConfiguration: s3__sqs: PutBucketNotificationConfiguration accepts an SQS destination it cannot deliver to, and a bucket whose CREATE_FAILED destination validation rolled the stack back survives the rollback (2 causes)
+PutBucketNotificationConfiguration: s3__sqs: a versioned bucket's ObjectRemoved:DeleteMarkerCreated / ObjectRemoved:Delete notifications never reach their subscribed SQS queues, so the removal-subscription scenario reaches no verdict
+PutBucketReplication: s3: the two-round prefix-filter replication scenario never completes inside the check budget, so prefix-routing independence from rule Priority is never graded
+PutBucketReplication: s3: two PutBucketReplication refusals carry a sentence that is not AWS's wording
+PutBucketTagging: s3 refusal envelopes omit AWS contextual error members
+PutObject: s3 rejects every signed request that carries an Origin header with 403 InvalidAccessKeyId
+PutObject: s3 rejects signed requests whose header values carry non-ASCII or tab bytes, answering 403 InvalidAccessKeyId instead of serving them
+PutObject: s3 server-side-encryption header validation answers the wrong error and in the wrong order
+PutObject: s3: 2 causes left open after 20261117T143723Z — a 32 MiB PutObject is refused 413 by the core's request-body cap, and the V1 metadata-table surface answers NotImplemented because AWS's sentence for V1APIsNotAllowed is unsourced
+PutObject: s3: 8 net-new root causes in the request/auth surface — POST Object unrouted, virtual-hosted SigV4 rejected, no clock-skew or credential-scope checks, plain HTTP unserved, bucket/identity policy never evaluated, WriteGetObjectResponse host validation
+PutObject: s3: PutObject silently drops a Content-Disposition whose value carries non-ASCII (ISO-8859-1) bytes — HeadObject and GetObject then omit the Content-Disposition response header
+PutObject: s3: server-side-encryption writes never check the KMS key's usability, and SSE-C refusals carry the wrong code/message
+PutObject: s3: the HTTPS front door aborts the handshake for a virtual-hosted-style bucket authority (TLS illegal_parameter), so the three SigV4 credential-scope / clock-skew refusals are never served
+PutObject: s3: virtual-hosted-style bucket addressing is unreachable — the announced endpoint is an IP literal, so an SDK configured addressing_style=virtual silently degrades to path style and the Host-label bucket resolution path is never served
+RenameObject: s3 RenameObject source header conditions and not-found verdicts diverge
+TagResource: s3__s3control: the modeled {AccountId}. host prefix is unserved, so the TagResource invalid-tag-key rejection check never reaches the emulator (1 cause)
+TagResource: s3__s3control: the s3control account-id host prefix ({AccountId}.<endpoint>) is unserved, so both S3<->S3 Control tagging cross-checks die before any call (1 cause)
+UploadPart: s3 parameter validation answers wrong codes for checksum-type, retain-until-date, tagging and max-keys (5 causes)

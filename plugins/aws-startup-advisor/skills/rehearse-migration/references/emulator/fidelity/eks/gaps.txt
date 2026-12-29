@@ -1,0 +1,16 @@
+CreateAddon: eks: 2 causes — an add-on's configurationValues never reach the in-cluster workload, and the HorizontalPodAutoscaler never scales out under CPU load or back in (both reach no verdict inside a client session)
+CreateAddon: eks: 2 net-new causes — the add-on configurationValues → in-cluster workload flow and the HorizontalPodAutoscaler bounds flow now reach no verdict at all (both killed mid-poll with nothing graded)
+CreateAddon: eks: 3 causes — the add-on configurationValues flow and both HorizontalPodAutoscaler data-plane flows (load-driven scale out/in, and the no-CPU-request blocked verdict) reach no verdict, killed at the 60 s budget
+CreateAddon: eks: an add-on's configurationValues never reach the in-cluster workload — the CreateAddon/DescribeAddon/UpdateAddon/DeleteAddon data-plane flow reaches no verdict, killed at the 60 s check budget
+CreateAddon: eks: an add-on's configurationValues never reach the in-cluster workload — the CreateAddon/UpdateAddon/DeleteAddon data-plane flow still reaches no verdict (killed at its 60s budget)
+CreateCluster: eks: 2 causes — a cluster created with accessConfig.authenticationMode=API never leaves CREATING, and the add-on configurationValues → in-cluster workload flow never answers
+DeleteCluster: eks: 5 net-new root causes — no multi-stage cluster/nodegroup lifecycle flow, asynchronous Update/certificate-authority settlement, add-on → in-cluster workload, nodegroup node registration, or VPC-backed pod IP ever completes for a polling client
+DescribeAddonVersions: eks catalog reads omit and mis-render published add-on, cluster-version and add-on-configuration rows (4 causes)
+DescribeCluster (served cluster Kubernetes API): eks: 2 root causes still open in the served cluster data plane — the IRSA in-pod differential and the node-group taint flow reach no verdict inside the check budget
+DescribeCluster: eks: 3 net-new causes — the published OIDC issuer authority carries the serving port and no 'oidc.' label, and two served-cluster data-plane flows (add-on configurationValues → workload, HPA with no CPU request) reach no verdict inside a client session
+DescribeCluster: eks: 4 net-new causes — the published OIDC issuer authority is a DNS label glued onto an IP literal, and three control/data-plane flows (add-on configurationValues, CFN OIDC identity-provider-config, certificate-authority delete) reach no verdict inside a client session
+ListAccessEntries: eks: 5 causes — the cluster's OIDC issuer is served under the cluster's own CA, ListAccessEntries invents a service-linked-role bootstrap entry, and three data-plane flows (add-on configurationValues, HPA scale-out/in, HPA blocked without a cpu request) reach no verdict at all
+ListAccessEntries: eks: ListAccessEntries omits the cluster's AWSServiceRoleForAmazonEKS access entry
+SimulateCustomPolicy: eks__iam: 2 net-new root causes — the ForAllValues:StringEquals set operator on aws:TagKeys is not enforced, and the CreateAction-conditioned TagResource allow in the EKS-recommended AmazonEFSCSIDriverPolicy never fires
+StartInsightsRefresh: eks: 3 net-new root causes — StartInsightsRefresh response wording, the in-progress refusal sentence, and asynchronous EKS state that never settles within a check's budget
+TagResource: eks tagging 204 responses omit the Content-Length framing header (2 causes)

@@ -1,0 +1,1 @@
+lookup-events-separates-an-iam-user-identity-from-an-assumed-role-identity [api]

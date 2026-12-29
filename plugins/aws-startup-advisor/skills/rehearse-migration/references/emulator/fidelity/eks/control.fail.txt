@@ -1,0 +1,17 @@
+cluster-oidc-issuer-registers-once-as-iam-provider-duplicate-rejected
+cluster-tags-empty-vs-absent-preserved
+delete-certificate-authority-in-use-blocked
+delete-cluster-with-active-nodegroup-rejected
+deploy-eks-identityproviderconfig-cloudformation-oidc-rbac
+e2e-addon-version-upgrade-consequence-flow
+e2e-certificate-authority-activation-to-teardown
+e2e-certificate-authority-issue-activate-disable-delete
+e2e-cluster-delete-blocked-by-active-nodegroup-rejected
+e2e-cluster-nodegroup-pod-identity-teardown
+e2e-cluster-nodegroup-podidentity-teardown-flow
+e2e-cluster-nodegroup-workload-scale-teardown
+ekscc-delete-cluster-with-deletion-protection-rejected-until-disabled
+list-pod-identity-associations-max-results-outside-range-rejected
+nodegroup-full-lifecycle-transitions
+start-insights-refresh-already-in-progress-blocked
+update-access-entry-repeated-token-restamps-the-entry

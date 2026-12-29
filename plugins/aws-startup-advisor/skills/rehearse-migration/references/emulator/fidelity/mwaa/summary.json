@@ -1,0 +1,6 @@
+{
+ "control": [16, 16],
+ "data_api": [2, 2],
+ "data_endpoint": [1, 1],
+ "with_other_services": [1, 2]
+}

@@ -1,0 +1,5 @@
+create-resource-missing-required-property-rejected
+create-resource-schema-type-mismatch-rejected
+long-running-request-timeout-yields-failed-status
+update-resource-conflicting-name-rejected
+update-resource-type-mismatch-value-rejected

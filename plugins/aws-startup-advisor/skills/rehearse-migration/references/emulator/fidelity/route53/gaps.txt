@@ -1,0 +1,12 @@
+ChangeResourceRecordSets: route53 ChangeResourceRecordSets refuses a health-check-less primary failover record with the wrong InvalidChangeBatch sentence
+CreateHealthCheck: route53 CreateHealthCheck: 3 net-new causes — child health check IDs are never validated, a refused create consumes its CallerReference, and Threshold loses its double form
+CreateHostedZone: route53 create responses announce a Location header the emulator does not serve
+CreateHostedZone: route53 hosted zones report the always-on NS change guardrails as DISABLED on create, read and list
+CreateHostedZone: route53: a hosted zone's delegated nameservers resolve nowhere, so no record the zone holds can be looked up
+CreateHostedZone: route53: the authoritative DNS plane is unreachable — the emulator serves no DNS wire at all, so the hosts `DelegationSet.NameServers` publishes resolve to nothing and no query following the delegation can ever be answered
+DeleteHealthCheckSource: route53: DeleteHealthCheckSource on a source still being created is still accepted (200 DELETE_PENDING) — the provisioning span (3 s) completes inside the client's PriorRequestNotComplete retry window
+DeleteHostedZone: route53 DeleteHostedZone deletes a zone that still holds record-set protections
+GetHostedZone: route53 serves HostedZone.Features as an empty element on the private-zone create and read paths and in ListHostedZones
+GetHostedZone: route53: 2 net-new causes — the always-on NS change guardrails report DISABLED on a new hosted zone (and after a tier move), and a private zone's PublicDNSFallbackStatus is omitted instead of DISABLED
+ListHostedZones: route53: 3 net-new causes — ListHostedZones serves a Marker it never issued, a fresh zone reports AcceleratedRecoveryStatus DISABLED, and a health check source takes 20 s to reach CREATE_COMPLETED
+ListReusableDelegationSets: route53 ListReusableDelegationSets accepts a marker it never issued instead of refusing it InvalidInput

@@ -1,0 +1,2 @@
+create-stream-lifecycle-to-kinesis
+put-cluster-policy-lockout-safety-rejected

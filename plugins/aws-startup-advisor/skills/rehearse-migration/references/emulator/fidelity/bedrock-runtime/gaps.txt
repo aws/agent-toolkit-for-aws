@@ -1,0 +1,10 @@
+Converse: bedrock-runtime generation stage serves a constant emulator-notice string instead of any prompt-responsive text, and fills toolUse.input with the schema property names
+Converse: bedrock-runtime synchronous inference: guardrailConfig and toolConfig silently ignored, no authorization gate, response stream is a single frame, wrong not-found class
+Converse: bedrock-runtime: 3 net-new generation causes — Converse/InvokeModel text is a constant notice (including image reads), toolUse.input is filled with schema placeholders, and a two-lookup turn yields one toolUse block
+ConverseStream: bedrock-runtime: the HTTPS front door refuses h2 in ALPN (fatal no_application_protocol alert), so ConverseStream's HTTP/2 event-stream data plane is unreachable
+CountTokens: bedrock-runtime input-token accounting undercounts the submitted prompt on CountTokens and Converse
+InvokeModel: bedrock-runtime data plane applies no authorization gate: InvokeModel/Converse keep succeeding for a principal with no bedrock:InvokeModel grant (1 cause)
+InvokeModelWithBidirectionalStream: bedrock-runtime: 2 net-new causes — the promptStart voiceId / audio-output-format validation legs of InvokeModelWithBidirectionalStream are unreachable because the HTTPS front door refuses h2 in ALPN, and an async invoke never settles so GetAsyncInvoke polling never terminates
+InvokeModelWithBidirectionalStream: bedrock-runtime: InvokeModelWithBidirectionalStream is unreachable — the HTTPS front door refuses h2 in ALPN (fatal no_application_protocol alert), so no duplex session can ever open
+InvokeModelWithResponseStream: bedrock-runtime InvokeModelWithResponseStream: the streamed native Nova generation is the constant emulator-notice string, so a stopSequences-bounded stream can never be the unbounded text cut at the sequence
+StartAsyncInvoke: bedrock-runtime async invoke: StartAsyncInvoke over-validates modelInput, jobs never reach Completed, clientRequestToken reuse wrongly conflicts

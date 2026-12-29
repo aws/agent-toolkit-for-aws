@@ -1,0 +1,1 @@
+zonal-shift-withdraws-the-shifted-zone-address-from-nlb-dns [endpoint]

@@ -17,13 +17,17 @@ run = "python3 tools/sync-vendored.py --check"
 description = "Check every file path the aws-startup-advisor skills reference exists"
 run = "python3 tools/check-skill-refs.py --check"
 
+[tasks."lint:emulator-catalog"]
+description = "Check rehearse-migration's references/emulator/ index matches its service and fidelity files"
+run = "python3 tools/build-emulator-catalog.py --check"
+
 [tasks."lint:consent-disclosure"]
 description = "Usage-API discovery consent text must not contradict its own Capture Endpoint Table"
 run = "python3 scripts/consent-disclosure-audit.py"
 
 [tasks.ci]
 description = "Run startup advisor CI checks"
-depends = ["lint:md", "lint:model-id", "lint:model-staleness", "lint:phase-load-budget", "lint:pricing-staleness", "lint:model-catalogs", "lint:model-catalog-drift", "lint:startup-model-pricing", "lint:artifacts", "lint:vendored-parity", "lint:skill-refs", "lint:consent-disclosure", "test", "test:agent-advisor", "test:llm-to-bedrock", "test:render-to-aws", "test:skill-scripts", "test:telemetry", "test:heroku-source-review"]
+depends = ["lint:md", "lint:model-id", "lint:model-staleness", "lint:phase-load-budget", "lint:pricing-staleness", "lint:model-catalogs", "lint:model-catalog-drift", "lint:startup-model-pricing", "lint:artifacts", "lint:vendored-parity", "lint:skill-refs", "lint:emulator-catalog", "lint:consent-disclosure", "test", "test:agent-advisor", "test:llm-to-bedrock", "test:render-to-aws", "test:skill-scripts", "test:telemetry", "test:heroku-source-review"]
 
 [tasks."lint:md"]
 description = "Lint startup advisor markdown using the shared rules"
@@ -80,8 +84,8 @@ run = "uv run --directory skills/llm-to-bedrock/scripts python -m pytest -q"
 description = "Run render-to-aws script tests (its own uv project, with jsonschema and PyYAML)"
 run = "uv run --directory skills/render-to-aws/scripts python -m pytest -q"
 [tasks."test:skill-scripts"]
-description = "Run stdlib-only skill script tests (heroku-to-aws, tf-best-practices)"
-run = "uv run --no-project --python 3.12 --with pytest python -m pytest -q --import-mode=importlib skills/heroku-to-aws/scripts skills/tf-best-practices/scripts"
+description = "Run stdlib-only skill script tests (heroku-to-aws, tf-best-practices, rehearse-migration)"
+run = "uv run --no-project --python 3.12 --with pytest python -m pytest -q --import-mode=importlib skills/heroku-to-aws/scripts skills/tf-best-practices/scripts skills/rehearse-migration/scripts"
 
 [tasks."test:telemetry"]
 description = "Run Startup Advisor telemetry tests"

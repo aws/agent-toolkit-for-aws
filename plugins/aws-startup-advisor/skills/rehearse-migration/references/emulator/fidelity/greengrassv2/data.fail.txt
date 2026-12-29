@@ -1,0 +1,6 @@
+resolve-component-candidates-device-absent-member-invalid-request-rejected [endpoint]
+resolve-component-candidates-device-blank-platform-attribute-invalid-request-rejected [endpoint]
+resolve-component-candidates-device-candidate-length-bounds-unenforced [endpoint]
+resolve-component-candidates-device-conflicting-requirements-not-found-rejected [endpoint]
+resolve-component-candidates-device-never-created-component-not-found-rejected [endpoint]
+resolve-component-candidates-device-unsatisfiable-requirement-not-found-rejected [endpoint]

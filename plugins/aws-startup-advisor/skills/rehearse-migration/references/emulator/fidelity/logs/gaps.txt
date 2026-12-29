@@ -1,0 +1,13 @@
+CreateDelivery: logs vended-delivery recordFields resolve from the wrong configuration template, plus three response-shape divergences
+CreateDelivery: logs__cloudfront: CloudFront vended access logs are never delivered and DeleteDelivery's severing contract is unreachable, because the edge serves no request to log (1 cause)
+CreateExportTask: logs__s3: CloudWatch Logs export tasks never run, the concurrent-export refusal message is invented, CreateDelivery is never authorized, and GetQueryResults is a scaffold stub (4 causes)
+CreateExportTask: logs__s3: an export task reaches COMPLETED while nothing at all is written to the destination bucket, so the one-active-export positive control sees an empty bucket
+CreateLogAnomalyDetector: logs: 3 net-new causes — CreateLogAnomalyDetector's empty-name refusal reports one clause instead of two, ListLogGroups' fieldIndexNames pattern clause quotes the stale model class, and a 512-character live-tail prefix session delivers no events
+CreateScheduledQuery: Implement logs CreateScheduledQuery: unimplemented scaffold stub
+DeleteLogGroup: CloudWatch Logs DeleteLogGroup refuses an existing log group
+DescribeConfigurationTemplates: logs DescribeConfigurationTemplates catalog set A: aidevops autoloop bedrock bedrock-agentcore context eks rows are emulator-authored
+GetWorkflowRun: logs__mwaa-serverless: a started workflow run is still STARTING when both cross-service log-delivery checks give up — no run ever becomes terminal on this path, so TaskInstances/LogStream stay empty and no task output reaches the configured CloudWatch Logs group
+PutSyslogConfiguration: logs syslog configurations are ungradeable: EC2 DescribeVpcEndpointServices omits the CloudWatch Logs syslog-ingestion PrivateLink service, so no syslog VPC endpoint can be created
+StartLiveTail: logs: StartLiveTail opens a session but never streams a LiveTailSessionUpdate frame, so every live-tail consumer blocks forever
+TestTransformer: Implement logs TestTransformer: unimplemented scaffold stub
+UpdateStage: logs__apigatewayv2: both WebSocket access-log checks hang to the 60 s cap because the stage's access logs are never delivered (1 cause)

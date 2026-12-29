@@ -1,0 +1,4 @@
+cancel-job-run-on-terminal-state-rejected
+job-run-cancelled-before-it-runs-reads-cancelled
+job-run-id-scoped-to-its-application-rejected
+start-job-run-on-deleted-application-rejected

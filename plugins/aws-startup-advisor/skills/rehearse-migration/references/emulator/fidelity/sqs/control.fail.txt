@@ -1,0 +1,2 @@
+identity-policy-resourcetag-condition-gates-send-message
+set-queue-attributes-policy-statement-limits-rejected

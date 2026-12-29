@@ -1,0 +1,4 @@
+deploy-trail-cloudformation-behaves
+deploy-trail-cloudformation-logging-behaves
+put-event-configuration-outside-home-region-rejected
+put-event-selectors-outside-home-region-rejected

@@ -1,0 +1,4 @@
+get-job-details-artifact-credentials-read-the-input-artifact [api]
+lambda-continuation-token-reaches-the-reinvoked-function [api]
+lambda-output-variables-resolve-in-the-downstream-action [api]
+put-job-success-output-variables-with-continuation-token-rejected [api]
