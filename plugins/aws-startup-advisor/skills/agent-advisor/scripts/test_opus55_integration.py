@@ -200,8 +200,9 @@ def test_opus55_structured_remedies_never_prescribe_forced_tool_choice(path, fea
     delta = next(item["description"] for item in rec["migration_deltas"] if item["code"] == "structured_output")
     assert remedy == delta
     assert "automatic tool choice" in remedy
-    assert "application schema validation and bounded retries" in remedy
-    assert "no native schema guarantee" in remedy
+    # The card lists native structured outputs (re-read 2026-12-29), so the remedy names them.
+    assert "native structured outputs (output_config.format)" in remedy
+    assert "no native schema guarantee" not in remedy
     assert "Use a forced tool" not in remedy
 
 

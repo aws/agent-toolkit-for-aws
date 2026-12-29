@@ -2,10 +2,10 @@
   "schema_version": 2,
   "provider": "openai",
   "generated_from": "bedrock-model-registry.json (rendered by tools/build-model-catalogs.py; edit the registry, not this file)",
-  "verified_at": "2026-11-10",
+  "verified_at": "2026-12-29",
   "verified_region": "us-east-2",
-  "source": "Haiku 5.5 Converse tier: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html (read 2026-11-09). Opus 5.5 cross-family target: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html (retrieved 2026-09-24). GPT-5.5 and GPT-5.4 rows re-read from their public model cards on 2026-11-06 (https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-55.html, https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-54.html): both now list bedrock-runtime (Responses, Chat Completions, Converse via us./global. CRIS ids) and Chat Completions on bedrock-mantle. Other OpenAI and other unchanged entries retain their evidence from the superseded 2026-08-21 catalog (removed; see git history). The runtime_openai_responses and runtime_openai_chat path definitions and their per-model rows on every openai_gpt_* entry were added from the nine public model cards and the endpoints / inference-responses-api / inference-chat-completions pages on 2026-11-07; earlier rows and their evidence are unchanged. GPT-5.6 Sol/Terra/Luna Mantle Chat rows, their inference_profiles maps, per-path capabilities for GPT-5.4/5.5, and the guardrails_supported / server_side_tools_supported row flags were re-read from the public model cards on 2026-11-08. Claude Sonnet 5.5 and OpenAI GPT-6.1 Terra: AWS model cards read 2026-11-10. OpenAI GPT-6.3 Astra (reference_only): https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-3-astra.html (read 2026-12-18); verified_at is unchanged because no other entry was re-read. GPT-5.6 Sol/Terra/Luna context_window (1,050,000), output_token_ceiling (128,000) and Global source Regions (no mx-central-1) re-read from their public model cards on 2026-12-29.",
-  "disclaimer": "Haiku 5.5 is the fast/low-cost Converse tier (the GPT-5.6 Luna cross-family fallback); Haiku 4.5 remains an explicit alternative, not an automatic fallback. The Opus cross-family target is updated to Opus 5.5; the GPT-5.5 and GPT-5.4 entries were re-read from their public model cards on 2026-11-06 (runtime CRIS paths, Chat Completions on mantle, 1.05M context, long-context pricing); the other same-model OpenAI paths and their earlier evidence remain unchanged. This is a migration target catalog, not an account-availability claim. Verify the chosen model, API, region and CRIS profile before implementation. Opus 5.5 uses CRIS on runtime outside eu-west-2, has 1M context/128K output, always-on adaptive thinking, and no Batch tier. Fable and Mythos remain excluded from default selection. Opus 5.5 is the only Opus model in the automatic selection pool; older Opus snapshots and pricing records are historical references. The runtime in-region exception in eu-west-2 was verified 2026-10-03; the original catalog and other model evidence dates remain unchanged.",
+  "source": "Haiku 5.5 Converse tier: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html (read 2026-11-09). Opus 5.5 cross-family target: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html (retrieved 2026-09-24). GPT-5.5 and GPT-5.4 rows re-read from their public model cards on 2026-11-06 (https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-55.html, https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-54.html): both now list bedrock-runtime (Responses, Chat Completions, Converse via us./global. CRIS ids) and Chat Completions on bedrock-mantle. Other OpenAI and other unchanged entries retain their evidence from the superseded 2026-08-21 catalog (removed; see git history). The runtime_openai_responses and runtime_openai_chat path definitions and their per-model rows on every openai_gpt_* entry were added from the nine public model cards and the endpoints / inference-responses-api / inference-chat-completions pages on 2026-11-07; earlier rows and their evidence are unchanged. GPT-5.6 Sol/Terra/Luna Mantle Chat rows, their inference_profiles maps, per-path capabilities for GPT-5.4/5.5, and the guardrails_supported / server_side_tools_supported row flags were re-read from the public model cards on 2026-11-08. Claude Sonnet 5.5 and OpenAI GPT-6.1 Terra: AWS model cards read 2026-11-10. OpenAI GPT-6.3 Astra (reference_only): https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-3-astra.html (read 2026-12-18); verified_at was then unchanged because no other entry was re-read. GPT-5.6 Sol/Terra/Luna context_window (1,050,000), output_token_ceiling (128,000) and Global source Regions (no mx-central-1) re-read from their public model cards on 2026-12-29. verified_at 2026-12-29: every record re-checked against its current AWS model card; also corrected GPT-6 Sol/Luna US Geo and Global source Regions, GPT-6.1 Sol US Geo sources, GPT-6 Astra ca-west-1 and implicit caching on runtime Converse and Mantle Chat Completions, the GPT-5.4 us-gov. profile, and GPT-5.6 Terra/Luna image input.",
+  "disclaimer": "Haiku 5.5 is the fast/low-cost Converse tier (the GPT-5.6 Luna cross-family fallback); Haiku 4.5 remains an explicit alternative, not an automatic fallback. The Opus cross-family target is updated to Opus 5.5; the GPT-5.5 and GPT-5.4 entries were re-read from their public model cards on 2026-11-06 (runtime CRIS paths, Chat Completions on mantle, 1.05M context, long-context pricing); the other same-model OpenAI paths and their earlier evidence remain unchanged. This is a migration target catalog, not an account-availability claim. Verify the chosen model, API, region and CRIS profile before implementation. Opus 5.5 uses CRIS on runtime outside eu-west-2 and ap-northeast-2, has 1M context/128K output, always-on adaptive thinking, and no Batch tier. Fable and Mythos remain excluded from default selection. Opus 5.5 is the only Opus model in the automatic selection pool; older Opus snapshots and pricing records are historical references. The Opus 5.5 runtime in-region route was verified in eu-west-2 on 2026-10-03 and, with ap-northeast-2 added, re-read on 2026-12-29 (Sonnet 5.5: eu-west-2, 2026-12-29); other model evidence dates remain as dated.",
   "paths": {
     "mantle_openai_responses": {
       "sdk": "openai",
@@ -52,7 +52,7 @@
       "strengths": [
         "Bedrock-native multi-model request surface",
         "Supports Bedrock Guardrails (Converse API only) and model invocation logging — both bedrock-runtime-only; CloudWatch metrics exist on both endpoints (AWS/Bedrock on runtime, AWS/BedrockMantle on Mantle; https://docs.aws.amazon.com/bedrock/latest/userguide/monitoring-mantle-metrics.html, read 2026-11-07)",
-        "This is a SAME-MODEL governance path via CRIS. GPT-5.6 Terra and Luna publish us./in./us-gov./global. ids; us./global. only for GPT-5.6 Sol, GPT-5.5 and GPT-5.4 (their model cards list no in. or us-gov. profile; cards read 2026-11-08). The base URL for the OpenAI-compatible APIs is bedrock-runtime.{region}.amazonaws.com/openai/v1. The model cards recommend runtime for new applications, and for GPT-5.6 Global CRIS is priced at OpenAI's standard rate (cost parity)"
+        "This is a SAME-MODEL governance path via CRIS. GPT-5.6 Terra and Luna publish us./in./us-gov./global. ids; GPT-5.4 publishes us./us-gov./global. ids (us-gov. from us-gov-east-1 and us-gov-west-1; card re-read 2026-12-29); us./global. only for GPT-5.6 Sol and GPT-5.5 (their model cards list no in. or us-gov. profile; cards read 2026-11-08). The base URL for the OpenAI-compatible APIs is bedrock-runtime.{region}.amazonaws.com/openai/v1. The model cards recommend runtime for new applications, and for GPT-5.6 Global CRIS is priced at OpenAI's standard rate (cost parity)"
       ],
       "constraints": [
         "GPT-5.5 / GPT-5.4 on runtime are CRIS-only (us. and global. ids; no in-region form) per their model cards (read 2026-11-06); the cards publish In-Region (1.10x) pricing only, so do not assume Global CRIS price parity for them",
@@ -362,7 +362,8 @@
       "output_token_ceiling": 128000,
       "capabilities": [
         "reasoning",
-        "tool_or_function_calling"
+        "tool_or_function_calling",
+        "image_input_vision"
       ],
       "capability_source": "AWS model card 2026-08-21: balanced performance at half GPT-5.5 cost; tool calling via the Responses API's built-in tool use. Re-verified 2026-08-21: context window is 1M per the current card (the 2026-07-21 card did not state it — cataloged as unknown then); long-context (>272K) is a separate price tier at 2.0x input / 1.5x output per inference option.",
       "inference_profiles": {
@@ -483,7 +484,8 @@
       "output_token_ceiling": 128000,
       "capabilities": [
         "reasoning",
-        "tool_or_function_calling"
+        "tool_or_function_calling",
+        "image_input_vision"
       ],
       "capability_source": "AWS model card 2026-08-21: fastest/lowest-cost OpenAI tier for high-volume tasks; tool calling via the Responses API's built-in tool use. Re-verified 2026-08-21: context window is 1M per the current card (the 2026-07-21 card did not state it — cataloged as unknown then); long-context (>272K) is a separate price tier at 2.0x input / 1.5x output per inference option.",
       "inference_profiles": {
@@ -618,6 +620,10 @@
           "us-west-2",
           "ca-central-1",
           "ca-west-1"
+        ],
+        "us-gov": [
+          "us-gov-east-1",
+          "us-gov-west-1"
         ],
         "global": [
           "us-east-1",
@@ -754,7 +760,8 @@
           "us-east-2",
           "us-west-1",
           "us-west-2",
-          "ca-central-1"
+          "ca-central-1",
+          "ca-west-1"
         ],
         "global": [
           "us-east-1",
@@ -762,6 +769,7 @@
           "us-west-1",
           "us-west-2",
           "ca-central-1",
+          "ca-west-1",
           "eu-central-1",
           "eu-north-1",
           "eu-west-1",
@@ -808,8 +816,8 @@
           "model_id": "openai.gpt-6-astra",
           "requires_cris": false,
           "guardrails_supported": false,
-          "prompt_caching_supported": false,
-          "evidence": "AWS model card 2026-09-30: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-astra.html. Chat Completions supported at /openai/v1/chat/completions in us-east-1 and us-west-2; prompt caching is Responses-only. Tool behavior on Chat Completions remains unprobed.; prompt_caching_supported mirrors this row's cataloged capabilities (prompt_caching present or absent; https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-astra.html, read 2026-11-09)",
+          "prompt_caching_supported": true,
+          "evidence": "AWS model card 2026-09-30: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-astra.html. Chat Completions supported at /openai/v1/chat/completions in us-east-1 and us-west-2; prompt caching was Responses-only at that read (card re-read 2026-12-29: implicit caching also on Chat Completions). Tool behavior on Chat Completions remains unprobed.; prompt_caching_supported mirrors this row's cataloged capabilities (prompt_caching present or absent; https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-astra.html, read 2026-11-09)",
           "capabilities": [
             "reasoning",
             "image_input_vision"
@@ -824,7 +832,7 @@
           "model_id": "openai.gpt-6-astra",
           "requires_cris": true,
           "guardrails_supported": true,
-          "prompt_caching_supported": false,
+          "prompt_caching_supported": true,
           "evidence": "AWS model card, runtime JSON Schema reverified 2026-10-03: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-astra.html. Runtime APIs: Responses, Chat Completions, Converse; Invoke and Messages unsupported. US Geo/Global CRIS only, no in-region or EU/India Geo form. Guardrails and application inference profiles are Converse-only. Non-streaming JSON Schema outputs supported: Converse requires outputConfig.textFormat.structure.jsonSchema and additionalModelRequestFields.text.format.strict=true. Streaming structured output and server-side tool use are not evidenced. Runtime TPM accounting uses 10x output-token burndown.; prompt_caching_supported mirrors this row's cataloged capabilities (prompt_caching present or absent; https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-astra.html, read 2026-11-09)",
           "capabilities": [
             "reasoning",
@@ -838,6 +846,7 @@
             "us-west-1",
             "us-west-2",
             "ca-central-1",
+            "ca-west-1",
             "eu-central-1",
             "eu-north-1",
             "eu-west-1",
@@ -857,7 +866,8 @@
               "us-east-2",
               "us-west-1",
               "us-west-2",
-              "ca-central-1"
+              "ca-central-1",
+              "ca-west-1"
             ],
             "global.openai.gpt-6-astra": [
               "us-east-1",
@@ -865,6 +875,7 @@
               "us-west-1",
               "us-west-2",
               "ca-central-1",
+              "ca-west-1",
               "eu-central-1",
               "eu-north-1",
               "eu-west-1",
@@ -900,6 +911,7 @@
             "us-west-1",
             "us-west-2",
             "ca-central-1",
+            "ca-west-1",
             "eu-central-1",
             "eu-north-1",
             "eu-west-1",
@@ -919,7 +931,8 @@
               "us-east-2",
               "us-west-1",
               "us-west-2",
-              "ca-central-1"
+              "ca-central-1",
+              "ca-west-1"
             ],
             "global.openai.gpt-6-astra": [
               "us-east-1",
@@ -927,6 +940,7 @@
               "us-west-1",
               "us-west-2",
               "ca-central-1",
+              "ca-west-1",
               "eu-central-1",
               "eu-north-1",
               "eu-west-1",
@@ -962,6 +976,7 @@
             "us-west-1",
             "us-west-2",
             "ca-central-1",
+            "ca-west-1",
             "eu-central-1",
             "eu-north-1",
             "eu-west-1",
@@ -981,7 +996,8 @@
               "us-east-2",
               "us-west-1",
               "us-west-2",
-              "ca-central-1"
+              "ca-central-1",
+              "ca-west-1"
             ],
             "global.openai.gpt-6-astra": [
               "us-east-1",
@@ -989,6 +1005,7 @@
               "us-west-1",
               "us-west-2",
               "ca-central-1",
+              "ca-west-1",
               "eu-central-1",
               "eu-north-1",
               "eu-west-1",
@@ -1026,13 +1043,42 @@
           "us-east-1",
           "us-east-2",
           "us-west-1",
-          "us-west-2"
+          "us-west-2",
+          "ca-central-1",
+          "ca-west-1"
         ],
         "global": [
           "us-east-1",
           "us-east-2",
           "us-west-1",
-          "us-west-2"
+          "us-west-2",
+          "ca-central-1",
+          "ca-west-1",
+          "eu-central-1",
+          "eu-central-2",
+          "eu-north-1",
+          "eu-south-1",
+          "eu-south-2",
+          "eu-west-1",
+          "eu-west-2",
+          "eu-west-3",
+          "ap-east-2",
+          "ap-northeast-1",
+          "ap-northeast-2",
+          "ap-northeast-3",
+          "ap-south-1",
+          "ap-south-2",
+          "ap-southeast-1",
+          "ap-southeast-2",
+          "ap-southeast-3",
+          "ap-southeast-4",
+          "ap-southeast-5",
+          "ap-southeast-6",
+          "ap-southeast-7",
+          "il-central-1",
+          "af-south-1",
+          "sa-east-1",
+          "mx-central-1"
         ]
       },
       "region_availability": {
@@ -1105,13 +1151,42 @@
           "us-east-1",
           "us-east-2",
           "us-west-1",
-          "us-west-2"
+          "us-west-2",
+          "ca-central-1",
+          "ca-west-1"
         ],
         "global": [
           "us-east-1",
           "us-east-2",
           "us-west-1",
-          "us-west-2"
+          "us-west-2",
+          "ca-central-1",
+          "ca-west-1",
+          "eu-central-1",
+          "eu-central-2",
+          "eu-north-1",
+          "eu-south-1",
+          "eu-south-2",
+          "eu-west-1",
+          "eu-west-2",
+          "eu-west-3",
+          "ap-east-2",
+          "ap-northeast-1",
+          "ap-northeast-2",
+          "ap-northeast-3",
+          "ap-south-1",
+          "ap-south-2",
+          "ap-southeast-1",
+          "ap-southeast-2",
+          "ap-southeast-3",
+          "ap-southeast-4",
+          "ap-southeast-5",
+          "ap-southeast-6",
+          "ap-southeast-7",
+          "il-central-1",
+          "af-south-1",
+          "sa-east-1",
+          "mx-central-1"
         ]
       },
       "region_availability": {
@@ -1184,7 +1259,9 @@
           "us-east-1",
           "us-east-2",
           "us-west-1",
-          "us-west-2"
+          "us-west-2",
+          "ca-central-1",
+          "ca-west-1"
         ],
         "global": [
           "us-east-1",
@@ -1759,6 +1836,10 @@
       "batch_supported": false,
       "forced_tool_choice_supported": false,
       "native_structured_output_supported": true,
+      "runtime_in_region_regions": [
+        "eu-west-2"
+      ],
+      "runtime_in_region_verified_at": "2026-12-29",
       "mantle_regions": [
         "us-gov-west-1"
       ],
@@ -1768,6 +1849,10 @@
           "us-east-2",
           "us-west-1",
           "us-west-2",
+          "ca-central-1",
+          "ca-west-1"
+        ],
+        "ca": [
           "ca-central-1",
           "ca-west-1"
         ],
@@ -1784,6 +1869,10 @@
         "au": [
           "ap-southeast-2",
           "ap-southeast-4"
+        ],
+        "jp": [
+          "ap-northeast-1",
+          "ap-northeast-3"
         ],
         "global": [
           "us-east-1",
@@ -1828,7 +1917,7 @@
           "requires_cris": true,
           "guardrails_supported": true,
           "prompt_caching_supported": true,
-          "evidence": "AWS model card (read 2026-11-10): Converse on bedrock-runtime via Geo (us./eu./au.) and Global CRIS.; guardrails_supported and prompt_caching_supported true: the card lists Guardrails and explicit prompt caching on bedrock-runtime (https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html, read 2026-11-10)"
+          "evidence": "AWS model card (read 2026-11-10): Converse on bedrock-runtime via Geo (us./eu./au.; ca./jp. and the eu-west-2 in-region bare id added on re-read 2026-12-29) and Global CRIS.; guardrails_supported and prompt_caching_supported true: the card lists Guardrails and explicit prompt caching on bedrock-runtime (https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html, read 2026-11-10)"
         }
       }
     },
@@ -1938,9 +2027,10 @@
       "output_token_ceiling": 64000,
       "capabilities": [
         "tool_or_function_calling",
+        "reasoning",
         "image_input_vision"
       ],
-      "capability_source": "anthropic-bedrock.json catalog (verified 2026-09-24) (runtime_converse available; tool_use/vision mapped to this provider's feature vocabulary; no extended-thinking evidence, so reasoning-requiring workloads fall back to a higher Claude tier). Superseded as the fast/low-cost Converse tier by Claude Haiku 5.5 (2026-11-09); kept as an explicit alternative, never the automatic Luna fallback.",
+      "capability_source": "anthropic-bedrock.json catalog (verified 2026-09-24) (runtime_converse available; tool_use/vision mapped to this provider's feature vocabulary; no extended-thinking evidence at that time; the Haiku 4.5 card re-read 2026-12-29 lists Reasoning: Supported, so the reasoning capability is now cataloged). Superseded as the fast/low-cost Converse tier by Claude Haiku 5.5 (2026-11-09); kept as an explicit alternative, never the automatic Luna fallback.",
       "inference_profiles": {
         "us": [
           "us-east-1",
@@ -2144,8 +2234,8 @@
         "reasoning",
         "image_input_vision"
       ],
-      "capability_source": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html (retrieved 2026-09-24): tool use, reasoning and image input; native structured outputs unsupported.",
-      "evidence": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html (retrieved 2026-09-24); runtime in-region eu-west-2 confirmed from the same model card on 2026-10-03.",
+      "capability_source": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html (retrieved 2026-09-24): tool use, reasoning and image input; native structured outputs unsupported at that read. The card re-read 2026-12-29 lists Structured outputs on bedrock-runtime and bedrock-mantle.",
+      "evidence": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html (retrieved 2026-09-24); runtime in-region eu-west-2 confirmed from the same model card on 2026-10-03; eu-west-2 and ap-northeast-2 and native structured outputs re-read 2026-12-29.",
       "lifecycle_status": "active",
       "launch_date": "2026-09-22",
       "eol_no_sooner_than": "2027-09-22",
@@ -2153,12 +2243,13 @@
       "adaptive_thinking_only": true,
       "batch_supported": false,
       "forced_tool_choice_supported": false,
-      "native_structured_output_supported": false,
+      "native_structured_output_supported": true,
       "sampling_parameters_supported": false,
       "runtime_in_region_regions": [
-        "eu-west-2"
+        "eu-west-2",
+        "ap-northeast-2"
       ],
-      "runtime_in_region_verified_at": "2026-10-03",
+      "runtime_in_region_verified_at": "2026-12-29",
       "inference_profiles": {
         "us": [
           "us-east-1",

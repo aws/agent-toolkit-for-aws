@@ -207,7 +207,8 @@ def test_catalog_gpt54_gpt55_record_public_runtime_and_chat_facts(catalog_key, m
     assert paths["runtime_converse"]["model_id"] == model_id
     assert f"us.{model_id}" in paths["runtime_converse"]["evidence"]
     assert f"global.{model_id}" in paths["runtime_converse"]["evidence"]
-    assert set(model["inference_profiles"]) == {"us", "global"}
+    expected_profiles = {"us", "us-gov", "global"} if catalog_key == "openai_gpt_5_4" else {"us", "global"}
+    assert set(model["inference_profiles"]) == expected_profiles  # GPT-5.4 card: us-gov.openai.gpt-5.4
     assert model["context_window"] == 1050000
     assert model["output_token_ceiling"] == 128000
     assert card in model["capability_source"]
@@ -227,9 +228,11 @@ def test_runtime_converse_path_text_does_not_grant_in_profile_to_gpt54_gpt55():
     strengths = "\n".join(path["strengths"])
     constraints = "\n".join(path["constraints"])
     assert "For GPT-5.6, GPT-5.5 and GPT-5.4" not in strengths
-    # in. and us-gov. exist for GPT-5.6 Terra/Luna only; Sol, 5.5 and 5.4 are us./global.
+    # in. exists for GPT-5.6 Terra/Luna only; us-gov. for Terra/Luna and GPT-5.4 (card re-read
+    # 2026-12-29); GPT-5.6 Sol and GPT-5.5 are us./global. only.
     assert "GPT-5.6 Terra and Luna publish us./in./us-gov./global. ids" in strengths
-    assert "us./global. only for GPT-5.6 Sol, GPT-5.5 and GPT-5.4" in strengths
+    assert "GPT-5.4 publishes us./us-gov./global. ids" in strengths
+    assert "us./global. only for GPT-5.6 Sol and GPT-5.5" in strengths
     assert "For GPT-5.6, runtime does not support server-side tool use" in constraints
     # The GPT-5.6 cards (read 2026-11-08) document non-streaming JSON Schema on
     # Responses/Chat Completions; the sentence must not deny structured outputs
@@ -1064,7 +1067,7 @@ def test_gpt6_unsupported_geo_profile_falls_back_without_fabricated_id(
 
 
 def test_active_catalog_contains_gpt6_profile_metadata_and_current_provenance():
-    assert OPENAI_CATALOG["verified_at"] == "2026-11-10"
+    assert OPENAI_CATALOG["verified_at"] == "2026-12-29"
     for model_key, _ in _GPT6_MODELS:
         catalog_key = oai._SOURCE_MODEL_KEYS[model_key]
         assert set(OPENAI_CATALOG["models"][catalog_key]["inference_profiles"]) == {
@@ -1712,8 +1715,8 @@ def test_g02_evidence_driven_fallback_skips_unevidenced_newer_models():
 
 def test_g02_vision_requirement_selects_the_evidenced_candidate():
     # image_input_vision is evidenced on the gpt-5.4 card, so the same model is
-    # selected with a native claim; terra/luna (no vision evidence) are never
-    # claimed native.
+    # selected with a native claim. The GPT-5.6 Terra card lists image input too
+    # (re-read 2026-12-29), so a Terra source keeps its same-model target.
     rec = _recommend(
         _workload(
             requirements={"critical_features": ["image_input_vision"]},
@@ -1726,7 +1729,7 @@ def test_g02_vision_requirement_selects_the_evidenced_candidate():
         _workload(source={"model_ids": ["gpt-5.6-terra"]},
                   requirements={"critical_features": ["image_input_vision"]})
     )
-    assert terra["primary_model"] != "openai.gpt-5.6-terra"
+    assert terra["primary_model"] == "openai.gpt-5.6-terra"
     assert "image_input_vision" in terra["compatibility"]["native"]
 
 
@@ -1964,7 +1967,14 @@ def test_tier_map_falls_back_across_tiers_on_capability_evidence():
     # (2026-08-21 same-model-first change).
     from model_recommendation import load_openai_catalog
     from openai_model_recommendation import _catalog_model_for_path
-    catalog = load_openai_catalog()
+    catalog = copy.deepcopy(load_openai_catalog())
+    # Haiku 4.5 carries reasoning since its card was re-read (2026-12-29); strip it in a copy
+    # so the first candidate still lacks the critical feature.
+    haiku = catalog["models"]["anthropic_claude_haiku_4_5"]
+    haiku["capabilities"] = [c for c in haiku["capabilities"] if c != "reasoning"]
+    for row in haiku["paths"].values():
+        if row.get("capabilities"):
+            row["capabilities"] = [c for c in row["capabilities"] if c != "reasoning"]
     hit, unmet = _catalog_model_for_path(
         catalog, "runtime_converse", detected_features=[],
         requirements={"critical_features": ["reasoning"]},
@@ -2125,17 +2135,17 @@ def test_mantle_preference_without_selector_fails_closed_for_every_source(prefer
     assert not any(o["api_path"].startswith("mantle_") for o in rec["decision_options"])
 
 
-# Astra caching evidence (catalog per-path rows): runtime_openai_responses and
-# runtime_openai_chat carry prompt_caching; on Mantle only Responses does. The
-# invariant: a required cache is checked on the API actually selected.
+# Astra caching evidence (catalog per-path rows): the card (re-read 2026-12-29) lists
+# implicit caching on every runtime API and on both Mantle APIs. The invariant: a
+# required cache is checked on the API actually selected.
 @pytest.mark.parametrize("region", ["us-east-1", "us-west-2"])
 @pytest.mark.parametrize("surface,extra,expected", [
     ("chat_completions", {}, "runtime_openai_chat"),
     ("responses", {}, "runtime_openai_responses"),
-    ("chat_completions", {"mantle_selector": "projects"}, None),
+    ("chat_completions", {"mantle_selector": "projects"}, "mantle_openai_chat"),
     ("responses", {"mantle_selector": "server_side_tools"}, "mantle_openai_responses"),
     ("responses", {"preferred_api_path": "mantle_openai_chat",
-                   "mantle_selector": "projects"}, None),
+                   "mantle_selector": "projects"}, "mantle_openai_chat"),
     ("chat_completions", {"preferred_api_path": "mantle_openai_responses",
                           "mantle_selector": "server_side_tools"}, "mantle_openai_responses"),
 ])
@@ -2619,6 +2629,29 @@ def test_gpt54_chat_source_with_structured_output_does_not_claim_it_on_gpt54_cha
 # --- Haiku 5.5 as the Luna Converse fallback: profiles, sampling (review on #600) --------------
 
 
+def _luna_without_vision():
+    """The GPT-5.6 Luna card lists image input (re-read 2026-12-29), so a vision workload now keeps
+    Luna. These tests exercise the Haiku 5.5 Converse fallback itself, so they remove Luna's vision
+    evidence in a copy of the catalog to keep Luna short of the critical feature."""
+    catalog = copy.deepcopy(OPENAI_CATALOG)
+    luna = catalog["models"]["openai_gpt_5_6_luna"]
+    luna["capabilities"] = [c for c in luna["capabilities"] if c != "image_input_vision"]
+    return catalog
+
+
+def test_luna_with_vision_evidence_keeps_its_same_model_target():
+    rec = _recommend(
+        _workload(
+            source={"model_ids": ["gpt-5.6-luna"]},
+            requirements={"governance": ["guardrails"], "critical_features": ["image_input_vision"],
+                          "data_residency": "global_allowed"},
+        ),
+        region="us-east-1",
+    )
+    assert rec["primary_model"] == "openai.gpt-5.6-luna"
+    assert "image_input_vision" in rec["compatibility"]["native"]
+
+
 def test_luna_governance_global_allowed_resolves_a_haiku_5_5_profile():
     # inference_profiles must hold SOURCE regions, not profile ids: with governance, vision and
     # worldwide routing allowed in us-east-1, the Converse fallback is Haiku 5.5 on its Global profile.
@@ -2629,6 +2662,7 @@ def test_luna_governance_global_allowed_resolves_a_haiku_5_5_profile():
                           "data_residency": "global_allowed"},
         ),
         region="us-east-1",
+        catalog=_luna_without_vision(),
     )
     assert rec["primary_model"].endswith("anthropic.claude-haiku-5-5")
     assert rec["invocation_model_id"] == "global.anthropic.claude-haiku-5-5"
@@ -2656,6 +2690,7 @@ def test_haiku_5_5_fallback_removes_sampling_instead_of_moving_it_to_converse():
             detected_features=["sampling_params"],
         ),
         region="us-east-1",
+        catalog=_luna_without_vision(),
     )
     assert rec["primary_model"].endswith("anthropic.claude-haiku-5-5")
     assert "sampling_parameters_removed" in _codes(rec["blocks"])
@@ -2671,6 +2706,7 @@ def test_haiku_5_5_sampling_removal_does_not_claim_thinking_is_required():
             detected_features=["sampling_params"],
         ),
         region="us-east-1",
+        catalog=_luna_without_vision(),
     )
     assert rec["primary_model"].endswith("anthropic.claude-haiku-5-5")
     finding = next(f for f in rec["blocks"] if f["code"] == "sampling_parameters_removed")
@@ -2735,12 +2771,15 @@ def test_the_tier_target_leads_for_a_cheap_source_whatever_the_priority(priority
 
 def test_a_capability_filter_can_still_select_a_later_candidate_than_the_tier_target():
     """The tier target is the first candidate, not a guarantee: the model-recommend guide says so, and this keeps it honest."""
+    catalog = _luna_without_vision()  # the Luna card now lists image input; strip it to keep the premise
+
     def has_vision(key):
-        path = OPENAI_CATALOG["models"][key]["paths"]["runtime_openai_responses"]
-        return "image_input_vision" in (path.get("capabilities") or OPENAI_CATALOG["models"][key].get("capabilities") or {})
+        path = catalog["models"][key]["paths"]["runtime_openai_responses"]
+        return "image_input_vision" in (path.get("capabilities") or catalog["models"][key].get("capabilities") or {})
     assert not has_vision("openai_gpt_5_6_luna") and has_vision("openai_gpt_6_1_sol")  # the premise: Luna has no vision evidence, Sol does
-    plain = _recommend(_workload(source={"model_ids": ["gpt-4.1-mini"]}))
-    vision = _recommend(_workload(source={"model_ids": ["gpt-4.1-mini"]}, detected_features=["image_input_vision"]))
+    plain = _recommend(_workload(source={"model_ids": ["gpt-4.1-mini"]}), catalog=catalog)
+    vision = _recommend(_workload(source={"model_ids": ["gpt-4.1-mini"]}, detected_features=["image_input_vision"]),
+                        catalog=catalog)
     assert (plain["primary_model"], vision["primary_model"]) == ("openai.gpt-5.6-luna", "openai.gpt-6.1-sol")
 
 

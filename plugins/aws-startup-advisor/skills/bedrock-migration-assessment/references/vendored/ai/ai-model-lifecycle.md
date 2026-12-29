@@ -133,7 +133,7 @@ Per-model facts read from each Bedrock model card on 2026-10-26 (Model Details, 
 
 Table notes (all from the cited cards unless stated):
 
-1. Sonnet 5.5 inference profiles on `bedrock-runtime`: Geo `us.` / `eu.` / `au.`, Global `global.`; the bare ID is also the `bedrock-mantle` ID.
+1. Sonnet 5.5 inference profiles on `bedrock-runtime`: Geo `us.` / `ca.` / `eu.` / `au.` / `jp.`, Global `global.`; the bare ID is the in-Region runtime ID in `eu-west-2` only and also the `bedrock-mantle` ID (re-read 2026-12-29).
 2. Sonnet 5 inference profiles: Geo `us.` / `eu.` / `au.` / `in.`, Global `global.`.
 3. Haiku 4.5 on `bedrock-runtime` requires a Geo (`us.` / `eu.` / `au.` / `jp.` / `in.`) or Global (`global.`) inference-profile prefix on this dated ID — the card states the bare ID is not supported for on-demand throughput there; `bedrock-mantle` uses `anthropic.claude-haiku-4-5`.
 4. GPT-6 Luna on `bedrock-runtime` requires `us.openai.gpt-6-luna` or `global.openai.gpt-6-luna`; the bare ID is the `bedrock-mantle` ID. Converse accepts `text` and `image` user content blocks only (no `document`).

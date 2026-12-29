@@ -150,7 +150,7 @@ Constraints that still break naive assumptions:
 2. **The endpoints take different model-id forms.** Mantle takes the bare `openai.gpt-5.6-*` id and has no CRIS;
    `bedrock-runtime` takes ONLY a CRIS inference-profile id (`us.` or `global.` prefixed; Terra and Luna also have `in.` for India Regions and `us-gov.` for GovCloud) and has no
    in-region form. `bedrock:ListInferenceProfiles` returns the CRIS profiles (5.6, and `us.`/`global.` for
-   GPT-5.5 / GPT-5.4 per their cards); it never returns the bare mantle ids.
+   GPT-5.5 / GPT-5.4 per their cards, plus `us-gov.` for GPT-5.4 in GovCloud); it never returns the bare mantle ids.
 3. **API surfaces differ by endpoint.** The 5.6 cards list `Responses`, `Chat Completions`, `Invoke`, and
    `Converse` as supported APIs, with runtime-side feature splits (cards read 2026-11-08): **Guardrails and
    application inference profiles are Converse-only; implicit prompt caching applies on all four APIs and explicit
@@ -274,8 +274,8 @@ re-verified 2026-11-06):
 
 GPT-5.6 Terra and Luna reached AWS GovCloud (US-West, US-East) in August 2026 — newer than the rest of this matrix.
 
-**Astra runtime availability:** US Geo CRIS can be called from `us-east-1`, `us-east-2`, `us-west-1`,
-`us-west-2`, and `ca-central-1`. Global CRIS additionally supports `eu-central-1`, `eu-north-1`,
+**Astra runtime availability** (card re-read 2026-12-29): US Geo CRIS can be called from `us-east-1`, `us-east-2`, `us-west-1`,
+`us-west-2`, `ca-central-1`, and `ca-west-1`. Global CRIS additionally supports `eu-central-1`, `eu-north-1`,
 `eu-west-1`, `eu-west-2`, `eu-west-3`, `ap-northeast-1`, `ap-northeast-2`, `ap-northeast-3`,
 `ap-south-1`, `ap-southeast-1`, `ap-southeast-2`, and `sa-east-1`. No EU/India Geo profile or
 GovCloud region is listed on the Astra card. A Canada caller using US Geo still routes to the US.
@@ -284,7 +284,9 @@ Regions (every runtime Region on its card except `me-south-1`); it has no EU/Ind
 **GPT-6 Astra's mantle reach is us-east-1 and us-west-2; GPT-6 Sol, GPT-6 Luna, GPT-6.1 Sol, GPT-6.1 Terra, and GPT-6.3 Astra are us-east-1
 only.** All six additionally reach broad commercial regions via `bedrock-runtime` CRIS (`us.` / `global.`
 inference profiles), same as GPT-5.6 — a region outside the mantle matrix does not block the same-model path for
-any GPT-6 model, it just means using the runtime endpoint with a CRIS id.
+any GPT-6 model, it just means using the runtime endpoint with a CRIS id. The GPT-6 Sol, GPT-6 Luna and
+GPT-6.1 Sol cards (re-read 2026-12-29) list US Geo sources `us-east-1`, `us-east-2`, `us-west-1`, `us-west-2`,
+`ca-central-1` and `ca-west-1`; GPT-6 Sol and GPT-6 Luna also list Global CRIS from 31 commercial Regions.
 
 **GPT-5.6 additionally reaches most commercial regions via `bedrock-runtime` CRIS** (Geo `us.`, plus `in.` and
 `us-gov.` for Terra and Luna; Global `global.` inference profiles; the Sol card's runtime footprint spans 30+ regions). So a region outside the mantle
@@ -296,8 +298,9 @@ id, with the data-residency implications of cross-region routing.
 `ca-west-1`. Global CRIS (`global.openai.gpt-5.5` / `global.openai.gpt-5.4`) is listed in those six plus
 `mx-central-1`, every EU region (`eu-central-1/2`, `eu-north-1`, `eu-south-1/2`, `eu-west-1/2/3`), `ap-east-2`,
 `ap-northeast-1/2/3`, `ap-south-1/2`, `ap-southeast-1` through `-7`, `il-central-1`, `me-central-1`, `me-south-1`,
-`af-south-1` and `sa-east-1` (33 regions). No runtime in-region form, no EU/India Geo profile, and no GovCloud
-runtime row. So the mantle matrix is no longer a hard gate for GPT-5.5 / GPT-5.4; only a strictly in-region
+`af-south-1` and `sa-east-1` (33 regions). No runtime in-region form and no EU/India Geo profile. The GPT-5.4
+card (re-read 2026-12-29) also lists `us-gov.openai.gpt-5.4` for `us-gov-east-1` and `us-gov-west-1`; GPT-5.5
+has no GovCloud runtime row. So the mantle matrix is no longer a hard gate for GPT-5.5 / GPT-5.4; only a strictly in-region
 requirement outside the mantle matrix blocks the same-model path.
 
 Verify current footprints per model card / `aws___get_regional_availability` (AWS MCP Server) — the CRIS lists move faster than this file.
@@ -400,7 +403,8 @@ purpose. Long-context rates apply to all input and output tokens of a request ab
 
 For GPT-6.1 Terra, use its dedicated price table above and its model card's API-specific caching rules; do not inherit the GPT-5.6 prefix, breakpoint, or quota-exemption rules.
 
-Astra separately lists implicit and explicit caching on mantle Responses, with rates above.
+Astra separately lists implicit and explicit caching on mantle Responses, with rates above, and implicit
+caching on every runtime API and on mantle Chat Completions (card re-read 2026-12-29).
 Its card does not establish the GPT-5.6 minimum-prefix, breakpoint, or quota-exemption rules below.
 
 Listed as a supported feature on the GPT-5.6 Sol/Terra/Luna model cards and on all six GPT-6 model cards (Astra,

@@ -50,8 +50,11 @@ def test_in_and_us_gov_prefixes_are_scoped_to_the_models_the_registry_gives_them
               if m.get("provider") == "openai"}
     with_in = {k for k, m in models.items() if "in" in m.get("inference_profiles", {})}
     with_gov = {k for k, m in models.items() if "us-gov" in m.get("inference_profiles", {})}
-    assert with_in == with_gov == {"openai_gpt_5_6_terra", "openai_gpt_5_6_luna"}, \
+    assert with_in == {"openai_gpt_5_6_terra", "openai_gpt_5_6_luna"}, \
         "registry changed: update the prefix wording in openai-on-bedrock.md and this test"
+    assert with_gov == with_in | {"openai_gpt_5_4"}, \
+        "registry changed: update the prefix wording in openai-on-bedrock.md and this test"
+    assert "also lists `us-gov.openai.gpt-5.4`" in _text()
     text = _text()
     assert "Terra/Luna also `in.`, `us-gov.`" in text
     assert "Terra and Luna also have `in.` for India Regions and `us-gov.` for GovCloud" in text

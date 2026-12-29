@@ -2,10 +2,10 @@
   "schema_version": 2,
   "provider": "anthropic",
   "generated_from": "bedrock-model-registry.json (rendered by tools/build-model-catalogs.py; edit the registry, not this file)",
-  "verified_at": "2026-11-10",
+  "verified_at": "2026-12-29",
   "verified_region": "us-east-1",
-  "source": "Haiku 5.5: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html (read 2026-11-09). Opus 5.5: AWS Bedrock model card retrieved 2026-09-24, https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html. Other entries retain their explicitly dated evidence from the superseded 2026-07-21 catalog (removed; see git history). The runtime_messages path definition and its rows on claude_opus_5_5, claude_sonnet_5 and claude_haiku_4_5 were added from the three public model cards and https://docs.aws.amazon.com/bedrock/latest/userguide/inference-messages-api.html on 2026-11-07; earlier rows and their evidence are unchanged. Claude Sonnet 5.5 and OpenAI GPT-6.1 Terra: AWS model cards read 2026-11-10.",
-  "disclaimer": "Haiku 5.5 is the fast tier for new migrations; Haiku 4.5 remains an explicit alternative for workloads that must keep pre-5.5 behavior (tokenizer recount, thinking-history constraints). Point-in-time model-card evidence, not an account invocation. Re-probe the chosen model, API and inference profile in the target account and region. Opus 5.5 is Active, uses always-on adaptive thinking, and has no Batch tier. Global profiles are unavailable in GovCloud. Unchanged prior-generation entries retain their earlier evidence dates; Fable and Mythos are excluded from default selection. Opus 5.5 is the only Opus model in the automatic selection pool; older Opus snapshots and pricing records are historical references. The runtime in-region exception in eu-west-2 was verified 2026-10-03; the original catalog and other model evidence dates remain unchanged.",
+  "source": "Haiku 5.5: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html (read 2026-11-09). Opus 5.5: AWS Bedrock model card retrieved 2026-09-24, https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html. Other entries retain their explicitly dated evidence from the superseded 2026-07-21 catalog (removed; see git history). The runtime_messages path definition and its rows on claude_opus_5_5, claude_sonnet_5 and claude_haiku_4_5 were added from the three public model cards and https://docs.aws.amazon.com/bedrock/latest/userguide/inference-messages-api.html on 2026-11-07; earlier rows and their evidence are unchanged. Claude Sonnet 5.5 and OpenAI GPT-6.1 Terra: AWS model cards read 2026-11-10. verified_at 2026-12-29: every record re-checked against its current AWS model card; corrected Opus 5.5 in-Region Regions (eu-west-2, ap-northeast-2) and native structured outputs, Sonnet 5.5 ca./jp. profiles and eu-west-2 in-Region, and Haiku 4.5 reasoning. The GovCloud sources in the Opus 5.5 and Haiku 5.5 us. profiles are unchanged pending a decision (the cards mark GovCloud Geo Yes but list no GovCloud source Region).",
+  "disclaimer": "Haiku 5.5 is the fast tier for new migrations; Haiku 4.5 remains an explicit alternative for workloads that must keep pre-5.5 behavior (tokenizer recount, thinking-history constraints). Point-in-time model-card evidence, not an account invocation. Re-probe the chosen model, API and inference profile in the target account and region. Opus 5.5 is Active, uses always-on adaptive thinking, and has no Batch tier. Global profiles are unavailable in GovCloud. Unchanged prior-generation entries retain their earlier evidence dates; Fable and Mythos are excluded from default selection. Opus 5.5 is the only Opus model in the automatic selection pool; older Opus snapshots and pricing records are historical references. The Opus 5.5 runtime in-region route was verified in eu-west-2 on 2026-10-03 and, with ap-northeast-2 added, re-read on 2026-12-29 (Sonnet 5.5: eu-west-2, 2026-12-29); other model evidence dates remain as dated.",
   "paths": {
     "mantle_messages": {
       "sdk": "anthropic[bedrock]",
@@ -19,7 +19,7 @@
       ],
       "constraints": [
         "Bedrock Guardrails and runtime invocation logging are not available",
-        "Structured-output strategy is model-specific: Opus 5.5 rejects forced any/tool choice and disabled thinking; use auto tool choice or prompted JSON with application validation and bounded retries, without a native schema guarantee.",
+        "Structured-output strategy is model-specific: Opus 5.5 rejects forced any/tool choice and disabled thinking; use native structured outputs (output_config.format; card re-read 2026-12-29) or auto tool choice with application validation and bounded retries.",
         "Availability must be probed in the target account and region"
       ]
     },
@@ -36,7 +36,7 @@
       "constraints": [
         "Newer Claude models generally require a Global or geography-scoped CRIS inference profile",
         "Anthropic-specific request fields may require additionalModelRequestFields",
-        "Structured-output strategy is model-specific: Opus 5.5 rejects forced any/tool choice and disabled thinking; use auto tool choice or prompted JSON with application validation and bounded retries, without a native schema guarantee.",
+        "Structured-output strategy is model-specific: Opus 5.5 rejects forced any/tool choice and disabled thinking; use native structured outputs (output_config.format; card re-read 2026-12-29) or auto tool choice with application validation and bounded retries.",
         "Availability must be probed in the target account and region"
       ]
     },
@@ -53,7 +53,7 @@
       "constraints": [
         "Uses the Bedrock Anthropic version field rather than the first-party HTTP header",
         "Newer Claude models generally require a Global or geography-scoped CRIS inference profile",
-        "Structured-output strategy is model-specific: Opus 5.5 rejects forced any/tool choice and disabled thinking; use auto tool choice or prompted JSON with application validation and bounded retries, without a native schema guarantee.",
+        "Structured-output strategy is model-specific: Opus 5.5 rejects forced any/tool choice and disabled thinking; use native structured outputs (output_config.format; card re-read 2026-12-29) or auto tool choice with application validation and bounded retries.",
         "Availability must be probed in the target account and region"
       ]
     },
@@ -70,8 +70,8 @@
       ],
       "constraints": [
         "Default project only — Workspaces are available only with the Messages API on bedrock-mantle (https://docs.aws.amazon.com/bedrock/latest/userguide/workspaces.html, read 2026-11-07)",
-        "The model ID is a Global or geography-scoped CRIS inference profile except where the card lists a runtime in-region form (Opus 5.5 in eu-west-2; Sonnet 5 in eu-west-2, ap-northeast-2 and ap-southeast-1)",
-        "Structured-output strategy is model-specific: Opus 5.5 rejects forced any/tool choice and disabled thinking; use auto tool choice or prompted JSON with application validation and bounded retries, without a native schema guarantee.",
+        "The model ID is a Global or geography-scoped CRIS inference profile except where the card lists a runtime in-region form (Opus 5.5 in eu-west-2 and ap-northeast-2; Sonnet 5.5 in eu-west-2; Sonnet 5 in eu-west-2, ap-northeast-2 and ap-southeast-1)",
+        "Structured-output strategy is model-specific: Opus 5.5 rejects forced any/tool choice and disabled thinking; use native structured outputs (output_config.format; card re-read 2026-12-29) or auto tool choice with application validation and bounded retries.",
         "Availability must be probed in the target account and region"
       ]
     }
@@ -91,7 +91,7 @@
         "vision",
         "long_context"
       ],
-      "evidence": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html (retrieved 2026-09-24); runtime in-region eu-west-2 confirmed from the same model card on 2026-10-03.",
+      "evidence": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html (retrieved 2026-09-24); runtime in-region eu-west-2 confirmed from the same model card on 2026-10-03; eu-west-2 and ap-northeast-2 and native structured outputs re-read 2026-12-29.",
       "lifecycle_status": "active",
       "launch_date": "2026-09-22",
       "eol_no_sooner_than": "2027-09-22",
@@ -99,12 +99,13 @@
       "adaptive_thinking_only": true,
       "batch_supported": false,
       "forced_tool_choice_supported": false,
-      "native_structured_output_supported": false,
+      "native_structured_output_supported": true,
       "sampling_parameters_supported": false,
       "runtime_in_region_regions": [
-        "eu-west-2"
+        "eu-west-2",
+        "ap-northeast-2"
       ],
-      "runtime_in_region_verified_at": "2026-10-03",
+      "runtime_in_region_verified_at": "2026-12-29",
       "inference_profiles": {
         "us": [
           "us-east-1",
@@ -197,7 +198,7 @@
           "available": true,
           "model_id": "anthropic.claude-opus-5-5",
           "requires_cris": true,
-          "evidence": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html (read 2026-11-07): bedrock-runtime Messages supported; Geo ids us./eu./au./jp.anthropic.claude-opus-5-5, Global id global.anthropic.claude-opus-5-5; in-region bare id in eu-west-2 only"
+          "evidence": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html (read 2026-11-07): bedrock-runtime Messages supported; Geo ids us./eu./au./jp.anthropic.claude-opus-5-5, Global id global.anthropic.claude-opus-5-5; in-region bare id in eu-west-2 only at that read (eu-west-2 and ap-northeast-2 re-read 2026-12-29)"
         }
       }
     },
@@ -224,6 +225,10 @@
       "batch_supported": false,
       "forced_tool_choice_supported": false,
       "native_structured_output_supported": true,
+      "runtime_in_region_regions": [
+        "eu-west-2"
+      ],
+      "runtime_in_region_verified_at": "2026-12-29",
       "mantle_regions": [
         "us-gov-west-1"
       ],
@@ -233,6 +238,10 @@
           "us-east-2",
           "us-west-1",
           "us-west-2",
+          "ca-central-1",
+          "ca-west-1"
+        ],
+        "ca": [
           "ca-central-1",
           "ca-west-1"
         ],
@@ -249,6 +258,10 @@
         "au": [
           "ap-southeast-2",
           "ap-southeast-4"
+        ],
+        "jp": [
+          "ap-northeast-1",
+          "ap-northeast-3"
         ],
         "global": [
           "us-east-1",
@@ -301,7 +314,7 @@
           "requires_cris": true,
           "guardrails_supported": true,
           "prompt_caching_supported": true,
-          "evidence": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html (read 2026-11-10): Converse on bedrock-runtime via Geo (us./eu./au.) and Global CRIS; guardrails_supported and prompt_caching_supported true: the card lists Guardrails and explicit prompt caching on bedrock-runtime"
+          "evidence": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html (read 2026-11-10): Converse on bedrock-runtime via Geo (us./eu./au.; ca./jp. and the eu-west-2 in-region bare id added on re-read 2026-12-29) and Global CRIS; guardrails_supported and prompt_caching_supported true: the card lists Guardrails and explicit prompt caching on bedrock-runtime"
         },
         "runtime_invoke": {
           "available": true,
@@ -312,7 +325,7 @@
           "available": true,
           "model_id": "anthropic.claude-sonnet-5-5",
           "requires_cris": true,
-          "evidence": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html (read 2026-11-10): bedrock-runtime Messages supported; Geo ids us./eu./au.anthropic.claude-sonnet-5-5, Global id global.anthropic.claude-sonnet-5-5; no in-region form"
+          "evidence": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html (read 2026-11-10): bedrock-runtime Messages supported; Geo ids us./eu./au.anthropic.claude-sonnet-5-5, Global id global.anthropic.claude-sonnet-5-5; no in-region form at that read (re-read 2026-12-29: Geo adds ca./jp., bare id in-region in eu-west-2)"
         }
       }
     },
@@ -444,6 +457,7 @@
       "output_token_ceiling": 64000,
       "capabilities": [
         "tool_use",
+        "extended_thinking",
         "vision"
       ],
       "evidence": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-4-5.html (read 2026-11-17): bedrock-runtime has no In-Region support (the bare id is not supported on-demand); Geo source Regions us. (us-east-1, us-east-2, us-west-1, us-west-2, ca-central-1), eu. (eight EU Regions), au. (ap-southeast-2, ap-southeast-4, ap-southeast-6), jp. (ap-northeast-1, ap-northeast-3) and in. (ap-south-1, ap-south-2); Global from 33 commercial Regions (no GovCloud); bedrock-mantle Messages In-Region in us-east-1, us-east-2, us-west-2, us-gov-west-1, eu-north-1, eu-west-1, ap-northeast-1 and ap-southeast-4. The runtime table marks us-gov-west-1 and us-gov-east-1 Geo as supported, but no Geo table lists a GovCloud source Region and the card names no us-gov. id, so GovCloud is left out of the profile matrix (fail closed).",

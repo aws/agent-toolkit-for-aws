@@ -34,7 +34,7 @@
 
 † Claude Sonnet 5 is $2 / $10 (Global) and $2.20 / $11 (Geo, `us.`-prefixed) per 1M tokens — the June 30, 2026 launch rate became the standard price on Sep 1, 2026 (the scheduled $3 / $15 increase was cancelled; see `references/vendored/ai/bedrock-pricing-cache.md`). Prefer the `us.` inference-profile prefix for on-demand invoke. Sonnet 4.6 (`anthropic.claude-sonnet-4-6`) remains Active if the customer must stay on the 4.6 SKU.
 
-Claude Sonnet 5.5 facts (verified 2026-10-26 against its [Bedrock model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html)): Bedrock ID `anthropic.claude-sonnet-5-5`; Global profile `global.anthropic.claude-sonnet-5-5`; Geo profiles `us.` / `eu.` / `au.`; Active (launched 2026-09-28, EOL no sooner than 2027-09-28); 1M context, 128K max output; Global $2 / $10, Geo $2.20 / $11 per 1M tokens, cache read $0.10 Global / $0.11 Geo since Oct 7, 2026 (see the pricing cache). Forced `tool_choice` (`any` / named tool) is not supported — the card lists `auto` and `none` only; see the Capability Constraints table in `references/vendored/ai/ai-model-lifecycle.md`. No Batch rate is listed. agent-advisor's selectors use Sonnet 5.5 as the balanced default, and route workloads that disable thinking or use Batch to Sonnet 5 (the card's named fallback model); forced `tool_choice` needs a verified target, since Sonnet 5's support is still unverified; the recommendation below still names Sonnet 5 for the migration skills until they adopt the shared model registry (stage 4 of #566).
+Claude Sonnet 5.5 facts (verified 2026-10-26 against its [Bedrock model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html)): Bedrock ID `anthropic.claude-sonnet-5-5`; Global profile `global.anthropic.claude-sonnet-5-5`; Geo profiles `us.` / `ca.` / `eu.` / `au.` / `jp.`, and the bare ID as an in-Region runtime endpoint in `eu-west-2` only (profiles and in-Region re-read 2026-12-29); Active (launched 2026-09-28, EOL no sooner than 2027-09-28); 1M context, 128K max output; Global $2 / $10, Geo $2.20 / $11 per 1M tokens, cache read $0.10 Global / $0.11 Geo since Oct 7, 2026 (see the pricing cache). Forced `tool_choice` (`any` / named tool) is not supported — the card lists `auto` and `none` only; see the Capability Constraints table in `references/vendored/ai/ai-model-lifecycle.md`. No Batch rate is listed. agent-advisor's selectors use Sonnet 5.5 as the balanced default, and route workloads that disable thinking or use Batch to Sonnet 5 (the card's named fallback model); forced `tool_choice` needs a verified target, since Sonnet 5's support is still unverified; the recommendation below still names Sonnet 5 for the migration skills until they adopt the shared model registry (stage 4 of #566).
 
 Older Claude models — Claude 3.5 Haiku, Claude 3 Sonnet, Claude 3.5 Sonnet (v1/v2), Claude 3 Haiku, and Claude 3.7 Sonnet — are past EOL or within the 90-day exclusion window. Do **not** recommend them as migration targets. See `references/vendored/ai/ai-model-lifecycle.md` for authoritative status (recomputed each run).
 
@@ -83,7 +83,8 @@ def handle_request(prompt: str) -> str:
 `client.messages.create(...)` is unchanged except for the model ID: use a supported `global.`
 or Geo (`us.`/`eu.`/`au.`/`jp.`) inference-profile ID from Step 1 (for example
 `global.anthropic.claude-sonnet-5`). Use the bare `anthropic.claude-*` ID only where the model
-card documents an in-region runtime endpoint (today the `eu-west-2` Opus 5.5 route below).
+card documents an in-region runtime endpoint (today the Opus 5.5 routes in `eu-west-2` and
+`ap-northeast-2`, and Sonnet 5.5 in `eu-west-2`).
 
 Response parsing keeps the native shape: select text blocks by `type == "text"`, never by
 position, because thinking and tool-use blocks can appear first.
@@ -179,18 +180,19 @@ string `api_key`, the bare `anthropic.claude-*` model ID in a Mantle-listed Regi
 `bedrock-mantle:*` IAM instead of `bedrock:InvokeModel*`. API continuity alone never selects Mantle;
 the Runtime lane above already keeps the Anthropic SDK.
 
-## Opus 5.5 target contract (verified 2026-09-24)
+## Opus 5.5 target contract (verified 2026-09-24; model card re-read 2026-12-29)
 
 The [AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html) identifies `anthropic.claude-opus-5-5` as
 Active, with a 1M-token context window and 128K maximum output. On `bedrock-runtime`,
-use a supported Geo or Global inference profile, or the bare ID in `eu-west-2`
-(runtime in-region availability verified 2026-10-03). Other runtime regions require CRIS. `global.` requires
+use a supported Geo or Global inference profile, or the bare ID in `eu-west-2` or
+`ap-northeast-2` (runtime in-region availability re-read 2026-12-29). Other runtime regions require CRIS. `global.` requires
 permission to route worldwide and is unavailable in GovCloud. Geo profiles are `us.`,
 `eu.`, `au.`, and `jp.`; use the model card's source-region matrix, not a guessed prefix.
 
 For **Mantle Messages**, the bare ID is supported only in `us-east-1`, `ap-southeast-4`,
-and `us-gov-west-1`. The London runtime in-region path uses the commercial
-$4.40/$22 per 1M input/output rate (AWS Price List verified 2026-10-03). Probe the selected API/profile
+and `us-gov-west-1`. The London and Seoul runtime in-region paths use the commercial
+$4.40/$22 per 1M input/output rate (AWS Price List verified 2026-10-03 for London and
+2026-12-29 for Seoul). Probe the selected API/profile
 in the actual account; catalog availability is not proof of account access.
 
 Thinking is always adaptive and cannot be disabled. Use `output_config.effort`
@@ -206,10 +208,10 @@ use `references/vendored/ai/bedrock-pricing-cache.md`.
 
 **Structured output:** Opus 5.5 rejects forced `tool_choice` types `any` and `tool`
 (including Converse `toolChoice.tool`) because thinking cannot be disabled. It also
-rejects assistant prefill and supplies no native schema guarantee. Use automatic tool
-choice or prompted JSON with application schema validation and a bounded retry policy;
-return an explicit failure if validation cannot be satisfied. If a model-enforced
-schema guarantee is mandatory, select another verified compatible target explicitly.
+rejects assistant prefill. The model card lists native structured outputs on
+`bedrock-runtime` and `bedrock-mantle` (re-read 2026-12-29): use `output_config.format`, or
+automatic tool choice with application schema validation, and return an explicit failure
+if validation cannot be satisfied.
 Do not substitute Opus 4.8 as an automatic fallback.
 
 ## Haiku 5.5 target contract (verified 2026-10-27)
