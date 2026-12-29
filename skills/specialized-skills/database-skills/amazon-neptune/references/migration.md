@@ -271,8 +271,9 @@ RETURN node.name
 # Neo4j triggers fire on write events
 # Neptune equivalent: enable Neptune Streams and process with Lambda
 
-# Enable streams on cluster (one-time setup)
-# aws neptune modify-db-cluster --enable-cloudwatch-logs-exports '["audit"]'
+# Enable streams on cluster (one-time setup): set neptune_streams=1 in the
+# cluster's custom DB cluster parameter group, then reboot all instances in the
+# cluster through change control. CloudWatch log exports do not enable Streams.
 
 # Lambda processes stream events
 def handle_neptune_stream(event, context):

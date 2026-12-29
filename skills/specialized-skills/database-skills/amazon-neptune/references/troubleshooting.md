@@ -244,7 +244,8 @@ def handler(event, context):
 ### Symptom: Neptune Serverless not scaling up fast enough
 
 Serverless scales based on Neptune Capacity Units (NCUs). Set
-`MinNCUs` and `MaxNCUs` appropriately for your workload.
+`MinCapacity` and `MaxCapacity` (in NCUs) appropriately for your workload.
+A higher `MinCapacity` scales up faster from idle.
 
 ```bash
 aws neptune modify-db-cluster \
@@ -252,6 +253,43 @@ aws neptune modify-db-cluster \
   --serverless-v2-scaling-configuration MinCapacity=1,MaxCapacity=8 \
   --apply-immediately
 ```
+
+---
+
+## Storage growth issues
+
+### Symptom: `VolumeBytesUsed` keeps growing on a cluster with Neptune Streams
+
+Dictionary garbage collection (GC) cleans up unused dictionary entries for
+property graph data in the background. It frees index space for new inserts,
+which slows `VolumeBytesUsed` growth, but it does not shrink `VolumeBytesUsed`.
+
+- GC is available from engine 1.4.3.0. Before engine 1.4.8.0, it worked only on clusters without `neptune_streams`:
+  Neptune disabled it automatically while Streams was enabled or unexpired
+  Streams data existed. On those versions, upgrading to 1.4.8.0 or later is the
+  fix, not disabling Streams.
+- Enable GC with the `neptune_lab_mode` cluster parameter, for example
+  `DictionaryGCMode=soft_delete,DictionaryGCConcurrency=2` (modes: `disabled`,
+  `soft_delete`, `enabled`; concurrency 1-16). Run `soft_delete` for a while
+  before `enabled`. Setting `neptune_lab_mode` replaces the whole value, so
+  carry over any lab-mode flags the cluster already has.
+- `neptune_lab_mode` is static on every instance. A writer reboot activates
+  GC; reboot each reader too, or GC is off after a failover to that reader.
+  These reboots are production-impacting; the agent does not execute them.
+  Hand them to the user's change-control process.
+- Confirm the mode with the `/status` endpoint (`labMode.DictionaryGC`). GC
+  pauses during bulk loads, when freeable memory is under 15 GB, or when
+  `UndoLogListSize` exceeds 1,000,000, and it competes with queries for writer
+  CPU, buffer cache, and I/O.
+- The engine version, modes, concurrency range, and pause conditions above are
+  from the
+  [dictionary garbage collection](https://docs.aws.amazon.com/neptune/latest/userguide/storage-gc.html)
+  page and the
+  [1.4.8.0 release notes](https://docs.aws.amazon.com/neptune/latest/userguide/engine-releases-1.4.8.0.html);
+  verify them there. The dictionary GC page is authoritative for the Streams
+  change: the lab mode section the release notes link to still says GC needs
+  Streams disabled. Check a cluster's version with
+  `aws neptune describe-db-clusters --db-cluster-identifier <id> --query 'DBClusters[0].EngineVersion'`.
 
 ---
 

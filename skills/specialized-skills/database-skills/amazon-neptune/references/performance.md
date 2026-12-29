@@ -22,9 +22,12 @@ is 20 GB, use at least a db.r6g.2xlarge (64 GB RAM).
 |---|---|---|
 | Traffic pattern | Spiky, unpredictable | Steady, predictable |
 | Cold start tolerance | Yes | N/A |
-| Cost at low utilization | Lower (scales to ~0) | Higher (always-on) |
+| Cost at low utilization | Lower (scales down to `MinCapacity`, minimum 1 NCU; never to zero) | Higher (always-on) |
 | Latency predictability | Variable | Consistent |
 | Max capacity | 128 NCUs | Instance-bound |
+
+The Serverless capacity limits here are from the Neptune Serverless
+[capacity-scaling](https://docs.aws.amazon.com/neptune/latest/userguide/neptune-serverless-capacity-scaling.html) page; verify the current range there.
 
 Use Serverless for: dev/test environments, infrequent batch jobs, new projects
 with unknown traffic.
@@ -104,8 +107,13 @@ g.V().hasLabel('Person').out('KNOWS').out('KNOWS').profile()
 
 ### Use Neptune Serverless for non-production
 
-Serverless scales to near-zero when idle. For dev/test clusters that run
-8 hours/day, cost is ~60-70% lower than always-on provisioned instances.
+When idle, Serverless scales down to the cluster's `MinCapacity`, never to
+zero: the lowest allowed minimum is 1.0 NCU (verify the current range on the
+capacity-scaling page), so an idle Serverless instance
+still bills at least 1 NCU-hour per hour, plus storage. Set `MinCapacity` low
+for dev/test clusters with long idle periods. To pay no compute at all while
+idle, stop the cluster (`stop-db-cluster`; storage is still billed, and Neptune
+restarts it automatically after seven days) or delete it after a final snapshot.
 
 ### Choose the right storage type
 

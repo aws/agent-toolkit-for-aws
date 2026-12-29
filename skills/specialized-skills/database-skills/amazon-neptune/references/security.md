@@ -16,6 +16,86 @@ Detailed security guidance for Amazon Neptune Database and Neptune Analytics.
 - Strongly recommended for ALL environments, including dev and test — do not skip it when helping a user stand up a non-production cluster. Enable with `--enable-iam-database-authentication` on the cluster. Requires SigV4-signed requests.
 - **Neptune Analytics**: IAM auth is always required (SigV4). No opt-out.
 
+## Tag-based access control for data-plane actions (Neptune Database)
+
+Tag-based access control (TBAC) limits `neptune-db:*` data-plane actions to
+clusters whose tags match the caller's tags, without listing cluster ARNs in
+every policy. It compares `aws:ResourceTag/<key>` on the cluster with
+`aws:PrincipalTag/<key>` on the IAM role, user, or federated session.
+
+Prerequisites: engine 1.2.0.0 or later, **IAM database authentication enabled
+on the cluster**, the same tag keys on the cluster (`aws neptune
+add-tags-to-resource`) and on the principals (`aws iam tag-role`, or SAML/OIDC
+session tags). Connections to a cluster without IAM auth bypass TBAC entirely.
+These prerequisites are from the
+[data-plane TBAC](https://docs.aws.amazon.com/neptune/latest/userguide/iam-data-tbac.html)
+page. Check a cluster with
+`aws neptune describe-db-clusters --db-cluster-identifier <id> --query 'DBClusters[0].[EngineVersion,IAMDatabaseAuthenticationEnabled]'`.
+
+Least-privilege allow, scoped by tag and query language:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Sid": "ReadWriteMatchingProject",
+    "Effect": "Allow",
+    "Action": [
+      "neptune-db:ReadDataViaQuery",
+      "neptune-db:WriteDataViaQuery",
+      "neptune-db:DeleteDataViaQuery"
+    ],
+    "Resource": "arn:aws:neptune-db:<region>:<account-id>:*/*",
+    "Condition": {"StringEquals": {
+      "aws:ResourceTag/Project": "${aws:PrincipalTag/Project}",
+      "neptune-db:QueryLanguage": "OpenCypher"
+    }}
+  }]
+}
+```
+
+Neptune always requires `DeleteDataViaQuery` for openCypher `SET` and Gremlin
+`property()`, because they can replace an existing value
+([query actions](https://docs.aws.amazon.com/neptune/latest/userguide/iam-data-access-policies.html#iam-data-query-actions)).
+Without it, every openCypher query with `SET` (including `MERGE ... ON CREATE
+SET`) and every Gremlin query with `property()` (including
+`addV().property(...)` creates) is denied; only openCypher `CREATE` and `MERGE`
+without `SET` still run. A read-only
+role keeps only `ReadDataViaQuery`.
+
+**Org-wide guardrail (optional).** An SCP can deny `neptune-db:*` when
+`aws:ResourceTag/<key>` on the cluster differs from `${aws:PrincipalTag/<key>}`,
+plus deny it when the cluster lacks the tag (a `Null` condition on
+`aws:ResourceTag/<key>`). Use a separate Deny statement per tag key: keys in
+one `StringNotEquals` block are ANDed, so a single block denies only when every
+key mismatches.
+
+**Prove such a guardrail in one non-production account before rolling it
+out.** The Neptune TBAC guide documents these tag keys for `neptune-db`
+actions, but the IAM Service Authorization Reference lists only
+`neptune-db:QueryLanguage` for the service. If the tag keys are not evaluated,
+both deny statements match every request and block all data-plane access.
+Attach the policy to one test role, confirm a tag-matched query succeeds and a
+mismatched one is denied, then widen it. The allow policy above fails safe in
+the same situation: it grants nothing.
+
+- Protect the tags. A principal that can change its own tags or the cluster's
+  tags bypasses TBAC. Deny `iam:TagRole`, `iam:TagUser`,
+  `rds:AddTagsToResource`, and `rds:RemoveTagsFromResource` for the
+  controlling keys to everyone but the tag administrators. With SAML/OIDC
+  session tags, whoever may call `sts:TagSession` sets `aws:PrincipalTag`, so
+  restrict `sts:TagSession` in each role's trust policy with `aws:RequestTag` /
+  `aws:TagKeys` conditions on the controlling keys.
+- A missing principal tag leaves `${aws:PrincipalTag/<key>}` with no value
+  (IAM [policy variables with no value](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_variables.html#policy-vars-no-value)):
+  the `StringEquals` allow grants nothing, and a `StringNotEquals` deny
+  matches and denies. The guardrail's untagged-cluster deny covers the resource
+  side.
+- Allow for propagation: cluster tag changes take about 5 minutes to reach
+  data-plane authorization, and IAM policy changes up to 10 minutes.
+- TBAC is cluster-level. It does not restrict individual vertices, edges, or
+  subgraphs.
+
 ## VPC isolation and public endpoints
 
 - Neptune Database is deployed inside a VPC. Use VPC endpoints, or enable public endpoints (with IAM auth — check the Neptune userguide "public endpoints" page for the minimum engine version). Never expose without IAM auth.

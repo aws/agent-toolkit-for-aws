@@ -155,6 +155,46 @@ discipline:
 - Enforce schema constraints in your application layer
 - Use a consistent naming convention (PascalCase for labels, camelCase for properties)
 
+### Discover the stored schema with `pg_schema`
+
+To see the schema the data actually has, use `neptune.graph.pg_schema()`. It
+returns node labels, edge labels, property data types per label, and
+`labelTriples` (`{~from, ~type, ~to}`: which node labels connect through which
+edge labels). Give the triples to an LLM that writes openCypher; the Graph
+Summary API does not return them.
+
+On Neptune Database (engine 1.4.8.0 or later, openCypher endpoint only), the
+computation is asynchronous:
+
+```cypher
+CALL neptune.graph.pg_schema.compute()   // start or resume; returns immediately
+CALL neptune.graph.pg_schema()           // read: schema, with schema.status.state and .progressPercentage
+CALL neptune.graph.pg_schema.stop()      // stop a running computation (state Stopped; compute() resumes it)
+```
+
+- `pg_schema()` needs `neptune-db:ReadDataViaQuery`. `compute()` and `stop()`
+  also need `neptune-db:WriteDataViaQuery`, and run only on the writer; readers
+  can read the replicated schema.
+- States are `NotStarted`, `InProgress` (partial results), `Completed`,
+  `Stopped`, `Failed`, and, from engine 1.5.0.0, `Paused` after a restart or
+  failover. Computation never resumes on its own: call `compute()` again.
+- The computation competes with queries on the writer. Start it with
+  `compute({concurrency: 1})` when traffic is high. Neptune rejects `compute()`
+  while a computation is `InProgress`, so to slow a running one, `stop()` it
+  and call `compute({concurrency: 1})` later. Neptune also
+  rejects `compute()` during a bulk load.
+- The schema does not update itself. Recompute after bulk loads or large
+  changes, and compare `lastComputedTimestamp` with your last load; deleted
+  labels and properties remain until the next full computation.
+- On multi-TB graphs, stop at 10-20% progress for a usable sample.
+- The engine minimums above are from the
+  [property graph schema](https://docs.aws.amazon.com/neptune/latest/userguide/access-graph-pg-schema.html)
+  page. Check a cluster's version with
+  `aws neptune describe-db-clusters --db-cluster-identifier <id> --query 'DBClusters[0].EngineVersion'`.
+
+On Neptune Analytics, `CALL neptune.graph.pg_schema()` computes the schema
+synchronously on every call; there is no `compute()` or `stop()`.
+
 ## Common Mistakes
 
 1. **Modeling like relational** — graph models optimize for traversal, not normalization.
