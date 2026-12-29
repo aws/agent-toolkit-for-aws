@@ -1,5 +1,14 @@
 # AWS Security Service Recommendations
 
+## Contents
+
+- [Scope and evidence](#scope-and-evidence)
+- [Read-only and disclosure boundaries](#read-only-and-disclosure-boundaries)
+- [Choose the workflow](#choose-the-workflow)
+- [Report and handoff](#report-and-handoff)
+- [Troubleshooting](#troubleshooting)
+- [Sources and provenance](#sources-and-provenance)
+
 Use only when selected by the [parent registry](SKILL.md). Factual configuration and
 findings requests keep their existing procedures, service severity and AttackSequence /
 Exposure-first ordering. This workflow selects protections and assesses scoped evidence;
@@ -171,8 +180,10 @@ independent evidence identifies the cause. Preserve account observations; mark o
 associated with a detector`** — GuardDuty is not enabled in this region. Treat as NOT
 ENABLED, not an error.
 
-**`ResourceNotFoundException` from `securityhub describe-hub`** — Security Hub CSPM is not
-enabled in this region. Treat as NOT ENABLED.
+**`InvalidAccessException` from `securityhub describe-hub` with a message stating that
+the account is not subscribed to AWS Security Hub** — Security Hub CSPM is not enabled in
+this region. Treat as NOT ENABLED. Any other `InvalidAccessException` or an unqualified
+`ResourceNotFoundException` is UNKNOWN unless independent evidence proves disablement.
 
 **`AccessDeniedException` from `inspector2 batch-get-account-status`** — Inspector has
 never been activated in this region, or the caller lacks `inspector2:BatchGetAccountStatus`.

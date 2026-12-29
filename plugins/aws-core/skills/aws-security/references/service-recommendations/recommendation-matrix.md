@@ -71,7 +71,7 @@ For scanner/coverage nuances, read [runtime and workload coverage](references/se
 | ECR repository with images | ECR rescan duration tuned to build cadence | Medium |
 | Any EKS cluster | GuardDuty `EKS_AUDIT_LOGS` | High |
 | EKS cluster on EC2 nodegroups | GuardDuty `RUNTIME_MONITORING` with `EKS_ADDON_MANAGEMENT` | High |
-| EKS cluster, Fargate profiles only | **Do not** recommend Runtime Monitoring — unsupported | n/a |
+| EKS cluster, Fargate profiles only | Verify current GuardDuty documentation for EKS Fargate Runtime Monitoring support before recommending it. If the current documentation shows it is unsupported, do not recommend Runtime Monitoring and use EKS audit log monitoring for threat visibility | n/a |
 | ECS cluster on Fargate | GuardDuty `RUNTIME_MONITORING` with `ECS_FARGATE_AGENT_MANAGEMENT` | High |
 | ECS cluster on EC2 | GuardDuty `RUNTIME_MONITORING`; the agent on the container instances follows the EC2 path per the guide's linked prerequisites, not an automated ECS setting | High |
 | Any EKS cluster | Security Lake `EKS_AUDIT` source | Medium |

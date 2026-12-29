@@ -55,7 +55,7 @@ GuardDuty uses a numeric 0–10 scale mapped to severity levels:
 
 **Key notes:**
 
-- Attack Sequence findings (type prefix `AttackSequence:`) are always Critical severity
+- Attack Sequence findings (type prefix `AttackSequence:`) are documented as Critical severity. Preserve the actual reported severity and flag any discrepancy rather than rewriting it
 - Severity is assigned by GuardDuty based on threat intelligence and behavior analysis
 - Severity may differ for the same finding type depending on context (e.g., known malicious IP vs unknown)
 
@@ -65,7 +65,7 @@ GuardDuty uses a numeric 0–10 scale mapped to severity levels:
 
 - **EKS_RUNTIME_MONITORING**: Legacy feature flag — only relevant for customers who enabled it before unified RUNTIME_MONITORING. Treat as edge case.
 - **Runtime Monitoring support changes over time.** Before assessing or recommending it, read the current GuardDuty Runtime Monitoring documentation for supported compute services, launch types, node/platform prerequisites, agent-management options and Region eligibility. Compare that current support matrix with the observed workload inventory and `list-coverage` results. If documentation cannot be read or workload eligibility cannot be verified, report applicability as UNKNOWN rather than relying on a remembered compute list.
-- **GuardDuty Malware Protection for S3**: Automatically scans newly uploaded objects in the selected buckets, and also supports on-demand scans of existing objects. It is separate from Malware Protection for EC2, which runs GuardDuty-initiated and on-demand scans of EBS volumes. Checked via `list-malware-protection-plans`. See [Malware Protection for S3](https://docs.aws.amazon.com/guardduty/latest/ug/gdu-malware-protection-s3.html).
+- **GuardDuty Malware Protection for S3**: Automatically scans newly uploaded objects in the selected buckets. It is separate from Malware Protection for EC2, which runs GuardDuty-initiated and on-demand scans of EBS volumes. Checked via `list-malware-protection-plans`. See [Malware Protection for S3](https://docs.aws.amazon.com/guardduty/latest/ug/gdu-malware-protection-s3.html).
 
 ## Output Sensitivity
 
