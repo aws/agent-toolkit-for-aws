@@ -2,7 +2,7 @@
 
 All commands are read-only. Run relevant sections in the assessed scope, reusing complete
 observations. External-access analyzers need regional evidence; unused-access findings do
-not vary by region. Preserve evidence states as defined in ../service-recommendations.md, including validated
+not vary by region. Preserve evidence states as defined in references/service-recommendations.md, including validated
 not-enabled responses. Parent-service enablement does not prove effective workload coverage.
 If a pass condition has no available read evidence, report it UNKNOWN or seek focused manual
 evidence; do not invent a check or label it passed. Apply the parent Skill's encryption,
@@ -93,7 +93,7 @@ aws guardduty list-coverage --detector-id <id> --region <region> \
 aws guardduty list-malware-protection-plans --region <region>
 
 # Organization posture. Both calls raise BadRequestException / InvalidInputException
-# from a non-admin account — see Troubleshooting in ../service-recommendations.md.
+# from a non-admin account — see Troubleshooting in references/service-recommendations.md.
 aws guardduty list-organization-admin-accounts --region <region>
 aws guardduty describe-organization-configuration --detector-id <id> --region <region>
 # ONLY when detailed account-level enumeration is explicitly requested.
@@ -117,7 +117,8 @@ Protection plans exist for the buckets identified as taking untrusted uploads.
 ## AWS Security Hub CSPM
 
 ```bash
-# Not enabled raises ResourceNotFoundException
+# Not enabled returns InvalidAccessException with a message stating that the account
+# is not subscribed to AWS Security Hub. Any other InvalidAccessException is UNKNOWN.
 aws securityhub describe-hub --region <region>
 
 # Which standards are on. FSBP is the baseline; layer others per requirement.
