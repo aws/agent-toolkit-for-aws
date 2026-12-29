@@ -1,5 +1,13 @@
 # Posture, correlation and investigation decisions
 
+## Contents
+
+- [Hub capability and producer coverage](#hub-capability-and-producer-coverage)
+- [Standards and recorder context](#standards-and-recorder-context)
+- [Investigation fit](#investigation-fit)
+- [Lake sources and consumers](#lake-sources-and-consumers)
+- [Identity-analysis context](#identity-analysis-context)
+
 Use the parent skill’s focused-recommendation rules. Load the [full workflow](references/service-recommendations.md) only for collection, broad review or cost reduction.
 Existing [enablement checks](references/service-recommendations/enablement-checks.md) retain collection and scoped negative-state rules.
 
@@ -101,10 +109,7 @@ The two capabilities that otherwise make an agent default to Security Lake are m
 CloudWatch path: supported AWS sources are normalized to OCSF by a built-in OCSF processor,
 and long-term storage routes to S3 Tables in Apache Iceberg format in the Log Archive
 account, with Object Lock and Glacier policies for immutability. There the Log Archive
-account is a storage sink only and runs no analytics workloads. CloudWatch pipelines carry no
-separate processing charge, but standard CloudWatch Logs ingestion and storage rates still
-apply and the metering point differs by source: CloudWatch Logs sources are metered before
-processing, third-party and S3 sources are classified as custom logs and metered after.
+account is a storage sink only and runs no analytics workloads. Verify current CloudWatch Logs pricing and source-specific metering in AWS pricing documentation before stating cost. Record whether separate pipeline processing charges and pre- or post-processing metering apply under the current terms; if they are not verified, report cost UNKNOWN.
 
 Known source conflict. Disclose it; do not resolve it silently. The SRA's Log Archive page
 places the CloudWatch delegated administrator in a dedicated Monitoring account within the

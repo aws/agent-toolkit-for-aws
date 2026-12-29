@@ -557,18 +557,31 @@ def test_context_and_output_limits_filter_candidates():
     assert all(option["model_key"] != "claude_haiku_4_5" for option in mantle["alternatives"])
 
 
-def test_thinking_requirement_filters_haiku():
-    # Default path is bedrock-runtime: Haiku 5.5 has extended_thinking and is the cost tier;
-    # Haiku 4.5 has no extended_thinking and is excluded.
+def test_thinking_requirement_keeps_haiku_4_5_eligible():
+    # Default path is bedrock-runtime: Haiku 5.5 has extended_thinking and is the cost tier.
+    # The Haiku 4.5 card lists "Reasoning: Supported" (re-read 2026-12-29), so Haiku 4.5 stays
+    # an alternative instead of being filtered out.
     rec = _recommend(_workload(requirements={"priority": "cost", "thinking_enabled": True}))
     assert rec["api_path"].startswith("runtime_")
     assert rec["model_identity"]["model_key"] == "claude_haiku_5_5"
-    assert all(option["model_key"] != "claude_haiku_4_5" for option in rec["alternatives"])
-    # On Mantle in us-east-1 Haiku 5.5 is not served and Haiku 4.5 has no extended_thinking,
-    # so thinking_enabled lands on Sonnet 5; the Haiku 4.5 exclusion is the real check.
+    assert "claude_haiku_4_5" in [option["model_key"] for option in rec["alternatives"]]
+    # On Mantle in us-east-1 Haiku 5.5 is not served, so the cost order lands on Haiku 4.5.
     mantle = _recommend(
         _workload(requirements={"priority": "cost", "thinking_enabled": True, "mantle_selector": "workspaces"})
     )
+    assert mantle["api_path"] == "mantle_messages"
+    assert mantle["model_identity"]["model_key"] == "claude_haiku_4_5"
+
+
+def test_thinking_requirement_filters_a_model_without_reasoning_evidence():
+    # The filter itself: with Haiku 4.5's reasoning evidence removed, thinking_enabled on Mantle
+    # skips it and lands on Sonnet 5.
+    catalog = copy.deepcopy(model_recommendation.load_catalog())
+    haiku = catalog["models"]["claude_haiku_4_5"]
+    haiku["capabilities"] = [c for c in haiku["capabilities"] if c != "extended_thinking"]
+    data = _input(_workload(requirements={"priority": "cost", "thinking_enabled": True,
+                                          "mantle_selector": "workspaces"}))
+    mantle = model_recommendation.recommend(data, catalog=catalog)["workloads"]["support-agent"]
     assert mantle["api_path"] == "mantle_messages"
     assert mantle["model_identity"]["model_key"] == "claude_sonnet_5"
     assert all(option["model_key"] != "claude_haiku_4_5" for option in mantle["alternatives"])
@@ -867,7 +880,7 @@ def test_input_and_output_match_schemas():
 def test_catalog_records_path_specific_ids_and_limits():
     catalog = model_recommendation.load_catalog()
 
-    assert catalog["verified_at"] == "2026-11-10"
+    assert catalog["verified_at"] == "2026-12-29"
     assert catalog["models"]["claude_haiku_5_5"]["paths"]["mantle_messages"]["model_id"] == "anthropic.claude-haiku-5-5"
     assert catalog["models"]["claude_haiku_5_5"]["paths"]["runtime_converse"]["requires_cris"] is True
     assert catalog["models"]["claude_haiku_5_5"]["context_window"] == 1000000

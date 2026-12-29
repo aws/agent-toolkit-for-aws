@@ -181,7 +181,7 @@ def is_mantle_model(model_id: str, region: str = "") -> bool:
     granting only `bedrock:InvokeModel` against a foundation-model ARN cannot
     authorize these bare IDs. Bare Opus 5.5 is a Mantle target only in the Regions
     the shared catalog lists for its Mantle Messages path (and, when the Region is not
-    known, it is assumed to be one); in a runtime in-region Region (eu-west-2) or any
+    known, it is assumed to be one); in a runtime in-region Region (eu-west-2, ap-northeast-2) or any
     other Region it is not a Mantle id.
     The `us.`/`in.`/`global.` prefixed forms use bedrock-runtime instead — for every
     proprietary GPT model, GPT-5.5/5.4 included (their model cards list `us.`/`global.`
@@ -191,7 +191,7 @@ def is_mantle_model(model_id: str, region: str = "") -> bool:
     if (mid.startswith("openai.gpt-5") or mid.startswith("openai.gpt-6")) and "oss" not in mid:
         return True
     if mid == model_catalog.OPUS_55_ID:
-        # Outside the Mantle Regions (and eu-west-2, a runtime in-region target) the bare id
+        # Outside the Mantle Regions (and the runtime in-region Regions eu-west-2 and ap-northeast-2) the bare id
         # is not invocable at all; it gets an inert foundation-model grant here, and
         # preflight_bedrock.probe_model blocks it with `inference_profile_required`.
         return not region or region in model_catalog.opus_55_mantle_regions()

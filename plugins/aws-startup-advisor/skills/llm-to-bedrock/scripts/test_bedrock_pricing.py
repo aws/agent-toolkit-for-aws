@@ -632,3 +632,28 @@ def test_malformed_opus_55_like_ids_still_fail_closed(model_id, monkeypatch):
     v = bp.lookup("us-east-1", model_id)
     assert v["available"] is False
     assert "Opus 5.5" in v["note"]
+
+
+@pytest.mark.parametrize("region, verified", [("eu-west-2", "2026-10-03"), ("ap-northeast-2", "2026-12-29")])
+def test_opus_55_in_region_rate_names_its_verified_region(region, verified):
+    # AWS Price List, AmazonBedrockFoundationModels: non-Global Standard 4.40/22.00 per 1M in both Regions.
+    v = bp.lookup(region, "anthropic.claude-opus-5-5")
+    assert v["available"] is True
+    assert (v["input_per_1k_usd"], v["output_per_1k_usd"]) == (0.0044, 0.022)
+    assert f"verified {verified}" in v["note"] and f"{region}, runtime-in-region" in v["note"]
+
+
+def test_opus_55_in_region_rate_fails_closed_for_a_catalog_region_without_a_verified_rate(monkeypatch):
+    monkeypatch.setattr(bp, "_OPUS55_RUNTIME_IN_REGION_REGIONS", frozenset({"eu-west-2", "ap-south-1"}))
+    monkeypatch.setattr(bp, "_OPUS55_IN_REGION_PRICED",
+                        frozenset(bp._OPUS55_IN_REGION_VERIFIED) & bp._OPUS55_RUNTIME_IN_REGION_REGIONS)
+    assert bp.lookup("ap-south-1", "anthropic.claude-opus-5-5")["available"] is False
+    assert bp.lookup("eu-west-2", "anthropic.claude-opus-5-5")["available"] is True
+
+
+def test_sonnet_55_bare_id_in_london_uses_the_in_region_price_list_rate():
+    # The bare id is the London in-Region runtime id (card re-read 2026-12-29); eu-west-2 Standard is 2.20/11.00.
+    london = bp.lookup("eu-west-2", "anthropic.claude-sonnet-5-5")
+    assert (london["input_per_1k_usd"], london["output_per_1k_usd"]) == (0.0022, 0.011)
+    assert "eu-west-2" in london["note"] and "verified 2026-12-29" in london["note"]
+    assert (bp.lookup("us-east-1", "anthropic.claude-sonnet-5-5")["input_per_1k_usd"]) == 0.002

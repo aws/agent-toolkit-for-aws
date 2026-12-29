@@ -136,7 +136,7 @@ def unavailable(note: str) -> dict:
 
 # AWS Price List API, AmazonBedrockFoundationModels, verified 2026-09-24.
 # servicename: Claude Opus 5.5 (Amazon Bedrock Edition). Prices are per 1K.
-# Runtime uses Geo/Global profiles, or the bare ID in eu-west-2 (verified 2026-10-03).
+# Runtime uses Geo/Global profiles, or the bare ID in a catalog runtime in-region Region.
 _OPUS55_ID = model_catalog.OPUS_55_ID
 # The version component that marks an Opus 5.5 id in any form (`anthropic.claude-opus-5-5`,
 # `us.anthropic.claude-opus-5-5`, ...). It is deliberately NOT the shorter `claude-opus-5`:
@@ -149,12 +149,16 @@ _OPUS55_MARKER = _OPUS55_ID.partition(".")[2]
 _OPUS55_PROFILE_REGIONS = model_catalog.opus_55_profile_regions()
 _OPUS55_MANTLE_REGIONS = model_catalog.opus_55_mantle_regions()
 _OPUS55_RUNTIME_IN_REGION_REGIONS = model_catalog.opus_55_runtime_in_region_regions()
+# In-region rates are verified per Region against the AWS Price List (AmazonBedrockFoundationModels
+# `<REGION>_{input,output}_tokens_standard`). A catalog in-region Region without an entry here fails closed.
+_OPUS55_IN_REGION_VERIFIED = {"eu-west-2": "2026-10-03", "ap-northeast-2": "2026-12-29"}
+_OPUS55_IN_REGION_PRICED = frozenset(_OPUS55_IN_REGION_VERIFIED) & _OPUS55_RUNTIME_IN_REGION_REGIONS
 
 
 def _opus55_pricing(region: str, model_id: str) -> dict:
     if model_id == _OPUS55_ID:
-        valid = region in _OPUS55_MANTLE_REGIONS | _OPUS55_RUNTIME_IN_REGION_REGIONS
-        prefix = "runtime-in-region" if region in _OPUS55_RUNTIME_IN_REGION_REGIONS else "mantle"
+        valid = region in _OPUS55_MANTLE_REGIONS | _OPUS55_IN_REGION_PRICED
+        prefix = "runtime-in-region" if region in _OPUS55_IN_REGION_PRICED else "mantle"
     else:
         prefix, _, base = model_id.partition(".")
         valid = base == _OPUS55_ID and region in _OPUS55_PROFILE_REGIONS.get(prefix, [])
@@ -167,7 +171,7 @@ def _opus55_pricing(region: str, model_id: str) -> dict:
         inp, output = 0.004, 0.020
     else:
         inp, output = 0.0044, 0.022
-    verified = "2026-10-03" if prefix == "runtime-in-region" else "2026-09-24"
+    verified = _OPUS55_IN_REGION_VERIFIED[region] if prefix == "runtime-in-region" else "2026-09-24"
     return {"available": True, "input_per_1k_usd": inp, "output_per_1k_usd": output,
             "note": f"AWS Price List API AmazonBedrockFoundationModels; verified {verified}; "
                     f"Standard tier, {region}, {prefix} inference; no Batch"}
