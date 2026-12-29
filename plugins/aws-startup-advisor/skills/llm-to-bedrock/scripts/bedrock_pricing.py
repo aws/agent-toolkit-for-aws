@@ -136,7 +136,7 @@ def unavailable(note: str) -> dict:
 
 # AWS Price List API, AmazonBedrockFoundationModels, verified 2026-09-24.
 # servicename: Claude Opus 5.5 (Amazon Bedrock Edition). Prices are per 1K.
-# Runtime uses Geo/Global profiles, or the bare ID in eu-west-2 (verified 2026-10-03).
+# Runtime uses Geo/Global profiles, or the bare ID in a catalog runtime in-region Region.
 _OPUS55_ID = model_catalog.OPUS_55_ID
 # The version component that marks an Opus 5.5 id in any form (`anthropic.claude-opus-5-5`,
 # `us.anthropic.claude-opus-5-5`, ...). It is deliberately NOT the shorter `claude-opus-5`:
