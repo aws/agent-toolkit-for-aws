@@ -84,7 +84,7 @@ def handle_request(prompt: str) -> str:
 or Geo (`us.`/`eu.`/`au.`/`jp.`) inference-profile ID from Step 1 (for example
 `global.anthropic.claude-sonnet-5`). Use the bare `anthropic.claude-*` ID only where the model
 card documents an in-region runtime endpoint (today the Opus 5.5 routes in `eu-west-2` and
-`ap-northeast-2`, and Sonnet 5.5 in `eu-west-2`).
+`ap-northeast-2`, and Sonnet 5.5 and Haiku 5.5 in `eu-west-2`).
 
 Response parsing keeps the native shape: select text blocks by `type == "text"`, never by
 position, because thinking and tool-use blocks can appear first.
@@ -214,9 +214,9 @@ automatic tool choice with application schema validation, and return an explicit
 if validation cannot be satisfied.
 Do not substitute Opus 4.8 as an automatic fallback.
 
-## Haiku 5.5 target contract (verified 2026-10-27)
+## Haiku 5.5 target contract (verified 2026-10-27; model card re-read 2026-12-28)
 
-The [AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html) lists `anthropic.claude-haiku-5-5` as Active, with **1M context** and **128K maximum output**. On `bedrock-runtime`, select a supported `us.`, `ca.`, `eu.`, `au.`, `jp.`, `in.`, or `global.` inference profile from the model card's source-region matrix (`in.` keeps requests in Mumbai and Hyderabad, [added 2026-12](https://aws.amazon.com/about-aws/whats-new/2026/12/bedrock-claude-haiku-india-cris/)); the bare ID has no in-region runtime endpoint. Global requires permission to route worldwide. `bedrock-mantle` uses the bare ID only in its listed regions. Verify the selected model/profile in the actual account before cutover.
+The [AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html) lists `anthropic.claude-haiku-5-5` as Active, with **1M context** and **128K maximum output**. On `bedrock-runtime`, select a supported `us.`, `ca.`, `eu.`, `au.`, `jp.`, `in.`, or `global.` inference profile from the model card's source-region matrix (`in.` keeps requests in Mumbai and Hyderabad, [added 2026-12](https://aws.amazon.com/about-aws/whats-new/2026/12/bedrock-claude-haiku-india-cris/)). The bare ID is an in-Region runtime endpoint only in `eu-west-2` (London); from any other Region use a Geo or Global profile. Global requires permission to route worldwide. `bedrock-mantle` uses the bare ID only in its listed regions. Verify the selected model/profile in the actual account before cutover.
 
 Follow the [Haiku 5.5 migration guide](https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide):
 
