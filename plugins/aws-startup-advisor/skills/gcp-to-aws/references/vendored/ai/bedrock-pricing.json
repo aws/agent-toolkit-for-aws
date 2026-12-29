@@ -114,7 +114,18 @@
           "cache_read": 0.11
         }
       },
-      "note": "Priced independently of Sonnet 5 (cache read differs). Only the Global and US Geo rows are published; other Geo prefixes are unverified."
+      "region_rates": {
+        "eu-west-2": {
+          "source": "AWS Price List API, service `AmazonBedrockFoundationModels`, region eu-west-2, usage types `EUW2-MP:EUW2_{input,output,cache_read}_tokens_standard-Units` for Claude Sonnet 5.5 (publication 2026-12-22)",
+          "verified_at": "2026-12-29",
+          "bare": {
+            "input": 2.2,
+            "output": 11.0,
+            "cache_read": 0.11
+          }
+        }
+      },
+      "note": "Priced independently of Sonnet 5 (cache read differs). Only the Global and US Geo rows are published; other Geo prefixes are unverified. The bare id is also the runtime in-Region id in eu-west-2 (model card re-read 2026-12-29), billed at the non-Global Standard rate 2.20/11.00/0.11 there per the eu-west-2 price list; that Region's rate carries its own region_rates source."
     },
     "anthropic.claude-sonnet-4-6": {
       "display_name": "Claude Sonnet 4.6",

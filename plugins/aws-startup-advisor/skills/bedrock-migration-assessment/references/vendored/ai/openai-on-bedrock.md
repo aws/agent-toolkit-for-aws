@@ -149,7 +149,7 @@ Constraints that still break naive assumptions:
 2. **The endpoints take different model-id forms.** Mantle takes the bare `openai.gpt-5.6-*` id and has no CRIS;
    `bedrock-runtime` takes ONLY a CRIS inference-profile id (`us.` or `global.` prefixed; Terra and Luna also have `in.` for India Regions and `us-gov.` for GovCloud) and has no
    in-region form. `bedrock:ListInferenceProfiles` returns the CRIS profiles (5.6, and `us.`/`global.` for
-   GPT-5.5 / GPT-5.4 per their cards); it never returns the bare mantle ids.
+   GPT-5.5 / GPT-5.4 per their cards, plus `us-gov.` for GPT-5.4 in GovCloud); it never returns the bare mantle ids.
 3. **API surfaces differ by endpoint.** The 5.6 cards list `Responses`, `Chat Completions`, `Invoke`, and
    `Converse` as supported APIs, with runtime-side feature splits (cards read 2026-11-08): **Guardrails and
    application inference profiles are Converse-only; implicit prompt caching applies on all four APIs and explicit

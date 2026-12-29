@@ -84,7 +84,9 @@ def test_resolver_and_delta_docs_list_every_gpt_6_model_and_scope_in_and_us_gov(
     assert len(gpt6) == 6
     assert "The six bare GPT-6 IDs" in resolver and all(f"`{mid}`" in resolver for mid in gpt6)
     assert "All six GPT-6 models (Astra, Sol, Luna, 6.1 Sol, 6.1 Terra, 6.3 Astra)" in delta
-    assert "for GPT-5.6 Terra and Luna only, `in.` in India Regions and `us-gov.` in GovCloud" in resolver
+    assert "for GPT-5.6 Terra and Luna only, `in.` in India Regions;" in resolver
+    # GPT-5.4's card lists us-gov.openai.gpt-5.4 (re-read 2026-12-29).
+    assert "`us-gov.` in GovCloud for GPT-5.6 Terra, GPT-5.6 Luna and GPT-5.4" in resolver
     assert "`in.openai.gpt-5.6-*` in India Regions" not in resolver
 
 

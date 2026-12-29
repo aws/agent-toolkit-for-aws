@@ -101,8 +101,8 @@ other provider/model.
 `openai.gpt-6-astra` / `-sol` / `-luna`, `openai.gpt-6.1-sol` / `-terra`, `openai.gpt-6.3-astra`, `openai.gpt-5.5` / `openai.gpt-5.4` with a
 runtime plan, or already `us.` / `in.` / `us-gov.` / `global.` prefixed): BOTH paths exist.** The bare id is the mantle form;
 `bedrock-runtime` serves these models through CRIS inference profiles (`us.openai.gpt-5.6-*` / `us.openai.gpt-6-*` /
-`us.openai.gpt-5.5` / `us.openai.gpt-5.4`; for GPT-5.6 Terra and Luna only, `in.` in India Regions and `us-gov.` in
-GovCloud; `global.openai.gpt-5.6-*` /
+`us.openai.gpt-5.5` / `us.openai.gpt-5.4`; for GPT-5.6 Terra and Luna only, `in.` in India Regions; `us-gov.` in
+GovCloud for GPT-5.6 Terra, GPT-5.6 Luna and GPT-5.4; `global.openai.gpt-5.6-*` /
 `global.openai.gpt-6-*` / `global.openai.gpt-5.5` / `global.openai.gpt-5.4`), which `list-inference-profiles` DOES
 return. Route on the plan's intent:
 
