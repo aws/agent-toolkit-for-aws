@@ -1508,7 +1508,7 @@ def test_agentic_workload_uses_trajectory_evaluation():
 # --- 11.5 Catalog and verification ----------------------------------------
 
 def test_context_requirement_beyond_every_catalog_window_requires_decision():
-    # 2M exceeds every cataloged window (GPT-5.6 is 1M as of 2026-08-21 — a 400K
+    # 2M exceeds every cataloged window (GPT-5.6 is 1.05M per its 2026-12-29 card — a 400K
     # requirement now legitimately passes, which an earlier version of this test
     # used as its probe value). This is the KNOWN-limit-too-small case; the
     # unknown-limit invariant has its own probe below.
@@ -1518,16 +1518,18 @@ def test_context_requirement_beyond_every_catalog_window_requires_decision():
 
 def test_unknown_limits_do_not_pass_hard_numeric_requirement():
     # Fail-closed invariant: an unknown catalog limit cannot satisfy a hard numeric
-    # need. output_token_ceiling is "unknown" on every entry as of 2026-08-21, so it
-    # probes the invariant the way min_context_tokens no longer can.
-    # GPT-5.6 Sol's output ceiling is still "unknown" (gpt-5.4/5.5 now carry 128000
-    # from their cards, so the same-model default would legitimately pass).
-    model = OPENAI_CATALOG["models"]["openai_gpt_5_6_sol"]
-    assert model["output_token_ceiling"] == "unknown"
-    rec = _recommend(_workload(source={"model_ids": ["gpt-5.6-sol"]},
-                               requirements={"expected_output_tokens": 100000}))
+    # need. Every OpenAI entry now carries a card-stated output ceiling, so the
+    # probe marks GPT-5.6 Sol's ceiling "unknown" in a copy of the catalog.
+    catalog = copy.deepcopy(OPENAI_CATALOG)
+    catalog["models"]["openai_gpt_5_6_sol"]["output_token_ceiling"] = "unknown"
+    workload = _workload(source={"model_ids": ["gpt-5.6-sol"]},
+                         requirements={"expected_output_tokens": 100000})
+    rec = _recommend(copy.deepcopy(workload), catalog=catalog)
     assert rec["decision_status"] == "decision_required"
     assert "unverified_capacity" in _codes(rec["blocks"])
+    # With the card's 128,000 ceiling the same request is not blocked on capacity.
+    assert OPENAI_CATALOG["models"]["openai_gpt_5_6_sol"]["output_token_ceiling"] == 128000
+    assert "unverified_capacity" not in _codes(_recommend(workload)["blocks"])
 
 
 def test_cris_only_path_with_unresolvable_residency_blocks_explicitly():
@@ -2852,3 +2854,13 @@ def test_reference_only_gpt_6_3_astra_is_catalogued_but_never_selected(source_id
     assert entry["paths"]["runtime_converse"]["model_id"] == "openai.gpt-6.3-astra"
     rec = _recommend(_workload(source={"model_ids": [source_id], "api_surface": "responses"}), region="us-east-1")
     assert rec["primary_model"] == "openai.gpt-6-astra"
+
+
+@pytest.mark.parametrize("key", ["openai_gpt_5_6_sol", "openai_gpt_5_6_terra", "openai_gpt_5_6_luna"])
+def test_gpt_5_6_limits_and_global_regions_follow_their_cards(key):
+    # Cards re-read 2026-12-29: 1,050,000-token context, 128,000 max output, and no
+    # mx-central-1 row in the bedrock-runtime availability table.
+    model = OPENAI_CATALOG["models"][key]
+    assert model["context_window"] == 1_050_000
+    assert model["output_token_ceiling"] == 128_000
+    assert "mx-central-1" not in model["inference_profiles"]["global"]
