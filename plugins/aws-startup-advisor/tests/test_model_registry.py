@@ -283,3 +283,40 @@ def test_sonnet_5_and_haiku_4_5_carry_their_card_region_facts(key):
     for path_id, path in record["paths"].items():
         if path_id.startswith("runtime_"):
             assert path["requires_cris"] is True, path_id
+
+
+# --- Model cards re-read 2026-12-29 (catalog verified_at refresh) ----------------------------------
+
+_US_6 = ["us-east-1", "us-east-2", "us-west-1", "us-west-2", "ca-central-1", "ca-west-1"]
+
+
+def test_anthropic_records_follow_their_2026_12_29_cards():
+    models = _registry()["models"]
+    opus = models["claude_opus_5_5"]
+    assert opus["runtime_in_region_regions"] == ["eu-west-2", "ap-northeast-2"]
+    assert opus["native_structured_output_supported"] is True
+    sonnet = models["claude_sonnet_5_5"]
+    assert sonnet["inference_profiles"]["ca"] == ["ca-central-1", "ca-west-1"]
+    assert sonnet["inference_profiles"]["jp"] == ["ap-northeast-1", "ap-northeast-3"]
+    assert sonnet["runtime_in_region_regions"] == ["eu-west-2"]
+    assert "reasoning" in models["claude_haiku_4_5"]["capabilities"]
+
+
+def test_openai_records_follow_their_2026_12_29_cards():
+    models = _registry()["models"]
+    for key in ("openai_gpt_6_sol", "openai_gpt_6_luna", "openai_gpt_6_1_sol"):
+        assert models[key]["inference_profiles"]["us"] == _US_6, key
+    for key in ("openai_gpt_6_sol", "openai_gpt_6_luna"):
+        assert len(models[key]["inference_profiles"]["global"]) == 31, key
+        assert {"eu-west-1", "ap-south-1", "mx-central-1"} <= set(models[key]["inference_profiles"]["global"])
+    astra = models["openai_gpt_6_astra"]
+    assert "ca-west-1" in astra["inference_profiles"]["us"]
+    assert "ca-west-1" in astra["inference_profiles"]["global"]
+    for path in ("runtime_converse", "runtime_openai_responses", "runtime_openai_chat"):
+        assert "ca-west-1" in astra["paths"][path]["supported_regions"], path
+        assert all("ca-west-1" in regions for regions in astra["paths"][path]["inference_profile_regions"].values())
+    assert astra["paths"]["runtime_converse"]["prompt_caching_supported"] is True
+    assert astra["paths"]["mantle_openai_chat"]["prompt_caching_supported"] is True
+    assert models["openai_gpt_5_4"]["inference_profiles"]["us-gov"] == ["us-gov-east-1", "us-gov-west-1"]
+    for key in ("openai_gpt_5_6_terra", "openai_gpt_5_6_luna"):
+        assert "image_input" in models[key]["capabilities"], key

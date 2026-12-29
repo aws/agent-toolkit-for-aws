@@ -2,9 +2,9 @@
   "schema_version": 2,
   "provider": "anthropic",
   "generated_from": "bedrock-model-registry.json (rendered by tools/build-model-catalogs.py; edit the registry, not this file)",
-  "verified_at": "2026-11-10",
+  "verified_at": "2026-12-29",
   "verified_region": "us-east-1",
-  "source": "Haiku 5.5: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html (read 2026-11-09). Opus 5.5: AWS Bedrock model card retrieved 2026-09-24, https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html. Other entries retain their explicitly dated evidence from the superseded 2026-07-21 catalog (removed; see git history). The runtime_messages path definition and its rows on claude_opus_5_5, claude_sonnet_5 and claude_haiku_4_5 were added from the three public model cards and https://docs.aws.amazon.com/bedrock/latest/userguide/inference-messages-api.html on 2026-11-07; earlier rows and their evidence are unchanged. Claude Sonnet 5.5 and OpenAI GPT-6.1 Terra: AWS model cards read 2026-11-10.",
+  "source": "Haiku 5.5: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html (read 2026-11-09). Opus 5.5: AWS Bedrock model card retrieved 2026-09-24, https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html. Other entries retain their explicitly dated evidence from the superseded 2026-07-21 catalog (removed; see git history). The runtime_messages path definition and its rows on claude_opus_5_5, claude_sonnet_5 and claude_haiku_4_5 were added from the three public model cards and https://docs.aws.amazon.com/bedrock/latest/userguide/inference-messages-api.html on 2026-11-07; earlier rows and their evidence are unchanged. Claude Sonnet 5.5 and OpenAI GPT-6.1 Terra: AWS model cards read 2026-11-10. verified_at 2026-12-29: every record re-checked against its current AWS model card; corrected Opus 5.5 in-Region Regions (eu-west-2, ap-northeast-2) and native structured outputs, Sonnet 5.5 ca./jp. profiles and eu-west-2 in-Region, and Haiku 4.5 reasoning. The GovCloud sources in the Opus 5.5 and Haiku 5.5 us. profiles are unchanged pending a decision (the cards mark GovCloud Geo Yes but list no GovCloud source Region).",
   "disclaimer": "Haiku 5.5 is the fast tier for new migrations; Haiku 4.5 remains an explicit alternative for workloads that must keep pre-5.5 behavior (tokenizer recount, thinking-history constraints). Point-in-time model-card evidence, not an account invocation. Re-probe the chosen model, API and inference profile in the target account and region. Opus 5.5 is Active, uses always-on adaptive thinking, and has no Batch tier. Global profiles are unavailable in GovCloud. Unchanged prior-generation entries retain their earlier evidence dates; Fable and Mythos are excluded from default selection. Opus 5.5 is the only Opus model in the automatic selection pool; older Opus snapshots and pricing records are historical references. The runtime in-region exception in eu-west-2 was verified 2026-10-03; the original catalog and other model evidence dates remain unchanged.",
   "paths": {
     "mantle_messages": {
@@ -99,12 +99,13 @@
       "adaptive_thinking_only": true,
       "batch_supported": false,
       "forced_tool_choice_supported": false,
-      "native_structured_output_supported": false,
+      "native_structured_output_supported": true,
       "sampling_parameters_supported": false,
       "runtime_in_region_regions": [
-        "eu-west-2"
+        "eu-west-2",
+        "ap-northeast-2"
       ],
-      "runtime_in_region_verified_at": "2026-10-03",
+      "runtime_in_region_verified_at": "2026-12-29",
       "inference_profiles": {
         "us": [
           "us-east-1",
@@ -224,6 +225,10 @@
       "batch_supported": false,
       "forced_tool_choice_supported": false,
       "native_structured_output_supported": true,
+      "runtime_in_region_regions": [
+        "eu-west-2"
+      ],
+      "runtime_in_region_verified_at": "2026-12-29",
       "mantle_regions": [
         "us-gov-west-1"
       ],
@@ -233,6 +238,10 @@
           "us-east-2",
           "us-west-1",
           "us-west-2",
+          "ca-central-1",
+          "ca-west-1"
+        ],
+        "ca": [
           "ca-central-1",
           "ca-west-1"
         ],
@@ -249,6 +258,10 @@
         "au": [
           "ap-southeast-2",
           "ap-southeast-4"
+        ],
+        "jp": [
+          "ap-northeast-1",
+          "ap-northeast-3"
         ],
         "global": [
           "us-east-1",
@@ -444,6 +457,7 @@
       "output_token_ceiling": 64000,
       "capabilities": [
         "tool_use",
+        "extended_thinking",
         "vision"
       ],
       "evidence": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-4-5.html (read 2026-11-17): bedrock-runtime has no In-Region support (the bare id is not supported on-demand); Geo source Regions us. (us-east-1, us-east-2, us-west-1, us-west-2, ca-central-1), eu. (eight EU Regions), au. (ap-southeast-2, ap-southeast-4, ap-southeast-6), jp. (ap-northeast-1, ap-northeast-3) and in. (ap-south-1, ap-south-2); Global from 33 commercial Regions (no GovCloud); bedrock-mantle Messages In-Region in us-east-1, us-east-2, us-west-2, us-gov-west-1, eu-north-1, eu-west-1, ap-northeast-1 and ap-southeast-4. The runtime table marks us-gov-west-1 and us-gov-east-1 Geo as supported, but no Geo table lists a GovCloud source Region and the card names no us-gov. id, so GovCloud is left out of the profile matrix (fail closed).",

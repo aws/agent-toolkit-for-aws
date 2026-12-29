@@ -632,3 +632,11 @@ def test_malformed_opus_55_like_ids_still_fail_closed(model_id, monkeypatch):
     v = bp.lookup("us-east-1", model_id)
     assert v["available"] is False
     assert "Opus 5.5" in v["note"]
+
+
+def test_opus_55_in_region_rate_is_only_reported_where_verified():
+    # The card lists Seoul In-Region (re-read 2026-12-29), but only the London rate is verified.
+    london = bp.lookup("eu-west-2", "anthropic.claude-opus-5-5")
+    assert london["available"] is True and london["input_per_1k_usd"] == 0.0044
+    seoul = bp.lookup("ap-northeast-2", "anthropic.claude-opus-5-5")
+    assert seoul["available"] is False

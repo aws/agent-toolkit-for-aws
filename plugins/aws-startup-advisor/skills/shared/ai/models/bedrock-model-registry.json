@@ -95,11 +95,12 @@
         ]
       },
       "forced_tool_choice_supported": false,
-      "native_structured_output_supported": false,
+      "native_structured_output_supported": true,
       "runtime_in_region_regions": [
-        "eu-west-2"
+        "eu-west-2",
+        "ap-northeast-2"
       ],
-      "runtime_in_region_verified_at": "2026-10-03",
+      "runtime_in_region_verified_at": "2026-12-29",
       "paths": {
         "mantle_messages": {
           "available": true,
@@ -249,6 +250,7 @@
       "output_token_ceiling": 64000,
       "capabilities": [
         "tool_calling",
+        "reasoning",
         "image_input"
       ],
       "inference_profiles": {
@@ -716,7 +718,8 @@
       },
       "capabilities": [
         "reasoning",
-        "tool_calling"
+        "tool_calling",
+        "image_input"
       ],
       "paths": {
         "mantle_openai_responses": {
@@ -827,7 +830,8 @@
       },
       "capabilities": [
         "reasoning",
-        "tool_calling"
+        "tool_calling",
+        "image_input"
       ],
       "paths": {
         "mantle_openai_responses": {
@@ -939,6 +943,10 @@
           "us-west-2",
           "ca-central-1",
           "ca-west-1"
+        ],
+        "us-gov": [
+          "us-gov-east-1",
+          "us-gov-west-1"
         ],
         "global": [
           "us-east-1",
@@ -1061,7 +1069,8 @@
           "us-east-2",
           "us-west-1",
           "us-west-2",
-          "ca-central-1"
+          "ca-central-1",
+          "ca-west-1"
         ],
         "global": [
           "us-east-1",
@@ -1069,6 +1078,7 @@
           "us-west-1",
           "us-west-2",
           "ca-central-1",
+          "ca-west-1",
           "eu-central-1",
           "eu-north-1",
           "eu-west-1",
@@ -1126,7 +1136,7 @@
             "image_input"
           ],
           "guardrails_supported": false,
-          "prompt_caching_supported": false
+          "prompt_caching_supported": true
         },
         "runtime_converse": {
           "available": true,
@@ -1138,6 +1148,7 @@
             "us-west-1",
             "us-west-2",
             "ca-central-1",
+            "ca-west-1",
             "eu-central-1",
             "eu-north-1",
             "eu-west-1",
@@ -1157,7 +1168,8 @@
               "us-east-2",
               "us-west-1",
               "us-west-2",
-              "ca-central-1"
+              "ca-central-1",
+              "ca-west-1"
             ],
             "global.openai.gpt-6-astra": [
               "us-east-1",
@@ -1165,6 +1177,7 @@
               "us-west-1",
               "us-west-2",
               "ca-central-1",
+              "ca-west-1",
               "eu-central-1",
               "eu-north-1",
               "eu-west-1",
@@ -1186,7 +1199,7 @@
             "structured_output_json"
           ],
           "guardrails_supported": true,
-          "prompt_caching_supported": false
+          "prompt_caching_supported": true
         },
         "runtime_openai_responses": {
           "available": true,
@@ -1200,6 +1213,7 @@
             "us-west-1",
             "us-west-2",
             "ca-central-1",
+            "ca-west-1",
             "eu-central-1",
             "eu-north-1",
             "eu-west-1",
@@ -1219,7 +1233,8 @@
               "us-east-2",
               "us-west-1",
               "us-west-2",
-              "ca-central-1"
+              "ca-central-1",
+              "ca-west-1"
             ],
             "global.openai.gpt-6-astra": [
               "us-east-1",
@@ -1227,6 +1242,7 @@
               "us-west-1",
               "us-west-2",
               "ca-central-1",
+              "ca-west-1",
               "eu-central-1",
               "eu-north-1",
               "eu-west-1",
@@ -1261,6 +1277,7 @@
             "us-west-1",
             "us-west-2",
             "ca-central-1",
+            "ca-west-1",
             "eu-central-1",
             "eu-north-1",
             "eu-west-1",
@@ -1280,7 +1297,8 @@
               "us-east-2",
               "us-west-1",
               "us-west-2",
-              "ca-central-1"
+              "ca-central-1",
+              "ca-west-1"
             ],
             "global.openai.gpt-6-astra": [
               "us-east-1",
@@ -1288,6 +1306,7 @@
               "us-west-1",
               "us-west-2",
               "ca-central-1",
+              "ca-west-1",
               "eu-central-1",
               "eu-north-1",
               "eu-west-1",
@@ -1322,13 +1341,42 @@
           "us-east-1",
           "us-east-2",
           "us-west-1",
-          "us-west-2"
+          "us-west-2",
+          "ca-central-1",
+          "ca-west-1"
         ],
         "global": [
           "us-east-1",
           "us-east-2",
           "us-west-1",
-          "us-west-2"
+          "us-west-2",
+          "ca-central-1",
+          "ca-west-1",
+          "eu-central-1",
+          "eu-central-2",
+          "eu-north-1",
+          "eu-south-1",
+          "eu-south-2",
+          "eu-west-1",
+          "eu-west-2",
+          "eu-west-3",
+          "ap-east-2",
+          "ap-northeast-1",
+          "ap-northeast-2",
+          "ap-northeast-3",
+          "ap-south-1",
+          "ap-south-2",
+          "ap-southeast-1",
+          "ap-southeast-2",
+          "ap-southeast-3",
+          "ap-southeast-4",
+          "ap-southeast-5",
+          "ap-southeast-6",
+          "ap-southeast-7",
+          "il-central-1",
+          "af-south-1",
+          "sa-east-1",
+          "mx-central-1"
         ]
       },
       "region_availability": {
@@ -1391,13 +1439,42 @@
           "us-east-1",
           "us-east-2",
           "us-west-1",
-          "us-west-2"
+          "us-west-2",
+          "ca-central-1",
+          "ca-west-1"
         ],
         "global": [
           "us-east-1",
           "us-east-2",
           "us-west-1",
-          "us-west-2"
+          "us-west-2",
+          "ca-central-1",
+          "ca-west-1",
+          "eu-central-1",
+          "eu-central-2",
+          "eu-north-1",
+          "eu-south-1",
+          "eu-south-2",
+          "eu-west-1",
+          "eu-west-2",
+          "eu-west-3",
+          "ap-east-2",
+          "ap-northeast-1",
+          "ap-northeast-2",
+          "ap-northeast-3",
+          "ap-south-1",
+          "ap-south-2",
+          "ap-southeast-1",
+          "ap-southeast-2",
+          "ap-southeast-3",
+          "ap-southeast-4",
+          "ap-southeast-5",
+          "ap-southeast-6",
+          "ap-southeast-7",
+          "il-central-1",
+          "af-south-1",
+          "sa-east-1",
+          "mx-central-1"
         ]
       },
       "region_availability": {
@@ -1460,7 +1537,9 @@
           "us-east-1",
           "us-east-2",
           "us-west-1",
-          "us-west-2"
+          "us-west-2",
+          "ca-central-1",
+          "ca-west-1"
         ],
         "global": [
           "us-east-1",
@@ -1546,6 +1625,10 @@
           "ca-central-1",
           "ca-west-1"
         ],
+        "ca": [
+          "ca-central-1",
+          "ca-west-1"
+        ],
         "eu": [
           "eu-central-1",
           "eu-central-2",
@@ -1559,6 +1642,10 @@
         "au": [
           "ap-southeast-2",
           "ap-southeast-4"
+        ],
+        "jp": [
+          "ap-northeast-1",
+          "ap-northeast-3"
         ],
         "global": [
           "us-east-1",
@@ -1601,6 +1688,10 @@
       "batch_supported": false,
       "forced_tool_choice_supported": false,
       "native_structured_output_supported": true,
+      "runtime_in_region_regions": [
+        "eu-west-2"
+      ],
+      "runtime_in_region_verified_at": "2026-12-29",
       "mantle_regions": [
         "us-gov-west-1"
       ],
@@ -2108,9 +2199,9 @@
       "header": {
         "schema_version": 2,
         "provider": "anthropic",
-        "verified_at": "2026-11-10",
+        "verified_at": "2026-12-29",
         "verified_region": "us-east-1",
-        "source": "Haiku 5.5: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html (read 2026-11-09). Opus 5.5: AWS Bedrock model card retrieved 2026-09-24, https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html. Other entries retain their explicitly dated evidence from the superseded 2026-07-21 catalog (removed; see git history). The runtime_messages path definition and its rows on claude_opus_5_5, claude_sonnet_5 and claude_haiku_4_5 were added from the three public model cards and https://docs.aws.amazon.com/bedrock/latest/userguide/inference-messages-api.html on 2026-11-07; earlier rows and their evidence are unchanged. Claude Sonnet 5.5 and OpenAI GPT-6.1 Terra: AWS model cards read 2026-11-10.",
+        "source": "Haiku 5.5: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html (read 2026-11-09). Opus 5.5: AWS Bedrock model card retrieved 2026-09-24, https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html. Other entries retain their explicitly dated evidence from the superseded 2026-07-21 catalog (removed; see git history). The runtime_messages path definition and its rows on claude_opus_5_5, claude_sonnet_5 and claude_haiku_4_5 were added from the three public model cards and https://docs.aws.amazon.com/bedrock/latest/userguide/inference-messages-api.html on 2026-11-07; earlier rows and their evidence are unchanged. Claude Sonnet 5.5 and OpenAI GPT-6.1 Terra: AWS model cards read 2026-11-10. verified_at 2026-12-29: every record re-checked against its current AWS model card; corrected Opus 5.5 in-Region Regions (eu-west-2, ap-northeast-2) and native structured outputs, Sonnet 5.5 ca./jp. profiles and eu-west-2 in-Region, and Haiku 4.5 reasoning. The GovCloud sources in the Opus 5.5 and Haiku 5.5 us. profiles are unchanged pending a decision (the cards mark GovCloud Geo Yes but list no GovCloud source Region).",
         "disclaimer": "Haiku 5.5 is the fast tier for new migrations; Haiku 4.5 remains an explicit alternative for workloads that must keep pre-5.5 behavior (tokenizer recount, thinking-history constraints). Point-in-time model-card evidence, not an account invocation. Re-probe the chosen model, API and inference profile in the target account and region. Opus 5.5 is Active, uses always-on adaptive thinking, and has no Batch tier. Global profiles are unavailable in GovCloud. Unchanged prior-generation entries retain their earlier evidence dates; Fable and Mythos are excluded from default selection. Opus 5.5 is the only Opus model in the automatic selection pool; older Opus snapshots and pricing records are historical references. The runtime in-region exception in eu-west-2 was verified 2026-10-03; the original catalog and other model evidence dates remain unchanged."
       },
       "capabilities": {
@@ -2286,9 +2377,9 @@
       "header": {
         "schema_version": 2,
         "provider": "openai",
-        "verified_at": "2026-11-10",
+        "verified_at": "2026-12-29",
         "verified_region": "us-east-2",
-        "source": "Haiku 5.5 Converse tier: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html (read 2026-11-09). Opus 5.5 cross-family target: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html (retrieved 2026-09-24). GPT-5.5 and GPT-5.4 rows re-read from their public model cards on 2026-11-06 (https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-55.html, https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-54.html): both now list bedrock-runtime (Responses, Chat Completions, Converse via us./global. CRIS ids) and Chat Completions on bedrock-mantle. Other OpenAI and other unchanged entries retain their evidence from the superseded 2026-08-21 catalog (removed; see git history). The runtime_openai_responses and runtime_openai_chat path definitions and their per-model rows on every openai_gpt_* entry were added from the nine public model cards and the endpoints / inference-responses-api / inference-chat-completions pages on 2026-11-07; earlier rows and their evidence are unchanged. GPT-5.6 Sol/Terra/Luna Mantle Chat rows, their inference_profiles maps, per-path capabilities for GPT-5.4/5.5, and the guardrails_supported / server_side_tools_supported row flags were re-read from the public model cards on 2026-11-08. Claude Sonnet 5.5 and OpenAI GPT-6.1 Terra: AWS model cards read 2026-11-10. OpenAI GPT-6.3 Astra (reference_only): https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-3-astra.html (read 2026-12-18); verified_at is unchanged because no other entry was re-read. GPT-5.6 Sol/Terra/Luna context_window (1,050,000), output_token_ceiling (128,000) and Global source Regions (no mx-central-1) re-read from their public model cards on 2026-12-29.",
+        "source": "Haiku 5.5 Converse tier: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html (read 2026-11-09). Opus 5.5 cross-family target: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-opus-5-5.html (retrieved 2026-09-24). GPT-5.5 and GPT-5.4 rows re-read from their public model cards on 2026-11-06 (https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-55.html, https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-54.html): both now list bedrock-runtime (Responses, Chat Completions, Converse via us./global. CRIS ids) and Chat Completions on bedrock-mantle. Other OpenAI and other unchanged entries retain their evidence from the superseded 2026-08-21 catalog (removed; see git history). The runtime_openai_responses and runtime_openai_chat path definitions and their per-model rows on every openai_gpt_* entry were added from the nine public model cards and the endpoints / inference-responses-api / inference-chat-completions pages on 2026-11-07; earlier rows and their evidence are unchanged. GPT-5.6 Sol/Terra/Luna Mantle Chat rows, their inference_profiles maps, per-path capabilities for GPT-5.4/5.5, and the guardrails_supported / server_side_tools_supported row flags were re-read from the public model cards on 2026-11-08. Claude Sonnet 5.5 and OpenAI GPT-6.1 Terra: AWS model cards read 2026-11-10. OpenAI GPT-6.3 Astra (reference_only): https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-3-astra.html (read 2026-12-18); verified_at is unchanged because no other entry was re-read. GPT-5.6 Sol/Terra/Luna context_window (1,050,000), output_token_ceiling (128,000) and Global source Regions (no mx-central-1) re-read from their public model cards on 2026-12-29. verified_at 2026-12-29: every record re-checked against its current AWS model card; also corrected GPT-6 Sol/Luna US Geo and Global source Regions, GPT-6.1 Sol US Geo sources, GPT-6 Astra ca-west-1 and implicit caching on runtime Converse and Mantle Chat Completions, the GPT-5.4 us-gov. profile, and GPT-5.6 Terra/Luna image input.",
         "disclaimer": "Haiku 5.5 is the fast/low-cost Converse tier (the GPT-5.6 Luna cross-family fallback); Haiku 4.5 remains an explicit alternative, not an automatic fallback. The Opus cross-family target is updated to Opus 5.5; the GPT-5.5 and GPT-5.4 entries were re-read from their public model cards on 2026-11-06 (runtime CRIS paths, Chat Completions on mantle, 1.05M context, long-context pricing); the other same-model OpenAI paths and their earlier evidence remain unchanged. This is a migration target catalog, not an account-availability claim. Verify the chosen model, API, region and CRIS profile before implementation. Opus 5.5 uses CRIS on runtime outside eu-west-2, has 1M context/128K output, always-on adaptive thinking, and no Batch tier. Fable and Mythos remain excluded from default selection. Opus 5.5 is the only Opus model in the automatic selection pool; older Opus snapshots and pricing records are historical references. The runtime in-region exception in eu-west-2 was verified 2026-10-03; the original catalog and other model evidence dates remain unchanged."
       },
       "capabilities": {

@@ -53,9 +53,11 @@ def _bad_in_grants(text: str) -> list[str]:
             hits.append(" ".join(window.split()))
     return hits
 def test_catalog_inference_profiles_for_gpt54_55_are_us_and_global_only() -> None:
+    # No `in.` for either; the GPT-5.4 card (re-read 2026-12-29) adds `us-gov.` for GovCloud.
     catalog = json.loads(CATALOG.read_text())
-    for key in ("openai_gpt_5_4", "openai_gpt_5_5"):
-        assert set(catalog["models"][key]["inference_profiles"]) == {"us", "global"}, key
+    expected = {"openai_gpt_5_4": {"us", "us-gov", "global"}, "openai_gpt_5_5": {"us", "global"}}
+    for key, profiles in expected.items():
+        assert set(catalog["models"][key]["inference_profiles"]) == profiles, key
 def test_no_prose_consumer_grants_in_prefix_to_gpt54_55_or_gpt56_sol() -> None:
     offenders: dict[str, list[str]] = {}
     # The catalog's runtime_converse path strength is prose an agent reads too.

@@ -62,7 +62,7 @@ def test_bare_opus_5_5_is_mantle_only_where_the_catalog_serves_mantle():
 
 
 def test_preflight_opus_gate_reads_the_catalog_in_region_list():
-    assert model_catalog.opus_55_runtime_in_region_regions() == {"eu-west-2"}
+    assert model_catalog.opus_55_runtime_in_region_regions() == {"eu-west-2", "ap-northeast-2"}  # card re-read 2026-12-29
 
     class Client:
         class meta:

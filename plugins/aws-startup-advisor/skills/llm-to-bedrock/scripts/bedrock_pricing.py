@@ -149,12 +149,15 @@ _OPUS55_MARKER = _OPUS55_ID.partition(".")[2]
 _OPUS55_PROFILE_REGIONS = model_catalog.opus_55_profile_regions()
 _OPUS55_MANTLE_REGIONS = model_catalog.opus_55_mantle_regions()
 _OPUS55_RUNTIME_IN_REGION_REGIONS = model_catalog.opus_55_runtime_in_region_regions()
+# In-region rates are verified per Region (eu-west-2, 2026-10-03). A catalog in-region Region
+# without a verified rate (ap-northeast-2, card re-read 2026-12-29) fails closed.
+_OPUS55_IN_REGION_PRICED = frozenset({"eu-west-2"}) & _OPUS55_RUNTIME_IN_REGION_REGIONS
 
 
 def _opus55_pricing(region: str, model_id: str) -> dict:
     if model_id == _OPUS55_ID:
-        valid = region in _OPUS55_MANTLE_REGIONS | _OPUS55_RUNTIME_IN_REGION_REGIONS
-        prefix = "runtime-in-region" if region in _OPUS55_RUNTIME_IN_REGION_REGIONS else "mantle"
+        valid = region in _OPUS55_MANTLE_REGIONS | _OPUS55_IN_REGION_PRICED
+        prefix = "runtime-in-region" if region in _OPUS55_IN_REGION_PRICED else "mantle"
     else:
         prefix, _, base = model_id.partition(".")
         valid = base == _OPUS55_ID and region in _OPUS55_PROFILE_REGIONS.get(prefix, [])
