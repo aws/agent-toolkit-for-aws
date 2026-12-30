@@ -612,6 +612,7 @@ def cmd_report(a):
     out = p.with_suffix(".html")
     out.write_text(render_html(json.loads(p.read_text()), plan))
     print(f"report: {out}")
+    print("not verified, as of now:\n" + "\n".join(f"- {line}" for line in json.loads(p.read_text())["not_verified"]))
     show_page(out, wanted=not a.no_open)
 
 

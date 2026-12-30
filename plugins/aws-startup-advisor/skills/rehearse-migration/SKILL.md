@@ -160,7 +160,7 @@ Repeat `--stand-in` and `--note` as needed. It writes `rehearsal/rehearsal-repor
    | `UNFINISHED` | The run stopped before finishing it (a timeout or a failed apply); its state is unknown | Nothing about this resource was learned. Say so; do not present it as blocked |
 
 4. What differs between the preview and AWS: the `not_available` components and the stand-ins, each with its reason.
-5. The `not_verified` list from the report, verbatim. Never omit it.
+5. The `not_verified` list as the last `rehearse.py report` printed it, verbatim. Never omit it. It changes when the preview starts or stops, so do not quote a copy you read earlier.
 
 Never say the migration "will work on AWS", give a percentage of confidence, or call the rehearsal a pass.
 

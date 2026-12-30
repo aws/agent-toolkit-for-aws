@@ -851,6 +851,7 @@ def test_report_says_why_a_remote_page_was_not_opened_and_secret_prints_the_run_
     assert cli("plan", "--run-dir", run, env=env).returncode == 0
     r = cli("report", "--run-dir", run, env={**env, "REHEARSE_NO_OPEN": "", "SSH_CONNECTION": "1.2.3.4 5 6.7.8.9 22", "DISPLAY": ""})
     assert r.returncode == 0 and "not opened: this is a remote session" in r.stdout and "scp " in r.stdout
+    assert "not verified, as of now:\n- IAM" in r.stdout
     assert cli("secret", "--run-dir", home / "other", env=env).returncode == 2
     value = rehearse.preview_secret(run)
     r = cli("secret", "--run-dir", run, env=env)
