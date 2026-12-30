@@ -577,12 +577,13 @@ def show_page(path, wanted=True):
 
 
 def cmd_secret(a):
-    """This run's generated secret, for the one case where the user must type it: an application that asks for it."""
+    """Where the user can read this run's generated secret, for an application that asks them to type it. The value is never printed."""
     if not (private_dir(a.run_dir) / "compose.env").is_file():
         die(2, "This run has no generated secret yet: nothing has been started.")
-    # Printing it is this command's purpose: a random value made for this local preview, guarding nothing outside it,
-    # which the user has to type into their own application. It is never written to the report or the page.
-    print(preview_secret(a.run_dir))
+    out = private_dir(a.run_dir) / "preview-secret.txt"  # only the value, so the user can read it without picking it out of a file
+    out.touch(mode=0o600)
+    out.write_text(preview_secret(a.run_dir) + "\n")
+    print(f"secret file: {out}")
 
 
 def cmd_report(a):
@@ -1514,7 +1515,7 @@ def main(argv=None):
     p.add_argument("--note", action="append", default=[], metavar="ADDRESS=TEXT", help="your reading of one non-applied resource (repeatable)")
     p.add_argument("--no-open", action="store_true", help="write the page without opening it in the browser")
     p.set_defaults(fn=cmd_report)
-    p = sub.add_parser("secret", help="print this run's generated secret, for an application that asks the user to type it")
+    p = sub.add_parser("secret", help="print the path of a file holding this run's generated secret, for an application that asks the user to type it")
     p.add_argument("--run-dir", required=True)
     p.set_defaults(fn=cmd_secret)
     a = ap.parse_args(argv)

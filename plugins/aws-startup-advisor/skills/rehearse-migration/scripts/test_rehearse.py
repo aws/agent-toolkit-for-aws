@@ -853,7 +853,9 @@ def test_report_says_why_a_remote_page_was_not_opened_and_secret_prints_the_run_
     assert r.returncode == 0 and "not opened: this is a remote session" in r.stdout and "scp " in r.stdout
     assert cli("secret", "--run-dir", home / "other", env=env).returncode == 2
     value = rehearse.preview_secret(run)
-    assert cli("secret", "--run-dir", run, env=env).stdout.strip() == value
+    r = cli("secret", "--run-dir", run, env=env)
+    path = Path(r.stdout.strip().split("secret file: ", 1)[1])
+    assert value not in r.stdout + r.stderr and path.read_text().strip() == value and path.stat().st_mode & 0o077 == 0
 
 
 def test_a_mount_of_a_folder_that_does_not_exist_is_refused(tmp_path):
