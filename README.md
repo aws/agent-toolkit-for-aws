@@ -22,31 +22,31 @@ See the [AWS CLI integration guide](https://docs.aws.amazon.com/agent-toolkit/la
 
 ### Claude Code
 
-The plugins are available on the official Anthropic marketplace (`claude-plugins-official`) which is added to your Claude Code installation by default.
+The plugins are available on Anthropic's plugin directory which is added to your Claude Code installation by default.
 Use the following commands to install supported plugins from the toolkit:
 
 For `aws-core` that covers service selection, CDK/CloudFormation, serverless, containers, storage, observability, billing, SDK usage, and deployment:
 
 ```
-/plugin install aws-core@claude-plugins-official
+/plugin install aws-core@anthropic-plugin-directory
 ```
 
 > **Tip:** If you get `Plugin not found`, update your local marketplace index first:
 >
 > ```
-> /plugin marketplace update claude-plugins-official
+> /plugin marketplace update anthropic-plugin-directory
 > ```
 
 For `aws-agents` that covers building AI agents on AWS with Amazon Bedrock and AgentCore:
 
 ```
-/plugin install aws-agents@claude-plugins-official
+/plugin install aws-agents@anthropic-plugin-directory
 ```
 
 For `aws-data-analytics` that covers data lake, analytics, and ETL workflows with S3 Tables, AWS Glue, and Athena:
 
 ```
-/plugin install aws-data-analytics@claude-plugins-official
+/plugin install aws-data-analytics@anthropic-plugin-directory
 ```
 
 For `aws-agents-for-devsecops` used to investigate incidents, review code and execute UAT for release readiness, scan code for vulnerabilities, and run penetration tests with AWS Ops Agent and AWS Security Agent.
@@ -56,8 +56,8 @@ For `aws-agents-for-devsecops` used to investigate incidents, review code and ex
 /plugin install aws-agents-for-devsecops
 /reload-plugins
 
-# Or from Claude's official marketplace:
-/plugin install aws-agents-for-devsecops@claude-plugins-official
+# Or from Anthropic's plugin directory:
+/plugin install aws-agents-for-devsecops@anthropic-plugin-directory
 /reload-plugins
 
 # Setup:
