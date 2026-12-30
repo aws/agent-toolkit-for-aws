@@ -537,7 +537,7 @@ def page_opener(system, env):
     if system == "Darwin":
         return None if env.get("SSH_CONNECTION") else ["open"]  # over SSH the browser would open on the remote Mac, unseen
     if system == "Windows":
-        return ["cmd", "/c", "start", ""]
+        return ["startfile"]  # not a program: show_page hands the path to os.startfile, so no shell ever parses it
     if env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"):
         return ["xdg-open"]
     return None
@@ -552,10 +552,15 @@ def show_page(path, wanted=True):
     opener = page_opener(platform.system(), os.environ) if wanted else None
     if opener:
         try:
-            if subprocess.run([*opener, str(path)], capture_output=True, timeout=20).returncode == 0:
+            if opener == ["startfile"]:
+                os.startfile(str(path))  # Windows only
+                opened = True
+            else:
+                opened = subprocess.run([*opener, str(path)], capture_output=True, timeout=20).returncode == 0
+            if opened:
                 print(f"opened: {path.as_uri()}")
                 return True
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, AttributeError, subprocess.TimeoutExpired):
             pass
     if os.environ.get("SSH_CONNECTION"):
         print(f"not opened: this is a remote session, so the page is a file on {socket.gethostname()}, not on the user's computer. "

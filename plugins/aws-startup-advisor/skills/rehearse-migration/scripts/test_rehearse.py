@@ -836,7 +836,7 @@ def test_the_page_opens_only_where_the_user_would_see_it():
     assert rehearse.page_opener("Darwin", {"SSH_CONNECTION": "1.2.3.4 5 6.7.8.9 22"}) is None  # it would open on the remote Mac
     assert rehearse.page_opener("Linux", {"DISPLAY": ":0"}) == ["xdg-open"] and rehearse.page_opener("Linux", {}) is None
     assert rehearse.page_opener("Linux", {"DISPLAY": ":0", "CI": "true"}) is None
-    assert rehearse.page_opener("Windows", {})[0] == "cmd"
+    assert rehearse.page_opener("Windows", {}) == ["startfile"]  # no cmd.exe: a path is never parsed by a shell
 
 
 def test_report_says_why_a_remote_page_was_not_opened_and_secret_prints_the_run_secret(home):
