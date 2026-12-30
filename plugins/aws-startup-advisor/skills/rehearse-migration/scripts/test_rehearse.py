@@ -792,6 +792,11 @@ def test_a_stand_in_that_never_ran_is_not_described_as_part_of_a_preview():
     plan["level"] = "INFRA_ONLY"
     text = " ".join(rehearse.not_verified(plan))
     assert "nothing ran against it" in text and "takes its place in the preview" not in text and "was rehearsed" not in text
+    runnable = _plan(_comp("web", "compute", "container"), _comp("db", "datastore", "stand_in"))  # the machine could not start it
+    assert "nothing ran against it" in " ".join(rehearse.not_verified(runnable, ran=False))
+    assert "takes its place in the preview" in " ".join(rehearse.not_verified(runnable))
+    emulated = _plan(_comp("web", "compute", "container"), _comp("cache", "datastore", "emulator"))
+    assert rehearse.not_verified(emulated, ran=False)[-1].endswith("did not run against them: cache (svc)")
 
 
 def test_the_terraform_scan_is_not_fooled_by_bare_labels_strings_or_folder_names(tmp_path):

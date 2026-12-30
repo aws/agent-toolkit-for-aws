@@ -368,8 +368,8 @@ def cmd_plan(a):
     print(json.dumps(out, indent=2))
 
 
-def not_verified(plan):
-    """What this run leaves unproven, from what the plan says each component was."""
+def not_verified(plan, ran=True):
+    """What this run leaves unproven, from what the plan says each component was. `ran`: a preview was started in this run."""
     if not plan:
         return ALWAYS_UNVERIFIED + ["The application itself: only the Terraform was rehearsed, nothing ran"]
     out = list(ALWAYS_UNVERIFIED)
@@ -378,14 +378,19 @@ def not_verified(plan):
         out.append("How the services run on AWS: task roles, secret injection, health checks, scaling and deployments")
     if any(c.get("kind") == "compute" and (c.get("local") or {}).get("mode") == "emulator" for c in comps):
         out.append("How the functions run on AWS: cold starts, timeouts, memory limits, concurrency and event-driven invocation")
+    unused = []
     for c in comps:
         local, aws = c.get("local") or {}, (c.get("aws") or {}).get("service", "")
-        if local.get("mode") == "stand_in" and plan.get("level") == "INFRA_ONLY":
+        if local.get("mode") == "stand_in" and (plan.get("level") == "INFRA_ONLY" or not ran):
             out.append(f"{c.get('name')} ({aws}): nothing ran against it in this run")
         elif local.get("mode") == "stand_in":
             out.append(f"{c.get('name')}: a local stand-in takes its place in the preview, so {aws} itself is not exercised")
+        elif local.get("mode") == "emulator" and c.get("kind") != "compute" and not ran:
+            unused.append(f"{c.get('name')} ({aws})")
         elif local.get("mode") == "not_available":
             out.append(f"{c.get('name')} ({aws}): not part of the preview. {local.get('reason', '')}".strip())
+    if unused:  # one line, not one per component
+        out.append("Created in the emulator by the Terraform rehearsal, but the application did not run against them: " + ", ".join(unused))
     return out
 
 
@@ -475,11 +480,12 @@ def update_report(run_dir, mutate, keep_page=False):
     observed = [f"{e['service']} {e['id']}: the application reaches the emulator's engine at {e['host']}:{e['port']}, a local port found by observation. "
                 f"The emulator's API reports {e['reported']} for it, which it does not serve to a local client"
                 for e in (report.get("terraform") or {}).get("local_endpoints") or [] if str(e.get("basis", "")).startswith("observed")]
-    report.update(schema=REPORT_SCHEMA, not_verified=not_verified(load_plan(run_dir)) + observed,
+    report.update(schema=REPORT_SCHEMA,
                   inspect=f'python3 "{Path(__file__).resolve()}" run --run-dir "{Path(run_dir).resolve()}" --label look -- aws s3 ls')
     if state.get("port"):
         report.update(emulator_endpoint=f"https://127.0.0.1:{state['port']}", region=state.get("region"))
     mutate(report)
+    report["not_verified"] = not_verified(load_plan(run_dir), ran=bool(report.get("preview"))) + observed  # after mutate: it may add or drop the preview
     p.write_text(json.dumps(report, indent=2) + "\n")
     if not keep_page:  # a page rendered before this change would show what is no longer true
         p.with_suffix(".html").unlink(missing_ok=True)
@@ -489,7 +495,7 @@ def update_report(run_dir, mutate, keep_page=False):
 def publishable(report):
     """Only what the page shows. Anything else in the report stays out of a file the user may share."""
     tf, pv = report.get("terraform") or {}, report.get("preview") or {}
-    out = {k: report[k] for k in ("emulator", "emulator_endpoint", "region", "not_verified", "stand_ins", "notes", "inspect") if k in report}
+    out = {k: report[k] for k in ("emulator", "emulator_endpoint", "region", "not_verified", "stand_ins", "notes", "inspect", "preview_blocked") if k in report}
     if tf:
         out["terraform"] = {**{k: tf[k] for k in ("status", "planned", "counts", "error", "outputs_error") if k in tf},
                             "resources": [{k: r[k] for k in ("address", "status", "error") if k in r} for r in tf.get("resources") or []]}
@@ -574,6 +580,8 @@ def cmd_secret(a):
     """This run's generated secret, for the one case where the user must type it: an application that asks for it."""
     if not (private_dir(a.run_dir) / "compose.env").is_file():
         die(2, "This run has no generated secret yet: nothing has been started.")
+    # Printing it is this command's purpose: a random value made for this local preview, guarding nothing outside it,
+    # which the user has to type into their own application. It is never written to the report or the page.
     print(preview_secret(a.run_dir))
 
 
@@ -594,6 +602,10 @@ def cmd_report(a):
     def mutate(rep):
         rep.setdefault("stand_ins", []).extend(x for x in stand_ins if x not in rep.get("stand_ins", []))
         rep.setdefault("notes", {}).update(notes)
+        rep.pop("preview_blocked", None)
+        if not rep.get("preview") and any((c.get("local") or {}).get("mode") == "container" for c in (plan or {}).get("components") or []) \
+                and not probe_machine()["docker"]:
+            rep["preview_blocked"] = "This machine has no working Docker with the Compose plugin, so the services that run as containers could not be started."
 
     p = update_report(a.run_dir, mutate, keep_page=True)
     out = p.with_suffix(".html")

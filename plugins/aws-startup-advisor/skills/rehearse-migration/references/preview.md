@@ -34,6 +34,8 @@ One entry per component of the AWS design. `kind` is one of `edge`, `compute`, `
 
 **Prefer the emulator.** When a service's file lists `emulator` among its modes, use it, even where a local container would be easier: the point of the preview is the application on what the Terraform created. Use `stand_in` only where the file says the emulator cannot serve the application, or after the application failed on the emulator in this rehearsal. In that second case change the component to `stand_in`, put the error in its `reason`, rerun `plan`, restart the services, and list it with `report --stand-in`, so the page says what was tried and why it was replaced. One attempt on the emulator, then the stand-in.
 
+A mode says what the application would use, not what this machine can start. When no preview will be started on this machine (step 1 of SKILL.md), plan as you would on a machine that has everything: nothing failed and no endpoint was looked for, so a missing preview is never a reason for `stand_in`.
+
 A service with no file in `services/` has less evidence, and steps 2 and 3 above do not apply to it. Its folder in `fidelity/`, if there is one, holds only `summary.json` and the `.fail.txt` lists. Its only modes are `emulator`, when the summary shows passing tests for the way the application uses it and no line in `data.fail.txt` names a feature it depends on, and `not_available` otherwise. It can never be a `stand_in` or runnable compute. The script reports it as not curated, and the page says the claim rests on the published tests alone.
 
 Whatever the service file says, mark a `compute` unit `not_available`, with the reason, when any of these holds:

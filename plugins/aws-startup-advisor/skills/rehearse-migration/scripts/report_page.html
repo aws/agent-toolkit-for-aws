@@ -191,7 +191,7 @@ footer{margin-top:56px;padding-top:14px;border-top:1px solid var(--line);font-si
   var notRunning = !plan || plan.level === "INFRA_ONLY" || running ? null :
     pvNow && pvNow.stopped ? "The preview was started in this rehearsal and has since been stopped." :
     pvNow ? "The preview was started but did not come up healthy. See the rehearsal results below." :
-    "The preview was not started in this rehearsal.";
+    "The preview was not started in this rehearsal." + (report.preview_blocked ? " " + report.preview_blocked : "");
   app.appendChild(h("header", null,
     h("div", null, h("h1", null, title), plan && plan.app && plan.app.summary ? h("p", null, plan.app.summary) : null),
     plan && LEVEL[plan.level] ? h("div", { "class": "level" }, h("strong", null, LEVEL[plan.level]),

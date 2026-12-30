@@ -24,7 +24,7 @@ For `emulator`, one of:
 
 For `stand_in`:
 
-- The cache is listed under `terraform.local_endpoints_unresolved` (several caches or nodes that cannot be told apart, or a native emulator with no Compose preview), or the application failed against the engine in this rehearsal. Use a Valkey or Redis container of the same major version, and quote the reason.
+- The cache is listed under `terraform.local_endpoints_unresolved` (several caches or nodes that cannot be told apart), or the application failed against the engine in this rehearsal. Use a Valkey or Redis container of the same major version, and quote the reason.
 
 ## Limits
 
