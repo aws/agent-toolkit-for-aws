@@ -1,0 +1,5 @@
+CreateConfiguration: Implement mq CreateConfiguration: unimplemented scaffold stub
+CreateTags: mq tag mutations omit the Content-Length header on their empty 204 responses
+DescribeBroker: mq DescribeBroker serves BrokerInstance endpoints that do not identify the broker
+DescribeBroker: mq refuses invalid requests with the wrong status, error and message, or not at all
+DescribeBroker: mq: a RUNNING broker's published ssl:// OpenWire endpoint and ConsoleURL accept no TLS connection at all (connection refused), so no broker certificate is ever presented

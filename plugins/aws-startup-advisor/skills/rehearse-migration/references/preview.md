@@ -20,7 +20,7 @@ One entry per component of the AWS design. `kind` is one of `edge`, `compute`, `
 | --- | --- |
 | `container` | A `compute` unit the preview runs as a real container beside the emulator |
 | `emulator` | AWS Emulator provides it: an AWS API the application calls, a database engine behind an emulated endpoint, or a function the emulator runs |
-| `stand_in` | A managed engine the emulator cannot provide for a preview, replaced by the same engine in a local container |
+| `stand_in` | A managed engine the emulator cannot provide for this application, replaced by the same engine in a local container |
 | `not_available` | It cannot be provided locally. `local.reason` is required |
 
 **Which mode a service gets is not yours to guess.** Read **`references/emulator/README.md`**: one table of the AWS services the preview knows, with the modes each may use, first the default. Then, for each service in this design only, read **`references/emulator/services/<key>.md`**: what the preview gets, the conditions for it, and the limits to tell the user about. The folder is built from the fidelity scores AWS publishes for the emulator and from checks run by hand. For each component:
@@ -31,6 +31,8 @@ One entry per component of the AWS design. `kind` is one of `edge`, `compute`, `
 4. Copy the limits the user should know into `local.reason`.
 
 `rehearse.py plan` refuses a mode the service's file does not list.
+
+**Prefer the emulator.** When a service's file lists `emulator` among its modes, use it, even where a local container would be easier: the point of the preview is the application on what the Terraform created. Use `stand_in` only where the file says the emulator cannot serve the application, or after the application failed on the emulator in this rehearsal. In that second case change the component to `stand_in`, put the error in its `reason`, rerun `plan`, restart the services, and list it with `report --stand-in`, so the page says what was tried and why it was replaced. One attempt on the emulator, then the stand-in.
 
 A service with no file in `services/` has less evidence, and steps 2 and 3 above do not apply to it. Its folder in `fidelity/`, if there is one, holds only `summary.json` and the `.fail.txt` lists. Its only modes are `emulator`, when the summary shows passing tests for the way the application uses it and no line in `data.fail.txt` names a feature it depends on, and `not_available` otherwise. It can never be a `stand_in` or runnable compute. The script reports it as not curated, and the page says the claim rests on the published tests alone.
 
@@ -167,6 +169,9 @@ Rules:
 - A path on this machine that the file needs, such as where the emulator is installed, is also a `${NAME}` reference; pass it with `--set` on `--step emulator`. Shell variables are not visible to the file.
 - Never use an image from a private Amazon ECR registry (`<account>.dkr.ecr...`), in `image:` or in a Dockerfile's `FROM`: pulling it would sign in to a real AWS account with the user's Docker credentials. The step refuses the first; the second is yours to check.
 - A service with no Dockerfile whose migration builds it with Cloud Native Buildpacks (the generated deploy workflow names a builder, as heroku-to-aws does): build the image with that same builder and use it as `image:`. Do not invent any other build. If `pack` is not installed, ask the user before you pull a `pack` image or give any container access to the Docker socket: that hands a third-party image control of their Docker. Tell the user which images the build left on the machine; `--step down` removes only what Compose built.
+- When a build needs something the project's Dockerfile does not have on this machine (a package mirror, a module proxy), put the difference in the service's `build:` here (`args`, or `dockerfile_inline` repeating the Dockerfile's steps) and say so in a comment. Do not build the image with a separate `docker build`: an image Compose did not build is not removed by `--step down`.
+- Every folder a service mounts must exist. The step refuses a mount of a missing folder, because Docker would create it, empty and owned by root. On Linux the emulator's folder is `/opt/aws-emulator` only after the package is installed.
+- A step that runs once and exits (loading a schema, a migration) is its own service with the label `rehearsal.init: "true"` and `restart: "no"`. The step counts it as done when it exits with code 0, and as failed otherwise; every other service must stay running. Services that need it use `depends_on` with `condition: service_completed_successfully`.
 - Prefer `image:`. A `build:` must point at the service's own folder. Building from a folder that contains `.migration/` is refused unless that folder's `.dockerignore` excludes `.migration`, because a `COPY . .` would put the run's files, and any `.env` beside them, into the image. Adding that line is a change to the user's repository: ask first.
 - Give a service a `healthcheck` when its image offers a way to check it. Without one, the script can only tell that its port accepts connections.
 - Java services also need `JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/emulator/truststore.p12 -Djavax.net.ssl.trustStoreType=PKCS12 -Djavax.net.ssl.trustStorePassword=changeit`, and you pass `--java` to `preview --step emulator`. Rust and .NET services need `SSL_CERT_FILE: /emulator/ca.pem`.

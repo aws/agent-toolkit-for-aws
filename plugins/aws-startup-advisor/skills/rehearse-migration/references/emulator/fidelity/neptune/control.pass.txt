@@ -1,0 +1,7 @@
+cluster-parameter-group-rejects-out-of-range-value
+copy-db-cluster-parameter-group-onto-existing-name-rejected
+create-cluster-backup-retention-period-above-35-rejected
+delete-cluster-final-snapshot-rejected-while-instance-present
+modify-unknown-cluster-and-instance-stay-not-found-then-live-modify-lands
+reset-db-parameter-group-restores-engine-defaults-named-then-all
+serverless-cluster-capacity-above-platform-version-max-rejected

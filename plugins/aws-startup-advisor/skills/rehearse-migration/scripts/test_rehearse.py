@@ -16,6 +16,7 @@ SCRIPT = Path(__file__).parent / "rehearse.py"
 
 
 def cli(*args, env, **kw):
+    env = {"REHEARSE_NO_OPEN": "1", **env}  # no test opens a browser on the machine it runs on
     return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], env=env, capture_output=True, text=True, **kw)
 
 
@@ -317,8 +318,9 @@ def test_plan_rejects_unknown_ids_in_connections_and_flows():
 def test_plan_is_checked_against_emulator_knowledge():
     web = _comp("web", "compute", "container")
     assert rehearse.check_plan(_plan(web, _comp("db", "datastore", "emulator")))[1] == "RUNNABLE"
-    errors, level, _ = rehearse.check_plan(_plan(web, _comp("cache", "datastore", "emulator", key="elasticache")))
-    assert level is None and "elasticache cannot be emulator" in errors[0]
+    errors, level, _ = rehearse.check_plan(_plan(web, _comp("lb", "edge", "emulator", key="elbv2")))
+    assert level is None and "elbv2 cannot be emulator" in errors[0]
+    assert rehearse.check_plan(_plan(web, _comp("cache", "datastore", "emulator", key="elasticache")))[1] == "RUNNABLE"  # for Lambda clients in its VPC
     errors, level, _ = rehearse.check_plan(_plan(web, {"id": "q", "kind": "messaging", "name": "q", "aws": {"service": "x"}, "local": {"mode": "emulator"}}))
     assert level is None and "aws.emulator_service" in errors[0]
     plan = _plan(web, _comp("x", "other", "emulator", key="athena"))  # not curated, but AWS publishes tests for it: allowed, and flagged
@@ -803,3 +805,96 @@ def test_the_terraform_scan_is_not_fooled_by_bare_labels_strings_or_folder_names
     assert rehearse.provider_overrides(tmp_path) == ['a.tf: provider "aws" sets profile']
     (tmp_path / "c.tf").write_text('data "external_thing" "ok" {}\n# data "external" "commented" {}\n')
     assert not [h for h in rehearse.runs_programs(tmp_path) if h.startswith("c.tf")]
+
+
+# ---------------------------------------------------------------- the machine check
+
+def test_the_machine_decides_the_tier_and_says_what_each_missing_tool_would_add():
+    full = {"os": "Linux", "aws": "aws-cli/2", "terraform": "v1", "docker": "v2", "emulator": "1.0"}
+    assert rehearse.machine_tier(full) == ("FULL", [])
+    tier, missing = rehearse.machine_tier({**full, "docker": False})
+    assert tier == "NO_CONTAINERS" and [m["what"] for m in missing] == ["Docker with the Compose plugin, running"] and "running locally" in missing[0]["adds"]
+    tier, missing = rehearse.machine_tier({"os": "Darwin", "aws": "aws-cli/2", "terraform": "v1", "docker": False, "emulator": False})
+    assert tier == "PAGE_ONLY" and "Terraform rehearsal" in missing[0]["adds"] and "needs Docker first" in missing[1]["adds"]
+    tier, missing = rehearse.machine_tier({**full, "os": "Darwin", "emulator": False})  # the emulator may exist as an image: said, not assumed missing
+    assert tier == "FULL" and "unless its container image is already built" in missing[0]["adds"]
+    assert rehearse.machine_tier({**full, "terraform": False})[0] == "PAGE_ONLY"
+    assert rehearse.machine_tier({**full, "os": "Darwin", "docker": False})[0] == "PAGE_ONLY"  # a native emulator exists only on Linux
+
+
+def test_doctor_reports_without_starting_anything(home):
+    r = cli("doctor", env={"HOME": str(home), "PATH": "/usr/bin:/bin"})  # no aws, terraform, docker or emulator on this PATH
+    out = json.loads(r.stdout)
+    assert r.returncode == 0 and out["tier"] == "PAGE_ONLY" and {m["what"] for m in out["missing"]} >= {"AWS CLI v2", "Terraform"}
+    assert all(m["how"].startswith("https://") for m in out["missing"])
+
+
+# ---------------------------------------------------------------- found in the hands-on run
+
+def test_the_page_opens_only_where_the_user_would_see_it():
+    assert rehearse.page_opener("Darwin", {}) == ["open"]
+    assert rehearse.page_opener("Darwin", {"SSH_CONNECTION": "1.2.3.4 5 6.7.8.9 22"}) is None  # it would open on the remote Mac
+    assert rehearse.page_opener("Linux", {"DISPLAY": ":0"}) == ["xdg-open"] and rehearse.page_opener("Linux", {}) is None
+    assert rehearse.page_opener("Linux", {"DISPLAY": ":0", "CI": "true"}) is None
+    assert rehearse.page_opener("Windows", {})[0] == "cmd"
+
+
+def test_report_says_why_a_remote_page_was_not_opened_and_secret_prints_the_run_secret(home):
+    run, env = home / "run", _fake_aws(home)
+    (run / "rehearsal").mkdir(parents=True)
+    rehearse.plan_path(run).write_text(json.dumps(_plan(_comp("web", "compute", "container"))))
+    assert cli("plan", "--run-dir", run, env=env).returncode == 0
+    r = cli("report", "--run-dir", run, env={**env, "REHEARSE_NO_OPEN": "", "SSH_CONNECTION": "1.2.3.4 5 6.7.8.9 22", "DISPLAY": ""})
+    assert r.returncode == 0 and "not opened: this is a remote session" in r.stdout and "scp " in r.stdout
+    assert cli("secret", "--run-dir", home / "other", env=env).returncode == 2
+    value = rehearse.preview_secret(run)
+    assert cli("secret", "--run-dir", run, env=env).stdout.strip() == value
+
+
+def test_a_mount_of_a_folder_that_does_not_exist_is_refused(tmp_path):
+    config = {"services": {"emulator": {"volumes": [{"type": "bind", "source": str(tmp_path / "missing"), "target": "/opt/aws-emulator"},
+                                                   {"type": "bind", "source": str(tmp_path), "target": "/x"}]}}}
+    problems = rehearse.compose_problems(config)
+    assert len(problems) == 1 and "does not exist" in problems[0]
+
+
+# ---------------------------------------------------------------- the local port of an emulated cache
+
+PROC_NET_TCP = """  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 00000000:B487 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 92554531 1 0000000000000000 100 0 0 10 0
+   1: 00000000:245E 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 92556392 1 0000000000000000 100 0 0 10 0
+   2: 00000000:18EB 00000000:0000 0A 00000000:00000000 00:00000000 00000000   999        0 92547753 1 0000000000000000 100 0 0 10 0
+   3: 0100007F:C350 0100007F:245E 01 00000000:00000000 00:00000000 00000000     0        0 92556390 1 0000000000000000 100 0 0 10 0
+"""
+FD_LISTING = "lrwx------ 1 root root 64 Dec 30 04:00 9 -> socket:[92554531]\nlrwx------ 1 root root 64 Dec 30 04:00 10 -> socket:[92556392]\nlrwx------ 1 root root 64 Dec 30 04:00 11 -> socket:[92556390]\n"
+
+
+def test_only_the_emulators_own_listeners_are_candidates():
+    # 0x245E is the emulator's API port 9310; 0x18EB (6379) belongs to a stand-in in the same network; the last row is a connection, not a listener
+    assert rehearse.emulator_listeners(PROC_NET_TCP, FD_LISTING, 9310) == [0xB487]
+
+
+def test_a_cache_is_paired_with_a_port_only_when_nothing_else_fits():
+    one = {"service": "elasticache", "id": "app-cache", "reported": "127.0.180.135:6379", "tls": False, "nodes": 1}
+    found, unresolved = rehearse.match_caches([one], [{"port": 46215, "tls": False}, {"port": 33765, "tls": True}], taken={33765})
+    assert unresolved == [] and found[0]["port"] == 46215 and found[0]["host"] == "127.0.0.1" and found[0]["basis"].startswith("observed")
+    tls = {"service": "memorydb", "id": "sessions", "reported": "127.0.131.229:6379", "tls": True, "nodes": 1}
+    found, unresolved = rehearse.match_caches([one, tls], [{"port": 46215, "tls": False}, {"port": 33765, "tls": True}])
+    assert {f["id"]: (f["service"], f["port"]) for f in found} == {"app-cache": ("elasticache", 46215), "sessions": ("memorydb", 33765)}  # one of each kind: no doubt
+    two = {"service": "elasticache", "id": "other", "reported": "127.0.166.133:6379", "tls": False, "nodes": 2}
+    found, unresolved = rehearse.match_caches([one, two], [{"port": p, "tls": False} for p in (46215, 42629, 36739)])
+    assert found == [] and {u["id"] for u in unresolved} == {"app-cache", "other"} and "cannot be told" in unresolved[0]["reason"]
+    assert rehearse.match_caches([one], [])[1][0]["id"] == "app-cache"  # no listener at all: unresolved, never invented
+
+
+def test_an_observed_port_is_said_on_the_page_whatever_the_plan_says(home):
+    run, env = home / "run", _fake_aws(home)
+    (run / "rehearsal").mkdir(parents=True)
+    rehearse.plan_path(run).write_text(json.dumps(_plan(_comp("web", "compute", "container"))))
+    assert cli("plan", "--run-dir", run, env=env).returncode == 0
+    entry = {"service": "elasticache", "id": "app-cache", "reported": "127.9.9.9:6379", "host": "127.0.0.1", "port": 37971, "tls": False, "basis": "observed: the only one"}
+    (run / "rehearsal" / "rehearsal-report.json").write_text(json.dumps({"terraform": {"status": "COMPLETED", "local_endpoints": [entry, {**entry, "id": "other", "basis": "reported by the emulator's API"}]}}))
+    assert cli("report", "--run-dir", run, env=env).returncode == 0
+    listed = json.loads((run / "rehearsal" / "rehearsal-report.json").read_text())["not_verified"]
+    assert any("app-cache" in line and "found by observation" in line and "127.9.9.9:6379" in line for line in listed) and not any("other" in line for line in listed)
+    assert "found by observation" in (run / "rehearsal" / "rehearsal-report.html").read_text()

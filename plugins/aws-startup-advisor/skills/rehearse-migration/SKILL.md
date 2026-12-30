@@ -26,7 +26,7 @@ A rehearsal is evidence about API calls and a preview of behavior. It is not a d
 
 These hold for every step. They exist because the worst outcomes of this skill are applying a rehearsal to the user's real AWS account and exposing the preview to the network.
 
-- This skill never uses a real AWS account, even when the user asks for it or the emulator cannot be installed. If the user wants the rehearsal run with their real credentials or against their account, decline that part: applying to a real account is a deployment, which the migration skill's own guide covers, and "apply then destroy" does not leave an account as it was. Do not look for their credentials (no `aws sts get-caller-identity`, `aws configure list` or reading `~/.aws`), and do not offer to do it after an approval. Offer what works without an emulator instead: the page only (step 3's table).
+- This skill never uses a real AWS account, even when the user asks for it or the emulator cannot be installed. If the user wants the rehearsal run with their real credentials or against their account, decline that part: applying to a real account is a deployment, which the migration skill's own guide covers, and "apply then destroy" does not leave an account as it was. Do not look for their credentials (no `aws sts get-caller-identity`, `aws configure list` or reading `~/.aws`), and do not offer to do it after an approval. Offer what works without an emulator instead: the page only (step 1's table).
 - Never run `terraform` or `aws` yourself while this skill is active, for any purpose, `init`, `validate` and `plan` included. Everything goes through `rehearse.py`, which removes all `AWS_*` variables, sets only the emulator's per-run files, and refuses to start anything unless `aws sts get-caller-identity` returns account `000000000000`. The application's tests go through `rehearse.py run` too.
 - That check proves which account the script's own credentials reach. It cannot stop a program that brings its own credentials and endpoint. For Terraform the script narrows it: Terraform runs only in the copy `prepare` made, with an empty home directory and a reduced environment, and is refused when an `aws` provider block (in `.tf`, `.tf.json` or an installed module) sets `access_key`, `secret_key`, `token`, `profile`, `shared_credentials_files`, `shared_config_files` or `endpoints`, or when the configuration contains a `local-exec` or `remote-exec` provisioner or an `external` data source. That is a set of checks, not a sandbox: do not describe it to the user as a guarantee. For the application's tests the script cannot check anything. Before you pass a test command to `rehearse.py run`, read the test configuration and the code it exercises for a hardcoded key, a named profile, a credentials file path or an explicit AWS endpoint. If you find one, do not run those tests; report what you found.
 - If `rehearse.py` prints `REFUSED`, stop. Report the line and fix the cause. Never work around it, edit the script, or set credentials yourself.
@@ -39,9 +39,33 @@ These hold for every step. They exist because the worst outcomes of this skill a
 
 ## Workflow
 
-### 1. Check the run
+### 1. Check the run and the machine
 
 Find the run directory, `.migration/<id>/`. Require `terraform/` with `.tf` files in it. If it is missing, stop and tell the user to finish the migration skill's Generate phase first; do not write Terraform yourself. If `artifact-validation-status.json` exists and is not `ARTIFACTS_OK`, say so and ask whether to continue.
+
+Then find out what this machine can deliver. This comes first: do not read the application, write the plan or write `compose.yaml` until you have told the user what `doctor` found and, when something is missing, have their answer.
+
+```bash
+python3 "<SKILL_BASE>/scripts/rehearse.py" doctor
+```
+
+It starts nothing and changes nothing. It prints one of three tiers, and for each missing tool what installing it would add:
+
+| Tier | The machine has | What you can deliver |
+| --- | --- | --- |
+| `FULL` | `aws` (AWS CLI v2), `terraform`, and Docker with Compose running | Everything the application's level allows |
+| `NO_CONTAINERS` | `aws`, `terraform`, and a natively installed emulator (Linux), no Docker | The Terraform rehearsal, and a serverless application's functions. No container preview |
+| `PAGE_ONLY` | No way to run the emulator (macOS or Windows without Docker, Linux with neither), or no `aws` or `terraform` | The page only: `plan` and `report`. Nothing is rehearsed |
+
+Tell the user, in plain words, as your next message after `doctor`:
+
+- **`FULL` with nothing missing**: one line saying the machine has what the preview needs.
+- **Anything missing**: what they will get on this machine as it is, what is missing, and what each missing thing would add. Then ask once: set it up now, or go on with what is here? Skip the question when the user has already said which they want (for example "Docker is not available, go on").
+  - **Set it up**: guide them through it one tool at a time, with the official instructions `doctor` printed. They run the installers; you never install anything silently, and you ask before any command that needs `sudo` or administrator rights. Run `doctor` again afterwards and say what changed.
+  - **Setting up the emulator**: if the `aws-emulator` skill is available (find it with the AWS MCP server's `search_documentation`, load it with `retrieve_skill`), use it for one thing only: installing the emulator, until `aws-emulator -v` answers (Linux) or its container image is built (macOS, Windows). Do not follow its steps for starting the emulator, pointing the AWS CLI or an SDK at it, or checking whether an operation works: those stay with this skill and go through `rehearse.py`, and the safety rules above still hold while you use it. When the emulator is installed, come back here: run `doctor` again, tell the user what changed, and continue with step 2. If that skill is not available, guide the installation from `references/start-emulator.md` and the emulator's user guide instead. Either way, install the official package or image: do not use an emulator copy you happen to find elsewhere on the disk, whose version and origin you cannot know.
+  - **Go on**: continue at the tier the machine has. Do not bring the missing tools up again, except once in the final report, where you say what the machine limited.
+
+The tier limits what the machine can do. The level in step 2 says what the application could do. Report both when they differ: "the whole application can be previewed, but on this machine only the Terraform rehearsal is possible".
 
 ### 2. Analyse the application and get the level
 
@@ -55,15 +79,9 @@ Tell the user the level it printed and what that means for them, with the gaps a
 
 ### 3. Start the emulator
 
-Check what the machine has before promising anything, and tell the user what is missing instead of installing it silently:
+Work at the tier step 1 established.
 
-| The machine has | What you can deliver |
-| --- | --- |
-| `aws` (AWS CLI v2), `terraform`, and Docker with Compose | Everything the level allows |
-| `aws`, `terraform`, and a natively installed emulator (Linux), no Docker | The Terraform rehearsal, and a serverless application's functions. No container preview: say the level is limited by the machine |
-| No way to run the emulator (macOS or Windows without Docker, or Linux with neither) | The page only: run `plan` and `report`. Say plainly that nothing was rehearsed |
-
-If the user chose the Terraform rehearsal only, or the machine has no Docker, the plan's kind does not matter: read **`references/start-emulator.md`**, start an emulator, do step 4, skip step 5. Otherwise, by what the plan contains:
+If the user chose the Terraform rehearsal only, or the tier is `NO_CONTAINERS`, the plan's kind does not matter: read **`references/start-emulator.md`**, start an emulator, do step 4, skip step 5. Otherwise, by what the plan contains:
 
 - **At least one `container` component**: write `rehearsal/compose.yaml` (`references/preview.md`, section 4), then `rehearse.py preview --run-dir .migration/<id> --step emulator --region <region>`.
 - **No `container` component, and functions the emulator runs** (a serverless application): `references/preview.md`, section 6, takes the place of the rest of this step and of steps 4 and 5. Follow it, then go on with step 6 here.
@@ -126,9 +144,9 @@ python3 "<SKILL_BASE>/scripts/rehearse.py" report --run-dir .migration/<id> \
   --stand-in "<one stand-in you supplied>" --note "<resource address>=<your reading of it>"
 ```
 
-Repeat `--stand-in` and `--note` as needed. It writes `rehearsal/rehearsal-report.html`, one self-contained file that loads nothing from the network: an interactive map of the system that reads three ways (today, on AWS, in this preview), request flows traced along the map, the release path, the preview compared with AWS, and the rehearsal results. Then tell the user, in this order:
+Repeat `--stand-in` and `--note` as needed. It writes `rehearsal/rehearsal-report.html` and opens it in the user's browser. When it prints `not opened`, the user cannot simply click the path: say so, and say why in the words it printed. In a remote session the page is a file on the remote machine; if you have a way to show a file or a page on the user's own computer, use it for the page as well as for the preview URL, and otherwise give them the copy command it printed. The page is one self-contained file that loads nothing from the network: an interactive map of the system that reads three ways (today, on AWS, in this preview), request flows traced along the map, the release path, the preview compared with AWS, and the rehearsal results. Then tell the user, in this order:
 
-1. The level, and the things to open: the page's path, and the preview URL only if `--step apps` or `--step probe` succeeded. If the level allows a preview and none is running, say why (not started, failed to start, stopped).
+1. The level, and the things to open: the page (opened, or how to get it), and the preview URL only if `--step apps` or `--step probe` succeeded. If the application asks the user to type this run's generated secret (an API token, an admin password), give them the value from `rehearse.py secret --run-dir .migration/<id>` and say that it is a throwaway secret for this preview only. Do not send them to look for it in a file. If the level allows a preview and none is running, say why (not started, failed to start, stopped).
 2. One line: how many resources were planned and how many applied.
 3. A table of every resource that is not `APPLIED`:
 
@@ -148,6 +166,6 @@ Never say the migration "will work on AWS", give a percentage of confidence, or 
 
 ### 7. Leave it running, then clean up
 
-A running preview is the point: leave it up so the user can use it, and tell them it stops when they ask you to, or with `rehearse.py preview --run-dir .migration/<id> --step down`. That command stops only what this run started. Everything in the emulator is in memory and is gone when it stops. After stopping, run `report` again so the page no longer offers a preview that is gone.
+A running preview is the point: leave it up so the user can use it, and tell them it stops when they ask you to, or with `rehearse.py preview --run-dir .migration/<id> --step down`. That command stops only what this run started. Everything in the emulator is in memory and is gone when it stops. After stopping, run `report --no-open` again so the page no longer offers a preview that is gone.
 
 For an emulator you started natively (`INFRA_ONLY` or a serverless application), ask whether the user wants to look at the emulated resources first (the page shows the command), then stop it by its process ID. Leave an emulator you did not start running.

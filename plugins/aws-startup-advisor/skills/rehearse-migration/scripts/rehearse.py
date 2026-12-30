@@ -260,6 +260,83 @@ def check_plan(plan, services=None):
     return [], level, gaps
 
 
+# ---------------------------------------------------------------- what this machine can deliver
+
+SETUP = {
+    "aws": ("AWS CLI v2", "https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"),
+    "terraform": ("Terraform", "https://developer.hashicorp.com/terraform/install"),
+    "docker": ("Docker with the Compose plugin, running", "https://docs.docker.com/get-started/get-docker/"),
+    "emulator": ("AWS Emulator", "https://docs.aws.amazon.com/emulator/latest/userguide/ (Getting started)"),
+}
+TIERS = {
+    "FULL": "Everything the application's level allows: the application running locally, the Terraform rehearsal and the page.",
+    "NO_CONTAINERS": "The Terraform rehearsal and the page, and a serverless application's functions. Services that run as containers cannot be started.",
+    "PAGE_ONLY": "The page only. Nothing can be rehearsed or run on this machine as it is.",
+}
+
+
+def machine_tier(found):
+    """found: {"os", "aws", "terraform", "docker", "emulator"} with truthy values for what works. Returns (tier, missing).
+
+    missing: [{"what", "adds", "how"}], what installing each thing would add, most useful first.
+    """
+    def need(key, adds):
+        return {"what": SETUP[key][0], "adds": adds, "how": SETUP[key][1]}
+
+    basics = [need(k, "Needed for any rehearsal: without it only the page can be written.") for k in ("aws", "terraform") if not found.get(k)]
+    native = found.get("emulator") and found.get("os") == "Linux"
+    if found.get("docker"):
+        tier, missing = "FULL", basics
+        if not found.get("emulator"):  # not seen on this machine; it may already exist as a container image, which cannot be told from here
+            missing = missing + [need("emulator", "The emulator itself, before the first run, unless its container image is already built: "
+                                                  "install the package (Linux) or build the image as the guide describes.")]
+    elif native:
+        tier, missing = "NO_CONTAINERS", basics + [need("docker", "The application itself running locally, when it has services that run as containers.")]
+    else:
+        tier = "PAGE_ONLY"
+        missing = basics + [need("docker", "The Terraform rehearsal, and the application running locally." if found.get("os") != "Linux" else
+                                 "The application running locally, when it has services that run as containers.")]
+        if found.get("os") == "Linux":
+            missing.append(need("emulator", "The Terraform rehearsal, and a serverless application's functions."))
+        else:
+            missing.append(need("emulator", "The emulator runs only in a container here, so it needs Docker first."))
+    if basics:
+        tier = "PAGE_ONLY"  # until these are in place nothing can be rehearsed
+    return tier, missing
+
+
+def probe_machine():
+    """What is installed and working, by asking each tool. Nothing is started or changed."""
+    import platform
+
+    def works(*cmd):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            return (r.stdout or r.stderr).strip().splitlines()[0][:80] if r.returncode == 0 and (r.stdout or r.stderr).strip() else (r.returncode == 0)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
+    aws = works("aws", "--version")
+    docker = False
+    try:  # installed is not enough: the engine must answer with its version. `docker info` can exit 0 without one
+        engine = subprocess.run(["docker", "version", "--format", "{{.Server.Version}}"], capture_output=True, text=True, timeout=30)
+        answers = engine.returncode == 0 and bool(engine.stdout.strip())
+    except (OSError, subprocess.TimeoutExpired):
+        answers = False
+    if answers:
+        local, host = docker_is_local()
+        compose = works("docker", "compose", "version")
+        docker = f"{compose}" if local and compose else False
+    return {"os": platform.system(), "aws": aws if aws and "aws-cli/2" in str(aws) else False,
+            "terraform": works("terraform", "version"), "docker": docker, "emulator": works("aws-emulator", "-v")}
+
+
+def cmd_doctor(a):
+    found = probe_machine()
+    tier, missing = machine_tier(found)
+    print(json.dumps({"tier": tier, "you_get": TIERS[tier], "found": found, "missing": missing}, indent=2))
+
+
 def cmd_plan(a):
     p = plan_path(a.run_dir)
     if not p.is_file():
@@ -395,7 +472,10 @@ def update_report(run_dir, mutate, keep_page=False):
     (p.parent / ".gitignore").write_text("*\n")
     report = json.loads(p.read_text()) if p.is_file() else {}
     state = load_state(run_dir)
-    report.update(schema=REPORT_SCHEMA, not_verified=not_verified(load_plan(run_dir)),
+    observed = [f"{e['service']} {e['id']}: the application reaches the emulator's engine at {e['host']}:{e['port']}, a local port found by observation. "
+                f"The emulator's API reports {e['reported']} for it, which it does not serve to a local client"
+                for e in (report.get("terraform") or {}).get("local_endpoints") or [] if str(e.get("basis", "")).startswith("observed")]
+    report.update(schema=REPORT_SCHEMA, not_verified=not_verified(load_plan(run_dir)) + observed,
                   inspect=f'python3 "{Path(__file__).resolve()}" run --run-dir "{Path(run_dir).resolve()}" --label look -- aws s3 ls')
     if state.get("port"):
         report.update(emulator_endpoint=f"https://127.0.0.1:{state['port']}", region=state.get("region"))
@@ -450,6 +530,48 @@ def render_html(report, plan=None):
     return Path(__file__).with_name("report_page.html").read_text().replace("__DATA__", data)
 
 
+def page_opener(system, env):
+    """The command that opens a file in the user's browser on this machine, or None when there is no screen to open it on."""
+    if env.get("REHEARSE_NO_OPEN") or env.get("CI"):
+        return None
+    if system == "Darwin":
+        return None if env.get("SSH_CONNECTION") else ["open"]  # over SSH the browser would open on the remote Mac, unseen
+    if system == "Windows":
+        return ["cmd", "/c", "start", ""]
+    if env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"):
+        return ["xdg-open"]
+    return None
+
+
+def show_page(path, wanted=True):
+    """Open the page for the user, or say exactly why it was not opened and how to see it."""
+    import platform
+    import socket
+
+    path = Path(path).resolve()
+    opener = page_opener(platform.system(), os.environ) if wanted else None
+    if opener:
+        try:
+            if subprocess.run([*opener, str(path)], capture_output=True, timeout=20).returncode == 0:
+                print(f"opened: {path.as_uri()}")
+                return True
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    if os.environ.get("SSH_CONNECTION"):
+        print(f"not opened: this is a remote session, so the page is a file on {socket.gethostname()}, not on the user's computer. "
+              f"Copy it there to view it, for example: scp {socket.gethostname()}:{path} .")
+    elif wanted:
+        print(f"not opened: no browser could be started from here. The page is at {path.as_uri()}")
+    return False
+
+
+def cmd_secret(a):
+    """This run's generated secret, for the one case where the user must type it: an application that asks for it."""
+    if not (private_dir(a.run_dir) / "compose.env").is_file():
+        die(2, "This run has no generated secret yet: nothing has been started.")
+    print(preview_secret(a.run_dir))
+
+
 def cmd_report(a):
     plan = load_plan(a.run_dir)
     if not report_path(a.run_dir).is_file() and not plan:
@@ -472,6 +594,180 @@ def cmd_report(a):
     out = p.with_suffix(".html")
     out.write_text(render_html(json.loads(p.read_text()), plan))
     print(f"report: {out}")
+    show_page(out, wanted=not a.no_open)
+
+
+# ---------------------------------------------------------------- where a local client reaches an emulated cache
+#
+# For a replication group or cache cluster the emulator runs a real engine on a local port, but its API reports an
+# address inside the emulated VPC that a container of the preview cannot reach, and names the local port nowhere.
+# This finds that port by observation. It is not an interface the emulator documents: every result says how it was
+# found, anything ambiguous is left unresolved, and an endpoint the API reports is used as soon as it answers.
+
+def emulator_listeners(proc_net_tcp, fd_listing, api_port):
+    """Ports the emulator process itself listens on, other than its API port.
+
+    proc_net_tcp: /proc/net/tcp from the emulator's container. fd_listing: `ls -l /proc/1/fd` there.
+    A stand-in sharing the network listens too, but its sockets are not among the emulator's.
+    """
+    owned = set(re.findall(r"socket:\[(\d+)\]", fd_listing))
+    ports = set()
+    for line in proc_net_tcp.splitlines()[1:]:
+        f = line.split()
+        if len(f) > 9 and f[3] == "0A" and f[9] in owned:  # 0A is LISTEN; column 10 is the socket's inode
+            ports.add(int(f[1].rsplit(":", 1)[1], 16))
+    return sorted(ports - {int(api_port)})
+
+
+def match_caches(caches, listeners, taken=()):
+    """Pair each cache with the one listener that can only be its own. Returns (found, unresolved).
+
+    caches: [{"service", "id", "reported", "tls", "nodes"}]. listeners: [{"port", "tls"}], each known to answer PING as a cache does.
+    taken: ports a cache already reports for itself. A cache is paired only when it is the single one of its
+    kind (encrypted in transit or not) with a single node, and exactly one listener of that kind is left.
+    """
+    found, unresolved = [], []
+    for tls in (False, True):
+        mine = [c for c in caches if bool(c["tls"]) == tls]
+        ports = [x["port"] for x in listeners if bool(x["tls"]) == tls and x["port"] not in set(taken)]
+        if len(mine) == 1 and mine[0]["nodes"] == 1 and len(ports) == 1:
+            found.append({"service": mine[0]["service"], "id": mine[0]["id"], "reported": mine[0]["reported"], "host": "127.0.0.1", "port": ports[0],
+                          "tls": tls, "basis": "observed: the only cache engine the emulator listens on that fits this cache. The emulator's API does not report this port"})
+        else:
+            why = (f"{len(mine)} caches {'with' if tls else 'without'} transit encryption ({sum(c['nodes'] for c in mine)} nodes) and {len(ports)} "
+                   "local listeners: which belongs to which cannot be told")
+            unresolved += [{"service": c["service"], "id": c["id"], "reported": c["reported"], "reason": why} for c in mine]
+    return found, unresolved
+
+
+def cache_endpoints(state, env):
+    """Where a container of this preview reaches each ElastiCache replication group or cluster and each MemoryDB cluster. (found, unresolved)."""
+    import select
+
+    denv = docker_env(state["docker_host"])
+    cafile = str(Path.home() / ".aws" / "emulator" / str(state["port"]) / "ca.pem")
+
+    def aws(service, *args):
+        r = subprocess.run(["aws", service, *args, "--output", "json"], env=env, capture_output=True, text=True, timeout=60)
+        return json.loads(r.stdout or "null") if r.returncode == 0 else None
+
+    def inside(script):  # run in the emulator's container: the same network the preview's containers share
+        r = subprocess.run(["docker", "exec", state["emulator_id"], "bash", "-c", script], capture_output=True, env=denv, timeout=30)
+        return r.stdout if r.returncode == 0 else b""
+
+    def tls_ping(host, port):
+        """PING over TLS, the certificate checked against this emulator's CA. The emulator's image has no TLS client, so the
+        handshake runs here and its bytes travel through a pipe into the container."""
+        pipe = subprocess.Popen(["docker", "exec", "-i", state["emulator_id"], "bash", "-c", f"exec 3<>/dev/tcp/{host}/{port} || exit 1; cat <&3 & cat >&3"],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=denv)
+        try:
+            incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
+            tls = ssl.create_default_context(cafile=cafile).wrap_bio(incoming, outgoing, server_hostname="127.0.0.1")
+            deadline, sent, reply = time.time() + 4, False, b""
+            while time.time() < deadline and len(reply) < 5:
+                try:
+                    if not sent:
+                        tls.do_handshake()
+                        tls.write(b"PING\r\n")
+                        sent = True
+                    reply += tls.read(64)
+                except ssl.SSLWantReadError:
+                    pass
+                data = outgoing.read()
+                if data:
+                    pipe.stdin.write(data)
+                    pipe.stdin.flush()
+                if select.select([pipe.stdout], [], [], 0.5)[0]:
+                    chunk = os.read(pipe.stdout.fileno(), 65536)
+                    if not chunk:
+                        break
+                    incoming.write(chunk)
+            return reply.startswith(b"+PONG")
+        except (ssl.SSLError, OSError):
+            return False
+        finally:
+            pipe.kill()
+
+    def answers(host, port):  # "plain", "tls" or None: whether a cache client would get its PONG there, and how
+        reply = inside(f"exec 3<>/dev/tcp/{host}/{port} || exit 1; printf 'PING\\r\\n' >&3; timeout 3 head -c 5 <&3")
+        if reply.startswith(b"+PONG"):
+            return "plain"
+        return "tls" if reply[:1] == b"\x15" and tls_ping(host, port) else None  # other services answer TLS too: only a PONG counts
+
+    caches = []
+    for g in (aws("elasticache", "describe-replication-groups") or {}).get("ReplicationGroups") or []:
+        ep = ((g.get("NodeGroups") or [{}])[0].get("PrimaryEndpoint")) or g.get("ConfigurationEndpoint") or {}
+        caches.append({"service": "elasticache", "id": g["ReplicationGroupId"], "reported": f"{ep.get('Address')}:{ep.get('Port')}",
+                       "tls": bool(g.get("TransitEncryptionEnabled")), "nodes": len(g.get("MemberClusters") or [])})
+    for k in (aws("elasticache", "describe-cache-clusters", "--show-cache-node-info") or {}).get("CacheClusters") or []:
+        if not k.get("ReplicationGroupId"):
+            ep = ((k.get("CacheNodes") or [{}])[0].get("Endpoint")) or {}
+            caches.append({"service": "elasticache", "id": k["CacheClusterId"], "reported": f"{ep.get('Address')}:{ep.get('Port')}",
+                           "tls": bool(k.get("TransitEncryptionEnabled")), "nodes": k.get("NumCacheNodes") or 1})
+    for m in (aws("memorydb", "describe-clusters", "--show-shard-details") or {}).get("Clusters") or []:
+        ep = m.get("ClusterEndpoint") or {}
+        caches.append({"service": "memorydb", "id": m["Name"], "reported": f"{ep.get('Address')}:{ep.get('Port')}",
+                       "tls": m.get("TLSEnabled") is not False,  # on by default, and left out of the answer when it is
+                       "nodes": sum(s.get("NumberOfNodes") or 1 for s in m.get("Shards") or [{}])})
+    if not caches:
+        return [], []
+    ports = emulator_listeners(inside("cat /proc/net/tcp").decode(errors="replace"), inside("ls -l /proc/1/fd").decode(errors="replace"), state["port"])
+    found, pending = [], []
+    for cache in caches:  # an endpoint the API reports wins whenever it answers: nothing has to be guessed then
+        host, _, port = cache["reported"].rpartition(":")
+        # The port must be one the emulator itself listens on: every 127.x.x.x address is this machine, so a stand-in
+        # on the same port in the shared network would answer for the emulator otherwise.
+        if re.fullmatch(r"[0-9.]+", host) and port.isdigit() and int(port) in ports and answers(host, port) == ("tls" if cache["tls"] else "plain"):
+            found.append({"service": cache["service"], "id": cache["id"], "reported": cache["reported"], "host": host, "port": int(port), "tls": cache["tls"],
+                          "basis": "reported by the emulator's API"})
+        else:
+            pending.append(cache)
+    if not pending:
+        return found, []
+    kinds = {p: answers("127.0.0.1", p) for p in ports}
+    serverless = (aws("elasticache", "describe-serverless-caches") or {}).get("ServerlessCaches") or []
+    taken = {e.get("Port") for s in serverless for e in (s.get("Endpoint") or {}, s.get("ReaderEndpoint") or {})} | {f["port"] for f in found}
+    more, unresolved = match_caches(pending, [{"port": p, "tls": k == "tls"} for p, k in kinds.items() if k], taken)
+    return found + more, unresolved
+
+
+def redshift_endpoints(state, env):
+    """Where a container of this preview reaches each Redshift cluster's SQL listener. (found, unresolved).
+
+    The cluster reports an address nothing listens on; its engine speaks the PostgreSQL protocol on a port the emulator picks.
+    """
+    def aws(service, *args):
+        r = subprocess.run(["aws", service, *args, "--output", "json"], env=env, capture_output=True, text=True, timeout=60)
+        return json.loads(r.stdout or "null") if r.returncode == 0 else None
+
+    def inside(script):
+        r = subprocess.run(["docker", "exec", state["emulator_id"], "bash", "-c", script], capture_output=True, env=docker_env(state["docker_host"]), timeout=30)
+        return r.stdout if r.returncode == 0 else b""
+
+    def speaks_postgres(host, port):  # a PostgreSQL server answers the protocol's SSL request with one byte, S or N
+        return inside(f"exec 3<>/dev/tcp/{host}/{port} || exit 1; printf '\\x00\\x00\\x00\\x08\\x04\\xd2\\x16\\x2f' >&3; timeout 3 head -c 1 <&3") in (b"S", b"N")
+
+    clusters = (aws("redshift", "describe-clusters") or {}).get("Clusters") or []
+    if not clusters:
+        return [], []
+    ports = emulator_listeners(inside("cat /proc/net/tcp").decode(errors="replace"), inside("ls -l /proc/1/fd").decode(errors="replace"), state["port"])
+    rds = aws("rds", "describe-db-instances") or {}
+    taken = {(i.get("Endpoint") or {}).get("Port") for i in rds.get("DBInstances") or []}  # an RDS PostgreSQL instance answers the same way, at a port it reports
+    found, pending = [], []
+    for k in clusters:
+        ep = k.get("Endpoint") or {}
+        entry = {"service": "redshift", "id": k["ClusterIdentifier"], "reported": f"{ep.get('Address')}:{ep.get('Port')}"}
+        if ep.get("Port") in ports and speaks_postgres("127.0.0.1", ep["Port"]):
+            found.append({**entry, "host": "127.0.0.1", "port": ep["Port"], "tls": False, "basis": "reported by the emulator's API"})
+        else:
+            pending.append(entry)
+    free = [p for p in ports if p not in taken and p not in {f["port"] for f in found} and speaks_postgres("127.0.0.1", p)] if pending else []
+    if len(pending) == 1 and len(free) == 1:
+        found.append({**pending[0], "host": "127.0.0.1", "port": free[0], "tls": False,
+                      "basis": "observed: the only PostgreSQL-protocol listener of the emulator that no RDS instance reports. The emulator's API does not report this port"})
+        pending = []
+    why = f"{len(pending)} Redshift clusters and {len(free)} unclaimed PostgreSQL-protocol listeners: which belongs to which cannot be told"
+    return found, [{**p, "reason": why} for p in pending]
 
 
 # ---------------------------------------------------------------- Terraform
@@ -698,6 +994,16 @@ def cmd_terraform(a):
                                      if v["sensitive"] is False and secret not in json.dumps(v["value"])}
             except (ValueError, TypeError, KeyError, AttributeError):
                 result["outputs_error"] = "The outputs could not be read (not the JSON Terraform normally prints). Values the containers need must be looked up another way."
+        if state.get("mode") == "compose":  # where the preview's containers reach engines whose endpoint the emulator does not serve
+            found, unresolved = [], []
+            for kinds, finder in (((".aws_elasticache_", ".aws_memorydb_"), cache_endpoints), ((".aws_redshift_",), redshift_endpoints)):
+                if any(kind in f".{addr}" for addr in planned for kind in kinds):
+                    try:  # a failure here never changes the rehearsal's result
+                        f, u = finder(state, env)
+                        found, unresolved = found + f, unresolved + u
+                    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
+                        unresolved.append({"service": kinds[0].strip("._").replace("aws_", ""), "reason": f"the lookup failed: {type(e).__name__}"})
+            result.update({k: v for k, v in (("local_endpoints", found), ("local_endpoints_unresolved", unresolved)) if v})
         return result
 
     result = rehearse()
@@ -762,6 +1068,11 @@ def compose_problems(config, run_dir=None):
         if re.match(r"\d{12}\.dkr[.-]ecr[.-]", svc.get("image") or ""):  # shortcut: a Dockerfile's FROM is not read; SKILL.md tells the agent to look
             problems.append(f"{name}: its image is in a private Amazon ECR registry; pulling it would sign in to a real AWS account with the user's Docker credentials. "
                             "Build the image locally, or use a public one")
+        for vol in svc.get("volumes") or []:
+            source = vol.get("source") if isinstance(vol, dict) else None
+            if isinstance(vol, dict) and vol.get("type") == "bind" and source and not Path(source).exists():
+                problems.append(f"{name}: mounts {source}, which does not exist; Docker would create it as an empty folder owned by root. "
+                                "Install what belongs there first, or correct the path")
         build = svc.get("build")
         context = build.get("context") if isinstance(build, dict) else build
         if context and run_dir:
@@ -932,7 +1243,10 @@ def cmd_preview(a):
 
     host = docker_endpoint()
     if not host.startswith(("unix://", "npipe://")):  # every step, teardown included, works on the engine that was checked
-        die(REFUSED, f"REFUSED: Docker points at {host or 'an unknown engine'}, not at this machine. A preview runs locally; switch to a local Docker context.")
+        if not host:
+            die(2, "Docker is not installed or its engine is not running, so the application cannot be started as containers. "
+                   "Start Docker and run this step again, or go on without it: the Terraform rehearsal and the page do not need it (`rehearse.py doctor`).")
+        die(REFUSED, f"REFUSED: Docker points at {host}, not at this machine. A preview runs locally; switch to a local Docker context.")
     if state.get("docker_host") not in (None, host):
         die(REFUSED, f"REFUSED: this run's preview was started on {state['docker_host']}, and Docker now points at {host}. Switch back before going on.")
     denv = docker_env(host)
@@ -962,7 +1276,8 @@ def cmd_preview(a):
     def snapshot():
         out = compose("ps", "-a", "--format", "json").stdout.strip()
         rows = json.loads(out) if out.startswith("[") else [json.loads(line) for line in out.splitlines() if line]
-        return [{"service": r.get("Service"), "state": r.get("State"), "health": r.get("Health") or None} for r in rows]
+        return [{"service": r.get("Service"), "state": r.get("State"), "health": r.get("Health") or None,
+                 **({"exit_code": r.get("ExitCode")} if r.get("State") == "exited" else {})} for r in rows]
 
     if a.step == "down":
         # By project name, so it works even if compose.yaml was edited or removed since the preview started.
@@ -1068,12 +1383,17 @@ def cmd_preview(a):
                "which would make Compose replace it. Everything Terraform created lives in that container's memory. Undo the change to the "
                "emulator service, or run `preview --step down` and start again from `--step emulator`.")
     services, expected, stalled = [], {"emulator"}, None
+    once = {n for n, svc in config["services"].items() if str((svc.get("labels") or {}).get("rehearsal.init", "")).lower() == "true"}
     deadline = time.time() + a.wait
 
     def unhealthy(rows):
         missing = [{"service": n, "state": "missing", "health": None} for n in sorted(expected - {r["service"] for r in rows})]
         # A container left by an earlier attempt is not judged before its layer starts: `up` is what restarts it.
-        return missing + [r for r in rows if r["service"] in expected and (r["state"] != "running" or r["health"] not in (None, "healthy"))]
+        def fine(r):  # a service marked as a one-off step is done when it exited cleanly; everything else must be up
+            if r["service"] in once:
+                return r["state"] == "exited" and r.get("exit_code") == 0
+            return r["state"] == "running" and r["health"] in (None, "healthy")
+        return missing + [r for r in rows if r["service"] in expected and not fine(r)]
 
     # Layer by layer, and never the emulator: Compose is not given the chance to replace the container Terraform filled.
     for layer in layers:
@@ -1083,6 +1403,8 @@ def cmd_preview(a):
             services = snapshot()
             if not unhealthy(services):
                 break
+            if any(s["service"] in once and s["state"] == "exited" and s.get("exit_code") != 0 for s in services):
+                break  # a one-off step failed: waiting longer changes nothing
             time.sleep(1)
         if unhealthy(services):
             stalled = layer  # kept to the end: coming up late does not start the layers after it
@@ -1139,6 +1461,8 @@ def main(argv=None):
         if region:
             p.add_argument("--region", help="the one Region the Terraform and the application use; fixed by this run's first command (default us-east-1)")
 
+    p = sub.add_parser("doctor", help="say what this machine can deliver, and what installing each missing tool would add")
+    p.set_defaults(fn=cmd_doctor)
     p = sub.add_parser("plan", help="validate rehearsal/preview-plan.json and decide the preview level")
     p.add_argument("--run-dir", required=True)
     p.set_defaults(fn=cmd_plan)
@@ -1171,7 +1495,11 @@ def main(argv=None):
     p.add_argument("--run-dir", required=True)
     p.add_argument("--stand-in", action="append", default=[], help="one stand-in input you supplied (repeatable)")
     p.add_argument("--note", action="append", default=[], metavar="ADDRESS=TEXT", help="your reading of one non-applied resource (repeatable)")
+    p.add_argument("--no-open", action="store_true", help="write the page without opening it in the browser")
     p.set_defaults(fn=cmd_report)
+    p = sub.add_parser("secret", help="print this run's generated secret, for an application that asks the user to type it")
+    p.add_argument("--run-dir", required=True)
+    p.set_defaults(fn=cmd_secret)
     a = ap.parse_args(argv)
     if getattr(a, "command", None) and a.command[0] == "--":
         a.command = a.command[1:]

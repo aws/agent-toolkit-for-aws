@@ -38,19 +38,23 @@ A data line ends with the door the test uses: `[api]` the signed AWS API, `[nati
 
 | Service | Read | Modes, first is the default | Control | API | Native | Endpoint |
 | --- | --- | --- | --- | --- | --- | --- |
-| Amazon DocumentDB | `services/docdb.md` | `stand_in` | 3/3 | none | 5/5 | none |
+| Amazon DocumentDB | `services/docdb.md` | `emulator`, `stand_in` | 3/3 | none | 5/5 | none |
 | Amazon DynamoDB | `services/dynamodb.md` | `emulator` | 362/368 | 1461/1496 | none | 13/18 |
-| Amazon ElastiCache | `services/elasticache.md` | `stand_in` | 166/166 | none | 22/28 | 0/5 |
-| Amazon MemoryDB | `services/memorydb.md` | `stand_in` | 21/21 | none | 4/4 | none |
-| Amazon OpenSearch Service | `services/opensearch.md` | `stand_in`, `not_available` | 227/241 | none | 14/14 | 54/56 |
-| Amazon RDS and Aurora | `services/rds.md` | `stand_in`, `emulator` | 375/392 | 3/3 | 87/111 | 2/4 |
+| Amazon ElastiCache | `services/elasticache.md` | `emulator`, `stand_in` | 166/166 | none | 22/28 | 0/5 |
+| Amazon MemoryDB | `services/memorydb.md` | `emulator`, `stand_in` | 21/21 | none | 4/4 | none |
+| Amazon Neptune | `services/neptune.md` | `emulator`, `not_available` | 7/12 | none | none | none |
+| Amazon OpenSearch Service | `services/opensearch.md` | `emulator`, `stand_in`, `not_available` | 227/241 | none | 14/14 | 54/56 |
+| Amazon RDS and Aurora | `services/rds.md` | `emulator`, `stand_in` | 375/392 | 3/3 | 87/111 | 2/4 |
+| Amazon Redshift | `services/redshift.md` | `emulator`, `not_available` | 192/197 | 38/39 | 0/14 | none |
 
 ## Messaging
 
 | Service | Read | Modes, first is the default | Control | API | Native | Endpoint |
 | --- | --- | --- | --- | --- | --- | --- |
 | Amazon EventBridge | `services/events.md` | `emulator` | 205/210 | 91/104 | none | none |
+| Amazon MSK | `services/kafka.md` | `emulator`, `stand_in` | 211/234 | none | 15/27 | 1/3 |
 | Amazon Kinesis Data Streams | `services/kinesis.md` | `emulator` | 194/199 | 133/148 | none | 1/4 |
+| Amazon MQ | `services/mq.md` | `emulator`, `stand_in` | 30/30 | none | 3/4 | none |
 | Amazon EventBridge Scheduler | `services/scheduler.md` | `emulator` | 153/153 | 60/61 | none | none |
 | Amazon SNS | `services/sns.md` | `emulator` | 154/154 | 150/150 | none | 3/3 |
 | Amazon SQS | `services/sqs.md` | `emulator` | 122/124 | 365/375 | none | 3/3 |
