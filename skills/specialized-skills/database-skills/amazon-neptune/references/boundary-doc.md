@@ -8,11 +8,12 @@ What this skill owns directly, what it delegates, and what it defers to AWS docu
 * **Architecture guidance.** Recommending Neptune Database vs Analytics, property graph vs RDF, Gremlin vs openCypher, and when NOT to use Neptune.
 * **Data modeling patterns.** Graph schema design for fraud detection, customer 360, service dependencies, access control, supply chain, knowledge graphs, semantic layers.
 * **Query generation.** Producing Gremlin, openCypher, and SPARQL queries with correct pagination, parameterization, and optimization patterns.
-* **Connection recipes.** Generating SDK connection code (Python, Java, Node.js) with correct VPC, TLS, IAM auth, and public endpoint configuration for both Neptune Database and Analytics.
+* **Connection recipes.** Generating SDK connection code (Python, Java, Node.js) with correct VPC, TLS, IAM auth, dual-stack, and public endpoint configuration for both Neptune Database and Analytics, plus CloudShell operator access.
 * **GraphRAG pipeline design.** Designing document ingestion, entity extraction, graph construction, embedding storage, and two-phase retrieval with Neptune Analytics.
 * **Agentic memory architecture.** Designing long-term (Neptune) + short-term (DynamoDB) memory systems with graph traversal and vector search.
 * **Migration planning.** Producing Neo4j → Neptune migration runbooks, compatibility matrices, query porting guides, and APOC alternatives.
-* **Troubleshooting.** Diagnosing connectivity failures, query timeouts, supernodes, cold starts, and bulk loader errors.
+* **Troubleshooting.** Diagnosing connectivity failures, query timeouts, supernodes, cold starts, bulk loader errors, and storage growth (dictionary garbage collection).
+* **Database operations guidance.** Schema introspection (`pg_schema`), native RDF export, data-plane tag-based access control, and global database upgrades, CloudFormation, and switchover / failover runbooks (planned, not executed).
 * **Performance optimization.** Instance sizing, serverless vs provisioned, read replicas, query profiling, and CloudWatch monitoring.
 * **Input validation.** Running `scripts/input_validator.py` before write-path operations.
 

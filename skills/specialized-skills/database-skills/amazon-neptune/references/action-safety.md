@@ -197,9 +197,12 @@ Mirrors SKILL.md's refuse list:
 - Delete cluster / instance / graph — `delete-db-cluster`, `delete-db-instance`, `delete-graph`
 - Reset Analytics graph data — `reset-graph`
 - Failover — `failover-db-cluster`
+- Global database writer moves — `switchover-global-cluster`, `failover-global-cluster`, `remove-from-global-cluster`, ARC Region switch plan executions
 - Major engine version upgrade — `modify-db-cluster --engine-version` across majors
 - Reboot — `reboot-db-instance`, `reboot-db-cluster`
-- Cancel long-running work — `cancel-import-task`, `cancel-export-task`
+- Cancel long-running work — `cancel-import-task`, `cancel-export-task`, native RDF export cancel (`DELETE /export`)
+- Network type change — `modify-db-cluster --network-type`; give the prechecks and command in [connectivity.md](connectivity.md) for the operator to run
+- Start a native RDF export — `POST /export`; give the request and prechecks in [rdf-export.md](rdf-export.md) for the operator to run against a clone
 
 Additionally never auto-execute:
 
