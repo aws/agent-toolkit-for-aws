@@ -1,7 +1,7 @@
 ---
 name: distributed-kv-caching
 description: "Sets up a shared L2 KV cache for self-hosted LLM inference on Amazon ElastiCache for Valkey, so GPU servers load prefill KV state over EFA RDMA instead of recomputing it. Checks fit, estimates savings with KVTrace, builds a business case, creates the cache, connects vLLM or SGLang (also as NVIDIA Dynamo or llm-d workers) through an LMCache server, tunes for cost or latency, and troubleshoots. Use when a builder serves open-weight models on GPUs (for example H100 or B200, on Amazon EC2 or Amazon EKS) for multi-turn chat, agents, RAG, or long contexts and asks about KV cache offloading, prefix cache sharing, prompt caching for self-hosted models, LMCache with Valkey, or lower TTFT or GPU cost. Not for Bedrock prompt caching, LLM response or semantic caching, or general application caching."
-version: 1
+version: 2
 ---
 
 # Distributed KV Caching
@@ -85,6 +85,7 @@ Load only the references for the current step: the [Typical workflow](#typical-w
 - **Key prefix.** Every LMCache adapter MUST set a non-empty `key_prefix` that matches `^[A-Za-z0-9._:-]+$`, one per model, model version, TP layout, and key type. Reject any value with glob characters, spaces, or other special characters before creating the ACL user.
 - **Versions.** Install the latest release of each component; the minimum is the first release with the feature. Run the feature checks after each install or upgrade; if they fail, follow the authoritative docs ([lmcache-setup.md](references/lmcache-setup.md) ("Software requirements")). The cluster MUST run Valkey 9.1 or later. The LMCache server and the engine image MUST have the same LMCache version (the multiprocess protocol changes between versions).
 - **Stable cache keys.** Every engine and LMCache process MUST run with `PYTHONHASHSEED=0`. Every LMCache server MUST use the same `--hash-algorithm` (`sha256_cbor`), never `builtin`.
+- **Same unprivileged user.** The engine (vLLM or SGLang) and the LMCache server on the same host MUST run as the same unprivileged user. CUDA IPC, which the multiprocess connector uses to pass GPU memory handles, fails with `CUDA_ERROR_MAP_FAILED` when the processes have different UIDs. You MUST NOT run either as root. The [Install](references/lmcache-setup.md) section creates the shared user; the engine's systemd unit MUST set the same `User=`.
 - **Security group.** One group with a self-referencing all-traffic rule in both directions MUST be on the cache and every GPU server interface; revoke its default `0.0.0.0/0` egress rule.
 - **Host tier size.** Start `--l1-size-gb` at about half of the DRAM on the NUMA node of LMCache, below the pinned-memory limit; it MUST hold the prefetch of the longest prompt plus pending writes. Start with the default watermark (0.8) and eviction ratio (0.2).
 - **Registered memory on RDMA.** On 4 KiB pages, (`num_workers` / EFA devices) × `--l1-size-gb` MUST stay below the device `max_mr_size` (`ibv_devinfo -v`). For a larger tier, back L1 with 2 MiB hugepages ([lmcache-setup.md](references/lmcache-setup.md) ("Registered memory and hugepages")).
@@ -159,6 +160,7 @@ The cache holds KV tensors derived from prompts. Tell the builder about these co
 | `WRONGPASS` although the password is correct | The build passes the user name first, by position, to `ServerCredentials` | [troubleshooting.md](references/troubleshooting.md) ("WRONGPASS when LMCache connects"); swap only for that build |
 | Writes fail when the cache is full, `evicted_keys` stays flat | `volatile-lru` and LMCache keys with no TTL | "Eviction policy and TTL" in [elasticache-setup.md](references/elasticache-setup.md) |
 | `Registering the L1 arena ... failed` | Over `max_mr_size`, or memlock limited | [lmcache-setup.md](references/lmcache-setup.md) ("Registered memory and hugepages") |
+| `CUDA_ERROR_MAP_FAILED` or `cuIpcOpenMemHandle` crash on the first cache store | Engine and LMCache running as different users | Both MUST share the same unprivileged user ([troubleshooting.md](references/troubleshooting.md)) |
 
 For other symptoms, load [references/troubleshooting.md](references/troubleshooting.md).
 
