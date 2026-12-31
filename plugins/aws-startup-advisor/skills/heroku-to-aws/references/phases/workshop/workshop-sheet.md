@@ -18,7 +18,7 @@ From `$MIGRATION_DIR/preferences.json`:
 | Availability      | `global.availability`                       | `single-az`, `multi-az`, `multi-az-ha`, `multi-region` (as used by Clarify)                   |
 | Database HA       | `data.database_ha`                          | Same family; omit row if key absent (no Postgres)                                             |
 | Redis HA          | `data.redis_ha`                             | As Clarify; omit row if key absent                                                            |
-| Compute target    | `design_constraints.compute_target.default` | `elastic_beanstalk`, `ecs-fargate`, `eks-managed`, `eks-or-ecs` — keep existing `overrides[]` |
+| Compute target    | `design_constraints.compute_target.default` | `elastic_beanstalk`, `elastic_beanstalk_cluster`, `ecs-fargate`, `eks-managed`, `eks-or-ecs` — keep existing `overrides[]` |
 | Cost optimization | `operational.cost_optimization`             | `conservative`, `balanced`, `aggressive`                                                      |
 | CPU architecture  | `workshop.cpu_architecture`                 | `x86_64` (default if missing), `arm64`                                                        |
 
@@ -47,9 +47,17 @@ Actions (exactly one):
 - **[C] Exit to Generate** — leave workshop with the active scenario
 - **[D] Exit to full Clarify** — danger path; confirm before Clarify re-entry
 
-The compute target row lists the four generated targets only. Elastic Beanstalk Cluster
-mode is not one of them and is not priced here; if the user asks, use the Beanstalk Cluster
-note in `phases/clarify/clarify-interview.md` (Q12c) and keep `elastic_beanstalk`.
+The compute target row lists the five generated targets, Elastic Beanstalk
+Cluster among them. Repricing between `elastic_beanstalk` and
+`elastic_beanstalk_cluster` is a real scenario and a common one: the two differ
+in cost model, not only in rate. A Cluster scenario is priced as the EKS control
+plane fee per cluster plus EKS Auto Mode compute, with no instance type and no
+EBS root volume, so a Standard-to-Cluster comparison is not a rate swap on the
+same shape — state that next to the two totals. Carry the Cluster scenario's
+assumed node instance type and the derived Auto Mode ratio into the comparison,
+and keep its accuracy band one step wider than the Standard scenario's, exactly
+as the cost engine requires. For the fit, isolation and image constraints, use
+the Beanstalk Cluster facts in `phases/clarify/clarify-interview.md` (Q12c).
 
 ## Step 3: Validate edits (Apply path only)
 
@@ -58,7 +66,7 @@ Before refresh:
 1. `global.target_region` is a non-empty AWS region code.
 2. `global.availability` is one of the allowed values.
 3. If `data.database_ha` / `data.redis_ha` present, values are recognized.
-4. `design_constraints.compute_target.default` is one of the four compute targets.
+4. `design_constraints.compute_target.default` is one of the five compute targets.
 5. `workshop.cpu_architecture` is `x86_64` or `arm64`.
 6. Do not strip `compute_target.overrides[]` unless the user explicitly cleared them.
 

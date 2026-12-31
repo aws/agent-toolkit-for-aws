@@ -7,7 +7,7 @@
   "_regionless": "Services with no Region (global services). A design that uses one gets status `not_applicable`, never a lookup.",
   "services": {
     "elastic_beanstalk": {
-      "aliases": ["Elastic Beanstalk", "Elastic Beanstalk Cluster Mode"],
+      "aliases": ["Elastic Beanstalk", "Elastic Beanstalk Cluster Mode", "Beanstalk Cluster"],
       "product": ["AWS Elastic Beanstalk"],
       "cfn": ["AWS::ElasticBeanstalk::Environment"]
     },

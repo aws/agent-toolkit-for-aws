@@ -375,9 +375,37 @@ When `aws-design.json` contains EKS services (`aws_service: "EKS"`):
 
 **Total EKS monthly cost** = `eks.control_plane_monthly` + (node_monthly_rate × node_count) + ALB_costs + NAT_costs. Pods are NOT charged a per-task cost (compute is billed via the EC2 nodes); ALB and NAT are the separate lines above, not re-added here.
 
+### Beanstalk Cluster Cost Calculation
+
+When `aws-design.json` contains Beanstalk Cluster services (`aws_service: "Beanstalk Cluster"`). Price these on the EKS shape, **never** the Elastic Beanstalk shape below: a Cluster environment has no instance type, no EBS root volume and no Auto Scaling group, so the EC2-by-instance-type and root-volume lines of the Standard calculation do not apply and must not be substituted. Elastic Beanstalk itself charges $0 for either mode.
+
+1. **Control plane, per cluster not per environment**: `eks.control_plane_monthly` × the number of distinct `aws_config.shared_cluster_key` values across all Cluster entries. Environments in the same account sharing a subnet set share one cluster, so three formations in one subnet set are **one** fee. Counting per environment is the single biggest error available here; a three-formation estate would be overpriced threefold.
+2. **Node compute, from the design**: per distinct `shared_cluster_key`, price
+   `aws_config.assumed_node_count` × `eks.node_rates_monthly[aws_config.assumed_node_type]`.
+   Design chose the type by the EKS largest-pod-class-wins rule, so no replica exceeds one
+   node — a `performance-l` replica is priced on `m6i.4xlarge`, never on `m6i.large`, where
+   a pod cannot fit. Do not re-derive the type here or bin-pack against allocatable figures;
+   take both values from the entry. Name the assumed type next to the line.
+3. **Auto Mode management fee**: `node_monthly_total × eks.auto_mode.management_fee_ratio`. This fee is per instance and billed separately from EC2. **The ratio is derived, not published** — see the `_comment` on that key. State it as an assumption wherever the Cluster total appears, name the assumed instance type from step 2, and never present it as a quoted AWS rate.
+4. **ALB for web formations only**: `alb.monthly_fixed` plus an LCU estimate, once per Cluster entry whose `aws_config.load_balancer_type` is `"ALB"`. An entry with `"None"` gets no ALB line — that is every non-web formation.
+5. **NAT Gateway** (private subnets): same line as the other compute paths.
+6. **ECR and CloudWatch**: as the other container paths. Images are built per process type in the customer's CI and pushed to ECR, so there is no Beanstalk-side CodeBuild charge; ECR storage for one image per process type is the line.
+
+**Total Cluster monthly cost** = (`control_plane_monthly` × cluster count) + node compute + Auto Mode fee + ALB (web only) + NAT + registry and logs.
+
+**A cluster may already exist.** Design records `assumes_new_cluster: true` because Discover inventories Heroku, not the AWS account. State next to the Cluster total that the control plane fee assumes no Beanstalk Cluster environment is already running in the target account on the same subnet set; where one is, that fee is already being paid and is not an additional charge.
+
+**Node count is a stated floor.** Design's count covers the application replicas only. EKS Auto Mode provisions and consolidates nodes itself and may run capacity for its own add-ons beyond what the replicas require, and the skill has not measured that. Present the node line as a floor with the assumed instance type named, not as a count AWS will match.
+
+**Not Free Tier eligible** (`eks.auto_mode.free_tier_eligible` is `false`). Where the report claims Free Tier coverage for a Standard environment, it must not make that claim for a Cluster one.
+
+**Confidence**: a Cluster total carries two assumptions a Standard total does not — the derived management fee ratio and the assumed node instance type. Record both in `_optimized_basis`-style provenance and reduce `accuracy_confidence` by one step relative to an equivalent Standard design. Never report a Cluster figure at the same confidence as an instance-priced one.
+
+**Price `min_replica`**, the steady state, exactly as the Standard path prices `min_instances`. For a `web` formation `max_replica` is scaling headroom, not 730 hours of guaranteed spend; for a non-web formation Design sets `max_replica` equal to `min_replica`, so there is no headroom to describe and none should be shown.
+
 ### Elastic Beanstalk Cost Calculation
 
-When `aws-design.json` contains Elastic Beanstalk services (`aws_service: "Elastic Beanstalk"`):
+When `aws-design.json` contains Beanstalk Standard services (`aws_service: "Elastic Beanstalk"`). A design can hold both modes; price each service by its own `aws_service` and run both branches, never one for the whole design:
 
 1. **EC2 instances**: Look up the instance type's hourly rate in `ec2.instances[instance_type]` × 730 hours × the running instance estimate. For the Balanced tier, use steady-state `min_instances` so EB and Fargate comparisons use comparable running-capacity assumptions. Show `max_instances` as scaling headroom, not as 730 hours of guaranteed spend.
 2. **ALB** (LoadBalanced environments only): use the same ALB formula as standalone ALB entries: `alb.monthly_fixed` plus an LCU estimate. SingleInstance non-web environments do NOT incur ALB cost.

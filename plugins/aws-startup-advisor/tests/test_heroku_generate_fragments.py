@@ -162,6 +162,7 @@ def test_fragment_order_keeps_the_terraform_steps_in_step_order() -> None:
         "terraform-messaging",
         "terraform-finish",
         "terraform-beanstalk",
+        "terraform-beanstalk-cluster",
         "terraform-dns",
         "eks-generate",
     ]
@@ -397,6 +398,9 @@ CONDITIONAL_TERRAFORM_OUTPUTS = {
     "terraform-cache": "terraform/cache.tf",
     "terraform-messaging": "terraform/messaging.tf",
     "terraform-beanstalk": "terraform/beanstalk.tf",
+    # No Terraform for the environment itself: no released provider can express a
+    # Cluster environment, so the workflow is this fragment's gated output.
+    "terraform-beanstalk-cluster": ".github/workflows/deploy-eb-cluster.yml",
     "terraform-dns": "terraform/dns.tf",
     "eks-generate": "terraform/eks.tf",
 }
@@ -753,6 +757,7 @@ def test_design_flag_is_defined_in_the_flags_file_and_not_in_the_guide_file(pin_
 # fails here even when no other test reads that definition.
 DESIGN_FLAG_TABLE_FLAGS = [
     "has_beanstalk",
+    "has_beanstalk_cluster",
     "has_beanstalk_web",
     "has_fargate",
     "has_fargate_web",
