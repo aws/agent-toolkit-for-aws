@@ -30,7 +30,7 @@ aws timestream-influxdb create-db-cluster \
   --vpc-subnet-ids <subnet-1> <subnet-2> \
   --vpc-security-group-ids <security-group-id> \
   --kms-key-id <kms-key-arn> \
-  --tags Key=created_by,Value=timestream-skill Key=generation_model,Value={your-model-id} \
+  --tags created_by=timestream-skill,generation_model={your-model-id} \
   --region <region>
 ```
 
@@ -143,7 +143,7 @@ Before describing the effect of disabling, revoking access to, re-enabling, or d
 
 ## References
 
-- [AWS KMS best practices](https://docs.aws.amazon.com/kms/latest/developerguide/best-practices.html)
+- [AWS KMS best practices](https://docs.aws.amazon.com/prescriptive-guidance/latest/aws-kms-best-practices/introduction.html)
 - [Rotating AWS KMS keys](https://docs.aws.amazon.com/kms/latest/developerguide/rotate-keys.html)
 - [Data protection in Timestream for InfluxDB](https://docs.aws.amazon.com/timestream/latest/developerguide/data-protection-for-influx-db.html)
 - [Customer-managed backup and restore for InfluxDB 3](https://docs.aws.amazon.com/timestream/latest/developerguide/influxdb3-customer-managed-backup-restore.html)

@@ -45,7 +45,7 @@ User reports errors, connection failures, query problems, write failures, perfor
 | Symptom | Likely Cause | Investigation |
 |---------|-------------|---------------|
 | Slow queries | Missing indexes, full table scans | V3: Check `EXPLAIN` output. Add field indexes for WHERE clause columns |
-| High write latency | Instance undersized or disk I/O saturated | Check `WriteIOpsPerSec`, `WriteThroughput`, and `DiskUtilization` in CloudWatch (V2) or scrape `/metrics` (V3) |
+| High write latency | Instance undersized or disk I/O saturated | V2: check `WriteOpsPerSec`, `WriteThroughput`, and `DiskUtilization` in CloudWatch. V3: check the cluster's node metrics in CloudWatch, such as `CPUUtilization` and `MemoryUtilization`. Confirm names and dimensions with [metric discovery](monitoring-metrics.md) |
 | Increasing disk usage | No retention policy or retention too long | V2: Check bucket retention. V3: Check database retention period |
 | Storage full on Read Replica Cluster | Storage cannot be scaled on RR clusters | Read Replica Clusters do not support storage scaling. Must create a new cluster with larger storage and migrate. V2 SAZ/MAZ instances do support scaling. |
 | High CPU sustained | Compaction backlog or heavy query load | Check `qc_requests_total` and `qc_executing_duration_seconds` (V2 /metrics). Consider read replicas for query offloading |
@@ -56,7 +56,7 @@ User reports errors, connection failures, query problems, write failures, perfor
 **S3 VPC Endpoint (V3 private subnets):**
 
 - Verify the [private-cluster S3 prerequisites](https://docs.aws.amazon.com/timestream/latest/developerguide/s3-vpc-endpoint-private-clusters.html) and read `publiclyAccessible` from `GetDbCluster` before diagnosing
-- When the documentation requires an S3 VPC endpoint, inspect its type, state, service name, VPC ownership, and `RouteTableIds`, plus every selected subnet's effective route table
+- When the documentation requires an S3 VPC endpoint, inspect its type, state, service name, endpoint policy, VPC ownership, and `RouteTableIds`, plus every selected subnet's effective route table
 - See [S3 VPC endpoint troubleshooting](s3-vpc-endpoint-troubleshooting.md) for details and remediation
 
 **Deduplication errors:**
@@ -75,7 +75,7 @@ User reports errors, connection failures, query problems, write failures, perfor
 
 - Check plugin logs via the InfluxDB 3 API
 - Common: Python dependency not available in the sandboxed environment
-- Route to `processing-engine` for plugin-specific troubleshooting
+- Load the [processing-engine guide](processing-engine-guide.md) for plugin-specific troubleshooting
 
 ## Escalation Path
 
