@@ -1,0 +1,3 @@
+CreateDBCluster, DescribeDBClusters, DescribeDBInstances: DocDB publishes cluster and instance endpoint addresses the emulator does not answer on
+DeleteDBCluster: DocDB DeleteDBCluster publishes Endpoint and ReaderEndpoint as a bare address with a port spliced into the reader member
+DescribeDBEngineVersions: DocDB published engine-catalog reads answer records that diverge from the front door's own

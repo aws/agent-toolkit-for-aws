@@ -1,0 +1,9 @@
+deploy-application-with-source-bundle-version-is-active
+deploy-environment-via-cloudformation-serves-traffic
+deploy-environment-via-cloudformation-then-active-and-reachable
+describe-instances-health-malformed-request-rejected
+describe-instances-health-unknown-environment-must-fail
+e2e-compose-multi-tier-application-environments
+e2e-swap-cname-then-verify-dns-and-traffic-consequence
+list-platform-versions-summary-matches-describe-platform-version
+managed-platform-updates-without-update-level-rejected

@@ -1,0 +1,14 @@
+deleted-published-connection-function-refused-in-both-stages
+disassociate-distribution-web-acl-no-association-invalid-argument-rejected
+distribution-tenant-allow-takeover-moves-active-domain
+distribution-tenant-reject-takeover-of-active-domain-refused
+get-anycast-ip-list-invalid-argument-rejected
+get-distribution-tenant-by-domain-malformed-domain-invalid-argument-rejected
+key-value-store-control-and-data-plane-etags-not-interchangeable-rejected
+list-domain-conflicts-detects-collision
+list-functions-unsupported-operation-rejected
+update-distribution-tenant-cname-conflict-rejected
+update-distribution-tenant-duplicate-customization-fails
+update-domain-association-not-found-rejected
+update-function-kvs-association-opens-the-store-to-the-function
+update-function-omitting-kvs-associations-releases-the-store

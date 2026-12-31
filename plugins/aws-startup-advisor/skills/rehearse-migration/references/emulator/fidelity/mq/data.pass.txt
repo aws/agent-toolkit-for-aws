@@ -1,0 +1,3 @@
+native-protocol-stomp-roundtrip-activemq [native]
+rabbitmq-dead-letter-exchange-takes-unrequeued-and-expired-messages-with-their-death-reason [native]
+rabbitmq-durable-queue-holds-confirmed-persistent-messages-across-connections-in-order [native]

@@ -1,0 +1,2 @@
+list-groups-for-member-unknown-member-rejected [api]
+user-and-membership-operations-refuse-names-the-directory-lacks [api]

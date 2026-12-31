@@ -1,0 +1,8 @@
+account-sending-pause-outranks-the-identity-gate-on-both-front-doors [native]
+deploy-ses-template-cfn-renders [api]
+smtp-accepts-both-advertised-auth-mechanisms [native]
+smtp-auth-before-starttls-is-rejected [native]
+smtp-derived-credential-authenticates-and-a-wrong-region-derivation-is-rejected [native]
+smtp-listener-advertises-starttls-then-withdraws-it-after-upgrade [native]
+smtp-rejects-a-tampered-sigv4-derived-password [native]
+smtp-send-from-unverified-sender-rejected-at-the-data-stage [native]

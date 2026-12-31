@@ -1,0 +1,12 @@
+bearer-token-minted-for-own-user-names-that-user
+console-authorization-configuration-disabled-after-delete
+console-authorization-configuration-full-lifecycle-workflow
+delete-resource-permission-statement-invalid-sid-rejected
+get-console-authorization-configuration-not-found-when-unset
+get-resource-policy-not-found-without-statements
+list-resource-permission-statements-baseline-empty-shape
+put-console-authorization-configuration-double-put-conflict-rejected
+put-console-authorization-configuration-nonexistent-org-rejected
+put-get-console-authorization-configuration-enables
+put-resource-permission-statement-access-denied-without-permission
+put-resource-permission-statement-concurrent-same-token-idempotent

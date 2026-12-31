@@ -1,0 +1,6 @@
+cdc-batch-operation-decomposes-into-row-records [api, native]
+cdc-concurrent-inserts-preserve-sequence-ordering [api, native]
+cdc-keys-only-view-type-omits-images [api, native]
+cdc-native-protocol-insert-update-delete-round-trip [api, native]
+get-records-pagination-via-next-shard-iterator [api, native]
+get-shard-iterator-sequence-number-boundary-semantics [api, native]

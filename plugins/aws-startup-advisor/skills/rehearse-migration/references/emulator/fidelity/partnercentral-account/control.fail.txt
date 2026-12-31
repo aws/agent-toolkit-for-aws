@@ -1,0 +1,14 @@
+connection-preferences-defaults
+list-connection-invitations-filter-structure
+list-partners-and-connections-smoke
+missing-permission-denied-get-connection-preferences
+partner-profile-reflects-completed-update-task
+resource-not-found-error-semantics
+start-verification-invalid-country-code-rejected
+tag-connection-preferences-round-trip
+tag-resource-nonexistent-arn-rejected
+update-connection-preferences-concurrent-writers
+update-connection-preferences-excluded-participants-persist
+update-connection-preferences-invalid-access-type-rejected
+update-connection-preferences-round-trip
+update-connection-preferences-stale-revision-rejected

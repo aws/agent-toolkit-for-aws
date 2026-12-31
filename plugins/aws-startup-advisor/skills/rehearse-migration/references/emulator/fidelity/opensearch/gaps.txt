@@ -1,0 +1,5 @@
+DescribeDomain: opensearch: 5 net-new causes — a created domain, package, application and maintenance action are never reported settled on the reads a client gets, and RollbackServiceSoftwareUpdate advances CurrentVersion instead of restoring it
+DescribeDomain: opensearch__route53: DomainStatus.Endpoint is published as a host:port authority with a path prefix ('127.0.0.1:<port>/_aws/es/<domain>') instead of a DNS host name, so no custom-endpoint CNAME can be pointed at the domain
+DescribePackages: opensearch package catalog reads serve emulator-authored metadata and a published PackageID is refused 400 (3 causes)
+ListInstanceTypeDetails: opensearch published catalog reads serve emulator-generated rows for instance types and reserved-instance offerings
+StartMigration: Implement opensearch StartMigration: unimplemented scaffold stub

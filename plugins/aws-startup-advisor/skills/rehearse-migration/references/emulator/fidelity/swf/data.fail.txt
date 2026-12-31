@@ -1,0 +1,4 @@
+activity-cancel-without-permission-rejected [api]
+activity-completion-explicitly-denied-rejected [api]
+child-failure-recorded-in-parent-history [api]
+failed-execution-listed-under-failed-close-status [api]

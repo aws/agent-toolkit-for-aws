@@ -1,0 +1,13 @@
+create-distribution-configuration-get-roundtrip
+create-infrastructure-configuration-invalid-instance-profile-rejected
+create-lifecycle-policy-rejects-both-recipe-and-tag-selection
+lifecycle-policy-enable-disable-transition
+list-lifecycle-executions-rejects-a-component-arn
+list-lifecycle-executions-rejects-a-forged-next-token
+list-lifecycle-executions-rejects-a-malformed-next-token
+list-lifecycle-executions-rejects-a-workflow-arn
+list-lifecycle-executions-rejects-an-unissued-next-token
+list-lifecycle-policies-pages-each-policy-once-and-drops-a-deleted-one
+update-distribution-configuration-persists-new-region
+update-lifecycle-policy-changes-policy-details-persisted
+update-lifecycle-policy-token-replay-leaves-a-later-update-in-place

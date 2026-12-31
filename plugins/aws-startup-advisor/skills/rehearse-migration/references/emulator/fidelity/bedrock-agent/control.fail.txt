@@ -1,0 +1,1 @@
+create-knowledge-base-malformed-vector-config-rejected

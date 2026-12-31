@@ -1,0 +1,58 @@
+AddDBClusterToDBClusterGroup: Implement rds AddDBClusterToDBClusterGroup: unimplemented scaffold stub
+ApplyPendingMaintenanceAction: RDS ApplyPendingMaintenanceAction unknown-resource ARN answers 404 ResourceNotFoundFault instead of 400 InvalidParameterValue
+AuthorizeDBSecurityGroupIngress: RDS: AuthorizeDBSecurityGroupIngress answers 501 NotImplemented instead of AWS's InvalidParameterValue VPC refusal, and no multi-step instance/cluster lifecycle ever settles inside the check budget (2 causes)
+CreateDBCluster: rds: the two remainders of the data-plane bundle — the CORE's idle sweep severs a session a client is holding, and the recorded storage fill asks the emulator to store gibibytes
+CreateDBCluster: rds__secretsmanager: the RDS-managed master user secret is minted with rotation never configured — DescribeSecret reports RotationEnabled false and no RotationRules/LastRotatedDate/NextRotationDate
+CreateDBInstance: rds: DB instance Endpoint.Address and Endpoint.Port are published from the emulator's listener instead of the instance's DNS name and engine port (5 causes)
+CreateDBInstance: rds: a DB instance publishes the port its engine listener was assigned, not the `Port` the create asked for
+CreateDBInstance: rds: a non-public DB instance's endpoint name resolves to 127.0.0.1, an address outside every subnet of its DB subnet group
+CreateDBInstance: rds: an Oracle DB instance created with a non-default CharacterSetName publishes Endpoint.Address as an unserved *.rds.amazonaws.com host, so no Oracle session can be opened
+CreateDBInstance: rds: an Oracle DB instance publishes Endpoint.Address as a real *.rds.amazonaws.com host the emulator does not serve, so no Oracle data plane is reachable
+CreateDBInstance: rds: no native engine session can be opened on a served DB instance endpoint — the Oracle listener closes every logon (and never answers ORA-01017) and the SQL Server (sqlserver-ex) endpoint never completes a TDS login (2 causes)
+CreateDBProxy: rds: 4 net-new behavioral causes — the DB proxy ARN carries the proxy name instead of a prx- resource id, the PostgreSQL engine has no inet_server_addr(), a RequireTLS proxy refuses plaintext with pg_hba.conf text, and ModifyActivityStream's non-instance refusal carries the wrong message
+CreateEventSubscription: RDS EventSubscription envelopes report a sub-second creation time and a transient status
+CreateStack: rds__s3: a CloudFormation stack holding an AWS::RDS::DBInstance alongside the export role and bucket never settles, so the StartExportTask missing-bucket refusal is never graded
+CreateStack: rds__s3: a CloudFormation stack holding an AWS::RDS::DBInstance never reaches a terminal status, so the StartExportTask missing-bucket refusal is never reached
+CreateStack: rds__s3: a CloudFormation stack holding an AWS::RDS::DBInstance never reaches a terminal status, so the missing-export-bucket refusal is never graded
+CreateStack: rds__s3: every CloudFormation stack carrying an AWS::S3::Bucket rolls back — the bucket's CREATE_FAILED is the emulator's own S3 answering 400 AuthorizationHeaderMalformed ("the region '<signed>' is wrong; expecting '<other>'"), so no RDS+S3 integration scenario reaches a verdict
+CreateStack: rds__s3: the CloudFormation stack carrying an AWS::RDS::DBInstance and a snapshot-export role never reaches a terminal status, so the missing-export-bucket refusal is never graded
+CreateStack: rds__s3: the CloudFormation stack staging an RDS snapshot-export bucket/role/KMS key never converges inside the check budget, so StartExportTask's InvalidS3BucketFault refusal for a missing destination bucket is never graded
+DeleteCustomDBEngineVersion: rds DeleteCustomDBEngineVersion refusal replaces RDS's fixed CEV sentence with generic IAM text and leaks the request
+DescribeDBClusterAutomatedBackups: rds retained DB cluster automated backup still mints a non-conforming DBClusterAutomatedBackupsArn (2 causes)
+DescribeDBClusterBacktracks: Implement rds DescribeDBClusterBacktracks: unimplemented scaffold stub
+DescribeDBClusters, DescribeDBClusterBacktracks: rds: 2 net-new causes — DescribeDBClusters publishes an IDENTICAL writer and reader endpoint (read/write split unaddressable), and DescribeDBClusterBacktracks' DBClusterNotFoundFault message is emulator-authored
+DescribeDBClusters: DB cluster envelopes report the emulator's random listener port instead of the engine port, and drop delete-time Status and GlobalClusterResourceId
+DescribeDBClusters: rds: 2 net-new causes — a CloudFormation-deployed Aurora DBCluster publishes Endpoint as the bare listener literal, and the DescribeDBInstanceAutomatedBackups lifecycle reaches no verdict inside the replay budget
+DescribeDBClusters: rds: 3 net-new causes — an aurora-postgresql cluster publishes Port as an ephemeral listener port, a REPEATABLE READ transaction gets no stable snapshot, and a lock-waiting statement is cancelled with a non-PostgreSQL QueryCanceled message instead of SERIALIZABLE 40001
+DescribeDBClusters: rds: an Aurora DB cluster publishes the same address for DBCluster.Endpoint and DBCluster.ReaderEndpoint, so no reader endpoint exists and read-path isolation is unverifiable
+DescribeDBClusters: rds: an Aurora cluster's ReaderEndpoint is published as a bare host:port authority instead of a '<DBClusterIdentifier>.cluster-ro-…' cluster-owned DNS name
+DescribeDBClusters: rds: the aurora-mysql reader-endpoint read-only check never completes — the cluster's ReaderEndpoint cannot be reached as a distinct read-only replica
+DescribeDBClusters: rds__s3: an available Aurora cluster publishes its writer Endpoint on an unserved '<id>.cluster-<hash>.<region>.rds.localhost' host, so every LOAD-DATA-FROM-S3 / import scenario is ungradeable
+DescribeDBClusters: rds__secretsmanager: 2 net-new causes — a DB cluster's omitted Port reads back as an ephemeral listener port, and the cluster writer/reader endpoints are a raw host address instead of cluster-derived DNS names
+DescribeDBClusters: rds__secretsmanager: a CloudFormation-created AWS::RDS::DBCluster does not exist in RDS — the stack reaches CREATE_COMPLETE and outputs the cluster identifier, but DescribeDBClusters answers 404 DBClusterNotFoundFault
+DescribeDBEngineVersions: DescribeDBEngineVersions serves a synthetic engine-version catalog for Aurora MySQL, Aurora PostgreSQL, custom SQL Server, Db2, DocumentDB, MariaDB, MySQL, Neptune and Oracle EE
+DescribeDBInstances: RDS DescribeDBInstances omits modeled members and reports wrong storage and engine defaults
+DescribeDBInstances: rds: 2 causes still open from 20261217T020504Z — every DB instance publishes the same loopback address as its endpoint, and the CloudWatch log-export flow never settles
+DescribeDBInstances: rds: 4 net-new endpoint-publication causes — a DB instance/cluster writer Endpoint.Address is still the bare listener literal, Endpoint.Port is the OS-assigned port not the requested one, and the Aurora reader and SQL Server endpoints are published on hosts the emulator does not serve
+DescribeDBInstances: rds: DB instance read/delete envelopes and the engine-version page serve emulator-authored values (4 causes)
+DescribeDBInstances: rds: a served engine's DBInstance Endpoint.Address is the core listener's bind host, so a postgres and a mysql instance publish the same address (127.0.0.1) and cannot be told apart
+DescribeDBInstances: rds: the endpoint a served engine publishes cannot be both AWS's (engine port, per-resource DNS address) and dialable, and three checks die in a wait this fixer could not place
+DescribeDBMajorEngineVersions: rds published catalog reads serve emulator-authored reference data (9 causes)
+DescribeEngineDefaultClusterParameters: rds DescribeEngineDefaultClusterParameters serves an emulator-authored cluster parameter catalog
+DownloadDBLogFilePortion: rds: 3 net-new control-plane causes — DeleteDBClusterGroupAutomatedBackup's live-group refusal is emulator-worded, DownloadDBLogFilePortion echoes a Marker RDS never issued, and CreateDBInstance still accepts MaxAllocatedStorage below the 10% floor
+ModifyDBInstance: rds DB instance envelopes publish the emulator's ephemeral listener port as DBInstance.Endpoint.Port
+ModifyDBInstance: rds: the deferred-modification scenario (ModifyDBInstance with ApplyImmediately=false inside a far-future maintenance window) reaches no verdict — the check is killed at its budget with no response graded
+ModifyGlobalCluster: Implement rds ModifyGlobalCluster: unimplemented scaffold stub
+RestoreDBClusterFromSnapshot (and every other operation that serialises a `DBCluster` or a `DBInstance` of an engine whose wire this emulator serves): rds: a served engine's DBCluster.Port and DBInstance.Endpoint.Port publish the core listener's port instead of the port the engine is configured on
+RestoreDBInstanceFromDBSnapshot: rds: 2 net-new causes — every DB instance publishes the same Endpoint.Address (a snapshot-restored instance reuses the source's endpoint), and the snapshot-restore-then-query flows never complete
+RestoreDBInstanceToPointInTime: rds: 2 net-new behavioral causes — a PITR-restored instance is published on the SAME endpoint address as its source, and the read-replica switchover/promote lifecycle never settles
+StartExportTask: rds__s3: StartExportTask against a bucket the export role has no grant on still reaches no verdict — the DB-instance + snapshot + export chain never settles
+StartExportTask: rds__s3: a CloudFormation stack carrying an AWS::RDS::DBInstance with its export role, bucket and KMS key never reaches a terminal status, so StartExportTask's InvalidS3BucketFault for a missing destination bucket is never graded
+StartExportTask: rds__s3: a CloudFormation stack holding an AWS::RDS::DBInstance with its export role, bucket and KMS key never reaches a terminal status, so StartExportTask's InvalidS3BucketFault for a missing bucket is never graded
+StartExportTask: rds__s3: a CloudFormation stack holding an AWS::RDS::DBInstance with its export role/bucket/KMS key never settles, so StartExportTask's InvalidS3BucketFault for a nonexistent bucket is never reached
+StartExportTask: rds__s3: the CloudFormation stack carrying an AWS::RDS::DBInstance with its export role, bucket and KMS key never settles, so StartExportTask's InvalidS3BucketFault for a missing destination bucket is never graded
+StartExportTask: rds__s3: the CloudFormation-deployed RDS snapshot-export estate never converges, so StartExportTask's missing-destination-bucket refusal is never graded
+StartExportTask: rds__s3: the CloudFormation-staged RDS snapshot-export estate never converges inside the check budget, so StartExportTask's missing-destination-bucket refusal is never graded
+StartExportTask: rds__s3: the CloudFormation-staged RDS snapshot-export estate never converges, so StartExportTask's InvalidS3BucketFault refusal for a nonexistent destination bucket is never graded
+StartExportTask: rds__s3: the CloudFormation-staged RDS snapshot-export estate still never converges, so StartExportTask's missing-destination-bucket refusal is never graded
+StartExportTask: rds__s3: the whole RDS snapshot-export-to-S3 provisioning chain still never settles — all eight remaining export checks are killed at the per-check cap with no graded assertion

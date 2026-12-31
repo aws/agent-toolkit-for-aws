@@ -1,0 +1,28 @@
+AcknowledgeDeadLetterQueueRecords: Batch Failed entries on three queue-record operations answer an unresolvable receipt handle with emulator wording
+AcknowledgeQueueRecords: kinesis acknowledgement batch entries state one fixed receipt-handle sentence where AWS selects by handle form and record path
+AcknowledgeQueueRecords: kinesis queues: 3 net-new causes — acknowledgement batch Failed entries word an unresolvable receipt handle with the quoted-handle / "input receipt handle" sentences instead of AWS's "The receipt handle is not valid."
+AddTagsToStream: kinesis: 2 net-new causes — the over-50-tags refusal of AddTagsToStream answers LimitExceededException with emulator-authored prose instead of InvalidArgumentException, and an open SubscribeToShard event stream closes on its own while the stream is still live
+CHANNEL_NOT_FOUND_MESSAGE's census says "the four channel readers", but nine operations word that sentence and only three of them are readers
+CHANNEL_NOT_FOUND_MESSAGE's census says "the four channel readers", while six operations of this crate word their 404 from it (nine counting the ARN-keyed tagging surface)
+CreateApplication: Kinesis Analytics V2 is entirely unreachable: router refuses every request with AmbiguousService because kinesisanalytics (v1) and kinesisanalyticsv2 share the 'kinesisanalytics' signing name
+CreateChannel: CreateChannel never validates the service execution role, answering ResourceNotFoundException for the stream instead of ValidationException
+GetRecords: kinesis: 5 net-new causes — GetRecords never throttles past 5 reads/second per shard, PutRecords applies the 5 MiB request cap to a large-record (MaxRecordSizeInKiB=10240) stream, the batch ExplicitHashKey refusal prefixes AWS's message, the CreateChannel service-key refusal uses model prose as its message, and a SubscribeToShard subscription closes itself after a few events
+GetResourcePolicy: kinesis: a stored resource policy's single-element Action list is returned verbatim instead of collapsed to a bare string
+GetShardIterator: kinesis: the emulator's ambient AWS account id is the degenerate all-zeros string 000000000000, so it is a substring of the shard id in otherwise-faithful GetRecords/GetShardIterator stale-iterator refusals
+ListChannels: kinesis: 4 net-new root causes — ListChannels misclassifies a malformed NextToken as ExpiredNextTokenException, the PROVISIONED-without-ShardCount message is invented, a retention change to the CURRENT value is refused instead of a no-op, and the front door does not negotiate h2 by ALPN so SubscribeToShard has no HTTP/2 data plane
+ListTagsForResource: kinesis: 2 net-new causes — the consumer-not-found refusal of the tag APIs interpolates a creation timestamp AWS does not emit, and an enhanced fan-out subscription never delivers records written after it is established
+PutRecord: The CBOR front door accepts values whose major type contradicts the modelled shape instead of raising SerializationException
+PutRecord: kinesis: 9 net-new root causes — CloudFormation AWS::Kinesis::Stream is a no-op, PutRecord's 1 MiB limit is mis-enforced, shard-scoped sequence numbers leak, GetRecords never throttles and always reports MillisBehindLatest 0, ListShards refuses a consistent StreamName+NextToken, DescribeStreamSummary omits MaxRecordSizeInKiB, PutRecords omits FailedRecordCount, reserved 'aws:' tag keys are accepted
+PutRecord: kinesis: the HTTPS front door still refuses h2 in ALPN (fatal no_application_protocol alert), so hand-signed HTTP/2 PutRecord/GetRecords never reach the service
+ReceiveDeadLetterQueueRecords: ReceiveDeadLetterQueueRecords and the pattern layer still refuse QueueARN with the wrong reason clause and error family
+ReceiveQueueRecords: Queue-ARN @pattern refusals answer the handler's InvalidArgumentException parameter template instead of ValidationException
+SubscribeToShard: kinesis: 3 net-new causes — a SubscribeToShard subscription ends immediately instead of being held open for its ~5-minute window, the operation is served to principals with no kinesis:SubscribeToShard permission, and the terminal event of a closed shard still carries a ContinuationSequenceNumber
+SubscribeToShard: kinesis: a second SubscribeToShard for the same consumer and shard is accepted but neither subscription is faulted in band — both event streams just end cleanly instead of carrying a ResourceInUseException
+SubscribeToShard: kinesis: the HTTPS front door still refuses h2 in ALPN (fatal no_application_protocol alert), so SubscribeToShard's HTTP/2-only enhanced fan-out data plane is unreachable
+The ResourceTags map pair check (key then value, under member "tags") is written twice, in create_stream.rs and tag_stream.rs
+The stream state-gate census names "every other write of a stored stream record", while five writes in this crate skip it
+UpdateDataRetention drives a MAPPED stream's retention to zero, producing the ENABLED media-storage state UpdateMediaStorageConfiguration refuses to create
+UpdateDataRetention writes a stream's retention without reading the mapping and configurations its siblings interlock on, leaving the store in a state they refuse to create
+UpdateDeadLetterQueueRecordsVisibility: kinesis visibility and restore batch entries word every unresolvable receipt handle with one fixed sentence instead of selecting by handle form
+UpdateImageGenerationConfiguration stores a SamplingInterval below the documented 200 ms minimum and an unmodelled FormatConfig key, both unchecked
+UpdateSignalingChannel judges the stored channel's status before the request's own documented-required members, the opposite order its sibling endpoint announcement states as the rule

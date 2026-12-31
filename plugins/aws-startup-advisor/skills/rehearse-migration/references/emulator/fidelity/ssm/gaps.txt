@@ -1,0 +1,15 @@
+CreatePatchBaseline: Implement ssm CreatePatchBaseline: unimplemented scaffold stub
+DescribeAvailablePatches: SSM seeded patch and document reference catalogs are synthesized rather than AWS's published catalog (5 causes)
+GetAutomationExecution: ssm Automation: step-execution filters are ignored and typed runbook parameters are flattened before aws:executeScript
+ListDocuments: ssm ListDocuments serves template-generated metadata for the AWS-managed document catalog
+SendAutomationSignal, StartAutomationExecution: ssm Automation: the refusal MESSAGES of a signal, of an approval from a principal that is not an approver, and of a reused ClientToken are emulator-authored, and the `ApproverDecisions` entry's members are unconfirmed
+SendAutomationSignal: ssm SendAutomationSignal: the refusal MESSAGE for a signal the execution's state does not admit is emulator-authored
+SendAutomationSignal: ssm: 2 net-new causes — SendAutomationSignal StopStep precondition refusal is generic and ListDocuments serves no Amazon-owned document catalog
+SendCommand: ssm: 3 causes — Run Command ignores executionTimeout, the guest shell refuses a POSIX seq command form, and ListCommandInvocations omits CommandPlugins
+SendCommand: ssm: 4 causes — Run Command invocations never reach a terminal status, the port-forwarding document's portNumber pattern admits 0, and both DescribeMaintenanceWindowExecutions filter refusals use emulator-authored wording
+SendCommand: ssm: one in-guest `python3` program costs this host ~3.2 s, nearly all of it inside SendCommand — so a scenario that observes a data plane from inside its machines runs out of budget
+StartAccessRequest: SSM StartAccessRequest answers the account-enablement refusal where AWS refuses the target value's shape
+StartAccessRequest: SSM just-in-time node access refusal messages diverge: StartAccessRequest AccessDenied names resource "*" instead of the target instance ARN, and GetAccessToken's pattern ValidationException embeds the offending value (2 net-new causes)
+StartAutomationExecution: ssm Automation: 4 causes — runbook parameter bound refusals are generic, step executions are served out of execution order, and aws:sleep does not hold the execution for its Duration
+StartAutomationExecution: ssm Automation: the step-max-attempts check spends its whole budget in its own role wait before it ever polls the execution
+StartSession: ssm: 4 net-new wire causes — Session Manager StreamUrl is not an AWS data-channel URL, a one-time maintenance window never records an execution, and the AWS-published document catalog is template-generated

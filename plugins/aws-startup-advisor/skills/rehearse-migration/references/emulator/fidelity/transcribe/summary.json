@@ -1,0 +1,7 @@
+{
+ "control": [13, 14],
+ "data_api": [28, 28],
+ "data_endpoint": [6, 7],
+ "tracked_gaps": 1,
+ "with_other_services": [12, 15]
+}

@@ -1,0 +1,2 @@
+push-template-active-version-tracks-separately-from-latest
+push-template-stale-version-update-rejected

@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Migration preview</title>
+<style>
+:root{
+  --paper:#EDF1EC; --panel:#F8FAF6; --ink:#13233A; --soft:#4F6077; --line:#9AA8B8; --rule:#CCD5D2;
+  --aws:#2A55E0; --pulse:#F29F05; --ok:#1C8554; --warn:#C2470D; --mute:#7C8794;
+  --display:"DIN Alternate","Bahnschrift","Avenir Next Condensed","Roboto Condensed","Arial Narrow",sans-serif;
+  --body:"Avenir Next","Segoe UI",system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#0E1A2B; --panel:#15243A; --ink:#E6EDF2; --soft:#A9B7C6; --line:#5C6E85; --rule:#2A3C55;
+  --aws:#7C9BFF; --pulse:#FFB829; --ok:#4CC38A; --warn:#FF8A4C; --mute:#8292A6;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--body);
+  background-image:linear-gradient(var(--rule) 1px,transparent 1px),linear-gradient(90deg,var(--rule) 1px,transparent 1px);
+  background-size:32px 32px;background-position:-1px -1px;background-attachment:fixed}
+.wrap{max-width:1280px;margin:0 auto;padding:0 28px 80px;background:var(--paper)}
+h1,h2,h3,.lens button,.node-name,.chip,.stat b{font-family:var(--display);letter-spacing:.01em}
+header{padding:56px 0 28px;display:grid;grid-template-columns:1fr minmax(260px,360px);gap:40px;align-items:end;border-bottom:2px solid var(--ink)}
+h1{font-size:clamp(2.6rem,6vw,4.6rem);line-height:.98;margin:0 0 14px;font-weight:700}
+header p{margin:0;max-width:60ch;color:var(--soft)}
+.level{border-left:6px solid var(--aws);padding:4px 0 4px 16px}
+.level strong{display:block;font-family:var(--display);font-size:1.35rem;line-height:1.2;margin-bottom:8px}
+.level a{display:inline-block;margin-top:10px;padding:9px 16px;background:var(--ink);color:var(--paper);text-decoration:none;font-weight:600;border-radius:3px}
+.level a:focus-visible,button:focus-visible,.node:focus-visible{outline:3px solid var(--pulse);outline-offset:2px}
+.caveat{margin:18px 0 0;font-size:.9rem;color:var(--soft);max-width:78ch}
+section{padding-top:44px}
+h2{font-size:1.9rem;margin:0 0 6px}
+h3{font-size:1.15rem;margin:22px 0 6px}
+.lead{color:var(--soft);margin:0 0 16px;max-width:72ch}
+.lens{display:inline-flex;border:2px solid var(--ink);border-radius:4px;overflow:hidden;margin:6px 0 14px}
+.lens button{font-size:1.05rem;padding:8px 18px;border:0;background:transparent;color:var(--ink);cursor:pointer}
+.lens button+button{border-left:2px solid var(--ink)}
+.lens button[aria-selected="true"]{background:var(--ink);color:var(--paper)}
+.stage{display:block}
+.map{background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow-x:auto}
+.map svg{display:block;min-width:900px;width:100%;height:auto}
+.edge{fill:none;stroke:var(--line);stroke-width:1.6}
+.edge.on{stroke:var(--pulse);stroke-width:3}
+.edge.dim,.node.dim{opacity:.22}
+.draw .edge{stroke-dasharray:var(--len);stroke-dashoffset:var(--len);animation:draw .9s ease-out forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.node{cursor:pointer}
+.node rect{fill:var(--paper);stroke:var(--ink);stroke-width:1.6}
+.node .glyph{fill:none;stroke:var(--ink);stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
+.node-name{font-size:15.5px;font-weight:700;fill:var(--ink)}
+.node-sub{font-size:12px;fill:var(--soft);font-family:var(--body)}
+.node.sel rect,.node.on rect{stroke:var(--pulse);stroke-width:3}
+.lens-aws .node-sub{fill:var(--aws);font-weight:600}
+.lens-preview .m-container rect{fill:var(--ink)}
+.lens-preview .m-container .node-name,.lens-preview .m-container .node-sub{fill:var(--paper)}
+.lens-preview .m-container .glyph{stroke:var(--paper)}
+.lens-preview .m-stand_in rect{stroke-dasharray:7 3}
+.lens-preview .m-not_available rect{stroke-dasharray:2 4;stroke:var(--mute)}
+.lens-preview .m-not_available .node-name{fill:var(--mute)}
+.lens-today .no-source rect{stroke-dasharray:2 4;stroke:var(--mute)}
+.lens-today .no-source .node-name{fill:var(--mute)}
+.dot{stroke:var(--panel);stroke-width:2}
+.pulse{fill:var(--pulse)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 22px;margin:10px 0 0;padding:0;list-style:none;font-size:.86rem;color:var(--soft)}
+.legend i{display:inline-block;width:22px;height:12px;margin-right:7px;vertical-align:-1px;border:1.6px solid var(--ink)}
+.legend .k-container i{background:var(--ink)}.legend .k-stand_in i{border-style:dashed}.legend .k-not_available i{border-style:dotted;border-color:var(--mute)}
+.legend .k-dot i{width:11px;height:11px;border-radius:50%;border:0}
+aside{border-left:6px solid var(--pulse);padding:4px 0 4px 18px;margin-top:18px;min-height:96px}
+aside h3{margin:0 0 2px;font-size:1.3rem}
+aside dl{margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:4px 32px}aside dt{font-size:.8rem;color:var(--soft);margin-top:8px}aside dd{margin:1px 0 0}
+aside code,td code,pre{font:12.5px/1.45 ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+.chip{display:inline-block;font-size:.82rem;padding:1px 9px;border-radius:99px;border:1.5px solid currentColor;white-space:nowrap}
+.s-APPLIED{color:var(--ok)}.s-NEEDS_CONFIRMATION{color:var(--warn)}.s-NOT_IMPLEMENTED,.s-TOOLING,.s-BLOCKED,.s-UNFINISHED{color:var(--mute)}
+.player{margin-top:18px;display:grid;grid-template-columns:minmax(200px,280px) 1fr;gap:24px}
+.flows{display:flex;flex-direction:column;gap:8px}
+.flows button,.play{font:inherit;text-align:left;padding:10px 14px;background:transparent;color:var(--ink);border:1.6px solid var(--ink);border-radius:4px;cursor:pointer}
+.flows button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.play{font-weight:600;border-color:var(--pulse)}
+.steps{margin:0;padding:0;list-style:none;counter-reset:s}
+.steps li{counter-increment:s;display:grid;grid-template-columns:34px 1fr;padding:9px 10px;border-left:3px solid var(--rule);cursor:pointer}
+.steps li::before{content:counter(s);font-family:var(--display);font-size:1.2rem;color:var(--soft)}
+.steps li.on{border-left-color:var(--pulse);background:var(--panel)}
+.steps li.on::before{color:var(--ink)}
+.release{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:0;margin:14px 0 0;padding:0;list-style:none;counter-reset:r}
+.release li{counter-increment:r;position:relative;padding:44px 22px 0 0;border-top:3px solid var(--ink)}
+.release li::before{content:counter(r);position:absolute;top:-17px;left:0;width:32px;height:32px;border-radius:50%;background:var(--ink);color:var(--paper);
+  font-family:var(--display);font-size:1.1rem;display:grid;place-items:center}
+table{border-collapse:collapse;width:100%;margin:10px 0 0;font-size:.93rem}
+th{text-align:left;font-weight:600;color:var(--soft);font-size:.82rem;border-bottom:2px solid var(--ink);padding:6px 12px 6px 0}
+td{border-bottom:1px solid var(--rule);padding:9px 12px 9px 0;vertical-align:top}
+td.err{font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;word-break:break-word;color:var(--soft)}
+.bar{display:flex;height:22px;border:1.6px solid var(--ink);border-radius:3px;overflow:hidden;margin:12px 0 8px}
+.bar span{min-width:3px}.bar .s-APPLIED{background:var(--ok)}.bar .s-NEEDS_CONFIRMATION{background:var(--warn)}.bar .s-BLOCKED,.bar .s-UNFINISHED{background:var(--mute)}
+.bar .s-NOT_IMPLEMENTED,.bar .s-TOOLING{background:repeating-linear-gradient(45deg,var(--mute) 0 4px,transparent 4px 8px)}
+.stat{display:flex;flex-wrap:wrap;gap:6px 26px;margin:0;padding:0;list-style:none}.stat b{font-size:1.5rem;margin-right:6px}
+details{margin-top:14px}summary{cursor:pointer;font-weight:600}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:14px;overflow:auto}
+ul.plain{padding-left:20px;margin:8px 0 0;max-width:80ch}
+footer{margin-top:56px;padding-top:14px;border-top:1px solid var(--line);font-size:.85rem;color:var(--soft)}
+@media (max-width:980px){header,.player{grid-template-columns:1fr}.wrap{padding:0 16px 60px}}
+@media (prefers-reduced-motion:reduce){.draw .edge{animation:none;stroke-dashoffset:0}}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><noscript>This page needs JavaScript to draw the system map. The same data is in rehearsal-report.json and preview-plan.json next to this file.</noscript></div>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+"use strict";
+(function () {
+  var D = JSON.parse(document.getElementById("data").textContent);
+  var plan = D.plan || null, report = D.report || {}, tf = report.terraform || null;
+  var comps = plan ? plan.components || [] : [], conns = plan ? plan.connections || [] : [];
+  var app = document.getElementById("app");
+  app.textContent = "";
+  var SVGNS = "http://www.w3.org/2000/svg";
+
+  // Every value from the plan and the report is untrusted: it only ever becomes a text node or a set attribute.
+  function h(tag, attrs) {
+    var el = document.createElement(tag), i, k;
+    for (k in attrs || {}) { if (attrs[k] != null) el.setAttribute(k, attrs[k]); }
+    for (i = 2; i < arguments.length; i++) {
+      var c = arguments[i];
+      if (c == null || c === false) continue;
+      el.appendChild(typeof c === "object" ? c : document.createTextNode(String(c)));
+    }
+    return el;
+  }
+  function s(tag, attrs, text) {
+    var el = document.createElementNS(SVGNS, tag), k;
+    for (k in attrs || {}) el.setAttribute(k, attrs[k]);
+    if (text != null) el.textContent = text;
+    return el;
+  }
+  function section(title, lead) {
+    var sec = h("section", null, h("h2", null, title), lead ? h("p", { "class": "lead" }, lead) : null);
+    app.appendChild(sec);
+    return sec;
+  }
+  function fit(el, text, max) {
+    text = String(text || "");
+    el.textContent = text;
+    var n = text.length;
+    while (n > 4 && el.getComputedTextLength() > max) { n--; el.textContent = text.slice(0, n).replace(/\s+$/, "") + "…"; }
+    if (n < text.length) el.appendChild(s("title", null, text));
+  }
+
+  var MODE = { container: "Runs its own image", emulator: "AWS Emulator", stand_in: "Local stand-in", not_available: "Not in the preview" };
+  var MODE_LONG = { container: "Runs locally from its own image", emulator: "Emulated locally by AWS Emulator",
+    stand_in: "Replaced by a local container", not_available: "Not part of the local preview" };
+  var STATUS = {
+    APPLIED: "The emulator accepted every call. Not proof that the resource works on AWS.",
+    NEEDS_CONFIRMATION: "The emulator rejected the call. Confirm against AWS before treating it as a defect.",
+    NOT_IMPLEMENTED: "The emulator does not implement this operation. Says nothing about the Terraform.",
+    TOOLING: "The request never reached an API: a client or endpoint incompatibility with the emulator.",
+    BLOCKED: "Not attempted, because a resource it depends on did not apply.",
+    UNFINISHED: "The run stopped before finishing it, so its state is unknown. This says nothing about the resource."
+  };
+  var TF_STATUS = {
+    COMPLETED: "The generated Terraform was applied to the emulator.",
+    COMPLETED_WITH_ERRORS: "The generated Terraform was applied to the emulator, and some resources did not apply.",
+    APPLY_FAILED: "Applying the generated Terraform to the emulator failed. What it finished is listed; the state of the rest is unknown.",
+    TIMED_OUT: "The Terraform rehearsal ran out of time. What it finished is listed; the state of the rest is unknown.",
+    INIT_FAILED: "Terraform could not be initialised, so nothing was applied.",
+    PLAN_FAILED: "Terraform could not produce a plan, so nothing was applied.",
+    REFUSED: "The rehearsal script refused to run this Terraform, so nothing was applied.",
+    INTERRUPTED: "The Terraform rehearsal started and did not finish. Nothing can be said about its result."
+  };
+  var ORDER = ["NEEDS_CONFIRMATION", "NOT_IMPLEMENTED", "TOOLING", "BLOCKED", "UNFINISHED", "APPLIED"];
+  var LEVEL = {
+    RUNNABLE: "The whole application can run locally against emulated AWS services.",
+    PARTIAL: "Part of the application can run locally. The gaps are named below.",
+    INFRA_ONLY: "The application cannot run locally yet. This page shows the AWS design and the Terraform rehearsal."
+  };
+  var gapOf = {};
+  ((plan && plan.gaps) || []).forEach(function (g) { gapOf[g.id] = g.reason || ""; });
+  var tfStatus = {};
+  ((tf && tf.resources) || []).forEach(function (r) { tfStatus[r.address] = r; });
+  function chip(status) { return h("span", { "class": "chip s-" + status }, status.replace(/_/g, " ").toLowerCase()); }
+
+  // ---------- header
+  var name = plan && plan.app && plan.app.name;
+  var title = name ? name + " on AWS" : "Migration rehearsal on AWS Emulator";
+  document.title = title;
+  var pvNow = report.preview || null, running = !!(pvNow && pvNow.ok && !pvNow.stopped);
+  // The link is the address that was actually checked in this attempt, never one taken from the plan.
+  var url = running && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/[^\s]*)?$/.test(pvNow.url || "") && pvNow.url_status === 200 ? pvNow.url : null;
+  var answered = running && !url ? (pvNow.function ? "The function " + pvNow.function + " answered when it was invoked. There is no address to open." :
+    "The services are up. No address was checked, so there is no link to offer.") : null;
+  var notRunning = !plan || plan.level === "INFRA_ONLY" || running ? null :
+    pvNow && pvNow.stopped ? "The preview was started in this rehearsal and has since been stopped." :
+    pvNow ? "The preview was started but did not come up healthy. See the rehearsal results below." :
+    "The preview was not started in this rehearsal." + (report.preview_blocked ? " " + report.preview_blocked : "");
+  app.appendChild(h("header", null,
+    h("div", null, h("h1", null, title), plan && plan.app && plan.app.summary ? h("p", null, plan.app.summary) : null),
+    plan && LEVEL[plan.level] ? h("div", { "class": "level" }, h("strong", null, LEVEL[plan.level]),
+      url ? h("a", { href: url }, "Open the running preview") : null,
+      url ? h("div", { style: "font-size:.85rem;margin-top:6px" }, url + ", while it runs on this machine") : null,
+      answered ? h("div", { style: "margin-top:6px" }, answered) : null,
+      notRunning ? h("div", { style: "margin-top:6px" }, notRunning) : null,
+      plan.level === "PARTIAL" && (plan.gaps || []).length ? h("div", { style: "margin-top:6px;font-size:.9rem" },
+        "Missing from the preview: " + plan.gaps.map(function (g) { return g.name; }).join(", ") + ". The reasons are in the comparison below.") : null) : null));
+  app.appendChild(h("p", { "class": "caveat" }, "Each time the rehearsal script used the emulator, it first checked that its credentials reached the local emulator's account " +
+    "(000000000000) and not an AWS account. What ran is in the sections below. This page shows what the migration builds and how the API calls behave. " +
+    "It is not proof that the application works on AWS."));
+
+  // ---------- system map
+  if (comps.length) drawMap();
+  function drawMap() {
+    var sec = section("The system", "One map, three ways to read it. Select a component for its details, or play a request to follow it through the system.");
+    var hasSource = comps.some(function (c) { return c.source && c.source.detail; });
+    var lenses = (hasSource ? [["today", "Today"]] : []).concat([["aws", "On AWS"], ["preview", "In this preview"]]);
+    var lensBar = h("div", { "class": "lens", role: "tablist", "aria-label": "How to read the map" });
+    sec.appendChild(lensBar);
+
+    var byId = {}, layer = {}, W = 214, H = 60, GX = 56, GY = 22, PAD = 28;
+    comps.forEach(function (c) { byId[c.id] = c; layer[c.id] = 0; });
+    conns = conns.filter(function (e) { return byId[e.from] && byId[e.to] && e.from !== e.to; });
+    // Two services that call each other form a cycle. An edge that closes one is drawn but does not push its target further right.
+    var seenState = {}, hasIn = {};
+    conns.forEach(function (e) { hasIn[e.to] = true; });
+    function visit(id) {
+      seenState[id] = 1;
+      conns.forEach(function (e) {
+        if (e.from !== id) return;
+        if (seenState[e.to] === 1) e.back = true; else if (!seenState[e.to]) visit(e.to);
+      });
+      seenState[id] = 2;
+    }
+    comps.forEach(function (c) { if (!hasIn[c.id] && !seenState[c.id]) visit(c.id); });
+    comps.forEach(function (c) { if (!seenState[c.id]) visit(c.id); });
+    for (var k = 0; k < comps.length; k++) conns.forEach(function (e) { if (!e.back && layer[e.to] < layer[e.from] + 1) layer[e.to] = layer[e.from] + 1; });
+    var maxL = Math.max.apply(null, comps.map(function (c) { return layer[c.id]; }));
+    var linked = {};
+    conns.forEach(function (e) { linked[e.from] = linked[e.to] = true; });
+    comps.forEach(function (c) { if (!linked[c.id]) layer[c.id] = c.kind === "edge" ? 0 : c.kind === "compute" ? Math.min(1, maxL) : maxL; });
+    var used = comps.map(function (c) { return layer[c.id]; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a, b) { return a - b; });
+    var cols = used.map(function () { return []; });
+    comps.forEach(function (c) { layer[c.id] = used.indexOf(layer[c.id]); cols[layer[c.id]].push(c); });
+    var row = {};
+    cols.forEach(function (col, li) {
+      if (li) col.sort(function (a, b) { return bary(a) - bary(b); });
+      col.forEach(function (c, i) { row[c.id] = i; });
+    });
+    function bary(c) {
+      var ps = conns.filter(function (e) { return e.to === c.id && row[e.from] != null; }).map(function (e) { return row[e.from]; });
+      return ps.length ? ps.reduce(function (a, b) { return a + b; }, 0) / ps.length : 99;
+    }
+    var tall = Math.max.apply(null, cols.map(function (c) { return c ? c.length : 0; }));
+    var width = PAD * 2 + cols.length * W + (cols.length - 1) * GX, height = PAD * 2 + tall * H + (tall - 1) * GY;
+    var pos = {};
+    cols.forEach(function (col, li) {
+      var off = (tall - col.length) * (H + GY) / 2;
+      col.forEach(function (c, i) { pos[c.id] = { x: PAD + li * (W + GX), y: PAD + off + i * (H + GY) }; });
+    });
+
+    var svg = s("svg", { viewBox: "0 0 " + width + " " + height, role: "group", "aria-label": "System map", "class": "draw" });
+    var defs = s("defs");
+    var mk = s("marker", { id: "arrow", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "9", markerHeight: "9", markerUnits: "userSpaceOnUse", orient: "auto-start-reverse" });
+    mk.appendChild(s("path", { d: "M0 0L10 5L0 10z", fill: "context-stroke" }));
+    defs.appendChild(mk);
+    svg.appendChild(defs);
+    var edgeEls = [];
+    conns.forEach(function (e) {
+      var a = pos[e.from], b = pos[e.to], x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2;
+      if (x2 <= x1) { x1 = a.x + W / 2; y1 = a.y + (b.y > a.y ? H : 0); x2 = b.x + W / 2; y2 = b.y + (b.y > a.y ? 0 : H); }
+      var p = s("path", { "class": "edge", "marker-end": "url(#arrow)",
+        d: "M" + x1 + " " + y1 + "C" + (x1 + GX * .55) + " " + y1 + "," + (x2 - GX * .55) + " " + y2 + "," + x2 + " " + y2 });
+      svg.appendChild(p);
+      edgeEls.push({ e: e, el: p });
+    });
+    var GLYPH = {
+      edge: "M9 1L17 9L9 17L1 9Z", compute: "M2 2H16V16H2ZM6 6H12V12H6Z",
+      datastore: "M2 4C2 1 16 1 16 4V14C16 17 2 17 2 14ZM2 4C2 7 16 7 16 4M2 9C2 12 16 12 16 9",
+      messaging: "M1 4H17V14H1ZM1 4L9 10L17 4", storage: "M2 3H16L14 16H4ZM2 3C2 6 16 6 16 3",
+      secrets: "M6 12A4 4 0 1 1 9.5 8.5L17 8.5V11.5H14.5V13.5H12V11.5H9.5A4 4 0 0 1 6 12Z",
+      auth: "M9 1L16 4V9C16 13 13 16 9 17C5 16 2 13 2 9V4Z", ai: "M9 1L11 7L17 9L11 11L9 17L7 11L1 9L7 7Z", other: "M9 2A7 7 0 1 0 9 16A7 7 0 1 0 9 2Z"
+    };
+    var nodeEls = {};
+    comps.forEach(function (c) {
+      var p = pos[c.id], mode = (c.local || {}).mode || "", g = s("g", {
+        "class": "node m-" + mode + (c.source && c.source.detail ? "" : " no-source"), tabindex: "0", role: "button", transform: "translate(" + p.x + " " + p.y + ")" });
+      g.appendChild(s("rect", { width: W, height: H, rx: 5 }));
+      g.appendChild(s("path", { "class": "glyph", d: GLYPH[c.kind] || GLYPH.other, transform: "translate(12 20)" }));
+      var nm = s("text", { "class": "node-name", x: 40, y: 25 });
+      var sub = s("text", { "class": "node-sub", x: 40, y: 44 });
+      g.appendChild(nm);
+      g.appendChild(sub);
+      var worst = null;
+      ((c.aws || {}).terraform || []).forEach(function (addr) {
+        var r = tfStatus[addr];
+        if (r && (worst == null || ORDER.indexOf(r.status) < ORDER.indexOf(worst))) worst = r.status;
+      });
+      if (worst) {
+        var dot = s("circle", { "class": "dot s-" + worst, cx: W - 12, cy: 12, r: 6, fill: "currentColor" });
+        dot.appendChild(s("title", null, "Terraform rehearsal: " + worst.replace(/_/g, " ").toLowerCase()));
+        g.appendChild(dot);
+      }
+      g.addEventListener("click", function () { select(c.id); });
+      g.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(c.id); } });
+      svg.appendChild(g);
+      nodeEls[c.id] = { g: g, sub: sub, nm: nm };
+    });
+    var pulse = s("circle", { "class": "pulse", r: 7, visibility: "hidden" });
+    svg.appendChild(pulse);
+
+    var aside = h("aside", { "aria-live": "polite" }), legend = h("ul", { "class": "legend" });
+    sec.appendChild(h("div", { "class": "stage" }, h("div", { "class": "map" }, svg), legend, aside));
+    comps.forEach(function (c) { fit(nodeEls[c.id].nm, c.name, W - 62); });
+    edgeEls.forEach(function (x) { x.el.style.setProperty("--len", Math.ceil(x.el.getTotalLength())); });
+
+    var lens = "aws";
+    function setLens(l) {
+      lens = l;
+      svg.setAttribute("class", "lens-" + l + (svg.classList.contains("draw") ? " draw" : ""));
+      Array.prototype.forEach.call(lensBar.children, function (b) { b.setAttribute("aria-selected", String(b.dataset.lens === l)); });
+      comps.forEach(function (c) {
+        var t = l === "aws" ? (c.aws || {}).service : l === "today" ? ((c.source || {}).detail || "New with the move to AWS") : MODE[(c.local || {}).mode];
+        fit(nodeEls[c.id].sub, t, W - 50);
+      });
+      legend.textContent = "";
+      if (l === "preview") ["container", "emulator", "stand_in", "not_available"].forEach(function (m) {
+        if (comps.some(function (c) { return (c.local || {}).mode === m; })) legend.appendChild(h("li", { "class": "k-" + m }, h("i"), MODE_LONG[m]));
+      });
+      if (l === "today" && comps.some(function (c) { return !(c.source && c.source.detail); })) legend.appendChild(h("li", { "class": "k-not_available" }, h("i"), "Does not exist today"));
+      [["APPLIED", "Terraform applied on the emulator"], ["NEEDS_CONFIRMATION", "Rejected by the emulator, to confirm"], ["BLOCKED", "Terraform not attempted"]].forEach(function (x) {
+        if (svg.querySelector(".dot.s-" + x[0])) legend.appendChild(h("li", { "class": "k-dot s-" + x[0] }, h("i", { style: "background:currentColor" }), h("span", { style: "color:var(--soft)" }, x[1])));
+      });
+    }
+    lenses.forEach(function (l) {
+      var b = h("button", { type: "button", role: "tab", "data-lens": l[0] }, l[1]);
+      b.addEventListener("click", function () { setLens(l[0]); });
+      lensBar.appendChild(b);
+    });
+
+    function select(id) {
+      var c = byId[id];
+      Object.keys(nodeEls).forEach(function (k) { nodeEls[k].g.classList.toggle("sel", k === id); });
+      aside.textContent = "";
+      var dl = h("dl");
+      function row(dt, dd) { if (dd) dl.appendChild(h("div", null, h("dt", null, dt), typeof dd === "object" ? dd : h("dd", null, dd))); }
+      row("On AWS", (c.aws || {}).service + ((c.aws || {}).detail ? ". " + c.aws.detail : ""));
+      row("Today", (c.source || {}).detail);
+      row("In this preview", MODE_LONG[(c.local || {}).mode] + ((c.local || {}).detail ? ": " + c.local.detail : ""));
+      row("Keep in mind", (c.local || {}).reason);
+      var addrs = (c.aws || {}).terraform || [];
+      if (addrs.length) {
+        var dd = h("dd");
+        addrs.forEach(function (a) { dd.appendChild(h("div", null, h("code", null, a), " ", tfStatus[a] ? chip(tfStatus[a].status) : null)); });
+        row("Terraform", dd);
+      }
+      aside.appendChild(h("h3", null, c.name));
+      aside.appendChild(dl);
+    }
+    function idle() {
+      aside.textContent = "";
+      aside.appendChild(h("h3", null, "Select a component"));
+      aside.appendChild(h("p", { style: "color:var(--soft);margin:6px 0 0;max-width:70ch" }, "Its AWS service, what it replaces, how this preview provides it, and how its Terraform fared in the rehearsal."));
+    }
+    idle();
+
+    // ---------- request playback
+    var flows = (plan.flows || []).filter(function (f) { return (f.steps || []).length; });
+    if (flows.length) {
+      var list = h("ol", { "class": "steps" }), buttons = h("div", { "class": "flows" }), play = h("button", { type: "button", "class": "play" }, "Play this request");
+      sec.appendChild(h("h3", null, "Follow a request"));
+      sec.appendChild(h("div", { "class": "player" }, buttons, h("div", null, list)));
+      var cur = null, timer = null;
+      function norm(st) { return typeof st === "string" ? { text: st } : st || {}; }
+      function show(i) {
+        var st = norm(cur.steps[i]);
+        Array.prototype.forEach.call(list.children, function (li, j) { li.classList.toggle("on", j === i); });
+        var hit = null;
+        edgeEls.forEach(function (x) {
+          var on = st.from && st.to && ((x.e.from === st.from && x.e.to === st.to) || (x.e.from === st.to && x.e.to === st.from));
+          x.el.classList.toggle("on", !!on);
+          x.el.classList.toggle("dim", !!(st.from || st.to) && !on);
+          if (on) hit = x;
+        });
+        Object.keys(nodeEls).forEach(function (k) {
+          var on = k === st.from || k === st.to;
+          nodeEls[k].g.classList.toggle("on", on);
+          nodeEls[k].g.classList.toggle("dim", !!(st.from || st.to) && !on);
+        });
+        if (hit && !matchMedia("(prefers-reduced-motion:reduce)").matches) travel(hit.el, hit.e.from !== st.from);
+      }
+      function travel(path, reverse) {
+        var len = path.getTotalLength(), t0 = null;
+        pulse.setAttribute("visibility", "visible");
+        requestAnimationFrame(function tick(t) {
+          if (t0 == null) t0 = t;
+          var f = Math.min(1, (t - t0) / 800), pt = path.getPointAtLength(len * (reverse ? 1 - f : f));
+          pulse.setAttribute("cx", pt.x); pulse.setAttribute("cy", pt.y);
+          if (f < 1) requestAnimationFrame(tick); else pulse.setAttribute("visibility", "hidden");
+        });
+      }
+      function pick(f) {
+        clearInterval(timer);
+        cur = f;
+        Array.prototype.forEach.call(buttons.querySelectorAll("[aria-pressed]"), function (b) { b.setAttribute("aria-pressed", String(b.textContent === f.title)); });
+        list.textContent = "";
+        f.steps.forEach(function (st, i) {
+          var li = h("li", { tabindex: "0" }, h("span", null, norm(st).text));
+          li.addEventListener("click", function () { clearInterval(timer); show(i); });
+          li.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { clearInterval(timer); show(i); } });
+          list.appendChild(li);
+        });
+      }
+      flows.forEach(function (f) {
+        var b = h("button", { type: "button", "aria-pressed": "false" }, f.title);
+        b.addEventListener("click", function () { pick(f); show(0); });
+        buttons.appendChild(b);
+      });
+      play.addEventListener("click", function () {
+        var i = 0;
+        clearInterval(timer);
+        show(0);
+        timer = setInterval(function () { i++; if (i >= cur.steps.length) { clearInterval(timer); return; } show(i); }, 1700);
+      });
+      buttons.appendChild(play);
+      pick(flows[0]);
+    }
+    setLens("aws");
+    setTimeout(function () { svg.classList.remove("draw"); }, 1200);
+  }
+
+  // ---------- release path
+  if (plan && (plan.deploy || []).length) {
+    var rel = section("How a release reaches production", "The path from a change in your repository to running on AWS.");
+    var ol = h("ol", { "class": "release" });
+    plan.deploy.forEach(function (st) { ol.appendChild(h("li", null, st)); });
+    rel.appendChild(ol);
+  }
+
+  // ---------- preview compared with AWS
+  if (comps.length) {
+    var cmp = section("This preview compared with AWS", "Where the preview is the real thing, where it is a substitute, and what it leaves out.");
+    var t = h("table", null, h("tr", null, h("th", null, "Component"), h("th", null, "On AWS"), h("th", null, "In this preview"), h("th", null, "Keep in mind")));
+    comps.forEach(function (c) {
+      var l = c.local || {};
+      t.appendChild(h("tr", null, h("td", null, c.name), h("td", null, (c.aws || {}).service),
+        h("td", null, gapOf[c.id] && l.mode === "stand_in" ? "Not started in this preview" : MODE_LONG[l.mode] + (l.detail ? ": " + l.detail : "")),
+        h("td", null, (gapOf[c.id] && l.mode === "stand_in" ? gapOf[c.id] + " " : "") + (l.reason || "") + (c.uncurated ? " This rests on the tests AWS publishes for the emulator alone; it was not checked by hand." : ""))));
+    });
+    cmp.appendChild(t);
+  }
+
+  // ---------- rehearsal results
+  var res = section("Rehearsal results", tf ? null : "No Terraform rehearsal has been recorded yet.");
+  var emu = report.emulator;
+  if (emu && emu.version) res.appendChild(h("p", { "class": "lead" }, "Ran on AWS Emulator " + emu.version + "." +
+    (emu.status === "older" ? " This is older than " + emu.knowledge_release + ", the version the skill's knowledge describes: upgrade the emulator and rehearse again before relying on this page." :
+     emu.status === "newer" ? " This is newer than " + emu.knowledge_release + ", the version the skill's knowledge describes, so some stated limits may be gone." : "")));
+  if (tf) {
+    var counts = tf.counts || {}, total = tf.planned || 0, bar = h("div", { "class": "bar", role: "img", "aria-label": "Share of resources by result" }), stat = h("ul", { "class": "stat" });
+    ORDER.slice().reverse().forEach(function (st) { if (counts[st]) bar.appendChild(h("span", { "class": "s-" + st, style: "flex:" + counts[st], title: st })); });
+    ["APPLIED", "NEEDS_CONFIRMATION", "NOT_IMPLEMENTED", "TOOLING", "BLOCKED", "UNFINISHED"].forEach(function (st) {
+      if (counts[st]) stat.appendChild(h("li", { "class": "s-" + st }, h("b", null, counts[st]), st.replace(/_/g, " ").toLowerCase()));
+    });
+    res.appendChild(h("p", { "class": "lead" }, (TF_STATUS[tf.status] || "Terraform rehearsal status: " + String(tf.status || "unknown") + ".") +
+      (total ? " " + total + " resources were planned." : "")));
+    if (total) { res.appendChild(bar); res.appendChild(stat); }
+    if (tf.error) res.appendChild(h("pre", null, tf.error));
+    if (tf.outputs_error) res.appendChild(h("p", { "class": "lead" }, tf.outputs_error));
+    var notes = report.notes || {};
+    ORDER.forEach(function (st) {
+      var rows = (tf.resources || []).filter(function (r) { return r.status === st; });
+      if (!rows.length) return;
+      if (st === "APPLIED") {
+        var byType = {};
+        rows.forEach(function (r) { var p = r.address.replace(/\[.*$/, "").split("."); var ty = p[p.length - 2] || r.address; (byType[ty] = byType[ty] || []).push(r.address); });
+        var tb = h("table", null, h("tr", null, h("th", null, "Resource type"), h("th", null, "Count"), h("th", null, "Resources")));
+        Object.keys(byType).sort().forEach(function (ty) { tb.appendChild(h("tr", null, h("td", null, h("code", null, ty)), h("td", null, byType[ty].length), h("td", null, h("code", null, byType[ty].join("  "))))); });
+        res.appendChild(h("details", null, h("summary", null, "Applied resources (" + rows.length + ")"), h("p", { "class": "lead" }, STATUS.APPLIED), tb));
+        return;
+      }
+      res.appendChild(h("h3", null, chip(st), " " + rows.length + (rows.length === 1 ? " resource" : " resources")));
+      res.appendChild(h("p", { "class": "lead" }, STATUS[st]));
+      var tbl = h("table", null, h("tr", null, h("th", null, "Resource"), h("th", null, "What the emulator said"), h("th", null, "Reading")));
+      rows.forEach(function (r) { tbl.appendChild(h("tr", null, h("td", null, h("code", null, r.address)), h("td", { "class": "err" }, r.error || ""), h("td", null, notes[r.address] || ""))); });
+      res.appendChild(tbl);
+    });
+  }
+  var pv = report.preview;
+  if (pv) {
+    if (pv.stopped) res.appendChild(h("p", { "class": "lead" }, "The preview has been stopped."));
+    if (pv.error) res.appendChild(h("p", { "class": "lead" }, pv.error));
+    if (pv.ports_not_checked) res.appendChild(h("p", { "class": "lead" }, "Whether each service port accepts connections could not be checked in this emulator image."));
+    var svcs = pv.services || [], up = svcs.filter(function (x) { return x.state === "running"; }).length;
+    var pt = h("table", null, h("tr", null, h("th", null, "Service"), h("th", null, "State")));
+    svcs.forEach(function (x) { pt.appendChild(h("tr", null, h("td", null, x.service), h("td", null, x.state + (x.health ? " (" + x.health + ")" : "")))); });
+    res.appendChild(h("details", up === svcs.length ? null : { open: "" }, h("summary", null, "Preview services: " + up + " of " + svcs.length + " running" +
+      (pv.url ? "; " + pv.url + " answered " + pv.url_status : "")), pt));
+  }
+  if ((report.commands || []).length) {
+    var failed = report.commands.filter(function (c) { return c.exit_code !== 0; }).length;
+    var ct = h("table", null, h("tr", null, h("th", null, "Label"), h("th", null, "Program"), h("th", null, "Exit code"), h("th", null, "Emulator gaps hit")));
+    report.commands.forEach(function (c) { ct.appendChild(h("tr", null, h("td", null, c.label), h("td", null, h("code", null, c.program || "")), h("td", null, c.exit_code), h("td", { "class": "err" }, (c.not_implemented || []).join(", ")))); });
+    res.appendChild(h("details", failed ? { open: "" } : null, h("summary", null, "Commands run against the emulator: " + report.commands.length + ", " + failed + " failed"), ct));
+  }
+  function bullets(title, items, lead) {
+    if (!(items || []).length) return;
+    var sec = section(title, lead), ul = h("ul", { "class": "plain" });
+    items.forEach(function (x) { ul.appendChild(h("li", null, x)); });
+    sec.appendChild(ul);
+  }
+  bullets("Stand-ins supplied for the rehearsal", report.stand_ins, "Inputs that must already exist on AWS, replaced here so the rehearsal could run.");
+  bullets("What this did not verify", report.not_verified, "A rehearsal is evidence about API calls. These still need AWS.");
+  if (report.inspect) {
+    var ex = section("Look inside the emulator", "While the emulator is still running. The command goes through the rehearsal script, which checks first that it is talking to the emulator and not to AWS. Replace the part after the two dashes with any AWS CLI command. Stopping the emulator deletes everything in it.");
+    ex.appendChild(h("pre", null, report.inspect));
+  }
+  app.appendChild(h("footer", null, "Generated by the rehearse-migration skill from rehearsal-report.json and preview-plan.json in this folder."));
+})();
+</script>
+</body>
+</html>

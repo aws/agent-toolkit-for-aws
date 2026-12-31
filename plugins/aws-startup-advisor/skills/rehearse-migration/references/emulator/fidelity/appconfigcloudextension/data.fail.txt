@@ -1,0 +1,8 @@
+get-configuration-identifier-length-bounds-rejected [endpoint]
+get-configuration-identifier-length-limits-rejected [endpoint]
+get-configuration-serves-deployed-hosted-version [endpoint]
+get-flag-context-limits-rejected [endpoint]
+get-flag-context-size-bounds-rejected [endpoint]
+get-flag-for-undefined-key-rejected [endpoint]
+get-flag-key-outside-pattern-or-length-rejected [endpoint]
+get-flag-variant-rules-evaluate-context-with-long-keys [endpoint]

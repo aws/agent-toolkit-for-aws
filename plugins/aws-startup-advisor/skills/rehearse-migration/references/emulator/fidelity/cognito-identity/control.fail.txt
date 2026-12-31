@@ -1,0 +1,5 @@
+classic-flow-open-id-token-assume-role-with-web-identity
+developer-identity-vends-authenticated-role-credentials
+role-mapping-ambiguous-resolution-deny-blocks-credentials
+role-mapping-rules-claim-match-selects-role
+role-mapping-token-type-uses-preferred-role

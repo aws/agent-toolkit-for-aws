@@ -1,0 +1,4 @@
+create-endpoint-invalid-outpost-id-format-validation-error
+create-endpoint-invalid-security-group-id-format-validation-error
+delete-endpoint-invalid-endpoint-id-format-validation-error
+list-shared-endpoints-invalid-outpost-id-format-validation-error

@@ -1,0 +1,72 @@
+AdminInitiateAuth: apigateway__cognito-idp__lambda: the DefineAuthChallenge trigger chain is unreachable because AdminInitiateAuth with AuthFlow=CUSTOM_AUTH answers NotImplemented
+AssociateWebACL: apigateway__wafv2: AssociateWebACL refuses an uncreated REST API stage with WAFUnavailableEntityException instead of WAFNonexistentItemException
+BatchGetTraces: apigateway__dynamodb__lambda__s3__xray: both end-to-end X-Ray tracing checks never complete — a traced REST API stage produces no trace, so the distributed-trace pipeline is unobservable (1 cause)
+BatchGetTraces: apigateway__dynamodb__lambda__s3__xray: caller trace-context continuation and the Sampled=0 decision are unobservable — the traced REST API stage never yields a trace, so the check runs out the harness budget (1 cause)
+BatchGetTraces: apigateway__dynamodb__lambda__s3__xray: the traced REST API stage -> Lambda -> DynamoDB/S3 trace tree is never observable — the check runs out the harness budget with no trace ever produced (1 cause)
+CloudFront edge GET (distribution DomainName) / CreateInvalidation: apigateway__cloudfront__s3: three more edge/eventing root causes — the CloudFront edge serves nothing for an API-Gateway or OAC-protected S3 origin, and the S3→EventBridge→Lambda→CreateInvalidation pipeline never delivers
+CloudFront viewer GET at a distribution edge (API Gateway custom origin): apigateway__cloudfront__s3: the viewer-request header passthrough check at an API Gateway origin still never reaches its asserted state
+CreateApi: apigateway CreateApi and ReimportApi publish apiEndpoint as a path-style loopback URL, not the {api-id}.execute-api.{region} host form
+CreateApiMapping: apigateway mutating operations answer the modeled HTTP code, not AWS's
+CreateDeployment: apigateway__cloudwatch__dynamodb__lambda__logs__sqs: the SAM order-service cross-flavor check never completes — it hangs to the 60 s cap (1 cause)
+CreateDeployment: apigateway__dynamodb__iam__lambda: the IAM-authorization lifecycle check hangs to the 60 s cap at the deployed stage
+CreateDeployment: apigateway__dynamodb__iam__lambda: the stage-scoped lambda-permission rejection check hangs to the 60 s cap at the deployed stage (1 cause)
+CreateDeployment: apigateway__dynamodb__iam__lambda: the test-invoke-vs-deployed-stage Lambda-permission check hangs to the 60 s cap — a signed AWS_IAM stage GET never reaches 200
+CreateDeployment: apigateway__dynamodb__lambda__logs: five checks hang to the 60 s cap — HTTP-API and WebSocket-API Lambda integrations and the apigateway-trust-policy legs never get a response
+CreateDeployment: apigateway__dynamodb__lambda__s3__xray: both X-Ray trace-shape checks get 404 UnknownService from the deployed stage, so no trace is ever started (1 cause)
+CreateDeployment: apigateway__dynamodb__sfn: both API Gateway-to-Step Functions checks hang to the 60 s cap at the deployed stage
+CreateDeployment: apigateway__lambda: four integration/authorizer behaviour checks hang to the 60 s cap at the deployed stage
+CreateDeployment: apigateway__lambda: the API_KEY-source=AUTHORIZER metering check hangs to the 60 s cap — the deployed stage never answers, so the key the authorizer returns is never metered
+CreateDeployment: apigateway__lambda: the stage-variable integration check hangs to the 60 s cap — a stage-variable-selected Lambda integration never answers (1 cause)
+CreateDeployment: apigateway__sfn: all three API Gateway-to-Step Functions checks hang to the 60 s cap at the deployed stage
+CreateDistribution (CloudFront edge data plane / API Gateway invoke URL): apigateway__cloudfront__s3: 29 more CloudFront/API-Gateway edge checks have no data plane — 26 hang to the 60 s cap and 3 are answered 404 UnknownService
+CreateDistribution: apigateway__cloudfront__s3: five more CloudFront/API-Gateway edge checks fail on the data plane — four hang to the 60 s cap and one origin fetch answers 404 (2 causes)
+CreateEventSourceMapping: apigateway__dynamodb__lambda__logs: a DynamoDB-Streams event source mapping with ParallelizationFactor never processes any shard records (1 cause)
+CreateInvalidation: apigateway__cloudfront__s3: the S3 ObjectCreated → EventBridge → Lambda → CreateInvalidation pipeline still never delivers, so both negative-delivery checks are cut off at the 60 s cap with no verdict
+CreateJob: CreateJob accepts IMPORT_ASSET_FROM_API_GATEWAY_API into an S3_SNAPSHOT data set instead of refusing it with ValidationException
+CreatePortal: apigateway CreatePortal publishes a portalDefaultDomainName the emulator does not serve
+CreateRestApi: apigateway: 2 causes — the default MISSING_AUTHENTICATION_TOKEN body is served without its terminating newline, and a REST API's TLS-1.3-only securityPolicy is still not enforced at the stage endpoint
+CreateStack: apigateway__cloudformation__lambda: the Serverless Framework HTTP-event request-validator scenario never reaches a verdict — the check is cut off at its 60 s budget
+CreateStack: apigateway__cloudformation__lambda: the nested-stack Lambda-provider-reuse stack ends ROLLBACK_COMPLETE instead of CREATE_COMPLETE
+CreateStack: apigateway__cloudfront__s3: every CloudFormation deploy in this group ends ROLLBACK_COMPLETE — the template's AWS::S3::Bucket is refused by the emulator's own S3 with 400 AuthorizationHeaderMalformed ("expecting 'us-east-1'")
+CreateStack: cloudformation: AWS::ServiceCatalog::CloudFormationProduct creates only its first ProvisioningArtifactParameters entry, and AWS::ServiceCatalog::PortfolioPrincipalAssociation refuses the deployed IAM group ARN as "not an IAM ARN" (2 causes)
+CreateUsagePlan: apigateway: a CloudFormation-provisioned usage plan never meters a keyed invoke — the DAY-quota check reaches no verdict, so neither the three admissions nor the 429 "Limit Exceeded" refusal is ever served
+CreateUserPoolDomain: apigateway__cognito-identity__cognito-idp: the pool's hosted-UI domain is announced on <domain>.auth.<region>.amazoncognito.com, so the scope-based API Gateway authorizer flow is unreachable
+DeleteApiMapping: apigateway 204 responses omit the Content-Length: 0 header
+DeletePortal: apigateway DeletePortal 204 response omits the Content-Length header
+DeleteProductPage: Portal product page delete and list responses diverge: missing Content-Length and epoch lastModified
+DeleteRouteSettings: Content-Length 0 missing on 204 deletes for route settings, models, integration and route responses and portal products
+FlushStageCache: apigateway: a cache-cluster-enabled stage never serves a response from its stage response cache, so FlushStageCache is never exercised
+GetExport: apigateway: 9 causes — GetExport publishes a loopback server URL, DeleteRestApi accepts an already-deleted api with 202, GetApiKeys position is a base64 envelope, the test-invoke log and Cognito claims diverge, and the client-certificate PEM fails its recorded shape
+GetIntegration: apigateway: two recordings disagree on the GetIntegration 404 wording for a method that is not there
+GetObject: apigateway__cloudfront__s3: a deployed REST API's AWS-service S3 integration never answers, so the role-trust-policy check hangs to the 60 s cap
+GetPortal: apigateway portal reads and updates publish a host:port portalDefaultDomainName
+GetProductRestEndpointPage: apigateway GetProductRestEndpointPage statusException message is emulator-authored prose instead of AWS's wording (REOPENS)
+GetResources: apigateway__dynamodb__iam__lambda: the API Gateway IAM-authorization debug lifecycle reaches no verdict — the deploy/solve sequence never completes inside the check's budget
+GetRestApi: apigateway control-plane reads are refused 403 AccessDenied where AWS serves the request (3 causes)
+GetRestApis: apigateway__ecr__lambda: a GET through a deployed API Gateway stage backed by a container-image Lambda never returns, so the proxy-response contract cannot be graded
+Invoke (execute-api data plane): apigateway__ec2: a PRIVATE REST API is served to a caller outside its VPC — the execute-api address answers 403 Forbidden instead of not being reachable at all
+Invoke (execute-api data plane, TOKEN authorizer Deny): apigateway__lambda__logs: the Lambda TOKEN-authorizer Deny scenario still reaches no verdict — neither the 403 refusal nor the empty backend log group is observable within the budget
+Invoke (execute-api data plane, TOKEN authorizer deny): apigateway__lambda__logs: the Lambda-authorizer deny check never completes — the deny path and the "backend was not invoked" evidence in CloudWatch Logs are never observable within the check's budget
+Invoke: apigateway: the ACCESS_DENIED gateway response for a resource-policy refusal carries no x-amzn-ErrorType header
+Invoke: apigateway__cognito-idp__lambda: five causes — Cognito-authorizer traffic hangs to the 60 s cap, deployed stage URLs answer 404, GetAccount is a 501 stub, Lambda Invoke is a 501 stub, and cognito-idp is unregistered under its SigV4 name
+Invoke: apigateway__cognito-idp__lambda: the PostConfirmation trigger produces no effect because Lambda Invoke (RequestResponse) still answers 501 NotImplemented instead of running the deployment package (1 cause)
+Invoke: apigateway__dynamodb__iam__lambda: the IAM-authorization e2e lifecycle reaches no verdict — a signed AWS_IAM stage GET never produces an HTTP response, so the check hangs to the 60 s cap
+Invoke: apigateway__dynamodb__lambda: the request-validator negative check never completes — a Lambda AWS_PROXY method at a deployed stage never serves the control request, so the 400 "Invalid request body" refusal before invocation is never exercised
+Invoke: apigateway__dynamodb__lambda__logs: 4 net-new causes — an HTTP-API AWS_PROXY integration invokes a Lambda with no resource-policy grant, the Lambda Python runtime has no _socket module, and in-function API Gateway / CloudWatch Logs calls are never IAM-denied
+Invoke: apigateway__lambda: 2 causes — the REST AWS_PROXY event drops repeated headers from multiValueHeaders, and a reply with no Content-Length is buffered and given one instead of being sent chunked
+Invoke: apigateway__lambda: a deployed REST stage whose AWS_PROXY integration targets a Ruby, Java, .NET or Go/custom-runtime function never answers the handler's proxy response (1 cause, 4 runtime families)
+Invoke: apigateway__lambda: three integration-behaviour checks never complete — the deployed REST API hangs to the 60 s harness cap
+ListPortals: apigateway ListPortals summaries publish a host:port portal domain name instead of a DNS host
+PutDeliverySource: logs PutDeliverySource: an API Gateway resource ARN is not validated — a REST-API ARN without /stages/<stage> is accepted, and an ACCESS_LOGS-only stage ARN is accepted for EXECUTION_LOGS
+PutEvents: apigateway__events__sqs: an EventBridge rule targeting a REST stage never delivers, so the case-sensitive detail-type near-miss contract is ungradeable
+PutIntegration: apigateway__dynamodb__lambda: 2 causes — the malformed-proxy-response 502 and per-stage stageVariables are unobservable because the deployed stage never answers (2 causes)
+PutIntegration: apigateway__dynamodb__lambda__logs: 6 net-new causes — REST AWS-service integrations never perform the action (500 API_CONFIGURATION_ERROR), WebSocket $connect 404s, stage access/execution logs are never delivered, a stage invoke URL is refused as UnknownService, GetAccount loses cloudwatchRoleArn, and DynamoDB-stream ESM delivery stalls
+PutIntegration: apigateway__dynamodb__lambda__logs: a CLI-wired AWS_PROXY Lambda integration on a deployed REST stage answers 500 Internal server error instead of the handler's response (1 cause)
+PutIntegration: apigateway__lambda: HTTP_PROXY integrations pointed at a Lambda function URL never complete — three checks hang to the 60 s harness cap
+PutItem: A CloudFormation-created DynamoDB table is not addressable by the name Ref publishes — the deployed function's PutItem is refused ResourceNotFoundException
+TestInvokeAuthorizer: apigateway/cognito-idp: a REST stage behind a COGNITO_USER_POOLS authorizer never answers a request that omits the identity token, so the gateway-vs-backend distinction is unobservable
+TestInvokeMethod: API Gateway AWS_PROXY integration pointing at a Lambda alias cannot invoke the backend, so TestInvokeMethod returns status 500 API_CONFIGURATION_ERROR instead of the function's 200 response
+TestInvokeMethod: API Gateway log delivery, the REST `AWS` DynamoDB integration and the DynamoDB-Streams event source mapping: 4 of the 9 causes remain open
+TestInvokeMethod: apigateway__dynamodb__iam__lambda: 3 net-new causes — a signed AWS_PROXY stage GET never answers, the stage's 500 carries no x-amzn-ErrorType, and TestInvokeMethod ignores the backend function's resource policy
+TestInvokeMethod: apigateway__dynamodb__iam__lambda: the TestInvokeMethod-vs-Lambda-resource-policy check hangs to the 60 s cap and never produces a test-invoke result
+The `execute-api` data plane (the deployed stage's invoke URL), authorizer stage: API Gateway: on the deployed execute-api endpoint, a request a TOKEN Lambda authorizer ALLOWS answers 500 instead of running the method's integration

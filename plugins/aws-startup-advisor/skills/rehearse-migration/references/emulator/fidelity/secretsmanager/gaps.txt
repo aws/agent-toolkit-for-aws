@@ -1,0 +1,4 @@
+DescribeServer, CreateConnector, UpdateConnector, TestConnection: secretsmanager__transfer: 4 causes — DescribeServer omits EndpointDetails.VpcEndpointId for a VPC server, CreateConnector accepts a non-ARN UserSecretId, duplicate OrderedUserSecretVersionStages refused with the wrong error class, and TestConnection never reports Status OK
+ListSecrets: secretsmanager: 2 causes — a filtered ListSecrets returns an empty SecretList, and a malformed policy principal is refused as unsupported instead of as a syntax error
+RotateSecret: secretsmanager: RotateSecret after RestoreSecret is accepted but never rotates — AWSCURRENT never moves off the pre-rotation version, so the restore-then-rotate path hangs (1 cause)
+RotateSecret: secretsmanager: RotateSecret(RotateImmediately=true) never runs the rotation function, so AWSCURRENT never moves to a new version and the old version is never demoted to AWSPREVIOUS (1 cause)

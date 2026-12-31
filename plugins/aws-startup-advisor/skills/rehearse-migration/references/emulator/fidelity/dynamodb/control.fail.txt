@@ -1,0 +1,6 @@
+bulk-put-items-output-key-id-with-aes256-rejected
+create-backup-table-name-length-bounds-rejected
+create-table-exceeds-limit-rejected
+ddb-wf-warm-throughput-defaults-applied
+deleted-table-refuses-item-calls-and-its-name-returns-empty
+describe-endpoints-returns-server-endpoints

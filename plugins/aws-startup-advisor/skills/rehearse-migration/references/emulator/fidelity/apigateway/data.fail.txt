@@ -1,0 +1,5 @@
+custom-gateway-responses-reshape-policy-and-signature-refusals [endpoint]
+deploy-usage-plan-cfn-quota-enforced [endpoint]
+flush-caches-bypass-ttl [endpoint]
+rest-api-policy-set-at-create-refuses-anonymous-invoke [endpoint]
+rest-api-tls13-security-policy-tls12-handshake-rejected [endpoint]

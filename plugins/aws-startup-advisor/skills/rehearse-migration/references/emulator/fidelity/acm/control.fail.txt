@@ -1,0 +1,4 @@
+acme-endpoint-directory-url-immutable-server-generated
+acme-endpoint-directory-url-managed-by-service
+acme-endpoint-server-managed-directory-url
+describe-acme-endpoint-returns-server-managed-urls

@@ -1,0 +1,1 @@
+stop-deployment-mid-rollout-reverts-every-session [api]

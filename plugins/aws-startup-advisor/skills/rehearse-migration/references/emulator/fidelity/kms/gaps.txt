@@ -1,0 +1,14 @@
+CreateAlias: KMS accepts eight request classes AWS refuses and refuses two AWS accepts
+CreateDatasetExportJob: CreateDatasetExportJob accepts a jobOutput kmsKeyArn that names no existing KMS key instead of refusing InvalidInputException
+CreateDatasetGroup: CreateDatasetGroup words both halves of the roleArn/kmsKeyArn pairing refusal with invented sentences
+CreateEventSourceMapping: Lambda event source mappings never deliver SQS messages to the function, so the ESM/KMS withhold check hangs to the 60 s cap at its delivery calibration (1 cause)
+CreateEventSourceMapping: kms__lambda__sqs: an Enabled SQS event source mapping never invokes its function, so the SSE-KMS withhold-until-decrypt contract is never graded (1 cause)
+CreateJob: REOPENS 20261216T221148Z-kms-s3-s3control-the-modeled-s3control-accountid-host.md: the s3control {AccountId}. host prefix is still unserved, so the KMS/S3 Batch Operations rekey check still never reaches the emulator (1 cause)
+CreateSchedule: kms__scheduler__sqs: a schedule admitted by an encryption-context-scoped KMS key policy never delivers to its SQS target, so the check never reaches its delivery assertions
+CreateStack: kms__s3: the SSE-inventory reference stack cannot be deployed — CreateStack ends ROLLBACK_COMPLETE, so all five lifecycle phases stop in phase 1
+GetPublicKey: KMS crypto-operation responses omit the KeyOrigin projection the recorded wire carries
+HeadObject: kms__lambda__s3: HeadObject reports SSEKMSKeyId as a bare key id instead of the resolved KMS key ARN (1 cause)
+Invoke: The Lambda environment-variable KMS cycle (disable the CMK blocks a cold invoke, enable restores it) never converges and the check hangs to the 60 s cap (1 cause)
+PutObject: S3 reports no SSE-KMS key ARN on an object written under an aws:kms bucket default that omits KMSMasterKeyID, so the AWS-managed aws/s3 key is never resolved
+PutObject: kms__s3: SSE-KMS writes under a disabled key are refused as KMS.KMSInvalidStateException instead of KMS.DisabledException, and KMS lets the account disable/schedule deletion of an AWS-managed key (2 causes)
+TagResource: Implement kms TagResource: the operation answers NotImplemented, so no KMS key can be tagged natively

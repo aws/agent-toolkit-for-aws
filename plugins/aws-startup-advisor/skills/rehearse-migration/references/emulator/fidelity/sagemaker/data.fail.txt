@@ -1,0 +1,3 @@
+deploy-domain-cfn-presigned-url-works [endpoint]
+deploy-endpoint-cfn-invoke-succeeds [api]
+presigned-domain-url-expires-after-ttl [endpoint]

@@ -1,0 +1,37 @@
+AcquireRole: IAM state written by a successful create is not visible to the next read
+AssumeRole: iam: the policy-evaluation causes still open — the organization MEMBERSHIP the recorded account has, the account-root bucket-policy leg under an UNREADABLE boundary, one graded call of the NotPrincipal matrix, and four propagation polls that never settle
+AssumeRole: sts ignores MinimumSessionTokenSize on AssumeRole and GetSessionToken — the issued token is never padded and SessionTokenSize/SessionTokenUtilization report the unpadded token (2 causes)
+AssumeRoleWithCertificate: iot: the IoT credentials-provider endpoint is not routed — every role-alias credential exchange answers 404 UnknownService
+AttachUserPolicy: iam: 3 causes — AttachUserPolicy refuses the published IAMUserChangePassword policy with 404 NoSuchEntity, minted access-key ids are EMULATOR-prefixed instead of AKIA, and the ListRoles implicit-deny message carries an authorization-details trailer AWS does not send
+CreateAccessKey: iam: minted access-key ids carry an EMULATOR prefix instead of AWS's AKIA access-key-id form
+CreateDatasetExportJob: CreateDatasetExportJob accepts an export whose role has no S3 write permission — the access-check result is discarded instead of refusing InvalidInputException
+CreateInfrastructureConfiguration: iam__imagebuilder__sns__sqs: the Image Builder SNS topic-validation publish carries no EC2ImageBuilder message attribute
+CreateKey: iam__payment-cryptography: CreateKey accepts an impossible KeyAlgorithm/KeyUsage pair, and CreateAlias refuses a keyless alias
+CreateLoginProfile: IAM input validation picks the wrong error code, wording and ordering for semantic refusals
+CreateSAMLProvider: IAM SAML provider private keys are never validated or persisted, and provider reads diverge
+CreateSAMLProvider: IAM constraint-violation messages render pattern, enum and nullability constraints unlike AWS
+CreateSchedule: iam__sagemaker__scheduler__sts: a minimum-privilege one-time schedule with a SageMakerPipelineParameters target never starts the pipeline execution — the check reaches no verdict and is cut off at the 60 s harness cap
+CreateStack: iam__lambda__s3: the CSV-to-XLSX pipeline replay never reaches a terminal state — the deploy phase settles at no status within the suite's budget
+CreateStack: iam__s3: the bucket-access-profiles stack ends ROLLBACK_COMPLETE instead of CREATE_COMPLETE, so the IAM/S3 access-profile read-only replay never starts
+DeleteRole: IAM DeleteRole does not revoke the deleted role's existing sessions: the old session credential keeps being honoured instead of being refused as InvalidClientTokenId
+DeleteRolePolicy: iam DeleteRolePolicy answers 404 NoSuchEntity for an inline policy PutRolePolicy accepted on an existing role
+DeleteServiceLinkedRole: iam DeleteServiceLinkedRole answers 404 NoSuchEntity for an existing service-linked role
+DetachUserPolicy: Implement iam DetachUserPolicy: unimplemented scaffold stub
+EnableMFADevice: iam: 6 net-new behavioral root causes — EnableMFADevice is a 501 scaffold stub, three refusal messages are emulator prose, CreateRole accepts a trust statement with no Effect, and S3 DeleteObject is never IAM-authorized
+ExecuteStatement: iam__redshift-data: ExecuteStatement does not authorize redshift:JoinGroup for the principal's RedshiftDbGroups tag, so a role with no JoinGroup permission is admitted instead of refused
+GetAccountPasswordPolicy: Account-level IAM actions answer InvalidAction instead of being routed
+GetObject: iam__s3: 2 net-new root causes — a request signed with a deleted IAM user's key is refused AccessDenied 'Sign the request with the emulator credentials' instead of InvalidAccessKeyId, and the deleted-principal bucket-policy rewrite never converges
+GetObject: iam__s3: a plaintext-HTTP GetObject to the S3 endpoint gets a malformed HTTP status line instead of 403 AccessDenied, so an aws:SecureTransport Deny can never be observed on the wire
+GetOpenIDConnectProvider: iam: GetOpenIDConnectProvider returns the emulator's own listener authority instead of the Url the provider was created with
+GetPolicy: IAM bundled AWS reference data diverges: managed-policy catalog records, policy-version documents and the Access Advisor service list
+GetSAMLProvider: IAM GetSAMLProvider mints a SAMLProviderUUID whose shape does not match the id AWS returns
+GetSessionToken: iam__s3__sts: an MFA-bearing GetSessionToken mints an AccessKeyId outside the ASIA class (prefix 'EMUL'), so the deny-unless-MFA check cannot grade its MFA session
+GetUser: iam: 10 net-new refusal-message, conflict-precedence and condition-evaluation divergences
+Invoke: iam__lambda__sts: a python3.12 function's environment carries no AWS_ACCESS_KEY_ID, so the execution role's credentials are never injected into the sandbox
+ListGroups: iam: 2 net-new causes — the AccessDenied authorization-details trailer is appended to seven denials whose recordings carry none, and minted IAM unique ids/access-key ids are EMULATOR-prefixed instead of AWS's AKIA form
+PutSubscriptionFilter: iam__kinesis__kms__logs: PutSubscriptionFilter to a CMK-encrypted stream is accepted although the role holds no kms:GenerateDataKey
+PutSubscriptionFilter: iam__kinesis__lambda__logs: the Kinesis-destination subscription-filter scenario never reaches a verdict — PutSubscriptionFilter's permission probe and the function's log delivery to the stream never settle
+PutSubscriptionFilter: iam__kinesis__logs: the INFREQUENT_ACCESS subscription-filter refusal scenario never settles — the check is killed at its 60 s budget before PutSubscriptionFilter is ever asked about the log class
+SimulateCustomPolicy: IAM policy simulation refuses valid requests and skips the SCP size limit
+UpdateAlias: lambda UpdateAlias evaluates the RevisionId precondition before the target FunctionVersion exists, so a never-published version is refused 412 PreconditionFailedException instead of 404 ResourceNotFoundException
+UpdateSchedule: iam__mq__scheduler: the universal aws-sdk:mq:createTags target of a schedule kept after a refused UpdateSchedule never fires, so the check reaches no verdict

@@ -1,0 +1,9 @@
+CreateAccessGrant: REOPENS: the modeled s3control {AccountId}. host prefix is still unserved — two more Access Grants rejection checks never reach the emulator (1 cause)
+CreateAccessPoint: REOPENS 20261216T221148Z-s3control-reopens-the-modeled-s3control-accountid-host-prefix-is.md: the modeled s3control {AccountId}. host prefix is still unserved — nine more account-scoped checks never reach the emulator (1 cause)
+CreateAccessPoint: s3control: CreateAccessPoint (and every account-scoped operation) is unreachable because the modeled '{AccountId}.' host prefix is not served
+DescribeJob: s3control Batch Operations jobs never settle and refuse nothing on priority, status or listing
+GetAccessPoint, CreateAccessPoint, ListAccessPointsForDirectoryBuckets, DescribeJob, GetAccessPointForObjectLambda, TagResource/UntagResource/ListTagsForResource (plus S3 GetObject addressed by access point ARN): s3control access points, directory-bucket listing, job/object-lambda lookups and bucket tagging diverge (7 causes)
+GetAccessPoint: s3control: the account-id host prefix every operation requires ({AccountId}.<endpoint>) is not served, so no s3control call is ever delivered (1 cause)
+GetPublicAccessBlock: s3control: the modeled {AccountId}. host prefix is unserved, so the account-level PublicAccessBlock / RestrictPublicBuckets check never reaches the emulator (1 cause)
+ListAccessPointsForDirectoryBuckets: REOPENS: s3control's modeled {AccountId}. host prefix is still unserved — the directory-bucket access-point listing check never reaches the emulator (1 cause)
+PutPublicAccessBlock (bundle also covers PutBucketPolicy, GetObject via access point, CreateJob/DescribeJob, UpdateJobStatus): s3control/S3 policy enforcement and Batch Operations diverge: account BlockPublicPolicy and RestrictPublicBuckets not enforced, access-point ARN reads answer NoSuchBucket, jobs never run, terminal-status refusal message interpolated (5 causes)

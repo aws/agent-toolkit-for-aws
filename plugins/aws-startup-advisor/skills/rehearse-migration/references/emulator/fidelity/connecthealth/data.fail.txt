@@ -1,0 +1,5 @@
+scribe-stream-malformed-identifiers-rejected [api]
+scribe-stream-out-of-range-sample-rate-rejected [api]
+scribe-stream-to-deleted-domain-rejected [api]
+scribe-stream-unsupported-language-or-encoding-rejected [api]
+start-patient-insights-job-missing-output-bucket-rejected [api, endpoint]

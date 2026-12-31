@@ -1,0 +1,8 @@
+contact-list-create-limit-boundaries
+contact-list-name-length-checked-before-existence
+create-email-identity-leading-hyphen-domain-label-rejected
+create-email-identity-unknown-configuration-set-rejected
+create-email-template-aws-tag-prefix-rejected-name-freed
+put-configuration-set-archiving-options-unknown-cs-rejected
+tenant-suppression-half-pair-rejected-baseline-unchanged
+update-contact-list-over-topic-limit-rejected

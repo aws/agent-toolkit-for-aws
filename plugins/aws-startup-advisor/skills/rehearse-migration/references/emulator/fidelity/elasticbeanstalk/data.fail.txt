@@ -1,0 +1,7 @@
+eb-abort-environment-update-withholds-the-instance-replacement [endpoint]
+eb-deployed-application-serves-its-own-content-over-http [endpoint]
+eb-enhanced-health-degrades-when-the-application-returns-http-500 [endpoint]
+eb-restart-app-server-restarts-the-process-without-replacing-the-instance [endpoint]
+eb-rolling-deployment-keeps-serving-where-all-at-once-does-not [endpoint]
+eb-swap-environment-cnames-swaps-which-application-answers [endpoint]
+eb-terminated-environment-stops-serving-and-frees-its-cname-prefix [endpoint]

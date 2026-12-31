@@ -1,0 +1,3 @@
+cluster-create-rejects-unknown-parameter-group
+event-subscription-rejects-unknown-source-id
+subnet-group-rejects-insufficient-az-coverage

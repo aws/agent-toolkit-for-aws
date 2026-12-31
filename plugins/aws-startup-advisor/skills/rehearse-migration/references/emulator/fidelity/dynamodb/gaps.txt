@@ -1,0 +1,56 @@
+BatchExecuteStatement / ExecuteTransaction: dynamodb: the PartiQL parser's refusal detail for a misspelled DML keyword is "Expected data manipulation" where AWS says "Unexpected token after expression"
+BatchWriteItem: dynamodb: the pre-auth 16 MiB 413 still carries the reason phrase 'Payload Too Large' instead of AWS's 'Request Entity Too Large'
+CreateCrawler: dynamodb__glue__iam: the DynamoDB-target CreateCrawler permission-rejection flow reaches no verdict — the check is cut off at the 60 s harness cap with no graded response
+CreateEventSourceMapping: Event source mappings are created for non-existent/unpermitted sources and then never deliver (3 causes, 15 checks)
+CreateEventSourceMapping: dynamodb__kinesis__lambda: a DynamoDB-Streams event source mapping that exhausts MaximumRetryAttempts delivers no DDBStreamBatchInfo OnFailure record to its SQS destination (1 cause)
+CreateEventSourceMapping: dynamodb__lambda: a DynamoDB-Streams event source mapping with MaximumRecordAgeInSeconds never delivers anything on either leg, so the age-filter semantics are unreachable (1 cause)
+CreateEventSourceMapping: dynamodb__lambda__sqs: 2 causes — a DynamoDB-stream ESM with FilterCriteria never delivers its matching INSERT, and the queue-policy-deny SQS ESM leg never reaches its delivery control; both checks run past the 60 s replay cap
+CreateEventSourceMapping: dynamodb__lambda__sqs: an SQS event source mapping never delivers any message to the function, so no batch is ever processed, redelivered or dead-lettered (1 cause)
+CreateEventSourceMapping: dynamodb__lambda__sqs: an SQS event source mapping never invokes the function and the DLQ/redrive state machine never advances — both fault-injection checks run to the 60 s cap (2 causes)
+CreateEventSourceMapping: dynamodb__lambda__sqs: the SQS poison-message -> DLQ -> StartMessageMoveTask -> reprocess round trip still produces no observable effect, so the redrive check runs to the 60 s cap (1 cause)
+CreateFunction: Lambda function packaging its own vendored boto3 never completes a DynamoDB conditional put within the check budget
+CreateGlobalTable: Implement dynamodb CreateGlobalTable: unimplemented scaffold stub
+CreateJob: A CloudFormation-deployed S3 Batch Operations job with a Lambda invoke never completes, so the batch role's service trust is never exercised
+CreateJob: dynamodb__lambda__s3__secretsmanager: the account-ID-prefixed s3control host is not served, so the S3 Batch Operations job in the CFN role-trust check is unreachable
+CreatePipe: dynamodb__lambda__pipes__sqs: a pipe with a DynamoDB-Streams source and a Lambda enrichment never delivers anything to its target, so stream-source filtering and NewImage/OldImage shaping are unobservable (1 cause)
+CreateStack: CloudFormation-deployed S3-notification -> Lambda -> DynamoDB stack never converges: the check hangs past 60s
+CreateStack: dynamodb__lambda__rekognition__s3: the Rekognition S3-trigger stack (bucket + notification + Lambda + permission + table) rolls back at create, so the whole reupload-stale lifecycle is ungraded
+CreateStack: dynamodb__lambda__rekognition__s3: the diagnose-lifecycle scenario stops in its first phase — the stack holding an AWS::S3::Bucket reaches ROLLBACK_COMPLETE instead of CREATE_COMPLETE
+CreateStack: dynamodb__lambda__s3: the S3-notification → Lambda → DynamoDB deployment stack rolls back because its AWS::S3::Bucket never creates
+CreateStack: dynamodb__lambda__s3__secretsmanager: both CFN/SAM deploy scenarios roll back — a stack carrying an AWS::S3::Bucket never reaches CREATE_COMPLETE
+CreateStack: dynamodb__lambda__s3__secretsmanager: the S3 Batch Operations deploy stack ends ROLLBACK_COMPLETE — its AWS::S3::Bucket create is refused by S3 with AuthorizationHeaderMalformed ('expecting us-east-1')
+CreateTable: CreateTable LatestStreamArn stream label omits the millisecond fraction of its ISO 8601 timestamp
+CreateTable: DynamoDB CreateTable echoes Projection.NonKeyAttributes in a reordered list (2 causes)
+CreateTable: DynamoDB CreateTable/UpdateTable accept schemas AWS refuses and the refusals that fire use invented messages and the wrong error class (10 causes)
+CreateTable: DynamoDB CreateTable/UpdateTable/PutItem validation: 10 missing or wrongly-worded refusals
+CreateTable: dynamodb: secondary-index and table-deletion state never converges — GSIs and vector indexes stay non-ACTIVE and a deleted table stays DELETING (3 causes)
+DeleteFunctionConcurrency: dynamodb__lambda: DeleteFunctionConcurrency does not release the reserved-concurrency admission limit — invokes keep being refused after the reservation is removed
+DeleteTable: dynamodb: DeleteTable on a table that is still CREATING is accepted (200, TableStatus DELETING) instead of refused ResourceInUseException
+DeleteTable: dynamodb: a created table stays CREATING so teardown DeleteTable is refused and the table is never removed
+DescribeBulkOperation: DynamoDB describe responses omit modeled members and misreport bulk usage bytes
+DescribeEndpoints: dynamodb: DescribeEndpoints publishes a bare loopback host:port, so no returned Address names the service or the region
+DescribeEndpoints: dynamodb: a client with SDK endpoint discovery enabled performs no DescribeEndpoints discovery round-trip against the emulator
+ExportTableToPointInTime: DynamoDB ExportTableToPointInTime checks point-in-time-recovery state before validating its request
+Invoke: DynamoDB stream records never reach .NET, Java or Ruby managed-runtime handlers
+Invoke: DynamoDB-stream event source mapping over-reports to its OnFailure destination: an accepted INSERT batch and an already-dead-lettered batch are both written as RetryAttemptsExhausted
+Invoke: dynamodb__lambda__s3: the Lambda python runtime provides no AWS SDK, so every boto3-importing handler faults Runtime.ImportModuleError and the S3/DynamoDB permission pairs are unobservable
+ListTables: DynamoDB ListTables refuses a well-formed Origin-bearing request with 403 instead of serving it with CORS headers
+ListTables: dynamodb: the awsJson1_0 error response carries no Content-Type header, so an AccessDeniedException body is served untyped
+PutEvents: S3 -> EventBridge -> Step Functions -> Lambda -> DynamoDB payload fidelity check never completes
+PutEvents: dynamodb__events__lambda: the wrong-event-bus PutEvents check never sees a message on its SQS queue, so it reaches no verdict (1 cause)
+PutItem: dynamodb: 4 net-new root causes — awsJson error responses carry no x-amz-crc32, size() on a String misjudges a condition, and two ValidationException messages are not AWS's text
+PutResourcePolicy: dynamodb: REOPENS — a stale/unknown ExpectedRevisionId on PutResourcePolicy is refused ResourceInUseException for a pending policy update instead of PolicyNotFoundException, and the pending hold never lapses
+PutSubscriptionFilter: CloudWatch Logs subscription filter never invokes its Lambda destination
+PutTargets: EventBridge fan-out never invokes its Lambda target: the consumer function is never run, so its DynamoDB write never appears
+PutTargets: EventBridge rules never invoke their Lambda targets, DDB-stream ESMs never deliver, custom-bus stack rolls back, CreateFunction skips role trust (5 causes, 21 checks)
+Query: dynamodb: ValidationException refusal messages diverge on seven refusal classes (7 causes) — cursor suffix, transaction cap echo, batch cap rendering, missing counted prefix, enum clause, dropped second violation and SSE wording
+RotateSecret: secretsmanager: RotateSecret never drives a rotation, so AWSPENDING is never promoted to AWSCURRENT and the call never completes
+Scan: DynamoDB Query and Scan reject an invalid ExclusiveStartKey with an extra appended reason clause
+Scan: dynamodb Scan item enumeration order diverges from the recorded partition-key order (4 causes)
+Scan: dynamodb: parallel Scan Segment/TotalSegments does not partition the table
+StartExecution: dynamodb__lambda__s3__stepfunctions: a Task state invoking Lambda ends FAILED with error States.Runtime and an emulator-authored cause, so no tenant-provisioning workflow can run (1 cause)
+TransactGetItems: DynamoDB TransactGetItems omits the empty Item member for an item that does not exist
+TransactWriteItems: dynamodb: the TransactWriteItems over-cap refusal message is recorded two ways, and the emulator can only answer one of them
+UpdateItem: DynamoDB ValidationException refusals list the wrong violation set and drop the echoed value
+UpdateTable: DynamoDB global tables, replica auto scaling, indexed Query and vector indexes answer 501 NotImplemented where AWS answers a modeled error (8 causes)
+UpdateTable: dynamodb: table state never converges after a throughput or index definition AWS refuses (5 causes)

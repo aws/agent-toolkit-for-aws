@@ -1,0 +1,370 @@
+AcceptVpcEndpointConnections: ec2 — 3 net-new causes: AcceptVpcEndpointConnections refuses a transit-gateway-attachment-only request as MissingParameter, the m8i-flex.2xlarge ENA-queue launch flow never settles, and DescribeVpcEndpointServicePermissions' NotFound message is not AWS's wording
+AcceptVpcPeeringConnection: ec2: an accepted VPC peering connection with the peer route in BOTH route tables carries no packets — the responder's access log never records the peer's request
+AllocateAddress: EC2 Elastic IP addresses: no Amazon pool, no network border groups, released addresses unrecoverable and the association refusals misworded (7 causes)
+AssignIpv6Addresses: ec2: 4 net-new causes — the guest has no usable IPv6 data plane (curl -6 exits 127), the in-guest listener answers 404 on an existing directory, the egress-only-gateway egress scenario never completes, and AssignIpv6Addresses' NotFound message says "interface ID" instead of "networkInterface ID"
+AssignPrivateIpAddresses: EC2 refuses documented request shapes with NotImplemented ('scaffolded but not implemented') inside otherwise implemented operations (5 causes)
+AssignPrivateIpAddresses: ec2 private IP assignment skips the interface limit and invents DNS names
+AssignPrivateNatGatewayAddress: ec2: 2 net-new causes — AssignPrivateNatGatewayAddress misclassifies a reserved-address refusal, and the instance identity document cannot be read from the guest (3 idvdoc checks)
+AssociateApplicationStatusCheck: ec2 client-token replays are not idempotent and the mismatch message is emulator-authored
+AssociateIamInstanceProfile: ec2__iam: IMDS instance-profile credentials carry an 'EMUL'-prefixed AccessKeyId instead of an STS temporary-credential 'ASIA' key, so a profile role swap is still ungraded
+AssociateIamInstanceProfile: ec2__iam__s3__ssm: in-guest IMDS serves nothing for the instance-profile credential tree — the role listing answers with an empty status/body and the credential document has no Code or ASIA key
+AssociateIpamResourceDiscovery: ec2: 2 net-new causes — the IPAM resource-discovery not-found message is emulator-authored across four operations, and a running instance's announced PublicIpAddress is an address the emulator does not serve
+AssociateKmsKeyId: Implement ec2 AssociateKmsKeyId: unimplemented scaffold stub
+AssociateVpcCidrBlock: Implement ec2 AssociateVpcCidrBlock: unimplemented scaffold stub
+AttachNetworkInterface: ec2 — 3 net-new causes: AttachNetworkInterface accepts an EnaQueueCount over the per-interface maximum, the reused-ClientToken CreateLaunchTemplate message drops AWS's trailing period, and the m8i-flex.2xlarge ENA-queue flow never settles
+AttachVolume: ec2 inverts malformed versus not-found id classification on AttachVolume and DescribeNetworkInterfaces
+AttachVolume: ec2__events__sqs: the attach/detach negative-delivery scenario for EBS Volume Notification reaches no verdict — the flow never clears its delivery barriers and is cut off at the run cap
+AttachVpnGateway: Implement ec2 AttachVpnGateway: unimplemented scaffold stub
+AuthorizeSecurityGroupEgress: EC2 security-group rule refusals use the emulator's own codes and wording, and an ICMPv6 all-types rule reads back without FromPort/ToPort (5 causes)
+AuthorizeSecurityGroupIngress: EC2 accepts requests AWS refuses: missing precondition and parameter validation
+CopyImage: EC2 AMI copy and deregister: missing id validation and dropped response members
+CopyImage: EC2 refusals answer a generic ValidationError instead of the EC2 error code and message
+CopyImage: ec2 — 10 causes: refusals answer the wrong error code, or a generic ValidationError where AWS answers a modeled EC2 error
+CopyImage: ec2__kms: the InvalidParameterDependency refusal on RunInstances, CopyImage and CopySnapshot brackets the parameter name ('[KmsKeyId]') where AWS words it bare
+CopySnapshot: EC2 DryRun and parameter validation are ordered wrongly across five operations
+CopySnapshot: ec2 volume and snapshot parameter refusals: wrong error code, emulator-authored messages, and one missing refusal (5 causes)
+CopyVolumes: ec2 client-token replays with different parameters are accepted instead of IdempotentParameterMismatch
+CreateApplication: ec2__emr-serverless: an IPv6 opt-in on subnets without IPv6 is accepted — CreateApplication and UpdateApplication never raise the IPv6/subnet addressing ValidationException
+CreateCapacityProvider: ec2__lambda: CreateCapacityProvider refuses a deleted subnet with the raw DescribeSubnets relay text instead of the published 'One or more subnet IDs are invalid' message
+CreateCluster: EKS Auto Mode cluster create never settles: the node-role refusal check is killed at its 60s budget
+CreateCluster: EKS Auto Mode create naming a deleted node role never reaches an answer: the create/delete flow outlives the check budget
+CreateCluster: EKS: the auto-mode CreateCluster refusal flow for a nonexistent node role never settles (check killed at its 60s budget)
+CreateCluster: ec2__eks — EKS auto-mode CreateCluster naming a nonexistent node role never answers: the check outlives its 60s budget
+CreateCluster: ec2__eks: 5 net-new causes — CreateCluster refusals carry EC2's wrapped message, the wrong IPv6-subnet and reserved-tag sentences, a malformed outpost-subnet list, and the unknown-egress-mode flow reaches no verdict
+CreateCluster: ec2__eks: CreateCluster in auto mode naming a nonexistent node role never settles — the refusal flow reaches no verdict
+CreateCluster: ec2__eks: an Auto Mode CreateCluster naming a node role IAM does not hold never answers — both arms of the auto-mode flow reach no verdict
+CreateCluster: ec2__eks: an Auto Mode CreateCluster naming a node role IAM does not hold never answers — the whole auto-mode arm reaches no verdict inside a client session
+CreateCluster: ec2__eks: an Auto Mode CreateCluster naming a node role IAM no longer holds reaches no verdict — the create/describe flow is killed at the client-session budget instead of answering InvalidParameterException
+CreateCluster: ec2__eks: an Auto Mode CreateCluster scenario never completes — the check is killed at the 60 s budget, with the control create's InvalidParameterException retry loop the only work inside it
+CreateCluster: ec2__eks: an EKS Auto Mode CreateCluster never settles — the control create with a live node role is not accepted and the dead-node-role refusal InvalidParameterException "Provided NodeRole does not exist" is never answered
+CreateCluster: ec2__eks: the Auto Mode CreateCluster flow (live node role control arm + nonexistent nodeRoleArn refusal) reaches no verdict — the check is killed at its 60 s budget
+CreateCluster: ec2__eks: the Auto Mode CreateCluster flow (live-node-role control arm + nonexistent nodeRoleArn refusal) never settles — the check is killed at its 60 s budget
+CreateCluster: ec2__eks: the Auto Mode CreateCluster flow (live-node-role control arm + nonexistent nodeRoleArn refusal) reaches no verdict — the check outlives its 60 s budget
+CreateCluster: ec2__eks: the Auto Mode CreateCluster flow naming a node role IAM does not hold never answers — both arms reach no verdict inside a client session
+CreateCluster: ec2__eks: the Auto Mode CreateCluster flow naming a node role IAM no longer holds reaches no verdict — the check is killed at its 60 s budget
+CreateCluster: ec2__eks: the Auto Mode CreateCluster flow naming a nonexistent node role reaches no verdict — the check is killed at its 60 s budget
+CreateCluster: ec2__eks: the Auto Mode CreateCluster flow naming a nonexistent node role reaches no verdict — the create-and-wait prefix consumes the whole client session and the check is killed at its 60 s budget
+CreateCluster: ec2__eks: the Auto Mode CreateCluster negative/positive pair reaches no verdict — the check is killed at its 60 s budget, so the 'Provided NodeRole does not exist' refusal is never produced
+CreateCluster: ec2__eks: the Auto Mode CreateCluster node-role refusal reaches no verdict — the flow is killed at its budget with nothing graded
+CreateCluster: ec2__eks: the Auto Mode CreateCluster prefix never settles, so the nonexistent-nodeRoleArn refusal reaches no verdict (killed at the 60 s budget)
+CreateCluster: ec2__eks: the Auto Mode create/delete cycle never settles — the node-role refusal check is killed at its replay budget with no verdict
+CreateCluster: ec2__eks: the Auto Mode dead-node-role refusal scenario reaches no verdict — the check is killed at its 60 s budget while the control CreateCluster is retried on InvalidParameterException
+CreateCluster: ec2__eks: the Auto Mode dead-node-role refusal scenario reaches no verdict — the check is killed at its 60 s budget while the control CreateCluster is still being retried on InvalidParameterException
+CreateCluster: ec2__eks: the Auto Mode dead-node-role refusal scenario still reaches no verdict — the check is killed at its 60 s budget
+CreateCluster: ec2__eks: the Auto Mode nodeRoleArn refusal is never reached — the create-and-wait prefix consumes the whole session and the check is killed at 60 s
+CreateCluster: ec2__eks: the EKS Auto Mode CreateCluster flow (live node role control arm + nonexistent nodeRoleArn refusal) still reaches no verdict — the check is killed at its 60 s budget
+CreateCluster: ec2__eks: the EKS Auto Mode CreateCluster flow (live-node-role control arm + nonexistent nodeRoleArn refusal) reaches no verdict — the check is killed at its 60 s budget
+CreateCluster: ec2__eks: the EKS Auto Mode CreateCluster flow naming a nonexistent node role reaches no verdict — the check is killed at its 60 s budget
+CreateCluster: ec2__eks: the EKS auto-mode cluster flow with a nonexistent node role never settles — the check reaches no verdict inside its whole budget
+CreateCluster: ec2__eks: the EKS cluster-activation prefix consumes a polling client's whole session, so three EC2+EKS flows reach no verdict (auto-mode node role, cross-VPC security group twin, launch-template node labels)
+CreateCluster: ec2__eks: the auto-mode CreateCluster refusal for a nonexistent node role never settles
+CreateCoipCidr: Implement ec2 CreateCoipCidr: unimplemented scaffold stub
+CreateCustomerGateway: ec2 — 10 causes: VPN/customer gateways, application status checks, instant fleets, NitroTPM and launch-template reads
+CreateDBInstance: ec2__rds: 6 net-new causes — clone group id never minted, Aurora cluster endpoints published as a bare IP and reported available with no instances, and three storage/network refusals not made or mis-worded
+CreateEnvironment: ec2__elasticbeanstalk: the internal load balancer's network interfaces carry no security groups, so the configured/managed balancer group is attached to nothing
+CreateEnvironment: ec2__elasticbeanstalk__elbv2: 2 causes — a shared-ALB environment's CNAME is published as a host:port literal instead of a Region-labelled DNS name, and the instance security group is never authorized to admit the load balancer's group
+CreateEnvironment: ec2__elasticbeanstalk__elbv2: 2 causes — a shared-ALB environment's CNAME is published as the emulator's host:port, and the instance security group is never given ingress from the load balancer's group
+CreateFleet: EC2 answers shape-constraint refusals as generic ValidationError instead of the operation's InvalidParameterValue/UnsupportedOperation text (10 causes)
+CreateFleet: ec2 out-of-enum parameter refusals answer ValidationError with the generic Smithy constraint message
+CreateFleet: ec2 — 3 net-new causes: CreateFleet's launch-template NotFound message is emulator-authored, and the overlapping-CIDR peering and m8i-flex.2xlarge ENA-queue flows never settle
+CreateFleet: ec2__events: EC2 Fleet State Change events are never published, and CreateFleet refuses ExcessCapacityTerminationPolicy on a request-type fleet (2 causes)
+CreateFlowLogs: ec2 — 10 causes: flow logs, gateway endpoints, multi-attach, route server, VPC encryption control and remaining refusal gaps
+CreateFlowLogs: ec2: VPC flow-log records are never delivered to S3, so flow-log capture checks run to their 600s cap
+CreateFlowLogs: ec2__iam__logs: VPC flow logs with a CloudWatch Logs destination never deliver a single record, so every flow-log scope/filter/delivery-permission scenario times out
+CreateFlowLogs: ec2__logs: 2 net-new causes — CreateFlowLogs misclassifies a non-logs destination ARN (InvalidParameter + emulator wording), and an accepted cloud-watch-logs flow log delivers no records
+CreateFlowLogs: ec2__s3: 5 net-new causes — VPC flow-log delivery to S3 (refusal wording, missing bucket-policy check, delivered-object ownership, records omit the observed traffic, and a TrafficType refusal that never settles)
+CreateImage: EC2 tagging, key-pair, launch-template and gateway refusals use the emulator's own message text instead of AWS's (10 causes)
+CreateImage: Implement ec2 CreateImage: unimplemented scaffold stub
+CreateImage: ec2 refused requests answer the wrong error code and message text
+CreateImageUsageReport: ec2 generated report and token ids use non-AWS id shapes
+CreateInstanceExportTask: Implement ec2 CreateInstanceExportTask: unimplemented scaffold stub
+CreateIpamExternalResourceVerificationToken: ec2: 3 net-new causes — IPAM external-resource verification token expires 7 days after creation instead of 14, and two EC2 flows never settle within the check budget
+CreateIpamPolicy: Implement ec2 CreateIpamPolicy: unimplemented scaffold stub
+CreateLaunchTemplate: Launch-template and transit-gateway enum refusals answer ValidationError instead of EC2 InvalidParameterValue
+CreateLaunchTemplateVersion: Implement ec2 CreateLaunchTemplateVersion: unimplemented scaffold stub
+CreateLoadBalancer: ec2__elbv2: a load balancer's DNSName is published as a bare "127.0.0.1:<port>" authority, so neither the internal- prefix nor the name-derived label AWS publishes is present
+CreateLoadBalancer: ec2__elbv2: an internal NLB's name never stops answering the node address of a zone with no healthy target — the zonal DNS-health scenario reaches no verdict inside its budget
+CreateLoadBalancer: ec2__elbv2: an internal-scheme load balancer's DNSName carries no `internal-` prefix (it is published as a bare 127.0.0.1:<port> authority), so a client cannot tell an internal load balancer from an internet-facing one
+CreateNetworkAclEntry: ec2__ssm: the stateless-NACL vs stateful-SG data-plane scenario never reaches a verdict — the NACL/SG admission decision is never served and the check is killed at its budget
+CreateNetworkAclEntry: ec2__ssm: the stateless-NACL vs stateful-SG data-plane scenario reaches no verdict — the replay exhausts its whole budget with no packet-path decision (1 cause)
+CreateNetworkInsightsPath: EC2 CreateNetworkInsightsPath refuses path filters with the wrong error code and an emulator-worded message
+CreateNetworkInsightsPath: ec2 Network Insights paths lose their FilterAtSource and FilterAtDestination filters
+CreateNetworkInsightsPath: ec2__elbv2: CreateNetworkInsightsPath refuses a load-balancer ARN destination with emulator-authored wording (echoes the whole ARN, "is not a supported Destination type")
+CreateNetworkInterface: ec2: a freshly created unattached network interface reads back Status 'pending', an off-enum value, instead of 'available'
+CreateNetworkInterface: ec2: the UnauthorizedOperation authorization-details trailer is appended where AWS emits none, and where it is emitted it drops its sentence-final period (2 causes)
+CreateNetworkInterfacePermission: ec2 — 8 net-new causes: CreateNetworkInterfacePermission grants to any account, CreateStoreImageTask accepts a cross-Region bucket, the ApiGatewayV2Exclusion refusal is reworded, ENA queue card-pool and power-of-two validation, instance-store device renumbering, zero-valued guest RTT, and an m8i-flex.2xlarge flow that never settles
+CreateNetworkingFlexCostAllocationPolicy: ec2: 5 net-new causes — flex-cost-allocation policy refusals carry emulator-invented codes and messages, GetInstanceTpmEkPub misclassifies a non-NitroTPM instance, and an m8i-flex.2xlarge ENA-queue flow never settles
+CreateNodegroup: ec2__eks: a managed node group's instances miss the aws:eks:cluster-name tag, EC2 rejects the tag-value filter, a launch template naming an IamInstanceProfile is accepted, UpdateNodegroupVersion does not advance the template version, and UpdateClusterConfig drops encryptionConfig.resources (5 causes)
+CreateNotebookInstance: ec2__sagemaker: a notebook instance placed in a customer subnet creates no elastic network interface — DescribeNotebookInstance reports a NetworkInterfaceId that EC2 DescribeNetworkInterfaces does not hold
+CreateProxy: elb-proxy CreateProxy accepts an IP addressability pair that mixes internet-facing with internal instead of refusing it with ValidationException
+CreateReplaceRootVolumeTask: ec2 — 10 causes: snapshot encryption keys, AMI watermarks and ReplaceRootVolume are lost or never applied
+CreateRestoreImageTask: ec2__s3: an AMI restored from its stored S3 object comes back with no tags — CreateRestoreImageTask drops the stored AMI's and snapshot's user tags
+CreateRouteServerEndpoint: ec2: route-server BGP propagation never settles — nothing serves the BGP wire at the route server endpoint, and the core's listener API cannot bind the protocol's well-known port
+CreateSecondaryNetwork: ec2 mints wrong resource-id prefixes and reports malformed where AWS reports not-found
+CreateService: ec2__ecs__servicediscovery: CreateService's serviceRegistries-on-networkMode-'none' refusal is re-worded (REOPENS a fixed issue)
+CreateStack / GetFunctionConfiguration (Neptune-bridge carve lifecycle): ec2__lambda__s3: the Neptune-bridge carve lifecycle still never converges - the whole seven-phase scenario is cut off at the run budget with no step attribution
+CreateStack: ec2__lambda__s3__sqs: the reconciliation estate stack now ends ROLLBACK_COMPLETE, so the lifecycle still stops in its deploy phase
+CreateStack: ec2__logs__s3: the VPC flow-log estate stack ends ROLLBACK_COMPLETE instead of CREATE_COMPLETE, so the whole flow-log destination lifecycle replay stops in its deploy phase
+CreateStack: ec2__ssm: the SSM-managed public-subnet host stack still ends ROLLBACK_COMPLETE, so the SSH access-path lifecycle stops in phase 1
+CreateStoreImageTask: ec2: 7 net-new causes in the S3-backed AMI store, image/route export and snapshot import tasks
+CreateSubnet: Implement ec2 CreateSubnet: unimplemented scaffold stub
+CreateTags: EC2 accepts ten requests AWS refuses (missing validation across CreateTags, CreateFleet, CreateLaunchTemplate, AssociateAddress, CopyImage, ModifyVolume and more)
+CreateTags: ec2__network-firewall: a Network Firewall stateful domain rule is never exercised — the workload guest's in-guest Host-header probe yields no result
+CreateTransitGateway: ec2__ssm: the transit-gateway forwarding and blackhole data-plane scenario reaches no verdict — the check is killed at its 60 s budget
+CreateTransitGatewayMeteringPolicy: ec2 — 10 causes: transit gateway metering and policy-table requests AWS refuses are accepted, and their refusal texts diverge
+CreateTransitGatewayNetworkFunctionAttachment: Implement ec2 CreateTransitGatewayNetworkFunctionAttachment: unimplemented scaffold stub
+CreateTransitGatewayPolicyTableEntry: Implement ec2 CreateTransitGatewayPolicyTableEntry: unimplemented scaffold stub
+CreateVolume: EC2: CreateVolume with Encrypted=false from a KMS-encrypted snapshot is accepted and silently returns an encrypted volume
+CreateVpcEndpoint, AddJobFlowSteps: ec2__emr: 2 net-new root causes — CreateVpcEndpoint refuses a gateway endpoint that names RouteTableIds with 501 NotImplemented, and a cluster's Spark steps never reach a terminal state
+CreateVpcEndpoint: EC2 CreateVpcEndpoint answers DryRun before validating VpcEndpointType and misspells InvalidVpcId.NotFound
+CreateVpcEndpoint: ec2/s3/ssm — the S3 gateway-VPC-endpoint data-plane check never completes: the emulator never converges on a state the check polls for (60s budget exhausted)
+CreateVpcEndpoint: ec2: 2 causes left open by the eight-cause bundle - the VPC resolver answers no endpoint or instance DNS name, and a guest's IMDS probe output does not reach its console
+CreateVpcEndpointConnectionNotification: Implement ec2 CreateVpcEndpointConnectionNotification: unimplemented scaffold stub
+CreateVpcEndpointServiceConfiguration: ec2__elbv2: a PrivateLink endpoint service configuration reports every Availability Zone of the Region instead of the zones its backing NLB spans
+CreateVpcPeeringConnection: EC2 peering, id-format, prefix-list and capacity read paths diverge from AWS
+CreateVpcPeeringConnection: ec2: 2 net-new causes — the overlapping-CIDR VPC-peering failure path and the m8i-flex.2xlarge ENA-queue refusal both reach no verdict (killed at the 60 s check budget)
+CreateVpnConcentrator: ec2 CreateVpnConcentrator rejects an out-of-enum Type before DryRun and before the required transitGatewayId check
+CreateVpnConnection: ec2__secretsmanager: 2 causes — PreSharedKeyStorage=SecretsManager is refused as an invalid value, and ModifyVpnTunnelOptions demands TunnelOptions members for a storage-only change
+DeleteInstanceEventWindow: Implement ec2 DeleteInstanceEventWindow: unimplemented scaffold stub
+DeleteIpamPrefixListResolver: EC2 IPAM prefix-list-resolver delete ops answer NotImplemented instead of DryRunOperation, and the Describe ops' NotFound messages are emulator-authored prose (4 causes)
+DeleteLaunchTemplate: ec2__elb: DeleteLaunchTemplate by name for a deleted template answers an emulator-authored not-found message instead of AWS's "The specified launch template, with template name <name>, does not exist."
+DeleteMetricCategory: Implement ec2 DeleteMetricCategory: unimplemented scaffold stub
+DeleteNetworkingFlexCostAllocationPolicies: Implement ec2 DeleteNetworkingFlexCostAllocationPolicies: unimplemented scaffold stub
+DeleteSecurityGroup: ec2: the security group, subnet and VPC a Lambda capacity-provider scenario created cannot be deleted (3 causes)
+DeleteSnapshot: ec2: 2 net-new causes — DeleteSnapshot's in-use refusal drops the ", including some disabled AMIs." clause, and the m8i-flex.2xlarge ENA-queue flow never settles inside a client session
+DeleteTransitGateway: Implement ec2 DeleteTransitGateway: unimplemented scaffold stub
+DeleteVpcPeeringConnection: ec2: 3 causes — DeleteVpcPeeringConnection refuses an already-deleted connection with InvalidStateTransition, and two route/multi-region scenarios are killed at the 60 s budget
+DeprovisionIpamPoolCidr: ec2 IPAM pool-CIDR deprovision never reaches a readable terminal state: the record is deleted instead of settling at deprovisioned, and failed-deprovision is never produced
+DeregisterImage: Implement ec2 DeregisterImage: unimplemented scaffold stub
+DeregisterInstanceEventNotificationAttributes: ec2 DeregisterInstanceEventNotificationAttributes answers with an empty instanceTagKeySet
+DescribeAddressesAttribute: ec2 Describe pagination inputs diverge on MaxResults ceilings tokens and over-refusal
+DescribeApplicationStatusCheckAssociations: Implement ec2 DescribeApplicationStatusCheckAssociations: unimplemented scaffold stub
+DescribeApplicationStatusCheckAssociations: ec2 page-size refusals answer InvalidMaxResults instead of each operation's InvalidParameterValue wording
+DescribeAvailabilityZones: EC2 refusal and read-back fidelity across ten unrelated operations: wrong codes, reworded messages, no Local Zones, and lost members (10 causes)
+DescribeCapacityBlockExtensionHistory: Implement ec2 DescribeCapacityBlockExtensionHistory: unimplemented scaffold stub
+DescribeCluster: ec2__emr: a CloudFormation-deployed instance-fleet EMR cluster is still STARTING when the stack reports CREATE_COMPLETE and never reaches WAITING, so the whole diagnose-emr-cluster-performance-issues scenario stops in its deploy phase
+DescribeDBClusterSnapshots: ec2__rds: RDS invents its own VPC and security-group ids instead of resolving them from EC2 state - a cluster snapshot's VpcId and a DB instance's default security group name resources that do not exist
+DescribeDBInstances: ec2__rds: blue/green switchover cannot be verified — the old blue instance's Endpoint.Address is published as an unserved *.rds.amazonaws.com host
+DescribeEgressOnlyInternetGateways: ec2 refusals answer a generic code and emulator wording instead of each operation's documented refusal
+DescribeEndpoint: ec2__iot: iot DescribeEndpoint publishes a real-AWS data hostname, so the VPC-endpoint-conditioned mTLS publish path cannot be reached
+DescribeEndpoint: ec2__iot: the IoT data-plane publish path never answers, so the dangling aws:SourceVpce policy scenario never reaches a verdict
+DescribeFirewall: ec2__network-firewall: DescribeFirewall refuses the FirewallArn of a firewall the emulator itself created — InvalidRequestException "Resource Type and Arn(Type in Arn) do not match"
+DescribeFleets, CreateNetworkingFlexCostAllocationPolicy, RunInstances: ec2: 3 net-new causes — DescribeFleets accepts FleetIds with MaxResults, the NAT flex-cost dimension refusal is reworded, and the m8i-flex.2xlarge ENA-queue launch never answers
+DescribeFpgaImages: ec2 published-catalog reads diverge: DescribeFpgaImages refuses with 400 and three catalog describes serve authored rows
+DescribeHostReservationOfferings: ec2 DescribeHostReservationOfferings answers a placeholder offering catalog
+DescribeIdFormat: Implement ec2 DescribeIdFormat: unimplemented scaffold stub
+DescribeImages: EC2 Describe* filters, pagination-token refusals and UnauthorizedOperation details diverge (8 causes)
+DescribeImages: ec2 public image catalog lookups are refused with 400
+DescribeImages: ec2: 2 net-new causes — DescribeImages refuses a deregistered AMI id InvalidAMIID.Malformed instead of answering an empty Images list, and the Recycle Bin AMI restore round trip reaches no verdict
+DescribeImages: ec2__iam__imagebuilder: the EC2 image catalog is not Region-scoped — DescribeImages in one Region resolves an AMI that exists only in another, instead of refusing InvalidAMIID.NotFound
+DescribeImages: ec2__pcs: the published AWS PCS sample AMI row carries a Description whose Slurm version list is buried in prose with no colon delimiter, so no Slurm version can be derived from the catalog
+DescribeInstanceInformation: ec2__s3__sqs__ssm: the in-guest S3-event scenario still reaches no verdict — the check is killed at its 60 s budget before any S3 notification is graded
+DescribeInstanceInformation: ec2__s3__sqs__ssm: the two-worker/one-queue exactly-once partition scenario reaches no verdict — the run is killed at the 60 s replay budget inside the SSM managed-node readiness wait
+DescribeInstanceInformation: ec2__ssm: 2 causes — the transit-gateway cross-VPC forwarding scenario and the stateless-NACL vs stateful-SG scenario both reach no verdict, the checks are killed at their 60 s budget while polling for a managed node to come Online and for in-guest Run Command output
+DescribeInstanceInformation: ec2__ssm: the security-group source-group data-plane scenario never reaches its first observation — the check ends in a 60 s harness timeout before any leg runs
+DescribeInstanceInformation: ec2__ssm: the transit-gateway cross-VPC forwarding and blackhole data-plane scenario reaches no verdict — the check is killed at its 60 s budget in the managed-node bring-up and Run Command phases
+DescribeInstanceInformation: ec2__ssm: the transit-gateway cross-VPC forwarding and blackhole data-plane scenario still reaches no verdict — the check is killed at its 60 s budget while bringing the managed nodes up and driving Run Command
+DescribeInstanceStatus: ec2 control plane: 8 net-new causes — two operations answer 501 NotImplemented instead of their refusals, DescribeInstanceStatus serves nothing and misclassifies an absent id, three refusal messages are emulator prose, DescribeIpamPools adds an unset member, and a warm pool is never promoted
+DescribeInstanceTypeOfferings: EC2 DescribeInstanceTypeOfferings availability-zone-id rows wrong for c4 through h1 families
+DescribeInstanceTypeOfferings: ec2: 2 net-new causes - instance-type offerings are uniform across every Availability Zone so an unofferring-AZ launch is never refused Unsupported, and the m8i-flex.2xlarge ENA-queue launch sequence never completes
+DescribeInstanceTypes: EC2 DescribeInstanceTypes c8id g7e and r7i rows omit gpuInfo and report size-derived hardware
+DescribeInstanceTypes: EC2 DescribeInstanceTypes catalog rows are size-derived instead of AWS's per-type facts (ENA queue, EFA, EBS-optimized, network-card and validCores members)
+DescribeInstanceTypes: EC2 DescribeInstanceTypes catalog rows are size-derived instead of AWS's published hardware facts
+DescribeInstanceTypes: EC2 DescribeInstanceTypes hardware attributes diverge for c8a t2 t4g and t8i rows
+DescribeInstanceTypes: EC2 DescribeInstanceTypes refuses catalog pages with HTTP 400 and serves wrong row attributes
+DescribeInstanceTypes: EC2 DescribeInstanceTypes reports currentGeneration=true for previous-generation instance families
+DescribeInstanceTypes: EC2 DescribeInstanceTypes serves synthesized hardware facts instead of recorded catalog values
+DescribeInstanceTypes: EC2 instance type catalog rows and offerings diverge from AWS
+DescribeInstanceTypes: ec2 DescribeInstanceTypes EBS attachment and ebs-optimized figures synthesized
+DescribeInstanceTypes: ec2 DescribeInstanceTypes c8in g6e m7i rows derive validCores and network-card facts
+DescribeInstanceTypes: ec2 DescribeInstanceTypes capability flags and usage classes misreported
+DescribeInstanceTypes: ec2 DescribeInstanceTypes catalog reports synthesized attributes and omits modeled members
+DescribeInstanceTypes: ec2 DescribeInstanceTypes catalog rows carry derived hardware facts instead of AWS values (8 causes)
+DescribeInstanceTypes: ec2 DescribeInstanceTypes catalog rows diverge for the m6a-p5 and p5e-r8id families
+DescribeInstanceTypes: ec2 DescribeInstanceTypes catalog rows diverge from published instance type data
+DescribeInstanceTypes: ec2 DescribeInstanceTypes catalog rows diverge from recorded AWS attributes
+DescribeInstanceTypes: ec2 DescribeInstanceTypes catalog rows for the t9g trn1 and r8idb-z1d families carry defaulted hardware attributes
+DescribeInstanceTypes: ec2 DescribeInstanceTypes m6idn and r8idb-z1d catalog rows serve derived hardware
+DescribeInstanceTypes: ec2 DescribeInstanceTypes m8idb m8idn r6i and r9g-z1d pages serve size-derived catalog rows
+DescribeInstanceTypes: ec2 DescribeInstanceTypes m8in x8g x8i and z1d rows serve derived hardware facts
+DescribeInstanceTypes: ec2 DescribeInstanceTypes network card attributes diverge from AWS
+DescribeInstanceTypes: ec2 DescribeInstanceTypes returns stale catalog attributes for newer instance families
+DescribeInstanceTypes: ec2 DescribeInstanceTypes serves wrong instance-type catalog attributes (7 net-new causes)
+DescribeInstanceTypes: ec2 DescribeInstanceTypes: seven catalog pages still serve wrong vCPU, network-card and EBS values
+DescribeInstanceTypes: ec2 static AWS catalogs are synthesized rather than served from AWS values (6 causes)
+DescribeInstanceTypes: ec2: 2 net-new ENA-queue causes — DescribeInstanceTypes publishes the wrong per-interface ENA queue default for m8idn.12xlarge, and RunInstances accepts a launch whose per-card queue sum exceeds the network card pool
+DescribeInstanceTypes: ec2: 4 net-new causes — x9g/x9gd instance-type catalog attributes are wrong and interface VPC endpoint dnsEntrySet announces hostnames the emulator does not serve
+DescribeInstances: EC2 regional endpoints share one store: cross-region resources leak, default VPCs carry no internet route, and MapPublicIpOnLaunch assigns no public IP
+DescribeInstances: EC2: 5 net-new root causes — DescribeInstances refuses documented placement/capacity-reservation filters, CFN-built instances report a name as their instance id, stack Outputs omit OutputValue, and two refusals carry the wrong code/message
+DescribeInstances: EC2: UnauthorizedOperation messages lose the per-request authorization details, DryRun skips authorization, and RunInstances/ReplaceIamInstanceProfileAssociation skip their role checks
+DescribeInstances: ec2 DescribeInstances omits the Operator block and the managed-launch tags on a service-managed instance
+DescribeInstances: ec2 DescribeInstances refusals carry the wrong error code and echo the wrong identifier
+DescribeInstances: ec2 DescribeInstances reports a KMS-blocked launch as a user-initiated shutdown and omits the launch-failure projection
+DescribeIpv6Pools: EC2 DescribeIpv6Pools answers HTTP 400 for an in-range MaxResults request
+DescribeKeyPairs: Implement ec2 DescribeKeyPairs: unimplemented scaffold stub
+DescribeKeyPairs: ec2 timestamps serialized with sub-millisecond precision instead of AWS ISO-8601 milliseconds
+DescribeLoadBalancers: ec2__elbv2: REOPENS — the ALB still announces an address that is not the served endpoint, and a revoked target security-group ingress still never changes target health
+DescribeLoadBalancers: ec2__elbv2__opensearch: the CloudFormation-created internal ALB publishes DNSName as a bare 127.0.0.1:<port> authority with no `internal-` prefix, so the OpenSearch/Cognito/ALB lifecycle fails in its deploy phase
+DescribeLockedSnapshots: Implement ec2 DescribeLockedSnapshots: unimplemented scaffold stub
+DescribeMaintenanceWindowExecutionTaskInvocations: DescribeMaintenanceWindowExecutionTaskInvocations: the invocation Parameters JSON serializes window-target criteria with API member names (Key/Values) instead of AWS's targetKey/targetValues
+DescribeManagedPrefixLists: Implement ec2 DescribeManagedPrefixLists: unimplemented scaffold stub
+DescribeManagedPrefixLists: ec2 AWS-managed prefix-list catalog serves documentation-range placeholder CIDRs and a different list membership
+DescribeMetricCategories: Implement ec2 DescribeMetricCategories: unimplemented scaffold stub
+DescribeNetworkInsightsPaths, StartNetworkInsightsAnalysis, ModifyVpcEndpointServiceConfiguration, DescribeTargetHealth: ec2__elbv2: 4 net-new causes — DescribeNetworkInsightsPaths refuses tag filters, an analysis of a path to a released load-balancer interface never reports NO_SOURCE_OR_DESTINATION, the host-Region removal refusal is misworded, and gateway-load-balancer GENEVE target health never settles
+DescribeNetworkInterfaces: ec2 ENI IPv6 lifecycle, instance public DNS name and ingress refusal text diverge from AWS
+DescribeNetworkInterfaces: ec2 network-interface attachment state and ENA queue counts are not maintained
+DescribeNetworkingFlexCostAllocationPolicies: ec2: 2 net-new causes — a flex-cost-allocation policy never reads back through DescribeNetworkingFlexCostAllocationPolicies, and an ENA-queue launch/read-back/terminate cycle never settles, so both checks burn their whole replay budget
+DescribeNetworkingFlexCostAllocationPolicies: ec2: 6 net-new causes - flex-cost-allocation policy read-back diverges and the g7e instance-type catalog is wrong
+DescribeNetworkingFlexCostAllocationPolicyAssociations: Implement ec2 DescribeNetworkingFlexCostAllocationPolicyAssociations: unimplemented scaffold stub
+DescribePublicIpv4Pools: EC2 DescribePublicIpv4Pools hides created pools, drops tag updates and omits nextToken
+DescribeRegions: EC2 reference reads diverge: DescribeRegions ordering and DescribeVpcEndpointServices service ids
+DescribeReplaceRootVolumeTasks: ec2 DescribeReplaceRootVolumeTasks page-size refusal answers InvalidMaxResults with emulator wording
+DescribeReservedInstancesModifications: Implement ec2 DescribeReservedInstancesModifications: unimplemented scaffold stub
+DescribeSecurityGroupVpcAssociations: ec2 page-size ceiling refusals reuse one canned maxResults body across ten more operations
+DescribeSnapshots: EC2 DescribeSnapshots omits volumeId for a snapshot that has no source volume, instead of the placeholder volume id AWS always reports
+DescribeSnapshots: ec2 DescribeSnapshots amazon-owned public snapshot catalog is unserved and re-shaped
+DescribeSnapshots: ec2__kms: 5 net-new causes — EBS/AMI responses name KMS keys by the reference given instead of the key ARN, encrypted-snapshot launches come back unencrypted, CopyImage loses the default key and words its refusal wrongly, and ReplaceRootVolume never replaces the root
+DescribeStoreImageTasks: DescribeStoreImageTasks refuses ImageIds+MaxResults with the wrong error code and message
+DescribeSubnets: EC2 reads resolve resources outside the request's region and scope
+DescribeTags: ec2: DescribeTags truncates one resource's whole tag set at MaxResults, and CreateTags refuses an unknown VPC id with InvalidVpcID.NotFound instead of InvalidID (2 causes)
+DescribeTargetHealth: Resetting an IP target group (deregister all, register the stale pair) never converges to the registered set, so the reset flow outlives the check budget
+DescribeTargetHealth: ec2__elbv2: ip-type target health never settles — registered unreachable IP targets never leave 'initial' and never revert to unused/Target.NotInUse, so both checks reach no verdict
+DescribeTasks: ec2__ecs: an awsvpc task's attachment names a synthetic networkInterfaceId (eni-00000000000000001) that EC2 DescribeNetworkInterfaces does not know
+DescribeTasks: ec2__ecs__elbv2: a Fargate service task in an isolated subnet never reaches STOPPED/TaskFailedToStart, so the scale-up check is killed at its replay budget with no verdict
+DescribeTasks: ec2__ecs__elbv2: a Fargate service task in isolated subnets never reaches STOPPED with TaskFailedToStart/CannotPullContainerError, so the no-egress differential reaches no verdict
+DescribeTasks: ec2__ecs__elbv2: a Fargate service task in isolated subnets never reaches STOPPED with TaskFailedToStart/CannotPullContainerError, so the scaling-up scenario reaches no verdict
+DescribeTasks: ec2__ecs__elbv2: scaling the isolated-subnet service up again reaches no verdict — the no-egress pull failure and its public twin are never observed
+DescribeTransitGatewayAttachments: ec2: the transit-gateway default-route derivation scenario reaches no verdict — a hop in the VPC-attachment / TGW-route-table chain never settles and the check is killed at its 60 s budget
+DescribeTransitGatewayPeeringAttachments: ec2 — 10 causes: transit gateway attachment/route-table read-back, placement groups, region scoping and ENI/CIDR validation
+DescribeVerifiedAccessGroups: Implement ec2 DescribeVerifiedAccessGroups: unimplemented scaffold stub
+DescribeVpcEncryptionControls: ec2 response state: VPC encryption control tags dropped and an extra security-group rule persisted (2 causes)
+DescribeVpcEndpointServicePermissions: Implement ec2 DescribeVpcEndpointServicePermissions: unimplemented scaffold stub
+DescribeVpcEndpointServices: ec2 DescribeVpcEndpointServices announces 127.0.0.1 base endpoint DNS names and re-minted service ids
+DescribeVpcEndpointServices: ec2 DescribeVpcEndpointServices answers a non-AWS DNS suffix and an incomplete service catalog
+DescribeVpcEndpointServices: ec2: 2 net-new causes — the com.amazonaws.<region>.acm interface endpoint service is absent from DescribeVpcEndpointServices, and the m8i-flex.2xlarge ENA-queue flow reaches no verdict
+DescribeVpcEndpoints: Interface VPC endpoint DnsEntries publish the loopback IP literal instead of the regional/zonal vpce DNS names, so no zonal name exists per occupied AZ
+DescribeVpcs: ec2 resource state and response shapes diverge across VPC, volume and tag paths
+DisableImage: ec2__events: no "EC2 AMI State Change" event is ever published to the default bus, so the DisableImage/DeregisterImage/EnableImage AMI-event flow reaches no verdict (killed at the 60 s budget)
+DisassociateNetworkingFlexCostAllocationPolicy: ec2 length, range, pattern and attribute-name refusals answer ValidationError instead of the operation's own code
+DisassociateRouteServer: Implement ec2 DisassociateRouteServer: unimplemented scaffold stub
+EnableImageDeregistrationProtection: Implement ec2 EnableImageDeregistrationProtection: unimplemented scaffold stub
+GetAutomationExecution: EC2/SSM: 2 net-new causes — an aws:createTags runbook step fails as FailureType 'Verification' instead of 'Action', and two in-guest network data-plane flows never settle
+GetCapacityManagerSupportabilityScores: Implement ec2 GetCapacityManagerSupportabilityScores: unimplemented scaffold stub
+GetCommandInvocation: ec2 guest data plane: AWS-RunShellScript stdout is not the script's output (JSON payload unparsable) and a restarted instance never becomes an Online SSM managed node (2 causes)
+GetDistributionConfiguration: ec2__iam__imagebuilder: distribution-configuration not-found refusal uses the bare-ARN wording in the pipeline-reference check, and the e2e pipeline-lifecycle check never completes inside the replay budget
+GetDistributionConfiguration: ec2__imagebuilder: GetDistributionConfiguration on a name that was never stored answers the bare-ARN not-found text where this check requires AWS's resource-labelled template
+GetDistributionConfiguration: imagebuilder: GetDistributionConfiguration on an absent ARN serves the resource-labelled not-found text where both of these checks require AWS's bare-ARN text
+GetEbsDefaultKmsKeyId: Implement ec2 GetEbsDefaultKmsKeyId: unimplemented scaffold stub
+GetFlowLogsIntegrationTemplate: ec2 service-generated template key timestamp and status-check id formats diverge
+GetInstanceTpmEkPub: Implement ec2 GetInstanceTpmEkPub: unimplemented scaffold stub
+GetInstanceTypesFromInstanceRequirements: EC2 instance-requirements validation inverted and AcceptVpcPeeringConnection echoes tagSet
+GetInstanceTypesFromInstanceRequirements: Implement ec2 GetInstanceTypesFromInstanceRequirements: unimplemented scaffold stub
+GetInstanceTypesFromInstanceRequirements: ec2 — 9 net-new causes: GetInstanceTypesFromInstanceRequirements validates almost nothing, CreateFleet mis-handles InstanceRequirements overrides and places an instance off-template, and the CreateNetworkInsightsPath source-type refusal is emulator-authored
+GetInventory: ec2__ssm: SSM inventory for a host whose instance-profile role lacks the SSM core policy never settles
+GetIpamDiscoveredResourceCidrs: Implement ec2 GetIpamDiscoveredResourceCidrs: unimplemented scaffold stub
+GetIpamRoutingPolicyRegistrations: EC2 IPAM: 9 net-new causes — internet-registry and prefix-list-resolver operations answer HTTP 501 NotImplemented instead of the documented 400 client refusals
+GetJobRun: Glue job runs started with a network connection never leave STARTING, and GetSessionEndpoint's Spark Connect URL is not one label under the sessions private-DNS zone (2 causes)
+GetLaunchTemplateData: ec2 — 2 net-new causes: GetLaunchTemplateData output carries the response-only MetadataOptions.State so it cannot be fed back to CreateLaunchTemplate, and the m8i-flex.2xlarge ENA-queue flow never settles
+GetNetworkingFlexCostAllocationPolicyVersions: EC2 networking flex cost allocation policy versions do not track document updates
+GetNetworkingFlexCostAllocationPolicyVersions: Implement ec2 GetNetworkingFlexCostAllocationPolicyVersions: unimplemented scaffold stub
+GetPasswordData: GetPasswordData on a Windows instance never publishes encrypted password data, so the flow outlives the check budget
+GetPasswordData: ec2__ssm: GetPasswordData never yields a key-pair-encrypted Administrator password for a Windows instance, so the password-data scenario reaches no verdict
+GetVpnConnectionDeviceTypes: EC2 GetVpnConnectionDeviceTypes returns a device-type catalog that does not match AWS
+HeadObject: ec2__s3__sqs__ssm: HeadObject on an access-denied key answers with an AccessDenied error code instead of a bare HTTP 403 with no body
+HeadObject: s3: a 403 HeadObject refusal carries a parseable error body, so clients see AccessDenied where AWS gives a bare 403
+ImportCertificate: The whole EC2 Client VPN and enclave-certificate surface is unreachable: ACM ImportCertificate is a 501 stub and DescribeClientVpnRoutes/TargetNetworks answer NotImplemented (3 causes)
+ListHostedZonesByVPC: ec2__route53: an interface VPC endpoint with PrivateDnsEnabled=true never produces a service-owned (vpce.amazonaws.com) private hosted zone, so ListHostedZonesByVPC lists none for the VPC
+ListSchedules: ec2__scheduler: a VPC interface-endpoint PolicyDocument is not enforced — ListSchedules through an endpoint whose policy allows only scheduler:GetSchedule is served instead of refused with AccessDeniedException
+ModifyAddressAttribute: Implement ec2 ModifyAddressAttribute: unimplemented scaffold stub
+ModifyInstanceAttribute: ec2: 2 net-new causes — an appliance guest's loopback/`ip addr` reads back empty so SourceDestCheck enforcement is unobservable, and the two-sided VPC-peering data-plane check never settles inside its budget
+ModifyInstanceMetadataOptions: ec2 — 10 causes: the instance metadata service, public DNS names and instance read-back diverge
+ModifyIpamScope: Implement ec2 ModifyIpamScope: unimplemented scaffold stub
+ModifyNetworkingFlexCostAllocationPolicy: Implement ec2 ModifyNetworkingFlexCostAllocationPolicy: unimplemented scaffold stub
+ModifySubnetAttribute: ec2: 7 net-new over-permissive causes — DescribeAddressesAttribute, SendDiagnosticInterrupt, ModifySubnetAttribute, ModifyTransitGateway, RunInstances enclave options and the traffic-mirror rule/target paths accept requests real EC2 refuses
+ModifyVerifiedAccessEndpoint: Implement ec2 ModifyVerifiedAccessEndpoint: unimplemented scaffold stub
+ModifyVpcEndpointConnectionNotification: ec2__sns: an out-of-range VPC endpoint connection-notification event is refused with InvalidParameterValue instead of InvalidParameter 'Invalid connection event'
+ModifyVpcEndpointServiceConfiguration: EC2: 4 more operations are unimplemented scaffold stubs answering 501 NotImplemented (DeleteLocalGatewayVirtualInterface, ModifyVpcEndpointPayerResponsibility, ModifyVpcEndpointServiceConfiguration, ProvisionPublicIpv4PoolCidr)
+ModifyVpcEndpointServicePermissions: ec2__elbv2: the transit-gateway-attachment refusal on a non-Gateway endpoint service is misworded ("Gateway Load Balancer" with spaces, no trailing period)
+ModifyVpnConnection: Implement ec2 ModifyVpnConnection: unimplemented scaffold stub
+ModifyVpnTunnelOptions: EC2 VPN and Client VPN refusal paths: 10 causes (ModifyVpnConnectionOptions/ModifyVpnTunnelOptions/ModifyVpnConnection/ReplaceVpnTunnel answer NotImplemented; wrong not-found codes and refusal messages)
+ModifyVpnTunnelOptions: EC2 refusals answer the wrong error code and skip resource lookup ordering
+ModifyVpnTunnelOptions: ec2: 3 net-new causes — ModifyVpnTunnelOptions DPD refusal is re-worded, a launched instance's announced address serves nothing, and ModifyClientVpnEndpoint never settles its SelfServicePortal
+ProvisionIpamByoasn: EC2 IPAM BYOASN, routing-policy-registration and prefix-list-resolver operations answer 501 NotImplemented instead of DryRunOperation / their not-found codes (10 causes)
+ReceiveMessage: ec2__s3__sqs__ssm: the two-worker/one-queue exactly-once scenario reaches no verdict — the run is cut off at the 60 s harness cap before any partition assertion
+RegisterImage: ec2 — 10 causes: refusal messages on RegisterImage, ImportSnapshot, CreateVpnGateway, CreateVpcEndpoint and six more operations do not match AWS's wording
+RejectTransitGatewayMulticastDomainAssociations: Implement ec2 RejectTransitGatewayMulticastDomainAssociations: unimplemented scaffold stub
+ReplaceImageCriteriaInAllowedImagesSettings: ec2 DryRun is answered after parameter validation on seven more operations
+ReplaceImageInstanceTypeSpecification: ec2 parameter-refusal error codes and messages do not match AWS wording (4 causes)
+ReplaceImageInstanceTypeSpecification: ec2 — 4 causes: AMI instance-type-specification refusals use the wrong code and wording, and two launch-refusal flows never settle
+RevokeSecurityGroupEgress: EC2 network-interface and security-group refusals: wrong messages and one refusal not raised at all
+RevokeSecurityGroupEgress: Implement ec2 RevokeSecurityGroupEgress: unimplemented scaffold stub
+RunInstances (the user-data program its boot performs): ec2: an instance's user-data program that writes and starts a PYTHON server is never run, so the instance listens on nothing and an ALB in front of it answers its own 502 instead of the target's response
+RunInstances, DescribeInstances, AssociateAddress, AuthorizeSecurityGroupIngress (the instance data plane behind them), and ssm SendCommand / GetCommandInvocation against an instance's guest: ec2: an instance's guest cannot be reached at the address the control plane publishes for it, and the guest has no chrony, so the Elastic-IP, security-group-ingress and Amazon-Time-Sync scenarios never reach a verdict
+RunInstances, RevokeSecurityGroupEgress: ec2: 3 causes — RunInstances ignores the published m8a ENA queue maxima, RevokeSecurityGroupEgress accepts a revoke of a rule the group does not hold, and the cross-Region by-VPC launch scenario never settles
+RunInstances: 2 causes: RunInstances HttpPutResponseHopLimit refusal message is not AWS's wording, and the m8i-flex.2xlarge ENA-queue launch flow never settles inside the check budget
+RunInstances: EC2 ENA queue limits unenforced: RunInstances accepts per-interface and card-pool overflows, ModifyInstanceAttribute accepts a type change below the held queue count (4 causes)
+RunInstances: EC2 RunInstances ENA queue limits and DryRun ordering diverge from AWS
+RunInstances: EC2 RunInstances refuses the recorded ELB-Classic setup launch with HTTP 400 where AWS answers 200
+RunInstances: EC2 flexible ENA queues: DescribeInstanceTypes omits the ENA queue maxima and RunInstances/AttachNetworkInterface/ModifyNetworkInterfaceAttribute never validate EnaQueueCount (3 causes)
+RunInstances: EC2 guest data plane: no filesystem on a device, no ELF objects or loader, no guest interface inventory, no hibernated memory, and an agent that does not come back after a stop/start
+RunInstances: EC2 guests observe nothing: in-guest commands exit 127 or return empty output, IMDS serves nothing (including the instance identity document and hop-limit enforcement), and attached EBS volumes never appear as block devices
+RunInstances: EC2: 4 net-new causes — InvalidParameterDependency message brackets the member name, EnaQueueCount per-interface maximum unvalidated, an ENA-queue check never settles, and the deleted-attachment IncorrectState message is reworded
+RunInstances: EC2: the guest an instance presents has no Linux userland, so 36 guest-observable checks never converge
+RunInstances: The m8i-flex.2xlarge per-interface ENA-queue launch sequence never completes — the check is killed at its 60 s budget with no verdict
+RunInstances: ec2 RunInstances network-interface and ENA-queue validation diverges from AWS (4 causes)
+RunInstances: ec2 data plane: a launched guest never runs its user-data payload, an attached volume never appears in the guest, the announced public IPv4 is not served, and a stopped instance keeps it (4 causes)
+RunInstances: ec2 launch-path requests that AWS refuses are answered successfully instead
+RunInstances: ec2 — 10 causes: RunInstances, launch templates, fleets, security groups and VPN accept requests AWS refuses
+RunInstances: ec2 — 7 net-new causes: per-network-card ENA queue pool unenforced, power-of-2 EnaQueueCount unenforced and mis-ordered, m6in.24xlarge interface limit too low, CreateSecurityGroup sg-* refusal reworded, monitor-mode VpcEncryptionControl reports ResourceExclusions, and the NFW default-route flow never settles
+RunInstances: ec2: 2 net-new causes — a launched guest emits no user-data output at all on the serial console, and DeprovisionIpamPoolCidr settles a CIDR a live VPC still draws from as 'deprovisioned' instead of 'failed-deprovision'
+RunInstances: ec2: 6 net-new causes — VPC endpoint DnsEntries serve loopback IPs, zone-ID/subnet-zone refusal message names zone IDs and the wrong parameter, m8id.32xlarge ENA queue maxima unvalidated, and three flows that never settle in budget
+RunInstances: ec2: RunInstances launches an instance from an AMI id that names no image, instead of refusing it InvalidAMIID.NotFound
+RunInstances: ec2: a launched guest has no curl in its command environment (in-guest probe exits 127), and the secondary-private-IP reachability scenario never completes
+RunInstances: ec2: the guest an instance presents has no program images and no filesystem tooling, so four guest-observable checks never reach a verdict
+RunInstances: ec2: the m8i-flex.2xlarge ENA-queue launch-at-the-limit scenario reaches no verdict — the check is killed at its 60s budget
+RunInstances: ec2: the m8i-flex.2xlarge flexible-ENA-queue flow never settles — RunInstances/DescribeInstances keep the check past its 60 s budget
+RunInstances: ec2: the m8i-flex.2xlarge per-interface ENA-queue launch/read-back sequence still reaches no verdict — the check is killed at its 60 s process budget
+RunInstances: ec2: the m8i-flex.2xlarge per-interface ENA-queue scenario still reaches no verdict — the check is killed at its 60 s replay budget with nothing graded
+RunInstances: ec2: the pending-acceptance VPC peering blackhole check reaches no verdict — a launched guest never becomes an Online SSM managed node, so the check is killed at the 60 s budget before its first observation
+RunInstances: ec2: the pending-acceptance VPC peering blackhole scenario reaches no verdict — a launched SSM-capable guest never becomes an Online managed node, so the route-State/blackhole observation is never made
+RunInstances: ec2__s3__sqs__ssm: the in-guest S3-event scenario never completes — the check is killed at the 60 s budget before any S3 notification is graded
+RunInstances: ec2__ssm: 4 net-new causes — guests never come Online in SSM, MTU/path-MTU checks never complete, RunInstances accepts an absent key pair, and a stopped instance keeps its public IPv4
+RunInstances: ec2__ssm: EC2 guest data-plane and inventory scenarios never reach a verdict — the checks are killed at the 60 s budget while still building or waiting on the guest
+RunJobFlow: ec2__emr: a keep-alive EMR cluster stalls in BOOTSTRAPPING and never reaches WAITING, so the cleared-keep-alive / ALL_STEPS_COMPLETED termination differential reaches no verdict
+RunTask: ec2__ecs: 7 net-new causes — managed EBS volumes are never attached to tasks, their validation messages are emulator-authored, cluster-scoped capacity providers are refused by RunTask, and instance capability attributes are missing
+SearchTransitGatewayRoutes: ec2: the transit-gateway default-route derivation chain never settles — nfwr-workload-instance-default-route-resolves-dmz-attachment is killed at its 60 s budget with no verdict
+SendCommand / GetCommandInvocation (AWS-RunShellScript, in an EC2 guest): ec2: a burstable guest's CPU-burn workload script needs more shell commands than the in-process guest shell can perform inside one Run Command request
+SendCommand: VPC-peering data-plane check over SSM run command never completes: killed at its 60s budget
+SendCommand: ec2+ssm: 2 causes — AWS-RunPowerShellScript on a Windows managed node is executed by a POSIX shell ('sh: syntax error'), and DescribeInstanceProperties.InstanceState reports the agent status instead of the EC2 instance state
+SendCommand: ec2__elbv2__ssm: the guest-driven ALB target-health scenarios still reach no verdict — both dtgthealth checks are killed at their 60 s budget with no phase reporting
+SendCommand: ec2__iam__s3__ssm: in-guest IMDS credential probes produce no verdict — Run Command performs the commands list line-by-line so here-documents never form, the guest has no curl/python3/aws and no IMDS, and failures carry no stderr
+SendCommand: ec2__s3__sqs__ssm: AWS-RunShellScript invocations that run `python3`/`aws` in the guest end Failed with ResponseCode 127, and the failure carries no stderr (2 causes)
+SendCommand: ec2__s3__sqs__ssm: the single-worker SQS drain scenario no longer reaches any verdict — the deploy/readiness/SendCommand walk is cut off at the 60 s cap, so the per-job result contract is unobservable
+SendCommand: ec2__s3__sqs__ssm: the two-worker/one-queue exactly-once partition scenario reaches no verdict — the whole flow is killed at its 60 s budget
+SendCommand: ec2__s3__sqs__ssm: the two-worker/one-queue exactly-once scenario never settles — the guest work driven by SSM never completes inside the replay budget
+SendCommand: ec2__s3__sqs__ssm: the two-worker/one-queue exactly-once scenario reaches no verdict — the SSM-driven guest work never settles inside the replay budget
+SendCommand: ec2__ssm: 2 causes — a Run Command script that starts a background TCP listener leaves nothing listening in the guest, and the stateless-NACL vs stateful-SG data-plane scenario reaches no verdict
+SendCommand: ec2__ssm: the security-group source-group data-plane flow never settles — the in-guest reachability probes never complete
+SendCommand: ec2__ssm: the security-group source-group data-plane scenario reaches no verdict — the check is killed at its 60 s budget
+SendCommand: ec2__ssm: the two-sided VPC-peering data-plane walk driven through SSM run command still never completes — killed at the 60 s budget with no leg asserted
+SendMessage (through a VPC interface endpoint from an EC2 instance): ec2__sqs: a send from an instance through an SQS interface endpoint never reaches the queue the endpoint policy allows
+StartApplicationStatusCheckSuppression: EC2 ClientToken idempotency: a replayed token is answered with a conflict or a duplicate instead of the first result (3 causes)
+StartAutomationExecution: ec2__ssm: 8 net-new causes - the aws:createTags/aws:runCommand automation actions are unimplemented, CreateDocument skips input validation, Run Command never settles or resolves {{ssm:}} references, SSM answers a not-opted-in Region, and blocked packets surface as ENETUNREACH
+StartImagePipelineExecution: ec2__iam__imagebuilder: a build started by StartImagePipelineExecution is already AVAILABLE on the first read — the e2e pipeline lifecycle never observes PENDING/BUILDING
+StartInstanceRefresh: ec2: a rolling instance refresh at MinHealthyPercentage=100 drops the group below its healthy floor — only 1 of 2 instances stays attached
+StartNetworkInsightsAccessScopeAnalysis: ec2 — 10 causes: reachability analyzer, import/export tasks, ENI connection tracking, ENA Express and IPAM
+StopInstances: ec2__events__sqs: no "EC2 Instance State-change Notification" is published to EventBridge for stop/start/terminate, so the per-state rule differential reaches no verdict (killed at the 60 s bound)
+TagResources: ec2__resourcegroupstaggingapi: TagResources reports a deleted-but-previously-existing EC2 VPC in FailedResourcesMap with the generic InvalidID instead of EC2's InvalidVpcID.NotFound
+TagResources: ec2__resourcegroupstaggingapi: TagResources/UntagResources report an absent EC2 VPC in FailedResourcesMap with EC2's native InvalidVpcID.NotFound code instead of InvalidID
+TagResources: ec2__resourcegroupstaggingapi: the per-resource tag-limit refusal carries ErrorCode InvalidParameterException and an emulator-authored message instead of EC2's TagLimitExceeded sentence
+TestConnection: ec2__glue: TestConnection on a NETWORK connection placed in an EC2 subnet is refused InvalidInputException with the connection type echoed, not ValidationException 'This operation is only supported for the Unified Connections'
+UnassignIpv6Addresses: ec2 UnassignIpv6Addresses refuses an unmapped address with InvalidParameterValue instead of InvalidAddress.NotFound
+UpdateEnvironment: ec2__elasticbeanstalk — 10 causes: environment instances are never replaced, the environment's load balancer has no ENIs, instances carry no stack-id tag or public address, and the terminated-environment refusal is misworded
+UpdateService: ec2/ecs: UpdateService with a volume configuration for an unknown volume name never reaches a verdict — the check is killed at its 60 s budget
+UpdateService: ec2__ecs: UpdateService refuses a volumeConfigurations entry naming an unknown volume with its own wording instead of AWS's 'The volume name '<name>' in your request does not have a matching volume in your Task Definition that is configurable at launch.'
+UpdateService: ec2__ecs__elbv2: an ECS Fargate service scaled up into isolated (no-egress) subnets never reaches a terminal task state, so the stop-before-target-registration flow yields no verdict
+UpdateService: ec2__ecs__elbv2: an ECS Fargate service scaled up into isolated subnets never settles its task, so the stop-before-any-target-registers scenario reaches no verdict
+UpdateService: ec2__ecs__elbv2: scaling an isolated ECS service up never settles — the task-stop-before-target-registration flow reaches no verdict
+UpdateService: ec2__ecs__elbv2: scaling the isolated-subnet service up reaches no verdict — the no-egress pull failure and its public twin are never observed before the 60 s budget
+UpdateService: ec2__ecs__kms: UpdateService accepts volumeConfigurations for a task-definition volume that is not configuredAtLaunch
+UpdateService: ec2__ecs__kms: UpdateService's refusal of a volumeConfigurations entry with no configuredAtLaunch volume carries an emulator-authored InvalidParameterException message

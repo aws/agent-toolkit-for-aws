@@ -1,0 +1,102 @@
+AddPermission: lambda: 2 causes — a two-violation ValidationException lists the pattern clause before the length clause, and a published FunctionUrl does not carry the URL id as its leftmost host label
+CheckpointDurableExecution: lambda durable executions: 8 net-new causes — two checkpoint refusal texts, create_callback never opens a callback, a lapsed heartbeat kills the execution, a caller-checkpointed StepSucceeded loses its Name, a stopped execution's history never settles, and a synchronous invoke over the 30-minute execution cap is accepted
+CheckpointDurableExecution: lambda: 8 net-new causes — CheckpointDurableExecution applies four updates AWS refuses (duplicate WAIT START, repeat WAIT CANCEL, same operation twice in one request, closing a SUCCEEDED STEP), its ClientToken is not idempotent, WaitCancelledDetails leaks the CANCEL error, a resumed execution never leaves RUNNING, and a provisioned-concurrency invoke never settles
+CreateAccessPoint: lambda__s3__s3control: the access-point permission-chain check cannot create its access point — the modeled s3control {AccountId}. host prefix is unserved (1 cause)
+CreateCapacityProvider: Lambda capacity-provider payloads drop TelemetryConfig and the duplicate-create refusal is reworded
+CreateDBProxy: lambda__rds__secretsmanager: an RDS Proxy created with RequireTLS=True never enforces TLS on its MySQL endpoint — the check hangs to the 60 s cap, so the proxy data plane is ungraded (1 cause)
+CreateEventSourceMapping, UpdateEventSourceMapping (the poller and delivery path behind them): lambda: an SQS event source mapping never consumes or delivers, so every delivery/redelivery flow built on one makes no progress and is killed at the suite's 60 s cap
+CreateEventSourceMapping: lambda event source mappings: an exists:false filter matches records that carry the field, and encrypted FilterCriteria are readable without kms:Decrypt
+CreateEventSourceMapping: lambda__pipes__sqs: an SQS event-source mapping reporting State 'Enabled' never polls or invokes, so the disabled-mapping negative scenario reaches no verdict
+CreateEventSourceMapping: lambda__s3__sqs: the disabled-SQS-event-source-mapping negative scenario never settles — the mapping's own measured delivery latency is never established, so neither the no-delivery window nor the re-enable catch-up is reachable
+CreateEventSourceMapping: lambda__sfn__sqs: a FIFO SQS event-source mapping never delivers, so per-MessageGroupId ordering and strict serial processing within a group are unobservable
+CreateEventSourceMapping: lambda__sfn__sqs: the Enabled=False event source mapping check makes no progress - an SQS mapping neither accounts for the parked message nor delivers it once re-enabled (1 cause)
+CreateEventSourceMapping: lambda__sns__sqs: SQS event-source mappings never invoke, CreateEventSourceMapping accepts a nonexistent queue and an unauthorized role (wrong code when it does refuse), SNS->Lambda delivers nothing, Subscribe skips the cross-account topic policy, and SetTopicAttributes accepts untrusting feedback roles (6 causes)
+CreateEventSourceMapping: lambda__sqs: an SQS event source mapping with FilterCriteria reaches no verdict — the matching record is never delivered and the check is killed at the 60 s budget
+CreateEventSourceMapping: lambda__sqs: the message a ReportBatchItemFailures response names is still never redriven to the queue's dead-letter target
+CreateEventSourceMapping: lambda__sqs__stepfunctions: an Enabled SQS event source mapping never invokes its function, so the mismatched-queue negative check never reaches its positive control (1 cause)
+CreateFunction: An oversize CreateFunction request is refused by the core with no error code, so the modelled 413 never reaches the caller
+CreateFunction: Lambda control-plane refusals diverge on 4 validation causes: an empty DeadLetterConfig.TargetArn is accepted, and the Role-ARN / TracingConfig.Mode / CompatibleRuntimes refusals carry the wrong error class or message
+CreateFunction: REOPENS lambda control plane: 8 causes still diverge — oversize refusals are a bare 413, DeleteFunction by version ARN is not found, unzippable code accepted, image/alias refusal wordings and the path-based FunctionUrl
+CreateFunction: lambda CreateFunction: the Timeout ceiling is 900 instead of 1800 and an unassumable role is accepted
+CreateFunction: lambda: inline deployment-package bytes are never checked to be a readable, non-empty zip — CreateFunction and PublishLayerVersion accept a non-archive (2 causes)
+CreateFunction: lambda: no npm-built Node.js deployment-package check can run — all four die at the 60 s harness cap with not one Lambda call graded
+CreateFunction: lambda: the emulator serves no address for the public Python package index, so every requirements.txt-built python deployment package check is refused before any Lambda call (3 checks)
+CreateFunctionUrlConfig: Lambda function URLs are published as a path-style loopback address, not AWS's function-URL form
+CreatePipe: lambda__pipes__sqs: a CloudFormation-deployed AWS::Pipes::Pipe with template-declared FilterCriteria still relays nothing to its Lambda target
+CreatePipe: lambda__pipes__sqs: the under-permissioned-pipe negative reaches no verdict — the stack's positive-control AWS::Pipes::Pipe relays nothing to its Lambda target, so the check is killed at its budget
+CreateStack: lambda__opensearch__s3: every CloudFormation stack in this service ends ROLLBACK_COMPLETE because its AWS::S3::Bucket create is refused by a SigV4 'expecting us-east-1' Region gate
+CreateStack: lambda__s3__sns__sqs: the S3-event-notification reference stack ends ROLLBACK_COMPLETE, so the diagnose-a-broken-notification lifecycle never gets past its deploy phase
+CreateStack: lambda__s3__sqs: the S3-batch-notification-to-multiple-Lambda-targets stack ends ROLLBACK_COMPLETE instead of CREATE_COMPLETE
+CreateStack: lambda__s3__stepfunctions: every CreateStack composing AWS::S3::Bucket + AWS::IAM::Role + AWS::Lambda::Function (inline ZipFile) ends ROLLBACK_COMPLETE instead of CREATE_COMPLETE, so no cross-service CFN pipeline can be deployed
+CreateStack: lambda__sesv2: five CloudFormation-deployed SESv2 Lambda checks never complete — the scenario is unservable within the 60 s budget
+GetDurableExecution: lambda durable executions: 3 causes — GetDurableExecution.Result and a durable Invoke's payload are a {Status,Result} envelope instead of the handler's output, and a FAILED execution carries no Error object
+GetEventSourceMapping: lambda__mq: the RabbitMQ event source mapping polling an undeclared queue never records its connect failure, so the absent-queue delivery lifecycle reaches no verdict
+GetFunction: lambda HTTP header handling refuses signed Origin requests and misroutes unsigned ones (5 causes)
+GetFunctionConfiguration: lambda RuntimeVersionArn carries a short non-AWS identifier
+GetFunctionScalingConfig: lambda: GetFunctionScalingConfig and event-source-mapping reads echo members AWS omits (4 causes)
+GetFunctionScalingConfig: lambda: GetFunctionScalingConfig never drops RequestedFunctionScalingConfig once the request is applied, so a managed-instances version never reports as settled
+GetLayerVersion: lambda GetLayerVersion layerName refusal quotes the model's quantified pattern instead of the pattern AWS reports
+GetLayerVersion: lambda__s3: an S3-sourced layer version omits CodeSha256 and its Content.Location 404s after the source object is deleted, and S3 notification filter rule names are echoed in the submitted casing instead of Prefix/Suffix
+GetMicrovm: lambda MicroVM 404 ResourceNotFoundException message substitutes a placeholder id for the requested microvmIdentifier
+GetObject: 2 net-new causes: S3 presigned URLs are published on the real s3.<region>.amazonaws.com host, and dotnet/java/ruby handlers never run
+GetObject: lambda: the sandbox-egress check can never be exercised — the emulator announces an IP-literal S3 endpoint, so a presigned GET URL silently degrades to path style and no virtual-hosted S3 hostname is ever produced for the function to resolve
+GetObject: lambda__s3: a default-configured SDK client presigns S3 GetObject against the emulator with SigV2 query parameters (AWSAccessKeyId/Signature/Expires) instead of SigV4
+Invoke: 3 net-new causes: dotnet/go/java/ruby functions never run, Node async destination records are never delivered, and a FIFO SQS mapping accepts MaximumBatchingWindowInSeconds
+Invoke: 6 net-new causes: timeout error text, oversize PublishLayerVersion, invoke logs never reach a log stream, per-version timeout, function-URL deletion and none-auth
+Invoke: Invoke refuses every managed runtime family other than Python and Node.js with 502 InvalidRuntimeException, so provided.al2023, Java, Ruby and .NET functions can never run
+Invoke: Lambda Invoke cannot execute a deployment package, so function-driven cross-service workflows return NotImplemented
+Invoke: Lambda Invoke refuses every real invocation with NotImplemented instead of running the function and returning its payload
+Invoke: Lambda timeout/report text, cross-region Invoke, function URL CORS and 10 more invoke-plane causes
+Invoke: Lambda/EventBridge: 4 net-new causes — no AWS/Events invocation metrics, non-Python runtimes never receive the matched event, SQS ESM does not extend visibility, and durable-execution status changes never reach the rule
+Invoke: The Lambda Node.js runtime's bundled SDK and module resolution diverge: missing S3 operations, paginator, presigner, node builtins and Date timestamps
+Invoke: lambda durable executions: 8 causes — waits never park, a paused execution's callback is reported timed out, and the Python durable SDK is missing map/parallel/child-context APIs
+Invoke: lambda: 4 of the parent report's 7 causes are closed — what is still open is a provisioned-concurrency invocation that never answers, the node runtime's exit envelope, the heap/off-heap split in the node engine's one allocation pool, and the absent Ruby runtime
+Invoke: lambda: 5 net-new Node.js handler-contract and module-loader causes — the nodejs24 callback-handler refusal is missing, TypeError messages drop the callee, the CJS named-export refusal is reworded, require(ESM) is refused with the flag set, and legacy url.resolve diverges
+Invoke: lambda: 6 net-new Node.js execution-environment causes — no outbound TCP (ENOSYS), node:crypto key generation missing, no full ICU, no Temporal on nodejs26, mis-cased bundled SDK client exports, and a host-time guard that aborts an invoke with a non-AWS envelope
+Invoke: lambda: a custom runtime's package is never executed, the response stream is buffered by the core router, nothing runs an extension, and the files the init's own program leaves in `/tmp` do not reach the handler
+Invoke: lambda: a durable execution is accepted but never runs — no step, no callback, status stuck RUNNING
+Invoke: lambda: a durable execution's wait_for_callback never starts, so no CallbackStartedDetails/CallbackTimedOutDetails is ever recorded and the late-callback CallbackTimeoutException refusal (400, "The callback is either timed out or already completed") can never be observed
+Invoke: lambda: a handler on a compiled native runtime (Go on `provided.al2`) is never run, so no stream record reaches it
+Invoke: lambda: a layer's native file is not loaded or run, and a mount entry past one invocation's read budget is held truncated (3 causes)
+Invoke: lambda: six further causes — AWS::Lambda::CapacityProvider unknown to CloudFormation, alias Ref is not an ARN, empty version list, and invoke-dependent behaviours never observable
+Invoke: lambda__opensearch__s3: the Lambda python runtime has no AWS SDK and its `os` module is incomplete (no os.stat_result)
+Invoke: lambda__rds__secretsmanager: 2 net-new root causes — the in-process Lambda Python runtime provides no AWS SDK (boto3) and no CPython stdlib extension modules (_socket), so every function-driven RDS/Secrets Manager flow fails Runtime.ImportModuleError
+Invoke: lambda__s3: a Python function that packages its own boto3 and calls S3 with no endpoint configured never completes — the invocation lifecycle serves no answer inside the check budget
+Invoke: lambda__s3: a nodejs22.x handler's global fetch cannot reach a presigned S3 URL the emulator itself issued — every fetch faults 'TypeError: fetch failed'
+Invoke: lambda__s3__sqs: a synchronous Invoke of a deployed function answers 501 NotImplemented, so `aws lambda invoke` with a synthetic S3 event never runs the handler and writes no object
+Invoke: lambda__s3__stepfunctions: the Lambda Python runtime ships no AWS SDK, and a Lambda Task whose function raises still SUCCEEDS so Catch never fires (2 causes)
+Invoke: lambda__sqs: 2 net-new causes — asynchronous invocations are never retried (so no OnSuccess/OnFailure record follows a retry), and an SQS event-source mapping ignores the handler's ReportBatchItemFailures partial-batch response
+InvokeWithResponseStream: lambda: InvokeWithResponseStream answers its whole event stream at once, so no chunk reaches the client before the handler returns
+InvokeWithResponseStream: lambda: InvokeWithResponseStream refuses every real streaming invocation with NotImplemented instead of streaming the function's response
+InvokeWithResponseStream: lambda: a response-streaming invocation is buffered to completion and then re-framed
+ListDurableExecutionsByFunction: lambda: 7 net-new causes — ListDurableExecutionsByFunction mutual-exclusion refusals are reworded, a resumed durable execution never leaves RUNNING, streamed first chunks never reach the client, async Invoke/6000-file layer/recursion-Terminate scenarios never settle, and Max Memory Used under-reports
+Publish: lambda__sns: an SNS lambda-protocol subscription never invokes the subscribed function, while delivery-status logging reports SUCCESS/202 against the function ARN
+Publish: lambda__sns__sqs: 3 net-new root causes — an SNS subscription's dead-letter queue receives the Lambda invocation payload instead of the notification, and neither a SourceArn-scoped invoke grant nor a MessageBody-scoped filter policy ever reaches a verdict
+PutBucketNotificationConfiguration: CLI-driven S3 → Lambda notification wiring: after the s3.amazonaws.com invoke grant, an upload still triggers no invocation and no processed object
+PutBucketNotificationConfiguration: lambda__opensearch__s3: an S3 ObjectCreated notification with a Lambda target never invokes the function, so no document is ever indexed and neither the suffix filter nor the denied-write path can be observed
+PutBucketNotificationConfiguration: lambda__s3: an armed s3:ObjectCreated:* -> Lambda notification with a prefix+suffix key filter produces no converted object, so the case-sensitive-suffix scenario reaches no verdict and is killed at the harness cap
+PutBucketNotificationConfiguration: lambda__s3__sns__sqs: the S3 event-notification break/diagnose lifecycle still reaches no verdict — no step of the chain settles inside the check deadline (check times out at 60s)
+PutBucketNotificationConfiguration: lambda__s3__stepfunctions: a CloudFormation-deployed S3 ObjectCreated notification never produces the Lambda's processed/ marker, so the check never reaches a verdict
+PutFunctionEventInvokeConfig / CreateFunctionUrlConfig / UpdateFunctionConfiguration: lambda: 3 net-new causes — an OnFailure async destination never receives the failed event, CreateFunctionUrlConfig publishes a path-form FunctionUrl, and the customer-KMS-key UpdateFunctionConfiguration check never completes
+PutFunctionEventInvokeConfig: lambda__s3: an asynchronous invocation that exhausts its retries writes no OnFailure invocation record to the configured S3 destination bucket
+PutResourcePolicy: Lambda resource-policy documents are re-serialized with whitespace and the not-found paths diverge
+PutSubscriptionFilter: lambda__logs__sqs: a CloudWatch Logs subscription filter with a Lambda destination delivers nothing (1 cause)
+PutSubscriptionFilter: lambda__logs__sqs: the non-matching-subscription-filter check hangs to the 60 s cap because its positive control never delivers (1 cause)
+RecognizeText: lambda__lexv2-models__lexv2-runtime: RecognizeText echoes a `shape` member on a slot collapsed from a code hook's List-shaped reply — AWS returns the single-valued slot as `value` only
+RecognizeText: lambda__lexv2-models__lexv2-runtime: the Lambda code-hook event's slot objects omit the `shape` member, so every filled slot reaches the hook with no Scalar/List discriminator
+RecognizeText: lexv2-runtime: the per-input dialog code hook is not invoked for the utterance that answers an intent-confirmation prompt — the unlabelled DialogCodeHook call is skipped before the confirmation step's labelled call
+RotateSecret: lambda__logs__secretsmanager: a Secrets Manager rotation never advances because the rotation Lambda is never executed (1 cause)
+RotateSecret: lambda__logs__secretsmanager: a rotation never replaces the secret value the rotation Lambda generated (1 cause)
+RotateSecret: lambda__logs__secretsmanager: a rotation whose testSecret step must fail never delivers any rotation step, so neither the rejection nor its positive control is observable (1 cause)
+SendEmail: lambda__sesv2: the SESv2 configuration-set EventBridge event-destination negatives never reach a verdict — both checks are cut off at the 60 s budget
+SetTopicAttributes: lambda__sns__sqs: SNS SetTopicAttributes on an SQS delivery-status feedback role never settles, so a wrongly-trusted role is neither accepted nor refused
+StartExecution: 8 net-new causes: Step Functions ignores Task Credentials, never runs activities inside Map/Parallel, and mis-words its runtime causes
+StartExecution: lambda__stepfunctions: a one-state lambda:invoke machine never reaches SUCCEEDED, so all eight Lambda-task scenarios hang to the 60 s harness cap (1 cause)
+StartPipe: lambda__pipes__sqs: a started pipe with an enrichment never consumes its source or delivers to its target, so batch-aggregating enrichment and stop/start backlog draining never happen (1 cause)
+StartSyncExecution: lambda__stepfunctions: a Task state whose Credentials supply a RoleArn never completes its lambda:invoke, so the ExternalId mismatch and too-short refusals are never produced (check hangs to the 60s cap)
+TagResource: lambda TagResource: ValidationException message for a resource label at the length maximum diverges from AWS
+UpdateEventSourceMapping: lambda__s3__sqs: SQS event source mappings never consume, so BatchSize has no observable effect (1 cause)
+UpdateEventSourceMapping: lambda__s3__sqs: an SQS event source mapping never invokes its function, so no batch is ever processed before or after UpdateEventSourceMapping (1 cause)
+UpdateFunctionCode: Lambda code-signing is not enforced: UpdateFunctionCode and UpdateFunctionConfiguration accept unsigned artifacts under an Enforce CodeSigningConfig, and Signer reports Succeeded without writing the signed object
+UpdateFunctionCode: lambda: UpdateFunctionCode accepts inline bytes that are not a readable .zip archive
+UpdateFunctionCode: lambda: direct ZipFile uploads — a 20 MiB package is refused with a bare HTTP 413, the over-ceiling refusal carries no error code, and a ~50 MiB package never leaves Pending (3 causes)

@@ -1,0 +1,6 @@
+CreateAPIKey: wafv2 CreateAPIKey publishes every API key at one fixed 532-character width
+DescribeAllManagedProducts: wafv2 DescribeAllManagedProducts serves an AWS-only managed product catalog
+DescribeManagedRuleGroup: wafv2: DescribeManagedRuleGroup for AWSManagedRulesAntiDDoSRuleSet omits the DDoSRequests rule, listing only two of the group's three rules
+GetRevenueStatistics: Implement wafv2 GetRevenueStatistics: unimplemented scaffold stub
+ListAPIKeys: wafv2 publishes ApplicationIntegrationURL on the public captcha-sdk.awswaf.com host the emulator does not serve
+UpdateWebACL: wafv2: two refusals carry the right class but not WAF's own sentence — the Challenge immunity `Reason` and the invalid version-key validation clause (2 causes)

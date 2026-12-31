@@ -1,0 +1,1 @@
+directory-access-point-scope-refuses-write-outside-prefix-rejected [api]

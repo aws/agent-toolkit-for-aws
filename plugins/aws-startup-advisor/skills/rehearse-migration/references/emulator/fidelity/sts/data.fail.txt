@@ -1,0 +1,4 @@
+assume-role-mfa-session-role-mfa-gated-permission-denied [api]
+deleting-the-role-invalidates-credentials-already-issued-and-recreating-it-by-name-does-not-restore-them [api]
+mfa-conditioned-role-assumable-only-with-a-real-virtual-mfa-device-token [api]
+presigned-get-caller-identity-url-is-authenticated-by-query-string-sigv4 [endpoint]

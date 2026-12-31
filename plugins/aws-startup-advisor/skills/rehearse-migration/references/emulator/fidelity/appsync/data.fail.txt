@@ -1,0 +1,4 @@
+deploy-appsync-2-cfn-update-replace-rollback-rejected [endpoint]
+e2e-event-api-publish-subscribe-flow [endpoint]
+graphql-realtime-connection-without-api-key-rejected [endpoint]
+graphql-realtime-stop-ends-only-the-stopped-subscription [endpoint]

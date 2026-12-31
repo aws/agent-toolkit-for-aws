@@ -1,0 +1,3 @@
+create-token-unsupported-grant-type-rejected
+create-token-with-iam-unsupported-grant-type-rejected
+register-client-accepts-grant-types-token-endpoint-refuses

@@ -1,0 +1,2 @@
+reported-run-scores-cases-by-its-rule-and-ends-with-a-verdict [api]
+run-batch-naming-an-undeclared-evaluator-is-rejected-whole [api]

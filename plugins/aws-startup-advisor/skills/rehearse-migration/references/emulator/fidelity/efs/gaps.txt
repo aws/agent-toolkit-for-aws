@@ -1,0 +1,1 @@
+Invoke: efs__lambda: the shared-EFS-mount check never completes — a lifecycle/invoke poll loop never converges and the check is killed at the 60s cap (1 cause)

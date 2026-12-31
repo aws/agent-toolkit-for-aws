@@ -1,0 +1,2 @@
+authorization-token-needs-sts-bearer-permission-that-a-domain-policy-cannot-grant
+deploy-repository-behaves-with-external-connection

@@ -1,0 +1,1 @@
+search-fixtures-date-window-exceeds-seven-days-rejected [api]

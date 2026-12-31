@@ -1,0 +1,3 @@
+rollback-of-a-refresh-cancelled-without-waiting-rejected
+start-instance-refresh-bake-time-above-two-days-rejected
+suspended-launch-process-blocks-launch

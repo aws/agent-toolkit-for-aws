@@ -1,0 +1,5 @@
+basic-auth-branch-rejects-anonymous-and-wrong-credentials-with-401 [endpoint]
+custom-headers-yaml-is-stored-as-json-and-served-on-responses [endpoint]
+manual-deploy-build-and-serve-roundtrip [endpoint]
+manual-deployment-job-runs-two-hosting-steps-and-pads-the-job-arn [endpoint]
+redirect-rule-answers-301-with-the-target-location [endpoint]

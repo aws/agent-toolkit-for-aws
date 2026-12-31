@@ -1,0 +1,2 @@
+list-available-resource-dimensions-metric-other-than-db-load-rejected
+list-available-resource-metrics-answers-one-page-whatever-the-token

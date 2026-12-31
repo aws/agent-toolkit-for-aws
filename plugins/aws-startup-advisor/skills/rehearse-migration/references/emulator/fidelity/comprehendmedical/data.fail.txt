@@ -1,0 +1,8 @@
+detect-entities-empty-text-rejected [api]
+detect-entities-medication-dosage-frequency-linked [api]
+detect-entities-negation-trait-detected [api]
+detect-entities-offsets-index-into-source-text [api]
+detect-entities-scores-within-valid-range [api]
+detect-entities-text-exceeds-size-limit-rejected [api]
+detect-entities-v2-attribute-relationship-type [api]
+detect-entities-v2-lone-surrogate-text-rejected [api]

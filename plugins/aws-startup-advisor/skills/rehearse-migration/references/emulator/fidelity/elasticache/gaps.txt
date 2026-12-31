@@ -1,0 +1,14 @@
+CreateCacheCluster (the cache's own data plane; the rule is withdrawn by `ec2:RevokeSecurityGroupIngress`): A connection to a cache endpoint that no ingress rule admits is reset after it is established instead of failing while connecting, and the layer it is refused at cannot be changed from a service crate
+CreateCacheCluster: ElastiCache end-to-end data-plane scenarios reach no verdict: the snapshot→restore round trip and the user-group revocation flow are both cut at the 60 s ceiling with nothing graded
+CreateCacheCluster: elasticache__logs: delivered slow-log records are synthesised — ClientAddress is the placeholder '?:0' and ClientName is empty instead of the connection that issued the command
+CreateCacheCluster: elasticache__sns: the cache-cluster event -> SNS -> SQS delivery scenario still reaches no verdict — the check is cut at the 60 s ceiling with nothing graded
+CreateReplicationGroup: ElastiCache cluster-mode replication group is one backend wearing N shard names — the 3 shard member endpoints are all published at the same host (127.0.0.1), differing only in port, so CLUSTER SLOTS / -MOVED / -CROSSSLOT are never reachable
+DescribeCacheClusters: ElastiCache redis data plane: two CONCURRENT connections from one in-VPC client are never both served — the writer session dies before its first reply ('RuntimeError: ', stage io) and aborts the rendezvous, so Lua script atomicity across connections can never be observed
+DescribeCacheParameters: ElastiCache custom parameter group reads drop parameters, shifting every later member and its Description
+DescribeCacheParameters: ElastiCache per-engine-family parameter catalogs are generated instead of served from the published catalog
+DescribeEngineDefaultParameters: ElastiCache catalog describes serve synthesized engine-default, offering and service-update data
+DescribeReplicationGroups: ElastiCache data plane: replication-group endpoints are published under a '.cache.localhost' host the emulator does not serve, cache-cluster node endpoints never accept a RESP connection, and the Lua/script-cache scenario reaches no verdict
+DescribeReplicationGroups: ElastiCache in-VPC endpoint DNS answers 127.0.0.0/8 addresses instead of an address in the node's AZ subnet, and a cluster-mode shard's member endpoint never answers RESP inside the check budget
+DescribeReplicationGroups: ElastiCache publishes endpoint Addresses under a '.cache.localhost' host the emulator does not serve
+DescribeServerlessCaches: DescribeServerlessCaches publishes emulator-allocated ports on the serverless cache Endpoint and ReaderEndpoint
+ModifyCacheCluster: elasticache__logs: the slow-log → CloudWatch Logs vended-delivery scenario still reaches no verdict — the check is cut at the 60 s ceiling before a single delivery assertion is graded

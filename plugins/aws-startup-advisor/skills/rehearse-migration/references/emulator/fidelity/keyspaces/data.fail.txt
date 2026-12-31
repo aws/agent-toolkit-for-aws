@@ -1,0 +1,7 @@
+native-cql-binary-protocol-lwt-paging-and-ttl [native]
+native-cql-clustering-slice-returns-only-its-partition-rows [native]
+native-cql-lwt-concurrency [native]
+native-cql-query-on-absent-table-rejected [native]
+native-cql-round-trip [native]
+native-cql-ttl-expiry [native]
+native-cql-unsupported-consistency-level-rejected [native]

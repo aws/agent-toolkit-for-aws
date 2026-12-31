@@ -1,0 +1,56 @@
+ContinueServiceDeployment: ecs__events__sqs: ContinueServiceDeployment accepts an already-continued (spent) pause hookId with HTTP 200 instead of refusing it InvalidParameterException 'Provided hookId is either completed, unavailable, or not associated with the given Resource ARN'
+ContinueServiceDeployment: ecs__events__sqs: ContinueServiceDeployment answers the hookId FORMAT refusal ('Invalid hookId: hookId must follow the format: ecs-{hookType}-{id}') for a well-formed but never-issued pause hookId, where AWS answers the association refusal ('Provided hookId is either completed, unavailable, or not associated with the given Resource ARN')
+ContinueServiceDeployment: ecs__lambda: 2 net-new causes — ContinueServiceDeployment now applies the hookId FORMAT refusal to a well-formed but unlisted pause hookId, and no AWS_LAMBDA deployment lifecycle hook scenario ever reaches a verdict
+CreateExpressGatewayService: ECS express-gateway and daemon operations skip validation and misclassify not-found errors
+CreateExpressGatewayService: ecs: 8 net-new causes — express-service responses omit taskDefinitionArn and skip validation, task sets publish a cluster-less service ARN, and the ECS load-balancer infrastructure managed policy is missing
+CreateService / RunTask (service endpoint publication; runtimePlatform ARM64): ecs__logs: 2 net-new causes — a CDK Fargate service publishes an endpoint host (3.0.0.2) the emulator does not serve, and an arm64 runtimePlatform task never reports its architecture
+CreateService: ecs__events__sqs: 2 net-new causes — no 'ECS Deployment State Change' event is ever published for a rolling deployment, and an unpullable-image service never raises SERVICE_TASK_CONFIGURATION_FAILURE ('ECS Service Action')
+CreateService: ecs__events__sqs: no 'ECS Service Action' event is observable — an unpullable image produces no SERVICE_TASK_CONFIGURATION_FAILURE and a healthy sibling no SERVICE_STEADY_STATE, so the per-service resources scoping negative reaches no verdict
+CreateService: ecs__logs: ECS Service Connect delivers no traffic — a client task never reaches the server service by its discoveryName
+DeleteTaskSet: Implement ecs DeleteTaskSet: unimplemented scaffold stub
+DescribeServiceDeployments: ecs__elbv2: 5 net-new causes — ECS native blue/green and canary deployments never settle, the ALB serves nothing during a blue/green hold, and a two-target-group service never places its task
+DescribeServices: ECS DescribeServices emits volumeConfigurations: [] on a deployment that has none instead of omitting the member
+DescribeServices: ECS service deployments never reflect the circuit breaker: failed deployments report SUCCESSFUL/COMPLETED, no rollback happens, and a malformed deployment ARN is misclassified
+DescribeTargetHealth: ALB fail-open with a single unhealthy ECS target and the 503 of an empty target group never materialise
+DescribeTargetHealth: ecs__elbv2__logs: the ALB fail-open / empty-target-group 503 differential reaches no verdict — the check is killed at its 60s budget
+DescribeTargetHealth: ecs__elbv2__logs: the ALB fail-open / empty-target-group 503 differential still reaches no verdict — the unhealthy-target and empty-group routing states are never observable
+DescribeTasks / Task State Change event: ecs__events__logs__sqs: a container killed for exceeding its memory limit never reports an OOM reason on DescribeTasks or in a Task State Change event
+DescribeTasks: ecs__events__iam: the ENI attachment of an EventBridge-launched Fargate task with AssignPublicIp DISABLED reports DELETED instead of ATTACHED
+DescribeTasks: ecs__events__logs__sqs: a Fargate container over its container-level memory limit never settles into a STOPPED task, so the OOM kill is never observable and the check is killed at its budget
+DescribeTasks: ecs__events__logs__sqs: a container over its container-level memory limit is never OOM-killed and no STOPPED Task State Change event is published
+DescribeTasks: ecs__events__logs__sqs: a container over its container-level memory limit is never OOM-killed, so neither DescribeTasks nor a STOPPED 'ECS Task State Change' event carries the OOM reason
+DescribeTasks: ecs__events__logs__sqs: a container over its memory limit is never OOM-killed, so neither DescribeTasks nor the Task State Change detail carries the OOM reason
+DescribeTasks: ecs__events__logs__sqs: an OOM-killed ECS container reports exitCode 127 with no OutOfMemoryError reason, so the EventBridge Task State Change detail never carries the kill reason
+ECS Task State Change event (container OOM kill reason): ecs__events__logs__sqs: an OOM-killed container produces no EventBridge Task State Change detail, so the OOM reason scenario reaches no verdict
+GetService: servicediscovery GetService omits Service.ResourceOwner and Service.CreatedByAccount
+ListGatewayClusterAssociations: ECS ListGatewayClusterAssociations refuses a status filter at the modelled three-item ceiling
+ListGatewayClusterAssociations: ecs: 2 net-new causes — ListGatewayClusterAssociations accepts out-of-enum status filter values instead of refusing them, and a CFN-declared ASG-backed capacity provider never becomes usable for RunTask
+ListGatewayRoutes: ecs gateway listing operations accept status filter values outside the modelled enum instead of refusing them
+PutAttributes: ecs: 7 net-new root causes in state and derivation — PutAttributes/DeleteCapacityProvider answer NotImplemented, cluster state is not region-partitioned, Service Connect namespaces are never resolved, and three derived read models diverge
+PutEvents: ecs__events__logs__sqs: a container OOM kill produces no task-state-change detail and a PassRole-less ECS target never dead-letters the event (2 causes)
+RegisterTaskDefinition: ecs__events__logs__sqs: a container over its container-level memory limit is never OOM-killed, so no OutOfMemoryError reason reaches DescribeTasks or the Task State Change detail
+RunTask: ECS containers never execute: no in-container behaviour (command, exit code, overrides, dependsOn, essential-exit, task-role credentials) is ever observable (1 cause)
+RunTask: ecs: 10 net-new causes — container runtime options (restart policy, dockerLabels, systemControls, init, stopTimeout) are never applied, and deployment bake/early-success and the fault-injection endpoint never settle
+RunTask: ecs: 2 net-new causes — containers never execute (so in-container placement, workdir/user/ulimit, ephemeralStorage and env overrides are unverifiable) and task ENI attachments skip the ATTACHING window
+RunTask: ecs: 4 net-new causes — awsvpc task ENIs are never attached to the container instance, and three awsvpc/capacity-provider/metadata scenarios reach no verdict
+RunTask: ecs: 6 net-new causes — awsvpc placement ignores per-instance ENI capacity, container instances register without capability attributes, ListAccountSettings refuses the caller's own principalArn
+RunTask: ecs: RunTask with a capacityProviderStrategy naming a CloudFormation ASG-backed capacity provider never yields a placed, RUNNING task
+RunTask: ecs: a CFN-declared ASG-backed AWS::ECS::CapacityProvider still yields no ACTIVE agent-connected container instance, so RunTask with its capacityProviderStrategy never places a task (check killed at its budget)
+RunTask: ecs: a CFN-declared ASG-backed capacity provider never becomes usable for RunTask — the deploy → container-instance-registration → RunTask path reaches no observable state and the check is killed at the harness cap (1 cause)
+RunTask: ecs: a CFN-deployed ASG-backed ECS capacity provider never becomes usable for RunTask — the scenario never converges and is killed at its time budget
+RunTask: ecs: a CFN-deployed ASG-backed capacity provider never yields an ACTIVE agent-connected container instance, so RunTask with that capacityProviderStrategy never places a task (check hangs until killed)
+RunTask: ecs: a CloudFormation ASG-backed AWS::ECS::CapacityProvider still never yields an agent-connected container instance, so RunTask with its capacityProviderStrategy never places a task (check killed at its 60 s budget)
+RunTask: ecs: a CloudFormation ASG-backed AWS::ECS::CapacityProvider still never yields capacity, so RunTask with its capacityProviderStrategy reaches no terminal outcome
+RunTask: ecs: a CloudFormation-declared ASG-backed AWS::ECS::CapacityProvider still yields no agent-connected container instance, so RunTask with its capacityProviderStrategy reaches no terminal outcome
+RunTask: ecs: a CloudFormation-declared ASG-backed capacity provider never becomes usable for RunTask — the deploy → container-instance-registration → RunTask path reaches no observable state and the check is killed at the harness cap (1 cause)
+RunTask: ecs: a CloudFormation-declared ASG-backed capacity provider still never becomes usable for RunTask — the deploy → container-instance-registration → RunTask path reaches no verdict and the check is killed at the 60s cap (1 cause)
+RunTask: ecs__efs__logs: the shared-EFS-volume Fargate differential reaches no verdict — a RunTask task never settles and its awslogs output never arrives
+RunTask: ecs__events__logs__sqs: a container over its container-level memory limit is never OOM-killed, so neither DescribeTasks nor the Task State Change event carries the OOM reason
+RunTask: ecs__events__logs__sqs: an OOM-killed container never produces a Task State Change event, so its stop reason is never observable
+RunTask: ecs__iam__s3: a Fargate task never executes, so a task-role denial and its repair are never observable
+RunTask: ecs__iam__s3: a Fargate task's container never executes, so a task-role S3 denial and its repair are never observable (1 cause)
+RunTask: ecs__logs: the awslogs driver never delivers, awsvpc tasks have no private IP, and no in-guest behaviour (task-role identity, read-only mounts, arm64 platform, Service Connect, task replacement) is observable (7 causes)
+UpdateCapacityProvider: ecs: 2 net-new causes — UpdateCapacityProvider is a 501 NotImplemented scaffold stub (so its ClusterNotFoundException refusal never happens), and the Managed Instances daemon rolling-update scenario never converges inside its budget
+UpdateGateway: ecs: 8 net-new causes — gateway refusals and update semantics diverge, and Service Connect configuration is never validated
+UpdateService: ecs__elbv2__logs: an ALB-fronted awsvpc Fargate service never converges to a served HTTP response, so both checks burn the whole 180s budget without reaching a verdict
+UpdateService: ecs__elbv2__logs: the live awsvpc ALB-attached Fargate service never converges, so the UpdateService-to-a-different-network-mode refusal reaches no verdict

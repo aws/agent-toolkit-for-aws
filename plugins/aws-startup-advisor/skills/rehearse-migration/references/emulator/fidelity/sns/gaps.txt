@@ -1,0 +1,2 @@
+GetTopicAttributes: sns: request-envelope handling refuses Origin-bearing, unsigned and presigned requests instead of answering them
+Publish: sns__sqs: the publish-time filter-policy no-retroactive-delivery scenario reaches no verdict — a MessageAttributes FilterPolicy that matches the publish does not produce a timely delivery to the subscribed queue (1 cause)

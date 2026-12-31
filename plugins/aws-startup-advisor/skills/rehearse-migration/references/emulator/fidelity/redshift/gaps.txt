@@ -1,0 +1,14 @@
+CreateCluster: CreateCluster with ManageMasterPassword does not create the admin secret in Secrets Manager: DescribeSecret on the reported MasterPasswordSecretArn answers ResourceNotFoundException
+CreateCluster: redshift: a cluster minted by CreateCluster is never read back as ClusterStatus 'available' by the client that created it, so all five usage-limit behaviours die in bring-up (1 cause)
+CreateEventSubscription: Redshift CreateEventSubscription accepts an SnsTopicArn naming a nonexistent SNS topic and stores an unusable subscription (1 cause)
+DescribeClusterSubnetGroups: redshift: cluster subnet group identifiers are not lower-cased, so ClusterSubnetGroupNotFoundFault echoes the caller's mixed case
+DescribeClusters (the `Cluster$Endpoint` it publishes, and the cluster SQL data plane behind it): redshift: a cluster publishes `Endpoint.Port` as the port its configuration names, which is not a port the core binds, so no client outside this process can open a session on the endpoint it published
+DescribeClusters: redshift read paths publish emulator-synthesized values: cluster Endpoint.Port, the event catalog and the reserved-node offering catalog all diverge from AWS
+DescribeDataSharesForProducer: redshift DescribeDataSharesForProducer publishes a DataShareArn whose datashare name the emulator invents
+DescribeDataSharesForProducer: redshift: 2 net-new causes — InvalidNamespaceFault interpolates the requested namespace ARN into AWS's fixed message, and four more data-plane checks never get a PostgreSQL session on the endpoint the cluster publishes
+ExecuteStatement: Redshift Data API ExecuteStatement with WithEvent=true publishes no EventBridge statement-status event, so no event ever reaches an SQS target (1 cause)
+ExecuteStatement: redshift__sqs: a Data API statement submitted with WithEvent=true publishes no 'Redshift Data Statement Status Change' event, so the EventBridge rule's SQS target stays empty and the check never reaches a verdict (1 cause)
+ExecuteStatement: redshift__sqs: a WithEvent=true Data API statement still publishes no 'Redshift Data Statement Status Change' event, so both EventBridge→SQS negative-delivery checks reach no verdict (1 cause)
+GetClusterCredentials: redshift: a cluster's published Endpoint.Address/Port accepts no PostgreSQL session from another process, so GetClusterCredentials' DbGroups scoping can never be observed at the SQL layer
+PutEvents: redshift__sqs: the EventBridge dead letter for an SQS rule target whose policy grants events.amazonaws.com nothing is stamped ERROR_CODE=NO_RESOURCE instead of NO_PERMISSIONS
+PutObject: redshift COPY row-size check cannot run: a 64,000,000-byte S3 PutObject is refused with a bare HTTP 413 "Request Entity Too Large" by the core request-body cap

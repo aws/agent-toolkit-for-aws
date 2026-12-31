@@ -1,0 +1,3 @@
+CreateSchedule: scheduler__sns: an SNS-target occurrence whose Target.RoleArn lacks sns:Publish is neither refused nor dead-lettered — Target.DeadLetterConfig.Arn receives nothing
+CreateSchedule: scheduler__sqs: 2 causes — an accepted one-time at() schedule with a templated SQS target still never performs SendMessage (FIFO with SqsParameters.MessageGroupId, and standard queue with no SqsParameters)
+CreateSchedule: scheduler__sqs: an accepted one-time at() schedule with a plain SQS queue target never performs SendMessage — the queue stays empty for the whole observation window

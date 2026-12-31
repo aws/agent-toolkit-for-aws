@@ -1,0 +1,6 @@
+translate-document-html-do-not-translate-span-kept-verbatim [api]
+translate-document-plain-text-round-trip [api]
+translate-text-auto-source-reports-english-and-writes-target-script [api]
+translate-text-back-translation-recovers-english-content-words [api]
+translate-text-empty-text-rejected [api]
+translate-text-size-limit-counts-utf8-bytes-rejected [api]

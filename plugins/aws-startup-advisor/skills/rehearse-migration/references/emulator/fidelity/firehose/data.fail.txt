@@ -1,0 +1,2 @@
+put-record-batch-reports-encrypted-on-an-sse-stream-and-delivers-plaintext [api]
+update-destination-gzip-applies-to-records-delivered-after-it [api]

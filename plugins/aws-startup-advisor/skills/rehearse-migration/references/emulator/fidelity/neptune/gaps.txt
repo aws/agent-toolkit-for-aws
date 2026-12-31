@@ -1,0 +1,3 @@
+CreateDBCluster: Neptune CreateDBCluster discards the requested Port: the cluster is created on a random ephemeral port instead of the port the request named (or the 8182 engine default)
+CreateDBCluster: Neptune DBCluster projection publishes the emulator's listener port instead of the engine's default 8182
+DescribeDBEngineVersions: neptune reference catalogs diverge from the RDS front door: engine-version records and engine-default cluster parameters

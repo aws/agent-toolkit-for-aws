@@ -1,0 +1,7 @@
+deep-cognito-identity-2-oidc-token-integrity-sts-detects-one-byte-tamper [api]
+deploy-cognito-identity-3-cfn-principal-tag-governs-tenant-access [api]
+developer-sign-in-after-unlink-mints-a-new-identity-and-forbids-the-old [api]
+get-credentials-for-identity-once-its-user-pool-provider-is-removed-rejected [api]
+get-credentials-for-identity-returns-sts-creds [api]
+get-open-id-token-for-developer-identity-without-the-developer-login-rejected [api]
+get-open-id-token-jwt-structure [api]

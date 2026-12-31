@@ -1,0 +1,4 @@
+opensearch-destination-without-domain-or-endpoint-rejected
+untag-delivery-stream-invalid-tag-key
+update-destination-append-only-on-iceberg-stream-rejected
+update-destination-expression-prefix-without-error-prefix-rejected

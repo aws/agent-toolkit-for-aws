@@ -47,7 +47,7 @@ Sign in with IAM Identity Center, an AWS CLI profile, or access keys; a read-onl
 npx skills add aws/agent-toolkit-for-aws/plugins/aws-startup-advisor/skills --skill '*'
 ```
 
-Install all 20 skills together rather than a subset. The skills call each other at run time, and a partial install stops at the first missing piece:
+Install all 21 skills together rather than a subset. The skills call each other at run time, and a partial install stops at the first missing piece:
 
 | If you install | You also need | Otherwise |
 | --- | --- | --- |
@@ -82,6 +82,7 @@ All four run the same six phases (discover, clarify, design, estimate, generate,
 | [`gcp-to-aws`](skills/gcp-to-aws/SKILL.md) | Google Cloud to AWS from Terraform, a read-only `gcloud` capture, application code, and billing exports | "We want to move from GCP. What would this cost on AWS?" |
 | [`heroku-to-aws`](skills/heroku-to-aws/SKILL.md) | Heroku to AWS with deterministic add-on mapping and an optional what-if repricing workshop | "Migrate us off Heroku to AWS" |
 | [`render-to-aws`](skills/render-to-aws/SKILL.md) | Render to AWS from `render.yaml`, consented CLI and REST discovery, and billing files | "Migrate our Render Blueprint and live services to AWS" |
+| [`rehearse-migration`](skills/rehearse-migration/SKILL.md) | Previews the migration locally on AWS Emulator: runs your app against emulated AWS services where it can, rehearses the generated Terraform, and writes a page explaining how the app is built and deployed on AWS | "Show me my migrated app running locally before we deploy" |
 
 ### Move AI to Bedrock
 

@@ -1,0 +1,6 @@
+native-delete-message-triggers-delete-event [api]
+native-disconnect-user-closes-websocket-connection [api]
+native-send-event-delivered-to-websocket-subscriber [api]
+native-send-message-websocket-round-trip [api]
+native-send-message-without-capability-forbidden [api]
+send-event-reserved-prefix-rejected [api]

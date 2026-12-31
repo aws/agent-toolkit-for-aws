@@ -1,0 +1,6 @@
+create-user-pool-client-client-credentials-requires-secret
+openid-discovery-advertises-cimd-support-only-while-a-policy-exists
+provisioned-limit-numeric-precision-preserved
+token-device-calls-outside-the-pool-region-rejected
+user-pool-replica-lifecycle
+user-pool-replica-update-lifecycle

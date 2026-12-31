@@ -1,0 +1,31 @@
+CreateCluster: kafka__logs__s3: MSK broker-log delivery reaches no verdict — the per-check budget is spent before either destination is read
+CreateCluster: kafka__logs__s3: MSK broker-log delivery reaches no verdict — the provisioned-cluster bring-up behind LoggingInfo.BrokerLogs never settles, so neither the CloudWatch Logs nor the S3 destination is ever read
+CreateCluster: kafka__logs__s3: MSK broker-log delivery still reaches no verdict — the whole per-check budget is spent in cluster/broker bring-up before either destination is read
+CreateCluster: kafka__logs__s3: the MSK broker-log delivery check reaches no verdict — the whole per-check budget is spent before any destination is read
+CreateCluster: kafka__logs__s3: the MSK broker-log delivery check still reaches no verdict — the whole per-check budget is spent before any destination is read
+CreateConfiguration: CreateConfiguration's unsupported-KafkaVersions refusal Message is the emulator's own prose and omits the valid-value list (2 causes)
+CreateEventSourceMapping: kafka__lambda: the MSK event-source-mapping FilterCriteria contract still reaches no verdict — no record is ever delivered to the function and a cleared filter never releases the rest
+CreateTopic: CreateTopic is not asynchronous: a second identical CreateTopic while the topic is still CREATING is refused with TopicExistsException instead of accepted
+CreateVpcConnection, CreateClusterV2: MSK: two more contracts reach no verdict inside a client-sized budget — the IAM explicit-deny gate on CreateVpcConnection and the serverless bring-up behind the transactional read-isolation data plane (2 causes)
+DescribeClusterV2: MSK IAM group-scope authorization reaches no verdict: the SASL/IAM data plane never refuses a consumer group id with GROUP_AUTHORIZATION_FAILED, so the check is killed at the per-check ceiling
+DescribeClusterV2: MSK bring-up never completes inside a client-sized budget, so four data-plane contracts reach no verdict at all: the SASL/IAM produce/consume round trip, broker-enforced max.message.bytes, Configuration-supplied topic defaults and the end-to-end SCRAM cluster/topic lifecycle (4 causes)
+DescribeClusterV2: MSK control-plane state machines never settle (cluster, replicator, VPC connection), the TLS bootstrap string is not on 9094, and BatchAssociateScramSecret picks NotFoundException over BadRequestException (6 causes)
+DescribeClusterV2: MSK end-to-end cluster/topic SCRAM produce-consume-teardown reaches no verdict: the provisioned bring-up waiters consume the whole client-sized budget before any assertion is evaluated
+DescribeClusterV2: MSK end-to-end cluster/topic SCRAM produce-consume-teardown still reaches no verdict: the bring-up waiters consume the whole client-sized budget before any assertion
+DescribeClusterV2: MSK native data plane: the consumer-group offset handover stalls after the second consumer's JoinGroup, and the IAM group-scope denial never fires because the broker cannot resolve the identity that signed the connection (2 causes)
+DescribeClusterV2: MSK: the CREATING-state update guards and the public SASL/SCRAM ordering contract both reach no verdict — provisioned bring-up and public-access connectivity never settle inside a client-sized budget (2 causes)
+DescribeReplicator: MSK asynchronous lifecycles never settle: channel, configuration-delete, replicator, topic/reboot, multi-VPC connectivity and the public SASL/SCRAM broker all leave their callers polling, so nine checks reach no verdict (6 causes)
+DescribeReplicator: MSK replicator-ARN NotFoundException message omits the "Invalid parameter replicatorArn: " prefix on DescribeReplicator and DeleteReplicator
+DescribeTopic: MSK DescribeTopic reports wrong topic-level config defaults for max.decompressed.message.bytes and remote.log.msk.disable.policy
+GetBootstrapBrokers: GetBootstrapBrokers advertises one distinct broker host for a 2-broker provisioned cluster (now two identical host:port entries), so per-broker addressing and MSK open monitoring are unreachable
+GetBootstrapBrokers: MSK SASL/SCRAM produce-consume reaches no verdict: both SCRAM data-plane checks are killed inside their consume, and the remaining cost is NOT the cluster/topic spans (1 cause)
+GetBootstrapBrokers: MSK in-VPC addressing and the cross-cluster replicator lifecycle diverge: GetBootstrapBrokers publishes IP-literal hosts instead of per-broker b-N cluster DNS names, and the Replicator end-to-end sequence reaches no verdict (2 causes)
+GetBootstrapBrokers: MSK native data plane: the transactional abort/isolation contract still reaches no verdict — the in-VPC SASL/IAM transactional run is killed on the bare per-check ceiling with nothing asserted (1 cause)
+ListChannels: Implement kafka ListChannels: unimplemented scaffold stub
+ListClientVpcConnections: Client-VPC-connection surface on a nonexistent cluster: ListClientVpcConnections answers BadRequestException instead of NotFoundException, and RejectClientVpcConnection is still a 501 stub (2 causes)
+TagResource: MSK response payloads omit modeled fields: tagging 204s carry no content-length and ListClustersV2 drops serverless securityGroupIds (3 causes)
+UpdateChannel: MSK: the channel-update representation round trip and the in-VPC transactional-isolation contract reach no verdict inside the per-check budget (2 causes, split out of 20261210T220840Z-kafka-msk-batchassociatescramsecret-misclassifies-a-malformed-secret-arn-as.md)
+UpdateEventSourceMapping: kafka__lambda: a disabled MSK event source mapping and its re-enable catch-up reach no verdict — the MSK→Lambda path never delivers a record, so the check is killed at its budget
+UpdateEventSourceMapping: kafka__lambda: a disabled/re-enabled MSK event source mapping reaches no verdict — nothing is ever delivered to the sink, so the check is killed at its 60.0s budget
+UpdateEventSourceMapping: kafka__lambda: both MSK event-source-mapping delivery contracts reach no verdict — neither the FilterCriteria delivery/clear path nor the disable/re-enable catch-up ever delivers a record inside the per-check budget (2 causes)
+UpdateTopic: Implement kafka UpdateTopic: unimplemented scaffold stub

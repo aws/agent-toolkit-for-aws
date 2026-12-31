@@ -1,0 +1,4 @@
+extension-role-denies-parameter-outside-its-policy [api]
+parameter-served-through-runtime-layer [endpoint]
+runtime-rejects-call-after-entry-deleted [endpoint]
+runtime-rejects-unknown-profile [endpoint]

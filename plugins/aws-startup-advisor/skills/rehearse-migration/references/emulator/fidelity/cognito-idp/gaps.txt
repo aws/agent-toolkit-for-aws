@@ -1,0 +1,29 @@
+AdminRespondToAuthChallenge: cognito-idp: 3 net-new causes — the ID token's iss claim is the bare emulator endpoint, signature-verification failures are reported as "Invalid Access Token", and AdminRespondToAuthChallenge answers NotAuthorizedException for an unparseable Session
+AdminUpdateUserAttributes: cognito-idp: 3 net-new causes — ID-token iss is the bare emulator endpoint, a non-numeric custom Number attribute is refused with a regex-constraint message, and AdminResetUserPassword refuses a verified-phone recovery
+ConfirmSignUp: cognito-idp: six causes — ConfirmSignUp, ResendConfirmationCode, GetUserAttributeVerificationCode, UpdateUserPoolDomain and ListUsers answer NotImplemented, and CreateUserPoolClient accepts client_credentials on a secret-less client
+ConfirmSignUp: cognito-idp__kms__lambda__sqs: three more real-verification-code flows never get a code — the CustomEmailSender trigger produces nothing, so sign-up confirmation and the wrong-code refusals are ungraded (1 cause)
+CreateUserImportJob: cognito-idp__iam__logs: the user-import job's presigned upload URL refuses the correctly signed PUT with HTTP 403, so no import ever runs and no per-line result reaches CloudWatch Logs
+CreateUserPoolDomain: REOPENS: the pool's hosted-UI/OAuth2 domain is still announced on <domain>.auth.<region>.amazoncognito.com, so /oauth2/token, /oauth2/userInfo and /oauth2/revoke are unreachable
+CreateUserPoolDomain: cognito-idp REOPENS: the duplicate-domain CreateUserPoolDomain refusal now carries the cross-pool sentence for a name the SAME pool already holds, instead of "Domain already exists."
+CreateUserPoolDomain: cognito-idp: 4 net-new causes — the hosted-UI/OAuth2 prefix domain is not an address the emulator serves, openid-configuration does not name it, an ACTIVE replica Region accepts password/device writes, and the token iss is the bare emulator endpoint
+CreateUserPoolDomain: cognito-idp__elbv2: the ALB authenticate-cognito 302 sends the client to the emulator's bare <ip>:<port> authority, which carries none of the hosted-UI's <prefix>.auth.<region> labels
+DeleteUserAttributes: cognito-idp: an ACTIVE replica Region accepts DeleteUserAttributes instead of refusing it with OperationNotEnabledException
+DescribeUserPoolDomain: cognito-idp: response payloads diverge — read paths omit or misreport pool, client, domain and MFA state
+ForgotPassword: cognito-idp: ForgotPassword rejects a hyphenated ClientId with a validation error instead of the combination-not-found refusal
+ForgotPassword: cognito-idp__lambda: the UserMigration trigger is never driven by ForgotPassword, so triggerSource never distinguishes UserMigration_ForgotPassword from UserMigration_Authentication (1 cause)
+GetDerivedToken: cognito-idp: GetDerivedToken token exchange is unreachable behind an auth refusal
+InitiateAuth: REOPENS cognito-idp__lambda PreAuthentication/PreTokenGeneration triggers: every user-pool trigger invocation is now refused, and the trigger-timeout refusal message is emulator-authored
+InitiateAuth: REOPENS: the token issuer the emulator stamps into every Cognito token (cognito-idp.<region>.localhost:<port>) is still not a host the emulator serves, so OIDC discovery and JWKS remain unreachable
+InitiateAuth: cognito-idp: 2 net-new causes — InitiateAuth MFA_SETUP challenge parameters carry an extra USERNAME, and the duplicate-domain CreateUserPoolDomain refusal uses the wrong sentence
+InitiateAuth: cognito-idp__kms__lambda__sqs: the EMAIL_OTP session-expiry scenario never gets a real code — the CustomEmailSender trigger is never invoked, so no KMS-encrypted code is delivered and AuthSessionValidity cannot be exercised
+InitiateAuth: cognito-idp__lambda: the pool's JWKS document is not served, InitiateAuth CUSTOM_AUTH is unimplemented, and UserNotFoundException names the user (3 causes)
+ListClientMetadataURLs: Implement cognito-idp ListClientMetadataURLs: unimplemented scaffold stub
+ListPointInTimeRecoveries: cognito-idp: point-in-time recovery misreports restoration state, tier refusals and write pausing
+RevokeToken: cognito-idp: 2 net-new causes — RevokeToken is served in an INACTIVE replica Region instead of OperationNotEnabledException, and token-based device calls are served in a Region where the pool does not exist
+RevokeUserSession: Implement cognito-idp RevokeUserSession: unimplemented scaffold stub
+SignUp: Cognito user pool Lambda triggers are not invoked and trigger misconfiguration is not rejected
+SignUp: cognito-idp: what remains of the browser-origin and hosted-UI surface — an unsigned browser-origin call is refused by the CORE's cross-site gate, and one CloudFormation-declared domain is refused by the owning service
+SignUp: cognito-idp__kms__lambda__sqs: the CustomEmailSender trigger is never invoked, so the verified-email-alias ConfirmSignUp scenario never gets a real code (1 cause)
+SignUp: cognito-idp__lambda: PreSignUp auto-confirm is ignored, the UserMigration trigger never runs, and ListUsers is an unimplemented stub (3 causes)
+UpdateProvisionedLimit: cognito-idp: 3 net-new causes — /oauth2/token answers carry no Content-Type, /oauth2/userInfo refusals carry no WWW-Authenticate challenge, and UpdateProvisionedLimit accepts the rate the account already has provisioned
+VerifyUserAttribute: cognito-idp: two causes — VerifyUserAttribute answers 501 NotImplemented, and the CustomEmailSender trigger is never invoked so the attribute-verification flow hangs
