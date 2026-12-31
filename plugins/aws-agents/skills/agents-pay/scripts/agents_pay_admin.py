@@ -701,6 +701,12 @@ def _prompt(question: str, default: str = "") -> str:
     return answer or default
 
 
+def prompt_return_body() -> bool:
+    """Ask whether paid bodies reach the agent; only an explicit yes opts in."""
+    answer = _prompt("Return paid response body to the agent? (y/N)", "n")
+    return answer.strip().lower() in ("y", "yes")
+
+
 def parse_positive_decimal(value: str, label: str) -> Decimal:
     """Parse a human-entered positive decimal without float rounding."""
     try:
@@ -909,8 +915,7 @@ def cmd_setup_openclaw(args: argparse.Namespace) -> int:
         "as a security\ncontrol — the response body may contain prompt injection. "
         "Returning it lets the agent\nread/summarize what it paid for, at that risk."
     )
-    return_body_answer = _prompt("Return paid response body to the agent? (y/n)", "y")
-    return_body = return_body_answer.strip().lower() not in ("n", "no", "false", "0")
+    return_body = prompt_return_body()
 
     # --- Write config ---
     config: dict = {"resources": {}, "policy": {}}
