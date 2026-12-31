@@ -1336,6 +1336,51 @@ class DnsPinningTests(unittest.TestCase):
         self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
 
 
+class RequestDeadlineTests(unittest.TestCase):
+    """A slow-drip response must not hold a request open past the deadline."""
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import x402_fetch  # noqa: F401
+        except ImportError as e:  # pragma: no cover - environment without httpx
+            raise unittest.SkipTest(f"x402_fetch unavailable: {e}")
+
+    def _fetch_with_clock(self, ticks):
+        import httpx
+
+        import x402_fetch as fetch
+
+        class DripStream(httpx.SyncByteStream):
+            def __iter__(self):
+                for _ in range(4):
+                    yield b"x" * 16
+
+        def handler(request):
+            return httpx.Response(200, stream=DripStream())
+
+        clock = iter(ticks)
+        with mock.patch.object(fetch, "_resolve_and_vet", return_value="93.184.216.34"), \
+                mock.patch.object(
+                    fetch, "_PinnedResolverTransport",
+                    lambda *a, **k: httpx.MockTransport(handler),
+                ), \
+                mock.patch.object(fetch, "_monotonic", lambda: next(clock)):
+            return fetch._get("https://merchant.example/paid")
+
+    def test_body_read_past_the_deadline_is_refused(self):
+        import x402_fetch as fetch
+
+        late = fetch.TIMEOUT_SECONDS + 1
+        with self.assertRaises(fetch.PaymentBlocked) as ctx:
+            self._fetch_with_clock([0.0, 0.0, late, late, late])
+        self.assertIn("time limit", str(ctx.exception))
+
+    def test_body_read_within_the_deadline_succeeds(self):
+        response = self._fetch_with_clock([0.0] * 6)
+        self.assertEqual(response.read_body, b"x" * 64)
+
+
 class AuthorizeTests(unittest.TestCase):
     """End-to-end gate behavior."""
 

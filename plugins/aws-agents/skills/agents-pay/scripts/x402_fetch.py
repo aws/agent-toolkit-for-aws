@@ -51,7 +51,9 @@ config-file-first precedence for a spending credential. See its docstring.
 Tunables (behaviour only, never identifiers):
 
   X402_MAX_BODY_BYTES    response cap (default 262144, clamped 1 KiB - 64 MiB)
-  X402_TIMEOUT_SECONDS   per-request timeout (default 20, clamped 1 - 120)
+  X402_TIMEOUT_SECONDS   per-request timeout, applied both per network operation and
+                         as an absolute deadline for the whole body read
+                         (default 20, clamped 1 - 120)
 
 This module deliberately does NOT provide session creation or infrastructure
 setup. Those are separate trusted paths with separate credentials, so a
@@ -100,6 +102,8 @@ def _bounded_env(name: str, default: float, minimum: float, maximum: float) -> f
 # Cap between 1 KiB and 64 MiB; a 0/negative/garbage value falls back to default.
 MAX_BODY_BYTES = int(_bounded_env("X402_MAX_BODY_BYTES", 256 * 1024, 1024, 64 * 1024 * 1024))
 TIMEOUT_SECONDS = _bounded_env("X402_TIMEOUT_SECONDS", 20.0, 1.0, 120.0)
+#: Indirection so tests can drive the absolute request deadline deterministically.
+_monotonic = time.monotonic
 # Transient on-chain settlement can leave a paid retry at 402; replay the SAME
 # authorization up to this many times. Bounded so a bad value cannot loop forever.
 MAX_PAYMENT_ATTEMPTS = int(_bounded_env("X402_MAX_PAYMENT_ATTEMPTS", 5, 1, 10))
@@ -243,6 +247,9 @@ def _get(url: str, headers: dict[str, str] | None = None, method: str = "GET") -
         follow_redirects=False,  # a 30x is surfaced, never auto-followed
         max_redirects=0,
     ) as client:
+        # httpx timeouts apply per network operation, so a server that drips bytes
+        # could otherwise keep one request open indefinitely. Bound the whole read.
+        deadline = _monotonic() + TIMEOUT_SECONDS
         with client.stream(method, url, headers=request_headers) as response:
             # Reject an oversized body before reading any of it, when declared.
             declared = response.headers.get("content-length")
@@ -254,8 +261,14 @@ def _get(url: str, headers: dict[str, str] | None = None, method: str = "GET") -
             body = bytearray()
             # Check BEFORE extending, so the buffer can never exceed the cap even
             # if a single chunk arrives larger than expected (e.g. a decompressing
-            # transport). Small chunks also keep peak memory close to the cap.
-            for chunk in response.iter_bytes(chunk_size=8192):
+            # transport). Chunks are consumed as they arrive rather than re-buffered
+            # to a fixed size, so the deadline check runs on every network read and
+            # a slow drip cannot stall inside the chunker.
+            for chunk in response.iter_bytes():
+                if _monotonic() > deadline:
+                    raise PaymentBlocked(
+                        f"Response exceeded the {TIMEOUT_SECONDS:g}s time limit; refusing to wait longer."
+                    )
                 if len(body) + len(chunk) > MAX_BODY_BYTES:
                     raise PaymentBlocked(
                         f"Response exceeded {MAX_BODY_BYTES} bytes; refusing to buffer more."

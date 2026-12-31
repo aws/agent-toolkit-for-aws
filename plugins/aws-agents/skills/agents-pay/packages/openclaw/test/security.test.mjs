@@ -7,10 +7,17 @@ import { fileURLToPath } from "node:url";
 import { deriveClientToken } from "../dist/payments.js";
 import { parseBridgeResponse } from "../dist/bridge.js";
 import { normalizeConfig } from "../dist/config.js";
-import { buildPaidContentResult, MAX_RETURNED_BODY_BYTES } from "../dist/index.js";
+import {
+  buildPaidContentResult,
+  definePluginEntry,
+  MAX_RETURNED_BODY_BYTES,
+} from "../dist/index.js";
 import {
   PaymentBlocked,
+  REQUEST_DEADLINE_MS,
+  armRequestDeadline,
   assertHttpsUrl,
+  assertOriginAllowed,
   assertPublicAddress,
   buildPaymentPayloadEnvelope,
   extractChallenge,
@@ -364,7 +371,7 @@ test("public package and runtime identities stay aligned", async () => {
     readFile(new URL("../README.md", import.meta.url), "utf8"),
   ]);
   assert.equal(packageJson.name, "@aws/aws-agents-pay");
-  assert.equal(packageJson.version, "1.0.8");
+  assert.equal(packageJson.version, "1.0.9");
   assert.equal(manifest.id, "aws-agents-pay");
   assert.equal(manifest.name, "AWS Agents Pay");
   assert.deepEqual(manifest.skills, ["skills/agents-pay"]);
@@ -515,4 +522,63 @@ test("config.ts accepts an explicit returnBody boolean and rejects non-boolean v
       }),
     /returnBody must be a boolean/,
   );
+});
+
+test("origin allowlist is enforced before any network request", async () => {
+  const tools = {};
+  definePluginEntry({
+    pluginConfig: structuredClone(fixture.config),
+    registerTool(tool) {
+      tools[tool.name] = tool;
+    },
+  });
+
+  // `.invalid` never resolves, so reaching the network would surface the
+  // generic failure; the policy refusal proves no request was attempted.
+  const result = await tools.get_paid_content.execute("call-1", {
+    url: "https://unapproved.invalid/paid",
+  });
+  assert.equal(result.details.refused, true);
+  assert.equal(
+    result.details.reason,
+    "Payment origin is not approved by runtime policy",
+  );
+});
+
+test("assertOriginAllowed pins configured origins and allows any when unset", () => {
+  const pinned = { allowedOrigins: ["https://merchant.example"] };
+  assert.equal(
+    assertOriginAllowed("https://MERCHANT.example/paid", pinned).origin,
+    "https://merchant.example",
+  );
+  assert.throws(
+    () => assertOriginAllowed("https://other.example/paid", pinned),
+    PaymentBlocked,
+  );
+  assert.equal(
+    assertOriginAllowed("https://any.example/paid", {}).origin,
+    "https://any.example",
+  );
+  assert.throws(() => assertOriginAllowed("http://merchant.example/", pinned));
+});
+
+test("requests carry an absolute deadline independent of the idle timeout", async () => {
+  assert.ok(Number.isInteger(REQUEST_DEADLINE_MS));
+  assert.ok(REQUEST_DEADLINE_MS > 0 && REQUEST_DEADLINE_MS <= 30_000);
+
+  const destroyed = [];
+  const req = { destroy: (error) => destroyed.push(error) };
+  const failure = await new Promise((resolve) => {
+    armRequestDeadline(req, 10, resolve);
+  });
+  assert.ok(failure instanceof PaymentBlocked);
+  assert.match(failure.message, /time limit/);
+  assert.deepEqual(destroyed, [failure]);
+
+  const quiet = { destroy: () => assert.fail("disarmed deadline fired") };
+  const disarm = armRequestDeadline(quiet, 10, () =>
+    assert.fail("disarmed deadline failed the request"),
+  );
+  disarm();
+  await new Promise((resolve) => setTimeout(resolve, 30));
 });

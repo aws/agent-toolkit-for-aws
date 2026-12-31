@@ -199,6 +199,14 @@ agents, but is not required.
 So `allowed_origins` is **optional**: unset means any public HTTPS site, and a
 deployment with a known merchant set can still pin it. *Test: `OptionalOriginTests`.*
 
+When an origin list is set, both runtimes check it before the first outbound
+request, so an unapproved origin is never contacted. Requests are also bounded in
+total time, not only by idle timeouts, so a server that drips bytes slowly cannot
+hold a payment call open: the OpenClaw runtime aborts any request after 20 seconds,
+and `x402_fetch.py` refuses a body still streaming past `X402_TIMEOUT_SECONDS`
+(default 20). *Tests:
+`RequestDeadlineTests`; OpenClaw `security.test.mjs` origin and deadline cases.*
+
 ## Two ceilings, not a duplicate
 
 A reasonable objection: the session already has a budget, so why does the policy

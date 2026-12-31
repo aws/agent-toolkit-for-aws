@@ -25,7 +25,10 @@ export interface AuthorizedChallenge extends X402Challenge {
 }
 
 const MAX_RESPONSE_BYTES = 65_536;
+/** Idle-socket timeout: fires when no bytes arrive for this long. */
 const REQUEST_TIMEOUT_MS = 15_000;
+/** Absolute wall-clock limit for one request, including a slow-drip body. */
+export const REQUEST_DEADLINE_MS = 20_000;
 const DEFAULT_NETWORKS = ["eip155:84532"];
 const DEFAULT_ASSETS_BY_NETWORK: Record<string, string[]> = {
   "eip155:84532": ["0x036cbd53842c5426634e7929541ec2318f3dcf7e"],
@@ -165,13 +168,49 @@ function outputHeaders(
   return result;
 }
 
+/**
+ * Arm an absolute deadline for an in-flight request. The socket `timeout`
+ * option only detects idle periods, so a server that drips bytes slowly could
+ * otherwise hold the request (and the tool call) open indefinitely. Returns a
+ * function that disarms the deadline once the request settles.
+ */
+export function armRequestDeadline(
+  req: { destroy(error?: Error): unknown },
+  ms: number,
+  fail: (error: Error) => void,
+): () => void {
+  const timer = setTimeout(() => {
+    const error = new PaymentBlocked(
+      `Payment request exceeded the ${ms} ms time limit`,
+    );
+    req.destroy(error);
+    fail(error);
+  }, ms);
+  return () => clearTimeout(timer);
+}
+
 async function hardenedGet(
   rawUrl: string,
   headers: Record<string, string> = {},
 ): Promise<ProbeResult & { url: string }> {
   const parsed = assertHttpsUrl(rawUrl);
 
-  return new Promise((resolve, reject) => {
+  return new Promise((rawResolve, rawReject) => {
+    let settled = false;
+    let disarm = () => {};
+    const resolve = (value: ProbeResult & { url: string }) => {
+      if (settled) return;
+      settled = true;
+      disarm();
+      rawResolve(value);
+    };
+    const reject = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      disarm();
+      rawReject(error);
+    };
+
     const req = request(
       parsed,
       {
@@ -244,6 +283,7 @@ async function hardenedGet(
       req.destroy(new PaymentBlocked("Payment request timed out")),
     );
     req.on("error", reject);
+    disarm = armRequestDeadline(req, REQUEST_DEADLINE_MS, reject);
     req.end();
   });
 }
@@ -342,11 +382,14 @@ function sameResource(left: URL, right: URL): boolean {
   return left.origin === right.origin && left.pathname === right.pathname;
 }
 
-export function validateChallengePolicy(
-  challenge: X402Challenge,
+/**
+ * Enforce the optional origin allowlist. Called before any network I/O so an
+ * unapproved origin is never contacted, and again during challenge validation.
+ */
+export function assertOriginAllowed(
   requestUrl: string,
-  config: X402Config,
-): AuthorizedChallenge {
+  config: Pick<X402Config, "allowedOrigins">,
+): URL {
   const requested = assertHttpsUrl(requestUrl);
   const allowedOrigins = (config.allowedOrigins ?? []).map((origin) =>
     assertHttpsUrl(origin).origin.toLowerCase(),
@@ -359,6 +402,15 @@ export function validateChallengePolicy(
       "Payment origin is not approved by runtime policy",
     );
   }
+  return requested;
+}
+
+export function validateChallengePolicy(
+  challenge: X402Challenge,
+  requestUrl: string,
+  config: X402Config,
+): AuthorizedChallenge {
+  const requested = assertOriginAllowed(requestUrl, config);
 
   const resourceUrl = challenge.resource.url;
   if (

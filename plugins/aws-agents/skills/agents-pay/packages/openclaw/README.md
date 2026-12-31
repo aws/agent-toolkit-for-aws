@@ -55,7 +55,8 @@ Required configuration:
 - `paymentManagerArn`, `paymentInstrumentId`, `payment_session_id`, and `userId`
 - Exactly one recipient mode: `allowedRecipients`, or the explicit high-risk
   `allowAnyRecipient: true`
-- Optional `allowedOrigins` and `networkPreferences`
+- Optional `allowedOrigins` (checked before any outbound request) and
+  `networkPreferences`
 - `allowedAssetsByNetwork` for exact network-to-asset policy
 - `maxPaymentAmountAtomic` — **required**, no default. Set this to the maximum
   amount the agent may spend in a single payment, in the asset's smallest unit

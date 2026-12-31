@@ -3,6 +3,7 @@ import { getConfig, loadConfig, type X402Config } from "./config.js";
 import { getPaymentSessionStatus, processPayment } from "./payments.js";
 import {
   PaymentBlocked,
+  assertOriginAllowed,
   probeUrl,
   extractChallenge,
   buildProcessPaymentPayload,
@@ -75,6 +76,9 @@ export function buildPaidContentResult(
 
 async function paidFetch(url: string): Promise<Record<string, unknown>> {
   try {
+    const config = getConfig();
+    // Refuse unapproved origins before the first outbound request.
+    assertOriginAllowed(url, config);
     const probe = await probeUrl(url);
     if (probe.status !== 402) {
       return {
@@ -85,7 +89,6 @@ async function paidFetch(url: string): Promise<Record<string, unknown>> {
       };
     }
 
-    const config = getConfig();
     const parsed = extractChallenge(probe);
     const authorized = validateChallengePolicy(parsed, url, config);
     const accepted = buildProcessPaymentPayload(authorized.accepted);
