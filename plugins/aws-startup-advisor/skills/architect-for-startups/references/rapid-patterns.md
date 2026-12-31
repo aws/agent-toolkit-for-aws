@@ -20,7 +20,7 @@ These are the specific signals to move from the rapid/cheap pattern to something
 
 | Signal                                   | Action                                              |
 | ---------------------------------------- | --------------------------------------------------- |
-| Lambda hitting 15-min timeout            | Move that workload to Fargate                       |
+| Lambda hitting 30-min timeout            | Move that workload to Fargate                       |
 | >1000 concurrent Lambda executions       | Consider Fargate for steady-state traffic           |
 | DynamoDB costs > $100/month              | Evaluate access patterns, consider provisioned mode |
 | Need complex SQL queries                 | Add Aurora Serverless v2 alongside DynamoDB         |

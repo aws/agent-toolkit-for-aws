@@ -114,6 +114,20 @@ def test_gcp_dependents_may_name_gcp_tree_and_agents_search_skills(tmp_path: Pat
     assert got2 == {"scripts/tool.py": False}
 
 
+def test_llm_to_bedrock_names_assessment_paths_through_bma_base_only(tmp_path: Path):
+    """llm-to-bedrock runs bedrock-migration-assessment, not gcp-to-aws: `$BMA_BASE/` resolves
+    into that skill, and a bare path that exists only under gcp-to-aws is MISSING."""
+    plugin = _plugin(tmp_path)
+    bma = plugin / "skills" / "bedrock-migration-assessment" / "scripts"
+    bma.mkdir(parents=True)
+    (bma / "readiness.py").write_text("x")
+    (plugin / "skills" / "llm-to-bedrock").mkdir()
+    got = _refs(plugin, "llm-to-bedrock", "run `$BMA_BASE/scripts/readiness.py`, `<BMA_BASE>/scripts/readiness.py`, "
+                "`$BMA_BASE/scripts/nope.py`; read `design-refs/ai.md`")
+    assert got == {"$BMA_BASE/scripts/readiness.py": True, "<BMA_BASE>/scripts/readiness.py": True,
+                   "$BMA_BASE/scripts/nope.py": False, "design-refs/ai.md": False}
+
+
 def test_agents_resolve_only_against_llm_to_bedrock(tmp_path: Path):
     """Review finding on #387: the agent loop searched every skill and kept the first hit, so
     `scripts/pyproject.toml` present only under agent-advisor made a dead llm-to-bedrock
@@ -184,6 +198,26 @@ def test_explicit_base_prefixes_do_not_fall_back_to_other_skills(tmp_path: Path)
     (plugin / "skills" / "agent-advisor" / "references" / "ai.md").write_text("x")
     got2 = _refs(plugin, "agent-advisor", "`$GCP_BASE/references/design-refs/ai.md` `$GCP_BASE/references/ai.md`")
     assert got2 == {"$GCP_BASE/references/design-refs/ai.md": True, "$GCP_BASE/references/ai.md": False}
+
+
+def test_advisor_base_resolves_only_under_the_referencing_skill(tmp_path: Path):
+    plugin = _plugin(tmp_path)
+    (plugin / "skills" / "agent-advisor" / "scripts").mkdir(parents=True)
+    (plugin / "skills" / "agent-advisor" / "scripts" / "bma-handoff.py").write_text("x")
+    (plugin / "skills" / "gcp-to-aws" / "scripts").mkdir(parents=True)
+    (plugin / "skills" / "gcp-to-aws" / "scripts" / "other.py").write_text("x")
+    got = _refs(plugin, "agent-advisor", "`$ADVISOR_BASE/scripts/bma-handoff.py` `$ADVISOR_BASE/scripts/other.py`")
+    assert got == {"$ADVISOR_BASE/scripts/bma-handoff.py": True, "$ADVISOR_BASE/scripts/other.py": False}
+
+
+def test_advisor_base_resolves_under_agent_advisor_from_a_sibling_skill(tmp_path: Path):
+    plugin = _plugin(tmp_path)
+    (plugin / "skills" / "agent-advisor" / "scripts").mkdir(parents=True)
+    (plugin / "skills" / "agent-advisor" / "scripts" / "bma-handoff.py").write_text("x")
+    (plugin / "skills" / "gcp-to-aws" / "scripts").mkdir(parents=True)
+    (plugin / "skills" / "gcp-to-aws" / "scripts" / "other.py").write_text("x")
+    got = _refs(plugin, "gcp-to-aws", "`$ADVISOR_BASE/scripts/bma-handoff.py` `$ADVISOR_BASE/scripts/other.py`")
+    assert got == {"$ADVISOR_BASE/scripts/bma-handoff.py": True, "$ADVISOR_BASE/scripts/other.py": False}
 
 
 def test_relative_prefixes_do_not_fall_back_to_the_unprefixed_skill_path(tmp_path: Path):

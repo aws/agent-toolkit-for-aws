@@ -49,11 +49,12 @@ tokens are textual template tokens, not Python identifiers.
 | `[EXPECTED_BUCKET_OWNER_OR_NONE]`                               | Quoted spec `expected_bucket_owner`, or `None` for the caller's own account |
 | `[EXPECTED_BUCKET_OWNER]`                                       | Resolved 12-digit spec or caller account ID, without surrounding quotes |
 | `[HUB_REGISTRATION_ROLE_ARN_OR_NONE]`                           | Quoted SageMaker-assumable role ARN for Hub registration, or `None` only when the environment supplies a valid default role |
+| `[ROLE_ARN]`                                                    | API-lane execution role validated in `../../sdk-getting-started/references/execution-role-setup.md` § Validate; passed as `role=ROLE_ARN` to every `DataSet.create` and `DataPreparer` call, e.g. `arn:aws:iam::123456789012:role/MySageMakerRole` |
 | `[PREVIOUS_OUTPUT_OR_INPUT_PATH]`                               | `INPUT_PATH` or the previous step output        |
 | `[LAST_STEP_OUTPUT]`                                            | Final intermediate output                       |
 | `[ORIGINAL_INSTRUCTION]`                                        | Original spec instruction                       |
 | `[INSTRUCTION_SUMMARY]`                                         | One-line operation summary                      |
-| `[DATASET_NAME]`                                                | Hub dataset name matching `[a-zA-Z0-9](-*[a-zA-Z0-9]){0,62}` (maximum 63 characters), for example `legal-qa-transformed`; normalize spaces/underscores to `-`; used for CodeGen raw-S3 registration and job naming, and for direct-BYOC raw-S3 registration; empty for CodeGen Job 2 or direct-BYOC existing-ARN paths that derive their prefix from `[INPUT_DATASET_ARN]`. Built-in input names are supplied through `[API_INPUTS]` |
+| `[DATASET_NAME]`                                                | Hub dataset name matching `[a-zA-Z0-9](-*[a-zA-Z0-9]){0,62}` (maximum 63 characters), for example `legal-qa-transformed`; normalize spaces/underscores to `-`; used for CodeGen job naming and raw-S3 registration, and for direct-BYOC raw-S3 registration; empty for CodeGen Job 2 or direct-BYOC existing-ARN paths that derive their prefix from `[INPUT_DATASET_ARN]`. Built-in input names are supplied through `[API_INPUTS]` |
 | `[CLEANING_SUMMARY]`                                            | Plain-language cleaning behavior                |
 | `[FILTER_CRITERIA]`                                             | Filter predicate and summary                    |
 | `[DETECTED_FORMAT]`                                             | Ingest format                                   |
@@ -63,7 +64,7 @@ tokens are textual template tokens, not Python identifiers.
 | `[DEDUP_MODE]`, `[DEDUP_THRESHOLD]`, `[DEDUP_FIELDS]`           | Dedup configuration                             |
 | `[TRAIN_RATIO]`, `[VAL_RATIO]`, `[TEST_RATIO]`                  | Split ratios                                    |
 | `[SPLIT_STRATEGY]`, `[STRATIFY_FIELD_OR_NONE]`, `[RANDOM_SEED]` | Split configuration                             |
-| `[INPUT_S3_URI]`, `[OUTPUT_S3_URI]`                             | Exact CodeGen/direct-BYOC input S3 object and required output S3 prefix. The input is empty only for a direct-BYOC existing DataSet ARN; CodeGen Job 1 always uses its resolved exact backing object. Built-in inputs are supplied through `[API_INPUTS]` |
+| `[INPUT_S3_URI]`, `[OUTPUT_S3_URI]`                             | Exact CodeGen/direct-BYOC input S3 object and required output S3 prefix. The input is empty for a CodeGen Job 1 or direct-BYOC existing DataSet ARN. Built-in inputs are supplied through `[API_INPUTS]` |
 | `[API_INPUTS]`                                                  | Python list expression for ordered built-in inputs: one entry, or two for Merge; each dict sets either `DatasetArn` or an exact `S3Uri` plus `DataSetName` |
 | `[INPUT_FORMAT]`                                                | Pre-detected API input format: `jsonl`, `csv`, `tsv`, or `parquet` |
 | `[OPERATOR]`                                                    | Exact built-in wire-name content inserted inside the template's existing quotes |
@@ -73,7 +74,7 @@ tokens are textual template tokens, not Python identifiers.
 | `[TRANSFORMATION_SPEC_TEXT]`                                    | Complete natural-language CodeGen specification serialized as a safe Python string expression with `repr(spec_text)` or equivalent |
 | `[REQUIRED_INPUT_FIELDS]`                                       | Python list of str for spec-referenced input fields, e.g. `["prompt", "completion"]` |
 | `[EXPECTED_OUTPUT_FIELDS]`                                      | Python list of str required on every sample record, e.g. `["prompt", "completion"]` |
-| `[INPUT_DATASET_ARN]`                                           | Existing DataSet ARN; CodeGen Job 2 requires Job 1's ARN, direct BYOC leaves it empty only for raw-S3 registration, and built-ins use `[API_INPUTS]` |
+| `[INPUT_DATASET_ARN]`                                           | Existing DataSet ARN; CodeGen Job 2 requires Job 1's ARN, CodeGen Job 1 and direct BYOC leave it empty only for raw-S3 registration, and built-ins use `[API_INPUTS]` |
 | `[APPROVED_GENERATED_CODE_S3_URI]`                              | Reviewed CodeGen `transformer.py` URI           |
 | `[USER_TRANSFORMATION_CODE_S3_URI]`                             | Direct-BYOC `transformer.py` URI                |
 | `[PROJECT_DIR]`                                                 | Resolved project directory                      |

@@ -27,10 +27,6 @@ The flag names the duplicates as the uniqueness result counts them, `duplicate_r
 - If `corpus_ratio` < 0.2: "⚠️ Very low compression ratio ([value]) — content is highly repetitive."
 - If `corpus_ratio` > 0.9: "ℹ️ Very high compression ratio ([value]) — content is highly diverse or near-random."
 
-**Toxicity check:**
-
-- If `toxic_records` > 0: "⚠️ [N] toxic samples detected out of [total]."
-
 **Language detection check** (if `language_detection` is present; one entry per bound column):
 
 - Always report the mix: "ℹ️ Languages in [column]: [top codes from `language_counts` with `language_fractions` as %] ([evaluated_count] rows)." Name the codes as the model emits them (`en`, `fr`, `ast`); `sampled: true` means the counts describe a sample.
@@ -42,7 +38,7 @@ The flag names the duplicates as the uniqueness result counts them, `duplicate_r
 
 **PII detection check** (if `pii_detection` is present; one entry per bound column; field meanings in `on-request-metrics.md` → "PII Detection"; report counts, entity types, and row ids, never a row's text or a PII value, as that section says):
 
-- If `sampled` is true, say so first: "ℹ️ PII was checked on a sample of [evaluated_count] of [total_records] rows; the counts below describe the sample."
+- If `sampled` is true, say so first (`on-request-metrics.md` → "PII Detection" says what the report carries): "ℹ️ PII was checked on a sample of [evaluated_count] of [total_records] rows; the counts below describe the sample, and rows outside it were not checked (their PII columns in the scored dataset are empty, so a filter on those columns does not clear them)."
 - If `pii_row_count` > 0: "⚠️ [pii_row_count] of [assessed_count] checked rows in [column] ([pii_row_rate as %], 95% range [pii_row_rate_ci as %]) contain PII: [types from `pii_type_counts` with their row counts]." Name the entity types as reported (`EMAIL`, `PHONE`). A row can hold several types, so the per-type counts can add up to more than [pii_row_count]; never present them as summing to it.
 - If `assessed_count` is 0: "⚠️ None of the [evaluated_count] rows in [column] could be checked (all were unverified, unscannable, empty, or malformed), so whether the column holds PII is unknown." Report the no-verdict breakdown below, and never present this as a clean result.
 - If `pii_row_count` is 0 and `assessed_count` > 0: "✅ No PII found in the [assessed_count] checked rows of [column]." Add the next line whenever it applies, since a clean result over a sample with unchecked rows is not a guarantee.

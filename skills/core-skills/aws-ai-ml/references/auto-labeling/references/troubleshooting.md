@@ -29,8 +29,8 @@ The labeling round (`code_templates/labeling_round.py`) checks these before or d
 | Review request refused | `review_labels.py` with too many `--preds`, a missing, empty or oversize prediction or rules file, too many rows or too many rows of one text (the refusal names the limit), a judged run with no unused approval, changed inputs under a used `--run-id`, or a CreateJob refusal. | The client checks stop the run before any upload; the job may still refuse near-identical or template rows (pair and comparison budgets). After a CreateJob refusal it shows the service's message, drops the job record and logs it; no job was made, so the same `--run-id` reruns. |
 | Labeling mode unavailable | The control plane rejects `DatasetOptions` (`LabelingBackendUnavailable`), the account cannot run labeling jobs, or a SageMaker, S3 or Bedrock call returns AccessDenied. | HALT with the service's message (`references/sdg-indexed-backend.md`, "When the job cannot run"); the labeling job is the only labeling path: no labeling script, no direct Bedrock call. |
 
-**Endpoint troubleshooting.** If the job fails with "Unable to register credentials
-for customer role", check in this order: (1) `AWS_ENDPOINT_URL_SAGEMAKER` - if it
+**Endpoint troubleshooting.** If the job fails with "Unable to assume
+the role ARN", check in this order: (1) `AWS_ENDPOINT_URL_SAGEMAKER` - if it
 is set, tell the user it overrides the SageMaker endpoint and ask whether to unset it and
 resubmit (billed; boto3 then uses the region's default endpoint); (2) only then check the
 role trusts `sagemaker.amazonaws.com`.

@@ -65,8 +65,7 @@ is refused; use another `RUN_ID`. Without `RUN_ID` the run id is generated and n
 - **The SDK is missing**: the cell exits with the SDK-missing message: an install step, not a
   limitation; activate `sdk-getting-started` and run its install to completion.
 - **The account cannot run labeling jobs** ("Account is not authorized for this service"), or the
-  role does not trust `sagemaker.amazonaws.com` ("Unable to register credentials for customer
-  role"): check in the order `references/troubleshooting.md` gives; when
+  role does not trust `sagemaker.amazonaws.com` ("Unable to assume the role ARN"): check in the order `references/troubleshooting.md` gives; when
   `AWS_ENDPOINT_URL_SAGEMAKER` is set, ask the user whether to unset it.
 - **The job ended Failed or Stopped**: the run exits with the job's `FailureReason`; read the
   job's CloudWatch log, fix the input, and re-run with the same `RUN_ID` and `STAGE`.

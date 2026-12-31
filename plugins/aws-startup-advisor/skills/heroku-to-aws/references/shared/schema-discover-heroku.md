@@ -119,6 +119,7 @@ Per-app metadata entries. One entry per discovered Heroku app.
 | `generation_action`      | string         | ✅       | Always `"detect_only"` in v1                                                                              |
 | `generation_diagnostics` | string[]       | ✅       | Diagnostic reasons (empty array if resolved cleanly; contains `"generation_unresolved"` on timeout/error) |
 | `space`                  | string \| null | ✅       | Private Space name, or `null` if not in a space                                                           |
+| `internal_routing`       | boolean        | ❌       | `true` when `heroku apps:info` reports Internal Routing (Cedar Private Space apps reachable only inside the space). Absent or `false` otherwise. Design gives a `true` app an internal ALB (3D.1) |
 | `environment_tier`        | string         | ❌       | `"prod"`, `"staging"`, `"qa"`, `"dev"`, `"demo"`, `"test"`, or `"unmarked"` (see assemble rule 5a)        |
 | `environment_tier_source` | string         | ❌       | `"pipeline"` or `"name-heuristic"`; absent when `environment_tier` is absent                              |
 | `discovery_status`       | string         | ✅       | `"success"` or `"discovery_failed"`                                                                       |
@@ -234,6 +235,7 @@ stack into `apps[]` too, so readers do not need to reconstruct app metadata.
   "region": "us",
   "stack": "heroku-22",
   "space": null,
+  "internal_routing": false,
   "organization": "my-org",
   "buildpacks": ["heroku/nodejs"],
   "acm_enabled": true
@@ -354,7 +356,9 @@ unavailable region/stack rather than inventing a provider default.
     "detected": true,
     "vpc_id": "vpc-0123456789abcdef0",
     "peer_cidr": "10.0.0.0/16"
-  }
+  },
+  "trusted_ip_ranges": ["203.0.113.0/24"],
+  "vpn_connections": []
 }
 ```
 
@@ -367,6 +371,8 @@ unavailable region/stack rather than inventing a provider default.
 | `peering.detected`  | boolean        | ✅       | Whether VPC peering was found                       |
 | `peering.vpc_id`    | string \| null | ✅       | Peered VPC ID (null if not detected or unavailable) |
 | `peering.peer_cidr` | string \| null | ✅       | Peer CIDR block (null if not detected)              |
+| `trusted_ip_ranges` | string[]       | ❌       | Trusted IP Ranges (CIDRs) from `heroku spaces:trusted-ips`; `[]` when the space has none. Absent only in Terraform-only discovery, which cannot see them |
+| `vpn_connections`   | object[]       | ❌       | `{ "name", "public_ip" }` per `heroku spaces:vpn:connections` row (Cedar only); `[]` when none. Absent only in Terraform-only discovery |
 
 ### `pipeline` config
 

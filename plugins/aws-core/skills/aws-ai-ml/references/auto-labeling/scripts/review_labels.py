@@ -23,7 +23,6 @@ The checks, the request, the approval rule and the read-back are
 `sagemaker.ai_registry.data_preparer.auto_labeling.operators.review.request`; this script reads
 the files, guards the split reads, uploads, submits, downloads and writes the run log.
 """
-
 import argparse
 import csv
 import json
@@ -37,12 +36,12 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from io_utils import sdk_missing  # noqa: E402
-from io_utils import (
+from io_utils import (  # noqa: E402
     download_file,
     read_jsonl,
     read_run_entries,
     record_entry,
+    sdk_missing,
     upload_file,
     warn_client_read,
     write_text_atomic,
@@ -111,8 +110,10 @@ def _session_region():
 
 
 def _check_file(path, cap, what):
-    """Exit before any upload when a file is not local, empty or over its byte cap."""
-    local = not path.startswith("s3://") and os.path.isfile(path)
+    """Exit before any upload when a file is missing, not local, empty or over its byte cap."""
+    if not path.startswith("s3://") and not os.path.isfile(path):
+        sys.exit(f"{what} {path!r}: no such file. Nothing was uploaded.")
+    local = not path.startswith("s3://")
     try:
         _lr.check_file_size(
             path,
@@ -201,8 +202,10 @@ def _read_job(args, job, document, out_dir, rows, dropped, fail):
     ended = _lr.job_ended_message(job)
     if ended:
         fail(ended, job["job_status"].lower(), job_name=job["job_name"])
+    # The SDK names this key S3OutputPath or OutputS3Uri by version, so accept both.
+    output_cfg = document["OutputDataConfig"]
     folder = review_folder(
-        document["OutputDataConfig"]["OutputS3Uri"], job["job_name"], args.region
+        output_cfg.get("S3OutputPath") or output_cfg["OutputS3Uri"], job["job_name"], args.region
     )
     tmp = tempfile.mkdtemp(dir=out_dir, prefix=".incoming-")
     try:
@@ -438,9 +441,7 @@ def main(argv=None):
                 field=field,
                 max_bytes=job_request.MAX_SPEC_BYTES if field.startswith("Dataset") else None,
             )
-        for path, uri in (
-            [] if resume else zip(args.preds + [args.rules], pred_uris + [rules_uri])
-        ):
+        for path, uri in [] if resume else zip(args.preds + [args.rules], pred_uris + [rules_uri]):
             if path:
                 upload_file(path, uri, args.region)
     except job_request.LabelingRequestError as e:

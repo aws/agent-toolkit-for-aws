@@ -226,6 +226,50 @@ def test_cost_priority_on_runtime_selects_haiku_5_5_via_profile():
     assert geo["invocation_model_id"] == "us.anthropic.claude-haiku-5-5"
 
 
+@pytest.mark.parametrize("region", ["ap-south-1", "ap-south-2"])
+def test_india_geo_residency_selects_the_haiku_5_5_india_profile(region):
+    # India Geo CRIS keeps Haiku 5.5 requests in Mumbai and Hyderabad (2026-12 announcement).
+    inp = _input(_workload(requirements={"priority": "cost", "governance": ["guardrails"],
+                                         "data_residency": "geo_required", "cris_geography": "in"}))
+    inp["region"] = region
+    jsonschema.validate(inp, _schema("model-recommendation-input.json"))
+    rec = model_recommendation.recommend(inp)["workloads"]["support-agent"]
+    assert rec["model_identity"]["model_key"] == "claude_haiku_5_5"
+    assert rec["invocation_model_id"] == "in.anthropic.claude-haiku-5-5"
+
+
+def test_in_region_required_resolves_haiku_5_5_bare_id_in_london():
+    # The Haiku 5.5 card lists bedrock-runtime In-Region with the bare id in eu-west-2 only.
+    inp = _input(_workload(requirements={"priority": "cost", "governance": ["guardrails"],
+                                         "data_residency": "in_region_required"}))
+    inp["region"] = "eu-west-2"
+    rec = model_recommendation.recommend(inp)["workloads"]["support-agent"]
+    assert rec["model_identity"]["model_key"] == "claude_haiku_5_5"
+    assert rec["invocation_model_id"] == "anthropic.claude-haiku-5-5"
+    assert rec["model_identity"]["requires_cris"] is False
+    assert "inference_profile_unresolved" not in _codes(rec["blocks"])
+
+
+def test_in_region_required_outside_london_leaves_haiku_5_5_unresolved():
+    # Every other Region is In-Region "No" on the card, so the bare id must not be offered there.
+    inp = _input(_workload(requirements={"priority": "cost", "governance": ["guardrails"],
+                                         "data_residency": "in_region_required"}))
+    inp["region"] = "eu-west-1"
+    rec = model_recommendation.recommend(inp)["workloads"]["support-agent"]
+    assert rec["model_identity"]["model_key"] == "claude_haiku_5_5"
+    assert rec["invocation_model_id"] is None
+    assert "inference_profile_unresolved" in _codes(rec["blocks"])
+
+
+def test_haiku_5_5_outside_london_still_needs_a_profile():
+    model = model_recommendation.load_catalog()["models"]["claude_haiku_5_5"]
+    resolved = anthropic_model_recommendation._resolve_invocation_model_id(
+        "anthropic.claude-haiku-5-5", True, {"data_residency": "geo_required", "cris_geography": "eu"},
+        model, "eu-west-1"
+    )
+    assert resolved == "eu.anthropic.claude-haiku-5-5"
+
+
 def test_govcloud_runtime_does_not_receive_a_global_haiku_profile():
     # Global profiles are unavailable in GovCloud; the us. Geo profile covers us-gov-* source Regions.
     inp = _input(_workload(requirements={"priority": "cost", "governance": ["guardrails"], "data_residency": "global_allowed"}))
@@ -513,18 +557,31 @@ def test_context_and_output_limits_filter_candidates():
     assert all(option["model_key"] != "claude_haiku_4_5" for option in mantle["alternatives"])
 
 
-def test_thinking_requirement_filters_haiku():
-    # Default path is bedrock-runtime: Haiku 5.5 has extended_thinking and is the cost tier;
-    # Haiku 4.5 has no extended_thinking and is excluded.
+def test_thinking_requirement_keeps_haiku_4_5_eligible():
+    # Default path is bedrock-runtime: Haiku 5.5 has extended_thinking and is the cost tier.
+    # The Haiku 4.5 card lists "Reasoning: Supported" (re-read 2026-12-29), so Haiku 4.5 stays
+    # an alternative instead of being filtered out.
     rec = _recommend(_workload(requirements={"priority": "cost", "thinking_enabled": True}))
     assert rec["api_path"].startswith("runtime_")
     assert rec["model_identity"]["model_key"] == "claude_haiku_5_5"
-    assert all(option["model_key"] != "claude_haiku_4_5" for option in rec["alternatives"])
-    # On Mantle in us-east-1 Haiku 5.5 is not served and Haiku 4.5 has no extended_thinking,
-    # so thinking_enabled lands on Sonnet 5; the Haiku 4.5 exclusion is the real check.
+    assert "claude_haiku_4_5" in [option["model_key"] for option in rec["alternatives"]]
+    # On Mantle in us-east-1 Haiku 5.5 is not served, so the cost order lands on Haiku 4.5.
     mantle = _recommend(
         _workload(requirements={"priority": "cost", "thinking_enabled": True, "mantle_selector": "workspaces"})
     )
+    assert mantle["api_path"] == "mantle_messages"
+    assert mantle["model_identity"]["model_key"] == "claude_haiku_4_5"
+
+
+def test_thinking_requirement_filters_a_model_without_reasoning_evidence():
+    # The filter itself: with Haiku 4.5's reasoning evidence removed, thinking_enabled on Mantle
+    # skips it and lands on Sonnet 5.
+    catalog = copy.deepcopy(model_recommendation.load_catalog())
+    haiku = catalog["models"]["claude_haiku_4_5"]
+    haiku["capabilities"] = [c for c in haiku["capabilities"] if c != "extended_thinking"]
+    data = _input(_workload(requirements={"priority": "cost", "thinking_enabled": True,
+                                          "mantle_selector": "workspaces"}))
+    mantle = model_recommendation.recommend(data, catalog=catalog)["workloads"]["support-agent"]
     assert mantle["api_path"] == "mantle_messages"
     assert mantle["model_identity"]["model_key"] == "claude_sonnet_5"
     assert all(option["model_key"] != "claude_haiku_4_5" for option in mantle["alternatives"])
@@ -823,7 +880,7 @@ def test_input_and_output_match_schemas():
 def test_catalog_records_path_specific_ids_and_limits():
     catalog = model_recommendation.load_catalog()
 
-    assert catalog["verified_at"] == "2026-11-10"
+    assert catalog["verified_at"] == "2026-12-29"
     assert catalog["models"]["claude_haiku_5_5"]["paths"]["mantle_messages"]["model_id"] == "anthropic.claude-haiku-5-5"
     assert catalog["models"]["claude_haiku_5_5"]["paths"]["runtime_converse"]["requires_cris"] is True
     assert catalog["models"]["claude_haiku_5_5"]["context_window"] == 1000000
@@ -952,6 +1009,119 @@ def test_older_target_forced_tool_guidance_on_runtime_converse():
     finding = next(item for item in rec["blocks"] if item["code"] == "structured_output_portable_pattern")
     assert "forced tool without strict" in finding["remediation"]
     assert "only after verifying" in finding["remediation"]
+
+
+# --- an OpenAI-API Mantle preference on the Anthropic side offers mantle_messages ----------------
+
+@pytest.mark.parametrize("preferred", ["mantle_openai_responses", "mantle_openai_chat"])
+@pytest.mark.parametrize("source, runtime_option", [
+    ({}, "runtime_messages"),
+    ({"provider": "none", "model_ids": ["unknown"], "sdk": "none", "api_surface": "none"},
+     "runtime_converse"),
+])
+def test_openai_api_mantle_preference_without_selector_offers_mantle_messages(
+    preferred, source, runtime_option
+):
+    workload = _workload(source=source, requirements={"preferred_api_path": preferred})
+    data = _input(workload)
+    result = model_recommendation.recommend(data)
+    jsonschema.validate(result, json.loads(
+        (pathlib.Path(model_recommendation.__file__).parent / "schemas"
+         / "model-recommendation.json").read_text()))
+    rec = result["workloads"]["support-agent"]
+    assert rec["decision_status"] == "decision_required"
+    assert [option["api_path"] for option in rec["decision_options"]] == [runtime_option, "mantle_messages"]
+    mantle = rec["decision_options"][1]
+    assert mantle["mantle_selector"] is None
+    assert mantle["reason"].startswith("Mantle Messages requires a mantle_selector")
+    _assert_mapped(rec, preferred, "mantle_messages")
+    assert {"model_path_decision_required", "mantle_selector_required"} <= {
+        block["code"] for block in rec["blocks"]
+    }
+
+
+_UNKNOWN_SOURCE = {"provider": "none", "model_ids": ["unknown"], "sdk": "none", "api_surface": "none"}
+
+
+def _rec_with(source, **requirements):
+    result = model_recommendation.recommend(_input(_workload(source=source, requirements=requirements)))
+    jsonschema.validate(result, json.loads(
+        (pathlib.Path(model_recommendation.__file__).parent / "schemas"
+         / "model-recommendation.json").read_text()))
+    return result["workloads"]["support-agent"]
+
+
+@pytest.mark.parametrize("preferred", ["mantle_openai_responses", "mantle_openai_chat"])
+@pytest.mark.parametrize("source", [{}, _UNKNOWN_SOURCE])
+def test_openai_api_mantle_preference_with_selector_recommends_mantle_messages(preferred, source):
+    rec = _rec_with(source, preferred_api_path=preferred, mantle_selector="workspaces")
+    assert rec["decision_status"] == "recommended"
+    assert rec["api_path"] == "mantle_messages" and rec["mantle_selector"] == "workspaces"
+    assert any(f"preferred_api_path {preferred} is an OpenAI-compatible API" in line
+               for line in rec["rationale"])
+    _assert_mapped(rec, preferred, "mantle_messages")
+
+
+@pytest.mark.parametrize("preferred", ["runtime_openai_responses", "runtime_openai_chat"])
+@pytest.mark.parametrize("source, runtime_path", [({}, "runtime_messages"),
+                                                  (_UNKNOWN_SOURCE, "runtime_converse")])
+def test_openai_api_runtime_preference_uses_the_claude_runtime_path(preferred, source, runtime_path):
+    rec = _rec_with(source, preferred_api_path=preferred)
+    assert rec["decision_status"] == "recommended"
+    assert rec["api_path"] == runtime_path and rec["mantle_selector"] is None
+    assert any(f"{runtime_path} is the Claude API on the same endpoint" in line
+               for line in rec["rationale"])
+    _assert_mapped(rec, preferred, runtime_path)
+
+
+@pytest.mark.parametrize("preferred", ["runtime_openai_responses", "runtime_openai_chat"])
+@pytest.mark.parametrize("source, runtime_path", [({}, "runtime_messages"),
+                                                  (_UNKNOWN_SOURCE, "runtime_converse")])
+def test_openai_api_runtime_preference_against_a_selector_is_a_decision(preferred, source, runtime_path):
+    rec = _rec_with(source, preferred_api_path=preferred, mantle_selector="workspaces")
+    assert rec["decision_status"] == "decision_required"
+    assert [o["api_path"] for o in rec["decision_options"]] == ["mantle_messages", runtime_path]
+    block = next(b for b in rec["blocks"] if b["code"] == "model_path_decision_required")
+    assert "preferred_path_vs_mantle_selector" in block["message"]
+    assert "preferred_path_vs_mantle_selector" in rec["rationale"][0]
+    _assert_mapped(rec, preferred, runtime_path)
+
+
+def _assert_mapped(rec, preferred, claude_path):
+    finding = next(t for t in rec["tuning"] if t["code"] == "preferred_api_path_mapped")
+    assert finding["tag"] == "[TUNE]"
+    assert finding["message"] == (
+        f"preferred_api_path {preferred} is an OpenAI-compatible API that Claude models do not "
+        f"serve; it was mapped to {claude_path}, the Claude API on the same endpoint."
+    )
+    assert f"The source keeps its SDK only if {claude_path} supports it" in finding["remediation"]
+    assert "no Claude model is served on the OpenAI APIs" in finding["remediation"]
+    assert "preferred_api_path_mapped" not in [b["code"] for b in rec["blocks"]]
+
+
+@pytest.mark.parametrize("preferred", ["runtime_openai_responses", "runtime_openai_chat"])
+@pytest.mark.parametrize("requirement, runtime_path", [
+    ({"requires_native_payload": True}, "runtime_invoke"),
+    ({"governance": ["guardrails"]}, "runtime_converse"),
+])
+def test_anthropic_source_openai_runtime_preference_follows_the_runtime_requirement(
+    preferred, requirement, runtime_path
+):
+    # Native payload needs InvokeModel and Guardrails need Converse: the mapped preference lands
+    # on that path, so there is no needless decision with runtime_messages.
+    rec = _rec_with({}, preferred_api_path=preferred, **requirement)
+    assert rec["decision_status"] == "recommended"
+    assert rec["api_path"] == runtime_path
+    _assert_mapped(rec, preferred, runtime_path)
+
+
+@pytest.mark.parametrize("preferred", ["runtime_openai_responses", "runtime_openai_chat"])
+@pytest.mark.parametrize("source", [{}, _UNKNOWN_SOURCE])
+def test_preserve_messages_api_maps_an_openai_runtime_preference_to_runtime_messages(preferred, source):
+    rec = _rec_with(source, preferred_api_path=preferred, preserve_messages_api=True)
+    assert rec["decision_status"] == "recommended"
+    assert rec["api_path"] == "runtime_messages"
+    _assert_mapped(rec, preferred, "runtime_messages")
 
 
 # --- Sonnet 5 / Haiku 4.5 Region facts from their model cards (read 2026-11-17) -------------------
@@ -1141,3 +1311,22 @@ def test_sonnet_5_geo_required_without_a_geo_profile_fails_closed():
     assert rec["invocation_model_id"] is None
     finding = next(b for b in rec["blocks"] if b["code"] == "inference_profile_unresolved")
     assert finding["tag"] == "[BLOCKS]"
+
+
+@pytest.mark.parametrize("preferred", ["runtime_openai_responses", "runtime_openai_chat"])
+@pytest.mark.parametrize("source, runtime_path", [({}, "runtime_messages"),
+                                                  (_UNKNOWN_SOURCE, "runtime_converse")])
+def test_openai_api_runtime_preference_keeps_the_mapping_in_the_derived_in_region_decision(
+        preferred, source, runtime_path):
+    # The derived in_region_processing decision returns before the main path appends the
+    # mapping finding; it must still say the OpenAI API was mapped to the Claude path.
+    rec = _rec_with(source, preferred_api_path=preferred, data_residency="in_region_required")
+    assert rec["decision_status"] == "decision_required"
+    assert "in_region_processing_vs_preferred_api_path" in _decision_block(rec)["message"]
+    options = {option["api_path"]: option for option in rec["decision_options"]}
+    assert set(options) == {"mantle_messages", runtime_path}
+    assert options["mantle_messages"]["mantle_selector"] == "in_region_processing"
+    assert [t["code"] for t in rec["tuning"]].count("preferred_api_path_mapped") == 1
+    _assert_mapped(rec, preferred, runtime_path)
+    assert any(f"preferred_api_path {preferred} is an OpenAI-compatible API" in line
+               for line in rec["rationale"])

@@ -59,10 +59,10 @@ from sagemaker.core import Attribution, set_attribution
 
 set_attribution(Attribution.SAGEMAKER_AGENT_PLUGIN)
 
+from sagemaker.ai_registry.data_preparer.exceptions import DataPreparerOperatorError
 from sagemaker.ai_registry.data_preparer.auto_labeling.operators import print_client_reads
 from sagemaker.ai_registry.data_preparer.auto_labeling.operators.job import round as run_round
 from sagemaker.ai_registry.data_preparer.auto_labeling.operators.job import run_context
-from sagemaker.ai_registry.data_preparer.exceptions import DataPreparerOperatorError
 
 if RUN_LOG_SCRIPTS not in sys.path:
     sys.path.insert(0, RUN_LOG_SCRIPTS)

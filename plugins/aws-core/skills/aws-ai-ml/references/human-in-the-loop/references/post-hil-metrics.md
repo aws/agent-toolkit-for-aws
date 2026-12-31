@@ -18,7 +18,7 @@ Interpretation:
 
 ### Auto-labeling input
 
-Auto-labeling's `review.jsonl` and its cold-start sample carry no model answer, so every reviewed row comes back with the reviewer's own label: the correction rate above, and the corrected and acceptable-as-is counts and side-by-side examples of the summary (Step 6b), do not apply to them. For `review.jsonl`, auto-labeling's fold counts, per review reason (`_review_reason`), the rows whose label confirmed the model's and the rows that corrected it (`auto-labeling/references/full-loop.md`, Step 7b). Its `calibration` rows are a random draw from the auto-accepted band, so their correction rate is the human-alignment figure for the auto-accepted set; the rest measure the low-confidence corrections. Do not pool them, and do not apply the interpretation bands above to the `calibration` rate.
+Auto-labeling's `review.jsonl` and its cold-start sample carry no model answer, so every reviewed row comes back with the reviewer's own label: the correction rate above, and the corrected and acceptable-as-is counts and side-by-side examples of the summary (Step 6b), do not apply to them. For `review.jsonl`, auto-labeling's fold counts, per review reason (`_review_reason`), the rows whose label confirmed the model's and the rows that corrected it (`auto-labeling/references/full-loop-review.md`, Step 7b). Its `calibration` rows are a random draw from the auto-accepted band, so their correction rate is the human-alignment figure for the auto-accepted set; the rest measure the low-confidence corrections. Do not pool them, and do not apply the interpretation bands above to the `calibration` rate.
 
 ## Fill rate (for missing value tasks)
 

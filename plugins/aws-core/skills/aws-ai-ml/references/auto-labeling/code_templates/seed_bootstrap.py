@@ -32,9 +32,9 @@ from sagemaker.core import Attribution, set_attribution
 
 set_attribution(Attribution.SAGEMAKER_AGENT_PLUGIN)
 
+from sagemaker.ai_registry.data_preparer.exceptions import DataPreparerOperatorError
 from sagemaker.ai_registry.data_preparer.auto_labeling.operators import print_client_reads
 from sagemaker.ai_registry.data_preparer.auto_labeling.operators.seed import bootstrap
-from sagemaker.ai_registry.data_preparer.exceptions import DataPreparerOperatorError
 
 print_client_reads()  # every client-side read of customer rows prints a `client-read:` line
 _h = logging.StreamHandler(sys.stderr)

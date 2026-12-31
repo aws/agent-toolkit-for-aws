@@ -827,7 +827,7 @@ An alert with no notification is valid and common — it shows state in the cons
 fires.** If they did not, skip it and send no `notificationRules`.
 
 Infer intent; the word "notification" is often absent. "Send a slack message to
-`#oncall` when this fires", "ping the team on Slack", and "publish to my SNS topic"
+the #oncall channel when this fires", "ping the team on Slack", and "publish to my SNS topic"
 are all notification requests.
 
 `sns` and `slack` targets can be combined on one alert, up to **5 rules** in

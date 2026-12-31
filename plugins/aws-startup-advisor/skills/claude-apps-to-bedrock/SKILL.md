@@ -241,9 +241,9 @@ Check that the account can call the Claude models you'll configure, and find
 the exact fix if it can't. Skip this for Route C; IT owns the account.
 
 - **If `llm-to-bedrock` is installed** (`<SKILL_BASE>/../llm-to-bedrock/SKILL.md`
-  exists) **and `uv --version` works:** Load that file's `## Access-only mode`
-  section and run AC1 to AC5 inline, with its `<SKILL_BASE>` set to the
-  sibling's directory. Don't ask AC2's model question: use the IDs you picked
+  exists) **and `uv --version` works:** Load
+  `<SKILL_BASE>/../llm-to-bedrock/references/access-only.md` and run AC1 to AC5
+  inline, with its `<SKILL_BASE>` set to the sibling's directory. Don't ask AC2's model question: use the IDs you picked
   (core fact 4) as `$TARGET_MODELS` and the region from Phase 0 as `$REGION`.
   Its preflight probes each model and names the fix (the Anthropic use case
   form, Marketplace permissions, or an IAM action). The CONFIRM Yes covers its

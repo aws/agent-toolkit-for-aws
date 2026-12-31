@@ -285,5 +285,5 @@ plan migration — that is Design/Estimate/Generate. This fragment inventories w
 Net-new for azure (gcp had `discover-app-code.md`; azure had none). This is what makes AI
 detectable WITHOUT IaC — the common case, since most startups have `AzureOpenAI` in code but no
 `azurerm_cognitive_account` in Terraform. Produces `ai-workload-profile.json`, the artifact the
-whole AI track (clarify-ai → design-ai → estimate-ai → generate-artifacts-ai) reads. Test corpus:
+AI track reads (the AI handoff to bedrock-migration-assessment, or `design-refs/ai.md` for traditional AI services). Test corpus:
 `data/azure/ai-workloads/`.

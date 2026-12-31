@@ -10,7 +10,6 @@ person's export into golden_reviewed.jsonl; check_reviewed (the corpus run's
 The checks are `sagemaker.ai_registry.data_preparer.auto_labeling.operators.review.golden`;
 this script writes the files they return and the run-log entries of each golden-row read.
 """
-
 import argparse
 import json
 import os

@@ -16,7 +16,7 @@ GUC (Grand Unified Configuration) experiments temporarily disable specific plann
 
 ### Experiments to Run
 
-Per SKILL.md Phase 1, the `{original_sql}` reaching this phase is always a **SELECT** (DML is rewritten to SELECT before plan capture, INSERT and pl/pgsql are rejected). Execute two variants against that SELECT:
+Per Phase 1 of [workflow.md](workflow.md), the `{original_sql}` reaching this phase is always a **SELECT** (DML is rewritten to SELECT before plan capture, INSERT and pl/pgsql are rejected). Execute two variants against that SELECT:
 
 **Experiment 1 — Default baseline** (read-only):
 
@@ -24,15 +24,15 @@ Per SKILL.md Phase 1, the `{original_sql}` reaching this phase is always a **SEL
 EXPLAIN ANALYZE VERBOSE {original_sql};
 ```
 
-Run via `./scripts/psql-connect.sh --cluster <id> --command "EXPLAIN ANALYZE VERBOSE {original_sql}"` (the wrapper accepts a single trailing semicolon) or your driver's read path.
+Run via `./scripts/psql-connect.sh --cluster <id> --user <role> --command "EXPLAIN ANALYZE VERBOSE {original_sql}"` (the wrapper accepts a single trailing semicolon) or your driver's read path.
 
-**Experiment 2 — Merge join only.** Needs `SET LOCAL` to scope GUC changes to a single transaction. The four statements MUST execute in one transaction so `SET LOCAL` takes effect. Use `--script` mode (multi-statement file via stdin); `--command` rejects multi-statement input.
+**Experiment 2 — Merge join only.** Needs `SET LOCAL` to scope GUC changes to a single transaction. The five statements MUST execute in one transaction so `SET LOCAL` takes effect. Use `--script` mode (multi-statement file via stdin); `--command` rejects multi-statement input.
 
 **Safety rules the caller MUST apply:**
 
 - `{original_sql}` **MUST** be a SELECT — verify by reading the first non-comment token. Reject and abort otherwise.
 - **MUST** interpolate `{original_sql}` only as a single trusted SELECT body. Do not concatenate it with another statement.
-- The script file MUST contain only the three `SET LOCAL` + one `EXPLAIN ANALYZE VERBOSE SELECT` statements wrapped in `BEGIN`/`COMMIT` — no INSERT/UPDATE/DELETE/DDL.
+- The script file MUST contain only the four `SET LOCAL` + one `EXPLAIN ANALYZE VERBOSE SELECT` statements wrapped in `BEGIN`/`COMMIT` — no INSERT/UPDATE/DELETE/DDL.
 - If any statement fails (the `EXPLAIN` errors, etc.), halt and report; do not chain additional recovery SQL.
 
 Write the script then run it:
@@ -42,13 +42,14 @@ Write the script then run it:
 BEGIN;
 SET LOCAL enable_hashjoin = off;
 SET LOCAL enable_nestloop = off;
+SET LOCAL dsql.enable_batched_nestloop = off;
 SET LOCAL enable_mergejoin = on;
 EXPLAIN ANALYZE VERBOSE {original_sql};
 COMMIT;
 ```
 
 ```bash
-./scripts/psql-connect.sh --cluster <id> --script ./experiment-2.sql
+./scripts/psql-connect.sh --cluster <id> --user <role> --script ./experiment-2.sql
 ```
 
 `SET LOCAL` confines the GUC change to the surrounding transaction; the change is automatically discarded at commit.
@@ -65,6 +66,7 @@ COMMIT;
 ```sql
 SET enable_hashjoin = off;
 SET enable_nestloop = off;
+SET dsql.enable_batched_nestloop = off;
 SET enable_mergejoin = on;
 EXPLAIN ANALYZE VERBOSE {original_sql};
 ```
@@ -93,7 +95,7 @@ When the disabled strategy is replaced by a different one:
 
 ### Disabled Strategy Still Used (Inflated Cost)
 
-When the planner uses the disabled strategy anyway, it adds ~10 billion to the node cost as a penalty. This indicates:
+When the planner uses the disabled strategy anyway, it adds ~10 billion to the node cost as a penalty. `enable_nestloop = off` does not penalize DSQL's Batched Nested Loop (`Nested Loop (Batched Join)`); only `dsql.enable_batched_nestloop = off` disables it, so a Batched Join with no penalty means that setting was missing. A penalized node indicates:
 
 - No viable alternative join strategy exists for that node
 - The bottleneck is the data access pattern (full scan, missing index), not the join choice

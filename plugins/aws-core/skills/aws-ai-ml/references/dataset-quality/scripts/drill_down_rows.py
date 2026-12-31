@@ -116,12 +116,10 @@ class _CliBody:
         self._reader.start()
 
     def _drain_stderr(self) -> None:
-        assert self.process.stderr is not None
-        self._stderr = self.process.stderr.read()  # whole: ends when the child closes its stderr
+        self._stderr = self.process.stderr.read()  # type: ignore[union-attr]  # whole: ends when the child closes its stderr
 
     def iter_lines(self) -> Iterator[bytes]:
-        assert self.process.stdout is not None
-        for line in self.process.stdout:
+        for line in self.process.stdout:  # type: ignore[union-attr]
             yield line.rstrip(b"\r\n")
         self.ended = True
 
@@ -224,7 +222,11 @@ def _pick(row: Dict[str, Any], columns: Sequence[str], score_col: Optional[str])
     if score_col in row:
         score = _shown(row, score_col)
     else:
-        score = REDACTED if _pii_flagged(row) else _get(row, score_col)
+        # A number or a boolean under the path quotes nothing; a text leaf, or an object or a list that can
+        # carry one (a judge's `reason` or `quote` inside it), is `REDACTED` on a flagged row.
+        raw = _get(row, score_col)
+        quotes_nothing = raw is None or isinstance(raw, (bool, int, float))
+        score = raw if quotes_nothing or not _pii_flagged(row) else REDACTED
     return (
         {**picked, score_col: score} if score is not None else picked
     )  # the score under its (dotted) path
@@ -262,11 +264,13 @@ def where_rows(
         if match is None:
             skipped += 1  # another kind of value than the target: counted, never a match
         elif match:
-            kept.append(_pick(row, columns, score_col))
+            kept.append(
+                (value, _pick(row, columns, score_col))
+            )  # the raw value sorts; the shown one may be redacted
             if len(kept) >= cap:
                 break  # stop reading: the rest of the file stays on S3
-    kept.sort(key=lambda r: r[score_col], reverse=op in (">", ">="))
-    return kept, skipped
+    kept.sort(key=lambda item: item[0], reverse=op in (">", ">="))
+    return [row for _, row in kept], skipped
 
 
 def scored_rows(

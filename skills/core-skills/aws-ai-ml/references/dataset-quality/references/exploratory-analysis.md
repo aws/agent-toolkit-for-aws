@@ -56,8 +56,23 @@ form hypotheses, test them. Rules:
   well-known properties of a public dataset with the same name) as
   evidence — the file in front of you may have been modified, filtered,
   or subsampled.
+- Copy every number in a finding (a count, a share, a range, a row id)
+  from the printed output of the command that computed it in the same
+  turn. Do no arithmetic or rounding in prose, and do not restate a
+  figure from memory. Give a derived figure's formula and mark it as
+  derived, or omit it.
+- Name each quantity as the code counted it. If it has two readings,
+  state which the code produced and compute the other when needed.
+  Compute both sides of a comparison or cost in one command from the
+  same file version, so one state is not labelled as the change.
+- Keep each finding's quoted output where the user can check it: in chat
+  when short; otherwise in a named project file, with a count and
+  examples in chat (the bounded set `references/drill-down.md` shows
+  for rows).
 - Sample large datasets (>50k rows) rather than processing everything;
-  never process a large file whole on the local machine.
+  never process a large file whole on the local machine. A figure
+  computed on the sample is named as sampled in the finding (a share
+  of the sampled rows, not of the file).
 
 Present findings as a ranked list, most consequential first, framed for
 the stated goal:

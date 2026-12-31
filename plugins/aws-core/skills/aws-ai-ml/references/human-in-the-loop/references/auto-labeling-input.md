@@ -76,7 +76,7 @@ No row is removed, no other field changes, and no `split` is added. The Step 7 c
 
 ### Replace `labels.jsonl`
 
-This is the replacement the Step 7 checkpoint approved, made because auto-labeling continues with the merged `labels.jsonl` (`auto-labeling/references/full-loop.md`, Step 7b). This is the one exception to Step 8's rule that this skill does not modify the dataset itself: it moves `dataset-transformation`'s output and changes no row.
+This is the replacement the Step 7 checkpoint approved, made because auto-labeling continues with the merged `labels.jsonl`. This is the one exception to Step 8's rule that this skill does not modify the dataset itself: it moves `dataset-transformation`'s output and changes no row.
 
 1. Confirm that `dataset-transformation` wrote `<project-dir>/data/hil/updated_dataset.jsonl` and that its counts match the approved plan.
 2. Copy `<project-dir>/labels.jsonl` to `<project-dir>/data/hil/labels.before_hil.<n>.jsonl`, with `<n>` 1 for the first round and otherwise one more than the highest backup already there, so no earlier backup is overwritten.
@@ -85,11 +85,13 @@ This is the replacement the Step 7 checkpoint approved, made because auto-labeli
 
 ### Hand back the export
 
-For every auto-labeling input, hand back the export right after Step 7 when this skill merges nothing (with `Contract.corrections`, and for the cold-start sample; Step 8's billing reminder still follows in Label Studio mode), else after Replace `labels.jsonl`. Record it in the HIL log:
+For every auto-labeling input, hand back the export right after Step 7 when this skill merges nothing (with `Contract.corrections`, and for the cold-start sample; Step 8's billing reminder still follows in Label Studio mode), else after Replace `labels.jsonl`. Record it in the project's run log (`directory-management/overview.md` → Run Log):
 
 ```bash
-python scripts/hil_log.py write --project-dir <project-dir> --kind artifact --step <plan-step or human-in-the-loop-export> \
-  --iteration <iteration or 0> --status completed --fields-json '{"artifact": "hil-export", "export_path": "<export>", "review_mode": "<local or external_tool>"}'
+python3 <skill-root>/references/directory-management/scripts/run_log.py write --project-dir <project-dir> \
+  --kind artifact --step <plan-step or human-in-the-loop-export> --iteration <iteration or 0> --status completed --fields-json '{"artifact": "hil-export", "export_path": "<export>", "review_mode": "<local or external_tool>"}'
 ```
 
-`export_path` is the absolute path of the last export Step 7 wrote, else Step 5's; the log stores it relative to `<project-dir>` when it is inside it. Tell the user both and the entry's `id` (`write` prints it), for auto-labeling's next step (`auto-labeling/references/full-loop.md`, Step 7b, names the export's columns for each review mode; for the cold-start sample, `auto-labeling/references/cold-start.md`, Step C).
+Under the eval dataset construction plan, `--step` is `human-in-the-loop-export` too, because that plan writes its own `qualify-answers` entry when it applies the labels.
+
+`export_path` is the absolute path of the last export Step 7 wrote, else Step 5's; the log stores it relative to the resolved project root, which may be above `<project-dir>`, and stores a path it does not recognise as inside the project as given (`overview.md` Step 7 → Where a recorded path points). Tell the user both and the entry's `id` (`write` prints it), for auto-labeling's next step (`auto-labeling/references/full-loop-review.md`, Step 7b, names the export's columns for each review mode; for the cold-start sample, `auto-labeling/references/cold-start.md`, Step C).

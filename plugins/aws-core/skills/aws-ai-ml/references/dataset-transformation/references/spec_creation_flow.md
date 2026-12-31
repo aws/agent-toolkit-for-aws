@@ -12,7 +12,7 @@ only for missing values, grouped into one message, and wait once for the reply
 — do not pause after each question. The proposed spec values are confirmed in
 step 5 before the JSON is constructed or written.
 
-1. **Identify input dataset(s)** — Ask the user for the dataset location. Supported input types: S3 URI, local file path, or SageMaker Hub dataset ARN (e.g., `arn:aws:sagemaker:<region>:<account>:hub-content/<hub>/<type>/<name>/<version>`). Store the original value as-is in the spec's `input` field. API built-in and direct-BYOC paths use a DataSet ARN directly; the local lane resolves its backing S3 location, and CodeGen resolves one exact backing S3 object for schema reconciliation. If the user mentions multiple datasets (e.g., for merging), collect all paths.
+1. **Identify input dataset(s)** — Ask the user for the dataset location. Supported input types: S3 URI, local file path, or SageMaker Hub dataset ARN (e.g., `arn:aws:sagemaker:<region>:<account>:hub-content/<hub>/<type>/<name>/<version>`). Store the original value as-is in the spec's `input` field. API built-in, direct-BYOC and CodeGen paths use a DataSet ARN directly (CodeGen also reads its backing S3 object for schema reconciliation); the local lane resolves its backing S3 location. If the user mentions multiple datasets (e.g., for merging), collect all paths.
 
    > "Where is your dataset? (S3 URI, local path, or SageMaker Hub dataset ARN)"
 

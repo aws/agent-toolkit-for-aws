@@ -6,6 +6,7 @@
 
 - **Don't use Step Functions for simple workflows.** If your flow is "Lambda A → Lambda B → Lambda C" with basic error handling, just chain them in code. Step Functions adds ASL complexity and $0.025/1000 transitions overhead.
 - **Use Step Functions when:** You have human approval steps, waiting (hours/days for callbacks), complex branching, or need visual debugging of multi-step processes.
+- **If the workflow lives in your Lambda code, consider Lambda durable functions first.** Waits, callbacks, and retries become a few lines in the handler, with no state-machine definition to learn. See [Step Functions or Lambda durable functions?](#step-functions-or-lambda-durable-functions).
 - **Express workflows for high-volume data processing** where you'd otherwise write a Lambda orchestrator.
 
 ### Post-PMF / Growth ($1M-$10M ARR)
@@ -29,6 +30,21 @@
 - **Express workflows are underused by startups.** If you're writing a Lambda that orchestrates 3 other Lambdas and you're spending time on error handling — Express workflow does this natively at lower cost for short (<5 min) flows.
 - **Distributed Map is free at low volume and massively valuable.** Processing 10K items in parallel with automatic batching and error handling — building this yourself in Lambda takes weeks.
 - **Don't use Workflow Studio in production pipelines.** Great for prototyping, but export to ASL JSON and version control it. Console-only workflows are undocumented infrastructure.
+
+## Step Functions or Lambda durable functions?
+
+Both give durable, fault-tolerant workflows. [Lambda durable functions](https://docs.aws.amazon.com/lambda/latest/dg/durable-functions.html) keep the workflow in your Lambda code: steps are checkpointed, waits cost no compute, and an execution can run for up to one year. AWS publishes the decision framework in [Durable functions or Step Functions](https://docs.aws.amazon.com/lambda/latest/dg/durable-step-functions.html):
+
+| Pick                     | When                                                                                                                                                      |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lambda durable functions | The logic lives mostly in Lambda, the team prefers writing it as code, and you want fewer moving parts. Typical: transactions across services, stateful app logic, AI workflows in code |
+| Step Functions           | The workflow mostly calls other AWS services (native integrations, no glue code), several teams or non-engineers need to see it, or you want no runtime to patch |
+| Both                     | Step Functions coordinates the services at the top level, and a service's own multi-step logic runs as a durable function                                 |
+
+- **Do not move working Step Functions workflows** to durable functions unless the user asks. Durable functions are for new Lambda-centric logic.
+- **Durable functions replay your code** after an interruption, skipping completed steps, so the code between steps must be deterministic. Step Functions has no such rule.
+- **Limits to check:** each step still runs within the function timeout (30 minutes maximum on standard Lambda), and one execution holds at most 30,000 durable operations ([Lambda quotas](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html)).
+- **Pricing differs in shape:** Step Functions Standard bills per state transition; durable functions bill per durable operation plus data written and retained, on top of normal Lambda compute. Compare at your own volume with the AWS Pricing Calculator.
 
 ## Decision Framework: Should You Use Step Functions?
 

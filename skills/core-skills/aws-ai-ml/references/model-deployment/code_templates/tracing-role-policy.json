@@ -1,0 +1,29 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "SendEndpointTraces",
+      "Effect": "Allow",
+      "Action": "xray:PutTraceSegments",
+      "Resource": "*"
+    },
+    {
+      "Sid": "CreateTraceLogGroups",
+      "Effect": "Allow",
+      "Action": "logs:CreateLogGroup",
+      "Resource": [
+        "arn:[PARTITION]:logs:[REGION]:[ACCOUNT_ID]:log-group:/aws/sagemaker/Endpoints/*/traces",
+        "arn:[PARTITION]:logs:[REGION]:[ACCOUNT_ID]:log-group:/aws/sagemaker/Endpoints/*/traces:*"
+      ]
+    },
+    {
+      "Sid": "WriteTraceLogStreams",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "arn:[PARTITION]:logs:[REGION]:[ACCOUNT_ID]:log-group:/aws/sagemaker/Endpoints/*/traces:log-stream:*"
+    }
+  ]
+}

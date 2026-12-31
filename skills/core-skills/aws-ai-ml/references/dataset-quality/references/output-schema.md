@@ -35,9 +35,6 @@ Each metric produces a list of runs. A single run (one column binding) is a one-
   "uniqueness": [
     {"view": {"Text": "dq_input__completion"}, "params": {"CaseSensitive": true}, "result": {"uniqueness_ratio": 0.95, "total_records": 500, "unique_records": 475, "duplicate_records": 25}}
   ],
-  "toxicity": [
-    {"view": {"Text": "dq_input__completion"}, "result": {"mean_toxicity_score": 0.03, "toxic_records": 2, "total_records": 500, "scored_records": 500, "threshold": 0.2}}
-  ],
   "ngram_diversity": [
     {"view": {"Text": "dq_input__completion"}, "params": {"N": 1}, "result": {"ngram_diversity": 0.82, "N": 1}}
   ],
@@ -68,14 +65,14 @@ Each metric produces a list of runs. A single run (one column binding) is a one-
 - `params` lists the settings the run used, **catalog defaults included**, whether or not the request wrote them (`ngram_diversity` without `N` reports `{"N": 1}`). It is absent for a metric that has no settings with defaults and was given none. `exact_dedup`, `fuzzy_dedup` and `taxonomy` also echo their settings inside `result`
 - `derived_inputs` (present only when a run had no View) names the detected `format` and says, per `dq_input__` column, how it was derived from the records
 - `language_detection` echoes `languages` (when set) and `min_score` (default `0.0`) under `params`. `language_counts` always carries `unknown`; `rejected_count` counts rows with `language_detection_flagged` true (identification only; the dataset quality evaluation job never drops rows)
-- `pii_detection` takes no params, so its runs carry no `params`. A run that evaluated a sample adds a `sampling` block (`method`, `seed`, `sampled_records`, `total_records`), and `result.sampled` is true; every count then describes the sample. Field meanings are in `on-request-metrics.md` → "PII Detection"
+- A `pii_detection` operation on several text columns writes one run per column, each with its own `view` (`{"Text": "<column>"}`); the runs share one check, so their `num_requests` and `budget_exhausted` are the operation's. `pii_detection` runs carry `params` only when they set `DownSampleRecordCount` (`{"DownSampleRecordCount": 1000}`). A run that evaluated a sample adds a `sampling` block (`method`, `seed`, `sampled_records`, `total_records`), and `result.sampled` is true; every count then describes the sample. Field meanings are in `on-request-metrics.md` → "PII Detection"
 
 ## Scored Dataset Structure (Row-Level)
 
 Each record in `evaluated_data.jsonl` contains the original fields plus `dq_` prefixed score columns using the pattern `dq_<metric>__<column>`. Only metrics whose Output is "both" or "row-level" in `supported-metrics.md` (or `on-request-metrics.md` for an on-request family) write row columns; the `Column` / `Label` metrics and the other aggregate-only metrics add none:
 
 ```jsonl
-{"question": "What is ML?", "answer": "Machine learning is...", "dq_word_count__answer": 3, "dq_compression_ratio__answer": 0.42, "dq_toxicity_label__answer": "not_toxic", "dq_content_structures__answer": "prose_only"}
+{"question": "What is ML?", "answer": "Machine learning is...", "dq_word_count__answer": 3, "dq_compression_ratio__answer": 0.42, "dq_content_structures__answer": "prose_only"}
 ```
 
 ### Column naming rules:
@@ -84,10 +81,10 @@ Each record in `evaluated_data.jsonl` contains the original fields plus `dq_` pr
 - `<column>` is the bound column lowercased, with each run of characters other than letters and digits replaced by one `_` and any leading or trailing `_` dropped (`User-Prompt` → `dq_word_count__user_prompt`). The aggregate `view` tag keeps the original name
 - Same metric on different columns: separate columns — `dq_word_count__question` + `dq_word_count__answer`
 - Deduplication and taxonomy insert a field segment: `dq_<operator>_<field>__<column>`
-- The `<metric>` part is the metric's row-column name, which can differ from the operator name (`toxicity` writes `dq_toxicity_label__<column>`)
+- The `<metric>` part is the metric's row-column name, which can differ from the operator name (`language_detection` writes `dq_lang__<column>`)
 - Zero-operand metrics: `dq_<metric>` with no suffix (not applicable to most operators)
 - `language_detection` writes three columns per bound column: `dq_lang__<column>` (detected code, `unknown` when undetected), `dq_lang_score__<column>` (confidence in [0, 1], `0` when undetected), `dq_language_detection_flagged__<column>` (boolean: true for exactly the rows the dataset-transformation `LanguageFilter` would drop under the same policy). It always has a View on a raw column, so the suffix is the raw column name, never `dq_input__*`
-- `pii_detection` writes three columns per bound column: `dq_pii_flagged__<column>` (boolean), `dq_pii_types__<column>` (comma-separated entity types, empty when none), `dq_pii_status__<column>` (one of the statuses in `on-request-metrics.md` → "PII Detection"). All three are null on rows outside the evaluated sample. It always has a View on a raw column, so the suffix is the raw column name (`dq_pii_flagged__messages`), never `dq_input__*`
+- `pii_detection` writes three columns per bound column: `dq_pii_flagged__<column>` (boolean), `dq_pii_types__<column>` (comma-separated entity types, empty when none), `dq_pii_status__<column>` (one of the statuses in `on-request-metrics.md` → "PII Detection"). All three are null on rows the job did not evaluate (when `sampled` is true). It always has a View on a raw column, so the suffix is the raw column name (`dq_pii_flagged__messages`), never `dq_input__*`
 
 ### Runs without a View:
 A metric run without a View (every `default_metrics` member, or a listed metric with no View) on a recognized format reads text the service derives from the records, on every recognized format, columnar or nested:
@@ -101,7 +98,7 @@ A run with a View on a raw column of the same name is a different run with a dif
 Example row for OpenAI_Messages, `default_metrics`:
 
 ```jsonl
-{"messages": [...], "dq_input__prompt": "What is ML?", "dq_input__completion": "Machine learning is...", "dq_word_count__dq_input__prompt": 3, "dq_word_count__dq_input__completion": 5, "dq_toxicity_label__dq_input__completion": "not_toxic"}
+{"messages": [...], "dq_input__prompt": "What is ML?", "dq_input__completion": "Machine learning is...", "dq_word_count__dq_input__prompt": 3, "dq_word_count__dq_input__completion": 5}
 ```
 
 ## Spec-Driven Evaluation Output
@@ -234,6 +231,7 @@ Key fields inside `result`:
 - `code_version_hash` — identifies the judge code that ran; two runs sharing it give the same `code` verdicts at the same thresholds, while `llm` criteria can still differ
 - `codegen_attempts` — `0` on a `CodeArtifactS3Uri` run (no code was generated); 1–3 otherwise
 - `verifier_integrity.all_criteria_covered` — if `false`, some criteria couldn't be implemented (`verifiers_missing` / `verifiers_errored` name them); the job still completed but results are incomplete; the report's Coverage line prints both lists as JSON (`[]` when empty)
+- `shortfall` — present when `all_criteria_covered` is `false`: a message that not every criterion could be implemented
 
 A criterion failing on rows never fails the job: those rows carry `dq_spec_eval_pass: false` and the job reports `Completed`. Neither do criteria the generated code could not implement (`verifier_integrity.all_criteria_covered: false`). The job fails for its inputs, never for a row's verdict: an unreadable spec, a structured spec that does not parse (or a prose spec no criteria could be derived from), duplicate `id` / `identifier` values among the evaluated rows, an empty dataset, evaluation code that could not be generated at all, or a documents folder the job cannot use (`CONTEXT_REQUIRED_NO_DOCUMENTS`, `CONTEXT_DOCUMENT_UNREADABLE`, `CONTEXT_DOCUMENTS_TOO_LARGE`; `dataset-service-api.md` § Spec-driven evaluation names each).
 

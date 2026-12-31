@@ -91,10 +91,26 @@ operator fills in. Emit **multiple part-files** (one per producer instance) to s
 split rule in §3 rather than a single delimited file; then COPY as CSV (§4).
 
 ## 3. Stage to S3 — key layout + file splitting
-**Staging-bucket security (set up once per migration):** enable default encryption (SSE-S3 or
-SSE-KMS); deny non-TLS access via a bucket-policy condition (`"aws:SecureTransport": "false"` →
+**S3 security — applies to every prefix warehouse data lands in, inbound *or* outbound** (staging
+loads here, and `UNLOAD` exports — see `bteq-to-rsql.md`; set up once per migration): enable default
+encryption (SSE-KMS preferred over SSE-S3, so access is auditable and revocable per key); deny
+non-TLS access via a bucket-policy condition (`"aws:SecureTransport": "false"` →
 Deny); enable S3 access logging or CloudTrail S3 data events (audit who touched extracted data);
-add a lifecycle rule to auto-expire staged objects after cutover.
+add a lifecycle rule to auto-expire staged objects after cutover. An export prefix needs the same
+treatment as a staging one — an `UNLOAD` moves the same rows out of the warehouse that a `COPY`
+moved in. **Role policy shape (applies to every `COPY` and `UNLOAD` role below):** grant the object
+actions on the prefix, `arn:aws:s3:::<bucket>/<prefix>/*` (`s3:GetObject` for `COPY`;
+`s3:GetObject` **and** `s3:PutObject` for `UNLOAD`, the minimum `bteq-to-rsql.md` gives), and grant
+`s3:ListBucket` on the **bucket** ARN
+`arn:aws:s3:::<bucket>` with a `"StringLike": {"s3:prefix": "<prefix>/*"}` condition. `ListBucket`
+is a bucket-level action, so putting it on a prefix ARN grants nothing (the IAM policy simulator
+returns `implicitDeny` for that shape and `allowed` for the bucket-ARN-plus-condition shape), and
+`COPY` and `UNLOAD` both need `LIST`. Never use `s3:*` or a bucket-wide object grant.
+**SSE-KMS shifts work onto the role, so grant it too:** a `COPY` from an SSE-KMS prefix
+needs `kms:Decrypt` on the CMK and an `UNLOAD` to one needs `kms:GenerateDataKey` **and**
+`kms:Decrypt` (multipart upload requires both) — either via the key policy or the role policy. With
+the S3 actions alone the role gets an access-denied on every encrypted object, which is the usual
+way this requirement is discovered.
 Partition by table and strategy so each table's loads are isolated and auditable. Each
 table is a **prefix (directory) of multiple part-files**, not a single object:
 
@@ -125,22 +141,62 @@ across slices:
 Cluster slice count comes from the sizing profile (`sizing.md`) / the target node config.
 
 ## 4. Load — Redshift COPY from S3
-Full-load is **truncate-then-COPY** so a re-run is idempotent (no duplicate rows). COPY the
-**prefix** (not a single file) so it fans the split part-files (§3) across all slices in
-parallel:
+Full-load **replaces the table's rows in one transaction**, so a re-run is idempotent (no
+duplicate rows) and a failed COPY leaves the previous rows in place. **Do not use `TRUNCATE` +
+`COPY`:** Redshift's `TRUNCATE` commits at once, even inside `BEGIN … ROLLBACK` (verified), so a
+COPY that fails after it leaves the table empty. COPY the **prefix** (not a single file) so it fans
+the split part-files (§3) across all slices in parallel:
 
 ```sql
-TRUNCATE <schema>.<table>;
+BEGIN;
+DELETE FROM <schema>.<table>;
 COPY <schema>.<table>
 FROM 's3://.../<schema>/<table>/<strategy>/'   -- prefix: all part-files under it load in parallel
-IAM_ROLE '<role-arn>'   -- scope this role to s3:GetObject/List on the staging prefix only (no s3:*);
+IAM_ROLE '<role-arn>'   -- least privilege: s3:GetObject on <bucket>/<prefix>/*, s3:ListBucket on the
+                        -- bucket ARN with an s3:prefix condition (policy shape in §3; no s3:*);
+                        -- add kms:Decrypt on the CMK, since the prefix is SSE-KMS encrypted — the
+                        -- S3 permissions alone give an access-denied on encrypted objects;
                         -- trust policy: add aws:SourceAccount/aws:SourceArn (or sts:ExternalId) condition keys
 FORMAT AS PARQUET;
+COMMIT;   -- if the COPY fails, the transaction aborts and the DELETE rolls back (verified)
 ```
+
+For a large table, load a staging copy instead and swap it in:
+`DROP TABLE IF EXISTS <table>_new; CREATE TABLE <table>_new (LIKE <table> INCLUDING DEFAULTS)`,
+COPY into `<table>_new` (with `EXPLICIT_IDS` if it has an `IDENTITY` column, as below), then in
+one transaction `DROP TABLE IF EXISTS <table>_old; ALTER TABLE <table> RENAME TO <table>_old;
+ALTER TABLE <table>_new RENAME TO <table>;` (verified), and drop `<table>_old`. The two
+`DROP TABLE IF EXISTS` steps make a re-run safe: a `<table>_new` or `<table>_old` left by a failed
+run otherwise makes the `CREATE` or the rename fail (verified; the failed rename leaves the live
+table as it was). This avoids the deleted rows that `DELETE` leaves for automatic vacuum. Keep `INCLUDING DEFAULTS`:
+plain `LIKE` drops the `IDENTITY` attribute and column `DEFAULT`s, so a row loaded without the
+identity column gets NULL there, while `INCLUDING DEFAULTS` keeps both (verified on Redshift
+Serverless). Views created `WITH NO SCHEMA BINDING` resolve the name at query time; check
+schema-bound dependents before swapping.
 
 COPY reads **every object under the prefix**, so the file-splitting rule in §3 (slice-multiple
 count, ~100 MB–1 GB each) is what makes this load parallel rather than single-slice. Then read
 rows loaded with `SELECT pg_last_copy_count();`.
+
+**If the target has an `IDENTITY` column, add `EXPLICIT_IDS`** — otherwise Redshift ignores the
+staged values and assigns its own:
+
+```sql
+COPY <schema>.<table>
+FROM 's3://.../<schema>/<table>/<strategy>/'
+IAM_ROLE '<role-arn>'   -- same least-privilege role as above (policy shape in §3: GetObject on
+                        -- the prefix, ListBucket on the bucket ARN with an s3:prefix condition,
+                        -- no s3:*), kms:Decrypt on the CMK, with
+                        -- aws:SourceAccount/aws:SourceArn (or sts:ExternalId) condition keys on
+                        -- the trust policy
+FORMAT AS PARQUET
+EXPLICIT_IDS;          -- preserve the source surrogate keys
+```
+
+This is the highest-consequence COPY option on a star schema and it fails silently: the fact
+rows load, the row counts match, per-table aggregates match, and every foreign key now points at
+the wrong dimension row. It only shows up in a join. Include the surrogate key in the extract,
+add `EXPLICIT_IDS`, and validate a join — not just counts (see `validation-patterns.md`).
 
 > On the **TPT (delimited) path**, load the same prefix with `FORMAT AS CSV` + the delimited
 > options in the matrix below instead of `FORMAT AS PARQUET`.
@@ -151,7 +207,12 @@ rows loaded with `SELECT pg_last_copy_count();`.
 >   PARQUET based COPY"). The **staging bucket must be in the cluster's region**. (Region is
 >   still needed to build the S3 client, just not in the COPY.)
 > - The IAM role must be attached to the cluster and allowed to read the staging bucket.
-> - COPY matches Parquet columns **by name** — column order need not match, but names must.
+> - **COPY maps Parquet columns by position, not by name.** The target table's columns must be in
+>   the file's column order, and the counts must match. Names are ignored, so a target whose DDL
+>   reorders columns loads values into the wrong columns with **no error** when the types are
+>   compatible (verified: a file written as `(a, b)` loaded into a table defined `(b, a)` swapped the
+>   values). Generate the target DDL in source column order, or COPY into a staging table in file
+>   order and `INSERT … SELECT` by column name.
 
 ### COPY option matrix (by format)
 
@@ -162,7 +223,7 @@ rows loaded with `SELECT pg_last_copy_count();`.
 | Dates/times | native types | `TIMEFORMAT 'auto'`, `DATEFORMAT 'auto'` |
 | Compression | columnar (built-in) | `GZIP` / `BZIP2` on the staged files |
 | Bad-row tolerance | n/a (schema-checked) | `MAXERROR <n>` only if a few bad rows are acceptable — default 0 |
-| Encoding | — | `ENCODING 'UTF8'` |
+| Encoding | — | Omit it: UTF8 is the default. If you write it, use the bare keyword (`ENCODING UTF8`); the quoted `ENCODING 'UTF8'` is a syntax error (verified) |
 
 ## 5. Confirm row count
 Immediately compare the exact source `COUNT(*)` (from step 1) to `pg_last_copy_count()`.
@@ -173,8 +234,8 @@ Immediately compare the exact source `COUNT(*)` (from step 1) to `pg_last_copy_c
 
 | Strategy | Status | Semantics |
 |----------|--------|-----------|
-| `full-load` | implemented | TRUNCATE + COPY. Idempotent; safe to re-run. |
-| `incremental` | future | Append rows since a high-water-mark column. Must use an append load, **not** the truncate path. |
+| `full-load` | implemented | `DELETE` + `COPY` in one transaction, or a staging-table swap (§4). Idempotent; safe to re-run, and a failed COPY keeps the old rows. |
+| `incremental` | future | Append rows since a high-water-mark column. Must use an append load, **not** the full-load path. |
 | `cdc` | future | Change-data-capture apply. Needs change feed design. |
 
 Reject unknown strategies loudly; fail unimplemented ones with a clear message rather than silently doing a full load.
@@ -216,8 +277,21 @@ Track per-table status so a re-run resumes and skips completed tables. This is t
   **production**, reference credentials from **AWS Secrets Manager or Parameter Store**; for
   **local development testing only**, a git-ignored credentials file (with a committed
   `credentials.env.example` template) may be used — the real file is never committed.
-- **Validate every identifier** (schema/table) against `^[A-Za-z_][A-Za-z0-9_]*$` before inlining
-  it into `COUNT(*)` or `COPY` — those positions can't be parameterized, so this is the injection guard.
+- **Encrypt the extract connection, and fail closed.** Warehouse rows leave the source over this
+  connection, so it needs TLS as much as the S3 prefix needs SSE. Set `sslmode=VERIFY-FULL` on the
+  `teradatasql` connection (`REQUIRE` if the CA chain is not distributable yet); the other Teradata
+  clients take the same `sslmode` attribute — check the spelling in the one you use. Do **not** leave
+  it at the default. Verified on 20.00.30.77, a cluster without HTTPS enabled: the default
+  `sslmode=PREFER` **connected anyway, in plaintext**, while `REQUIRE`, `VERIFY-CA` and `VERIFY-FULL`
+  each failed with `Error 444 Failed to connect`. The default silently downgrades; the strict modes
+  turn a plaintext extract into a connection error you can see. If one fails, enable TLS on the
+  source — do not step back down to `PREFER`.
+- **Validate every identifier** (schema/table) against
+  `^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$` before inlining it into `COUNT(*)` or
+  `COPY` — those positions can't be parameterized, so this is the injection guard. Validate the
+  whole name as written: it accepts `orders` and `sales.orders`, and rejects empty components
+  (`sales..orders`, `sales.`) and anything with quotes, spaces or `;`. A source name that needs
+  quoting fails the guard; flag it rather than loosening the pattern.
 - Make connections injectable so generated scripts are testable without live TD/RS/S3.
 - Put an explicit **timeout** on every extract, COPY, and S3 call — no indefinite waits.
 

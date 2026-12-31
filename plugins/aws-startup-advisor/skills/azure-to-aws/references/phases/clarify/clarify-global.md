@@ -67,6 +67,30 @@ had to carry a permanent `compliance: null` special case as a result. Now that t
 question fires, `estimate-infra.md`'s Part 7 hard-trigger-1 first clause is no longer
 permanently true — it evaluates normally against the recorded `compliance` array.
 
+**Vertical question (CQ0, asked before Q-A1c).** The canonical compliance file also carries
+**CQ0** ("What industry or sector does this workload primarily serve?"). `clarify-assemble.md`
+presents it **before** Q-A1c and uses its answer to **pre-highlight** the matching Q-A1c
+option(s) — fintech → PCI (if cardholder data) + a SOX/GLBA note, healthcare → HIPAA, govtech →
+FedRAMP, edtech → no regime but FERPA/COPPA may apply. The highlight is a hint; it **never**
+auto-confirms Q-A1c, which the user still answers explicitly (the firing discipline above is
+unchanged). CQ0 is ESSENTIAL-when-asked but defaultable to `vertical: "general"`, and never
+inferred from discovery. When `vertical ≠ general`, `compliance-core.md` Part 2b biases any
+skipped CQ1–CQ4 answer and Part 3b adds the vertical framework → control matrix (WORM
+retention, CloudTrail data events, FIPS endpoints, …) that Generate emits and Estimate prices.
+
+**Compliance follow-up sub-flow (fires only when Q-A1c selects a real regime).** When
+`compliance` resolves to one or more real regimes (not `[]`/`["unknown"]`), run
+`references/vendored/compliance/compliance-core.md` Part 1 — the source-cloud-agnostic follow-up
+questions CQ1 (data classification), CQ2 (key management), CQ3 (audit-log retention), CQ4
+(network isolation), CQ5 (attestation, optional). `clarify-assemble.md` presents them as one
+batch after the essentials; they are ESSENTIAL-when-fired but defaultable to that file's Part 2
+per-regime defaults. Record each under `design_constraints` (`data_classification`,
+`key_management`, `audit_log_retention_years`, `network_isolation`, `compliance_attestation`) per
+`references/shared/schema-preferences.md`. They drive the compliance service matrix (Config
+conformance pack, Macie, Inspector, GuardDuty plans, CMK, Backup Vault Lock, VPC endpoints, …)
+that Generate emits (`compliance.tf`) and Estimate prices. Skip the sub-flow entirely for
+`[]`/`["unknown"]` — no regime, no extra controls.
+
 ### Q-A1d — Multi-cloud portability
 
 **Disposition:** PROPOSED when compute resources are present; N/A otherwise.
@@ -76,8 +100,8 @@ Canonical question: `references/vendored/clarify/clarify-multicloud.md`. On this
 skill, a "yes" answer's early exit routes to EKS and skips **Q-C1** (compute target)
 in `clarify-compute.md` — any App-Service-Plan compute that would otherwise default
 to Elastic Beanstalk routes to EKS instead, overriding Q-C1's normal default. Record
-the resolved value as `design_constraints.compute_target: { value: "eks", chosen_by:
-"user", forced_by: "multi_cloud_required" }` so Q-C1 can detect the early exit and
+the resolved value as `design_constraints.compute_target: { value: "eks", forced_by:
+"multi_cloud_required" }` so Q-C1 can detect the early exit and
 skip its own row entirely rather than emitting a second, conflicting compute-target
 row.
 
@@ -86,9 +110,11 @@ row.
 **Disposition:** DETECTED from the resource groups and name patterns present.
 **Default:** every environment found.
 
-Under an obfuscated RDfA report the `prod_` / `nonprod_` prefixes give this directly. From
-Terraform it is a name-pattern heuristic (`-dev`, `-prod`, `d-`, `t-`, `s-`), so treat it as
-a strong hint and show what was inferred rather than asserting it.
+Under an obfuscated RDfA report the `prod_` / `nonprod_` prefixes give this directly.
+An `obfuscated_<guid>` token carries no environment signal, so leave the environment
+unknown rather than guessing. From Terraform it is a name-pattern heuristic (`-dev`,
+`-prod`, `d-`, `t-`, `s-`), so treat it as a strong hint and show what was inferred rather
+than asserting it.
 
 ### Q-A3 — Migration window
 
@@ -102,9 +128,11 @@ design, so an invented window would add false precision to the one output people
 Canonical question: `references/vendored/clarify/clarify-cost-appetite.md`. **Disposition:**
 PROPOSED. **Default:** `balanced` (per the canonical file).
 
-Feeds the aggressiveness slider in `knowledge/estimate/rightsizing-thresholds.json`. With no
-utilization data it changes nothing — say so on the row rather than implying it will (the
-canonical file states this same caveat; repeat it on the sheet, do not drop it).
+Drives the measured right-sizing engine in `knowledge/estimate/rightsizing-thresholds.json`:
+`conservative` → no right-sizing, `balanced` → `step_cap` 2, `aggressive` → down to the
+family minimum. With no utilization data it changes nothing — say so on the row rather than
+implying it will (the canonical file states this same caveat; repeat it on the sheet, do not
+drop it).
 
 ### Q-A5 — Azure baseline spend
 
@@ -124,6 +152,7 @@ absent from the report, which is worth stating rather than leaving the reader to
   "migration_window":  { "disposition": "PROPOSED", "value": null,       "default": null }
 },
 "design_constraints": {
+  "vertical":          { "disposition": "ESSENTIAL", "value": null, "default": "general" },
   "compliance":        { "disposition": "ESSENTIAL", "value": null, "default": null },
   "cost_optimization": { "disposition": "PROPOSED", "value": null, "default": "balanced" }
 },
@@ -135,7 +164,7 @@ absent from the report, which is worth stating rather than leaving the reader to
 `cpu_architecture` and `compute_target` are **not** here — they belong to
 `clarify-compute.md`'s Q-C3 and Q-C1. **This fragment writes `design_constraints
 .compute_target` itself ONLY when Q-A1d (multi-cloud) resolves to "yes"** — in that case it
-writes `{ "value": "eks", "chosen_by": "user", "forced_by": "multi_cloud_required" }` and
+writes `{ "value": "eks", "forced_by": "multi_cloud_required" }` and
 Q-C1 in `clarify-compute.md` becomes N/A. When multi-cloud resolves to "no" (the default),
 this fragment writes **no** `compute_target` key at all — Q-C1 is the sole owner of that row
 in the ordinary case, exactly as before this restructure.
@@ -146,8 +175,9 @@ in the ordinary case, exactly as before this restructure.
 | --------------------- | ------------------------------------------------------------------------------------------------ |
 | `target_region`       | Design's region selection; every downstream cost figure                                          |
 | `user_geography`      | Design's CDN / Route 53 strategy (`networking.md` §2.3), and Q-D1's Catastrophic → Aurora Global |
+| `vertical`            | CQ0 pre-highlights a Q-A1c regime (never auto-confirms); when ≠ `general`, drives compliance-core Part 2b (biases skipped CQ1–CQ4) and Part 3b (vertical framework → control matrix) that Generate emits / Estimate prices |
 | `compliance`          | Estimate complexity + hard-trigger 1; Design catalog/region gate; Generate hardening posture     |
-| `cost_optimization`   | Estimate's aggressiveness slider (`rightsizing-thresholds.json`)                                 |
+| `cost_optimization`   | The measured right-sizing engine (`rightsizing-thresholds.json`): `step_cap` + headroom          |
 | `azure_monthly_spend` | Estimate's migrate-vs-stay comparison                                                            |
 
 ## Status — build step 5

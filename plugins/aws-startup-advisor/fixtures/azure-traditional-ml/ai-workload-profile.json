@@ -1,0 +1,125 @@
+{
+  "metadata": {
+    "report_date": "2026-11-30T18:00:00Z",
+    "project_directory": "/workspace/contoso-docs",
+    "profile_source": "application_code",
+    "sources_analyzed": {
+      "terraform": false,
+      "live": false,
+      "rdfa": false,
+      "application_code": true,
+      "billing_data": false,
+      "openai_usage_api": false,
+      "openrouter_usage_api": false,
+      "anthropic_usage_api": false
+    }
+  },
+  "summary": {
+    "overall_confidence": 0.85,
+    "confidence_level": "high",
+    "total_models_detected": 2,
+    "languages_found": [
+      "python"
+    ],
+    "ai_source": "other",
+    "inferred_from_iac": false
+  },
+  "models": [
+    {
+      "model_id": "prebuilt-invoice",
+      "service": "cognitive_document_intelligence",
+      "detected_via": [
+        "code"
+      ],
+      "evidence": [
+        {
+          "source": "code",
+          "file": "app/invoices.py",
+          "line": 18,
+          "pattern": "DocumentAnalysisClient("
+        }
+      ],
+      "capabilities_used": [
+        "document_extraction"
+      ],
+      "usage_context": "invoice field extraction"
+    },
+    {
+      "model_id": "image-analysis-4.0",
+      "service": "cognitive_vision",
+      "detected_via": [
+        "code"
+      ],
+      "evidence": [
+        {
+          "source": "code",
+          "file": "app/photos.py",
+          "line": 9,
+          "pattern": "ImageAnalysisClient("
+        }
+      ],
+      "capabilities_used": [
+        "image_analysis"
+      ],
+      "usage_context": "product photo tagging"
+    }
+  ],
+  "integration": {
+    "primary_sdk": "azure-ai-formrecognizer",
+    "sdk_version": "3.x",
+    "frameworks": [],
+    "languages": [
+      "python"
+    ],
+    "pattern": "direct_sdk",
+    "gateway_type": null,
+    "capabilities_summary": {
+      "text_generation": false,
+      "streaming": false,
+      "function_calling": false,
+      "vision": true,
+      "embeddings": false,
+      "batch_processing": false
+    }
+  },
+  "infrastructure": [],
+  "detection_signals": [
+    {
+      "method": "code",
+      "pattern": "DocumentAnalysisClient(",
+      "confidence": 0.9,
+      "evidence": "app/invoices.py:18"
+    }
+  ],
+  "workloads": [
+    {
+      "workload_id": "wl_2438dd",
+      "model_id": "prebuilt-invoice",
+      "sdk_method": "azure.ai.formrecognizer.DocumentAnalysisClient.begin_analyze_document",
+      "capability": "document_extraction",
+      "capability_confidence": "high",
+      "structured_output": false,
+      "call_sites": [
+        {
+          "file": "app/invoices.py",
+          "line": 18
+        }
+      ]
+    },
+    {
+      "workload_id": "wl_0a231d",
+      "model_id": "image-analysis-4.0",
+      "sdk_method": "azure.ai.vision.imageanalysis.ImageAnalysisClient.analyze",
+      "capability": "image_analysis",
+      "capability_confidence": "low",
+      "structured_output": false,
+      "call_sites": [
+        {
+          "file": "app/photos.py",
+          "line": 9
+        }
+      ]
+    }
+  ],
+  "agentic_profile": null
+}

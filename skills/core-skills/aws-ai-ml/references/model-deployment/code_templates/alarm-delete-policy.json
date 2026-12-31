@@ -1,0 +1,17 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadAlarms",
+      "Effect": "Allow",
+      "Action": "cloudwatch:DescribeAlarms",
+      "Resource": "arn:[PARTITION]:cloudwatch:[REGION]:[ACCOUNT_ID]:alarm:[ALARM_NAME]"
+    },
+    {
+      "Sid": "DeleteAlarm",
+      "Effect": "Allow",
+      "Action": "cloudwatch:DeleteAlarms",
+      "Resource": "arn:[PARTITION]:cloudwatch:[REGION]:[ACCOUNT_ID]:alarm:[ALARM_NAME]"
+    }
+  ]
+}

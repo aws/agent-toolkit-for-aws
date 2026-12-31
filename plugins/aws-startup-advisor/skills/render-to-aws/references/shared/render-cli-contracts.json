@@ -1,6 +1,8 @@
 {
   "schema_version": "1.0",
   "render_cli_version": "2.35.0",
+  "render_cli_supported": "2.35.x",
+  "_version_policy": "render_cli_version is the release the category table and shapes were verified against. Any patch release of the same major.minor (render_cli_supported) is accepted at capture time because patch releases keep the command table and JSON shapes, and every capture is still shape-validated after the fact; a new minor or major is refused (unsupported_version) until the table is re-verified and both fields are bumped. The transport string stays render_cli_<render_cli_version> because it names the contract, not the binary; the observed binary version is recorded as cli_version_observed.",
   "categories": {
     "version": {"argv": ["--version"], "shape": "version_text"},
     "auth_whoami": {"argv": ["whoami", "--output", "json"], "shape": "direct_object"},

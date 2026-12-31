@@ -1,9 +1,9 @@
 # The calls for each operation
 
 Use these exact calls. Do not search for other APIs, and never fall back to the editor's or coding agent's
-own investigation features: they are not AWS DevOps Agent.
+own investigation features: they are not AWS Ops Agent.
 
-Prefer the AWS DevOps Agent MCP tools when they are loaded and signed in to the right AWS account (SKILL.md
+Prefer the AWS Ops Agent MCP tools when they are loaded and signed in to the right AWS account (SKILL.md
 DETECT). Otherwise use the AWS CLI with the credentials and Region the setup used: add `--region <region>` to
 each command, and `--profile <profile>` when setup used a profile. When the credentials come from
 environment variables, keep them and leave `--profile` out; naming a profile there fails with

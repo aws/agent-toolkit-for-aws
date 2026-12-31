@@ -40,8 +40,8 @@
     },
     "Microsoft.Compute/disks": {
       "aws_service": "EBS",
-      "condition": "Always",
-      "notes": "Volume TYPE (gp3 up to 80K IOPS, then io2) is post-selection sizing from knowledge/design/disk-ebs-sizing.json, not part of this row. Sizing after the fact does not compromise the Always condition."
+      "condition": "config.disk_role != \"os\" (absent for Terraform-discovered managed disks, which are data disks)",
+      "notes": "Volume TYPE and per-volume IOPS/throughput come from knowledge/design/disk-ebs-sizing.json, not this row. An attached OS disk (config.disk_role == \"os\") never reaches this row: the conditional skip Microsoft.Compute/disks#attached_os_disk takes it first and records a skipped_config_source warning. Every unattached disk, OS or data, maps here and raises the unattached_disks finding."
     },
     "Microsoft.Network/virtualNetworks": {
       "aws_service": "VPC",
@@ -236,6 +236,13 @@
     "Microsoft.Network/publicIPAddresses": {
       "reason": "Elastic IPs are managed by the ALB / NAT Gateway the design already creates; a standalone public IP is not a target.",
       "kind": "noise"
+    },
+    "Microsoft.Compute/disks#attached_os_disk": {
+      "_note": "A CONDITIONAL skip on a type that is otherwise a direct_mappings row, in the same way virtualMachines#sql_on_vm is a conditional gate on a rubric row. It fires on the disk's role, not the type. The disks row in direct_mappings carries the opposite condition (config.disk_role != \"os\"), so exactly one of the two holds for every disk.",
+      "condition": "config.disk_role == \"os\" (RDfA stamps it only on a disk with a non-empty OSType that is attached to a VM; an unattached disk with OSType is disk_role \"data\")",
+      "reason": "An attached OS disk is the VM's root volume. The EC2 instance creates it, so it is never a second EBS service entry.",
+      "kind": "config_source",
+      "contributes": "its storage_account_type and disk_size_gb size the VM's root volume only when the VM has no inline os_disk; RDfA writes os_disk for every VM, so normally it adds nothing and the warning says so"
     },
     "Microsoft.Network/networkInterfaces": {
       "reason": "An ENI is created by the EC2 instance or the service that owns it; a NIC is never a standalone target.",
@@ -807,7 +814,7 @@
   "child_type_rule": {
     "_what_this_is": "A canonical type with two or more segments after the provider (Microsoft.Sql/servers/databases) is a CHILD of the type formed by dropping its last segment (Microsoft.Sql/servers).",
     "_rule": "If a child type has no row of its own anywhere AND its parent type resolves to a disposition, the child is a config_source of that parent: emit no target of its own, contribute its attributes to the parent's aws_config, and emit one skipped_config_source warning whose detail names what it contributed.",
-    "_evidence": "27 of the 33 config_source rows in skip_mappings are child types, and 0 of the 19 noise rows are. The disposition was always derivable from the type path; only the description of WHAT it contributes needed authoring.",
+    "_evidence": "27 of the 34 config_source rows in skip_mappings are child types, and 0 of the 19 noise rows are. The disposition was always derivable from the type path; only the description of WHAT it contributes needed authoring.",
     "_exceptions": "An explicit row always wins. Eight child types have their own direct_mappings row (a storage container is its own bucket or prefix) and one has its own gate row (elasticPools). Those are not covered by this rule.",
     "_does_not_apply_when": "The PARENT has no disposition either. Then the child inherits nothing and falls through to namespace_routing, and then to the unknown-type policy.",
     "_provenance": "routing_provenance: \"child_type_rule\".",

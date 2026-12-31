@@ -1,27 +1,26 @@
 # scripts/mlflow_reference.py
-# Reference for querying MLflow metrics from a training job.
+# Reference for reading the MLflow metrics of a training job as data.
 # The agent reads this to understand the pattern, then writes
-# its own code adapted to what the user needs.
+# its own code adapted to the user's task. Run it with the
+# Python of the sdk-getting-started environment.
 
 import os
 
 os.environ["AWS_DEFAULT_REGION"] = "[REGION]"
 
-import mlflow
-from mlflow.tracking import MlflowClient
-from sagemaker.core.resources import TrainingJob
+from sagemaker.core import Attribution, set_attribution
+from sagemaker.train import get_metric_history
 
-# Connect to MLflow via the training job
-tj = TrainingJob.get(training_job_name="[TRAINING_JOB_NAME]")
-mlflow.set_tracking_uri(tj.mlflow_config.mlflow_resource_arn)
-client = MlflowClient()
-run_id = tj.mlflow_details.mlflow_run_id
+set_attribution(Attribution.SAGEMAKER_AGENT_PLUGIN)
 
-# List available metrics
-run = client.get_run(run_id)
-print(run.data.metrics.keys())
+# Every metric the run logged, keyed by its own name, each a list of
+# MetricPoint(step, value, timestamp) sorted by step. The call connects
+# to the job's MLflow app and run itself.
+history = get_metric_history("[TRAINING_JOB_NAME]")
+print(sorted(history))
 
-# Get full history for a metric
-history = client.get_metric_history(run_id, "[METRIC_NAME]")
-for h in history:
-    print(f"step={h.step}, value={h.value:.4f}")
+# "loss" and "val_loss" resolve to the recipe's names (total_loss or
+# train/loss, val_eval_total_loss or val/loss). An unknown name raises
+# ValueError and lists the metrics the run has.
+for point in get_metric_history("[TRAINING_JOB_NAME]", metrics=["loss"])["loss"]:
+    print(f"step={point.step}, value={point.value:.4f}")

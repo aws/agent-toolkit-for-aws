@@ -63,6 +63,28 @@ def test_astra_rates_resolve_without_live_pricing(model_id, inp, out, monkeypatc
     assert "static pricing table" in result["note"]
 
 
+@pytest.mark.parametrize("model_id,inp,out,long_inp,long_out", [
+    ("openai.gpt-6.3-astra", 0.0088, 0.044, 0.0176, 0.066),
+    ("us.openai.gpt-6.3-astra", 0.0088, 0.044, 0.0176, 0.066),
+    ("global.openai.gpt-6.3-astra", 0.008, 0.04, 0.016, 0.06),
+])
+def test_gpt_6_3_astra_rates_come_from_its_model_card(model_id, inp, out, long_inp, long_out, monkeypatch):
+    _deny_boto3(monkeypatch)
+    result = bp.lookup("us-east-1", model_id)
+    assert result["available"]
+    assert (result["input_per_1k_usd"], result["output_per_1k_usd"]) == (inp, out)
+    assert (result["long_context_input_per_1k_usd"], result["long_context_output_per_1k_usd"]) == (long_inp, long_out)
+    assert result["long_context_threshold_tokens"] == 272000
+    assert "model-card-openai-gpt-6-3-astra" in result["note"]
+    assert "<=272K input tokens" in result["note"] and "2x input / 1.5x output" in result["note"]
+
+
+@pytest.mark.parametrize("model_id", ["eu.openai.gpt-6.3-astra", "in.openai.gpt-6.3-astra"])
+def test_gpt_6_3_astra_has_no_rate_for_an_unpublished_profile(model_id, monkeypatch):
+    _deny_boto3(monkeypatch)
+    assert bp.lookup("us-east-1", model_id)["available"] is False
+
+
 @pytest.mark.parametrize("model_id", [
     "openai.gpt-6", "openai.gpt-6-astra-pro", "openai.gpt-6-astra-v1:0",
     "us.openai.gpt-6", "global.openai.gpt-6-astra-v1:0",
@@ -415,6 +437,7 @@ def test_gpt6_cris_forms_priced_at_correct_option():
         "gpt-6-luna": (0.00010, 0.00050),
         "gpt-6.1-sol": (0.0020, 0.010),
         "gpt-6.1-terra": (0.0010, 0.0050),
+        "gpt-6.3-astra": (0.0080, 0.040),
     }
     for mid, entry in bp.STATIC_FALLBACK.items():
         if "openai.gpt-6" not in mid:
@@ -498,7 +521,7 @@ def test_sonnet_5_5_uses_its_own_published_rate(model_id, inp, out, monkeypatch)
     _deny_boto3(monkeypatch)
     v = bp.lookup("us-east-1", model_id)
     assert (v["available"], v["input_per_1k_usd"], v["output_per_1k_usd"]) == (True, inp, out)
-    assert "verified 2026-10-25" in v["note"]
+    assert "verified 2026-12-17" in v["note"]
     assert bp._match_key(model_id) == model_id
 
 
@@ -526,6 +549,7 @@ def test_haiku_5_5_returns_both_tiers_and_flags_the_tier(model_id, short, long, 
 @pytest.mark.parametrize("model_id", [
     "eu.anthropic.claude-sonnet-5-5", "au.anthropic.claude-sonnet-5-5",
     "au.anthropic.claude-haiku-5-5", "jp.anthropic.claude-haiku-5-5", "ca.anthropic.claude-haiku-5-5",
+    "in.anthropic.claude-haiku-5-5",
     "au.anthropic.claude-sonnet-5",
 ])
 def test_unverified_inference_profiles_are_unavailable(model_id, monkeypatch):
@@ -539,12 +563,21 @@ def test_unverified_inference_profiles_are_unavailable(model_id, monkeypatch):
 def test_govcloud_gpt_5_4_uses_its_own_rate_without_the_commercial_long_context_tier(monkeypatch):
     _deny_boto3(monkeypatch)
     v = bp.lookup("us-gov-west-1", "openai.gpt-5.4")
-    assert (v["input_per_1k_usd"], v["output_per_1k_usd"]) == (0.003375, 0.02025)
+    assert (v["input_per_1k_usd"], v["output_per_1k_usd"]) == (0.0033, 0.0198)
     assert "long_context_input_per_1k_usd" not in v
     assert v["pricing_tier"] == bp._APPROXIMATE_TIER
     assert "no published long-context rate for this Region" in v["note"]
+    # The note must name the provenance of THIS Region's rate (the price list, 2026-12-17),
+    # not the row-level commercial model-card source (2026-11-06).
+    assert "AWS Price List API" in v["note"]
+    assert "verified 2026-12-17" in v["note"]
+    assert "2026-11-06" not in v["note"]
+    # Region metadata keys must not leak into the returned entry.
+    assert "_region_source" not in v and "_region_verified_at" not in v
     commercial = bp.lookup("us-east-1", "openai.gpt-5.4")
     assert (commercial["input_per_1k_usd"], commercial["long_context_input_per_1k_usd"]) == (0.00275, 0.0055)
+    # The commercial rate keeps the model-card provenance.
+    assert "verified 2026-11-06" in commercial["note"]
 
 
 def test_bare_only_models_keep_their_profile_forms_on_the_live_lookup(monkeypatch):
@@ -599,3 +632,28 @@ def test_malformed_opus_55_like_ids_still_fail_closed(model_id, monkeypatch):
     v = bp.lookup("us-east-1", model_id)
     assert v["available"] is False
     assert "Opus 5.5" in v["note"]
+
+
+@pytest.mark.parametrize("region, verified", [("eu-west-2", "2026-10-03"), ("ap-northeast-2", "2026-12-29")])
+def test_opus_55_in_region_rate_names_its_verified_region(region, verified):
+    # AWS Price List, AmazonBedrockFoundationModels: non-Global Standard 4.40/22.00 per 1M in both Regions.
+    v = bp.lookup(region, "anthropic.claude-opus-5-5")
+    assert v["available"] is True
+    assert (v["input_per_1k_usd"], v["output_per_1k_usd"]) == (0.0044, 0.022)
+    assert f"verified {verified}" in v["note"] and f"{region}, runtime-in-region" in v["note"]
+
+
+def test_opus_55_in_region_rate_fails_closed_for_a_catalog_region_without_a_verified_rate(monkeypatch):
+    monkeypatch.setattr(bp, "_OPUS55_RUNTIME_IN_REGION_REGIONS", frozenset({"eu-west-2", "ap-south-1"}))
+    monkeypatch.setattr(bp, "_OPUS55_IN_REGION_PRICED",
+                        frozenset(bp._OPUS55_IN_REGION_VERIFIED) & bp._OPUS55_RUNTIME_IN_REGION_REGIONS)
+    assert bp.lookup("ap-south-1", "anthropic.claude-opus-5-5")["available"] is False
+    assert bp.lookup("eu-west-2", "anthropic.claude-opus-5-5")["available"] is True
+
+
+def test_sonnet_55_bare_id_in_london_uses_the_in_region_price_list_rate():
+    # The bare id is the London in-Region runtime id (card re-read 2026-12-29); eu-west-2 Standard is 2.20/11.00.
+    london = bp.lookup("eu-west-2", "anthropic.claude-sonnet-5-5")
+    assert (london["input_per_1k_usd"], london["output_per_1k_usd"]) == (0.0022, 0.011)
+    assert "eu-west-2" in london["note"] and "verified 2026-12-29" in london["note"]
+    assert (bp.lookup("us-east-1", "anthropic.claude-sonnet-5-5")["input_per_1k_usd"]) == 0.002

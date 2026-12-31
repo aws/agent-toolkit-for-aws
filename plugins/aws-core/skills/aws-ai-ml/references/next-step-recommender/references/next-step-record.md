@@ -1,0 +1,46 @@
+# Next-Step Record
+
+The standalone output of the recommender (Workflow step 5 in `overview.md`): one JSON object that holds the recommended next step after an evaluation and the evidence behind it, recorded as Validation below says. It plans no job, and no stage reads it automatically: the user starts the handoff's reference. Paths in it are relative to the project directory; an `s3://` URI is allowed where a file lives in S3.
+
+## Fields
+
+Required fields are `schema_version`, `kind`, `model`, `evaluation`, `measurement`, `decision`, `levers`, `handoff` and `rationale`. Object and list fields use the shapes below; numbers exclude booleans, and text identifiers, metric names, actions, reasons and evidence paths are nonempty. Optional fields may be omitted where the table allows null or an empty list.
+
+| Field | Contents |
+|---|---|
+| `schema_version` | `"1.0"` |
+| `kind` | `"next_step"` |
+| `model` | `{id, source}`: the evaluated model's hub model id, model package ARN, or Bedrock model id; `source` `hub`, `model_package`, or `bedrock` |
+| `evaluation` | `{results, primary_metric, score, rows, target, split_role}`: the evaluation job's ARN, the nonempty metric name and its numeric score, a positive integer evaluated row count, the user's numeric target or null, and `split_role`: `heldout` when the evaluated set is held out (the Standalone Data Rule in `overview.md`), `training_side` when it is rows of the user's training data |
+| `gap_analysis_entry` | the `id` of the `gap-analysis` `analysis` entry in `<project-dir>/run-log.jsonl` that holds the gap analysis, whose `labels.gap_analysis_job_entry` names the GapAnalysis job it read (*The GapAnalysis job's output* in `overview.md`), or null. That job's summary holds the evaluated set's MDE and noise bands (R-8); the record names them through this entry instead of copying them |
+| `measurement` | `{trusted, issues}`: a boolean for whether the checks of Workflow step 1 passed (R-0), and a list with one sentence per failed check |
+| `decision` | `stop`, `fix_measurement`, `fix_evaluator`, `repair_data`, `optimize_prompt`, `add_data`, or `train` |
+| `stop_reason` | for `stop`: why, in one sentence; else null |
+| `technique` | `SFT` or `RLVR`: for `train`, the technique the lean picks; null for every other decision |
+| `lean` | `{name, signal, value}`: the *Use when* line of `finetuning-technique/references/finetune_technique_selection_guide.md` that the task matches for the chosen technique, the GapAnalysis signal (R-10) that supports it, and the signal's value; null when none applies |
+| `levers` | one `{axis, action, evidence, expected_effect, cost, reversible}` per change (R-1): `axis` is one of `technique`, `init_from`, `hyperparameters`, `data.repairs`, `data.transform`, `data.sdg`, `data.collect`, `targets`, `prompt`, `measurement`, or `evaluator`; `action` says what changes; `evidence` is the file, or the list of files, the lever rests on; `expected_effect` what it should move and by about how much; `cost` its jobs, hours, and rough cost; `reversible` true or false. `[]` only for `stop` |
+| `alternatives` | one `{decision, reason}` per option considered and not recommended, a second step included (R-15) |
+| `handoff` | `{reference, inputs}`: the references folder that carries out the decision (Handoff in `overview.md`), such as `finetuning-technique`, or null for `stop`; and the files it starts from |
+| `data` | `{sdg}`: for `add_data` handed off to `synthetic-dataset-generation`, `sdg` is the SDG job the record asks for, with the fields below; null for every other decision and for `add_data` handed off to `data-discovery` |
+| `data.sdg`, job fields | boolean `use`, true; `spec_action` (`author`, `edit`, `rewrite`, or `reuse`); `rewrite_reason` for a rewrite; `from_spec_path`: the existing spec that `edit` and `rewrite` change and `reuse` submits, or null for `author`; `spec_path`: the spec the job submits, a new file for `author`, `edit` and `rewrite`, and `from_spec_path` for `reuse`; `num_samples` (within the range of `NumSamples` in `synthetic-dataset-generation/references/api-reference.md`); `generator_model`; `verification_mode` (`deterministic` or `llm-augmented`, as *Select Verification Mode* in `synthetic-dataset-generation/references/spec-authoring-workflow.md` chooses it); `verifier_model` for `llm-augmented` |
+| `data.sdg.targeting[]` | what a spec change aims at: `target {kind: category, name}`; `evidence_path`, a row-id file of training-side ids the GapAnalysis job labeled with that category (rule `sdg` below); `min_rows` (integer ≥ 1) or `target_share` (number in (0, 1]); `anchor_selector`, the `read_gap_output.py ids` arguments that select the anchor rows, passing `--category <name>`; `constraints_to_add[]` and `checks_to_add[]`, written as positive construction rules. An `edit` has at least one entry. `target_share` is the share of delivered rows whose anchor is one of this entry's evidence rows, so the shares of all entries sum to at most 1 |
+| `data.sdg.input_data[]` | rows SDG reads as input data: `{role, selector, ids_path, rows}`. `role` is an SDG input role of `gap-analysis/scripts/read_gap_output.py ids` (`seed_failure`, `train_failure`, `seed_pass`, or `train_pass`); `selector` holds the `ids` arguments that produced `ids_path`; `rows` is a positive integer |
+| `data.sdg`, output fields | `output_format`: `sft` for SFT, whose prompts come as rows with their gold, or `verl` for RLVR; it follows the record's `technique` when it names one, else the format the user trains with |
+| `rationale` | the decision and its supporting evidence |
+
+## Validation
+
+The agent checks the record against Fields and the rules below before presenting it, and after every change. Evidence paths resolve against the project directory; an `s3://` URI may name a remote input. Fix every failed rule before recording; state each warning as a limitation.
+
+Run `directory-management/scripts/run_log.py write --project-dir <project-dir> --kind artifact --step recommend-next-step --iteration 0 --status validated --fields-json '<json>'`, with `<json>` a JSON object whose `record` field holds the complete record and whose `report` field is the summary's path, `<project-dir>/manifests/recommendation_summary_iter_0.md` (or its `_v{K}` name, *Recording* in `references/presentation-format.md`), after rendering that summary from the record. The writer prints the entry's `id`. If the writer fails or prints no `id`, report its error to the user and do not present the record as recorded; never write the record to a file instead. The summary (`references/presentation-format.md`) is a view of the recorded entry, not a record. The `validated` status records the agent's completed checks; the writer validates generic event structure. The record lives only in this entry, and no record file is written. Show the decision for the user's confirmation as Workflow step 5 in `overview.md` says.
+
+| Rule | Checks |
+|---|---|
+| `shape` | required fields, types, and enums; `kind` and `schema_version`; every decision but `stop` has a lever, and each lever has an axis, an action, evidence, an expected effect, a cost, and `reversible`; `stop` names its `stop_reason` |
+| `unknown-key` | (warning) a key the fields above do not define |
+| `evidence` | `gap_analysis_entry` names a `gap-analysis` `analysis` entry of the project's run log; `evaluation.results` is an evaluation job ARN (`job/GenAIEvaluation/...`), not a file; every file the record cites exists (each lever's `evidence`); a missing `handoff.inputs` file is a warning; the summary file the entry's `report` names exists (*Recording* in `references/presentation-format.md`) |
+| `heldout-ids` | a `.jsonl` file a lever cites, except a `measurement` or `evaluator` lever's, and each `data.sdg.targeting[].evidence_path` and `data.sdg.input_data[].ids_path` file, lists no row tagged dev, test, or selection and, when the evaluated set is held out, no id the GapAnalysis job lists for it (its failing-rows file and `passing_ids`; compared by prompt id). Warning: such a file checked without those ids, so only split tags were compared |
+| `measurement` | the decision R-0 allows for an untrusted measurement |
+| `train` | `train` has a trusted measurement, a technique, and a lean with its name and signal |
+| `handoff` | `handoff.reference` is an existing folder of the skills' references, or a path inside one, relative and without `..` segments; null only for `stop` |
+| `sdg` | `add_data` handed off to `synthetic-dataset-generation` has `data.sdg` with `use` true and the fields above; `edit`, `rewrite` and `reuse` have a `from_spec_path` that exists; each `targeting[]` entry's `evidence_path` is JSONL with at least three rows, each a training-side id (a row of the user's training data, tagged `seed` or `train_probe` as step 2 of *Use on an evaluated model* in `gap-analysis/overview.md` says) that the GapAnalysis job labeled with the entry's category, never a held-out id (Standalone Data Rule in `overview.md`); `add_data` has a `data.sdg` lever when handed off to `synthetic-dataset-generation` and a `data.collect` lever when handed off to `data-discovery`, its only two targets; every other decision has `data` null |

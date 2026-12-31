@@ -65,7 +65,7 @@
 
 | Trigger                                                  | Action                                                                                                        |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| First customer-facing outage you can't diagnose in 30min | Investigate it now with `operate-on-aws` (AWS DevOps Agent), then add X-Ray tracing so the next one is easier |
+| First customer-facing outage you can't diagnose in 30min | Investigate it now with `operate-on-aws` (AWS Ops Agent), then add X-Ray tracing so the next one is easier |
 | Debugging takes >1hr regularly                           | Increase log retention, add structured fields                                                                 |
 | 3+ services with cross-service calls                     | Distributed tracing (X-Ray or OTEL)                                                                           |
 | 10+ engineers needing observability                      | Evaluate Datadog/New Relic (UX justifies cost)                                                                |

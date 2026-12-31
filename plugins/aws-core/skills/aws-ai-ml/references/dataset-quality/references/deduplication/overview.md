@@ -48,7 +48,7 @@ local files inside a transformation spec where rows should simply be removed.
 | 1 | Locate the dataset and make sure it is registered |
 | 2 | Pick the text column (or no binding for recognized nested formats) |
 | 3 | Choose exact, fuzzy, or both, and the operator parameters |
-| 4 | Gather job name and output S3 URI; confirm the session region; settle the execution role and the SDK state |
+| 4 | Gather job name and output S3 URI; confirm the session region; settle the execution role, MLflow and the SDK state; note the project tag |
 | 5 | Confirm, then generate the notebook or script from `code_templates/deduplication.py` |
 | 6 | Run and monitor the job |
 | 7 | Present the duplicate report |
@@ -154,7 +154,7 @@ Collect any missing values one at a time, confirming rather than re-asking anyth
    other supported region the user switches the session region (profile or `AWS_DEFAULT_REGION`)
    before running.
 4. **VPC** — not a question. Running the job in the user's own VPC is not offered.
-5. **MLflow** — not a question. Logging the job to SageMaker managed MLflow is not offered.
+5. **MLflow** — resolved before the plan, as `../quality-job.md` Step 11 item 7 says; `[MLFLOW_CONFIG]` carries the three-key dict, or `None` when the user skipped.
 6. **Execution role** — settled before the plan, never left open. With none given, the SDK takes the
    session identity as the job's role (or the SageMaker config `RoleArn` default, when set), so read
    that role (`aws sts get-caller-identity`; in an assumed-role session it is the segment after
@@ -163,7 +163,7 @@ Collect any missing values one at a time, confirming rather than re-asking anyth
    - It does: the identity is itself a SageMaker execution role. Leave `[ROLE_ARN]` unset; the plan
      names it, "the session's execution role, [role name]".
    - It does not (an Admin role, a federated or assumed-role session, any other role): the job would
-     fail about a minute after submit ("Unable to register credentials"). List the roles whose trust
+     fail about a minute after submit ("Unable to assume the role ARN"). List the roles whose trust
      policy names `sagemaker.amazonaws.com` (`aws iam list-roles` returns each with its
      `AssumeRolePolicyDocument`); one qualifies, its ARN goes in the plan; several, the user picks and
      never you; none, ask for an ARN as that page's "Resolve" does. A named role is checked the same way.
@@ -173,6 +173,7 @@ Collect any missing values one at a time, confirming rather than re-asking anyth
    install; otherwise setup installs. The check installs nothing;
    the install itself waits for the Step 5 answer. The plan's Setup line states the result, so the plan
    the user approves is complete and nothing is discovered after "Go".
+8. **Project tag** — not a question. When a SageMaker Project is active in the conversation, `[PROJECT_ID]` is its `ProjectId` and the job carries the `sagemaker:project-id` tag; otherwise `None`, no tag and no question. The resolution and the offer are `../quality-job.md` Step 11b.
 
 ⏸ Wait for each answer.
 
@@ -210,6 +211,8 @@ applies to the report in Step 7.
 > - Match: [exact / near-duplicate / both] with [parameters]
 > - Output: [S3 URI], region [session region]
 > - Job name: [name from Step 4]; execution role: [the ARN settled in Step 4, or "the session's execution role, [role name]"]
+> - MLflow: [the app, experiment and run names Step 4 item 5 settled, or "skipped for this job"]
+> - Project tag: [only when a SageMaker Project is active: "the job is tagged `sagemaker:project-id` = [ProjectId]"; without one, leave this line out]
 > - Setup: [from Step 4: "installs the SDK into your Python environment", or "the SDK is installed, nothing to install"]
 > - Delivery: [the user's or the caller's own words when they said: notebook you run yourself / script I run; otherwise "a notebook you run yourself (say so here if you would rather I run it as a script)"]
 >
@@ -223,7 +226,8 @@ otherwise the notebook default, which the user changes in the confirmation answe
 run it", "execute it" choose the script). Do not ask a separate delivery question after the
 confirmation. Script mode combines the cells into `<project-dir>/scripts/deduplication.py`
 and offers the same three run options the parent offers (`../quality-job-submit.md` Delivery Mode:
-leave it, run and wait, start and check later).
+leave it, run and wait, start and check later). Keep every file written for the user; never delete
+one (`../quality-job-submit.md`, Delivery Mode).
 
 **Generation rules.**
 
@@ -254,6 +258,12 @@ leave it, run and wait, start and check later).
 | `[JOB_BASE_NAME]` | Job name from Step 4 (alphanumeric and hyphens) |
 | `[ROLE_ARN]` | `None` unquoted only when Step 4 found the session identity is itself a SageMaker execution role, otherwise the ARN Step 4 settled in quotes; the slot itself is unquoted so both substitute correctly |
 | `[PROJECT_SCRIPTS_DIR]` | Path to `<project-dir>/scripts/` where the helper script was copied |
+| `[PROJECT_DIR]` | the project directory whose `run-log.jsonl` records the job, relative or absolute, inside the template's quotes (`../../../directory-management/overview.md` "Run Log"); e.g. `my-project` |
+| `[RUN_LOG_STEP]` | the plan step's name in kebab-case; outside a plan, the task's name; inside the template's quotes; e.g. `evaluate-dataset` |
+| `[RUN_LOG_ITERATION]` | the iteration integer, unquoted; `0` for setup and the baseline; e.g. `0` |
+| `[PROJECT_ID]` | a Python literal: the active SageMaker Project's `ProjectId`, quoted, when one is active in the conversation (the project tag of `../quality-job.md` Step 11b); `None` unquoted otherwise, and the job carries no tag; e.g. `None` or `"p-abc123def456"` |
+| `[MLFLOW_CONFIG]` | a Python literal: `None` unquoted when the user chose to skip MLflow for this job, else the dict with exactly the three keys `MlflowResourceArn` (the app's ARN), `MlflowExperimentName` and `MlflowRunName` (Step 4); e.g. `None` or `{"MlflowResourceArn": "arn:aws:sagemaker:us-west-2:123456789012:mlflow-app/app-abc123", "MlflowExperimentName": "my-use-case", "MlflowRunName": "dq-my-project"}` |
+| `[RUN_LOG_WRITER_DIR]` | the absolute path of directory-management's `scripts/` directory in the installed skill, inside the template's quotes; the template imports the run-log writer `run_log.py` from it; e.g. `/home/me/.kiro/skills/aws-ai-ml/references/directory-management/scripts` |
 | `[LOCAL_WORK_DIR]` | Local directory for the job's `metadata.json` and aggregate report, e.g. `<project-dir>/manifests/dedup`; the row-level file (the user's data, which can be gigabytes) is never saved there: the helper streams it from S3 line by line, only when the user asks for the groups |
 | `[WAIT]` | `True` unquoted (notebook, and the script's run-and-wait option), or `False` unquoted for the script's start-but-don't-wait option; it is the only line the run option changes |
 
@@ -303,6 +313,10 @@ or group (what its rows share, where they differ, why the exact check missed it)
 comparison of the full field values of those rows, quoting or counting the differing parts, as
 `references/result-interpretation.md` "Explaining a flagged pair" gives it; the first few hundred
 characters of each row, the `reason` label, or the group's shape is not that comparison.
+
+When the reply rests on the job's aggregate alone (no group's rows were read for it), say so once,
+before the next step: "These counts come from the job's aggregate results; I haven't looked at the
+duplicate rows themselves."
 
 Then the next step. In the same message, name the routes as available and not as questions:
 drilling into the groups (Step 8), a full quality scorecard on the result (the parent's quality

@@ -7,7 +7,7 @@
 PROJECT_DIR = "[PROJECT_DIR]"  # the project directory holding the run outputs
 DATASET = ""                   # [DATASET]: the dataset name shown in the title
 FORMAT = "both"                # html | md | both
-OUT = None                     # [OUT]: the output path for a single format; ignored for both
+OUT = None                     # [OUT]: dir for both, file for one format; None = PROJECT_DIR
 CALIBRATION = None             # [CALIBRATION]: the job's labeling_summary.json; None = <proj>/labeling_summary.json, else the corpus run's run-log entry
 PRED_FIELD = "label"           # [PRED_FIELD]: a local labels.jsonl's prediction field (`entities` for ner)
 GT = None                      # [GT]: a gold file: checked by the split guard (the test read is logged), never joined to rows
@@ -18,9 +18,9 @@ from sagemaker.core import Attribution, set_attribution
 
 set_attribution(Attribution.SAGEMAKER_AGENT_PLUGIN)
 
+from sagemaker.ai_registry.data_preparer.exceptions import DataPreparerOperatorError
 from sagemaker.ai_registry.data_preparer.auto_labeling.operators.report import write_report
 from sagemaker.ai_registry.data_preparer.auto_labeling.operators.seed import split_state
-from sagemaker.ai_registry.data_preparer.exceptions import DataPreparerOperatorError
 
 # Cell 2: Build both documents, then write them
 try:

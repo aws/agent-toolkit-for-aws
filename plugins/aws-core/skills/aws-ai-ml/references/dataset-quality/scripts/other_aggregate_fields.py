@@ -41,7 +41,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from typing import Any, Iterator, List, Sequence, Tuple, Union
+from typing import Any, Iterator, List, Optional, Sequence, Tuple, Union
 
 Segment = Union[str, int]
 Path = Tuple[Segment, ...]
@@ -241,7 +241,7 @@ def table(rows: Sequence[Tuple[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("report", help="local path to the job's aggregate quality_report.json")
     parser.add_argument(

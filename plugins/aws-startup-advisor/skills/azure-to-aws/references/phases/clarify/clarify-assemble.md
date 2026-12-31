@@ -7,12 +7,10 @@ _reads:
   - database (fragment contribution)
   - licensing (fragment contribution)
   - identity (fragment contribution)
-  - ai (fragment contribution, when ai-workload-profile.json exists)
 _produces:
   - preferences.json
 _knowledge:
   - { file: references/shared/schema-preferences.md }
-  - { file: references/shared/schema-discover-ai.md, _when: "ai-workload-profile.json exists in $MIGRATION_DIR" }
 ---
 
 # Clarify — Assemble Preferences
@@ -62,12 +60,17 @@ Nothing about the _rows_ changes — every fragment has run and every row has a 
 only the order and the gating:
 
 1. **Ask the ESSENTIAL rows first, in one batch, with their context lines.** On an eligible
-   estate these are at most: `design_constraints.compliance` (Q-A1c, always) and
-   `baseline.azure_monthly_spend` (Q-A5, only when no billing source was discovered). No
-   other ESSENTIAL row can fire, because Discover's eligibility rule excludes every estate
-   feature that would make one fire (and `data.db_cutover` is PROPOSED-and-deferred, not
-   ESSENTIAL — see Q-D2). If one does, the inventory and the verdict disagree — stop, say
-   so, and fall back to the full flow.
+   estate these are at most: `design_constraints.vertical` (**CQ0**, always, asked **before**
+   Q-A1c so its answer can pre-highlight the regime), `design_constraints.compliance` (Q-A1c,
+   always) and `baseline.azure_monthly_spend` (Q-A5, only when no billing source was
+   discovered). CQ0 is the one defaultable essential: a user who skips it (or takes "use
+   defaults for the rest") gets `vertical: general` recorded **on the row** (`chosen_by:
+   "default"`, `source: "default:CQ0"`), **not** in `metadata.questions_defaulted[]` — a skip
+   does **not** fall back to the full flow, and a fintech/healthcare estate is asked rather
+   than silently defaulted. No other ESSENTIAL row can fire, because Discover's eligibility
+   rule excludes every estate feature that would make one fire (and `data.db_cutover` is
+   PROPOSED-and-deferred, not ESSENTIAL — see Q-D2). If one of those does, the inventory and
+   the verdict disagree — stop, say so, and fall back to the full flow.
 2. **Apply every DETECTED and PROPOSED row's documented value** without presenting a sheet.
    Record each PROPOSED row's key in `metadata.questions_defaulted[]` — other than rows
    carrying `deferred_to_generate: true`, which are listed in
@@ -126,7 +129,37 @@ context its fragment supplied** — an essential question without its context is
 
 An ESSENTIAL row has no default **on purpose**, and the phase does not complete until every
 one is answered. Do not invent a default to get past the gate; do not treat silence as an
-answer.
+answer. **The one exception is `vertical` (CQ0)** — the single ESSENTIAL row that carries a
+documented `default` (`general`). It is asked in this batch (before Q-A1c) so a regulated
+estate is never silently defaulted, but because it is defaultable a skip resolves it to
+`general` recorded **on the row** (`chosen_by: "default"`, `source: "default:CQ0"`), **not** in
+`metadata.questions_defaulted[]` (see the completion gate below and `schema-preferences.md`);
+it never blocks the phase. Every other ESSENTIAL row still has no default and null still blocks.
+
+**Vertical question (CQ0, presented before Q-A1c).** Present **CQ0** ("What industry or sector
+does this workload primarily serve?") from `references/vendored/clarify/clarify-compliance.md`
+as part of the Gate 2 essentials batch that carries Q-A1c, ordered **before** Q-A1c. Use its
+answer only to **pre-highlight** the matching Q-A1c regime option(s) (fintech → PCI, healthcare →
+HIPAA, govtech → FedRAMP, edtech → FERPA/COPPA note) — it never auto-confirms Q-A1c, which the
+user still answers explicitly. CQ0 is ESSENTIAL-when-asked but defaults to `vertical: "general"`
+on skip (record `vertical: {value: "general", chosen_by: "default", source: "default:CQ0"}`); a
+`preferences.json` with no `vertical` field is likewise treated as `general` by every downstream
+consumer (Part 2b/3b add nothing for `general`), and the vertical is never inferred from
+discovery. Record `design_constraints.vertical` per `references/shared/schema-preferences.md`.
+When `vertical ≠ general`, `compliance-core.md` Part 2b biases any skipped CQ1–CQ4 answer and
+Part 3b adds the vertical control matrix that Generate emits and Estimate prices.
+
+**Compliance follow-up (fires only when Q-A1c resolves to a real regime).** When the interpreted
+`compliance.value` contains any regime other than `["unknown"]`/`[]` (i.e. soc2, pci, hipaa,
+fedramp, gdpr, and/or ccpa), present the compliance follow-up batch defined in
+`references/vendored/compliance/compliance-core.md` Part 1 — CQ1 data classification, CQ2 key
+management, CQ3 audit-log retention, CQ4 network isolation (and the optional CQ5 attestation) —
+as one additional ≤4-question batch after the Gate 2 essentials, before Gate 3. Record each
+answer under `design_constraints` per `references/shared/schema-preferences.md` (the CQ rows),
+using this skill's `disposition`/`value`/`default` wrapper (not compliance-core's example
+wrapper). These answers drive `compliance.tf`, the Estimate `compliance_posture` cost group, and
+the report's compliance posture block. When `compliance.value` is `["unknown"]` or `[]`, skip
+this batch entirely — never ask the follow-up on an unconfirmed regime.
 
 ### Gate 3 — The recap
 
@@ -165,14 +198,28 @@ the last point before Design commits, and it is cheap relative to re-running fou
 
 | Value                  | Means                                                                                                                                                               |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `COMPLETE`             | Every row the user was shown is recorded, and no `ESSENTIAL` row has `value: null`. The phase may emit `HANDOFF_OK`                                                 |
-| `BLOCKED_ON_ESSENTIAL` | At least one `ESSENTIAL` row was shown and left unanswered. The phase emits `GATE_FAIL`, and every blocking row carries `unanswered: true` and `blocks_phase: true` |
+| `COMPLETE`             | Every row the user was shown is recorded, and no `ESSENTIAL` row has `value: null` — **except `vertical`**, whose null resolves to its documented default `general` (below). The phase may emit `HANDOFF_OK` |
+| `BLOCKED_ON_ESSENTIAL` | At least one `ESSENTIAL` row other than `vertical` was shown and left unanswered. The phase emits `GATE_FAIL`, and every blocking row carries `unanswered: true` and `blocks_phase: true` |
 
 `ESSENTIAL` + `value: null` **is** the completion gate (decision 13.5b) — an essential row
 has no default on purpose, and this field is where that determination is written down. A run
 that reaches `HANDOFF_OK` with a null essential value has invented consent, and the artifact
 is perfectly well-formed either way, which is exactly why the verdict must be explicit rather
 than left for a reader to infer.
+
+**`vertical` (CQ0) is the one documented exception.** It is the single ESSENTIAL row that
+carries a `default` (`general`), because CQ0 is "ESSENTIAL-when-asked but defaultable"
+(`vendored/clarify/clarify-compliance.md`). When `vertical` is left null, resolve it to
+`general` and record it **on the row** — `chosen_by: "default"` with `source: "default:CQ0"`,
+the canonical default marker (`clarify-compliance.md` § Default) — and keep `clarify_status:
+COMPLETE`; it is **not** a blocker and never carries `unanswered`/`blocks_phase`. Do **not**
+add `vertical` to `metadata.questions_defaulted[]`: that list is for silently-defaulted
+`PROPOSED` rows (its Validation Checklist invariant requires every key to resolve to a
+`PROPOSED` row whose `value` equals its `default` and carries **no** `source`), and `vertical`
+is an asked ESSENTIAL row carrying a `source`, so it would violate that invariant. The
+row-level `chosen_by`/`source` is the whole record. A `general` run adds nothing downstream,
+so this default invents no consent: it is the explicit "no vertical" outcome, not a skipped
+decision. Every non-`vertical` ESSENTIAL row keeps the strict null-blocks rule.
 
 **A conflicting answer does NOT block.** If the user selects an option a `hard_blockers` row
 suppresses — MGN against an Azure Edition Windows image, say — record the answer **as given**,
@@ -216,4 +263,4 @@ licensing (conditional), identity.
 | Lands in | What                                                                                                           |
 | -------- | -------------------------------------------------------------------------------------------------------------- |
 | step 4   | the cluster pattern-confirmation section, once `patterns.md` exists to produce a `pattern_id` worth confirming |
-| done     | `clarify-ai.md` (wired, build step 3); the standalone `clarify-ai-only.md` route is deferred (§19.9c)          |
+| done     | AI questions: bedrock-migration-assessment asks them through `references/shared/ai-handoff.md` (`clarify.md` § Step: AI handoff) |

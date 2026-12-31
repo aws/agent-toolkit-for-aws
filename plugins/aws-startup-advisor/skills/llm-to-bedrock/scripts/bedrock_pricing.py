@@ -97,10 +97,21 @@ def _load_pricing(path=PRICING_PATH):
             lc_rate = lc["rates"].get(prefix) if lc else None
             table[mid] = entry(rate, lc_rate, lc["threshold_tokens"] if lc_rate else None)
             model_of[mid] = bare
-        for region, rates in model.get("region_rates", {}).items():
-            for prefix, rate in rates.items():
+        for region, region_entry in model.get("region_rates", {}).items():
+            region_source = region_entry.get("source")
+            region_verified = region_entry.get("verified_at")
+            for prefix, rate in region_entry.items():
+                if prefix in ("source", "verified_at"):
+                    continue
                 mid = bare if prefix == "bare" else f"{prefix}.{bare}"
-                regional[(region, mid)] = entry(rate)
+                e = entry(rate)
+                # Carried through to lookup() so the note names the source of THIS Region's
+                # rate (e.g. the price list), not the row-level model-card provenance.
+                if region_source is not None:
+                    e["_region_source"] = region_source
+                if region_verified is not None:
+                    e["_region_verified_at"] = region_verified
+                regional[(region, mid)] = e
     return table, regional, model_of, doc["models"]
 
 
@@ -125,7 +136,7 @@ def unavailable(note: str) -> dict:
 
 # AWS Price List API, AmazonBedrockFoundationModels, verified 2026-09-24.
 # servicename: Claude Opus 5.5 (Amazon Bedrock Edition). Prices are per 1K.
-# Runtime uses Geo/Global profiles, or the bare ID in eu-west-2 (verified 2026-10-03).
+# Runtime uses Geo/Global profiles, or the bare ID in a catalog runtime in-region Region.
 _OPUS55_ID = model_catalog.OPUS_55_ID
 # The version component that marks an Opus 5.5 id in any form (`anthropic.claude-opus-5-5`,
 # `us.anthropic.claude-opus-5-5`, ...). It is deliberately NOT the shorter `claude-opus-5`:
@@ -138,12 +149,16 @@ _OPUS55_MARKER = _OPUS55_ID.partition(".")[2]
 _OPUS55_PROFILE_REGIONS = model_catalog.opus_55_profile_regions()
 _OPUS55_MANTLE_REGIONS = model_catalog.opus_55_mantle_regions()
 _OPUS55_RUNTIME_IN_REGION_REGIONS = model_catalog.opus_55_runtime_in_region_regions()
+# In-region rates are verified per Region against the AWS Price List (AmazonBedrockFoundationModels
+# `<REGION>_{input,output}_tokens_standard`). A catalog in-region Region without an entry here fails closed.
+_OPUS55_IN_REGION_VERIFIED = {"eu-west-2": "2026-10-03", "ap-northeast-2": "2026-12-29"}
+_OPUS55_IN_REGION_PRICED = frozenset(_OPUS55_IN_REGION_VERIFIED) & _OPUS55_RUNTIME_IN_REGION_REGIONS
 
 
 def _opus55_pricing(region: str, model_id: str) -> dict:
     if model_id == _OPUS55_ID:
-        valid = region in _OPUS55_MANTLE_REGIONS | _OPUS55_RUNTIME_IN_REGION_REGIONS
-        prefix = "runtime-in-region" if region in _OPUS55_RUNTIME_IN_REGION_REGIONS else "mantle"
+        valid = region in _OPUS55_MANTLE_REGIONS | _OPUS55_IN_REGION_PRICED
+        prefix = "runtime-in-region" if region in _OPUS55_IN_REGION_PRICED else "mantle"
     else:
         prefix, _, base = model_id.partition(".")
         valid = base == _OPUS55_ID and region in _OPUS55_PROFILE_REGIONS.get(prefix, [])
@@ -156,7 +171,7 @@ def _opus55_pricing(region: str, model_id: str) -> dict:
         inp, output = 0.004, 0.020
     else:
         inp, output = 0.0044, 0.022
-    verified = "2026-10-03" if prefix == "runtime-in-region" else "2026-09-24"
+    verified = _OPUS55_IN_REGION_VERIFIED[region] if prefix == "runtime-in-region" else "2026-09-24"
     return {"available": True, "input_per_1k_usd": inp, "output_per_1k_usd": output,
             "note": f"AWS Price List API AmazonBedrockFoundationModels; verified {verified}; "
                     f"Standard tier, {region}, {prefix} inference; no Batch"}
@@ -168,8 +183,8 @@ def _opus55_pricing(region: str, model_id: str) -> dict:
 # different models with independently published rates.
 _SNAPSHOT_SUFFIX = re.compile(r"(-\d{8})?(-v\d+(:\d+)?)?")
 
-# The literal the Estimate phases already consume for an unresolved context tier
-# (gcp-to-aws and azure-to-aws references/phases/estimate/estimate-ai.md).
+# The literal bedrock-migration-assessment's Estimate writes for an unresolved context tier
+# (skills/bedrock-migration-assessment/references/phases/estimate/estimate-ai.md, Step 1).
 _APPROXIMATE_TIER = "approximate — request-size distribution unknown"
 
 
@@ -290,11 +305,21 @@ def lookup(region: str, model_id: str) -> dict:
             # A Region-specific rate replaces the commercial one. Its long-context tier is
             # unpublished, so drop the commercial long-context rates rather than quote them
             # for this Region; `pricing_tier` stays, because the tier still exists.
+            regional = dict(regional)
+            region_source = regional.pop("_region_source", None)
+            region_verified = regional.pop("_region_verified_at", None)
             for field in ("long_context_input_per_1k_usd", "long_context_output_per_1k_usd",
                           "long_context_threshold_tokens"):
                 fb.pop(field, None)
             fb.update(regional)
-            fb["note"] += f"; {region} rate"
+            if region_source:
+                # The Region's rate has its own provenance; report that, not the row-level
+                # (commercial) source, so lookup() names the source actually used here.
+                verified = f", verified {region_verified}" if region_verified else ""
+                fb["note"] = (f"static pricing table (bedrock-pricing.json; {region_source}"
+                              f"{verified}); {region} rate")
+            else:
+                fb["note"] += f"; {region} rate"
             if "long_context" in model:
                 fb["pricing_tier"] = _APPROXIMATE_TIER
                 fb["note"] += "; no published long-context rate for this Region"
@@ -304,6 +329,9 @@ def lookup(region: str, model_id: str) -> dict:
         if model_id.endswith("openai.gpt-6-astra"):
             fb["note"] += ("; Standard tier, <=272K input tokens. For >272K, "
                            "use 2x input / 1.5x output rates.")
+        if model_id.endswith("openai.gpt-6.3-astra"):
+            fb["note"] += ("; Standard tier, <=272K input tokens. For >272K, reprice the full "
+                           "request at 2x input / 1.5x output rates.")
         if model_id.endswith("openai.gpt-6.1-terra"):
             fb["note"] = (
                 "static pricing table; GPT-6.1 Terra AWS model card verified 2026-11-03; "

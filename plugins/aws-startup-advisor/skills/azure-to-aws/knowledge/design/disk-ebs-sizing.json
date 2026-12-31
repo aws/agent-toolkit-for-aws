@@ -76,6 +76,10 @@
       "throughput_mib_s": 4000
     }
   },
+  "measured_provisioning": {
+    "rule": "When disk_read_iops, disk_write_iops, disk_read_bytes_per_sec and disk_write_bytes_per_sec are all eligible (metric_error false, sample_count > 0, window_days >= min_window_days), derive requested IOPS as ceil(read p95 + write p95) and throughput MiB/s as ceil((read-bytes p95 + write-bytes p95) / 1048576). Use those values instead of Azure-tier defaults, capped at the source's provisioned disk_iops_read_write / disk_mbps_read_write when present. Never exceed what the source provisioned. The chosen EBS type's included baseline still applies: gp3 includes 3000 IOPS / 125 MiB/s, so only provision above that when measured demand exceeds it.",
+    "fallback": "When any required metric is missing or ineligible, use the source's provisioned disk_iops_read_write and disk_mbps_read_write; do not present a measured saving from incomplete evidence."
+  },
   "size": {
     "rule": "disk_size_gb from the source, carried across as GiB. EBS minimums: gp3 1 GiB, io2 4 GiB, st1 and sc1 125 GiB.",
     "never_shrink": "Do not round down. An Azure disk cannot be shrunk in place either, so a smaller target is not a saving anyone can realise -- it is a migration that fails on first copy."
@@ -84,10 +88,10 @@
     "os_disk": "Becomes the EC2 root volume. It is created by the instance, so it does NOT get its own services[] entry -- it is aws_config on the compute row, exactly as a network interface is.",
     "data_disk": "A managed disk attached as a data disk is its own EBS volume and its own line item.",
     "_why_this_matters": "Counting the OS disk twice -- once inside the instance and once as a standalone volume -- is the most common way a VM estate's storage cost gets inflated.",
-    "inline_os_disk": "MOST COMMON CASE, and the one that used to be lost entirely. A VM's os_disk is normally an INLINE BLOCK, not an azurerm_managed_disk, so no Microsoft.Compute/disks resource exists for it. Terraform and RDfA both write canonical config.os_disk.storage_account_type and config.os_disk.disk_size_gb; RDfA omits caching because it does not collect it. Map this object to the instance's root volume using tier_mapping (Premium_LRS -> gp3), never to a services[] entry.",
+    "inline_os_disk": "MOST COMMON CASE, and the one that used to be lost entirely. A VM's os_disk is normally an INLINE BLOCK, not an azurerm_managed_disk, so no Microsoft.Compute/disks resource exists for it. Terraform and RDfA both write canonical config.os_disk.storage_account_type and config.os_disk.disk_size_gb; RDfA omits caching because it does not collect it. Map this object to the instance's root volume using tier_mapping (Premium_LRS -> gp3), never to a services[] entry. RDfA's VMDisk collector also returns OS disks: config.disk_role == 'os' (a non-empty OSType AND attached to a VM) identifies the attached ones, and they must not become a second standalone EBS line item. The conditional skip Microsoft.Compute/disks#attached_os_disk folds them into the VM's root volume with a skipped_config_source warning, and the direct row excludes config.disk_role == 'os'. An UNATTACHED disk that still has an OSType is disk_role 'data': it is a standalone EBS volume and raises unattached_disks.",
     "absent_disk_size_gb": "When the inline block sets no disk_size_gb the size is the image default, which is NOT discoverable from Terraform. Carry size_gib null with size_source 'image_default_unstated' and surface it as a stated assumption. Substituting a remembered default (127 GiB for Windows marketplace images, 30 for many Linux ones) makes an invented number indistinguishable from a measured one, and Estimate would price it as fact."
   },
   "unattached_disks": {
-    "rule": "A managed disk with no VM attachment is paid-for capacity doing nothing. Map it, and raise it as a cost-optimization finding. Do NOT silently drop it: an unattached disk is often a forgotten snapshot source or a detached data volume someone still needs."
+    "rule": "A managed disk with no VM attachment, OS disk or data disk, is paid-for capacity doing nothing. Map it, and raise it as a cost-optimization finding. Do NOT silently drop it: an unattached disk is often a forgotten snapshot source or a detached data volume someone still needs."
   }
 }

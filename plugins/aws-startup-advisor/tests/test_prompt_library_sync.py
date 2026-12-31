@@ -146,6 +146,9 @@ REMOVED_TOPICS = ["cost anomaly", "well-architected review", "quota manager", "d
 def _routing_docs() -> dict[str, str]:
     docs = {str(p.relative_to(PLUGIN)): p.read_text(encoding="utf-8") for p in sorted(PLUGIN.glob("skills/*/SKILL.md"))}
     docs["README.md"] = (PLUGIN / "README.md").read_text(encoding="utf-8")
+    # The skill catalog and routing descriptions moved from README.md to docs/; scan every page there.
+    for page in sorted((PLUGIN / "docs").glob("*.md")):
+        docs[str(page.relative_to(PLUGIN))] = page.read_text(encoding="utf-8")
     docs[str(pls.INDEX.relative_to(PLUGIN))] = pls.INDEX.read_text(encoding="utf-8")
     return docs
 

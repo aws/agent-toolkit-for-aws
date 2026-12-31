@@ -14,7 +14,8 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 HEROKU = PLUGIN_ROOT / "skills" / "heroku-to-aws"
 MAPPING = HEROKU / "references" / "phases" / "design" / "design-mapping.md"
 DESIGN = HEROKU / "references" / "phases" / "design" / "design.md"
-GENERATE_TF = HEROKU / "references" / "phases" / "generate" / "generate-terraform.md"
+GENERATE_TF = HEROKU / "references" / "phases" / "generate" / "generate-terraform-database.md"
+GENERATE_TF_FINISH = HEROKU / "references" / "phases" / "generate" / "generate-terraform-finish.md"
 SCHEMA = HEROKU / "references" / "shared" / "schema-discover-heroku.md"
 FIXTURE = PLUGIN_ROOT / "fixtures" / "heroku-live-capture" / "seed-estimate"
 
@@ -70,7 +71,7 @@ def test_discover_schema_documents_the_captured_shape() -> None:
 
 
 def _resumed_version(saved: str, pg_version: str | None) -> str:
-    """The rule in generate-terraform.md, 'Normalize aws_config.engine_version first'."""
+    """The rule in generate-terraform-database.md, 'Normalize aws_config.engine_version first'."""
     if not pg_version or not re.match(r"\s*\d+", pg_version):
         return saved  # no captured version: leave the entry exactly as saved
     source = int(_major(pg_version))
@@ -92,7 +93,7 @@ def test_generate_raises_an_older_saved_version_to_the_source_major() -> None:
     # The decide-complete resume path is the reason the rule exists.
     assert "decide-complete resume" in rule
     # The warning scenario is listed with the others in Step 10.
-    assert "A resumed design whose saved PostgreSQL `engine_version` was raised" in text
+    assert "A resumed design whose saved PostgreSQL `engine_version` was raised" in _flat(GENERATE_TF_FINISH)
 
 
 def test_resume_rule_examples() -> None:

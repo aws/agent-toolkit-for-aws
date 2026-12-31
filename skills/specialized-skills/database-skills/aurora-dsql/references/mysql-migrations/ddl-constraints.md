@@ -13,7 +13,10 @@ ALTER TABLE table_name MODIFY COLUMN column_name datatype NOT NULL;
 ALTER TABLE table_name MODIFY COLUMN column_name datatype NULL;
 ```
 
-**DSQL:** MUST use **Table Recreation Pattern**.
+**DSQL:** dropping the constraint is direct —
+`ALTER TABLE table_name ALTER COLUMN column_name DROP NOT NULL`. Adding it MUST use the
+**Table Recreation Pattern**: `SET NOT NULL` is rejected with
+`unsupported ALTER TABLE ALTER COLUMN ... SET NOT NULL statement`.
 
 ### Pre-Migration Validation (for SET NOT NULL)
 
@@ -56,48 +59,16 @@ ALTER TABLE table_name ALTER COLUMN column_name SET DEFAULT value;
 ALTER TABLE table_name ALTER COLUMN column_name DROP DEFAULT;
 ```
 
-**DSQL:** MUST use **Table Recreation Pattern**.
+**DSQL:** both are supported directly, with the same syntax. They apply only to rows inserted
+afterwards; existing rows keep their values, so backfill them in batches when they need the new
+default — see [column-operations.md](../ddl-migrations/column-operations.md#alter-column-setdrop-default-migration).
 
-### Migration Steps (SET DEFAULT)
-
-#### Step 1: Create new table with default value
-
-```sql
-CREATE TABLE target_table_new (
-  id UUID PRIMARY KEY,
-  status VARCHAR(50) DEFAULT 'pending',  -- Added default
-  other_column TEXT
-);
-```
-
-#### Step 2: Copy data
+### Migration Steps
 
 ```sql
-INSERT INTO target_table_new (id, status, other_column)
-SELECT id, status, other_column
-FROM target_table;
+-- To set a default:
+ALTER TABLE target_table ALTER COLUMN status SET DEFAULT 'pending';
+
+-- To drop a default:
+ALTER TABLE target_table ALTER COLUMN status DROP DEFAULT;
 ```
-
-**Step 3: Verify and swap** (see [Common Pattern](ddl-operations.md#common-verify--swap-pattern))
-
-### Migration Steps (DROP DEFAULT)
-
-#### Step 1: Create new table without default
-
-```sql
-CREATE TABLE target_table_new (
-  id UUID PRIMARY KEY,
-  status VARCHAR(50),  -- Removed DEFAULT
-  other_column TEXT
-);
-```
-
-#### Step 2: Copy data
-
-```sql
-INSERT INTO target_table_new (id, status, other_column)
-SELECT id, status, other_column
-FROM target_table;
-```
-
-**Step 3: Verify and swap** (see [Common Pattern](ddl-operations.md#common-verify--swap-pattern))

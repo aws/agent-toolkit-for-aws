@@ -41,6 +41,11 @@ Write `$MIGRATION_DIR/preferences.json`:
   "global": {
     "target_region": "<Q1 value>",
     "compliance": "<Q2 value>",
+    "data_classification": ["<CQ1: pii|phi|cardholder|other>"], // CQ1; omit unless global.compliance has a deep-posture regime (soc2/pci/hipaa/fedramp)
+    "key_management": "<CQ2: aws_managed|cmk|hsm>", // CQ2; omit unless a deep-posture regime
+    "audit_log_retention_years": "<CQ3 integer of years>", // CQ3; omit unless a deep-posture regime
+    "network_isolation": "<CQ4: public_ok|private_preferred|no_public>", // CQ4; omit unless a deep-posture regime
+    "compliance_attestation": "<CQ5 free text>", // CQ5 optional; omit when not given (never written null)
     "availability": "<Q3 value>",
     "maintenance_window": "<Q4 value>",
     "environment_naming": "<Q5 value>",
@@ -49,7 +54,8 @@ Write `$MIGRATION_DIR/preferences.json`:
     "interim_cutover": false,
     "target_exit_date": "<ISO date or null>",
     "ktlo_warning": "<warning text or null>",
-    "fir_intent": "<Q11 value or null>"
+    "fir_intent": "<Q11 value or null>",
+    "startup_program_status": "<Q17 value: has_credits|eligible_founders|eligible_portfolio|unknown>"
   },
   "data": {
     "database_ha": "<Q6 value>",
@@ -117,6 +123,7 @@ Write `$MIGRATION_DIR/preferences.json`:
     "Q1": "user|extracted|default",
     "Q2": "user|extracted|default",
     "Q16": "user|default",
+    "Q17": "user|default",
     ...
   }
 }
@@ -148,6 +155,10 @@ Do **not** write a `workshop` object from Clarify. The what-if workshop
 9. `design_constraints.eb_deploy_method` is required when the resolved compute plan includes at least one Elastic Beanstalk formation; omit it for all-Fargate or all-EKS targets.
 10. Omit `workshop` on Clarify assemble — workshop mode owns that object.
 11. `operational.dockerfile_apps` is written only when `operational.containerization_status` is `"partial"` (Q12b follow-up): a non-empty array of inventory `apps[].app_name` values that already have a Dockerfile, including every `container`-stack app. Omit it for `containerized` and `buildpack_only`. Generate resolves each app's containerization method as `stack == "container"` or listed here → `dockerfile`, otherwise `operational.containerization_method`; an app's resolution is **never** inferred from its stack alone.
+12. `global.startup_program_status` is always written (Q17 fires on both paths) and is one of `"has_credits"`, `"eligible_founders"`, `"eligible_portfolio"`, `"unknown"`. `sources.Q17` is `"user"` only when the founder picked an option; a skipped or "use defaults for the rest" Q17 writes `"unknown"` with `sources.Q17: "default"` and lists `Q17` in `metadata.questions_defaulted`. The report (`references/shared/report-decision-core.md` § Startup credits callout) renders a tier only for `eligible_*` / `has_credits` and neutral wording for `"unknown"`; nothing in Design or Estimate reads this field, so it never moves the number.
+13. The compliance-depth fields — `global.data_classification` (CQ1, array), `global.key_management` (CQ2), `global.audit_log_retention_years` (CQ3, integer), and `global.network_isolation` (CQ4) — are written only when `global.compliance` contains a deep-posture regime (`soc2`, `pci`, `hipaa`, or `fedramp`), the same gate `terraform/compliance.tf` and the Estimate compliance posture use. Each holds an answered value (`sources.<CQ>: "user"`) or a default (`"default"`) — either the `references/vendored/compliance/compliance-core.md` Part 2 regime default, or, when `design_constraints.vertical ≠ general`, the strongest of that and the Part 2b per-vertical bias (interview § Vertical bias on a skipped CQ). A biased default keeps `sources.<CQ>: "default"` (the enum in Rule 1 is not widened) and its CQ ID is also listed in `metadata.vertical_biased_defaults` — the array of CQ IDs (a subset of `CQ1`–`CQ4`) whose `"default"` value was raised by the Part 2b bias rather than taken straight from the Part 2 regime default. That array is present (possibly empty) only when `design_constraints.vertical ≠ general` and at least one of CQ1–CQ4 was defaulted; it is omitted otherwise, every ID it lists also appears in `metadata.questions_defaulted` with `sources.<CQ>: "default"`, and the report (`generate-report.md` ⟨compliance_field⟩ Vertical posture) and the evidence artifact read it to attribute the raised default to the vertical. Each `CQ` is listed in `metadata.questions_asked` or `metadata.questions_defaulted`. When `global.compliance` is `"none"`, `"unknown"`, absent, or only `gdpr`/`ccpa`, all four are omitted and `CQ1`–`CQ4` are listed in `metadata.questions_skipped_not_applicable`. `global.compliance_attestation` (CQ5) is optional free text written only when the user gives one (`sources.CQ5: "user"`), never written null; it shapes the report hand-off only and never blocks.
+
+14. `design_constraints.vertical` (CQ0) is a wrapper object (`value`/`chosen_by`/`prompt`/`design_consequence`) whose `value` is one of `general`/`fintech`/`healthcare`/`govtech`/`edtech`. CQ0 is asked **before** Q2 (interview § CQ0) and only pre-highlights the Q2 regime — it never auto-confirms it. It is ESSENTIAL-when-asked but defaultable: an answered value is `sources.CQ0: "user"`; a skip ("use defaults for the rest") writes `value: "general"` with `sources.CQ0: "default"` and lists `CQ0` in `metadata.questions_defaulted`. Never inferred from discovery. A `preferences.json` with no `vertical` field is treated as `general` by every downstream consumer (compliance-core Part 2b/3b add nothing for `general`), so reuse never re-defaults it. When `value ≠ general`, Generate emits the Part 3b vertical controls into `compliance.tf` (only when a real regime is present) and Estimate prices the one new CloudTrail data-events line.
 
 ---
 
@@ -168,6 +179,10 @@ Before handing off to Design:
 - [ ] If Private Space peering detected → `network.subnet_ids` contains 1–6 valid IDs
 - [ ] If peering detected and VPC ID needed → `network.existing_vpc_id` is populated
 - [ ] If Fir apps detected → `global.fir_intent` is populated (not null)
+- [ ] `global.startup_program_status` is one of `"has_credits"`, `"eligible_founders"`, `"eligible_portfolio"`, `"unknown"`, and `sources.Q17` is present; an `eligible_*` or `has_credits` value only with `sources.Q17` = `"user"`
+- [ ] If `global.compliance` has a deep-posture regime (`soc2`/`pci`/`hipaa`/`fedramp`) → `global.data_classification` (array), `global.key_management`, `global.audit_log_retention_years` (integer), and `global.network_isolation` are present, each with a `sources.CQ1`–`sources.CQ4` entry (`"user"` or `"default"`) and listed in `questions_asked` or `questions_defaulted`; otherwise all four are absent and `CQ1`–`CQ4` are in `metadata.questions_skipped_not_applicable`
+- [ ] `design_constraints.vertical.value` is one of `"general"`, `"fintech"`, `"healthcare"`, `"govtech"`, `"edtech"`, and `sources.CQ0` is present; a non-`general` value only with `sources.CQ0` = `"user"` (CQ0 is never inferred from discovery). A `preferences.json` with no `vertical` field is treated as `general`
+- [ ] If `design_constraints.vertical.value ≠ "general"` and any of CQ1–CQ4 was defaulted → `metadata.vertical_biased_defaults` is present (an array of CQ IDs, possibly empty), every ID it lists is also in `metadata.questions_defaulted` with `sources.<CQ>` = `"default"`, and no ID in it has `sources.<CQ>` = `"user"`; when `vertical` is `"general"` the field is absent
 - [ ] `operational.containerization_status` is populated
 - [ ] `operational.log_retention_days`, when present (fresh or reused preferences alike), is an integer 1–3653; Generate maps it to the Elastic Beanstalk `RetentionInDays` domain (smallest accepted value >= the preference — `clarify-interview.md` Q13), so a value outside 1–3653 is rejected here, not rounded
 - [ ] `design_constraints.compute_target.default` is one of: `"elastic_beanstalk"`, `"ecs-fargate"`, `"eks-managed"`, `"eks-or-ecs"`

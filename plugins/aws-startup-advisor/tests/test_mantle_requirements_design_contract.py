@@ -23,23 +23,16 @@ import pytest
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SKILLS = PLUGIN_ROOT / "skills"
 
-DESIGN_AI_FILES = {
-    "gcp": SKILLS / "gcp-to-aws" / "references" / "phases" / "design" / "design-ai.md",
-    "azure": SKILLS / "azure-to-aws" / "references" / "phases" / "design" / "design-ai.md",
-}
 SCHEMA_DOCS = {
     "shared": SKILLS / "shared" / "ai" / "schema-design-aws-ai.md",
-    "gcp-shadow": SKILLS / "gcp-to-aws" / "references" / "shared" / "schema-design-aws-ai.md",
-    "azure-shadow": SKILLS / "azure-to-aws" / "references" / "shared" / "schema-design-aws-ai.md",
     "gcp-vendored": SKILLS / "gcp-to-aws" / "references" / "vendored" / "ai" / "schema-design-aws-ai.md",
     "azure-vendored": SKILLS / "azure-to-aws" / "references" / "vendored" / "ai" / "schema-design-aws-ai.md",
 }
 GENERATE_FILES = {
-    "gcp-artifacts": SKILLS / "gcp-to-aws" / "references" / "phases" / "generate" / "generate-artifacts-ai.md",
-    "azure-artifacts": SKILLS / "azure-to-aws" / "references" / "phases" / "generate" / "generate-artifacts-ai.md",
-    "gcp-guide": SKILLS / "gcp-to-aws" / "references" / "phases" / "generate" / "generate-ai.md",
+    "assessment-generator": SKILLS / "bedrock-migration-assessment" / "scripts" / "generate-ai.py",
 }
-LLM_TO_BEDROCK_SKILL = SKILLS / "llm-to-bedrock" / "SKILL.md"
+LLM_TO_BEDROCK_EXECUTE = SKILLS / "llm-to-bedrock" / "references" / "execute.md"  # endpoint policy + Phase C, moved out of SKILL.md
+LLM_TO_BEDROCK_EXECUTE_PREP = SKILLS / "llm-to-bedrock" / "references" / "execute-prep.md"  # Phase B
 REPORT_GENERATOR = PLUGIN_ROOT / "agents" / "llm2bedrock-report-generator.md"
 DESIGN_FIXTURES = sorted((PLUGIN_ROOT / "fixtures" / "aws-design-ai").glob("*/aws-design-ai.json"))
 
@@ -63,33 +56,6 @@ def _read(path: Path) -> str:
 
 def _section(text: str, start: str, end: str) -> str:
     return text.split(start, 1)[1].split(end, 1)[0]
-
-
-# --------------------------------------------------------------------------- (a) design-ai.md
-
-
-@pytest.mark.parametrize("skill", sorted(DESIGN_AI_FILES))
-def test_design_ai_derives_the_selector_from_clarify_and_discloses_the_runtime_assumption(skill: str) -> None:
-    text = _read(DESIGN_AI_FILES[skill])
-    assert "Step 0.8" in text, f"{skill}: design-ai.md has no Step 0.8 endpoint-selection step"
-    for token in (
-        "ai_constraints.mantle_requirements",
-        "mantle_requirement",
-        "endpoint_assumption",
-        ASSUMPTION_PREFIX.strip(),
-        "re-run Clarify",
-    ):
-        assert token in text, f"{skill}: design-ai.md lacks {token!r}"
-    step08 = _section(text, "Step 0.8", "## Part 1")
-    assert "mantle_only_model_or_api" in step08 and "catalog" in step08, (
-        f"{skill}: Step 0.8 must say mantle_only_model_or_api is catalog-derived"
-    )
-    assert "in_region_processing" in step08 and "ai-openai-to-bedrock.md" in step08, (
-        f"{skill}: Step 0.8 must keep in_region_processing on the CRIS-only gate"
-    )
-    assert "no Mantle path" in step08 and "capability_gaps" in step08, (
-        f"{skill}: Step 0.8 must define the outcome for a matched entry on a source with no Mantle path"
-    )
 
 
 # --------------------------------------------------------------------------- (b) schema docs
@@ -127,14 +93,18 @@ def test_generate_echoes_the_requirement_or_the_assumption(doc: str) -> None:
 
 
 def test_llm_to_bedrock_skill_explains_how_a_mantle_requirement_is_learned() -> None:
-    text = _read(LLM_TO_BEDROCK_SKILL)
-    policy = _section(text, "## Endpoint policy (bedrock-runtime default)", "## Phase A")
-    for token in ("ai_constraints.mantle_requirements", "Q22b", "Q10.5", "mantle_signals", "mantle_requirement", "endpoint_assumption"):
+    text = _read(LLM_TO_BEDROCK_EXECUTE)
+    policy = _section(text, "## Endpoint policy (bedrock-runtime default)", "## Phase C — Execute")
+    # Assess is bedrock-migration-assessment, whose only Clarify is the AI-only flow (Q10.5);
+    # the gcp-to-aws full-flow question Q22b is not part of this skill any more.
+    for token in ("ai_constraints.mantle_requirements", "Q10.5", "clarify-ai-only.md", "mantle_signals", "mantle_requirement",
+                  "endpoint_assumption"):
         assert token in policy, f"llm-to-bedrock Endpoint policy lacks {token!r}"
+    assert "Q22b" not in policy
     context = _section(text, "### The context block", "### C0 — Run-context gate")
     assert "Endpoint basis:" in context, "context block has no 'Endpoint basis:' line"
     assert "C6" in context.split("Endpoint basis:")[1][:400], "Endpoint basis line must scope itself to the C6 dispatch"
-    b1 = _section(text, "### B1 — Read Assess outputs", "### B2")
+    b1 = _section(_read(LLM_TO_BEDROCK_EXECUTE_PREP), "### B1 — Read Assess outputs", "### B2")
     assert "mantle_requirement" in b1 and "endpoint_assumption" in b1, "B1 must extract both fields from bedrock_models[]"
 
 

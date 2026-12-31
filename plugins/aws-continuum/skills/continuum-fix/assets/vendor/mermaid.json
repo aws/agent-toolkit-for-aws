@@ -1,0 +1,10 @@
+{
+  "name": "mermaid",
+  "version": "13.0.0",
+  "license": "MIT",
+  "file": "mermaid.min.js",
+  "fileSha256": "bf855332d909c8a5ec994c173e012110dea009ff1fc5d562cd736a76d4971bc5",
+  "source": "dist/mermaid.min.js from the npm package mermaid@13.0.0, copied byte for byte",
+  "tarball": "https://registry.npmjs.org/mermaid/-/mermaid-13.0.0.tgz",
+  "tarballIntegrity": "sha512-0Uk8PJOpT+swi1Pl+tuja0rpeBFNpC8KXNQwFqyBvggxR3ywmM6fA4JJDSJCTjFvPHSjlly7dsuedjHZR4GGIQ=="
+}

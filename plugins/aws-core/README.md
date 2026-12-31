@@ -7,7 +7,7 @@ The primary plugin for the Agent Toolkit for AWS. This plugin gives your AI codi
 ### Claude Code
 
 ```
-/plugin install aws-core@claude-plugins-official
+/plugin install aws-core@anthropic-plugin-directory
 /reload-plugins
 ```
 
@@ -20,6 +20,16 @@ codex plugin marketplace add aws/agent-toolkit-for-aws
 ```
 
 Then launch Codex and run `/plugins` to browse and install the **aws-core** plugin.
+
+### Kiro
+
+Install it from [kiro.dev/powers](https://kiro.dev/powers/#aws-core). Or, in the Kiro IDE, open the **Powers** panel, choose **Add power from GitHub**, and enter:
+
+```
+https://github.com/aws/agent-toolkit-for-aws/tree/main/plugins/aws-core
+```
+
+The power adds the AWS MCP Server, the skills, and the AWS agent rules as steering.
 
 ## What's included
 
@@ -39,9 +49,7 @@ This plugin includes the following default skills:
 | Skill | Description |
 |-------|-------------|
 | billing-and-cost-management | Analyze, monitor, and optimize AWS costs |
-| aws-sdk-js-v3-usage | Best practices for the AWS SDK for JavaScript v3 |
-| aws-sdk-python-usage | Best practices for the AWS SDK for Python (boto3) |
-| aws-sdk-swift-usage | Best practices for the AWS SDK for Swift |
+| aws-sdk-usage | Write and review application code that uses the AWS SDKs for Java 2.x, Python (boto3), JavaScript v3, and Swift |
 | aws-serverless | Build serverless applications on AWS |
 | bedrock | Build with Amazon Bedrock foundation models |
 | cdk | Define and manage AWS infrastructure with CDK and CloudFormation |
@@ -50,10 +58,12 @@ This plugin includes the following default skills:
 | containers | Run containerized workloads on AWS |
 | storage | Store and manage data with AWS storage services |
 | aws-cdk-blocks | Start an app with AWS CDK Blocks (formerly AWS Blocks), or add it to an existing project |
+| aws-amplify | Deploy and host websites and web apps with AWS Amplify, with a backend, sign-in and data |
 | aws-emulator | Run AWS service APIs locally with AWS Emulator and check whether an app works on it |
 | aws-database | Route any AWS database task to the right service and skill |
 | aws-well-architected-review | Review a workload against the Well-Architected Framework across all six pillars |
 | aws-investigation | Investigate an AWS account from evidence: deployed artifacts, multi-service logs, and data |
+| aws-app-monetization | Set up pricing, plans, metering and billing for an app with paying end users using AWS App Monetization |
 
 ### Rules files
 

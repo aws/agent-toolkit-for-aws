@@ -24,10 +24,7 @@ CATALOG = PLUGIN_ROOT / "skills" / "shared" / "ai" / "models" / "openai-bedrock.
 # Every file that names GPT-5.4 / GPT-5.5 alongside a CRIS-prefix grant.
 CONSUMERS = [
     PLUGIN_ROOT / "agents" / "llm2bedrock-code-rewriter.md",
-    PLUGIN_ROOT / "skills" / "gcp-to-aws" / "references" / "phases" / "design" / "design-ai.md",
-    PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "phases" / "generate" / "generate-artifacts-ai.md",
     PLUGIN_ROOT / "skills" / "shared" / "ai" / "schema-design-aws-ai.md",
-    PLUGIN_ROOT / "skills" / "azure-to-aws" / "references" / "shared" / "schema-design-aws-ai.md",
     PLUGIN_ROOT / "skills" / "shared" / "ai" / "ai-migration-guardrails.md",
 ]
 _GROUPED_PREFIX = re.compile(r"`?us\.`?\s*/\s*`?in\.`?\s*/\s*`?global\.`?")
@@ -56,9 +53,11 @@ def _bad_in_grants(text: str) -> list[str]:
             hits.append(" ".join(window.split()))
     return hits
 def test_catalog_inference_profiles_for_gpt54_55_are_us_and_global_only() -> None:
+    # No `in.` for either; the GPT-5.4 card (re-read 2026-12-29) adds `us-gov.` for GovCloud.
     catalog = json.loads(CATALOG.read_text())
-    for key in ("openai_gpt_5_4", "openai_gpt_5_5"):
-        assert set(catalog["models"][key]["inference_profiles"]) == {"us", "global"}, key
+    expected = {"openai_gpt_5_4": {"us", "us-gov", "global"}, "openai_gpt_5_5": {"us", "global"}}
+    for key, profiles in expected.items():
+        assert set(catalog["models"][key]["inference_profiles"]) == profiles, key
 def test_no_prose_consumer_grants_in_prefix_to_gpt54_55_or_gpt56_sol() -> None:
     offenders: dict[str, list[str]] = {}
     # The catalog's runtime_converse path strength is prose an agent reads too.

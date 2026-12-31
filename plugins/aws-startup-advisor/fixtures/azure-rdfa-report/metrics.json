@@ -9,7 +9,7 @@
       "Service": "Virtual Machines",
       "Metric": "Percentage CPU",
       "MetricAggregate": "Average",
-      "MetricTimeGrain": "PT1H",
+      "MetricTimeGrain": "1:00:00",
       "MetricMeasure": "Average",
       "MetricPercentile": 42.3,
       "MetricValue": 18.1,
@@ -27,7 +27,7 @@
       "Service": "Virtual Machines",
       "Metric": "Available Memory Bytes",
       "MetricAggregate": "Average",
-      "MetricTimeGrain": "PT1H",
+      "MetricTimeGrain": "1:00:00",
       "MetricMeasure": "Average",
       "MetricPercentile": 0,
       "MetricValue": 0,
@@ -46,6 +46,8 @@
       "Metric": "Percentage CPU",
       "MetricPercentile": 0,
       "MetricCount": 0,
+      "MetricTimeGrain": "01:00:00",
+      "MetricTotalCount": 744,
       "MetricError": false
     },
     {
@@ -58,6 +60,64 @@
       "Metric": "Percentage CPU",
       "MetricPercentile": 0,
       "MetricCount": 720,
+      "MetricTimeGrain": "01:00:00",
+      "MetricTotalCount": 744,
+      "MetricError": false
+    },
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/disks/vm-web-01_DataDisk_0",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-app",
+      "Name": "vm-web-01_DataDisk_0",
+      "Location": "eastus",
+      "Service": "Managed Disk",
+      "Metric": "Composite Disk Read Operations/sec",
+      "MetricPercentile": 2200.5,
+      "MetricCount": 720,
+      "MetricTimeGrain": "01:00:00",
+      "MetricTotalCount": 744,
+      "MetricError": false
+    },
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/disks/vm-web-01_DataDisk_0",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-app",
+      "Name": "vm-web-01_DataDisk_0",
+      "Location": "eastus",
+      "Service": "Managed Disk",
+      "Metric": "Composite Disk Write Operations/sec",
+      "MetricPercentile": 1100.25,
+      "MetricCount": 720,
+      "MetricTimeGrain": "01:00:00",
+      "MetricTotalCount": 744,
+      "MetricError": false
+    },
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/disks/vm-web-01_DataDisk_0",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-app",
+      "Name": "vm-web-01_DataDisk_0",
+      "Location": "eastus",
+      "Service": "Managed Disk",
+      "Metric": "Composite Disk Read Bytes/sec",
+      "MetricPercentile": 157286400,
+      "MetricCount": 720,
+      "MetricTimeGrain": "01:00:00",
+      "MetricTotalCount": 744,
+      "MetricError": false
+    },
+    {
+      "ID": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-app/providers/Microsoft.Compute/disks/vm-web-01_DataDisk_0",
+      "Subscription": "contoso-prod",
+      "ResourceGroup": "rg-app",
+      "Name": "vm-web-01_DataDisk_0",
+      "Location": "eastus",
+      "Service": "Managed Disk",
+      "Metric": "Composite Disk Write Bytes/sec",
+      "MetricPercentile": 41943040,
+      "MetricCount": 720,
+      "MetricTimeGrain": "01:00:00",
+      "MetricTotalCount": 744,
       "MetricError": false
     },
     {
@@ -70,6 +130,8 @@
       "Metric": "cpu_used",
       "MetricPercentile": 1.8,
       "MetricCount": 720,
+      "MetricTimeGrain": "1:00:00",
+      "MetricTotalCount": 744,
       "MetricError": false
     }
   ]

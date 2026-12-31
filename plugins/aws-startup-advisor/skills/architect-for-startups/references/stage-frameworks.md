@@ -6,7 +6,7 @@
 
 **Hard constraints**:
 
-- Zero server management — Lambda or ECS Express Mode only
+- Zero server management — Lambda or ECS Express Mode only, or AWS Amplify for a web app that passes the [AWS Amplify gate](vendored/amplify/amplify-gate.md)
 - Match compute to how the team develops locally: if they're already containerized, deploy containers. If not, Lambda is simpler.
 - No custom VPC (Lambda, DynamoDB, S3 don't need one)
 - No Multi-AZ (you have zero users)
@@ -69,7 +69,7 @@
 - ECS with EC2 for steady-state workloads where Fargate cost exceeds EC2 + SP
 - RDS Proxy for Lambda → RDS connection pooling
 - WAF if handling sensitive data or seeing abuse
-- SOC2 prep (GuardDuty + Security Hub + Config)
+- SOC2 prep (Security Hub + Config; GuardDuty with AI Protection is already on from day one)
 - Blue/green or canary deploys
 
 **Trigger to graduate**: 100K+ users, >15 engineers, need dedicated platform team, multi-region requirements.

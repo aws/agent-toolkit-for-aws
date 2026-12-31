@@ -84,7 +84,7 @@ _postconditions:
    **Do NOT delete anything Generate wrote.** An earlier version of this
    guard deleted a named subset of Generate's output files (`baseline.tf`,
    `variables.tf`, etc.) on the theory that only those exact filenames are
-   "purely generated." That is false: `generate-terraform.md` tells users to
+   "purely generated." That is false: `generate-terraform-finish.md` tells users to
    fill in `terraform.tfvars`, and per its Step 11 header/opt-out
    instructions users are told to hand-edit `baseline.tf` (replace
    placeholder contact emails) and `variables.tf` (comment out blocks to
@@ -101,8 +101,10 @@ _postconditions:
    represent is never modified, deleted, or archived by workshop re-entry.
 
    Reaching the Decision gate afterward with a stale execution pack still on
-   disk is fine: `validate-heroku-migration-report.py --mode decision`
-   determines "pre-execution" from `.phase-status.json`'s own
+   disk is fine: the Decision gate's two-command validation
+   (`$PLUGIN_ROOT/scripts/validate-migration-report.py --profile heroku --mode decision`
+   plus `<SKILL_BASE>/scripts/validate-heroku-migration-report.py --mode decision`,
+   both `REPORT_OK`) determines "pre-execution" from `.phase-status.json`'s own
    `phases.generate` value (reset to `"pending"` by this guard above), not
    from whether `terraform/`/`generation-*.json` happen to exist on disk —
    see that validator's decision-mode check. A prior cycle's execution pack

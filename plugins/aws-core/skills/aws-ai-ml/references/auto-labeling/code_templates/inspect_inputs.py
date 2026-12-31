@@ -26,19 +26,12 @@ from sagemaker.core import Attribution, set_attribution
 
 set_attribution(Attribution.SAGEMAKER_AGENT_PLUGIN)
 
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators import (
-    print_client_reads,
-    report_client_read,
-)
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators.inspect import (
-    inputs as inspect_input,
-)
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators.inspect import task as detect_task
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators.inspect import (
-    taxonomy as taxonomy_gate,
-)
-from sagemaker.ai_registry.data_preparer.auto_labeling.operators.job import register
 from sagemaker.ai_registry.data_preparer.exceptions import DataPreparerOperatorError
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators import print_client_reads, report_client_read
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators.inspect import task as detect_task
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators.job import register
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators.inspect import inputs as inspect_input
+from sagemaker.ai_registry.data_preparer.auto_labeling.operators.inspect import taxonomy as taxonomy_gate
 
 print_client_reads()
 
@@ -71,17 +64,28 @@ if CORPUS or SEED:
 # Cell 3: Task type (Step 0.5) - from the spec and a seed sample; the decision is in the output
 if SPEC or TASK_SAMPLE:
     spec_text = ""
-    if SPEC:
-        with open(SPEC, encoding="utf-8") as fh:
-            spec_text = fh.read()
     sample = []
+    skipped = 0
+    try:
+        if SPEC:
+            with open(SPEC, encoding="utf-8") as fh:
+                spec_text = fh.read()
+        if TASK_SAMPLE:
+            with open(TASK_SAMPLE, encoding="utf-8") as fh:
+                for line in fh:
+                    if len(sample) >= SAMPLE_SIZE:
+                        break
+                    if not line.strip():
+                        continue
+                    try:
+                        sample.append(json.loads(line))
+                    except json.JSONDecodeError:
+                        skipped += 1  # a single bad sample line must not abort detection
+    except (OSError, UnicodeDecodeError) as e:
+        sys.exit(f"detect_task_type: could not read an input file: {e}. Check the SPEC / TASK_SAMPLE paths.")
+    if skipped:
+        print(f"warning: skipped {skipped} malformed sample line(s)", file=sys.stderr)
     if TASK_SAMPLE:
-        with open(TASK_SAMPLE, encoding="utf-8") as fh:
-            for i, line in enumerate(fh):
-                if i >= SAMPLE_SIZE:
-                    break
-                if line.strip():
-                    sample.append(json.loads(line))
         report_client_read("detect_task_type", len(sample))
     detection = detect_task.detect(spec_text, sample)
     _write(DETECT_OUT, json.dumps(detection.to_json(), indent=2))

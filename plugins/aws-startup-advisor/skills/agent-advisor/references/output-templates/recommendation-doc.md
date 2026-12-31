@@ -62,7 +62,14 @@ more.>
 
 ## 8. AgentCore services to enable
 
-<final service list from confirm.json, with why each; note which are free.>
+<final service list from confirm.json, with why each; note which are free. When the list
+includes `memory` or `gateway`: both encrypt at rest with an AWS-owned key by default; when
+`compliance` names any framework other than `none`, add one line per service: Memory takes a
+customer-managed KMS key only at creation (`UpdateMemory` has no key field; Security Hub
+control BedrockAgentCore.3 checks it), and Gateway takes one at creation or later through
+`UpdateGateway` (Security Hub control BedrockAgentCore.4 checks it); when compliance is
+`none`, say the AWS-owned key is the recommendation and no customer-managed key is
+configured.>
 
 ## 9. Bedrock model
 
@@ -72,12 +79,40 @@ invocation/CRIS ID or TODO, joint-decision reasoning, compatibility groups, arch
 State that runnable account access is established only when the live probe passed. For migrate,
 include "see the llm-to-bedrock skill for pricing".>
 
+## 9b. Bedrock security posture (model-bearing units only — omit entirely when no unit calls a model)
+
+<The Bedrock security controls recommended for every model-bearing unit, per
+`references/vendored/ai/ai-security-core.md`, keyed to the run's `compliance` answer (read from
+`answers.json`; no new `design.json` field). Baseline
+(recommended on every model-bearing recommendation): a Bedrock Guardrail with a prompt-attack filter,
+model-invocation logging to a KMS-encrypted sink, and a per-principal token budget + throttle on the
+Bedrock spend (free). When `compliance` names a framework (anything other than `none`): add the
+managed-PII/PHI filter, `bedrock-runtime` VPC interface endpoints, a customer-managed KMS key on the
+guardrail and AgentCore memory, invocation-logging retention, and — when EU users or GDPR are in scope —
+the EU AI Act obligations and the NIST AI RMF / ISO 42001 crosswalk (Parts 7–8). State that the
+generated POC's IAM is intentionally unconditioned (the `iam_policy.py` CLI emits no
+`bedrock:GuardrailIdentifier` pin) and that private-beta/production readiness requires creating the
+Guardrail and enforcing it per Part 4 — **IAM-pinned on the native `converse`/`invoke` paths** (the
+Allow `ArnLike` + its paired `ArnNotLike` Deny + an `ApplyGuardrail` grant) and **applied with the
+`ApplyGuardrail` API in application code on the `messages` / OpenAI-compatible / `mantle_*` paths**,
+where the `GuardrailIdentifier` key is not honoured — so a call that omits the guardrail fails closed.
+The Maturity and launch readiness section lists a model-bearing Guardrail as a required control
+(`references/decision-refs/maturity-readiness.md`). One paragraph; do not restate the full control table.>
+
 ## 10. Cost magnitude
 
 <When estimate.json.model_spend_dominates is true, the first sentence of this section is "Model spend dominates: about N% of the estimated monthly cost" (N = 100 × model_share_of_total) and name the token levers from cost-levers.md (model tier routing, prompt caching, batch inference) before the table.>
 
+<Only when estimate.json.model_spend_dominates is true or the user asked to cap or govern AI spend: one awareness sentence that Amazon Bedrock Gateway (per-user and per-group dollar spend limits on model requests) and smart routing in Amazon Bedrock are in gated preview for select customers, linking https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-bedrock-gateway-smart-routing-gated-preview/. Never recommend either as the pick, never put a saving or price for them in the band or the table, and do not replace the model tier routing lever with them.>
+
 <Build paths (estimate.json exists): the band + assumptions + "order-of-magnitude" disclaimer; note that per-unit breakdown and cost drivers are detailed in estimate.json.
 Migrate (estimate.json exists): present the per-unit target-state bands + breakdown from estimate.json. ALSO note that precise TCO comparison and current-spend delta are produced by the migration plugins. Do NOT invent a dollar band for anything estimate.json lacks (e.g., if Estimate failed, or for add_capabilities which bypasses Estimate).>
+
+<Build paths, last line of the section: one sentence that the POC and the first months of
+run-rate are what AWS Activate credits exist for — if the founder has not applied, the
+`prefill-aws-activate-credits-application` skill stages the application from their answers;
+if they have credits, the Cost magnitude band is what the credits draw down. Never a dollar
+figure for the credits and never a row in the estimate.>
 
 ## 11. Next steps
 

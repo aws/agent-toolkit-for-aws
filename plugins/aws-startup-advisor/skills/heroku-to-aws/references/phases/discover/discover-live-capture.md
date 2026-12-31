@@ -109,6 +109,8 @@ account's pipelines/spaces from rows 9 and 11.
 | 11 | `heroku spaces --json`                       | `spaces.json`                 | account (empty result is normal — most startups have no spaces)                                                                                               |
 | 12 | `heroku spaces:info -s <space> --json`       | `space-<space>.json`          | per space from row 11                                                                                                                                         |
 | 13 | `heroku spaces:peerings -s <space> --json`   | `space-peerings-<space>.json` | per space from row 11                                                                                                                                         |
+| 14 | `heroku spaces:trusted-ips -s <space> --json` | `space-trusted-ips-<space>.json` | per space from row 11 (the inbound allowlist on the space router; the normal value is Heroku's default `0.0.0.0/0`, plus `::/0` on Fir, which means unrestricted)                        |
+| 15 | `heroku spaces:vpn:connections -s <space> --json` | `space-vpn-<space>.json`   | per space from row 11 (Cedar only; `skipped` when the command is unavailable)                                      |
 
 Text captures use the `.out` extension (not `.txt`) so they can never collide with
 the phase's `_forbids_files: "*.txt"` scope boundary, regardless of how a host

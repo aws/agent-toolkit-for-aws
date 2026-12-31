@@ -1,0 +1,39 @@
+# Backend Local Development
+
+The local stack needs Docker or Finch running (`container_runtime_not_found` otherwise): don't install it yourself unless the user asks; offer the cloud `preview` backend. `local init --type fullstack` scaffolds the project, and `local backend add` gives an existing app a backend; without `--type` it is `frontend-only`, and `--force` overwrites `amplify.jsonc`, so only with the user's go-ahead.
+
+The local stack is one Docker container (gateway, Postgres, auth) plus a Mailpit mail catcher, managed with `aws amplifygen3 local ...`. The day-to-day loop is [The usual workflow](backend-start.md#the-usual-workflow); for deploying, see [backend-deploy.md](backend-deploy.md).
+
+## Prerequisites
+
+- **Docker or Finch running.** Every command touching the stack uses it. `local` backend commands need no host `psql`, `pg_dump` or Node: the CLI runs the Postgres client inside the running stack's container. Docker is the default. For Finch, set `AWS_AMPLIFY_CONTAINER_RUNTIME=finch` or `"containerRuntime": "finch"` in `amplify.local.json`; any other value fails with `unsupported_container_runtime`. `local run` first checks for the runtime's command (`docker` or `finch`) on `PATH` and a working `info`; if either fails it stops with `container_runtime_not_found` ("Docker is not installed or not on PATH." or "Docker is installed but not running: ..."; Finch likewise), and its `resolution` names the other runtime when that one is on `PATH`, with the switch to it. On Linux, Finch runs as root, so the `finch` on `PATH` must run `sudo -E finch`: a plain `sudo` drops the database password the CLI passes in the environment, and the stack exits at boot.
+- **Registry access for the first `local run`**, which pulls the local backend image ([local run](backend-local-run.md), step 2). Later runs work offline for up to 7 days after the image was last verified. `local init` reaches only your npm registry (the SDK install); the other `local` commands need no network.
+- Node and a package manager only for the frontend half of `local run`.
+- Run every `local` command from the project directory (the one holding `amplify.local.json`). Only `local init` takes `--app`; only it and `local backend add` take `--config`.
+
+**If Docker is missing or not running** (`container_runtime_not_found`, `docker: command not found`), finish what works without it (`local init` makes no Docker calls), then keep the answer to what gets the user running: install Docker Desktop (https://docs.docker.com/get-docker/), or start it, then run `aws amplifygen3 local run` in the project directory. Where Docker Desktop is not an option, Finch works too (`finch vm start`, then the command with `AWS_AMPLIFY_CONTAINER_RUNTIME=finch`). When the `resolution` says Finch is running, re-run with the switch it names: nothing needs installing. Don't install Docker or another container runtime yourself unless the user asks: it is system software on their machine. Don't reach around a missing one either (another `PATH`, `DOCKER_HOST` or socket): the user's own shell can't run a stack started that way. Offer instead, warmly: to walk them through installing it, to start the stack once Docker runs, or to use the `preview` backend in the cloud, which needs no Docker. For example: "I can walk you through installing Docker, or set this up in the cloud instead." Leave the endpoint, keys, migrations, grants and policies until the stack runs: they are not the next step.
+
+The cloud option creates a real app and backend in the user's AWS account, so it is their choice. If they take it: `deploy` once, then put the deployment's `AMPLIFY_BACKEND_URL` and `AMPLIFY_BACKEND_PUBLISHABLE_KEY` (`aws amplifygen3 backend info -e <env> --output json` gives both, as `BackendUrl` and `PublishableKey`) in the app's local env file (`.env.local` for Next.js), and run the dev server. Schema changes reach that backend only through `deploy`, so each migration is a full deploy. For browser sign-in from the dev server, add its origin (such as `http://localhost:3000`) to `trustedOrigins` in `amplify.jsonc` `backend.auth`, beside `"emailAndPassword": {"enabled": true}` (a block without it turns password sign-in off), and deploy. Keep that localhost origin off production with an `env.production.backend.auth` of its own: a whole block, the root one without the localhost origin, `"emailAndPassword": {"enabled": true}` included ([backend-auth-config.md](backend-auth-config.md)). The deployed site's own `Visit:` origin needs no entry: each deployment gives its environment's backend that environment's domains ([backend-auth-config.md](backend-auth-config.md)).
+
+## local init
+
+```bash
+aws amplifygen3 local init --type fullstack [--app <name>] [--config <path>] [--force] [--skip-install]
+```
+
+- Run it inside the app. For a new app, create it with its framework's tool first: `create-next-app` and similar tools refuse a folder `local init` has written to. A folder with no app (no `package.json` or `index.html`) gets no `deploy` block, with the warning `This folder has no app (no package.json or index.html), so 'aws amplifygen3 deploy' will fail until you add one and run 'aws amplifygen3 local init' again.` For a plain HTML site (an `index.html`, no `package.json`), `--type fullstack` writes a `deploy` block that builds nothing and publishes `public/`, and without a backend it writes none ([getting-started.md](getting-started.md#framework-adapters)).
+- `--app` defaults to an existing `name`, then the directory name. `--config <path>` scaffolds next to that file; run every other `local` command from that directory.
+- With a `package.json` it adds `@aws-amplifygen3/backend-client-js`, `auth-js`, `postgrest-js` and `db-js` with the package manager the lock file names (`data.client_sdk` reports it); `--skip-install` leaves `package.json` alone.
+- Commit what it writes except `.secrets/` and `amplify.local.json` (this machine's local state: the project name, ports and URLs), which it adds to `.gitignore`: [project files](backend-start.md#project-files).
+- **Without `--type` it is `frontend-only`**, so a re-run without it (`--force` included) in a backend project comments the `backend` block out (it warns): pass the type again.
+- A re-run keeps the values in `amplify.jsonc`'s `name`, `env`, `deploy` and `backend` (keys you added inside them too) but rewrites the file: your comments and any other top-level key are dropped, root `routes` included ([core-routes.md](core-routes.md); `env.<name>.routes` stays), so copy `routes` back after it. It keeps an existing `amplify.local.json` and writes no auth settings. Whether its `project.name` (which names the Docker container and volumes) follows a new app name depends on the CLI version, so read the stack's name from `amplify.local.json`. **`--force`** rewrites `amplify.jsonc` from scratch: edits are lost, `backend.auth` included, and the name becomes `--app` or the directory name, so a later `deploy` can target another app. With a backend it also regenerates `amplify.local.json`. Use it only with the user's go-ahead.
+
+## local backend add
+
+```bash
+aws amplifygen3 local backend add [--config <path>] [--skip-install]
+```
+
+- Gives an existing app a backend: the same as `local init --type fullstack`, with only `--config` and `--skip-install`. A `backend` block already in the file, active or commented out, keeps its content, so a second run is safe. It rewrites the file as a `local init` re-run does, root `routes` and comments dropped ([above](#local-init)). On success `data.type` is `fullstack`.
+- It needs `amplify.jsonc` (or the `--config` file): without one it fails `not_initialized` and writes nothing. Use `local init` for a new app.
+- It changes only local files. To create the backend in the cloud, with `deploy` or `app edit --backend add`: [Add a backend](backend-add.md).

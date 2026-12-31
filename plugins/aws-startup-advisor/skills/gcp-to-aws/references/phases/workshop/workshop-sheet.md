@@ -48,8 +48,9 @@ Show knob → current value. Invite confirm-or-change per row.
 
 **Region / pricing honesty:**
 
-> Region repricing uses the us-east-1 pricing cache; regional deltas are noted
-> qualitatively.
+> Region repricing follows `pricing-mode.md` Step 0c: a measured Region rate where the file
+> has one, else the `region_multipliers` line or family factor (us-east-1 rates × factor, see
+> `region_note`); a row neither reaches stays on us-east-1 rates with a qualitative note.
 
 Actions (exactly one):
 

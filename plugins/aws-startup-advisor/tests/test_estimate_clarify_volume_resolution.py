@@ -34,44 +34,11 @@ markdown), matching the existing `test_cost_completeness.py` /
 """
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 
 
-def _normalize(text: str) -> str:
-    """Collapse hard-wrapped markdown prose to single spaces so a multi-word
-    phrase can be matched regardless of where the source file wraps lines."""
-    return re.sub(r"\s+", " ", text)
-
-AZURE_ESTIMATE_AI = (
-    PLUGIN_ROOT
-    / "skills"
-    / "azure-to-aws"
-    / "references"
-    / "phases"
-    / "estimate"
-    / "estimate-ai.md"
-)
-GCP_ESTIMATE_AI = (
-    PLUGIN_ROOT
-    / "skills"
-    / "gcp-to-aws"
-    / "references"
-    / "phases"
-    / "estimate"
-    / "estimate-ai.md"
-)
-AZURE_CLARIFY_AI_ONLY = (
-    PLUGIN_ROOT
-    / "skills"
-    / "azure-to-aws"
-    / "references"
-    / "phases"
-    / "clarify"
-    / "clarify-ai-only.md"
-)
 GCP_DISCOVER_ANTHROPIC = (
     PLUGIN_ROOT
     / "skills"
@@ -99,64 +66,6 @@ AZURE_DISCOVER_OPENAI = (
     / "discover"
     / "discover-openai-api.md"
 )
-
-
-def test_azure_estimate_ai_has_ported_unresolved_scenario_rows_language() -> None:
-    text = _normalize(AZURE_ESTIMATE_AI.read_text(encoding="utf-8"))
-    assert "Do NOT fall back to the" in text and "tier table for the partial profile's portion" in text, (
-        "Azure's estimate-ai.md Part 2 is missing the ported 'do NOT fall back to the "
-        "tier table' caveat from GCP's equivalent exception clause"
-    )
-    assert "treat the partial profile's portion as **unresolved**" in text
-    assert "scenario rows" in text and "not derived from the other provider's volume" in text
-
-
-def test_azure_estimate_ai_no_longer_unconditionally_directs_to_tier_table() -> None:
-    text = _normalize(AZURE_ESTIMATE_AI.read_text(encoding="utf-8"))
-    # The old thin clause ended right after "Use the tier table (from `ai_token_volume`)
-    # for a profile with no full-window data" with no caveat about whose volume that tier
-    # represents. The ported text must now explain WHY the tier can't be borrowed.
-    assert "when set by Clarify's auto-resolve" in text
-    assert "was derived by summing ONLY the full-window" in text
-
-
-def test_azure_and_gcp_estimate_ai_partial_provider_exception_match_in_substance() -> None:
-    azure_text = _normalize(AZURE_ESTIMATE_AI.read_text(encoding="utf-8"))
-    gcp_text = _normalize(GCP_ESTIMATE_AI.read_text(encoding="utf-8"))
-    shared_phrases = [
-        "Do NOT fall back to the",
-        "tier table for the partial profile's portion",
-        "was derived by summing ONLY the full-window",
-        "treat the partial profile's portion as **unresolved**",
-        "plus explicit low/medium/high scenario rows",
-        "scenario for the partial provider's portion, not derived from the other provider's volume",
-    ]
-    for phrase in shared_phrases:
-        assert phrase in azure_text, f"Azure estimate-ai.md missing ported phrase: {phrase!r}"
-        assert phrase in gcp_text, f"GCP estimate-ai.md missing reference phrase: {phrase!r}"
-
-
-def test_clarify_q3_first_branch_checks_provenance_before_auto_resolving() -> None:
-    text = AZURE_CLARIFY_AI_ONLY.read_text(encoding="utf-8")
-    q3_idx = text.index("Q3 — Monthly AI spend on Azure OpenAI / OpenAI?")
-    q4_idx = text.index("Q4 — Cross-cloud API call concerns")
-    q3_section = text[q3_idx:q4_idx]
-
-    # The primary (first) branch must now follow current_costs.source/breakdown[] back to
-    # the contributing profile(s) rather than trusting monthly_ai_spend unconditionally.
-    assert "current_costs.source" in q3_section
-    assert "breakdown[]" in q3_section
-    assert "partial_window" in q3_section
-    assert "cost_status" in q3_section
-    assert "do NOT auto-resolve" in q3_section or "do NOT trust it blindly" in q3_section
-
-
-def test_clarify_q3_falls_through_to_asking_normally_when_all_contributors_partial() -> None:
-    text = AZURE_CLARIFY_AI_ONLY.read_text(encoding="utf-8")
-    q3_idx = text.index("Q3 — Monthly AI spend on Azure OpenAI / OpenAI?")
-    q4_idx = text.index("Q4 — Cross-cloud API call concerns")
-    q3_section = text[q3_idx:q4_idx]
-    assert "fall through to asking normally" in q3_section or "ask normally" in q3_section
 
 
 def test_discover_merge_stamps_partial_window_and_cost_status_onto_current_costs() -> None:

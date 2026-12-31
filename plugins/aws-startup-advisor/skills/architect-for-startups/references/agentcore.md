@@ -50,9 +50,9 @@ Month 6+:    Add Memory, Gateway, Identity as specific needs emerge
 
 ### PoC to Production Pitfall
 
-The AgentCore CLI (`agentcore init` → `agentcore deploy`) is fast for prototyping but creates resources that are NOT in IaC. Startups frequently build on CLI-deployed agents for months, then face a painful migration when they need CI/CD.
+The AgentCore CLI (`agentcore create` → `agentcore deploy`) is fast for prototyping, and it deploys through an AWS CDK app generated in the project (`agentcore/cdk/`), so resources are CloudFormation-managed. The pitfall is where the project lives: startups often keep deploying from one laptop for months, then face a painful migration when they need CI/CD.
 
-**Rule**: If you expect to use AgentCore for more than 2 weeks, start with CDK from day one. The AgentCore Starter Toolkit provides CDK templates — use them.
+**Rule**: If you expect to use AgentCore for more than 2 weeks, commit the CLI project (including `agentcore/`) to git from day one and run `agentcore deploy` from CI. Extend the generated CDK app instead of creating resources by hand. The deprecated Starter Toolkit and its templates are not recommended.
 
 ## Credits Guidance
 
@@ -68,3 +68,4 @@ Only adopt AgentCore for these specific capabilities when you actually need them
 2. **Managed OAuth token lifecycle** — refresh tokens, secret rotation, multi-provider
 3. **Cross-session memory with automatic summarization** — LTM extraction is non-trivial to build
 4. **Built-in observability (OTel → X-Ray/CloudWatch)** — saves 1-2 weeks of instrumentation work
+5. **In-session action policy for a Strands agent (preview)** — Cedar (item 1) governs Gateway and Memory access. Strands Box, an open source sandbox in preview, adds Dogwood policies for commands, HTTP requests, and MCP tool calls inside the session microVM, limits file access through its profile's filesystem lists, and routes allowed requests through Gateway so the agent never holds tool credentials. Features can change before general availability. Opt in when you create the AgentCore CLI project, and verify that the Region supports Runtime platform version V2. [AWS announcement](https://aws.amazon.com/about-aws/whats-new/2026/12/agentcore-runtime-strands-box/), [developer guide](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-get-started-box.html)

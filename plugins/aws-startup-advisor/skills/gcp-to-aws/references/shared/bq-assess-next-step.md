@@ -94,7 +94,7 @@ Checklist, in this order:
 
 ## Migration script lines
 
-Emit these `echo` lines after the deferral comment block in `generate-artifacts-scripts.md`:
+Emit these `echo` lines after the deferral comment block in `generate-artifacts-scripts-data.md`:
 
 ```bash
 echo "BigQuery: AWS target deferred — specialist engagement required."

@@ -11,7 +11,7 @@ Don't assume ECS Express Mode is the answer. Choose based on your situation:
 | Your Situation                                | Best Target                                                     | Why                                                     |
 | --------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------- |
 | Simple API, low traffic, want PaaS simplicity | **ECS Express Mode**                                            | Closest to App Runner experience                        |
-| Spiky traffic, want $0 at idle                | **Lambda + API Gateway**                                        | If your app fits Lambda constraints (15 min, stateless) |
+| Spiky traffic, want $0 at idle                | **Lambda + API Gateway**                                        | If your app fits Lambda constraints (30 min, stateless) |
 | Already considering containers seriously      | **ECS Fargate (standard)**                                      | More control than Express Mode, same pricing            |
 | Source-code deploy (no Dockerfile)            | **Lambda** (repackage) or **Express Mode** (containerize first) | Express Mode requires container images                  |
 
@@ -70,7 +70,7 @@ Choose standard ECS Fargate instead if:
 
 Choose Lambda instead if:
 
-- Your app fits Lambda constraints (stateless, <15 min, <10GB memory)
+- Your app fits Lambda constraints (stateless, <30 min, <10GB memory)
 - Traffic is highly variable with long periods of zero requests
 - You want $0 baseline cost
 - You're willing to handle cold starts (or pay for provisioned concurrency)

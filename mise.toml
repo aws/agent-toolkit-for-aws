@@ -37,7 +37,8 @@ depends = ["lint:manifests", "lint:skill-parity", "lint:spec", "test:tools"]
 
 [tasks.security]
 description = "Run security scans"
-run = "gitleaks detect --source . --verbose"
+# Full history by default; CI narrows PRs to their commits via GITLEAKS_LOG_OPTS.
+run = 'gitleaks git . --redact --verbose --log-opts="${GITLEAKS_LOG_OPTS:---all --full-history --diff-filter=tuxdb --diff-merges=first-parent}"'
 
 [tasks.build]
 description = "Full build: lint + validate + security"

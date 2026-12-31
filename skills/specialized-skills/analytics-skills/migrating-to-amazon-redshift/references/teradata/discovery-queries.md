@@ -58,6 +58,28 @@ UNION ALL
 SELECT 'td_version|' || TRIM(InfoData) FROM DBC.DBCInfoV WHERE InfoKey = 'VERSION';
 ```
 
+**Capture the source system clock.** Redshift runs UTC; the Teradata DBS clock is usually local
+time on customer systems, and any `CURRENT_DATE`-driven ETL boundary shifts silently after
+migration (see `conversion-rules.md`). Session `SET TIME ZONE` does **not** change what
+`CURRENT_DATE` resolves to, so record the server value, not a session-adjusted one:
+
+`collection_meta.collected_at` above already records the source `CURRENT_TIMESTAMP`. Add the
+**date** as well, since that is what ETL boundary predicates resolve to — anchored to a 1-row
+catalog read for the same reason as the manifest:
+
+Cast through an explicit `FORMAT`. A bare `CAST(CURRENT_DATE AS VARCHAR(10))` renders the date in
+the session/system default date format, which on a stock system is `YY/MM/DD` — verified on
+Teradata 20.00.30.77, where it returns `26/09/21`, not `2026-09-21`. Capturing a session-dependent
+format defeats the purpose of the record and is inconsistent with the ISO `collected_at` beside it:
+
+```sql
+SELECT 'source_current_date|' || CAST(CAST(CURRENT_DATE AS DATE FORMAT 'YYYY-MM-DD') AS VARCHAR(10)) AS rec
+FROM DBC.DBCInfoV WHERE InfoKey = 'VERSION';
+```
+
+Store it as `collection_meta.source_current_date` (`YYYY-MM-DD`), beside `collected_at`, and carry
+it into the report: it is the value the source's `CURRENT_DATE` predicates resolved to at collection.
+
 ## Storage & skew
 
 ```sql
@@ -117,7 +139,9 @@ For the **conversion** phase, extract column and index detail per table, and the
 
 ```sql
 -- Columns (feeds data-type-mapping + DDL generation).  ? = one user database
-SELECT DatabaseName, TableName, ColumnName, ColumnType, ColumnLength,
+-- CharType: 1 = LATIN, 2 = UNICODE (verified); size the Kanji/GRAPHIC sets as UNICODE.
+-- ColumnLength is in BYTES of the server charset: a UNICODE VARCHAR(10) reports 20 (verified).
+SELECT DatabaseName, TableName, ColumnName, ColumnType, ColumnLength, CharType,
        DecimalTotalDigits, DecimalFractionalDigits, Nullable, DefaultValue, ColumnId
 FROM DBC.ColumnsV
 WHERE DatabaseName = ?            -- scope to user databases
@@ -136,6 +160,50 @@ Authoritative DDL comes from `SHOW` (dynamic — expand `<db>.<table>` from `dbc
 SHOW TABLE <db>.<table>;     -- canonical DDL (PI/PPI, COMPRESS, MULTISET, etc.)
 SHOW VIEW <db>.<view>;
 ```
+
+**Character-set profile** (feeds the `LATIN` rows of `data-type-mapping.md` → *Multibyte sizing*).
+Unlike everything else in this doc, this one **reads user data**: one full scan per table. Put every
+`CharType = 1` (`LATIN`) `CHAR`/`VARCHAR` column of a table into one `SELECT`, and agree the run with
+the DBA. Run it in a **UTF-8 session**: `teradatasql` connects in UTF8 by default (verified, `HELP
+SESSION` reports `Character Set` = `UTF8`); in BTEQ set the session charset to UTF8 before `.LOGON`.
+
+```sql
+-- One row per table: repeat the pair of expressions for each LATIN column, naming each alias
+-- after its column so every number maps back to one column.
+SELECT MAX(OCTET_LENGTH(TRIM(TRAILING FROM cust_name)))                               AS cust_name_max_utf8_bytes,
+       SUM(CASE WHEN REGEXP_SIMILAR(cust_name, '.*[^ -~].*', 'c') = 1 THEN 1 ELSE 0 END) AS cust_name_non_ascii_rows,
+       MAX(OCTET_LENGTH(TRIM(TRAILING FROM city)))                                    AS city_max_utf8_bytes,
+       SUM(CASE WHEN REGEXP_SIMILAR(city, '.*[^ -~].*', 'c') = 1 THEN 1 ELSE 0 END)      AS city_non_ascii_rows
+FROM <db>.<table>;
+```
+
+Verified on 20.00.30.77 with a `LATIN` `VARCHAR(10)` and a `LATIN` `CHAR(8)` holding `'José Peña'` /
+`'Málaga'` and `'Ann Lee'` / `'Boston'`: one row, `11, 1, 7, 1`. Do not split it into one
+`UNION ALL` branch per column: each branch scans the table again.
+
+Verified on 20.00.30.77 in a UTF8 session: `OCTET_LENGTH` of a `LATIN` value returns its UTF-8 byte
+count (`'café'` 5, `'ñäöü'` 8, `'a€b'` 5). On a `CHAR` column it returns twice the declared length
+whatever the data, so keep the `TRIM(TRAILING FROM …)`. The regular expression matches any character
+outside printable ASCII (space through `~`), so a tab or control character counts as non-ASCII too;
+that can only widen the target, never narrow it. Record both numbers per column in the conversion
+notes: `non_ascii_rows = 0` is what allows `n` (and `CHAR(n)`).
+
+**Temporal tables.** `TemporalProperty` is `'N'` on non-temporal tables, so filter on the temporal
+values rather than on NOT NULL. Any hit means every query against that table needs rewriting — even
+queries with no temporal syntax (see `temporal-tables.md`):
+
+```sql
+SELECT TRIM(DatabaseName) || '|' || TRIM(TableName) || '|' || TRIM(TemporalProperty) AS rec
+FROM DBC.TablesV
+WHERE DatabaseName = '<source_db>' AND TemporalProperty NOT IN ('N', ' ');
+```
+
+When that finds a temporal table, also record the system's **temporal qualifier**: it decides what a
+query with no temporal syntax returned on the source (`temporal-tables.md` → *Query qualifiers*).
+`HELP SESSION` (read-only) reports it in its `Temporal Qualifier` column; its default comes from the
+DBS Control field *Temporal Behavior* (Teradata docs). Verified on the shared 20.00.30.77 system: `ANSIQUALIFIER`.
+In disconnected mode, ask the DBA for the *Temporal Behavior* setting instead. Store it as
+`collection_meta.temporal_qualifier`.
 
 ## Workload signal
 
@@ -174,7 +242,11 @@ SELECT 'resusage' || '|' || TRIM(CAST(COUNT(*) AS BIGINT)) AS rec FROM DBC.ResUs
 ```
 
 Wrap each optional source as `{status, reason, row_count}` in the contract (below) rather
-than assuming it is present.
+than assuming it is present. For each of these *optional* sources (DBQL, ResUsage), keep the three
+views of availability in agreement: the source is in `collection_meta.available_sources` exactly
+when its `status` is `available`, which is exactly when `row_count > 0`, and only then is its stats
+block (`query_stats`, `resource_stats`) non-null. `ampusage` (`DBC.AMPUsageV`) is always present:
+it is listed in `available_sources` and fills `workload.cpu_io_by_user`, with no status wrapper.
 
 ## `inventory.json` contract
 
@@ -185,9 +257,10 @@ later. Optional workload sources are availability-wrapped.
 {
   "collection_meta": {
     "collected_at": "2026-06-24T03:00:00",
+    "source_current_date": "2026-06-24",
     "td_version": "20.00.30.77",
     "source_host": "<host>",
-    "available_sources": ["ampusage", "dbql"]
+    "available_sources": ["ampusage", "resusage"]
   },
   "system": { "amp_count": 24, "node_count": 2, "td_version": "20.00.30.77" },
   "storage": {
@@ -206,15 +279,17 @@ later. Optional workload sources are availability-wrapped.
   "workload": {
     "cpu_io_by_user": [{ "account": "$M", "user": "tester", "cpu_time": 0.0, "disk_io": 0.0 }],
     "query_log":     { "status": "unavailable", "reason": "DBQL logging off (0 rows)", "row_count": 0 },
-    "resource_usage":{ "status": "available",   "reason": "", "row_count": 0 },
+    "resource_usage":{ "status": "available",   "reason": "", "row_count": 12272 },
     "query_stats": null,
-    "resource_stats": null
+    "resource_stats": { "sample_count": 12272, "node_count": 2, "avg_cpu_busy_pct": 0.05, "max_cpu_busy_pct": 2.13 }
   }
 }
 ```
 
 | Field | Source | Notes |
 |-------|--------|-------|
+| `collection_meta.source_current_date` | `CURRENT_DATE` with an explicit `FORMAT` (*Capture the source system clock*) | `YYYY-MM-DD`; the date ETL boundary predicates resolved to on the source |
+| `collection_meta.temporal_qualifier` | `HELP SESSION` → `Temporal Qualifier` (*Temporal tables*) | only when a temporal table exists; e.g. `ANSIQUALIFIER`. Decides the implicit qualifier in `temporal-tables.md` |
 | `system.amp_count` | distinct `Vproc` in TableSizeV | parallelism driver for sizing |
 | `system.node_count` | best-effort | often null offline |
 | `storage.by_database[].is_system` | name allowlist | `DBC`, `TD*`, `TDaaS_*`, `Sys*`, … excluded from user storage |

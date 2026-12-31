@@ -136,7 +136,7 @@ def test_clarify_collects_usage_volume_as_an_unscored_input():
 
 
 def test_usage_volume_does_not_change_scores():
-    answers = {"session_duration": "15min_to_8hr", "traffic_pattern": "steady"}
+    answers = {"session_duration": "30min_to_8hr", "traffic_pattern": "steady"}
     volume = {"sessions_per_month": 50000, "input_tokens_per_session": 100000,
               "output_tokens_per_session": 5000}
     assert scoring.score({"answers": {**answers, "usage_volume": volume}}) == scoring.score(

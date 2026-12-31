@@ -1,0 +1,56 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadExactCriteria",
+      "Effect": "Allow",
+      "Action": "sagemaker:DescribeHubContent",
+      "Resource": [
+        "arn:aws:sagemaker:[REGION]:[ACCOUNT_ID]:hub/[HUB_NAME]",
+        "arn:aws:sagemaker:[REGION]:[ACCOUNT_ID]:hub-content/[HUB_NAME]/JsonDoc/[CRITERIA_NAME]",
+        "arn:aws:sagemaker:[REGION]:[ACCOUNT_ID]:hub-content/[HUB_NAME]/JsonDoc/[CRITERIA_NAME]/*"
+      ]
+    },
+    {
+      "Sid": "ListCriteriaVersions",
+      "Effect": "Allow",
+      "Action": "sagemaker:ListHubContentVersions",
+      "Resource": [
+        "arn:aws:sagemaker:[REGION]:[ACCOUNT_ID]:hub/[HUB_NAME]",
+        "arn:aws:sagemaker:[REGION]:[ACCOUNT_ID]:hub-content/[HUB_NAME]/JsonDoc/[CRITERIA_NAME]",
+        "arn:aws:sagemaker:[REGION]:[ACCOUNT_ID]:hub-content/[HUB_NAME]/JsonDoc/[CRITERIA_NAME]/*"
+      ]
+    },
+    {
+      "Sid": "ReadCriteriaOwnership",
+      "Effect": "Allow",
+      "Action": "sagemaker:ListTags",
+      "Resource": "arn:aws:sagemaker:[REGION]:[ACCOUNT_ID]:hub-content/[HUB_NAME]/JsonDoc/[CRITERIA_NAME]"
+    },
+    {
+      "Sid": "ImportCriteria",
+      "Effect": "Allow",
+      "Action": "sagemaker:ImportHubContent",
+      "Resource": [
+        "arn:aws:sagemaker:[REGION]:[ACCOUNT_ID]:hub/[HUB_NAME]",
+        "arn:aws:sagemaker:[REGION]:[ACCOUNT_ID]:hub-content/[HUB_NAME]/JsonDoc/[CRITERIA_NAME]",
+        "arn:aws:sagemaker:[REGION]:[ACCOUNT_ID]:hub-content/[HUB_NAME]/JsonDoc/[CRITERIA_NAME]/*"
+      ]
+    },
+    {
+      "Sid": "TagCriteriaAtImport",
+      "Effect": "Allow",
+      "Action": "sagemaker:AddTags",
+      "Resource": [
+        "arn:aws:sagemaker:[REGION]:[ACCOUNT_ID]:hub-content/[HUB_NAME]/JsonDoc/[CRITERIA_NAME]",
+        "arn:aws:sagemaker:[REGION]:[ACCOUNT_ID]:hub-content/[HUB_NAME]/JsonDoc/[CRITERIA_NAME]/*"
+      ]
+    },
+    {
+      "Sid": "ResolveAiRegistryHub",
+      "Effect": "Allow",
+      "Action": "sagemaker:ListHubs",
+      "Resource": "*"
+    }
+  ]
+}

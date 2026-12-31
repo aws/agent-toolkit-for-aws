@@ -39,6 +39,7 @@ Read from prompt context (forwarded from llm2bedrock-code-analyzer, llm2bedrock-
   - `behavior_deltas` — list of parameter-surface differences. The user ALREADY confirmed each one at the orchestration checkpoint; §9 applies the confirmed decisions.
   - `same_model_family` — exact unchanged model identity/version, checked centrally by `validate_result.py --schema analysis` before dispatch or cache reuse. Consume that validated value without deriving it again. Skip model adaptation only when true; always apply the confirmed target API/path changes. Opus 4.8 → 5.5 keeps adaptation and parameter checks.
   - `special_patterns` — `{streaming, function_calling, embeddings, vision}` booleans. Drives §8 examples to apply.
+- **`Image rows the user will fix:`** — optional context line naming the Bedrock image model ids of the plan's image rows. When it is present, the user was told at B4 that image-generation calls are not migrated and chose to fix them. §10 and §22 say what to do with such a call.
 - **From `llm2bedrock-prompt-evaluator`** (T2-4) — adapted prompts (if any) at `<repo>/.saws-migrate/eval-results/adapted_prompts.jsonl`. §10 step 2 injects these where applicable.
 - **`Confirmed behavior-delta decisions file (Read it):`** — a context line naming `<Phase results directory>/delta-decisions.json`. `Read` that file: a JSON array where each entry carries a behavior delta and the user's chosen resolution/option (`[]` = none). §9 applies these EXACTLY as decided.
 
@@ -473,6 +474,13 @@ If the orchestrator passed a non-empty `behavior_deltas` list (from llm2bedrock-
 While rewriting in §10, if you encounter a parameter modification that affects user-visible behavior (UI control / form / env var the user controls) but has NO confirmed decision in the `Confirmed behavior-delta decisions` block — or the analyzer emitted a delta with an unrecognized `delta_type` / `option_set_id` (version skew) — do NOT guess and do NOT invent a resolution. Apply the safe default: skip the change, leave the original code in place, add a TODO comment at the site, and record it in `notes` (and in `behavior_delta_decisions` with `source: "missing_confirmation_safe_default"`) so the user knows it needs a follow-up. The whole point is the orchestration checkpoint owns these decisions — this agent only applies them.
 
 # 10. Rewrite each file
+
+**Image-generation calls are not migrated.** When your context carries `Image rows the user will fix:`, do not migrate a call to the source provider's image-generation API (for example `images.generate`, `images.edit` or `generate_images`) to Bedrock: preflight did not verify access to the image model, and no agent evaluates image output. Rewrite the rest of the file as usual, and handle the image call by lane:
+
+- **Source SDK removed (the boto3 lanes):** replace the call with an explicit error in the file's language, for example `raise NotImplementedError("image generation is not migrated: move this call to <image row's aws_model_id>")`, and remove the source-SDK import it needed, so the rest of the file still loads.
+- **Source SDK kept (`mantle`, `runtime_openai`, `runtime_messages`):** leave the call as it is. It now reaches the Bedrock endpoint through the shared client and fails there.
+
+Either way, add `image_calls_left: <file>:<line>` (comma-separated when there are several) to `notes`. Do not word that entry as a failure: the user chose this at B4.
 
 For EACH file in the `files_to_modify` list from llm2bedrock-code-analyzer:
 
@@ -943,7 +951,7 @@ The `--force` fallback handles `.venv` / `node_modules` that confuse `git worktr
 grep -rl "from openai\|import openai\|require.*openai\|from anthropic\|import anthropic\|from google\.generativeai\|import google\.generativeai\|from google\.genai\|import google\.genai\|from cohere\|import cohere" . --include="*.py" --include="*.js" --include="*.ts" | grep -v node_modules | grep -v __pycache__ || echo "CLEAN: No source SDK references found"
 ```
 
-If any files still contain source SDK references, fix them before proceeding. Test directories are NOT excluded from this scan on purpose: the source SDK package is being removed from the manifest, so a leftover `import openai` in a customer test means `pytest` ImportErrors on the customer's machine — §18.0 should have migrated those tests; if one appears here, go back and fix it.
+If any files still contain source SDK references, fix them before proceeding. Test directories are NOT excluded from this scan on purpose: the source SDK package is being removed from the manifest, so a leftover `import openai` in a customer test means `pytest` ImportErrors on the customer's machine — §18.0 should have migrated those tests; if one appears here, go back and fix it. A reference left by an image-generation call is fixed the §10 way (the explicit not-migrated error), never by migrating the call.
 
 **Source-SDK lane exception:** when this run used `Rewrite strategy: mantle`,
 `Rewrite strategy: runtime_openai` or `Rewrite strategy: runtime_messages`, the source-SDK

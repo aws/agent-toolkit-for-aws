@@ -7,6 +7,12 @@ activate/deactivate agents. Use the **command-line** path when SSM is
 unavailable. Activation is only applicable for the SSM path; command-line-installed
 agents start publishing as soon as IAM permissions are in place.
 
+## Contents
+
+- [Prerequisites](#prerequisites)
+- [SSM Distributor install path](#ssm-distributor-install-path): verify SSM, install, verify status, activate, verify publishing, deactivate, uninstall
+- [Command-line install path (no SSM)](#command-line-install-path-no-ssm)
+
 ## Prerequisites
 
 - IAM permissions configured *before* install (see

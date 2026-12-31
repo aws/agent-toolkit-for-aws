@@ -6,13 +6,14 @@ The AI recommendation job needs the model weights in **S3** (`ModelBuilder(model
 
 ## Step 1: Confirm the model + license
 
-- Confirm the exact HuggingFace repo id with the user (e.g. `mistralai/Mistral-7B-Instruct-v0.3`).
-- Surface the model's license and get acceptance before downloading (gated models — Llama, Mistral, etc. — require accepting terms on HuggingFace and a HF token).
-- If the model is gated, ask the user for a HuggingFace access token (store it securely; never echo it back).
+- Run `curl -s https://huggingface.co/api/models/<repo-id>` ([gated models](https://huggingface.co/docs/hub/models-gated)) and show the repo's license (`cardData.license`, or `license_name` and `license_link` when it is `other`) and whether it is gated (`gated` is `false` when it is not).
+- A gated repo's terms are accepted on its HuggingFace page, by the account whose access token the user gives you (store the token securely; never echo it back).
+
+⏸ Ask the user to confirm the exact repo id (e.g. `mistralai/Mistral-7B-Instruct-v0.3`) and, for a gated repo, to confirm they accepted its terms (for `manual`, also that the repo's authors approved the request) and give the token. Wait for the reply before Step 2.
 
 ## Step 2: Download the model to S3
 
-Generate a Jupyter notebook or a Python script — read `../code_output_guide.md` for the mode choice and output format rules (the template's `# NOTEBOOK_ONLY` markers make it dual-mode). The code comes from `../../code_templates/optimize-huggingface-to-s3.py` (split on the `# Cell N:` comments). Cell 3 calls the SDK's `download_huggingface_model(...)` helper, which pulls the HuggingFace snapshot from the Hub and stages it to the session's default S3 bucket in one call, returning `MODEL_S3_URI`.
+Generate a Jupyter notebook or a Python script — read `../code_output_guide.md` for the mode choice and output format rules. The code comes from `../../code_templates/optimize-huggingface-to-s3.py` (split on the `# Cell N:` comments). Cell 3 calls the SDK's `download_huggingface_model(...)` helper, which pulls the HuggingFace snapshot from the Hub and stages it to the session's default S3 bucket in one call, returning `MODEL_S3_URI`.
 
 Placeholders to fill in Cell 2:
 
@@ -22,7 +23,7 @@ Placeholders to fill in Cell 2:
 
 Requirements/notes:
 
-- Requires `sagemaker>=3.20.0` (carries `download_huggingface_model`); Cell 1 installs it in notebook mode.
+- Runs on the SDK that `sdk-getting-started` installs (`../code_output_guide.md` § Dependencies), which carries `download_huggingface_model`. The helper also imports the `huggingface_hub` package, which `sdk-getting-started` does not install: if Cell 3 raises that it is missing, tell the user, and ask them to install it in that environment.
 - Large models take time/disk to download; use an instance/host with enough space, and warn the user for big models (70B+ can be >100 GB).
 - The helper stages HuggingFace-format artifacts (`config.json` + weight files) to S3 — exactly what the recommendation job expects.
 

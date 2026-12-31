@@ -140,8 +140,7 @@ def _cli_lines(uri: str) -> Iterator[str]:
     drain.start()
     ended = False
     try:
-        assert process.stdout is not None
-        for raw in process.stdout:
+        for raw in process.stdout:  # type: ignore[union-attr]
             yield raw.decode("utf-8").rstrip("\r\n")
         ended = True
     finally:
@@ -461,13 +460,11 @@ def summarize(
     if record_path:
         # Only the operators that ran carry decision columns; do not fail on the ones that did not.
         flag_columns = resolve_flag_columns(record_path, column, operators, missing_ok=True)
-        counts: dict = {
-            operator: (0 if operator in flag_columns else None) for operator in operators
-        }
+        counts = {operator: (0 if operator in flag_columns else None) for operator in operators}
         for row in iter_jsonl(record_path):
             for operator, columns in flag_columns.items():
                 if any(_is_true(row.get(name)) for name in columns):
-                    counts[operator] += 1
+                    counts[operator] += 1  # type: ignore[operator]
         result["record_level_flagged"] = counts
     result["text"] = "\n".join(lines)
     return result

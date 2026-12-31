@@ -34,11 +34,11 @@
 
 ## Memory: Don't Add It Until You Need It
 
-Memory modes ranked by startup relevance:
+Memory tiers ranked by startup relevance:
 
-1. **NO_MEMORY (start here)**: Stateless tool-calling. Cheapest. Works for 80% of startup agent use cases (internal tools, one-shot tasks, API orchestration).
-2. **STM_ONLY (add when)**: Users complain about repeating themselves within a session. Multi-turn conversations that reference earlier context.
-3. **STM_AND_LTM (add when)**: You have paying users who want personalization across sessions AND you've validated they actually return frequently enough for LTM to matter.
+1. **No memory (start here)**: Stateless tool-calling. Cheapest. Works for 80% of startup agent use cases (internal tools, one-shot tasks, API orchestration). In the AgentCore CLI, this means the project has no Memory resource.
+2. **Short-term only (add when)**: Users complain about repeating themselves within a session. Multi-turn conversations that reference earlier context. Add a Memory without long-term strategies: `agentcore add memory --name <name>`.
+3. **Short- and long-term (add when)**: You have paying users who want personalization across sessions AND you've validated they actually return frequently enough for LTM to matter. Add the long-term strategies you need, for example `agentcore add memory --name <name> --strategies SEMANTIC,USER_PREFERENCE` (the types are `SEMANTIC`, `SUMMARIZATION`, `USER_PREFERENCE` and `EPISODIC`).
 
 **Cost of premature LTM**: Memory extraction runs additional model calls per session. At 1000 sessions/day, that's meaningful token spend for personalization most early users won't notice.
 
@@ -77,6 +77,6 @@ your Strands supervisor/routing logic.
 
 - **Default model is Claude Sonnet** — expensive for iteration. Override to Nova Micro/Lite during development: saves 10-20x on development costs.
 - **VPC config is immutable** — if you deploy with VPC settings and realize you don't need them, you must create an entirely new agent config. Start WITHOUT VPC unless you know you need private resource access.
-- **`agentcore destroy` deletes everything** — including memory resources with user data. Always `--dry-run` first. No undo.
-- **Memory provisioning takes 2-3 minutes** — friction during rapid iteration. Use NO_MEMORY for development, add memory only in staging/prod configs.
-- **OTel is on by default in AgentCore** — traces go to CloudWatch/X-Ray (which costs money). Disable with `--disable-otel` during early development if you're not looking at traces yet.
+- **Removing everything deletes everything** — `agentcore remove all --yes` followed by `agentcore deploy --yes` removes the target's whole CloudFormation stack, including memory resources with user data and anything you added to the generated CDK app under `agentcore/cdk/` (tables, buckets, queues). `agentcore status` lists only the resources `agentcore.json` declares, so it is not a full inventory: list the stack's resources instead, with `aws cloudformation list-stack-resources --stack-name AgentCore-<project>-<target>` (underscores in the project and target names become hyphens). Before tearing down, back up stateful resources (snapshots or exports), or set `RemovalPolicy.RETAIN` on the ones you add so they survive stack deletion. No undo.
+- **Memory provisioning takes 2-3 minutes** — friction during rapid iteration. Leave Memory out of early iterations and add it with `agentcore add memory` once the agent works. The Strands templates include Memory, so start from `agent-python-minimal` or remove it from the project.
+- **OTel is on by default in AgentCore** — traces go to CloudWatch/X-Ray (which costs money). The old `--disable-otel` flag was a Starter Toolkit option and does not exist in the AgentCore CLI; `agentcore dev --no-traces` only turns off local trace collection.

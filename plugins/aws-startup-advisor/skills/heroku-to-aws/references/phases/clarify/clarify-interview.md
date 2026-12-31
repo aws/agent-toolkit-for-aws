@@ -38,7 +38,9 @@ Check `$MIGRATION_DIR/` for existing state:
   - **Present and empty**: the Decision gate's "Confirm execution choices" already ran and rewrote those `sources` entries to `"user"`. Accept as-is — do not re-list the IDs.
   - **Present and non-empty**: accept as-is.
   - **Legacy partial Dockerfile status.** When `operational.containerization_status` is `"partial"` and `operational.dockerfile_apps` is absent (written before the field existed), ask only the Q12b follow-up (the "Which apps already have a Dockerfile?" prompt below), offering the inventory `container`-stack apps as the pre-filled answer. Store the confirmed list as `operational.dockerfile_apps` with the follow-up's validation, and leave every other answer untouched. If the user declines to answer, write the `container`-stack apps only (the Generate fallback) and say so.
-  This normalization rebuilds a missing index over existing answers; it writes nothing to `questions_asked` or `questions_defaulted`, and the only values it writes are the documented default and `"default"` provenance for a question that never fired.
+  - **Legacy Activate status.** When `global.startup_program_status` is absent (written before Q17 existed), ask only Q17 (§ Q17 below, same lead-in). Answered → store the value with `sources.Q17: "user"` and add `Q17` to `metadata.questions_asked`. Skipped → write `"unknown"` with `sources.Q17: "default"` and add `Q17` to `metadata.questions_defaulted` (`clarify-assemble.md` rule 12). Never silently write an `eligible_*` or `has_credits` value on reuse.
+  - **Legacy compliance depth.** When `global.compliance` holds a deep-posture regime (`soc2`, `pci`, `hipaa`, or `fedramp`) and `global.key_management` is absent (written before CQ1–CQ4 existed), ask only the CQ1–CQ4 follow-up (§ CQ1–CQ4 below, same lead-in), covering all four in one pass. Each answered → store its value with `sources.CQ<n>: "user"` and add `CQ<n>` to `metadata.questions_asked`. Each skipped → write the compliance-core Part 2 regime default (strongest across multiple regimes) with `sources.CQ<n>: "default"` and add `CQ<n>` to `metadata.questions_defaulted`. Leave every other answer untouched. This keeps the Validation Checklist's CQ1–CQ4 presence rule satisfied and gives Estimate and Generate the fields they now read (`global.key_management` for `compliance.tf`'s KMS key, `global.audit_log_retention_years` for Backup Vault Lock and S3 Object Lock, `global.network_isolation` for VPC interface endpoints) — without this follow-up a pre-existing regulated `preferences.json` would reach them silently missing all four.
+  This normalization rebuilds a missing index over existing answers; apart from the three legacy follow-ups above (the Q12b Dockerfile list, Q17, and the CQ1–CQ4 compliance depth follow-up, each of which records its own outcome in `questions_asked` / `questions_defaulted` as stated), it writes nothing to `questions_asked` or `questions_defaulted`, and the only values it writes are the documented default and `"default"` provenance for a question that never fired.
 - If 2: Delete `preferences.json`, continue to Step 1.
 
 **Case 2 — No prior state**: Continue to Step 1.
@@ -82,14 +84,16 @@ ELSE full question flow (Assumption Sheet + progressive batches)
 | Fast-path question | Asked when |
 | --- | --- |
 | **Q1** — region | Only when extraction yields nothing: apps span mixed regions, or no `us`/`eu` Common Runtime signal. (Private Space regions never apply here — a Space fails the eligibility gate.) A Common Runtime `us`/`eu` **proposed default** counts as resolved on the fast path: apply it, record `Q1` in `metadata.questions_defaulted`, and show it in the Estimate-side assumptions block |
+| **CQ0** — vertical / industry sector | Always — asked immediately **before** Q2 so it can pre-highlight the likely regime; defaults to `vertical: "general"` (a no-op) on skip |
 | **Q2** — compliance | Always |
 | **Q3** — availability posture | Always |
 | **Q12c** — compute target recommendation | Always |
 | **Q11** — Fir intent | Only if a Fir-generation app was detected |
+| **Q17** — AWS Activate credits | Always — asked last, as its own one-line follow-up after the technical questions (see § Q17 Presentation) |
 
-These are the questions that change the **number** (availability, compute target) or the **safety posture** (compliance, region). Execution-only questions — **Q4** maintenance window, **Q6c** DB migration method, **Q12d** EB deploy method — are not on either path; they take their documented default here, are listed in `metadata.questions_deferred_to_generate`, and are asked for real at the Decision gate when the user chooses **[C] Generate** (see § Generate-time questions below).
+These are the questions that change the **number** (availability, compute target) or the **safety posture** (compliance, region). Q17 changes neither; it is on the fast path because the report's credits callout can only name a tier when the founder has answered, and the answer takes 30 seconds. Execution-only questions — **Q4** maintenance window, **Q6c** DB migration method, **Q12d** EB deploy method — are not on either path; they take their documented default here, are listed in `metadata.questions_deferred_to_generate`, and are asked for real at the Decision gate when the user chooses **[C] Generate** (see § Generate-time questions below).
 
-Compute `fast_path_question_count` from this table against the inventory and use that number in the offer — do not quote a fixed range. Worked examples, all on estates the gate admits (no Private Space): a Common Runtime `us` or `eu` app asks **3** (Q2, Q3, Q12c — region resolved from the runtime signal); apps spanning mixed regions or with no runtime signal ask **4** (+Q1); a Fir-generation app adds **Q11**.
+Compute `fast_path_question_count` from this table against the inventory and use that number in the offer — do not quote a fixed range. Worked examples, all on estates the gate admits (no Private Space): a Common Runtime `us` or `eu` app asks **5** (CQ0, Q2, Q3, Q12c, Q17 — region resolved from the runtime signal); apps spanning mixed regions or with no runtime signal ask **6** (+Q1); a Fir-generation app adds **Q11**. CQ0 defaults to `general` on skip, so it never blocks the fast path.
 
 **If fast-path eligible**, present:
 
@@ -141,6 +145,7 @@ Before generating questions, scan the inventory to determine which questions app
 | ------------------------------------ | ---------------------------------------------------------------- | ----------------------------------------- |
 | Q1 — Target AWS region               | Always                                                           | Never                                     |
 | Q2 — Compliance                      | Always                                                           | Never                                     |
+| CQ1–CQ4 — Compliance depth           | `global.compliance` holds `soc2`/`pci`/`hipaa`/`fedramp`         | `none`, `unknown`, or only `gdpr`/`ccpa` (lists `CQ1`–`CQ4` in `metadata.questions_skipped_not_applicable`) |
 | Q3 — Availability posture            | Always                                                           | Never                                     |
 | Q4 — Maintenance window              | **Deferred to Generate** — defaulted here, asked at [C] Generate | Never asked in Clarify                    |
 | Q5 — Environment naming              | Always                                                           | Never                                     |
@@ -165,6 +170,7 @@ Before generating questions, scan the inventory to determine which questions app
 | Q14 — Alerting preference            | Always                                                           | Never                                     |
 | Q15 — Cost optimization              | Always                                                           | Never                                     |
 | Q16 — Heroku contract                | `billing_profile` absent, `null`, or `available != true` (no invoice) | `billing_profile.available == true`, or user says "none" |
+| Q17 — AWS Activate credits           | Always — on both the fast path and the full flow                  | Never (a skip records `"unknown"`, it does not drop the question) |
 
 ### Extraction Rules (answer from the inventory before asking)
 
@@ -231,15 +237,15 @@ After determining active questions, organize them into **three progressive batch
 
 | Batch | Name                      | Questions              | Content                                                                                                                                               |
 | ----- | ------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1** | Global / Strategic        | Q1–Q3, Q5, Q5c, Q12c   | Region, compliance, availability, environment naming, developer workflow priority, compute target recommendation (Q5c before Q12c — Q12c reads it)   |
+| **1** | Global / Strategic        | Q1, CQ0, Q2, Q3, Q5, Q5c, Q12c   | Region, vertical/industry sector (CQ0 before Q2 — it pre-highlights the regime), compliance, availability, environment naming, developer workflow priority, compute target recommendation (Q5c before Q12c — Q12c reads it)   |
 | **2** | Data / Network            | Q6, Q6b, Q6d, Q7–Q10   | Database HA, migration approach, database sizing basis (only when a right-sizing candidate exists), Redis HA, Kafka retention, VPC subnets, DNS strategy |
 
 **Not in any batch — Generate-time questions:** Q4 (maintenance window), Q6c (DB migration method), Q12d (EB deploy method). Nothing before Generate reads their fields; asking them in Clarify makes a user who stops at the decision answer questions they will never use. Clarify writes their documented defaults and lists them in `metadata.questions_deferred_to_generate`; `estimate-assemble.md` § Confirm execution choices asks them when the user chooses **[C] Generate**.
-| **3** | Operational / Conditional | Q11, Q12b, Q12f, Q12–Q16 | Fir intent, containerization status, container registry, log retention, alerting, cost optimization                                                   |
+| **3** | Operational / Conditional | Q11, Q12b, Q12f, Q12–Q17 | Fir intent, containerization status, container registry, log retention, alerting, cost optimization, then AWS Activate credits as a one-line follow-up |
 
 **Batch 2 is active** if ANY of: Postgres present, Redis present, Kafka present, Private Space detected, or DNS question is needed (always true → Batch 2 always fires with at least Q10).
 
-**Batch 3 is always active** (Q12–Q15 always fire; Q11 fires only if Fir detected; Q16 fires whenever `billing_profile` is absent, `null`, or has `available != true` — Discover omits the section entirely when no billing file was supplied, and that is the common no-invoice case; see Conditional Question Rules).
+**Batch 3 is always active** (Q12–Q15 and Q17 always fire; Q11 fires only if Fir detected; Q16 fires whenever `billing_profile` is absent, `null`, or has `available != true` — Discover omits the section entirely when no billing file was supplied, and that is the common no-invoice case; see Conditional Question Rules).
 
 Record the ordered list of active batches and count questions per batch after filtering. **Exclude questions resolved on the Assumption Sheet** (extracted, defaulted-and-confirmed, or corrected) — batches contain only the questions the user must actually answer.
 
@@ -294,6 +300,10 @@ You can answer each, skip individual ones, or say "use defaults for the rest."
 
 [Present active questions Q11–Q16 — Q16 only when it is active; it may be answered "none"]
 ```
+
+Then, once the Q11–Q16 answers are in, ask Q17 on its own with the lead-in from § Q17
+Presentation — it is a funding question, not a technical one, and is never mixed into
+the numbered technical batch.
 
 #### 3b. Wait for Response
 
@@ -366,6 +376,68 @@ Re-prompt Q9b until valid input is provided.
 
 ---
 
+#### CQ0 — Vertical / Industry Sector (asked **before** Q2)
+
+_One terse question asked **before** Q2 so its answer can **pre-highlight** — never confirm —
+the likely regime. **ESSENTIAL-when-asked but defaultable**: a skip records
+`design_constraints.vertical: "general"`, which adds no vertical controls, so a run that never
+answers it behaves exactly like today. Never inferred from discovery — industry is not in
+Terraform. Records `design_constraints.vertical`, per
+`references/vendored/compliance/compliance-core.md` "What a consuming skill supplies" §1._
+
+> What industry or sector does this workload primarily serve?
+>
+> 1. General SaaS / consumer / developer tools
+> 2. Financial services / fintech
+> 3. Healthcare / life sciences
+> 4. Government / public sector / defense
+> 5. Education / children's services
+> 6. Other / prefer not to say
+
+| Answer | `vertical` | Regime the assembler **pre-highlights** at Q2 (a hint, never auto-confirmed) |
+| ------ | ---------- | ---------------------------------------------------------------------------- |
+| 1 General SaaS / consumer / dev tools | `general` | none — no highlight |
+| 2 Financial services / fintech        | `fintech`   | **PCI DSS** if the workload handles cardholder data, plus a **SOX / GLBA** note |
+| 3 Healthcare / life sciences          | `healthcare`| **HIPAA** |
+| 4 Government / public sector / defense | `govtech`  | **FedRAMP** |
+| 5 Education / children's services      | `edtech`    | no formal regime, but **FERPA / COPPA** may apply |
+| 6 Other / prefer not to say            | `general` | none — no highlight |
+
+**Interpret:**
+
+```
+1 -> vertical: "general"    — no vertical controls; downstream identical to today
+2 -> vertical: "fintech"    — suggest PCI (if cardholder data) + SOX/GLBA note at Q2
+3 -> vertical: "healthcare" — suggest HIPAA at Q2
+4 -> vertical: "govtech"    — suggest FedRAMP at Q2
+5 -> vertical: "edtech"     — no regime to suggest; surface FERPA/COPPA as app-layer
+6 -> vertical: "general"    — explicit decline; chosen_by "user", no suggestion
+```
+
+**Regime-suggestion discipline (critical).** CQ0's answer **pre-highlights** the matching Q2
+option(s) and adds the note above; it **never** auto-selects or auto-confirms Q2. Q2 remains
+the always-fires ESSENTIAL question the user answers explicitly — the firing discipline is
+unchanged. A fintech workload that says it stores no cardholder data, or a founder who picks
+"None" at Q2 despite the highlight, gets no regime. The highlight is a prompt, not a decision.
+Never infer a vertical from discovery.
+
+**When `vertical ≠ general`**, `references/vendored/compliance/compliance-core.md` fires two
+additive layers: its **Part 2b** per-vertical bias of any CQ1–CQ4 answer the user skips, and its
+**Part 3b** vertical → framework → control matrix (WORM records retention, CloudTrail data
+events, FIPS endpoints, …) that Generate emits (into `compliance.tf`) and Estimate prices.
+`vertical: "general"` fires neither — it adds no vertical controls. The vertical never gates
+Region and never emits a control on its own: a regime (Q2) or a CQ answer still has to hold.
+
+**Write to `preferences.json`** under `design_constraints.vertical` as one wrapper object
+(`value`/`chosen_by`/`prompt`/`design_consequence`). `value` is one of
+`general`/`fintech`/`healthcare`/`govtech`/`edtech`.
+
+**Default:** `vertical: "general"` — reachable only via an explicit skip ("use defaults for the
+rest"); record `chosen_by: "default"` and `sources.CQ0: "default"` (matching `clarify-assemble.md`
+item 14), and list `CQ0` in `metadata.questions_defaulted`.
+
+---
+
 #### Q2 — Compliance Requirements
 
 > Do you need to meet any compliance frameworks?
@@ -387,6 +459,36 @@ Re-prompt Q9b until valid input is provided.
 **Default:** 1 → `compliance: "none"`
 
 **Design impact:** HIPAA → BAA-eligible services only; PCI → encryption at rest and in transit mandatory; SOC 2 → audit logging required.
+
+---
+
+#### CQ1–CQ4 — Compliance depth (regulated estates only)
+
+> _Fires only when `global.compliance` contains a deep-posture regime — one or more of `soc2`, `pci`, `hipaa`, `fedramp` (a `fedramp` value arrives through Q2 option 5). `none`, `unknown`, or a list that is only `gdpr`/`ccpa` does not fire these — the same gate `terraform/compliance.tf` and the Estimate compliance posture use. When it does not fire, write none of the four `global` fields below and list `CQ1`–`CQ4` in `metadata.questions_skipped_not_applicable`._
+
+When a deep-posture regime is present, ask these as a short follow-up to Q2 so the regulated-industry posture `terraform/compliance.tf` provisions is driven by stated answers, not guessed. A skipped or "not sure" answer takes the regime default from `references/vendored/compliance/compliance-core.md` Part 2 (strongest across multiple regimes) with `sources.<CQ>: "default"`; an answered one is `"user"`. List each in `questions_asked` or `questions_defaulted`.
+
+**Vertical bias on a skipped CQ (compliance-core Part 2b; applied here because the heroku clarify window does not load `compliance-core.md`).** When `design_constraints.vertical ≠ general`, a **skipped** CQ takes the **strongest of** its Part 2 regime default and the Part 2b per-vertical bias below — the user's own answer always wins over both, and a CQ the user answered is never biased. "Strongest" means the more protective value (a longer retention, `cmk` over `aws_managed`, `no_public` over `private_preferred`, a superset of data classes). Record the biased value with `sources.<CQ>: "default"` — the `sources` enum stays `user`/`extracted`/`default` (clarify-assemble § Schema Rules 1) — and list the CQ ID in `metadata.vertical_biased_defaults` (e.g. `["CQ3"]`) so the report row and the evidence artifact can attribute the raised default to the vertical. A biased CQ is still listed in `metadata.questions_defaulted` like any other default. The biases:
+
+| Vertical | Biases a skipped… | to | Why |
+| --- | --- | --- | --- |
+| `fintech` | CQ3 `audit_log_retention_years` | **`6`** | SEC 17a-4 / FINRA 4511 records floor (stronger than the soc2/pci 1-year default) |
+| `healthcare` | CQ2 `key_management` | **`cmk`** | HITRUST / 42 CFR Part 2 key-control expectation |
+| `govtech` | CQ4 `network_isolation` | **`no_public`** | CJIS / FedRAMP VPC-only data plane |
+| `edtech` | CQ1 `data_classification` | adds **`"pii"`** | FERPA / COPPA minors' PII (union with any regime default) |
+
+The fintech CQ3 → 6 bias here is the _audit-log_ default only; the fintech _records_ buckets carry a separate hard SEC 17a-4 floor of `max(CQ3, 6)` applied in Generate (compliance-core Part 3b WORM preset), independent of this. When `vertical` is `general`, no bias fires and each skipped CQ takes its plain Part 2 default.
+
+| Q | Prompt | Writes | Part 2 default |
+| --- | --- | --- | --- |
+| CQ1 | Which sensitive data does this workload store or process? (pii / phi / cardholder / other; multiple allowed) | `global.data_classification` (array) | regime default (e.g. `["cardholder"]` for `pci`, `["phi"]` for `hipaa`) |
+| CQ2 | How must encryption keys be managed? (aws_managed / cmk / hsm) | `global.key_management` (string) | `cmk`, or `hsm` for `fedramp` |
+| CQ3 | How many years must security and audit logs be retained? | `global.audit_log_retention_years` (integer) | 1 / 3 / 6 years by regime |
+| CQ4 | May data-plane traffic use public endpoints? (public_ok / private_preferred / no_public) | `global.network_isolation` (string) | `private_preferred`, or `no_public` for `pci` / `hipaa` / `fedramp` |
+
+**CQ5 (optional)** — an existing auditor/attestation or a target audit date → `global.compliance_attestation` (string or null); `sources.CQ5` is `"user"` when given, otherwise omit the field. Shapes the report compliance hand-off only; never blocks.
+
+These answers plus the regime drive the per-regime control matrix in compliance-core Part 3 (what `compliance.tf` emits) and the compliance posture components the Estimate adds to `projected_costs.breakdown`.
 
 ---
 
@@ -418,7 +520,7 @@ Re-prompt Q9b until valid input is provided.
 
 #### Q4 — Maintenance Window
 
-> _**Generate-time question.** Not asked in Clarify on either path — the default below is written and `Q4` is listed in `metadata.questions_deferred_to_generate`. Asked for real at the Decision gate's **[C] Generate** (`estimate-assemble.md` § Confirm execution choices). Only `generate-terraform.md` reads `maintenance_window`._
+> _**Generate-time question.** Not asked in Clarify on either path — the default below is written and `Q4` is listed in `metadata.questions_deferred_to_generate`. Asked for real at the Decision gate's **[C] Generate** (`estimate-assemble.md` § Confirm execution choices). Only `generate-terraform-database.md` and `generate-terraform-cache.md` read `maintenance_window`._
 >
 > When should AWS perform maintenance operations (patches, minor upgrades)?
 >
@@ -500,7 +602,31 @@ built.
    - web dynos → "managed LoadBalanced EB environment preserves PaaS-style web delivery"
    - non-web `quantity == 1` → "SingleInstance WebServer environment preserves the persistent worker process model"
    - lower dyno tiers (`eco`, `basic`, `standard-*`) → "lower operational burden than direct container orchestration"
-   - `operational.containerization_status == "containerized"` when already known → "Fargate activation cost is lower if direct container control is preferred"
+4b. **Container signal.** The **4b trigger** is: `operational.containerization_status`
+   has been resolved to `"containerized"` before Q12c is asked — by the Step 2 extraction
+   rule (every inventory app runs the `container` stack; applied directly on the fast
+   path, shown as a Detected row on the full flow) or by the user confirming or correcting
+   it on the Assumption Sheet. The trigger is the resolved value, not where it came from:
+   the fast path has no sheet and takes 4b exactly like the full flow does. Every other
+   reference to 4b in this question (Interpret option 1, the Default paragraph, the
+   Defaults Table row) means this trigger. When it holds, replace the EB default from
+   step 4 with `ecs-fargate` for every row that is not already `system_forced`, with
+   `chosen_by: "system_recommended"` and the reason: "every app already ships from a
+   Dockerfile on Heroku's container stack, so the team already builds and owns its images;
+   a managed container service is the closer match." Set `recommendation.value:
+   "ecs-fargate"`, `confidence: "high"`. The reason names no ECS shape: whether a web
+   dyno gets ECS Express Mode or a standard ECS service is decided later (see **Row
+   wording for Fargate web formations**), and `recommendation.reasons` is persisted and
+   quoted by the report, so it must not promise either. This follows AWS's rule for
+   choosing between Beanstalk and ECS: decide by the management model the team already
+   has, not by workload compatibility, since an ordinary web app runs on either. The user
+   can still pick option 2 to force EB. Do **not** fire this when the status is
+   `"buildpack_only"`, `"partial"`, or not yet resolved (Q12b itself is asked in Batch 3;
+   only extraction or the sheet can resolve it before Q12c): a buildpack team has not
+   chosen to own images, and EB's source-deployment model is the closer match for them.
+   When 4b fires, the computed plan is shaped exactly like 4a's (`compute_target.default`
+   is `"ecs-fargate"`, `system_forced` rows need no `overrides[]` entry, option 2 writes
+   them back as overrides); the only difference is that 4b writes no `scale_note`.
 4a. **Scale check.** Count the non-release formation rows. If the count is **more than
    40**, replace the EB default from step 4 with `ecs-fargate` for every row that is not
    already `system_forced`, with `chosen_by: "system_recommended"` and the reason:
@@ -530,13 +656,26 @@ built.
    target: "Keeping the Heroku workflow depends on the deploy pipeline layer (the
    report's Developer workflow section), not on Beanstalk versus ECS."
 5. Derive the recommendation summary:
-   - If step 4a set the Fargate default → `recommendation.value: "ecs-fargate"`, `confidence: "high"` (reasons include the scale reason; `system_forced` rows do not make this `"mixed"` — every row is Fargate). This rule wins over the two below.
+   - If step 4a or 4b set the Fargate default → `recommendation.value: "ecs-fargate"`, `confidence: "high"` (reasons include the scale reason or the container-signal reason, or both when both fired; `system_forced` rows do not make this `"mixed"` — every row is Fargate). This rule wins over the two below.
    - If all non-release rows recommend EB → `recommendation.value: "elastic_beanstalk"`, `confidence: "high"`
    - If any row is system-forced to Fargate while others remain EB → `recommendation.value: "mixed"`, `confidence: "high"`
    - If the user explicitly chooses all-Fargate or EKS below → record that user choice as the default with no system recommendation override, except scaled non-web EB downgrades remain forbidden.
 
-**Present the computed recommendation before the choices. Example wording:**
+**Present the targets in Heroku terms, then the computed recommendation, then the choices.** A Heroku
+user cannot choose between service names; the three targets differ in the management model, and
+that is what the explanation must make visible. Keep the comparison to the four rows below, keep
+each cell to one line, and do not add a cost column: the Estimate phase prices whichever plan is
+chosen, and a number here would be a guess. Example wording:
 
+> Three ways to run your dynos on AWS. They differ in how much of the platform you take on:
+>
+> | | Elastic Beanstalk | ECS Fargate | Amazon EKS |
+> | --- | --- | --- | --- |
+> | Closest to | Heroku as you use it today: push source, the platform builds and runs it | A Heroku app you already ship as a container image | Kubernetes you run yourself |
+> | You deploy | Source, a Dockerfile, or an image; a deploy pipeline is generated (Q12d) | A container image you build (we generate the Dockerfile or buildpack image build if you have none) | Images plus Kubernetes manifests |
+> | You operate | Nothing below the app: AWS patches the platform and the EC2 instances it runs | Nothing below the container: no instances, no cluster to size; web dynos get a generated load balancer, HTTPS, auto scaling and logs; a web dyno can use ECS Express Mode, which provisions them, when you keep your current DNS provider (Q10) and the app qualifies (dyno within 4 vCPU / 8 GiB, own Dockerfile, no Private Space) | The cluster: upgrades, nodes, add-ons |
+> | Scaling and billing | EC2 instances, billed while they run, including when idle | Per task vCPU and memory, billed while tasks run, scaled on traffic | Node groups or EKS Auto Mode, plus the cluster fee |
+>
 > Based on your Heroku formations, I recommend:
 >
 > - `web` → Elastic Beanstalk: managed PaaS-style web environment
@@ -548,23 +687,66 @@ built.
 >
 > 1. Use this recommendation (default)
 > 2. Use Elastic Beanstalk for all EB-compatible formations; keep system-forced Fargate overrides for scaled non-web workers
-> 3. Use ECS Fargate for all dyno formations (web dynos land on ECS Express Mode — ALB, HTTPS, auto scaling and logs provisioned for you — unless the release strategy (Q12e) or Q10 rules it out; workers get standard ECS services)
+> 3. Use ECS Fargate for all dyno formations (web dynos get a standard ECS service behind a generated ALB with HTTPS, auto scaling and logs; they move to ECS Express Mode, with AWS provisioning those, if you keep your current DNS provider (Q10, default is Route 53), the dyno fits 4 vCPU / 8 GiB, the app ships its own Dockerfile, the app is not in a Private Space and releases are canary (Q12e); workers get standard ECS services)
 > 4. Use EKS — team has Kubernetes expertise and wants full K8s control
 > 5. EKS acceptable — team can operate K8s, prefers managed node groups to reduce burden
 > 6. Set per-formation targets manually
 
+**Row wording for Fargate web formations.** Whenever a `web` row resolves to `ecs-fargate` in the
+computed plan (step 4a or step 4b), write it as "`web` → ECS Fargate: a standard ECS service behind
+a generated load balancer with HTTPS, auto scaling and logs" and append the reason from the step
+that set it. Design decides the final `ecs_mode` per formation (`design-mapping.md` 2A), and it
+uses ECS Express Mode only when **all** of these hold: `dns_strategy` is `"external"` (a Route 53
+cutover needs a Terraform-owned ALB), the dyno fits 4 vCPU / 8 GiB on Fargate, the app is not in a
+Private Space, the app ships its own Dockerfile (a CNB-built app never gets Express), and the
+release strategy (Q12e) is canary. Q10 (DNS, Batch 2) and Q12e (Batch 3) are both asked **after**
+this question, and Q10 defaults to `"route53"`, so the common path is a standard ECS service. Never
+write "ECS Express Mode" into a row as the outcome; promise it only as a condition, and only when no
+eliminator is already known when Q12c is asked:
+
+- **Fast path:** never mention Express Mode. The fast path applies `dns_strategy: "route53"` after
+  Q12c, which rules it out for every web dyno.
+- **Full flow:** append "; this becomes ECS Express Mode, with AWS provisioning the load balancer,
+  HTTPS, auto scaling and logs, if you keep your current DNS provider (Q10)" **only** when, for that
+  formation, (a) `config.dyno_type` maps to `fargate_cpu <= 4096` and `fargate_memory <= 8192` in
+  `dyno-fargate-sizing.json` (`eco`, `basic`, `standard-*`, `performance-m`, `private-s`/`-m`,
+  `shield-s`/`-m`; `performance-l` and larger map to 16 GiB or more and are out), (b) the app is
+  not in a Private Space, and (c) the app runs the `container` stack or is already listed in
+  `operational.dockerfile_apps[]` — under step 4b every app qualifies; under step 4a with the
+  default buildpack path (`containerization_method: "cnb_heroku_builder"`) every buildpack app
+  resolves to CNB and does **not** qualify. When any of (a)–(c) fails, write the standard-service
+  row as-is and name the condition in one clause ("`performance-l` is above the Express Mode task
+  size", "Private Space apps stay behind a Terraform-owned ALB", "buildpack apps are built with
+  Cloud Native Buildpacks, which Express Mode does not take").
+
+Worker rows never mention Express Mode. The option 3 text carries the same conditions in short form.
+
+**Comparison facts, for follow-up questions.** Elastic Beanstalk accepts the same inputs Heroku
+does (source with a supported runtime, a Dockerfile, or a prebuilt image) and is the entry path
+AWS documents for teams leaving Heroku, Render or Railway
+([AWS docs](https://docs.aws.amazon.com/solutions/latest/deploy-to-done/migrating-from-comparative-platforms.html)).
+ECS Express Mode needs only a container image and two IAM roles and provisions the Fargate
+service, ALB with TLS, auto scaling, logs and a default URL; AWS scopes it to stateless HTTP
+services, and its canary deployment strategy and load balancer configuration cannot be changed
+on the service, which is why a rolling or blue/green release strategy (Q12e) moves a web dyno to
+a standard ECS service
+([AWS docs](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/express-service-work.html)).
+AWS's rule for choosing between them is the management model the team wants, not whether the
+workload could run on either: almost every web app could. Do not recommend AWS App Runner.
+
 **Interpret:**
 
 - 1 → write the **computed plan** from steps 3–5, whichever shape it took:
-  - step 4a did **not** fire (40 or fewer non-release formations) → `design_constraints.compute_target: { "default": "elastic_beanstalk", "overrides": [<system_forced Fargate overrides>], "chosen_by": "system_recommended", "recommendation": { "value": "elastic_beanstalk|mixed", "confidence": "high|medium|low", "reasons": [<summary reasons>] } }`
-  - step 4a **fired** (41 or more) → `design_constraints.compute_target: { "default": "ecs-fargate", "overrides": [], "chosen_by": "system_recommended", "recommendation": { "value": "ecs-fargate", "confidence": "high", "reasons": [<scale reason from step 4a>, <system_forced worker reasons, if any>], "scale_note": "{N} formations" } }`. Never write `"default": "elastic_beanstalk"` for an accepted Fargate recommendation — Design resolves the target from `default`/`overrides[]`, so that would silently rebuild the per-formation EB estate the recommendation exists to avoid.
+  - neither step 4a nor step 4b fired (40 or fewer non-release formations, and the 4b trigger does not hold: `containerization_status` was not resolved to `"containerized"` before Q12c) → `design_constraints.compute_target: { "default": "elastic_beanstalk", "overrides": [<system_forced Fargate overrides>], "chosen_by": "system_recommended", "recommendation": { "value": "elastic_beanstalk|mixed", "confidence": "high|medium|low", "reasons": [<summary reasons>] } }`
+  - step 4b fired and step 4a did not → `design_constraints.compute_target: { "default": "ecs-fargate", "overrides": [], "chosen_by": "system_recommended", "recommendation": { "value": "ecs-fargate", "confidence": "high", "reasons": [<container-signal reason from step 4b>, <system_forced worker reasons, if any>] } }` — no `scale_note`.
+  - step 4a **fired** (41 or more, whether or not 4b also fired) → `design_constraints.compute_target: { "default": "ecs-fargate", "overrides": [], "chosen_by": "system_recommended", "recommendation": { "value": "ecs-fargate", "confidence": "high", "reasons": [<scale reason from step 4a>, <container-signal reason from step 4b when 4b also fired>, <system_forced worker reasons, if any>], "scale_note": "{N} formations" } }`. Never write `"default": "elastic_beanstalk"` for an accepted Fargate recommendation — Design resolves the target from `default`/`overrides[]`, so that would silently rebuild the per-formation EB estate the recommendation exists to avoid.
 - 2 → `design_constraints.compute_target: { "default": "elastic_beanstalk", "overrides": [<system_forced Fargate overrides for every non-web quantity > 1 formation>], "chosen_by": "user", "recommendation": <the computed recommendation from steps 3–5, unchanged — including "value": "ecs-fargate" and "scale_note" when step 4a fired> }`, and `recommendation.reasons` MUST include "user selected EB for all EB-compatible formations". This is the explicit EB override: it is the only path that keeps an EB default above the threshold, and the preserved `scale_note` lets the report say the recommendation was declined.
 - 3 → `design_constraints.compute_target: { "default": "ecs-fargate", "overrides": [], "chosen_by": "user", "recommendation": { "value": "ecs-fargate", "confidence": "high", "reasons": ["user selected direct managed containers for all dyno formations"] } }`
 - 4 → `design_constraints.compute_target: { "default": "eks-managed", "overrides": [], "chosen_by": "user", "recommendation": { "value": "eks-managed", "confidence": "high", "reasons": ["user selected Kubernetes control"] } }`
 - 5 → `design_constraints.compute_target: { "default": "eks-or-ecs", "overrides": [], "chosen_by": "user", "recommendation": { "value": "eks-or-ecs", "confidence": "medium", "reasons": ["user can operate Kubernetes but prefers managed node groups"] } }`
 - 6 → ask a short follow-up listing each formation and write `overrides[]` for user-selected deviations from the default. Do not allow EB for scaled non-web formations unless the user first changes the Heroku quantity to 1 or accepts a manual non-generated exception; generated artifacts must keep those formations on Fargate.
 
-**Default:** 1 — use the computed recommendation. "I don't know", a skipped question, "use defaults for the rest" and the fast path all map to 1 — the computed plan, including the Fargate default when step 4a fired — never to a blind EB-only default.
+**Default:** 1 — use the computed recommendation. "I don't know", a skipped question, "use defaults for the rest" and the fast path all map to 1 — the computed plan, including the Fargate default when step 4a or 4b fired (the 4b trigger holds on the fast path whenever extraction resolved `containerization_status` to `"containerized"`) — never to a blind EB-only default.
 
 **Design impact:** Design resolves each formation from `compute_target.default` plus matching `overrides[]`. EB-compatible web dynos map to LoadBalanced EB environments. EB-compatible persistent non-web dynos with `quantity == 1` map to SingleInstance WebServer environments. Persistent non-web dynos with `quantity > 1` map to Fargate to preserve horizontal worker count. `"ecs-fargate"` maps formations to Fargate services. `"eks-managed"` or `"eks-or-ecs"` maps formations to EKS Deployments. Non-formation resources (Postgres, Redis, Kafka, add-ons) are unaffected.
 
@@ -1168,12 +1350,76 @@ only.
 
 ---
 
+#### Q17 — AWS Activate credits
+
+**Presentation:** Ask Q17 as its own short follow-up **after** the technical questions
+are answered — on the full flow after the Batch 3 answers, on the fast path after the
+last fast-path question — never mixed into a numbered technical batch. It is a funding
+question, not a technical one; separating it keeps the technical batch focused and
+makes clear that skipping it never affects the architecture (only the credits
+guidance). One-line lead-in: "Last one, and it's about money rather than tech:".
+
+**Rationale:** AWS Activate credits apply to the AWS infrastructure this migration
+stands up (compute, RDS, ElastiCache, data transfer — everything except the upfront
+cost of a Reserved Instance or Savings Plan). Surfacing eligibility at the migration
+decision moment helps startups reduce the cost of the migration itself. Thirty
+seconds to answer; can unlock $5K–$200K in credits.
+
+**Activate eligibility:** Pre-Series B, founded in the last 10 years, AWS Account on
+Paid Tier Plan, and either new to Activate Credits or requesting more credits than
+previously received.
+
+> AWS Activate credits offset AWS infrastructure costs during and after migration —
+> they apply to the compute, database and cache this plan stands up. Eligible
+> startups can get $5K–$200K depending on funding stage. Have you applied?
+>
+> 1. Yes — already have AWS Activate credits
+> 2. No — haven't applied yet (self-funded or pre-VC)
+> 3. No — VC/accelerator-backed but haven't applied
+> 4. I don't know
+
+| Answer                     | Recommendation impact                                                                                                                                                              |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Already have credits       | Report notes existing credits; no "apply for" language                                                                                                                             |
+| No — self-funded           | Report flags **AWS Activate Founders** (up to $5,000, self-service): aws.amazon.com/startups/credits — apply before `terraform apply`; credits do not apply retroactively           |
+| No — VC/accelerator-backed | Report flags **AWS Activate Portfolio** (up to $200,000): requires an Activate Provider Org ID from your VC/accelerator — get the Org ID before applying                           |
+| Don't know                 | Report uses neutral wording only (both tiers, no confirmed tier, no tier-specific dollar amount) and recommends checking with investors/accelerator for an Org ID                  |
+
+**Do not infer the tier from spend.** Heroku monthly spend, the AWS estimate, and the
+contract (Q16) say nothing about funding stage; the tier comes from this answer only.
+
+**Interpret** → `global.startup_program_status`:
+
+- 1 → `"has_credits"`
+- 2 → `"eligible_founders"`
+- 3 → `"eligible_portfolio"`
+- 4 → `"unknown"`
+
+**Default:** 4 → `startup_program_status: "unknown"`. A skipped Q17 (or "use defaults for
+the rest") writes `"unknown"` with `sources.Q17: "default"` and records `Q17` in
+`metadata.questions_defaulted`; the report then renders the neutral Activate wording
+(`references/shared/report-decision-core.md` § Startup credits callout). Never write
+`eligible_*` or `has_credits` without an explicit answer.
+
+**Not a cost assumption.** Nothing in Design or Estimate reads this field, so a
+defaulted Q17 is **not** a row in the Decision gate's "Assumptions behind this number"
+block; the gate offers it as a separate one-line prompt, and a late answer there
+writes the field and `sources.Q17` without a reprice or scenario rebase
+(`estimate-assemble.md` § Handling a correction, Q17 bullet).
+
+---
+
 ## Defaults Table
 
 | Question                  | Default                                 | Constraint                                                                                                  |
 | ------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Q1 — Region               | 1 (us-east-1)                           | `target_region: "us-east-1"`                                                                                |
+| CQ0 — Vertical / industry | `general`                               | `design_constraints.vertical: {value: "general", chosen_by: "default"}`, `sources.CQ0: "default"` (a no-op; never inferred from discovery) |
 | Q2 — Compliance           | 1 (none)                                | `compliance: "none"`                                                                                        |
+| CQ1 — Data classification | compliance-core Part 2 regime default (strongest with the Part 2b vertical bias when `vertical ≠ general`) | `data_classification: <regime default>` (e.g. `["cardholder"]` for `pci`); `edtech` adds `"pii"` — fires only when CQ1–CQ4 apply |
+| CQ2 — Key management      | compliance-core Part 2 regime default (strongest with the Part 2b vertical bias when `vertical ≠ general`) | `key_management: "cmk"`, or `"hsm"` for `fedramp`; `healthcare` biases a skip to `"cmk"`                    |
+| CQ3 — Audit log retention | compliance-core Part 2 regime default (strongest with the Part 2b vertical bias when `vertical ≠ general`) | `audit_log_retention_years: <1, 3, or 6 by regime>`; `fintech` biases a skip to `6`                        |
+| CQ4 — Network isolation   | compliance-core Part 2 regime default (strongest with the Part 2b vertical bias when `vertical ≠ general`) | `network_isolation: "private_preferred"`, or `"no_public"` for `pci`/`hipaa`/`fedramp`; `govtech` biases a skip to `"no_public"` |
 | Q3 — Availability         | 2 (multi-az)                            | `availability: "multi-az"`                                                                                  |
 | Q4 — Maintenance          | 4 (flexible)                            | `maintenance_window: "flexible"`                                                                            |
 | Q5 — Env naming           | 1 (production)                          | `environment_naming: "production"`                                                                          |
@@ -1191,7 +1437,7 @@ only.
 | Q12b — Containerization   | 2 (buildpack_only)                      | `containerization_status: "buildpack_only"` (no `dockerfile_apps`; the follow-up fires only on an explicit `partial` answer) |
 | Q12f — Containerization method | 1 (CNB, Heroku builder)            | `containerization_method: "cnb_heroku_builder"` (`"dockerfile"` without asking when Q12b is `containerized`) |
 
-| Q12c — Compute target     | 1 (use computed recommendation)         | `design_constraints.compute_target` follows the computed plan: `default: "elastic_beanstalk"` plus any `system_forced` Fargate overrides at 40 or fewer non-release formations; `default: "ecs-fargate"` with `recommendation.scale_note` at 41 or more |
+| Q12c — Compute target     | 1 (use computed recommendation)         | `design_constraints.compute_target` follows the computed plan: `default: "elastic_beanstalk"` plus any `system_forced` Fargate overrides at 40 or fewer non-release formations when `containerization_status` was not resolved to `"containerized"` before Q12c (the step 4b trigger, by extraction on either path or on the sheet); `default: "ecs-fargate"` with `recommendation.scale_note` at 41 or more, or without the note when the 4b trigger holds |
 | Q12d — EB deploy method   | 1 (GitHub Actions)                      | `eb_deploy_method: "github_actions"` when resolved compute plan includes EB                                 |
 | Q12e — Release strategy   | 1 (canary)                              | `release_strategy: "canary"` when a web formation lands on Fargate with `dns_strategy: "external"`; N/A otherwise |
 | Q12 — Registry            | 1 (ECR)                                 | `container_registry: "ecr"`                                                                                 |
@@ -1199,6 +1445,7 @@ only.
 | Q14 — Alerting            | 1 (CloudWatch)                          | `alerting: "cloudwatch"`                                                                                    |
 | Q15 — Cost optimization   | 2 (balanced)                            | `cost_optimization: "balanced"`                                                                             |
 | Q16 — Heroku contract     | none                                    | `preferences.commercial` omitted                                                                            |
+| Q17 — Activate credits    | 4 (don't know)                          | `startup_program_status: "unknown"` — neutral Activate wording in the report; never a defaulted `eligible_*` |
 
 **Important:** Q9 and Q9b have no default — they are only asked when Private Space peering exists and required data is missing. If they fire, they must be answered (the system cannot proceed without subnet/VPC information for existing VPC references).
 

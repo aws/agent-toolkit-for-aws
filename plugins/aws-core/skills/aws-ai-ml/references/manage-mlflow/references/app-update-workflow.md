@@ -2,7 +2,7 @@
 
 Guides safe updates to an existing MLflow app's configuration.
 
-> **IMPORTANT:** Use only `sagemaker:UpdateMlflowApp`. Do NOT use `UpdateMlflowTrackingServer` (legacy) — that API is deprecated.
+> **IMPORTANT:** Use only `sagemaker:UpdateMlflowApp`. Do NOT use `UpdateMlflowTrackingServer` (legacy).
 
 ## Step 1: Identify Target App
 
@@ -11,7 +11,7 @@ Guides safe updates to an existing MLflow app's configuration.
 
 ## Step 2: Show Current Configuration
 
-Run `aws sagemaker describe-mlflow-app` with the app ARN. Present the updatable fields with their current values.
+Run `aws sagemaker describe-mlflow-app --arn <arn> --region <region>`. Present the updatable fields with their current values.
 
 Discover which fields are updatable on the `UpdateMlflowApp` API at runtime — do not hardcode a static field list.
 
@@ -26,10 +26,11 @@ Ask: "Which field would you like to update?"
 
 ## Step 4: Apply and Verify
 
-- Run `aws sagemaker update-mlflow-app` with the ARN and updated field
-- Poll: run `aws sagemaker describe-mlflow-app` in a loop (every minute) until status returns to `ACTIVE` (update triggers `UPDATING` status)
+- Run `aws sagemaker update-mlflow-app --arn <arn> --region <region>` with the updated field
+- Poll: run `aws sagemaker describe-mlflow-app --arn <arn> --region <region>` in a loop (every minute) until status returns to `Updated` (update triggers `Updating` status)
+- If `UpdateFailed`: stop polling, report it (the response gives no reason), and show the configuration the describe call returned so the user sees what took effect.
 - Timeout: 10 minutes. If exceeded, warn user and suggest checking Console.
-- Once `ACTIVE`: verify the field value matches the requested change
+- Once `Updated`: verify the field value matches the requested change
 - Confirm to user: "{field} updated successfully."
 
 ## Error Handling

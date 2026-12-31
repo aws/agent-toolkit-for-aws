@@ -589,7 +589,12 @@ def m_confidence_route(rp: Any, cfg_cls: Any, raw: dict, args: argparse.Namespac
             review.append(p)
 
     def row(p: dict) -> dict:
-        return {"field": p["key"], "value": p["value"],
+        # Sanitize key/value the same way m_blocks / the table and form renderers do
+        # (strip bidi overrides, zero-width chars, the Unicode Tag block, and cap
+        # length). json.dumps escapes C0 controls but NOT these, so without this a
+        # crafted document could place reordered or oversized text into the JSON an
+        # agent reads. confidence is parser-derived, not sanitized.
+        return {"field": _sanitize(p["key"]), "value": _sanitize(p["value"]),
                 "confidence": None if p["confidence"] is None else round(p["confidence"], 2)}
 
     out = {
@@ -675,8 +680,13 @@ def _identity_from_raw(raw: dict) -> str:
     for idx, doc in enumerate(raw.get("IdentityDocuments", [])):
         fields: dict[str, dict] = {}
         for f in doc.get("IdentityDocumentFields", []):
-            ft = f.get("Type", {}).get("Text", "UNKNOWN")
-            val = f.get("ValueDetection", {}).get("Text", "")
+            # Sanitize the field type + value the same way m_blocks / the table and
+            # form renderers do (strip bidi overrides, zero-width chars, the Unicode
+            # Tag block, and cap length). json.dumps escapes C0 controls but NOT these,
+            # so without this a crafted AnalyzeID response could place reordered or
+            # oversized text into the JSON an agent reads.
+            ft = _sanitize(f.get("Type", {}).get("Text", "UNKNOWN"))
+            val = _sanitize(f.get("ValueDetection", {}).get("Text", ""))
             conf = f.get("ValueDetection", {}).get("Confidence")
             if not val:
                 continue

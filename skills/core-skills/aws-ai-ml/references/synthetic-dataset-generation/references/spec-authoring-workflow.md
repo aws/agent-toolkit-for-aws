@@ -4,7 +4,7 @@ Create specifications for synthetic dataset generation using a field-driven appr
 
 ## Workflow
 
-1. **Understand use case** - Ask what the dataset is for and how it will be used. If model-selection and finetuning-technique skills have already run in this conversation, consider the selected fine-tuning technique and base model when designing the output schema.
+1. **Understand use case** - Ask what the dataset is for and how it will be used. If model-selection and finetuning-technique skills have already run in this conversation, use their selected base model, technique, and exact training record format when designing the output schema; do not select a different format here.
 
 2. **Gather requirements through conversation** - Have a back-and-forth discussion to understand:
    - Use case context (business problem, target audience, how data will be used)
@@ -15,6 +15,7 @@ Create specifications for synthetic dataset generation using a field-driven appr
    - Data verification needs
    - **Verification mode** — do NOT ask here; this is a dedicated decision point in Step 5. In this step, only gather enough context to form a `deterministic` vs `llm-augmented` recommendation. See Step 5 for the full rules and Step 6 for the exact spec-file wording.
    - Whether conditional fields are needed (fields that depend on other field values)
+   - **Reasoning capture** — whether a record stores the generator's own reasoning for one of its fields. Such a field is a [thinking-capture field](spec-format-guide.md#thinking-capture-fields), and it needs a generator that returns its reasoning (*Generation and verification models* in Step 1 of [the overview](../overview.md#step-1-gather-generation-parameters)).
    - **Output format** — determine the correct format based on the fine-tuning technique and model family. See [supported-output-formats.md](supported-output-formats.md) for the format selection guide and exact schemas. The output schema MUST match one of the 9 supported formats so the generated data passes the platform's format detector. **Exception: tabular use cases** produce `Custom` format (CSV rows) — this is valid and expected. See [sample-spec-tabular-augmentation.md](sample-spec-tabular-augmentation.md) for tabular templates.
 
    **Approach**:
@@ -31,14 +32,18 @@ Create specifications for synthetic dataset generation using a field-driven appr
    > - Style guides, glossaries, or domain references
    > - Any files the generated data should be *grounded in*
    >
-   > Supported formats: csv, db, doc, docx, html, json, jsonl, md, parquet, pdf, sql, sqlite, txt (max 1000 files, 10MB each).
+   > Supported formats: csv, db, doc, docx, html, json, jsonl, md, parquet, pdf, sql, sqlite, txt (max 1000 files, 100MB each).
+   >
+   > ⚠️ **The more reference data you provide, the longer the job takes.** Larger files, or more of them, increase job latency.
    >
    > If yes, this becomes a **Contextual Data Generation (CDG)** job — the generator will reference your files to produce higher-quality, grounded output. If no, we'll generate entirely from scratch (NCDG)."
 
    **Rules:**
    - This step is mandatory — never skip it or assume NCDG without explicit user confirmation.
+   - Always state the latency warning clearly: job latency grows with the size of the contextual data.
    - If the user says yes, collect the file paths/locations and declare them in the spec's Input Data section, per [spec-format-guide.md](spec-format-guide.md). Ask what role each file plays (seed examples, reference material, or source documents to generate from).
    - A file **you** attach rather than the user gets the same treatment — e.g. a sidecar you write during an iterative loop. Declare it in the Input Data section too; this does not depend on the answer above.
+   - When samples should follow specific input rows, use the anchor pattern in [spec-format-guide.md](spec-format-guide.md#anchoring-samples-on-input-rows).
    - If the user says no **and you have not attached a file yourself**, omit the Input Data section from the spec entirely — no placeholder needed.
    - If the user is unsure, explain: contextual docs significantly improve quality when the generated data needs to be grounded in real domain knowledge, existing patterns, or specific terminology.
 
@@ -86,6 +91,8 @@ Create specifications for synthetic dataset generation using a field-driven appr
    >
    > Which mode would you like?
 
+   Use the [record validity contract](spec-format-guide.md#record-validity-contract) to determine which checks need semantic verification; a sampled label alone does not establish that the generated content fits it.
+
    **Rules:**
    - This step is mandatory — never skip it or auto-select without explicit user confirmation.
    - Always state the 2-3x latency impact clearly. Users must understand this before choosing.
@@ -121,7 +128,7 @@ Create specifications for synthetic dataset generation using a field-driven appr
 
 8. **Confirm file location** - Ask where to save the spec (default: `<descriptive_name>_data_spec.md`)
 
-9. **Write spec** - Generate complete spec file that exactly matches the template structure
+9. **Write spec** - Generate complete spec file that exactly matches the template structure. Review its checks against the validation cases in the [record validity contract](spec-format-guide.md#record-validity-contract); the generation workflow then reviews actual service-generated samples before scaling.
 
 ## Critical Requirements
 
@@ -172,6 +179,7 @@ When defining fields in compact format, each field has a Priority and a Field Ty
 **LLM-generated-specific:**
 
 - **LLM Generation Instructions**: (Required) Which input fields to use and how, including quality and content constraints
+- **Source**: (Optional) `[source: think]` when the field stores the reasoning of the call that writes another field rather than text written as output; see [Thinking-capture fields](spec-format-guide.md#thinking-capture-fields)
 
 **Programmatic-specific:**
 
@@ -183,7 +191,7 @@ For detailed syntax, examples, and guidance on writing fields in compact format,
 
 Two sample specs are provided for different scenarios. Refer to the one that matches the user's situation:
 
-- [sample-spec-restaurant-reviews.md](sample-spec-restaurant-reviews.md) - **With input data**: use this as a reference when the user has seed examples or context documents. Shows input data preparation, seed-based LLM generation, and grounding in source data. Uses Bedrock_Converse format.
+- [sample-spec-restaurant-reviews.md](sample-spec-restaurant-reviews.md) - **With input data**: use this as a reference when the user has seed examples or context documents. Shows input data preparation, seed-based LLM generation (its `seed_review` field anchors each sample on one real review), and grounding in source data. Uses Bedrock_Converse format.
 - [sample-spec-review-classification.md](sample-spec-review-classification.md) - **Without input data**: use this as a reference when generating data entirely from scratch with no input files. Uses HF_Prompt_Completion format.
 
 ## Conditional Fields Pattern

@@ -124,9 +124,11 @@ Every guide sets these two, and nothing else about export:
 | Variable | Value |
 |---|---|
 | `OTEL_SERVICE_NAME` | The service's name as it should appear in Omni |
-| `OTEL_RESOURCE_ATTRIBUTES` | Optional additional resource attributes, e.g. `deployment.environment.name=production` |
+| `OTEL_RESOURCE_ATTRIBUTES` | Optional additional resource attributes, e.g. `deployment.environment.name=<stage>` |
 
 Derive `OTEL_SERVICE_NAME` from the existing workload name in the IaC (deployment name, ECS service name, or the application name) rather than inventing one. If it cannot be determined, ask.
+
+When the same service runs as a separate workload per stage (for example `orders-prod` and `orders-staging`), use the name the stages share for `OTEL_SERVICE_NAME`, and set the stage in each workload's own `OTEL_RESOURCE_ATTRIBUTES` as `deployment.environment.name=<stage>`. See "Tag each stage with its environment" in [omni-agents-instrumentation.md](../omni-agents-instrumentation/omni-agents-instrumentation.md).
 
 ## Custom metrics: what makes a metric queryable in Omni
 

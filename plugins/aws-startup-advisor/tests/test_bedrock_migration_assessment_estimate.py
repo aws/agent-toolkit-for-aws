@@ -67,9 +67,34 @@ def test_contract_copy_matches_the_canonical_schema() -> None:
 
 def test_source_provider_pricing_matches_gcp_to_aws_pricing_cache() -> None:
     shared = (PLUGIN_ROOT / "skills/shared/ai/source-provider-pricing.md").read_text(encoding="utf-8")
-    gcp = (PLUGIN_ROOT / "skills/gcp-to-aws/references/shared/pricing-cache.md").read_text(encoding="utf-8")
-    section = gcp[gcp.index("## Source Provider Pricing"):gcp.index("## Security Baseline")].rstrip()
+    # gcp carries the section in a dedicated file split out of pricing-cache.md (loaded only for AI comparison).
+    gcp = (PLUGIN_ROOT / "skills/gcp-to-aws/references/shared/pricing-cache-source-provider.md").read_text(encoding="utf-8")
+    section = gcp[gcp.index("## Source Provider Pricing"):].rstrip()
     assert shared[shared.index("## Source Provider Pricing"):].rstrip() == section
+
+
+def _source_price_rows() -> dict[str, list[str]]:
+    shared = (PLUGIN_ROOT / "skills/shared/ai/source-provider-pricing.md").read_text(encoding="utf-8")
+    rows = [[c.strip() for c in line.strip().strip("|").split("|")] for line in shared.splitlines() if line.startswith("|")]
+    return {cells[0]: cells[1:] for cells in rows}
+
+
+def test_source_price_list_has_the_rows_a_two_provider_app_needed() -> None:
+    """A live run left four rows unverified and every Estimate total null; three had no row at all (#389)."""
+    rows = _source_price_rows()
+    assert rows["GPT-4o Mini"][:2] == ["0.15", "0.60"]
+    assert rows["text-embedding-3-small"][:2] == ["0.02", "—"]
+    assert rows["Imagen 3"] == ["0.04"] and rows["Imagen 3 Fast"] == ["0.02"]
+    # The OpenAI mapping guide states the same GPT-4o Mini source rate; the two must not drift.
+    guide = (PLUGIN_ROOT / "skills/shared/ai/ai-openai-to-bedrock.md").read_text(encoding="utf-8")
+    (guide_row,) = [line for line in guide.splitlines() if line.startswith("| GPT-4o Mini ")]
+    assert [c.strip() for c in guide_row.split("|")][2] == " / ".join(rows["GPT-4o Mini"][:2])
+    # Imagen is billed per image, and the Bedrock pricing cache no longer says otherwise.
+    shared = (PLUGIN_ROOT / "skills/shared/ai/source-provider-pricing.md").read_text(encoding="utf-8")
+    imagen = shared[shared.index("### Google Imagen (Vertex AI)"):shared.index("### Anthropic")]
+    assert "Price per generated image, not per token" in imagen and "`<rate> per image`" in imagen
+    cache = (PLUGIN_ROOT / "skills/shared/ai/bedrock-pricing-cache.md").read_text(encoding="utf-8")
+    assert "per character of prompt" not in cache and "Google Imagen charges per generated image" in cache
 
 
 def test_skill_runs_estimate_after_design() -> None:

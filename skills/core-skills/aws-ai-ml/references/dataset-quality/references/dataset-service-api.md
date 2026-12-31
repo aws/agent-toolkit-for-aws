@@ -94,7 +94,7 @@ in each setting's default, so these pass submit and then fail the job:
   `default_metrics` — that set already makes the run.
 - Two runs of a metric that writes per-row columns on the same column, even with different
   settings: their row columns would collide. These are the row-level metrics: of
-  `supported-metrics.md`, word_count, character_count, compression_ratio, toxicity,
+  `supported-metrics.md`, word_count, character_count, compression_ratio,
   content_structures and mif_score; of `on-request-metrics.md`, the filters, exact_dedup,
   fuzzy_dedup, language_detection, pii_detection and taxonomy. Different settings on one
   column work only for aggregate-only metrics
@@ -122,9 +122,9 @@ A metric reads the dataset columns its `View` binds. A View is a list of
 
 - One column, any format with flat columns: `{"Config": {"View": [{"Role": "Text", "Column": "col_name"}]}}`.
 - Several columns on one run (`Column` and `Label` roles): one entry per column, `{"Config": {"View": [{"Role": "Label", "Column": "col1"}, {"Role": "Label", "Column": "col2"}]}}`.
-- Fan-out (the same metric on several columns, columnar only): separate metric entries, each with its own View; duplicate detection on a columnar prompt+completion format is emitted this way.
+- Fan-out (the same metric on several columns, columnar only): separate metric entries, each with its own View; duplicate detection on a columnar prompt+completion format is emitted this way. `pii_detection` is the exception: one entry binds all its columns.
 - `language_detection` binds exactly one column, `{"View": [{"Role": "Text", "Column": "<col>"}]}`, and takes its parameters by their lowercase catalog names, `languages` and `min_score`, never `Languages` / `MinScore`, which are the dataset-transformation `LanguageFilter` keys. Fan out to a second column with a second entry.
-- `pii_detection` binds exactly one of `{"View": [{"Role": "Messages", "Column": "<chat column>"}]}` or `{"View": [{"Role": "Text", "Column": "<text column>"}]}` and takes no parameters: its `Config` holds only the `View`. Fan out to a second column with a second entry.
+- `pii_detection` binds one chat column, `{"View": [{"Role": "Messages", "Column": "<chat column>"}]}`, or one or more text columns, `{"View": [{"Role": "Text", "Column": "<col>"}, ...]}`, never both. A job includes it at most once, so every text column to check goes in that one View; it writes one run per column. Its only other `Config` key is the optional `DownSampleRecordCount` (1 to 300,000).
 
 **Checked at submit (400):** an entry without a `Role`; a Role the metric does not declare (names
 are case-sensitive); a missing required Role; more than one column on a one-column Role; a View on
@@ -255,7 +255,6 @@ The service-owned default and permitted models are:
 - `us.anthropic.claude-sonnet-4-5-20250929-v1:0`
 - `us.anthropic.claude-sonnet-5` *(default; Claude Sonnet 5)*
 - `openai.gpt-oss-120b-1:0`
-- `us.anthropic.claude-sonnet-4-20250514-v1:0`
 - `us.anthropic.claude-opus-4-6-v1`
 
 The ID is checked at submit: one outside this list is rejected with a 400 that names the allowed
@@ -353,8 +352,8 @@ dq_config.evaluation_config = {"Operations": [
 **One metric across two columns** — two runs, two aggregate entries:
 
 ```python
-{"Operator": "toxicity", "Config": {"View": [{"Role": "Text", "Column": "question"}]}},
-{"Operator": "toxicity", "Config": {"View": [{"Role": "Text", "Column": "answer"}]}},
+{"Operator": "word_count", "Config": {"View": [{"Role": "Text", "Column": "question"}]}},
+{"Operator": "word_count", "Config": {"View": [{"Role": "Text", "Column": "answer"}]}},
 ```
 
 ---

@@ -1,8 +1,8 @@
 {
-  "_comment": "Seed design output for the Estimate-phase replay (scenario C). Hand-assembled by following design-mapping.md rules against seed-estimate/heroku-resource-inventory.json with the seed preferences (EB default target, multi-az). Every entry is priceable from aws-infra-pricing.json so the replay needs zero MCP calls.",
   "phase": "design",
   "design_source": "terraform+live",
   "timestamp": "2026-07-15T18:35:00Z",
+  "_comment": "Seed design output for the Estimate-phase replay (scenario C). Hand-assembled by following design-mapping.md rules against seed-estimate/heroku-resource-inventory.json with the seed preferences (EB default target, multi-az). Every entry is priceable from aws-infra-pricing.json so the replay needs zero MCP calls.",
   "metadata": {
     "total_services": 9,
     "total_apps_migrated": 2,
@@ -145,21 +145,61 @@
       }
     }
   ],
-  "deferred": [
-    {
-      "source_resource_id": "pipeline:acme",
-      "reason": "Pipeline detected (staging -> production). Detect-only in v1; recreate as separate environments/CI-CD post-migration."
-    }
-  ],
+  "deferred": [],
   "warnings": [
     "Heroku release process `acme-web:release` is a run-once deployment hook and was not mapped to persistent AWS compute. Implement it as a deployment hook or manual migration step.",
-    "Custom domain www.acme-demo.com uses manual DNS cutover per preferences; no Route 53 hosted zone designed."
+    "Custom domain www.acme-demo.com uses manual DNS cutover per preferences; no Route 53 hosted zone designed.",
+    "Pipeline detected (pipeline:acme): Pipeline detected (staging -> production). Detect-only in v1; recreate as separate environments/CI-CD post-migration."
   ],
   "vpc_design": {
-    "create_new_vpc": true,
-    "cidr": "10.0.0.0/16",
-    "az_count": 2,
-    "nat_gateways": 0,
+    "mode": "new_vpc",
+    "cidr_block": "10.0.0.0/16",
+    "subnets": [
+      {
+        "cidr": "10.0.1.0/24",
+        "az": "a",
+        "type": "public"
+      },
+      {
+        "cidr": "10.0.2.0/24",
+        "az": "b",
+        "type": "public"
+      },
+      {
+        "cidr": "10.0.3.0/24",
+        "az": "a",
+        "type": "private"
+      },
+      {
+        "cidr": "10.0.4.0/24",
+        "az": "b",
+        "type": "private"
+      }
+    ],
+    "route_table": {
+      "destination": "0.0.0.0/0",
+      "target": "internet_gateway"
+    },
+    "internet_gateway": true,
+    "security_groups": [
+      {
+        "name": "heroku-migrated-app-sg",
+        "inbound_rules": [
+          {
+            "port": 443,
+            "protocol": "tcp",
+            "cidr": "0.0.0.0/0"
+          }
+        ],
+        "outbound_rules": [
+          {
+            "port": 0,
+            "protocol": "-1",
+            "cidr": "0.0.0.0/0"
+          }
+        ]
+      }
+    ],
     "note": "EB-managed environments in public subnets with security groups; databases in private subnets reached via EB instance SGs. No NAT gateway required for this design."
   }
 }

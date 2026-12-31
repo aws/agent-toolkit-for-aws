@@ -115,11 +115,11 @@ The script first deletes capture files and the manifest from any earlier attempt
 | # | Endpoint (GET, `https://api.anthropic.com`) | Query                                                                                                              | File                         |
 | - | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------- |
 | 1 | `/v1/organizations/cost_report`             | `bucket_width=1d`, `group_by[]=workspace_id,description`, `limit=31`                                               | `cost-report.json`           |
-| 2 | `/v1/organizations/usage_report/messages`   | `bucket_width=1d`, `group_by[]=model,service_tier,context_window,inference_geo,speed,workspace_id`, `limit=31`    | `usage-messages.json`        |
-| 3 | `/v1/organizations/usage_report/messages`   | `bucket_width=1h`, same `group_by[]` as row 2, `limit=168`                                                         | `usage-messages-hourly.json` |
-| 4 | `/v1/organizations/usage_report/messages`   | `bucket_width=1m`, the busiest non-batch day from row 3, same `group_by[]` as row 2, `limit=1440`                  | `usage-messages-minute.json` |
+| 2 | `/v1/organizations/usage_report/messages`   | `bucket_width=1d`, `group_by[]=model,service_tier,context_window,inference_geo,workspace_id`, `limit=31`, read once unfiltered and once with `speeds[]=fast` | `usage-messages.json`        |
+| 3 | `/v1/organizations/usage_report/messages`   | `bucket_width=1h`, same `group_by[]` and two reads as row 2, `limit=168`                                    | `usage-messages-hourly.json` |
+| 4 | `/v1/organizations/usage_report/messages`   | `bucket_width=1m`, the busiest non-batch day from row 3, same `group_by[]` and two reads as row 2, `limit=1440` | `usage-messages-minute.json` |
 
-Every row sends `starting_at` (30 days ago) and the `x-api-key` and `anthropic-version: 2023-06-01` headers. `group_by[]` repeats once per dimension. The cost endpoint has no workspace filter, so its rows are filtered by `workspace_id` in the script. The usage rows also send one `workspace_ids[]` per selected workspace, unless the default workspace is selected: it has no ID the filter accepts, so then the script filters those rows by `workspace_id` too. Rows of unselected workspaces are never written. The Step 2a probe is row 1 grouped by `workspace_id` only. The limits are each endpoint's maximum for that bucket width.
+Every row sends `starting_at` (30 days ago) and the `x-api-key` and `anthropic-version: 2023-06-01` headers. `group_by[]` repeats once per dimension. The usage endpoint accepts at most 5 `group_by[]` dimensions, so speed is not a grouping. Each usage row is read once unfiltered, which is the complete total, and once with `speeds[]=fast`. The script writes the fast share with `speed` `fast` and the remainder with `speed` `standard`, so a row's totals are the same whichever way the API labels its speed. The cost endpoint has no workspace filter, so its rows are filtered by `workspace_id` in the script. The usage rows also send one `workspace_ids[]` per selected workspace, unless the default workspace is selected: it has no ID the filter accepts, so then the script filters those rows by `workspace_id` too. Rows of unselected workspaces are never written. The Step 2a probe is row 1 grouped by `workspace_id` only. The limits are each endpoint's maximum for that bucket width.
 
 Exit codes: `0` done; `3` `KEY_INVALID_MID_RUN` (the key stopped working: offer Step 1 intake again and re-run 2b, or skip); `4` `ALL_USAGE_FAILED` (row 2 failed: tell the user the key likely cannot read usage, and exit with no usage profile).
 
@@ -145,7 +145,7 @@ python3 <SKILL_BASE>/scripts/anthropic-usage.py merge --usage "$MIGRATION_DIR/an
 
 It adds each model from `usage_by_model` to the `anthropic`/`anthropic_api` source (creating it if needed) with evidence `{"provenance": "usage_api", "confidence": "high"}`, keeps the model name exactly as reported in `raw_model`, and writes the profile only when the validator accepts it. A usage report can name a model differently from the alias the code uses: keep both. Code evidence is never removed.
 
-- `GATEWAY_UPSTREAM_CONFLICT`: Anthropic is also reached through a gateway in this profile, so the source's models must match that gateway's upstream. The profile is left unchanged; tell the user the usage profile was written but its models were not added.
+- `GATEWAY_UPSTREAM_CONFLICT`: Anthropic is also reached through a gateway in this profile, and the usage report cannot say which of its models were called directly and which through the gateway. The profile is left unchanged; tell the user the usage profile was written but its models were not added.
 - `MERGE_INVALID`: the profile is left unchanged; quote the message.
 
 The capture already deleted the key file; run `rm -f "$MIGRATION_DIR/.anthropic-admin-env"` anyway, and tell the user they can also delete the Admin key in the Claude Console if they created it for this run.
@@ -162,6 +162,7 @@ Report: "Anthropic usage: $X over the last N days across M models (workspaces: â
 | `KEY_FORMAT_BAD` or `KEY_REJECTED`                          | Offer intake again once, or skip                                                               |
 | `ORG_NOT_SUPPORTED`                                         | Exit with no output; say the organization type does not offer these endpoints                  |
 | `KEY_INVALID_MID_RUN`                                       | Offer Step 1 intake again and re-run Step 2b, or skip                                          |
+| Capture stops: at least one `--workspace` is required       | The script deleted the key file; pick the workspaces again, then Step 1 intake and Step 2b, or skip |
 | One row `failed`                                            | Continue; Step 3 lists it in `capture_warnings` and ignores the file                           |
 | Cost row `failed`                                           | Continue; `cost_status: "cost_unavailable"`, spend `null`, token usage kept                    |
 | `ALL_USAGE_FAILED`                                          | Exit with no usage profile; say the key likely cannot read usage                               |

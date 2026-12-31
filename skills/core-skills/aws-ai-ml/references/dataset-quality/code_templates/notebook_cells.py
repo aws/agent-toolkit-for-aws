@@ -19,7 +19,7 @@
 #   next step). The values the user or the agent sets sit at the top of the
 #   cell that uses them, each before any logic (skill rule 14): Cell 3 holds
 #   REGION and ROLE_ARN and stops when the region is not one the service runs in; Cell 5 (Job setup, in every path) the job name, the
-#   dataset, the Operations list and the WAIT
+#   dataset, the run-log values, the Operations list and the WAIT
 #   flag; Cell 6 the upload bucket and path; Cell 7 the Hub content name, the
 #   data file's URI and its format. Cell 5 also defines `preparer`, which
 #   Cell 8 calls. Cell 6 (Upload) is the only local-file-only conditional
@@ -31,6 +31,8 @@
 # The agent renumbers cells sequentially in the generated notebook.
 # Placeholders are bracketed uppercase tokens; every one is listed, with its
 # expected format and an example, in quality-job-submit.md's placeholder table.
+# Dependencies: sagemaker-core, sagemaker-train, boto3, and directory-management's
+# scripts/run_log.py (the project's run-log writer, imported from RUN_LOG_WRITER_DIR).
 #
 # Note: a format validation only (overview.md Step 1, references/format-check.md)
 # does not use a notebook; it runs scripts/format_detector.py directly. This
@@ -68,6 +70,7 @@
 from sagemaker.ai_registry import DataPreparer, DatasetJobConfig, JobCategory
 from sagemaker.core import Attribution, set_attribution
 from sagemaker.core.helper.session_helper import Session
+from sagemaker.core.shapes import Tag  # the tag type evaluate() takes (Cell 8); the SDK sends it as Key/Value
 
 set_attribution(Attribution.SAGEMAKER_AGENT_PLUGIN)
 print("DataPreparer ready:", DataPreparer)
@@ -82,6 +85,7 @@ print("DataPreparer ready:", DataPreparer)
 # and the printout. The usage attribution is already set in Cell 2.
 
 import boto3
+
 from sagemaker.core.helper.session_helper import Session
 
 REGION = ""                      # "" : the session's region. Set it (e.g. "us-east-1") only when the dataset is in another region (Step 8)
@@ -124,6 +128,12 @@ DatasetJobConfig.print_schema(JobCategory.DATA_QUALITY_EVALUATION, schema_versio
 
 EVALUATION_BASE_NAME = "[EVALUATION_BASE_NAME]"  # e.g. "dq-my-project"
 DATASET_ARN          = "[DATASET_ARN]"            # populated by Cell 7 for BYOD flows
+PROJECT_DIR          = "[PROJECT_DIR]"            # the project directory whose run-log.jsonl records this job, relative or absolute
+RUN_LOG_STEP         = "[RUN_LOG_STEP]"           # the plan step's name in kebab-case; outside a plan, the task's name
+RUN_LOG_ITERATION    = [RUN_LOG_ITERATION]        # the iteration integer; 0 for setup and the baseline
+RUN_LOG_WRITER_DIR   = "[RUN_LOG_WRITER_DIR]"     # the absolute path of directory-management's scripts/ directory in the installed skill
+PROJECT_ID           = [PROJECT_ID]               # "<ProjectId>" (quoted) when a SageMaker Project is active in the conversation, else None (unquoted): no tag is sent
+MLFLOW_CONFIG        = [MLFLOW_CONFIG]            # None (unquoted) when the user chose to skip MLflow for this job, else {"MlflowResourceArn": ..., "MlflowExperimentName": ..., "MlflowRunName": ...} (Step 11 item 7)
 
 # The operations the job runs (Cell 8 sends it as the EvaluationConfig). Zero-config
 # default: the deterministic default metrics. Replace with the Operations list
@@ -170,12 +180,24 @@ EVALUATION_CONFIG = {"Operations": [{"Operator": "default_metrics"}]}
 # Whether Cell 8 waits for the job (the run option, quality-job-submit.md Delivery Mode).
 WAIT = True  # True: notebook, and the script's run-it-and-wait option. False: the script's start-but-don't-wait option.
 
+# MLflow: None when the user chose to skip it for this job, else exactly the three keys; refused before any submit.
+MLFLOW_KEYS = ("MlflowResourceArn", "MlflowExperimentName", "MlflowRunName")
+if MLFLOW_CONFIG is not None and (not isinstance(MLFLOW_CONFIG, dict) or set(MLFLOW_CONFIG) != set(MLFLOW_KEYS)):
+    raise ValueError("MLFLOW_CONFIG is None or a dict with exactly the keys " + ", ".join(MLFLOW_KEYS))
+
 # The role goes on DataPreparer(role=...), never on the DatasetJobConfig
 # (the service's rejection: troubleshooting.md, Common Errors).
 
 preparer = DataPreparer(base_job_name=EVALUATION_BASE_NAME, sagemaker_session=session,
                         **({"role": ROLE_ARN} if ROLE_ARN else {}))
 print("Role used:", preparer.role or "the SDK's default, resolved at submit")
+
+# The project's run-log writer (directory-management); Cell 8 records the launch and the result with it.
+import sys
+
+if RUN_LOG_WRITER_DIR not in sys.path:
+    sys.path.insert(0, RUN_LOG_WRITER_DIR)
+import run_log
 
 
 # -----------------------------------------------------------------------------
@@ -227,6 +249,11 @@ VALIDATION_ROLE_ARN = REGISTRATION_ROLE_ARN if DATASET_FORMAT != "Custom" else N
 VALIDATION_ARGS = ({"validation_role_arn": VALIDATION_ROLE_ARN}
                    if "validation_role_arn" in inspect.signature(DataSet.create).parameters else {})
 
+# Passes the project's tag (Cell 5's PROJECT_ID) when a project is active and the installed SDK takes tags.
+# DataSet.create takes tags as (key, value) tuples, not the Tag type evaluate() takes in Cell 8.
+TAG_ARGS = ({"tags": [("sagemaker:project-id", PROJECT_ID)]}
+            if PROJECT_ID and "tags" in inspect.signature(DataSet.create).parameters else {})
+
 # Registers in the job's region (Cell 3's session).
 dataset = DataSet.create(
     name=HUB_CONTENT_NAME,
@@ -234,6 +261,7 @@ dataset = DataSet.create(
     dataset_file_format=DATASET_FORMAT,
     role=REGISTRATION_ROLE_ARN,
     **VALIDATION_ARGS,
+    **TAG_ARGS,
     wait=False,
     sagemaker_session=session,
 )
@@ -268,6 +296,10 @@ print(f"Dataset ARN: {DATASET_ARN}")
 #     handle; the job's metadata.json (JobConfigDocument.MetadataS3Uri, printed
 #     on completion) lists the S3 URIs of its output files.
 #   * The job is named from Cell 5's base_job_name.
+#   * The launch and the result go to the project's run log (<project-dir>/run-log.jsonl)
+#     through Cell 5's run_log: a `launched` entry after the submit, and a `completed`,
+#     `failed` or `stopped` entry after the wait. With WAIT = False the result entry is the
+#     agent's to write after completion (quality-job-submit.md Step 12b).
 #
 # schema_version="3.0.0" is required (dataset-service-api.md, "Dataset Quality Evaluation", Important).
 
@@ -280,18 +312,28 @@ dq_config = DatasetJobConfig(
 # The operations the job runs: Cell 5's EVALUATION_CONFIG (the zero-config default,
 # or the Operations list the agent assembled there from quality-job-submit.md Step 12).
 dq_config.evaluation_config = EVALUATION_CONFIG
+if MLFLOW_CONFIG:
+    dq_config.mlflow_config = MLFLOW_CONFIG  # the job logs to the resolved MLflow app (quality-job.md Step 11 item 7)
 
 import json
 
-job = preparer.evaluate(dq_config, wait=False)  # submits; returns the Job handle
+job = preparer.evaluate(dq_config, wait=False,  # submits; returns the Job handle
+                        **({"tags": [Tag(key="sagemaker:project-id", value=PROJECT_ID)]} if PROJECT_ID else {}))  # the project's tag, only with a project
 print(json.dumps({"job_name": job.job_name, "job_arn": job.job_arn}))  # keep both: attach() takes the ARN, describe_job the name
+run_log.record_job(PROJECT_DIR, step=RUN_LOG_STEP, iteration=RUN_LOG_ITERATION, status="launched", arn=job.job_arn,
+                   job_name=job.job_name, dataset_arn=DATASET_ARN, output_s3_uri=OUTPUT_S3_URI)
 
 if WAIT:  # Cell 5's flag: True unless the user chose start-but-don't-wait
     job.wait()  # live status panel; returns on Completed, Failed or Stopped without raising
     if job.job_status != "Completed":
+        run_log.record_job(PROJECT_DIR, step=RUN_LOG_STEP, iteration=RUN_LOG_ITERATION,
+                           status="stopped" if job.job_status == "Stopped" else "failed", arn=job.job_arn,
+                           job_name=job.job_name, dataset_arn=DATASET_ARN, failure_reason=job.failure_reason)
         raise RuntimeError(f"{job.job_name} ended {job.job_status}: {job.failure_reason or 'no failure reason given'}")
     print("Evaluation complete:", job.job_name)
     metadata_s3_uri = json.loads(job.job_config_document).get("MetadataS3Uri")
+    run_log.record_job(PROJECT_DIR, step=RUN_LOG_STEP, iteration=RUN_LOG_ITERATION, status="completed", arn=job.job_arn,
+                       job_name=job.job_name, dataset_arn=DATASET_ARN, metadata_s3_uri=metadata_s3_uri)
     if not metadata_s3_uri:  # no MetadataS3Uri (troubleshooting.md)
         raise RuntimeError(f"{job.job_name} completed without MetadataS3Uri; find its outputs with "
                            f"dataset-quality/scripts/dq_job_output.py --job-arn {job.job_arn}")

@@ -32,7 +32,7 @@ from `references/report-help-banner.md` — never hardcode it here.
 
 | Variable           | Source                                                                                                                                                     |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POC_FILES`        | the files actually written under `$RUN_DIR/poc/` (walk the dir; EXCLUDE `__pycache__/`, `*.pyc`, and the report itself)                                    |
+| `POC_FILES`        | the files actually written under `$RUN_DIR/poc/` (walk the dir; EXCLUDE the generated paths listed below the table, and the report itself)                 |
 | `DEPLOYMENT_MODEL` | `confirm.json.deployment_model` (primary unit; per-unit in `UNITS[].deployment_model` for a multi-unit POC)                                                |
 | `UNITS`            | `design.json.units[]` — one POC per unit; each carries `id`, `effective_runtime`, and `model_recommendation` (null for a model-less non-agent unit)        |
 | `MODEL_DISPLAY`    | resolved Bedrock model PER UNIT (Step 2 of poc.md) — `null`/omitted for a unit whose `model_recommendation` is null; never a single global model           |
@@ -45,6 +45,14 @@ from `references/report-help-banner.md` — never hardcode it here.
 | `TODOS`            | every `TODO: verify` / deferred / drift note left in the generated files + plan.md                                                                         |
 | `LEDGER`           | Mode B only: `$RUN_DIR/poc/created-resources.json` (deployed resources)                                                                                    |
 | `RUN_ID`           | from `.phase-status.json`                                                                                                                                  |
+
+`POC_FILES` excludes `__pycache__/` and `*.pyc` everywhere, and, inside each AgentCore CLI
+project that `deploy.sh` created (`poc/<project>/` or `poc/<unit-id>/<project>/`, the
+directory holding `agentcore/agentcore.json`), everything the CLI generates or installs:
+`.git/`, every `node_modules/` (thousands of files under `agentcore/cdk/node_modules/`),
+every `.venv/`, `agentcore/cdk/cdk.out/`, `agentcore/cdk/dist/`, `agentcore/.cache/`, `agentcore/.cli/` and
+`agentcore/.env.local`. From such a project list only `agentcore/agentcore.json`,
+`agentcore/aws-targets.json` and the files under `app/<name>/`.
 
 ## Step P1 — File purpose map
 
@@ -59,7 +67,7 @@ collapses flat (no unit subdirs). Infer from the filename/role:
 - `Dockerfile` → "Container image for AgentCore Runtime"
 - `deploy.sh` → "One-command deploy (creates real AWS resources)"
 - `README.md` → "Runbook"
-- `harness.json` → "Declarative Harness agent definition (the deploy artifact)"
+- `harness.yaml` / `system-prompt.md` → "Declarative Harness agent definition (the deploy artifact)"
 - otherwise → infer a short purpose from the file's first comment/docstring.
 
 ## Step P2 — POC deployment diagram

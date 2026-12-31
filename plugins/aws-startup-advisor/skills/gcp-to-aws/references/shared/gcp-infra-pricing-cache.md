@@ -1,6 +1,6 @@
 # GCP Infrastructure Pricing Cache (source-side rates)
 
-**Last updated:** 2026-10-05 (re-verified against cloud.google.com/sql/pricing and cloud.google.com/compute/all-pricing — Cloud SQL Enterprise $0.0413/vCPU-hr + $0.0070/GB-hr and Compute Engine e2-standard-4 $0.134/hr both unchanged; no rate changes this refresh)
+**Last updated:** 2026-11-29 (Memorystore for Redis re-verified against cloud.google.com/memorystore/docs/redis/pricing, us-central1: every tier above M1 Basic is lower than the 2026-10-05 snapshot — Basic M2 $0.039→$0.027, M3 $0.031→$0.023, M4 $0.024→$0.019, M5 $0.021→$0.016; Standard M1 $0.077→$0.064, M2 $0.062→$0.054, M3 $0.050→$0.046, M4 $0.039→$0.035, M5 $0.034→$0.030. Cloud SQL Enterprise re-verified unchanged against cloud.google.com/sql/pricing ($0.0413/vCPU-hr, $0.007/GiB-hr, SSD $0.000232877/GiB-hr = $0.170/GB-mo, HDD $0.090, backups $0.080, db-f1-micro $0.0105, db-g1-small $0.035). Compute Engine machine-type rows and persistent-disk rates were NOT re-verified this refresh: cloud.google.com/compute/vm-instance-pricing renders its tables client-side and exposes no static source; they stand at their 2026-10-05 values. GKE cluster fee unchanged.) Prior: 2026-10-05 (re-verified against cloud.google.com/sql/pricing and cloud.google.com/compute/all-pricing — Cloud SQL Enterprise $0.0413/vCPU-hr + $0.0070/GB-hr and Compute Engine e2-standard-4 $0.134/hr both unchanged; no rate changes this refresh)
 **Region basis:** us-central1 (GCP list prices vary by region — note the region when the inventory is elsewhere)
 **Sources:** cloud.google.com/sql/pricing, cloud.google.com/memorystore/docs/redis/pricing, cloud.google.com/compute/vm-instance-pricing, cloud.google.com/kubernetes-engine/pricing
 **Currency:** USD · **Accuracy:** ±15% per rate; a baseline derived from these rates carries the Part 1 rung-2 label (±20–30%)
@@ -35,11 +35,11 @@ Monthly = (C × 0.0413 + (M/1024) × 0.0070) × 730 × HA-multiplier + disk_GB �
 
 | Capacity (GB) | Basic  | Standard (HA) |
 | ------------- | ------ | ------------- |
-| 1–4 (M1)      | $0.049 | $0.077        |
-| 5–10 (M2)     | $0.039 | $0.062        |
-| 11–35 (M3)    | $0.031 | $0.050        |
-| 36–100 (M4)   | $0.024 | $0.039        |
-| >100 (M5)     | $0.021 | $0.034        |
+| 1–4 (M1)      | $0.049 | $0.064        |
+| 5–10 (M2)     | $0.027 | $0.054        |
+| 11–35 (M3)    | $0.023 | $0.046        |
+| 36–100 (M4)   | $0.019 | $0.035        |
+| >100 (M5)     | $0.016 | $0.030        |
 
 Monthly = `memorySizeGb` × band rate (by `tier`) × 730.
 

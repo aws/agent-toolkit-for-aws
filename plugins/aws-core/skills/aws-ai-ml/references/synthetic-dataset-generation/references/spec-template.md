@@ -5,7 +5,7 @@
 ## Quality Standards
 [High-level criteria for what good data looks like for this use case. Defines the general direction and goals for data quality. For example, accuracy, naturalness, diversity, domain relevance, consistency, etc.]
 ## Input Data
-[Required whenever the job is given input data; omit this section entirely when generating from scratch. Describe the input data provided for generation. This may include seed examples (representative input-output pairs that demonstrate expected quality and format) and/or context documents (files the generator should reference during data creation). Name each file and give the schema of its records — that is the only channel by which the generator learns what is in the file.]
+[Required whenever the job is given input data; omit this section entirely when generating from scratch. Describe the input data provided for generation. This may include seed examples (representative input-output pairs that demonstrate expected quality and format) and/or context documents (files the generator should reference during data creation). Name each file and give the schema of its records — that is the only channel by which the generator learns what is in the file. When samples are drawn from input rows, define the anchor field (spec-format-guide.md, "Anchoring samples on input rows").]
 ## Input Data Preparation (optional)
 [Preprocessing steps applied to input data when it is provided.]
 ## Output Schema
@@ -46,6 +46,8 @@
   - When chosen, include: "Do not use LLM to verify samples. All verification must be pure Python only. Do not make any LLM calls in the verification function."
 - **llm-augmented**: Verification includes an LLM call per record for semantic quality checks (e.g., "does the sentiment label match the text?"). More thorough but slower and more expensive — can cause generation failures if checks are too strict.
   - When chosen, include: "Verification MUST include an LLM call to semantically validate each generated record. The verify_sample function must call the LLM to check subjective quality criteria. Do not skip the LLM verification step."
+
+[State the chosen mode and its implementation under the [record validity contract](spec-format-guide.md#record-validity-contract).]
 
 ### Checks
 

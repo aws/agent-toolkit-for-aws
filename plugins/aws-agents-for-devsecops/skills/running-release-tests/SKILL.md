@@ -1,7 +1,7 @@
 ---
 name: running-release-tests
 description: >-
-  Run automated release testing (UI or API) via the AWS DevOps Agent using a
+  Run automated release testing (UI or API) via the AWS Ops Agent using a
   pre-configured test profile. Use when the user wants to validate multi-step
   workflows, verify features, check for regressions, or test API endpoints.
   Trigger words include run tests, UAT, test my app, test profile, UI test,
@@ -12,13 +12,13 @@ description: >-
 
 > **AgentSpace routing (SigV4 only):** If `list_agent_spaces` is available in your tool list and the multi-space orchestration skill has NOT been invoked yet this session, invoke it first to determine which `agent_space_id` to use. Then pass `agent_space_id` on all tool calls below. For bearer token auth this is unnecessary — the token is already scoped to one space.
 
-Run automated release testing in the cloud via the AWS DevOps Agent's Release Testing Agent. Supports UI testing (browser-based) and API testing (OpenAPI spec-based). Uses pre-existing test profiles that define target URL, agent type, personas, and credentials.
+Run automated release testing in the cloud via the AWS Ops Agent's Release Testing Agent. Supports UI testing (browser-based) and API testing (OpenAPI spec-based). Uses pre-existing test profiles that define target URL, agent type, personas, and credentials.
 
 **Input is a test profile** — the test profile already contains the target URL, agent type (UI or API), test personas, and credentials. Do NOT ask the user for a URL directly; the URL is defined in the test profile.
 
 ## Prerequisites
 
-- A pre-existing test profile (Knowledge Item ID like `ki-12345`) created from the AWS DevOps Agent console
+- A pre-existing test profile (Knowledge Item ID like `ki-12345`) created from the AWS Ops Agent console
 
 ## Gathering test parameters
 
@@ -28,7 +28,7 @@ Before starting any workflow, you MUST gather the following parameters. Do NOT p
 
 Ask the user which test profile to use. The test profile already contains the target URL, agent type (UI or API), test personas, and credentials configuration — these do NOT need to be gathered separately.
 
-**Note:** A pre-existing test profile is a prerequisite. Test profiles are created using the AWS DevOps Agent console or API, not through this tool. If the user asks whether one can be created here, inform them it must already exist.
+**Note:** A pre-existing test profile is a prerequisite. Test profiles are created using the AWS Ops Agent console or API, not through this tool. If the user asks whether one can be created here, inform them it must already exist.
 
 ### Step 2 — Test requirement (optional)
 
@@ -53,12 +53,12 @@ Present the list to the user and ask which agent space they'd like to use. **Do 
 
 ### 2. Check tool availability
 
-Verify that the following tools are available: `aws_devops_agent__create_release_testing_job`, `aws_devops_agent__get_task`, `aws_devops_agent__list_journal_records`, `aws_devops_agent__get_release_ui_testing_report`, `aws_devops_agent__get_release_api_testing_report`. These tools are NOT deferred/lazy-loaded — if they do not appear in your tool list, they are unavailable. Do NOT search for them via ToolSearch. If any are missing, skip the remaining steps in this section and use the "Fallback (aws-mcp)" path below instead.
+Verify that the following tools are available: `aws_ops_agent__create_release_testing_job`, `aws_ops_agent__get_task`, `aws_ops_agent__list_journal_records`, `aws_ops_agent__get_release_ui_testing_report`, `aws_ops_agent__get_release_api_testing_report`. These tools are NOT deferred/lazy-loaded — if they do not appear in your tool list, they are unavailable. Do NOT search for them via ToolSearch. If any are missing, skip the remaining steps in this section and use the "Fallback (aws-mcp)" path below instead.
 
 ### 3. Start the Job
 
 ```
-aws_devops_agent__create_release_testing_job(
+aws_ops_agent__create_release_testing_job(
     test_profile_id="ki-12345",
     webhook_event_message="<optional test requirement>"
 )
@@ -69,24 +69,24 @@ Record the **taskId** and **executionId** from the response.
 
 ### 4. Poll for Status
 
-Call `aws_devops_agent__get_task(task_id=TASK_ID)` every **30 seconds** until the status transitions to `IN_PROGRESS` or a terminal state.
+Call `aws_ops_agent__get_task(task_id=TASK_ID)` every **30 seconds** until the status transitions to `IN_PROGRESS` or a terminal state.
 
 ### 5. Monitor Until Completion
 
 Once `IN_PROGRESS`, poll for progress in a loop:
 
-1. Call `aws_devops_agent__list_journal_records(execution_id=EXEC_ID, order="ASC")` to fetch new findings.
+1. Call `aws_ops_agent__list_journal_records(execution_id=EXEC_ID, order="ASC")` to fetch new findings.
 2. Present each record to the user with a friendly progress update.
 3. Use `next_token` from the response to fetch only new records on subsequent polls.
 4. **Wait 20 seconds** between each poll iteration.
-5. Check `aws_devops_agent__get_task(task_id=TASK_ID)` periodically — stop when terminal status (`COMPLETED`, `FAILED`, `CANCELED`, `TIMED_OUT`).
+5. Check `aws_ops_agent__get_task(task_id=TASK_ID)` periodically — stop when terminal status (`COMPLETED`, `FAILED`, `CANCELED`, `TIMED_OUT`).
 
 ### 6. Present Results
 
 Once the job reaches a terminal status:
 
 - If `COMPLETED`:
-  1. Determine the report type from the test profile's agent type (UI or API). Call `aws_devops_agent__get_release_ui_testing_report(execution_id=EXEC_ID)` for UI profiles or `aws_devops_agent__get_release_api_testing_report(execution_id=EXEC_ID)` for API profiles.
+  1. Determine the report type from the test profile's agent type (UI or API). Call `aws_ops_agent__get_release_ui_testing_report(execution_id=EXEC_ID)` for UI profiles or `aws_ops_agent__get_release_api_testing_report(execution_id=EXEC_ID)` for API profiles.
   2. Write the report contents to a markdown file:
 
      ```
@@ -100,7 +100,7 @@ Once the job reaches a terminal status:
 ## Cancelling a job
 
 ```
-aws_devops_agent__cancel_release_testing_job(task_id=TASK_ID)
+aws_ops_agent__cancel_release_testing_job(task_id=TASK_ID)
 ```
 
 ## Error handling
@@ -112,7 +112,7 @@ aws_devops_agent__cancel_release_testing_job(task_id=TASK_ID)
 
 ## Fallback (aws-mcp)
 
-If the `aws-devops-agent` remote server is unavailable, use the AWS CLI directly:
+If the `aws-ops-agent` remote server is unavailable, use the AWS CLI directly:
 
 Tell the user: "Remote server unavailable — using direct AWS API fallback."
 

@@ -178,6 +178,8 @@
     }
   },
 
+  "_measured_sizing": "design-refs/compute.md section 5 sizes VMs and scale sets LIKE-FOR-LIKE from this table: resolve the source SKU to its row (nearest-not-smaller on vCPU and memory), stamp sizing_provenance table (model_prior for an unlisted SKU) and confidence inferred. There is NO measured auto-downsize for VMs. Azure's only VM memory metric, 'Available Memory Bytes', reports FREE memory and its P95 is the idle tail, so it cannot safely drive a downsize of a fixed-ratio family (rightsizing-thresholds.json memory_signal._vm_deferred). Converging VM right-sizing onto the continuous engine is a follow-up gated on a busy-tail VM memory signal plus the AMD/Arm/Graviton ladder rows and t3 burstable baselines the rule would read -- this table carries only x86 m6i/r6i/c6i/t3 rows today. GPU/HPC/L/M rows are decisions, not lookups (see _gpu_caveat and the per-row notes).",
+
   "_gpu_caveat": "Azure and AWS do not offer the same GPU SKUs at the same granularity, and Azure sells fractional GPUs where AWS does not. Any NC/ND/NV row is a DECISION with named options and a stated trade-off, never a silent nearest-match. Route it to gpu-hpc.md when that file lands.",
   "_unlisted_sizes": "For a size not enumerated here: read its vCPU and memory from the source, resolve its family class via _family_classes, and pick nearest-not-smaller on both axes within that AWS family. Record sizing_provenance as 'table' only if the family class was found here; otherwise 'model_prior' and say so."
 }

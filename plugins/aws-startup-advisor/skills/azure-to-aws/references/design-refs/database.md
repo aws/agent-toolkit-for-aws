@@ -124,10 +124,36 @@ The remaining criteria, in order, and both are usually quiet for databases:
   `knowledge/design/flexible-server-rds-sizing.json`, `confidence: inferred`. SKILL.md's
   `db.t4g.micro`-class posture applies — but note **`db.t4g` is Graviton**, and for RDS
   SQL Server it is not available: use `db.t3` there (`graviton.md`'s escape path).
-- **Eligible P95 available** → only when `metric_error: false`, `sample_count > 0`, and
-  numeric `window_days >= min_window_days`; then apply bands + aggressiveness and stamp
-  `confidence: measured`, citing the evidence. A positively sampled P95 of zero is valid.
-  Error, empty-success, short-window, and unknown-window rows fall back to inferred.
+- **Eligible P95 available** → only when **both** the `cpu_percent` and `memory_percent`
+  metric rows are eligible (each with `metric_error: false`, `sample_count > 0`, numeric
+  `window_days >= min_window_days` — `discover-rdfa.md` Step 3 derives eligibility per row)
+  and `cost_optimization` is `balanced` or `aggressive`; then run the **continuous engine**
+  in `rightsizing-thresholds.json` (capacity × p95 × headroom, step-capped), reading
+  `flexible-server-rds-sizing.json` as the catalog. A positively sampled P95 of zero is
+  valid. If either row is errored, empty, short- or unknown-window — or `cost_optimization`
+  is `conservative` — keep the like-for-like class
+  (`sizing_provenance: "table"`/`model_prior`) with `confidence: inferred` and a
+  `declared_reason` (`insufficient`, `memory_unavailable`, `short_window`, `conservative`,
+  `burstable_no_baseline`); CPU alone cannot resize inside a fixed-ratio class family. Flexible Server exposes a true
+  `memory_percent` metric, so the memory term is the clean fraction form
+  (`memory_signal.database`): `required_vcpu = source_vcpu × (cpu_percent.p95 / 100) ×
+  headroom_factor`, `required_memory_gib = source_memory_gib × (memory_percent.p95 / 100) ×
+  headroom_factor`. Anchor to the like-for-like class, pick the smallest class at or below
+  it meeting both requirements, cap at `anchor − step_cap`, and never pick above the anchor
+  (`memory_bound`/`cpu_bound` when nothing below fits). A **burstable source** (Flexible
+  Server Burstable → `db.t4g`/`db.t3`) stays **like-for-like**: `floors.burstable_caution`
+  requires a `baseline_cpu_fraction` to pick a burstable target below the anchor, and
+  `flexible-server-rds-sizing.json` carries none, so a burstable class is never stepped
+  down here — stamp `sizing_provenance: "table"`/`model_prior`, `confidence: inferred`,
+  `declared_reason: "burstable_no_baseline"` (both rows were eligible; the class just
+  cannot be stepped down). On a measured pick stamp `sizing_provenance: "measured"` + `confidence:
+  measured` (`schema-design-aws.md` § `sizing_provenance`) and cite the evidence in
+  `aws_config` **per signal**, so a reader can see both rows passed the gate:
+  `aws_config.sizing_evidence: {cpu: {p95, metric_error, sample_count, window_days},
+  memory: {p95, metric_error, sample_count, window_days}, required_vcpu,
+  required_memory_gib, like_for_like, uncapped, capped, step_cap}` — the schema requires
+  every measured entry to cite `metric_error`, `sample_count`, and a numeric `window_days`.
+  The former three-band bucketer and aggressiveness slider are gone.
 - **Storage** — carry `storage_mb` across as allocated GiB and keep the source's growth
   headroom. Do not right-size storage down from utilization: shrinking allocated storage
   is not an online operation on RDS, so a too-small guess is expensive to undo.

@@ -1072,7 +1072,7 @@ def _eb_duplicate_names(
                     resource.file, resource.line, "eb_duplicate_name",
                     f"{resource.address} and {first.address} both set name = {expression}; two "
                     f"{resource.kind} resources cannot share a name. Give each Heroku app its own name "
-                    "(generate-terraform.md, EB name resolution).",
+                    "(generate-terraform-beanstalk.md, EB name resolution).",
                 ))
             else:
                 findings.append(Finding(

@@ -1,8 +1,8 @@
 ---
 name: redshift-guide
-description: "Amazon Redshift is NOT PostgreSQL; corrects LLM mistakes; covers SQL, metadata, connectivity/auth, storage, query performance, and operations. Applies ONLY to Redshift (provisioned or Serverless). Pushes back on: CREATE INDEX, string_agg, pg_catalog, text type, SERIAL, stl_query. Triggers on: Redshift SQL, Redshift CREATE TABLE, Redshift COPY/UNLOAD, slow or suddenly slow Redshift query, EXPLAIN plan, queue wait, stale statistics/ANALYZE, result cache, Redshift permission denied, Redshift disk full, storage growth, snapshot/backup cost, ghost rows/bloat, VACUUM, spill to disk, distribution skew, Redshift system views, QUALIFY, PIVOT, MERGE, materialized views, Redshift Data API (Python/boto3), Redshift workload management (WLM), concurrency scaling, Redshift resize, Spectrum, awsdatacatalog, connection failures (SSL/TLS, ODBC/JDBC, connection limit), IAM/SAML federation, IAM Identity Center, datashares. Does NOT apply to: S3 policies, Athena, Glue/Iceberg outside Redshift, Aurora, RDS, DynamoDB."
+description: "Amazon Redshift is NOT PostgreSQL; corrects LLM mistakes; covers SQL, metadata, connectivity/auth, storage, query performance, and operations. Applies ONLY to Redshift (provisioned, Serverless, Serverless with Express Configuration). Pushes back on: CREATE INDEX, string_agg, pg_catalog, text type, SERIAL, stl_query. Triggers on: Redshift SQL, Redshift CREATE TABLE, Redshift COPY/UNLOAD, slow Redshift query, EXPLAIN plan, queue wait, stale statistics/ANALYZE, result cache, Redshift permission denied, Redshift disk full, storage growth, backup cost, ghost rows/bloat, VACUUM, spill to disk, distribution skew, Redshift system views, QUALIFY, PIVOT, MERGE, materialized views, Redshift Data API (Python/boto3), Redshift workload management (WLM), concurrency scaling, Redshift resize, Spectrum, awsdatacatalog, connection failures (SSL/TLS, ODBC/JDBC, connection limit), IAM/SAML federation, IAM Identity Center, datashares. Does NOT apply to: S3 policies, Athena, Glue/Iceberg outside Redshift, Aurora, RDS, DynamoDB."
 metadata:
-  version: "2"
+  version: "3"
 ---
 
 # Amazon Redshift Guide
@@ -21,7 +21,7 @@ Common PostgreSQL→Redshift divergences are in `references/redshift-sql-syntax.
 AWS CLI and Redshift Data API calls below in a sandboxed, audit-logged environment. All
 guidance here is plain AWS CLI and SQL and works without it.
 
-## STEP 0: Serverless or Provisioned?
+## STEP 0: Serverless, Provisioned, or Express?
 
 Establish this before answering — APIs, system tables, and capabilities differ. Take it
 from the question when it says which one; **ask** when it does not. `SELECT version()`
@@ -31,16 +31,21 @@ does not identify it.
   `--workgroup-name`; the user says "workgroup"/"Serverless".
 - **Provisioned** — identified by a *cluster*. Data API calls take
   `--cluster-identifier`; the user says "cluster".
+- **Express** — Amazon Redshift Serverless with Express Configuration, labelled
+  `Redshift Serverless (SQL)` in Query Editor v2. Identified by workgroup `express-default`,
+  its ARN (`…:workgroup/express/express-default`), or a Data API call naming no target, which
+  lands there. Data API calls take `--workgroup-name express-default --database dev`.
 
 | Target | System Views | Credentials API |
 |---|---|---|
-| **Provisioned** | SYS_, all SVV_ + STL_, STV_, SVL_, SVCS_ (single-AZ only — disabled on Multi-AZ) | `redshift:GetClusterCredentials` |
+| **Provisioned** | `SYS_`, all `SVV_` + `STL_`, `STV_`, `SVL_`, `SVCS_` (single-AZ only — disabled on Multi-AZ) | `redshift:GetClusterCredentials` |
 | **Serverless** | `SYS_` + a subset of `SVV_` ONLY (no STL/STV/SVL/SVCS) | `redshift-serverless:GetCredentials` |
+| **Express** | most `SYS_` + catalog-metadata `SVV_`; unavailable views answer `permission denied` | `redshift-serverless:GetCredentials`, enforced at `ExecuteStatement` |
 
 ## Critical Facts
 
 - **SHOW commands are the primary metadata interface** — SHOW DATABASES, SHOW SCHEMAS, SHOW TABLES, SHOW COLUMNS, SHOW TABLE, SHOW VIEW. Do NOT default to pg_catalog or information_schema. → **Load `references/redshift-sql-metadata.md` for metadata/discovery questions and any "relation does not exist" report** — it has the diagnostic flow.
-- **`SYS_` views are the preferred system views** — they work everywhere. `STL_`, `STV_`, `SVL_`, and `SVCS_` are provisioned single-AZ only, and some `SVV_` views are unsupported on Serverless. → **Load `references/redshift-sql-metadata.md` for any system-view or monitoring question.**
+- **`SYS_` views are the preferred system views** — on Provisioned and Serverless they all work; on Express most do and the rest answer `permission denied`. On Express `query_id` and `user_id` read `-1`; key statements by `query_uuid`, users by `username`. `STL_`, `STV_`, `SVL_`, and `SVCS_` are provisioned single-AZ only, and some `SVV_` views are unsupported on Serverless. → **Load `references/redshift-sql-metadata.md` for any system-view or monitoring question.**
 - **`sys_load_error_detail`** for COPY debugging (not `stl_load_errors`, which is provisioned single-AZ only).
 - **DATEADD/DATEDIFF** — unit-first argument order: `DATEADD(day, -30, GETDATE())`, `DATEDIFF(day, start, end)`.
 - **APPROXIMATE COUNT(DISTINCT col)** — Redshift-specific, ~2% error, much faster than exact COUNT(DISTINCT) on large datasets.
@@ -54,6 +59,8 @@ does not identify it.
 - **Iceberg tables use `CREATE TABLE ... USING ICEBERG`** (not `STORED AS ICEBERG`, not `TABLE_FORMAT=ICEBERG`).
 - **Datashares support read and write operations** — consumers can write once the producer grants write privileges. Treat "permission denied" on a datashare write as a **missing grant**, not an unsupported operation. → **Load `references/redshift-sql-metadata.md` for requirements and limits.**
 - **Storage: attribute before you remediate, and never reflex-VACUUM.** Disk-full is usually NOT data growth — rule out transient query **spill** (temp blocks) and per-node/slice **skew** first, because the cluster average hides a single full node. On RA3/Serverless a high local reading is **cache**, not out-of-space, and free managed storage does not prevent a node-local Disk Full. `SVV_TABLE_INFO.unsorted` alone is misleading — gate sorting on `vacuum_sort_benefit`. **"Storage is growing / what is driving it" is a different question from "storage is high"**: it needs a trend over months (CloudWatch, not a point-in-time view), per-table attribution is always partial, and the per-table sum is never the cluster total. → **Load `references/redshift-storage-utilization.md` to attribute space, then `references/redshift-storage-remediation.md` to act.**
+- **Express keeps no persistent objects of its own** — `CREATE SCHEMA`, `CREATE EXTERNAL SCHEMA`, `CREATE TABLE`, `GRANT` and other persistent DDL fail with `Cannot execute <statement>: … not supported on Amazon Redshift Serverless with Express configuration.` Remote catalogs stay writable: `CREATE TABLE ... USING ICEBERG` by three-part name, no `LOCATION`; `CREATE EXTERNAL TABLE` is wrong. Temp tables work; `COPY` and `UNLOAD` take `IAM_ROLE 'SESSION'` only. → **Load `references/redshift-express.md` for any Express question.**
+- **On Express only `SHOW DATABASES` omits without erroring** — without the Glue permission it returns `awsdatacatalog` plus the local database; `SHOW CATALOGS` and `SHOW SCHEMAS FROM DATABASE` name the action they lack. → **Load `references/redshift-express.md`.**
 
 ## Safety Guardrails
 
@@ -100,8 +107,9 @@ are in the reference files noted.
 
 **MANDATORY:** When a question matches a row below, you MUST load and read the referenced file BEFORE answering.
 
-**Ask whether the target is provisioned or Serverless before giving troubleshooting steps —
-unless the question already says which one, in which case use that and do not re-confirm.**
+**Ask whether the target is provisioned, Serverless, or Express before giving troubleshooting
+steps — unless the question already says which one, in which case use that and do not
+re-confirm. For Express, load `references/redshift-express.md`.**
 
 | User Intent | Route To |
 |---|---|
@@ -117,6 +125,7 @@ unless the question already says which one, in which case use that and do not re
 | "slow Redshift query", "query was fast now slow", "why is my query slow", "query performance", "time decomposition", "queue vs execution time", "planning/compile time", "result cache hit / false fast", "EXPLAIN plan", "DS_BCAST_INNER / broadcast / nested loop / merge join", "stale statistics / ANALYZE / bad row estimate", "function on join key / plan flip", "distribution skew / skew_rows / one slice", "did the query change / query hash", "row multiplication / join fan-out / DISTINCT slow", "sys_query_history / sys_query_detail" | `references/redshift-sql-query-performance.md` |
 | "ready-to-run performance query", "which SQL to run", "diagnostic queries", "execution step / skew / spill", "plan diff between runs", "svv_table_info table health", "auto-analyze / auto-vacuum history", "lock wait / transaction history" | `references/redshift-sql-query-performance-queries.md` |
 | "connection timed out/refused", "SSO/federated login fails", "Response signature invalid", "assumeRoleWithSAML", "RedshiftDbUser principal tag", "sts:TagSession AccessDenied", "IAM Identity Center region", "connection limit exceeded", "ODBC/JDBC driver", "ODBC 1.x EOL/CVE", "SSL error/certificate verify failed", "permission denied to query database created from datashare", "SYSLOG ACCESS/system-table row visibility", "GetClusterCredentials AccessDenied" | `references/redshift-auth-authorization.md` |
+| "Redshift Express", "express-default", "Redshift Serverless (SQL)", "not supported on Amazon Redshift Serverless with Express configuration", a Glue or Lake Formation denial on an Express read | `references/redshift-express.md` |
 | General Redshift question not matching above | Answer directly from general knowledge |
 | Aurora, RDS, DynamoDB, Athena (non-Redshift) | **REFUSE.** State this skill is for Amazon Redshift only. Do not provide guidance for other database services. |
 
@@ -126,4 +135,5 @@ unless the question already says which one, in which case use that and do not re
 
 Data API calls are **async by default** — use long polling (`--wait-time-seconds`, 1–30)
 rather than blind sleeps, and keep a bounded loop for work that can exceed 30s.
-Serverless takes `--workgroup-name`, provisioned takes `--cluster-identifier`.
+Serverless takes `--workgroup-name`, provisioned takes `--cluster-identifier`, Express takes
+`--workgroup-name express-default --database dev`, or no target parameter.

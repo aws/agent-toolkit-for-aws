@@ -59,13 +59,13 @@ filter and use the selected profile and region:
 aws securityhub get-findings-v2 \
   --profile <profile> --region <region> \
   --filters '{"CompositeFilters":[{"StringFilters":[{"FieldName":"<verified-string-field>","Filter":{"Value":"<verified-exposure-value>","Comparison":"EQUALS"}}],"Operator":"AND"}],"CompositeOperator":"AND"}' \
-  --page-size 100 --max-items 100
+  --max-results 100
 ```
 
-`--page-size` controls the service page size; `--max-items` caps the total returned
-by the CLI paginator. A limited result is a sample, not complete findings coverage.
-The API's `MaxResults` is a per-page limit, not a total-result cap.
-See the [current CLI contract](https://docs.aws.amazon.com/cli/latest/reference/securityhub/get-findings-v2.html).
+`--max-results` sets the service request's `MaxResults` page limit. Follow
+`NextToken` to retrieve complete findings coverage; one limited response is only a
+sample, not a total-result cap. See the
+[current CLI contract](https://docs.aws.amazon.com/cli/latest/reference/securityhub/get-findings-v2.html).
 
 ## Workflow A: Account Findings Summary
 
@@ -107,13 +107,13 @@ See the [current CLI contract](https://docs.aws.amazon.com/cli/latest/reference/
 4. Get active findings:
 
    ```bash
-   aws securityhub get-findings-v2 --page-size 100 --max-items 100
+   aws securityhub get-findings-v2 --max-results 100
    ```
 
 5. Get resource-centric view:
 
    ```bash
-   aws securityhub get-resources-v2 --page-size 100 --max-items 100
+   aws securityhub get-resources-v2 --page-size 100
    ```
 
 6. Get resource statistics:
@@ -168,7 +168,7 @@ See the [current CLI contract](https://docs.aws.amazon.com/cli/latest/reference/
 5. For drill-down:
 
    ```bash
-   aws securityhub get-findings-v2 --page-size 100 --max-items 100
+   aws securityhub get-findings-v2 --max-results 100
    ```
 
 6. Get resource trends:

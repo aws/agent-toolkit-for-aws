@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independently audit a completed GCP or Heroku infrastructure migration run.
+"""Independently audit a completed GCP, Heroku or Render infrastructure migration run.
 
 Python 3.10+. This is a local acceptance check, not an ATX status update or a deployment test.
 It re-runs the repository validators instead of trusting worker-written PASS
@@ -27,7 +27,18 @@ PLUGIN = Path(__file__).resolve().parent.parent
 SCRIPTS = PLUGIN / "scripts"
 TF_SCRIPTS = PLUGIN / "skills/tf-best-practices/scripts"
 PHASES = ("discover", "clarify", "design", "estimate")
-SKILLS = ("gcp-to-aws", "heroku-to-aws")
+SKILLS = ("gcp-to-aws", "heroku-to-aws", "render-to-aws")
+INVENTORIES = {"gcp-to-aws": "gcp-resource-inventory.json", "heroku-to-aws": "heroku-resource-inventory.json",
+               "render-to-aws": "render-resource-inventory.json"}
+RENDER_SCRIPTS = PLUGIN / "skills/render-to-aws/scripts"
+RENDER_VALIDATION_SCHEMA = PLUGIN / "skills/render-to-aws/references/shared/schema-validation-report.json"
+# render-to-aws Generate always emits these (generate-artifacts-infra.md, generate-artifacts-baseline.md,
+# generate.md `_produces`) and the three helper scripts generate-artifacts-docs.md always emits; the rest
+# of terraform/ depends on the design.
+RENDER_EXECUTION_OUTPUTS = ("migration-report.html", "generation-warnings.json", "terraform/main.tf",
+                            "terraform/baseline.tf", "terraform/variables.tf", "terraform/outputs.tf",
+                            "terraform/.gitignore", "terraform/terraform.tfvars.example", "terraform/README.md",
+                            "scripts/promote-image.sh", "scripts/migrate-postgres.sh", "scripts/migrate-disk.sh")
 IAC_COMPUTE_TYPES = {
     "google_compute_instance", "google_cloud_run_service", "google_cloud_run_v2_service",
     "google_container_cluster", "google_app_engine_application",
@@ -215,7 +226,7 @@ def heroku_conditional_outputs(
             }
             if len(eb_apps) >= 2:
                 # Per-app mode: one deploy-eb-<slug>.yml per Elastic Beanstalk app. The slug is derived in
-                # generate-terraform.md (EB name resolution), so the file names are not recomputed here.
+                # generate-terraform-beanstalk.md (EB name resolution), so the file names are not recomputed here.
                 have = sorted(path.name for path in (root / ".github/workflows").glob("deploy-eb-*.yml")
                               if path.is_file() and path.stat().st_size) if (root / ".github/workflows").is_dir() else []
                 if len(have) < len(eb_apps):
@@ -282,6 +293,114 @@ def heroku_conditional_outputs(
                  "UNVERIFIED" if limitations else "PASS", {
                      "missing": missing, "errors": errors, "limitations": limitations,
                  })
+
+
+def render_accounting(root: Path, inventory: dict[str, Any], design: dict[str, Any],
+                      preferences: dict[str, Any]) -> dict[str, Any]:
+    """render-to-aws: the design must account for exactly the inventory's resources, and the
+    fingerprint every later artifact carries must be the digest of the inventory's exact bytes
+    (workshop-invariants.md: "exact raw inventory bytes")."""
+    errors: list[str] = []
+    resources = inventory.get("resources")
+    accounting = inventory.get("accounting")
+    if not isinstance(resources, list):
+        return check("render_accounting", "FAIL", {"errors": ["resources must be an array"]})
+    if not isinstance(accounting, dict):
+        return check("render_accounting", "FAIL", {"errors": ["accounting must be an object"]})
+    inventory_ids = [item.get("id") for item in resources if isinstance(item, dict)]
+    if len(set(inventory_ids)) != len(inventory_ids):
+        errors.append("inventory resource ids must be unique")
+    if accounting.get("resource_count") != len(inventory_ids):
+        errors.append("inventory accounting.resource_count must equal the number of resources")
+    accounted = accounting.get("accounted_resource_ids")
+    if not isinstance(accounted, list) or sorted(accounted, key=str) != sorted(inventory_ids, key=str):
+        errors.append("inventory accounting.accounted_resource_ids must list every resource id once")
+    design_accounting = design.get("accounting") if isinstance(design.get("accounting"), dict) else {}
+    mappings = design.get("mappings") if isinstance(design.get("mappings"), list) else []
+    design_ids = [item.get("source_resource_id") for item in mappings if isinstance(item, dict)]
+    if sorted(design_ids, key=str) != sorted(inventory_ids, key=str):
+        errors.append("aws-design.json mappings must cover exactly the inventory resource ids")
+    if design_accounting.get("inventory_resource_count") != len(inventory_ids):
+        errors.append("aws-design.json accounting.inventory_resource_count must equal the inventory resource count")
+    if not inventory.get("discovery_sources"):
+        errors.append("inventory discovery_sources must name at least one source")
+    digest = "sha256:" + hashlib.sha256((root / INVENTORIES["render-to-aws"]).read_bytes()).hexdigest()
+    for name, document in (("preferences.json", preferences), ("aws-design.json", design)):
+        if document.get("inventory_fingerprint") != digest:
+            errors.append(f"{name} inventory_fingerprint must be the SHA-256 of the inventory file bytes")
+    return check("render_accounting", "FAIL" if errors else "PASS", {
+        "errors": errors, "inventory_resource_count": len(inventory_ids), "inventory_fingerprint": digest,
+    })
+
+
+def render_validation_report_errors(value: dict[str, Any]) -> list[str]:
+    """The render Generate completion contract (schema-validation-report.json and the generate.md
+    postcondition): every independent local check passed, policy is POLICY_OK with no violations,
+    and a degraded-offline status is only the documented provider-registry fallback."""
+    errors: list[str] = []
+    status = value.get("status")
+    checks = value.get("checks") if isinstance(value.get("checks"), dict) else {}
+    names = ("terraform_fmt", "terraform_init", "terraform_validate", "policy", "secret_scan", "schemas", "report")
+    if value.get("schema_version") != "1.0":
+        errors.append("schema_version must be 1.0")
+    if status not in ("passed", "passed_degraded_offline"):
+        errors.append("status must be passed or passed_degraded_offline")
+    offline = status == "passed_degraded_offline"
+    if value.get("offline_fallback_used") is not offline:
+        errors.append("offline_fallback_used must be true exactly for passed_degraded_offline")
+    for name in names:
+        item = checks.get(name)
+        if not isinstance(item, dict):
+            errors.append(f"checks.{name} is required")
+            continue
+        allowed = {"passed"}
+        if offline and name == "terraform_init":
+            allowed = {"provider_registry_unavailable"}
+        elif offline and name == "terraform_validate":
+            allowed = {"passed", "provider_registry_unavailable"}
+        if item.get("status") not in allowed:
+            errors.append(f"checks.{name}.status must be {' or '.join(sorted(allowed))}")
+        if not isinstance(item.get("command"), str) or not item.get("command"):
+            errors.append(f"checks.{name}.command must name the command that ran")
+        if not isinstance(item.get("evidence"), str) or not item.get("evidence"):
+            errors.append(f"checks.{name}.evidence must record what the check observed")
+        elif len(item["evidence"]) > 300:
+            errors.append(f"checks.{name}.evidence must be at most 300 characters")
+        allowed_keys = {"status", "command", "evidence", "policy_status", "violations"} if name == "policy" else {"status", "command", "evidence"}
+        extra = sorted(set(item) - allowed_keys)
+        if extra:
+            errors.append(f"checks.{name} has unknown fields: {', '.join(extra)}")
+    extra_checks = sorted(set(checks) - set(names))
+    if extra_checks:
+        errors.append(f"checks has unknown fields: {', '.join(extra_checks)}")
+    extra_top = sorted(set(value) - {"schema_version", "status", "offline_fallback_used", "checks", "timestamp"})
+    if extra_top:
+        errors.append(f"unknown fields: {', '.join(extra_top)}")
+    timestamp = value.get("timestamp")
+    if not isinstance(timestamp, str) or not timestamp:
+        errors.append("timestamp is required")
+    elif not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})", timestamp):
+        errors.append("timestamp must be a date-time")
+    policy = checks.get("policy") if isinstance(checks.get("policy"), dict) else {}
+    if policy.get("policy_status") != "POLICY_OK":
+        errors.append("checks.policy.policy_status must be POLICY_OK")
+    if not isinstance(policy.get("violations"), list) or policy.get("violations"):
+        errors.append("checks.policy.violations must be an empty array")
+    return errors
+
+
+def render_validation_schema_errors(value: dict[str, Any]) -> list[str] | None:
+    """Apply schema-validation-report.json when jsonschema is installed.
+
+    None means the schema was not applied. The hand-written checks stay the fallback.
+    """
+    try:
+        import jsonschema
+    except ImportError:
+        return None
+    schema = json.loads(RENDER_VALIDATION_SCHEMA.read_text(encoding="utf-8"))
+    validator = jsonschema.Draft202012Validator(schema, format_checker=jsonschema.FormatChecker())
+    return [error.message for error in sorted(validator.iter_errors(value), key=lambda item: list(item.path))]
 
 
 def discovery_facts(inventory: dict[str, Any], skill: str) -> dict[str, Any]:
@@ -636,17 +755,22 @@ def accept(root: Path, skill: str, terraform: Path | None = None) -> dict[str, A
                         {"checked_artifacts": count, "errors": errors,
                          "coverage_limitations": [finding.as_dict() for finding in findings
                                                   if finding.code == "NO_CONTRACT"]}))
-    inventory = "gcp-resource-inventory.json" if skill == "gcp-to-aws" else "heroku-resource-inventory.json"
+    inventory = INVENTORIES[skill]
     names = [".phase-status.json", inventory, "preferences.json", "aws-design.json", "estimation-infra.json"]
     if skill == "gcp-to-aws":
         names.append("gcp-resource-clusters.json")
-    if route == "decision":
+    if route == "decision" and skill != "render-to-aws":
+        # render-to-aws "Done for now" writes run_mode decide and stops; it has no decision pack
+        # (estimate-assemble.md), so its decision scope is the four phase artifacts above.
         names.extend(["DECISION.md", "decision-report.html"])
     elif route == "execution":
-        names.extend(["MIGRATION_GUIDE.md", "README.md",
-                      "validation-report.json", "artifact-validation-status.json"])
+        names.extend(["MIGRATION_GUIDE.md", "README.md", "validation-report.json"])
+        if skill != "render-to-aws":
+            names.append("artifact-validation-status.json")
         if skill == "gcp-to-aws":
             names.extend(["generation-infra.json", *GCP_CORE_TERRAFORM])
+        elif skill == "render-to-aws":
+            names.extend(RENDER_EXECUTION_OUTPUTS)
         else:
             names.extend(["migration-report.html", "report-validation-status.json", "generation-warnings.json",
                           "terraform/main.tf", "terraform/baseline.tf", "terraform/variables.tf",
@@ -660,12 +784,15 @@ def accept(root: Path, skill: str, terraform: Path | None = None) -> dict[str, A
         if (skill == "gcp-to-aws"
                 and len(required_files(root, list(GCP_DOMAIN_TERRAFORM))) == len(GCP_DOMAIN_TERRAFORM)):
             missing.append("terraform/<domain>.tf (one nonempty vpc/security/storage/database/compute/monitoring file)")
-        for directory in ("terraform", "scripts") if skill == "gcp-to-aws" else ("terraform",):
+        for directory in ("terraform", "scripts") if skill in ("gcp-to-aws", "render-to-aws") else ("terraform",):
             if not (root / directory).is_dir() or not any((root / directory).iterdir()):
                 missing.append(directory + "/")
     checks.append(check("required_outputs", "FAIL" if missing else "PASS", missing))
     checks.append(check("required_json_objects", "FAIL" if errors else "PASS", errors))
-    if inventory in documents:
+    if inventory in documents and skill == "render-to-aws":
+        checks.append(render_accounting(root, documents[inventory], documents.get("aws-design.json", {}),
+                                        documents.get("preferences.json", {})))
+    elif inventory in documents:
         checks.append(discovery_facts(documents[inventory], skill))
     if skill == "gcp-to-aws" and (root / "scenarios/index.json").exists():
         checks.append(scenario_consistency(root))
@@ -675,26 +802,72 @@ def accept(root: Path, skill: str, terraform: Path | None = None) -> dict[str, A
         checks.append(check("route_coverage", "UNVERIFIED",
                             {"unsupported_routes": other_routes, "supported": "infrastructure only"}))
     report_name = "decision-report.html" if route == "decision" else "migration-report.html"
-    if (root / report_name).is_file():
-        validator = (SCRIPTS / "validate-migration-report.py" if skill == "gcp-to-aws" else
-                     PLUGIN / "skills/heroku-to-aws/scripts/validate-heroku-migration-report.py")
-        args = [sys.executable, str(validator), str(root / report_name),
-                "--migration-dir", str(root), "--mode", "decision" if route == "decision" else "full"]
+    if (root / report_name).is_file() and not (route == "decision" and skill == "render-to-aws"):
+        mode = "decision" if route == "decision" else "full"
+        shared = [sys.executable, str(SCRIPTS / "validate-migration-report.py"), str(root / report_name),
+                  "--migration-dir", str(root), "--mode", mode,
+                  "--estimation-infra", str(root / "estimation-infra.json")]
         if skill == "gcp-to-aws":
-            args.extend(["--estimation-infra", str(root / "estimation-infra.json"),
-                         "--aws-design", str(root / "aws-design.json")])
+            shared.extend(["--aws-design", str(root / "aws-design.json")])
+            runs = {"shared": shared}
+        elif skill == "render-to-aws":
+            # render-to-aws is also a two-command gate (generate-assemble.md step 7): the shared
+            # validator with the design, then the render add-on (mapping rows, accounting
+            # ledger, security baseline). Both paths absolute, both must exit 0.
+            shared.extend(["--aws-design", str(root / "aws-design.json")])
+            runs = {"shared": shared,
+                    "render": [sys.executable, str(RENDER_SCRIPTS / "validate-render-migration-report.py"),
+                               str(root / report_name), "--migration-dir", str(root)]}
+        else:
+            # heroku-to-aws is a two-command gate: the shared validator under the heroku
+            # profile (structure / content standard) AND the heroku add-on (heroku-only
+            # rules). Both must exit 0.
+            shared.extend(["--profile", "heroku"])
+            runs = {"shared": shared,
+                    "heroku": [sys.executable,
+                               str(PLUGIN / "skills/heroku-to-aws/scripts/validate-heroku-migration-report.py"),
+                               str(root / report_name), "--migration-dir", str(root), "--mode", mode]}
+        results = {}
         with tempfile.TemporaryDirectory(prefix="migration-report-") as temp:
-            result = command(args, root, clean_environment(Path(temp)))
-        checks.append(check("rendered_report", "PASS" if result.get("returncode") == 0 else "FAIL", result))
+            for name, args in runs.items():
+                results[name] = command(args, root, clean_environment(Path(temp)))
+        passed = all(result.get("returncode") == 0 for result in results.values())
+        # The render add-on imports jsonschema. UNVERIFIED only when every failure is that
+        # missing import. A real validator failure stays FAIL even if the add-on could not import.
+        failing = [result for result in results.values() if result.get("returncode") != 0]
+        unverified = bool(failing) and all(
+            "ModuleNotFoundError" in str(result.get("stderr", "")) for result in failing
+        )
+        checks.append(check("rendered_report", "PASS" if passed else "UNVERIFIED" if unverified else "FAIL",
+                            results["shared"] if skill == "gcp-to-aws" else results))
     if route == "execution":
         try:
-            errors = validation_report_errors(read_object(root / "validation-report.json"))
+            report_value = read_object(root / "validation-report.json")
+            if skill == "render-to-aws":
+                errors = render_validation_report_errors(report_value)
+                schema_errors = render_validation_schema_errors(report_value)
+            else:
+                errors = validation_report_errors(report_value)
+                schema_errors = []
         except (OSError, ValueError) as exc:
             errors = [str(exc)]
-        checks.append(check("runtime_report_contract", "FAIL" if errors else "PASS", errors))
+            schema_errors = []
+        if errors or schema_errors:
+            status = "FAIL"
+            detail = [*errors, *(schema_errors or [])]
+        elif skill == "render-to-aws" and schema_errors is None:
+            status = "UNVERIFIED"
+            detail = ["jsonschema is not installed; schema-validation-report.json was not applied"]
+        else:
+            status = "PASS"
+            detail = errors
+        checks.append(check("runtime_report_contract", status, detail))
         stamp_errors = []
         for filename, key, expected in (
-            ("artifact-validation-status.json", "artifact_status", "ARTIFACTS_OK"),
+            # render-to-aws writes no status stamps: validation-report.json is its single
+            # canonical record and runtime_report_contract above checks it.
+            *([("artifact-validation-status.json", "artifact_status", "ARTIFACTS_OK")]
+              if skill != "render-to-aws" else []),
             *([("report-validation-status.json", "report_status", "REPORT_OK")]
               if skill == "heroku-to-aws" else []),
         ):
@@ -721,13 +894,18 @@ def accept(root: Path, skill: str, terraform: Path | None = None) -> dict[str, A
             require_workflow = requires_eb_workflow(
                 documents.get("aws-design.json", {}), documents.get("preferences.json", {}), report_tools,
             )
-        artifact_result = artifacts.validate(
-            root, require_postgres_script=require_postgres,
-            require_eb_workflow=require_workflow,
-        )
-        checks.append(check("generated_artifacts",
-                            "PASS" if artifact_result["artifact_status"] == "ARTIFACTS_OK" else "FAIL",
-                            artifact_result))
+        if skill != "render-to-aws":
+            # validate-migration-artifacts.py encodes gcp/heroku artifact shapes (EB workflows,
+            # postgres --verify, RDS windows). Render's generated set is held to its own
+            # contracts instead: the render report add-on (ledger + accounting), the policy
+            # validator, runtime_report_contract and shell_syntax.
+            artifact_result = artifacts.validate(
+                root, require_postgres_script=require_postgres,
+                require_eb_workflow=require_workflow,
+            )
+            checks.append(check("generated_artifacts",
+                                "PASS" if artifact_result["artifact_status"] == "ARTIFACTS_OK" else "FAIL",
+                                artifact_result))
         with tempfile.TemporaryDirectory(prefix="migration-shell-") as temp:
             shell_results = [
                 command(["/bin/bash", "--noprofile", "--norc", "-n", str(path)],
@@ -743,6 +921,7 @@ def accept(root: Path, skill: str, terraform: Path | None = None) -> dict[str, A
         SCRIPTS / "accept-migration-run.py", SCRIPTS / "validate-artifacts.py",
         SCRIPTS / "artifact-contracts.json", SCRIPTS / "validate-migration-report.py",
         PLUGIN / "skills/heroku-to-aws/scripts/validate-heroku-migration-report.py",
+        RENDER_SCRIPTS / "validate-render-migration-report.py", RENDER_VALIDATION_SCHEMA,
         TF_SCRIPTS / "validate-terraform-policy.py", TF_SCRIPTS / "validate-migration-artifacts.py",
         TF_SCRIPTS / "rds_windows.py", TF_SCRIPTS / "validate-terraform-report.py",
         *(PLUGIN / "skills").rglob("schema-*.md"),
@@ -760,6 +939,10 @@ def accept(root: Path, skill: str, terraform: Path | None = None) -> dict[str, A
             "checks": checks, "limitations": [
                 "Local acceptance does not change ATX job status or prove deployment success.",
                 "Only infrastructure decision and execution runs are supported.",
+                "render-to-aws: generated-artifact shape rules (validate-migration-artifacts.py) are gcp/heroku "
+                "contracts and are not applied; render artifacts are held to validation-report.json, the policy "
+                "validator, both report validators and shell syntax. Its decide-only runs write no decision pack, "
+                "so a render decision-scope pass covers the inventory, preferences, design and estimate contracts.",
                 "Static checkers cover their documented rules, not arbitrary migration semantics.",
                 "Files without published contracts are listed under artifact_contracts.coverage_limitations.",
                 "Worker-written PASS reports are contract-checked but never used as execution evidence.",

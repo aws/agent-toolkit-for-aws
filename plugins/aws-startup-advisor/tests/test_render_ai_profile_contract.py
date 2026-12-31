@@ -87,6 +87,15 @@ def test_render_never_emits_openrouter_both_or_unknown_as_identities() -> None:
     assert {source["provider"] for source in profile["ai_sources"]} <= {"anthropic", "openai", "google"}
 
 
+def test_render_projection_uses_the_catalog_provider_source_service_pairs() -> None:
+    scanner = _load_scanner()
+    catalog = json.loads((SHARED_AI / "ai-capability-catalog.json").read_text(encoding="utf-8"))
+    pairs = {(p["identity"], s) for p in catalog["providers"] for s in p["source_services"]}
+    projected = set(scanner.AI_PROJECTION.values()) | set(scanner.OPENROUTER_UPSTREAM.values())
+    assert catalog["catalog_version"] == 3
+    assert projected <= pairs, projected - pairs
+
+
 def test_schema_rejects_openrouter_as_provider() -> None:
     candidate = deepcopy(render_profile())
     candidate["ai_sources"][0]["provider"] = "openrouter"

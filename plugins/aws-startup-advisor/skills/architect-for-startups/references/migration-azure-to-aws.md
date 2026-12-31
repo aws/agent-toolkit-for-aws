@@ -56,7 +56,7 @@ Enterprise guide says "Cosmos DB maps to 4+ services depending on API." For star
 
 Straightforward except:
 
-- **Durable Functions** → Step Functions (different programming model — budget 1-2 weeks to rewrite orchestrations)
+- **Durable Functions** → [Lambda durable functions](https://docs.aws.amazon.com/lambda/latest/dg/durable-functions.html). Same model (orchestration as code, checkpoint and replay), so orchestrators, activities, timers, and external events port to the AWS Durable Execution SDK instead of being rewritten as a state machine. Durable entities and eternal (`ContinueAsNew`) orchestrations need redesign: an execution runs for at most one year. Use Step Functions instead only when the orchestration mostly coordinates other AWS services or needs a visual model.
 - **Bindings** → Replace with explicit SDK calls. Budget 1-2 days per function with complex bindings.
 - **Timer triggers** → EventBridge Scheduler + Lambda (easy, 30 min per function)
 
